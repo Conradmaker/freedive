@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
 import { hotkeyParts, isMac } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
+import { useSetupStore } from '../../store/setup-store'
 import { cx, IconButton, Kbd } from '../ui'
 import { AutonomyDial } from './AutonomyDial'
 import { buildModelGroups, ModelPicker } from './ModelPicker'
@@ -24,7 +25,10 @@ export function ChatComposer(): React.JSX.Element {
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const partialTranscript = useAppStore((state) => state.partialTranscript)
   const sendText = useAppStore((state) => state.sendText)
-  const updateSettings = useAppStore((state) => state.updateSettings)
+  const setScreen = useAppStore((state) => state.setScreen)
+  const statusesV2 = useSetupStore((state) => state.statusesV2)
+  const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
   const setApprovalMode = useAppStore((state) => state.setApprovalMode)
   const stopSession = useAppStore((state) => state.stopSession)
   const startListening = useAppStore((state) => state.startListening)
@@ -42,8 +46,12 @@ export function ChatComposer(): React.JSX.Element {
   const listening = phase === 'listening'
   const pushToTalk = settings?.pushToTalk ?? true
   const canSend = draft.trim().length > 0 && !busy && !pendingApproval
-  const groups = buildModelGroups(providers)
-  const modelValue = settings?.model ?? providers.find((p) => p.id === settings?.providerId)?.defaultModel ?? ''
+  const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
+  const groups = buildModelGroups(providers, statusesV2)
+  const modelValue =
+    settingsV2?.providers?.[activeProviderId]?.model ??
+    (settings?.providerId === activeProviderId ? settings?.model : undefined) ??
+    ''
 
   useEffect(() => {
     const handler = (event: globalThis.KeyboardEvent): void => {
@@ -160,11 +168,15 @@ export function ChatComposer(): React.JSX.Element {
             <ModelPicker
               value={modelValue}
               groups={groups}
+              activeProviderId={activeProviderId}
               disabled={busy}
-              onChange={(model, providerId) => {
-                void updateSettings({
-                  model,
-                  ...(providerId ? { providerId } : {})
+              onOpenProviders={() => setScreen('providers')}
+              onChange={(model) => {
+                void updateSettingsV2({
+                  provider: {
+                    providerId: activeProviderId,
+                    model: model.length > 0 ? model : null
+                  }
                 })
               }}
             />

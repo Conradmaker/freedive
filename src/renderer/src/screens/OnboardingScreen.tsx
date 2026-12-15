@@ -14,6 +14,7 @@ import { PermissionRow } from '../components/PermissionRow'
 import { Stepper } from '../components/Stepper'
 import { Button, Card, ProgressTracker, Segmented, Select, StatusDot } from '../components/ui'
 import { useI18n, useT } from '../i18n'
+import { detailTextFor, healthLabel, healthTone } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import type { SupportedLocale } from '@shared/locale'
@@ -43,12 +44,14 @@ export function OnboardingScreen(): React.JSX.Element {
   const dismissOnboarding = useAppStore((state) => state.dismissOnboarding)
   const setScreen = useAppStore((state) => state.setScreen)
   const settings = useAppStore((state) => state.settings)
-  const statuses = useAppStore((state) => state.statuses)
+  const providers = useAppStore((state) => state.providers)
   const platform = useAppStore((state) => state.state?.platform)
   const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const statusesV2 = useSetupStore((state) => state.statusesV2)
   const openPermissionSettings = useSetupStore((state) => state.openPermissionSettings)
-  const [step, setStep] = useState(0)
+  const step = useSetupStore((state) => state.onboardingStep)
+  const setOnboardingStep = useSetupStore((state) => state.setOnboardingStep)
   const [busy, setBusy] = useState(false)
   const [skipped, setSkipped] = useState(false)
 
@@ -69,20 +72,32 @@ export function OnboardingScreen(): React.JSX.Element {
   )
 
   const deniedCount = permissions.filter((permission) => permission.status !== 'granted').length
-  const providerId = settings?.providerId ?? 'demo'
-  const providerStatus = settings ? statuses[providerId] : undefined
+  const providerId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
+  const activeProvider = providers.find((provider) => provider.id === providerId)
+  const activeStatus = statusesV2[providerId]
+  const activeHealth = activeStatus?.health
+  const activeDetail = detailTextFor(activeStatus, t as never)
+  const providerLabel = providerId === 'demo' ? t('onboarding', 'providerDemo') : (activeProvider?.label ?? t('providers', 'title'))
+  const providerNote =
+    providerId === 'demo'
+      ? t('onboarding', 'providerDemoDetail')
+      : activeDetail || healthLabel(activeHealth, (ns, key, params) => t(ns, key as never, params))
+  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
   const remaining: string[] = []
   if (deniedCount > 0) {
     remaining.push(t('onboarding', 'remainingPermissions', { count: deniedCount }))
   }
   if (providerId === 'demo') {
     remaining.push(t('onboarding', 'remainingProvider'))
+  } else if (activeHealth !== 'ready') {
+    remaining.push(t('onboarding', 'remainingProviderUnverified', { provider: activeProvider?.label ?? t('providers', 'title') }))
   }
 
   const finish = async (): Promise<void> => {
     setBusy(true)
     try {
       await dismissOnboarding()
+      setOnboardingStep(0)
       setScreen('session')
     } finally {
       setBusy(false)
@@ -91,7 +106,7 @@ export function OnboardingScreen(): React.JSX.Element {
 
   const skipToDryRun = async (): Promise<void> => {
     setSkipped(true)
-    setStep(3)
+    setOnboardingStep(3)
   }
 
   const whyFor = (kind: string, detail?: string): string => {
@@ -169,14 +184,14 @@ export function OnboardingScreen(): React.JSX.Element {
                 <Card
                   title={t('onboarding', 'provider')}
                   subtitle={t('onboarding', 'providerSubtitle')}
-                  actions={<StatusDot tone={providerStatus?.status === 'ready' ? 'success' : 'warning'} />}
+                  actions={<StatusDot tone={providerId === 'demo' ? 'success' : healthTone(activeHealth)} />}
                 >
                   <div className="onboarding-provider">
                     <div>
-                      <strong>{providerId === 'demo' ? t('onboarding', 'providerDemo') : (providerStatus?.providerId ?? providerId)}</strong>
-                      <p>{providerStatus?.detail ?? t('onboarding', 'providerDemoDetail')}</p>
+                      <strong>{providerLabel}</strong>
+                      <p>{providerNote}</p>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={() => setScreen('providers')}>
+                    <Button variant="ghost" size="sm" onClick={() => setScreen('providers')} data-testid="onboarding-choose-provider">
                       {t('onboarding', 'chooseProvider')}
                       <IconArrowRight size={14} stroke={1.9} aria-hidden="true" />
                     </Button>
@@ -247,15 +262,15 @@ export function OnboardingScreen(): React.JSX.Element {
                 <Card title={t('onboarding', 'modeTitle')}>
                   <Segmented
                     ariaLabel={t('onboarding', 'modeTitle')}
-                    value={settings?.mode ?? 'dry-run'}
-                    onChange={(mode) => void updateSettingsV2({ mode })}
+                    value={mode}
+                    onChange={(nextMode) => void updateSettingsV2({ mode: nextMode })}
                     options={[
                       { value: 'dry-run', label: t('onboarding', 'modeDryRun') },
                       { value: 'drive', label: t('onboarding', 'modeDrive') }
                     ]}
                   />
                   <p className="onboarding-mode-hint">
-                    {settings?.mode === 'drive' ? t('onboarding', 'modeDriveBody') : t('onboarding', 'modeDryRunBody')}
+                    {mode === 'drive' ? t('onboarding', 'modeDriveBody') : t('onboarding', 'modeDryRunBody')}
                   </p>
                 </Card>
               </>
@@ -264,6 +279,18 @@ export function OnboardingScreen(): React.JSX.Element {
             {step === 3 && (
               <Card title={t('onboarding', 'readyTitle')} subtitle={t('onboarding', 'readySubtitle')}>
                 {skipped && <p className="onboarding-skipped-note">{t('onboarding', 'skippedNote')}</p>}
+                <div className="onboarding-provider" data-testid="onboarding-provider-summary">
+                  <div>
+                    <strong>
+                      <StatusDot tone={providerId === 'demo' ? 'success' : healthTone(activeHealth)} /> {providerLabel}
+                    </strong>
+                    <p>{providerNote}</p>
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => setScreen('providers')} data-testid="onboarding-choose-provider">
+                    {t('onboarding', 'chooseProvider')}
+                    <IconArrowRight size={14} stroke={1.9} aria-hidden="true" />
+                  </Button>
+                </div>
                 {remaining.length === 0 ? (
                   <p className="onboarding-ready-ok">
                     <IconCircleCheck size={16} stroke={1.9} aria-hidden="true" /> {t('onboarding', 'remainingNone')}
@@ -282,7 +309,7 @@ export function OnboardingScreen(): React.JSX.Element {
 
         <div className="onboarding-actions">
           {step > 0 && (
-            <Button variant="ghost" size="lg" onClick={() => setStep((value) => Math.max(0, value - 1))}>
+            <Button variant="ghost" size="lg" onClick={() => setOnboardingStep(step - 1)}>
               {t('onboarding', 'back')}
             </Button>
           )}
@@ -291,7 +318,7 @@ export function OnboardingScreen(): React.JSX.Element {
               <Button variant="ghost" size="lg" onClick={() => void skipToDryRun()}>
                 {t('onboarding', 'skipToDryRun')}
               </Button>
-              <Button variant="primary" size="lg" onClick={() => setStep((value) => Math.min(3, value + 1))}>
+              <Button variant="primary" size="lg" onClick={() => setOnboardingStep(step + 1)}>
                 {t('onboarding', 'continueStep')}
                 <IconArrowRight size={15} stroke={2} aria-hidden="true" />
               </Button>

@@ -201,4 +201,10 @@ export const session = {
     phaseApprovalNeeded: 'Approval needed',
     phaseSpeaking: 'Speaking',
     phaseError: 'Error',
+    cliDefaultModel: 'CLI default',
+    testedModel: 'tested',
+    noReadyModels: 'No ready providers yet. Connect one first.',
+    setupProviderLink: 'Set up or switch provider…',
+    useProviderFirstHint: 'Use this provider in Providers first.',
+    errorProviderSettings: 'Open provider settings',
 } as const

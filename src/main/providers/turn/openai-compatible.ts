@@ -1,26 +1,11 @@
-import type { FramePayload, Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
-import { postJson, type FetchLike } from '../http'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+
+import { OPENAI_COMPATIBLE_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { OPENAI_COMPATIBLE_DESCRIPTOR }
+import { checkBaseUrl, postJson, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
-export const OPENAI_COMPATIBLE_DESCRIPTOR: ProviderDescriptor = {
-  id: 'openai-compatible',
-  label: 'OpenAI-compatible (Base URL)',
-  kind: 'turn',
-  transport: 'http',
-  description: 'Any chat-completions compatible endpoint: OpenRouter, Ollama, vLLM, LM Studio and others.',
-  defaultModel: 'local-model',
-  models: ['local-model', 'openai/gpt-4o-mini', 'llama3.2-vision'],
-  capabilities: {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: false
-  }
-}
 
 export interface OpenAICompatibleConfig {
   apiKey?: string
@@ -84,8 +69,12 @@ export class OpenAICompatibleProvider implements Provider {
 
   constructor(private readonly config: OpenAICompatibleConfig) {
     if (!config.baseUrl) throw new Error('OpenAI-compatible provider requires a base URL')
+    const check = checkBaseUrl(config.baseUrl, { allowCleartextLoopback: true })
+    if (!check.ok) {
+      throw new Error(`OpenAI-compatible base URL is invalid (${check.reason ?? 'invalid'})`)
+    }
     this.model = config.model ?? OPENAI_COMPATIBLE_DESCRIPTOR.defaultModel ?? 'local-model'
-    this.baseUrl = config.baseUrl.replace(/\/$/, '')
+    this.baseUrl = config.baseUrl.trim().replace(/\/$/, '')
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {

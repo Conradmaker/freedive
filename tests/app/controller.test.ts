@@ -52,7 +52,7 @@ interface Harness {
 
 const harnesses: Harness[] = []
 
-function makeHarness(now?: () => number): Harness {
+function makeHarness(now?: () => number, overrides: Partial<AppControllerDeps> = {}): Harness {
   const dir = mkdtempSync(join(tmpdir(), 'freedive-controller-'))
   const store = new SettingsStore(dir)
   const executed: string[] = []
@@ -120,7 +120,8 @@ function makeHarness(now?: () => number): Harness {
     },
     showMainWindow: vi.fn(),
     now: now ?? (() => (stamp += 0)),
-    speakHook: async () => undefined
+    speakHook: async () => undefined,
+    ...overrides
   }
   const controller = new AppController(deps)
   const harness: Harness = { controller, dir, events, driver, executed, overlayCalls, captureConfigure, broadcast }
@@ -210,6 +211,153 @@ describe('AppController bridge', () => {
     ])
     expect(result).toMatchObject({ captureFps: 4 })
     expect(new SettingsStore(h.dir).settings.captureFps).toBe(4)
+  })
+
+
+  it('caches provider status for 30s and re-checks after the TTL', async () => {
+    let clock = 10_000
+    let calls = 0
+    const fetchImpl = vi.fn(async () => {
+      calls += 1
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'gpt-test' }, { id: 'gpt-test-mini' }] }),
+        text: async () => ''
+      } as unknown as Response
+    })
+    const previous = process.env['OPENAI_API_KEY']
+    process.env['OPENAI_API_KEY'] = 'sk-test'
+    try {
+      const h = makeHarness(() => clock, { fetchImpl: fetchImpl as unknown as AppControllerDeps['fetchImpl'] })
+      const first = await h.controller.checkProviderV2Cached('openai')
+      expect(first.health).toBe('ready')
+      expect(first.models?.map((model) => model.id)).toEqual(['gpt-test', 'gpt-test-mini'])
+      expect(calls).toBe(1)
+
+      const cached = await h.controller.checkProviderV2Cached('openai')
+      expect(cached).toBe(first)
+      expect(calls).toBe(1)
+      expect(h.events.filter((event) => 'type' in event && event.type === 'provider.status')).toHaveLength(1)
+
+      clock += 29_999
+      await h.controller.checkProviderV2Cached('openai')
+      expect(calls).toBe(1)
+
+      clock += 2
+      const refreshed = await h.controller.checkProviderV2Cached('openai')
+      expect(refreshed.health).toBe('ready')
+      expect(calls).toBe(2)
+    } finally {
+      if (previous === undefined) delete process.env['OPENAI_API_KEY']
+      else process.env['OPENAI_API_KEY'] = previous
+    }
+  })
+
+  it('single-flights concurrent cached checks and manual model refresh bypasses the TTL', async () => {
+    let clock = 50_000
+    let release: (() => void) | undefined
+    let calls = 0
+    const fetchImpl = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'gpt-test' }] }),
+        text: async () => ''
+      } as unknown as Response
+    })
+    const previous = process.env['OPENAI_API_KEY']
+    process.env['OPENAI_API_KEY'] = 'sk-test'
+    try {
+      const h = makeHarness(() => clock, { fetchImpl: fetchImpl as unknown as AppControllerDeps['fetchImpl'] })
+      const first = h.controller.checkProviderV2Cached('openai')
+      const second = h.controller.checkProviderV2Cached('openai')
+      const third = h.controller.checkProviderV2('openai')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(calls).toBe(1)
+      release?.()
+      const [a, b, c] = await Promise.all([first, second, third])
+      expect(a).toBe(b)
+      expect(b).toBe(c)
+      expect(calls).toBe(1)
+      const progressEvent = h.events.find((event) => 'type' in event && event.type === 'provider.status' && 'statusV2' in event)
+      expect(progressEvent).toMatchObject({ statusV2: { providerId: 'openai', health: 'ready' } })
+
+      const refreshed = await h.controller.refreshProviderModelsV2('openai')
+      expect(refreshed.health).toBe('ready')
+      expect(calls).toBe(2)
+    } finally {
+      if (previous === undefined) delete process.env['OPENAI_API_KEY']
+      else process.env['OPENAI_API_KEY'] = previous
+    }
+  })
+
+  it('runs provider checks with bounded concurrency and emits monotonic progress', async () => {
+    let active = 0
+    let maxActive = 0
+    const fetchImpl = vi.fn(async () => {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      active -= 1
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'model-a' }] }),
+        text: async () => ''
+      } as unknown as Response
+    })
+    const previous = {
+      openai: process.env['OPENAI_API_KEY'],
+      anthropic: process.env['ANTHROPIC_API_KEY'],
+      gemini: process.env['GEMINI_API_KEY']
+    }
+    process.env['OPENAI_API_KEY'] = 'sk-test'
+    process.env['ANTHROPIC_API_KEY'] = 'sk-ant-test'
+    process.env['GEMINI_API_KEY'] = 'AIza-test'
+    try {
+      const h = makeHarness(undefined, { fetchImpl: fetchImpl as unknown as AppControllerDeps['fetchImpl'] })
+      const compatible = (await h.controller.invoke('settings.updateV2', [
+        { provider: { providerId: 'openai-compatible', baseUrl: 'http://localhost:11434/v1' } }
+      ])) as { view: { providers?: Record<string, { baseUrl?: string }> } }
+      expect(compatible.view.providers?.['openai-compatible']?.baseUrl).toBe('http://localhost:11434/v1')
+
+      const run = h.controller as unknown as {
+        runProviderChecksWithConcurrency(ids: string[]): Promise<Array<{ providerId: string }>>
+      }
+      const ids = ['openai', 'anthropic', 'gemini', 'openai-compatible', 'openai-realtime']
+      const statuses = await run.runProviderChecksWithConcurrency(ids)
+      expect(statuses.map((status) => status.providerId)).toEqual(ids)
+      expect(fetchImpl).toHaveBeenCalledTimes(5)
+      expect(maxActive).toBeLessThanOrEqual(4)
+      expect(maxActive).toBe(4)
+
+      const progress = h.events
+        .filter(
+          (event): event is Extract<BridgeEvent, { type: 'provider.status' }> =>
+            'type' in event && event.type === 'provider.status' && 'progress' in event
+        )
+        .map((event) => event.progress)
+        .filter((item): item is { completed: number; total: number } => Boolean(item))
+      expect(progress).toHaveLength(5)
+      expect(progress.every((item) => item.total === 5)).toBe(true)
+      expect(progress.map((item) => item.completed).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5])
+    } finally {
+      for (const [name, value] of Object.entries({
+        OPENAI_API_KEY: previous.openai,
+        ANTHROPIC_API_KEY: previous.anthropic,
+        GEMINI_API_KEY: previous.gemini
+      })) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+    }
   })
 
   it('runs a demo session end to end and records activity', async () => {

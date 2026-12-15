@@ -13,6 +13,7 @@ import type { ApprovalDecision, SessionPhase } from '@shared/events'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
 import { create } from 'zustand'
 import { getBridge } from '../bridge'
+import { useSetupStore } from './setup-store'
 import { MicCapture } from '../lib/mic'
 import { playPcm16Base64, stopPcm16Playback } from '../lib/playback'
 import {
@@ -45,10 +46,13 @@ export interface AppStore extends SessionViewState {
   doctor?: DoctorReport
   doctorRunning: boolean
   screen: ScreenName
+  /** Provider selected via an error deep link; ProvidersScreen focuses it once. */
+  providerFocusId?: string
   micLevel: number
   micActive: boolean
   init(): Promise<void>
   setScreen(screen: ScreenName): void
+  openProvider(providerId?: string): void
   updateSettings(patch: SettingsUpdateInput): Promise<void>
   setTheme(theme: ThemeMode): Promise<void>
   sendText(text: string): Promise<void>
@@ -192,6 +196,15 @@ export const useAppStore = create<AppStore>()((set, get) => {
       return
     }
     if (event.type === 'provider.status') {
+      if (event.statusV2) {
+        useSetupStore
+          .getState()
+          .applyProviderStatusEvent(event.providerId, event.statusV2, event.progress)
+      } else if (event.progress) {
+        useSetupStore
+          .getState()
+          .applyProviderStatusEvent(event.providerId, undefined, event.progress)
+      }
       set((state) => {
         const current = state.statuses[event.providerId]
         return {
@@ -236,6 +249,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     doctor: undefined,
     doctorRunning: false,
     screen: 'session',
+    providerFocusId: undefined,
     micLevel: 0,
     micActive: false,
 
@@ -273,7 +287,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
     },
 
     setScreen(screen) {
-      set({ screen })
+      set({ screen, ...(screen === 'providers' ? {} : { providerFocusId: undefined }) })
+    },
+
+    openProvider(providerId) {
+      set({ screen: 'providers', providerFocusId: providerId })
     },
 
     async updateSettings(patch) {

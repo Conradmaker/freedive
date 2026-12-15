@@ -79,6 +79,16 @@ describe('codex bridge', () => {
     expect(args).not.toContain('danger-full-access')
   })
 
+  it('passes custom models to codex and ignores legacy placeholders', () => {
+    const custom = buildCodexArgs({ schemaPath: '/tmp/s.json', model: 'gpt-5.4-codex' })
+    expect(custom).toContain('--model')
+    expect(custom[custom.indexOf('--model') + 1]).toBe('gpt-5.4-codex')
+    const legacy = buildCodexArgs({ schemaPath: '/tmp/s.json', model: 'codex-cli' })
+    expect(legacy).not.toContain('--model')
+    const empty = buildCodexArgs({ schemaPath: '/tmp/s.json', model: '  ' })
+    expect(empty).not.toContain('--model')
+  })
+
   it('converts the shared schema to the strict response_format dialect', () => {
     const strict = toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA) as {
       required: string[]
@@ -209,6 +219,13 @@ describe('claude bridge', () => {
     expect(JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}')).toHaveProperty('properties.actions')
   })
 
+  it('passes custom models to claude and ignores legacy placeholders', () => {
+    const custom = buildClaudeArgs({ model: 'claude-opus-5-5' })
+    expect(custom[custom.indexOf('--model') + 1]).toBe('claude-opus-5-5')
+    expect(buildClaudeArgs({ model: 'claude-cli' })).not.toContain('--model')
+    expect(buildClaudeArgs({ model: '  ' })).not.toContain('--model')
+  })
+
   it('inlines the image as a base64 content block in the stream-json input', () => {
     const line = buildClaudeInput('look', { mimeType: 'image/png', dataBase64: 'BBBB', width: 1, height: 1 })
     const message = JSON.parse(line.trim()) as { type: string; message: { content: Array<Record<string, unknown>> } }
@@ -283,6 +300,21 @@ describe('antigravity bridge', () => {
     // No bare `-p`/`--print` flag that would swallow the following option.
     expect(args).not.toContain('-p')
     expect(args).not.toContain('--print')
+    expect(args).not.toContain('--model')
+  })
+
+  it('passes custom models to antigravity and ignores legacy placeholders', () => {
+    const custom = buildAntigravityArgs({ prompt: 'go', model: 'gemini-4-neon-high' })
+    expect(custom[custom.indexOf('--model') + 1]).toBe('gemini-4-neon-high')
+    const frame = buildAntigravityArgs({
+      hasFrame: true,
+      addDir: '/tmp/dir',
+      model: 'gemini-4-neon-high'
+    })
+    expect(frame[frame.indexOf('--model') + 1]).toBe('gemini-4-neon-high')
+    for (const placeholder of ['antigravity-cli', 'agy-cli', '', '   ']) {
+      expect(buildAntigravityArgs({ prompt: 'go', model: placeholder })).not.toContain('--model')
+    }
   })
 
   it('uses stream-json when a frame is present', () => {
@@ -393,8 +425,28 @@ describe('cli runner robustness', () => {
 
   it('checks a CLI binary version without credentials', async () => {
     const script = makeScript('versioned', `console.log('fake-cli 1.2.3')`)
-    const result = await checkCliBinary(script)
-    expect(result).toEqual({ available: true, version: 'fake-cli 1.2.3' })
+    const result = await checkCliBinary(script, ['--version'], 15_000)
+    expect(result).toEqual({
+      available: true,
+      version: '1.2.3',
+      versionRaw: 'fake-cli 1.2.3',
+      parsedVersion: [1, 2, 3]
+    })
+  })
+
+  it('rejects partial stdout on timeout or nonzero exit', async () => {
+    const slow = makeScript(
+      'slow-version',
+      `console.log('fake-cli 9.9.9'); setTimeout(() => {}, 5000)`
+    )
+    const timedOut = await checkCliBinary(slow, ['--version'], 100)
+    expect(timedOut.available).toBe(false)
+    expect(timedOut.errorCode).toBe('timeout')
+
+    const failing = makeScript('failing-version', `console.log('fake-cli 9.9.9'); process.exit(1)`)
+    const failed = await checkCliBinary(failing, ['--version'], 15_000)
+    expect(failed.available).toBe(false)
+    expect(failed.errorCode).toBe('probe-failed')
   })
 
   it('runs binaries directly on POSIX and resolves Windows shims to their target', () => {

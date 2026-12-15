@@ -1,7 +1,14 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SettingsUpdateInput, SettingsView } from '@shared/bridge'
-import type { SettingsUpdateInputV2, SettingsViewV2 } from '@shared/settings-v2'
+import type {
+  ApiKeySaveResult,
+  ProviderKeySource,
+  SettingsUpdateInputV2,
+  SettingsUpdateResultV2,
+  SettingsViewV2,
+  SettingsWarning
+} from '@shared/settings-v2'
 import {
   applyProviderPatch,
   applySettingsUpdate,
@@ -18,11 +25,52 @@ export interface SecretStore {
   decrypt(data: Buffer): string
 }
 
-export const ENV_KEY_NAMES: Record<string, string[]> = {
-  openai: ['OPENAI_API_KEY'],
-  anthropic: ['ANTHROPIC_API_KEY'],
-  gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
-  'openai-compatible': ['FREEDIVE_COMPAT_API_KEY', 'OPENAI_API_KEY']
+import { ENV_KEY_NAMES } from '@shared/env-keys'
+export { ENV_KEY_NAMES }
+
+const EXPECTED_KEY_PREFIXES: Record<string, string[]> = {
+  openai: ['sk-'],
+  'openai-realtime': ['sk-'],
+  anthropic: ['sk-ant-'],
+  gemini: ['AIza'],
+  openrouter: ['sk-or-'],
+  vercel: ['vck_']
+}
+
+/**
+ * Returns the expected prefix when a pasted key does not start with any of
+ * the provider's known prefixes. Advisory only: the key is still stored.
+ * openai-compatible (and unknown providers) accept arbitrary server keys.
+ */
+export function unexpectedKeyPrefixFor(providerId: string, key: string): string | undefined {
+  if (providerId === 'openai-compatible') return undefined
+  const prefixes = EXPECTED_KEY_PREFIXES[providerId]
+  if (!prefixes) return undefined
+  return prefixes.some((prefix) => key.startsWith(prefix)) ? undefined : prefixes[0]
+}
+
+const DEFAULT_BASE_URLS: Record<string, string> = {
+  openai: 'https://api.openai.com/v1',
+  'openai-realtime': 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta'
+}
+
+function effectiveHost(
+  providerId: string,
+  baseUrl: string | undefined,
+  env: Record<string, string | undefined>
+): string {
+  const raw =
+    baseUrl?.trim() ||
+    DEFAULT_BASE_URLS[providerId] ||
+    (providerId === 'openai-compatible' ? env['FREEDIVE_COMPAT_BASE_URL']?.trim() : undefined)
+  if (!raw) return ''
+  try {
+    return new URL(raw).hostname.toLowerCase()
+  } catch {
+    return raw
+  }
 }
 
 class MemorySecretStore implements SecretStore {
@@ -140,6 +188,11 @@ export class SettingsStore {
     return envNames.some((name) => Boolean(process.env[name]))
   }
 
+  /** True only when a decryptable key exists in secure storage (env excluded). */
+  hasStoredApiKey(providerId: string): boolean {
+    return this.getApiKey(providerId) !== undefined
+  }
+
   /** Resolve a key from secure storage first, then environment variables. */
   resolveApiKey(providerId: string, env: Record<string, string | undefined> = process.env): string | undefined {
     const stored = this.getApiKey(providerId)
@@ -157,15 +210,70 @@ export class SettingsStore {
   }
 
   viewV2(): SettingsViewV2 {
-    return toSettingsViewV2(this.loaded, (providerId) => this.hasApiKey(providerId))
+    return toSettingsViewV2(
+      this.loaded,
+      (providerId) => this.hasApiKey(providerId),
+      (providerId) => this.providerKeySource(providerId)
+    )
+  }
+
+  /** Structured effective key source; stored always wins over environment. */
+  providerKeySource(
+    providerId: string,
+    env: Record<string, string | undefined> = process.env
+  ): ProviderKeySource {
+    if (this.getApiKey(providerId)) return { stored: true, active: 'stored' }
+    for (const name of ENV_KEY_NAMES[providerId] ?? []) {
+      if (env[name]) return { stored: false, envVar: name, active: 'env' }
+    }
+    return { stored: false, active: 'none' }
   }
 
   /** Where the effective key for a provider comes from ('stored' | 'env' | 'none'). */
   apiKeySource(providerId: string): 'stored' | 'env' | 'none' {
-    if (this.getApiKey(providerId)) return 'stored'
-    const envNames = ENV_KEY_NAMES[providerId] ?? []
-    if (envNames.some((name) => Boolean(process.env[name]))) return 'env'
-    return 'none'
+    return this.providerKeySource(providerId).active
+  }
+
+  private saveApiKey(
+    providerId: string,
+    value: string | null,
+    warnings: Array<string | SettingsWarning>
+  ): ApiKeySaveResult {
+    const secrets = this.readSecrets()
+    if (value === null || value.trim() === '') {
+      delete secrets[providerId]
+      this.writeSecrets(secrets)
+      return { saved: true }
+    }
+    const key = value.trim()
+    const unexpected = unexpectedKeyPrefixFor(providerId, key)
+    if (unexpected) {
+      warnings.push({
+        code: 'key-prefix-unexpected',
+        messageKey: 'providers.keyPrefixUnexpected',
+        providerId
+      })
+    }
+    if (!this.secretStore.isAvailable()) {
+      warnings.push({
+        code: 'key-storage-unsafe',
+        messageKey: 'providers.keyStorageUnsafe',
+        providerId
+      })
+      return { saved: false, reason: 'secure-storage-unavailable' }
+    }
+    try {
+      secrets[providerId] = this.secretStore.encrypt(key).toString('base64')
+    } catch {
+      warnings.push({
+        code: 'key-storage-unsafe',
+        messageKey: 'providers.keyStorageUnsafe',
+        providerId
+      })
+      return { saved: false, reason: 'encryption-failed' }
+    }
+    this.writeSecrets(secrets)
+    return { saved: true }
   }
 
   /**
@@ -174,8 +282,8 @@ export class SettingsStore {
    * (ux-gap defect #7). The active provider's legacy mirrors stay in sync
    * so the v1 view and the orchestrator keep working.
    */
-  updateV2(input: SettingsUpdateInputV2): { view: SettingsViewV2; warnings: string[] } {
-    const warnings: string[] = []
+  updateV2(input: SettingsUpdateInputV2): SettingsUpdateResultV2 {
+    const warnings: Array<string | SettingsWarning> = []
     const patch: Record<string, unknown> = {}
     const assign = (key: string, value: unknown): void => {
       if (value !== undefined) patch[key] = value
@@ -220,7 +328,28 @@ export class SettingsStore {
     warnings.push(...applyWarnings)
 
     if (input.provider !== undefined && input.provider.providerId) {
-      settings.providers = applyProviderPatch(settings.providers ?? {}, input.provider.providerId, {
+      const providerId = input.provider.providerId
+      if (input.provider.baseUrl !== undefined && input.apiKey === undefined) {
+        const previousBaseUrl = this.loaded.providers?.[providerId]?.baseUrl
+        const nextBaseUrl =
+          input.provider.baseUrl === null ? undefined : input.provider.baseUrl.trim() || undefined
+        const hostChanged =
+          effectiveHost(providerId, previousBaseUrl, process.env) !==
+          effectiveHost(providerId, nextBaseUrl, process.env)
+        if (hostChanged && this.getApiKey(providerId)) {
+          const secrets = this.readSecrets()
+          if (providerId in secrets) {
+            delete secrets[providerId]
+            this.writeSecrets(secrets)
+            warnings.push({
+              code: 'base-url-changed-key-cleared',
+              messageKey: 'providers.baseUrlChangedKeyCleared',
+              providerId
+            })
+          }
+        }
+      }
+      settings.providers = applyProviderPatch(settings.providers ?? {}, providerId, {
         model: input.provider.model,
         baseUrl: input.provider.baseUrl,
         cliPath: input.provider.cliPath
@@ -236,26 +365,15 @@ export class SettingsStore {
     if (active.cliPath !== undefined) settings.cliPath = active.cliPath
     else delete settings.cliPath
 
+    let apiKey: ApiKeySaveResult | undefined
     if (input.apiKey !== undefined) {
       const targetId = input.provider?.providerId ?? settings.providerId
-      const secrets = this.readSecrets()
-      if (input.apiKey === null || input.apiKey.trim() === '') {
-        delete secrets[targetId]
-      } else if (this.secretStore.isAvailable()) {
-        try {
-          secrets[targetId] = this.secretStore.encrypt(input.apiKey.trim()).toString('base64')
-        } catch {
-          warnings.push('Secure storage is unavailable; the API key was not saved')
-        }
-      } else {
-        warnings.push('Secure storage is unavailable; the API key was not saved')
-      }
-      this.writeSecrets(secrets)
+      apiKey = this.saveApiKey(targetId, input.apiKey, warnings)
     }
 
     this.save(settings)
     this.warnings = []
-    return { view: this.viewV2(), warnings }
+    return { view: this.viewV2(), warnings, ...(apiKey ? { apiKey } : {}) }
   }
 
   update(input: SettingsUpdateInput): { view: SettingsView; warnings: string[] } {
@@ -282,15 +400,11 @@ export class SettingsStore {
     }
 
     if (input.apiKey !== undefined) {
-      const secrets = this.readSecrets()
-      if (input.apiKey === null || input.apiKey === '') {
-        delete secrets[settings.providerId]
-      } else if (this.secretStore.isAvailable()) {
-        secrets[settings.providerId] = this.secretStore.encrypt(input.apiKey).toString('base64')
-      } else {
+      // v1 callers only understand plain string warnings; keep its wording.
+      const result = this.saveApiKey(settings.providerId, input.apiKey, [])
+      if (!result.saved) {
         warnings.push('Secure storage is unavailable; the API key was not saved')
       }
-      this.writeSecrets(secrets)
     }
 
     this.save(settings)

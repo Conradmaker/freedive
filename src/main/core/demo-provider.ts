@@ -1,30 +1,14 @@
 import type { Action } from '@shared/actions'
 import type {
   Provider,
-  ProviderDescriptor,
   ProviderRequest,
   ProviderResponse
 } from '@shared/provider'
 
-export const DEMO_DESCRIPTOR: ProviderDescriptor = {
-  id: 'demo',
-  label: 'Demo (offline)',
-  kind: 'demo',
-  transport: 'offline',
-  description: 'Deterministic scripted provider for offline demos and tests. No network or keys.',
-  defaultModel: 'scripted-v1',
-  models: ['scripted-v1'],
-  capabilities: {
-    vision: false,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: false
-  }
-}
+import { DEMO_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { DEMO_DESCRIPTOR }
+
 
 /** Deterministic scripted plan keyed by simple intents in the user request. */
 export function demoPlanFor(userText: string): { say?: string; actions: Action[] } {

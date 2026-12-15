@@ -12,6 +12,12 @@ import type { LocalePreference } from './locale'
  */
 
 /** Per-provider configuration. A provider's fields never overwrite another's. */
+export interface ProviderSettingsPatch {
+  model?: string | null
+  baseUrl?: string | null
+  cliPath?: string | null
+}
+
 export interface ProviderSettingsEntry {
   /** Free-form model name/id. CLI providers leave this undefined ("CLI default model"). */
   model?: string
@@ -22,6 +28,36 @@ export interface ProviderSettingsEntry {
 }
 
 export type ProviderSettingsMap = Record<string, ProviderSettingsEntry>
+
+/**
+ * Effective key source per provider (OpenCode connections-inspired).
+ * A stored key always wins over environment variables; `envVar` names the
+ * variable that supplied the active key when `active === 'env'`.
+ */
+export interface ProviderKeySource {
+  stored: boolean
+  envVar?: string
+  active: 'stored' | 'env' | 'none'
+}
+
+export interface SettingsWarning {
+  code: 'key-storage-unsafe' | 'key-prefix-unexpected' | 'base-url-changed-key-cleared'
+  /** i18n key resolved by the renderer. */
+  messageKey: string
+  providerId?: string
+}
+
+export interface ApiKeySaveResult {
+  saved: boolean
+  reason?: 'secure-storage-unavailable' | 'encryption-failed'
+}
+
+export interface SettingsUpdateResultV2 {
+  view: SettingsViewV2
+  /** Structured warnings; legacy string entries may still be passed through. */
+  warnings: Array<string | SettingsWarning>
+  apiKey?: ApiKeySaveResult
+}
 
 /** STT (local Whisper) preferences. `language: 'auto'` defers to the UI locale. */
 export interface SttSettings {
@@ -78,6 +114,8 @@ export interface SettingsViewV2 {
   hasApiKey: boolean
   /** Per-provider "key stored" flags for card-level indicators. */
   apiKeyStored: Record<string, boolean>
+  /** Structured per-provider key source (stored wins over env; shows the env var name). */
+  providerKeySource: Record<string, ProviderKeySource>
   mode: ExecutionMode
   approvalMode: ApprovalMode
   actionSpeed: ActionSpeed
@@ -111,7 +149,7 @@ export interface SettingsUpdateInputV2 {
   theme?: SettingsViewV2['theme']
   locale?: LocalePreference
   providerId?: string
-  provider?: { providerId: string } & Partial<ProviderSettingsEntry>
+  provider?: { providerId: string } & ProviderSettingsPatch
   apiKey?: string | null
   mode?: ExecutionMode
   approvalMode?: ApprovalMode
@@ -142,6 +180,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   model: 'scripted-v1',
   hasApiKey: false,
   apiKeyStored: {},
+  providerKeySource: {},
   mode: 'dry-run',
   approvalMode: 'risky-only',
   actionSpeed: 'balanced',

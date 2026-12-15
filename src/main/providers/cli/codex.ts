@@ -1,28 +1,14 @@
 import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
-import type { FramePayload, Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { normalizeCliModel } from '@shared/cli-providers'
+
+import { CODEX_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { CODEX_CLI_DESCRIPTOR }
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli, type CliRunResult } from './cli-runner'
 import { collectResponseTexts, findPlanObject, sanitizeCliError, withTempDir, writePrivateFile } from './common'
 
-export const CODEX_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-codex',
-  label: 'Codex CLI (ChatGPT subscription)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the installed codex CLI unchanged with read-only sandbox, ephemeral session and JSON schema output.',
-  defaultModel: 'codex-cli',
-  models: ['codex-cli'],
-  capabilities: {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
 
 export interface CodexConfig {
   cliPath?: string
@@ -46,7 +32,8 @@ export function buildCodexArgs(input: {
     '--ephemeral',
     '--ignore-user-config'
   ]
-  if (input.model) args.push('--model', input.model)
+  const model = normalizeCliModel(input.model)
+  if (model) args.push('--model', model)
   // `-i/--image <FILE>...` is variadic and would swallow a trailing positional
   // prompt, so the prompt is sent on stdin and the image stays last.
   if (input.imagePath) args.push('-i', input.imagePath)
@@ -188,7 +175,7 @@ export class CodexCliProvider implements Provider {
       const args = buildCodexArgs({
         schemaPath,
         imagePath,
-        model: this.config.model && this.config.model !== 'codex-cli' ? this.config.model : undefined
+        model: normalizeCliModel(this.config.model)
       })
       return runCli({
         binary: this.cliPath,
@@ -214,7 +201,7 @@ export class CodexCliProvider implements Provider {
     if (parsed.planObject !== undefined) {
       return toProviderResponse({
         providerId: this.descriptor.id,
-        model: this.descriptor.defaultModel,
+        model: normalizeCliModel(this.config.model),
         rawText: normalizePlanText(JSON.stringify(parsed.planObject)),
         latency
       })
@@ -228,7 +215,7 @@ export class CodexCliProvider implements Provider {
     }
     return toProviderResponse({
       providerId: this.descriptor.id,
-      model: this.descriptor.defaultModel,
+      model: normalizeCliModel(this.config.model),
       rawText: normalizePlanText(rawText),
       latency
     })

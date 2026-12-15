@@ -14,7 +14,7 @@ import type {
   SettingsUpdateInput,
   ThemeMode
 } from '@shared/bridge'
-import type { ProviderStatusV2 } from '@shared/provider-status'
+import { UNKNOWN_LAYERS, type ProviderStatusV2 } from '@shared/provider-status'
 import type { SettingsUpdateInputV2 } from '@shared/settings-v2'
 import type {
   ApprovalDecision,
@@ -37,7 +37,7 @@ import { AudioController } from '../audio/audio-controller'
 import { LocalStt } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type TtsVoiceOptions } from '../audio/tts'
 import { LocalDecider } from '../core/decision'
-import { EventLog } from '../core/event-log'
+import { EventLog, maskSecrets } from '../core/event-log'
 import {
   Orchestrator,
   type FrameSource
@@ -55,7 +55,12 @@ import {
   PROVIDER_DESCRIPTORS
 } from '../providers/registry'
 import type { FetchLike } from '../providers/http'
+import { clearModelCatalogCache } from '../providers/cli/model-catalog'
+import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
+
+const PROVIDER_STATUS_TTL_MS = 30_000
+const PROVIDER_CHECK_ALL_CONCURRENCY = 4
 
 export interface CaptureControl {
   configure(options: { fps?: number; maxEdge?: number }): void
@@ -90,8 +95,8 @@ export interface AppControllerDeps {
   setTheme?: (theme: ThemeMode) => void
   /** Immediate hotkey re-registration; throws when the accelerator is unusable. */
   registerHotkey?: (hotkey: string) => void
-  /** TASK-8 owns CLI env sanitize + login probes; registry defaults stay safe. */
-  cliLoginProbe?: (providerId: string, cliPath: string) => Promise<{ loggedIn: boolean; detail?: string }>
+  /** Structured official login-status probe (TASK-25); absent => `unverified`. */
+  cliLoginProbe?: (providerId: string, cliPath: string) => Promise<CliAuthStatus>
   /** Fired after any successful settings update (e.g. tray locale rebuild). */
   onSettingsChanged?: () => void
   fetchImpl?: FetchLike
@@ -436,6 +441,9 @@ export class AppController {
   private budget: BudgetView = { level: 'ok' }
   private providerStatuses = new Map<string, ProviderStatusInfo>()
   private providerStatusesV2 = new Map<string, ProviderStatusV2>()
+  private providerStatusV2At = new Map<string, number>()
+  private providerStatusV2InFlight = new Map<string, Promise<ProviderStatusV2>>()
+  private backgroundStatusRefresh?: Promise<void>
   private readonly stt: LocalStt
   private readonly platformTts: PlatformTts | undefined
   /** Long-lived realtime session (promise R6); lazily connected per session. */
@@ -825,13 +833,16 @@ export class AppController {
           summary: event.summary ?? 'Session ended'
         })
         break
-      case 'error':
+      case 'error': {
+        const message = maskSecrets(event.message)
         this.pushActivity({
           sessionId: event.sessionId ?? sessionId,
           type: 'error',
-          summary: event.message
+          summary: message
         })
-        break
+        this.deps.broadcast({ ...event, message })
+        return
+      }
       default:
         break
     }
@@ -872,6 +883,7 @@ export class AppController {
   private providerStatusContext(providerId: string) {
     const settings = this.store.settings
     const entry = settings.providers?.[providerId] ?? {}
+    const source = this.store.apiKeySource(providerId)
     return {
       config: {
         providerId,
@@ -880,10 +892,21 @@ export class AppController {
         baseUrl: entry.baseUrl
       } as ProviderConfig,
       apiKey: this.store.resolveApiKey(providerId),
-      authSource: this.store.apiKeySource(providerId) === 'none' ? undefined : this.store.apiKeySource(providerId),
+      authSource: source === 'none' ? undefined : source,
       fetchImpl: this.deps.fetchImpl,
-      cliLoginProbe: this.deps.cliLoginProbe
+      cliLoginProbe: this.deps.cliLoginProbe,
+      catalogDir: this.store.dir
     }
+  }
+
+  private invalidateProviderStatusV2(providerId?: string): void {
+    if (providerId) {
+      this.providerStatusesV2.delete(providerId)
+      this.providerStatusV2At.delete(providerId)
+      return
+    }
+    this.providerStatusesV2.clear()
+    this.providerStatusV2At.clear()
   }
 
   async checkProvider(providerId: string): Promise<ProviderStatusInfo> {
@@ -903,45 +926,178 @@ export class AppController {
     return status
   }
 
-  async checkProviderV2(providerId: string): Promise<ProviderStatusV2> {
-    const ctx = this.providerStatusContext(providerId)
-    const status = await checkProviderStatusV2(providerId, ctx)
-    this.providerStatusesV2.set(providerId, status)
-    // Keep the v1 map coherent for TASK-12 screens that still read it.
-    const legacy: ProviderStatusInfo = {
-      providerId,
-      status:
-        status.health === 'ready'
-          ? 'ready'
-          : status.health === 'not-configured'
-            ? 'not-configured'
-            : status.health === 'unauthenticated'
-              ? 'unauthenticated'
-              : status.health === 'unreachable'
-                ? 'missing-cli'
-                : 'error',
-      detail: status.detail,
-      version: status.version
-    }
-    this.providerStatuses.set(providerId, legacy)
-    this.deps.broadcast({
-      type: 'provider.status',
-      providerId,
-      status: legacy.status,
-      detail: legacy.detail,
-      at: this.now()
+  /** Cached status if within TTL, otherwise run a single-flight check. */
+  async checkProviderV2Cached(providerId: string): Promise<ProviderStatusV2> {
+    const cached = this.freshCachedStatusV2(providerId)
+    if (cached) return cached
+    return this.runProviderCheckV2(providerId)
+  }
+
+  private freshCachedStatusV2(providerId: string): ProviderStatusV2 | undefined {
+    const cached = this.providerStatusesV2.get(providerId)
+    const checkedAt = this.providerStatusV2At.get(providerId)
+    if (!cached || checkedAt === undefined) return undefined
+    return this.now() - checkedAt < PROVIDER_STATUS_TTL_MS ? cached : undefined
+  }
+
+  private runProviderCheckV2(
+    providerId: string,
+    progressCounter?: { completed: number; total: number },
+    options?: { modelCatalogRefresh?: boolean }
+  ): Promise<ProviderStatusV2> {
+    const existing = this.providerStatusV2InFlight.get(providerId)
+    if (existing) return existing
+    const promise = (async (): Promise<ProviderStatusV2> => {
+      const ctx = {
+        ...this.providerStatusContext(providerId),
+        ...(options?.modelCatalogRefresh ? { modelCatalogRefresh: true } : {})
+      }
+      const status = await checkProviderStatusV2(providerId, ctx)
+      this.providerStatusesV2.set(providerId, status)
+      this.providerStatusV2At.set(providerId, this.now())
+      // Keep the v1 map coherent for TASK-12 screens that still read it.
+      const legacy: ProviderStatusInfo = {
+        providerId,
+        status:
+          status.health === 'ready'
+            ? 'ready'
+            : status.health === 'not-configured'
+              ? 'not-configured'
+              : status.health === 'unauthenticated'
+                ? 'unauthenticated'
+                : status.health === 'unreachable'
+                  ? 'missing-cli'
+                  : 'error',
+        detail: status.detail,
+        version: status.version
+      }
+      this.providerStatuses.set(providerId, legacy)
+      if (progressCounter) progressCounter.completed += 1
+      this.deps.broadcast({
+        type: 'provider.status',
+        providerId,
+        status: legacy.status,
+        detail: legacy.detail,
+        at: this.now(),
+        statusV2: status,
+        ...(progressCounter
+          ? { progress: { completed: progressCounter.completed, total: progressCounter.total } }
+          : {})
+      })
+      return status
+    })().finally(() => {
+      this.providerStatusV2InFlight.delete(providerId)
     })
-    return status
+    this.providerStatusV2InFlight.set(providerId, promise)
+    return promise
+  }
+
+  /** Force a single provider check (shares any in-flight request). */
+  async checkProviderV2(providerId: string): Promise<ProviderStatusV2> {
+    return this.runProviderCheckV2(providerId)
+  }
+
+  /** Manual catalog refresh: bypass the 24h CLI model cache, then re-check. */
+  async refreshProviderModelsV2(providerId: string): Promise<ProviderStatusV2> {
+    clearModelCatalogCache()
+    return this.runProviderCheckV2(providerId, undefined, { modelCatalogRefresh: true })
+  }
+
+  /** Cached-first snapshot for immediate render; triggers background refresh when stale. */
+  providerStatusesSnapshotV2(): ProviderStatusV2[] {
+    const statuses = PROVIDER_DESCRIPTORS.map((descriptor) => {
+      const cached = this.providerStatusesV2.get(descriptor.id)
+      if (cached) return cached
+      return {
+        providerId: descriptor.id,
+        health: 'unknown' as const,
+        layers: UNKNOWN_LAYERS,
+        checkedAt: 0
+      }
+    })
+    const needsRefresh = PROVIDER_DESCRIPTORS.some(
+      (descriptor) => !this.freshCachedStatusV2(descriptor.id)
+    )
+    if (needsRefresh) void this.refreshProviderStatusesInBackground()
+    return statuses
+  }
+
+  private refreshProviderStatusesInBackground(): Promise<void> {
+    if (this.backgroundStatusRefresh) return this.backgroundStatusRefresh
+    this.backgroundStatusRefresh = (async () => {
+      const stale = PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id).filter(
+        (providerId) => !this.freshCachedStatusV2(providerId)
+      )
+      await this.runProviderChecksWithConcurrency(stale)
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        this.backgroundStatusRefresh = undefined
+      })
+    return this.backgroundStatusRefresh
+  }
+
+  private async runProviderChecksWithConcurrency(providerIds: string[]): Promise<ProviderStatusV2[]> {
+    const results = new Map<string, ProviderStatusV2>()
+    const counter = { completed: 0, total: providerIds.length }
+    let nextIndex = 0
+    const worker = async (): Promise<void> => {
+      while (nextIndex < providerIds.length) {
+        const index = nextIndex
+        nextIndex += 1
+        const providerId = providerIds[index]!
+        const before = counter.completed
+        const status = await this.runProviderCheckV2(providerId, counter)
+        results.set(providerId, status)
+        if (counter.completed === before) {
+          // Joined an in-flight check started elsewhere: count it here so the
+          // progress event still advances.
+          counter.completed += 1
+          this.deps.broadcast({
+            type: 'provider.status',
+            providerId,
+            status:
+              status.health === 'ready'
+                ? 'ready'
+                : status.health === 'not-configured'
+                  ? 'not-configured'
+                  : status.health === 'unauthenticated'
+                    ? 'unauthenticated'
+                    : status.health === 'unreachable'
+                      ? 'missing-cli'
+                      : 'error',
+            detail: status.detail,
+            at: this.now(),
+            statusV2: status,
+            progress: { completed: counter.completed, total: counter.total }
+          })
+        }
+      }
+    }
+    const workers = Array.from(
+      { length: Math.min(PROVIDER_CHECK_ALL_CONCURRENCY, Math.max(1, providerIds.length)) },
+      () => worker()
+    )
+    await Promise.all(workers)
+    return providerIds.map((providerId) => results.get(providerId)!).filter(Boolean)
   }
 
   async providerStatusesAllV2(): Promise<ProviderStatusV2[]> {
-    return Promise.all(PROVIDER_DESCRIPTORS.map((descriptor) => this.checkProviderV2(descriptor.id)))
+    return this.runProviderChecksWithConcurrency(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id))
   }
 
   private updateSettings(input: SettingsUpdateInput) {
     const previousHotkey = this.store.settings.hotkey
+    const previousActive = this.store.settings.providerId
     const { view, warnings } = this.store.update(input)
     const settings = this.store.settings
+    this.invalidateStatusesForSettingsChange(
+      previousActive,
+      input.providerId,
+      undefined,
+      input.apiKey !== undefined,
+      input.model !== undefined || input.baseUrl !== undefined || input.cliPath !== undefined
+    )
     this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
     this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
@@ -963,10 +1119,38 @@ export class AppController {
     return { view, warnings }
   }
 
+  private invalidateStatusesForSettingsChange(
+    previousActive: string,
+    nextActive: string | undefined,
+    patchedProviderId: string | undefined,
+    touchedKey: boolean,
+    touchedActiveFields: boolean
+  ): void {
+    if (nextActive && nextActive !== previousActive) {
+      this.invalidateProviderStatusV2(previousActive)
+      this.invalidateProviderStatusV2(nextActive)
+    } else if (nextActive) {
+      this.invalidateProviderStatusV2(nextActive)
+    }
+    if (patchedProviderId) this.invalidateProviderStatusV2(patchedProviderId)
+    if (touchedKey) this.invalidateProviderStatusV2(patchedProviderId ?? this.store.settings.providerId)
+    if (touchedActiveFields) this.invalidateProviderStatusV2(previousActive)
+  }
+
   private updateSettingsV2(input: SettingsUpdateInputV2) {
     const previousHotkey = this.store.settings.hotkey
-    const { view, warnings } = this.store.updateV2(input)
+    const previousActive = this.store.settings.providerId
+    const { view, warnings, apiKey } = this.store.updateV2(input)
     const settings = this.store.settings
+    this.invalidateStatusesForSettingsChange(
+      previousActive,
+      input.providerId,
+      input.provider?.providerId,
+      input.apiKey !== undefined,
+      input.provider?.model !== undefined ||
+        input.provider?.baseUrl !== undefined ||
+        input.provider?.cliPath !== undefined
+    )
     this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
     this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
@@ -981,11 +1165,15 @@ export class AppController {
         }
         const rolled = this.store.updateV2({ hotkey: previousHotkey })
         warnings.push('hotkey could not be registered; keeping the previous shortcut')
-        return { view: rolled.view, warnings: [...warnings, ...rolled.warnings] }
+        return {
+          view: rolled.view,
+          warnings: [...warnings, ...rolled.warnings],
+          ...(rolled.apiKey ? { apiKey: rolled.apiKey } : {})
+        }
       }
     }
     if (input.theme !== undefined) this.deps.setTheme?.(input.theme)
-    return { view, warnings }
+    return { view, warnings, ...(apiKey ? { apiKey } : {}) }
   }
 
   async invoke(channel: string, args: unknown[]): Promise<unknown> {
@@ -1120,11 +1308,13 @@ export class AppController {
       case 'settings.updateV2':
         return this.updateSettingsV2((args[0] ?? {}) as SettingsUpdateInputV2)
       case 'providers.statusV2':
-        return this.providerStatusesAllV2()
+        return this.providerStatusesSnapshotV2()
       case 'providers.checkV2':
         return this.checkProviderV2(String(args[0] ?? ''))
       case 'providers.checkAllV2':
         return this.providerStatusesAllV2()
+      case 'providers.refreshModelsV2':
+        return this.refreshProviderModelsV2(String(args[0] ?? ''))
       case 'doctor.runV2':
         return this.deps.doctorV2 ? this.deps.doctorV2() : this.deps.doctor()
       case 'permissions.openSettings':

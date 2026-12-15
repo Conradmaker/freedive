@@ -70,5 +70,6 @@ export const onboarding = {
     allGranted: 'All permissions granted',
     someDenied: 'Some permissions still need attention',
     showPath: 'Show path',
-    deniedCount: '{count} permission(s) need attention'
+    deniedCount: '{count} permission(s) need attention',
+    remainingProviderUnverified: '{provider} is not ready yet — finish connecting it in Providers',
 } as const

@@ -13,7 +13,7 @@ import { useAppStore } from '../../src/renderer/src/store/app-store'
 
 afterEach(() => {
   cleanup()
-  useAppStore.setState({ timeline: [], pendingApproval: undefined, phase: 'idle', screen: 'session' })
+  useAppStore.setState({ timeline: [], pendingApproval: undefined, phase: 'idle', screen: 'session', settings: undefined, providerFocusId: undefined })
 })
 
 function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
@@ -95,6 +95,14 @@ describe('ErrorCard', () => {
     expect(screen.getByRole('button', { name: /Run Doctor/ })).toBeInTheDocument()
   })
 
+  it('provider errors deep-link to provider settings with the active provider focused', () => {
+    useAppStore.setState({ settings: { providerId: 'openai' } as never })
+    render(wrap(<ErrorCard message="Key rejected" code="provider-401" recoverable />))
+    fireEvent.click(screen.getByTestId('error-open-provider'))
+    expect(useAppStore.getState().screen).toBe('providers')
+    expect(useAppStore.getState().providerFocusId).toBe('openai')
+  })
+
   it('hides retry when not recoverable', () => {
     render(wrap(<ErrorCard message="Fatal" recoverable={false} />))
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
@@ -122,31 +130,101 @@ describe('Timeline error entries render ErrorCard actions', () => {
 })
 
 describe('ModelPicker real data', () => {
-  it('builds groups from descriptors, CLI single model, no fake models', () => {
-    const groups = buildModelGroups([
-      {
-        id: 'openai',
-        label: 'OpenAI',
-        kind: 'turn',
-        transport: 'http',
-        description: '',
-        defaultModel: 'gpt-5.4',
-        models: ['gpt-5.4', 'gpt-5.4-mini'],
-        capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: true, requiresCli: false }
+  const descriptors = [
+    {
+      id: 'openai',
+      label: 'OpenAI',
+      kind: 'turn' as const,
+      transport: 'http' as const,
+      description: '',
+      defaultModel: 'gpt-5.4',
+      models: ['gpt-5.4', 'gpt-5.4-mini'],
+      capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: true, requiresCli: false }
+    },
+    {
+      id: 'cli-codex',
+      label: 'Codex CLI',
+      kind: 'cli' as const,
+      transport: 'cli' as const,
+      description: '',
+      defaultModel: '',
+      models: [],
+      capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false, requiresCli: true }
+    }
+  ]
+
+  it('builds ready-only groups with CLI default + real catalog and probe models', () => {
+    const groups = buildModelGroups(descriptors, {
+      openai: {
+        health: 'ready',
+        models: [
+          { id: 'gpt-5.4', label: 'GPT-5.4' },
+          { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini' }
+        ]
       },
-      {
-        id: 'cli-codex',
-        label: 'Codex CLI',
-        kind: 'cli',
-        transport: 'cli',
-        description: '',
-        defaultModel: 'codex-cli',
-        models: ['codex-cli'],
-        capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false, requiresCli: true }
+      'cli-codex': {
+        health: 'ready',
+        models: [{ id: 'gpt-5.4-codex', label: 'GPT-5.4 Codex', tested: true }]
       }
-    ])
+    } as never)
     expect(groups).toHaveLength(2)
-    expect(groups[1]!.models).toEqual([{ id: 'codex-cli', label: 'codex-cli' }])
+    expect(groups[0]).toMatchObject({
+      providerId: 'openai',
+      kind: 'turn',
+      models: [
+        { id: 'gpt-5.4', label: 'GPT-5.4' },
+        { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini' }
+      ]
+    })
+    expect(groups[1]).toMatchObject({
+      providerId: 'cli-codex',
+      kind: 'cli',
+      models: [
+        { id: '', label: '' },
+        { id: 'gpt-5.4-codex', label: 'GPT-5.4 Codex', tested: true }
+      ]
+    })
+  })
+
+  it('excludes providers that are not ready when statuses are supplied', () => {
+    const groups = buildModelGroups(descriptors, {
+      openai: { health: 'needs-login' },
+      'cli-codex': { health: 'unverified', models: [{ id: 'gpt-5.4-codex', label: 'Codex' }] }
+    } as never)
+    expect(groups).toEqual([])
+  })
+
+  it('disables other-provider rows and exposes a setup link when activeProviderId is set', () => {
+    const onOpenProviders = vi.fn()
+    render(
+      wrap(
+        <ModelPicker
+          value=""
+          activeProviderId="cli-codex"
+          onOpenProviders={onOpenProviders}
+          groups={[
+            {
+              providerId: 'cli-codex',
+              label: 'Codex CLI',
+              kind: 'cli',
+              models: [{ id: '', label: '' }]
+            },
+            {
+              providerId: 'openai',
+              label: 'OpenAI',
+              kind: 'turn',
+              models: [{ id: 'gpt-5.4', label: 'gpt-5.4' }]
+            }
+          ]}
+          onChange={vi.fn()}
+        />
+      )
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
+    expect(screen.getByRole('menuitemradio', { name: /gpt-5\.4/ })).toBeDisabled()
+    expect(screen.getByText(/Use this provider in Providers first/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Set up or switch provider/ }))
+    expect(onOpenProviders).toHaveBeenCalledOnce()
   })
 
   it('custom model can be submitted', () => {
@@ -154,7 +232,7 @@ describe('ModelPicker real data', () => {
     render(
       <ModelPicker
         value="gpt-5.4"
-        groups={[{ providerId: 'openai', label: 'OpenAI', models: [{ id: 'gpt-5.4', label: 'gpt-5.4' }] }]}
+        groups={[{ providerId: 'openai', label: 'OpenAI', kind: 'turn', models: [{ id: 'gpt-5.4', label: 'gpt-5.4' }] }]}
         onChange={onChange}
       />
     )

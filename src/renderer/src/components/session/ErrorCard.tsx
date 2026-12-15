@@ -16,6 +16,8 @@ export function ErrorCard({
   recoverable?: boolean
 }): React.JSX.Element {
   const setScreen = useAppStore((state) => state.setScreen)
+  const openProvider = useAppStore((state) => state.openProvider)
+  const activeProviderId = useAppStore((state) => state.settings?.providerId)
   const runDoctor = useAppStore((state) => state.runDoctor)
   const sendText = useAppStore((state) => state.sendText)
   const timeline = useAppStore((state) => state.timeline)
@@ -39,6 +41,17 @@ export function ErrorCard({
             >
               <IconRotateClockwise size={13} stroke={2} aria-hidden="true" />
               {t('session', 'errorRetry')}
+            </button>
+          )}
+          {code && code.startsWith('provider') && (
+            <button
+              type="button"
+              className="error-card-btn is-primary"
+              onClick={() => openProvider(activeProviderId)}
+              data-testid="error-open-provider"
+            >
+              <IconTool size={13} stroke={1.9} aria-hidden="true" />
+              {t('session', 'errorProviderSettings')}
             </button>
           )}
           <button type="button" className="error-card-btn" onClick={() => setScreen('settings')}>

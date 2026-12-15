@@ -1,5 +1,6 @@
-import { IconCheck, IconChevronDown, IconSparkles } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconPlus, IconSparkles } from '@tabler/icons-react'
 import type { ProviderDescriptor } from '@shared/provider'
+import type { ProviderStatusV2 } from '@shared/provider-status'
 import { useEffect, useRef, useState } from 'react'
 import { translate, useI18n } from '../../i18n'
 import { cx } from '../ui'
@@ -8,19 +9,73 @@ export interface ModelOption {
   id: string
   label: string
   hint?: string
+  tested?: boolean
 }
 
 export interface ModelProviderGroup {
   providerId: string
   label: string
+  kind: ProviderDescriptor['kind']
   models: ModelOption[]
 }
 
+/** Empty id is the CLI default option: selecting it clears the stored model so no --model flag is passed. */
+export const CLI_DEFAULT_MODEL_ID = ''
+
 /**
- * Real provider data only: models come from the provider descriptors.
- * CLI subscription providers expose a single `codex-cli` style entry — we
- * never invent model names for them, and a custom model can be typed in.
+ * Builds ModelPicker groups from real status evidence: only providers whose
+ * health is `ready` are selectable (when statuses are supplied), CLI providers
+ * expose CLI default + their actual catalog, and BYOK providers use the
+ * `/models` probe when available. No placeholder model ids are invented.
  */
+export function buildModelGroups(
+  providers: ProviderDescriptor[],
+  statuses?: Record<string, ProviderStatusV2>
+): ModelProviderGroup[] {
+  return providers
+    .map((provider) => {
+      const status = statuses?.[provider.id]
+      if (statuses && status?.health !== 'ready') return null
+      if (provider.kind === 'cli') {
+        const catalog = status?.models ?? []
+        return {
+          providerId: provider.id,
+          label: provider.label,
+          kind: provider.kind,
+          models: [
+            { id: CLI_DEFAULT_MODEL_ID, label: '' },
+            ...catalog.map((model) => ({
+              id: model.id,
+              label: model.label ?? model.id,
+              ...(model.tested ? { tested: true } : {})
+            }))
+          ]
+        }
+      }
+      const probed = status?.models ?? []
+      const models: ModelOption[] =
+        probed.length > 0
+          ? probed.map((model) => ({
+              id: model.id,
+              label: model.label ?? model.id,
+              ...(model.tested ? { tested: true } : {})
+            }))
+          : (provider.models ?? []).length > 0
+            ? (provider.models ?? []).map((id) => ({ id, label: id }))
+            : provider.defaultModel
+              ? [{ id: provider.defaultModel, label: provider.defaultModel }]
+              : []
+      if (models.length === 0) return null
+      return {
+        providerId: provider.id,
+        label: provider.label,
+        kind: provider.kind,
+        models
+      }
+    })
+    .filter((group): group is ModelProviderGroup => group !== null)
+}
+
 function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers', key: string, params?: Record<string, string | number>) => string {
   // eslint-disable-next-line react-hooks/rules-of-hooks -- single unconditional try/catch hook call, same pattern as ApprovalCard
   const i18n = ((): ReturnType<typeof useI18n> | null => {
@@ -33,54 +88,31 @@ function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers', key: s
   return (ns, key, params) => (i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {}))
 }
 
-export function buildModelGroups(providers: ProviderDescriptor[]): ModelProviderGroup[] {
-  return providers
-    .map((provider) => {
-      const ids = provider.models && provider.models.length > 0
-        ? provider.models
-        : provider.defaultModel
-          ? [provider.defaultModel]
-          : []
-      return {
-        providerId: provider.id,
-        label: provider.label,
-        models: ids.map((id) => ({ id, label: id }))
-      }
-    })
-    .filter((group) => group.models.length > 0)
-}
-
-const SEGMENT = 5
-
-function segmentBars(filled: number): React.JSX.Element {
-  return (
-    <span className="model-picker-bars" aria-hidden="true">
-      {Array.from({ length: SEGMENT }).map((_, index) => (
-        <span key={index} className={cx('model-picker-seg', index < filled && 'is-filled')} />
-      ))}
-    </span>
-  )
-}
-
 export function ModelPicker({
   value,
   groups,
   onChange,
+  onOpenProviders,
+  activeProviderId,
   disabled = false
 }: {
   value: string
   groups: ModelProviderGroup[]
   onChange: (model: string, providerId?: string) => void
+  onOpenProviders?: () => void
+  activeProviderId?: string
   disabled?: boolean
 }): React.JSX.Element {
   const t = useOptionalT()
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
-  const [hovered, setHovered] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const current = groups
-    .flatMap((g) => g.models.map((m) => ({ ...m, providerId: g.providerId, providerLabel: g.label })))
-    .find((m) => m.id === value)
+    .flatMap((group) => group.models.map((model) => ({ ...model, providerId: group.providerId, providerLabel: group.label })))
+    .find((model) => model.id === value)
+  const optionLabel = (model: ModelOption): string =>
+    model.id === CLI_DEFAULT_MODEL_ID ? t('session', 'cliDefaultModel') : model.label || model.id
+  const triggerLabel = current ? optionLabel(current) : value || t('session', 'defaultModel')
 
   useEffect(() => {
     if (!open) return
@@ -106,8 +138,6 @@ export function ModelPicker({
     setOpen(false)
   }
 
-  const hoveredModel = hovered ?? value
-
   return (
     <div ref={rootRef} className="model-picker" data-testid="model-picker">
       <button
@@ -115,70 +145,68 @@ export function ModelPicker({
         className="model-picker-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t('session', 'modelAria', { model: value || t('session', 'defaultModel') })}
-        title={current ? `${current.providerLabel} · ${current.label}` : value}
+        aria-label={t('session', 'modelAria', { model: triggerLabel })}
+        title={current ? `${current.providerLabel} · ${optionLabel(current)}` : triggerLabel}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       >
         <IconSparkles size={13} stroke={1.9} aria-hidden="true" />
-        <span className="model-picker-value">{value || t('session', 'defaultModel')}</span>
+        <span className="model-picker-value">{triggerLabel}</span>
         <IconChevronDown size={13} stroke={2} aria-hidden="true" />
       </button>
       {open && (
         <div className="model-picker-pop" role="menu" aria-label={t('session', 'modelsLabel')}>
           <div className="model-picker-head">
             <span>{t('providers', 'model')}</span>
-            <span className="model-picker-cols" aria-hidden="true">
-              <span>{t('session', 'speedLabel')}</span>
-              <span>{t('session', 'qualityLabel')}</span>
-              <span>{t('session', 'costLabel')}</span>
-            </span>
           </div>
           <div className="model-picker-list">
-            {groups.map((group) => (
-              <div key={group.providerId} className="model-picker-group">
-                <div className="model-picker-group-label">{group.label}</div>
-                {group.models.map((model) => {
-                  const selected = model.id === value
-                  const isHovered = model.id === hoveredModel
-                  const speed = isHovered ? 4 : 2
-                  const quality = isHovered ? 4 : 2
-                  const cost = isHovered ? 2 : 2
-                  return (
-                    <button
-                      key={`${group.providerId}:${model.id}`}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      className={cx('model-picker-row', selected && 'is-selected')}
-                      onMouseEnter={() => setHovered(model.id)}
-                      onFocus={() => setHovered(model.id)}
-                      onClick={() => {
-                        onChange(model.id, group.providerId)
-                        setOpen(false)
-                      }}
-                    >
-                      <span className="model-picker-initial" aria-hidden="true">
-                        {model.label.slice(0, 1).toUpperCase()}
-                      </span>
-                      <span className="model-picker-meta">
-                        <span className="model-picker-name">
-                          {model.label}
-                          {selected && <IconCheck size={13} stroke={2.4} aria-hidden="true" />}
+            {groups.map((group) => {
+              const isOtherProvider = Boolean(activeProviderId && group.providerId !== activeProviderId)
+              return (
+                <div key={group.providerId} className="model-picker-group">
+                  <div className="model-picker-group-label">{group.label}</div>
+                  {group.models.map((model) => {
+                    const selected = model.id === value && !isOtherProvider
+                    return (
+                      <button
+                        key={`${group.providerId}:${model.id || '__default__'}`}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        disabled={isOtherProvider}
+                        title={isOtherProvider ? t('session', 'useProviderFirstHint') : undefined}
+                        className={cx('model-picker-row', selected && 'is-selected', isOtherProvider && 'is-other-provider')}
+                        onClick={() => {
+                          if (isOtherProvider) return
+                          onChange(model.id, group.providerId)
+                          setOpen(false)
+                        }}
+                      >
+                        <span className="model-picker-initial" aria-hidden="true">
+                          {optionLabel(model).slice(0, 1).toUpperCase()}
                         </span>
-                        {model.hint && <span className="model-picker-hint">{model.hint}</span>}
-                      </span>
-                      <span className="model-picker-bars-wrap" aria-hidden="true">
-                        {segmentBars(speed)}
-                        {segmentBars(quality)}
-                        {segmentBars(cost)}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
-            {groups.length === 0 && <div className="model-picker-empty">{t('session', 'noModels')}</div>}
+                        <span className="model-picker-meta">
+                          <span className="model-picker-name">
+                            {optionLabel(model)}
+                            {selected && <IconCheck size={13} stroke={2.4} aria-hidden="true" />}
+                            {model.tested && (
+                              <span className="model-picker-tag">{t('session', 'testedModel')}</span>
+                            )}
+                          </span>
+                          {model.hint && <span className="model-picker-hint">{model.hint}</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
+                  {isOtherProvider && (
+                    <div className="model-picker-other-hint">{t('session', 'useProviderFirstHint')}</div>
+                  )}
+                </div>
+              )
+            })}
+            {groups.length === 0 && (
+              <div className="model-picker-empty">{t('session', 'noReadyModels')}</div>
+            )}
           </div>
           <div className="model-picker-custom">
             <input
@@ -195,6 +223,19 @@ export function ModelPicker({
               {t('session', 'useModel')}
             </button>
           </div>
+          {onOpenProviders && (
+            <button
+              type="button"
+              className="model-picker-footer-link"
+              onClick={() => {
+                setOpen(false)
+                onOpenProviders()
+              }}
+            >
+              <IconPlus size={13} stroke={2} aria-hidden="true" />
+              {t('session', 'setupProviderLink')}
+            </button>
+          )}
         </div>
       )}
     </div>

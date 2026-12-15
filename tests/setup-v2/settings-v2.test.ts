@@ -10,6 +10,7 @@ import {
 } from '../../src/main/core/settings'
 import { SettingsStore } from '../../src/main/settings/store'
 import type { SecretStore } from '../../src/main/settings/store'
+import { createSafeStorageSecretStore } from '../../src/main/settings/secret-store-factory'
 
 const dirs: string[] = []
 
@@ -150,7 +151,7 @@ describe('SettingsStore v2', () => {
     expect(store.settings.streamingIntentEnabled).toBe(true)
   })
 
-  it('returns (never discards) the secure-storage warning when a key cannot be saved', () => {
+  it('returns structured storage failure, never plaintext, when the secret store is unavailable', () => {
     const unavailable: SecretStore = {
       isAvailable: () => false,
       encrypt: () => {
@@ -158,13 +159,185 @@ describe('SettingsStore v2', () => {
       },
       decrypt: () => ''
     }
-    const { store } = makeStore(unavailable)
-    const { view, warnings } = store.updateV2({
+    const { store, dir } = makeStore(unavailable)
+    const result = store.updateV2({
       provider: { providerId: 'openai' },
       apiKey: 'sk-should-not-persist'
     })
-    expect(view.apiKeyStored['openai']).toBe(false)
-    expect(warnings.some((w) => w.includes('Secure storage is unavailable'))).toBe(true)
+    expect(result.view.apiKeyStored['openai']).toBe(false)
+    expect(result.apiKey).toEqual({ saved: false, reason: 'secure-storage-unavailable' })
+    expect(result.warnings).toContainEqual({
+      code: 'key-storage-unsafe',
+      messageKey: 'providers.keyStorageUnsafe',
+      providerId: 'openai'
+    })
+    expect(existsSync(join(dir, 'secrets.json'))).toBe(false)
+    expect(readFileSync(join(dir, 'settings.json'), 'utf8')).not.toContain('sk-should-not-persist')
+  })
+
+  it('reports encryption failure distinctly and stores nothing', () => {
+    const failing: SecretStore = {
+      isAvailable: () => true,
+      encrypt: () => {
+        throw new Error('keychain locked')
+      },
+      decrypt: () => ''
+    }
+    const { store, dir } = makeStore(failing)
+    const result = store.updateV2({
+      provider: { providerId: 'openai' },
+      apiKey: 'sk-should-not-persist'
+    })
+    expect(result.apiKey).toEqual({ saved: false, reason: 'encryption-failed' })
+    expect(result.warnings).toContainEqual({
+      code: 'key-storage-unsafe',
+      messageKey: 'providers.keyStorageUnsafe',
+      providerId: 'openai'
+    })
+    expect(existsSync(join(dir, 'secrets.json'))).toBe(false)
+  })
+
+  it('warns on unexpected key prefixes without blocking the save', () => {
+    const fake: SecretStore = {
+      isAvailable: () => true,
+      encrypt: (plain) => Buffer.from(`enc:${plain}`),
+      decrypt: (buf) => buf.toString().replace(/^enc:/, '')
+    }
+    const { store } = makeStore(fake)
+    const wrong = store.updateV2({
+      provider: { providerId: 'openai' },
+      apiKey: 'not-an-openai-key-123'
+    })
+    expect(wrong.apiKey).toEqual({ saved: true })
+    expect(wrong.warnings).toContainEqual({
+      code: 'key-prefix-unexpected',
+      messageKey: 'providers.keyPrefixUnexpected',
+      providerId: 'openai'
+    })
+    expect(wrong.view.apiKeyStored['openai']).toBe(true)
+
+    const goodCases: Array<[string, string]> = [
+      ['anthropic', 'sk-ant-api03-abcdefghijk'],
+      ['gemini', 'AIzaSyA-abcdefghijklmnopqrstuvwxyz12345'],
+      ['openrouter', 'sk-or-v1-abcdefghijk'],
+      ['vercel', 'vck_abcdefghijklmnop']
+    ]
+    for (const [providerId, key] of goodCases) {
+      const result = store.updateV2({ provider: { providerId }, apiKey: key })
+      expect(result.warnings).toEqual([])
+      expect(result.apiKey).toEqual({ saved: true })
+    }
+    // openai-compatible accepts arbitrary server keys with no advisory.
+    const compatible = store.updateV2({
+      provider: { providerId: 'openai-compatible' },
+      apiKey: 'local-ollama-key-whatever'
+    })
+    expect(compatible.warnings).toEqual([])
+  })
+
+  it('Linux basic_text secret backend is treated as unavailable (never plaintext)', () => {
+    const calls: string[] = []
+    const safe = {
+      isEncryptionAvailable: () => true,
+      getSelectedStorageBackend: () => 'basic_text',
+      encryptString: (plain: string) => {
+        calls.push(plain)
+        return Buffer.from(plain)
+      },
+      decryptString: (data: Buffer) => data.toString()
+    }
+    const linuxStore = createSafeStorageSecretStore(safe, 'linux')
+    expect(linuxStore.isAvailable()).toBe(false)
+
+    const { store, dir } = makeStore(linuxStore)
+    const result = store.updateV2({
+      provider: { providerId: 'openai' },
+      apiKey: 'sk-abcdefghijklmnop'
+    })
+    expect(result.apiKey).toEqual({ saved: false, reason: 'secure-storage-unavailable' })
+    expect(result.warnings).toContainEqual({
+      code: 'key-storage-unsafe',
+      messageKey: 'providers.keyStorageUnsafe',
+      providerId: 'openai'
+    })
+    expect(existsSync(join(dir, 'secrets.json'))).toBe(false)
+    expect(calls).toEqual([])
+
+    // The same backend on macOS/Windows is not subject to the Linux basic_text rule.
+    const macStore = createSafeStorageSecretStore({ ...safe, getSelectedStorageBackend: () => 'basic_text' }, 'darwin')
+    expect(macStore.isAvailable()).toBe(true)
+    // Safe Linux backends stay available.
+    const keyring = createSafeStorageSecretStore(
+      { ...safe, getSelectedStorageBackend: () => 'gnome_libsecret' },
+      'linux'
+    )
+    expect(keyring.isAvailable()).toBe(true)
+  })
+
+  it('clears the stored key when the baseUrl host changes, but keeps it for same-host path changes', () => {
+    const fake: SecretStore = {
+      isAvailable: () => true,
+      encrypt: (plain) => Buffer.from(`enc:${plain}`),
+      decrypt: (buf) => buf.toString().replace(/^enc:/, '')
+    }
+    const { store } = makeStore(fake)
+    store.updateV2({
+      provider: { providerId: 'openai', baseUrl: 'https://proxy-a.example/v1' },
+      apiKey: 'sk-abcdefghijklmno'
+    })
+    expect(store.hasStoredApiKey('openai')).toBe(true)
+
+    const sameHost = store.updateV2({
+      provider: { providerId: 'openai', baseUrl: 'https://proxy-a.example/v2' }
+    })
+    expect(store.hasStoredApiKey('openai')).toBe(true)
+    expect(sameHost.warnings).toEqual([])
+
+    const moved = store.updateV2({
+      provider: { providerId: 'openai', baseUrl: 'https://proxy-b.example/v1' }
+    })
+    expect(store.hasStoredApiKey('openai')).toBe(false)
+    expect(moved.warnings).toContainEqual({
+      code: 'base-url-changed-key-cleared',
+      messageKey: 'providers.baseUrlChangedKeyCleared',
+      providerId: 'openai'
+    })
+    expect(moved.view.apiKeyStored['openai']).toBe(false)
+  })
+
+  it('reports per-provider key source (stored wins over env) without mixing apiKeyStored', () => {
+    const fake: SecretStore = {
+      isAvailable: () => true,
+      encrypt: (plain) => Buffer.from(`enc:${plain}`),
+      decrypt: (buf) => buf.toString().replace(/^enc:/, '')
+    }
+    const { store } = makeStore(fake)
+    const previous = process.env.OPENAI_API_KEY
+    process.env.OPENAI_API_KEY = 'sk-env-abcdefghijkl'
+    try {
+      store.updateV2({ providerId: 'openai' })
+      expect(store.providerKeySource('openai')).toEqual({
+        stored: false,
+        envVar: 'OPENAI_API_KEY',
+        active: 'env'
+      })
+      let view = store.viewV2()
+      expect(view.apiKeyStored['openai']).toBe(false)
+      expect(view.providerKeySource['openai']).toEqual({
+        stored: false,
+        envVar: 'OPENAI_API_KEY',
+        active: 'env'
+      })
+      expect(view.hasApiKey).toBe(true)
+
+      store.updateV2({ provider: { providerId: 'openai' }, apiKey: 'sk-stored-abcdefghij' })
+      view = store.viewV2()
+      expect(view.providerKeySource['openai']).toEqual({ stored: true, active: 'stored' })
+      expect(view.apiKeyStored['openai']).toBe(true)
+    } finally {
+      if (previous === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = previous
+    }
   })
 
   it('stores keys write-only and reports per-provider flags without leaking the secret', () => {
@@ -223,6 +396,8 @@ describe('SettingsStore v2', () => {
     expect(view.hasApiKey).toBe(true)
     expect(view.apiKeyStored['openai']).toBe(true)
     expect(view.apiKeyStored['demo']).toBe(false)
+    expect(view.providerKeySource['openai']).toEqual({ stored: true, active: 'stored' })
+    expect(view.providerKeySource['demo']).toEqual({ stored: false, active: 'none' })
     expect(view.stt.language).toBe('ko')
     expect(view.tts).toEqual({ enabled: true, language: 'auto', voiceId: 'V1', rate: 1.25, mode: 'platform' })
     expect(view.streamingIntent.enabled).toBe(true)

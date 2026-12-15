@@ -5,7 +5,6 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   SUBSCRIPTION_CLI_STRIP_ENV_KEYS,
   buildSpawnInvocation,
-  checkCliAuthStatus,
   checkCliHealth,
   parseWindowsShim,
   runCli,
@@ -45,20 +44,36 @@ afterAll(() => {
 })
 
 describe('CLI env sanitization', () => {
-  it('strips BYOK provider keys and keeps the rest', () => {
+  it('allows only the trimmed allowlist and strips BYOK/arbitrary secrets', () => {
     const cleaned = sanitizeCliEnv({
-      PATH: '/usr/bin',
+      PATH: '/usr/bin:/tmp',
       HOME: '/home/user',
+      CODEX_HOME: '/home/user/.codex',
+      LANG: 'ko_KR.UTF-8',
+      LC_ALL: 'ko_KR.UTF-8',
+      SSL_CERT_FILE: '/etc/certs.pem',
+      HTTP_PROXY: 'http://proxy.local:8080',
+      NO_PROXY: 'localhost',
+      NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
       OPENAI_API_KEY: 'sk-openai',
       ANTHROPIC_API_KEY: 'sk-ant',
       GEMINI_API_KEY: 'AIza',
       GOOGLE_API_KEY: 'AIza2',
       GOOGLE_GENERATIVE_AI_API_KEY: 'AIza3',
       OPENROUTER_API_KEY: 'sk-or',
-      SOME_OTHER_VAR: 'keep-me'
+      FOO_SECRET: 'super-secret',
+      SOME_OTHER_VAR: 'drop-me'
     })
-    expect(cleaned.PATH).toBe('/usr/bin')
-    expect(cleaned.SOME_OTHER_VAR).toBe('keep-me')
+    expect(cleaned['HOME']).toBe('/home/user')
+    expect(cleaned['CODEX_HOME']).toBe('/home/user/.codex')
+    expect(cleaned['LANG']).toBe('ko_KR.UTF-8')
+    expect(cleaned['LC_ALL']).toBe('ko_KR.UTF-8')
+    expect(cleaned['SSL_CERT_FILE']).toBe('/etc/certs.pem')
+    expect(cleaned['HTTP_PROXY']).toBe('http://proxy.local:8080')
+    expect(cleaned['NO_PROXY']).toBe('localhost')
+    expect(cleaned['NODE_EXTRA_CA_CERTS']).toBe('/etc/ca.pem')
+    expect(cleaned['SOME_OTHER_VAR']).toBeUndefined()
+    expect(cleaned['FOO_SECRET']).toBeUndefined()
     for (const key of SUBSCRIPTION_CLI_STRIP_ENV_KEYS.slice(0, 5)) {
       expect(cleaned[key], key).toBeUndefined()
     }
@@ -67,13 +82,21 @@ describe('CLI env sanitization', () => {
     expect(cleaned['GEMINI_API_KEY']).toBeUndefined()
     expect(cleaned['GOOGLE_API_KEY']).toBeUndefined()
     expect(cleaned['GOOGLE_GENERATIVE_AI_API_KEY']).toBeUndefined()
+    // PATH is rebuilt from trusted directories only: /tmp is world-writable.
+    expect(cleaned['PATH']).toContain('/usr/bin')
+    expect(cleaned['PATH']?.split(':')).not.toContain('/tmp')
   })
 
   it('is case-insensitive and does not mutate the input', () => {
-    const input = { openai_api_key: 'sk-lower', Path: 'C:\\Windows' }
+    const input = {
+      openai_api_key: 'sk-lower',
+      http_proxy: 'http://proxy.local:3128',
+      home: '/home/user'
+    }
     const cleaned = sanitizeCliEnv(input)
     expect(cleaned['openai_api_key']).toBeUndefined()
-    expect(cleaned.Path).toBe('C:\\Windows')
+    expect(cleaned['http_proxy']).toBe('http://proxy.local:3128')
+    expect(cleaned['home']).toBe('/home/user')
     expect(input.openai_api_key).toBe('sk-lower')
   })
 
@@ -90,17 +113,20 @@ describe('CLI env sanitization', () => {
     )
     const previous = {
       OPENAI_API_KEY: process.env['OPENAI_API_KEY'],
-      ANTHROPIC_API_KEY: process.env['ANTHROPIC_API_KEY']
+      ANTHROPIC_API_KEY: process.env['ANTHROPIC_API_KEY'],
+      TERM: process.env['TERM']
     }
     process.env['OPENAI_API_KEY'] = 'sk-should-not-leak'
     process.env['ANTHROPIC_API_KEY'] = 'sk-ant-should-not-leak'
     process.env['FREEDIVE_KEEP_ME'] = 'visible'
+    process.env['TERM'] = 'freedive-test-term'
     try {
       const result = await runCli({ binary: script, args: [] })
       expect(result.code, result.errorMessage ?? result.stderr).toBe(0)
       expect(result.stdout).not.toContain('sk-should-not-leak')
       expect(result.stdout).not.toContain('sk-ant-should-not-leak')
-      expect(result.stdout).toContain('FREEDIVE_KEEP_ME=visible')
+      expect(result.stdout).not.toContain('FREEDIVE_KEEP_ME')
+      expect(result.stdout).toContain('TERM=freedive-test-term')
     } finally {
       for (const [key, value] of Object.entries(previous)) {
         if (value === undefined) delete process.env[key]
@@ -138,45 +164,24 @@ describe('CLI env sanitization', () => {
   )
 })
 
-describe('CLI auth-state detection (official status commands only)', () => {
-  it('detects codex login status output', async () => {
-    const script = makeFakeCli('codex', 'console.log("Logged in with ChatGPT")')
-    const status = await checkCliAuthStatus(script)
-    expect(status.state).toBe('authenticated')
-  })
-
-  it('detects codex logged-out output', async () => {
-    const script = makeFakeCli('codex', 'console.log("Not logged in. Please run codex login.")')
-    const status = await checkCliAuthStatus(script)
-    expect(status.state).toBe('unauthenticated')
-  })
-
-  it('parses claude auth status JSON', async () => {
-    const loggedIn = makeFakeCli('claude', 'process.stdout.write(JSON.stringify({ loggedIn: true }))')
-    expect((await checkCliAuthStatus(loggedIn)).state).toBe('authenticated')
-    const loggedOut = makeFakeCli('claude', 'process.stdout.write(JSON.stringify({ loggedIn: false }))')
-    expect((await checkCliAuthStatus(loggedOut)).state).toBe('unauthenticated')
-  })
-
-  it('returns unknown (never fabricated) for missing binaries and agy', async () => {
-    const missing = await checkCliAuthStatus(join(tmpdir(), 'freedive-definitely-missing-binary-xyz'))
-    expect(missing.state).toBe('unknown')
-    const agy = makeFakeCli('agy', 'console.log("1.5.2")')
-    const status = await checkCliAuthStatus(agy)
-    expect(status.state).toBe('unknown')
-  })
-
-  it('health check reports availability plus auth', async () => {
+describe('CLI health check', () => {
+  it('reports availability, normalized version and auth', async () => {
     const script = makeFakeCli(
       'codex',
-      `if (process.argv.includes('--version')) console.log('codex 1.0'); else console.log('Logged in with ChatGPT')`
+      `if (process.argv.includes('--version')) console.log('codex-cli 1.2.3'); else console.log('Logged in using ChatGPT')`
     )
-    const health = await checkCliHealth(script)
+    const health = await checkCliHealth('cli-codex', script, 15_000)
     expect(health.available).toBe(true)
-    expect(health.version).toContain('codex')
+    expect(health.version).toBe('1.2.3')
+    expect(health.versionRaw).toBe('codex-cli 1.2.3')
+    expect(health.parsedVersion).toEqual([1, 2, 3])
     expect(health.auth.state).toBe('authenticated')
-    const missing = await checkCliHealth(join(tmpdir(), 'freedive-definitely-missing-binary-xyz'))
+    const missing = await checkCliHealth(
+      'cli-codex',
+      join(tmpdir(), 'freedive-definitely-missing-binary-xyz')
+    )
     expect(missing.available).toBe(false)
+    expect(missing.errorCode).toBe('missing')
     expect(missing.auth.state).toBe('unknown')
   })
 })

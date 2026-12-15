@@ -1,19 +1,82 @@
+// Secret-scrubbing extension adapted from Freefall (MIT) — see THIRD_PARTY_NOTICES.md.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Action } from '@shared/actions'
 import type { EngineEvent } from '@shared/events'
+import { ENV_KEY_NAMES } from './env-keys'
+
+/** Masking stops at 64 KiB so multi-megabyte blobs cannot stall the event loop. */
+export const MASK_SECRETS_MAX_BYTES = 64 * 1024
 
 const SECRET_PATTERNS: RegExp[] = [
   /sk-ant-[A-Za-z0-9_-]{8,}/g,
-  /sk-[A-Za-z0-9_-]{12,}/g,
-  /AIza[0-9A-Za-z_-]{20,}/g,
+  /sk-or-[A-Za-z0-9_-]{8,}/g,
+  /sk-[A-Za-z0-9_-]{8,}/g,
+  /vck_[A-Za-z0-9_-]{16,}/g,
+  /AIza[0-9A-Za-z_-]{30,}/g,
   /gh[pousr]_[A-Za-z0-9]{20,}/g,
-  /Bearer\s+[A-Za-z0-9._-]{8,}/gi
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g
 ]
 
-/** Mask credential-like strings in any string value. */
-export function maskSecrets(text: string): string {
-  let output = text
+const ENV_SECRET_NAME = /_(API_KEY|KEY|TOKEN|SECRET)$/i
+const PROXY_ENV_NAMES = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'https_proxy', 'http_proxy', 'all_proxy']
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function collectEnvSecrets(env: NodeJS.ProcessEnv): string[] {
+  const values = new Set<string>()
+  const add = (value: string | undefined): void => {
+    if (!value) return
+    const trimmed = value.trim()
+    // Exact values matter; shorter strings risk redacting ordinary words.
+    if (trimmed.length >= 8 && !/^\[redacted\]$/i.test(trimmed)) values.add(trimmed)
+  }
+  for (const names of Object.values(ENV_KEY_NAMES)) {
+    for (const name of names) add(env[name])
+  }
+  for (const [name, value] of Object.entries(env)) {
+    if (ENV_SECRET_NAME.test(name)) add(value)
+  }
+  // Proxy credentials: mask both the password and the full user:pass pair.
+  for (const name of PROXY_ENV_NAMES) {
+    const raw = env[name]
+    if (!raw) continue
+    try {
+      const url = new URL(raw)
+      if (url.password) values.add(url.password)
+      if (url.username && url.password) values.add(`${url.username}:${url.password}`)
+    } catch {
+      // ignore malformed proxy URLs
+    }
+  }
+  // Longest first so a full secret is not partially masked by a shorter one.
+  return [...values].sort((a, b) => b.length - a.length)
+}
+
+/** Mask credential-like strings in any string value (TASK-26 §6.1 P1-6). */
+export function maskSecrets(text: string, env: NodeJS.ProcessEnv = process.env): string {
+  let output = text.length > MASK_SECRETS_MAX_BYTES ? text.slice(0, MASK_SECRETS_MAX_BYTES) : text
+  for (const secret of collectEnvSecrets(env)) {
+    output = output.replace(new RegExp(escapeRegExp(secret), 'g'), '[redacted]')
+  }
+  // URL userinfo (scheme://user:pass@host → scheme://[redacted]@host). Guarded
+  // by a literal check: the scheme pattern is quadratic on long scheme-less text.
+  if (output.includes('://')) {
+    output = output.replace(/([a-z][a-z0-9+.-]{0,15}:\/\/)[^\s/@]+@/gi, '$1[redacted]@')
+  }
+  // Authorization headers and standalone Bearer/Basic tokens
+  output = output.replace(
+    /(authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|token)\s+)?[A-Za-z0-9._~+/=-]{8,}/gi,
+    '$1[redacted]'
+  )
+  output = output.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]')
+  // Query-string credentials (?key=, &api_key=, &token=, &secret=)
+  output = output.replace(
+    /(^|[?&])(api_key|apikey|access_token|key|token|secret)=([^&#\s"']+)/gi,
+    '$1$2=[redacted]'
+  )
   for (const pattern of SECRET_PATTERNS) {
     output = output.replace(pattern, '[redacted]')
   }
@@ -68,7 +131,7 @@ export function sanitizeEventForLog(event: EngineEvent): EngineEvent {
       request: {
         ...event.request,
         action: redactActionForLog(event.request.action),
-        preview: event.request.preview.map(maskSecrets)
+        preview: event.request.preview.map((entry) => maskSecrets(entry))
       }
     }
   }

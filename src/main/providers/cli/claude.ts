@@ -1,28 +1,14 @@
 import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
-import type { FramePayload, Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { normalizeCliModel } from '@shared/cli-providers'
+
+import { CLAUDE_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { CLAUDE_CLI_DESCRIPTOR }
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli } from './cli-runner'
 import { collectResponseTexts, findPlanObject, parseJsonLines, sanitizeCliError } from './common'
 
-export const CLAUDE_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-claude',
-  label: 'Claude Code CLI (Claude subscription)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the installed claude CLI in print mode with tools disabled and a JSON schema response.',
-  defaultModel: 'claude-cli',
-  models: ['claude-cli'],
-  capabilities: {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
 
 export interface ClaudeCliConfig {
   cliPath?: string
@@ -50,7 +36,8 @@ export function buildClaudeArgs(input: { model?: string } = {}): string[] {
     '--tools',
     ''
   ]
-  if (input.model && input.model !== 'claude-cli') args.push('--model', input.model)
+  const model = normalizeCliModel(input.model)
+  if (model) args.push('--model', model)
   return args
 }
 
@@ -150,7 +137,7 @@ export class ClaudeCliProvider implements Provider {
     if (parsed.planObject !== undefined) {
       return toProviderResponse({
         providerId: this.descriptor.id,
-        model: this.descriptor.defaultModel,
+        model: normalizeCliModel(this.config.model),
         rawText: JSON.stringify(parsed.planObject),
         latency
       })
@@ -158,7 +145,7 @@ export class ClaudeCliProvider implements Provider {
     if (!parsed.text) throw new Error('Claude CLI returned no action plan')
     return toProviderResponse({
       providerId: this.descriptor.id,
-      model: this.descriptor.defaultModel,
+      model: normalizeCliModel(this.config.model),
       rawText: parsed.text,
       latency
     })

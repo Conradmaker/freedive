@@ -146,7 +146,13 @@ export function SettingsScreen(): React.JSX.Element {
     const value = hotkeyDraft.trim()
     if (!value || value === settings.hotkey) return
     const { warnings } = await updateSettingsV2({ hotkey: value })
-    if (warnings.some((warning) => warning.toLowerCase().includes('hotkey'))) {
+    if (
+      warnings.some((warning) =>
+        typeof warning === 'string'
+          ? warning.toLowerCase().includes('hotkey')
+          : warning.messageKey.toLowerCase().includes('hotkey')
+      )
+    ) {
       pushToast(t('settings', 'hotkeyFailedToast'), 'error')
       setHotkeyDraft(settings.hotkey)
       return

@@ -4,26 +4,29 @@ import {
   IconExternalLink,
   IconFolderOpen,
   IconKey,
-  IconPlugConnected,
   IconRefresh,
   IconRobot,
   IconShieldCheck,
   IconTerminal2,
   IconWorld
 } from '@tabler/icons-react'
+import { checkBaseUrl } from '@shared/base-url'
+import { envKeyNamesFor } from '@shared/env-keys'
 import type { ProviderDescriptor } from '@shared/provider'
-import type { ProviderHealth, ProviderStatusV2 } from '@shared/provider-status'
+import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TextField } from '../affectui/TextField'
-import { Badge, Button, Card, Field, Select, StatusDot, cx, type Tone } from '../components/ui'
+import { ProviderConnectCard } from '../components/ProviderConnectCard'
+import { Badge, Button, Card, Field, Select, StatusDot, cx } from '../components/ui'
+import { authLayerLabel, detailTextFor, healthLabel, healthTone, warningMessageFor } from '../lib/provider-ui'
 import { useFormat, useT } from '../i18n'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 
 type GroupId = 'demo' | 'api' | 'realtime' | 'cli'
 
-const GROUP_ORDER: GroupId[] = ['demo', 'api', 'realtime', 'cli']
+const GROUP_ORDER: GroupId[] = ['cli', 'api', 'realtime', 'demo']
 
 function groupOf(provider: ProviderDescriptor): GroupId {
   if (provider.kind === 'demo') return 'demo'
@@ -32,21 +35,8 @@ function groupOf(provider: ProviderDescriptor): GroupId {
   return 'api'
 }
 
-function healthTone(health: ProviderHealth | undefined): Tone {
-  if (health === 'ready') return 'success'
-  if (health === 'unauthenticated' || health === 'unreachable') return 'danger'
-  if (health === 'error') return 'warning'
-  return 'neutral'
-}
-
-function healthLabel(health: ProviderHealth | undefined, t: ReturnType<typeof useT>): string {
-  if (health === 'ready') return t('providers', 'ready')
-  if (health === 'unauthenticated') return t('providers', 'unauthenticated')
-  if (health === 'unreachable') return t('providers', 'unreachable')
-  if (health === 'not-configured') return t('providers', 'notConfigured')
-  if (health === 'error') return t('providers', 'unreachable')
-  if (health === 'unknown') return t('providers', 'layerUnknown')
-  return t('providers', 'notConfigured')
+function detailText(status: import('@shared/provider-status').ProviderStatusV2 | undefined, t: ReturnType<typeof useT>): string {
+  return detailTextFor(status, t as never)
 }
 
 function providerIcon(provider: ProviderDescriptor): React.JSX.Element {
@@ -77,18 +67,6 @@ function LayerPill({ label, value }: { label: string; value: boolean | null }): 
   )
 }
 
-function detailText(status: ProviderStatusV2 | undefined, t: ReturnType<typeof useT>): string {
-  if (!status) return ''
-  if (status.detailKey) {
-    const [ns, key] = status.detailKey.split('.')
-    if (ns === 'errors' || ns === 'doctor' || ns === 'providers') {
-      const translated = t(ns as 'errors', key as never, status.detailParams)
-      if (translated && translated !== `${ns}.${key}`) return translated
-    }
-  }
-  return status.detail ?? healthLabel(status.health, t)
-}
-
 /**
  * Providers (ux-gap §5.2): four grouped sections (Demo / API keys / Realtime /
  * Subscription CLIs) with 3-layer status cards and a detail panel — write-only
@@ -112,6 +90,9 @@ export function ProvidersScreen(): React.JSX.Element {
   const browseCli = useSetupStore((state) => state.browseCli)
   const refreshSettingsV2 = useSetupStore((state) => state.refreshSettingsV2)
   const refreshStatusesV2 = useSetupStore((state) => state.refreshStatusesV2)
+  const checkingProgress = useSetupStore((state) => state.checkingProgress)
+  const providerFocusId = useAppStore((state) => state.providerFocusId)
+  const bridgeKind = useAppStore((state) => state.bridgeKind)
 
   const [focusedId, setFocusedId] = useState<string | undefined>(undefined)
   const [apiKeyDraft, setApiKeyDraft] = useState('')
@@ -122,15 +103,24 @@ export function ProvidersScreen(): React.JSX.Element {
   const [checkingAll, setCheckingAll] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [keyFailure, setKeyFailure] = useState<ApiKeySaveResult['reason'] | undefined>(undefined)
+  const [keyWarnings, setKeyWarnings] = useState<Array<string | SettingsWarning>>([])
+  const [fieldWarnings, setFieldWarnings] = useState<Array<string | SettingsWarning>>([])
+  const [modelsRefreshing, setModelsRefreshing] = useState(false)
   const detailPanelRef = useRef<HTMLDivElement>(null)
   const focusScrollPending = useRef(false)
 
   const activeId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
-  const focused = providers.find((provider) => provider.id === (focusedId ?? activeId)) ?? providers[0]
+  const focused = providers.find((provider) => provider.id === (focusedId ?? providerFocusId ?? activeId)) ?? providers[0]
   const entry = focused ? (settingsV2?.providers?.[focused.id] ?? {}) : {}
   const isActive = focused?.id === activeId
-  const keyStored = focused ? (settingsV2?.apiKeyStored?.[focused.id] ?? settingsV2?.hasApiKey ?? false) : false
-  const keySource = focused ? statusesV2[focused.id]?.authSource : undefined
+  const keySourceInfo = focused ? settingsV2?.providerKeySource?.[focused.id] : undefined
+  const keyStored = focused
+    ? (keySourceInfo?.stored ?? settingsV2?.apiKeyStored?.[focused.id] ?? false)
+    : false
+  const keySource = focused ? (keySourceInfo?.active ?? statusesV2[focused.id]?.authSource) : undefined
+  const envVars = focused ? envKeyNamesFor(focused.id) : []
+  const refreshModelsV2 = useSetupStore((state) => state.refreshModelsV2)
 
   useEffect(() => {
     if (!focused) return
@@ -139,8 +129,17 @@ export function ProvidersScreen(): React.JSX.Element {
     setCliPathDraft(entry.cliPath ?? '')
     setApiKeyDraft('')
     setConfirmRemove(false)
+    setKeyFailure(undefined)
+    setKeyWarnings([])
+    setFieldWarnings([])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focused?.id, entry.model, entry.baseUrl, entry.cliPath])
+
+  useEffect(() => {
+    if (providerFocusId && providers.some((provider) => provider.id === providerFocusId)) {
+      setFocusedId(providerFocusId)
+    }
+  }, [providerFocusId, providers])
 
   useEffect(() => {
     void refreshSettingsV2()
@@ -202,69 +201,100 @@ export function ProvidersScreen(): React.JSX.Element {
   const showAdvancedBaseUrl = isHttp && !isCompatible
   const status = statusesV2[focused.id]
   const modelValue = modelDraft.trim()
-  const isCustomModel = modelValue.length > 0 && !(focused.models ?? []).includes(modelValue)
-
-  const selectActive = async (provider: ProviderDescriptor): Promise<void> => {
-    await updateSettingsV2({
-      providerId: provider.id,
-      provider: { providerId: provider.id, ...settingsV2?.providers?.[provider.id] }
-    })
-    setFocusedId(provider.id)
-    void refreshStatusesV2()
-  }
+  const probeModels = status?.models ?? []
+  const descriptorModels = (focused.models ?? []).map((id) => ({ id }))
+  const modelChoices: Array<{ id: string; label?: string }> =
+    probeModels.length > 0 ? probeModels : descriptorModels
+  const modelIdSet = new Set(modelChoices.map((model) => model.id))
+  const isCustomModel = modelValue.length > 0 && !modelIdSet.has(modelValue)
+  const baseUrlCheck = isHttp && baseUrlDraft.trim().length > 0
+    ? checkBaseUrl(baseUrlDraft, { allowCleartextLoopback: true })
+    : undefined
+  const baseUrlInvalid = baseUrlCheck ? !baseUrlCheck.ok : false
+  const keyWarningTexts = keyWarnings
+    .map((warning) => warningMessageFor(warning, t as never))
+    .filter((message) => message.length > 0)
+  const fieldWarningTexts = fieldWarnings
+    .map((warning) => warningMessageFor(warning, t as never))
+    .filter((message) => message.length > 0)
+  const readyCount = Object.values(statusesV2).filter((entry) => entry.health === 'ready').length
+  const attentionCount = Object.values(statusesV2).filter(
+    (entry) => entry.health !== 'ready' && entry.health !== 'unknown'
+  ).length
+  const keySourceLabel = (() => {
+    if (keySourceInfo?.active === 'stored' || keyStored) return t('providers', 'keySourceStored')
+    if (keySourceInfo?.active === 'env') {
+      return t('providers', 'keySourceEnv', {
+        envVar: keySourceInfo.envVar ?? envVars[0] ?? 'env'
+      })
+    }
+    if (isCompatible && !keyStored) return t('providers', 'noKeyRequired')
+    return t('providers', 'keySourceNone')
+  })()
+  const keySourceTone = keyStored || keySourceInfo?.active === 'stored'
+    ? 'success'
+    : keySourceInfo?.active === 'env'
+      ? 'azure'
+      : 'neutral'
 
   const saveKey = async (): Promise<void> => {
     const value = apiKeyDraft.trim()
     if (!value) return
-    const { warnings } = await updateSettingsV2({
-      providerId: focused.id,
+    const outcome = await updateSettingsV2({
       provider: { providerId: focused.id },
       apiKey: value
     })
-    const storageFailed = warnings.some((warning) => warning.toLowerCase().includes('secure storage') || warning.toLowerCase().includes('not saved'))
+    setKeyWarnings(outcome.warnings)
+    setFieldWarnings([])
+    const structuredFailure = outcome.warnings.some(
+      (warning) => typeof warning === 'object' && warning.code === 'key-storage-unsafe'
+    )
+    const storageFailed = outcome.apiKey ? !outcome.apiKey.saved : structuredFailure
     if (storageFailed) {
+      setKeyFailure(outcome.apiKey?.reason ?? 'secure-storage-unavailable')
       pushToast(t('providers', 'keySaveFailedToast'), 'error')
-    } else {
-      pushToast(t('providers', 'keySavedToast'), 'success')
-      setApiKeyDraft('')
+      return
     }
+    setKeyFailure(undefined)
+    pushToast(t('providers', 'keySavedToast'), 'success')
+    setApiKeyDraft('')
     void checkProviderV2(focused.id)
-    void refreshSettingsV2()
   }
 
   const clearKey = async (): Promise<void> => {
-    await updateSettingsV2({
-      providerId: focused.id,
+    const outcome = await updateSettingsV2({
       provider: { providerId: focused.id },
       apiKey: null
     })
+    setKeyWarnings(outcome.warnings)
+    setKeyFailure(undefined)
     setConfirmRemove(false)
     pushToast(t('providers', 'keyRemovedToast'), 'info')
     void checkProviderV2(focused.id)
-    void refreshSettingsV2()
   }
 
   const saveModel = async (value: string): Promise<void> => {
+    const model = value.trim()
     await updateSettingsV2({
-      providerId: focused.id,
-      provider: { providerId: focused.id, model: value.trim() }
+      provider: { providerId: focused.id, model: model.length > 0 ? model : null }
     })
     pushToast(t('providers', 'modelSavedToast'), 'success')
   }
 
   const saveBaseUrl = async (): Promise<void> => {
-    await updateSettingsV2({
-      providerId: focused.id,
-      provider: { providerId: focused.id, baseUrl: baseUrlDraft.trim() }
+    const value = baseUrlDraft.trim()
+    const outcome = await updateSettingsV2({
+      provider: { providerId: focused.id, baseUrl: value.length > 0 ? value : null }
     })
+    setFieldWarnings(outcome.warnings)
     pushToast(t('providers', 'endpointSavedToast'), 'success')
     void checkProviderV2(focused.id)
   }
 
   const saveCliPath = async (value: string): Promise<void> => {
+    const trimmed = value.trim()
     await updateSettingsV2({
-      providerId: focused.id,
-      provider: { providerId: focused.id, cliPath: value.trim() }
+      provider: { providerId: focused.id, cliPath: trimmed.length > 0 ? trimmed : null }
     })
     pushToast(t('providers', 'cliPathSavedToast'), 'success')
     void checkProviderV2(focused.id)
@@ -296,6 +326,15 @@ export function ProvidersScreen(): React.JSX.Element {
     }
   }
 
+  const refreshModels = async (): Promise<void> => {
+    setModelsRefreshing(true)
+    try {
+      await refreshModelsV2(focused.id)
+    } finally {
+      setModelsRefreshing(false)
+    }
+  }
+
   const groupMeta = (group: GroupId): { title: string; hint: string } => {
     if (group === 'demo') return { title: t('providers', 'groupDemo'), hint: t('providers', 'groupDemoHint') }
     if (group === 'api') return { title: t('providers', 'groupApiKeys'), hint: t('providers', 'groupApiKeysHint') }
@@ -307,17 +346,37 @@ export function ProvidersScreen(): React.JSX.Element {
     <div className="screen">
       <header className="screen-header">
         <div>
-          <h1 className="screen-title">{t('providers', 'title')}</h1>
+          <h1 className="screen-title">
+            {t('providers', 'title')}
+            {bridgeKind === 'studio' && (
+              <Badge size="sm" tone="warning" className="studio-mock-badge">
+                {t('providers', 'studioMock')}
+              </Badge>
+            )}
+          </h1>
           <p className="screen-subtitle">{t('providers', 'subtitle')}</p>
+          {(readyCount > 0 || attentionCount > 0) && (
+            <p className="screen-subtitle" data-testid="providers-summary">
+              {t('providers', 'connectSummary', { ready: readyCount, attention: attentionCount })}
+            </p>
+          )}
         </div>
         <Button
           variant="primary"
           icon={<IconRefresh size={14} stroke={1.9} aria-hidden="true" />}
-          loading={checkingAll}
+          loading={checkingAll || Boolean(checkingProgress)}
+          disabled={Boolean(checkingProgress)}
           onClick={() => void runCheckAll()}
           data-testid="providers-check-all"
         >
-          {checkingAll ? t('providers', 'checkAllRunning') : t('providers', 'checkAll')}
+          {checkingProgress
+            ? t('providers', 'checkingProgress', {
+                completed: checkingProgress.completed,
+                total: checkingProgress.total
+              })
+            : checkingAll
+              ? t('providers', 'checkAllRunning')
+              : t('providers', 'checkAll')}
         </Button>
       </header>
 
@@ -369,12 +428,15 @@ export function ProvidersScreen(): React.JSX.Element {
                         <div className="provider-layers" aria-label={t('providers', 'layersTitle')}>
                           <LayerPill label={t('providers', 'layerConfigured')} value={providerStatus?.layers.configured ?? null} />
                           <LayerPill label={t('providers', 'layerConnected')} value={providerStatus?.layers.connected ?? null} />
-                          <LayerPill label={t('providers', 'layerAuthenticated')} value={providerStatus?.layers.authenticated ?? null} />
+                          <LayerPill
+                            label={authLayerLabel(providerStatus, (ns, key) => t(ns, key as never))}
+                            value={providerStatus?.layers.authenticated ?? null}
+                          />
                         </div>
                         <div className="provider-footer">
                           <span className="provider-status" title={detailText(providerStatus, t)}>
                             <StatusDot tone={healthTone(providerStatus?.health)} />
-                            <span>{healthLabel(providerStatus?.health, t)}</span>
+                            <span>{healthLabel(providerStatus?.health, (ns, key, params) => t(ns, key as never, params))}</span>
                             {providerStatus?.version && <span className="provider-version">{providerStatus.version}</span>}
                             {(provider.models?.length ?? 0) > 0 && (
                               <span className="provider-models">{t('providers', 'modelCount', { count: provider.models?.length ?? 0 })}</span>
@@ -409,30 +471,31 @@ export function ProvidersScreen(): React.JSX.Element {
             </span>
           }
           subtitle={focused.description}
-          actions={<Badge tone={healthTone(status?.health)} dot>{healthLabel(status?.health, t)}</Badge>}
+          actions={<Badge tone={healthTone(status?.health)} dot>{healthLabel(status?.health, (ns, key, params) => t(ns, key as never, params))}</Badge>}
         >
           <div className="provider-detail-status">
             <div className="provider-layers provider-layers-lg">
               <LayerPill label={t('providers', 'layerConfigured')} value={status?.layers.configured ?? null} />
               <LayerPill label={t('providers', 'layerConnected')} value={status?.layers.connected ?? null} />
-              <LayerPill label={t('providers', 'layerAuthenticated')} value={status?.layers.authenticated ?? null} />
+              <LayerPill
+                label={authLayerLabel(status, (ns, key) => t(ns, key as never))}
+                value={status?.layers.authenticated ?? null}
+              />
             </div>
             <span className="provider-checked-at">
               {status ? t('providers', 'checkedAt', { time: formatTime(status.checkedAt) }) : t('providers', 'neverChecked')}
             </span>
             {isActive && <Badge tone="azure">{t('providers', 'selected')}</Badge>}
-            {!isActive && (
-              <Button size="sm" variant="primary" icon={<IconPlugConnected size={14} stroke={1.9} aria-hidden="true" />} onClick={() => void selectActive(focused)}>
-                {t('providers', 'selectProvider')}
-              </Button>
-            )}
           </div>
 
-          {status?.detail && (
-            <div className="provider-status-detail">
-              <StatusDot tone={healthTone(status.health)} />
-              <span>{detailText(status, t)}</span>
-            </div>
+          <ProviderConnectCard provider={focused} variant="detail" />
+
+          {fieldWarningTexts.length > 0 && (
+            <ul className="connect-warning-list" role="status" data-testid="provider-field-warnings">
+              {fieldWarningTexts.map((message, index) => (
+                <li key={`${message}-${index}`}>{message}</li>
+              ))}
+            </ul>
           )}
 
           <div className="form-grid">
@@ -442,14 +505,29 @@ export function ProvidersScreen(): React.JSX.Element {
               <Field
                 label={isCompatible ? t('providers', 'keyOptionalForCompatible') : t('providers', 'apiKey')}
                 hint={
-                  keySource === 'env'
-                    ? t('providers', 'envFallback')
+                  keySourceInfo?.active === 'env'
+                    ? t('providers', 'keySourceEnvHint', {
+                        envVar: keySourceInfo.envVar ?? envVars.join(', ')
+                      })
                     : keyStored
                       ? t('providers', 'keyStoredHint')
                       : t('providers', 'keyMissingHint')
                 }
               >
                 <div className="field-stack">
+                  <div className="key-source-row">
+                    <Badge size="sm" tone={keySourceTone} dot>
+                      {keySourceLabel}
+                    </Badge>
+                    {envVars.length > 0 && (
+                      <span className="field-hint">
+                        {t('providers', 'envKeyHint', { vars: envVars.join(', ') })}
+                      </span>
+                    )}
+                  </div>
+                  {keyStored && envVars.length > 0 && (
+                    <span className="field-hint">{t('providers', 'keyStoredWinsEnv')}</span>
+                  )}
                   <div className="input-row">
                     <TextField
                       className="fd-text-input"
@@ -476,6 +554,20 @@ export function ProvidersScreen(): React.JSX.Element {
                       </Button>
                     )}
                   </div>
+                  {keyFailure && (
+                    <p className="connect-key-error" role="alert" data-testid="key-save-error">
+                      {keyFailure === 'encryption-failed'
+                        ? t('providers', 'keyEncryptionFailed')
+                        : t('errors', 'keyStorageUnavailable')}
+                    </p>
+                  )}
+                  {keyWarningTexts.length > 0 && (
+                    <ul className="connect-warning-list" role="status" data-testid="key-warnings">
+                      {keyWarningTexts.map((message, index) => (
+                        <li key={`${message}-${index}`}>{message}</li>
+                      ))}
+                    </ul>
+                  )}
                   {confirmRemove && (
                     <div className="provider-remove-confirm" role="alertdialog" aria-label={t('providers', 'keyRemoveConfirmTitle')}>
                       <strong>{t('providers', 'keyRemoveConfirmTitle')}</strong>
@@ -495,11 +587,20 @@ export function ProvidersScreen(): React.JSX.Element {
             )}
 
             {!needsCli && (
-              <Field label={t('providers', 'model')} hint={t('providers', 'customModelHint')}>
-                <div className="model-row">
-                  {(focused.models?.length ?? 0) > 0 ? (
+              <Field
+                label={t('providers', 'model')}
+                hint={
+                  status?.modelsSource === 'probe'
+                    ? t('providers', 'modelsFromProbe', { count: modelChoices.length })
+                    : status?.modelsSource === 'catalog'
+                      ? t('providers', 'modelsFromCatalog', { count: modelChoices.length })
+                      : t('providers', 'customModelHint')
+                }
+              >
+                <div className="field-stack">
+                  <div className="model-row">
                     <Select
-                      value={isCustomModel ? '__custom__' : modelValue || focused.defaultModel || ''}
+                      value={isCustomModel ? '__custom__' : modelValue}
                       onChange={(value) => {
                         if (value === '__custom__') return
                         setModelDraft(value)
@@ -507,45 +608,105 @@ export function ProvidersScreen(): React.JSX.Element {
                       }}
                       aria-label={t('providers', 'model')}
                       options={[
-                        ...(focused.defaultModel
-                          ? [{ value: focused.defaultModel, label: `${focused.defaultModel} ${t('providers', 'defaultModelSuffix')}` }]
-                          : []),
-                        ...(focused.models ?? []).map((model) => ({ value: model, label: model })),
+                        {
+                          value: '',
+                          label: focused.defaultModel
+                            ? `${t('providers', 'defaultModel')} (${focused.defaultModel})`
+                            : t('providers', 'defaultModel')
+                        },
+                        ...modelChoices.map((model) => ({
+                          value: model.id,
+                          label: model.label && model.label !== model.id ? `${model.label} (${model.id})` : model.id
+                        })),
                         { value: '__custom__', label: `${t('providers', 'customModel')}…` }
                       ]}
                     />
-                  ) : null}
-                  <TextField
-                    className="fd-text-input"
-                    placeholder={t('providers', 'customModel')}
-                    spellCheck={false}
-                    value={modelDraft}
-                    onChange={(event) => setModelDraft(event.target.value)}
-                    onBlur={() => {
-                      if (modelDraft.trim() !== (entry.model ?? '')) void saveModel(modelDraft)
-                    }}
-                    aria-label={t('providers', 'customModel')}
-                    data-testid="custom-model-input"
-                  />
+                    <TextField
+                      className="fd-text-input"
+                      placeholder={t('providers', 'customModel')}
+                      spellCheck={false}
+                      value={modelDraft}
+                      onChange={(event) => setModelDraft(event.target.value)}
+                      onBlur={() => {
+                        if (modelDraft.trim() !== (entry.model ?? '')) void saveModel(modelDraft)
+                      }}
+                      aria-label={t('providers', 'customModel')}
+                      data-testid="custom-model-input"
+                    />
+                  </div>
+                  {isCompatible &&
+                    status?.detailKey === 'errors.providerModelsUnsupported' && (
+                      <span className="field-hint field-hint-warn">{t('providers', 'noModelsProbe')}</span>
+                    )}
                 </div>
               </Field>
             )}
 
             {needsCli && (
               <>
-                <Field label={t('providers', 'model')} hint={t('providers', 'cliDefaultModel')}>
-                  <TextField
-                    className="fd-text-input"
-                    placeholder={t('providers', 'cliDefaultModel')}
-                    spellCheck={false}
-                    value={modelDraft}
-                    onChange={(event) => setModelDraft(event.target.value)}
-                    onBlur={() => {
-                      if (modelDraft.trim() !== (entry.model ?? '')) void saveModel(modelDraft)
-                    }}
-                    aria-label={t('providers', 'model')}
-                    data-testid="custom-model-input"
-                  />
+                <Field
+                  label={t('providers', 'model')}
+                  hint={
+                    status?.modelsSource === 'cli'
+                      ? t('providers', 'modelsFromCli', { version: status.version ?? '' })
+                      : status?.modelsSource === 'curated'
+                        ? t('providers', 'modelsFromCurated')
+                        : t('providers', 'cliDefaultModel')
+                  }
+                >
+                  <div className="field-stack">
+                    <div className="model-row">
+                      <Select
+                        value={isCustomModel ? '__custom__' : modelValue}
+                        onChange={(value) => {
+                          if (value === '__custom__') return
+                          setModelDraft(value)
+                          void saveModel(value)
+                        }}
+                        aria-label={t('providers', 'model')}
+                        options={[
+                          { value: '', label: t('providers', 'cliDefaultOption') },
+                          ...modelChoices.map((model) => ({
+                            value: model.id,
+                            label: model.label && model.label !== model.id ? `${model.label} (${model.id})` : model.id
+                          })),
+                          { value: '__custom__', label: `${t('providers', 'customModel')}…` }
+                        ]}
+                      />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+                        loading={modelsRefreshing}
+                        onClick={() => void refreshModels()}
+                        data-testid="models-refresh"
+                      >
+                        {t('providers', 'refreshModels')}
+                      </Button>
+                    </div>
+                    <TextField
+                      className="fd-text-input"
+                      placeholder={t('providers', 'cliDefaultModel')}
+                      spellCheck={false}
+                      value={modelDraft}
+                      onChange={(event) => setModelDraft(event.target.value)}
+                      onBlur={() => {
+                        if (modelDraft.trim() !== (entry.model ?? '')) void saveModel(modelDraft)
+                      }}
+                      aria-label={t('providers', 'customModel')}
+                      data-testid="custom-model-input"
+                    />
+                    {status?.modelsSource === 'cli' && status.modelsFetchedAt && (
+                      <span className="field-hint">
+                        {t('providers', 'modelsRefreshed', {
+                          time: formatTime(status.modelsFetchedAt)
+                        })}
+                      </span>
+                    )}
+                    {status?.modelsIncomplete && (
+                      <span className="field-hint field-hint-warn">{t('providers', 'modelsIncomplete')}</span>
+                    )}
+                  </div>
                 </Field>
                 <Field label={t('providers', 'cliPath')} hint={t('providers', 'cliPathHint')}>
                   <div className="field-stack">
@@ -572,7 +733,9 @@ export function ProvidersScreen(): React.JSX.Element {
                         {status.version ? ` · ${t('providers', 'cliVersion', { version: status.version })}` : ''}
                       </span>
                     )}
-                    {status?.health === 'unreachable' && <span className="field-hint field-hint-warn">{t('providers', 'cliNotFound')}</span>}
+                    {status?.health === 'unreachable' && (
+                      <span className="field-hint field-hint-warn">{t('providers', 'cliNotFound')}</span>
+                    )}
                   </div>
                 </Field>
               </>
@@ -580,19 +743,26 @@ export function ProvidersScreen(): React.JSX.Element {
 
             {isCompatible && (
               <Field label={t('providers', 'baseUrl')} hint={t('providers', 'baseUrlRequiredHint')}>
-                <div className="input-row">
-                  <TextField
-                    className="fd-text-input"
-                    placeholder="http://localhost:11434/v1"
-                    spellCheck={false}
-                    value={baseUrlDraft}
-                    onChange={(event) => setBaseUrlDraft(event.target.value)}
-                    aria-label={t('providers', 'baseUrl')}
-                    data-testid="base-url-input"
-                  />
-                  <Button variant="primary" onClick={() => void saveBaseUrl()}>
-                    {t('providers', 'saveEndpoint')}
-                  </Button>
+                <div className="field-stack">
+                  <div className="input-row">
+                    <TextField
+                      className="fd-text-input"
+                      placeholder="http://localhost:11434/v1"
+                      spellCheck={false}
+                      value={baseUrlDraft}
+                      onChange={(event) => setBaseUrlDraft(event.target.value)}
+                      aria-label={t('providers', 'baseUrl')}
+                      data-testid="base-url-input"
+                    />
+                    <Button variant="primary" disabled={baseUrlInvalid} onClick={() => void saveBaseUrl()}>
+                      {t('providers', 'saveEndpoint')}
+                    </Button>
+                  </div>
+                  {baseUrlInvalid && (
+                    <span className="field-hint field-hint-warn" role="alert">
+                      {t('providers', 'baseUrlInvalidInline')}
+                    </span>
+                  )}
                 </div>
               </Field>
             )}
@@ -610,18 +780,25 @@ export function ProvidersScreen(): React.JSX.Element {
                 </button>
                 {advancedOpen && (
                   <Field label={t('providers', 'baseUrl')} hint={t('providers', 'baseUrlAdvancedHint')}>
-                    <div className="input-row">
-                      <TextField
-                        className="fd-text-input"
-                        placeholder="https://api.example.com/v1"
-                        spellCheck={false}
-                        value={baseUrlDraft}
-                        onChange={(event) => setBaseUrlDraft(event.target.value)}
-                        aria-label={t('providers', 'baseUrl')}
-                      />
-                      <Button variant="primary" onClick={() => void saveBaseUrl()}>
-                        {t('providers', 'saveEndpoint')}
-                      </Button>
+                    <div className="field-stack">
+                      <div className="input-row">
+                        <TextField
+                          className="fd-text-input"
+                          placeholder="https://api.example.com/v1"
+                          spellCheck={false}
+                          value={baseUrlDraft}
+                          onChange={(event) => setBaseUrlDraft(event.target.value)}
+                          aria-label={t('providers', 'baseUrl')}
+                        />
+                        <Button variant="primary" disabled={baseUrlInvalid} onClick={() => void saveBaseUrl()}>
+                          {t('providers', 'saveEndpoint')}
+                        </Button>
+                      </div>
+                      {baseUrlInvalid && (
+                        <span className="field-hint field-hint-warn" role="alert">
+                          {t('providers', 'baseUrlInvalidInline')}
+                        </span>
+                      )}
                     </div>
                   </Field>
                 )}

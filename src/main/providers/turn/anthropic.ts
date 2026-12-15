@@ -1,27 +1,11 @@
-import type { FramePayload, Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+
+import { ANTHROPIC_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { ANTHROPIC_DESCRIPTOR }
 import { postJson, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
-export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
-  id: 'anthropic',
-  label: 'Anthropic (API key)',
-  kind: 'turn',
-  transport: 'http',
-  description: 'Anthropic Messages API with a JSON action plan response.',
-  defaultModel: 'claude-sonnet-4-5',
-  models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5'],
-  capabilities: {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: true,
-    requiresCli: false
-  },
-  docsUrl: 'https://docs.anthropic.com/en/api/messages'
-}
 
 export interface AnthropicConfig {
   apiKey: string

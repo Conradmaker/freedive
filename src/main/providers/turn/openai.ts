@@ -1,28 +1,12 @@
 import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
-import type { FramePayload, Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+
+import { OPENAI_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { OPENAI_DESCRIPTOR }
 import { postJson, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
-export const OPENAI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'openai',
-  label: 'OpenAI (API key)',
-  kind: 'turn',
-  transport: 'http',
-  description: 'OpenAI Responses API with structured JSON action plans. Bring your own API key.',
-  defaultModel: 'gpt-5-mini',
-  models: ['gpt-5-mini', 'gpt-5', 'gpt-4.1-mini'],
-  capabilities: {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: true,
-    requiresCli: false
-  },
-  docsUrl: 'https://platform.openai.com/docs/api-reference/responses'
-}
 
 export interface OpenAiConfig {
   apiKey: string

@@ -1,5 +1,10 @@
 import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
-import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { normalizeCliModel } from '@shared/cli-providers'
+
+import { ANTIGRAVITY_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { ANTIGRAVITY_CLI_DESCRIPTOR }
+import type { Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli } from './cli-runner'
 import {
@@ -11,25 +16,6 @@ import {
   writePrivateFile
 } from './common'
 
-export const ANTIGRAVITY_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-antigravity',
-  label: 'Antigravity CLI (Google subscription)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the installed agy CLI in plan mode with JSON schema output.',
-  defaultModel: 'antigravity-cli',
-  models: ['antigravity-cli'],
-  capabilities: {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
 
 export interface AntigravityCliConfig {
   cliPath?: string
@@ -42,6 +28,8 @@ export interface AntigravityArgsInput {
   hasFrame?: boolean
   /** Directory holding the private screenshot file for the frame path. */
   addDir?: string
+  /** Selected model id; empty/legacy placeholders mean "CLI default" (no flag). */
+  model?: string
 }
 
 export function buildAntigravityArgs(input: AntigravityArgsInput): string[] {
@@ -53,6 +41,8 @@ export function buildAntigravityArgs(input: AntigravityArgsInput): string[] {
     '--disable-slash-commands',
     '--sandbox'
   ]
+  const model = normalizeCliModel(input.model)
+  if (model) base.push('--model', model)
   if (input.hasFrame) {
     const dir = input.addDir ? ['--add-dir', input.addDir] : []
     // `--print/-p` takes an optional prompt value and otherwise consumes the next
@@ -125,8 +115,10 @@ export class AntigravityCliProvider implements Provider {
   readonly descriptor = ANTIGRAVITY_CLI_DESCRIPTOR
   private readonly cliPath: string
   private readonly timeoutMs: number
+  private readonly config: AntigravityCliConfig
 
   constructor(config: AntigravityCliConfig = {}) {
+    this.config = config
     this.cliPath = config.cliPath ?? 'agy'
     this.timeoutMs = config.timeoutMs ?? 90_000
   }
@@ -145,7 +137,7 @@ export class AntigravityCliProvider implements Provider {
           const imagePath = writePrivateFile(dir, `screen.${extension}`, Buffer.from(frame.dataBase64, 'base64'))
           return runCli({
             binary: this.cliPath,
-            args: buildAntigravityArgs({ hasFrame: true, addDir: dir }),
+            args: buildAntigravityArgs({ hasFrame: true, addDir: dir, model: this.config.model }),
             stdin: buildAntigravityInput(buildAntigravityFramePrompt(request.prompt, imagePath)),
             cwd: dir,
             timeoutMs: this.timeoutMs,
@@ -154,7 +146,11 @@ export class AntigravityCliProvider implements Provider {
         })
       : await runCli({
           binary: this.cliPath,
-          args: buildAntigravityArgs({ prompt: request.prompt, hasFrame: false }),
+          args: buildAntigravityArgs({
+            prompt: request.prompt,
+            hasFrame: false,
+            model: this.config.model
+          }),
           timeoutMs: this.timeoutMs,
           signal: request.signal
         })
@@ -174,7 +170,7 @@ export class AntigravityCliProvider implements Provider {
     if (parsed.planObject !== undefined) {
       return toProviderResponse({
         providerId: this.descriptor.id,
-        model: this.descriptor.defaultModel,
+        model: normalizeCliModel(this.config.model),
         rawText: JSON.stringify(parsed.planObject),
         latency
       })
@@ -182,7 +178,7 @@ export class AntigravityCliProvider implements Provider {
     if (!parsed.text) throw new Error('Antigravity CLI returned no action plan')
     return toProviderResponse({
       providerId: this.descriptor.id,
-      model: this.descriptor.defaultModel,
+      model: normalizeCliModel(this.config.model),
       rawText: parsed.text,
       latency
     })

@@ -2,37 +2,128 @@
 
 Every provider returns an `ActionPlan`: `{ say?: string, actions: Action[] }` validated against the shared JSON schema in `src/shared/action-schema.ts`. The orchestrator never trusts provider output: plans are schema-validated, coordinates clamped, and every action goes through the safety policy (and, in v0.2, the decision layer behind it).
 
+Provider descriptors live in `src/shared/provider-descriptors.ts` and are shared by the main-process registry, the renderer and the studio bridge (single source of truth).
+
 | Provider id | Kind | Transport | Auth | Default model |
 | --- | --- | --- | --- | --- |
-| `demo` | turn | in-process | none | — |
+| `demo` | demo | in-process | none | `scripted-v1` |
 | `openai` | turn | HTTPS | `OPENAI_API_KEY` or saved key | `gpt-5-mini` |
 | `anthropic` | turn | HTTPS | `ANTHROPIC_API_KEY` or saved key | `claude-sonnet-4-5` |
 | `gemini` | turn | HTTPS | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-2.5-flash` |
-| `openai-compatible` | turn | HTTPS | optional key (`FREEDIVE_COMPAT_API_KEY`) | `local-model` |
+| `openai-compatible` | turn | HTTPS | optional key (`FREEDIVE_COMPAT_API_KEY` / `OPENAI_API_KEY`) | probed from `/models` (public catalog fallback on OpenRouter/Vercel) |
 | `openai-realtime` | realtime | WebSocket | `OPENAI_API_KEY` or saved key | `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`; transcription `gpt-realtime-whisper`) |
-| `cli-codex` | cli | subprocess | existing `codex` sign-in | `codex-cli` |
-| `cli-claude` | cli | subprocess | existing `claude` sign-in | `claude-cli` |
-| `cli-antigravity` | cli | subprocess | existing `agy` sign-in | `antigravity-cli` |
+| `cli-codex` | cli | subprocess | existing `codex` sign-in | CLI default + custom |
+| `cli-claude` | cli | subprocess | existing `claude` sign-in | CLI default + curated catalog |
+| `cli-antigravity` | cli | subprocess | existing `agy` sign-in | CLI default + live `agy models` catalog |
 
-Model, base URL and CLI path are per-provider settings (v0.2: `providers[id] = { model?, baseUrl?, cliPath? }`, migrated from the v0.1 single fields); API keys are write-only from the UI.
+Model, base URL and CLI path are per-provider settings (`providers[id] = { model?, baseUrl?, cliPath? }`, migrated from the v0.1 single fields); API keys are write-only from the UI. Saving a field updates only that provider's entry and never changes the active provider — only an explicit **Use** action changes `providerId`.
 
-## Provider status (three layers, v0.2)
+## Provider status (three layers)
 
-Status is split into **configured** (a key/path/model was entered) / **connected** (the binary or endpoint responds) / **authenticated** (sign-in or key actually verified). A provider with a key merely present is never shown as “Ready”: BYOK with no key reports `not-configured`, a 401 reports `unauthenticated`, and network failure reports `unreachable`; CLI sign-in probes fail closed. A provider that has simply never been checked (`health === 'unknown'`) renders as **“Not checked yet”** in the detail panel and readiness bar — not as “Not set up”. **Check** and **Check all** (parallel, timestamped) never make billable model requests. The Providers screen groups cards (Demo / API keys / Realtime / Subscription CLIs) with a detail panel: write-only key save result, env-fallback indicator, CLI path browse with resolved path/version/sign-in state, and custom model entry (the v0.1 hardcoded CLI model lists are gone).
+Status is split into **configured** (a key/path/model was entered) / **connected** (the binary or endpoint responds) / **authenticated** (sign-in or key actually verified).
+
+- A provider with a key merely present is never shown as Ready: BYOK with no key reports `not-configured`, a 401/403 reports `unauthenticated`, 429 reports `error` with a rate-limit reason, 404 on a compatible endpoint reports `unverified` (manual model entry allowed), and network failure reports `unreachable`.
+- CLI sign-in probes fail closed: when the status command fails, times out or returns an unexpected format, the provider reports `unverified` (`health: 'unverified'`, authenticated `null`) rather than claiming Ready or “Sign-in needed”.
+- A provider that has never been checked (`health === 'unknown'`) renders as **“Not checked yet”** — not “Not set up”.
+- The “authenticated” pill for a keyless compatible endpoint (`authRequired: false`, authenticated `null`) renders **“No key required”**, never “Authenticated”.
+- **Check** and **Check all** never make billable model requests: they run `--version`, the official sign-in status command and the CLI model catalog (`agy models`), or an HTTP `GET /models` probe for BYOK.
+
+### Cache, concurrency and progress
+
+- The main process caches provider status per provider for **30 seconds** (`PROVIDER_STATUS_TTL_MS`). `providers.statusV2` returns cached entries immediately and paints `unknown` (`checkedAt: 0`) for missing entries, then refreshes stale providers in the background. `providers.checkV2` forces a single-provider check and shares any in-flight request (single-flight).
+- `providers.checkAllV2` checks providers with at most **4 concurrent workers**, emits a `provider.status` event carrying `statusV2` and `progress: { completed, total }` as each provider settles, and returns the final array. The Providers header shows the progress count and disables duplicate runs.
+- Doctor v2 reuses `checkProviderV2Cached`, so a Doctor run within the TTL does not re-spawn every CLI or re-probe every endpoint.
+
+## Connection flow (onboarding + Providers)
+
+Onboarding follows the TASK-27 two-step flow (Permissions → Ready). The Ready step shows the active provider summary from `statusesV2`/`settingsV2` (label only, never a raw provider id) and delegates connection to the unified **Providers** hub via **Choose provider**; the wizard step lives in the setup store, so a trip to Providers and back resumes at the same step instead of restarting. The Providers detail card and connection actions are built from `ProviderConnectCard` / `useProviderConnection` (Subscription CLIs first, then API keys, then Demo).
+
+- **Ready** cards show the installed version / signed-in plan and an explicit **Use &lt;provider&gt;** action. Only that action activates the provider.
+- **Signed out** cards show the exact login command (`codex login`, `claude auth login`, `agy login`), a copy button and **I've signed in — Check again**.
+- **Missing CLI** cards show the install command (`npm install -g @openai/codex`, `npm install -g @anthropic-ai/claude-code`, or the official docs for `agy`), a docs link, **Check again** and **Browse…**. If the binary exists only on the login-shell PATH, a one-click **Use this path** suggestion is shown.
+- **Unverified** providers show **Check again** and require an explicit “Use anyway” confirmation before activation.
+- **Unsupported version** (Antigravity < 1.5.1), **untrusted path**, and probe errors show the reason, the minimum version/docs link and a check action.
+- **BYOK** cards show write-only key setup with **Save & verify**, structured failure messages inline, and warnings (unusual key prefix, key storage unavailable, base-URL host change cleared the key). The Providers detail also shows the active key source chip (“Stored in OS keychain”, “Using `OPENAI_API_KEY` from environment”, “No key”) and explains that a stored key takes precedence over environment variables.
+- Session errors whose code starts with `provider` include an **Open provider settings** action that focuses the active provider in Providers.
+- **Diagnostics** (available on every provider card) show the resolved path, version, command source (`configured` / `PATH` / `login shell`), searched directories, candidate results, login-shell PATH additions, auth probe command/state, HTTP status, base URL, error code, docs link and a **Copy report** button that copies only allowlisted, sanitized fields.
 
 ## API key providers (BYOK)
 
 - **OpenAI (`openai`)** — Responses API with a strict structured JSON schema; screen frames are sent as `input_image` data URLs.
 - **Anthropic (`anthropic`)** — Messages API with the plan schema as a tool/structured response; frames as base64 image blocks.
-- **Gemini (`gemini`)** — `generateContent` with JSON response mode and inline image data.
-- **OpenAI-compatible (`openai-compatible`)** — `/chat/completions` on any base URL (OpenRouter, Ollama, vLLM, LM Studio). Requires a base URL (setting or `FREEDIVE_COMPAT_BASE_URL`). API key optional for local servers.
+- **Gemini (`gemini`)** — `generateContent` with JSON response mode and inline image data. Uses a Google AI Studio API key; Antigravity subscription sign-in is a separate provider (`cli-antigravity`).
+- **OpenAI-compatible (`openai-compatible`)** — `/chat/completions` on any base URL (OpenRouter, Ollama, vLLM, LM Studio). Requires a base URL (setting or `FREEDIVE_COMPAT_BASE_URL`). API key optional for local servers; models are probed from `/models`.
 - **OpenAI Realtime (`openai-realtime`)** — v0.2 resident WebSocket session (`resident-session.ts`) that streams microphone PCM16 audio and screen frames continuously: server VAD, barge-in, frame sending, and tool calls routed through the same plan validation → SafetyPolicy → approval pipeline, with epoch discard on stop/supersede and full egress accounting. Speech audio maps back to the renderer (`realtime.audio` bridge event) for local PCM playback; transcripts are forwarded. Defaults moved off the end-of-life `gpt-realtime`/`whisper-1` to `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`) and `gpt-realtime-whisper`. Verified with fixture/socket-free tests only — no live socket or billable call has been run (see [validation.md](validation.md)).
 
-Keys are stored encrypted through Electron `safeStorage` (macOS Keychain, Windows DPAPI, Linux libsecret). If safeStorage is unavailable, the key is not saved and a warning is returned (the UI shows the actual save result instead of pretending success). Environment variables are checked as a fallback and shown as such in the detail panel. Provider status checks never make billable model requests and use the three layers above — a present key alone does not authenticate.
+### Key storage and source
+
+- Keys are write-only from the UI and stored encrypted through Electron `safeStorage` (macOS Keychain, Windows DPAPI, Linux libsecret). On Linux, the `basic_text` backend is refused: the key is not saved and the UI shows an inline error plus `key-storage-unsafe` warning. There is no plaintext fallback.
+- Environment variables are checked as a fallback and shown with the exact variable name in the UI. Stored keys always win over environment variables; to use the environment variable, remove the stored key.
+- Environment fallback names come from `src/shared/env-keys.ts` (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `FREEDIVE_COMPAT_API_KEY`/`OPENAI_API_KEY`, etc.).
+- Pasting a key with an unusual prefix for the provider stores it with an advisory warning (`key-prefix-unexpected`); `openai-compatible` accepts arbitrary keys without a warning.
+- `settings.updateV2` returns `{ view, warnings, apiKey?: { saved: boolean; reason? } }`. The UI checks `apiKey.saved` / `reason` instead of string-matching warnings, and only clears the draft on success.
+
+### Verification and base URLs
+
+- The non-billable check is a `GET <baseUrl>/models` probe: 200 → Ready with models parsed (up to 200 entries; `modelsSource: 'probe'`); 401/403 → `unauthenticated` with “API key rejected”; 429 → `error` with the rate-limit reason; 404 on `openai-compatible` → `unverified` with manual model entry; network error/timeout → `unreachable`. The model id is never stuffed into `version`.
+- When an `openai-compatible` base URL points at `openrouter.ai` or `ai-gateway.vercel.sh` / `vercel.ai`, probe models are tagged from the static tested table, and an empty or failed probe falls back to the unattended public catalog (`modelsSource: 'catalog'`).
+- `baseUrl` validation is shared (`checkBaseUrl` in `src/shared/base-url.ts`): `https` by default; `http` is accepted only for loopback hosts (`127.0.0.1`, `::1`, `::ffff:127.*`) when allowed; URLs containing credentials, query strings or fragments are rejected. The Providers form validates inline and disables Save for invalid input.
+- HTTP requests use `redirect: 'error'`, so credentials cannot follow a redirect to another host.
+- When a saved base URL changes host, the stored key for that provider is cleared by the settings store and a `base-url-changed-key-cleared` warning is shown (re-paste the key for the new endpoint).
 
 ## Subscription CLI providers
 
-These run the official CLIs installed and logged in by the user, unmodified. Freedive never reads their credential files and never calls undocumented endpoints. Each bridge writes its JSON-schema request and prompt through stdin/temp files and parses only the final structured output.
+These run the official CLIs installed and logged in by the user, unmodified. Freedive never reads their credential files and never calls undocumented billable endpoints. Each bridge writes its JSON-schema request and prompt through stdin/temp files and parses only the final structured output.
+
+### Login-shell PATH inheritance (GUI launches)
+
+A Finder/Dock launch on macOS/Linux inherits a minimal PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), which hides `codex`, `claude` and `agy`. At startup, before settings/controller creation, Freedive runs the user's login shell once (`$SHELL`, falling back to `/bin/zsh` on macOS or `/bin/bash` on Linux; PowerShell on Windows):
+
+- Attempts interactive login (`-i -l -c`) first, then non-interactive login (`-l -c`) if the first fails. The command prints a random-marker-wrapped `JSON.stringify(process.env)` from Node so rc-file noise is ignored.
+- Total timeout is 30 seconds (`FREEDIVE_SHELL_ENV_TIMEOUT_MS` overrides); timed-out shells are SIGKILLed. `FREEDIVE_SKIP_LOGIN_SHELL_ENV=1` disables it (tests set this).
+- Only **PATH and locale** values are merged from the login shell; PATH keeps existing directories appended and deduplicated, and Electron-only variables are restored. Other exported variables (proxies, credentials, rc-file state) are not imported into the app environment.
+- Failure is non-fatal: the app boots with its inherited environment and diagnostics record `loginShellEnvOk: false`. No environment values are logged (only PATH directory counts/added dirs).
+- The startup log/diagnostics also expose the dirs added from the login shell; users who install a new CLI can press **Check again** / **Browse…** without restarting.
+
+### Executable resolution and trust
+
+`resolveCliExecutable` in `src/main/providers/cli/executable-resolution.ts` resolves the real absolute binary instead of displaying a bare name:
+
+1. Explicit configured path (or a configured name searched on PATH), expanding `~`.
+2. `~/.local/bin`, `~/.codex/packages/standalone/current/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`, `~/.cargo/bin`, `~/.nvm/versions/node/<version>/bin` (reverse sorted).
+3. Absolute directories from the login-shell PATH and app PATH (empty, relative and cwd entries ignored), then standard system directories.
+
+Every candidate must be an absolute path passing the POSIX trust check (`lstat`: owned by root or the current user, not group/world writable; wheel/admin group writes are allowed). Windows uses `PATHEXT`/`.cmd`/`.exe` resolution without ownership checks. Candidates are probed with `--version` directly (no shell, 2s timeout, SIGKILL on timeout): only exit 0 with non-empty output succeeds. The first healthy candidate wins. Error codes distinguish `missing`, `not-executable`, `timeout`, `probe-failed` and `CLI_UNTRUSTED_PATH`; Antigravity enforces minimum version 1.5.1. `resolvedPath`/`version` in status and diagnostics are the real absolute path and normalized version (`0.172.0`, `2.1.332`, `1.5.31` or the safe raw label). If a binary is found only on the login-shell PATH, diagnostics include that directory and a one-click suggested path.
+
+### Official sign-in status probes
+
+| Provider | Command (env sanitized, 5s timeout) | Classification | Allowed detail fields | Notes |
+| --- | --- | --- | --- | --- |
+| `cli-codex` | `codex login status` | `/Not logged in/i` → unauthenticated; `/Logged in using …/i` → authenticated with account `chatgpt` or `api-key`; otherwise unknown. Exit code is not trusted (both states exit 0). | method/account: `ChatGPT`, `API key` | Raw stdout is never returned or logged. |
+| `cli-claude` | `claude auth status` | Trim stdout, `JSON.parse` (pretty JSON supported): `loggedIn === true` → authenticated, `false` → unauthenticated; missing/broken JSON → unknown. | `authMethod`, `subscriptionType`/`planTier`, `loginExpiresAt` date. **Never** `email`, `orgId`, `orgName`, `storedClaudeAiLogin`. | Detail e.g. “Claude Pro · claude.ai”. |
+| `cli-antigravity` | `agy login --status` | Exit 0 = signed in, exit 1 = not signed in; `/not signed in/i` in text takes precedence. `(Google OAuth)` method extracted; the email is discarded immediately. | method: `Google OAuth` only | Output containing an email is never stored as detail. |
+
+Classification is keyed by `providerId`, not by executable filename. Results map to:
+
+- `authenticated` → connected `true`, authenticated `true`, `health: 'ready'`.
+- `unauthenticated` → connected `true`, authenticated `false`, `health: 'unauthenticated'`, `detailKey: 'errors.cliSignedOut'`.
+- `unknown` (timeout, parse failure, missing probe, or probe error) → connected `true`, authenticated `null`, **`health: 'unverified'`** (`detailKey: 'errors.cliAuthUnverified'`). It is never shown as “Sign-in needed” or Ready.
+
+CLI output is masked with `redactCliOutput`/`maskSecrets` (emails, tokens, `Authorization` schemes, URL credentials, key-like strings) before reaching the UI, Doctor, bridge events or logs.
+
+### Model catalogs and selection
+
+CLI models use the explicit **CLI default** concept (empty id `''`/absent model setting → no `--model` flag) plus real catalogs; legacy placeholder ids (`codex-cli`, `claude-cli`, `antigravity-cli`, `agy-cli`) are migrated to no model and removed from descriptors.
+
+| Provider | Source | Cache / refresh | Notes |
+| --- | --- | --- | --- |
+| `cli-antigravity` | `agy models` (sanitized env, 20s timeout, ANSI stripped; ignores header lines like `Fetching available models...`; parses `id<TAB>label`). | In-memory cache keyed by resolved absolute path + CLI version, TTL 24h; manual **Refresh** calls `providers.refreshModelsV2` which clears the cache and re-checks the provider. A failed fetch keeps the last good list and marks `modelsIncomplete: true`; an empty failure returns `modelsIncomplete` with no invented ids. | `--model` is passed when a non-placeholder model is saved. |
+| `cli-claude` | Curated static manifest (`CLAUDE_CLI_CURATED_MODELS`: Opus 5.5, Fable 5.2, Sonnet 5.5) gated by minimum CLI versions. | Static (`modelsSource: 'curated'`). | No billable `supportedModels()` prompt call in print mode. |
+| `cli-codex` | CLI default + custom model entry; no placeholder list (`codex --help` has no model-list command). | None yet. | Future `codex app-server model/list` is a tracked P2 follow-up. |
+| BYOK (`openai`, `anthropic`, `gemini`, `openai-realtime`, `openai-compatible`) | First the `/models` probe list when available; otherwise descriptor fallback models/default. | Probe runs with each status check. | `openai-compatible` 404 shows “No model list returned — enter a model name manually.” |
+| Public catalog (`openai-compatible` with an OpenRouter or Vercel AI Gateway base URL) | Probe models get `tested` badges from `src/main/providers/tested_models.json` without an extra request. If the probe returns no models or fails, `fetchCatalog` supplies the public list (unauthenticated OpenRouter/Vercel endpoints, `redirect: 'error'`, 16 MiB cap, 24h TTL in `<settingsDir>/catalog/<vendor>.json`, stale fallback). | Catalog is only fetched on fallback; `modelsSource: 'catalog'` and the refreshed list show in Providers. | No API key or cookie is sent to the public catalog; no billable calls. |
+
+Providers detail shows model source/time hints (“Models from this CLI (version)”, “refreshed at …”), a **Refresh** button for CLI catalog providers, the CLI default / catalog / **Custom model…** choices, and an incomplete-list warning. The session ModelPicker shows **only ready providers** (when statuses are supplied), always offers CLI default + the real catalog, removes fabricated SPEED/QUALITY/COST bars, marks tested models, disables rows belonging to another provider with “Use this provider in Providers first”, and includes a setup/switch-provider link. Selecting a model patches only the active provider's entry with v2 (`{ provider: { providerId: activeId, model } }`); it never changes the active provider or uses v1 `settings.update`.
 
 ### Codex CLI — `cli-codex`
 
@@ -43,6 +134,7 @@ codex exec --json --output-schema <schema.json> --skip-git-repo-check \
 
 - Prompt is sent on **stdin** because `-i/--image <FILE>...` is variadic and would swallow a trailing positional prompt.
 - The shared schema is converted to the OpenAI strict `response_format` dialect (`toCodexStrictSchema`): `oneOf` → `anyOf`, typed `const` nodes, every property required with optional fields made nullable, `additionalProperties: false`. Null values are stripped before validation (`stripNullValues`).
+- A saved custom model is passed with `-m`; placeholders/empty values pass no model flag.
 - Safety: read-only sandbox, ephemeral session, user config ignored, runs in a fresh private temp cwd.
 - Privacy: the screenshot (if any) is written to a `0600` file inside a `0700` temp directory removed immediately after the call. This is the only disk-frame exception, and it is required because Codex accepts images by path.
 - Tested live with codex-cli 0.172.0.
@@ -59,7 +151,7 @@ claude -p --verbose --setting-sources '' --no-session-persistence --disable-slas
 - **Why not `--bare`:** `--bare` skips keychain reads, which breaks subscription sign-in ("Not logged in"). `--setting-sources ''` loads no user/project/local settings (so hooks and plugins are not picked up), and `--no-session-persistence` keeps sessions off disk.
 - `--verbose` is required by the CLI whenever `--output-format stream-json` is used in print mode.
 - On failure, the bridge parses the `result` event and surfaces its short message (rate limit, auth) instead of dumping the raw JSONL stream.
-- Tested live with Claude Code 2.1.332 (9.2 s, `say` + one `done` action). During an earlier attempt the account's 5-hour limit produced `Claude CLI failed (exit 1): You've hit your 5-hour limit · resets 6:40pm (Asia/Seoul)` from the short result error instead of a raw stream dump; the retry after reset passed.
+- Tested live with Claude Code 2.1.332 (3.5 s, `say` + one `done` action). During an earlier attempt the account's 5-hour limit produced `Claude CLI failed (exit 1): You've hit your 5-hour limit · resets 6:40pm (Asia/Seoul)` from the short result error instead of a raw stream dump; the retry after reset passed.
 
 ### Antigravity CLI — `cli-antigravity`
 
@@ -67,35 +159,57 @@ Text turn without a frame:
 
 ```
 agy --print=<prompt> --output-format json --json-schema <schema> \
-  --mode plan --disable-slash-commands --sandbox
+  --mode plan --disable-slash-commands --sandbox [--model model]
 ```
 
 With a frame:
 
 ```
 agy --input-format stream-json --output-format stream-json --print= --json-schema <schema> \
-  --mode plan --disable-slash-commands --sandbox --add-dir <temp dir>
+  --mode plan --disable-slash-commands --sandbox [--model model] --add-dir <temp dir>
 ```
 
 - `--print/-p` takes an optional prompt value and would otherwise consume the next flag (`--input-format`), so the prompt is attached with `=` and flags are placed separately.
 - `agy`'s stream-json input accepts **text content blocks only** (`{"event":"user","message":{"content":[{"type":"text","text":"…"}]}}`). For screenshots, Freedive writes the image to a `0600` file inside a `0700` temp directory, passes `--add-dir` and tells the model to open it with its read-only `view_file` tool. The temp directory is deleted right after the call.
+- Saved custom models are passed with `--model`; empty/placeholder values pass no model flag.
 - Structured output arrives in the `result` event as `structured_output` (or as `response` JSON for `--output-format json`). Errors are read from `result.error`.
 - `--mode plan` is kept for intent even though current builds warn it has no effect while slash-command expansion is disabled.
-- Tested live with agy 1.5.31: it read the synthetic screenshot and returned `say` + a single `done` action.
+- **Subscription only:** `sanitizeCliEnv` strips `GEMINI_API_KEY`/`GOOGLE_API_KEY` and other BYOK credentials from every CLI child, so Antigravity cannot silently fall back to API-key billing. Antigravity API-key sign-in is deliberately not supported; for Google API billing use the separate `gemini` BYOK provider. The connection card states this boundary.
+- Tested live with agy 1.5.31 (30.1 s): it read the synthetic screenshot and returned `say` + a single `done` action.
 
 ### General CLI notes
 
-- **Env sanitization (v0.2):** every subscription CLI child process is spawned with BYOK keys stripped from its environment (`sanitizeCliEnv` in `cli-runner.ts` removes `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `AZURE_OPENAI_API_KEY`, compat keys, etc.). A subscription therefore can never silently spend API billing, and an auth failure **never** falls back to a paid API call.
+- **Env allowlist:** every subscription CLI child process is spawned with an allowlisted environment (`sanitizeCliEnv` in `cli-runner.ts`): only basic user/system paths (`HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, locale, `TERM`, `CODEX_HOME`, `XDG_*`, Windows profile vars, etc.), TLS/proxy allowlist prefixes and a reconstructed trusted PATH. BYOK keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `AZURE_OPENAI_API_KEY`, compat keys, arbitrary `*_SECRET`/`*_TOKEN`) never pass through. A subscription therefore cannot silently spend API billing, and an auth failure **never** falls back to a paid API call. The login-shell inheritance boundary is PATH + locale only; CLI children get the separate allowlist.
 - Every CLI call runs with a timeout (`90 s` default) and an `AbortSignal` wired to Stop; a stopped turn reports cancellation instead of waiting.
 - Temp directories (`freedive-codex-`, `freedive-agy-`) are created with `mkdtemp` (`0700`) and removed in a `finally`.
-- Error messages are flattened and secret-masked (`sanitizeCliError`) before reaching logs or the UI; raw CLI output is never printed by `smoke-cli`.
+- Error messages are flattened and secret-masked (`sanitizeCliError` → `maskSecrets`) before reaching logs or the UI; raw CLI output is never printed by `smoke-cli`. `errors.cliError` is a short localized summary; the actionable detail is in the collapsible diagnostics panel.
 - `pnpm cli -- smoke-cli --provider <codex|claude|antigravity|all>` runs one synthetic 640×400 screenshot with a read-only prompt and accepts only `say`/`done`/`annotate` actions. It is opt-in and never runs in unit tests or CI.
 - **Windows (alpha):** npm-installed CLIs (`codex`, `claude`) are `.cmd` shims, which Node refuses to spawn directly. `cli-runner` resolves the binary on `PATH` using `PATHEXT`; native `.exe` targets are spawned directly, and npm-style `.cmd`/`.bat` shims are parsed to their underlying Node script or native executable so arguments (including Claude's full JSON schema) bypass cmd.exe's 8191-character limit and quote mangling. Unrecognized shims fall back to `cmd.exe /d /s /c` with cross-spawn-compatible escaping. Timeouts and aborts kill the process tree with `taskkill /T /F`. This path is covered by unit tests (including fake `.cmd` shims on Windows CI) but has not been exercised against the real CLIs on a Windows desktop — Windows support is alpha.
 - **File modes on Windows:** `0700` temp directories and `0600` temp frames are POSIX permissions; on Windows `chmod` is a no-op and isolation relies on the per-user profile/temp ACL instead. POSIX mode assertions are skipped on Windows in tests.
 
+### External `codex` integration (not adopted)
+
+Freedive does not use Opensky's `codex app-server` protocol or its ChatGPT OAuth flow in v0.3. Codex remains the one-shot `codex exec` path above. `codex app-server` (`codex features list`, `codex mcp list --json`, `thread/start` with dynamic tools, `item/tool/call`) is documented as a follow-up (TASK-25 P2-8) and requires its own test fixtures and feature flag before adoption.
+
+## Live measurements (2026-12-16, this Mac)
+
+Read-only inspection only; templates were prompted once each with a synthetic 640×480 image and a read-only request (no actions). **No BYOK key was used and no billable API call was made.**
+
+| Provider | Installed version | Status probe | One-shot plan time |
+| --- | --- | --- | --- |
+| `cli-codex` | `codex-cli 0.172.0` (`/usr/local/bin/codex`) | `codex login status` → Logged in using ChatGPT | 6.1 s |
+| `cli-claude` | `2.1.332 (Claude Code)` (`~/.local/bin/claude`) | `claude auth status` → `loggedIn:true`, pro plan | 3.5 s |
+| `cli-antigravity` | `1.5.31` (`~/.local/bin/agy`) | `agy login --status` → Google OAuth (email discarded) | 30.1 s |
+
+GUI PATH reproduction (`env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c 'command -v codex; command -v claude; command -v agy'`) finds none of the three, confirming the login-shell inheritance requirement. `agy --print` is the slowest call (cold start); `agy models` takes several seconds and is cached for 24h.
+
 ## Adding a provider
 
-1. Add a `ProviderDescriptor` and a `Provider` implementation under `src/main/providers/`. `plan(request)` receives prompt, frame, display info, history and an `AbortSignal`, and returns `{ providerId, model?, actions, say?, latency? }` or throws.
-2. Register the descriptor and factory in `providers/registry.ts`, and add a `checkProviderStatus` branch if the provider needs a non-standard check.
-3. Add offline tests with fixture responses/fake binaries under `tests/providers/`.
+1. Add a `ProviderDescriptor` and a `Provider` implementation under `src/shared/provider-descriptors.ts` and `src/main/providers/`. `plan(request)` receives prompt, frame, display info, history and an `AbortSignal`, and returns `{ providerId, model?, actions, say?, latency? }` or throws.
+2. Register the descriptor and factory in `providers/registry.ts`, add a `checkProviderStatusV2` branch (using `checkBaseUrl`, `/models` probe, or a CLI resolver/auth probe), and add env key names in `src/shared/env-keys.ts` if it accepts a BYOK key.
+3. Add offline tests with fixture responses/fake binaries under `tests/providers/` or `tests/providers-cli/`; extend the studio scenario matrix in `src/renderer/src/bridge/studio.ts` if the UI needs to replay its states.
 4. Document its transport, auth, privacy notes and limitations in this file.
+
+## License notices
+
+Portions of the provider/CLI connection layer were adapted from Opensky and Freefall (MIT; see `THIRD_PARTY_NOTICES.md`) and Paseo reference material. `electron-builder.yml` ships `THIRD_PARTY_NOTICES.md` and `LICENSE` in `extraResources`. Freedive never uses the upstream project names or logos as product branding.

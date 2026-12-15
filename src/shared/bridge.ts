@@ -193,10 +193,14 @@ export interface BridgeCommands {
 export type BridgeCommandName = keyof BridgeCommands
 
 import type { ProviderStatusV2 } from './provider-status'
-import type { SettingsUpdateInputV2, SettingsViewV2 } from './settings-v2'
+import type {
+  SettingsUpdateInputV2,
+  SettingsUpdateResultV2,
+  SettingsViewV2
+} from './settings-v2'
 
 // Re-exported so renderer code can import everything bridge-shaped from one module.
-export type { ProviderStatusV2, SettingsUpdateInputV2, SettingsViewV2 }
+export type { ProviderStatusV2, SettingsUpdateInputV2, SettingsUpdateResultV2, SettingsViewV2 }
 
 /**
  * v0.2 bridge surface (TASK-7 draft). The v0.1 `BridgeCommands` above stays
@@ -211,17 +215,19 @@ export interface BridgeCommandsV2 {
   'settings.updateV2': {
     args: [input: SettingsUpdateInputV2]
     /**
-     * TASK-13: the v2 update handler returns the view plus field warnings so
-     * save failures (e.g. secure storage unavailable) are surfaced, never
-     * discarded (ux-gap defect #7). Studio currently resolves with the bare
-     * view; callers must tolerate both shapes.
+     * TASK-13/TASK-25: the v2 update handler returns the view plus structured
+     * warnings and key-save status so failures (secure storage unavailable,
+     * unsafe Linux backend, unexpected key prefix) are surfaced, never
+     * discarded (ux-gap defect #7). Studio resolves with the bare view;
+     * callers must tolerate both shapes.
      */
-    result: SettingsViewV2 | { view: SettingsViewV2; warnings: string[] }
+    result: SettingsViewV2 | SettingsUpdateResultV2
   }
   'providers.list': { args: []; result: ProviderDescriptor[] }
   'providers.statusV2': { args: []; result: ProviderStatusV2[] }
   'providers.checkV2': { args: [providerId: string]; result: ProviderStatusV2 }
   'providers.checkAllV2': { args: []; result: ProviderStatusV2[] }
+  'providers.refreshModelsV2': { args: [providerId: string]; result: ProviderStatusV2 }
   'session.steer': {
     args: [input: { sessionId?: string; text: string }]
     result: void

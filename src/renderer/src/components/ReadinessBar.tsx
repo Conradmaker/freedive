@@ -29,6 +29,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
   const providers = useAppStore((state) => state.providers)
   const setScreen = useAppStore((state) => state.setScreen)
   const statusesV2 = useSetupStore((state) => state.statusesV2)
+  const settingsV2 = useSetupStore((state) => state.settingsV2)
   const openPermissionSettings = useSetupStore((state) => state.openPermissionSettings)
 
   useEffect(() => {
@@ -40,10 +41,12 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
   }, [refreshPermissions])
 
   const denied = permissions.filter((permission) => permission.status === 'denied' || permission.status === 'restricted')
-  const activeProvider = providers.find((provider) => provider.id === settings?.providerId)
-  const activeStatus = settings ? statusesV2[settings.providerId] : undefined
-  const providerReady = activeStatus?.health === 'ready' || settings?.providerId === 'demo'
+  const activeProviderId = settingsV2?.providerId ?? settings?.providerId
+  const activeProvider = providers.find((provider) => provider.id === activeProviderId)
+  const activeStatus = activeProviderId ? statusesV2[activeProviderId] : undefined
+  const providerReady = activeStatus?.health === 'ready' || activeProviderId === 'demo'
   const allGranted = permissions.length > 0 && denied.length === 0
+  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
 
   const handleOpenSettings = (kind: PermissionKind): void => {
     void openPermissionSettings(kind).then(() => refreshPermissions())
@@ -91,7 +94,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
           <button type="button" className="readiness-provider" onClick={() => setScreen('providers')}>
             <StatusDot tone={providerReady ? 'success' : 'warning'} />
             <IconPlugConnected size={14} stroke={1.8} aria-hidden="true" />
-            <span>{activeProvider?.label ?? settings?.providerId ?? t('providers', 'title')}</span>
+            <span>{activeProvider?.label ?? activeProviderId ?? t('providers', 'title')}</span>
             <span className="readiness-provider-state">
               {activeStatus?.health === 'ready'
                 ? t('providers', 'ready')
@@ -99,15 +102,19 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
                   ? t('providers', 'unauthenticated')
                   : activeStatus?.health === 'unreachable'
                     ? t('providers', 'unreachable')
-                    : activeStatus?.health === 'unknown'
-                      ? t('providers', 'layerUnknown')
-                      : t('providers', 'notConfigured')}
+                    : activeStatus?.health === 'unverified'
+                      ? t('providers', 'unverified')
+                      : activeStatus?.health === 'error'
+                        ? t('providers', 'checkFailed')
+                        : activeStatus?.health === 'unknown'
+                          ? t('providers', 'layerUnknown')
+                          : t('providers', 'notConfigured')}
             </span>
           </button>
           <span className="readiness-sep" aria-hidden="true" />
           <span className="readiness-item">
             <IconShieldCheck size={14} stroke={1.8} aria-hidden="true" />
-            <span>{settings?.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
+            <span>{mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
           </span>
           {settings && (
             <span className="readiness-item">

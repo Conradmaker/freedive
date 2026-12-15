@@ -8,7 +8,6 @@ import {
   nativeImage,
   nativeTheme,
   screen,
-  safeStorage,
   Tray
 } from 'electron'
 import { existsSync, mkdtempSync } from 'node:fs'
@@ -28,11 +27,14 @@ import type { FrameSource, ObservedFrame } from '../core/orchestrator'
 import { DryRunDriver } from '../platform/dry-run'
 import { createPlatformDriver } from '../platform/factory'
 import type { PlatformDriver } from '../platform/types'
-import { SettingsStore, type SecretStore } from '../settings/store'
+import { SettingsStore } from '../settings/store'
+import { electronSecretStore } from '../settings/electron-secret-store'
 import { resolveTrayLocale, trayStrings } from '@shared/i18n/tray'
 import { checkCliAuthStatus } from '../providers/cli/cli-runner'
+import { isCliProviderId } from '@shared/cli-providers'
 import { AppController } from './controller'
 import { runDoctor, runDoctorV2 } from './doctor'
+import { inheritLoginShellEnv } from './login-shell-env'
 import {
   appVersion,
   getPermissions,
@@ -73,6 +75,7 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'providers.statusV2',
   'providers.checkV2',
   'providers.checkAllV2',
+  'providers.refreshModelsV2',
   'doctor.runV2',
   'permissions.openSettings',
   'permissions.changed',
@@ -88,20 +91,6 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
 
 const TINY_JPEG_BASE64 =
   '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=='
-
-function electronSecretStore(): SecretStore {
-  return {
-    isAvailable: () => {
-      try {
-        return safeStorage.isEncryptionAvailable()
-      } catch {
-        return false
-      }
-    },
-    encrypt: (plain) => safeStorage.encryptString(plain),
-    decrypt: (data) => safeStorage.decryptString(data)
-  }
-}
 
 function stubFrames(): FrameSource {
   return {
@@ -127,6 +116,9 @@ const ACTIVE_STATES = new Set(['thinking', 'acting', 'awaiting_approval', 'speak
 
 export async function launchElectronApp(): Promise<void> {
   const e2e = process.env['FREEDIVE_E2E'] === '1'
+  // C-01: GUI launches inherit a minimal PATH; pick up the user's login-shell
+  // environment once before any CLI discovery or provider probing runs.
+  if (!e2e) inheritLoginShellEnv()
   const version = appVersion()
   let mainWindow: BrowserWindow | null = null
   let overlayWindow: BrowserWindow | null = null
@@ -197,7 +189,7 @@ export async function launchElectronApp(): Promise<void> {
       secretStorageAvailable: e2e ? false : electronSecretStore().isAvailable(),
       platformInfo: platformInfo(),
       checkProvider: (id) => controller.checkProvider(id),
-      checkProviderV2: (id) => controller.checkProviderV2(id),
+      checkProviderV2: (id) => controller.checkProviderV2Cached(id),
       providerDescriptors: PROVIDER_DESCRIPTORS,
       skipCaptureProbe: e2e
     })
@@ -211,7 +203,7 @@ export async function launchElectronApp(): Promise<void> {
       secretStorageAvailable: e2e ? false : electronSecretStore().isAvailable(),
       platformInfo: platformInfo(),
       checkProvider: (id) => controller.checkProvider(id),
-      checkProviderV2: (id) => controller.checkProviderV2(id),
+      checkProviderV2: (id) => controller.checkProviderV2Cached(id),
       providerDescriptors: PROVIDER_DESCRIPTORS,
       skipCaptureProbe: e2e
     })
@@ -260,11 +252,13 @@ export async function launchElectronApp(): Promise<void> {
           osLocale: () => app.getLocale()
         }),
     getOsLocale: () => app.getLocale(),
-    // Official login-status probe for subscription CLIs (TASK-8). 'unknown'
-    // stays unauthenticated (fail-closed); credential files are never read.
-    cliLoginProbe: async (_providerId, cliPath) => {
-      const status = await checkCliAuthStatus(cliPath)
-      return { loggedIn: status.state === 'authenticated', detail: status.detail ?? status.error }
+    // Official login-status probe for subscription CLIs (TASK-25). Returns the
+    // full structured status; 'unknown' maps to `unverified`, never ready.
+    cliLoginProbe: async (providerId, cliPath) => {
+      if (!isCliProviderId(providerId)) {
+        return { state: 'unknown' as const, error: 'CLI_PROBE_UNSUPPORTED' }
+      }
+      return checkCliAuthStatus(providerId, cliPath)
     },
     tts: tts ?? undefined,
     speakHook: e2e ? async () => undefined : undefined,

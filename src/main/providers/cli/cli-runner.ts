@@ -1,14 +1,31 @@
+// Adapted from Freefall (MIT) — see THIRD_PARTY_NOTICES.md.
+// Trusted executable resolution and the child-process env allowlist follow
+// Freefall `providers/chatgpt.py` (`trusted_executable`, `child_env`) and
+// Opensky's safeStorage hardening notes (TASK-26 §6.1 P0-1/P0-2/P0-3).
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { dirname, extname, join, resolve, win32 } from 'node:path'
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync
+} from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, extname, isAbsolute, join, posix, resolve, win32 } from 'node:path'
+import type { CliProviderId } from '@shared/cli-providers'
+import { getLoginShellEnvValues } from '../../app/login-shell-env'
+import { maskSecrets } from '../../core/event-log'
 
 /**
  * BYOK credential env vars stripped from subscription CLI child processes
  * (TASK-8, G6). Without this, a user's OpenAI/Anthropic/Gemini BYOK key in
  * the environment silently turns a subscription CLI (codex/claude/agy)
  * into metered API billing — some CLIs prefer env keys over subscription
- * login. Stripping is unconditional for subscription CLIs; passing a key
- * explicitly via `env` does not resurrect it.
+ * login. The child env is allowlisted (TASK-26 P0-2), so keys never survive
+ * even if they are not on this list; the explicit list stays as documentation
+ * and defense in depth.
  */
 export const SUBSCRIPTION_CLI_STRIP_ENV_KEYS: readonly string[] = [
   'OPENAI_API_KEY',
@@ -33,16 +50,444 @@ export const SUBSCRIPTION_CLI_STRIP_ENV_KEYS: readonly string[] = [
 const STRIP_ENV_SET = new Set(SUBSCRIPTION_CLI_STRIP_ENV_KEYS)
 
 /**
- * Return a copy of `env` (default process.env) with BYOK credential keys
- * removed. Case-insensitive on Windows-style names; never mutates input.
+ * Child-process env allowlist. Only what a subscription CLI needs to run,
+ * find its own config and reach the network; never API keys or arbitrary
+ * parent variables.
  */
-export function sanitizeCliEnv(env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
+export const CLI_ENV_KEEP: ReadonlySet<string> = new Set([
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'LANG',
+  'LANGUAGE',
+  'TZ',
+  'TERM',
+  'COLORTERM',
+  'CODEX_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'XDG_CACHE_HOME',
+  'SSH_AUTH_SOCK',
+  'SYSTEMROOT',
+  'COMSPEC',
+  'PATHEXT',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'PROGRAMFILES',
+  'PROGRAMFILES(X86)',
+  'WINDIR',
+  '__CF_USER_TEXT_ENCODING',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'NODE_EXTRA_CA_CERTS',
+  'CURL_CA_BUNDLE',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'ALL_PROXY'
+])
+
+const CLI_ENV_KEEP_PREFIXES = ['LC_', 'SSL_', 'HTTP_', 'HTTPS_'] as const
+
+function isAllowedCliEnvKey(key: string): boolean {
+  const upper = key.toUpperCase()
+  if (STRIP_ENV_SET.has(upper)) return false
+  if (CLI_ENV_KEEP.has(upper)) return true
+  return CLI_ENV_KEEP_PREFIXES.some((prefix) => upper.startsWith(prefix))
+}
+
+function pathSeparatorFor(platform: NodeJS.Platform): string {
+  return platform === 'win32' ? ';' : ':'
+}
+
+function isAbsolutePathFor(value: string, platform: NodeJS.Platform): boolean {
+  return platform === 'win32' ? win32.isAbsolute(value) : isAbsolute(value)
+}
+
+// ---------------------------------------------------------------------------
+// Trusted CLI resolution (TASK-26 P0-1, Freefall `find_codex`/`trusted_executable`)
+// ---------------------------------------------------------------------------
+
+export const CLI_UNTRUSTED_PATH = 'CLI_UNTRUSTED_PATH'
+export const CLI_NOT_FOUND = 'CLI_NOT_FOUND'
+
+/** Groups that can already act as root on macOS: admin/wheel may write their dirs. */
+const TRUSTED_GIDS = new Set([0, 80]) // wheel, admin
+const SYSTEM_TRUSTED_DIRS = ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
+const WINDOWS_SYSTEM_SUFFIX = 'System32'
+
+export class CliResolutionError extends Error {
+  readonly code: 'CLI_UNTRUSTED_PATH' | 'CLI_NOT_FOUND'
+  constructor(code: 'CLI_UNTRUSTED_PATH' | 'CLI_NOT_FOUND', message: string) {
+    super(message.includes(code) ? message : `${code}: ${message}`)
+    this.name = 'CliResolutionError'
+    this.code = code
+  }
+}
+
+export interface CliResolution {
+  path: string
+  source: 'config' | 'candidate' | 'login-shell' | 'path'
+}
+
+export interface ResolveTrustedCliBinaryOptions {
+  env?: NodeJS.ProcessEnv
+  cwd?: string
+  platform?: NodeJS.Platform
+  home?: string
+  /** Override candidate directories (tests only). */
+  candidateDirs?: string[]
+}
+
+export type CliPathInspection =
+  | { ok: true; path: string }
+  | { ok: false; reason: 'missing' | 'not-executable' | 'CLI_UNTRUSTED_PATH'; detail?: string }
+
+function pathExistsAsFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+function isDirectoryPath(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function expandHomePath(value: string, home: string): string {
+  if (value === '~') return home
+  if (value.startsWith('~/') || value.startsWith('~\\')) return join(home, value.slice(2))
+  return value
+}
+
+/**
+ * Freefall `_safe_owner`: root or self, never world-writable, group-writable
+ * only for wheel/admin. Exported pure form so tests can exercise owner
+ * mismatch without root-owned fixtures.
+ */
+export function isTrustedPosixOwner(
+  info: { uid: number; gid: number; mode: number },
+  currentUid: number,
+  trustedGids: ReadonlySet<number> = TRUSTED_GIDS
+): boolean {
+  if (info.uid !== 0 && info.uid !== currentUid) return false
+  if ((info.mode & 0o002) !== 0) return false
+  if ((info.mode & 0o020) !== 0 && !trustedGids.has(info.gid)) return false
+  return true
+}
+
+function hasSafeOwner(path: string): boolean {
+  if (typeof process.getuid !== 'function') return false
+  try {
+    const st = statSync(path)
+    return isTrustedPosixOwner({ uid: st.uid, gid: st.gid, mode: st.mode }, process.getuid())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Check a CLI candidate path: absolute, executable file, and (POSIX) the
+ * file/folder and symlink target/file must be owned by root or this user and
+ * not writable by others (wheel/admin group writes are allowed).
+ */
+export function inspectTrustedCliPath(
+  path: string,
+  platform: NodeJS.Platform = process.platform
+): CliPathInspection {
+  if (!path || !isAbsolutePathFor(path, platform)) {
+    return { ok: false, reason: 'CLI_UNTRUSTED_PATH', detail: 'CLI path must be absolute' }
+  }
+  if (platform === 'win32') {
+    if (!pathExistsAsFile(path)) return { ok: false, reason: 'missing', detail: 'File does not exist' }
+    return { ok: true, path }
+  }
+  let real: string
+  try {
+    real = realpathSync(path)
+  } catch {
+    return { ok: false, reason: 'missing', detail: 'File does not exist' }
+  }
+  if (!pathExistsAsFile(real)) return { ok: false, reason: 'not-executable', detail: 'Not a file' }
+  try {
+    accessSync(real, constants.X_OK)
+  } catch {
+    return { ok: false, reason: 'not-executable', detail: 'File is not executable' }
+  }
+  const checks = new Set([dirname(path), real, dirname(real)])
+  for (const target of checks) {
+    if (!hasSafeOwner(target)) {
+      return {
+        ok: false,
+        reason: 'CLI_UNTRUSTED_PATH',
+        detail: 'Owned by another user or writable by others'
+      }
+    }
+  }
+  return { ok: true, path }
+}
+
+export interface CandidateDirEntry {
+  dir: string
+  source: 'candidate' | 'login-shell' | 'path'
+}
+
+function absolutePathDirsFromPathValue(
+  pathValue: string | undefined,
+  platform: NodeJS.Platform,
+  cwd: string | undefined
+): string[] {
+  if (!pathValue) return []
+  const cwdReal = cwd ? safeRealpath(cwd) : undefined
+  const out: string[] = []
+  for (const entry of pathValue.split(pathSeparatorFor(platform))) {
+    const raw = entry.trim().replace(/^"|"$/g, '')
+    if (!raw) continue
+    if (!isAbsolutePathFor(raw, platform)) continue
+    if (cwdReal && safeRealpath(raw) === cwdReal) continue
+    if (!out.includes(raw)) out.push(raw)
+  }
+  return out
+}
+
+function safeRealpath(path: string): string | undefined {
+  try {
+    return realpathSync(path)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Ordered candidate directories for a bare CLI name (TASK-26 P0-1):
+ * well-known install dirs → absolute login-shell/PATH dirs (never relative,
+ * empty or the current folder). Callers still verify each candidate via
+ * `inspectTrustedCliPath`.
+ */
+export function trustedCliCandidateDirs(
+  env: NodeJS.ProcessEnv = process.env,
+  options: { home?: string; cwd?: string; platform?: NodeJS.Platform } = {}
+): CandidateDirEntry[] {
+  const platform = options.platform ?? process.platform
+  const home = options.home ?? homedir()
+  const cwd = options.cwd ?? process.cwd()
+  const out: CandidateDirEntry[] = []
+  const push = (dir: string, source: CandidateDirEntry['source']): void => {
+    if (!out.some((entry) => entry.dir === dir)) out.push({ dir, source })
+  }
+
+  if (platform !== 'win32') {
+    push(join(home, '.local', 'bin'), 'candidate')
+    push(join(home, '.codex', 'packages', 'standalone', 'current', 'bin'), 'candidate')
+    push('/opt/homebrew/bin', 'candidate')
+    push('/usr/local/bin', 'candidate')
+    push(join(home, '.npm-global', 'bin'), 'candidate')
+    push(join(home, '.bun', 'bin'), 'candidate')
+    push(join(home, '.volta', 'bin'), 'candidate')
+    push(join(home, '.cargo', 'bin'), 'candidate')
+    try {
+      const nvmRoot = join(home, '.nvm', 'versions', 'node')
+      const versions = readdirSync(nvmRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort()
+        .reverse()
+      for (const version of versions) push(join(nvmRoot, version, 'bin'), 'candidate')
+    } catch {
+      // no nvm install
+    }
+  }
+
+  const envPathDirs = absolutePathDirsFromPathValue(env['PATH'] ?? env['Path'], platform, cwd)
+  for (const dir of envPathDirs) push(dir, 'path')
+
+  const capturedLoginPath = getLoginShellEnvValues()['PATH']
+  for (const dir of absolutePathDirsFromPathValue(capturedLoginPath, platform, cwd)) {
+    if (!envPathDirs.includes(dir)) push(dir, 'login-shell')
+  }
+
+  if (platform === 'win32') {
+    const systemRoot = env['SystemRoot'] ?? env['SYSTEMROOT'] ?? env['WINDIR'] ?? 'C:\\Windows'
+    push(win32.join(systemRoot, WINDOWS_SYSTEM_SUFFIX), 'path')
+  } else {
+    for (const dir of SYSTEM_TRUSTED_DIRS) push(dir, 'path')
+  }
+  return out
+}
+
+function candidateFileNamesFor(binary: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
+  if (platform !== 'win32' || extname(binary) !== '') return [binary]
+  const raw = env['PATHEXT'] ?? env['Pathext'] ?? '.COM;.EXE;.BAT;.CMD'
+  const exts = raw
+    .split(';')
+    .map((ext) => ext.trim())
+    .filter(Boolean)
+    .map((ext) => (ext.startsWith('.') ? ext : `.${ext}`))
+  return exts.map((ext) => `${binary}${ext}`)
+}
+
+/**
+ * Resolve the one trusted executable for a CLI name or explicit path.
+ * Throws `CliResolutionError` with code `CLI_UNTRUSTED_PATH` when a candidate
+ * exists but is not owned by this user/root or is writable by others, and
+ * `CLI_NOT_FOUND` when nothing exists.
+ */
+export async function resolveTrustedCliBinary(
+  binary: string,
+  opts: ResolveTrustedCliBinaryOptions = {}
+): Promise<CliResolution> {
+  const platform = opts.platform ?? process.platform
+  const env = opts.env ?? process.env
+  const cwd = opts.cwd ?? process.cwd()
+  const home = opts.home ?? homedir()
+  const requested = binary.trim()
+  if (!requested) throw new CliResolutionError(CLI_NOT_FOUND, 'CLI binary name is empty')
+
+  const looksLikePath =
+    requested === '~' ||
+    requested.startsWith('~/') ||
+    requested.startsWith('~\\') ||
+    requested.includes('/') ||
+    requested.includes('\\') ||
+    /^[a-zA-Z]:/.test(requested)
+  if (looksLikePath) {
+    const expanded = expandHomePath(requested, home)
+    const absolute =
+      platform === 'win32'
+        ? win32.isAbsolute(expanded)
+          ? win32.normalize(expanded)
+          : undefined
+        : isAbsolute(expanded)
+          ? posix.normalize(expanded)
+          : undefined
+    if (!absolute) {
+      throw new CliResolutionError(CLI_UNTRUSTED_PATH, `CLI path must be absolute: ${requested}`)
+    }
+    const inspected = inspectTrustedCliPath(absolute, platform)
+    if (inspected.ok) return { path: absolute, source: 'config' }
+    if (inspected.reason === 'missing') {
+      throw new CliResolutionError(CLI_NOT_FOUND, `CLI not found at ${absolute}`)
+    }
+    throw new CliResolutionError(
+      CLI_UNTRUSTED_PATH,
+      `${absolute}: ${inspected.detail ?? inspected.reason}`
+    )
+  }
+
+  const entries = opts.candidateDirs
+    ? opts.candidateDirs.map((dir) => ({
+        dir,
+        source: platform === 'win32' ? ('path' as const) : ('candidate' as const)
+      }))
+    : trustedCliCandidateDirs(env, { home, cwd, platform })
+  let sawUntrusted = false
+  let sawUntrustedDetail: string | undefined
+
+  for (const entry of entries) {
+    const dir = platform === 'win32' ? win32.normalize(entry.dir) : posix.normalize(entry.dir)
+    if (!isAbsolutePathFor(dir, platform)) continue
+    if (platform !== 'win32' && !hasSafeOwner(dir)) continue
+    if (!isDirectoryPath(dir)) continue
+    for (const name of candidateFileNamesFor(requested, env, platform)) {
+      const candidate =
+        platform === 'win32'
+          ? win32.join(dir, name)
+          : posix.join(dir, name)
+      if (!pathExistsAsFile(candidate)) continue
+      const inspected = inspectTrustedCliPath(candidate, platform)
+      if (inspected.ok) return { path: candidate, source: entry.source }
+      if (inspected.reason === 'CLI_UNTRUSTED_PATH') {
+        sawUntrusted = true
+        sawUntrustedDetail = `${candidate}: ${inspected.detail ?? inspected.reason}`
+      }
+    }
+  }
+  if (sawUntrusted) {
+    throw new CliResolutionError(CLI_UNTRUSTED_PATH, sawUntrustedDetail ?? 'CLI path is untrusted')
+  }
+  throw new CliResolutionError(CLI_NOT_FOUND, `CLI not found: ${requested}`)
+}
+
+/**
+ * Rebuild PATH from trusted directories only (Freefall `child_env`):
+ * where the binary lives and where it really lives, standard install dirs,
+ * trusted login-shell/PATH dirs, and system dirs. Untrusted, relative,
+ * empty and current-folder entries are dropped.
+ */
+export function buildTrustedCliPath(
+  env: NodeJS.ProcessEnv = process.env,
+  options: { binary?: string; home?: string; cwd?: string; platform?: NodeJS.Platform } = {}
+): string[] {
+  const platform = options.platform ?? process.platform
+  const home = options.home ?? homedir()
+  const cwd = options.cwd ?? process.cwd()
+  const out: string[] = []
+  const push = (dir: string | undefined): void => {
+    if (!dir) return
+    if (!isAbsolutePathFor(dir, platform)) return
+    if (!out.includes(dir)) out.push(dir)
+  }
+
+  if (options.binary && isAbsolutePathFor(options.binary, platform)) {
+    push(dirname(options.binary))
+    const real = safeRealpath(options.binary)
+    if (real) push(dirname(real))
+  }
+  for (const entry of trustedCliCandidateDirs(env, { home, cwd, platform })) {
+    push(entry.dir)
+  }
+
+  const filtered: string[] = []
+  for (const dir of out) {
+    if (!isDirectoryPath(dir)) continue
+    if (platform !== 'win32' && !hasSafeOwner(dir)) continue
+    filtered.push(dir)
+  }
+  return filtered
+}
+
+export interface SanitizeCliEnvOptions {
+  binary?: string
+  home?: string
+  cwd?: string
+  platform?: NodeJS.Platform
+}
+
+/**
+ * Return a trimmed child environment for a subscription CLI: allowlisted
+ * variables only (no API keys, no arbitrary parent secrets) and a PATH built
+ * from trusted directories. Never mutates the input.
+ */
+export function sanitizeCliEnv(
+  env: NodeJS.ProcessEnv | undefined,
+  options: SanitizeCliEnvOptions = {}
+): NodeJS.ProcessEnv {
   const source = env ?? process.env
+  const platform = options.platform ?? process.platform
   const output: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(source)) {
-    if (STRIP_ENV_SET.has(key.toUpperCase())) continue
-    if (value !== undefined) output[key] = value
+    if (value === undefined) continue
+    if (key.toUpperCase() === 'PATH') continue
+    if (!isAllowedCliEnvKey(key)) continue
+    output[key] = value
   }
+  const trustedPath = buildTrustedCliPath(source, {
+    binary: options.binary,
+    home: options.home,
+    cwd: options.cwd,
+    platform
+  })
+  if (trustedPath.length > 0) output['PATH'] = trustedPath.join(pathSeparatorFor(platform))
   return output
 }
 
@@ -61,6 +506,8 @@ export interface CliRunOptions {
   env?: NodeJS.ProcessEnv
   /** Kill the process group on timeout/abort (default true). */
   killOnAbort?: boolean
+  /** Signal sent when the timeout fires (default SIGTERM, then SIGKILL after 2s). */
+  timeoutKillSignal?: 'SIGTERM' | 'SIGKILL'
 }
 
 export interface CliRunResult {
@@ -278,7 +725,7 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
     const timeoutMs = options.timeoutMs ?? 60_000
     let child: ReturnType<typeof spawn>
     try {
-      const baseEnv = sanitizeCliEnv(options.env)
+      const baseEnv = sanitizeCliEnv(options.env, { binary: options.binary })
       const invocation = buildSpawnInvocation(options.binary, options.args, {
         cwd: options.cwd,
         env: baseEnv
@@ -317,7 +764,7 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
       resolvePromise({ code, stdout, stderr, timedOut, aborted, errorMessage })
     }
 
-    const stopChild = (): void => {
+    const stopChild = (firstSignal: NodeJS.Signals = 'SIGTERM'): void => {
       if (process.platform === 'win32' && child.pid) {
         // cmd.exe shims may spawn node as a child; kill the whole tree.
         try {
@@ -330,7 +777,8 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
           // fall through to child.kill
         }
       }
-      if (!child.killed) child.kill('SIGTERM')
+      if (!child.killed) child.kill(firstSignal)
+      if (firstSignal === 'SIGKILL') return
       const killer = setTimeout(() => {
         if (!child.killed) child.kill('SIGKILL')
       }, 2000)
@@ -339,7 +787,7 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
 
     const timer = setTimeout(() => {
       timedOut = true
-      stopChild()
+      stopChild(options.timeoutKillSignal ?? 'SIGTERM')
     }, timeoutMs)
 
     const onAbort = (): void => {
@@ -376,86 +824,301 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
   })
 }
 
+// ---------------------------------------------------------------------------
+// Output sanitization (C-08): CLI stdout/stderr may carry emails, org ids or
+// tokens. State, doctor, bridge and logs only ever see allowlisted fields or
+// redacted one-liners; raw output is never stored.
+// ---------------------------------------------------------------------------
+
+// eslint-disable-next-line no-control-regex -- ANSI CSI/OSC sequences intentionally match ESC/BEL control bytes.
+const ANSI_PATTERN = /\u001B(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001B\\))/g
+const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+const ORG_TOKEN_PATTERN = /\borg[-_][A-Za-z0-9_-]{6,}\b/gi
+
+export function stripAnsi(text: string): string {
+  return text.replace(ANSI_PATTERN, '')
+}
+
+/** Flatten, strip ANSI, mask credentials/emails/org ids and bound the length. */
+export function redactCliOutput(output: string, maxLength = 400): string {
+  let text = stripAnsi(output).replace(/\s+/g, ' ').trim()
+  text = maskSecrets(text)
+  text = text.replace(EMAIL_PATTERN, '[redacted]').replace(ORG_TOKEN_PATTERN, '[redacted]')
+  if (text.length > maxLength) text = `${text.slice(0, maxLength)}…`
+  return text
+}
+
+/** Allowlist-safe short label for auth details; returns undefined if nothing safe remains. */
+export function sanitizeAuthDetail(value: string, maxLength = 120): string | undefined {
+  const cleaned = redactCliOutput(value, maxLength)
+  if (!cleaned) return undefined
+  if (cleaned.includes('[redacted]')) {
+    const remainder = cleaned
+      .replace(/\[redacted\]/g, ' ')
+      .replace(/[()·,:-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return remainder.length > 0 ? remainder : undefined
+  }
+  return cleaned
+}
+
+// ---------------------------------------------------------------------------
+// Binary probe (C-03): strict success criteria, version parsing, error codes.
+// ---------------------------------------------------------------------------
+
+export type CliBinaryErrorCode =
+  | 'missing'
+  | 'not-executable'
+  | 'timeout'
+  | 'aborted'
+  | 'probe-failed'
+  | 'spawn-error'
+
+export interface CliBinaryProbe {
+  available: boolean
+  /** Normalized version: "0.172.0" when semver is present, otherwise a safe raw label. */
+  version?: string
+  /** Sanitized first line of --version output. */
+  versionRaw?: string
+  parsedVersion?: [number, number, number]
+  errorCode?: CliBinaryErrorCode
+  error?: string
+}
+
+export function parseCliVersion(text: string): [number, number, number] | undefined {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(text)
+  if (!match) return undefined
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+export function compareCliVersions(a: readonly number[], b: readonly number[]): number {
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const diff = (a[index] ?? 0) - (b[index] ?? 0)
+    if (diff !== 0) return diff
+  }
+  return 0
+}
+
+function classifySpawnError(message: string): CliBinaryErrorCode {
+  if (/ENOENT/.test(message)) return 'missing'
+  if (/EACCES/.test(message)) return 'not-executable'
+  if (/ETIMEDOUT/.test(message)) return 'timeout'
+  return 'spawn-error'
+}
+
 /** Quick binary presence check with --version. Never reads credential files. */
 export async function checkCliBinary(
   binary: string,
   versionArgs: string[] = ['--version'],
-  timeoutMs = 4000
-): Promise<{ available: boolean; version?: string; error?: string }> {
-  const result = await runCli({ binary, args: versionArgs, timeoutMs })
-  if (result.errorMessage) return { available: false, error: result.errorMessage }
-  if (result.code !== 0 && !result.stdout.trim()) {
-    return { available: false, error: result.stderr.trim() || `exit ${result.code}` }
+  timeoutMs = 2000
+): Promise<CliBinaryProbe> {
+  const result = await runCli({
+    binary,
+    args: versionArgs,
+    timeoutMs,
+    timeoutKillSignal: 'SIGKILL'
+  })
+  if (result.errorMessage) {
+    return {
+      available: false,
+      errorCode: classifySpawnError(result.errorMessage),
+      error: redactCliOutput(result.errorMessage, 200) || 'CLI could not start'
+    }
   }
-  const firstLine = (result.stdout || result.stderr).trim().split('\n')[0]?.trim()
-  return { available: true, version: firstLine || undefined }
+  if (result.timedOut) {
+    return { available: false, errorCode: 'timeout', error: `Timed out after ${timeoutMs}ms` }
+  }
+  if (result.aborted) {
+    return { available: false, errorCode: 'aborted', error: 'Probe was cancelled' }
+  }
+  if (result.code !== 0) {
+    const detail = result.stderr.trim() || result.stdout.trim()
+    return {
+      available: false,
+      errorCode: 'probe-failed',
+      error: detail
+        ? redactCliOutput(detail, 200)
+        : `Exited with code ${result.code === null ? 'unknown' : result.code}`
+    }
+  }
+  const cleanStdout = stripAnsi(result.stdout).trim()
+  const firstLine = cleanStdout
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean)
+  const parsed = firstLine ? parseCliVersion(firstLine) : undefined
+  if (!firstLine && !parsed) {
+    return { available: false, errorCode: 'probe-failed', error: 'No version output' }
+  }
+  const versionRaw = firstLine ? redactCliOutput(firstLine, 120) : undefined
+  return {
+    available: true,
+    version: parsed ? parsed.join('.') : versionRaw,
+    versionRaw,
+    parsedVersion: parsed
+  }
 }
 
 // ---------------------------------------------------------------------------
-// Subscription auth-state detection (official status commands only)
+// Subscription auth-state detection (official status commands only, C-02/C-08)
 // ---------------------------------------------------------------------------
 
 export type CliAuthState = 'authenticated' | 'unauthenticated' | 'unknown'
 
+/**
+ * Coarse account classification (TASK-26 P0-3). "chatgpt" is the
+ * subscription-login category (a plan, not a metered API key); "api-key"
+ * means the CLI is authenticated with a billable API key and the UI warns.
+ */
+export type CliAccount = 'chatgpt' | 'api-key' | 'signed-out' | 'unknown'
+
 export interface CliAuthStatus {
   state: CliAuthState
-  /** CLI-reported label (e.g. account type); never a credential itself. */
+  account?: CliAccount
+  /** Allowlisted method label: "ChatGPT" | "Google OAuth" | "claude.ai". */
+  method?: string
+  /** Allowlisted plan label, e.g. "Claude Pro". */
+  plan?: string
+  /** ISO timestamp of the login expiry when the CLI reports one. */
+  expiresAt?: string
+  /** Fixed display label; raw CLI output is never stored here. */
   detail?: string
+  /** Sanitized error label/code; never raw stdout/stderr. */
   error?: string
 }
-
-type CliAuthKind = 'codex' | 'claude' | 'antigravity'
-
-const AUTH_NOT_LOGGED_IN_PATTERN = /not (?:logged|signed) in|not authenticated|please (?:sign|log) in/i
-const AUTH_LOGGED_IN_PATTERN = /logged in|authenticated|signed in/i
 
 /**
  * Official login-status commands per subscription CLI. Only these are ever
  * run for auth detection; credential files are never read (Paseo principle,
- * plan §6.5 rule 1). `agy` has no dedicated status command, so version +
- * a non-error help probe is the honest maximum: state stays 'unknown'.
+ * plan §6.5 rule 1). Detection is keyed by providerId, never by guessing
+ * from the executable's filename.
  */
-export const CLI_AUTH_STATUS_COMMANDS: Record<
-  CliAuthKind,
-  { args: string[]; detect: (text: string) => CliAuthState }
-> = {
-  codex: {
-    args: ['login', 'status'],
-    detect: (text) => {
-      if (AUTH_NOT_LOGGED_IN_PATTERN.test(text)) return 'unauthenticated'
-      if (AUTH_LOGGED_IN_PATTERN.test(text)) return 'authenticated'
-      return 'unknown'
+export const CLI_AUTH_STATUS_COMMANDS: Record<CliProviderId, readonly string[]> = {
+  'cli-codex': ['login', 'status'],
+  'cli-claude': ['auth', 'status'],
+  'cli-antigravity': ['login', '--status']
+}
+
+export function parseCodexAuthStatus(text: string): CliAuthStatus {
+  const lower = text.toLowerCase()
+  if (/not (?:logged|signed) in|not authenticated|please (?:log|sign) in/.test(lower)) {
+    return { state: 'unauthenticated', account: 'signed-out', detail: 'Not signed in' }
+  }
+  if (/api[ -]?key/.test(lower)) {
+    return {
+      state: 'authenticated',
+      account: 'api-key',
+      method: 'API key',
+      detail: 'Logged in with API key'
     }
-  },
-  claude: {
-    args: ['auth', 'status'],
-    detect: (text) => {
-      if (/^\s*\{/.test(text)) {
-        try {
-          const parsed = JSON.parse(text) as Record<string, unknown>
-          if (parsed['loggedIn'] === true) return 'authenticated'
-          if (parsed['loggedIn'] === false) return 'unauthenticated'
-        } catch {
-          // fall through to heuristics
-        }
-      }
-      if (AUTH_NOT_LOGGED_IN_PATTERN.test(text)) return 'unauthenticated'
-      if (AUTH_LOGGED_IN_PATTERN.test(text)) return 'authenticated'
-      return 'unknown'
+  }
+  if (/chatgpt|plus|\bpro\b|team|enterprise/.test(lower)) {
+    return {
+      state: 'authenticated',
+      account: 'chatgpt',
+      method: 'ChatGPT',
+      detail: 'Logged in with ChatGPT'
     }
-  },
-  antigravity: {
-    args: ['--version'],
-    detect: () => 'unknown'
+  }
+  return {
+    state: 'unknown',
+    account: 'unknown',
+    error: 'Unrecognized login status output'
   }
 }
 
-function detectAuthKind(binary: string): CliAuthKind {
-  const base = binary.split(/[\\/]/).pop()?.toLowerCase() ?? ''
-  if (base.includes('codex')) return 'codex'
-  if (base.includes('claude')) return 'claude'
-  if (base.includes('agy') || base.includes('antigravity')) return 'antigravity'
-  return 'antigravity'
+const CLAUDE_PLAN_LABELS: Record<string, string> = {
+  free: 'Free',
+  pro: 'Pro',
+  max: 'Max',
+  team: 'Team',
+  enterprise: 'Enterprise'
+}
+
+function formatClaudePlan(raw: string): string {
+  const key = raw.trim().toLowerCase()
+  const known = CLAUDE_PLAN_LABELS[key]
+  if (known) return `Claude ${known}`
+  const titled = raw
+    .trim()
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+  return /^claude\b/i.test(titled) ? titled : `Claude ${titled}`
+}
+
+/**
+ * Claude `auth status` prints JSON (pretty-printed in practice). Only
+ * allowlisted fields survive parsing: `authMethod`, `subscriptionType` /
+ * `planTier`, `loginExpiresAt`. `email`, `orgId`, `orgName`,
+ * `storedClaudeAiLogin` and every other field are never read.
+ */
+export function parseClaudeAuthStatus(text: string): CliAuthStatus {
+  const trimmed = stripAnsi(text).trim()
+  if (!trimmed) return { state: 'unknown', error: 'No status output' }
+  let parsed: Record<string, unknown>
+  try {
+    const value: unknown = JSON.parse(trimmed)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return { state: 'unknown', error: 'Unexpected status payload' }
+    }
+    parsed = value as Record<string, unknown>
+  } catch {
+    return { state: 'unknown', error: 'Unparseable status payload' }
+  }
+  if (parsed['loggedIn'] === false) {
+    return { state: 'unauthenticated', account: 'signed-out', detail: 'Not signed in' }
+  }
+  if (parsed['loggedIn'] !== true) {
+    return { state: 'unknown', account: 'unknown', error: 'Login state missing' }
+  }
+
+  const authMethod =
+    typeof parsed['authMethod'] === 'string' ? sanitizeAuthDetail(parsed['authMethod']) : undefined
+  const account: CliAccount = authMethod && /api[ -]?key/i.test(authMethod) ? 'api-key' : 'chatgpt'
+  const rawPlan =
+    typeof parsed['subscriptionType'] === 'string'
+      ? parsed['subscriptionType']
+      : typeof parsed['planTier'] === 'string'
+        ? parsed['planTier']
+        : undefined
+  const planSlug = rawPlan ? sanitizeAuthDetail(rawPlan) : undefined
+  const plan = planSlug ? formatClaudePlan(planSlug) : undefined
+  let expiresAt: string | undefined
+  if (typeof parsed['loginExpiresAt'] === 'string') {
+    const time = Date.parse(parsed['loginExpiresAt'])
+    if (Number.isFinite(time)) expiresAt = new Date(time).toISOString()
+  }
+  const detail = [plan, authMethod].filter(Boolean).join(' · ') || 'Signed in'
+  return { state: 'authenticated', account, method: authMethod, plan, expiresAt, detail }
+}
+
+/**
+ * Antigravity contract: exit 0 = signed in, exit 1 = not signed in; a
+ * "not signed in" line overrides. The account email in the output is
+ * discarded immediately; only the parenthesized method (Google OAuth) is kept.
+ */
+export function parseAntigravityAuthStatus(exitCode: number | null, text: string): CliAuthStatus {
+  if (/not signed in/i.test(text)) {
+    return { state: 'unauthenticated', account: 'signed-out', detail: 'Not signed in' }
+  }
+  if (exitCode === 1) {
+    return { state: 'unauthenticated', account: 'signed-out', detail: 'Not signed in' }
+  }
+  if (exitCode === 0) {
+    const methodMatch = /\(([^)\n]+)\)/.exec(text)
+    const method = methodMatch?.[1] ? sanitizeAuthDetail(methodMatch[1]) : undefined
+    // Antigravity is subscription-only (Google OAuth sign-in); map its
+    // subscription login to the generic "chatgpt" category.
+    return method
+      ? { state: 'authenticated', account: 'chatgpt', method, detail: method }
+      : { state: 'authenticated', account: 'chatgpt', detail: 'Signed in' }
+  }
+  return {
+    state: 'unknown',
+    account: 'unknown',
+    error: exitCode === null ? 'Status command did not finish' : `Unexpected exit code ${exitCode}`
+  }
 }
 
 /**
@@ -464,20 +1127,45 @@ function detectAuthKind(binary: string): CliAuthKind {
  * like planning runs. Never reads credential files and never throws.
  */
 export async function checkCliAuthStatus(
+  providerId: CliProviderId,
   binary: string,
-  timeoutMs = 8000
+  timeoutMs = 5000
 ): Promise<CliAuthStatus> {
-  const kind = detectAuthKind(binary)
-  const command = CLI_AUTH_STATUS_COMMANDS[kind]
-  const result = await runCli({ binary, args: command.args, timeoutMs })
-  if (result.errorMessage) return { state: 'unknown', error: result.errorMessage }
-  const text = `${result.stdout}\n${result.stderr}`.trim()
-  if (!text && result.code !== 0) {
-    return { state: 'unknown', error: result.stderr.trim() || `exit ${result.code}` }
+  const args = CLI_AUTH_STATUS_COMMANDS[providerId]
+  if (!args) return { state: 'unknown', error: 'Unknown CLI provider' }
+  const result = await runCli({ binary, args: [...args], timeoutMs })
+  if (result.errorMessage) {
+    return {
+      state: 'unknown',
+      error: redactCliOutput(result.errorMessage, 160) || 'CLI could not start'
+    }
   }
-  const state = command.detect(text)
-  const detail = text.split('\n').map((line) => line.trim()).find(Boolean)
-  return { state, detail }
+  if (result.timedOut) return { state: 'unknown', error: `Timed out after ${timeoutMs}ms` }
+  if (result.aborted) return { state: 'unknown', error: 'Probe was cancelled' }
+
+  if (providerId === 'cli-antigravity') {
+    const text = `${result.stdout}\n${result.stderr}`.trim()
+    return parseAntigravityAuthStatus(result.code, text)
+  }
+  if (providerId === 'cli-codex') {
+    const text = `${result.stdout}\n${result.stderr}`.trim()
+    if (!text) {
+      return {
+        state: 'unknown',
+        error: result.code === 0 ? 'No status output' : `Exited with code ${result.code ?? 'unknown'}`
+      }
+    }
+    return parseCodexAuthStatus(text)
+  }
+  // claude: stdout carries the JSON payload; stderr is only used if stdout is empty.
+  const claudeText = stripAnsi(result.stdout).trim() || stripAnsi(result.stderr).trim()
+  if (!claudeText) {
+    return {
+      state: 'unknown',
+      error: result.code === 0 ? 'No status output' : `Exited with code ${result.code ?? 'unknown'}`
+    }
+  }
+  return parseClaudeAuthStatus(claudeText)
 }
 
 /**
@@ -486,13 +1174,33 @@ export async function checkCliAuthStatus(
  * fabricated 'authenticated'.
  */
 export async function checkCliHealth(
+  providerId: CliProviderId,
   binary: string,
-  timeoutMs = 8000
-): Promise<{ available: boolean; version?: string; auth: CliAuthStatus; error?: string }> {
+  timeoutMs = 5000
+): Promise<{
+  available: boolean
+  version?: string
+  versionRaw?: string
+  parsedVersion?: [number, number, number]
+  auth: CliAuthStatus
+  error?: string
+  errorCode?: CliBinaryErrorCode
+}> {
   const present = await checkCliBinary(binary, ['--version'], timeoutMs)
   if (!present.available) {
-    return { available: false, error: present.error, auth: { state: 'unknown' } }
+    return {
+      available: false,
+      error: present.error,
+      errorCode: present.errorCode,
+      auth: { state: 'unknown' }
+    }
   }
-  const auth = await checkCliAuthStatus(binary, timeoutMs)
-  return { available: true, version: present.version, auth }
+  const auth = await checkCliAuthStatus(providerId, binary, timeoutMs)
+  return {
+    available: true,
+    version: present.version,
+    versionRaw: present.versionRaw,
+    parsedVersion: present.parsedVersion,
+    auth
+  }
 }

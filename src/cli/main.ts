@@ -1,4 +1,4 @@
-import { safeStorage, nativeImage } from 'electron'
+import { nativeImage } from 'electron'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,8 @@ import {
 import { runDoctor } from '../main/app/doctor'
 import { createPlatformDriver } from '../main/platform/factory'
 import { checkProviderStatus } from '../main/providers/registry'
-import { SettingsStore, type SecretStore } from '../main/settings/store'
+import { SettingsStore } from '../main/settings/store'
+import { electronSecretStore } from '../main/settings/electron-secret-store'
 import { cliHelpText, parseCliArgs } from './args'
 import { formatBenchReport, runBenchmarks, type NativeImageLike } from './bench'
 import { runLiveSelfTest } from './live-self-test'
@@ -27,20 +28,6 @@ function err(text: string): void {
 
 function resolveHome(): string {
   return process.env['FREEDIVE_HOME'] ?? join(homedir(), '.freedive')
-}
-
-function electronSecretStore(): SecretStore {
-  return {
-    isAvailable: () => {
-      try {
-        return safeStorage.isEncryptionAvailable()
-      } catch {
-        return false
-      }
-    },
-    encrypt: (plain) => safeStorage.encryptString(plain),
-    decrypt: (data) => safeStorage.decryptString(data)
-  }
 }
 
 function formatScenario(scenario: SelfTestScenario): string {

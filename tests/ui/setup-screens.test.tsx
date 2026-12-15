@@ -115,12 +115,17 @@ beforeEach(() => {
     statuses: {},
     permissions: granted,
     screen: 'session',
+    bridgeKind: 'electron',
+    providerFocusId: undefined,
     toasts: [],
-    state: undefined
+    state: undefined,
+    setScreen: realAppActions.setScreen,
+    dismissOnboarding: realAppActions.dismissOnboarding
   })
   useSetupStore.setState({
     settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined },
     statusesV2: {},
+    onboardingStep: 0,
     doctorV2: undefined,
     doctorV2Running: false,
     settingsWarnings: []
@@ -133,7 +138,7 @@ afterEach(() => {
 })
 
 describe('OnboardingScreen wizard', () => {
-  it('walks Permissions → Provider → Safety/Mode → Ready and finishes via dismissOnboarding', async () => {
+  it('walks Permissions → Provider → Safety → Ready and finishes via dismissOnboarding', async () => {
     useAppStore.setState({
       permissions: granted,
       state: {
@@ -171,16 +176,61 @@ describe('OnboardingScreen wizard', () => {
     expect(screen.getByTestId('permission-screen')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+    await waitFor(() => expect(screen.getByText('Step 2 of 4')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByText('Demo (offline)')).toBeInTheDocument())
-    expect(screen.getByText('Step 2 of 4')).toBeInTheDocument()
+    expect(screen.getByTestId('onboarding-choose-provider')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
-    await waitFor(() => expect(screen.getByText('Dry run by default.')).toBeInTheDocument())
-
+    await waitFor(() => expect(screen.getByText('Step 3 of 4')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Continue/ })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
-    await waitFor(() => expect(screen.getByText('Ready when you are')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Step 4 of 4')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('onboarding-provider-summary')).toHaveTextContent('Demo (offline)'))
+    const summary = screen.getByTestId('onboarding-provider-summary')
+    expect(summary).toHaveTextContent('Offline demo provider is always available.')
+    expect(screen.getByText('Ready when you are')).toBeInTheDocument()
+
     fireEvent.click(screen.getByTestId('onboarding-start'))
     await waitFor(() => expect(dismiss).toHaveBeenCalledTimes(1))
+    expect(useSetupStore.getState().onboardingStep).toBe(0)
+  })
+
+  it('keeps the wizard step across a Providers trip and reads the v2 active provider without raw IDs', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
+    const setScreen = vi.fn()
+    useSetupStore.setState({
+      onboardingStep: 3,
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'openai', providers: {} },
+      statusesV2: {
+        openai: statusV2('openai', {
+          detailKey: 'errors.providerReadyModels',
+          detailParams: { provider: 'OpenAI', count: 3 }
+        }),
+        'cli-codex': statusV2('cli-codex', {
+          health: 'unverified',
+          layers: { configured: true, connected: true, authenticated: null },
+          detailKey: 'errors.cliAuthUnverified'
+        })
+      },
+      updateSettingsV2
+    })
+    // v1 settings still say demo: the wizard must read v2, not the stale v1 value.
+    useAppStore.setState({ bridgeKind: 'studio', setScreen })
+    render(wrap(<OnboardingScreen />))
+    expect(screen.getByText('Step 4 of 4')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('onboarding-provider-summary')).toBeInTheDocument())
+    const summary = screen.getByTestId('onboarding-provider-summary')
+    expect(summary).toHaveTextContent('OpenAI')
+    expect(summary).toHaveTextContent('OpenAI verified — key accepted · 3 models')
+    expect(summary).not.toHaveTextContent('providerId')
+    expect(summary).not.toHaveTextContent('cli-codex')
+    expect(updateSettingsV2).not.toHaveBeenCalled()
+
+    // Connection happens in the unified Providers hub; the wizard step survives the trip.
+    fireEvent.click(screen.getByTestId('onboarding-choose-provider'))
+    expect(setScreen).toHaveBeenCalledWith('providers')
+    expect(useSetupStore.getState().onboardingStep).toBe(3)
+    expect(screen.getByText('Step 4 of 4')).toBeInTheDocument()
   })
 
   it('shows macOS TCC restart note and permission actions for denied rows; skip lists remaining tasks', async () => {
@@ -339,14 +389,21 @@ describe('ProvidersScreen', () => {
     fireEvent.change(screen.getByTestId('api-key-input'), { target: { value: 'sk-new' } })
     fireEvent.click(screen.getByRole('button', { name: /Save key/ }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenCalled())
-    const call = (updateSettingsV2.mock.calls.at(-1) as unknown[] | undefined)?.[0] as { apiKey?: string }
+    const call = (updateSettingsV2.mock.calls.at(-1) as unknown[] | undefined)?.[0] as {
+      apiKey?: string
+      providerId?: string
+      provider?: { providerId?: string }
+    }
     expect(call.apiKey).toBe('sk-new')
+    expect(call.provider?.providerId).toBe('openai')
+    expect(call.providerId).toBeUndefined()
     await waitFor(() => expect(useAppStore.getState().toasts.some((t) => t.tone === 'success')).toBe(true))
   })
 
   it('unknown health shows "Not checked yet", not "Not set up"', () => {
     useAppStore.setState({ settings: { ...settingsV1, providerId: 'openai' } })
     useSetupStore.setState({
+      settingsV2: undefined,
       statusesV2: {
         openai: statusV2('openai', {
           health: 'unknown',
@@ -373,6 +430,183 @@ describe('ProvidersScreen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Codex CLI/ }))
     expect(screen.getByTestId('cli-path-input')).toBeInTheDocument()
+  })
+})
+
+describe('ProvidersScreen connection state', () => {
+  it('shows structured key-save failures inline without claiming success', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({
+      warnings: [{ code: 'key-storage-unsafe' as const, messageKey: 'providers.keyStorageUnsafe' }],
+      apiKey: { saved: false, reason: 'secure-storage-unavailable' as const }
+    }))
+    useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
+    render(wrap(<ProvidersScreen />))
+    fireEvent.click(screen.getByRole('button', { name: /^OpenAIHTTP$/ }))
+    useSetupStore.setState({ updateSettingsV2 })
+    fireEvent.change(screen.getByTestId('api-key-input'), { target: { value: 'sk-new' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save key/ }))
+    await waitFor(() => expect(screen.getByTestId('key-save-error')).toBeInTheDocument())
+    expect(screen.getByTestId('key-save-error')).toHaveTextContent(/secure storage/i)
+    expect(screen.getByTestId('key-warnings')).toHaveTextContent(/refused to store the key/i)
+    expect(useAppStore.getState().toasts.some((toast) => toast.tone === 'success')).toBe(false)
+  })
+
+  it('shows env key source and stored-over-env hints', () => {
+    useAppStore.setState({ settings: { ...settingsV1, providerId: 'openai' } })
+    useSetupStore.setState({
+      settingsV2: {
+        ...DEFAULT_SETTINGS_V2,
+        providerId: 'openai',
+        providers: {},
+        providerKeySource: { openai: { stored: false, envVar: 'OPENAI_API_KEY', active: 'env' } }
+      },
+      statusesV2: { openai: statusV2('openai', { health: 'unauthenticated', layers: { configured: true, connected: true, authenticated: false } }) }
+    })
+    useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getAllByText('Using OPENAI_API_KEY from environment').length).toBeGreaterThan(0)
+    expect(screen.getByText(/Environment fallback: OPENAI_API_KEY/)).toBeInTheDocument()
+
+    cleanup()
+    useSetupStore.setState({
+      settingsV2: {
+        ...DEFAULT_SETTINGS_V2,
+        providerId: 'openai',
+        providers: {},
+        providerKeySource: { openai: { stored: true, active: 'stored' } },
+        apiKeyStored: { openai: true }
+      }
+    })
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getAllByText('Stored in OS keychain').length).toBeGreaterThan(0)
+    expect(screen.getByText(/A stored key takes precedence over environment variables/)).toBeInTheDocument()
+  })
+
+  it('unverified CLI requires confirmation before activation', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'demo', providers: {} },
+      statusesV2: {
+        'cli-codex': statusV2('cli-codex', {
+          health: 'unverified',
+          layers: { configured: true, connected: true, authenticated: null },
+          detailKey: 'errors.cliAuthUnverified',
+          version: '0.172.0',
+          resolvedPath: '/usr/local/bin/codex'
+        })
+      }
+    })
+    useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
+    render(wrap(<ProvidersScreen />))
+    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('button')!)
+    useSetupStore.setState({ updateSettingsV2 })
+    const useAnyway = await screen.findByTestId('connect-use-cli-codex')
+    expect(useAnyway).toHaveTextContent(/Use anyway/)
+    fireEvent.click(useAnyway)
+    expect(updateSettingsV2).not.toHaveBeenCalled()
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/Use an unverified provider/)
+    fireEvent.click(screen.getByTestId('connect-use-anyway-confirm-cli-codex'))
+    await waitFor(() =>
+      expect(updateSettingsV2).toHaveBeenCalledWith({
+        providerId: 'cli-codex',
+        provider: { providerId: 'cli-codex' }
+      })
+    )
+    expect(screen.queryByText('Step 2 of 4')).toBeNull()
+  })
+
+  it('CLI model picker exposes catalog, saved model patch and manual refresh', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
+    const refreshModelsV2 = vi.fn(async (providerId: string) =>
+      statusV2(providerId, {
+        models: [{ id: 'gpt-5.4-codex', label: 'GPT-5.4 Codex', tested: true }],
+        modelsSource: 'cli',
+        modelsFetchedAt: 1_700_000_000_000
+      })
+    )
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'demo', providers: {} },
+      statusesV2: {
+        'cli-codex': statusV2('cli-codex', {
+          models: [
+            { id: 'gpt-5.4-codex', label: 'GPT-5.4 Codex', tested: true },
+            { id: 'gpt-5.4-codex-mini', label: 'GPT-5.4 Codex mini' }
+          ],
+          modelsSource: 'cli',
+          modelsFetchedAt: 1_700_000_000_000,
+          version: '0.172.0'
+        })
+      },
+      refreshModelsV2
+    })
+    useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
+    render(wrap(<ProvidersScreen />))
+    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('button')!)
+    useSetupStore.setState({ updateSettingsV2 })
+    expect(screen.getByText('Models from this CLI (0.172.0)')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('models-refresh'))
+    await waitFor(() => expect(refreshModelsV2).toHaveBeenCalledWith('cli-codex'))
+
+    const custom = screen.getByTestId('custom-model-input')
+    fireEvent.change(custom, { target: { value: 'my-codex-model' } })
+    fireEvent.blur(custom)
+    await waitFor(() =>
+      expect(updateSettingsV2).toHaveBeenCalledWith({
+        provider: { providerId: 'cli-codex', model: 'my-codex-model' }
+      })
+    )
+  })
+
+  it('shows install command, login-shell suggestion and diagnostics details for CLI providers', () => {
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'demo', providers: {} },
+      statusesV2: {
+        'cli-codex': statusV2('cli-codex', {
+          health: 'unreachable',
+          layers: { configured: false, connected: false, authenticated: false },
+          detailKey: 'errors.cliMissing',
+          resolvedPath: undefined,
+          diagnostics: {
+            source: 'path',
+            searchedDirs: ['/usr/local/bin', '/opt/homebrew/bin'],
+            candidates: [{ path: '/usr/local/bin/codex', ok: false, error: 'ENOENT' }],
+            loginShellPathDirs: ['/Users/test/.local/bin'],
+            loginShellEnvOk: true,
+            suggestedPath: '/Users/test/.local/bin/codex',
+            suggestedVersion: '0.172.0',
+            authCommand: 'codex login status'
+          }
+        })
+      }
+    })
+    useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
+    render(wrap(<ProvidersScreen />))
+    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('button')!)
+    expect(screen.getByTestId('connect-command-cli-codex')).toHaveTextContent('npm install -g @openai/codex')
+    expect(screen.getByTestId('connect-use-path-cli-codex')).toBeInTheDocument()
+    expect(screen.getByTestId('provider-diagnostics-cli-codex')).toBeInTheDocument()
+    expect(screen.getByText('Login-shell PATH additions')).toBeInTheDocument()
+    expect(screen.getByText('/Users/test/.local/bin')).toBeInTheDocument()
+    expect(screen.getByTestId('provider-copy-report-cli-codex')).toBeInTheDocument()
+  })
+
+  it('marks studio mock providers and warns when compatible model list is unsupported', () => {
+    useAppStore.setState({ bridgeKind: 'studio' })
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'openai-compatible', providers: {} },
+      statusesV2: {
+        'openai-compatible': statusV2('openai-compatible', {
+          health: 'unverified',
+          layers: { configured: true, connected: true, authenticated: null },
+          detailKey: 'errors.providerModelsUnsupported',
+          detailParams: { provider: 'OpenAI-compatible' }
+        })
+      }
+    })
+    useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getByText('Studio mock')).toBeInTheDocument()
+    expect(screen.getByText(/No model list returned/)).toBeInTheDocument()
   })
 })
 

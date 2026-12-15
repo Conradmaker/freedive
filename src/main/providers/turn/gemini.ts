@@ -1,27 +1,11 @@
-import type { FramePayload, Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+
+import { GEMINI_DESCRIPTOR } from '@shared/provider-descriptors'
+
+export { GEMINI_DESCRIPTOR }
 import { postJson, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
-export const GEMINI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'gemini',
-  label: 'Google Gemini (API key)',
-  kind: 'turn',
-  transport: 'http',
-  description: 'Gemini generateContent with JSON response mode.',
-  defaultModel: 'gemini-2.5-flash',
-  models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-  capabilities: {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: true,
-    requiresCli: false
-  },
-  docsUrl: 'https://ai.google.dev/api/generate-content'
-}
 
 export interface GeminiConfig {
   apiKey: string

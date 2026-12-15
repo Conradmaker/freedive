@@ -165,6 +165,10 @@ export type EngineEvent =
       status: ProviderStatus
       detail?: string
       at: number
+      /** v2 structured status payload for progressive card updates (TASK-25 C-07). */
+      statusV2?: import('./provider-status').ProviderStatusV2
+      /** checkAll progress counters when emitted from a bulk check. */
+      progress?: { completed: number; total: number }
     }
   | {
       type: 'error'

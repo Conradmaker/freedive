@@ -7,40 +7,31 @@ import type {
 import {
   deriveProviderHealth,
   UNKNOWN_LAYERS,
+  type ProviderAuthInfo,
+  type ProviderDiagnostics,
+  type ProviderModelInfo,
   type ProviderStatusV2
 } from '@shared/provider-status'
-import { DEMO_DESCRIPTOR, DemoProvider } from '../core/demo-provider'
-import { AntigravityCliProvider, ANTIGRAVITY_CLI_DESCRIPTOR } from './cli/antigravity'
-import { ClaudeCliProvider, CLAUDE_CLI_DESCRIPTOR } from './cli/claude'
-import { CodexCliProvider, CODEX_CLI_DESCRIPTOR } from './cli/codex'
-import { AnthropicProvider, ANTHROPIC_DESCRIPTOR } from './turn/anthropic'
-import { GeminiProvider, GEMINI_DESCRIPTOR } from './turn/gemini'
-import { OpenAiProvider, OPENAI_DESCRIPTOR } from './turn/openai'
-import {
-  OpenAICompatibleProvider,
-  OPENAI_COMPATIBLE_DESCRIPTOR
-} from './turn/openai-compatible'
-import {
-  OpenAIRealtimeProvider,
-  OPENAI_REALTIME_DESCRIPTOR
-} from './realtime/openai-realtime'
-import type { FetchLike } from './http'
+import { getCliProviderMeta, isCliProviderId, type CliProviderId } from '@shared/cli-providers'
+import { DemoProvider } from '../core/demo-provider'
+import { getLoginShellAddedPathDirs, getLoginShellEnvState } from '../app/login-shell-env'
+import { AntigravityCliProvider } from './cli/antigravity'
+import { ClaudeCliProvider } from './cli/claude'
+import { CodexCliProvider } from './cli/codex'
+import { redactCliOutput, type CliAuthStatus } from './cli/cli-runner'
+import { resolveCliExecutable } from './cli/executable-resolution'
+import { getCliModelCatalog, type RunModelsCommand } from './cli/model-catalog'
+import { fetchCatalog, isTestedModel, type CatalogVendor } from './catalog'
+import { AnthropicProvider } from './turn/anthropic'
+import { GeminiProvider } from './turn/gemini'
+import { OpenAiProvider } from './turn/openai'
+import { OpenAICompatibleProvider } from './turn/openai-compatible'
+import { OpenAIRealtimeProvider } from './realtime/openai-realtime'
+import { checkBaseUrl, type FetchLike } from './http'
 
-export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
-  DEMO_DESCRIPTOR,
-  OPENAI_DESCRIPTOR,
-  ANTHROPIC_DESCRIPTOR,
-  GEMINI_DESCRIPTOR,
-  OPENAI_COMPATIBLE_DESCRIPTOR,
-  OPENAI_REALTIME_DESCRIPTOR,
-  CODEX_CLI_DESCRIPTOR,
-  CLAUDE_CLI_DESCRIPTOR,
-  ANTIGRAVITY_CLI_DESCRIPTOR
-]
+import { getProviderDescriptor, PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
 
-export function getProviderDescriptor(id: string): ProviderDescriptor | undefined {
-  return PROVIDER_DESCRIPTORS.find((descriptor) => descriptor.id === id)
-}
+export { getProviderDescriptor, PROVIDER_DESCRIPTORS }
 
 export interface CreateProviderContext {
   config: ProviderConfig
@@ -186,11 +177,66 @@ export interface StatusCheckV2Context {
   authSource?: 'stored' | 'env' | 'none'
   fetchImpl?: FetchLike
   now?: () => number
-  cliLoginProbe?: (providerId: string, cliPath: string) => Promise<{ loggedIn: boolean; detail?: string }>
+  /** Structured official login-status probe; absent/unknown => `unverified`, never ready. */
+  cliLoginProbe?: (providerId: string, cliPath: string) => Promise<CliAuthStatus>
+  env?: Record<string, string | undefined>
+  home?: string
+  cwd?: string
+  platform?: NodeJS.Platform
+  /** Bypass the model catalog cache (manual Refresh). */
+  modelCatalogRefresh?: boolean
+  /** Injectable `agy models` runner for tests. */
+  runModels?: RunModelsCommand
+  /** Skip model catalog loading (e.g. lightweight single-provider check). */
+  skipModels?: boolean
+  /** Cache directory for public model catalogs (settings dir). */
+  catalogDir?: string
+  /** Override CLI `--version` probe timeout (tests use a generous value under load). */
+  probeTimeoutMs?: number
+}
+
+const MAX_PROBE_MODELS = 200
+
+/** Public catalog vendor for compatible endpoints pointing at a known gateway. */
+function publicCatalogVendorFor(baseUrl: string | undefined): CatalogVendor | undefined {
+  if (!baseUrl) return undefined
+  let host: string
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase()
+  } catch {
+    return undefined
+  }
+  if (host === 'openrouter.ai' || host.endsWith('.openrouter.ai')) return 'openrouter'
+  if (host === 'ai-gateway.vercel.sh' || host.endsWith('.vercel.ai')) return 'vercel'
+  return undefined
+}
+
+async function loadPublicCatalog(
+  ctx: StatusCheckV2Context,
+  vendor: CatalogVendor | undefined
+): Promise<ProviderModelInfo[] | undefined> {
+  if (!vendor || !ctx.catalogDir || ctx.skipModels) return undefined
+  try {
+    const result = await fetchCatalog(vendor, {
+      dir: ctx.catalogDir,
+      fetchImpl: ctx.fetchImpl,
+      now: ctx.now
+    })
+    const models = result.models.slice(0, MAX_PROBE_MODELS).map((model) => ({
+      id: model.id,
+      ...(model.label ? { label: model.label } : {}),
+      ...(model.vision ? { vision: true } : {}),
+      ...(model.tools ? { tools: true } : {}),
+      ...(model.tested ? { tested: true } : {})
+    }))
+    return models.length > 0 ? models : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function modelsUrl(providerId: string, baseUrl?: string): string | undefined {
-  const root = (baseUrl ?? '').replace(/\/$/, '')
+  const root = (baseUrl ?? '').trim().replace(/\/$/, '')
   switch (providerId) {
     case 'openai':
       return `${root || 'https://api.openai.com/v1'}/models`
@@ -218,59 +264,372 @@ function authHeaders(providerId: string, apiKey?: string): Record<string, string
   return { authorization: `Bearer ${apiKey}` }
 }
 
+function parseModelsPayload(json: unknown): ProviderModelInfo[] {
+  if (!json || typeof json !== 'object') return []
+  const record = json as Record<string, unknown>
+  const rawList = Array.isArray(record['data'])
+    ? record['data']
+    : Array.isArray(record['models'])
+      ? record['models']
+      : []
+  const models: ProviderModelInfo[] = []
+  const seen = new Set<string>()
+  for (const rawEntry of rawList) {
+    let rawId: string | undefined
+    let label: string | undefined
+    let vision: boolean | undefined
+    if (typeof rawEntry === 'string') {
+      rawId = rawEntry
+    } else if (rawEntry && typeof rawEntry === 'object') {
+      const entry = rawEntry as Record<string, unknown>
+      if (typeof entry['id'] === 'string') rawId = entry['id']
+      else if (typeof entry['name'] === 'string') rawId = entry['name']
+      if (rawId && rawId.startsWith('models/')) rawId = rawId.slice('models/'.length)
+      const rawName = entry['name']
+      if (typeof rawName === 'string' && !rawName.startsWith('models/')) label = rawName
+      for (const key of ['displayName', 'display_name', 'label']) {
+        if (typeof entry[key] === 'string' && entry[key]) {
+          label = entry[key] as string
+          break
+        }
+      }
+      if (entry['vision'] === true) vision = true
+    }
+    if (!rawId) continue
+    const id = rawId.trim()
+    if (!id || id.length > 128 || seen.has(id)) continue
+    seen.add(id)
+    const cleanLabel = label?.trim()
+    models.push({
+      id,
+      ...(cleanLabel && cleanLabel !== id ? { label: cleanLabel.slice(0, 160) } : {}),
+      ...(vision !== undefined ? { vision } : {})
+    })
+    if (models.length >= MAX_PROBE_MODELS) break
+  }
+  return models
+}
+
+interface ModelsProbeResult {
+  ok: boolean
+  status?: number
+  models: ProviderModelInfo[]
+  detail?: string
+  errorCode?: 'timeout' | 'network'
+}
+
 async function probeModelsEndpoint(
   url: string,
   headers: Record<string, string>,
   fetchImpl: FetchLike,
   timeoutMs = 8000
-): Promise<{ ok: boolean; status?: number; detail?: string }> {
+): Promise<ModelsProbeResult> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const response = await fetchImpl(url, { method: 'GET', headers, signal: controller.signal })
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+      redirect: 'error'
+    })
     if (response.ok) {
-      let version: string | undefined
+      let models: ProviderModelInfo[] = []
       try {
-        const json = (await response.json()) as { data?: Array<{ id?: string }> } | null
-        version = json?.data?.[0]?.id
+        models = parseModelsPayload(await response.json())
       } catch {
         // body is best-effort evidence only
       }
-      return { ok: true, status: response.status, detail: version }
+      return { ok: true, status: response.status, models }
     }
     let detail: string | undefined
     try {
       const text = await response.text()
-      detail = text.slice(0, 160)
+      detail = redactCliOutput(text, 160) || undefined
     } catch {
       // ignore
     }
-    return { ok: false, status: response.status, detail }
+    return { ok: false, status: response.status, models: [], detail }
+  } catch (error) {
+    const timedOut = controller.signal.aborted
+    const message = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      models: [],
+      errorCode: timedOut ? 'timeout' : 'network',
+      detail: timedOut ? 'Request timed out' : redactCliOutput(message, 160) || undefined
+    }
   } finally {
     clearTimeout(timer)
   }
 }
 
-const CLI_BINARY_NAMES: Record<string, string> = {
-  'cli-codex': 'codex',
-  'cli-claude': 'claude',
-  'cli-antigravity': 'agy'
-}
-
-const CLI_DOCS: Record<string, string> = {
-  'cli-codex': 'https://developers.openai.com/codex/cli',
-  'cli-claude': 'https://docs.anthropic.com/en/docs/claude-code',
-  'cli-antigravity': 'https://antigravity.google/docs/cli'
-}
-
 /**
- * Resolve a CLI binary for display: the configured path wins, otherwise the
- * default binary name is used (PATH lookup happens at spawn time).
+ * Resolve a CLI executable for display. Older callers used this to fabricate a
+ * bare binary name; now only an explicitly configured absolute path is
+ * returned. Real resolution is async via `resolveCliExecutable`.
  */
-export function resolveCliBinary(providerId: string, cliPath?: string): string {
+export function resolveCliBinary(_providerId: string, cliPath?: string): string {
   const configured = cliPath?.trim()
-  if (configured) return configured
-  return CLI_BINARY_NAMES[providerId] ?? providerId
+  if (!configured) return ''
+  const absolute = configured.startsWith('/') || /^[A-Za-z]:[\\/]/.test(configured) || configured.startsWith('\\\\')
+  return absolute ? configured : ''
+}
+
+function normalizeLoginProbe(raw: unknown): CliAuthStatus {
+  if (!raw || typeof raw !== 'object') return { state: 'unknown', error: 'CLI_PROBE_UNKNOWN' }
+  const record = raw as Record<string, unknown>
+  const state = record['state']
+  if (state !== 'authenticated' && state !== 'unauthenticated' && state !== 'unknown') {
+    return { state: 'unknown', error: 'CLI_PROBE_UNKNOWN' }
+  }
+  const accountRaw = record['account']
+  const account =
+    accountRaw === 'chatgpt' || accountRaw === 'api-key' || accountRaw === 'signed-out' || accountRaw === 'unknown'
+      ? accountRaw
+      : undefined
+  const pick = (key: string): string | undefined => {
+    const value = record[key]
+    return typeof value === 'string' && value.trim() ? redactCliOutput(value, 200) : undefined
+  }
+  return {
+    state,
+    ...(account ? { account } : {}),
+    ...(pick('method') ? { method: pick('method') } : {}),
+    ...(pick('plan') ? { plan: pick('plan') } : {}),
+    ...(pick('expiresAt') ? { expiresAt: pick('expiresAt') } : {}),
+    ...(pick('detail') ? { detail: pick('detail') } : {}),
+    ...(pick('error') ? { error: pick('error') } : {})
+  }
+}
+
+function cliDiagnostics(
+  providerId: CliProviderId,
+  resolution: Awaited<ReturnType<typeof resolveCliExecutable>>,
+  authCommand?: string
+): ProviderDiagnostics {
+  const meta = getCliProviderMeta(providerId)
+  const shellState = getLoginShellEnvState()
+  const source =
+    resolution.source === 'configured'
+      ? 'config'
+      : resolution.source === 'login-shell'
+        ? 'login-shell'
+        : resolution.source === 'path'
+          ? 'path'
+          : undefined
+  const diagnostics: ProviderDiagnostics = {
+    ...(source ? { source } : {}),
+    ...(resolution.path ? { command: resolution.path, resolvedPath: resolution.path } : {}),
+    searchedDirs: resolution.searchedDirs.slice(0, 50),
+    candidates: resolution.candidates.map((candidate) => ({
+      path: candidate.path,
+      ok: candidate.ok,
+      ...(candidate.ok && candidate.version ? { version: candidate.version } : {}),
+      ...(!candidate.ok && (candidate.errorCode || candidate.error)
+        ? { error: candidate.errorCode ?? 'probe-failed' }
+        : {})
+    })),
+    loginShellPathDirs: getLoginShellAddedPathDirs(),
+    ...(shellState?.applied !== undefined ? { loginShellEnvOk: shellState.applied } : {}),
+    ...(authCommand ? { authCommand } : {}),
+    ...(meta?.docsUrl ? { docsUrl: meta.docsUrl } : {}),
+    ...(meta?.minVersion ? { minVersion: meta.minVersion } : {}),
+    ...(resolution.version ? { detectedVersion: resolution.version } : {}),
+    ...(resolution.errorCode ? { errorCode: resolution.errorCode } : {}),
+    ...(resolution.suggestion
+      ? {
+          loginShellFoundPath: resolution.suggestion.path,
+          suggestedPath: resolution.suggestion.path,
+          ...(resolution.suggestion.version ? { suggestedVersion: resolution.suggestion.version } : {})
+        }
+      : {})
+  }
+  return diagnostics
+}
+
+async function checkCliProviderStatusV2(
+  providerId: CliProviderId,
+  descriptor: ProviderDescriptor,
+  ctx: StatusCheckV2Context,
+  base: Pick<ProviderStatusV2, 'providerId' | 'checkedAt'>
+): Promise<ProviderStatusV2> {
+  const meta = getCliProviderMeta(providerId)
+  const resolution = await resolveCliExecutable({
+    providerId,
+    configuredPath: ctx.config.cliPath,
+    env: ctx.env as NodeJS.ProcessEnv | undefined,
+    home: ctx.home,
+    cwd: ctx.cwd,
+    platform: ctx.platform,
+    ...(ctx.probeTimeoutMs !== undefined ? { probeTimeoutMs: ctx.probeTimeoutMs } : {})
+  })
+  const diagnostics = cliDiagnostics(providerId, resolution, meta?.statusCommand)
+
+  if (!resolution.ok) {
+    const errorCode = resolution.errorCode ?? 'missing'
+    if (errorCode === 'missing') {
+      return {
+        ...base,
+        health: 'unreachable',
+        layers: { configured: true, connected: false, authenticated: null },
+        detailKey: 'errors.cliMissing',
+        detailParams: { provider: descriptor.label, docsUrl: meta?.docsUrl ?? '' },
+        detail: resolution.detail ?? 'CLI not found',
+        authSource: 'none',
+        diagnostics
+      }
+    }
+    if (errorCode === 'CLI_UNTRUSTED_PATH') {
+      return {
+        ...base,
+        health: 'error',
+        layers: { configured: true, connected: false, authenticated: null },
+        detailKey: 'errors.cliUntrusted',
+        detailParams: { provider: descriptor.label },
+        detail: resolution.detail ?? 'CLI_UNTRUSTED_PATH',
+        authSource: 'none',
+        diagnostics
+      }
+    }
+    if (errorCode === 'unsupported-version') {
+      return {
+        ...base,
+        health: 'error',
+        layers: { configured: true, connected: true, authenticated: null },
+        detailKey: 'errors.cliUnsupportedVersion',
+        detailParams: {
+          provider: descriptor.label,
+          foundVersion: resolution.version ?? 'unknown',
+          minVersion: meta?.minVersion ?? ''
+        },
+        detail: resolution.detail ?? 'CLI version is too old',
+        version: resolution.version,
+        resolvedPath: resolution.path,
+        authSource: 'none',
+        diagnostics
+      }
+    }
+    return {
+      ...base,
+      health: 'error',
+      layers: { configured: true, connected: false, authenticated: null },
+      detailKey: 'errors.cliError',
+      detailParams: { provider: descriptor.label },
+      detail: resolution.detail ?? 'CLI failed to run',
+      authSource: 'none',
+      diagnostics
+    }
+  }
+
+  const resolvedPath = resolution.path
+  const version = resolution.version ?? resolution.versionRaw
+  const common = {
+    ...base,
+    version,
+    resolvedPath,
+    authSource: 'cli-login' as const,
+    diagnostics
+  }
+
+  let auth: CliAuthStatus = { state: 'unknown', error: 'CLI_PROBE_UNAVAILABLE' }
+  if (ctx.cliLoginProbe && resolvedPath) {
+    try {
+      auth = normalizeLoginProbe(await ctx.cliLoginProbe(providerId, resolvedPath))
+    } catch {
+      auth = { state: 'unknown', error: 'CLI_PROBE_FAILED' }
+    }
+  }
+
+  if (auth.state === 'authenticated' && auth.account !== 'signed-out') {
+    const isApiKey = auth.account === 'api-key'
+    const authInfo: ProviderAuthInfo = {
+      state: 'authenticated',
+      account: auth.account ?? 'chatgpt',
+      ...(auth.method ? { method: auth.method } : {}),
+      ...(auth.plan ? { plan: auth.plan } : {}),
+      ...(auth.expiresAt ? { expiresAt: auth.expiresAt } : {}),
+      ...(auth.detail ? { detail: auth.detail } : {})
+    }
+    const ready: ProviderStatusV2 = {
+      ...common,
+      health: 'ready',
+      layers: { configured: true, connected: true, authenticated: true },
+      detailKey: isApiKey ? 'errors.cliLoggedInApiKey' : 'errors.cliLoggedInChatgpt',
+      detailParams: {
+        provider: descriptor.label,
+        method: auth.method ?? (isApiKey ? 'API key' : 'ChatGPT'),
+        plan: auth.plan ?? ''
+      },
+      detail: auth.detail ?? (isApiKey ? 'Logged in with API key' : 'Logged in with ChatGPT'),
+      auth: authInfo,
+      diagnostics: { ...diagnostics, authState: 'authenticated' }
+    }
+    if (!ctx.skipModels) {
+      try {
+        const catalog = await getCliModelCatalog({
+          providerId,
+          resolvedPath,
+          version: resolution.version,
+          parsedVersion: resolution.parsedVersion,
+          refresh: ctx.modelCatalogRefresh,
+          now: ctx.now,
+          runModels: ctx.runModels
+        })
+        ready.models = catalog.models
+        if (catalog.source) ready.modelsSource = catalog.source
+        if (catalog.fetchedAt !== undefined) ready.modelsFetchedAt = catalog.fetchedAt
+        if (catalog.incomplete) ready.modelsIncomplete = true
+      } catch {
+        ready.models = []
+        ready.modelsIncomplete = true
+      }
+    }
+    return ready
+  }
+
+  if (auth.state === 'unauthenticated') {
+    const authInfo: ProviderAuthInfo = {
+      state: 'unauthenticated',
+      account: auth.account === 'api-key' ? 'api-key' : 'signed-out',
+      ...(auth.method ? { method: auth.method } : {}),
+      ...(auth.plan ? { plan: auth.plan } : {}),
+      ...(auth.detail ? { detail: auth.detail } : {})
+    }
+    return {
+      ...common,
+      health: 'unauthenticated',
+      layers: { configured: true, connected: true, authenticated: false },
+      detailKey: 'errors.cliSignedOut',
+      detailParams: {
+        provider: descriptor.label,
+        version: resolution.version ?? '',
+        loginCommand: meta?.loginCommand ?? ''
+      },
+      detail: auth.detail ?? 'Not signed in',
+      auth: authInfo,
+      diagnostics: { ...diagnostics, authState: 'unauthenticated' }
+    }
+  }
+
+  return {
+    ...common,
+    health: 'unverified',
+    layers: { configured: true, connected: true, authenticated: null },
+    detailKey: 'errors.cliAuthUnverified',
+    detailParams: { provider: descriptor.label },
+    detail: auth.error ?? auth.detail ?? 'Sign-in status could not be verified',
+    auth: {
+      state: 'unknown',
+      account: 'unknown',
+      ...(auth.error ? { detail: auth.error } : {})
+    },
+    diagnostics: {
+      ...diagnostics,
+      authState: 'unknown',
+      ...(auth.error ? { errorCode: auth.error } : {})
+    }
+  }
 }
 
 /** Live v0.2 status check with real evidence per layer. Never billable. */
@@ -304,117 +663,43 @@ export async function checkProviderStatusV2(
     }
   }
 
-  if (descriptor.kind === 'cli') {
-    const binary = resolveCliBinary(providerId, ctx.config.cliPath)
-    const checker =
-      providerId === 'cli-codex'
-        ? CodexCliProvider.check
-        : providerId === 'cli-claude'
-          ? ClaudeCliProvider.check
-          : AntigravityCliProvider.check
-    const result = await checker(binary)
-    if (!result.available) {
-      const missing = Boolean(result.error?.includes('ENOENT'))
-      return {
-        ...base,
-        health: missing ? 'unreachable' : 'error',
-        layers: { configured: true, connected: false, authenticated: false },
-        detailKey: missing ? 'errors.cliMissing' : 'errors.cliError',
-        detailParams: { provider: descriptor.label, docsUrl: CLI_DOCS[providerId] ?? '' },
-        detail: result.error ?? 'CLI not found',
-        authSource: 'none'
-      }
-    }
-    let loggedIn = true
-    let loginDetail: string | undefined
-    if (ctx.cliLoginProbe) {
-      try {
-        const probe = await ctx.cliLoginProbe(providerId, binary)
-        loggedIn = probe.loggedIn
-        loginDetail = probe.detail
-      } catch {
-        loggedIn = false
-      }
-    }
-    return {
-      ...base,
-      health: loggedIn ? 'ready' : 'unauthenticated',
-      layers: { configured: true, connected: true, authenticated: loggedIn },
-      detailKey: loggedIn ? 'errors.cliReady' : 'errors.cliNotLoggedIn',
-      detailParams: { provider: descriptor.label },
-      detail: loggedIn ? (result.version ?? 'CLI found') : (loginDetail ?? 'CLI is not signed in'),
-      version: result.version,
-      resolvedPath: binary,
-      authSource: 'cli-login'
-    }
+  if (descriptor.kind === 'cli' && isCliProviderId(providerId)) {
+    return checkCliProviderStatusV2(providerId, descriptor, ctx, base)
   }
 
-  if (providerId === 'openai-compatible') {
-    const baseUrl = ctx.config.baseUrl?.trim()
-    if (!baseUrl) {
+  const isCompatible = providerId === 'openai-compatible'
+  const baseUrl = ctx.config.baseUrl?.trim()
+  const authSource = ctx.apiKey ? (ctx.authSource ?? 'stored') : 'none'
+
+  if (isCompatible && !baseUrl) {
+    return {
+      ...base,
+      health: 'not-configured',
+      layers: { configured: false, connected: null, authenticated: null },
+      detailKey: 'errors.compatibleBaseUrlMissing',
+      detail: 'Set a base URL for the compatible endpoint.',
+      authSource
+    }
+  }
+  if (baseUrl) {
+    const baseUrlCheck = checkBaseUrl(baseUrl, { allowCleartextLoopback: true })
+    if (!baseUrlCheck.ok) {
       return {
         ...base,
         health: 'not-configured',
         layers: { configured: false, connected: null, authenticated: null },
-        detailKey: 'errors.compatibleBaseUrlMissing',
-        detail: 'Set a base URL for the compatible endpoint.',
-        authSource: ctx.apiKey ? (ctx.authSource ?? 'stored') : 'none'
+        detailKey: 'errors.baseUrlInvalid',
+        detail: `Invalid base URL (${baseUrlCheck.reason ?? 'invalid'})`,
+        detailParams: { provider: descriptor.label, reason: baseUrlCheck.reason ?? 'invalid' },
+        authSource,
+        diagnostics: {
+          baseUrl: baseUrlCheck.reason === 'credentials' ? undefined : baseUrl,
+          errorCode: `BASE_URL_${(baseUrlCheck.reason ?? 'invalid').toUpperCase()}`
+        }
       }
-    }
-    const url = modelsUrl('openai-compatible', baseUrl)
-    if (!url) {
-      return {
-        ...base,
-        health: 'not-configured',
-        layers: { configured: false, connected: null, authenticated: null },
-        detailKey: 'errors.compatibleBaseUrlMissing',
-        detail: 'Set a base URL for the compatible endpoint.',
-        authSource: 'none'
-      }
-    }
-    const probe = await probeModelsEndpoint(
-      url,
-      authHeaders('openai-compatible', ctx.apiKey),
-      ctx.fetchImpl ?? fetch
-    ).catch((error: unknown): { ok: boolean; status?: number; detail?: string } => ({
-      ok: false,
-      detail: error instanceof Error ? error.message : String(error)
-    }))
-    if (probe.ok) {
-      return {
-        ...base,
-        health: 'ready',
-        layers: { configured: true, connected: true, authenticated: true },
-        detailKey: 'errors.compatibleReady',
-        detail: probe.detail ? `Endpoint responded (${probe.detail})` : 'Endpoint responded',
-        authSource: ctx.apiKey ? (ctx.authSource ?? 'stored') : 'none'
-      }
-    }
-    if (probe.status === 401 || probe.status === 403) {
-      return {
-        ...base,
-        health: 'unauthenticated',
-        layers: { configured: true, connected: true, authenticated: false },
-        detailKey: 'errors.providerUnauthenticated',
-        detailParams: { provider: descriptor.label },
-        detail: probe.detail ?? `HTTP ${probe.status}`,
-        authSource: ctx.apiKey ? (ctx.authSource ?? 'stored') : 'none'
-      }
-    }
-    return {
-      ...base,
-      health: 'unreachable',
-      layers: { configured: true, connected: false, authenticated: false },
-      detailKey: 'errors.providerUnreachable',
-      detailParams: { provider: descriptor.label },
-      detail: probe.detail ? `HTTP ${probe.status ?? ''}: ${probe.detail}` : 'Endpoint did not respond',
-      authSource: ctx.apiKey ? (ctx.authSource ?? 'stored') : 'none'
     }
   }
-
-  // BYOK / realtime HTTP providers.
-  const hasKey = Boolean(ctx.apiKey)
-  if (!hasKey) {
+  if (!isCompatible && !ctx.apiKey) {
     return {
       ...base,
       health: 'not-configured',
@@ -424,7 +709,7 @@ export async function checkProviderStatusV2(
       authSource: 'none'
     }
   }
-  const url = modelsUrl(providerId, ctx.config.baseUrl)
+  const url = modelsUrl(providerId, baseUrl)
   if (!url) {
     return {
       ...base,
@@ -432,46 +717,145 @@ export async function checkProviderStatusV2(
       layers: { configured: true, connected: null, authenticated: null },
       detailKey: 'errors.keyPresentUnverified',
       detail: 'API key configured (not verified)',
-      authSource: ctx.authSource ?? 'stored'
+      authSource
     }
   }
-  const probe = await probeModelsEndpoint(url, authHeaders(providerId, ctx.apiKey), ctx.fetchImpl ?? fetch).catch(
-    (error: unknown): { ok: boolean; status?: number; detail?: string } => ({
-      ok: false,
-      detail: error instanceof Error ? error.message : String(error)
-    })
+  const probe = await probeModelsEndpoint(
+    url,
+    authHeaders(providerId, ctx.apiKey),
+    ctx.fetchImpl ?? fetch
   )
+  const diagnostics: ProviderDiagnostics = {
+    ...(baseUrl ? { baseUrl } : {}),
+    ...(probe.status !== undefined ? { httpStatus: probe.status } : {}),
+    ...(probe.errorCode ? { errorCode: probe.errorCode.toUpperCase() } : {})
+  }
+  const keyless = isCompatible && !ctx.apiKey
+  const catalogVendor = isCompatible ? publicCatalogVendorFor(baseUrl) : undefined
+
   if (probe.ok) {
+    if (isCompatible) {
+      // OpenRouter/Vercel compatible endpoints get tested badges from the
+      // static table without an extra request; an empty probe falls back to
+      // the public catalog list.
+      let models = catalogVendor
+        ? probe.models.map((model) =>
+            isTestedModel(catalogVendor, model.id) ? { ...model, tested: true } : model
+          )
+        : probe.models
+      let modelsSource: NonNullable<ProviderStatusV2['modelsSource']> = 'probe'
+      if (models.length === 0) {
+        const catalog = await loadPublicCatalog(ctx, catalogVendor)
+        if (catalog) {
+          models = catalog
+          modelsSource = 'catalog'
+        }
+      }
+      const modelCount = models.length
+      return {
+        ...base,
+        health: 'ready',
+        layers: { configured: true, connected: true, authenticated: keyless ? null : true },
+        authRequired: keyless ? false : true,
+        detailKey: keyless ? 'errors.compatibleReady' : 'errors.providerReady',
+        detailParams: { provider: descriptor.label, count: modelCount },
+        detail: keyless
+          ? modelCount > 0
+            ? `Endpoint responded · ${modelCount} models`
+            : 'Endpoint responded'
+          : modelCount > 0
+            ? `Key verified · ${modelCount} models`
+            : 'Key verified',
+        models,
+        modelsSource,
+        authSource,
+        diagnostics
+      }
+    }
+    const modelCount = probe.models.length
     return {
       ...base,
       health: 'ready',
       layers: { configured: true, connected: true, authenticated: true },
-      detailKey: 'errors.providerReady',
-      detailParams: { provider: descriptor.label },
-      detail: probe.detail ?? 'Key verified',
-      version: probe.detail,
-      authSource: ctx.authSource ?? 'stored'
+      detailKey: modelCount > 0 ? 'errors.providerReadyModels' : 'errors.providerReady',
+      detailParams: { provider: descriptor.label, count: modelCount },
+      detail: modelCount > 0 ? `Key verified · ${modelCount} models` : 'Key verified',
+      models: probe.models,
+      modelsSource: 'probe',
+      authSource,
+      diagnostics
     }
   }
+
   if (probe.status === 401 || probe.status === 403) {
+    const httpDetail = probe.detail ? `HTTP ${probe.status}: ${probe.detail}` : `HTTP ${probe.status}`
     return {
       ...base,
       health: 'unauthenticated',
       layers: { configured: true, connected: true, authenticated: false },
-      detailKey: 'errors.providerUnauthenticated',
-      detailParams: { provider: descriptor.label },
-      detail: probe.detail ?? `HTTP ${probe.status}`,
-      authSource: ctx.authSource ?? 'stored'
+      detailKey: keyless ? 'errors.keyMissing' : 'errors.keyRejected',
+      detailParams: { provider: descriptor.label, status: probe.status },
+      detail: keyless ? `HTTP ${probe.status} — API key required` : httpDetail,
+      authSource,
+      diagnostics
     }
   }
+  if (probe.status === 429) {
+    const httpDetail = probe.detail ? `HTTP 429: ${probe.detail}` : 'HTTP 429'
+    return {
+      ...base,
+      health: 'error',
+      layers: { configured: true, connected: true, authenticated: null },
+      detailKey: 'errors.providerRateLimited',
+      detailParams: { provider: descriptor.label, status: 429 },
+      detail: httpDetail,
+      authSource,
+      diagnostics
+    }
+  }
+  if (probe.status === 404 && isCompatible) {
+    const catalog = await loadPublicCatalog(ctx, catalogVendor)
+    return {
+      ...base,
+      health: 'unverified',
+      layers: { configured: true, connected: true, authenticated: null },
+      detailKey: 'errors.providerModelsUnsupported',
+      detailParams: { provider: descriptor.label },
+      detail: 'Endpoint reachable; model list not supported — enter a model name manually',
+      ...(catalog ? { models: catalog, modelsSource: 'catalog' as const } : {}),
+      authSource,
+      diagnostics
+    }
+  }
+  if (probe.status !== undefined) {
+    const httpDetail = probe.detail ? `HTTP ${probe.status}: ${probe.detail}` : `HTTP ${probe.status}`
+    const catalog = await loadPublicCatalog(ctx, catalogVendor)
+    return {
+      ...base,
+      health: 'error',
+      layers: { configured: true, connected: true, authenticated: null },
+      detailKey: 'errors.providerProbeFailed',
+      detailParams: { provider: descriptor.label, status: probe.status },
+      detail: httpDetail,
+      ...(catalog ? { models: catalog, modelsSource: 'catalog' as const } : {}),
+      authSource,
+      diagnostics
+    }
+  }
+  const unreachableCatalog = await loadPublicCatalog(ctx, catalogVendor)
   return {
     ...base,
     health: 'unreachable',
-    layers: { configured: true, connected: false, authenticated: false },
+    layers: { configured: true, connected: false, authenticated: null },
     detailKey: 'errors.providerUnreachable',
     detailParams: { provider: descriptor.label },
-    detail: probe.detail ? `HTTP ${probe.status ?? ''}: ${probe.detail}` : 'Endpoint did not respond',
-    authSource: ctx.authSource ?? 'stored'
+    detail:
+      probe.errorCode === 'timeout'
+        ? 'Request timed out'
+        : (probe.detail ?? 'Endpoint did not respond'),
+    ...(unreachableCatalog ? { models: unreachableCatalog, modelsSource: 'catalog' as const } : {}),
+    authSource,
+    diagnostics
   }
 }
 

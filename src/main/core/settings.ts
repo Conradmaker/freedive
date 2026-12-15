@@ -1,8 +1,13 @@
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import type { SettingsView } from '@shared/bridge'
+import { isCliProviderId, normalizeCliModel } from '@shared/cli-providers'
 import { isLocalePreference, type LocalePreference } from '@shared/locale'
-import type { ProviderSettingsMap, SettingsViewV2 } from '@shared/settings-v2'
+import type {
+  ProviderKeySource,
+  ProviderSettingsMap,
+  SettingsViewV2
+} from '@shared/settings-v2'
 import { PROVIDER_DESCRIPTORS } from '../providers/registry'
 
 export const ActionSpeedSchema = Type.Union(
@@ -211,8 +216,11 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
   settings.streamingIntentMaxEdge ??= DEFAULT_SETTINGS.streamingIntentMaxEdge
   settings.reducedMotion ??= 'system'
   const activeEntry = settings.providers[settings.providerId] ?? {}
-  if (settings.model !== undefined && activeEntry.model === undefined) {
-    activeEntry.model = settings.model
+  const legacyModel = isCliProviderId(settings.providerId)
+    ? normalizeCliModel(settings.model)
+    : settings.model
+  if (legacyModel !== undefined && activeEntry.model === undefined) {
+    activeEntry.model = legacyModel
   }
   if (settings.baseUrl !== undefined && activeEntry.baseUrl === undefined) {
     activeEntry.baseUrl = settings.baseUrl
@@ -296,7 +304,8 @@ export function normalizeProviderMap(
     if (!raw || typeof raw !== 'object') continue
     const record = raw as Record<string, unknown>
     const entry: { model?: string; baseUrl?: string; cliPath?: string } = {}
-    const model = cleanEntryField(record['model'])
+    const rawModel = cleanEntryField(record['model'])
+    const model = isCliProviderId(providerId) ? normalizeCliModel(rawModel) : rawModel
     const baseUrl = cleanEntryField(record['baseUrl'])
     const cliPath = cleanEntryField(record['cliPath'])
     if (model) entry.model = model
@@ -316,8 +325,11 @@ export function applyProviderPatch(
   const next: ProviderSettingsMap = { ...map }
   const current = { ...next[providerId] }
   if (patch.model !== undefined) {
-    if (patch.model === null || patch.model.trim() === '') delete current.model
-    else current.model = patch.model.trim()
+    const cleaned = isCliProviderId(providerId)
+      ? normalizeCliModel(patch.model)
+      : patch.model && patch.model.trim()
+    if (!cleaned) delete current.model
+    else current.model = cleaned
   }
   if (patch.baseUrl !== undefined) {
     if (patch.baseUrl === null || patch.baseUrl.trim() === '') delete current.baseUrl
@@ -334,23 +346,32 @@ export function applyProviderPatch(
 
 export function toSettingsViewV2(
   settings: FreediveSettings,
-  hasApiKey: (providerId: string) => boolean
+  hasApiKey: (providerId: string) => boolean,
+  keySource?: (providerId: string) => ProviderKeySource
 ): SettingsViewV2 {
   const providers = normalizeProviderMap(settings.providers)
   const active = providers[settings.providerId] ?? {}
+  const providerKeySource: Record<string, ProviderKeySource> = {}
   const apiKeyStored: Record<string, boolean> = {}
   // Report every DESCRIPTORS-known provider plus configured/active ones so
   // ProvidersScreen can render honest per-card key flags even before a
   // provider's entry exists (e.g. right after saving the first key).
-  for (const descriptor of PROVIDER_DESCRIPTORS) {
-    apiKeyStored[descriptor.id] = hasApiKey(descriptor.id)
+  const providerIds = new Set<string>(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id))
+  for (const providerId of Object.keys(providers)) providerIds.add(providerId)
+  providerIds.add(settings.providerId)
+  for (const providerId of providerIds) {
+    if (keySource) {
+      const source = keySource(providerId)
+      providerKeySource[providerId] = source
+      apiKeyStored[providerId] = source.stored
+    } else {
+      const has = hasApiKey(providerId)
+      apiKeyStored[providerId] = has
+      providerKeySource[providerId] = { stored: has, active: has ? 'stored' : 'none' }
+    }
   }
-  for (const providerId of Object.keys(providers)) {
-    if (!(providerId in apiKeyStored)) apiKeyStored[providerId] = hasApiKey(providerId)
-  }
-  if (!(settings.providerId in apiKeyStored)) {
-    apiKeyStored[settings.providerId] = hasApiKey(settings.providerId)
-  }
+  const activeSource = providerKeySource[settings.providerId]
+  const activeHasKey = activeSource ? activeSource.active !== 'none' : hasApiKey(settings.providerId)
   const locale: LocalePreference = isLocalePreference(settings.locale) ? settings.locale : 'auto'
   return {
     version: 2,
@@ -361,8 +382,9 @@ export function toSettingsViewV2(
     model: active.model,
     baseUrl: active.baseUrl,
     cliPath: active.cliPath,
-    hasApiKey: hasApiKey(settings.providerId),
+    hasApiKey: activeHasKey,
     apiKeyStored,
+    providerKeySource,
     mode: settings.mode,
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,

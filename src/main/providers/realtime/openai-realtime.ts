@@ -1,33 +1,21 @@
 import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
-import type { FramePayload, ProviderDescriptor, RealtimeConnectOptions, RealtimeEvent, RealtimeProvider, RealtimeSession } from '@shared/provider'
+import type { FramePayload, RealtimeConnectOptions, RealtimeEvent, RealtimeProvider, RealtimeSession } from '@shared/provider'
+import {
+  OPENAI_REALTIME_DEFAULT_MODEL,
+  OPENAI_REALTIME_DESCRIPTOR,
+  OPENAI_REALTIME_PREMIUM_MODEL,
+  OPENAI_REALTIME_TRANSCRIPTION_MODEL
+} from '@shared/provider-descriptors'
+
+export {
+  OPENAI_REALTIME_DEFAULT_MODEL,
+  OPENAI_REALTIME_DESCRIPTOR,
+  OPENAI_REALTIME_PREMIUM_MODEL,
+  OPENAI_REALTIME_TRANSCRIPTION_MODEL
+}
 import { validateActionPlan } from '../../core/action-validation'
 import { extractJsonPayload } from '../../core/plan-json'
 
-/** Centralized realtime model ids (TASK-8): EOL `gpt-realtime`/`whisper-1` replaced per research §5.1. */
-export const OPENAI_REALTIME_DEFAULT_MODEL = 'gpt-realtime-2.1-mini'
-export const OPENAI_REALTIME_PREMIUM_MODEL = 'gpt-realtime-2.1'
-export const OPENAI_REALTIME_TRANSCRIPTION_MODEL = 'gpt-realtime-whisper'
-
-export const OPENAI_REALTIME_DESCRIPTOR: ProviderDescriptor = {
-  id: 'openai-realtime',
-  label: 'OpenAI Realtime (WebSocket)',
-  kind: 'realtime',
-  transport: 'websocket',
-  description: 'Streams microphone audio and screen frames over the OpenAI Realtime WebSocket API.',
-  defaultModel: OPENAI_REALTIME_DEFAULT_MODEL,
-  models: [OPENAI_REALTIME_DEFAULT_MODEL, OPENAI_REALTIME_PREMIUM_MODEL],
-  capabilities: {
-    vision: true,
-    streaming: true,
-    voiceInput: true,
-    voiceOutput: true,
-    structuredOutput: true,
-    tools: true,
-    requiresApiKey: true,
-    requiresCli: false
-  },
-  docsUrl: 'https://platform.openai.com/docs/guides/realtime'
-}
 
 export interface RealtimeWebSocketLike {
   send(data: string): void

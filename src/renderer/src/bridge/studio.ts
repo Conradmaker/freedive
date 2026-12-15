@@ -7,6 +7,7 @@ import type {
   BridgeEvent,
   BridgeCommandName,
   BridgeCommandNameV2,
+  DoctorCheckV2,
   DoctorReport,
   DoctorReportV2,
   PermissionStatus,
@@ -16,8 +17,10 @@ import type {
   SettingsViewV2,
   SettingsUpdateInput
 } from '@shared/bridge'
-import { DEFAULT_SETTINGS_V2 } from '@shared/settings-v2'
-import { deriveProviderHealth, type ProviderLayers, type ProviderStatusV2 } from '@shared/provider-status'
+import { DEFAULT_SETTINGS_V2, type SettingsUpdateResultV2, type SettingsWarning } from '@shared/settings-v2'
+import { UNKNOWN_LAYERS, type ProviderStatusV2 } from '@shared/provider-status'
+import { PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
+import { CLAUDE_CLI_CURATED_MODELS, CLI_PROVIDER_META, isCliProviderId } from '@shared/cli-providers'
 import type {
   ActionStatus,
   ApprovalDecision,
@@ -28,122 +31,48 @@ import type {
   RiskLevel,
   SessionPhase
 } from '@shared/events'
-import type {
-  ProviderCapabilities,
-  ProviderDescriptor,
-  ProviderStatusInfo
-} from '@shared/provider'
+import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
 
-function capabilities(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
-  return {
-    vision: true,
-    streaming: false,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: true,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: false,
-    ...overrides
+export const STUDIO_PROVIDERS: ProviderDescriptor[] = PROVIDER_DESCRIPTORS
+
+const STUDIO_READY_CLI: Record<
+  string,
+  {
+    version: string
+    resolvedPath: string
+    auth: { account: 'chatgpt'; method: string; plan?: string; detail: string }
+    models?: ProviderStatusV2['models']
+    modelsSource?: ProviderStatusV2['modelsSource']
+  }
+> = {
+  'cli-codex': {
+    version: '0.172.0',
+    resolvedPath: '/usr/local/bin/codex',
+    auth: { account: 'chatgpt', method: 'ChatGPT', detail: 'Logged in using ChatGPT' }
+  },
+  'cli-claude': {
+    version: '2.1.332',
+    resolvedPath: '/Users/demo/.local/bin/claude',
+    auth: { account: 'chatgpt', method: 'claude.ai', plan: 'Claude Pro', detail: 'Claude Pro · claude.ai' },
+    models: CLAUDE_CLI_CURATED_MODELS.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      vision: true,
+      tools: true
+    })),
+    modelsSource: 'curated'
+  },
+  'cli-antigravity': {
+    version: '1.5.31',
+    resolvedPath: '/Users/demo/.local/bin/agy',
+    auth: { account: 'chatgpt', method: 'Google OAuth', detail: 'Google OAuth' },
+    models: [
+      { id: 'gemini-3-pro-high', label: 'Gemini 3 Pro High', vision: true, tools: true },
+      { id: 'gemini-3-flash', label: 'Gemini 3 Flash', vision: true, tools: true }
+    ],
+    modelsSource: 'cli'
   }
 }
-
-export const STUDIO_PROVIDERS: ProviderDescriptor[] = [
-  {
-    id: 'demo',
-    label: 'Demo (offline)',
-    kind: 'demo',
-    transport: 'offline',
-    description: 'Deterministic scripted provider for offline demos and tests. No network or keys.',
-    defaultModel: 'scripted-v1',
-    models: ['scripted-v1'],
-    capabilities: capabilities({ vision: false })
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    kind: 'turn',
-    transport: 'http',
-    description: 'Responses API with JSON schema output and screenshot input.',
-    defaultModel: 'gpt-5.4',
-    models: ['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.2'],
-    capabilities: capabilities({ requiresApiKey: true })
-  },
-  {
-    id: 'anthropic',
-    label: 'Anthropic',
-    kind: 'turn',
-    transport: 'http',
-    description: 'Messages API with structured JSON output and image input.',
-    defaultModel: 'claude-sonnet-4-6',
-    models: ['claude-sonnet-4-6', 'claude-opus-4-6'],
-    capabilities: capabilities({ requiresApiKey: true })
-  },
-  {
-    id: 'gemini',
-    label: 'Google Gemini',
-    kind: 'turn',
-    transport: 'http',
-    description: 'generateContent with responseMimeType JSON and image input.',
-    defaultModel: 'gemini-3-flash',
-    models: ['gemini-3-flash', 'gemini-3-pro'],
-    capabilities: capabilities({ requiresApiKey: true })
-  },
-  {
-    id: 'openai-compatible',
-    label: 'OpenAI-compatible',
-    kind: 'turn',
-    transport: 'http',
-    description: 'Any /chat/completions endpoint such as Ollama, vLLM or LM Studio.',
-    defaultModel: 'local-model',
-    capabilities: capabilities({ requiresApiKey: false })
-  },
-  {
-    id: 'openai-realtime',
-    label: 'OpenAI Realtime',
-    kind: 'realtime',
-    transport: 'websocket',
-    description: 'Low-latency speech and visual streaming over WebSocket.',
-    defaultModel: 'gpt-realtime',
-    models: ['gpt-realtime'],
-    capabilities: capabilities({
-      streaming: true,
-      voiceInput: true,
-      voiceOutput: true,
-      requiresApiKey: true
-    })
-  },
-  {
-    id: 'cli-codex',
-    label: 'Codex CLI (ChatGPT subscription)',
-    kind: 'cli',
-    transport: 'cli',
-    description: 'Uses the installed codex CLI with your ChatGPT plan; read-only sandbox, ephemeral.',
-    defaultModel: 'codex-cli',
-    models: ['codex-cli'],
-    capabilities: capabilities({ requiresCli: true })
-  },
-  {
-    id: 'cli-claude',
-    label: 'Claude CLI (Claude subscription)',
-    kind: 'cli',
-    transport: 'cli',
-    description: 'Uses the installed claude CLI with your Claude plan; tools disabled, JSON schema.',
-    defaultModel: 'claude-cli',
-    models: ['claude-cli'],
-    capabilities: capabilities({ requiresCli: true })
-  },
-  {
-    id: 'cli-antigravity',
-    label: 'Antigravity CLI (Google AI Pro/Ultra)',
-    kind: 'cli',
-    transport: 'cli',
-    description: 'Uses the installed agy CLI in plan mode with slash commands disabled.',
-    defaultModel: 'agy-cli',
-    models: ['agy-cli'],
-    capabilities: capabilities({ requiresCli: true })
-  }
-]
 
 const STUDIO_PLATFORM_INFO: PlatformInfo = {
   os: 'macos',
@@ -220,6 +149,14 @@ interface StudioActivitySeed extends Omit<ActivityEntry, 'id' | 'at'> {
  * screenshots and UI tests. It mirrors the engine's event sequence so the
  * renderer code paths are the same as in Electron.
  */
+function hostOf(raw: string): string {
+  try {
+    return new URL(raw).host
+  } catch {
+    return raw
+  }
+}
+
 export class StudioBridge {
   readonly kind = 'studio' as const
   private settings: SettingsView = defaultStudioSettings()
@@ -239,20 +176,33 @@ export class StudioBridge {
   private approvalCount = 0
   private sessionApproved = new Set<string>()
   private latencyAverage = 0
+  private scenario: string | undefined
+  private checkedProviders = new Set<string>()
 
   constructor() {
+    if (typeof location !== 'undefined') {
+      this.scenario = new URLSearchParams(location.search).get('scenario') ?? undefined
+    }
     for (const descriptor of STUDIO_PROVIDERS) {
       this.statuses.set(descriptor.id, this.defaultStatus(descriptor))
+    }
+    // Sync the v1 mirror with scenario-seeded v2 settings (provider-byok-*).
+    const activeScenarioEntry = this.settingsV2.providers[this.settingsV2.providerId]
+    this.settings = {
+      ...this.settings,
+      providerId: this.settingsV2.providerId,
+      model: activeScenarioEntry?.model ?? this.settingsV2.model,
+      hasApiKey: this.settingsV2.apiKeyStored[this.settingsV2.providerId] ?? false
     }
     if (typeof location !== 'undefined' && location.hash === '#overlay') {
       setTimeout(() => this.scriptOverlayScene(), 700)
     }
-    // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer
-    if (typeof location !== 'undefined') {
-      const scenario = new URLSearchParams(location.search).get('scenario')
-      if (scenario) {
-        setTimeout(() => this.scriptScenario(scenario), 500)
-      }
+    // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer.
+    // Provider scenarios (ready, provider-*) are resolved on read in statusV2For
+    // and never start a session.
+    const sessionScenarios = new Set(['partial', 'error', 'approval', 'complete', 'steer'])
+    if (this.scenario && sessionScenarios.has(this.scenario)) {
+      setTimeout(() => this.scriptScenario(this.scenario!), 500)
     }
   }
 
@@ -335,32 +285,12 @@ export class StudioBridge {
   }
 
   private defaultStatus(descriptor: ProviderDescriptor): ProviderStatusInfo {
-    if (descriptor.id === 'demo') {
-      return { providerId: 'demo', status: 'ready', detail: 'Offline demo provider is always available' }
-    }
-    if (descriptor.id === 'cli-codex') {
-      return { providerId: descriptor.id, status: 'ready', detail: 'codex-cli 0.172.0', version: 'codex-cli 0.172.0' }
-    }
-    if (descriptor.id === 'cli-claude') {
-      return { providerId: descriptor.id, status: 'ready', detail: '2.1.332 (Claude Code)', version: '2.1.332' }
-    }
-    if (descriptor.id === 'cli-antigravity') {
-      return { providerId: descriptor.id, status: 'ready', detail: '1.5.31', version: '1.5.31' }
-    }
-    if (descriptor.id === 'openai-compatible') {
-      return {
-        providerId: descriptor.id,
-        status: 'not-configured',
-        detail: 'Set a base URL for the compatible endpoint.'
-      }
-    }
-    if (descriptor.id === this.settings.providerId && this.settings.hasApiKey) {
-      return { providerId: descriptor.id, status: 'ready', detail: 'API key configured' }
-    }
+    const status = this.statusV2For(descriptor)
     return {
       providerId: descriptor.id,
-      status: 'not-configured',
-      detail: 'Add an API key in Settings or set the matching environment variable.'
+      status: this.legacyStatusFor(status),
+      detail: status.detail,
+      version: status.version
     }
   }
 
@@ -435,6 +365,13 @@ export class StudioBridge {
     // settingsV2 stale (e.g. "Show onboarding again" via settings.update).
     if (typeof next.onboardingComplete === 'boolean') {
       this.settingsV2 = { ...this.settingsV2, onboardingComplete: next.onboardingComplete }
+    }
+    this.settingsV2 = {
+      ...this.settingsV2,
+      mode: next.mode,
+      providerId: next.providerId,
+      approvalMode: next.approvalMode,
+      theme: next.theme === 'dark' ? 'dark' : next.theme === 'light' ? 'light' : this.settingsV2.theme
     }
     return this.view()
   }
@@ -919,9 +856,26 @@ export class StudioBridge {
   private settingsV2: SettingsViewV2 = (() => {
     const seeded: SettingsViewV2 = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: true }
     if (typeof location !== 'undefined') {
-      const locale = new URLSearchParams(location.search).get('locale')
+      const params = new URLSearchParams(location.search)
+      const locale = params.get('locale')
       if (locale === 'en' || locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi') {
         seeded.locale = locale
+      }
+      const scenario = params.get('scenario')
+      if (scenario === 'provider-byok-401') {
+        seeded.apiKeyStored = { ...seeded.apiKeyStored, openai: true }
+        seeded.providerId = 'openai'
+      }
+      if (scenario === 'provider-byok-keyless') {
+        seeded.providers = {
+          ...seeded.providers,
+          'openai-compatible': {
+            baseUrl: 'http://localhost:11434/v1',
+            model: 'llama3.2-vision'
+          }
+        }
+        seeded.providerId = 'openai-compatible'
+        seeded.model = 'llama3.2-vision'
       }
     }
     return seeded
@@ -929,10 +883,20 @@ export class StudioBridge {
 
   private viewV2(): SettingsViewV2 {
     const active = this.settingsV2.providers[this.settingsV2.providerId]
+    const providerKeySource = Object.fromEntries(
+      STUDIO_PROVIDERS.map((descriptor) => {
+        const stored = this.settingsV2.apiKeyStored[descriptor.id] ?? false
+        return [
+          descriptor.id,
+          { stored, active: stored ? ('stored' as const) : ('none' as const) }
+        ]
+      })
+    )
     return {
       ...this.settingsV2,
       providers: structuredClone(this.settingsV2.providers),
       apiKeyStored: { ...this.settingsV2.apiKeyStored },
+      providerKeySource,
       streamingIntent: { ...this.settingsV2.streamingIntent },
       stt: { ...this.settingsV2.stt },
       tts: { ...this.settingsV2.tts },
@@ -943,8 +907,10 @@ export class StudioBridge {
     }
   }
 
-  private applySettingsV2(input: SettingsUpdateInputV2): SettingsViewV2 {
+  private applySettingsV2(input: SettingsUpdateInputV2): SettingsUpdateResultV2 {
     const next: SettingsViewV2 = this.viewV2()
+    const warnings: SettingsWarning[] = []
+    let apiKeyResult: SettingsUpdateResultV2['apiKey']
     const {
       theme,
       locale,
@@ -992,16 +958,37 @@ export class StudioBridge {
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider
       const current = next.providers[pid] ?? {}
+      const previousBaseUrl = current.baseUrl?.trim()
+      const nextBaseUrl = entry.baseUrl === null ? undefined : entry.baseUrl?.trim()
+      if (
+        entry.baseUrl !== undefined &&
+        previousBaseUrl &&
+        nextBaseUrl &&
+        hostOf(previousBaseUrl) !== hostOf(nextBaseUrl) &&
+        (next.apiKeyStored[pid] ?? false)
+      ) {
+        next.apiKeyStored[pid] = false
+        warnings.push({
+          code: 'base-url-changed-key-cleared',
+          messageKey: 'providers.baseUrlChangedKeyCleared',
+          providerId: pid
+        })
+      }
       next.providers[pid] = {
         ...current,
         ...(entry.model !== undefined ? { model: entry.model ?? undefined } : {}),
-        ...(entry.baseUrl !== undefined ? { baseUrl: entry.baseUrl ?? undefined } : {}),
+        ...(entry.baseUrl !== undefined ? { baseUrl: nextBaseUrl } : {}),
         ...(entry.cliPath !== undefined ? { cliPath: entry.cliPath ?? undefined } : {})
       }
     }
     if (apiKey !== undefined) {
       const pid = provider?.providerId ?? next.providerId
-      next.apiKeyStored[pid] = typeof apiKey === 'string' && apiKey.trim().length > 0
+      if (apiKey === null) {
+        next.apiKeyStored[pid] = false
+      } else if (typeof apiKey === 'string' && apiKey.trim().length > 0) {
+        next.apiKeyStored[pid] = true
+        apiKeyResult = { saved: true }
+      }
     }
     this.settingsV2 = next
     // Keep the v1 mirror in sync so existing screens keep working during the transition.
@@ -1027,37 +1014,419 @@ export class StudioBridge {
       warnAtPercent: next.warnAtPercent,
       hasApiKey: next.apiKeyStored[next.providerId] ?? false
     }
-    return this.viewV2()
+    return { view: this.viewV2(), warnings, ...(apiKeyResult ? { apiKey: apiKeyResult } : {}) }
+  }
+
+  private readyCliStatus(descriptor: ProviderDescriptor, base: { providerId: string; checkedAt: number }): ProviderStatusV2 {
+    const fixture = STUDIO_READY_CLI[descriptor.id]!
+    const meta = isCliProviderId(descriptor.id) ? CLI_PROVIDER_META[descriptor.id] : undefined
+    const diagnostics = {
+      source: 'path' as const,
+      command: fixture.resolvedPath,
+      resolvedPath: fixture.resolvedPath,
+      searchedDirs: ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/Users/demo/.local/bin'],
+      candidates: [{ path: fixture.resolvedPath, ok: true, version: fixture.version }],
+      loginShellPathDirs: ['/Users/demo/.local/bin'],
+      loginShellEnvOk: true,
+      ...(meta?.statusCommand ? { authCommand: meta.statusCommand } : {}),
+      authState: 'authenticated' as const,
+      ...(meta?.docsUrl ? { docsUrl: meta.docsUrl } : {}),
+      ...(meta?.minVersion ? { minVersion: meta.minVersion } : {}),
+      detectedVersion: fixture.version
+    }
+    return {
+      ...base,
+      health: 'ready',
+      layers: { configured: true, connected: true, authenticated: true },
+      detailKey: 'errors.cliLoggedInChatgpt',
+      detailParams: {
+        provider: descriptor.label,
+        method: fixture.auth.method,
+        plan: fixture.auth.plan ?? ''
+      },
+      detail: fixture.auth.detail,
+      version: fixture.version,
+      resolvedPath: fixture.resolvedPath,
+      authSource: 'cli-login',
+      auth: {
+        state: 'authenticated',
+        account: fixture.auth.account,
+        method: fixture.auth.method,
+        ...(fixture.auth.plan ? { plan: fixture.auth.plan } : {}),
+        detail: fixture.auth.detail
+      },
+      ...(fixture.models ? { models: fixture.models } : {}),
+      ...(fixture.modelsSource ? { modelsSource: fixture.modelsSource } : {}),
+      ...(descriptor.id === 'cli-antigravity' ? { modelsFetchedAt: now() - 120_000 } : {}),
+      diagnostics
+    }
   }
 
   private statusV2For(descriptor: ProviderDescriptor): ProviderStatusV2 {
-    const v1 = this.defaultStatus(descriptor)
-    const stored = this.settingsV2.apiKeyStored[descriptor.id] ?? false
-    const entry = this.settingsV2.providers[descriptor.id]
-    let layers: ProviderLayers
-    if (descriptor.id === 'demo') {
-      layers = { configured: true, connected: true, authenticated: true }
-    } else if (descriptor.kind === 'cli') {
-      layers = { configured: true, connected: v1.status === 'ready', authenticated: v1.status === 'ready' }
-    } else if (descriptor.id === 'openai-compatible') {
-      const hasBase = Boolean(entry?.baseUrl)
-      layers = { configured: hasBase, connected: hasBase ? false : null, authenticated: null }
-    } else {
-      layers = { configured: stored, connected: stored ? null : null, authenticated: null }
+    const id = descriptor.id
+    const stored = this.settingsV2.apiKeyStored[id] ?? false
+    const entry = this.settingsV2.providers[id] ?? {}
+    const scenario = this.scenario
+    const base = { providerId: id, checkedAt: now() }
+
+    if (id === 'demo') {
+      return {
+        ...base,
+        health: 'ready',
+        layers: { configured: true, connected: true, authenticated: true },
+        detailKey: 'errors.providerDemoReady',
+        detail: 'Offline demo provider is always available',
+        authSource: 'none'
+      }
+    }
+
+    if (descriptor.kind === 'cli' && isCliProviderId(id)) {
+      const meta = CLI_PROVIDER_META[id]
+      const targetScenario =
+        (scenario === 'provider-missing' && id === 'cli-claude') ||
+        (scenario === 'provider-signed-out' && id === 'cli-claude') ||
+        (scenario === 'provider-gui-path' && id === 'cli-claude') ||
+        (scenario === 'provider-auth-unknown' && id === 'cli-antigravity') ||
+        (scenario === 'provider-version-old' && id === 'cli-antigravity')
+      if (scenario === 'ready' || (scenario === 'provider-checking' && this.checkedProviders.has(id))) {
+        return this.readyCliStatus(descriptor, base)
+      }
+      if (scenario === 'provider-checking') {
+        return {
+          providerId: id,
+          health: 'unknown',
+          layers: UNKNOWN_LAYERS,
+          checkedAt: 0
+        }
+      }
+      if (scenario === 'provider-missing' && id === 'cli-claude') {
+        return {
+          ...base,
+          health: 'unreachable',
+          layers: { configured: true, connected: false, authenticated: null },
+          detailKey: 'errors.cliMissing',
+          detailParams: { provider: descriptor.label, docsUrl: meta.docsUrl },
+          detail: 'CLI not found',
+          authSource: 'none',
+          diagnostics: {
+            searchedDirs: ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/Users/demo/.local/bin'],
+            candidates: [
+              { path: '/usr/bin/claude', ok: false, error: 'ENOENT' },
+              { path: '/Users/demo/.local/bin/claude', ok: false, error: 'ENOENT' }
+            ],
+            loginShellPathDirs: ['/Users/demo/.local/bin'],
+            loginShellEnvOk: true,
+            authCommand: meta.statusCommand,
+            docsUrl: meta.docsUrl,
+            errorCode: 'CLI_MISSING'
+          }
+        }
+      }
+      if (scenario === 'provider-signed-out' && id === 'cli-claude') {
+        return {
+          ...base,
+          health: 'unauthenticated',
+          layers: { configured: true, connected: true, authenticated: false },
+          detailKey: 'errors.cliSignedOut',
+          detailParams: {
+            provider: descriptor.label,
+            version: '2.1.332',
+            loginCommand: meta.loginCommand
+          },
+          detail: 'Not signed in',
+          version: '2.1.332',
+          resolvedPath: '/Users/demo/.local/bin/claude',
+          authSource: 'cli-login',
+          auth: { state: 'unauthenticated', account: 'signed-out', detail: 'Not signed in' },
+          diagnostics: {
+            source: 'path',
+            command: '/Users/demo/.local/bin/claude',
+            resolvedPath: '/Users/demo/.local/bin/claude',
+            searchedDirs: ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/Users/demo/.local/bin'],
+            candidates: [{ path: '/Users/demo/.local/bin/claude', ok: true, version: '2.1.332' }],
+            loginShellPathDirs: ['/Users/demo/.local/bin'],
+            loginShellEnvOk: true,
+            authCommand: meta.statusCommand,
+            authState: 'unauthenticated',
+            docsUrl: meta.docsUrl,
+            detectedVersion: '2.1.332'
+          }
+        }
+      }
+      if (scenario === 'provider-auth-unknown' && id === 'cli-antigravity') {
+        return {
+          ...base,
+          health: 'unverified',
+          layers: { configured: true, connected: true, authenticated: null },
+          detailKey: 'errors.cliAuthUnverified',
+          detailParams: { provider: descriptor.label },
+          detail: 'status probe timed out',
+          version: '1.5.31',
+          resolvedPath: '/Users/demo/.local/bin/agy',
+          authSource: 'cli-login',
+          auth: { state: 'unknown', account: 'unknown', detail: 'CLI_AUTH_TIMEOUT' },
+          diagnostics: {
+            source: 'path',
+            command: '/Users/demo/.local/bin/agy',
+            resolvedPath: '/Users/demo/.local/bin/agy',
+            searchedDirs: ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/Users/demo/.local/bin'],
+            candidates: [{ path: '/Users/demo/.local/bin/agy', ok: true, version: '1.5.31' }],
+            loginShellPathDirs: ['/Users/demo/.local/bin'],
+            loginShellEnvOk: true,
+            authCommand: meta.statusCommand,
+            authState: 'unknown',
+            docsUrl: meta.docsUrl,
+            minVersion: meta.minVersion,
+            detectedVersion: '1.5.31',
+            errorCode: 'CLI_AUTH_TIMEOUT'
+          }
+        }
+      }
+      if (scenario === 'provider-version-old' && id === 'cli-antigravity') {
+        return {
+          ...base,
+          health: 'error',
+          layers: { configured: true, connected: true, authenticated: null },
+          detailKey: 'errors.cliUnsupportedVersion',
+          detailParams: {
+            provider: descriptor.label,
+            foundVersion: '1.5.0',
+            minVersion: meta.minVersion ?? '1.5.1'
+          },
+          detail: 'Unsupported CLI version',
+          version: '1.5.0',
+          resolvedPath: '/Users/demo/.local/bin/agy',
+          authSource: 'none',
+          diagnostics: {
+            source: 'path',
+            command: '/Users/demo/.local/bin/agy',
+            resolvedPath: '/Users/demo/.local/bin/agy',
+            searchedDirs: ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/Users/demo/.local/bin'],
+            candidates: [{ path: '/Users/demo/.local/bin/agy', ok: true, version: '1.5.0' }],
+            loginShellPathDirs: ['/Users/demo/.local/bin'],
+            loginShellEnvOk: true,
+            authCommand: meta.statusCommand,
+            docsUrl: meta.docsUrl,
+            minVersion: meta.minVersion,
+            detectedVersion: '1.5.0',
+            errorCode: 'unsupported-version'
+          }
+        }
+      }
+      if (scenario === 'provider-gui-path' && id === 'cli-claude') {
+        if (entry.cliPath === '/Users/demo/.local/bin/claude') {
+          const ready = this.readyCliStatus(descriptor, base)
+          return {
+            ...ready,
+            diagnostics: { ...ready.diagnostics, source: 'config' }
+          }
+        }
+        return {
+          ...base,
+          health: 'unreachable',
+          layers: { configured: true, connected: false, authenticated: null },
+          detailKey: 'errors.cliMissing',
+          detailParams: { provider: descriptor.label, docsUrl: meta.docsUrl },
+          detail: 'CLI not found on the app PATH',
+          authSource: 'none',
+          diagnostics: {
+            source: 'login-shell',
+            searchedDirs: ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/Users/demo/.local/bin'],
+            candidates: [
+              { path: '/usr/bin/claude', ok: false, error: 'ENOENT' },
+              { path: '/Users/demo/.local/bin/claude', ok: false, error: 'ENOENT' }
+            ],
+            loginShellPathDirs: ['/Users/demo/.local/bin'],
+            loginShellEnvOk: true,
+            loginShellFoundPath: '/Users/demo/.local/bin/claude',
+            suggestedPath: '/Users/demo/.local/bin/claude',
+            suggestedVersion: '2.1.332',
+            authCommand: meta.statusCommand,
+            docsUrl: meta.docsUrl,
+            errorCode: 'CLI_MISSING'
+          }
+        }
+      }
+      if (targetScenario) {
+        return {
+          providerId: id,
+          health: 'unknown',
+          layers: UNKNOWN_LAYERS,
+          detailKey: 'providers.layerUnknown',
+          checkedAt: 0
+        }
+      }
+      // Default studio page: never claim a CLI is ready without a scenario.
+      return {
+        providerId: id,
+        health: 'unknown',
+        layers: UNKNOWN_LAYERS,
+        detailKey: 'providers.layerUnknown',
+        checkedAt: 0
+      }
+    }
+
+    if (id === 'openai-compatible') {
+      const baseUrl = entry.baseUrl?.trim()
+      if (scenario === 'provider-byok-keyless' || baseUrl || (scenario === 'provider-checking' && this.checkedProviders.has(id))) {
+        const url = baseUrl || 'http://localhost:11434/v1'
+        return {
+          ...base,
+          health: 'ready',
+          layers: { configured: true, connected: true, authenticated: null },
+          authRequired: false,
+          detailKey: 'errors.compatibleReady',
+          detailParams: { provider: descriptor.label, count: 3 },
+          detail: 'Endpoint responded · 3 models',
+          models: [
+            { id: 'llama3.2-vision', label: 'llama3.2-vision', vision: true, tools: false },
+            { id: 'qwen2.5-vl', label: 'qwen2.5-vl', vision: true, tools: false },
+            { id: 'llava', label: 'llava', vision: true, tools: false }
+          ],
+          modelsSource: 'probe',
+          authSource: 'none',
+          diagnostics: { baseUrl: url, httpStatus: 200 }
+        }
+      }
+      if (scenario === 'provider-checking') {
+        return { providerId: id, health: 'unknown', layers: UNKNOWN_LAYERS, checkedAt: 0 }
+      }
+      return {
+        ...base,
+        health: 'not-configured',
+        layers: { configured: false, connected: null, authenticated: null },
+        detailKey: 'errors.compatibleBaseUrlMissing',
+        detail: 'Set a base URL for the compatible endpoint.',
+        authSource: 'none'
+      }
+    }
+
+    if (scenario === 'provider-byok-401' && id === 'openai') {
+      return {
+        ...base,
+        health: 'unauthenticated',
+        layers: { configured: true, connected: true, authenticated: false },
+        detailKey: 'errors.keyRejected',
+        detailParams: { provider: descriptor.label, status: 401 },
+        detail: 'HTTP 401: invalid api key',
+        authSource: 'stored',
+        diagnostics: { httpStatus: 401, errorCode: 'HTTP_401' }
+      }
+    }
+    if (scenario === 'provider-checking' && !this.checkedProviders.has(id)) {
+      return { providerId: id, health: 'unknown', layers: UNKNOWN_LAYERS, checkedAt: 0 }
+    }
+    if (stored || scenario === 'ready' || (scenario === 'provider-checking' && this.checkedProviders.has(id))) {
+      if (!stored && scenario === 'ready') {
+        return {
+          ...base,
+          health: 'not-configured',
+          layers: { configured: false, connected: null, authenticated: null },
+          detailKey: 'errors.keyMissing',
+          detail: 'Add an API key in Settings or set the matching environment variable.',
+          authSource: 'none'
+        }
+      }
+      const probeModels = (descriptor.models ?? []).map((modelId) => ({
+        id: modelId,
+        label: modelId,
+        vision: descriptor.capabilities.vision,
+        tools: descriptor.capabilities.tools
+      }))
+      const count = probeModels.length
+      return {
+        ...base,
+        health: 'ready',
+        layers: { configured: true, connected: true, authenticated: true },
+        authRequired: true,
+        detailKey: count > 0 ? 'errors.providerReadyModels' : 'errors.providerReady',
+        detailParams: { provider: descriptor.label, count },
+        detail: count > 0 ? `Key verified · ${count} models` : 'Key verified',
+        models: probeModels,
+        modelsSource: 'probe',
+        authSource: 'stored',
+        diagnostics: { httpStatus: 200, errorCode: undefined, ...(descriptor.docsUrl ? { docsUrl: descriptor.docsUrl } : {}) }
+      }
     }
     return {
-      providerId: descriptor.id,
-      health: deriveProviderHealth(layers),
-      layers,
-      detail: v1.detail,
-      checkedAt: now(),
-      version: v1.version,
-      authSource: stored ? 'stored' : descriptor.kind === 'cli' ? 'cli-login' : 'none'
+      ...base,
+      health: 'not-configured',
+      layers: { configured: false, connected: null, authenticated: null },
+      detailKey: 'errors.keyMissing',
+      detail: 'Add an API key in Settings or set the matching environment variable.',
+      authSource: 'none'
     }
   }
 
+  private legacyStatusFor(status: ProviderStatusV2): ProviderStatusInfo['status'] {
+    if (status.health === 'ready') return 'ready'
+    if (status.health === 'not-configured') return 'not-configured'
+    if (status.health === 'unauthenticated') return 'unauthenticated'
+    if (status.health === 'unreachable') return 'missing-cli'
+    if (status.health === 'unknown') return 'unknown'
+    return 'error'
+  }
+
+  private studioCheckV2(providerId: string): ProviderStatusV2 {
+    if (this.scenario === 'provider-checking') this.checkedProviders.add(providerId)
+    const descriptor = STUDIO_PROVIDERS.find((candidate) => candidate.id === providerId)
+    const status: ProviderStatusV2 = descriptor
+      ? this.statusV2For(descriptor)
+      : {
+          providerId,
+          health: 'error',
+          layers: { configured: null, connected: null, authenticated: null },
+          detail: 'Unknown provider',
+          checkedAt: now()
+        }
+    this.statuses.set(providerId, {
+      providerId,
+      status: this.legacyStatusFor(status),
+      detail: status.detail,
+      version: status.version
+    })
+    this.emitEngine({
+      type: 'provider.status',
+      providerId,
+      status: this.legacyStatusFor(status),
+      detail: status.detail,
+      at: now(),
+      statusV2: status
+    })
+    return status
+  }
+
+  private async studioCheckAllV2(): Promise<ProviderStatusV2[]> {
+    const total = STUDIO_PROVIDERS.length
+    const results: ProviderStatusV2[] = []
+    let completed = 0
+    for (const descriptor of STUDIO_PROVIDERS) {
+      if (this.scenario === 'provider-checking') this.checkedProviders.add(descriptor.id)
+      const status = this.statusV2For(descriptor)
+      this.statuses.set(descriptor.id, {
+        providerId: descriptor.id,
+        status: this.legacyStatusFor(status),
+        detail: status.detail,
+        version: status.version
+      })
+      results.push(status)
+      completed += 1
+      this.emitEngine({
+        type: 'provider.status',
+        providerId: descriptor.id,
+        status: this.legacyStatusFor(status),
+        detail: status.detail,
+        at: now(),
+        statusV2: status,
+        progress: { completed, total }
+      })
+      await new Promise<void>((resolve) => setTimeout(resolve, 1))
+    }
+    return results
+  }
+
   private doctorV2(): DoctorReportV2 {
-    const checks = this.doctor().checks.map((check) => {
+    const checks: DoctorCheckV2[] = this.doctor().checks.map((check) => {
       const group: DoctorReportV2['checks'][number]['group'] = check.id.startsWith('provider-')
         ? 'provider'
         : check.id.startsWith('permission-')
@@ -1071,11 +1440,40 @@ export class StudioBridge {
                 : check.id.includes('input')
                   ? 'input'
                   : 'platform'
+      if (check.id.startsWith('provider-')) {
+        const providerId = check.id.slice('provider-'.length)
+        const descriptor = STUDIO_PROVIDERS.find((candidate) => candidate.id === providerId)
+        const status = descriptor ? this.statusV2For(descriptor) : undefined
+        return {
+          id: check.id,
+          group: 'provider',
+          labelKey: 'doctor.providerCheck',
+          ...(status?.detailKey ? { detailKey: status.detailKey } : {}),
+          detailParams: { ...status?.detailParams, provider: status?.detailParams?.provider ?? providerId },
+          status: check.status,
+          detail: check.detail,
+          blocking: check.status === 'error' && providerId === this.settings.providerId
+        }
+      }
+      const detailMeta = ((): { detailKey?: string; detailParams?: Record<string, string | number> } => {
+        if (check.id === 'input-driver') {
+          return { detailKey: 'doctor.inputDriverOk', detailParams: { driver: 'dry-run-studio' } }
+        }
+        if (check.id === 'settings-directory') return { detailKey: 'doctor.storageOk' }
+        if (check.id === 'secure-storage') return { detailKey: 'doctor.secureStorageOk' }
+        if (check.id === 'tts') return { detailKey: 'doctor.ttsOk', detailParams: { backend: '/usr/bin/say' } }
+        if (check.id === 'stt') {
+          return { detailKey: 'doctor.sttOk', detailParams: { model: 'Xenova/whisper-tiny' } }
+        }
+        return {}
+      })()
       return {
         id: check.id,
         group,
         labelKey: `doctor.${check.id}`,
         status: check.status,
+        ...(detailMeta.detailKey ? { detailKey: detailMeta.detailKey } : {}),
+        ...(detailMeta.detailParams ? { detailParams: detailMeta.detailParams } : {}),
         detail: check.detail,
         blocking: check.status === 'error'
       }
@@ -1231,23 +1629,12 @@ export class StudioBridge {
         return this.applySettingsV2((args[0] ?? {}) as SettingsUpdateInputV2)
       case 'providers.statusV2':
         return STUDIO_PROVIDERS.map((descriptor) => this.statusV2For(descriptor))
-      case 'providers.checkV2': {
-        const providerId = String(args[0] ?? '')
-        const descriptor = STUDIO_PROVIDERS.find((candidate) => candidate.id === providerId)
-        const status: ProviderStatusV2 = descriptor
-          ? this.statusV2For(descriptor)
-          : { providerId, health: 'error', layers: { configured: null, connected: null, authenticated: null }, detail: 'Unknown provider', checkedAt: now() }
-        this.emitEngine({
-          type: 'provider.status',
-          providerId,
-          status: status.health === 'ready' ? 'ready' : status.health === 'error' ? 'error' : status.health === 'unauthenticated' ? 'unauthenticated' : status.health === 'unreachable' ? 'error' : 'not-configured',
-          detail: status.detail,
-          at: now()
-        })
-        return status
-      }
+      case 'providers.checkV2':
+        return this.studioCheckV2(String(args[0] ?? ''))
+      case 'providers.refreshModelsV2':
+        return this.studioCheckV2(String(args[0] ?? ''))
       case 'providers.checkAllV2':
-        return STUDIO_PROVIDERS.map((descriptor) => this.statusV2For(descriptor))
+        return this.studioCheckAllV2()
       case 'session.steer': {
         const input = (args[0] ?? {}) as { sessionId?: string; text: string }
         const text = input.text?.trim()
@@ -1315,25 +1702,36 @@ export class StudioBridge {
   }
 
   private doctor(): DoctorReport {
+    const baseChecks: DoctorReport['checks'] = [
+      { id: 'input-driver', label: 'Input driver', status: 'ok', detail: 'dry-run-studio (studio preview). Dry-run mode never injects input.' },
+      { id: 'screen-capture', label: 'Screen capture', status: 'ok', detail: 'Studio preview uses synthetic frames.' },
+      { id: 'permission-screen', label: 'Permission: screen', status: 'ok', detail: 'granted' },
+      { id: 'permission-accessibility', label: 'Permission: accessibility', status: 'ok', detail: 'granted' },
+      { id: 'permission-microphone', label: 'Permission: microphone', status: 'ok', detail: 'granted' },
+      { id: 'settings-directory', label: 'Settings directory permissions', status: 'ok', detail: '~/.freedive has mode 700' },
+      { id: 'secure-storage', label: 'Secure key storage', status: 'ok', detail: 'Electron safeStorage encrypts API keys at rest.' },
+      { id: 'tts', label: 'Text-to-speech', status: 'ok', detail: 'Backend: /usr/bin/say' },
+      { id: 'stt', label: 'Local speech-to-text', status: 'ok', detail: 'Transformers.js Whisper (Xenova/whisper-tiny); audio stays local.' }
+    ]
+    const providerChecks: DoctorReport['checks'] = STUDIO_PROVIDERS.map((descriptor) => {
+      const status = this.statusV2For(descriptor)
+      return {
+        id: `provider-${descriptor.id}`,
+        label: `Provider: ${descriptor.id}`,
+        status:
+          status.health === 'ready'
+            ? 'ok'
+            : status.health === 'unknown' || status.health === 'not-configured'
+              ? 'warn'
+              : 'error',
+        detail: `${status.health}${status.detail ? ` · ${status.detail}` : ''}`
+      }
+    })
+    const checks = [...baseChecks, ...providerChecks]
     return {
-      ok: true,
+      ok: checks.every((check) => check.status !== 'error'),
       platform: STUDIO_PLATFORM_INFO,
-      checks: [
-        { id: 'input-driver', label: 'Input driver', status: 'ok', detail: 'dry-run-studio (studio preview). Dry-run mode never injects input.' },
-        { id: 'screen-capture', label: 'Screen capture', status: 'ok', detail: 'Studio preview uses synthetic frames.' },
-        { id: 'permission-screen', label: 'Permission: screen', status: 'ok', detail: 'granted' },
-        { id: 'permission-accessibility', label: 'Permission: accessibility', status: 'ok', detail: 'granted' },
-        { id: 'permission-microphone', label: 'Permission: microphone', status: 'ok', detail: 'granted' },
-        { id: 'settings-directory', label: 'Settings directory permissions', status: 'ok', detail: '~/.freedive has mode 700' },
-        { id: 'secure-storage', label: 'Secure key storage', status: 'ok', detail: 'Electron safeStorage encrypts API keys at rest.' },
-        { id: 'tts', label: 'Text-to-speech', status: 'ok', detail: 'Backend: /usr/bin/say' },
-        { id: 'stt', label: 'Local speech-to-text', status: 'ok', detail: 'Transformers.js Whisper (Xenova/whisper-tiny); audio stays local.' },
-        { id: 'provider-demo', label: 'Provider: demo', status: 'ok', detail: 'ready · Offline demo provider is always available' },
-        { id: 'provider-cli-codex', label: 'Provider: cli-codex', status: 'ok', detail: 'ready · codex-cli 0.172.0' },
-        { id: 'provider-cli-claude', label: 'Provider: cli-claude', status: 'ok', detail: 'ready · 2.1.332 (Claude Code)' },
-        { id: 'provider-cli-antigravity', label: 'Provider: cli-antigravity', status: 'ok', detail: 'ready · 1.5.31' },
-        { id: 'provider-openai', label: 'Provider: openai', status: 'warn', detail: 'not-configured · Add an API key in Settings.' }
-      ]
+      checks
     }
   }
 }

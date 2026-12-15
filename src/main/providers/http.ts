@@ -1,5 +1,7 @@
 export type FetchLike = typeof fetch
 
+export { checkBaseUrl, type BaseUrlCheck } from '@shared/base-url'
+
 export interface HttpResponse {
   status: number
   ok: boolean
@@ -19,7 +21,8 @@ export class ProviderHttpError extends Error {
 
 /**
  * Small JSON POST helper with timeout and abort support. API keys are only
- * placed in request headers, never in URLs or logs.
+ * placed in request headers, never in URLs or logs. Redirects are refused so
+ * credentials cannot follow a redirect to another host.
  */
 export async function postJson(
   url: string,
@@ -41,7 +44,8 @@ export async function postJson(
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
-      signal: controller.signal
+      signal: controller.signal,
+      redirect: 'error'
     })
     const text = await response.text()
     let json: unknown

@@ -1,0 +1,8 @@
+{
+  "openrouter": [
+    "openai/gpt-4o-mini",
+    "google/gemini-4-neon",
+    "google/gemini-4-neon-fast"
+  ],
+  "vercel": []
+}
