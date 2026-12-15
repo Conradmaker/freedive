@@ -2,6 +2,7 @@ import { IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
+import { Badge, Button, TextInput } from '../components/ui'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY } from '../lib/format'
@@ -93,6 +94,16 @@ export function QuickPanel(): React.JSX.Element {
     void getBridge().invoke('window.showMain').catch(() => undefined)
   }
 
+  const statusTone = pendingApproval
+    ? 'warning'
+    : listening
+      ? 'azure'
+      : busy
+        ? 'info'
+        : phase === 'done'
+          ? 'success'
+          : 'neutral'
+
   const statusText = pendingApproval
     ? t('hud', 'approvalNeeded')
     : phase === 'done' && lastSummary
@@ -107,9 +118,16 @@ export function QuickPanel(): React.JSX.Element {
         </button>
       </div>
       <div className="quick-panel-main">
-        <div className="quick-panel-status" role="status" aria-live="polite">
+        <Badge
+          size="sm"
+          dot
+          tone={statusTone}
+          className="quick-panel-status"
+          role="status"
+          aria-live="polite"
+        >
           {statusText}
-        </div>
+        </Badge>
         {partialTranscript && (
           <div className="quick-panel-partial" data-testid="panel-partial" aria-live="polite">
             {partialTranscript.text}
@@ -119,10 +137,9 @@ export function QuickPanel(): React.JSX.Element {
           <ApprovalCard request={pendingApproval} onRespond={(d) => void respondApproval(d)} compact />
         ) : (
           <div className="quick-panel-row">
-            <input
+            <TextInput
               ref={inputRef}
               className="quick-panel-input"
-              type="text"
               placeholder={t('session', 'typePlaceholder')}
               aria-label={t('common', 'appName')}
               disabled={busy}
@@ -131,15 +148,21 @@ export function QuickPanel(): React.JSX.Element {
                 if (event.key === 'Escape') hidePanel()
               }}
             />
-            <button type="button" className="quick-panel-btn" onClick={submit} disabled={busy}>
+            <Button variant="secondary" size="md" className="quick-panel-btn" onClick={submit} disabled={busy}>
               {t('session', 'send')}
-            </button>
-            <button type="button" className="quick-panel-btn" onClick={toggleListen} aria-pressed={listening}>
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              className="quick-panel-btn"
+              onClick={toggleListen}
+              aria-pressed={listening}
+            >
               {listening ? t('session', 'stop') : t('session', 'talk')}
-            </button>
-            <button type="button" className="quick-panel-btn" onClick={() => void stopSession()}>
+            </Button>
+            <Button variant="secondary" size="md" className="quick-panel-btn" onClick={() => void stopSession()}>
               {t('session', 'end')}
-            </button>
+            </Button>
           </div>
         )}
         {isDragActive && <div className="quick-panel-drop">{t('session', 'dropToAttach')}</div>}

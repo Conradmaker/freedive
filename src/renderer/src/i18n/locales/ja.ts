@@ -354,6 +354,8 @@ export const ja = {
         hotkey: 'プッシュツートーク・ホットキー',
         excludedApps: '除外するアプリ',
         subtitle: 'すべての設定は所有者のみがアクセスできる権限で ~/.freedive にローカル保存されます。変更はすぐに保存されます。',
+        navGroupPreferences: '環境設定',
+        navGroupSystem: 'システム',
         sectionGeneral: '一般',
         sectionLanguage: '言語',
         sectionVoice: '音声と音声認識',

@@ -130,6 +130,7 @@ export async function launchElectronApp(): Promise<void> {
   const version = appVersion()
   let mainWindow: BrowserWindow | null = null
   let overlayWindow: BrowserWindow | null = null
+  let syncOverlayInset: (() => void) | null = null
   let panelWindow: BrowserWindow | null = null
   let tray: Tray | null = null
   let controller: AppController
@@ -304,6 +305,9 @@ export async function launchElectronApp(): Promise<void> {
         if (!overlayWindow.isVisible()) overlayWindow.showInactive()
         overlayWindow.setIgnoreMouseEvents(true, { forward: true })
         overlayWindow.setFocusable(false)
+        // Re-measure after showing: macOS may shift the frameless overlay
+        // below the menu bar while keeping its full height.
+        syncOverlayInset?.()
       } else {
         if (overlayWindow.isFocused()) overlayWindow.blur()
         overlayWindow.hide()
@@ -474,23 +478,41 @@ export async function launchElectronApp(): Promise<void> {
     } catch {
       // fallback: overlay hides while capturing is handled by content protection where supported
     }
-    // TASK-18: lift the capsule above the Dock/taskbar. The window keeps
-    // full display bounds (annotation coordinates map against the display);
-    // only the CSS bottom offset grows by the workArea inset.
+    // TASK-24: lift the HUD above the Dock/taskbar using the window's real
+    // bounds. On macOS a frameless full-display window is shown below the menu
+    // bar (y=39) without shrinking, so its bottom edge sits past the display
+    // bottom. Measuring getBounds() instead of assuming window bottom ==
+    // display bottom keeps the capsule/orb/approval slot inside the display.
     const injectWorkAreaInset = (): void => {
-      if (win.isDestroyed()) return
+      if (win.isDestroyed() || win.webContents.isDestroyed()) return
       const d = screen.getPrimaryDisplay()
-      const inset = Math.max(
-        0,
-        d.bounds.y + d.bounds.height - (d.workArea.y + d.workArea.height)
-      )
-      void win.webContents
-        .insertCSS(`:root { --hud-workarea-bottom: ${inset}px; }`)
-        .catch(() => undefined)
+      const wb = win.getBounds()
+      const displayBottom = d.bounds.y + d.bounds.height
+      const windowBottom = wb.y + wb.height
+      const bottomOverflow = Math.max(0, windowBottom - displayBottom)
+      const topInset = Math.max(0, wb.y - d.bounds.y)
+      // CSS `bottom` is measured from the window's viewport bottom, so the
+      // offset must cover both the Dock strip and any window overflow below
+      // the display.
+      const workAreaInset = Math.max(0, windowBottom - (d.workArea.y + d.workArea.height))
+      const script =
+        `document.documentElement.style.setProperty('--hud-workarea-bottom', '${Math.round(workAreaInset)}px');` +
+        `document.documentElement.style.setProperty('--hud-bottom-overflow', '${Math.round(bottomOverflow)}px');` +
+        `document.documentElement.style.setProperty('--hud-top-inset', '${Math.round(topInset)}px');`
+      void win.webContents.executeJavaScript(script, true).catch(() => undefined)
     }
+    const syncAndReschedule = (): void => {
+      injectWorkAreaInset()
+      setTimeout(injectWorkAreaInset, 120)
+    }
+    syncOverlayInset = syncAndReschedule
     win.webContents.on('did-finish-load', injectWorkAreaInset)
+    win.on('show', syncAndReschedule)
+    win.on('move', injectWorkAreaInset)
+    win.on('resize', injectWorkAreaInset)
     screen.on('display-metrics-changed', injectWorkAreaInset)
     win.on('closed', () => {
+      syncOverlayInset = null
       screen.removeListener('display-metrics-changed', injectWorkAreaInset)
     })
     // TASK-18: stay hidden until the renderer asks via overlay.setVisible

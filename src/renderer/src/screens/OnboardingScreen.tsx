@@ -12,7 +12,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { PermissionRow } from '../components/PermissionRow'
 import { Stepper } from '../components/Stepper'
-import { Button, Card, Segmented, Select, StatusDot } from '../components/ui'
+import { Button, Card, ProgressTracker, Segmented, Select, StatusDot } from '../components/ui'
 import { useI18n, useT } from '../i18n'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -195,19 +195,20 @@ export function OnboardingScreen(): React.JSX.Element {
                   <Select
                     aria-label={t('onboarding', 'languageTitle')}
                     value={settingsV2?.locale ?? 'auto'}
-                    onChange={(event) => {
-                      const value = event.target.value as 'auto' | SupportedLocale
-                      setLocale(value === 'auto' ? 'en' : value)
-                      void updateSettingsV2({ locale: value })
+                    onChange={(value) => {
+                      const next = value as 'auto' | SupportedLocale
+                      setLocale(next === 'auto' ? 'en' : next)
+                      void updateSettingsV2({ locale: next })
                     }}
-                  >
-                    <option value="auto">{t('common', 'languageAuto')}</option>
-                    <option value="en">{t('common', 'languageEn')}</option>
-                    <option value="ko">{t('common', 'languageKo')}</option>
-                    <option value="zh">{t('common', 'languageZh')}</option>
-                    <option value="ja">{t('common', 'languageJa')}</option>
-                    <option value="hi">{t('common', 'languageHi')}</option>
-                  </Select>
+                    options={[
+                      { value: 'auto', label: t('common', 'languageAuto') },
+                      { value: 'en', label: t('common', 'languageEn') },
+                      { value: 'ko', label: t('common', 'languageKo') },
+                      { value: 'zh', label: t('common', 'languageZh') },
+                      { value: 'ja', label: t('common', 'languageJa') },
+                      { value: 'hi', label: t('common', 'languageHi') }
+                    ]}
+                  />
                 </Card>
               </>
             )}
@@ -268,16 +269,11 @@ export function OnboardingScreen(): React.JSX.Element {
                     <IconCircleCheck size={16} stroke={1.9} aria-hidden="true" /> {t('onboarding', 'remainingNone')}
                   </p>
                 ) : (
-                  <>
-                    <h4 className="onboarding-remaining-title">{t('onboarding', 'remainingTasks')}</h4>
-                    <ul className="onboarding-remaining-list">
-                      {remaining.map((item) => (
-                        <li key={item}>
-                          <IconAlertTriangle size={14} stroke={1.9} aria-hidden="true" /> {item}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
+                  <ProgressTracker
+                    title={t('onboarding', 'remainingTasks')}
+                    steps={remaining.map((item, index) => ({ id: `remaining-${index}`, label: item }))}
+                    className="onboarding-remaining"
+                  />
                 )}
               </Card>
             )}

@@ -58,26 +58,32 @@ function NumberSetting({
   }
   return (
     <Field label={label} hint={hint}>
-      <div className="number-row">
-        <TextInput
-          type="number"
-          inputMode="numeric"
-          min={min}
-          max={max}
-          step={step}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              commit()
-            }
-          }}
-          aria-label={label}
-        />
-        {suffix && <span className="number-suffix">{suffix}</span>}
-      </div>
+      {(control) => (
+        <div className="number-row">
+          <TextInput
+            id={control.id}
+            aria-describedby={control['aria-describedby']}
+            aria-invalid={control['aria-invalid']}
+            aria-required={control['aria-required']}
+            type="number"
+            inputMode="numeric"
+            min={min}
+            max={max}
+            step={step}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                commit()
+              }
+            }}
+            aria-label={label}
+          />
+          {suffix && <span className="number-suffix">{suffix}</span>}
+        </div>
+      )}
     </Field>
   )
 }
@@ -174,17 +180,30 @@ export function SettingsScreen(): React.JSX.Element {
       </header>
       <div className="screen-body settings-shell">
         <nav className="settings-nav" aria-label={t('settings', 'title')}>
-          {SECTIONS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              className={section === id ? 'settings-nav-item is-active' : 'settings-nav-item'}
-              aria-current={section === id ? 'page' : undefined}
-              onClick={() => setSection(id)}
-              data-testid={`settings-nav-${id}`}
-            >
-              {sectionLabel(id)}
-            </button>
+          {[
+            { id: 'preferences', label: t('settings', 'navGroupPreferences'), items: ['general', 'language', 'voice'] },
+            { id: 'system', label: t('settings', 'navGroupSystem'), items: ['safety', 'privacy', 'shortcuts', 'advanced'] }
+          ].map((group) => (
+            <div className="settings-nav-group" role="group" aria-labelledby={`settings-nav-group-${group.id}`} key={group.id}>
+              <span className="settings-nav-label" id={`settings-nav-group-${group.id}`}>
+                {group.label}
+              </span>
+              {group.items.map((id) => {
+                const item = id as SectionId
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    className={section === item ? 'settings-nav-item is-active' : 'settings-nav-item'}
+                    aria-current={section === item ? 'page' : undefined}
+                    onClick={() => setSection(item)}
+                    data-testid={`settings-nav-${item}`}
+                  >
+                    {sectionLabel(item)}
+                  </button>
+                )
+              })}
+            </div>
           ))}
         </nav>
 
@@ -269,21 +288,21 @@ export function SettingsScreen(): React.JSX.Element {
               }
               subtitle={t('settings', 'languageDesc')}
             >
-              <Field label={t('settings', 'language')}>
+              <div data-testid="settings-locale">
                 <Select
+                  label={t('settings', 'language')}
                   value={localePref}
-                  onChange={(event) => changeLocale(event.target.value as LocalePreference)}
-                  aria-label={t('settings', 'language')}
-                  data-testid="settings-locale"
-                >
-                  <option value="auto">{t('settings', 'languageAuto')}</option>
-                  <option value="en">{t('common', 'languageEn')}</option>
-                  <option value="ko">{t('common', 'languageKo')}</option>
-                  <option value="zh">{t('common', 'languageZh')}</option>
-                  <option value="ja">{t('common', 'languageJa')}</option>
-                  <option value="hi">{t('common', 'languageHi')}</option>
-                </Select>
-              </Field>
+                  onChange={(value) => changeLocale(value as LocalePreference)}
+                  options={[
+                    { value: 'auto', label: t('settings', 'languageAuto') },
+                    { value: 'en', label: t('common', 'languageEn') },
+                    { value: 'ko', label: t('common', 'languageKo') },
+                    { value: 'zh', label: t('common', 'languageZh') },
+                    { value: 'ja', label: t('common', 'languageJa') },
+                    { value: 'hi', label: t('common', 'languageHi') }
+                  ]}
+                />
+              </div>
             </Card>
           )}
 
@@ -321,32 +340,23 @@ export function SettingsScreen(): React.JSX.Element {
                 onChange={(enabled) => void updateSettingsV2({ stt: { enabled } })}
               />
               <div className="setting-grid">
-                <Field label={t('settings', 'sttModelLabel')} hint={t('settings', 'sttModelDesc')}>
-                  <Select
-                    value={stt.model}
-                    onChange={(event) => void updateSettingsV2({ stt: { model: event.target.value } })}
-                    aria-label={t('settings', 'sttModelLabel')}
-                  >
-                    {STT_MODELS.map((model) => (
-                      <option key={model} value={model}>
-                        {model}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label={t('settings', 'sttLanguageLabel')} hint={t('settings', 'sttLanguageDesc')}>
-                  <Select
-                    value={stt.language}
-                    onChange={(event) => void updateSettingsV2({ stt: { language: event.target.value } })}
-                    aria-label={t('settings', 'sttLanguageLabel')}
-                  >
-                    {STT_LANGUAGES.map((language) => (
-                      <option key={language} value={language}>
-                        {language === 'auto' ? t('settings', 'languageAuto') : language}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+                <Select
+                  label={t('settings', 'sttModelLabel')}
+                  hint={t('settings', 'sttModelDesc')}
+                  value={stt.model}
+                  onChange={(value) => void updateSettingsV2({ stt: { model: value } })}
+                  options={STT_MODELS.map((model) => ({ value: model, label: model }))}
+                />
+                <Select
+                  label={t('settings', 'sttLanguageLabel')}
+                  hint={t('settings', 'sttLanguageDesc')}
+                  value={stt.language}
+                  onChange={(value) => void updateSettingsV2({ stt: { language: value } })}
+                  options={STT_LANGUAGES.map((language) => ({
+                    value: language,
+                    label: language === 'auto' ? t('settings', 'languageAuto') : language
+                  }))}
+                />
               </div>
               <Switch
                 label={t('settings', 'ttsEnabledLabel')}
@@ -357,61 +367,49 @@ export function SettingsScreen(): React.JSX.Element {
                   void updateSettingsV2({ tts: { enabled } })
                 }}
               />
-              <Field label={t('settings', 'ttsModeLabel')} hint={t('settings', 'ttsModeDesc')}>
-                <Select
-                  value={tts.mode}
-                  onChange={(event) =>
-                    void updateSettingsV2({ tts: { mode: event.target.value as 'platform' | 'cloud' } })
-                  }
-                  aria-label={t('settings', 'ttsModeLabel')}
-                  data-testid="settings-tts-mode"
-                >
-                  <option value="platform">{t('settings', 'ttsModePlatform')}</option>
-                  <option value="cloud" disabled={!openAiKeyAvailable}>
-                    {t('settings', 'ttsModeCloud')}
-                  </option>
-                </Select>
-                {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
-              </Field>
-              {tts.mode === 'cloud' && (
-                <Field label={t('settings', 'ttsCloudVoiceLabel')}>
+              <div className="field-stack">
+                <div data-testid="settings-tts-mode">
                   <Select
+                    label={t('settings', 'ttsModeLabel')}
+                    hint={t('settings', 'ttsModeDesc')}
+                    value={tts.mode}
+                    onChange={(value) =>
+                      void updateSettingsV2({ tts: { mode: value as 'platform' | 'cloud' } })
+                    }
+                    options={[
+                      { value: 'platform', label: t('settings', 'ttsModePlatform') },
+                      { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable }
+                    ]}
+                  />
+                </div>
+                {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
+              </div>
+              {tts.mode === 'cloud' && (
+                <div data-testid="settings-tts-cloud-voice">
+                  <Select
+                    label={t('settings', 'ttsCloudVoiceLabel')}
                     value={tts.cloudVoice ?? 'alloy'}
-                    onChange={(event) => void updateSettingsV2({ tts: { cloudVoice: event.target.value } })}
-                    aria-label={t('settings', 'ttsCloudVoiceLabel')}
-                    data-testid="settings-tts-cloud-voice"
-                  >
-                    {['alloy', 'nova', 'shimmer'].map((voice) => (
-                      <option key={voice} value={voice}>
-                        {voice}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+                    onChange={(value) => void updateSettingsV2({ tts: { cloudVoice: value } })}
+                    options={['alloy', 'nova', 'shimmer'].map((voice) => ({ value: voice, label: voice }))}
+                  />
+                </div>
               )}
               <div className="setting-grid">
-                <Field label={t('settings', 'ttsLanguageLabel')}>
-                  <Select
-                    value={tts.language}
-                    onChange={(event) => void updateSettingsV2({ tts: { language: event.target.value } })}
-                    aria-label={t('settings', 'ttsLanguageLabel')}
-                  >
-                    {STT_LANGUAGES.map((language) => (
-                      <option key={language} value={language}>
-                        {language === 'auto' ? t('settings', 'languageAuto') : language}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label={t('settings', 'ttsVoiceLabel')}>
-                  <Select
-                    value={tts.voiceId ?? ''}
-                    onChange={(event) => void updateSettingsV2({ tts: { voiceId: event.target.value || '' } })}
-                    aria-label={t('settings', 'ttsVoiceLabel')}
-                  >
-                    <option value="">{t('settings', 'ttsVoiceDefault')}</option>
-                  </Select>
-                </Field>
+                <Select
+                  label={t('settings', 'ttsLanguageLabel')}
+                  value={tts.language}
+                  onChange={(value) => void updateSettingsV2({ tts: { language: value } })}
+                  options={STT_LANGUAGES.map((language) => ({
+                    value: language,
+                    label: language === 'auto' ? t('settings', 'languageAuto') : language
+                  }))}
+                />
+                <Select
+                  label={t('settings', 'ttsVoiceLabel')}
+                  value={tts.voiceId ?? ''}
+                  onChange={(value) => void updateSettingsV2({ tts: { voiceId: value || '' } })}
+                  options={[{ value: '', label: t('settings', 'ttsVoiceDefault') }]}
+                />
                 <NumberSetting
                   label={t('settings', 'ttsRateLabel')}
                   value={tts.rate ?? 1}
@@ -497,20 +495,15 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'privacy' && (
             <Card title={t('settings', 'sectionPrivacy')}>
               <div className="setting-grid">
-                <Field label={t('settings', 'captureFpsLabel')} hint={t('settings', 'captureFpsDesc')}>
-                  <Select
-                    value={String(settings.captureFps)}
-                    onChange={(event) => {
-                      void updateSettings({ captureFps: Number(event.target.value) })
-                    }}
-                  >
-                    {[1, 2, 3, 4, 5].map((fps) => (
-                      <option key={fps} value={fps}>
-                        {fps} fps
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+                <Select
+                  label={t('settings', 'captureFpsLabel')}
+                  hint={t('settings', 'captureFpsDesc')}
+                  value={String(settings.captureFps)}
+                  onChange={(value) => {
+                    void updateSettings({ captureFps: Number(value) })
+                  }}
+                  options={[1, 2, 3, 4, 5].map((fps) => ({ value: String(fps), label: `${fps} fps` }))}
+                />
                 <NumberSetting
                   label={t('settings', 'captureEdgeLabel')}
                   hint={t('settings', 'captureEdgeDesc')}
@@ -541,18 +534,18 @@ export function SettingsScreen(): React.JSX.Element {
 
           {section === 'shortcuts' && (
             <Card title={t('settings', 'sectionShortcuts')}>
-              <Field label={t('settings', 'hotkeyLabel')} hint={t('settings', 'hotkeyDesc')}>
-                <TextInput
-                  value={hotkeyDraft}
-                  onChange={(event) => setHotkeyDraft(event.target.value)}
-                  onBlur={() => void saveHotkey()}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') void saveHotkey()
-                  }}
-                  spellCheck={false}
-                  data-testid="settings-hotkey"
-                />
-              </Field>
+              <TextInput
+                label={t('settings', 'hotkeyLabel')}
+                hint={t('settings', 'hotkeyDesc')}
+                value={hotkeyDraft}
+                onChange={(event) => setHotkeyDraft(event.target.value)}
+                onBlur={() => void saveHotkey()}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void saveHotkey()
+                }}
+                spellCheck={false}
+                data-testid="settings-hotkey"
+              />
             </Card>
           )}
 

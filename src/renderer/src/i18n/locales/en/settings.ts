@@ -14,6 +14,8 @@ export const settings = {
     hotkey: 'Push-to-talk hotkey',
     excludedApps: 'Excluded apps',
     subtitle: 'Everything is stored locally in ~/.freedive with owner-only permissions. Changes save immediately.',
+    navGroupPreferences: 'Preferences',
+    navGroupSystem: 'System',
     sectionGeneral: 'General',
     sectionLanguage: 'Language',
     sectionVoice: 'Voice & speech recognition',

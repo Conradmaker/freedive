@@ -136,6 +136,12 @@ test('providers screen: groups, 3-layer pills, write-only API key', async ({ pag
   expect(errors).toEqual([])
 })
 
+async function chooseLocale(page: Page, label: string): Promise<void> {
+  // affectUI Select is a custom combobox (button + listbox in the top layer), not a native <select>.
+  await page.getByTestId('settings-locale').getByRole('combobox').click()
+  await page.getByRole('option', { name: label }).click()
+}
+
 test('settings voice toggle, theme and locale persist; doctor reports summary', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/studio.html')
@@ -167,11 +173,11 @@ test('settings voice toggle, theme and locale persist; doctor reports summary', 
 
   // Locale switch applies immediately (ko) without restart.
   await page.getByTestId('settings-nav-language').click()
-  await page.getByTestId('settings-locale').selectOption('ko')
+  await chooseLocale(page, '한국어')
   await page.waitForTimeout(600)
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko')
 
-  await page.getByTestId('settings-locale').selectOption('en')
+  await chooseLocale(page, 'English')
   await page.waitForTimeout(600)
   await page.getByTestId('nav-doctor').click()
   await expect(page.getByRole('heading', { name: 'Doctor' })).toBeVisible()

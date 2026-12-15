@@ -122,6 +122,12 @@ export function I18nProvider({
     initialLocale ?? detectLocale(savedLocale, osLocale)
   )
 
+  // savedLocale arrives asynchronously from settings.getV2 on first boot, so
+  // adopt it once it resolves instead of keeping the auto-detected locale.
+  useEffect(() => {
+    if (savedLocale) setLocaleState(detectLocale(savedLocale, osLocale))
+  }, [savedLocale, osLocale])
+
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = locale

@@ -2,7 +2,7 @@ import { IconActivity, IconCircleCheck, IconClock, IconGauge, IconHistory, IconS
 import { useT } from '../../i18n'
 import { formatClock } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
-import { cx } from '../ui'
+import { EmptyState, cx } from '../ui'
 
 const ACTIVITY_ICON: Record<string, React.JSX.Element> = {
   transcript: <IconActivity size={13} stroke={1.8} aria-hidden="true" />,
@@ -18,10 +18,11 @@ export function ActivityLog(): React.JSX.Element {
   const refreshActivity = useAppStore((state) => state.refreshActivity)
   if (activity.length === 0) {
     return (
-      <div className="inspector-empty">
-        <IconHistory size={16} stroke={1.7} aria-hidden="true" />
-        <span>{t('session', 'activityEmpty')}</span>
-      </div>
+      <EmptyState
+        bare
+        icon={<IconHistory size={18} stroke={1.7} aria-hidden="true" />}
+        title={t('session', 'activityEmpty')}
+      />
     )
   }
   return (

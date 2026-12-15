@@ -1,12 +1,13 @@
 import {
   IconArrowUpRight,
+  IconArrowsMove,
   IconPlayerStop
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { VoiceOrb } from '../components/VoiceOrb'
-import { cx } from '../components/ui'
+import { Badge, IconButton, cx } from '../components/ui'
 import { useT } from '../i18n'
 import { describeAction, PHASE_HUD_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
@@ -194,7 +195,12 @@ export function OverlayHud(): React.JSX.Element | null {
       {pendingApproval && (
         <div className="hud-approval-slot" ref={slotRef}>
           <div className="hud-approval-meta">
-            <span className={cx('hud-risk', `risk-${pendingApproval.risk}`)}>{t('hud', pendingApproval.risk === 'destructive' ? 'riskDestructive' : pendingApproval.risk === 'risky' ? 'riskRisky' : 'riskSafe')}</span>
+            <Badge
+              tone={pendingApproval.risk === 'destructive' ? 'danger' : pendingApproval.risk === 'risky' ? 'warning' : 'neutral'}
+              className={cx('hud-risk', `risk-${pendingApproval.risk}`)}
+            >
+              {t('hud', pendingApproval.risk === 'destructive' ? 'riskDestructive' : pendingApproval.risk === 'risky' ? 'riskRisky' : 'riskSafe')}
+            </Badge>
             <span>{t('hud', 'autoDeniesIn', { seconds })}</span>
           </div>
           {/* Unified approval card: the only Allow/Deny controls (no duplicates). */}
@@ -211,24 +217,26 @@ export function OverlayHud(): React.JSX.Element | null {
           <span className="hud-headline">{takeOver ? t('hud', 'takeOver') : headline}</span>
         </span>
         <span className="hud-actions">
-          <button
-            type="button"
-            className={cx('hud-btn', takeOver && 'is-active')}
+          <IconButton
+            label={takeOver ? t('hud', 'handBack') : t('hud', 'takeOver')}
             title={takeOver ? t('hud', 'handBack') : t('hud', 'takeOver')}
-            aria-label={takeOver ? t('hud', 'handBack') : t('hud', 'takeOver')}
-            aria-pressed={takeOver}
+            active={takeOver}
             onClick={() => setTakeOver((v) => !v)}
           >
-            <span aria-hidden="true">✥</span>
-          </button>
+            <IconArrowsMove size={16} stroke={1.8} aria-hidden="true" />
+          </IconButton>
           {active && (
-            <button type="button" className="hud-btn" title={t('hud', 'stopSession')} aria-label={t('hud', 'stopSession')} onClick={() => void stopSession()}>
-              <IconPlayerStop size={15} stroke={2} aria-hidden="true" />
-            </button>
+            <IconButton label={t('hud', 'stopSession')} title={t('hud', 'stopSession')} onClick={() => void stopSession()}>
+              <IconPlayerStop size={16} stroke={1.8} aria-hidden="true" />
+            </IconButton>
           )}
-          <button type="button" className="hud-btn" title={t('hud', 'openFreedive')} aria-label={t('hud', 'openFreedive')} onClick={() => void getBridge().invoke('window.showMain').catch(() => undefined)}>
-            <IconArrowUpRight size={15} stroke={2} aria-hidden="true" />
-          </button>
+          <IconButton
+            label={t('hud', 'openFreedive')}
+            title={t('hud', 'openFreedive')}
+            onClick={() => void getBridge().invoke('window.showMain').catch(() => undefined)}
+          >
+            <IconArrowUpRight size={16} stroke={1.8} aria-hidden="true" />
+          </IconButton>
         </span>
       </div>
     </div>

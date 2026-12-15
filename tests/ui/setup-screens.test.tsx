@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DoctorReportV2, PermissionStatus, SettingsView } from '@shared/bridge'
 import type { ProviderDescriptor } from '@shared/provider'
@@ -385,8 +385,9 @@ describe('SettingsScreen', () => {
     render(wrap(<SettingsScreen />))
 
     fireEvent.click(screen.getByTestId('settings-nav-language'))
-    expect(screen.getByTestId('settings-locale')).toBeInTheDocument()
-    fireEvent.change(screen.getByTestId('settings-locale'), { target: { value: 'ko' } })
+    const locale = screen.getByTestId('settings-locale')
+    fireEvent.click(within(locale).getByRole('combobox'))
+    fireEvent.click(screen.getByText('한국어', { selector: '.ui-selc__option-label' }))
     await waitFor(() =>
       expect(updateSettingsV2).toHaveBeenCalledWith(expect.objectContaining({ locale: 'ko' }))
     )

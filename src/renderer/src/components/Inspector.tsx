@@ -4,7 +4,7 @@ import { useT } from '../i18n'
 import { formatClock, formatDuration } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import type { LatencyRecord } from '../store/reducer'
-import { Card } from './ui'
+import { Card, EmptyState } from './ui'
 import { ActivityLog } from './session/ActivityLog'
 import { UsageMeter } from './session/UsageMeter'
 
@@ -42,10 +42,11 @@ export function LatencyPanel(): React.JSX.Element {
   return (
     <Card title={t('session', 'latencyTitle')} subtitle={t('session', 'latencySubtitle')} actions={latest ? <span className="card-meta">{formatClock(latest.at)}</span> : undefined}>
       {!latest ? (
-        <div className="inspector-empty">
-          <IconClock size={16} stroke={1.7} aria-hidden="true" />
-          <span>{t('session', 'latencyEmpty')}</span>
-        </div>
+        <EmptyState
+          bare
+          icon={<IconClock size={18} stroke={1.7} aria-hidden="true" />}
+          title={t('session', 'latencyEmpty')}
+        />
       ) : (
         <div className="latency">
           {CLOCK_ROWS.map((row) => {

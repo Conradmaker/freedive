@@ -11,7 +11,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { translate, useI18n } from '../i18n'
 import { describeAction, previewAction } from '../lib/format'
-import { Badge, cx } from './ui'
+import { Badge, Button, Kbd, cx } from './ui'
 
 const RISK_KEY = { safe: 'riskSafe', risky: 'riskRisky', destructive: 'riskDestructive' } as const
 
@@ -231,35 +231,53 @@ export function ApprovalCard({
         </div>
 
         <footer className="approval-actions">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm hud-quick-btn deny"
-           
+          <Button
+            variant="ghost"
+            size="sm"
+            className="hud-quick-btn deny"
+            icon={<IconX size={14} stroke={2} aria-hidden="true" />}
             onClick={() => respond(false)}
             aria-keyshortcuts="n"
           >
-            <IconX size={14} stroke={2} aria-hidden="true" /> <span>{t('hud', 'deny')}</span> <kbd className="kbd" aria-hidden="true">N</kbd>
-          </button>
+            <span>{t('hud', 'deny')}</span>
+            <Kbd aria-hidden="true">N</Kbd>
+          </Button>
           <div className="approval-allow-group">
             {canSession && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => respond(true, 'session')} aria-keyshortcuts="2">
-                <span>{t('hud', 'allowSession')}</span> <kbd className="kbd" aria-hidden="true">2</kbd>
-              </button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="hud-quick-btn"
+                onClick={() => respond(true, 'session')}
+                aria-keyshortcuts="2"
+              >
+                <span>{t('hud', 'allowSession')}</span>
+                <Kbd aria-hidden="true">2</Kbd>
+              </Button>
             )}
             {canAlways && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => respond(true, 'always')} aria-keyshortcuts="3">
-                <span>{t('hud', 'allowAlways')}</span> <kbd className="kbd" aria-hidden="true">3</kbd>
-              </button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="hud-quick-btn"
+                onClick={() => respond(true, 'always')}
+                aria-keyshortcuts="3"
+              >
+                <span>{t('hud', 'allowAlways')}</span>
+                <Kbd aria-hidden="true">3</Kbd>
+              </Button>
             )}
-            <button
-              type="button"
-              className="btn btn-primary btn-sm hud-quick-btn allow"
-             
+            <Button
+              variant="primary"
+              size="sm"
+              className="hud-quick-btn allow"
+              icon={<IconCheck size={14} stroke={2.2} aria-hidden="true" />}
               onClick={() => respond(true, 'once')}
               aria-keyshortcuts="y"
             >
-              <IconCheck size={14} stroke={2.2} aria-hidden="true" /> <span>{t('hud', 'allowOnce')}</span> <kbd className="kbd" aria-hidden="true">Y</kbd>
-            </button>
+              <span>{t('hud', 'allowOnce')}</span>
+              <Kbd aria-hidden="true">Y</Kbd>
+            </Button>
           </div>
         </footer>
       </motion.div>

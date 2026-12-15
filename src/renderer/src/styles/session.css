@@ -47,11 +47,11 @@
 
     font-size: 13px;}
 .session-inspector-tab.is-active { color: var(--aui-ink); background: var(--aui-subtle); border-color: var(--aui-border-strong); }
-.session-inspector-panel[data-tab='usage'] .inspector .card:last-child { display: none; }
-.session-inspector-panel[data-tab='activity'] .inspector .card:not(:last-child) { display: none; }
+.session-inspector-panel[data-tab='usage'] .inspector .fd-card:last-child { display: none; }
+.session-inspector-panel[data-tab='activity'] .inspector .fd-card:not(:last-child) { display: none; }
 @media (min-width: 1101px) {
-  .session-inspector-panel[data-tab='usage'] .inspector .card:last-child,
-  .session-inspector-panel[data-tab='activity'] .inspector .card:not(:last-child) { display: block; }
+  .session-inspector-panel[data-tab='usage'] .inspector .fd-card:last-child,
+  .session-inspector-panel[data-tab='activity'] .inspector .fd-card:not(:last-child) { display: block; }
 }
 
 .drive-confirm-backdrop {
@@ -92,7 +92,7 @@
   font-size: 11px; color: var(--aui-muted); max-width: 120px; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;
 }
-.chat-composer { max-width: 560px; margin: 0 auto; width: min(560px, calc(100% - 32px)); }
+.chat-composer { max-width: 680px; margin: 0 auto; width: min(680px, calc(100% - 32px)); }
 
 .model-picker { position: relative; }
 .model-picker-trigger {
@@ -222,11 +222,11 @@
 .activity-refresh:hover { color: var(--aui-ink); text-decoration: underline; }
 
 .hud-annotation-arrow {
-  position: absolute; height: 2px; background: #f04438; border-radius: 2px; transform-origin: 0 50%;
+  position: absolute; height: 2px; background: var(--aui-red); border-radius: 2px; transform-origin: 0 50%;
 }
 .hud-annotation-arrow-head {
   position: absolute; right: -1px; top: 50%; width: 0; height: 0;
-  border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 8px solid #f04438;
+  border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 8px solid var(--aui-red);
   transform: translateY(-50%);
 }
 .hud-annotation-fade { transition: opacity 800ms var(--fd-ease); }
@@ -274,24 +274,8 @@ body.is-panel .quick-panel.qp2 {
 }
 .quick-panel.qp2 .quick-panel-orb { flex: none; padding-top: 2px; }
 .quick-panel.qp2 .quick-panel-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.quick-panel.qp2 .quick-panel-status {
-  font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--aui-ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.quick-panel.qp2 .quick-panel-status { max-width: 100%; }
 .quick-panel.qp2 .quick-panel-row { display: flex; gap: 6px; align-items: center; }
-.quick-panel.qp2 .quick-panel-input {
-  flex: 1; min-width: 0; height: 36px; padding: 0 10px;
-  border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
-  background: var(--aui-surface); color: var(--aui-ink);
-  font: 400 13px/1 var(--aui-font);
-}
-.quick-panel.qp2 .quick-panel-btn {
-  height: 36px; padding: 0 12px; flex: none;
-  border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
-  background: var(--aui-surface); color: var(--aui-ink);
-  font: 500 12px/1 var(--aui-font);
-}
-.quick-panel.qp2 .quick-panel-btn:hover:not(:disabled) { border-color: var(--aui-border-strong); background: var(--aui-subtle); }
 .quick-panel.qp2 .approval-card { width: 100%; box-shadow: none; }
 .quick-panel.qp2 .quick-panel-foot { padding-top: 0; }
 .quick-panel.qp2 .quick-panel-close { opacity: .55; }
@@ -324,27 +308,15 @@ body.is-panel .quick-panel.qp2 {
    4.5:1. Capsule phase label brightens to #9fd4ff (>=5.7:1 even over a white desktop). */
 .hud-approval-meta {
   align-self: center;
-  background: rgba(18, 19, 23, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  padding: 3px 12px 3px 4px;
-  color: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  background: var(--fd-hud-bg);
+  border: 1px solid var(--fd-hud-border);
+  border-radius: 8px;
+  padding: 3px 10px 3px 4px;
+  color: var(--fd-hud-ink);
+  box-shadow: var(--fd-hud-shadow);
 }
-.hud-risk.risk-safe {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-}
-.hud-risk.risk-risky {
-  background: rgba(240, 163, 74, 0.28);
-  color: #ffc98a;
-}
-.hud-risk.risk-destructive {
-  background: rgba(240, 68, 56, 0.30);
-  color: #ffa08a;
-}
-.hud-capsule .hud-phase { color: #bfe3ff; }
-.hud-btn { color: rgba(255, 255, 255, 0.92); }
+.hud-capsule .hud-phase { color: var(--fd-hud-phase); }
+.hud-btn { color: var(--fd-hud-ink); }
 
 /* TASK-17 axe: QuickPanel footer links. --aui-muted (rgba(0,0,0,0.45)) on the
    light glass panel is ~3.4:1; give the footer stronger ink regardless of
@@ -359,16 +331,9 @@ body.is-panel .quick-panel.qp2 {
 .quick-panel.qp2 .quick-panel-close:focus-visible,
 .quick-panel.qp2:focus-within .quick-panel-close { opacity: 1; }
 
-/* TASK-17 axe (azure): white text on #0190fe is 3.27:1. The Allow button
-   keeps its accent identity with a darker azure that passes 4.5:1:
-   #0068bd = 5.65:1, hover #005aa5 = 6.99:1 (computed vs white). */
-.hud-quick-btn.allow { background: #0068bd; } .btn.btn-primary.hud-quick-btn.allow { background: #0068bd; }
-.hud-quick-btn.allow:hover { background: #005aa5; } .btn.btn-primary.hud-quick-btn.allow:hover { background: #005aa5; }
-.btn-azure {
-  background: #0068bd;
-  box-shadow: 0 1px 2px rgba(0, 104, 189, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-}
-.btn-azure:hover:not(:disabled) { background: #005aa5; }
+/* TASK-17 axe: the Allow button is the affectUI ink primary (white on
+   --aui-primary; in the dark HUD card, dark text on white .94) — both clear
+   4.5:1 without a separate azure override. */
 
 
 /* TASK-19 narrow-window header: at ≤1120px the title group (title + status

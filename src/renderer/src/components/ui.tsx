@@ -2,10 +2,32 @@ import {
   IconAlertTriangle,
   IconCheck,
   IconInfoCircle,
-  IconLoader2,
   IconX
 } from '@tabler/icons-react'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import type { ComponentPropsWithRef, ReactNode } from 'react'
+import { Badge as AuiBadge, type BadgeProps as AuiBadgeProps, type BadgeTone } from '../affectui/Badge'
+import { Button as AuiButton } from '../affectui/Button'
+import { Card as AuiCard, CardContent, CardHeader } from '../affectui/Card'
+import { EmptyState as AuiEmptyState } from '../affectui/EmptyState'
+import { FormField, type FormFieldProps } from '../affectui/FormField'
+import { IconButton as AuiIconButton } from '../affectui/IconButton'
+import { Kbd as AuiKbd, type KbdProps as AuiKbdProps } from '../affectui/Kbd'
+import { SegmentedControl } from '../affectui/SegmentedControl'
+import { Select as AuiSelect, type SelectOption, type SelectProps } from '../affectui/Select'
+import { Switch as AuiSwitch } from '../affectui/Switch'
+import { TextField, type TextFieldProps } from '../affectui/TextField'
+import { ThinkingLoader as AuiThinkingLoader } from '../affectui/ThinkingLoader'
+
+/*
+ * Freedive UI surface. Everything that affectUI Clean provides is imported
+ * from ../affectui and adapted here with Freedive tokens/heights; only the
+ * pieces with no affectUI counterpart (StatusDot, InlineNotice, cx) are kept.
+ */
+
+export { Spinner } from '../affectui/Spinner'
+export { TextArea, type TextAreaProps } from '../affectui/TextArea'
+export { Checkbox } from '../affectui/Checkbox'
+export { ProgressTracker, type ProgressStep } from '../affectui/ProgressTracker'
 
 export type Tone = 'neutral' | 'azure' | 'info' | 'success' | 'warning' | 'danger'
 
@@ -13,15 +35,8 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
 }
 
-export function Spinner({ size = 16 }: { size?: number }): React.JSX.Element {
-  return (
-    <IconLoader2
-      size={size}
-      stroke={2}
-      className="spin"
-      aria-hidden="true"
-    />
-  )
+function badgeTone(tone: Tone): BadgeTone {
+  return tone === 'azure' ? 'info' : tone
 }
 
 export function StatusDot({ tone = 'neutral' }: { tone?: Tone }): React.JSX.Element {
@@ -30,26 +45,31 @@ export function StatusDot({ tone = 'neutral' }: { tone?: Tone }): React.JSX.Elem
 
 export function Badge({
   tone = 'neutral',
-  children,
+  size = 'md',
   dot = false,
-  className
-}: {
+  className,
+  children,
+  ...rest
+}: Omit<AuiBadgeProps, 'tone' | 'size'> & {
   tone?: Tone
-  children: ReactNode
-  dot?: boolean
-  className?: string
-}): React.JSX.Element {
+  size?: 'sm' | 'md'
+}): React.JSX.Element | null {
   return (
-    <span className={cx('badge', `tone-${tone}`, className)}>
-      {dot && <span className="badge-dot" aria-hidden="true" />}
+    <AuiBadge
+      tone={badgeTone(tone)}
+      size={size}
+      dot={dot}
+      className={cx('fd-badge', 'badge', className)}
+      {...rest}
+    >
       {children}
-    </span>
+    </AuiBadge>
   )
 }
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'azure'
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps extends ComponentPropsWithRef<'button'> {
   variant?: ButtonVariant
   size?: 'sm' | 'md' | 'lg'
   icon?: ReactNode
@@ -66,24 +86,28 @@ export function Button({
   disabled,
   ...rest
 }: ButtonProps): React.JSX.Element {
+  const mapped = variant === 'danger' ? 'destructive' : variant === 'azure' ? 'primary' : variant
   return (
-    <button
-      type="button"
-      className={cx('btn', `btn-${variant}`, `btn-${size}`, className)}
-      disabled={disabled || loading}
+    <AuiButton
+      variant={mapped}
+      size={size}
+      loading={loading}
+      icon={icon}
+      className={cx('fd-btn', variant === 'azure' && 'fd-btn-azure', className)}
+      disabled={disabled}
       {...rest}
     >
-      {loading ? <Spinner size={14} /> : icon}
       {children}
-    </button>
+    </AuiButton>
   )
 }
 
-export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'children'> {
   label: string
   variant?: 'ghost' | 'solid' | 'azure'
   size?: 'sm' | 'md' | 'lg'
   active?: boolean
+  children?: ReactNode
 }
 
 export function IconButton({
@@ -96,15 +120,21 @@ export function IconButton({
   ...rest
 }: IconButtonProps): React.JSX.Element {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={cx('icon-btn', `icon-btn-${variant}`, `icon-btn-${size}`, active && 'is-active', className)}
+    <AuiIconButton
+      icon={children}
+      label={label}
+      variant={variant === 'ghost' ? 'ghost' : 'primary'}
+      size={size === 'sm' ? 'sm' : 'md'}
+      pressed={active ? true : undefined}
+      className={cx(
+        'fd-icon-btn',
+        size === 'lg' && 'fd-icon-btn-lg',
+        variant === 'azure' && 'fd-icon-btn-azure',
+        variant === 'solid' && 'fd-icon-btn-solid',
+        className
+      )}
       {...rest}
-    >
-      {children}
-    </button>
+    />
   )
 }
 
@@ -114,8 +144,9 @@ export function Card({
   actions,
   children,
   className,
-  tone
-}: {
+  tone,
+  ...rest
+}: Omit<ComponentPropsWithRef<'div'>, 'title'> & {
   title?: ReactNode
   subtitle?: ReactNode
   actions?: ReactNode
@@ -124,18 +155,10 @@ export function Card({
   tone?: Tone
 }): React.JSX.Element {
   return (
-    <section className={cx('card', tone && `card-${tone}`, className)}>
-      {(title || actions) && (
-        <header className="card-header">
-          <div className="card-heading">
-            {title && <h3 className="card-title">{title}</h3>}
-            {subtitle && <p className="card-subtitle">{subtitle}</p>}
-          </div>
-          {actions && <div className="card-actions">{actions}</div>}
-        </header>
-      )}
-      {children !== undefined && <div className="card-body">{children}</div>}
-    </section>
+    <AuiCard as="section" className={cx('fd-card', tone && `card-${tone}`, className)} {...rest}>
+      {(title || actions) && <CardHeader title={title} description={subtitle} action={actions} />}
+      {children !== undefined && <CardContent>{children}</CardContent>}
+    </AuiCard>
   )
 }
 
@@ -162,22 +185,15 @@ export function Segmented<T extends string>({
   className?: string
 }): React.JSX.Element {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={cx('segmented', `segmented-${size}`, className)}>
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={option.value === value}
-          title={option.title}
-          className={cx('segmented-item', option.value === value && 'is-active')}
-          onClick={() => onChange(option.value)}
-        >
-          {option.icon}
-          <span>{option.label}</span>
-        </button>
-      ))}
-    </div>
+    <SegmentedControl<T>
+      aria-label={ariaLabel}
+      value={value}
+      onChange={onChange}
+      size={size}
+      variant="tray"
+      options={options.map((option) => ({ value: option.value, label: option.label, icon: option.icon }))}
+      className={cx('fd-segmented', className)}
+    />
   )
 }
 
@@ -186,88 +202,82 @@ export function Switch({
   onChange,
   label,
   description,
-  disabled = false
+  disabled = false,
+  className
 }: {
   checked: boolean
   onChange: (checked: boolean) => void
   label: string
   description?: string
   disabled?: boolean
+  className?: string
 }): React.JSX.Element {
   return (
-    <div className={cx('switch-row', disabled && 'is-disabled')}>
-      <div className="switch-text">
-        <span className="switch-label" id={`switch-${label.replace(/\s+/g, '-').toLowerCase()}`}>
-          {label}
-        </span>
-        {description && <span className="switch-description">{description}</span>}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={`switch-${label.replace(/\s+/g, '-').toLowerCase()}`}
-        disabled={disabled}
-        className={cx('switch', checked && 'is-on')}
-        onClick={() => onChange(!checked)}
-      >
-        <span className="switch-thumb" />
-      </button>
-    </div>
+    <AuiSwitch
+      placement="end"
+      checked={checked}
+      aria-checked={checked}
+      aria-label={label}
+      label={label}
+      description={description}
+      disabled={disabled}
+      className={cx('fd-switch', className)}
+      onChange={(event) => onChange(event.target.checked)}
+    />
   )
 }
 
-export function Kbd({ children }: { children: ReactNode }): React.JSX.Element {
-  return <kbd className="kbd">{children}</kbd>
+export { type SelectOption, type SelectProps }
+
+export function Select({ className, ...rest }: SelectProps): React.JSX.Element {
+  return <AuiSelect className={cx('fd-select', className)} {...rest} />
+}
+
+export function Kbd({ children, className, ...rest }: AuiKbdProps): React.JSX.Element | null {
+  return (
+    <AuiKbd size="md" className={cx('fd-kbd', className)} {...rest}>
+      {children}
+    </AuiKbd>
+  )
 }
 
 export function Field({
   label,
   hint,
   children,
-  htmlFor
+  htmlFor,
+  className
 }: {
   label: string
   hint?: ReactNode
-  children: ReactNode
+  children: FormFieldProps['children']
   htmlFor?: string
+  className?: string
 }): React.JSX.Element {
   return (
-    <label className="field" htmlFor={htmlFor}>
-      <span className="field-label">{label}</span>
+    <FormField label={label} hint={hint} htmlFor={htmlFor} className={cx('fd-field', className)}>
       {children}
-      {hint && <span className="field-hint">{hint}</span>}
-    </label>
+    </FormField>
   )
 }
 
-export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>): React.JSX.Element {
-  return <input className={cx('text-input', className)} {...rest} />
-}
-
-export function Select({
+export function TextInput({
   className,
-  children,
   ...rest
-}: SelectHTMLAttributes<HTMLSelectElement>): React.JSX.Element {
-  return (
-    <select className={cx('select', className)} {...rest}>
-      {children}
-    </select>
-  )
+}: TextFieldProps & { className?: string }): React.JSX.Element {
+  return <TextField {...rest} className={cx('fd-text-input', className)} />
 }
 
-export function ThinkingLoader({ label }: { label?: string }): React.JSX.Element {
-  return (
-    <div className="thinking-loader" role="status" aria-live="polite">
-      <span className="thinking-rays" aria-hidden="true">
-        {Array.from({ length: 8 }).map((_, index) => (
-          <span key={index} style={{ transform: `rotate(${index * 45}deg)` }} />
-        ))}
-      </span>
-      <span className="thinking-label">{label ?? 'Thinking…'}</span>
-    </div>
-  )
+export function ThinkingLoader({
+  label,
+  variant = 'pill',
+  className
+}: {
+  label: string
+  variant?: 'pill' | 'plain'
+  className?: string
+}): React.JSX.Element {
+  return <AuiThinkingLoader phases={[label]} variant={variant} className={cx('fd-thinking', className)} />
 }
 
 export function InlineNotice({
@@ -300,27 +310,38 @@ export function EmptyState({
   icon,
   title,
   description,
-  action
+  action,
+  bare = false,
+  className
 }: {
   icon?: ReactNode
   title: string
   description?: string
   action?: ReactNode
+  bare?: boolean
+  className?: string
 }): React.JSX.Element {
   return (
-    <div className="empty-state">
-      {icon && <div className="empty-icon">{icon}</div>}
-      <h3>{title}</h3>
-      {description && <p>{description}</p>}
-      {action}
-    </div>
+    <AuiEmptyState
+      title={title}
+      text={description}
+      action={action}
+      icon={icon}
+      bare={bare}
+      className={cx('fd-empty-state', className)}
+    />
   )
 }
 
 export function CloseButton({ onClick, label }: { onClick: () => void; label: string }): React.JSX.Element {
   return (
-    <button type="button" className="close-btn" aria-label={label} title={label} onClick={onClick}>
-      <IconX size={14} stroke={2} />
-    </button>
+    <AuiIconButton
+      icon={<IconX size={14} stroke={2} aria-hidden="true" />}
+      label={label}
+      variant="ghost"
+      size="sm"
+      className="fd-close-btn"
+      onClick={onClick}
+    />
   )
 }

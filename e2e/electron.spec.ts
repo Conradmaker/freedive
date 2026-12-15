@@ -2,8 +2,18 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 
 // Renderer globals referenced inside page.evaluate callbacks (serialized
 // into the target page; this file typechecks under the node project).
-declare const window: { freedive: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> }; innerHeight: number }
-declare const document: { querySelector(selector: string): { getBoundingClientRect(): { bottom: number; height: number } } | null; documentElement: unknown }
+type DomRectLike = { left: number; top: number; right: number; bottom: number; width: number; height: number }
+type DomElementLike = { getBoundingClientRect(): DomRectLike }
+declare const window: {
+  freedive: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> }
+  innerHeight: number
+  innerWidth: number
+}
+declare const document: {
+  querySelector(selector: string): DomElementLike | null
+  querySelectorAll(selector: string): ArrayLike<DomElementLike>
+  documentElement: unknown
+}
 declare function getComputedStyle(el: unknown): { getPropertyValue(name: string): string }
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -133,7 +143,9 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   // 4. Locale switch to Korean applies immediately (html lang + UI strings).
   await page.getByTestId('nav-settings').click()
   await page.getByTestId('settings-nav-language').click()
-  await page.getByTestId('settings-locale').selectOption('ko')
+  // affectUI Select is a custom combobox, not a native <select>.
+  await page.getByTestId('settings-locale').getByRole('combobox').click()
+  await page.getByRole('option', { name: '한국어' }).click()
   await page.waitForTimeout(800)
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko')
   await page.screenshot({ path: resolve(SHOTS, 'electron/settings-ko.png'), scale: 'css' })
@@ -175,28 +187,85 @@ test('TASK-18 real overlay window: idle hidden, approval visible but not focusab
   await expect(ov.locator('.hud-approval-slot')).toBeVisible({ timeout: 10_000 })
   await expect(ov.locator('.hud-capsule')).toBeVisible()
 
-  // (4) workArea inset: injected CSS var matches display geometry and the
-  // capsule rect sits inside the workArea (above the Dock/taskbar strip).
+  // (4) Physical display bounds (TASK-24): macOS may show the frameless
+  // overlay below the menu bar without shrinking it, so the window's bottom
+  // edge can sit past the display. Compare DOM rects (window-local) mapped
+  // through the real window bounds against the display's physical bounds —
+  // viewport-relative checks alone let the clipped HUD pass.
   const geo = await overlayState()
   const placement = await ov.evaluate(() => {
-    const cap = document.querySelector('.hud-capsule')
-    if (!cap) return null
-    const r = cap.getBoundingClientRect()
-    const insetRaw = getComputedStyle(document.documentElement).getPropertyValue('--hud-workarea-bottom').trim()
-    return { bottom: r.bottom, height: r.height, insetRaw }
+    const rectOf = (el: DomElementLike | null): { left: number; top: number; right: number; bottom: number } | null => {
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+    }
+    const buttons = Array.from(document.querySelectorAll('.hud-approval-slot .approval-actions button')).map((el) =>
+      rectOf(el)
+    )
+    const style = getComputedStyle(document.documentElement)
+    return {
+      capsule: rectOf(document.querySelector('.hud-capsule')),
+      orb: rectOf(document.querySelector('.hud-orb')),
+      slot: rectOf(document.querySelector('.hud-approval-slot')),
+      card: rectOf(document.querySelector('.hud-approval-slot [role="alertdialog"]')),
+      buttons,
+      insetRaw: style.getPropertyValue('--hud-workarea-bottom').trim(),
+      bottomOverflowRaw: style.getPropertyValue('--hud-bottom-overflow').trim(),
+      viewport: { w: window.innerWidth, h: window.innerHeight }
+    }
   })
   expect(placement).not.toBeNull()
+  const winBounds = geo.windowBounds
+  const display = geo.displayBounds
+  const work = geo.workArea
+  expect(winBounds).not.toBeNull()
+  expect(display).not.toBeNull()
+  expect(work).not.toBeNull()
   const insetPx = Number.parseFloat(placement!.insetRaw || '0')
-  expect(Math.abs(insetPx - (geo.boundsInset ?? -1))).toBeLessThanOrEqual(1)
-  const work = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
-  // The capsule bottom edge sits at its CSS bottom offset above the
-  // viewport (= display-window-local coords in the overlay renderer;
-  // the window itself may be shifted by the menu bar on macOS).
-  // Viewport height - capsule bottom must equal bottom offset (22px +
-  // workArea inset) within a few px.
-  const viewport = await ov.evaluate(() => ({ h: window.innerHeight }))
-  const gapFromBottom = viewport.h - placement!.bottom
-  expect(Math.abs(gapFromBottom - (22 + insetPx))).toBeLessThanOrEqual(4)
+  expect(Math.abs(insetPx - geo.boundsInset)).toBeLessThanOrEqual(1)
+  const windowBottom = winBounds!.y + winBounds!.height
+  const windowOverflow = Math.max(0, windowBottom - (display!.y + display!.height))
+  expect(Math.abs(Number.parseFloat(placement!.bottomOverflowRaw || '0') - windowOverflow)).toBeLessThanOrEqual(1)
+  // Each rect mapped to physical screen coordinates must sit inside the
+  // display; the capsule/orb/slot must also stay above the Dock strip.
+  const toPhysical = (r: { left: number; top: number; right: number; bottom: number }): {
+    left: number
+    top: number
+    right: number
+    bottom: number
+  } => ({
+    left: winBounds!.x + r.left,
+    top: winBounds!.y + r.top,
+    right: winBounds!.x + r.right,
+    bottom: winBounds!.y + r.bottom
+  })
+  const withinDisplay = (r: { left: number; top: number; right: number; bottom: number }): boolean =>
+    r.left >= display!.x - 0.5 &&
+    r.top >= display!.y - 0.5 &&
+    r.right <= display!.x + display!.width + 0.5 &&
+    r.bottom <= display!.y + display!.height + 0.5
+  const capsule = placement!.capsule
+  const orb = placement!.orb
+  const slot = placement!.slot
+  const card = placement!.card
+  expect(capsule).not.toBeNull()
+  expect(orb).not.toBeNull()
+  expect(slot).not.toBeNull()
+  expect(card).not.toBeNull()
+  const buttonRects = placement!.buttons.filter(
+    (b): b is NonNullable<typeof b> => b !== null
+  )
+  for (const r of [capsule!, orb!, slot!, card!, ...buttonRects]) {
+    expect(withinDisplay(toPhysical(r))).toBe(true)
+  }
+  expect(buttonRects.length).toBeGreaterThanOrEqual(2)
+  expect(toPhysical(capsule!).bottom).toBeLessThanOrEqual(work!.y + work!.height + 0.5)
+  expect(toPhysical(capsule!).bottom).toBeLessThanOrEqual(display!.y + display!.height + 0.5)
+  expect(toPhysical(orb!).bottom).toBeLessThanOrEqual(display!.y + display!.height + 0.5)
+  expect(toPhysical(slot!).bottom).toBeLessThanOrEqual(work!.y + work!.height + 0.5)
+  // Viewport-relative relation still holds: the capsule sits 22px + inset
+  // above the window's bottom edge.
+  expect(Math.abs(placement!.viewport.h - capsule!.bottom - (22 + insetPx))).toBeLessThanOrEqual(4)
 
   // (3) Pointer hit-test drives focusability: inside capsule => focusable,
   // outside => not. (Transitions only, so poll with slack.)
@@ -272,7 +341,10 @@ async function overlayState(): Promise<{
   exists: boolean
   visible: boolean | null
   focusable: boolean | null
-  boundsInset: number | null
+  boundsInset: number
+  windowBounds: { x: number; y: number; width: number; height: number } | null
+  displayBounds: { x: number; y: number; width: number; height: number } | null
+  workArea: { x: number; y: number; width: number; height: number } | null
   windowCount: number
 }> {
   return app.evaluate(({ BrowserWindow, screen }) => {
@@ -285,12 +357,19 @@ async function overlayState(): Promise<{
     const display = screen.getPrimaryDisplay()
     const isOverlay = (w: (typeof wins)[number]): boolean => w.webContents.getURL().includes('#overlay')
     const win = wins.find(isOverlay) ?? null
-    const inset = Math.max(0, display.bounds.y + display.bounds.height - (display.workArea.y + display.workArea.height))
+    const winBounds = win ? win.getBounds() : null
+    const windowBottom = winBounds
+      ? winBounds.y + winBounds.height
+      : display.bounds.y + display.bounds.height
+    const inset = Math.max(0, windowBottom - (display.workArea.y + display.workArea.height))
     return {
       exists: win !== null,
       visible: win ? win.isVisible() : null,
       focusable: win ? win.isFocusable() : null,
       boundsInset: inset,
+      windowBounds: winBounds,
+      displayBounds: display.bounds,
+      workArea: display.workArea,
       windowCount: wins.length
     }
   })

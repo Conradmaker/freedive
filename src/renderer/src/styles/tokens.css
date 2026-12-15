@@ -26,7 +26,7 @@
      for ko/zh/ja/hi so CJK/Devanagari glyphs fall back in a defined order
      instead of relying on the generic sans-serif tail. */
   --aui-font:
-    Inter, InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui,
+    'Inter Variable', Inter, InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui,
     'Apple SD Gothic Neo', 'Malgun Gothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
     'Yu Gothic', 'Meiryo', 'PingFang SC', 'PingFang TC', 'Microsoft YaHei', 'Microsoft JhengHei',
     'Noto Sans KR', 'Noto Sans CJK KR', 'Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans SC',
@@ -134,6 +134,10 @@
   --fd-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
   --fd-accent: #0190fe;
   --fd-accent-soft: rgba(1, 144, 254, 0.1);
+  /* Azure tuned for AA text/white-button labels on white (5.65:1) and its hover (6.99:1). */
+  --fd-accent-strong: #0068bd;
+  --fd-accent-strong-hover: #005aa5;
+  --fd-accent-ring: rgba(1, 144, 254, 0.18);
   --fd-sidebar: #fafbfc;
   --fd-radius-chip: 6px;
   --fd-radius-control: 8px;
@@ -141,6 +145,20 @@
   --fd-radius-composer: 16px;
   --fd-font: var(--aui-font);
   --fd-font-mono: var(--aui-font-mono);
+
+  /* HUD dark glass: the overlay sits above any desktop, so these stay dark in both themes. */
+  --fd-hud-bg: rgba(18, 19, 23, 0.92);
+  --fd-hud-border: rgba(255, 255, 255, 0.14);
+  --fd-hud-ink: rgba(255, 255, 255, 0.92);
+  --fd-hud-muted: rgba(255, 255, 255, 0.72);
+  --fd-hud-hover: rgba(255, 255, 255, 0.14);
+  --fd-hud-phase: #bfe3ff;
+  --fd-hud-annotation: #4cabff;
+  --fd-hud-risk-bg: rgba(240, 163, 74, 0.28);
+  --fd-hud-risk-ink: #ffc98a;
+  --fd-hud-danger-bg: rgba(240, 68, 56, 0.3);
+  --fd-hud-danger-ink: #ffa08a;
+  --fd-hud-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   color-scheme: light;
 }
 

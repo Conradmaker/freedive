@@ -361,6 +361,8 @@ export const hi = {
         hotkey: 'पुश-टू-टॉक हॉटकी',
         excludedApps: 'छोड़े गए ऐप',
         subtitle: 'सब कुछ स्थानीय रूप से ~/.freedive में केवल मालिक की अनुमतियों के साथ सहेजा जाता है। बदलाव तुरंत सहेजे जाते हैं।',
+        navGroupPreferences: 'प्राथमिकताएँ',
+        navGroupSystem: 'सिस्टम',
         sectionGeneral: 'सामान्य',
         sectionLanguage: 'भाषा',
         sectionVoice: 'आवाज़ और वाक् पहचान',

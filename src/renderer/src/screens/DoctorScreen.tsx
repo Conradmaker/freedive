@@ -8,7 +8,7 @@ import {
   IconStethoscope
 } from '@tabler/icons-react'
 import { useEffect } from 'react'
-import { Badge, Button, Card, cx, Spinner, type Tone } from '../components/ui'
+import { Badge, Button, Card, EmptyState, cx, Spinner, type Tone } from '../components/ui'
 import { useT } from '../i18n'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -160,12 +160,7 @@ export function DoctorScreen(): React.JSX.Element {
         )}
 
         {!doctor && running && (
-          <Card>
-            <div className="inspector-empty">
-              <Spinner size={16} />
-              <span>{t('doctor', 'running')}</span>
-            </div>
-          </Card>
+          <EmptyState bare icon={<Spinner size={18} />} title={t('doctor', 'running')} />
         )}
 
         {doctor && summary && (

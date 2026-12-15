@@ -19,7 +19,7 @@ import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { VoiceStrip } from '../components/session/VoiceStrip'
 import { Timeline } from '../components/Timeline'
 import { VoiceOrb } from '../components/VoiceOrb'
-import { Badge, cx, InlineNotice, Segmented } from '../components/ui'
+import { Badge, Button, cx, InlineNotice, Segmented } from '../components/ui'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
@@ -212,31 +212,36 @@ export function SessionScreen(): React.JSX.Element {
               ]}
             />
             {active && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void stopSession()}>
-                <IconPlayerStop size={14} stroke={2} aria-hidden="true" />
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<IconPlayerStop size={14} stroke={2} aria-hidden="true" />}
+                onClick={() => void stopSession()}
+              >
                 {t('session', 'stop')}
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm session-inspector-toggle"
+            <Button
+              variant="ghost"
+              size="sm"
+              className="session-inspector-toggle"
+              icon={<IconLayoutSidebarRight size={15} stroke={1.9} aria-hidden="true" />}
               aria-expanded={inspectorOpen}
               aria-controls="session-inspector"
               onClick={() => setInspectorOpen((v) => !v)}
               title={inspectorOpen ? t('session', 'inspectorHide') : t('session', 'inspectorShow')}
             >
-              <IconLayoutSidebarRight size={15} stroke={1.9} aria-hidden="true" />
               {t('session', 'inspector')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<IconPlus size={14} stroke={2} aria-hidden="true" />}
               onClick={() => void newSession()}
               title={t('session', 'clearTimeline')}
             >
-              <IconPlus size={14} stroke={2} aria-hidden="true" />
               {t('common', 'newLabel')}
-            </button>
+            </Button>
           </div>
         </header>
         <div className="sr-only" role="status" aria-live="polite">
@@ -334,12 +339,12 @@ export function SessionScreen(): React.JSX.Element {
                 ))}
               </ul>
               <div className="drive-confirm-actions">
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDriveBlockers(null)}>
+                <Button variant="secondary" size="sm" onClick={() => setDriveBlockers(null)}>
                   {t('session', 'driveBlockedStayDry')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => {
                     const deniedKinds = permissions
                       .filter((p) => p.status !== 'granted')
@@ -353,10 +358,10 @@ export function SessionScreen(): React.JSX.Element {
                   }}
                 >
                   {t('session', 'driveOpenSettings')}
-                </button>
-                <button type="button" className="btn btn-primary btn-sm" onClick={recheckDrive}>
+                </Button>
+                <Button variant="primary" size="sm" onClick={recheckDrive}>
                   {t('session', 'driveRecheck')}
-                </button>
+                </Button>
               </div>
             </div>
           </motion.div>
@@ -370,19 +375,19 @@ export function SessionScreen(): React.JSX.Element {
               <h2 id="drive-confirm-title">{t('session', 'driveConfirmTitle')}</h2>
               <p>{t('session', 'driveConfirmBody')}</p>
               <div className="drive-confirm-actions">
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDriveConfirm(false)}>
+                <Button variant="secondary" size="sm" onClick={() => setDriveConfirm(false)}>
                   {t('common', 'cancel')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => {
                     setDriveConfirm(false)
                     void setMode('drive')
                   }}
                 >
                   {t('session', 'driveConfirmSwitch')}
-                </button>
+                </Button>
               </div>
             </div>
           </motion.div>

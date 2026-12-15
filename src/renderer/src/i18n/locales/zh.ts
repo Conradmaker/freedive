@@ -363,6 +363,8 @@ export const zh = {
     hotkey: '按住说话快捷键',
     excludedApps: '排除的应用',
     subtitle: '所有内容都存储在本机 ~/.freedive 目录中，权限仅限所有者。更改会立即保存。',
+    navGroupPreferences: '偏好设置',
+    navGroupSystem: '系统',
     sectionGeneral: '通用',
     sectionLanguage: '语言',
     sectionVoice: '语音与语音识别',

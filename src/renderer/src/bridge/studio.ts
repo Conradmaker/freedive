@@ -914,7 +914,18 @@ export class StudioBridge {
   // Match the v1 studio seed (onboardingComplete: true): the studio preview
   // starts already onboarded, and App gates the wizard on the v2 flag, so a
   // false here mounted the wizard seconds after load over Settings (TASK-17).
-  private settingsV2: SettingsViewV2 = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: true }
+  // ?locale=<supported> pins the preview language for screenshots and tests
+  // regardless of the host OS locale (mirrors the ?theme= seed above).
+  private settingsV2: SettingsViewV2 = (() => {
+    const seeded: SettingsViewV2 = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: true }
+    if (typeof location !== 'undefined') {
+      const locale = new URLSearchParams(location.search).get('locale')
+      if (locale === 'en' || locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi') {
+        seeded.locale = locale
+      }
+    }
+    return seeded
+  })()
 
   private viewV2(): SettingsViewV2 {
     const active = this.settingsV2.providers[this.settingsV2.providerId]

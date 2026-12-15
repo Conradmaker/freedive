@@ -369,6 +369,8 @@ export const ko = {
     hotkey: '푸시 투 토크 핫키',
     excludedApps: '제외할 앱',
     subtitle: '모든 설정은 소유자 전용 권한으로 ~/.freedive에 로컬 저장됩니다. 변경 사항은 즉시 저장됩니다.',
+    navGroupPreferences: '환경설정',
+    navGroupSystem: '시스템',
     sectionGeneral: '일반',
     sectionLanguage: '언어',
     sectionVoice: '음성 및 음성 인식',

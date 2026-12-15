@@ -65,10 +65,15 @@ function transportLabel(provider: ProviderDescriptor, t: ReturnType<typeof useT>
 function LayerPill({ label, value }: { label: string; value: boolean | null }): React.JSX.Element {
   const t = useT()
   return (
-    <span className={cx('layer-pill', value === true && 'is-on', value === false && 'is-off')} title={`${label}: ${value === null ? t('providers', 'layerUnknown') : value ? t('providers', 'layerOn') : t('providers', 'layerOff')}`}>
-      <span className="layer-dot" aria-hidden="true" />
+    <Badge
+      size="sm"
+      dot
+      tone={value === true ? 'success' : 'neutral'}
+      className={cx('layer-badge', value === false && 'is-off')}
+      title={`${label}: ${value === null ? t('providers', 'layerUnknown') : value ? t('providers', 'layerOn') : t('providers', 'layerOff')}`}
+    >
       {label}
-    </span>
+    </Badge>
   )
 }
 
@@ -444,45 +449,48 @@ export function ProvidersScreen(): React.JSX.Element {
                       : t('providers', 'keyMissingHint')
                 }
               >
-                <div className="input-row">
-                  <TextField
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={keyStored ? '••••••••••••••••  (replace key)' : 'sk-…'}
-                    value={apiKeyDraft}
-                    onChange={(event) => setApiKeyDraft(event.target.value)}
-                    aria-label={t('providers', 'apiKey')}
-                    data-testid="api-key-input"
-                  />
-                  <Button
-                    variant="primary"
-                    icon={<IconKey size={14} stroke={1.9} aria-hidden="true" />}
-                    disabled={apiKeyDraft.trim().length === 0}
-                    onClick={() => void saveKey()}
-                  >
-                    {t('providers', 'keySave')}
-                  </Button>
-                  {(keyStored || keySource === 'stored') && !confirmRemove && (
-                    <Button variant="ghost" onClick={() => setConfirmRemove(true)}>
-                      {t('common', 'remove')}
+                <div className="field-stack">
+                  <div className="input-row">
+                    <TextField
+                      className="fd-text-input"
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={keyStored ? '••••••••••••••••  (replace key)' : 'sk-…'}
+                      value={apiKeyDraft}
+                      onChange={(event) => setApiKeyDraft(event.target.value)}
+                      aria-label={t('providers', 'apiKey')}
+                      data-testid="api-key-input"
+                    />
+                    <Button
+                      variant="primary"
+                      icon={<IconKey size={14} stroke={1.9} aria-hidden="true" />}
+                      disabled={apiKeyDraft.trim().length === 0}
+                      onClick={() => void saveKey()}
+                    >
+                      {t('providers', 'keySave')}
                     </Button>
+                    {(keyStored || keySource === 'stored') && !confirmRemove && (
+                      <Button variant="ghost" onClick={() => setConfirmRemove(true)}>
+                        {t('common', 'remove')}
+                      </Button>
+                    )}
+                  </div>
+                  {confirmRemove && (
+                    <div className="provider-remove-confirm" role="alertdialog" aria-label={t('providers', 'keyRemoveConfirmTitle')}>
+                      <strong>{t('providers', 'keyRemoveConfirmTitle')}</strong>
+                      <p>{t('providers', 'keyRemoveConfirmBody', { provider: focused.label })}</p>
+                      <div className="input-row">
+                        <Button variant="danger" size="sm" onClick={() => void clearKey()}>
+                          {t('providers', 'keyRemove')}
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>
+                          {t('common', 'cancel')}
+                        </Button>
+                      </div>
+                    </div>
                   )}
                 </div>
-                {confirmRemove && (
-                  <div className="provider-remove-confirm" role="alertdialog" aria-label={t('providers', 'keyRemoveConfirmTitle')}>
-                    <strong>{t('providers', 'keyRemoveConfirmTitle')}</strong>
-                    <p>{t('providers', 'keyRemoveConfirmBody', { provider: focused.label })}</p>
-                    <div className="input-row">
-                      <Button variant="danger" size="sm" onClick={() => void clearKey()}>
-                        {t('providers', 'keyRemove')}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>
-                        {t('common', 'cancel')}
-                      </Button>
-                    </div>
-                  </div>
-                )}
               </Field>
             )}
 
@@ -492,24 +500,23 @@ export function ProvidersScreen(): React.JSX.Element {
                   {(focused.models?.length ?? 0) > 0 ? (
                     <Select
                       value={isCustomModel ? '__custom__' : modelValue || focused.defaultModel || ''}
-                      onChange={(event) => {
-                        const value = event.target.value
+                      onChange={(value) => {
                         if (value === '__custom__') return
                         setModelDraft(value)
                         void saveModel(value)
                       }}
                       aria-label={t('providers', 'model')}
-                    >
-                      {focused.defaultModel && <option value={focused.defaultModel}>{focused.defaultModel} {t('providers', 'defaultModelSuffix')}</option>}
-                      {focused.models?.map((model) => (
-                        <option key={model} value={model}>
-                          {model}
-                        </option>
-                      ))}
-                      <option value="__custom__">{t('providers', 'customModel')}…</option>
-                    </Select>
+                      options={[
+                        ...(focused.defaultModel
+                          ? [{ value: focused.defaultModel, label: `${focused.defaultModel} ${t('providers', 'defaultModelSuffix')}` }]
+                          : []),
+                        ...(focused.models ?? []).map((model) => ({ value: model, label: model })),
+                        { value: '__custom__', label: `${t('providers', 'customModel')}…` }
+                      ]}
+                    />
                   ) : null}
                   <TextField
+                    className="fd-text-input"
                     placeholder={t('providers', 'customModel')}
                     spellCheck={false}
                     value={modelDraft}
@@ -528,6 +535,7 @@ export function ProvidersScreen(): React.JSX.Element {
               <>
                 <Field label={t('providers', 'model')} hint={t('providers', 'cliDefaultModel')}>
                   <TextField
+                    className="fd-text-input"
                     placeholder={t('providers', 'cliDefaultModel')}
                     spellCheck={false}
                     value={modelDraft}
@@ -540,29 +548,32 @@ export function ProvidersScreen(): React.JSX.Element {
                   />
                 </Field>
                 <Field label={t('providers', 'cliPath')} hint={t('providers', 'cliPathHint')}>
-                  <div className="input-row">
-                    <TextField
-                      placeholder={focused.id === 'cli-codex' ? 'codex' : focused.id === 'cli-claude' ? 'claude' : 'agy'}
-                      spellCheck={false}
-                      value={cliPathDraft}
-                      onChange={(event) => setCliPathDraft(event.target.value)}
-                      onBlur={() => {
-                        if (cliPathDraft.trim() !== (entry.cliPath ?? '')) void saveCliPath(cliPathDraft)
-                      }}
-                      aria-label={t('providers', 'cliPath')}
-                      data-testid="cli-path-input"
-                    />
-                    <Button variant="secondary" icon={<IconFolderOpen size={14} stroke={1.9} aria-hidden="true" />} onClick={() => void browse()}>
-                      {t('providers', 'browse')}
-                    </Button>
+                  <div className="field-stack">
+                    <div className="input-row">
+                      <TextField
+                        className="fd-text-input"
+                        placeholder={focused.id === 'cli-codex' ? 'codex' : focused.id === 'cli-claude' ? 'claude' : 'agy'}
+                        spellCheck={false}
+                        value={cliPathDraft}
+                        onChange={(event) => setCliPathDraft(event.target.value)}
+                        onBlur={() => {
+                          if (cliPathDraft.trim() !== (entry.cliPath ?? '')) void saveCliPath(cliPathDraft)
+                        }}
+                        aria-label={t('providers', 'cliPath')}
+                        data-testid="cli-path-input"
+                      />
+                      <Button variant="secondary" icon={<IconFolderOpen size={14} stroke={1.9} aria-hidden="true" />} onClick={() => void browse()}>
+                        {t('providers', 'browse')}
+                      </Button>
+                    </div>
+                    {status?.resolvedPath && (
+                      <span className="field-hint">
+                        {t('providers', 'cliResolved', { path: status.resolvedPath })}
+                        {status.version ? ` · ${t('providers', 'cliVersion', { version: status.version })}` : ''}
+                      </span>
+                    )}
+                    {status?.health === 'unreachable' && <span className="field-hint field-hint-warn">{t('providers', 'cliNotFound')}</span>}
                   </div>
-                  {status?.resolvedPath && (
-                    <span className="field-hint">
-                      {t('providers', 'cliResolved', { path: status.resolvedPath })}
-                      {status.version ? ` · ${t('providers', 'cliVersion', { version: status.version })}` : ''}
-                    </span>
-                  )}
-                  {status?.health === 'unreachable' && <span className="field-hint field-hint-warn">{t('providers', 'cliNotFound')}</span>}
                 </Field>
               </>
             )}
@@ -571,6 +582,7 @@ export function ProvidersScreen(): React.JSX.Element {
               <Field label={t('providers', 'baseUrl')} hint={t('providers', 'baseUrlRequiredHint')}>
                 <div className="input-row">
                   <TextField
+                    className="fd-text-input"
                     placeholder="http://localhost:11434/v1"
                     spellCheck={false}
                     value={baseUrlDraft}
@@ -600,6 +612,7 @@ export function ProvidersScreen(): React.JSX.Element {
                   <Field label={t('providers', 'baseUrl')} hint={t('providers', 'baseUrlAdvancedHint')}>
                     <div className="input-row">
                       <TextField
+                        className="fd-text-input"
                         placeholder="https://api.example.com/v1"
                         spellCheck={false}
                         value={baseUrlDraft}

@@ -7,6 +7,7 @@ import './i18n/locales'
 import { currentRoute } from './router'
 import { OverlayHud } from './screens/OverlayHud'
 import { QuickPanel } from './screens/QuickPanel'
+import '@fontsource-variable/inter/wght.css'
 import './styles/app.css'
 import './styles/setup.css'
 
