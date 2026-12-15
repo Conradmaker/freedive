@@ -1,0 +1,121 @@
+# Validation
+
+This document states what was verified, how, and what was not. Evidence for the v0.1.0 delivery is archived in the project's workstream space under `promises/freedive/evidence/`; the summary below is self-contained.
+
+## 1. Static checks
+
+| Check | Command | Result (2026-12-15, macOS 26.3.1 arm64, Node 24.14.0) |
+| --- | --- | --- |
+| TypeScript, main + preload + shared + CLI + tests + e2e | `pnpm typecheck` | Pass, 0 errors |
+| TypeScript, renderer + UI tests | `pnpm typecheck` | Pass, 0 errors |
+| Lint | `pnpm lint` | Pass, 0 warnings, 0 errors (103 files) |
+| Production build | `pnpm build` | Pass (main, preload, renderer bundles) |
+
+## 2. Unit and integration tests (`pnpm test`)
+
+**186 tests in 19 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
+
+| File | Focus |
+| --- | --- |
+| `tests/core/orchestrator.test.ts` (16) | Full turns, approvals and scopes, destructive pinning, countdown expiry, secure field blocking, app/domain scope changes, stop cancelling in-flight actions and releasing keys, late responses, takeover pausing, local commands, budgets, latency clocks (feedback clock excludes approval wait), egress, demo and recovery paths. |
+| `tests/core/policy.test.ts` (12), `risk` coverage | Risk classification, approval modes, always-ask signatures, provenance rules, prompt-injection guard. |
+| `tests/core/action-validation.test.ts` (12) | Schema validation of provider plans, coordinate bounds, unknown keys, action limits, `say` extraction. |
+| `tests/core/coordinates.test.ts` (6) | `[0,1000]` ↔ display pixels with 1×/2× scale factors, clamping, negative-origin multi-display layouts. |
+| `tests/core/settings.test.ts` (16) | Schema defaults, per-field fallback warnings, contradictory listen settings, update application. |
+| `tests/contracts.test.ts` (3) | Shared schema/contracts consistency. |
+| `tests/providers/turn.test.ts` (17) | OpenAI/Anthropic/Gemini/compatible request building and response mapping with fixtures (no network). |
+| `tests/providers/realtime.test.ts` (7) | Realtime event mapping, audio/transcript forwarding, turn adapter. |
+| `tests/providers/cli.test.ts` (23) | Codex/Claude/Antigravity argv construction, stdin payloads, JSONL parsing, 0600 temp files and cleanup, strict-schema transform and null stripping, clean error surfacing, timeout/abort/missing-binary behavior — all with fake CLI scripts, no real CLIs. |
+| `tests/platform/vad.test.ts` (7) | Sample-count VAD, hangover, 22.05 kHz handling, no drift. |
+| `tests/platform/frames-store.test.ts` (12) | Frame hashing/gating/target sizing and frame store behavior. |
+| `tests/platform/monitor.test.ts` (5) | Pointer/key polling, dedupe, reset on stop, driver failure tolerance. |
+| `tests/app/controller.test.ts` (7) | Headless `AppController`: state, bridge commands, settings persistence (0600/0700), demo session, approval routing to overlay, stop, audio listening toggles. |
+| `tests/cli/args.test.ts` (9), `bench.test.ts` (6), `synthetic.test.ts` (4), `smoke-cli.test.ts` (4) | CLI argument parsing, benchmark math/reporting, synthetic PNG validity, smoke target resolution without launching CLIs. |
+| `tests/ui/reducer.test.ts` (11), `components.test.tsx` (9) | Pure event reducer (phases, transcripts, action upsert, annotations, approvals, latency history cap, budgets, egress, summaries, provenance) and React components (`ApprovalCard` decisions/scopes/destructive pinning/compact variant, `Timeline`, `Segmented`, `Switch`, `Badge`, `Kbd`). |
+
+## 3. Offline end-to-end self-test (`pnpm cli -- self-test`)
+
+**14/14 scenarios passed** against the real `Orchestrator` with fake drivers/providers:
+
+`demo-turn-dry-run`, `approval-session-scope`, `destructive-pinned-once`, `secure-field-block`, `scope-change-provenance`, `new-domain-typing-asks`, `stop-cancels-inflight-and-epoch`, `late-response-discarded`, `user-takeover-pauses`, `local-command-fast-path`, `budget-warn-and-exceeded`, `egress-ledger-content-free`, `event-log-redaction-and-recovery`, `vad-sample-count-hangover`.
+
+## 4. Browser and Electron E2E (`pnpm e2e`)
+
+**7/7 Playwright tests passed** (Chromium 1259, 1 worker, 32.8 s total):
+
+- `studio` project (6 tests, `http://127.0.0.1:4173/studio.html` via the studio bridge):
+  1. Hero → approval → done flow in light theme 1440×900 with zero console or page errors.
+  2. Dark theme at 1120×760, deny flow.
+  3. Providers screen: 9 cards, Claude selection + Check, write-only API key save/remove.
+  4. Settings toggles and theme; doctor check list.
+  5. Onboarding checklist → completes into session.
+  6. Overlay HUD: annotations and approval card Allow once.
+- `electron` project (1 test, real Electron build with `FREEDIVE_E2E=1` and a temp `FREEDIVE_HOME`):
+  onboarding → "Send the email" demo turn with two approvals → 3 done action cards + summary → destructive "Delete the selected text" with no session/always buttons → `#overlay` HUD approval screenshot → composer "Send the email" then Stop → summary `Stopped (user)`. Zero page errors. Screenshots in `docs/screenshots/electron/`.
+
+Screenshots generated by the studio suite live in `docs/screenshots/`.
+
+## 5. Benchmarks (`pnpm cli -- bench`)
+
+Measured on 2026-12-15, macOS 26.3.1 arm64, Node 24.14, 30 iterations (20 for frame encode, 10 for orchestrator demo turn), synthetic in-process data, no network:
+
+| Metric | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| `frame.resize-1440p-to-1280-jpeg72` | 6.703 ms | 9.075 ms | 9.349 ms |
+| `frame.hash-1280x800-rgba` | 1.692 ms | 1.865 ms | 2.178 ms |
+| `frame.gate-consider` | < 0.01 ms | 0.001 ms | 0.004 ms |
+| `plan.validate-6-actions` | 0.003 ms | 0.009 ms | 0.013 ms |
+| `policy.evaluate-risky-type` | 0.001 ms | 0.005 ms | 0.016 ms |
+| `local-command.parse` | < 0.01 ms | 0.002 ms | 0.005 ms |
+| `settings.normalize` | 0.003 ms | 0.012 ms | 0.031 ms |
+| `budget.evaluate` | < 0.01 ms | 0.004 ms | 0.006 ms |
+| `egress.record-and-summary` | 0.001 ms | 0.005 ms | 0.015 ms |
+| `vad.1s-audio-16k` | 0.133 ms | 0.164 ms | 0.167 ms |
+| `eventlog.append-and-read` | 0.065 ms | 0.13 ms | 0.17 ms |
+| `orchestrator.local-scroll-dispatch` | 0.009 ms | 0.045 ms | 0.299 ms |
+| `orchestrator.demo-turn-dry-run` | 0.021 ms | 0.032 ms | 0.034 ms |
+
+**Scope of these numbers:** they cover local engine overhead only (frame encode/hash, validation, policy, pacing, VAD, logging). They exclude provider inference, network transport, OS screen capture and real input injection, which vary by model, network and machine. Results are from a single Apple Silicon machine; Windows and Linux are not benchmarked here.
+
+## 6. Live CLI smoke (`pnpm cli -- smoke-cli`)
+
+One synthetic 640×400 UI screenshot (generated in-process by `src/cli/synthetic.ts`, no user data) with a read-only prompt asking for `say` + a single `done` action. Only `say`/`done`/`annotate` actions are accepted; raw CLI output is not printed.
+
+| CLI | Version | Result | Duration | Observed |
+| --- | --- | --- | ---: | --- |
+| Codex | 0.172.0 | **Pass** | 9.0 s | `say` described the synthetic layout (dark header, left sidebar, content panel, buttons); actions `["done"]`. |
+| Claude Code | 2.1.332 | **Pass** (after quota reset) | 9.2 s | `say` described the synthetic layout (dark title bar, sidebar of six items with the second highlighted, main area); actions `["done"]`. An earlier attempt during the account's 5-hour limit failed cleanly with `Claude CLI failed (exit 1): You've hit your 5-hour limit · resets 6:40pm (Asia/Seoul)`; the retry after reset passed. |
+| Antigravity | 1.5.31 | **Pass** | 54.8 s | Read the temp screenshot via `view_file`; `say` described top bar with traffic-light dots and two-column panel; actions `["done"]`. |
+
+The live runs surfaced and fixed real CLI incompatibilities that fake-binary unit tests could not: Codex's variadic `-i/--image` swallowing the positional prompt and its strict JSON-schema dialect; Claude's `--verbose` requirement for stream-json output and `--bare` breaking keychain sign-in; Antigravity's `-p` prompt-attachment rule and stream-json input format (text-only blocks, `event: "user"`, `--add-dir` + `view_file` for screenshots). Each fix has an offline regression test.
+
+## 7. macOS runtime
+
+- **`pnpm dev` / built Electron app**: launches, loads the renderer, registers IPC, exposes `window.freedive` (verified by the Electron E2E and screenshots).
+- **`pnpm cli -- doctor`** on this machine: input driver OK (`macos-cgevent`, Koffi loaded), settings dir `0700` OK, safeStorage OK, TTS (`/usr/bin/say`) OK, STT info OK, demo/CLI providers ready, API providers not configured; **screen capture error "Failed to get sources"** and permissions `screen: denied`, `accessibility: denied`, `microphone: not-determined` because TCC permissions were not granted to the development Electron binary.
+- **`pnpm cli -- self-test --live`**: `input-driver-available` executed and passed; `screen-capture-live`, `real-click-into-owned-window`, `real-unicode-type-into-owned-window` were **skipped** with explicit System Settings hints. No TCC permissions were modified by the test run or by Freedive.
+- Therefore real click and real Unicode typing into a Freedive-owned window, real screen capture frames, and real native input injection were **not executed** in this environment. The engine paths were exercised with the dry-run driver, the fake drivers in unit/offline tests, and the CLI providers' real model calls; the native macOS CGEvent code loaded but its click/type calls were not exercised live.
+
+**To complete live verification on macOS:** grant Screen Recording and Accessibility to the Electron binary (or packaged Freedive.app) in System Settings → Privacy & Security, then run `pnpm cli -- self-test --live` (or `Freedive --cli self-test --live`). The app remains in dry-run until you switch the header toggle to Drive.
+
+## 8. Packaging
+
+`pnpm package:mac` (electron-builder 26.18, `mac.target: dir`, arm64, unsigned, `identity: null`) produced `dist/mac-arm64/Freedive.app` (611 MB, mostly Electron/transformers/onnxruntime). Contents verified:
+
+- `Contents/Resources/`: `app.asar`, `app.asar.unpacked`, `icon.icns` (generated from `build/icon.png`), `icon.png`, `trayTemplate.png`, `trayTemplate@2x.png` (extraResources).
+- Packaged CLI: `Freedive.app/Contents/MacOS/Freedive --cli version` → `freedive 0.1.0`; `--cli self-test --json` → `ok: true`, 14/14 scenarios.
+- Packaged app launched through Playwright with a fresh `FREEDIVE_HOME`: window title `Freedive`, `window.freedive` bridge present, zero page errors, onboarding rendered from `app.asar` (`docs/screenshots/electron/packaged-onboarding.png`).
+
+Code signing and notarization are skipped (`identity: null`) and the app is not distributed as a signed DMG in v0.1.0.
+
+## 9. CI matrix
+
+`.github/workflows/ci.yml` runs on `macos-14`, `windows-latest` and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. A separate Ubuntu job runs the studio Playwright suite in headless Chromium (`pnpm e2e:studio`). See the delivery evidence for the first CI run results; CI proves compilation and test coverage on all three OSes, **not** live desktop input or capture on Windows/Linux.
+
+## 10. What remains unverified
+
+- Real Windows and Linux desktop runs (input drivers, capture, permissions) — implementation and unit tests only; see [manual-test-windows-linux.md](manual-test-windows-linux.md).
+- Real macOS Accessibility-gated input injection and screen capture through TCC (skipped above).
+- Real API-key provider calls (OpenAI, Anthropic, Gemini, Realtime, OpenAI-compatible): request/response mapping is covered by offline fixture tests; no billable API calls were made.
+- Real microphone capture, local Whisper transcription, and text-to-speech playback: covered by unit tests and code paths, not by a live audio session.
+- Performance on Windows/Linux and real capture/model latencies.

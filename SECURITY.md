@@ -6,10 +6,19 @@ Freedive controls your mouse and keyboard and can observe your screen. We take t
 
 Please open a private security advisory on GitHub (`Conradmaker/freedive`) or email the maintainer instead of filing a public issue. We aim to respond within a few days.
 
+## Supported versions
+
+Security fixes are applied to the latest released version (currently `0.1.x`).
+
 ## Design commitments
 
-- **Local first**: no telemetry, no cloud relay. Screen frames and microphone audio are processed in memory and never logged or persisted. The only exception is the Codex CLI provider, which requires an image file path: Freedive writes one frame to a private `0600` temporary file and deletes it immediately after the CLI call returns.
-- **API keys** are stored with the operating system's secret store through Electron `safeStorage` (macOS Keychain, Windows DPAPI, Linux libsecret) or supplied through environment variables. Keys never appear in logs, exports, or the repository.
-- **Subscription CLIs** are executed unmodified as subprocesses with the user's existing sign-in. Freedive never reads their credential files and never calls undocumented vendor endpoints.
-- **Untrusted model output**: every action from a model or CLI is schema-validated, coordinate-checked, and passed through the safety policy before execution. The renderer runs with `contextIsolation`, `sandbox`, and without Node integration; only a narrow typed IPC bridge is exposed.
-- **Kill switch**: press `Esc` twice within one second, click Stop, or press the global hotkey to cancel a turn and release held keys/buttons.
+- **Local first**: no telemetry, no cloud relay. Screen frames and microphone audio are processed in memory and never logged or persisted. Two subscription CLI providers need an image path and are the only disk-frame exception: Freedive writes one frame to a `0600` temporary file inside a `0700` temporary directory and deletes the directory immediately after the CLI call returns (Codex via `-i`, Antigravity via its read-only `view_file` tool). Claude receives the image inline over stdin.
+- **API keys** are stored with the operating system's secret store through Electron `safeStorage` (macOS Keychain, Windows DPAPI, Linux libsecret) or supplied through environment variables. Keys are write-only from the renderer: they never appear in settings views, logs, exports, or the repository. If `safeStorage` is unavailable the key is not saved.
+- **Subscription CLIs** are executed unmodified as subprocesses with the user's existing sign-in. Freedive never reads their credential files and never calls undocumented vendor endpoints. Tools are disabled where the CLI supports it (Claude `--tools ''`; Codex read-only sandbox, ephemeral session, ignored user config; Antigravity plan mode, sandbox, slash commands disabled).
+- **Untrusted model output**: every action from a model or CLI is schema-validated, coordinate-checked, and passed through the safety policy before execution. Unknown fields, out-of-range coordinates, oversized text and unsupported action types are rejected with a recoverable error.
+- **Instruction provenance**: screen text and page content are treated as data. Opening a new app, typing a new domain, typing into a URL bar (`cmd+L`/`ctrl+L`) and any instruction-guard hit require explicit approval. Destructive actions are pinned to "Allow once" and can never be remembered.
+- **Secret fields**: on macOS, typing into a focused secure password field is blocked without asking (Accessibility secure-field detection).
+- **Renderer isolation**: the renderer runs with `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, and a Content-Security-Policy; only a narrow typed IPC bridge (`window.freedive`) is exposed, and every command validates its arguments in the main process.
+- **Secrets in logs**: `events.jsonl` masks secret-like patterns, redacts typed text in logged actions, and is written `0600` in a `0700` directory. Corrupt or partial JSONL lines are skipped and counted, never executed.
+- **Kill switch**: press `Esc` twice within 0.9 s, click Stop, or use the tray menu to cancel a turn. Stop aborts in-flight actions, releases held keys and buttons, increments the session epoch so late model responses are discarded, and never re-acquires the pointer.
+- **User takeover and budgets**: real user input pauses the agent; session time/frame/request budgets warn at 80 % and stop the session at 100 %.

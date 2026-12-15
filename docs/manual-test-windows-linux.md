@@ -1,0 +1,51 @@
+# Manual test checklist: Windows and Linux
+
+Freedive's Windows and Linux support is implemented and covered by CI builds and unit tests, but live desktop behavior has not yet been verified by the maintainer on real Windows/Linux hardware. Use this checklist on your machine and report results (include `doctor` and `self-test` output) in an issue or pull request.
+
+Prerequisites: Node.js 24+, pnpm 8+.
+
+```bash
+pnpm install
+pnpm build
+pnpm cli -- doctor
+pnpm cli -- self-test
+pnpm e2e:electron     # real Electron app in demo mode; does not require OS permissions
+```
+
+## Windows 11
+
+1. **Doctor** — `pnpm cli -- doctor`. Expected: input driver `windows-sendinput` (Koffi loads `user32.dll`), settings directory `%USERPROFILE%\.freedive` mode is reported as best-effort on NTFS, secure storage (DPAPI) OK, TTS/STT info present, demo/CLI providers as installed.
+2. **Dry-run demo** — `pnpm dev`, finish onboarding, keep **Dry run** selected, send "Send the email" with provider Demo. Expected: action cards appear with "Dry run" badges, approvals appear for type and `cmd+enter`, summary appears. No pointer or keyboard input is injected.
+3. **Live self-test** — `pnpm cli -- self-test --live`. Expected: the Freedive-owned test window opens; `input-driver-available` passes; screen capture and real click/typing pass when the OS allows injection and capture (Windows has no TCC equivalent; capture goes through `desktopCapturer`).
+4. **Real input, dry-run off** — switch the header to **Drive** with provider Demo. Click "Allow once" on approvals. Expected: the test window or focused app actually clicks/types/closes; press **Esc twice** during an action and confirm the action stops mid-flight and no keys remain held.
+5. **Takeover** — while an action sequence is running, move the physical mouse more than 3 px. Expected: the session pauses, phase shows paused, and resuming re-observes the screen.
+6. **Approval safety** — send "Delete the selected text". Expected: destructive approval card shows only **Deny** and **Allow once** (no session/always), and the countdown auto-denies.
+7. **Overlay HUD** — during an approval, the transparent overlay window should stay above other windows; clicking buttons works while the card is visible; clicking elsewhere passes through to the app underneath.
+8. **Tray and hotkey** — tray icon shows the Freedive orb; `Control+Space` toggles listening; the tray menu Stop works.
+9. **Packaging** — `pnpm package` produces an NSIS installer in `dist/`; install it and repeat steps 2–7 with the installed app.
+10. **Clipboard/Unicode** — with provider Demo or a real provider configured, type Korean text (e.g. `type 안녕하세요`) and confirm Unicode typing through `SendInput` produces the exact string.
+
+## Linux (X11)
+
+Prerequisites: X11 session, `xdotool` (preferred) or `ydotool` installed (`sudo apt install xdotool`).
+
+1. **Doctor** — `pnpm cli -- doctor`. Expected: input driver reports `xdotool`-based or `ydotool`-based driver; if neither is installed, the driver is unavailable and Freedive falls back to dry-run with a clear message. Capture: `desktopCapturer` may need PipeWire/portal on newer desktops; note the result.
+2. **Dry-run demo** — same as Windows step 2.
+3. **Live self-test** — `pnpm cli -- self-test --live`. Expected: input driver check passes when `xdotool`/`ydotool` is present; capture and click/typing checks pass if the X session allows them.
+4. **Real input, dry-run off** — same as Windows step 4; confirm clicks/typing reach the Freedive-owned window and `Esc` twice stops a running sequence.
+5. **Takeover** — same as Windows step 5 (pointer polling uses the driver when available).
+6. **Overlay HUD** — on X11 with a compositing window manager, the transparent overlay should show annotations and approval card; if the desktop does not support transparency or always-on-top, note the behavior.
+7. **Packaging** — `pnpm package` creates an AppImage in `dist/` (FUSE may be required to run it). Repeat steps 2–6 with the AppImage.
+8. **Unicode** — `xdotool type --clearmodifiers` should type Korean and other non-ASCII text; verify with an input field.
+
+## Linux (Wayland)
+
+1. **Doctor** — expected: input driver reports unavailable (Wayland does not allow synthetic input through xdotool); Freedive stays in dry-run.
+2. **Dry-run demo, overlay, onboarding, providers, settings, doctor screens** — all UI flows should work exactly as on X11.
+3. Note your compositor and version; Wayland input support is a known gap.
+
+## What to report
+
+- OS and version, desktop environment/compositor, display scaling and multi-monitor setup.
+- `pnpm cli -- doctor --json` and `pnpm cli -- self-test --live --json` output.
+- Which checklist steps passed/failed and what you observed.
