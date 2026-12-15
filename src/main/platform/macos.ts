@@ -1,0 +1,513 @@
+import { spawn } from 'node:child_process'
+import type { Action } from '@shared/actions'
+import { normalizedToDip } from '../core/coordinates'
+import type { DispatchContext, DispatchResult } from '../core/orchestrator'
+import { parseKeyCombo } from '../core/risk'
+import type { PlatformDriver } from './types'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const EVENT_TYPES = {
+  leftMouseDown: 1,
+  leftMouseUp: 2,
+  rightMouseDown: 3,
+  rightMouseUp: 4,
+  mouseMoved: 5,
+  leftMouseDragged: 6
+} as const
+
+const FLAGS: Record<string, number> = {
+  cmd: 1 << 20,
+  command: 1 << 20,
+  meta: 1 << 20,
+  shift: 1 << 17,
+  alt: 1 << 19,
+  option: 1 << 19,
+  ctrl: 1 << 18,
+  control: 1 << 18
+}
+
+const KEYCODES: Record<string, number> = {
+  a: 0, s: 1, d: 2, f: 3, h: 4, g: 5, z: 6, x: 7, c: 8, v: 9, b: 11, q: 12, w: 13, e: 14,
+  r: 15, y: 16, t: 17, '1': 18, '2': 19, '3': 20, '4': 21, '6': 22, '5': 23, '=': 24, '9': 25,
+  '7': 26, '-': 27, '8': 28, '0': 29, ']': 30, o: 31, u: 32, '[': 33, i: 34, p: 35, enter: 36,
+  return: 36, l: 37, j: 38, "'": 39, k: 40, ';': 41, '\\': 42, ',': 43, '/': 44, n: 45, m: 46,
+  '.': 47, tab: 48, space: 49, '`': 50, backspace: 51, escape: 53, esc: 53, delete: 51,
+  'forward-delete': 117, forwarddelete: 117, home: 115, pageup: 116, 'page-up': 116,
+  end: 119, pagedown: 121, 'page-down': 121, left: 123, right: 124, down: 125, up: 126,
+  f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97, f7: 98, f8: 100, f9: 101, f10: 109,
+  f11: 103, f12: 111
+}
+
+const SECURE_SUBROLE = 'AXSecureTextField'
+const UTF8_ENCODING = 0x08000100
+
+type Native = {
+  source: unknown
+  CGEventCreateMouseEvent: (...args: any[]) => unknown
+  CGEventCreateKeyboardEvent: (...args: any[]) => unknown
+  CGEventKeyboardSetUnicodeString: (...args: any[]) => void
+  CGEventPost: (...args: any[]) => void
+  CGEventSetFlags: (...args: any[]) => void
+  CGEventSetIntegerValueField: (...args: any[]) => void
+  CGEventCreateScrollWheelEvent2: (...args: any[]) => unknown
+  CGEventCreate: (...args: any[]) => unknown
+  CGEventGetLocation: (...args: any[]) => { x: number; y: number }
+  CFRelease: (...args: any[]) => void
+  CGEventSourceSecondsSinceLastEventType: (...args: any[]) => number
+  CGEventSourceKeyState: (...args: any[]) => boolean
+  CGEventSourceButtonState: (...args: any[]) => boolean
+  AXUIElementCreateSystemWide: (...args: any[]) => unknown
+  AXUIElementCopyAttributeValue: (...args: any[]) => number
+  CFStringGetCString: (...args: any[]) => boolean
+  koffi: any
+  pointStruct: unknown
+}
+
+let cachedNative: Native | null | undefined
+
+function getNative(): Native | null {
+  if (cachedNative !== undefined) return cachedNative
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const koffi = require('koffi') as any
+    const cg = koffi.load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+    const cf = koffi.load('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+    const ax = koffi.load('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+    const pointStruct = koffi.struct('CGPoint', { x: 'double', y: 'double' })
+    const native: Native = {
+      koffi,
+      pointStruct,
+      source: null,
+      CGEventCreateMouseEvent: cg.func(
+        'void *CGEventCreateMouseEvent(void *source, uint32 mouseType, CGPoint mouseCursorPosition, uint32 mouseButton)'
+      ),
+      CGEventCreateKeyboardEvent: cg.func(
+        'void *CGEventCreateKeyboardEvent(void *source, uint16 virtualKey, bool keyDown)'
+      ),
+      CGEventKeyboardSetUnicodeString: cg.func(
+        'void CGEventKeyboardSetUnicodeString(void *event, unsigned long stringLength, uint16 *unicodeString)'
+      ),
+      CGEventPost: cg.func('void CGEventPost(uint32 tap, void *event)'),
+      CGEventSetFlags: cg.func('void CGEventSetFlags(void *event, uint64 flags)'),
+      CGEventSetIntegerValueField: cg.func(
+        'void CGEventSetIntegerValueField(void *event, uint32 field, int64 value)'
+      ),
+      CGEventCreateScrollWheelEvent2: cg.func(
+        'void *CGEventCreateScrollWheelEvent2(void *source, uint32 units, uint32 wheelCount, int32 wheel1, int32 wheel2, int32 wheel3)'
+      ),
+      CGEventCreate: cg.func('void *CGEventCreate(void *source)'),
+      CGEventGetLocation: cg.func('CGPoint CGEventGetLocation(void *event)'),
+      CFRelease: cf.func('void CFRelease(void *cf)'),
+      CGEventSourceSecondsSinceLastEventType: cg.func(
+        'double CGEventSourceSecondsSinceLastEventType(int32 stateID, uint32 eventType)'
+      ),
+      CGEventSourceKeyState: cg.func('bool CGEventSourceKeyState(int32 stateID, uint16 keycode)'),
+      CGEventSourceButtonState: cg.func(
+        'bool CGEventSourceButtonState(int32 stateID, uint32 button)'
+      ),
+      AXUIElementCreateSystemWide: ax.func('void *AXUIElementCreateSystemWide()'),
+      AXUIElementCopyAttributeValue: ax.func(
+        'int32 AXUIElementCopyAttributeValue(void *element, const char *attribute, _Out_ void **value)'
+      ),
+      CFStringGetCString: cf.func(
+        'bool CFStringGetCString(void *string, char *buffer, long size, uint32 encoding)'
+      )
+    }
+    try {
+      const sourceCreate = cg.func('void *CGEventSourceCreate(int32 stateID)')
+      native.source = sourceCreate(1)
+    } catch {
+      native.source = null
+    }
+    cachedNative = native
+    return native
+  } catch {
+    cachedNative = null
+    return null
+  }
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      { once: true }
+    )
+  })
+}
+
+const MODIFIER_KEYCODES: Array<{ name: string; keycode: number }> = [
+  { name: 'shift', keycode: 56 },
+  { name: 'ctrl', keycode: 59 },
+  { name: 'alt', keycode: 58 },
+  { name: 'cmd', keycode: 55 }
+]
+
+export class MacOsDriver implements PlatformDriver {
+  readonly id = 'macos-cgevent'
+  readonly label = 'macOS CGEvent (Koffi)'
+  readonly available: boolean
+  readonly unavailableReason?: string
+  private native: Native | null
+
+  constructor() {
+    this.native = getNative()
+    this.available = this.native !== null
+    if (!this.native) {
+      this.unavailableReason =
+        'CoreGraphics/ApplicationServices could not be loaded through Koffi; falling back to dry-run input.'
+    }
+  }
+
+  private async post(event: unknown): Promise<void> {
+    if (!this.native || !event) return
+    this.native.CGEventPost(0, event)
+    this.native.CFRelease(event)
+  }
+
+  private async postMouse(
+    type: number,
+    point: { x: number; y: number },
+    button = 0,
+    flags = 0,
+    clicks = 1
+  ): Promise<void> {
+    const native = this.native
+    if (!native) return
+    const event = native.CGEventCreateMouseEvent(
+      native.source,
+      type,
+      { x: point.x, y: point.y },
+      button
+    )
+    if (!event) return
+    if (flags) native.CGEventSetFlags(event, flags)
+    if (clicks > 1) native.CGEventSetIntegerValueField(event, 1, clicks)
+    await this.post(event)
+  }
+
+  private async postKey(keycode: number, down: boolean, flags = 0): Promise<void> {
+    const native = this.native
+    if (!native) return
+    const event = native.CGEventCreateKeyboardEvent(native.source, keycode, down)
+    if (!event) return
+    if (flags) native.CGEventSetFlags(event, flags)
+    await this.post(event)
+  }
+
+  private flagsFor(modifiers: string[]): number {
+    return modifiers.reduce((acc, modifier) => acc | (FLAGS[modifier] ?? 0), 0)
+  }
+
+  private async typeUnicode(text: string, signal: AbortSignal): Promise<void> {
+    const native = this.native
+    if (!native) return
+    // Send in small UTF-16 code unit chunks; layout independent on every keyboard.
+    const units: number[] = []
+    for (let i = 0; i < text.length; i += 1) units.push(text.charCodeAt(i))
+    const chunks: number[][] = []
+    if (text.includes('\n')) {
+      let current: number[] = []
+      for (let i = 0; i < text.length; i += 1) {
+        const code = text.charCodeAt(i)
+        if (code === 10) {
+          if (current.length > 0) chunks.push(current)
+          current = []
+          chunks.push([-1])
+        } else if (code !== 13) {
+          current.push(code)
+        }
+      }
+      if (current.length > 0) chunks.push(current)
+    } else {
+      for (let i = 0; i < units.length; i += 20) chunks.push(units.slice(i, i + 20))
+    }
+
+    for (const chunk of chunks) {
+      if (signal.aborted) break
+      if (chunk.length === 1 && chunk[0] === -1) {
+        await this.postKey(36, true)
+        await this.postKey(36, false)
+      } else if (chunk.length > 0) {
+        const buffer = Buffer.from(new Uint16Array(chunk).buffer)
+        const down = native.CGEventCreateKeyboardEvent(native.source, 0, true)
+        if (down) {
+          native.CGEventKeyboardSetUnicodeString(down, chunk.length, buffer)
+          await this.post(down)
+        }
+        const up = native.CGEventCreateKeyboardEvent(native.source, 0, false)
+        if (up) {
+          native.CGEventKeyboardSetUnicodeString(up, chunk.length, buffer)
+          await this.post(up)
+        }
+      }
+      await delay(4, signal)
+    }
+  }
+
+  private async pressCombo(keys: readonly string[], signal: AbortSignal): Promise<void> {
+    const combo = parseKeyCombo(keys)
+    const keycode = KEYCODES[combo.key]
+    const flags = this.flagsFor(combo.modifiers)
+    // Modifier keys are held with explicit down/up events as well as flags.
+    const held = MODIFIER_KEYCODES.filter((mod) => combo.modifiers.includes(mod.name))
+    if (keycode === undefined) {
+      // Fall back to unicode typing for printable keys without modifiers, which
+      // keeps ISO layouts and Option punctuation working.
+      if (combo.key.length === 1 && combo.modifiers.every((m) => m === 'shift')) {
+        await this.typeUnicode(combo.key, signal)
+        return
+      }
+      throw new Error(`Unsupported key: ${combo.key || keys.join('+')}`)
+    }
+    for (const mod of held) await this.postKey(mod.keycode, true, flags)
+    await this.postKey(keycode, true, flags)
+    await delay(12, signal)
+    await this.postKey(keycode, false, flags)
+    for (const mod of [...held].reverse()) await this.postKey(mod.keycode, false, flags)
+  }
+
+  private async moveSmooth(
+    from: { x: number; y: number } | null,
+    to: { x: number; y: number },
+    durationMs: number,
+    signal: AbortSignal
+  ): Promise<void> {
+    const start = from ?? to
+    const steps = Math.max(1, Math.min(24, Math.round(durationMs / 12)))
+    for (let i = 1; i <= steps; i += 1) {
+      if (signal.aborted) return
+      const t = i / steps
+      const x = start.x + (to.x - start.x) * t
+      const y = start.y + (to.y - start.y) * t
+      await this.postMouse(EVENT_TYPES.mouseMoved, { x, y })
+      await delay(Math.max(1, durationMs / steps), signal)
+    }
+  }
+
+  async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
+    const native = this.native
+    if (!native) return { ok: false, detail: this.unavailableReason ?? 'Native APIs unavailable' }
+    const display = ctx.display
+    if (ctx.dryRun) {
+      return { ok: true, detail: 'Dry run: input not injected' }
+    }
+    try {
+      switch (action.type) {
+        case 'move': {
+          const to = normalizedToDip(action.x, action.y, display)
+          const from = this.pointerPosition()
+          if (action.durationMs && action.durationMs > 0) {
+            await this.moveSmooth(from, to, action.durationMs, ctx.signal)
+          } else {
+            await this.postMouse(EVENT_TYPES.mouseMoved, to)
+          }
+          ctx.onAnchor(this.pointerPosition())
+          return { ok: true }
+        }
+        case 'click':
+        case 'double-click': {
+          const point = normalizedToDip(action.x, action.y, display)
+          await this.postMouse(EVENT_TYPES.mouseMoved, point)
+          await delay(10, ctx.signal)
+          if (action.type === 'double-click') {
+            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, 0, 1)
+            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, 0, 1)
+            await delay(40, ctx.signal)
+            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, 0, 2)
+            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, 0, 2)
+          } else {
+            await this.postMouse(EVENT_TYPES.leftMouseDown, point)
+            await delay(20, ctx.signal)
+            await this.postMouse(EVENT_TYPES.leftMouseUp, point)
+          }
+          ctx.onAnchor(point)
+          return { ok: true }
+        }
+        case 'right-click': {
+          const point = normalizedToDip(action.x, action.y, display)
+          await this.postMouse(EVENT_TYPES.mouseMoved, point)
+          await delay(10, ctx.signal)
+          await this.postMouse(EVENT_TYPES.rightMouseDown, point, 1)
+          await delay(20, ctx.signal)
+          await this.postMouse(EVENT_TYPES.rightMouseUp, point, 1)
+          ctx.onAnchor(point)
+          return { ok: true }
+        }
+        case 'drag': {
+          const from = normalizedToDip(action.from.x, action.from.y, display)
+          const to = normalizedToDip(action.to.x, action.to.y, display)
+          const duration = action.durationMs ?? 350
+          await this.postMouse(EVENT_TYPES.mouseMoved, from)
+          await delay(15, ctx.signal)
+          await this.postMouse(EVENT_TYPES.leftMouseDown, from)
+          await this.moveSmooth(from, to, duration, ctx.signal)
+          await this.postMouse(EVENT_TYPES.leftMouseUp, to)
+          ctx.onAnchor(to)
+          return { ok: true }
+        }
+        case 'scroll': {
+          if (action.x !== undefined && action.y !== undefined) {
+            await this.postMouse(
+              EVENT_TYPES.mouseMoved,
+              normalizedToDip(action.x, action.y, display)
+            )
+          }
+          const amount = Math.max(1, Math.round(action.amount))
+          const vertical = action.direction === 'up' ? amount : action.direction === 'down' ? -amount : 0
+          const horizontal =
+            action.direction === 'right' ? -amount : action.direction === 'left' ? amount : 0
+          const event =
+            horizontal !== 0
+              ? native.CGEventCreateScrollWheelEvent2(native.source, 1, 2, vertical, horizontal, 0)
+              : native.CGEventCreateScrollWheelEvent2(native.source, 1, 1, vertical, 0, 0)
+          await this.post(event)
+          return { ok: true }
+        }
+        case 'type': {
+          await this.typeUnicode(action.text, ctx.signal)
+          ctx.onAnchor(this.pointerPosition())
+          return { ok: true }
+        }
+        case 'key': {
+          await this.pressCombo(action.keys, ctx.signal)
+          return { ok: true }
+        }
+        case 'open-app': {
+          const child = spawn('/usr/bin/open', ['-a', action.app], {
+            detached: true,
+            stdio: 'ignore'
+          })
+          child.unref()
+          return { ok: true, detail: `Open requested: ${action.app}` }
+        }
+        case 'wait': {
+          await delay(Math.min(action.ms, 60000), ctx.signal)
+          return { ok: true }
+        }
+        case 'say':
+        case 'annotate':
+        case 'ask':
+        case 'done':
+          return { ok: true, detail: 'Handled by the engine' }
+        default:
+          return { ok: false, detail: `Unsupported action` }
+      }
+    } catch (error) {
+      return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  async releaseKeys(): Promise<void> {
+    if (!this.native) return
+    const flags = this.flagsFor(['cmd', 'shift', 'alt', 'ctrl'])
+    for (const mod of MODIFIER_KEYCODES) {
+      await this.postKey(mod.keycode, false, flags)
+    }
+  }
+
+  pointerPosition(): { x: number; y: number } | null {
+    const native = this.native
+    if (!native) return null
+    try {
+      const event = native.CGEventCreate(null)
+      if (!event) return null
+      const location = native.CGEventGetLocation(event)
+      native.CFRelease(event)
+      return { x: location.x, y: location.y }
+    } catch {
+      return null
+    }
+  }
+
+  pressedInputs(): string[] {
+    const native = this.native
+    if (!native) return []
+    const pressed: string[] = []
+    try {
+      const watch: Array<[string, number]> = [
+        ['cmd', 55],
+        ['shift', 56],
+        ['alt', 58],
+        ['ctrl', 59],
+        ['space', 49],
+        ['enter', 36],
+        ['escape', 53]
+      ]
+      for (const [name, keycode] of watch) {
+        if (native.CGEventSourceKeyState(1, keycode)) pressed.push(name)
+      }
+      if (native.CGEventSourceButtonState(1, 0)) pressed.push('mouse-left')
+      if (native.CGEventSourceButtonState(1, 1)) pressed.push('mouse-right')
+    } catch {
+      return []
+    }
+    return pressed
+  }
+
+  isSecureFieldFocused(): boolean {
+    const native = this.native
+    if (!native) return false
+    try {
+      const systemWide = native.AXUIElementCreateSystemWide()
+      if (!systemWide) return false
+      try {
+        const focused: unknown[] = [null]
+        const err = native.AXUIElementCopyAttributeValue(
+          systemWide,
+          'AXFocusedUIElement',
+          focused
+        )
+        if (err !== 0 || !focused[0]) return false
+        const element = focused[0]
+        try {
+          const subrole: unknown[] = [null]
+          const subErr = native.AXUIElementCopyAttributeValue(element, 'AXSubrole', subrole)
+          if (subErr !== 0 || !subrole[0]) return false
+          try {
+            const buffer = Buffer.alloc(128)
+            if (!native.CFStringGetCString(subrole[0], buffer, 128, UTF8_ENCODING)) return false
+            const value = buffer.toString('utf8').replace(/\0.*$/, '')
+            return value === SECURE_SUBROLE
+          } finally {
+            native.CFRelease(subrole[0])
+          }
+        } finally {
+          native.CFRelease(element)
+        }
+      } finally {
+        native.CFRelease(systemWide)
+      }
+    } catch {
+      return false
+    }
+  }
+
+  activeApp(): { name: string; title?: string } | null {
+    try {
+      // Reading the frontmost app name only; no window content is inspected.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { execFileSync } = require('node:child_process') as typeof import('node:child_process')
+      const script =
+        'tell application "System Events" to get name of first application process whose frontmost is true'
+      const name = execFileSync('/usr/bin/osascript', ['-e', script], {
+        timeout: 800,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      }).trim()
+      return name ? { name } : null
+    } catch {
+      return null
+    }
+  }
+}

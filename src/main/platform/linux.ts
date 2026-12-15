@@ -1,0 +1,259 @@
+import { execFileSync, spawn } from 'node:child_process'
+import type { Action } from '@shared/actions'
+import { normalizedToPhysical } from '../core/coordinates'
+import type { DispatchContext, DispatchResult } from '../core/orchestrator'
+import { parseKeyCombo } from '../core/risk'
+import type { PlatformDriver } from './types'
+
+function which(binary: string): string | null {
+  try {
+    const output = execFileSync('/usr/bin/which', [binary], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 800
+    }).trim()
+    return output || null
+  } catch {
+    return null
+  }
+}
+
+function run(
+  binary: string,
+  args: string[],
+  signal?: AbortSignal,
+  timeoutMs = 5000
+): Promise<{ ok: boolean; stdout: string; detail?: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8')
+    })
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM')
+    }, timeoutMs)
+    const onAbort = (): void => {
+      child.kill('SIGTERM')
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      resolve({ ok: false, stdout, detail: error.message })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      resolve({
+        ok: code === 0,
+        stdout,
+        detail: code === 0 ? undefined : stderr.trim() || `${binary} exited with ${code}`
+      })
+    })
+  })
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      { once: true }
+    )
+  })
+}
+
+const LINUX_MODIFIERS: Record<string, string> = {
+  cmd: 'super',
+  command: 'super',
+  meta: 'super',
+  ctrl: 'ctrl',
+  control: 'ctrl',
+  alt: 'alt',
+  option: 'alt',
+  shift: 'shift'
+}
+
+export class LinuxDriver implements PlatformDriver {
+  readonly id: string
+  readonly label: string
+  readonly available: boolean
+  readonly unavailableReason?: string
+  private readonly xdotool: string | null
+  private readonly ydotool: string | null
+
+  constructor() {
+    this.xdotool = which('xdotool')
+    this.ydotool = which('ydotool')
+    const isWayland = Boolean(process.env['WAYLAND_DISPLAY']) && !process.env['DISPLAY']
+    if (isWayland) {
+      this.id = 'linux-wayland-unavailable'
+      this.label = 'Linux input unavailable on Wayland (X11/Hyprland required)'
+      this.available = false
+      this.unavailableReason =
+        'Wayland does not allow synthetic input without a compositor-specific portal. Run an X11 session (or Hyprland with ydotool) to enable Drive mode.'
+      return
+    }
+    if (this.xdotool) {
+      this.id = 'linux-xdotool'
+      this.label = 'Linux xdotool'
+      this.available = true
+      return
+    }
+    if (this.ydotool) {
+      this.id = 'linux-ydotool'
+      this.label = 'Linux ydotool'
+      this.available = true
+      return
+    }
+    this.id = 'linux-unavailable'
+    this.label = 'Linux input unavailable (install xdotool or ydotool)'
+    this.available = false
+    this.unavailableReason =
+      'Neither xdotool nor ydotool was found. Install xdotool (X11) or ydotool (Wayland/Hyprland) to enable Drive mode.'
+  }
+
+  private async xdo(args: string[], signal?: AbortSignal): Promise<{ ok: boolean; stdout: string; detail?: string }> {
+    if (this.xdotool) return run(this.xdotool, args, signal)
+    if (this.ydotool) {
+      // Minimal ydotool mapping: mousemove/click/key/type share names for our subset.
+      return run(this.ydotool, args, signal)
+    }
+    return { ok: false, stdout: '', detail: this.unavailableReason }
+  }
+
+  async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
+    if (!this.available) return { ok: false, detail: this.unavailableReason }
+    if (ctx.dryRun) return { ok: true, detail: 'Dry run: input not injected' }
+    const point = (x: number, y: number): { x: number; y: number } =>
+      normalizedToPhysical(x, y, ctx.display)
+    try {
+      switch (action.type) {
+        case 'move': {
+          const to = point(action.x, action.y)
+          const result = await this.xdo(['mousemove', `${to.x}`, `${to.y}`], ctx.signal)
+          if (result.ok) ctx.onAnchor(to)
+          return { ok: result.ok, detail: result.detail }
+        }
+        case 'click':
+        case 'double-click':
+        case 'right-click': {
+          const to = point(action.x, action.y)
+          await this.xdo(['mousemove', `${to.x}`, `${to.y}`], ctx.signal)
+          const button = action.type === 'right-click' ? '3' : '1'
+          const args =
+            action.type === 'double-click'
+              ? ['click', '--repeat', '2', '--delay', '60', button]
+              : ['click', button]
+          const result = await this.xdo(args, ctx.signal)
+          if (result.ok) ctx.onAnchor(to)
+          return { ok: result.ok, detail: result.detail }
+        }
+        case 'drag': {
+          const from = point(action.from.x, action.from.y)
+          const to = point(action.to.x, action.to.y)
+          await this.xdo(['mousemove', `${from.x}`, `${from.y}`], ctx.signal)
+          await delay(20, ctx.signal)
+          await this.xdo(['mousedown', '1'], ctx.signal)
+          const steps = 8
+          for (let i = 1; i <= steps; i += 1) {
+            if (ctx.signal.aborted) break
+            const t = i / steps
+            await this.xdo(
+              ['mousemove', `${Math.round(from.x + (to.x - from.x) * t)}`, `${Math.round(from.y + (to.y - from.y) * t)}`],
+              ctx.signal
+            )
+            await delay(18, ctx.signal)
+          }
+          const result = await this.xdo(['mouseup', '1'], ctx.signal)
+          if (result.ok) ctx.onAnchor(to)
+          return { ok: result.ok, detail: result.detail }
+        }
+        case 'scroll': {
+          if (action.x !== undefined && action.y !== undefined) {
+            const to = point(action.x, action.y)
+            await this.xdo(['mousemove', `${to.x}`, `${to.y}`], ctx.signal)
+          }
+          const button =
+            action.direction === 'up'
+              ? '4'
+              : action.direction === 'down'
+                ? '5'
+                : action.direction === 'left'
+                  ? '6'
+                  : '7'
+          const args = ['click', '--repeat', `${Math.max(1, Math.round(action.amount))}`, button]
+          const result = await this.xdo(args, ctx.signal)
+          return { ok: result.ok, detail: result.detail }
+        }
+        case 'type': {
+          const result = await this.xdo(['type', '--delay', '8', '--', action.text], ctx.signal)
+          return { ok: result.ok, detail: result.detail }
+        }
+        case 'key': {
+          const combo = parseKeyCombo(action.keys)
+          const parts = combo.modifiers.map((m) => LINUX_MODIFIERS[m] ?? m)
+          if (combo.key) parts.push(combo.key === 'cmd' ? 'super' : combo.key)
+          const result = await this.xdo(['key', '--', parts.join('+')], ctx.signal)
+          return { ok: result.ok, detail: result.detail }
+        }
+        case 'open-app': {
+          const child = spawn('xdg-open', [action.app], {
+            detached: true,
+            stdio: 'ignore'
+          })
+          child.unref()
+          return { ok: true, detail: `Open requested: ${action.app}` }
+        }
+        case 'wait': {
+          await delay(Math.min(action.ms, 60000), ctx.signal)
+          return { ok: true }
+        }
+        case 'say':
+        case 'annotate':
+        case 'ask':
+        case 'done':
+          return { ok: true, detail: 'Handled by the engine' }
+        default:
+          return { ok: false, detail: 'Unsupported action' }
+      }
+    } catch (error) {
+      return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  async releaseKeys(): Promise<void> {
+    if (!this.available) return
+    await this.xdo(['keyup', 'super', 'ctrl', 'alt', 'shift'])
+  }
+
+  pointerPosition(): { x: number; y: number } | null {
+    if (!this.xdotool) return null
+    try {
+      const output = execFileSync(this.xdotool, ['getmouselocation', '--shell'], {
+        encoding: 'utf8',
+        timeout: 800,
+        stdio: ['ignore', 'pipe', 'ignore']
+      })
+      const x = /X=(\d+)/.exec(output)?.[1]
+      const y = /Y=(\d+)/.exec(output)?.[1]
+      if (x === undefined || y === undefined) return null
+      return { x: Number(x), y: Number(y) }
+    } catch {
+      return null
+    }
+  }
+}

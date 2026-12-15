@@ -1,0 +1,145 @@
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { FrameGate, hashFrame, targetSize } from '../../src/main/capture/frame-pipeline'
+import { SettingsStore, type SecretStore } from '../../src/main/settings/store'
+import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
+
+const dirs: string[] = []
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'freedive-store-test-'))
+  dirs.push(dir)
+  return dir
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+class FakeSecretStore implements SecretStore {
+  isAvailable(): boolean {
+    return true
+  }
+  encrypt(plain: string): Buffer {
+    return Buffer.from(`enc:${plain}`, 'utf8')
+  }
+  decrypt(data: Buffer): string {
+    return data.toString('utf8').replace(/^enc:/, '')
+  }
+}
+
+describe('frame pipeline', () => {
+  it('hashes frames deterministically', () => {
+    expect(hashFrame(Buffer.from('abc'))).toBe(hashFrame(Buffer.from('abc')))
+    expect(hashFrame(Buffer.from('abc'))).not.toBe(hashFrame(Buffer.from('abd')))
+  })
+
+  it('downscales the longest edge without upscaling', () => {
+    expect(targetSize(2880, 1800, 1280)).toEqual({ width: 1280, height: 800 })
+    expect(targetSize(800, 600, 1280)).toEqual({ width: 800, height: 600 })
+    expect(targetSize(0, 0, 1280)).toEqual({ width: 0, height: 0 })
+    expect(targetSize(1000, 3000, 1280)).toEqual({ width: 427, height: 1280 })
+  })
+
+  it('emits a frame only when the hash changes and the interval elapsed', () => {
+    const gate = new FrameGate({ minIntervalMs: 250 })
+    expect(gate.consider('a', 1000)).toBe(true)
+    expect(gate.consider('a', 1500)).toBe(false)
+    expect(gate.consider('b', 1100)).toBe(false) // too soon
+    expect(gate.consider('b', 1300)).toBe(true)
+    expect(gate.consider('b', 2000)).toBe(false)
+    expect(gate.emittedCount).toBe(2)
+  })
+
+  it('respects maxFrames', () => {
+    const gate = new FrameGate({ minIntervalMs: 0, maxFrames: 2 })
+    expect(gate.consider('a', 1)).toBe(true)
+    expect(gate.consider('b', 2)).toBe(true)
+    expect(gate.consider('c', 3)).toBe(false)
+  })
+})
+
+describe('SettingsStore', () => {
+  it('creates the settings directory with 0700 and files with 0600', () => {
+    const base = tempDir()
+    const dir = join(base, 'freedive-home')
+    const store = new SettingsStore(dir, new FakeSecretStore())
+    store.update({ theme: 'dark' })
+    expect(statSync(dir).mode & 0o777).toBe(0o700)
+    expect(statSync(store.settingsPath).mode & 0o777).toBe(0o600)
+    expect(store.settings.theme).toBe('dark')
+  })
+
+  it('tightens permissions of an existing world-readable directory (Freefall #17)', () => {
+    const dir = tempDir()
+    chmodSync(dir, 0o755)
+    new SettingsStore(dir, new FakeSecretStore())
+    expect(statSync(dir).mode & 0o777).toBe(0o700)
+  })
+
+  it('falls back to defaults when settings.json is corrupt', () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'settings.json'), '{ not json', 'utf8')
+    const store = new SettingsStore(dir, new FakeSecretStore())
+    expect(store.settings.mode).toBe(DEFAULT_SETTINGS.mode)
+    expect(store.loadWarnings[0]).toContain('could not be parsed')
+  })
+
+  it('stores API keys encrypted and never returns them in the settings view', () => {
+    const dir = tempDir()
+    const store = new SettingsStore(dir, new FakeSecretStore())
+    store.update({ providerId: 'openai' })
+    const result = store.update({ apiKey: 'sk-secret-key-123456789' })
+    expect(result.view.hasApiKey).toBe(true)
+    expect(JSON.stringify(result.view)).not.toContain('sk-secret-key')
+    const secretsFile = readFileSync(store.secretsPath, 'utf8')
+    expect(secretsFile).not.toContain('sk-secret-key-123456789')
+    expect(store.getApiKey('openai')).toBe('sk-secret-key-123456789')
+    expect(statSync(store.secretsPath).mode & 0o777).toBe(0o600)
+    store.update({ apiKey: null })
+    expect(store.getApiKey('openai')).toBeUndefined()
+    expect(store.hasApiKey('openai')).toBe(false)
+  })
+
+  it('does not save keys when secure storage is unavailable', () => {
+    const dir = tempDir()
+    const unavailable: SecretStore = {
+      isAvailable: () => false,
+      encrypt: () => {
+        throw new Error('no')
+      },
+      decrypt: () => {
+        throw new Error('no')
+      }
+    }
+    const store = new SettingsStore(dir, unavailable)
+    const result = store.update({ providerId: 'openai', apiKey: 'sk-blocked-key-123456789' })
+    expect(result.warnings.some((w) => w.includes('unavailable'))).toBe(true)
+    expect(result.view.hasApiKey).toBe(false)
+  })
+
+  it('resolves keys from environment variables as a fallback', () => {
+    const dir = tempDir()
+    const store = new SettingsStore(dir, new FakeSecretStore())
+    expect(store.resolveApiKey('gemini', { GEMINI_API_KEY: 'env-key' })).toBe('env-key')
+    expect(store.resolveApiKey('openai', {})).toBeUndefined()
+  })
+
+  it('rejects invalid updates while keeping valid ones (Freefall #51)', () => {
+    const dir = tempDir()
+    const store = new SettingsStore(dir, new FakeSecretStore())
+    const result = store.update({ approvalMode: 'yolo' as never, actionSpeed: 'fast' })
+    expect(result.warnings.some((w) => w.includes('approvalMode'))).toBe(true)
+    expect(store.settings.approvalMode).toBe(DEFAULT_SETTINGS.approvalMode)
+    expect(store.settings.actionSpeed).toBe('fast')
+  })
+
+  it('persists cliPath and clears it with null', () => {
+    const dir = tempDir()
+    const store = new SettingsStore(dir, new FakeSecretStore())
+    store.update({ cliPath: '/usr/local/bin/codex' })
+    expect(store.settings.cliPath).toBe('/usr/local/bin/codex')
+    store.update({ cliPath: null })
+    expect(store.settings.cliPath).toBeUndefined()
+  })
+})

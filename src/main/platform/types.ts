@@ -1,0 +1,29 @@
+import type { InputDriver } from '../core/orchestrator'
+
+export interface PlatformDriver extends InputDriver {
+  /** Human-readable driver name shown in doctor/platform info. */
+  readonly label: string
+  /** False when native APIs could not be loaded (guarded fallback to dry-run). */
+  readonly available: boolean
+  /** Optional detail when unavailable. */
+  readonly unavailableReason?: string
+  /** Current pointer position in display DIP if the platform can read it. */
+  pointerPosition?(): { x: number; y: number } | null
+  /** Keys/buttons currently held down (names only, never characters). */
+  pressedInputs?(): string[]
+  /** True when the focused element is a secure password field. */
+  isSecureFieldFocused?(): boolean
+  /** Name and title of the frontmost application. */
+  activeApp?(): { name: string; title?: string } | null
+}
+
+export interface InputMonitorLike {
+  start(): void
+  stop(): void
+  readonly running: boolean
+}
+
+export interface PollSample {
+  pointer: { x: number; y: number } | null
+  keys: string[]
+}

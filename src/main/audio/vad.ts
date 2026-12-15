@@ -1,0 +1,215 @@
+/**
+ * Sample-count based voice activity detection.
+ *
+ * Every timing decision is computed from the number of samples received, never
+ * from assumed chunk durations. That keeps 22.05 kHz, 44.1 kHz and 16 kHz streams
+ * exact and avoids the clock drift seen in chunk-truncating implementations.
+ */
+export interface VadOptions {
+  /** Samples per analysis frame at the stream rate (default 10 ms). */
+  frameMs?: number
+  /** RMS threshold above which a frame counts as speech (0..1 scale of int16). */
+  energyThreshold?: number
+  /** Trailing silence, in milliseconds, that ends an utterance. */
+  silenceHangoverMs?: number
+  /** Speech needed before an utterance starts, in milliseconds. */
+  speechOnsetMs?: number
+  /** Maximum utterance length in milliseconds before a forced end. */
+  maxUtteranceMs?: number
+}
+
+export type VadState = 'silence' | 'speech'
+
+export interface VadEvent {
+  type: 'speech-start' | 'speech-end' | 'forced-end'
+  /** Samples accumulated in the current utterance (at the stream rate). */
+  samples: number
+  sampleRate: number
+}
+
+export function rmsEnergy(frame: Int16Array): number {
+  if (frame.length === 0) return 0
+  let sum = 0
+  for (let i = 0; i < frame.length; i += 1) {
+    const value = (frame[i] ?? 0) / 32768
+    sum += value * value
+  }
+  return Math.sqrt(sum / frame.length)
+}
+
+/** Convert a millisecond duration to an integer sample count without drift. */
+export function msToSamples(ms: number, sampleRate: number): number {
+  return Math.round((ms / 1000) * sampleRate)
+}
+
+/** Linear resampling of int16 PCM to a target rate. */
+export function resamplePcm(input: Int16Array, fromRate: number, toRate: number): Int16Array {
+  if (fromRate === toRate || input.length === 0) return input
+  const ratio = fromRate / toRate
+  const length = Math.max(1, Math.round(input.length / ratio))
+  const output = new Int16Array(length)
+  for (let i = 0; i < length; i += 1) {
+    const position = i * ratio
+    const left = Math.floor(position)
+    const right = Math.min(input.length - 1, left + 1)
+    const weight = position - left
+    const a = input[left] ?? 0
+    const b = input[right] ?? 0
+    output[i] = Math.round(a + (b - a) * weight)
+  }
+  return output
+}
+
+export function int16ToFloat32(input: Int16Array): Float32Array {
+  const output = new Float32Array(input.length)
+  for (let i = 0; i < input.length; i += 1) output[i] = (input[i] ?? 0) / 32768
+  return output
+}
+
+export class VadDetector {
+  private readonly frameMs: number
+  private readonly energyThreshold: number
+  private readonly silenceHangoverMs: number
+  private readonly speechOnsetMs: number
+  private readonly maxUtteranceMs: number
+
+  private state: VadState = 'silence'
+  private carry: Int16Array = new Int16Array(0)
+  private utterance: Int16Array[] = []
+  private utteranceSamples = 0
+  private speechOnsetSamples = 0
+  private silenceSamples = 0
+  private sampleRate: number
+
+  constructor(sampleRate = 16000, options: VadOptions = {}) {
+    this.sampleRate = sampleRate
+    this.frameMs = options.frameMs ?? 10
+    this.energyThreshold = options.energyThreshold ?? 0.01
+    this.silenceHangoverMs = options.silenceHangoverMs ?? 500
+    this.speechOnsetMs = options.speechOnsetMs ?? 60
+    this.maxUtteranceMs = options.maxUtteranceMs ?? 15000
+  }
+
+  get currentState(): VadState {
+    return this.state
+  }
+
+  reset(): void {
+    this.state = 'silence'
+    this.carry = new Int16Array(0)
+    this.utterance = []
+    this.utteranceSamples = 0
+    this.speechOnsetSamples = 0
+    this.silenceSamples = 0
+  }
+
+  private frameSamples(): number {
+    return Math.max(1, msToSamples(this.frameMs, this.sampleRate))
+  }
+
+  /**
+   * Push a chunk of PCM. Chunks may be any length and at any rate; when the rate
+   * changes the detector resamples and restarts cleanly.
+   */
+  push(chunk: Int16Array, sampleRate = this.sampleRate): VadEvent[] {
+    const events: VadEvent[] = []
+    if (sampleRate !== this.sampleRate) {
+      this.reset()
+      this.sampleRate = sampleRate
+    }
+    if (chunk.length === 0) return events
+
+    const merged = new Int16Array(this.carry.length + chunk.length)
+    merged.set(this.carry, 0)
+    merged.set(chunk, this.carry.length)
+
+    const frameSize = this.frameSamples()
+    const frameCount = Math.floor(merged.length / frameSize)
+    const remainder = merged.length - frameCount * frameSize
+    this.carry = merged.slice(frameCount * frameSize, frameCount * frameSize + remainder)
+
+    const frameMs = frameSize * 1000 / this.sampleRate
+    const onsetFrames = Math.max(1, Math.round(this.speechOnsetMs / frameMs))
+    const hangoverSamples = msToSamples(this.silenceHangoverMs, this.sampleRate)
+    const maxSamples = msToSamples(this.maxUtteranceMs, this.sampleRate)
+
+    for (let f = 0; f < frameCount; f += 1) {
+      const frame = merged.subarray(f * frameSize, (f + 1) * frameSize)
+      const energy = rmsEnergy(frame)
+      const voiced = energy >= this.energyThreshold
+
+      if (this.state === 'silence') {
+        if (voiced) {
+          this.utterance.push(frame.slice())
+          this.utteranceSamples += frameSize
+          this.speechOnsetSamples += frameSize
+          if (this.speechOnsetSamples >= onsetFrames * frameSize) {
+            this.state = 'speech'
+            this.silenceSamples = 0
+            events.push({
+              type: 'speech-start',
+              samples: this.utteranceSamples,
+              sampleRate: this.sampleRate
+            })
+          }
+        } else {
+          // Keep a short pre-roll so the onset is not clipped, then drop it.
+          this.utterance = []
+          this.utteranceSamples = 0
+          this.speechOnsetSamples = 0
+        }
+      } else {
+        this.utterance.push(frame.slice())
+        this.utteranceSamples += frameSize
+        if (voiced) {
+          this.silenceSamples = 0
+        } else {
+          this.silenceSamples += frameSize
+        }
+        if (this.silenceSamples >= hangoverSamples) {
+          events.push({
+            type: 'speech-end',
+            samples: this.utteranceSamples,
+            sampleRate: this.sampleRate
+          })
+          this.finishUtterance()
+        } else if (this.utteranceSamples >= maxSamples) {
+          events.push({
+            type: 'forced-end',
+            samples: this.utteranceSamples,
+            sampleRate: this.sampleRate
+          })
+          this.finishUtterance()
+        }
+      }
+    }
+    return events
+  }
+
+  private finishUtterance(): void {
+    this.state = 'silence'
+    this.utterance = []
+    this.utteranceSamples = 0
+    this.speechOnsetSamples = 0
+    this.silenceSamples = 0
+  }
+
+  /** Consume and return the audio captured for the current/recent utterance. */
+  takeUtterance(): Int16Array {
+    const total = this.utterance.reduce((acc, frame) => acc + frame.length, 0)
+    const output = new Int16Array(total)
+    let offset = 0
+    for (const frame of this.utterance) {
+      output.set(frame, offset)
+      offset += frame.length
+    }
+    this.utterance = []
+    this.utteranceSamples = 0
+    return output
+  }
+
+  /** Accumulated samples of the current utterance (for tests/diagnostics). */
+  get pendingSamples(): number {
+    return this.utteranceSamples
+  }
+}

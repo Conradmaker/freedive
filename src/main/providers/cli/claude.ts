@@ -1,0 +1,153 @@
+import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
+import type { FramePayload, Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { toProviderResponse } from '../plan'
+import { checkCliBinary, runCli } from './cli-runner'
+import { collectResponseTexts, findPlanObject, parseJsonLines, sanitizeCliError } from './common'
+
+export const CLAUDE_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-claude',
+  label: 'Claude Code CLI (Claude subscription)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the installed claude CLI in print mode with tools disabled and a JSON schema response.',
+  defaultModel: 'claude-cli',
+  models: ['claude-cli'],
+  capabilities: {
+    vision: true,
+    streaming: false,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: true,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export interface ClaudeCliConfig {
+  cliPath?: string
+  model?: string
+  timeoutMs?: number
+}
+
+export function buildClaudeArgs(input: { model?: string } = {}): string[] {
+  const args = [
+    '-p',
+    '--bare',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--json-schema',
+    JSON.stringify(ACTION_PLAN_JSON_SCHEMA),
+    '--tools',
+    ''
+  ]
+  if (input.model && input.model !== 'claude-cli') args.push('--model', input.model)
+  return args
+}
+
+/** Single JSONL user message for claude's stream-json input, with optional inline image. */
+export function buildClaudeInput(prompt: string, frame?: FramePayload): string {
+  const content: unknown[] = []
+  if (frame) {
+    content.push({
+      type: 'image',
+      source: { type: 'base64', media_type: frame.mimeType, data: frame.dataBase64 }
+    })
+  }
+  content.push({ type: 'text', text: prompt })
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`
+}
+
+export interface ClaudeParseResult {
+  text: string
+  planObject?: unknown
+  resultEvent?: Record<string, unknown>
+}
+
+export function parseClaudeOutput(stdout: string): ClaudeParseResult {
+  const events = parseJsonLines(stdout)
+  let planObject: unknown
+  let resultEvent: Record<string, unknown> | undefined
+  let structured = ''
+  const assistantTexts: string[] = []
+  for (const event of events) {
+    if (typeof event !== 'object' || event === null) continue
+    const record = event as Record<string, unknown>
+    if (record['type'] === 'result') {
+      resultEvent = record
+      const structuredOutput = record['structured_output'] ?? record['structuredOutput']
+      if (structuredOutput !== undefined) {
+        const found = findPlanObject(structuredOutput)
+        if (found !== undefined) planObject = found
+        structured = JSON.stringify(structuredOutput)
+      }
+      if (typeof record['result'] === 'string') structured = structured || record['result']
+    }
+    if (record['type'] === 'assistant') {
+      const message = record['message'] as Record<string, unknown> | undefined
+      const content = Array.isArray(message?.['content']) ? (message['content'] as Array<Record<string, unknown>>) : []
+      for (const block of content) {
+        if (typeof block['text'] === 'string') assistantTexts.push(block['text'])
+      }
+    }
+    const found = findPlanObject(record)
+    if (found !== undefined && planObject === undefined) planObject = found
+  }
+  const text = structured || assistantTexts.join('\n') || collectResponseTexts(events).join('\n')
+  return { text, planObject, resultEvent }
+}
+
+export class ClaudeCliProvider implements Provider {
+  readonly descriptor = CLAUDE_CLI_DESCRIPTOR
+  private readonly cliPath: string
+  private readonly timeoutMs: number
+
+  constructor(private readonly config: ClaudeCliConfig = {}) {
+    this.cliPath = config.cliPath ?? 'claude'
+    this.timeoutMs = config.timeoutMs ?? 90_000
+  }
+
+  static async check(cliPath = 'claude') {
+    const result = await checkCliBinary(cliPath, ['--version'])
+    return { ...result, providerId: CLAUDE_CLI_DESCRIPTOR.id }
+  }
+
+  async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    const started = Date.now()
+    const result = await runCli({
+      binary: this.cliPath,
+      args: buildClaudeArgs({ model: this.config.model }),
+      stdin: buildClaudeInput(request.prompt, request.frame),
+      timeoutMs: this.timeoutMs,
+      signal: request.signal
+    })
+    if (result.aborted) throw new Error('Claude CLI request was cancelled')
+    if (result.errorMessage) throw new Error(`Claude CLI could not start: ${result.errorMessage}`)
+    if (result.timedOut) throw new Error('Claude CLI timed out')
+    if (result.code !== 0) {
+      throw new Error(`Claude CLI failed (exit ${result.code}): ${sanitizeCliError(result.stderr || result.stdout)}`)
+    }
+    const parsed = parseClaudeOutput(result.stdout)
+    const latency = { inferenceMs: Date.now() - started }
+    if (parsed.resultEvent && parsed.resultEvent['is_error'] === true) {
+      throw new Error(`Claude CLI reported an error: ${sanitizeCliError(parsed.text)}`)
+    }
+    if (parsed.planObject !== undefined) {
+      return toProviderResponse({
+        providerId: this.descriptor.id,
+        model: this.descriptor.defaultModel,
+        rawText: JSON.stringify(parsed.planObject),
+        latency
+      })
+    }
+    if (!parsed.text) throw new Error('Claude CLI returned no action plan')
+    return toProviderResponse({
+      providerId: this.descriptor.id,
+      model: this.descriptor.defaultModel,
+      rawText: parsed.text,
+      latency
+    })
+  }
+}
