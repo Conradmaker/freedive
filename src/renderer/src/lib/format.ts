@@ -5,54 +5,65 @@ import type {
   RiskLevel,
   SessionPhase
 } from '@shared/events'
-import type { ProviderKind } from '@shared/provider'
 
-export const PHASE_LABEL: Record<SessionPhase, string> = {
-  idle: 'Idle',
-  listening: 'Listening',
-  transcribing: 'Transcribing',
-  thinking: 'Thinking',
-  acting: 'Acting',
-  awaiting_approval: 'Approval needed',
-  paused: 'Paused',
-  speaking: 'Speaking',
-  done: 'Done',
-  error: 'Error'
+export type TranslateFn = (
+  namespace: 'session' | 'hud' | 'common',
+  key: string,
+  params?: Record<string, string | number>
+) => string
+
+export const PHASE_LABEL_KEY: Record<SessionPhase, string> = {
+  idle: 'phaseIdle',
+  listening: 'phaseListening',
+  transcribing: 'phaseTranscribing',
+  thinking: 'phaseThinking',
+  acting: 'phaseActing',
+  awaiting_approval: 'phaseApprovalNeeded',
+  paused: 'paused',
+  speaking: 'phaseSpeaking',
+  done: 'done',
+  error: 'phaseError'
 }
 
-export const RISK_LABEL: Record<RiskLevel, string> = {
-  safe: 'Safe',
-  risky: 'Risky',
-  destructive: 'Destructive'
+export const PHASE_HUD_KEY: Record<SessionPhase, string> = {
+  idle: 'phaseIdle',
+  listening: 'phaseListening',
+  transcribing: 'phaseTranscribing',
+  thinking: 'phaseThinking',
+  acting: 'phaseActing',
+  awaiting_approval: 'phaseApprovalNeeded',
+  paused: 'phasePaused',
+  speaking: 'phaseSpeaking',
+  done: 'phaseDone',
+  error: 'phaseError'
 }
 
-export const STATUS_LABEL: Record<ActionStatus, string> = {
-  planned: 'Planned',
-  'awaiting-approval': 'Awaiting approval',
-  executing: 'Executing',
-  done: 'Done',
-  skipped: 'Skipped',
-  blocked: 'Blocked',
-  error: 'Failed'
+export const RISK_KEY: Record<RiskLevel, string> = {
+  safe: 'riskSafe',
+  risky: 'riskRisky',
+  destructive: 'riskDestructive'
 }
 
-export const APPROVAL_MODE_LABEL: Record<ApprovalMode, string> = {
-  ask: 'Always ask',
-  'risky-only': 'Ask if risky',
-  'full-access': 'Full access'
+export const STATUS_KEY: Record<ActionStatus, string> = {
+  planned: 'statusPlanned',
+  'awaiting-approval': 'statusAwaitingApproval',
+  executing: 'statusExecuting',
+  done: 'statusDone',
+  skipped: 'statusSkipped',
+  blocked: 'statusBlocked',
+  error: 'statusError'
 }
 
-export const APPROVAL_MODE_HINT: Record<ApprovalMode, string> = {
-  ask: 'Confirm every action before it runs.',
-  'risky-only': 'Confirm risky actions; safe navigation runs directly.',
-  'full-access': 'Run risky actions without asking. Pinned and destructive actions still ask.'
+export const APPROVAL_MODE_KEY: Record<ApprovalMode, string> = {
+  ask: 'approvalModeAsk',
+  'risky-only': 'approvalModeRisky',
+  'full-access': 'approvalModeFull'
 }
 
-export const PROVIDER_KIND_LABEL: Record<ProviderKind, string> = {
-  demo: 'Offline',
-  turn: 'HTTP',
-  realtime: 'WebSocket',
-  cli: 'Subscription CLI'
+export const APPROVAL_MODE_HINT_KEY: Record<ApprovalMode, string> = {
+  ask: 'approvalHintAsk',
+  'risky-only': 'approvalHintRisky',
+  'full-access': 'approvalHintFull'
 }
 
 function truncate(text: string, max = 48): string {
@@ -61,67 +72,159 @@ function truncate(text: string, max = 48): string {
 }
 
 /** Short human description of an action, used in cards and announcements. */
-export function describeAction(action: Action): string {
+export function describeAction(action: Action, t?: TranslateFn): string {
+  const fmt = (key: string, params?: Record<string, string | number>): string =>
+    t ? t('session', key, params) : defaultDescribe(action, key, params)
   switch (action.type) {
     case 'click':
-      return `Click at ${Math.round(action.x)}, ${Math.round(action.y)}`
+      return fmt('actionClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'double-click':
-      return `Double-click at ${Math.round(action.x)}, ${Math.round(action.y)}`
+      return fmt('actionDoubleClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'right-click':
-      return `Right-click at ${Math.round(action.x)}, ${Math.round(action.y)}`
+      return fmt('actionRightClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'move':
-      return `Move pointer to ${Math.round(action.x)}, ${Math.round(action.y)}`
+      return fmt('actionMove', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'drag':
-      return `Drag from ${Math.round(action.from.x)}, ${Math.round(action.from.y)} to ${Math.round(action.to.x)}, ${Math.round(action.to.y)}`
+      return fmt('actionDrag', {
+        x1: Math.round(action.from.x),
+        y1: Math.round(action.from.y),
+        x2: Math.round(action.to.x),
+        y2: Math.round(action.to.y)
+      })
     case 'scroll':
-      return `Scroll ${action.direction} ×${action.amount}`
+      return fmt('actionScroll', { direction: action.direction, amount: action.amount })
     case 'type':
-      return `Type “${truncate(action.text)}”`
+      return fmt('actionType', { text: truncate(action.text) })
     case 'key':
-      return `Press ${keyLabel(action.keys)}`
+      return fmt('actionKey', { keys: keyLabel(action.keys) })
     case 'open-app':
-      return `Open ${action.app}`
+      return fmt('actionOpenApp', { app: action.app })
     case 'wait':
-      return `Wait ${action.ms} ms`
+      return fmt('actionWait', { ms: action.ms })
     case 'say':
-      return `Say “${truncate(action.text)}”`
+      return fmt('actionSay', { text: truncate(action.text) })
     case 'annotate':
-      return `Annotate ${action.annotation.kind}`
+      return fmt('actionAnnotate', { kind: action.annotation.kind })
     case 'ask':
-      return `Ask: ${truncate(action.question, 64)}`
+      return fmt('actionAsk', { question: truncate(action.question, 64) })
     case 'done':
-      return action.summary ? `Done · ${truncate(action.summary, 64)}` : 'Done'
+      return action.summary
+        ? fmt('actionDoneSummary', { summary: truncate(action.summary, 64) })
+        : fmt('actionDone')
+  }
+}
+
+function defaultDescribe(action: Action, key: string, params?: Record<string, string | number>): string {
+  const p = params ?? {}
+  switch (key) {
+    case 'actionClick':
+      return `Click at ${p['x']}, ${p['y']}`
+    case 'actionDoubleClick':
+      return `Double-click at ${p['x']}, ${p['y']}`
+    case 'actionRightClick':
+      return `Right-click at ${p['x']}, ${p['y']}`
+    case 'actionMove':
+      return `Move pointer to ${p['x']}, ${p['y']}`
+    case 'actionDrag':
+      return `Drag from ${p['x1']}, ${p['y1']} to ${p['x2']}, ${p['y2']}`
+    case 'actionScroll':
+      return `Scroll ${p['direction']} ×${p['amount']}`
+    case 'actionType':
+      return `Type \u201C${p['text']}\u201D`
+    case 'actionKey':
+      return `Press ${p['keys']}`
+    case 'actionOpenApp':
+      return `Open ${p['app']}`
+    case 'actionWait':
+      return `Wait ${p['ms']} ms`
+    case 'actionSay':
+      return `Say \u201C${p['text']}\u201D`
+    case 'actionAnnotate':
+      return `Annotate ${p['kind']}`
+    case 'actionAsk':
+      return `Ask: ${p['question']}`
+    case 'actionDoneSummary':
+      return `Done \u00B7 ${p['summary']}`
+    case 'actionDone':
+      return 'Done'
+    default:
+      return key
   }
 }
 
 /** Action preview rows for the approval card. */
-export function previewAction(action: Action): string[] {
+export function previewAction(action: Action, t?: TranslateFn): string[] {
+  const fmt = (key: string, params?: Record<string, string | number>): string =>
+    t ? t('session', key, params) : defaultPreview(key, params)
   switch (action.type) {
     case 'type':
       return [
-        `Types ${action.text.length} characters into the focused field`,
-        `“${truncate(action.text, 90)}”`
+        fmt('previewTypesIntoField', { count: action.text.length }),
+        fmt('previewQuote', { text: truncate(action.text, 90) })
       ]
     case 'key':
-      return [`Presses ${keyLabel(action.keys)}`]
+      return [fmt('previewPresses', { keys: keyLabel(action.keys) })]
     case 'open-app':
-      return [`Brings ${action.app} to the front`]
+      return [fmt('previewBringsToFront', { app: action.app })]
     case 'click':
     case 'double-click':
-    case 'right-click':
-      return [`${action.type === 'double-click' ? 'Double-clicks' : action.type === 'right-click' ? 'Right-clicks' : 'Clicks'} the screen at ${Math.round(action.x)}, ${Math.round(action.y)}`]
+    case 'right-click': {
+      const verbKey =
+        action.type === 'double-click'
+          ? 'previewDoubleClicks'
+          : action.type === 'right-click'
+            ? 'previewRightClicks'
+            : 'previewClicks'
+      return [
+        fmt('previewClicksScreen', {
+          verb: fmt(verbKey),
+          x: Math.round(action.x),
+          y: Math.round(action.y)
+        })
+      ]
+    }
     case 'scroll':
-      return [`Scrolls ${action.direction} on the active window`]
+      return [fmt('previewScrolls', { direction: action.direction })]
     case 'drag':
-      return ['Drags across the active window']
+      return [fmt('previewDrags')]
     case 'wait':
-      return [`Waits ${action.ms} ms`]
+      return [fmt('previewWaits', { ms: action.ms })]
     case 'ask':
       return [action.question]
     case 'say':
       return [action.text]
     default:
-      return [describeAction(action)]
+      return [describeAction(action, t)]
+  }
+}
+
+function defaultPreview(key: string, params?: Record<string, string | number>): string {
+  const p = params ?? {}
+  switch (key) {
+    case 'previewTypesIntoField':
+      return `Types ${p['count']} characters into the focused field`
+    case 'previewQuote':
+      return `\u201C${p['text']}\u201D`
+    case 'previewPresses':
+      return `Presses ${p['keys']}`
+    case 'previewBringsToFront':
+      return `Brings ${p['app']} to the front`
+    case 'previewClicksScreen':
+      return `${p['verb']} the screen at ${p['x']}, ${p['y']}`
+    case 'previewDoubleClicks':
+      return 'Double-clicks'
+    case 'previewRightClicks':
+      return 'Right-clicks'
+    case 'previewClicks':
+      return 'Clicks'
+    case 'previewScrolls':
+      return `Scrolls ${p['direction']} on the active window`
+    case 'previewDrags':
+      return 'Drags across the active window'
+    case 'previewWaits':
+      return `Waits ${p['ms']} ms`
+    default:
+      return key
   }
 }
 

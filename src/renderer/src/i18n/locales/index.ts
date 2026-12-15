@@ -1,3 +1,14 @@
-// Locale dictionaries register themselves via setLocaleMessages (see ../index.tsx).
-// ko/zh/ja/hi are added by follow-up i18n tasks; English fallback covers gaps.
-export {}
+// Registers the non-English dictionaries with the i18n runtime. Imported for
+// side effects by `main.tsx` (renderer entry for app, panel and studio).
+import { setLocaleMessages } from '../index'
+import { ko } from './ko'
+import { zh } from './zh'
+import { ja } from './ja'
+import { hi } from './hi'
+
+setLocaleMessages('ko', ko)
+setLocaleMessages('zh', zh)
+setLocaleMessages('ja', ja)
+setLocaleMessages('hi', hi)
+
+export { ko, zh, ja, hi }

@@ -8,6 +8,7 @@ import {
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { isStudioBridge } from '../../bridge'
+import { useT } from '../../i18n'
 import { hotkeyParts, isMac } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { cx, IconButton, Kbd } from '../ui'
@@ -17,6 +18,7 @@ import { buildModelGroups, ModelPicker } from './ModelPicker'
 const BUSY_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
 export function ChatComposer(): React.JSX.Element {
+  const t = useT()
   const settings = useAppStore((state) => state.settings)
   const providers = useAppStore((state) => state.providers)
   const phase = useAppStore((state) => state.phase)
@@ -134,7 +136,7 @@ export function ChatComposer(): React.JSX.Element {
       <div className={cx('composer', 'chat-composer', listening && 'is-listening', busy && 'is-busy')}>
         {partialTranscript && (
           <div className="composer-partial" data-testid="composer-partial" aria-live="polite">
-            <span className="composer-partial-label">Hearing</span>
+            <span className="composer-partial-label">{t('session', 'partialHeard')}</span>
             <span className="composer-partial-text">{partialTranscript.text}</span>
           </div>
         )}
@@ -146,13 +148,13 @@ export function ChatComposer(): React.JSX.Element {
           onKeyDown={onKeyDown}
           placeholder={
             listening
-              ? 'Listening… speak, or release to transcribe'
+              ? t('session', 'listeningPlaceholder')
               : busy
-                ? 'Freedive is working… type to steer, or press Stop'
-                : 'Tell Freedive what to do on your screen…'
+                ? t('session', 'busyPlaceholder')
+                : t('session', 'typePlaceholder')
           }
           rows={1}
-          aria-label="Message Freedive"
+          aria-label={t('session', 'messageFreedive')}
           aria-describedby="composer-hint"
           spellCheck={false}
         />
@@ -176,18 +178,18 @@ export function ChatComposer(): React.JSX.Element {
           </div>
           <div className="composer-right">
             {busy && (
-              <button type="button" className="composer-skip" onClick={() => void skipStep()} title="Skip current step">
+              <button type="button" className="composer-skip" onClick={() => void skipStep()} title={t('common', 'skipTitle')}>
                 <IconPlayerSkipForward size={13} stroke={2} aria-hidden="true" />
-                Skip
+                {t('session', 'skip')}
               </button>
             )}
             <IconButton
               label={
                 pushToTalk
-                  ? `Hold to talk (${settings.hotkey})`
+                  ? t('session', 'holdToTalkHotkey', { hotkey: settings.hotkey })
                   : listening
-                    ? 'Stop listening'
-                    : `Start listening (${settings.hotkey})`
+                    ? t('session', 'stopListening')
+                    : t('session', 'startListeningHotkey', { hotkey: settings.hotkey })
               }
               variant="ghost"
               size="md"
@@ -203,7 +205,7 @@ export function ChatComposer(): React.JSX.Element {
             </IconButton>
             {busy || pendingApproval ? (
               <IconButton
-                label="Stop session"
+                label={t('session', 'stopSession')}
                 variant="solid"
                 size="md"
                 className="send-btn stop-btn"
@@ -214,7 +216,7 @@ export function ChatComposer(): React.JSX.Element {
               </IconButton>
             ) : (
               <IconButton
-                label="Send"
+                label={t('session', 'send')}
                 variant="azure"
                 size="md"
                 className="send-btn"
@@ -227,27 +229,27 @@ export function ChatComposer(): React.JSX.Element {
             )}
           </div>
         </div>
-        {busy && <div className="composer-busy-note">Freedive is working — typing steers the run, Stop cancels it.</div>}
+        {busy && <div className="composer-busy-note">{t('session', 'busySteerNote')}</div>}
       </div>
       <div className="composer-hints" id="composer-hint">
         <span className="composer-hint">
-          {pushToTalk ? 'Hold' : 'Press'}{' '}
+          {pushToTalk ? t('session', 'hold') : t('session', 'press')}{' '}
           {hotkey.map((part, index) => (
             <Kbd key={`${part}-${index}`}>{part}</Kbd>
           ))}{' '}
-          to talk
+          {t('session', 'toTalk')}
         </span>
         <span className="composer-hint">
           <IconCommand size={12} stroke={1.8} aria-hidden="true" />
-          <Kbd>{mac ? '↵' : 'Enter'}</Kbd> send · <Kbd>{mac ? '⇧↵' : 'Shift+Enter'}</Kbd> newline
+          <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'sendHint')} · <Kbd>{mac ? '⇧↵' : 'Shift+Enter'}</Kbd> {t('session', 'newlineHint')}
         </span>
         <span className="composer-hint">
-          <Kbd>Esc</Kbd> <Kbd>Esc</Kbd> stop
+          <Kbd>Esc</Kbd> <Kbd>Esc</Kbd> {t('session', 'escStop')}
         </span>
         {settings.localCommands && (
           <span className="composer-hint composer-hint-local">
-            Local command: <code>scroll down</code>
-            {studio ? ' · studio preview' : ''}
+            {t('session', 'localCommand')} <code>{t('common', 'localCommandExample')}</code>
+            {studio ? t('common', 'studioPreview') : ''}
           </span>
         )}
       </div>

@@ -1,13 +1,15 @@
 import type { SessionPhase } from '@shared/events'
 import { useMemo } from 'react'
 import { ThinkingLoader as AuiThinkingLoader } from '../ui'
-import { PHASE_LABEL } from '../../lib/format'
+import { useT } from '../../i18n'
+import { PHASE_LABEL_KEY } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { VoiceOrb } from '../VoiceOrb'
 
 const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
 export function VoiceStrip(): React.JSX.Element {
+  const t = useT()
   const phase = useAppStore((state) => state.phase)
   const settings = useAppStore((state) => state.settings)
   const micLevel = useAppStore((state) => state.micLevel)
@@ -29,31 +31,34 @@ export function VoiceStrip(): React.JSX.Element {
     [micLevel]
   )
 
+  const phaseLabel = t('session', PHASE_LABEL_KEY[phase] as never)
   const title = pendingApproval
-    ? 'Waiting for your approval'
+    ? t('session', 'awaitingApproval')
     : phase === 'thinking' || phase === 'transcribing'
-      ? (thinking?.label ?? PHASE_LABEL[phase])
+      ? (thinking?.label ?? phaseLabel)
       : phase === 'done'
-        ? (lastSummary ?? PHASE_LABEL[phase])
+        ? (lastSummary ?? phaseLabel)
         : listening
-          ? 'Listening…'
+          ? t('session', 'listening')
           : active
-            ? `${PHASE_LABEL[phase]}…`
+            ? phaseLabel.endsWith('…')
+              ? phaseLabel
+              : `${phaseLabel}…`
             : phase === 'speaking'
-              ? 'Speaking…'
-              : PHASE_LABEL[phase]
+              ? t('session', 'speaking')
+              : phaseLabel
 
   const sub = pendingApproval
-    ? 'Review the request and choose once, session or deny. It auto-denies when the countdown ends.'
+    ? t('session', 'approvalWaitBody')
     : listening
       ? settings?.pushToTalk
-        ? 'Release the hotkey or the microphone button to transcribe. Audio stays local.'
-        : 'Speak, then stop listening to transcribe. Audio stays local.'
+        ? t('session', 'listenReleaseHint')
+        : t('session', 'listenSpeakHint')
       : phase === 'done'
-        ? 'Send a follow-up in the same session, or start a new one.'
+        ? t('session', 'followUpHint')
         : active
-          ? 'Press Stop or Esc Esc to cancel at any time.'
-          : 'Ready for the next instruction.'
+          ? t('session', 'cancelHint')
+          : t('session', 'readyHint')
 
   return (
     <div className="voice-strip" data-testid="voice-strip">
@@ -62,7 +67,7 @@ export function VoiceStrip(): React.JSX.Element {
       </div>
       <div className="voice-strip-meta">
         {phase === 'thinking' || phase === 'transcribing' ? (
-          <AuiThinkingLoader label={thinking?.label ?? 'Thinking…'} />
+          <AuiThinkingLoader label={thinking?.label ?? t('session', 'thinking')} />
         ) : (
           <>
             <span className="voice-strip-title">{title}</span>
@@ -87,7 +92,7 @@ export function VoiceStrip(): React.JSX.Element {
           </p>
         )}
         {ttsStatus === 'playing' && phase === 'speaking' && (
-          <span className="voice-strip-tts">Speaking — talk over Freedive to interrupt</span>
+          <span className="voice-strip-tts">{t('session', 'ttsInterruptHint')}</span>
         )}
       </div>
     </div>

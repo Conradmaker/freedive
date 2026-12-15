@@ -2,7 +2,7 @@ import { IconAlertTriangle, IconRotateClockwise, IconStethoscope, IconTool } fro
 import { translate } from '../../i18n'
 import { useAppStore } from '../../store/app-store'
 
-function t(ns: 'session', key: string): string {
+function t(ns: 'session' | 'common', key: string): string {
   return translate('en', ns, key)
 }
 
@@ -35,7 +35,7 @@ export function ErrorCard({
             <button
               type="button"
               className="error-card-btn is-primary"
-              onClick={() => void sendText(lastUser && lastUser.kind === 'user' ? lastUser.text : 'Retry the last task')}
+              onClick={() => void sendText(lastUser && lastUser.kind === 'user' ? lastUser.text : t('session', 'retryLastTask'))}
             >
               <IconRotateClockwise size={13} stroke={2} aria-hidden="true" />
               {t('session', 'errorRetry')}

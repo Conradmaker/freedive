@@ -17,7 +17,8 @@ import {
 import type { Action } from '@shared/actions'
 import type { ActionStatus, RiskLevel } from '@shared/events'
 import { useState } from 'react'
-import { describeAction, previewAction, RISK_LABEL, STATUS_LABEL } from '../../lib/format'
+import { translate, useI18n } from '../../i18n'
+import { describeAction, previewAction, RISK_KEY, STATUS_KEY } from '../../lib/format'
 import { Badge, cx } from '../ui'
 
 function ActionIcon({ action }: { action: Action }): React.JSX.Element {
@@ -67,6 +68,18 @@ const STATUS_TONE: Record<ActionStatus, 'neutral' | 'azure' | 'success' | 'warni
   error: 'danger'
 }
 
+function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers', key: string, params?: Record<string, string | number>) => string {
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- single unconditional try/catch hook call, same pattern as ApprovalCard
+  const i18n = ((): ReturnType<typeof useI18n> | null => {
+    try {
+      return useI18n()
+    } catch {
+      return null
+    }
+  })()
+  return (ns, key, params) => (i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {}))
+}
+
 export function ToolCallCard({
   action,
   status,
@@ -80,10 +93,11 @@ export function ToolCallCard({
   mode: 'dry-run' | 'drive'
   detail?: string
 }): React.JSX.Element {
+  const t = useOptionalT()
   const [open, setOpen] = useState(false)
   const active = status === 'executing' || status === 'awaiting-approval'
   const tone = risk === 'destructive' ? 'danger' : risk === 'risky' ? 'warning' : 'neutral'
-  const rows = previewAction(action)
+  const rows = previewAction(action, t as never)
 
   return (
     <div
@@ -101,18 +115,18 @@ export function ToolCallCard({
         <span className="tool-call-icon">
           <ActionIcon action={action} />
         </span>
-        <span className="tool-call-title">{describeAction(action)}</span>
+        <span className="tool-call-title">{describeAction(action, t as never)}</span>
         <span className="tool-call-badges">
           {risk && (
             <Badge tone={tone}>
               {risk !== 'safe' && <IconShield size={11} stroke={2} aria-hidden="true" />}
-              {RISK_LABEL[risk]}
+              {t('hud', RISK_KEY[risk] as never)}
             </Badge>
           )}
           <Badge tone={STATUS_TONE[status]} dot={active}>
-            {STATUS_LABEL[status]}
+            {t('session', STATUS_KEY[status] as never)}
           </Badge>
-          {mode === 'dry-run' && <Badge tone="neutral">Dry run</Badge>}
+          {mode === 'dry-run' && <Badge tone="neutral">{t('session', 'dryRun')}</Badge>}
         </span>
         <IconChevronDown size={14} stroke={2} className={cx('tool-call-chev', open && 'is-open')} aria-hidden="true" />
       </button>

@@ -70,7 +70,7 @@ export function ApprovalCard({
   const Icon = request.risk === 'safe' ? IconShieldCheck : IconShieldExclamation
   const canSession = request.scopes.includes('session') && request.risk !== 'destructive'
   const canAlways = request.scopes.includes('always') && request.risk !== 'destructive'
-  const preview = request.preview.length > 0 ? request.preview : previewAction(request.action)
+  const preview = request.preview.length > 0 ? request.preview : previewAction(request.action, t as never)
   const riskLabel = t('hud', RISK_KEY[request.risk])
 
   const respond = useCallback(
@@ -150,7 +150,7 @@ export function ApprovalCard({
           {resolved.allow ? t('hud', 'resolvedAllowed') : t('hud', 'resolvedDenied')}
           {resolved.scope && resolved.scope !== 'once' ? ` · ${resolved.scope}` : ''}
         </span>
-        <span className="approval-resolved-action">{describeAction(request.action)}</span>
+        <span className="approval-resolved-action">{describeAction(request.action, t as never)}</span>
       </motion.div>
     )
   }
@@ -201,13 +201,13 @@ export function ApprovalCard({
         </header>
 
         <div className="approval-body">
-          <div className="approval-action-line">{describeAction(request.action)}</div>
+          <div className="approval-action-line">{describeAction(request.action, t as never)}</div>
           <dl className="approval-meta">
-            <div><dt>{t('hud', 'targetLabel')}</dt><dd>{describeAction(request.action)}</dd></div>
+            <div><dt>{t('hud', 'targetLabel')}</dt><dd>{describeAction(request.action, t as never)}</dd></div>
             <div><dt>{t('hud', 'effectLabel')}</dt><dd>{preview[0] ?? request.reason}</dd></div>
             <div>
               <dt>{t('hud', 'undoLabel')}</dt>
-              <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : 'You can undo the next instruction'}</dd>
+              <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
             </div>
           </dl>
           <ul className="approval-preview">

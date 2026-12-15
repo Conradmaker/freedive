@@ -36,5 +36,15 @@ export const hud = {
     targetLabel: 'Target',
     effectLabel: 'Effect',
     undoLabel: 'Undo',
-    undoNone: 'No undo — confirm carefully'
+    undoNone: 'No undo — confirm carefully',
+    phaseIdle: 'Idle',
+    phaseError: 'Error',
+    phaseDone: 'Done',
+    phasePaused: 'Paused',
+    phaseTranscribing: 'Transcribing',
+    phaseListening: 'Listening',
+    phaseThinking: 'Thinking',
+    phaseActing: 'Acting',
+    phaseApprovalNeeded: 'Approval needed',
+    phaseSpeaking: 'Speaking',
 } as const

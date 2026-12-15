@@ -1,11 +1,13 @@
 import { IconCloudUpload, IconShieldLock } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { NumberTicker } from '../../affectui/NumberTicker'
+import { useT } from '../../i18n'
 import { formatElapsed } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { Badge } from '../ui'
 
 export function UsageMeter(): React.JSX.Element {
+  const t = useT()
   const budget = useAppStore((state) => state.budget)
   const egress = useAppStore((state) => state.egress)
   const settings = useAppStore((state) => state.settings)
@@ -37,14 +39,14 @@ export function UsageMeter(): React.JSX.Element {
     <div className="usage-meter">
       <div className="usage-meter-head">
         <span>
-          <NumberTicker value={elapsedSec} duration={600} />s elapsed of {formatElapsed(limitMs)}
+          <><NumberTicker value={elapsedSec} duration={600} />{t('session', 'elapsedOfSuffix', { total: formatElapsed(limitMs) })}</>
         </span>
-        <Badge tone={levelTone}>{level === 'ok' ? 'On track' : level === 'warn' ? 'Warning' : 'Exceeded'}</Badge>
+        <Badge tone={levelTone}>{level === 'ok' ? t('session', 'budgetOnTrack') : level === 'warn' ? t('session', 'budgetWarning') : t('session', 'budgetExceeded')}</Badge>
       </div>
       <div
         className="budget-track"
         role="progressbar"
-        aria-label="Session time budget"
+        aria-label={t('session', 'sessionTimeBudget')}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(ratio * 100)}
@@ -57,41 +59,41 @@ export function UsageMeter(): React.JSX.Element {
       </div>
       <div className="budget-stats">
         <span>
-          <strong>{budget?.stats?.frames ?? egress?.totalFrames ?? 0}</strong> frames
+          <strong>{budget?.stats?.frames ?? egress?.totalFrames ?? 0}</strong> {t('common', 'framesSuffix')}
         </span>
         <span>
-          <strong>{budget?.stats?.requests ?? egress?.totalTextTurns ?? 0}</strong> requests
+          <strong>{budget?.stats?.requests ?? egress?.totalTextTurns ?? 0}</strong> {t('session', 'requestsLabel')}
         </span>
         <span>
-          warn at <strong>{settings?.warnAtPercent ?? 80}%</strong>
+          {t('session', 'warnAt')} <strong>{settings?.warnAtPercent ?? 80}%</strong>
         </span>
       </div>
       {budget?.reason && <p className="budget-reason">{budget.reason}</p>}
       <div className="egress-block">
         <div className="egress-head">
           <IconShieldLock size={14} stroke={1.8} aria-hidden="true" />
-          <span>Egress ledger</span>
-          <span className="egress-sub">counts only, never content</span>
+          <span>{t('session', 'egressLedger')}</span>
+          <span className="egress-sub">{t('session', 'egressCountsOnly')}</span>
         </div>
         <div className="egress-grid">
           <div className="egress-stat">
             <span className="egress-value">{egress?.totalFrames ?? 0}</span>
-            <span className="egress-label">frames</span>
+            <span className="egress-label">{t('common', 'framesSuffix')}</span>
           </div>
           <div className="egress-stat">
             <span className="egress-value">{(egress?.totalAudioSeconds ?? 0).toFixed(1)}</span>
-            <span className="egress-label">audio s</span>
+            <span className="egress-label">{t('session', 'audioSecondsLabel')}</span>
           </div>
           <div className="egress-stat">
             <span className="egress-value">{egress?.totalTextTurns ?? 0}</span>
-            <span className="egress-label">text turns</span>
+            <span className="egress-label">{t('session', 'textTurnsLabel')}</span>
           </div>
         </div>
         {egress && Object.keys(egress.framesByProvider).length > 0 && (
           <div className="egress-providers">
             {Object.entries(egress.framesByProvider).map(([providerId, frames]) => (
               <span className="egress-chip" key={providerId}>
-                {providerId} · {frames} frames · {egress.textTurnsByProvider[providerId] ?? 0} turns
+                {providerId} · {frames} {t('common', 'framesSuffix')} · {egress.textTurnsByProvider[providerId] ?? 0} {t('common', 'turnsSuffix')}
               </span>
             ))}
           </div>
@@ -99,7 +101,7 @@ export function UsageMeter(): React.JSX.Element {
         {egress && egress.domains.length > 0 && (
           <div className="egress-domains">
             <span className="egress-domain-label">
-              <IconCloudUpload size={12} stroke={1.8} aria-hidden="true" /> domains mentioned
+              <IconCloudUpload size={12} stroke={1.8} aria-hidden="true" /> {t('session', 'domainsMentioned')}
             </span>
             <div className="egress-chips">
               {egress.domains.map((domain) => (

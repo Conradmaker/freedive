@@ -1,4 +1,5 @@
 import { IconActivity, IconCircleCheck, IconClock, IconGauge, IconHistory, IconShieldLock } from '@tabler/icons-react'
+import { useT } from '../../i18n'
 import { formatClock } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { cx } from '../ui'
@@ -12,13 +13,14 @@ const ACTIVITY_ICON: Record<string, React.JSX.Element> = {
 }
 
 export function ActivityLog(): React.JSX.Element {
+  const t = useT()
   const activity = useAppStore((state) => state.activity)
   const refreshActivity = useAppStore((state) => state.refreshActivity)
   if (activity.length === 0) {
     return (
       <div className="inspector-empty">
         <IconHistory size={16} stroke={1.7} aria-hidden="true" />
-        <span>Nothing yet. Activity from the engine will appear here.</span>
+        <span>{t('session', 'activityEmpty')}</span>
       </div>
     )
   }
@@ -39,7 +41,7 @@ export function ActivityLog(): React.JSX.Element {
       ))}
       <li>
         <button type="button" className="activity-refresh" onClick={() => void refreshActivity()}>
-          Refresh activity
+          {t('session', 'activityRefresh')}
         </button>
       </li>
     </ul>

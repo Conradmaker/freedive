@@ -10,7 +10,8 @@ import {
 import type { ThemeMode } from '@shared/bridge'
 import { useEffect, useRef } from 'react'
 import { CloseButton, cx, Kbd, StatusDot, VoiceOrbLoader } from './components/shell'
-import { PHASE_LABEL, hotkeyParts } from './lib/format'
+import { useT } from './i18n'
+import { PHASE_LABEL_KEY, hotkeyParts } from './lib/format'
 import { ReadinessBar } from './components/ReadinessBar'
 import { currentRoute } from './router'
 import { DoctorScreen } from './screens/DoctorScreen'
@@ -21,11 +22,11 @@ import { SettingsScreen } from './screens/SettingsScreen'
 import { useAppStore, type ScreenName } from './store/app-store'
 import { useSetupStore } from './store/setup-store'
 
-const NAV: Array<{ id: ScreenName; label: string; icon: React.JSX.Element }> = [
-  { id: 'session', label: 'Session', icon: <IconSparkles size={17} stroke={1.7} aria-hidden="true" /> },
-  { id: 'providers', label: 'Providers', icon: <IconPlugConnected size={17} stroke={1.7} aria-hidden="true" /> },
-  { id: 'settings', label: 'Settings', icon: <IconAdjustments size={17} stroke={1.7} aria-hidden="true" /> },
-  { id: 'doctor', label: 'Doctor', icon: <IconStethoscope size={17} stroke={1.7} aria-hidden="true" /> }
+const NAV: Array<{ id: ScreenName; labelKey: 'session' | 'providers' | 'settings' | 'doctor'; icon: React.JSX.Element }> = [
+  { id: 'session', labelKey: 'session', icon: <IconSparkles size={17} stroke={1.7} aria-hidden="true" /> },
+  { id: 'providers', labelKey: 'providers', icon: <IconPlugConnected size={17} stroke={1.7} aria-hidden="true" /> },
+  { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={17} stroke={1.7} aria-hidden="true" /> },
+  { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={17} stroke={1.7} aria-hidden="true" /> }
 ]
 
 const ACTIVE_PHASES = new Set(['listening', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
@@ -63,6 +64,7 @@ function BrandMark(): React.JSX.Element {
 }
 
 function Sidebar(): React.JSX.Element {
+  const t = useT()
   const screen = useAppStore((state) => state.screen)
   const setScreen = useAppStore((state) => state.setScreen)
   const phase = useAppStore((state) => state.phase)
@@ -82,7 +84,7 @@ function Sidebar(): React.JSX.Element {
         <span className="brand-name">freedive</span>
         <span className="brand-version">v{version}</span>
       </div>
-      <nav className="nav" aria-label="Primary">
+      <nav className="nav" aria-label={t('common', 'primaryNav')}>
         {NAV.map((item) => (
           <button
             key={item.id}
@@ -93,7 +95,7 @@ function Sidebar(): React.JSX.Element {
             data-testid={`nav-${item.id}`}
           >
             {item.icon}
-            <span>{item.label}</span>
+            <span>{t('common', item.labelKey)}</span>
             {item.id === 'session' && active && <span className="nav-live" aria-hidden="true" />}
           </button>
         ))}
@@ -102,14 +104,14 @@ function Sidebar(): React.JSX.Element {
       <div className="sidebar-card">
         <div className="sidebar-status-row">
           <StatusDot tone={status?.status === 'ready' ? 'success' : status?.status === 'error' ? 'danger' : 'warning'} />
-          <span className="sidebar-status-label">{provider?.label ?? 'No provider'}</span>
+          <span className="sidebar-status-label">{provider?.label ?? t('common', 'noProvider')}</span>
         </div>
         <div className="sidebar-status-sub">
-          {status?.status === 'ready' ? (status.version ?? 'Ready') : (status?.detail ?? 'Not configured')}
+          {status?.status === 'ready' ? (status.version ?? t('providers', 'ready')) : (status?.detail ?? t('common', 'notConfigured'))}
         </div>
         <div className="sidebar-divider" />
         <div className="sidebar-meta-row">
-          <span>{active ? PHASE_LABEL[phase] : settings?.mode === 'drive' ? 'Drive mode' : 'Dry run'}</span>
+          <span>{active ? t('session', PHASE_LABEL_KEY[phase] as never) : settings?.mode === 'drive' ? t('common', 'driveMode') : t('session', 'dryRun')}</span>
           {settings && (
             <span className="sidebar-hotkey">
               {hotkeyParts(settings.hotkey).map((part, index) => (
@@ -124,6 +126,7 @@ function Sidebar(): React.JSX.Element {
 }
 
 function Toasts(): React.JSX.Element {
+  const t = useT()
   const toasts = useAppStore((state) => state.toasts)
   const dismissToast = useAppStore((state) => state.dismissToast)
   return (
@@ -138,7 +141,7 @@ function Toasts(): React.JSX.Element {
             <IconInfoCircle size={15} stroke={1.9} aria-hidden="true" />
           )}
           <span className="toast-text">{toast.message}</span>
-          <CloseButton onClick={() => dismissToast(toast.id)} label="Dismiss notification" />
+          <CloseButton onClick={() => dismissToast(toast.id)} label={t('common', 'dismiss')} />
         </div>
       ))}
     </div>

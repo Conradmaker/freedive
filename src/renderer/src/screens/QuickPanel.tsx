@@ -4,7 +4,7 @@ import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
-import { PHASE_LABEL } from '../lib/format'
+import { PHASE_LABEL_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
 
@@ -97,12 +97,12 @@ export function QuickPanel(): React.JSX.Element {
     ? t('hud', 'approvalNeeded')
     : phase === 'done' && lastSummary
       ? lastSummary
-      : `${PHASE_LABEL[phase]}${settings?.mode === 'drive' ? ' · Drive' : ' · Dry run'}`
+      : `${t('session', PHASE_LABEL_KEY[phase] as never)}${settings?.mode === 'drive' ? ` · ${t('session', 'drive')}` : ` · ${t('session', 'dryRun')}`}`
 
   return (
     <div className="quick-panel qp2" data-testid="quick-panel">
       <div className="quick-panel-orb">
-        <button type="button" className="quick-panel-orb-btn" aria-label={listening ? 'Stop listening' : 'Start listening'} aria-pressed={listening} onClick={toggleListen}>
+        <button type="button" className="quick-panel-orb-btn" aria-label={listening ? t('session', 'stopListening') : t('session', 'startListening')} aria-pressed={listening} onClick={toggleListen}>
           <VoiceOrb state={phase} size={64} />
         </button>
       </div>
@@ -132,20 +132,20 @@ export function QuickPanel(): React.JSX.Element {
               }}
             />
             <button type="button" className="quick-panel-btn" onClick={submit} disabled={busy}>
-              Send
+              {t('session', 'send')}
             </button>
             <button type="button" className="quick-panel-btn" onClick={toggleListen} aria-pressed={listening}>
-              {listening ? 'Stop' : 'Talk'}
+              {listening ? t('session', 'stop') : t('session', 'talk')}
             </button>
             <button type="button" className="quick-panel-btn" onClick={() => void stopSession()}>
-              End
+              {t('session', 'end')}
             </button>
           </div>
         )}
-        {isDragActive && <div className="quick-panel-drop">Drop to attach</div>}
+        {isDragActive && <div className="quick-panel-drop">{t('session', 'dropToAttach')}</div>}
         <div className="quick-panel-foot">
           <button type="button" className="quick-panel-open" onClick={openMain}>
-            Open Freedive
+            {t('hud', 'openFreedive')}
           </button>
           <button type="button" className="quick-panel-close" aria-label={t('common', 'close')} title={t('common', 'close')} onClick={hidePanel}>
             <IconX size={14} stroke={2} aria-hidden="true" />

@@ -1,6 +1,7 @@
 import { IconCheck, IconChevronDown, IconSparkles } from '@tabler/icons-react'
 import type { ProviderDescriptor } from '@shared/provider'
 import { useEffect, useRef, useState } from 'react'
+import { translate, useI18n } from '../../i18n'
 import { cx } from '../ui'
 
 export interface ModelOption {
@@ -20,6 +21,18 @@ export interface ModelProviderGroup {
  * CLI subscription providers expose a single `codex-cli` style entry — we
  * never invent model names for them, and a custom model can be typed in.
  */
+function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers', key: string, params?: Record<string, string | number>) => string {
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- single unconditional try/catch hook call, same pattern as ApprovalCard
+  const i18n = ((): ReturnType<typeof useI18n> | null => {
+    try {
+      return useI18n()
+    } catch {
+      return null
+    }
+  })()
+  return (ns, key, params) => (i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {}))
+}
+
 export function buildModelGroups(providers: ProviderDescriptor[]): ModelProviderGroup[] {
   return providers
     .map((provider) => {
@@ -60,6 +73,7 @@ export function ModelPicker({
   onChange: (model: string, providerId?: string) => void
   disabled?: boolean
 }): React.JSX.Element {
+  const t = useOptionalT()
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
   const [hovered, setHovered] = useState<string | null>(null)
@@ -101,23 +115,23 @@ export function ModelPicker({
         className="model-picker-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Model: ${value || 'Default'}`}
+        aria-label={t('session', 'modelAria', { model: value || t('session', 'defaultModel') })}
         title={current ? `${current.providerLabel} · ${current.label}` : value}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       >
         <IconSparkles size={13} stroke={1.9} aria-hidden="true" />
-        <span className="model-picker-value">{value || 'Default'}</span>
+        <span className="model-picker-value">{value || t('session', 'defaultModel')}</span>
         <IconChevronDown size={13} stroke={2} aria-hidden="true" />
       </button>
       {open && (
-        <div className="model-picker-pop" role="menu" aria-label="Models">
+        <div className="model-picker-pop" role="menu" aria-label={t('session', 'modelsLabel')}>
           <div className="model-picker-head">
-            <span>Model</span>
+            <span>{t('providers', 'model')}</span>
             <span className="model-picker-cols" aria-hidden="true">
-              <span>Speed</span>
-              <span>Quality</span>
-              <span>Cost</span>
+              <span>{t('session', 'speedLabel')}</span>
+              <span>{t('session', 'qualityLabel')}</span>
+              <span>{t('session', 'costLabel')}</span>
             </span>
           </div>
           <div className="model-picker-list">
@@ -164,7 +178,7 @@ export function ModelPicker({
                 })}
               </div>
             ))}
-            {groups.length === 0 && <div className="model-picker-empty">No models available</div>}
+            {groups.length === 0 && <div className="model-picker-empty">{t('session', 'noModels')}</div>}
           </div>
           <div className="model-picker-custom">
             <input
@@ -174,11 +188,11 @@ export function ModelPicker({
               onKeyDown={(event) => {
                 if (event.key === 'Enter') submitCustom()
               }}
-              placeholder="Custom model id…"
-              aria-label="Custom model"
+              placeholder={t('session', 'customModelPlaceholder')}
+              aria-label={t('session', 'customModel')}
             />
             <button type="button" className="model-picker-custom-btn" onClick={submitCustom} disabled={!custom.trim()}>
-              Use
+              {t('session', 'useModel')}
             </button>
           </div>
         </div>

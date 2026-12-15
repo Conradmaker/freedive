@@ -1,5 +1,6 @@
 import { IconClock } from '@tabler/icons-react'
 import type { LatencyClocks } from '@shared/events'
+import { useT } from '../i18n'
 import { formatClock, formatDuration } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import type { LatencyRecord } from '../store/reducer'
@@ -7,13 +8,13 @@ import { Card } from './ui'
 import { ActivityLog } from './session/ActivityLog'
 import { UsageMeter } from './session/UsageMeter'
 
-const CLOCK_ROWS: Array<{ key: keyof LatencyClocks; label: string }> = [
-  { key: 'observeMs', label: 'Observe' },
-  { key: 'transportMs', label: 'Transport' },
-  { key: 'inferenceMs', label: 'Model' },
-  { key: 'dispatchMs', label: 'Dispatch' },
-  { key: 'appResponseMs', label: 'App response' },
-  { key: 'feedbackMs', label: 'Voice' }
+const CLOCK_ROWS: Array<{ key: keyof LatencyClocks; labelKey: string }> = [
+  { key: 'observeMs', labelKey: 'latencyObserve' },
+  { key: 'transportMs', labelKey: 'latencyTransport' },
+  { key: 'inferenceMs', labelKey: 'latencyModel' },
+  { key: 'dispatchMs', labelKey: 'latencyDispatch' },
+  { key: 'appResponseMs', labelKey: 'latencyAppResponse' },
+  { key: 'feedbackMs', labelKey: 'latencyVoice' }
 ]
 
 const LATENCY_BUDGET_MS = 800
@@ -30,6 +31,7 @@ function percentile(values: number[], p: number): number {
 }
 
 export function LatencyPanel(): React.JSX.Element {
+  const t = useT()
   const history = useAppStore((state) => state.latencyHistory)
   const latest: LatencyRecord | undefined = history[history.length - 1]
   const inferenceValues = history
@@ -38,11 +40,11 @@ export function LatencyPanel(): React.JSX.Element {
   const p50Inference = percentile(inferenceValues, 0.5)
 
   return (
-    <Card title="Latency" subtitle="Six clocks per turn · 800 ms budget" actions={latest ? <span className="card-meta">{formatClock(latest.at)}</span> : undefined}>
+    <Card title={t('session', 'latencyTitle')} subtitle={t('session', 'latencySubtitle')} actions={latest ? <span className="card-meta">{formatClock(latest.at)}</span> : undefined}>
       {!latest ? (
         <div className="inspector-empty">
           <IconClock size={16} stroke={1.7} aria-hidden="true" />
-          <span>Latency clocks appear after the first turn.</span>
+          <span>{t('session', 'latencyEmpty')}</span>
         </div>
       ) : (
         <div className="latency">
@@ -52,7 +54,7 @@ export function LatencyPanel(): React.JSX.Element {
             const hot = row.key === 'inferenceMs' && value > 600
             return (
               <div className="latency-row" key={row.key}>
-                <span className="latency-label">{row.label}</span>
+                <span className="latency-label">{t('session', row.labelKey as never)}</span>
                 <span className="latency-track">
                   <span className={`latency-fill${row.key === 'inferenceMs' ? ' is-model' : ''}${hot ? ' is-hot' : ''}`} style={{ width: `${width}%` }} />
                 </span>
@@ -61,8 +63,8 @@ export function LatencyPanel(): React.JSX.Element {
             )
           })}
           <div className="latency-footer">
-            <span>Total <strong>{formatDuration(clocksTotal(latest.clocks))}</strong></span>
-            <span>Model p50 <strong>{formatDuration(p50Inference)}</strong></span>
+            <span>{t('session', 'latencyTotal')} <strong>{formatDuration(clocksTotal(latest.clocks))}</strong></span>
+            <span>{t('session', 'latencyModelP50')} <strong>{formatDuration(p50Inference)}</strong></span>
           </div>
         </div>
       )}
@@ -71,24 +73,27 @@ export function LatencyPanel(): React.JSX.Element {
 }
 
 export function BudgetEgressPanel(): React.JSX.Element {
+  const t = useT()
   return (
-    <Card title="Budget" subtitle="Session time and egress">
+    <Card title={t('session', 'budgetTitle')} subtitle={t('session', 'budgetSubtitle')}>
       <UsageMeter />
     </Card>
   )
 }
 
 export function ActivityFeed(): React.JSX.Element {
+  const t = useT()
   return (
-    <Card title="Activity" subtitle="Engine events across sessions">
+    <Card title={t('session', 'activityTitle')} subtitle={t('session', 'activitySubtitle')}>
       <ActivityLog />
     </Card>
   )
 }
 
 export function Inspector(): React.JSX.Element {
+  const t = useT()
   return (
-    <aside className="inspector" aria-label="Session inspector">
+    <aside className="inspector" aria-label={t('common', 'inspectorLabel')}>
       <BudgetEgressPanel />
       <LatencyPanel />
       <ActivityFeed />

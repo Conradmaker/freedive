@@ -21,7 +21,7 @@ import { Timeline } from '../components/Timeline'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { Badge, cx, InlineNotice, Segmented } from '../components/ui'
 import { useT } from '../i18n'
-import { PHASE_LABEL, formatElapsed } from '../lib/format'
+import { PHASE_LABEL_KEY, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import '../styles/session.css'
@@ -118,11 +118,14 @@ export function SessionScreen(): React.JSX.Element {
 
   const requestMode = (next: 'dry-run' | 'drive'): void => {
     if (next === 'drive' && mode !== 'drive') {
-      const issues = drivePreflightIssues({
-        permissions,
-        providerId: settings?.providerId,
-        providerHealth: settings?.providerId ? statusesV2[settings.providerId]?.health : undefined
-      })
+      const issues = drivePreflightIssues(
+        {
+          permissions,
+          providerId: settings?.providerId,
+          providerHealth: settings?.providerId ? statusesV2[settings.providerId]?.health : undefined
+        },
+        (key, params) => t('common', key as never, params)
+      )
       if (issues.length > 0) {
         setDriveBlockers(issues)
         return
@@ -135,11 +138,14 @@ export function SessionScreen(): React.JSX.Element {
 
   const recheckDrive = (): void => {
     void refreshPermissions().then(() => {
-      const issues = drivePreflightIssues({
-        permissions: useAppStore.getState().permissions,
-        providerId: settings?.providerId,
-        providerHealth: settings?.providerId ? useSetupStore.getState().statusesV2[settings.providerId]?.health : undefined
-      })
+      const issues = drivePreflightIssues(
+        {
+          permissions: useAppStore.getState().permissions,
+          providerId: settings?.providerId,
+          providerHealth: settings?.providerId ? useSetupStore.getState().statusesV2[settings.providerId]?.health : undefined
+        },
+        (key, params) => t('common', key as never, params)
+      )
       if (issues.length === 0) {
         setDriveBlockers(null)
         setDriveConfirm(true)
@@ -169,23 +175,23 @@ export function SessionScreen(): React.JSX.Element {
               }
               dot
             >
-              {phase === 'done' && lastSummary ? lastSummary : PHASE_LABEL[phase]}
+              {phase === 'done' && lastSummary ? lastSummary : t('session', PHASE_LABEL_KEY[phase] as never)}
             </Badge>
             {(active || frames > 0 || requests > 0) && (
               <span className="session-run-meta" aria-label={t('session', 'elapsed')}>
-                {formatElapsed(elapsedMs)} · {frames} frames · {requests} turns
+                {formatElapsed(elapsedMs)} · {frames} {t('common', 'framesSuffix')} · {requests} {t('common', 'turnsSuffix')}
               </span>
             )}
           </div>
           <div className="session-header-actions">
             <Segmented
               size="sm"
-              ariaLabel="Execution mode"
+              ariaLabel={t('session', 'executionMode')}
               value={mode}
               onChange={(value) => requestMode(value)}
               options={[
-                { value: 'dry-run', label: t('session', 'dryRun'), title: 'Preview every action without injecting input' },
-                { value: 'drive', label: t('session', 'drive'), title: 'Inject real mouse and keyboard input' }
+                { value: 'dry-run', label: t('session', 'dryRun'), title: t('session', 'modeDryRunTitle') },
+                { value: 'drive', label: t('session', 'drive'), title: t('session', 'modeDriveTitle') }
               ]}
             />
             {active && (
@@ -212,12 +218,12 @@ export function SessionScreen(): React.JSX.Element {
               title={t('session', 'clearTimeline')}
             >
               <IconPlus size={14} stroke={2} aria-hidden="true" />
-              New
+              {t('common', 'newLabel')}
             </button>
           </div>
         </header>
         <div className="sr-only" role="status" aria-live="polite">
-          {PHASE_LABEL[phase]}
+          {phase === 'done' ? t('session', 'done') : t('session', PHASE_LABEL_KEY[phase] as never)}
         </div>
 
         <div className="session-body" ref={scrollRef}>
@@ -257,7 +263,7 @@ export function SessionScreen(): React.JSX.Element {
                   <strong>{t('session', 'dryRun')}</strong> {t('session', 'heroHintDryRun')}
                 </span>
                 <span>
-                  <strong>Push to talk</strong> {t('session', 'heroHintPushToTalk')}
+                  <strong>{t('session', 'pushToTalk')}</strong> {t('session', 'heroHintPushToTalk')}
                 </span>
               </div>
             </div>

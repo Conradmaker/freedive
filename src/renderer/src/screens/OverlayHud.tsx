@@ -8,7 +8,7 @@ import { ApprovalCard } from '../components/ApprovalCard'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { cx } from '../components/ui'
 import { useT } from '../i18n'
-import { describeAction, PHASE_LABEL } from '../lib/format'
+import { describeAction, PHASE_HUD_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
 
@@ -105,7 +105,7 @@ export function OverlayHud(): React.JSX.Element {
   }
 
   const headline = pendingApproval
-    ? describeAction(pendingApproval.action)
+    ? describeAction(pendingApproval.action, t as never)
     : phase === 'listening'
       ? t('hud', 'listening')
       : phase === 'thinking'
@@ -132,7 +132,7 @@ export function OverlayHud(): React.JSX.Element {
       {pendingApproval && (
         <div className="hud-approval-slot">
           <div className="hud-approval-meta">
-            <span className={cx('hud-risk', `risk-${pendingApproval.risk}`)}>{pendingApproval.risk}</span>
+            <span className={cx('hud-risk', `risk-${pendingApproval.risk}`)}>{t('hud', pendingApproval.risk === 'destructive' ? 'riskDestructive' : pendingApproval.risk === 'risky' ? 'riskRisky' : 'riskSafe')}</span>
             <span>{t('hud', 'autoDeniesIn', { seconds })}</span>
           </div>
           {/* Unified approval card: the only Allow/Deny controls (no duplicates). */}
@@ -145,7 +145,7 @@ export function OverlayHud(): React.JSX.Element {
           <VoiceOrb state={phase} level={phase === 'listening' ? micLevel : 0} size={44} />
         </span>
         <span className="hud-text">
-          <span className="hud-phase">{pendingApproval ? t('hud', 'approvalNeeded') : PHASE_LABEL[phase]}</span>
+          <span className="hud-phase">{pendingApproval ? t('hud', 'approvalNeeded') : t('hud', PHASE_HUD_KEY[phase] as never)}</span>
           <span className="hud-headline">{takeOver ? t('hud', 'takeOver') : headline}</span>
         </span>
         <span className="hud-actions">

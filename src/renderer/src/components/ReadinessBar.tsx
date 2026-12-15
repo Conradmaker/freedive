@@ -8,7 +8,7 @@ import {
 } from '@tabler/icons-react'
 import type { PermissionKind } from '@shared/bridge'
 import { useEffect } from 'react'
-import { useT } from '../i18n'
+import { translate, useT } from '../i18n'
 import { hotkeyParts } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -100,7 +100,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
           <span className="readiness-sep" aria-hidden="true" />
           <span className="readiness-item">
             <IconShieldCheck size={14} stroke={1.8} aria-hidden="true" />
-            <span>{settings?.mode === 'drive' ? 'Drive' : 'Dry run'}</span>
+            <span>{settings?.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
           </span>
           {settings && (
             <span className="readiness-item">
@@ -120,22 +120,26 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
  * fail right now (denied screen/accessibility, no ready provider) so callers
  * can show them in a modal instead of failing silently.
  */
-export function drivePreflightIssues(input: {
-  permissions: Array<{ kind: PermissionKind; status: string }>
-  providerHealth?: string
-  providerId?: string
-}): string[] {
+export function drivePreflightIssues(
+  input: {
+    permissions: Array<{ kind: PermissionKind; status: string }>
+    providerHealth?: string
+    providerId?: string
+  },
+  tr?: (key: string, params?: Record<string, string | number>) => string
+): string[] {
+  const t = tr ?? ((key: string, params?: Record<string, string | number>) => translate('en', 'common', key, params ?? {}))
   const issues: string[] = []
   for (const permission of input.permissions) {
     if (permission.kind === 'screen' && permission.status !== 'granted') {
-      issues.push('Screen Recording is not granted — Drive cannot see your screen.')
+      issues.push(t('drivePreflightScreen'))
     }
     if (permission.kind === 'accessibility' && permission.status !== 'granted') {
-      issues.push('Accessibility is not granted — Drive cannot click or type.')
+      issues.push(t('drivePreflightAccessibility'))
     }
   }
   if (input.providerId && input.providerId !== 'demo' && input.providerHealth && input.providerHealth !== 'ready') {
-    issues.push(`Provider “${input.providerId}” is ${input.providerHealth} — check it in Providers before driving.`)
+    issues.push(t('drivePreflightProvider', { provider: input.providerId, health: input.providerHealth }))
   }
   return issues
 }

@@ -1,17 +1,20 @@
 import { IconShield } from '@tabler/icons-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { formatClock } from '../lib/format'
+import { translate, useI18n } from '../i18n'
 import type { TimelineEntry } from '../store/reducer'
 import { cx } from './ui'
 import { ErrorCard } from './session/ErrorCard'
 import { ToolCallCard } from './session/ToolCallCard'
 
 function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): React.JSX.Element | null {
+  const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
+  const t = (key: string): string => (i18n ? i18n.t('session' as never, key as never) : translate('en', 'session', key))
   switch (entry.kind) {
     case 'user':
       return (
         <div className="tl-user" data-testid="timeline-user">
-          <span className="tl-user-label">You</span>
+          <span className="tl-user-label">{t('you')}</span>
           <p>{entry.text}</p>
         </div>
       )
@@ -62,10 +65,11 @@ function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): Re
 }
 
 export function Timeline({ entries }: { entries: TimelineEntry[] }): React.JSX.Element {
+  const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
   const reduced = useReducedMotion()
   const visible = entries.filter((entry) => entry.kind !== 'annotation')
   return (
-    <div className="timeline" role="log" aria-live="polite" aria-label="Session timeline">
+    <div className="timeline" role="log" aria-live="polite" aria-label={i18n ? i18n.t('common', 'timelineLabel') : translate('en', 'common', 'timelineLabel')}>
       {visible.map((entry, index) => (
         <motion.div
           key={entry.id}
