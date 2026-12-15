@@ -1,0 +1,122 @@
+/*
+ * Base layer: resets, focus ring, scrollbars, reduced motion.
+ * Extracted from app.css in TASK-7 so screens can be rebuilt on tokens
+ * without dragging the old 3,180-line stylesheet along. Import order in
+ * app.css: tokens.css (via @import), then this file, then components.
+ */
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--aui-font);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background: var(--fd-canvas);
+    color: var(--aui-ink);
+    font-feature-settings: 'cv11', 'ss01';
+    overflow: hidden;
+  }
+
+  /* Manual reduced-motion override from settings (data-motion="reduced") */
+  body[data-motion='reduced'],
+  html[data-motion='reduced'] body {
+    scroll-behavior: auto;
+  }
+
+  body[data-motion='reduced'] *,
+  html[data-motion='reduced'] * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  ::selection {
+    background: rgba(1, 144, 254, 0.22);
+  }
+
+  /* Focus ring: 2px solid --aui-focus, 2px outside offset (audit §2.3).
+     Text fields substitute a strengthened border instead of a ring. */
+  :focus-visible {
+    outline: 2px solid var(--aui-focus);
+    outline-offset: 2px;
+  }
+
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  code {
+    font-family: var(--aui-font-mono);
+    font-size: 0.92em;
+    background: var(--fd-code-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--fd-rail);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

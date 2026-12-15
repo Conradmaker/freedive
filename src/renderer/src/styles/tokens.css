@@ -1,16 +1,28 @@
 /*
- * Freedive design tokens.
- * Derived from affectUI's public theming tokens (--aui-*), with Freedive's
- * radii and azure accent. Keep this file as the single source of truth.
+ * Freedive design tokens — measured affectUI Clean values (TASK-7).
+ *
+ * Source: affectUI public design-system pages + computed styles recorded in
+ * docs/research/affectui-full-audit.md §2. Radius values below are the
+ * *rendered* values (the audit notes Clean renders 6px where the token says
+ * 7px via calc(); we absorb that derivation as requested in audit §3).
+ * Vendored components under ../affectui read these --aui-* tokens directly.
  */
 
 :root {
-  --aui-font: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  --aui-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --aui-radius-sm: 6px;
-  --aui-radius: 9px;
-  --aui-radius-lg: 14px;
+  /* Typography: Inter + platform CJK / Devanagari system fallbacks (ux-gap §5.5-6) */
+  --aui-font:
+    Inter, InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif,
+    'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans CJK SC',
+    'Noto Sans CJK JP', 'Noto Sans Devanagari', 'Nirmala UI';
+  --aui-font-mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
+  /* Radius (Clean rendered values) */
+  --aui-radius-sm: 5px;
+  --aui-radius: 7px;
+  --aui-radius-lg: 10px;
+
+  /* Ink / surface */
   --aui-ink: rgba(0, 0, 0, 0.88);
   --aui-muted: rgba(0, 0, 0, 0.45);
   --aui-placeholder: rgba(0, 0, 0, 0.3);
@@ -20,10 +32,12 @@
   --aui-border: rgba(0, 0, 0, 0.08);
   --aui-border-strong: rgba(0, 0, 0, 0.13);
 
+  /* Primary + focus */
   --aui-primary: rgba(0, 0, 0, 0.88);
   --aui-on-primary: #ffffff;
   --aui-focus: rgba(0, 96, 226, 0.7);
 
+  /* Status */
   --aui-danger: #c4320a;
   --aui-danger-soft: rgba(240, 68, 56, 0.1);
   --aui-warning: #b25e00;
@@ -33,6 +47,7 @@
   --aui-info: #0070d6;
   --aui-info-soft: rgba(1, 144, 254, 0.1);
 
+  /* Chart / category */
   --aui-blue: #0190fe;
   --aui-green: #5fc88a;
   --aui-amber: #e8b000;
@@ -43,14 +58,51 @@
   --aui-teal: #13b3a0;
   --aui-cyan: #14b3f0;
 
+  /* Shadows (audit §2.2 exact values) */
   --aui-shadow-card:
-    0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+    0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1),
+    0 1px 2px rgba(0, 0, 0, 0.05);
   --aui-shadow-popover:
-    0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.08),
-    0 12px 32px rgba(0, 0, 0, 0.06);
-  --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 24px -6px rgba(0, 0, 0, 0.14),
+    0 2px 6px -2px rgba(0, 0, 0, 0.06);
 
-  /* Freedive aliases */
+  /* Motion (audit §2.4) */
+  --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --aui-ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --fd-ease: var(--aui-ease);
+  --fd-ease-pop: var(--aui-ease-pop);
+  --fd-dur-instant: 120ms;
+  --fd-dur-quick: 160ms;
+  --fd-dur-standard: 220ms;
+  --fd-dur-calm: 320ms;
+  --fd-dur-slow: 420ms;
+
+  /* Spacing (2px grid) + control heights */
+  --fd-space-1: 2px;
+  --fd-space-2: 4px;
+  --fd-space-3: 6px;
+  --fd-space-4: 8px;
+  --fd-space-6: 12px;
+  --fd-space-8: 16px;
+  --fd-space-12: 24px;
+  --fd-chip-h: 18px;
+  --fd-control-sm: 24px;
+  --fd-control-md: 28px;
+  --fd-control-lg: 32px;
+
+  /* Freedive surface aliases (moved from app.css so tokens stay single-source) */
+  --fd-bg: #ffffff;
+  --fd-canvas: #f6f7f9;
+  --fd-inspector: #fbfcfd;
+  --fd-sidebar-border: var(--aui-border);
+  --fd-hairline: rgba(15, 23, 42, 0.07);
+  --fd-rail: rgba(15, 23, 42, 0.09);
+  --fd-glass: rgba(255, 255, 255, 0.78);
+  --fd-glass-strong: rgba(255, 255, 255, 0.92);
+  --fd-code-bg: rgba(15, 23, 42, 0.055);
+  --fd-hover: rgba(15, 23, 42, 0.045);
+  --fd-selected: rgba(1, 144, 254, 0.07);
+  --fd-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
   --fd-accent: #0190fe;
   --fd-accent-soft: rgba(1, 144, 254, 0.1);
   --fd-sidebar: #fafbfc;
@@ -59,6 +111,7 @@
   --fd-radius-card: var(--aui-radius-lg);
   --fd-font: var(--aui-font);
   --fd-font-mono: var(--aui-font-mono);
+  color-scheme: light;
 }
 
 .dark,
@@ -66,30 +119,47 @@
   --aui-ink: rgba(255, 255, 255, 0.9);
   --aui-muted: rgba(255, 255, 255, 0.48);
   --aui-placeholder: rgba(255, 255, 255, 0.3);
-  --aui-surface: #111112;
+  --aui-surface: #1c1c1e;
   --aui-subtle: rgba(255, 255, 255, 0.05);
   --aui-overlay: #171719;
-  --aui-border: rgba(255, 255, 255, 0.09);
+  --aui-border: rgba(255, 255, 255, 0.08);
   --aui-border-strong: rgba(255, 255, 255, 0.16);
 
   --aui-primary: rgba(255, 255, 255, 0.92);
   --aui-on-primary: #111112;
+  --aui-focus: rgba(77, 141, 255, 0.8);
 
-  --aui-danger: #ff7a5c;
+  --aui-danger: #ff8a7a;
   --aui-danger-soft: rgba(240, 68, 56, 0.16);
-  --aui-warning: #f0a34a;
+  --aui-warning: #ffb35c;
   --aui-warning-soft: rgba(242, 138, 46, 0.16);
   --aui-success: #63c98d;
   --aui-success-soft: rgba(95, 200, 138, 0.16);
-  --aui-info: #4cabff;
+  --aui-info: #4fb0fe;
   --aui-info-soft: rgba(1, 144, 254, 0.16);
+  --aui-blue: #4fb0fe;
 
   --aui-shadow-card:
-    0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 1px 1px -1px rgba(0, 0, 0, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.3);
   --aui-shadow-popover:
-    0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.45);
+    0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 24px -6px rgba(0, 0, 0, 0.5),
+    0 2px 6px -2px rgba(0, 0, 0, 0.35);
 
-  --fd-accent: #4cabff;
+  --fd-bg: #111112;
+  --fd-canvas: #0c0c0d;
+  --fd-inspector: #0e0e10;
+  --fd-sidebar-border: var(--aui-border);
+  --fd-hairline: rgba(255, 255, 255, 0.075);
+  --fd-rail: rgba(255, 255, 255, 0.11);
+  --fd-glass: rgba(17, 17, 18, 0.78);
+  --fd-glass-strong: rgba(23, 23, 25, 0.94);
+  --fd-code-bg: rgba(255, 255, 255, 0.07);
+  --fd-hover: rgba(255, 255, 255, 0.055);
+  --fd-selected: rgba(1, 144, 254, 0.14);
+  --fd-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.35);
+  --fd-accent: #4fb0fe;
   --fd-accent-soft: rgba(1, 144, 254, 0.16);
   --fd-sidebar: #0d0d0e;
+  color-scheme: dark;
 }

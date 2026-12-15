@@ -190,11 +190,71 @@ export interface BridgeCommands {
 
 export type BridgeCommandName = keyof BridgeCommands
 
+import type { ProviderStatusV2 } from './provider-status'
+import type { SettingsUpdateInputV2, SettingsViewV2 } from './settings-v2'
+
+// Re-exported so renderer code can import everything bridge-shaped from one module.
+export type { ProviderStatusV2, SettingsUpdateInputV2, SettingsViewV2 }
+
+/**
+ * v0.2 bridge surface (TASK-7 draft). The v0.1 `BridgeCommands` above stays
+ * live until TASK-12/13 swap the implementations; new code should target
+ * these commands. `settings.get` will return `SettingsViewV2` once the
+ * main-process mapping lands — the fields already exist on the v1 view
+ * through the union below, and the studio bridge serves v2 today.
+ */
+export interface BridgeCommandsV2 {
+  'app.getState': { args: []; result: AppState }
+  'settings.getV2': { args: []; result: SettingsViewV2 }
+  'settings.updateV2': { args: [input: SettingsUpdateInputV2]; result: SettingsViewV2 }
+  'providers.list': { args: []; result: ProviderDescriptor[] }
+  'providers.statusV2': { args: []; result: ProviderStatusV2[] }
+  'providers.checkV2': { args: [providerId: string]; result: ProviderStatusV2 }
+  'providers.checkAllV2': { args: []; result: ProviderStatusV2[] }
+  'session.steer': {
+    args: [input: { sessionId?: string; text: string }]
+    result: void
+  }
+  'session.skipStep': { args: [input?: { sessionId?: string }]; result: void }
+  'panel.show': { args: []; result: void }
+  'panel.hide': { args: []; result: void }
+  'window.setTheme': { args: [theme: ThemeMode]; result: void }
+  'doctor.runV2': { args: []; result: DoctorReportV2 }
+}
+
+export type BridgeCommandNameV2 = keyof BridgeCommandsV2
+
+export interface DoctorCheckV2 {
+  id: string
+  /** Structured group key — replaces v0.1 `label.startsWith('Provider:')` matching. */
+  group: 'provider' | 'permission' | 'audio' | 'storage' | 'capture' | 'input' | 'platform'
+  /** i18n key for the label (resolved in the renderer). */
+  labelKey: string
+  status: 'ok' | 'warn' | 'error'
+  /** i18n key (+params) or a plain technical detail for logs. */
+  detailKey?: string
+  detailParams?: Record<string, string | number>
+  detail?: string
+  /** True when this check blocks core functionality (denied permission, missing provider). */
+  blocking?: boolean
+}
+
+export interface DoctorReportV2 {
+  /** Counts are surfaced separately so "0 errors, N warnings" reads honestly (ux-gap §5.4). */
+  summary: { ok: number; warn: number; error: number; blocking: number }
+  checks: DoctorCheckV2[]
+  platform: PlatformInfo
+}
+
 export interface FreediveBridge {
   readonly kind: 'electron' | 'studio'
   invoke<K extends BridgeCommandName>(
     channel: K,
     ...args: BridgeCommands[K]['args']
   ): Promise<BridgeCommands[K]['result']>
+  invoke<K extends BridgeCommandNameV2>(
+    channel: K,
+    ...args: BridgeCommandsV2[K]['args']
+  ): Promise<BridgeCommandsV2[K]['result']>
   onEvent(listener: (event: BridgeEvent) => void): () => void
 }

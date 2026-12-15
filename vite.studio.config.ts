@@ -27,7 +27,10 @@ export default defineConfig({
     outDir: resolve(__dirname, 'dist-studio'),
     emptyOutDir: true,
     rollupOptions: {
-      input: resolve(__dirname, 'src/renderer/studio.html')
+      input: {
+        studio: resolve(__dirname, 'src/renderer/studio.html'),
+        panel: resolve(__dirname, 'src/renderer/panel.html')
+      }
     }
   }
 })

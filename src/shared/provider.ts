@@ -118,6 +118,11 @@ export interface RealtimeProvider {
   connect(options: RealtimeConnectOptions): Promise<RealtimeSession>
 }
 
+/**
+ * @deprecated v0.1 single-flag status. v0.2 uses `ProviderStatusV2`
+ * (provider-status.ts) with the three evidence layers. Kept so the v0.1
+ * main process keeps compiling until the providers rewrite (TASK-12).
+ */
 export interface ProviderStatusInfo {
   providerId: string
   status:

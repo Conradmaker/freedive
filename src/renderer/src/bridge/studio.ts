@@ -3,14 +3,21 @@ import type {
   ActivityEntry,
   AppState,
   BridgeCommands,
+  BridgeCommandsV2,
   BridgeEvent,
   BridgeCommandName,
+  BridgeCommandNameV2,
   DoctorReport,
+  DoctorReportV2,
   PermissionStatus,
   PlatformInfo,
+  SettingsUpdateInputV2,
   SettingsView,
+  SettingsViewV2,
   SettingsUpdateInput
 } from '@shared/bridge'
+import { DEFAULT_SETTINGS_V2 } from '@shared/settings-v2'
+import { deriveProviderHealth, type ProviderLayers, type ProviderStatusV2 } from '@shared/provider-status'
 import type {
   ActionStatus,
   ApprovalDecision,
@@ -812,19 +819,195 @@ export class StudioBridge {
     this.sessionId = undefined
   }
 
+  // ---- v0.2 studio surface (TASK-7) ----
+  private settingsV2: SettingsViewV2 = structuredClone(DEFAULT_SETTINGS_V2)
+
+  private viewV2(): SettingsViewV2 {
+    const active = this.settingsV2.providers[this.settingsV2.providerId]
+    return {
+      ...this.settingsV2,
+      providers: structuredClone(this.settingsV2.providers),
+      apiKeyStored: { ...this.settingsV2.apiKeyStored },
+      streamingIntent: { ...this.settingsV2.streamingIntent },
+      stt: { ...this.settingsV2.stt },
+      tts: { ...this.settingsV2.tts },
+      model: active?.model ?? this.settingsV2.model,
+      baseUrl: active?.baseUrl ?? this.settingsV2.baseUrl,
+      cliPath: active?.cliPath ?? this.settingsV2.cliPath,
+      hasApiKey: this.settingsV2.apiKeyStored[this.settingsV2.providerId] ?? false
+    }
+  }
+
+  private applySettingsV2(input: SettingsUpdateInputV2): SettingsViewV2 {
+    const next: SettingsViewV2 = this.viewV2()
+    const {
+      theme,
+      locale,
+      providerId,
+      provider,
+      apiKey,
+      mode,
+      approvalMode,
+      actionSpeed,
+      hotkey,
+      pushToTalk,
+      autoListen,
+      streamingIntent,
+      stt,
+      tts,
+      reducedMotion,
+      approvalCountdownSec,
+      onboardingComplete,
+      localCommands,
+      promptInjectionGuard,
+      excludedApps,
+      sessionBudgetMinutes,
+      warnAtPercent
+    } = input
+    if (theme !== undefined) next.theme = theme
+    if (locale !== undefined) next.locale = locale
+    if (providerId !== undefined) next.providerId = providerId
+    if (mode !== undefined) next.mode = mode
+    if (approvalMode !== undefined) next.approvalMode = approvalMode
+    if (actionSpeed !== undefined) next.actionSpeed = actionSpeed
+    if (hotkey !== undefined) next.hotkey = hotkey
+    if (pushToTalk !== undefined) next.pushToTalk = pushToTalk
+    if (autoListen !== undefined) next.autoListen = autoListen
+    if (streamingIntent !== undefined) next.streamingIntent = { ...next.streamingIntent, ...streamingIntent }
+    if (stt !== undefined) next.stt = { ...next.stt, ...stt }
+    if (tts !== undefined) next.tts = { ...next.tts, ...tts }
+    if (reducedMotion !== undefined) next.reducedMotion = reducedMotion
+    if (approvalCountdownSec !== undefined) next.approvalCountdownSec = approvalCountdownSec
+    if (onboardingComplete !== undefined) next.onboardingComplete = onboardingComplete
+    if (localCommands !== undefined) next.localCommands = localCommands
+    if (promptInjectionGuard !== undefined) next.promptInjectionGuard = promptInjectionGuard
+    if (excludedApps !== undefined) next.excludedApps = [...excludedApps]
+    if (sessionBudgetMinutes !== undefined) next.sessionBudgetMinutes = sessionBudgetMinutes
+    if (warnAtPercent !== undefined) next.warnAtPercent = warnAtPercent
+    if (provider !== undefined) {
+      const { providerId: pid, ...entry } = provider
+      const current = next.providers[pid] ?? {}
+      next.providers[pid] = {
+        ...current,
+        ...(entry.model !== undefined ? { model: entry.model ?? undefined } : {}),
+        ...(entry.baseUrl !== undefined ? { baseUrl: entry.baseUrl ?? undefined } : {}),
+        ...(entry.cliPath !== undefined ? { cliPath: entry.cliPath ?? undefined } : {})
+      }
+    }
+    if (apiKey !== undefined) {
+      const pid = provider?.providerId ?? next.providerId
+      next.apiKeyStored[pid] = typeof apiKey === 'string' && apiKey.trim().length > 0
+    }
+    this.settingsV2 = next
+    // Keep the v1 mirror in sync so existing screens keep working during the transition.
+    this.settings = {
+      ...this.settings,
+      theme: next.theme,
+      providerId: next.providerId,
+      model: next.model,
+      baseUrl: next.baseUrl,
+      mode: next.mode,
+      approvalMode: next.approvalMode,
+      actionSpeed: next.actionSpeed,
+      hotkey: next.hotkey,
+      pushToTalk: next.pushToTalk,
+      autoListen: next.autoListen,
+      approvalCountdownSec: next.approvalCountdownSec,
+      ttsEnabled: next.tts.enabled,
+      onboardingComplete: next.onboardingComplete,
+      localCommands: next.localCommands,
+      promptInjectionGuard: next.promptInjectionGuard,
+      excludedApps: [...next.excludedApps],
+      sessionBudgetMinutes: next.sessionBudgetMinutes,
+      warnAtPercent: next.warnAtPercent,
+      hasApiKey: next.apiKeyStored[next.providerId] ?? false
+    }
+    return this.viewV2()
+  }
+
+  private statusV2For(descriptor: ProviderDescriptor): ProviderStatusV2 {
+    const v1 = this.defaultStatus(descriptor)
+    const stored = this.settingsV2.apiKeyStored[descriptor.id] ?? false
+    const entry = this.settingsV2.providers[descriptor.id]
+    let layers: ProviderLayers
+    if (descriptor.id === 'demo') {
+      layers = { configured: true, connected: true, authenticated: true }
+    } else if (descriptor.kind === 'cli') {
+      layers = { configured: true, connected: v1.status === 'ready', authenticated: v1.status === 'ready' }
+    } else if (descriptor.id === 'openai-compatible') {
+      const hasBase = Boolean(entry?.baseUrl)
+      layers = { configured: hasBase, connected: hasBase ? false : null, authenticated: null }
+    } else {
+      layers = { configured: stored, connected: stored ? null : null, authenticated: null }
+    }
+    return {
+      providerId: descriptor.id,
+      health: deriveProviderHealth(layers),
+      layers,
+      detail: v1.detail,
+      checkedAt: now(),
+      version: v1.version,
+      authSource: stored ? 'stored' : descriptor.kind === 'cli' ? 'cli-login' : 'none'
+    }
+  }
+
+  private doctorV2(): DoctorReportV2 {
+    const checks = this.doctor().checks.map((check) => {
+      const group: DoctorReportV2['checks'][number]['group'] = check.id.startsWith('provider-')
+        ? 'provider'
+        : check.id.startsWith('permission-')
+          ? 'permission'
+          : check.id.startsWith('stt') || check.id.startsWith('tts')
+            ? 'audio'
+            : check.id.includes('settings') || check.id.includes('secure')
+              ? 'storage'
+              : check.id.includes('capture')
+                ? 'capture'
+                : check.id.includes('input')
+                  ? 'input'
+                  : 'platform'
+      return {
+        id: check.id,
+        group,
+        labelKey: `doctor.${check.id}`,
+        status: check.status,
+        detail: check.detail,
+        blocking: check.status === 'error'
+      }
+    })
+    return {
+      summary: {
+        ok: checks.filter((c) => c.status === 'ok').length,
+        warn: checks.filter((c) => c.status === 'warn').length,
+        error: checks.filter((c) => c.status === 'error').length,
+        blocking: checks.filter((c) => c.blocking).length
+      },
+      checks,
+      platform: STUDIO_PLATFORM_INFO
+    }
+  }
+
   async invoke<K extends BridgeCommandName>(
     channel: K,
     ...args: BridgeCommands[K]['args']
-  ): Promise<BridgeCommands[K]['result']> {
+  ): Promise<BridgeCommands[K]['result']>
+  async invoke<K extends BridgeCommandNameV2>(
+    channel: K,
+    ...args: BridgeCommandsV2[K]['args']
+  ): Promise<BridgeCommandsV2[K]['result']>
+  async invoke(
+    channel: BridgeCommandName | BridgeCommandNameV2,
+    ...args: unknown[]
+  ): Promise<unknown> {
     switch (channel) {
       case 'app.getState':
-        return this.state() as BridgeCommands[K]['result']
+        return this.state()
       case 'settings.get':
-        return this.view() as BridgeCommands[K]['result']
+        return this.view()
       case 'settings.update':
         return this.applySettings(
           (args[0] ?? {}) as SettingsUpdateInput
-        ) as BridgeCommands[K]['result']
+        )
       case 'session.start': {
         const input = (args[0] ?? {}) as {
           text?: string
@@ -848,16 +1031,16 @@ export class StudioBridge {
         if (input.text && input.text.trim()) {
           void this.scriptTurn(sessionId, input.text.trim(), gen)
         }
-        return { sessionId } as BridgeCommands[K]['result']
+        return { sessionId }
       }
       case 'session.stop': {
         const input = (args[0] ?? {}) as { reason?: string }
         await this.stopSession(input.reason ?? 'user')
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       }
       case 'session.sendText': {
         const input = (args[0] ?? {}) as { text: string }
-        if (!input.text || !input.text.trim()) return undefined as BridgeCommands[K]['result']
+        if (!input.text || !input.text.trim()) return undefined
         if (!this.sessionId) {
           this.ensureSession()
           this.generation += 1
@@ -866,42 +1049,42 @@ export class StudioBridge {
           this.generation += 1
           void this.scriptTurn(this.sessionId, input.text.trim(), this.generation)
         }
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       }
       case 'session.setMode': {
         const input = (args[0] ?? {}) as { mode: 'dry-run' | 'drive' }
         this.applySettings({ mode: input.mode })
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       }
       case 'session.setApprovalMode': {
         const input = (args[0] ?? {}) as { mode: 'ask' | 'risky-only' | 'full-access' }
         this.applySettings({ approvalMode: input.mode })
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       }
       case 'approval.respond':
         this.respondToApproval((args[0] ?? {}) as ApprovalDecision)
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       case 'audio.startListening': {
         const sessionId = this.ensureSession()
         this.setPhase(sessionId, 'listening')
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       }
       case 'audio.stopListening': {
         if (this.phase === 'listening' && this.sessionId) {
           this.setPhase(this.sessionId, 'idle')
         }
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       }
       case 'audio.chunk':
       case 'audio.level':
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       case 'audio.interrupt':
         await this.stopSession('interrupted')
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       case 'providers.list':
-        return STUDIO_PROVIDERS as BridgeCommands[K]['result']
+        return STUDIO_PROVIDERS
       case 'providers.status':
-        return [...this.statuses.values()] as BridgeCommands[K]['result']
+        return [...this.statuses.values()]
       case 'providers.check': {
         const providerId = String(args[0] ?? '')
         const descriptor = STUDIO_PROVIDERS.find((candidate) => candidate.id === providerId)
@@ -916,26 +1099,78 @@ export class StudioBridge {
           detail: status.detail,
           at: now()
         })
-        return status as BridgeCommands[K]['result']
+        return status
       }
       case 'permissions.get':
-        return this.permissions() as BridgeCommands[K]['result']
+        return this.permissions()
       case 'permissions.request': {
         const kind = String(args[0] ?? 'screen')
         const status = this.permissions().find((permission) => permission.kind === kind)
-        return (status ?? { kind, status: 'granted', canRequest: false }) as BridgeCommands[K]['result']
+        return (status ?? { kind, status: 'granted', canRequest: false })
       }
       case 'activity.list':
         return [...this.activity].reverse().map((entry, index) => ({
           ...entry,
           id: `entry-${this.activity.length - index}`,
           at: entry.at ?? now()
-        })) as BridgeCommands[K]['result']
+        }))
       case 'overlay.setInteractive':
       case 'window.showMain':
-        return undefined as BridgeCommands[K]['result']
+        return undefined
       case 'doctor.run':
-        return this.doctor() as BridgeCommands[K]['result']
+        return this.doctor()
+      case 'settings.getV2':
+        return this.viewV2()
+      case 'settings.updateV2':
+        return this.applySettingsV2((args[0] ?? {}) as SettingsUpdateInputV2)
+      case 'providers.statusV2':
+        return STUDIO_PROVIDERS.map((descriptor) => this.statusV2For(descriptor))
+      case 'providers.checkV2': {
+        const providerId = String(args[0] ?? '')
+        const descriptor = STUDIO_PROVIDERS.find((candidate) => candidate.id === providerId)
+        const status: ProviderStatusV2 = descriptor
+          ? this.statusV2For(descriptor)
+          : { providerId, health: 'error', layers: { configured: null, connected: null, authenticated: null }, detail: 'Unknown provider', checkedAt: now() }
+        this.emitEngine({
+          type: 'provider.status',
+          providerId,
+          status: status.health === 'ready' ? 'ready' : status.health === 'error' ? 'error' : status.health === 'unauthenticated' ? 'unauthenticated' : status.health === 'unreachable' ? 'error' : 'not-configured',
+          detail: status.detail,
+          at: now()
+        })
+        return status
+      }
+      case 'providers.checkAllV2':
+        return STUDIO_PROVIDERS.map((descriptor) => this.statusV2For(descriptor))
+      case 'session.steer': {
+        const input = (args[0] ?? {}) as { sessionId?: string; text: string }
+        const text = input.text?.trim()
+        if (text && this.sessionId) {
+          this.emitEngine({ type: 'session.steer', sessionId: input.sessionId ?? this.sessionId, text, at: now() })
+          this.emitEngine({
+            type: 'transcript',
+            sessionId: input.sessionId ?? this.sessionId,
+            role: 'user',
+            text,
+            final: true,
+            at: now()
+          })
+        }
+        return undefined
+      }
+      case 'session.skipStep': {
+        const input = (args[0] ?? {}) as { sessionId?: string }
+        if (this.sessionId) {
+          this.emitEngine({ type: 'session.skipStep', sessionId: input.sessionId ?? this.sessionId, at: now() })
+        }
+        return undefined
+      }
+      case 'panel.show':
+      case 'panel.hide':
+      case 'window.setTheme':
+        return undefined
+      case 'doctor.runV2':
+        return this.doctorV2()
       default:
         throw new Error(`Unknown bridge command: ${String(channel)}`)
     }

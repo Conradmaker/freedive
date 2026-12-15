@@ -69,6 +69,10 @@ export interface AppStore extends SessionViewState {
   dismissToast(id: string): void
   pushToast(message: string, tone?: Toast['tone']): void
   dismissOnboarding(): Promise<void>
+  /** v0.2: steer the running session with a mid-flight instruction (barge-in). */
+  steer(text: string): Promise<void>
+  /** v0.2: clear the current step (quick-panel skip). */
+  skipStep(): Promise<void>
 }
 
 let mic: MicCapture | undefined
@@ -153,6 +157,21 @@ export const useAppStore = create<AppStore>()((set, get) => {
   const handleEvent = (event: BridgeEvent): void => {
     if (event.type === 'realtime.audio') {
       playPcm16Base64(event.pcm16Base64, event.sampleRate)
+      return
+    }
+    // v0.2: engine-pushed mic level (preferred over local polling)
+    if (event.type === 'audio.level') {
+      set({ micLevel: event.level })
+      return
+    }
+    // v0.2: permission readiness changed — re-read for the status banner
+    if (event.type === 'permissions.changed') {
+      void get().refreshPermissions()
+      return
+    }
+    // v0.2: barge-in steer — surface as a toast; the timeline entry arrives via transcript
+    if (event.type === 'session.steer') {
+      get().pushToast('Freedive is steering to your new instruction', 'info')
       return
     }
     if (event.type === 'tts') {
@@ -439,6 +458,18 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
     async dismissOnboarding() {
       await get().updateSettings({ onboardingComplete: true })
+    },
+
+    async steer(text) {
+      await getBridge()
+        .invoke('session.steer', { text })
+        .catch(() => undefined)
+    },
+
+    async skipStep() {
+      await getBridge()
+        .invoke('session.skipStep')
+        .catch(() => undefined)
     }
   }
 })

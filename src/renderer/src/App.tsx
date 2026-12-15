@@ -11,6 +11,7 @@ import type { ThemeMode } from '@shared/bridge'
 import { useEffect, useRef } from 'react'
 import { CloseButton, cx, Kbd, StatusDot, VoiceOrbLoader } from './components/shell'
 import { PHASE_LABEL, hotkeyParts } from './lib/format'
+import { currentRoute } from './router'
 import { DoctorScreen } from './screens/DoctorScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
 import { ProvidersScreen } from './screens/ProvidersScreen'
@@ -158,6 +159,14 @@ export function App(): React.JSX.Element {
     if (!initialized) void init()
   }, [initialized, init])
 
+  // Initial screen from the URL (?screen=doctor / #providers) — studio/e2e entry points.
+  useEffect(() => {
+    const route = currentRoute().route
+    if (route !== 'session' && route !== 'panel' && route !== 'overlay') {
+      useAppStore.getState().setScreen(route)
+    }
+  }, [])
+
   useEffect(() => {
     if (typeof document !== 'undefined') document.body.classList.add('is-electron-shell')
     return () => {
@@ -174,6 +183,32 @@ export function App(): React.JSX.Element {
     media.addEventListener('change', listener)
     return () => media.removeEventListener('change', listener)
   }, [settings?.theme])
+
+  // Reduced motion: settings override ('full') wins over the OS media query.
+  useEffect(() => {
+    const mode = (settings as unknown as { reducedMotion?: string } | undefined)?.reducedMotion
+    if (typeof document === 'undefined') return
+    const html = document.documentElement
+    const body = document.body
+    const apply = (reduced: boolean): void => {
+      html.dataset['motion'] = reduced ? 'reduced' : 'full'
+      if (body) body.dataset['motion'] = reduced ? 'reduced' : 'full'
+    }
+    if (mode === 'full') {
+      apply(true)
+      return
+    }
+    if (mode === 'on') {
+      apply(false)
+      return
+    }
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    apply(media.matches)
+    const listener = (event: MediaQueryListEvent): void => apply(event.matches)
+    media.addEventListener('change', listener)
+    return () => media.removeEventListener('change', listener)
+  }, [settings])
 
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {

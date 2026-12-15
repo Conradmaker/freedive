@@ -196,3 +196,41 @@ export type EngineEvent =
       decision: 'requires-approval' | 'blocked'
       at: number
     }
+  // ---- v0.2 additions (TASK-7 draft; implemented by TASK-8/12/13) ----
+  /** Screen frame captured early while the user is speaking (streaming intent). */
+  | {
+      type: 'streaming.frame'
+      sessionId: string
+      frameId: string
+      at: number
+      width: number
+      height: number
+      /** Downscaled preview for the HUD/minimap; the full frame stays in the engine. */
+      previewBase64?: string
+    }
+  /** Live mic level stream (replaces 110ms polling of the full audio state). */
+  | { type: 'audio.level'; sessionId: string; level: number; at: number }
+  /** Incremental transcript tokens (partial ASR / realtime deltas). */
+  | {
+      type: 'transcript.delta'
+      sessionId: string
+      role: 'user' | 'assistant'
+      text: string
+      at: number
+    }
+  /** Decision-model verdict for an input (ux-gap §5.6): addressed-to-agent? risky? */
+  | {
+      type: 'decision'
+      sessionId: string
+      turnId?: string
+      verdict: 'act' | 'ask' | 'ignore'
+      reason: string
+      score: number
+      at: number
+    }
+  /** User spoke over the agent mid-speech/action (barge-in, ux-gap §5.3). */
+  | { type: 'session.steer'; sessionId: string; text: string; at: number }
+  /** Barge-in from the HUD quick panel: skip the current step. */
+  | { type: 'session.skipStep'; sessionId: string; at: number }
+  /** Permission readiness changed (main window banner re-reads permissions). */
+  | { type: 'permissions.changed'; permissions: unknown[]; at: number }

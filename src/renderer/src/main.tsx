@@ -1,28 +1,34 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { I18nProvider } from './i18n'
+import { currentRoute } from './router'
 import { OverlayHud } from './screens/OverlayHud'
+import { QuickPanel } from './screens/QuickPanel'
 import './styles/app.css'
 
 function Root(): React.JSX.Element {
-  const [hash, setHash] = useState(() => (typeof location !== 'undefined' ? location.hash : ''))
+  const { route } = currentRoute()
 
   useEffect(() => {
-    const onChange = (): void => setHash(location.hash)
-    window.addEventListener('hashchange', onChange)
-    return () => window.removeEventListener('hashchange', onChange)
-  }, [])
-
-  const overlay = hash === '#overlay'
-
-  useEffect(() => {
-    document.body.classList.toggle('is-overlay', overlay)
+    document.body.classList.toggle('is-overlay', route === 'overlay')
+    document.body.classList.toggle('is-panel', route === 'panel')
     return () => {
       document.body.classList.remove('is-overlay')
+      document.body.classList.remove('is-panel')
     }
-  }, [overlay])
+  }, [route])
 
-  return overlay ? <OverlayHud /> : <App />
+  const content =
+    route === 'overlay' ? (
+      <OverlayHud />
+    ) : route === 'panel' ? (
+      <QuickPanel />
+    ) : (
+      <App />
+    )
+
+  return <I18nProvider>{content}</I18nProvider>
 }
 
 const container = document.getElementById('root')

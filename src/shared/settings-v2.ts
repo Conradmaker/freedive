@@ -1,0 +1,155 @@
+import type { ActionSpeed, ApprovalMode, ExecutionMode } from './events'
+import type { LocalePreference } from './locale'
+
+/**
+ * v0.2 settings contract (TASK-7 draft; ux-gap §5.2-1, §5.5-3/4, §5.6).
+ *
+ * This is the renderer-facing *view* shape. The main process keeps its own
+ * persisted schema (src/main/core/settings.ts, still v1) and maps it to this
+ * view until the settings rewrite lands (checkpoint 2 in ux-gap §6.4).
+ * Follow-up agents implementing providers/settings must build on this file
+ * rather than inventing parallel shapes.
+ */
+
+/** Per-provider configuration. A provider's fields never overwrite another's. */
+export interface ProviderSettingsEntry {
+  /** Free-form model name/id. CLI providers leave this undefined ("CLI default model"). */
+  model?: string
+  /** Only meaningful for HTTP transports; UI hides it behind "Advanced". */
+  baseUrl?: string
+  /** CLI providers only. Resolved executable path; empty = PATH lookup. */
+  cliPath?: string
+}
+
+export type ProviderSettingsMap = Record<string, ProviderSettingsEntry>
+
+/** STT (local Whisper) preferences. `language: 'auto'` defers to the UI locale. */
+export interface SttSettings {
+  enabled: boolean
+  /** Local Whisper model id, e.g. 'Xenova/whisper-tiny'. */
+  model: string
+  /** BCP-47 language tag, supported locale, or 'auto'. Replaces the v0.1 hard-coded 'en'. */
+  language: string
+}
+
+export interface TtsSettings {
+  enabled: boolean
+  /** BCP-47 language tag or 'auto' (UI locale). */
+  language: string
+  /** Platform voice identifier; undefined = platform default. */
+  voiceId?: string
+  /** 0.5–2.0 multiplier. */
+  rate?: number
+}
+
+/** Streaming-intent capture cadence (Skydive-style early observation, ux-gap §5.6). */
+export interface StreamingIntentSettings {
+  /** Intentionally streaming frames while the user is speaking/thinking. */
+  enabled: boolean
+  /** Frames per second of early observation (0.5–5). */
+  fps: number
+  /** Maximum frame edge in px (320–2560). */
+  maxEdge: number
+}
+
+export interface SettingsViewV2 {
+  /** Contract version of this view shape. */
+  version: 2
+  theme: 'light' | 'dark' | 'system'
+  /** UI language preference; 'auto' resolves saved > OS > browser > en. */
+  locale: LocalePreference
+  providerId: string
+  /** Per-provider config map keyed by provider id. */
+  providers: ProviderSettingsMap
+  /** Active provider's model (mirror of providers[providerId].model; convenience for the shell). */
+  model?: string
+  /** Active provider's base URL (mirror; HTTP transports only). */
+  baseUrl?: string
+  /** Active provider's CLI path (mirror; CLI providers only). Exists since v0.2 — fixes the v0.1 invisible-path bug. */
+  cliPath?: string
+  /** Whether an API key is stored for the *active* provider (write-only; never the key itself). */
+  hasApiKey: boolean
+  /** Per-provider "key stored" flags for card-level indicators. */
+  apiKeyStored: Record<string, boolean>
+  mode: ExecutionMode
+  approvalMode: ApprovalMode
+  actionSpeed: ActionSpeed
+  hotkey: string
+  pushToTalk: boolean
+  autoListen: boolean
+  streamingIntent: StreamingIntentSettings
+  stt: SttSettings
+  tts: TtsSettings
+  /** 'system' follows the OS; 'full' reduces all motion to fades; 'on' forces full motion. */
+  reducedMotion: 'system' | 'full' | 'on'
+  approvalCountdownSec: number
+  onboardingComplete: boolean
+  localCommands: boolean
+  promptInjectionGuard: boolean
+  excludedApps: string[]
+  sessionBudgetMinutes: number
+  warnAtPercent: number
+}
+
+/**
+ * Partial update accepted by `settings.update`.
+ * - `provider` patches one entry of the per-provider map (other providers'
+ *   entries are preserved) — this is the v0.2 way to change model/baseUrl/cliPath.
+ * - `apiKey` is write-only: a non-empty string stores it, `null` removes it,
+ *   `undefined` leaves it untouched. It is never returned by `settings.get`.
+ * - `null` on a per-provider field clears it; `undefined` leaves it untouched.
+ * - `stt`/`tts`/`streamingIntent` merge field-by-field.
+ */
+export interface SettingsUpdateInputV2 {
+  theme?: SettingsViewV2['theme']
+  locale?: LocalePreference
+  providerId?: string
+  provider?: { providerId: string } & Partial<ProviderSettingsEntry>
+  apiKey?: string | null
+  mode?: ExecutionMode
+  approvalMode?: ApprovalMode
+  actionSpeed?: ActionSpeed
+  hotkey?: string
+  pushToTalk?: boolean
+  autoListen?: boolean
+  streamingIntent?: Partial<StreamingIntentSettings>
+  stt?: Partial<SttSettings>
+  tts?: Partial<TtsSettings>
+  reducedMotion?: SettingsViewV2['reducedMotion']
+  approvalCountdownSec?: number
+  onboardingComplete?: boolean
+  localCommands?: boolean
+  promptInjectionGuard?: boolean
+  excludedApps?: string[]
+  sessionBudgetMinutes?: number
+  warnAtPercent?: number
+}
+
+/** Default v2 view used by studio/tests before the main-process mapping lands. */
+export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
+  version: 2,
+  theme: 'system',
+  locale: 'auto',
+  providerId: 'demo',
+  providers: { demo: { model: 'scripted-v1' } },
+  model: 'scripted-v1',
+  hasApiKey: false,
+  apiKeyStored: {},
+  mode: 'dry-run',
+  approvalMode: 'risky-only',
+  actionSpeed: 'balanced',
+  hotkey: 'Control+Space',
+  pushToTalk: true,
+  autoListen: false,
+  streamingIntent: { enabled: false, fps: 2, maxEdge: 1280 },
+  stt: { enabled: true, model: 'Xenova/whisper-tiny', language: 'auto' },
+  tts: { enabled: true, language: 'auto' },
+  reducedMotion: 'system',
+  approvalCountdownSec: 20,
+  onboardingComplete: false,
+  localCommands: true,
+  promptInjectionGuard: true,
+  excludedApps: ['Freedive'],
+  sessionBudgetMinutes: 30,
+  warnAtPercent: 80
+}
