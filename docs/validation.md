@@ -112,7 +112,9 @@ Code signing and notarization are skipped (`identity: null`) and the app is not 
 
 ## 9. CI matrix
 
-`.github/workflows/ci.yml` runs on `macos-latest`, `windows-latest` and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. Two extra jobs run E2E suites: Studio E2E in headless Chromium on Ubuntu (`pnpm e2e:studio`) and Electron E2E on macOS (`pnpm e2e:electron`).
+`.github/workflows/ci.yml` runs on `macos-latest`, `windows-latest` (alpha) and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. Two extra jobs run E2E suites: Studio E2E in headless Chromium on Ubuntu (`pnpm e2e:studio`) and Electron E2E on macOS (`pnpm e2e:electron`).
+
+**Windows support is alpha.** The Windows job proves compilation and unit/integration tests only; no live Windows desktop session has been run, and the input driver, CLI `.cmd` shim path, overlay, tray/hotkey and TTS behavior remain unverified on real Windows hardware.
 
 **Final CI run: all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
 
@@ -127,7 +129,7 @@ CI proves compilation and unit/integration test coverage on all three OSes, **no
 
 ## 10. What remains unverified
 
-- Real Windows and Linux desktop runs (input drivers, capture, permissions) — implementation and unit tests only; see [manual-test-windows-linux.md](manual-test-windows-linux.md).
+- Real Windows (**alpha**) and Linux (beta) desktop runs (input drivers, capture, permissions) — implementation and unit tests only; see [manual-test-windows-linux.md](manual-test-windows-linux.md).
 - Real macOS Accessibility-gated input injection and screen capture through TCC (skipped above).
 - Real API-key provider calls (OpenAI, Anthropic, Gemini, Realtime, OpenAI-compatible): request/response mapping is covered by offline fixture tests; no billable API calls were made.
 - Real microphone capture, local Whisper transcription, and text-to-speech playback: covered by unit tests and code paths, not by a live audio session.

@@ -4,7 +4,7 @@
 
 Open-source, cross-platform computer-use copilot inspired by OpenAI Skydive. Freedive watches your screen, listens to your voice or text requests, and drives your desktop with you in control: **Dry run by default, explicit approval for risky actions, and a one-keystroke stop.**
 
-It is an Electron + TypeScript desktop app for macOS, Windows and Linux. It works with your own API keys **or** your existing Claude, ChatGPT and Google Antigravity subscriptions through their official CLIs (`claude`, `codex`, `agy`) — unmodified, with your existing sign-in, the same ToS-safe pattern [Paseo](https://github.com/getpaseo/paseo) uses.
+It is an Electron + TypeScript desktop app for macOS, Linux and Windows (**Windows is currently alpha** — see [Verification scope](#verification-scope-honest)). It works with your own API keys **or** your existing Claude, ChatGPT and Google Antigravity subscriptions through their official CLIs (`claude`, `codex`, `agy`) — unmodified, with your existing sign-in, the same ToS-safe pattern [Paseo](https://github.com/getpaseo/paseo) uses.
 
 ![Freedive session, light theme](docs/screenshots/session-hero-light-1440.png)
 
@@ -37,8 +37,8 @@ Most computer-use demos optimize for the best-case demo. Freedive is built aroun
 | Platform | Automated checks | Live desktop run |
 | --- | --- | --- |
 | **macOS 26.3 (arm64, Apple Silicon)** | Unit/integration tests, offline self-test, Playwright E2E (studio + real Electron), benchmarks, packaging, CLI smokes | Verified on this machine within what TCC allowed: real Electron app, IPC, demo flow, overlay route, CLI `doctor`/`self-test`/`bench`. **Screen Recording and Accessibility were denied to the dev Electron binary**, so real click/typing live self-test steps were skipped (they report hints instead of pretending). |
-| **Windows 11** | CI matrix: typecheck, lint, unit tests, build | **Not live-tested** on a real Windows machine. Platform driver is implemented with `SendInput`/`user32` via Koffi and unit-typed; follow [docs/manual-test-windows-linux.md](docs/manual-test-windows-linux.md) before relying on it. |
-| **Linux (X11 / Wayland)** | CI matrix: typecheck, lint, unit tests, build | **Not live-tested** on a real Linux desktop. X11 uses `xdotool`/`ydotool` when installed; Wayland reports as unavailable and falls back to the dry-run driver. See the manual checklist. |
+| **Windows 11 (alpha)** | CI matrix: typecheck, lint, unit tests, build | **Alpha — not live-tested** on a real Windows machine. Platform driver is implemented with `SendInput`/`user32` via Koffi and unit-typed; follow [docs/manual-test-windows-linux.md](docs/manual-test-windows-linux.md) and expect rough edges. |
+| **Linux (X11 / Wayland) (beta)** | CI matrix: typecheck, lint, unit tests, build | **Not live-tested** on a real Linux desktop. X11 uses `xdotool`/`ydotool` when installed; Wayland reports as unavailable and falls back to the dry-run driver. See the manual checklist. |
 
 The three subscription CLIs were smoke-tested live on macOS with one synthetic UI screenshot and a read-only prompt each (results in [docs/validation.md](docs/validation.md)):
 
@@ -48,7 +48,7 @@ The three subscription CLIs were smoke-tested live on macOS with one synthetic U
 
 ## Install and run
 
-Requirements: Node.js 24+, pnpm 8+, and macOS 13+ / Windows 10+ / a modern Linux desktop.
+Requirements: Node.js 24+, pnpm 8+, and macOS 13+ / Linux / Windows 10+ (alpha).
 
 ```bash
 pnpm install
@@ -160,11 +160,12 @@ Environment overrides: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` /
 ## Known limitations
 
 - **macOS permissions:** Screen Recording and Accessibility are required for capture and input injection; without them Freedive stays in dry-run and `doctor`/`self-test --live` say so explicitly.
-- **Windows and Linux** are implemented and covered by CI builds and unit tests, but have not been live-verified on real machines by the maintainer yet. Treat them as beta until the manual checklist passes on your machine. Wayland input injection is unavailable; X11 needs `xdotool` or `ydotool`.
+- **Linux is beta:** implemented and covered by CI builds and unit tests, but not live-verified on a real Linux desktop by the maintainer yet. Treat it as beta until the manual checklist passes on your machine. Wayland input injection is unavailable; X11 needs `xdotool` or `ydotool`.
+- **Windows is alpha:** implemented and covered by the CI matrix (typecheck, lint, unit tests, build), but its input driver (`SendInput`), CLI `.cmd` shim handling, overlay HUD, tray/hotkey and TTS paths have not been exercised on a real Windows desktop. Expect rough edges; run the manual checklist and report issues with `doctor`/`self-test` output before relying on it.
 - **Local STT** uses `@huggingface/transformers` (`Xenova/whisper-tiny`) and downloads the model on first use; the first transcription is slow and requires network unless the model is cached.
 - **Subscription CLIs** are third-party tools; their flags can change. Each bridge is covered by offline unit tests with fake CLIs and by the opt-in `smoke-cli` command. Freedive never reads their credentials and never calls undocumented vendor endpoints.
 - **Antigravity CLI** can only accept images via its `view_file` tool in headless mode, so each frame is saved to a private `0600` temp file inside a `0700` temp directory that is deleted right after the call. Codex needs an image path too, handled the same way. Claude receives the image inline as base64.
-- **No auto-update, no code signing or notarization** in v0.1.0; macOS builds are ad-hoc unsigned (`identity: null`). Windows builds are NSIS installers; Linux builds are AppImage.
+- **No auto-update, no code signing or notarization** in v0.1.0; macOS builds are ad-hoc unsigned (`identity: null`). Windows builds (alpha) are configured as NSIS installers; Linux builds are AppImage.
 - **Linux build on CI** produces the app bundle only; creating the AppImage needs FUSE on some hosts.
 
 ## Research and design
@@ -187,7 +188,7 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 - **제공자**: Demo(오프라인), BYOK(OpenAI·Anthropic·Gemini·OpenAI 호환·OpenAI Realtime), 그리고 기존 로그인을 그대로 쓰는 공식 CLI 브리지(`codex`, `claude`, `agy`) — CLI는 수정하지 않고 안전 플래그와 JSON 스키마만 사용합니다.
 - **안전**: 위험 행동 승인·카운트다운, 파괴적 행동은 "한 번만 허용" 고정, 비밀번호 필드 타이핑 차단, 화면 텍스트를 지시로 따르지 않는 출처 규칙, 스코프(새 앱·새 도메인·주소창) 변경 승인, 세션 예산 경고, push-to-talk 기본, Stop 시 인플라이트 동작 취소·늦은 응답 폐기·눌린 키 해제.
 - **투명성**: 세션별 전송 프레임·오디오 시간·텍스트 턴·도메인을 보여주는 egress ledger, 프레임/오디오/키 내용을 남기지 않는 로컬 JSONL 로그(`~/.freedive`, 0700/0600), 6개 지연 시계.
-- **검증 범위(정직하게)**: macOS arm64에서 단위·통합 201개, 오프라인 self-test 14개, Playwright E2E 7개(스튜디오 6 + 실제 Electron 1), 벤치마크, 패키징, 구독 CLI 3종 실호출 스모크를 통과했습니다. 다만 이 Mac에서 TCC 화면 기록·손쉬운 사용 권한이 개발용 Electron 바이너리에 허용되지 않아 실제 클릭·유니코드 타이핑 self-test는 건너뛰었습니다(안내 메시지 출력). Windows·Linux는 구현과 CI 매트릭스(타입체크·린트·단위 테스트·빌드)까지만 검증했고 실제 데스크톱 실행은 아직 하지 않았으며, [수동 검증 체크리스트](docs/manual-test-windows-linux.md)를 제공합니다. 자세한 내용은 [docs/validation.md](docs/validation.md)에 있습니다.
+- **검증 범위(정직하게)**: macOS arm64에서 단위·통합 201개, 오프라인 self-test 14개, Playwright E2E 7개(스튜디오 6 + 실제 Electron 1), 벤치마크, 패키징, 구독 CLI 3종 실호출 스모크를 통과했습니다. 다만 이 Mac에서 TCC 화면 기록·손쉬운 사용 권한이 개발용 Electron 바이너리에 허용되지 않아 실제 클릭·유니코드 타이핑 self-test는 건너뛰었습니다(안내 메시지 출력). Linux(베타)와 Windows(**알파**)는 구현과 CI 매트릭스(타입체크·린트·단위 테스트·빌드)까지만 검증했고 실제 데스크톱 실행은 아직 하지 않았으며, [수동 검증 체크리스트](docs/manual-test-windows-linux.md)를 제공합니다. 특히 Windows는 알파 버전으로, 실제 Windows 데스크톱에서 입력 드라이버·CLI 셰임 처리·오버레이·트레이/TTS 경로가 아직 실행 검증되지 않았습니다. 자세한 내용은 [docs/validation.md](docs/validation.md)에 있습니다.
 - **문서**: 연구 보고서(한국어)는 [docs/research](docs/research), 아키텍처·제공자·검증 문서는 [docs/architecture.md](docs/architecture.md), [docs/providers.md](docs/providers.md), [docs/validation.md](docs/validation.md)에 있습니다.
 
 ## License

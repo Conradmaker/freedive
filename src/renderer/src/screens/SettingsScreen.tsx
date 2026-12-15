@@ -308,7 +308,9 @@ export function SettingsScreen(): React.JSX.Element {
             <div>
               <span className="about-label">Platform</span>
               <span className="about-value">
-                {platform ? `${platform.os} · ${platform.arch} · ${platform.release}` : 'unknown'}
+                {platform
+                  ? `${platform.os}${platform.os === 'windows' ? ' (alpha)' : ''} · ${platform.arch} · ${platform.release}`
+                  : 'unknown'}
               </span>
             </div>
             <div>

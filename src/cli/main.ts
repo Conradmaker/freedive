@@ -51,7 +51,7 @@ function formatScenario(scenario: SelfTestScenario): string {
 function formatDoctor(report: Awaited<ReturnType<typeof runDoctor>>): string {
   const { platform } = report
   const lines = [
-    `Freedive doctor — ${platform.os}/${platform.arch} · driver ${platform.inputDriver} · v${appVersion()}`,
+    `Freedive doctor — ${platform.os}/${platform.arch}${platform.os === 'windows' ? ' (alpha)' : ''} · driver ${platform.inputDriver} · v${appVersion()}`,
     ''
   ]
   for (const check of report.checks) {

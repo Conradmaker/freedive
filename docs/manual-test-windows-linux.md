@@ -1,6 +1,6 @@
-# Manual test checklist: Windows and Linux
+# Manual test checklist: Windows (alpha) and Linux (beta)
 
-Freedive's Windows and Linux support is implemented and covered by CI builds and unit tests, but live desktop behavior has not yet been verified by the maintainer on real Windows/Linux hardware. Use this checklist on your machine and report results (include `doctor` and `self-test` output) in an issue or pull request.
+Freedive's Windows (**alpha**) and Linux (**beta**) support is implemented and covered by CI builds and unit tests, but live desktop behavior has not yet been verified by the maintainer on real Windows/Linux hardware. On Windows especially, expect rough edges: the input driver, CLI `.cmd` shim handling, overlay HUD, tray/hotkey and TTS paths have never run on a real Windows desktop. Use this checklist on your machine and report results (include `doctor` and `self-test` output) in an issue or pull request.
 
 Prerequisites: Node.js 24+, pnpm 8+.
 
@@ -12,7 +12,7 @@ pnpm cli -- self-test
 pnpm e2e:electron     # real Electron app in demo mode; does not require OS permissions
 ```
 
-## Windows 11
+## Windows 11 (alpha)
 
 1. **Doctor** — `pnpm cli -- doctor`. Expected: input driver `windows-sendinput` (Koffi loads `user32.dll`), settings directory `%USERPROFILE%\.freedive` mode is reported as best-effort on NTFS, secure storage (DPAPI) OK, TTS/STT info present, demo/CLI providers as installed.
 2. **Dry-run demo** — `pnpm dev`, finish onboarding, keep **Dry run** selected, send "Send the email" with provider Demo. Expected: action cards appear with "Dry run" badges, approvals appear for type and `cmd+enter`, summary appears. No pointer or keyboard input is injected.
@@ -25,7 +25,7 @@ pnpm e2e:electron     # real Electron app in demo mode; does not require OS perm
 9. **Packaging** — `pnpm package` produces an NSIS installer in `dist/`; install it and repeat steps 2–7 with the installed app.
 10. **Clipboard/Unicode** — with provider Demo or a real provider configured, type Korean text (e.g. `type 안녕하세요`) and confirm Unicode typing through `SendInput` produces the exact string.
 
-## Linux (X11)
+## Linux (X11, beta)
 
 Prerequisites: X11 session, `xdotool` (preferred) or `ydotool` installed (`sudo apt install xdotool`).
 
@@ -38,7 +38,7 @@ Prerequisites: X11 session, `xdotool` (preferred) or `ydotool` installed (`sudo 
 7. **Packaging** — `pnpm package` creates an AppImage in `dist/` (FUSE may be required to run it). Repeat steps 2–6 with the AppImage.
 8. **Unicode** — `xdotool type --clearmodifiers` should type Korean and other non-ASCII text; verify with an input field.
 
-## Linux (Wayland)
+## Linux (Wayland, beta)
 
 1. **Doctor** — expected: input driver reports unavailable (Wayland does not allow synthetic input through xdotool); Freedive stays in dry-run.
 2. **Dry-run demo, overlay, onboarding, providers, settings, doctor screens** — all UI flows should work exactly as on X11.

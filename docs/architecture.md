@@ -46,7 +46,7 @@ Freedive is one Electron application with three processes and a small, strictly 
 | `core/event-log.ts` | Append-only JSONL with secret masking, redaction of action text, partial-line recovery (`parseJsonl` returns `{ records, corruptLines }`). |
 | `core/takeover.ts` | 3 px tolerance + hysteresis detector for user pointer and key input. |
 | `platform/macos.ts` | CGEvent via Koffi: pointer, clicks, drags, scroll, key events, Unicode string typing (`CGEventKeyboardSetUnicodeString`), secure-field detection via Accessibility API. |
-| `platform/windows.ts` | `SendInput` via Koffi (mouse, keyboard, Unicode typing), pointer position, held inputs, foreground app snapshot. |
+| `platform/windows.ts` (alpha) | `SendInput` via Koffi (mouse, keyboard, Unicode typing), pointer position, held inputs, foreground app snapshot. Windows support is alpha: CI-tested only, not yet live-verified. |
 | `platform/linux.ts` | X11 via `xdotool`/`ydotool` when available; Wayland reports unavailable so the app stays in dry-run. |
 | `platform/dry-run.ts` | Deterministic no-op driver used when a platform driver is unavailable or `FREEDIVE_FORCE_DRY_RUN=1`. |
 | `platform/monitor.ts` | Polls pointer/keys during active sessions and forwards samples to the orchestrator. |

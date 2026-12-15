@@ -56,7 +56,8 @@ export function DoctorScreen(): React.JSX.Element {
             <div className="platform-card">
               <span className="platform-label">OS</span>
               <span className="platform-value">
-                {platform.os} · {platform.arch}
+                {platform.os}
+                {platform.os === 'windows' ? ' (alpha)' : ''} · {platform.arch}
               </span>
               <span className="platform-sub">{platform.release}</span>
             </div>

@@ -8,7 +8,8 @@ on:
 
 jobs:
   matrix:
-    name: ${{ matrix.os }} · node ${{ matrix.node }}
+    # windows-latest is alpha: compile + unit tests only, no live desktop run.
+    name: ${{ matrix.os }}${{ matrix.os == 'windows-latest' && ' (alpha)' || '' }} · node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
