@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
+import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
+import { Timeline } from '../../src/renderer/src/components/Timeline'
+import { Badge, Button, Kbd, Segmented, Switch } from '../../src/renderer/src/components/ui'
+import type { TimelineEntry } from '../../src/renderer/src/store/reducer'
+
+afterEach(() => {
+  cleanup()
+})
+
+function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+  const now = Date.now()
+  return {
+    id: 'req-1',
+    sessionId: 's1',
+    action: { type: 'type', text: 'Hello there' },
+    risk: 'risky',
+    reason: 'Typing in an app outside this session',
+    preview: ['Click the message field', 'Types 11 characters'],
+    scopes: ['once', 'session', 'always'],
+    createdAt: now,
+    expiresAt: now + 20_000,
+    countdownMs: 20_000,
+    ...overrides
+  }
+}
+
+describe('ApprovalCard', () => {
+  it('renders the risk, reason, preview rows and all allowed scopes', () => {
+    const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
+    render(<ApprovalCard request={makeRequest()} onRespond={onRespond} />)
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Approval needed')
+    expect(dialog).toHaveTextContent('Risky')
+    expect(dialog).toHaveTextContent('Typing in an app outside this session')
+    expect(dialog).toHaveTextContent('Click the message field')
+    expect(dialog).toHaveTextContent('Types 11 characters')
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Allow for session' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Always allow' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Allow once' })).toBeInTheDocument()
+  })
+
+  it('reports the chosen decision and scope', () => {
+    const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
+    render(<ApprovalCard request={makeRequest()} onRespond={onRespond} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow for session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Always allow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+    expect(onRespond.mock.calls.map(([decision]) => decision)).toEqual([
+      { requestId: 'req-1', allow: false, scope: undefined },
+      { requestId: 'req-1', allow: true, scope: 'session' },
+      { requestId: 'req-1', allow: true, scope: 'always' },
+      { requestId: 'req-1', allow: true, scope: 'once' }
+    ])
+  })
+
+  it('pins destructive actions to once and hides remembered scopes', () => {
+    const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
+    render(
+      <ApprovalCard
+        request={makeRequest({ risk: 'destructive', scopes: ['once'], reason: 'Deletes text' })}
+        onRespond={onRespond}
+      />
+    )
+    expect(screen.getByText('Destructive')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Allow for session' })).toBeNull()
+    expect(screen.getByText(/Destructive actions always ask/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow: true, scope: 'once' })
+  })
+
+  it('uses the compact layout variant for the overlay HUD', () => {
+    const { container } = render(
+      <ApprovalCard request={makeRequest({ scopes: ['once', 'session'] })} onRespond={vi.fn()} compact />
+    )
+    expect(container.querySelector('.approval-card.approval-compact')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
+  })
+})
+
+describe('Timeline', () => {
+  const entries: TimelineEntry[] = [
+    { kind: 'user', id: 'u1', text: 'Send the email', at: 1 },
+    { kind: 'assistant', id: 'a1', text: 'Drafting it now.', at: 2 },
+    {
+      kind: 'action',
+      id: 'action-1',
+      actionId: 'action-1',
+      action: { type: 'click', x: 400, y: 300 },
+      status: 'done',
+      risk: 'safe',
+      mode: 'dry-run',
+      detail: 'Dry run: input not injected',
+      at: 3
+    },
+    {
+      kind: 'action',
+      id: 'action-2',
+      actionId: 'action-2',
+      action: { type: 'key', keys: ['cmd', 'enter'] },
+      status: 'awaiting-approval',
+      risk: 'risky',
+      mode: 'drive',
+      at: 4
+    },
+    {
+      kind: 'annotation',
+      id: 'annotation-1',
+      annotation: { kind: 'point', x: 1, y: 2, label: 'hidden' }
+    },
+    { kind: 'error', id: 'e1', text: 'Model timed out', at: 5, code: 'provider-error', recoverable: true },
+    { kind: 'note', id: 'summary-6', text: 'Task finished.', at: 6 }
+  ]
+
+  it('renders every entry kind except annotations', () => {
+    render(<Timeline entries={entries} />)
+    expect(screen.getByTestId('timeline-user')).toHaveTextContent('Send the email')
+    expect(screen.getByTestId('timeline-assistant')).toHaveTextContent('Drafting it now.')
+    const cards = screen.getAllByTestId('action-card')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]).toHaveAttribute('data-status', 'done')
+    expect(cards[0]).toHaveAttribute('data-action-type', 'click')
+    expect(cards[0]).toHaveTextContent('Dry run')
+    expect(cards[0]).toHaveTextContent('Dry run: input not injected')
+    expect(cards[1]).toHaveAttribute('data-status', 'awaiting-approval')
+    expect(cards[1]).toHaveTextContent('Risky')
+    expect(screen.getByTestId('timeline-error')).toHaveTextContent('Model timed out')
+    expect(screen.getByText('Task finished.')).toBeInTheDocument()
+    expect(screen.queryByText('hidden')).toBeNull()
+  })
+
+  it('renders an empty log without crashing', () => {
+    render(<Timeline entries={[]} />)
+    expect(screen.getByRole('log')).toBeEmptyDOMElement()
+  })
+})
+
+describe('ui primitives', () => {
+  it('Segmented marks the active option and reports changes', () => {
+    const onChange = vi.fn()
+    render(
+      <Segmented
+        ariaLabel="Mode"
+        value="dry-run"
+        onChange={onChange}
+        options={[
+          { value: 'dry-run', label: 'Dry run' },
+          { value: 'drive', label: 'Drive' }
+        ]}
+      />
+    )
+    const radios = screen.getAllByRole('radio')
+    expect(radios[0]).toHaveAttribute('aria-checked', 'true')
+    expect(radios[1]).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(radios[1]!)
+    expect(onChange).toHaveBeenCalledWith('drive')
+  })
+
+  it('Switch toggles via keyboard-accessible button semantics', () => {
+    const onChange = vi.fn()
+    render(<Switch checked={false} onChange={onChange} label="Push to talk" description="Hold to speak" />)
+    const control = screen.getByRole('switch', { name: 'Push to talk' })
+    expect(control).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(control)
+    expect(onChange).toHaveBeenCalledWith(true)
+  })
+
+  it('renders buttons, badges and keyboard hints', () => {
+    const onClick = vi.fn()
+    render(
+      <div>
+        <Button onClick={onClick}>Send</Button>
+        <Badge tone="danger">Risky</Badge>
+        <Kbd>⌘K</Kbd>
+      </div>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Risky')).toBeInTheDocument()
+    expect(screen.getByText('⌘K')).toBeInTheDocument()
+  })
+})

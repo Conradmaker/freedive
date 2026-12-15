@@ -1,0 +1,288 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DisplaySnapshot } from '@shared/bridge'
+import type { BridgeEvent, DoctorReport, PlatformInfo } from '@shared/bridge'
+import type { EngineEvent } from '@shared/events'
+import type { LocalStt } from '../../src/main/audio/stt'
+import { AppController, type AppControllerDeps } from '../../src/main/app/controller'
+import type { FrameSource } from '../../src/main/core/orchestrator'
+import type { PlatformDriver } from '../../src/main/platform/types'
+import { SettingsStore } from '../../src/main/settings/store'
+
+const display: DisplaySnapshot = {
+  id: 1,
+  name: 'Test Display',
+  bounds: { x: 0, y: 0, width: 1000, height: 1000 },
+  workArea: { x: 0, y: 0, width: 1000, height: 1000 },
+  scaleFactor: 1,
+  primary: true
+}
+
+const platformInfo: PlatformInfo = {
+  os: 'macos',
+  arch: 'arm64',
+  release: 'test',
+  inputDriver: 'fake-driver',
+  captureDriver: 'fake-capture',
+  displays: [display],
+  activeDisplayId: 1,
+  capabilities: {
+    voice: true,
+    localStt: true,
+    tts: true,
+    accessibility: true,
+    passwordFieldDetection: true
+  }
+}
+
+const doctorReport: DoctorReport = { ok: true, checks: [], platform: platformInfo }
+
+interface Harness {
+  controller: AppController
+  dir: string
+  events: BridgeEvent[]
+  driver: PlatformDriver
+  executed: string[]
+  overlayCalls: boolean[]
+  captureConfigure: ReturnType<typeof vi.fn>
+  broadcast: ReturnType<typeof vi.fn>
+}
+
+const harnesses: Harness[] = []
+
+function makeHarness(now?: () => number): Harness {
+  const dir = mkdtempSync(join(tmpdir(), 'freedive-controller-'))
+  const store = new SettingsStore(dir)
+  const executed: string[] = []
+  const overlayCalls: boolean[] = []
+  const driver: PlatformDriver = {
+    id: 'fake-driver',
+    label: 'Fake driver',
+    available: true,
+    async execute(action) {
+      executed.push(action.type)
+      return { ok: true, detail: 'fake' }
+    },
+    async releaseKeys() {
+      // no-op
+    },
+    pointerPosition: () => ({ x: 100, y: 100 }),
+    pressedInputs: () => [],
+    activeApp: () => ({ name: 'Mail', title: 'Inbox' }),
+    isSecureFieldFocused: () => false
+  }
+  let stamp = 1000
+  const frames: FrameSource = {
+    snapshot: async () => ({
+      mimeType: 'image/jpeg',
+      dataBase64: 'AAAA',
+      width: 640,
+      height: 400,
+      display,
+      capturedAt: stamp
+    })
+  }
+  const events: BridgeEvent[] = []
+  const broadcast = vi.fn((event: BridgeEvent) => {
+    events.push(event)
+  })
+  const captureConfigure = vi.fn()
+  const deps: AppControllerDeps = {
+    version: '9.9.9-test',
+    store,
+    driver,
+    frames,
+    capture: {
+      configure: captureConfigure,
+      start: vi.fn(),
+      stop: vi.fn(),
+      invalidate: vi.fn()
+    },
+    stt: {
+      transcribe: async () => ''
+    } as unknown as LocalStt,
+    broadcast,
+    platformInfo: () => platformInfo,
+    permissions: async () => [
+      { kind: 'screen', status: 'granted', canRequest: false, detail: 'Screen Recording' },
+      { kind: 'accessibility', status: 'not-determined', canRequest: true, detail: 'Accessibility' }
+    ],
+    requestPermission: async (kind) => ({
+      kind,
+      status: 'granted',
+      canRequest: true
+    }),
+    doctor: async () => doctorReport,
+    setOverlayInteractive: (interactive) => {
+      overlayCalls.push(interactive)
+    },
+    showMainWindow: vi.fn(),
+    now: now ?? (() => (stamp += 0)),
+    speakHook: async () => undefined
+  }
+  const controller = new AppController(deps)
+  const harness: Harness = { controller, dir, events, driver, executed, overlayCalls, captureConfigure, broadcast }
+  harnesses.push(harness)
+  return harness
+}
+
+function engineEvents(events: BridgeEvent[]): EngineEvent[] {
+  return events.filter(
+    (event): event is EngineEvent =>
+      typeof event === 'object' &&
+      event !== null &&
+      'type' in event &&
+      [
+        'session.state',
+        'session.done',
+        'action',
+        'approval.request',
+        'approval.resolved',
+        'latency',
+        'egress',
+        'budget',
+        'transcript',
+        'error'
+      ].includes(String((event as { type?: unknown }).type))
+  )
+}
+
+afterEach(() => {
+  while (harnesses.length > 0) {
+    const harness = harnesses.pop()!
+    harness.controller.dispose()
+    rmSync(harness.dir, { recursive: true, force: true })
+  }
+})
+
+describe('AppController bridge', () => {
+  it('reports app state and provider descriptors', async () => {
+    const h = makeHarness()
+    const state = h.controller.getState()
+    expect(state.version).toBe('9.9.9-test')
+    expect(state.phase).toBe('idle')
+    expect(state.providerId).toBe('demo')
+    expect(state.mode).toBe('dry-run')
+    expect(state.settings.providerId).toBe('demo')
+    expect(state.platform.os).toBe('macos')
+
+    const listed = (await h.controller.invoke('providers.list', [])) as Array<{ id: string }>
+    const ids = listed.map((descriptor) => descriptor.id)
+    expect(ids).toEqual(
+      expect.arrayContaining(['demo', 'openai', 'anthropic', 'cli-codex', 'cli-claude', 'cli-antigravity'])
+    )
+    const permissions = (await h.controller.invoke('permissions.get', [])) as Array<{ kind: string }>
+    expect(permissions.map((entry) => entry.kind)).toEqual(['screen', 'accessibility'])
+    expect(await h.controller.invoke('doctor.run', [])).toEqual(doctorReport)
+  })
+
+  it('throws on unknown bridge commands', async () => {
+    const h = makeHarness()
+    await expect(h.controller.invoke('nope.command', [])).rejects.toThrow('Unknown bridge command')
+  })
+
+  it('persists settings updates with private permissions and configures capture', async () => {
+    const h = makeHarness()
+    const view = (await h.controller.invoke('settings.update', [
+      { theme: 'dark', captureFps: 4, approvalCountdownSec: 12 }
+    ])) as { theme: string; captureFps: number; approvalCountdownSec: number }
+    expect(view.theme).toBe('dark')
+    expect(view.captureFps).toBe(4)
+    expect(view.approvalCountdownSec).toBe(12)
+    expect(h.captureConfigure).toHaveBeenLastCalledWith({ fps: 4, maxEdge: 1280 })
+
+    const settingsFile = join(h.dir, 'settings.json')
+    expect(statSync(settingsFile).mode & 0o777).toBe(0o600)
+    expect(statSync(h.dir).mode & 0o777).toBe(0o700)
+
+    const reloaded = new SettingsStore(h.dir)
+    expect(reloaded.settings.theme).toBe('dark')
+    expect(reloaded.settings.captureFps).toBe(4)
+
+    // Invalid values are rejected and reported as warnings, not persisted.
+    const result = await h.controller.invoke('settings.update', [
+      { captureFps: 9999, unknownKey: true }
+    ])
+    expect(result).toMatchObject({ captureFps: 4 })
+    expect(new SettingsStore(h.dir).settings.captureFps).toBe(4)
+  })
+
+  it('runs a demo session end to end and records activity', async () => {
+    const h = makeHarness()
+    const started = (await h.controller.invoke('session.start', [{ text: 'summarize this page' }])) as {
+      sessionId: string
+    }
+    expect(started.sessionId).toBeTruthy()
+    await vi.waitFor(() => {
+      expect(engineEvents(h.events).some((event) => event.type === 'session.done')).toBe(true)
+    })
+    const done = engineEvents(h.events).find((event) => event.type === 'session.done')
+    expect(done && done.type === 'session.done' && done.summary).toBe('Finished the demo task.')
+    expect(h.executed.length).toBeGreaterThan(0)
+    expect(engineEvents(h.events).some((event) => event.type === 'latency')).toBe(true)
+    expect(h.controller.getState().phase).toBe('done')
+
+    const activity = (await h.controller.invoke('activity.list', [])) as Array<{ type: string; summary: string }>
+    expect(activity.length).toBeGreaterThan(0)
+    expect(activity[0]?.type).toBe('session')
+    expect(activity.some((entry) => entry.type === 'transcript')).toBe(true)
+  })
+
+  it('routes approval requests through the overlay and resolves them via the bridge', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('settings.update', [{ mode: 'drive', actionSpeed: 'fast' }])
+    await h.controller.invoke('session.start', [{}])
+    await h.controller.invoke('session.sendText', [{ text: 'send the email' }])
+
+    await vi.waitFor(() => {
+      expect(engineEvents(h.events).some((event) => event.type === 'approval.request')).toBe(true)
+    })
+    const request = engineEvents(h.events).find((event) => event.type === 'approval.request')
+    expect(request && request.type === 'approval.request' && request.request.risk).not.toBe('destructive')
+    expect(h.overlayCalls[0]).toBe(true)
+    expect(h.controller.getState().pendingApproval).toBeTruthy()
+
+    // Approve session-wide: the same signature should not ask again.
+    await h.controller.invoke('approval.respond', [
+      { requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'session' }
+    ])
+    await vi.waitFor(() => {
+      expect(engineEvents(h.events).filter((event) => event.type === 'approval.request').length).toBeGreaterThanOrEqual(2)
+    })
+    const requests = engineEvents(h.events).filter((event) => event.type === 'approval.request')
+    const second = requests[1]
+    await h.controller.invoke('approval.respond', [
+      { requestId: second && second.type === 'approval.request' ? second.request.id : '', allow: true, scope: 'once' }
+    ])
+    await vi.waitFor(() => {
+      expect(engineEvents(h.events).some((event) => event.type === 'session.done')).toBe(true)
+    })
+    expect(h.overlayCalls).toContain(false)
+    expect(h.controller.getState().pendingApproval).toBeUndefined()
+  })
+
+  it('stops a running session and reports the stop reason', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('settings.update', [{ mode: 'drive' }])
+    await h.controller.invoke('session.start', [{}])
+    await h.controller.invoke('session.sendText', [{ text: 'send the email' }])
+    await vi.waitFor(() => {
+      expect(engineEvents(h.events).some((event) => event.type === 'approval.request')).toBe(true)
+    })
+    await h.controller.invoke('session.stop', [{ reason: 'user' }])
+    const done = engineEvents(h.events).filter((event) => event.type === 'session.done').pop()
+    expect(done && done.type === 'session.done' && done.summary).toBe('Stopped (user)')
+    expect(h.controller.getState().pendingApproval).toBeUndefined()
+  })
+
+  it('toggles audio listening commands without throwing', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('audio.startListening', [])
+    expect(h.controller.audio.isListening).toBe(true)
+    await h.controller.invoke('audio.stopListening', [])
+    expect(h.controller.audio.isListening).toBe(false)
+    expect(h.controller.getState().sessionId).toBeTruthy()
+  })
+})

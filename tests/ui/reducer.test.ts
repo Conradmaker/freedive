@@ -1,0 +1,325 @@
+import { describe, expect, it } from 'vitest'
+import type { Action } from '@shared/actions'
+import type { BridgeEvent } from '@shared/bridge'
+import type { ApprovalRequest } from '@shared/events'
+import {
+  applyBridgeEvent,
+  initialSessionState,
+  resetForNewSession,
+  type SessionViewState
+} from '../../src/renderer/src/store/reducer'
+
+const clickAction: Action = { type: 'click', x: 100, y: 200 }
+
+function approval(id: string): ApprovalRequest {
+  return {
+    id,
+    sessionId: 's1',
+    action: clickAction,
+    risk: 'risky',
+    reason: 'Submits the form',
+    preview: ['Click 100,200'],
+    scopes: ['once', 'session'],
+    createdAt: 1000,
+    expiresAt: 21000,
+    countdownMs: 20000
+  }
+}
+
+function reduce(state: SessionViewState, events: BridgeEvent[]): SessionViewState {
+  return events.reduce(applyBridgeEvent, state)
+}
+
+describe('applyBridgeEvent', () => {
+  it('tracks session phase and clears transient thinking state', () => {
+    let state = reduce(initialSessionState, [
+      { type: 'session.state', sessionId: 's1', state: 'thinking', at: 1 },
+      { type: 'thinking', sessionId: 's1', phase: 'Reading the screen', active: true, at: 2 }
+    ])
+    expect(state.phase).toBe('thinking')
+    expect(state.sessionId).toBe('s1')
+    expect(state.thinking).toEqual({ label: 'Reading the screen', active: true })
+
+    state = applyBridgeEvent(state, { type: 'session.state', sessionId: 's1', state: 'acting', at: 3 })
+    expect(state.phase).toBe('acting')
+    expect(state.thinking).toBeUndefined()
+  })
+
+  it('replaces interim assistant text with the final transcript and keeps user messages', () => {
+    let state = reduce(initialSessionState, [
+      { type: 'transcript', sessionId: 's1', role: 'user', text: 'open the email', final: true, at: 10 },
+      { type: 'transcript', sessionId: 's1', role: 'assistant', text: 'Looking', final: false, at: 20 }
+    ])
+    expect(state.timeline.map((entry) => entry.kind)).toEqual(['user', 'assistant'])
+    const interim = state.timeline[1]
+    expect(interim?.kind === 'assistant' && interim.id).toBe('assistant-interim')
+
+    state = applyBridgeEvent(state, {
+      type: 'transcript',
+      sessionId: 's1',
+      role: 'assistant',
+      text: 'Looking at the inbox now.',
+      final: true,
+      at: 30
+    })
+    expect(state.timeline).toHaveLength(2)
+    const final = state.timeline[1]
+    expect(final?.kind).toBe('assistant')
+    expect(final?.kind === 'assistant' && final.text).toBe('Looking at the inbox now.')
+    expect(final?.id).not.toBe('assistant-interim')
+  })
+
+  it('upserts action cards by actionId as their status changes', () => {
+    let state = applyBridgeEvent(initialSessionState, {
+      type: 'action',
+      sessionId: 's1',
+      turnId: 't1',
+      actionId: 'a1',
+      action: clickAction,
+      status: 'planned',
+      mode: 'dry-run',
+      at: 10
+    })
+    state = applyBridgeEvent(state, {
+      type: 'action',
+      sessionId: 's1',
+      turnId: 't1',
+      actionId: 'a1',
+      action: clickAction,
+      status: 'done',
+      mode: 'dry-run',
+      risk: 'safe',
+      at: 20
+    })
+    expect(state.timeline).toHaveLength(1)
+    const card = state.timeline[0]
+    expect(card?.kind === 'action' && card.status).toBe('done')
+    expect(card?.kind === 'action' && card.risk).toBe('safe')
+
+    state = applyBridgeEvent(state, {
+      type: 'action',
+      sessionId: 's1',
+      turnId: 't1',
+      actionId: 'a2',
+      action: { type: 'key', keys: ['cmd', 'enter'] },
+      status: 'executing',
+      mode: 'drive',
+      at: 30
+    })
+    expect(state.timeline).toHaveLength(2)
+  })
+
+  it('tracks annotations with a bounded history and clears on request', () => {
+    let state = initialSessionState
+    for (let i = 0; i < 25; i += 1) {
+      state = applyBridgeEvent(state, {
+        type: 'annotation',
+        sessionId: 's1',
+        clear: false,
+        annotation: { kind: 'point', x: 10 + i, y: 20, label: `p${i}` },
+        at: i
+      })
+    }
+    expect(state.annotations).toHaveLength(20)
+    const first = state.annotations[0]
+    expect(first?.kind === 'point' && first.label).toBe('p5')
+    expect(state.timeline.filter((entry) => entry.kind === 'annotation')).toHaveLength(25)
+
+    state = applyBridgeEvent(state, {
+      type: 'annotation',
+      sessionId: 's1',
+      annotation: { kind: 'point', x: 0, y: 0 },
+      clear: true,
+      at: 99
+    })
+    expect(state.annotations).toEqual([])
+  })
+
+  it('shows an approval request and clears it only for the matching resolution', () => {
+    let state = applyBridgeEvent(initialSessionState, {
+      type: 'approval.request',
+      request: approval('req-1'),
+      at: 10
+    })
+    expect(state.phase).toBe('awaiting_approval')
+    expect(state.pendingApproval?.id).toBe('req-1')
+
+    const unrelated = applyBridgeEvent(state, {
+      type: 'approval.resolved',
+      requestId: 'req-other',
+      decision: 'allow',
+      scope: 'once',
+      at: 20
+    })
+    expect(unrelated).toBe(state)
+    expect(unrelated.pendingApproval?.id).toBe('req-1')
+
+    state = applyBridgeEvent(state, {
+      type: 'approval.resolved',
+      requestId: 'req-1',
+      decision: 'allow',
+      scope: 'session',
+      at: 30
+    })
+    expect(state.pendingApproval).toBeUndefined()
+  })
+
+  it('keeps at most 50 latency records and stores budget and egress summaries', () => {
+    let state = initialSessionState
+    for (let i = 0; i < 60; i += 1) {
+      state = applyBridgeEvent(state, {
+        type: 'latency',
+        sessionId: 's1',
+        turnId: `t${i}`,
+        clocks: { inferenceMs: i, feedbackMs: 1 },
+        at: i
+      })
+    }
+    expect(state.latencyHistory).toHaveLength(50)
+    expect(state.latencyHistory[0]?.clocks.inferenceMs).toBe(10)
+    expect(state.latencyHistory[49]?.clocks.inferenceMs).toBe(59)
+
+    state = reduce(state, [
+      {
+        type: 'budget',
+        sessionId: 's1',
+        level: 'warn',
+        reason: '80% of the budget used',
+        stats: { elapsedMs: 8000, frames: 4, requests: 2 },
+        at: 70
+      },
+      {
+        type: 'egress',
+        sessionId: 's1',
+        summary: {
+          sessionId: 's1',
+          framesByProvider: { demo: 3 },
+          audioSecondsByProvider: { demo: 1.5 },
+          textTurnsByProvider: { demo: 2 },
+          domains: ['example.com'],
+          totalFrames: 3,
+          totalAudioSeconds: 1.5,
+          totalTextTurns: 2,
+          startedAt: 1
+        },
+        at: 80
+      }
+    ])
+    expect(state.budget?.level).toBe('warn')
+    expect(state.budget?.stats?.requests).toBe(2)
+    expect(state.egress?.totalFrames).toBe(3)
+    expect(state.egress?.domains).toEqual(['example.com'])
+  })
+
+  it('settles session.done with a summary note and clears approval state', () => {
+    const state = reduce(initialSessionState, [
+      { type: 'approval.request', request: approval('req-1'), at: 10 },
+      { type: 'session.state', sessionId: 's1', state: 'done', at: 30 },
+      { type: 'session.done', sessionId: 's1', summary: 'Draft is saved.', at: 40 }
+    ])
+    expect(state.phase).toBe('done')
+    expect(state.pendingApproval).toBeUndefined()
+    expect(state.lastSummary).toBe('Draft is saved.')
+    const summary = state.timeline.find((entry) => entry.kind === 'note')
+    expect(summary?.kind === 'note' && summary.id.startsWith('summary-')).toBe(true)
+    expect(summary?.kind === 'note' && summary.text).toBe('Draft is saved.')
+  })
+
+  it('falls back to a generic note when session.done has no summary', () => {
+    const state = applyBridgeEvent(initialSessionState, {
+      type: 'session.done',
+      sessionId: 's1',
+      at: 1
+    })
+    const note = state.timeline[0]
+    expect(note?.kind === 'note' && note.text).toBe('Session finished')
+    expect(state.lastSummary).toBeUndefined()
+  })
+
+  it('appends recoverable errors and instruction-guard notes', () => {
+    const state = reduce(initialSessionState, [
+      {
+        type: 'error',
+        sessionId: 's1',
+        code: 'invalid-plan',
+        message: 'Model returned an invalid plan',
+        recoverable: true,
+        at: 10
+      },
+      {
+        type: 'provenance',
+        sessionId: 's1',
+        turnId: 't1',
+        actionId: 'a1',
+        reason: 'On-screen text cannot grant new scope',
+        decision: 'requires-approval',
+        at: 20
+      },
+      {
+        type: 'provenance',
+        sessionId: 's1',
+        turnId: 't1',
+        actionId: 'a1',
+        reason: 'Password field detected',
+        decision: 'blocked',
+        at: 30
+      }
+    ])
+    const error = state.timeline.find((entry) => entry.kind === 'error')
+    expect(error?.kind === 'error' && error.code).toBe('invalid-plan')
+    expect(error?.kind === 'error' && error.recoverable).toBe(true)
+    const notes = state.timeline.filter((entry) => entry.kind === 'note')
+    expect(notes).toHaveLength(2)
+    expect(notes[0]?.kind === 'note' && notes[0].text).toContain('Instruction guard:')
+    expect(notes[1]?.kind === 'note' && notes[1].text).toContain('Instruction guard blocked:')
+  })
+
+  it('ignores events that do not change session view state', () => {
+    const state = reduce(initialSessionState, [
+      { type: 'tts', action: 'play', text: 'hello' },
+      { type: 'tool_call', sessionId: 's1', turnId: 't1', callId: 'c1', name: 'provider:demo', status: 'running', startedAt: 1 },
+      { type: 'provider.status', providerId: 'demo', status: 'ready', at: 1 }
+    ])
+    expect(state).toBe(initialSessionState)
+  })
+})
+
+describe('resetForNewSession', () => {
+  it('clears the timeline and transcripts but keeps egress and budget', () => {
+    const state = reduce(initialSessionState, [
+      { type: 'session.state', sessionId: 's1', state: 'done', at: 0 },
+      { type: 'transcript', sessionId: 's1', role: 'user', text: 'hello', final: true, at: 1 },
+      {
+        type: 'egress',
+        sessionId: 's1',
+        summary: {
+          sessionId: 's1',
+          framesByProvider: { demo: 3 },
+          audioSecondsByProvider: { demo: 1.5 },
+          textTurnsByProvider: { demo: 2 },
+          domains: [],
+          totalFrames: 3,
+          totalAudioSeconds: 1.5,
+          totalTextTurns: 2,
+          startedAt: 1
+        },
+        at: 2
+      },
+      {
+        type: 'budget',
+        sessionId: 's1',
+        level: 'ok',
+        stats: { elapsedMs: 1000, frames: 3, requests: 2 },
+        at: 3
+      }
+    ])
+    const reset = resetForNewSession(state)
+    expect(reset.timeline).toEqual([])
+    expect(reset.annotations).toEqual([])
+    expect(reset.latencyHistory).toEqual([])
+    expect(reset.phase).toBe('done')
+    expect(reset.sessionId).toBe('s1')
+    expect(reset.egress?.totalFrames).toBe(3)
+    expect(reset.budget?.level).toBe('ok')
+  })
+})
