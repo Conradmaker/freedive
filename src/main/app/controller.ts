@@ -81,6 +81,7 @@ export interface AppControllerDeps {
   doctor: () => Promise<DoctorReport>
   doctorV2?: () => Promise<DoctorReportV2>
   setOverlayInteractive?: (interactive: boolean) => void
+  setOverlayVisible?: (visible: boolean) => void
   showMainWindow?: () => void
   showPanel?: () => void
   hidePanel?: () => void
@@ -775,10 +776,10 @@ export class AppController {
     const sessionId = this.orchestrator.currentSessionId ?? ''
     switch (event.type) {
       case 'approval.request':
-        this.deps.setOverlayInteractive?.(true)
+        // TASK-18: approval alone must not make the fullscreen overlay
+        // interactive; the renderer hit-tests pointer position instead.
         break
       case 'approval.resolved':
-        this.deps.setOverlayInteractive?.(false)
         this.pushActivity({
           sessionId,
           type: 'approval',
@@ -1104,6 +1105,9 @@ export class AppController {
         return [...this.activity].reverse()
       case 'overlay.setInteractive':
         this.deps.setOverlayInteractive?.(Boolean(args[0]))
+        return undefined
+      case 'overlay.setVisible':
+        this.deps.setOverlayVisible?.(Boolean(args[0]))
         return undefined
       case 'window.showMain':
         this.deps.showMainWindow?.()

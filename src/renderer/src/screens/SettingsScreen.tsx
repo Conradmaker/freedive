@@ -610,7 +610,10 @@ export function SettingsScreen(): React.JSX.Element {
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      void updateSettings({ onboardingComplete: false }).then(() => setScreen('session'))
+                      // App gates the wizard on the canonical v2 flag, so
+                      // update both views (v1 mirror kept for legacy screens).
+                      void updateSettings({ onboardingComplete: false })
+                      void updateSettingsV2({ onboardingComplete: false }).then(() => setScreen('session'))
                     }}
                   >
                     {t('settings', 'showOnboardingAgain')}

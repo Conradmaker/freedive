@@ -6,6 +6,19 @@
  * *rendered* values (the audit notes Clean renders 6px where the token says
  * 7px via calc(); we absorb that derivation as requested in audit §3).
  * Vendored components under ../affectui read these --aui-* tokens directly.
+ *
+ * Contrast correction (TASK-17): light --aui-muted is raised from the
+ * measured rgba(0,0,0,.45) (~3.4:1 on white, fails WCAG AA 4.5:1) to .60
+ * (~5.7:1 on white, ~5.6:1 on --fd-canvas). Design intent is unchanged;
+ * only the opacity steps up so secondary text stays readable. Dark muted
+ * (rgba(255,255,255,.48)) already passes and is untouched.
+ *
+ * Status-text correction (TASK-17 follow-up): the measured light status
+ * colors fail WCAG AA 4.5:1 as text on their own soft tints (success
+ * #1e8a4f ≈3.9:1, warning #b25e00 ≈4.2:1, info #0070d6 ≈4.3:1). They are
+ * darkened to #146b3a / #8f4a00 / #005bb0 (≈6:1 on soft, ≥6.5:1 on white).
+ * Soft backgrounds and dark tokens are unchanged. docs/design-system.md
+ * token table must be updated to match (success/warning/info).
  */
 
 :root {
@@ -24,7 +37,7 @@
 
   /* Ink / surface */
   --aui-ink: rgba(0, 0, 0, 0.88);
-  --aui-muted: rgba(0, 0, 0, 0.45);
+  --aui-muted: rgba(0, 0, 0, 0.6);
   --aui-placeholder: rgba(0, 0, 0, 0.3);
   --aui-surface: #ffffff;
   --aui-subtle: rgba(0, 0, 0, 0.03);
@@ -40,11 +53,11 @@
   /* Status */
   --aui-danger: #c4320a;
   --aui-danger-soft: rgba(240, 68, 56, 0.1);
-  --aui-warning: #b25e00;
+  --aui-warning: #8f4a00;
   --aui-warning-soft: rgba(242, 138, 46, 0.12);
-  --aui-success: #1e8a4f;
+  --aui-success: #146b3a;
   --aui-success-soft: rgba(95, 200, 138, 0.14);
-  --aui-info: #0070d6;
+  --aui-info: #005bb0;
   --aui-info-soft: rgba(1, 144, 254, 0.1);
 
   /* Chart / category */

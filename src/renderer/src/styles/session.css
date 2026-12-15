@@ -297,3 +297,73 @@ body.is-panel .quick-panel.qp2 {
 @media (max-width: 460px) {
   body.is-panel .quick-panel.qp2 { width: 100vw; border-radius: 0; border-left: 0; border-right: 0; }
 }
+
+/* TASK-17 (D-VAL-3): 960px/short-window hero clipping. The hero sits inside
+   .session-body (overflow-y:auto), so it must never start above the scroll
+   origin: top padding comes from .session-body only. Shorten the hero's own
+   top padding at narrow/short sizes; the orb itself shrinks via JS size. */
+@media (max-width: 980px), (max-height: 820px) {
+  .session-body .hero { padding-top: 4px; }
+  .session-body .hero-orb { margin-bottom: 0; }
+  .session-body .hero-subtitle { margin-bottom: 16px; }
+  .session-body .hero-hints { margin-top: 14px; }
+}
+@media (max-height: 700px) {
+  .session-body .hero { padding-top: 0; padding-bottom: 12px; }
+  .session-body .hero-eyebrow { margin-bottom: 6px; }
+  .session-body .hero-title { margin-bottom: 6px; }
+  .session-body .hero-subtitle { margin-bottom: 12px; }
+}
+
+/* TASK-17 axe: HUD contrast. The approval meta row floats over the desktop
+   (transparent HUD window), so give it its own near-opaque dark pill —
+   translucent white text on a transparent background can never reach
+   4.5:1. Capsule phase label brightens to #9fd4ff (>=5.7:1 even over a white desktop). */
+.hud-approval-meta {
+  align-self: center;
+  background: rgba(18, 19, 23, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 3px 12px 3px 4px;
+  color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.hud-risk.risk-safe {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.hud-risk.risk-risky {
+  background: rgba(240, 163, 74, 0.28);
+  color: #ffc98a;
+}
+.hud-risk.risk-destructive {
+  background: rgba(240, 68, 56, 0.30);
+  color: #ffa08a;
+}
+.hud-capsule .hud-phase { color: #bfe3ff; }
+.hud-btn { color: rgba(255, 255, 255, 0.92); }
+
+/* TASK-17 axe: QuickPanel footer links. --aui-muted (rgba(0,0,0,0.45)) on the
+   light glass panel is ~3.4:1; give the footer stronger ink regardless of
+   the token bump in progress. */
+.quick-panel.qp2 .quick-panel-open,
+.quick-panel.qp2 .quick-panel-close {
+  color: var(--aui-ink);
+  opacity: 0.72;
+}
+.quick-panel.qp2 .quick-panel-open:hover,
+.quick-panel.qp2 .quick-panel-close:hover,
+.quick-panel.qp2 .quick-panel-close:focus-visible,
+.quick-panel.qp2:focus-within .quick-panel-close { opacity: 1; }
+
+/* TASK-17 axe (azure): white text on #0190fe is 3.27:1. The Allow button
+   keeps its accent identity with a darker azure that passes 4.5:1:
+   #0068bd = 5.65:1, hover #005aa5 = 6.99:1 (computed vs white). */
+.hud-quick-btn.allow { background: #0068bd; } .btn.btn-primary.hud-quick-btn.allow { background: #0068bd; }
+.hud-quick-btn.allow:hover { background: #005aa5; } .btn.btn-primary.hud-quick-btn.allow:hover { background: #005aa5; }
+.btn-azure {
+  background: #0068bd;
+  box-shadow: 0 1px 2px rgba(0, 104, 189, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.btn-azure:hover:not(:disabled) { background: #005aa5; }
+

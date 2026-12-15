@@ -104,6 +104,7 @@ function wrap(node: React.ReactNode): React.JSX.Element {
 // Capture the real setup-store actions once; individual tests swap them via
 // setState, so beforeEach restores them to keep tests order-independent.
 const realSetupActions = { ...useSetupStore.getState() }
+const realAppActions = { ...useAppStore.getState() }
 
 beforeEach(() => {
   __setBridgeForTests(undefined)
@@ -198,6 +199,85 @@ describe('OnboardingScreen wizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Skip — start in Dry run/ }))
     await waitFor(() => expect(screen.getByText(/still need attention/)).toBeInTheDocument())
     expect(screen.getByText('Remaining tasks')).toBeInTheDocument()
+  })
+
+  it('Settings "Show onboarding again" reopens the wizard, and finishing it closes back to session (TASK-17 regression)', async () => {
+    // Start onboarded in both views, wired through the real stores against a
+    // fake bridge so v1/v2 writes must stay consistent end to end.
+    const persisted = { v1: { ...settingsV1, onboardingComplete: true }, v2OnboardingComplete: true }
+    const fakeBridge = {
+      kind: 'studio' as const,
+      onEvent: () => () => undefined,
+      invoke: async (channel: string, arg?: unknown) => {
+        if (channel === 'settings.update') {
+          const patch = (arg ?? {}) as { onboardingComplete?: boolean }
+          if (typeof patch.onboardingComplete === 'boolean') {
+            persisted.v1.onboardingComplete = patch.onboardingComplete
+            persisted.v2OnboardingComplete = patch.onboardingComplete
+          }
+          return { ...persisted.v1 }
+        }
+        if (channel === 'settings.updateV2') {
+          const patch = (arg ?? {}) as { onboardingComplete?: boolean }
+          if (typeof patch.onboardingComplete === 'boolean') {
+            persisted.v2OnboardingComplete = patch.onboardingComplete
+            persisted.v1.onboardingComplete = patch.onboardingComplete
+          }
+          return { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined, onboardingComplete: persisted.v2OnboardingComplete }
+        }
+        return undefined
+      }
+    }
+    __setBridgeForTests(fakeBridge as never)
+    useAppStore.setState({
+      settings: { ...settingsV1, onboardingComplete: true },
+      permissions: granted,
+      screen: 'settings',
+      state: {
+        version: 'test',
+        platform: {
+          os: 'macos',
+          arch: 'arm64',
+          release: 'test',
+          inputDriver: 'test-driver',
+          captureDriver: 'test-capture',
+          displays: [],
+          capabilities: { voice: true, localStt: true, tts: true, accessibility: true, passwordFieldDetection: false }
+        },
+        phase: 'idle',
+        mode: 'dry-run',
+        approvalMode: 'risky-only',
+        providerId: 'demo',
+        onboardingComplete: true,
+        settings: { ...settingsV1, onboardingComplete: true }
+      } as never
+    })
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined, onboardingComplete: true },
+      settingsV2Hydrated: true
+    })
+
+    render(wrap(<SettingsScreen />))
+    // The button lives on the Advanced section (default is General).
+    fireEvent.click(screen.getByRole('button', { name: /^Advanced$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Show onboarding again/ }))
+
+    await waitFor(() => {
+      expect(useSetupStore.getState().settingsV2?.onboardingComplete).toBe(false)
+      expect(useAppStore.getState().settings?.onboardingComplete).toBe(false)
+      expect(useAppStore.getState().screen).toBe('session')
+    })
+
+    // Finishing onboarding (real dismissOnboarding) must close the wizard:
+    // both views flip back to complete so the App gate stays closed.
+    // (Earlier tests replace dismissOnboarding with a vi.fn stub; restore the
+    // real implementation captured before this file's store mutations.)
+    useAppStore.setState({ dismissOnboarding: realAppActions.dismissOnboarding })
+    await useAppStore.getState().dismissOnboarding()
+    await waitFor(() => {
+      expect(useSetupStore.getState().settingsV2?.onboardingComplete).toBe(true)
+      expect(useAppStore.getState().settings?.onboardingComplete).toBe(true)
+    })
   })
 })
 

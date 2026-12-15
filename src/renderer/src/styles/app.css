@@ -1578,8 +1578,19 @@
   backdrop-filter: blur(20px) saturate(150%);
 }
 
+/* TASK-18: the compact HUD/QuickPanel card renders the SAME action row as
+   the full card (unified controls, no duplicates) — it was hidden here,
+   leaving mouse users no way to approve in the overlay. Only tighten
+   padding/gap so Deny + Allow once/session/always fit or wrap cleanly in
+   the 460px HUD slot. */
 .approval-compact .approval-actions {
-  display: none;
+  padding: 8px 10px 10px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.approval-compact .approval-allow-group {
+  gap: 6px;
 }
 
 /* composer */
@@ -2752,7 +2763,8 @@ body.is-overlay #root {
 .hud-root {
   position: fixed;
   inset: 0;
-  pointer-events: auto;
+  /* TASK-18: root never intercepts input; only capsule/approval slot do. */
+  pointer-events: none;
   font-family: var(--aui-font);
   color: rgba(255, 255, 255, 0.94);
 }
@@ -2851,9 +2863,10 @@ body.is-overlay #root {
 }
 
 .hud-approval-slot {
+  pointer-events: auto;
   position: fixed;
   left: 50%;
-  bottom: 98px;
+  bottom: calc(98px + var(--hud-workarea-bottom, 0px));
   transform: translateX(-50%);
   width: min(460px, calc(100vw - 32px));
   display: flex;
@@ -2927,9 +2940,10 @@ body.is-overlay #root {
 }
 
 .hud-capsule {
+  pointer-events: auto;
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: calc(22px + var(--hud-workarea-bottom, 0px));
   transform: translateX(-50%);
   display: flex;
   align-items: center;

@@ -158,6 +158,7 @@ export function App(): React.JSX.Element {
   const phase = useAppStore((state) => state.phase)
   const stopSession = useAppStore((state) => state.stopSession)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const settingsV2Hydrated = useSetupStore((state) => state.settingsV2Hydrated)
   const initSetup = useSetupStore((state) => state.init)
   const lastEscapeRef = useRef(0)
 
@@ -260,7 +261,7 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', handler)
   }, [pendingApproval, phase, stopSession])
 
-  if (!ready) {
+  if (!ready || settingsV2Hydrated === false) {
     return (
       <div className="boot">
         <VoiceOrbLoader />
@@ -269,7 +270,13 @@ export function App(): React.JSX.Element {
     )
   }
 
-  const showOnboarding = settings && !settings.onboardingComplete && screen !== 'providers' && screen !== 'doctor'
+  // Onboarding gate reads the canonical v2 onboarding flag once hydration
+  // has settled; the v1 settings view is only a fallback for bridges without
+  // v2. Gating on v1 alone let a late v2 fetch disagree after the shell had
+  // already painted Settings, mounting the wizard over it (TASK-17).
+  const onboardingComplete = settingsV2 ? settingsV2.onboardingComplete : settings?.onboardingComplete
+  const showOnboarding =
+    settings && onboardingComplete === false && screen !== 'providers' && screen !== 'doctor'
 
   return (
     <div className="app-shell">

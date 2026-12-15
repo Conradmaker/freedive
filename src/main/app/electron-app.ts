@@ -64,6 +64,7 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'permissions.request',
   'activity.list',
   'overlay.setInteractive',
+  'overlay.setVisible',
   'window.showMain',
   'doctor.run',
   // v2 surface (TASK-13)
@@ -134,7 +135,6 @@ export async function launchElectronApp(): Promise<void> {
   let controller: AppController
   let escapeRegistered = false
   let lastEscapeAt = 0
-  let overlayInteractive = false
 
   const homeDir = e2e
     ? process.env['FREEDIVE_HOME'] ?? mkdtempSync(join(tmpdir(), 'freedive-e2e-'))
@@ -290,10 +290,23 @@ export async function launchElectronApp(): Promise<void> {
     onSettingsChanged: () => refreshTrayMenu(),
     registerHotkey: (hotkey) => registerHotkeyNow(hotkey),
     setOverlayInteractive: (interactive) => {
-      overlayInteractive = interactive
       if (overlayWindow && !overlayWindow.isDestroyed()) {
         overlayWindow.setIgnoreMouseEvents(!interactive, { forward: true })
         overlayWindow.setFocusable(interactive)
+        // TASK-18: never leave keyboard focus on the overlay when the
+        // pointer has left the HUD hit areas.
+        if (!interactive && overlayWindow.isFocused()) overlayWindow.blur()
+      }
+    },
+    setOverlayVisible: (visible) => {
+      if (!overlayWindow || overlayWindow.isDestroyed()) return
+      if (visible) {
+        if (!overlayWindow.isVisible()) overlayWindow.showInactive()
+        overlayWindow.setIgnoreMouseEvents(true, { forward: true })
+        overlayWindow.setFocusable(false)
+      } else {
+        if (overlayWindow.isFocused()) overlayWindow.blur()
+        overlayWindow.hide()
       }
     },
     showMainWindow: () => {
@@ -358,6 +371,7 @@ export async function launchElectronApp(): Promise<void> {
       hasShadow: false,
       alwaysOnTop: true,
       fullscreenable: false,
+      acceptFirstMouse: true,
       show: false,
       backgroundColor: '#00000000',
       webPreferences: {
@@ -428,7 +442,8 @@ export async function launchElectronApp(): Promise<void> {
   }
 
   const createOverlayWindow = (): BrowserWindow | null => {
-    if (e2e) return null
+    // TASK-18 E2E: only the dedicated overlay regression run opts in.
+    if (e2e && process.env['FREEDIVE_E2E_OVERLAY'] !== '1') return null
     const display = screen.getPrimaryDisplay()
     const win = new BrowserWindow({
       ...display.bounds,
@@ -441,6 +456,7 @@ export async function launchElectronApp(): Promise<void> {
       hasShadow: false,
       alwaysOnTop: true,
       fullscreenable: false,
+      acceptFirstMouse: true,
       show: false,
       backgroundColor: '#00000000',
       webPreferences: {
@@ -458,13 +474,27 @@ export async function launchElectronApp(): Promise<void> {
     } catch {
       // fallback: overlay hides while capturing is handled by content protection where supported
     }
-    win.once('ready-to-show', () => {
-      win.showInactive()
-      if (overlayInteractive) {
-        win.setIgnoreMouseEvents(false)
-        win.setFocusable(true)
-      }
+    // TASK-18: lift the capsule above the Dock/taskbar. The window keeps
+    // full display bounds (annotation coordinates map against the display);
+    // only the CSS bottom offset grows by the workArea inset.
+    const injectWorkAreaInset = (): void => {
+      if (win.isDestroyed()) return
+      const d = screen.getPrimaryDisplay()
+      const inset = Math.max(
+        0,
+        d.bounds.y + d.bounds.height - (d.workArea.y + d.workArea.height)
+      )
+      void win.webContents
+        .insertCSS(`:root { --hud-workarea-bottom: ${inset}px; }`)
+        .catch(() => undefined)
+    }
+    win.webContents.on('did-finish-load', injectWorkAreaInset)
+    screen.on('display-metrics-changed', injectWorkAreaInset)
+    win.on('closed', () => {
+      screen.removeListener('display-metrics-changed', injectWorkAreaInset)
     })
+    // TASK-18: stay hidden until the renderer asks via overlay.setVisible
+    // (idle => no floating indicator, no click interception).
     win.on('closed', () => {
       overlayWindow = null
     })

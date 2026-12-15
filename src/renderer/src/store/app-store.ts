@@ -470,6 +470,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
     },
 
     async dismissOnboarding() {
+      // App gates the wizard on the canonical v2 flag (TASK-17 hydration
+      // fix), so the v1 write alone would leave setup-store stale and the
+      // wizard mounted. Update v2 (canonical) and the v1 mirror together.
+      const { useSetupStore } = await import('./setup-store')
+      await useSetupStore.getState().updateSettingsV2({ onboardingComplete: true })
       await get().updateSettings({ onboardingComplete: true })
     },
 

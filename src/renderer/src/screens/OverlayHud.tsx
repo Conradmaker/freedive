@@ -2,7 +2,7 @@ import {
   IconArrowUpRight,
   IconPlayerStop
 } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { VoiceOrb } from '../components/VoiceOrb'
@@ -11,6 +11,25 @@ import { useT } from '../i18n'
 import { describeAction, PHASE_HUD_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
+
+export interface HudRect { left: number; top: number; right: number; bottom: number }
+
+/** TASK-18: pointer is over a real HUD hit area (capsule / approval slot),
+ *  with a small tolerance margin so the capsule does not flicker at edges. */
+export function isPointerOverHud(
+  x: number,
+  y: number,
+  rects: Array<HudRect | null | undefined>,
+  margin = 6
+): boolean {
+  return rects.some((r) => r != null && x >= r.left - margin && x <= r.right + margin && y >= r.top - margin && y <= r.bottom + margin)
+}
+
+function rectOf(el: Element | null): HudRect | null {
+  if (!el) return null
+  const r = el.getBoundingClientRect()
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+}
 
 function AnnotationLayer(): React.JSX.Element | null {
   const annotations = useAppStore((state) => state.annotations)
@@ -73,7 +92,7 @@ function AnnotationLayer(): React.JSX.Element | null {
   )
 }
 
-export function OverlayHud(): React.JSX.Element {
+export function OverlayHud(): React.JSX.Element | null {
   const t = useT()
   const initialized = useAppStore((state) => state.initialized)
   const init = useAppStore((state) => state.init)
@@ -83,6 +102,7 @@ export function OverlayHud(): React.JSX.Element {
   const micLevel = useAppStore((state) => state.micLevel)
   const respondApproval = useAppStore((state) => state.respondApproval)
   const stopSession = useAppStore((state) => state.stopSession)
+  const annotations = useAppStore((state) => state.annotations)
   const [now, setNow] = useState(() => Date.now())
   const [takeOver, setTakeOver] = useState(false)
 
@@ -100,9 +120,55 @@ export function OverlayHud(): React.JSX.Element {
   const active = !['idle', 'done', 'error'].includes(phase)
   const seconds = pendingApproval ? Math.max(0, Math.ceil((pendingApproval.expiresAt - now) / 1000)) : 0
 
-  const setInteractive = (interactive: boolean): void => {
-    void getBridge().invoke('overlay.setInteractive', interactive).catch(() => undefined)
-  }
+  const studio = isStudioBridge()
+  const hasAnnotations = annotations.length > 0
+  // Electron: render only when there is something to show. Studio preview
+  // always renders (existing #overlay preview + e2e expectations).
+  const visible = studio || active || pendingApproval != null || hasAnnotations
+
+  const capsuleRef = useRef<HTMLDivElement | null>(null)
+  const slotRef = useRef<HTMLDivElement | null>(null)
+  const interactiveRef = useRef(false)
+
+  // TASK-18: sync window visibility with render state (Electron path only;
+  // studio has no window to show/hide). Hidden => force non-interactive.
+  useEffect(() => {
+    if (studio) return
+    void getBridge().invoke('overlay.setVisible', visible).catch(() => undefined)
+    if (!visible && interactiveRef.current) {
+      interactiveRef.current = false
+      void getBridge().invoke('overlay.setInteractive', false).catch(() => undefined)
+    }
+  }, [studio, visible])
+
+  // TASK-18: mousemove hit-test (forwarded by Electron when ignoring mouse
+  // events). Only capsule/approval-slot rects turn interactivity on, and
+  // only transitions send IPC. Studio never toggles (no real window).
+  useEffect(() => {
+    if (studio || !visible) return
+    const apply = (x: number, y: number): void => {
+      const over = isPointerOverHud(x, y, [rectOf(capsuleRef.current), rectOf(slotRef.current)])
+      if (over === interactiveRef.current) return
+      interactiveRef.current = over
+      void getBridge().invoke('overlay.setInteractive', over).catch(() => undefined)
+    }
+    const onMove = (event: MouseEvent): void => apply(event.clientX, event.clientY)
+    const onLeave = (): void => {
+      if (!interactiveRef.current) return
+      interactiveRef.current = false
+      void getBridge().invoke('overlay.setInteractive', false).catch(() => undefined)
+    }
+    const onBlur = (): void => onLeave()
+    window.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseleave', onLeave)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseleave', onLeave)
+      window.removeEventListener('blur', onBlur)
+      onLeave()
+    }
+  }, [studio, visible])
 
   const headline = pendingApproval
     ? describeAction(pendingApproval.action, t as never)
@@ -120,17 +186,13 @@ export function OverlayHud(): React.JSX.Element {
                 ? t('hud', 'speaking')
                 : t('hud', 'ready')
 
+  if (!visible) return null
+
   return (
-    <div
-      className={cx('hud-root', isStudioBridge() && 'is-studio')}
-      onMouseEnter={() => setInteractive(true)}
-      onMouseLeave={() => {
-        if (!pendingApproval) setInteractive(false)
-      }}
-    >
+    <div className={cx('hud-root', studio && 'is-studio')}>
       <AnnotationLayer />
       {pendingApproval && (
-        <div className="hud-approval-slot">
+        <div className="hud-approval-slot" ref={slotRef}>
           <div className="hud-approval-meta">
             <span className={cx('hud-risk', `risk-${pendingApproval.risk}`)}>{t('hud', pendingApproval.risk === 'destructive' ? 'riskDestructive' : pendingApproval.risk === 'risky' ? 'riskRisky' : 'riskSafe')}</span>
             <span>{t('hud', 'autoDeniesIn', { seconds })}</span>
@@ -140,7 +202,7 @@ export function OverlayHud(): React.JSX.Element {
         </div>
       )}
 
-      <div className={cx('hud-capsule', active && 'is-active', pendingApproval && 'has-approval', takeOver && 'is-taken-over')}>
+      <div ref={capsuleRef} className={cx('hud-capsule', active && 'is-active', pendingApproval && 'has-approval', takeOver && 'is-taken-over')}>
         <span className="hud-orb">
           <VoiceOrb state={phase} level={phase === 'listening' ? micLevel : 0} size={44} />
         </span>

@@ -44,7 +44,12 @@ export function Stepper({
                 type="button"
                 className="stepper-button"
                 aria-current={active ? 'step' : undefined}
-                aria-label={step.label}
+                // No aria-label: the accessible name comes from content
+                // (index chip is aria-hidden, so the name is just the
+                // label). axe's label-content-name-mismatch requires the
+                // name to contain the visible text; aria-hidden index
+                // text ("1") is not part of the name, so an explicit
+                // aria-label including it still mismatches.
                 disabled={!onSelect}
                 onClick={() => onSelect?.(index)}
               >

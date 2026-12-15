@@ -185,6 +185,7 @@ export interface BridgeCommands {
   'permissions.request': { args: [kind: PermissionKind]; result: PermissionStatus }
   'activity.list': { args: []; result: ActivityEntry[] }
   'overlay.setInteractive': { args: [interactive: boolean]; result: void }
+  'overlay.setVisible': { args: [visible: boolean]; result: void }
   'window.showMain': { args: []; result: void }
   'doctor.run': { args: []; result: DoctorReport }
 }

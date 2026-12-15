@@ -430,6 +430,12 @@ export class StudioBridge {
       next.model = descriptor?.defaultModel
     }
     this.settings = next
+    // Keep the v2 mirror in sync (v1 -> v2 direction): App gates the
+    // onboarding wizard on the v2 flag, so a v1-only write must not leave
+    // settingsV2 stale (e.g. "Show onboarding again" via settings.update).
+    if (typeof next.onboardingComplete === 'boolean') {
+      this.settingsV2 = { ...this.settingsV2, onboardingComplete: next.onboardingComplete }
+    }
     return this.view()
   }
 
@@ -905,7 +911,10 @@ export class StudioBridge {
   }
 
   // ---- v0.2 studio surface (TASK-7) ----
-  private settingsV2: SettingsViewV2 = structuredClone(DEFAULT_SETTINGS_V2)
+  // Match the v1 studio seed (onboardingComplete: true): the studio preview
+  // starts already onboarded, and App gates the wizard on the v2 flag, so a
+  // false here mounted the wizard seconds after load over Settings (TASK-17).
+  private settingsV2: SettingsViewV2 = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: true }
 
   private viewV2(): SettingsViewV2 {
     const active = this.settingsV2.providers[this.settingsV2.providerId]
@@ -1200,6 +1209,7 @@ export class StudioBridge {
           at: entry.at ?? now()
         }))
       case 'overlay.setInteractive':
+      case 'overlay.setVisible':
       case 'window.showMain':
         return undefined
       case 'doctor.run':

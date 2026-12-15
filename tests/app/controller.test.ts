@@ -250,7 +250,14 @@ describe('AppController bridge', () => {
     )
     const request = engineEvents(h.events).find((event) => event.type === 'approval.request')
     expect(request && request.type === 'approval.request' && request.request.risk).not.toBe('destructive')
-    expect(h.overlayCalls[0]).toBe(true)
+    // TASK-18: approval alone must NOT make the fullscreen overlay
+    // interactive; only the renderer's pointer hit-test may (via the
+    // overlay.setInteractive bridge command -> deps).
+    expect(h.overlayCalls).toEqual([])
+    await h.controller.invoke('overlay.setInteractive', [true])
+    expect(h.overlayCalls).toEqual([true])
+    await h.controller.invoke('overlay.setInteractive', [false])
+    expect(h.overlayCalls).toEqual([true, false])
     expect(h.controller.getState().pendingApproval).toBeTruthy()
 
     // Approve session-wide: the same signature should not ask again.
@@ -274,7 +281,7 @@ describe('AppController bridge', () => {
       },
       { timeout: 5000 }
     )
-    expect(h.overlayCalls).toContain(false)
+    expect(h.overlayCalls).toEqual([true, false])
     expect(h.controller.getState().pendingApproval).toBeUndefined()
   })
 

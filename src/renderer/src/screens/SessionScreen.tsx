@@ -49,6 +49,19 @@ export function SessionScreen(): React.JSX.Element {
   const statusesV2 = useSetupStore((state) => state.statusesV2)
   const openPermissionSettings = useSetupStore((state) => state.openPermissionSettings)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const [heroOrbSize, setHeroOrbSize] = useState(216)
+  useEffect(() => {
+    const update = (): void => {
+      const h = typeof window !== 'undefined' ? window.innerHeight : 900
+      const w = typeof window !== 'undefined' ? window.innerWidth : 1440
+      // Short/narrow windows: shrink the hero orb so orb + title + suggestions
+      // fit above the composer without the orb sliding under the header.
+      setHeroOrbSize(w <= 980 || h <= 820 ? 144 : 216)
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [])
   const stickRef = useRef(true)
   const prevCountRef = useRef(timeline.length)
   const [unread, setUnread] = useState(0)
@@ -109,6 +122,10 @@ export function SessionScreen(): React.JSX.Element {
   useEffect(() => {
     const added = timeline.length - prevCountRef.current
     prevCountRef.current = timeline.length
+    // Empty timeline = hero state: never auto-scroll (it would push the
+    // orb under the header in short windows). Scroll-to-bottom only kicks
+    // in once conversation entries exist.
+    if (timeline.length === 0) return
     if (stickRef.current) {
       scrollToBottom()
     } else if (added > 0) {
@@ -238,7 +255,7 @@ export function SessionScreen(): React.JSX.Element {
           {empty ? (
             <div className="hero">
               <div className="hero-orb">
-                <VoiceOrb state={phase} level={listening ? micLevel : 0} size={216} />
+                <VoiceOrb state={phase} level={listening ? micLevel : 0} size={heroOrbSize} />
               </div>
               <p className="hero-eyebrow">
                 <IconSparkles size={13} stroke={1.9} aria-hidden="true" />

@@ -18,6 +18,8 @@ import { getBridge } from '../bridge'
 
 export interface SetupStore {
   settingsV2?: SettingsViewV2
+  /** True once the first settings-v2 fetch has settled (success or failure). */
+  settingsV2Hydrated: boolean
   statusesV2: Record<string, ProviderStatusV2>
   doctorV2?: DoctorReportV2
   doctorV2Running: boolean
@@ -44,6 +46,7 @@ function unwrapUpdateResult(result: unknown): { view?: SettingsViewV2; warnings:
 
 export const useSetupStore = create<SetupStore>()((set, get) => ({
   settingsV2: undefined,
+  settingsV2Hydrated: false,
   statusesV2: {},
   doctorV2: undefined,
   doctorV2Running: false,
@@ -57,9 +60,11 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
   async refreshSettingsV2() {
     try {
       const view = await getBridge().invoke('settings.getV2')
-      set({ settingsV2: view })
+      set({ settingsV2: view, settingsV2Hydrated: true })
     } catch {
-      // studio without v2 falls back to undefined; v1 screens still work
+      // studio without v2 falls back to undefined; v1 screens still work.
+      // Hydration still counts as settled so the shell stops waiting.
+      set({ settingsV2Hydrated: true })
     }
   },
 
