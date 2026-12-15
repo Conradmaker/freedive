@@ -392,7 +392,7 @@ export class StudioBridge {
   private state(): AppState {
     const provider = STUDIO_PROVIDERS.find((candidate) => candidate.id === this.settings.providerId)
     const state: AppState = {
-      version: '0.1.0',
+      version: '0.2.0',
       platform: STUDIO_PLATFORM_INFO,
       phase: this.phase,
       sessionId: this.sessionId,

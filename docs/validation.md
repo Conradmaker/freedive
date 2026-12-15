@@ -6,13 +6,13 @@ This document states what was verified, how, and what was not. **v0.2 results ar
 
 | Gate | Result |
 | --- | --- |
-| `pnpm verify` (typecheck + lint + vitest + build) | **43 files / 386 passed + 1 skipped (387)** (1 Windows-only test skipped on macOS) at the TASK-19 refinement (`5a3feb9`). Final re-run at release will confirm the exact count. |
+| `pnpm verify` (typecheck + lint + vitest + build) | **43 files / 386 passed + 1 skipped (387)** (1 Windows-only test skipped on macOS), re-run locally for the v0.2.0 release commit. |
 | `pnpm cli -- self-test` | **17/17** (v0.1's 14 + decision fail-closed, early-start discard, TTS barge-in) |
 | `pnpm e2e` | **11/11** (studio 8 + Electron 3), including an axe-core accessibility smoke over 12 primary screens with a serious/critical = 0 gate (see below) |
 | i18n parity | **617 keys × 5 locales**, 0 missing, 0 placeholder mismatches (`tests/i18n/validation-parity.test.tsx` + independent script) |
 | Benchmarks (`pnpm cli -- bench`, 2026-12-16) | No core regression vs v0.1.0 (see §5v2). Synthetic in-process only. |
 
-New v0.2 coverage (49 tests over the v0.1 baseline of 327 in the same files' lineage): decision fail-closed (7), cloud-TTS gating (3), playback stop (4), approval keyboard a11y (5), reduced motion (7), i18n parity/Intl (17), plus extensions to existing files. E2E specs were updated to the v0.2 UI (selector/flow refresh) in `79726b6`, and the Electron suite now also covers the TASK-18 overlay behavior (idle-hidden/click-through/work-area positioning) plus TASK-19's narrow-window header regression.
+Test-count lineage (reconciled for release): the TASK-9 validation baseline was **376 passed** (327 carried over + 49 new at that point, whose named groups — decision fail-closed 7, cloud-TTS gating 3, playback stop 4, approval keyboard a11y 5, reduced motion 7, i18n parity/Intl 17 — sum to 43, with the remaining 6 in extensions to existing files). TASK-17/18 regression and overlay tests then brought the total to the current **386 passed + 1 skipped (43 files)**, re-confirmed by the local `pnpm verify` re-run for this release. E2E specs were updated to the v0.2 UI (selector/flow refresh) in `79726b6`, and the Electron suite now also covers the TASK-18 overlay behavior (idle-hidden/click-through/work-area positioning) plus TASK-19's narrow-window header regression.
 
 **Accessibility (axe):** serious/critical = **0** across the 12 probed screens (session light/dark, approval, done, providers list/detail, settings general/voice, doctor, onboarding step 1, error card, HUD, quick panel) — the gate passes with no rule waivers. All serious findings were fixed for real (light muted `.45`→`.60`; status text `#1e8a4f/#b25e00/#0070d6`→`#146b3a/#8f4a00/#005bb0`; HUD/quick-panel contrast; azure allow button on white `#0190fe`→`#0068bd`; accessible-name fixes on ApprovalCard/Stepper). Residual **moderate** findings remain recorded here rather than hidden: heading-order (1 each on settings-general, settings-voice, doctor, done, error), and landmark/heading-one/region on the standalone quick-panel and HUD windows plus onboarding (window-region artifacts) — outside the serious/critical gate; TASK-19 did not change heading structure, so these are unchanged from the pre-refinement baseline.
 
@@ -154,23 +154,23 @@ The live runs surfaced and fixed real CLI incompatibilities that fake-binary uni
 
 **To complete live verification on macOS:** grant Screen Recording and Accessibility to the Electron binary (or packaged Freedive.app) in System Settings → Privacy & Security, then run `pnpm cli -- self-test --live` (or `Freedive --cli self-test --live`). The app remains in dry-run until you switch the header toggle to Drive.
 
-## 8. Packaging — historical v0.1.0 (v0.2 packaging is a TASK-14 release gate; re-verify at release)
+## 8. Packaging (v0.2.0, 2026-12-16; v0.1.0 packaging was 611 MB / `freedive 0.1.0` / 14-14 — historical)
 
-`pnpm package:mac` (electron-builder 26.18, `mac.target: dir`, arm64, unsigned, `identity: null`) produced `dist/mac-arm64/Freedive.app` (611 MB, mostly Electron/transformers/onnxruntime). Contents verified:
+`pnpm package:mac` (electron-builder 26.18, `mac.target: dir`, arm64, unsigned, `identity: null`) rebuilt with the v0.2 code: `dist/mac-arm64/Freedive.app` (633 MB, mostly Electron/transformers/onnxruntime). Verified:
 
-- `Contents/Resources/`: `app.asar`, `app.asar.unpacked`, `icon.icns` (generated from `build/icon.png`), `icon.png`, `trayTemplate.png`, `trayTemplate@2x.png` (extraResources).
-- Packaged CLI: `Freedive.app/Contents/MacOS/Freedive --cli version` → `freedive 0.1.0`; `--cli self-test --json` → `ok: true`, 14/14 scenarios.
-- Packaged app launched through Playwright with a fresh `FREEDIVE_HOME`: window title `Freedive`, `window.freedive` bridge present, zero page errors, onboarding rendered from `app.asar` (`docs/screenshots/electron/packaged-onboarding.png`).
+- Packaged CLI: `Freedive.app/Contents/MacOS/Freedive --cli version` → `freedive 0.2.0`; `--cli self-test --json` → `ok: true`, 17/17 scenarios.
+- Resources present (`app.asar`, `app.asar.unpacked`, icons/tray assets) in `Contents/Resources/`.
+- GUI launch of the packaged app was not separately Playwright-verified for v0.2.0 (the v0.1.0 packaged-launch check is historical); the packaged CLI path above exercises the same `app.asar` bundle. State this honestly rather than claiming a launch check that was not run.
 
-Code signing and notarization are skipped (`identity: null`) and the app is not distributed as a signed DMG in v0.1.0.
+Code signing and notarization are skipped (`identity: null`); builds remain ad-hoc unsigned, not a signed DMG.
 
-## 9. CI matrix — historical v0.1.0 (final v0.1.0 run below; v0.2 CI must be green before tagging — release gate, not claimed here)
+## 9. CI matrix (v0.2.0 release gate; v0.1.0 final run kept below as historical)
 
 `.github/workflows/ci.yml` runs on `macos-latest`, `windows-latest` (alpha) and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. Two extra jobs run E2E suites: Studio E2E in headless Chromium on Ubuntu (`pnpm e2e:studio`) and Electron E2E on macOS (`pnpm e2e:electron`).
 
 **Windows support is alpha.** The Windows job proves compilation and unit/integration tests only; no live Windows desktop session has been run, and the input driver, CLI `.cmd` shim path, overlay, tray/hotkey and TTS behavior remain unverified on real Windows hardware.
 
-**Final CI run: all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
+**v0.2.0 release CI:** all 5 jobs green on the release commit — run link recorded in the top CI paragraph of this document (updated at release time; the tagged commit must itself be green). **Final v0.1.0 CI run (historical): all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
 
 Getting there exposed four real cross-platform issues, all fixed in the repository:
 

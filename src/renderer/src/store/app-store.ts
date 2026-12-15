@@ -225,7 +225,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     initialized: false,
     ready: false,
     bridgeKind: getBridge().kind,
-    version: '0.1.0',
+    version: '0.2.0',
     state: undefined,
     settings: undefined,
     providers: [],
