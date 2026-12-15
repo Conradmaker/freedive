@@ -13,6 +13,19 @@ import type {
 import type { Provider, ProviderResponse, TurnHistoryEntry } from '@shared/provider'
 import { extractSay, validateActionPlan } from './action-validation'
 import { SessionBudget, type BudgetStatus } from './budget'
+import {
+  applyDecisionRisk,
+  LocalDecider,
+  type DecisionInput,
+  type DecisionLogEntry,
+  type Decider
+} from './decision'
+import {
+  canEarlyStart,
+  isProvisionalPrefix,
+  partitionEarlyActions,
+  transcriptMatchesPartial
+} from './early-start'
 import { EgressTracker } from './egress'
 import type { EventLog } from './event-log'
 import { parseLocalCommand } from './local-commands'
@@ -73,6 +86,18 @@ export interface OrchestratorDeps {
   newId?: (prefix: string) => string
   onAlwaysAllow?: (signature: string) => void
   onProviderStatus?: (providerId: string, status: 'ready' | 'error', detail?: string) => void
+  /**
+   * Decision layer (TASK-8). Optional: when absent, the orchestrator uses a
+   * local rule-based decider. Decisions never override SafetyPolicy.
+   */
+  decider?: Decider
+  /**
+   * Streaming early-start budget from settings v2 (TASK-13 wires this from
+   * `streamingIntent.enabled`). Function form reads it lazily so a settings
+   * toggle takes effect immediately. When absent, early start is disabled
+   * (fail-closed) unless `earlyStart` is provided directly.
+   */
+  earlyStart?: boolean | (() => boolean)
 }
 
 export interface OrchestratorSnapshot {
@@ -143,6 +168,17 @@ export class Orchestrator {
   private idCounter = 0
   private readonly detector: TakeoverDetector
   private readonly emitter: (event: EngineEvent) => void
+  private readonly decider: Decider
+  /** Provisional early-start plan awaiting reconciliation with the final transcript. */
+  private earlyStartState:
+    | {
+        turnId: string
+        epoch: number
+        partialText: string
+        abort: AbortController
+        promise: Promise<void>
+      }
+    | undefined
 
   constructor(private readonly deps: OrchestratorDeps) {
     const tolerance = 3
@@ -151,6 +187,71 @@ export class Orchestrator {
       this.deps.logger?.append(event)
       this.deps.emit(event)
     }
+    this.decider =
+      deps.decider ??
+      new LocalDecider({
+        now: () => this.now(),
+        onDecision: (entry) => this.emitDecisionDetail(entry)
+      })
+  }
+
+  /** Whether streaming early start is currently allowed by configuration. */
+  private earlyStartEnabled(): boolean {
+    const setting = this.deps.earlyStart
+    if (typeof setting === 'function') {
+      try {
+        return setting() === true
+      } catch {
+        return false
+      }
+    }
+    return setting === true
+  }
+
+  /** Content-free decision event: question/backend/latency only, never transcript text. */
+  private emitDecisionDetail(entry: DecisionLogEntry): void {
+    const sessionId = this.sessionId
+    if (!sessionId) return
+    this.emit({
+      type: 'decision.detail',
+      sessionId,
+      addressedToAgent: typeof entry.value === 'number' && entry.question === 'addressed_to_agent' ? entry.value : null,
+      intentComplete: typeof entry.value === 'number' && entry.question === 'intent_complete' ? entry.value : null,
+      target: entry.question === 'target' && typeof entry.value === 'string' ? entry.value : null,
+      stepDone: typeof entry.value === 'number' && entry.question === 'step_done' ? entry.value : null,
+      risk: typeof entry.value === 'number' && entry.question === 'risk' ? entry.value : null,
+      needsReplan: entry.question === 'needs_replan' && typeof entry.value === 'boolean' ? entry.value : null,
+      backend: entry.backend,
+      latencyMs: entry.latencyMs,
+      at: entry.at
+    })
+  }
+
+  /** Compact decision verdict used by the legacy 'decision' event shape. */
+  private emitLegacyDecision(
+    sessionId: string,
+    turnId: string,
+    input: DecisionInput,
+    answers: Awaited<ReturnType<Decider['decide']>>['answers']
+  ): void {
+    void input
+    const addressed = answers.addressed_to_agent
+    const risk = answers.risk
+    const complete = answers.intent_complete
+    let verdict: 'act' | 'ask' | 'ignore' = 'act'
+    let reason = 'addressed to agent'
+    if (addressed !== null && addressed < 0.5) {
+      verdict = 'ignore'
+      reason = 'not addressed to agent'
+    } else if (risk !== null && risk >= 3) {
+      verdict = 'ask'
+      reason = 'high decision risk'
+    } else if (complete !== null && complete < 0.5) {
+      verdict = 'ask'
+      reason = 'intent incomplete'
+    }
+    const score = Math.max(addressed ?? 0, risk === null ? 0 : risk / 4)
+    this.emit({ type: 'decision', sessionId, turnId, verdict, reason, score, at: this.now() })
   }
 
   private now(): number {
@@ -240,6 +341,7 @@ export class Orchestrator {
   async startSession(input: { mode?: ExecutionMode } = {}): Promise<string> {
     // Starting a new session cancels anything still running in the old one.
     this.epoch += 1
+    this.discardEarlyStartSilent()
     this.abort.abort()
     this.abort = new AbortController()
     if (this.pendingApproval) {
@@ -290,9 +392,22 @@ export class Orchestrator {
     await this.runTurn(trimmed)
   }
 
+  /** Abort the provisional early plan without emitting (epoch already bumped by caller). */
+  private discardEarlyStartSilent(): void {
+    const state = this.earlyStartState
+    this.earlyStartState = undefined
+    if (!state) return
+    try {
+      state.abort.abort()
+    } catch {
+      // ignore
+    }
+  }
+
   async stop(reason = 'user'): Promise<void> {
     const sessionId = this.sessionId
     this.epoch += 1
+    this.discardEarlyStartSilent()
     this.abort.abort()
     this.abort = new AbortController()
     if (this.pendingApproval) {
@@ -342,6 +457,7 @@ export class Orchestrator {
     if (!active.includes(this.phase)) return
     const sessionId = this.sessionId
     this.epoch += 1
+    this.discardEarlyStartSilent()
     this.abort.abort()
     this.abort = new AbortController()
     if (this.pendingApproval) {
@@ -469,6 +585,244 @@ export class Orchestrator {
     })
   }
 
+  /**
+   * Handle one partial transcript while the user is still speaking.
+   * Emits transcript.partial + decision events and, when the decision layer
+   * clears the early-start gate (Drive mode, streamingIntent on, addressed
+   * and intent-complete both >= 0.7), starts a provisional plan. Only
+   * reversible actions execute; the plan is discarded via epoch bump when
+   * the final transcript diverges or the user cancels. Never throws.
+   */
+  async handlePartialTranscript(text: string): Promise<void> {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    if (!this.sessionId) await this.startSession()
+    const sessionId = this.sessionId
+    if (!sessionId) return
+    this.emit({ type: 'transcript.partial', sessionId, text: trimmed, at: this.now() })
+
+    // A newer partial that no longer extends the provisional plan aborts it.
+    const pendingEarly = this.earlyStartState
+    if (pendingEarly && !isProvisionalPrefix(pendingEarly.partialText, trimmed)) {
+      this.discardEarlyStart('partial changed direction')
+      return
+    }
+
+    if (pendingEarly) return
+    if (this.turnRunning) return
+    if (!this.earlyStartEnabled()) return
+    const settings = this.deps.settings()
+    const epochBeforeDecide = this.epoch
+    let answers: Awaited<ReturnType<Decider['decide']>>['answers']
+    try {
+      const result = await this.decider.decide(
+        { text: trimmed, partial: true, planRunning: this.turnRunning },
+        ['addressed_to_agent', 'intent_complete']
+      )
+      answers = result.answers
+    } catch {
+      return // fail-closed: no decision, no early start
+    }
+    if (this.epoch !== epochBeforeDecide) return
+    if (!canEarlyStart({ enabled: true, mode: settings.mode, answers })) return
+
+    const abort = new AbortController()
+    const turnId = this.newId('turn')
+    const epochAtStart = this.epoch
+    const state = {
+      turnId,
+      epoch: epochAtStart,
+      partialText: trimmed,
+      abort,
+      promise: Promise.resolve()
+    }
+    this.earlyStartState = state
+    state.promise = this.executeEarlyPlan(trimmed, sessionId, turnId, epochAtStart, abort.signal)
+    this.emit({
+      type: 'session.earlyStart',
+      sessionId,
+      turnId,
+      phase: 'started',
+      reason: 'partial transcript confident',
+      at: this.now()
+    })
+    await state.promise.catch(() => undefined)
+    // The provisional execution finished cleanly while still the current
+    // state: keep it registered so the final transcript can commit/discard
+    // it (only clear if nobody replaced or discarded it meanwhile).
+    void state
+  }
+
+  /** Discard the provisional early plan: bump epoch, abort, emit lifecycle event. */
+  private discardEarlyStart(reason: string): void {
+    const state = this.earlyStartState
+    if (!state) return
+    this.earlyStartState = undefined
+    this.epoch += 1
+    try {
+      state.abort.abort()
+    } catch {
+      // ignore
+    }
+    const sessionId = this.sessionId
+    if (sessionId) {
+      this.emit({
+        type: 'session.earlyStart',
+        sessionId,
+        turnId: state.turnId,
+        phase: 'discarded',
+        reason,
+        at: this.now()
+      })
+    }
+  }
+
+  /** Execute only the reversible subset of a provisional plan through the normal safety path. */
+  private async executeEarlyPlan(
+    partialText: string,
+    sessionId: string,
+    turnId: string,
+    epochAtStart: number,
+    signal: AbortSignal
+  ): Promise<void> {
+    const settings = this.deps.settings()
+    const local = settings.localCommands ? parseLocalCommand(partialText) : null
+    let actions: Action[] = []
+    if (local) {
+      actions = validateActionPlan({ actions: local.actions }).actions
+    } else {
+      let frame: ObservedFrame | null = null
+      try {
+        frame = await this.deps.frames.snapshot()
+      } catch {
+        frame = null
+      }
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      if (frame) {
+        this.lastDisplay = frame.display
+      }
+      const prompt = buildTurnPrompt({
+        userText: partialText,
+        activeApp: this.deps.platform.activeApp?.() ?? null,
+        guard: settings.promptInjectionGuard,
+        excludedApps: settings.excludedApps,
+        mode: settings.mode,
+        approvalMode: settings.approvalMode
+      })
+      try {
+        const provider = this.deps.getProvider(settings.providerId)
+        const response = await provider.plan({
+          sessionId,
+          turnId,
+          prompt,
+          frame: frame
+            ? { mimeType: frame.mimeType, dataBase64: frame.dataBase64, width: frame.width, height: frame.height }
+            : undefined,
+          display: frame
+            ? { width: frame.display.bounds.width, height: frame.display.bounds.height, scaleFactor: frame.display.scaleFactor }
+            : undefined,
+          history: [...this.history],
+          signal
+        })
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        const validation = validateActionPlan({ actions: response.actions, say: response.say })
+        if (!validation.ok) return
+        actions = validation.actions
+        this.egress?.recordText(settings.providerId, partialText)
+        if (frame) this.egress?.recordFrame(settings.providerId)
+      } catch {
+        return
+      }
+    }
+    const { executable } = partitionEarlyActions(actions)
+    for (const action of executable) {
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      if (this.earlyStartState && this.earlyStartState.turnId !== turnId) return
+      const actionId = this.newId('action')
+      let secure = false
+      if (action.type === 'type' && this.deps.platform.isSecureFieldFocused) {
+        try {
+          secure = await this.deps.platform.isSecureFieldFocused()
+        } catch {
+          secure = false
+        }
+      }
+      const policyCtx: PolicyContext = {
+        approvalMode: settings.approvalMode,
+        executionMode: settings.mode,
+        approved: new Set([...this.alwaysApproved, ...this.sessionApproved]),
+        sessionApps: new Set(this.sessionApps),
+        sessionDomains: new Set(this.sessionDomains),
+        secureFieldFocused: secure,
+        promptInjectionGuard: settings.promptInjectionGuard
+      }
+      const decision = evaluateAction(action, policyCtx)
+      this.emitAction(sessionId, turnId, actionId, action, 'planned', settings.mode, decision.risk, decision.reason)
+      if (decision.effect === 'block') {
+        this.emitAction(sessionId, turnId, actionId, action, 'blocked', settings.mode, decision.risk, decision.reason)
+        continue
+      }
+      if (decision.effect === 'ask') {
+        // Provisional plans never prompt for approval on a partial transcript.
+        this.emitAction(
+          sessionId,
+          turnId,
+          actionId,
+          action,
+          'skipped',
+          settings.mode,
+          decision.risk,
+          'Deferred until final transcript'
+        )
+        continue
+      }
+      this.setPhase('acting', sessionId)
+      this.emitAction(sessionId, turnId, actionId, action, 'executing', settings.mode, decision.risk)
+      const display = this.lastDisplay ?? DEFAULT_DISPLAY
+      try {
+        this.detector.reset()
+        try {
+          const currentPointer = this.deps.platform.pointerPosition?.()
+          if (currentPointer) this.detector.anchorAt(currentPointer)
+        } catch {
+          // pointer polling is best effort
+        }
+        const result = await this.deps.platform.driver.execute(action, {
+          dryRun: settings.mode === 'dry-run',
+          display,
+          signal,
+          onAnchor: (point) => {
+            if (point) this.detector.anchorAt(point)
+          }
+        })
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        this.emitAction(
+          sessionId,
+          turnId,
+          actionId,
+          action,
+          result.ok ? 'done' : 'error',
+          settings.mode,
+          decision.risk,
+          result.detail
+        )
+      } catch (error) {
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        this.emitAction(
+          sessionId,
+          turnId,
+          actionId,
+          action,
+          'error',
+          settings.mode,
+          decision.risk,
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+      if (action.type === 'open-app') this.sessionApps.add(action.app.trim().toLowerCase())
+    }
+  }
+
   private async runTurn(text: string): Promise<void> {
     if (this.turnRunning) {
       this.emit({
@@ -481,12 +835,53 @@ export class Orchestrator {
       })
       return
     }
+    // Final transcript arrived: reconcile any provisional early-start plan.
+    // A matching final commits it (the final turn still runs through the
+    // normal path so deferred actions get their approvals); a divergent
+    // final bumps the epoch and discards everything provisional.
+    if (this.earlyStartState) {
+      const provisional = this.earlyStartState
+      if (transcriptMatchesPartial(provisional.partialText, text)) {
+        this.earlyStartState = undefined
+        try {
+          provisional.abort.abort()
+        } catch {
+          // ignore
+        }
+        if (this.sessionId) {
+          this.emit({
+            type: 'session.earlyStart',
+            sessionId: this.sessionId,
+            turnId: provisional.turnId,
+            phase: 'committed',
+            reason: 'final transcript matched partial',
+            at: this.now()
+          })
+        }
+      } else {
+        this.discardEarlyStart('final transcript diverged from partial')
+      }
+    }
     this.turnRunning = true
     const sessionId = this.sessionId ?? (await this.startSession())
     const settings = this.deps.settings()
     const epochAtStart = this.epoch
     const signal = this.abort.signal
     const turnId = this.newId('turn')
+    // Decision layer on the final text. Fail-closed: failures leave the
+    // rule-based policy authoritative and never block the turn by themselves.
+    let decisionAnswers: Awaited<ReturnType<Decider['decide']>>['answers'] | undefined
+    try {
+      const decided = await this.decider.decide(
+        { text, partial: false, planRunning: false },
+        ['addressed_to_agent', 'intent_complete', 'risk']
+      )
+      decisionAnswers = decided.answers
+      this.emitLegacyDecision(sessionId, turnId, { text, partial: false }, decided.answers)
+    } catch {
+      decisionAnswers = undefined
+    }
+    if (this.epoch !== epochAtStart || signal.aborted) return
     // Feedback clock: from the plan being ready to the first thing the user sees or hears,
     // excluding time spent waiting on a human approval decision.
     let responseReadyAt = this.now()
@@ -744,7 +1139,17 @@ export class Orchestrator {
           secureFieldFocused: secure,
           promptInjectionGuard: settings.promptInjectionGuard
         }
-        const decision = evaluateAction(action, policyCtx)
+        const policyDecision = evaluateAction(action, policyCtx)
+        // Decision risk may only upgrade allow -> one-time ask. SafetyPolicy
+        // block/pinned-ask always wins (applyDecisionRisk preserves both).
+        const decision = decisionAnswers
+          ? applyDecisionRisk(
+              policyDecision,
+              decisionAnswers,
+              settings.approvalMode,
+              policyCtx.approved.has(policyDecision.signature)
+            )
+          : policyDecision
 
         this.emitAction(
           sessionId,

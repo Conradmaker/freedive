@@ -75,6 +75,23 @@ export function sanitizeEventForLog(event: EngineEvent): EngineEvent {
   if (event.type === 'error') {
     return { ...event, message: maskSecrets(event.message) }
   }
+  if (event.type === 'transcript.partial') {
+    // Partial transcripts are provisional UI state; the log keeps only the
+    // length so a discarded partial never becomes a stored utterance.
+    return { ...event, text: `[partial ${event.text.length} chars]` }
+  }
+  if (event.type === 'session.steer') {
+    return { ...event, text: `[steer ${event.text.length} chars]` }
+  }
+  if (event.type === 'decision.detail') {
+    // Already content-free by construction; mask defensively in case a
+    // future backend puts free text into target.
+    return {
+      ...event,
+      target: event.target ? maskSecrets(event.target) : null,
+      backend: maskSecrets(event.backend)
+    }
+  }
   return redactValue(event) as EngineEvent
 }
 

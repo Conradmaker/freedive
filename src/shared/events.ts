@@ -234,3 +234,44 @@ export type EngineEvent =
   | { type: 'session.skipStep'; sessionId: string; at: number }
   /** Permission readiness changed (main window banner re-reads permissions). */
   | { type: 'permissions.changed'; permissions: unknown[]; at: number }
+  // ---- TASK-8 engine additions (append-only) ----
+  /** Partial (still-speaking) transcript from streaming STT; provisional, never executed directly. */
+  | {
+      type: 'transcript.partial'
+      sessionId: string
+      text: string
+      at: number
+    }
+  /** Content-free decision-layer verdicts: 6 questions, backend and latency only (no transcript text). */
+  | {
+      type: 'decision.detail'
+      sessionId: string
+      turnId?: string
+      addressedToAgent?: number | null
+      intentComplete?: number | null
+      target?: string | null
+      stepDone?: number | null
+      risk?: number | null
+      needsReplan?: boolean | null
+      backend: string
+      latencyMs: number
+      at: number
+    }
+  /** Early-start (provisional planning on a partial transcript) lifecycle. */
+  | {
+      type: 'session.earlyStart'
+      sessionId: string
+      turnId?: string
+      phase: 'started' | 'discarded' | 'committed'
+      reason?: string
+      at: number
+    }
+  /** TTS playback generation changes (barge-in discards stale generations). */
+  | {
+      type: 'tts.state'
+      sessionId?: string
+      state: 'playing' | 'stopped' | 'interrupted'
+      backend: string
+      generation: number
+      at: number
+    }

@@ -231,4 +231,20 @@ export class VadDetector {
   get pendingSamples(): number {
     return this.utteranceSamples
   }
+
+  /**
+   * Copy of the audio accumulated for the current (still-open) utterance,
+   * without consuming it. Used by the partial-transcription path so the
+   * in-progress utterance survives while a copy is transcribed.
+   */
+  peekUtterance(): Int16Array {
+    const total = this.utterance.reduce((acc, frame) => acc + frame.length, 0)
+    const output = new Int16Array(total)
+    let offset = 0
+    for (const frame of this.utterance) {
+      output.set(frame, offset)
+      offset += frame.length
+    }
+    return output
+  }
 }

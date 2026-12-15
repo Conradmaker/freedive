@@ -1,0 +1,197 @@
+import { describe, expect, it, vi } from 'vitest'
+import type {
+  FramePayload,
+  RealtimeConnectOptions,
+  RealtimeEvent,
+  RealtimeProvider,
+  RealtimeSession
+} from '@shared/provider'
+import {
+  OPENAI_REALTIME_DEFAULT_MODEL,
+  OPENAI_REALTIME_DESCRIPTOR,
+  OPENAI_REALTIME_TRANSCRIPTION_MODEL,
+  buildSessionUpdate,
+  parseRealtimeServerEvent
+} from '../../src/main/providers/realtime/openai-realtime'
+import { RealtimeResidentSession } from '../../src/main/providers/realtime/resident-session'
+
+class FakeLiveSession implements RealtimeSession {
+  audio: Array<{ bytes: number; rate: number }> = []
+  frames: FramePayload[] = []
+  texts: string[] = []
+  interrupts = 0
+  closed = false
+  sendAudio(pcm16: ArrayBuffer, sampleRate: number): void {
+    this.audio.push({ bytes: pcm16.byteLength, rate: sampleRate })
+  }
+  sendFrame(frame: FramePayload): void {
+    this.frames.push(frame)
+  }
+  sendText(text: string): void {
+    this.texts.push(text)
+  }
+  interrupt(): void {
+    this.interrupts += 1
+  }
+  async close(): Promise<void> {
+    this.closed = true
+  }
+}
+
+class FakeRealtimeProvider implements RealtimeProvider {
+  readonly descriptor = OPENAI_REALTIME_DESCRIPTOR
+  live: FakeLiveSession | null = null
+  onEvent: ((event: RealtimeEvent) => void) | null = null
+  async connect(options: RealtimeConnectOptions): Promise<RealtimeSession> {
+    this.onEvent = options.onEvent
+    this.live = new FakeLiveSession()
+    options.onEvent({ type: 'status', status: 'connected' })
+    return this.live
+  }
+  emit(event: RealtimeEvent): void {
+    this.onEvent?.(event)
+  }
+}
+
+function makeResident(provider?: FakeRealtimeProvider) {
+  const p = provider ?? new FakeRealtimeProvider()
+  const events: RealtimeEvent[] = []
+  const egress: Array<[string, number]> = []
+  const played: number[] = []
+  const resident = new RealtimeResidentSession(p, {
+    sessionId: 'sess-1',
+    onEvent: (event) => events.push(event),
+    audioSink: {
+      play: (pcm) => played.push(new Uint8Array(pcm)[0] ?? 0),
+      interrupt: () => played.push(999)
+    },
+    onEgress: (kind, amount) => egress.push([kind, amount])
+  })
+  return { provider: p, resident, events, egress, played }
+}
+
+describe('realtime model defaults', () => {
+  it('uses gpt-realtime-2.1-mini and gpt-realtime-whisper (EOL models removed)', () => {
+    expect(OPENAI_REALTIME_DEFAULT_MODEL).toBe('gpt-realtime-2.1-mini')
+    expect(OPENAI_REALTIME_TRANSCRIPTION_MODEL).toBe('gpt-realtime-whisper')
+    expect(OPENAI_REALTIME_DESCRIPTOR.defaultModel).toBe('gpt-realtime-2.1-mini')
+    expect(OPENAI_REALTIME_DESCRIPTOR.models).toContain('gpt-realtime-2.1')
+    expect(OPENAI_REALTIME_DESCRIPTOR.models).not.toContain('gpt-realtime')
+    const update = buildSessionUpdate()
+    const session = update['session'] as Record<string, unknown>
+    expect(session['input_audio_transcription']).toEqual({ model: 'gpt-realtime-whisper' })
+    const turn = session['turn_detection'] as Record<string, unknown>
+    expect(turn['type']).toBe('server_vad')
+  })
+
+  it('maps server VAD and transcription deltas', () => {
+    expect(parseRealtimeServerEvent(JSON.stringify({ type: 'input_audio_buffer.speech_started' }))).toEqual([
+      { type: 'status', status: 'speech_started' }
+    ])
+    expect(parseRealtimeServerEvent(JSON.stringify({ type: 'input_audio_buffer.speech_stopped' }))).toEqual([
+      { type: 'status', status: 'speech_stopped' }
+    ])
+    expect(
+      parseRealtimeServerEvent(
+        JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', delta: 'open' })
+      )
+    ).toEqual([{ type: 'transcript', role: 'user', text: 'open', final: false }])
+  })
+})
+
+describe('RealtimeResidentSession', () => {
+  it('streams mic audio and accounts egress seconds', async () => {
+    const { resident, provider, egress } = makeResident()
+    await resident.connect()
+    expect(resident.isConnected).toBe(true)
+    const oneSecond = new ArrayBuffer(48000) // 24000 samples @24kHz
+    expect(resident.sendAudio(oneSecond, 24000)).toBe(true)
+    expect(provider.live!.audio).toEqual([{ bytes: 48000, rate: 24000 }])
+    expect(resident.stats.audioSeconds).toBeCloseTo(1, 6)
+    expect(egress).toEqual([['audio', 1]])
+    await resident.close()
+    expect(provider.live!.closed).toBe(true)
+  })
+
+  it('deduplicates identical frames', async () => {
+    const { resident, provider } = makeResident()
+    await resident.connect()
+    const frame: FramePayload = { mimeType: 'image/jpeg', dataBase64: 'AAAA', width: 10, height: 10 }
+    expect(resident.sendFrame(frame)).toBe(true)
+    expect(resident.sendFrame(frame)).toBe(false)
+    expect(resident.sendFrame({ ...frame, dataBase64: 'BBBB' })).toBe(true)
+    expect(provider.live!.frames).toHaveLength(2)
+    expect(resident.stats.framesSent).toBe(2)
+    await resident.close()
+  })
+
+  it('drops audio/frames when disconnected instead of buffering', async () => {
+    const { resident } = makeResident()
+    expect(resident.sendAudio(new ArrayBuffer(16), 16000)).toBe(false)
+    expect(resident.sendFrame({ mimeType: 'image/jpeg', dataBase64: 'AA', width: 1, height: 1 })).toBe(false)
+  })
+
+  it('barge-in on server speech_started discards late response events', async () => {
+    const { resident, provider, events, played } = makeResident()
+    await resident.connect()
+    const gen = resident.beginResponse()
+    expect(gen).not.toBeNull()
+    provider.emit({
+      type: 'speech',
+      audioBase64: Buffer.from(new Uint8Array([5])).toString('base64'),
+      sampleRate: 24000
+    })
+    expect(played).toEqual([5])
+    // User starts speaking over playback: session barges in and bumps epoch.
+    provider.emit({ type: 'status', status: 'speech_started' })
+    expect(provider.live!.interrupts).toBeGreaterThanOrEqual(1)
+    const eventsAfterBarge = events.length
+    // Late chunks from the interrupted response are discarded by the epoch.
+    provider.emit({ type: 'transcript', role: 'assistant', text: 'late text', final: true })
+    provider.emit({
+      type: 'speech',
+      audioBase64: Buffer.from(new Uint8Array([6])).toString('base64'),
+      sampleRate: 24000
+    })
+    expect(events.length).toBe(eventsAfterBarge)
+    expect(played).not.toContain(6)
+    await resident.close()
+  })
+
+  it('forwards validated act tool calls for the SafetyPolicy path (never executes itself)', async () => {
+    const { resident, provider, events } = makeResident()
+    await resident.connect()
+    const actionsEvent: RealtimeEvent = {
+      type: 'actions',
+      actions: [{ type: 'click', x: 100, y: 200 }],
+      say: 'clicking'
+    }
+    provider.emit(actionsEvent)
+    expect(events).toContainEqual(actionsEvent)
+    expect(provider.live!.frames).toHaveLength(0)
+    await resident.close()
+  })
+
+  it('invalidate() bumps the epoch and interrupts the live session', async () => {
+    const { resident, provider, events } = makeResident()
+    await resident.connect()
+    const epoch = resident.currentEpoch
+    resident.invalidate('test')
+    expect(resident.currentEpoch).toBe(epoch + 1)
+    expect(provider.live!.interrupts).toBeGreaterThanOrEqual(1)
+    const seen = events.length
+    provider.emit({ type: 'transcript', role: 'user', text: 'stale', final: true })
+    expect(events.length).toBe(seen)
+    await resident.close()
+  })
+
+  it('close() is idempotent and stops forwarding', async () => {
+    const { resident, provider } = makeResident()
+    await resident.connect()
+    await resident.close()
+    await resident.close()
+    expect(resident.isConnected).toBe(false)
+    expect(resident.sendAudio(new ArrayBuffer(8), 16000)).toBe(false)
+    expect(vi.mocked(provider.live!.closed)).toBe(true)
+  })
+})

@@ -2,6 +2,50 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve, win32 } from 'node:path'
 
+/**
+ * BYOK credential env vars stripped from subscription CLI child processes
+ * (TASK-8, G6). Without this, a user's OpenAI/Anthropic/Gemini BYOK key in
+ * the environment silently turns a subscription CLI (codex/claude/agy)
+ * into metered API billing — some CLIs prefer env keys over subscription
+ * login. Stripping is unconditional for subscription CLIs; passing a key
+ * explicitly via `env` does not resurrect it.
+ */
+export const SUBSCRIPTION_CLI_STRIP_ENV_KEYS: readonly string[] = [
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'GOOGLE_GENERATIVE_AI_API_KEY',
+  'GOOGLE_AI_API_KEY',
+  'OPENROUTER_API_KEY',
+  'AI_GATEWAY_API_KEY',
+  'XAI_API_KEY',
+  'GROQ_API_KEY',
+  'TOGETHER_API_KEY',
+  'MISTRAL_API_KEY',
+  'COHERE_API_KEY',
+  'AZURE_OPENAI_API_KEY',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN'
+]
+
+const STRIP_ENV_SET = new Set(SUBSCRIPTION_CLI_STRIP_ENV_KEYS)
+
+/**
+ * Return a copy of `env` (default process.env) with BYOK credential keys
+ * removed. Case-insensitive on Windows-style names; never mutates input.
+ */
+export function sanitizeCliEnv(env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
+  const source = env ?? process.env
+  const output: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries(source)) {
+    if (STRIP_ENV_SET.has(key.toUpperCase())) continue
+    if (value !== undefined) output[key] = value
+  }
+  return output
+}
+
 export interface CliRunOptions {
   binary: string
   args: string[]
@@ -9,6 +53,11 @@ export interface CliRunOptions {
   timeoutMs?: number
   signal?: AbortSignal
   stdin?: string
+  /**
+   * Base environment. Subscription CLI runs ALWAYS sanitize BYOK keys out of
+   * it (see SUBSCRIPTION_CLI_STRIP_ENV_KEYS); this option only controls the
+   * non-credential remainder (PATH etc.).
+   */
   env?: NodeJS.ProcessEnv
   /** Kill the process group on timeout/abort (default true). */
   killOnAbort?: boolean
@@ -229,13 +278,14 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
     const timeoutMs = options.timeoutMs ?? 60_000
     let child: ReturnType<typeof spawn>
     try {
+      const baseEnv = sanitizeCliEnv(options.env)
       const invocation = buildSpawnInvocation(options.binary, options.args, {
         cwd: options.cwd,
-        env: options.env
+        env: baseEnv
       })
       child = spawn(invocation.command, invocation.args, {
         cwd: options.cwd,
-        env: { ...(options.env ?? process.env), ...invocation.env },
+        env: { ...baseEnv, ...invocation.env },
         stdio: ['pipe', 'pipe', 'pipe'],
         shell: false,
         windowsHide: true,
@@ -339,4 +389,110 @@ export async function checkCliBinary(
   }
   const firstLine = (result.stdout || result.stderr).trim().split('\n')[0]?.trim()
   return { available: true, version: firstLine || undefined }
+}
+
+// ---------------------------------------------------------------------------
+// Subscription auth-state detection (official status commands only)
+// ---------------------------------------------------------------------------
+
+export type CliAuthState = 'authenticated' | 'unauthenticated' | 'unknown'
+
+export interface CliAuthStatus {
+  state: CliAuthState
+  /** CLI-reported label (e.g. account type); never a credential itself. */
+  detail?: string
+  error?: string
+}
+
+type CliAuthKind = 'codex' | 'claude' | 'antigravity'
+
+const AUTH_NOT_LOGGED_IN_PATTERN = /not (?:logged|signed) in|not authenticated|please (?:sign|log) in/i
+const AUTH_LOGGED_IN_PATTERN = /logged in|authenticated|signed in/i
+
+/**
+ * Official login-status commands per subscription CLI. Only these are ever
+ * run for auth detection; credential files are never read (Paseo principle,
+ * plan §6.5 rule 1). `agy` has no dedicated status command, so version +
+ * a non-error help probe is the honest maximum: state stays 'unknown'.
+ */
+export const CLI_AUTH_STATUS_COMMANDS: Record<
+  CliAuthKind,
+  { args: string[]; detect: (text: string) => CliAuthState }
+> = {
+  codex: {
+    args: ['login', 'status'],
+    detect: (text) => {
+      if (AUTH_NOT_LOGGED_IN_PATTERN.test(text)) return 'unauthenticated'
+      if (AUTH_LOGGED_IN_PATTERN.test(text)) return 'authenticated'
+      return 'unknown'
+    }
+  },
+  claude: {
+    args: ['auth', 'status'],
+    detect: (text) => {
+      if (/^\s*\{/.test(text)) {
+        try {
+          const parsed = JSON.parse(text) as Record<string, unknown>
+          if (parsed['loggedIn'] === true) return 'authenticated'
+          if (parsed['loggedIn'] === false) return 'unauthenticated'
+        } catch {
+          // fall through to heuristics
+        }
+      }
+      if (AUTH_NOT_LOGGED_IN_PATTERN.test(text)) return 'unauthenticated'
+      if (AUTH_LOGGED_IN_PATTERN.test(text)) return 'authenticated'
+      return 'unknown'
+    }
+  },
+  antigravity: {
+    args: ['--version'],
+    detect: () => 'unknown'
+  }
+}
+
+function detectAuthKind(binary: string): CliAuthKind {
+  const base = binary.split(/[\\/]/).pop()?.toLowerCase() ?? ''
+  if (base.includes('codex')) return 'codex'
+  if (base.includes('claude')) return 'claude'
+  if (base.includes('agy') || base.includes('antigravity')) return 'antigravity'
+  return 'antigravity'
+}
+
+/**
+ * Detect subscription login state via the CLI's official status command.
+ * Runs through runCli, so BYOK keys are sanitized from the child env exactly
+ * like planning runs. Never reads credential files and never throws.
+ */
+export async function checkCliAuthStatus(
+  binary: string,
+  timeoutMs = 8000
+): Promise<CliAuthStatus> {
+  const kind = detectAuthKind(binary)
+  const command = CLI_AUTH_STATUS_COMMANDS[kind]
+  const result = await runCli({ binary, args: command.args, timeoutMs })
+  if (result.errorMessage) return { state: 'unknown', error: result.errorMessage }
+  const text = `${result.stdout}\n${result.stderr}`.trim()
+  if (!text && result.code !== 0) {
+    return { state: 'unknown', error: result.stderr.trim() || `exit ${result.code}` }
+  }
+  const state = command.detect(text)
+  const detail = text.split('\n').map((line) => line.trim()).find(Boolean)
+  return { state, detail }
+}
+
+/**
+ * Full CLI health: binary presence/version + auth state. Auth runs only
+ * when the binary exists; failure to determine auth is 'unknown', never a
+ * fabricated 'authenticated'.
+ */
+export async function checkCliHealth(
+  binary: string,
+  timeoutMs = 8000
+): Promise<{ available: boolean; version?: string; auth: CliAuthStatus; error?: string }> {
+  const present = await checkCliBinary(binary, ['--version'], timeoutMs)
+  if (!present.available) {
+    return { available: false, error: present.error, auth: { state: 'unknown' } }
+  }
+  const auth = await checkCliAuthStatus(binary, timeoutMs)
+  return { available: true, version: present.version, auth }
 }

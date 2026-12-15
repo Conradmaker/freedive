@@ -12,11 +12,32 @@ export interface AudioControllerDeps {
   onSpeechStart?: () => void
   onSpeechEnd?: () => void
   onError?: (message: string) => void
+  /**
+   * Partial transcription callback (TASK-8): fired roughly once per second
+   * while an utterance is in progress, with the accumulated-so-far text.
+   * Provisional by definition — consumers must gate any early start through
+   * the decision layer and never execute non-reversible actions on it.
+   */
+  onPartialTranscript?: (text: string) => void | Promise<void>
+  /** Partial transcription cadence in ms of accumulated speech. Default 1000. */
+  partialIntervalMs?: number
+  /** Minimum accumulated speech (ms) before the first partial. Default 400. */
+  partialMinMs?: number
 }
 
 export interface AudioChunkResult {
   accepted: boolean
   level?: number
+}
+
+interface PartialState {
+  /** Samples (16 kHz) already covered by the last partial transcription request. */
+  sentSamples: number
+  /** Samples of the currently open utterance at last check. */
+  lastPending: number
+  inFlight: boolean
+  /** Set when a newer partial trigger arrived while one was in flight. */
+  dirty: boolean
 }
 
 /**
@@ -26,13 +47,29 @@ export interface AudioChunkResult {
  *
  * When push-to-talk is on and the hotkey is not held, chunks are dropped before
  * any processing or provider forwarding: nothing is listened to or sent.
+ *
+ * Partial transcription: while an utterance is open, the accumulated PCM is
+ * transcribed about once per second and reported via onPartialTranscript.
+ * Partials are throttled to one in-flight request at a time and are fully
+ * suppressed when the callback is not wired (zero extra STT cost).
  */
 export class AudioController {
   private readonly vad = new VadDetector(16000)
   private listening = false
   private transcribing = false
+  private partial: PartialState | null = null
 
   constructor(private readonly deps: AudioControllerDeps) {}
+
+  private partialIntervalSamples(): number {
+    const ms = this.deps.partialIntervalMs ?? 1000
+    return Math.max(1, Math.round((ms / 1000) * 16000))
+  }
+
+  private partialMinSamples(): number {
+    const ms = this.deps.partialMinMs ?? 400
+    return Math.max(1, Math.round((ms / 1000) * 16000))
+  }
 
   get isListening(): boolean {
     return this.listening
@@ -47,6 +84,7 @@ export class AudioController {
   startListening(): void {
     this.listening = true
     this.vad.reset()
+    this.partial = { sentSamples: 0, lastPending: 0, inFlight: false, dirty: false }
   }
 
   stopListening(): void {
@@ -56,10 +94,13 @@ export class AudioController {
     if (this.vad.pendingSamples > 0) {
       const utterance = this.vad.takeUtterance()
       this.vad.reset()
+      this.partial = null
       if (utterance.length > 0) {
         this.deps.onSpeechEnd?.()
         void this.transcribe(utterance)
       }
+    } else {
+      this.partial = null
     }
   }
 
@@ -70,6 +111,69 @@ export class AudioController {
 
   holdEnd(): void {
     this.stopListening()
+  }
+
+  /**
+   * Snapshot of the audio accumulated for the current utterance (16 kHz),
+   * without consuming it. Used by the partial-transcription path; returns an
+   * empty array when no utterance is open.
+   */
+  peekPendingUtterance(): Int16Array {
+    return this.vad.peekUtterance()
+  }
+
+  private maybePartial(isSpeechOngoing: boolean): void {
+    const callback = this.deps.onPartialTranscript
+    if (!callback) return
+    const pending = this.vad.pendingSamples
+    if (!this.partial) {
+      this.partial = { sentSamples: 0, lastPending: pending, inFlight: false, dirty: false }
+    }
+    const state = this.partial
+    state.lastPending = pending
+    const due =
+      pending >= this.partialMinSamples() &&
+      pending - state.sentSamples >= this.partialIntervalSamples()
+    if (!due) return
+    if (state.inFlight) {
+      state.dirty = true
+      return
+    }
+    if (!isSpeechOngoing && this.vad.currentState !== 'speech') return
+    const snapshot = this.vad.peekUtterance()
+    state.sentSamples = pending
+    void this.runPartial(state, snapshot)
+  }
+
+  private async runPartial(state: PartialState, snapshot: Int16Array): Promise<void> {
+    const callback = this.deps.onPartialTranscript
+    if (!callback || snapshot.length === 0) return
+    state.inFlight = true
+    try {
+      const text = await this.deps.stt.transcribe(snapshot, 16000)
+      const trimmed = text.trim()
+      // Drop stale partials: a newer request may already have superseded this
+      // state (listening restarted), and only the latest text matters.
+      if (this.partial === state && trimmed) {
+        await callback(trimmed)
+      }
+    } catch (error) {
+      this.deps.onError?.(error instanceof Error ? error.message : String(error))
+    } finally {
+      state.inFlight = false
+      if (state.dirty && this.partial === state) {
+        state.dirty = false
+        const pending = this.vad.pendingSamples
+        if (
+          pending >= this.partialMinSamples() &&
+          pending - state.sentSamples >= this.partialIntervalSamples()
+        ) {
+          const fresh = this.vad.peekUtterance()
+          state.sentSamples = pending
+          void this.runPartial(state, fresh)
+        }
+      }
+    }
   }
 
   async handleChunk(pcm16Base64: string, sampleRate: number): Promise<AudioChunkResult> {
@@ -98,16 +202,20 @@ export class AudioController {
 
     const pcm16k = sampleRate === 16000 ? int16 : resamplePcm(int16, sampleRate, 16000)
     const events = this.vad.push(pcm16k)
+    let ended = false
     for (const event of events) {
       if (event.type === 'speech-start') this.deps.onSpeechStart?.()
       if (event.type === 'speech-end' || event.type === 'forced-end') {
+        ended = true
         this.deps.onSpeechEnd?.()
         const utterance = this.vad.takeUtterance()
+        this.partial = null
         if (utterance.length > 0) {
           void this.transcribe(utterance)
         }
       }
     }
+    if (!ended) this.maybePartial(this.vad.currentState === 'speech')
     return { accepted: true, level }
   }
 

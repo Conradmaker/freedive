@@ -5,6 +5,7 @@ import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { EngineEvent } from '@shared/events'
 import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { TieredTts } from '../main/audio/tts'
 import { msToSamples, rmsEnergy, VadDetector } from '../main/audio/vad'
 import { DemoProvider } from '../main/core/demo-provider'
 import { EventLog, parseJsonl, sanitizeEventForLog } from '../main/core/event-log'
@@ -17,6 +18,7 @@ import {
   type PlatformAdapter
 } from '../main/core/orchestrator'
 import { DEFAULT_SETTINGS, type FreediveSettings } from '../main/core/settings'
+import { LocalDecider } from '../main/core/decision'
 import { DryRunDriver } from '../main/platform/dry-run'
 
 export interface SelfTestScenario {
@@ -426,6 +428,92 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     assert(Math.abs(endAt - expected) <= frame, `hangover drifted: ${endAt} vs ${expected}`)
     assert(rmsEnergy(new Int16Array(661)) === 0, 'silence energy not zero')
     return '661-sample chunks at 22.05 kHz end speech within one frame of the exact 500 ms hangover'
+  })
+
+  await scenario('decision-six-questions-fail-closed', async () => {
+    const decider = new LocalDecider()
+    const addressed = await decider.decide({ text: 'scroll down', partial: true })
+    assert(
+      (addressed.answers.addressed_to_agent ?? 0) >= 0.7 &&
+        (addressed.answers.intent_complete ?? 0) >= 0.7,
+      'complete command partial should clear the early-start threshold'
+    )
+    const chatter = await decider.decide({ text: 'the weather is nice today' })
+    assert(chatter.answers.addressed_to_agent === null, 'chatter must abstain (fail-closed), not guess no')
+    assert(chatter.unanswered.includes('addressed_to_agent'), 'unanswered gap not reported')
+    const risky = await decider.decide({ text: 'delete everything now' })
+    assert(risky.answers.risk === 4, 'destructive intent should score risk 4')
+    return 'local decider answers addressed/intent/risk, abstains with null on chatter, flags destructive risk 4'
+  })
+
+  await scenario('partial-transcript-early-start-reversible', async () => {
+    const h = makeHarness({ settings: { mode: 'drive', approvalMode: 'full-access' } })
+    // Rebuild with early start enabled (makeHarness has no earlyStart dep).
+    const events: EngineEvent[] = []
+    const provider: Provider = {
+      descriptor: (h as unknown as { demo: DemoProvider }).demo.descriptor,
+      plan: async () => ({
+        providerId: 'demo',
+        actions: [
+          { type: 'scroll', direction: 'down', amount: 3 },
+          { type: 'type', text: 'must not run on a partial' }
+        ],
+        latency: { inferenceMs: 0 }
+      })
+    }
+    const orchestrator = new Orchestrator({
+      platform: {
+        driver: h.driver,
+        activeApp: () => ({ name: 'SelfTest' }),
+        isSecureFieldFocused: () => false
+      },
+      frames: {
+        snapshot: async () => ({
+          mimeType: 'image/jpeg',
+          dataBase64: 'AAAA',
+          width: 640,
+          height: 400,
+          display,
+          capturedAt: Date.now()
+        })
+      },
+      getProvider: () => provider,
+      settings: () => ({ ...h.settings, mode: 'drive', approvalMode: 'full-access' }),
+      emit: (event) => events.push(event),
+      earlyStart: true
+    })
+    await orchestrator.handlePartialTranscript('scroll down')
+    const driver = h.driver as DryRunDriver
+    const executed = driver.executed.map((entry) => entry.action.type)
+    assert(executed.includes('scroll'), 'reversible scroll should execute on the partial')
+    assert(!executed.includes('type'), 'typing must never execute on a partial transcript')
+    assert(events.some((e) => e.type === 'transcript.partial'), 'partial event missing')
+    assert(events.some((e) => e.type === 'session.earlyStart' && e.phase === 'started'), 'earlyStart started event missing')
+    return 'partial transcript starts a Drive plan; only the reversible scroll executes, typing deferred'
+  })
+
+  await scenario('tts-barge-in-generation-discard', async () => {
+    let stops = 0
+    const fakePlatform = {
+      available: true,
+      backend: 'fake-platform',
+      speak: async (_text: string, _signal?: AbortSignal) => {
+        stops += 10
+      },
+      stop: async () => {
+        stops += 1
+      }
+    }
+    const tts = new TieredTts({ platform: fakePlatform })
+    const started = Date.now()
+    await tts.bargeIn()
+    const elapsed = Date.now() - started
+    assert(elapsed < 200, `barge-in took ${elapsed}ms (target <200)`)
+    assert(stops === 1, 'platform stop not called exactly once')
+    const generation = tts.currentGeneration
+    await tts.bargeIn()
+    assert(tts.currentGeneration === generation + 1, 'generation must bump on every barge-in')
+    return 'tiered TTS barge-in bumps generation and stops the platform tier in <200ms'
   })
 
   return { ok: scenarios.every((s) => s.passed), ranAt: new Date().toISOString(), scenarios }
