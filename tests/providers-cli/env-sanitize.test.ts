@@ -1,22 +1,42 @@
-import { mkdtempSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   SUBSCRIPTION_CLI_STRIP_ENV_KEYS,
+  buildSpawnInvocation,
   checkCliAuthStatus,
   checkCliHealth,
+  parseWindowsShim,
+  runCli,
   sanitizeCliEnv
 } from '../../src/main/providers/cli/cli-runner'
 
 const tempDirs: string[] = []
 
-function makeExecutable(name: string, body: string): string {
+const onWindows = process.platform === 'win32'
+
+/**
+ * Build a fake subscription CLI that `runCli` can actually spawn on this host:
+ * - POSIX: an executable `#!/usr/bin/env node` script (direct spawn).
+ * - Windows: a `.cjs` plus a `.cmd` shim in the standard npm shape, so
+ *   `buildSpawnInvocation` exercises its real shim-resolution path
+ *   (parseWindowsShim → node + script) instead of a shell.
+ * `body` is JavaScript on both platforms (process.argv-based), so the same
+ * scenarios run verbatim on macOS, Linux and Windows CI.
+ */
+function makeFakeCli(name: string, body: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'freedive-cli-test-'))
   tempDirs.push(dir)
+  if (onWindows) {
+    const js = join(dir, `${name}.cjs`)
+    const cmd = join(dir, `${name}.cmd`)
+    writeFileSync(js, `${body}\n`, 'utf8')
+    writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "%~dp0${name}.cjs" %*\r\n`, 'utf8')
+    return cmd
+  }
   const path = join(dir, name)
-  writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
-  chmodSync(path, 0o755)
+  writeFileSync(path, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 })
   return path
 }
 
@@ -64,8 +84,10 @@ describe('CLI env sanitization', () => {
   })
 
   it('actually removes keys from a spawned subscription CLI environment', async () => {
-    const script = makeExecutable('fake-cli', 'env | sort')
-    const { runCli } = await import('../../src/main/providers/cli/cli-runner')
+    const script = makeFakeCli(
+      'fake-cli',
+      `for (const [k, v] of Object.entries(process.env).sort()) console.log(k + '=' + v)`
+    )
     const previous = {
       OPENAI_API_KEY: process.env['OPENAI_API_KEY'],
       ANTHROPIC_API_KEY: process.env['ANTHROPIC_API_KEY']
@@ -75,7 +97,7 @@ describe('CLI env sanitization', () => {
     process.env['FREEDIVE_KEEP_ME'] = 'visible'
     try {
       const result = await runCli({ binary: script, args: [] })
-      expect(result.code).toBe(0)
+      expect(result.code, result.errorMessage ?? result.stderr).toBe(0)
       expect(result.stdout).not.toContain('sk-should-not-leak')
       expect(result.stdout).not.toContain('sk-ant-should-not-leak')
       expect(result.stdout).toContain('FREEDIVE_KEEP_ME=visible')
@@ -87,43 +109,73 @@ describe('CLI env sanitization', () => {
       delete process.env['FREEDIVE_KEEP_ME']
     }
   })
+
+  // Windows-only: the fake CLI above is a `.cmd` shim; prove the production
+  // runner resolves it to `node + script` (no cmd.exe shell) on win32, so
+  // the spawn results above come from the real shim path, not a fallback.
+  it.skipIf(!onWindows)(
+    'resolves the Windows .cmd shim to node + script without a shell',
+    async () => {
+      const script = makeFakeCli('shimmed', 'console.log("shimmed-ok")')
+      expect(script.endsWith('.cmd')).toBe(true)
+      const shim = parseWindowsShim(
+        '@echo off\r\n"' + process.execPath.replace(/\\/g, '\\\\') + '" "%~dp0shimmed.cjs" %*\r\n',
+        script
+      )
+      expect(shim?.script).toBeTruthy()
+      expect(existsSync(shim!.script!)).toBe(true)
+
+      const invocation = buildSpawnInvocation(script, ['--version'])
+      expect(invocation.verbatim).toBe(false)
+      expect(invocation.command).toBe(process.execPath)
+      expect(invocation.args[0]).toBe(shim!.script)
+      expect(invocation.args).toContain('--version')
+
+      const result = await runCli({ binary: script, args: ['--version'] })
+      expect(result.code, result.errorMessage ?? result.stderr).toBe(0)
+      expect(result.stdout).toContain('shimmed-ok')
+    }
+  )
 })
 
 describe('CLI auth-state detection (official status commands only)', () => {
   it('detects codex login status output', async () => {
-    const script = makeExecutable('codex', 'echo "Logged in with ChatGPT"')
+    const script = makeFakeCli('codex', 'console.log("Logged in with ChatGPT")')
     const status = await checkCliAuthStatus(script)
     expect(status.state).toBe('authenticated')
   })
 
   it('detects codex logged-out output', async () => {
-    const script = makeExecutable('codex', 'echo "Not logged in. Please run codex login."')
+    const script = makeFakeCli('codex', 'console.log("Not logged in. Please run codex login.")')
     const status = await checkCliAuthStatus(script)
     expect(status.state).toBe('unauthenticated')
   })
 
   it('parses claude auth status JSON', async () => {
-    const loggedIn = makeExecutable('claude', `printf '{"loggedIn": true}'`)
+    const loggedIn = makeFakeCli('claude', 'process.stdout.write(JSON.stringify({ loggedIn: true }))')
     expect((await checkCliAuthStatus(loggedIn)).state).toBe('authenticated')
-    const loggedOut = makeExecutable('claude', `printf '{"loggedIn": false}'`)
+    const loggedOut = makeFakeCli('claude', 'process.stdout.write(JSON.stringify({ loggedIn: false }))')
     expect((await checkCliAuthStatus(loggedOut)).state).toBe('unauthenticated')
   })
 
   it('returns unknown (never fabricated) for missing binaries and agy', async () => {
-    const missing = await checkCliAuthStatus('/definitely/not/a/real/binary-xyz')
+    const missing = await checkCliAuthStatus(join(tmpdir(), 'freedive-definitely-missing-binary-xyz'))
     expect(missing.state).toBe('unknown')
-    const agy = makeExecutable('agy', 'echo "1.5.2"')
+    const agy = makeFakeCli('agy', 'console.log("1.5.2")')
     const status = await checkCliAuthStatus(agy)
     expect(status.state).toBe('unknown')
   })
 
   it('health check reports availability plus auth', async () => {
-    const script = makeExecutable('codex', 'if [ "$1" = "--version" ]; then echo "codex 1.0"; else echo "Logged in with ChatGPT"; fi')
+    const script = makeFakeCli(
+      'codex',
+      `if (process.argv.includes('--version')) console.log('codex 1.0'); else console.log('Logged in with ChatGPT')`
+    )
     const health = await checkCliHealth(script)
     expect(health.available).toBe(true)
     expect(health.version).toContain('codex')
     expect(health.auth.state).toBe('authenticated')
-    const missing = await checkCliHealth('/definitely/not/a/real/binary-xyz')
+    const missing = await checkCliHealth(join(tmpdir(), 'freedive-definitely-missing-binary-xyz'))
     expect(missing.available).toBe(false)
     expect(missing.auth.state).toBe('unknown')
   })

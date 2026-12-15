@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -188,6 +188,20 @@ describe('SettingsStore v2', () => {
   it('keeps 0700 directory and 0600 file permissions', () => {
     const { store, dir } = makeStore()
     store.updateV2({ locale: 'ko' })
+    if (process.platform === 'win32') {
+      // Windows statSync().mode does not carry POSIX permission bits
+      // (0o700/0o600 are meaningless there); the store chmod is best-effort.
+      // Assert the observable contract instead: dir + file exist and the
+      // settings round-trip through read/write without throwing.
+      const settingsPath = join(dir, 'settings.json')
+      expect(statSync(dir).isDirectory()).toBe(true)
+      expect(existsSync(settingsPath)).toBe(true)
+      expect(statSync(settingsPath).isFile()).toBe(true)
+      expect(() => JSON.parse(readFileSync(settingsPath, 'utf8'))).not.toThrow()
+      const reloaded = new SettingsStore(dir)
+      expect(reloaded.settings.locale).toBe('ko')
+      return
+    }
     expect(statSync(dir).mode & 0o777).toBe(0o700)
     expect(statSync(join(dir, 'settings.json')).mode & 0o777).toBe(0o600)
   })

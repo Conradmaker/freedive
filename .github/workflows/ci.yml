@@ -38,7 +38,9 @@ jobs:
 
   e2e-studio:
     name: Studio E2E (Chromium)
-    runs-on: ubuntu-latest
+    # Pinned to 24.04: `playwright install --with-deps` fails on 26.04 runners
+    # because several font packages it requests are not in the new archives.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
