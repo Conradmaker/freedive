@@ -1,0 +1,17 @@
+node_modules/
+out/
+dist/
+.vite/
+.turbo/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+*.tsbuildinfo
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+/artifacts/
+/tmp/
