@@ -306,7 +306,9 @@ export class WindowsDriver implements PlatformDriver {
           for (let i = 0; i < action.text.length; i += 1) {
             if (ctx.signal.aborted) break
             const code = action.text.charCodeAt(i)
-            if (code === 10 || code === 13) {
+            // CRLF collapses to one Enter, matching the macOS Unicode typer.
+            if (code === 13) continue
+            if (code === 10) {
               this.sendKey(0x0d, 0, 0)
               this.sendKey(0x0d, 0, KEYEVENTF_KEYUP)
             } else {

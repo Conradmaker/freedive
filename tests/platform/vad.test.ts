@@ -81,6 +81,18 @@ describe('VAD sample counting', () => {
     expect(pending.length).toBeGreaterThan(0)
   })
 
+  it('keeps a finished utterance available to takeUtterance after speech-end', () => {
+    const vad = new VadDetector(16000)
+    const events = [...vad.push(tone(3200)), ...vad.push(new Int16Array(16000 * 0.6))]
+    expect(events.some((e) => e.type === 'speech-end')).toBe(true)
+    expect(vad.currentState).toBe('silence')
+    const utterance = vad.takeUtterance()
+    // 200 ms of speech + 500 ms hangover silence captured before the end fired.
+    expect(utterance.length).toBeGreaterThanOrEqual(16000 * 0.7)
+    // Consumed once; a second call returns nothing.
+    expect(vad.takeUtterance().length).toBe(0)
+  })
+
   it('resamples 22.05 kHz speech to 16 kHz with the expected length', () => {
     const input = tone(22050)
     const output = resamplePcm(input, 22050, 16000)

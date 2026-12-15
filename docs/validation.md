@@ -13,11 +13,11 @@ This document states what was verified, how, and what was not. Evidence for the 
 
 ## 2. Unit and integration tests (`pnpm test`)
 
-**189 tests in 19 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
+**201 tests in 21 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
 
 | File | Focus |
 | --- | --- |
-| `tests/core/orchestrator.test.ts` (16) | Full turns, approvals and scopes, destructive pinning, countdown expiry, secure field blocking, app/domain scope changes, stop cancelling in-flight actions and releasing keys, late responses, takeover pausing, local commands, budgets, latency clocks (feedback clock excludes approval wait), egress, demo and recovery paths. |
+| `tests/core/orchestrator.test.ts` (17) | Full turns, approvals and scopes, destructive pinning, countdown expiry, secure field blocking, app/domain scope changes, stop cancelling in-flight actions and releasing keys, speech aborted immediately on stop (barge-in), late responses, takeover pausing, local commands, budgets, latency clocks (feedback clock excludes approval wait), egress, demo and recovery paths. |
 | `tests/core/policy.test.ts` (12), `risk` coverage | Risk classification, approval modes, always-ask signatures, provenance rules, prompt-injection guard. |
 | `tests/core/action-validation.test.ts` (12) | Schema validation of provider plans, coordinate bounds, unknown keys, action limits, `say` extraction. |
 | `tests/core/coordinates.test.ts` (6) | `[0,1000]` ↔ display pixels with 1×/2× scale factors, clamping, negative-origin multi-display layouts. |
@@ -26,7 +26,9 @@ This document states what was verified, how, and what was not. Evidence for the 
 | `tests/providers/turn.test.ts` (17) | OpenAI/Anthropic/Gemini/compatible request building and response mapping with fixtures (no network). |
 | `tests/providers/realtime.test.ts` (7) | Realtime event mapping, audio/transcript forwarding, turn adapter. |
 | `tests/providers/cli.test.ts` (26) | Codex/Claude/Antigravity argv construction, stdin payloads, JSONL parsing, 0600 temp files and cleanup, strict-schema transform and null stripping, clean error surfacing, timeout/abort/missing-binary behavior, Windows `.cmd` shim parsing to Node script/native target and cmd.exe fallback escaping — all with fake CLI scripts (`.cmd` shims on Windows), no real CLIs. |
-| `tests/platform/vad.test.ts` (7) | Sample-count VAD, hangover, 22.05 kHz handling, no drift. |
+| `tests/platform/vad.test.ts` (8) | Sample-count VAD, hangover, 22.05 kHz handling, no drift, finished utterance kept for `takeUtterance` after speech-end. |
+| `tests/platform/audio-controller.test.ts` (5) | Push-to-talk gating (audio dropped before VAD/STT when not held), VAD speech-end → local STT transcript delivery, utterance flush on hold release, opt-in auto-listen, malformed chunk rejection. |
+| `tests/platform/unicode-typing.test.ts` (5) | Layout-independent Unicode typing chunking: bounded chunks, ISO/Option punctuation and Korean intact, surrogate pairs never split, newlines/CRLF become Return chunks. |
 | `tests/platform/frames-store.test.ts` (12) | Frame hashing/gating/target sizing and frame store behavior. |
 | `tests/platform/monitor.test.ts` (5) | Pointer/key polling, dedupe, reset on stop, driver failure tolerance. |
 | `tests/app/controller.test.ts` (7) | Headless `AppController`: state, bridge commands, settings persistence (0600/0700), demo session, approval routing to overlay, stop, audio listening toggles. |
@@ -41,7 +43,7 @@ This document states what was verified, how, and what was not. Evidence for the 
 
 ## 4. Browser and Electron E2E (`pnpm e2e`)
 
-**7/7 Playwright tests passed** (Chromium 1259, 1 worker, 32.8 s total):
+**7/7 Playwright tests passed** (Chromium 1259, 1 worker, 23–43 s across local runs):
 
 - `studio` project (6 tests, `http://127.0.0.1:4173/studio.html` via the studio bridge):
   1. Hero → approval → done flow in light theme 1440×900 with zero console or page errors.

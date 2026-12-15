@@ -76,6 +76,7 @@ export class VadDetector {
   private state: VadState = 'silence'
   private carry: Int16Array = new Int16Array(0)
   private utterance: Int16Array[] = []
+  private completed: Int16Array | null = null
   private utteranceSamples = 0
   private speechOnsetSamples = 0
   private silenceSamples = 0
@@ -98,6 +99,7 @@ export class VadDetector {
     this.state = 'silence'
     this.carry = new Int16Array(0)
     this.utterance = []
+    this.completed = null
     this.utteranceSamples = 0
     this.speechOnsetSamples = 0
     this.silenceSamples = 0
@@ -187,6 +189,18 @@ export class VadDetector {
   }
 
   private finishUtterance(): void {
+    // Keep the finished audio available to takeUtterance(); callers consume it
+    // right after speech-end/forced-end is returned from push().
+    const total = this.utterance.reduce((acc, frame) => acc + frame.length, 0)
+    if (total > 0) {
+      const output = new Int16Array(total)
+      let offset = 0
+      for (const frame of this.utterance) {
+        output.set(frame, offset)
+        offset += frame.length
+      }
+      this.completed = output
+    }
     this.state = 'silence'
     this.utterance = []
     this.utteranceSamples = 0
@@ -194,8 +208,13 @@ export class VadDetector {
     this.silenceSamples = 0
   }
 
-  /** Consume and return the audio captured for the current/recent utterance. */
+  /** Consume and return the audio captured for the current or just-finished utterance. */
   takeUtterance(): Int16Array {
+    if (this.completed) {
+      const output = this.completed
+      this.completed = null
+      return output
+    }
     const total = this.utterance.reduce((acc, frame) => acc + frame.length, 0)
     const output = new Int16Array(total)
     let offset = 0

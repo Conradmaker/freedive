@@ -4,6 +4,7 @@ import { normalizedToDip } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
 import type { PlatformDriver } from './types'
+import { planUnicodeTyping } from './unicode-typing'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -213,41 +214,21 @@ export class MacOsDriver implements PlatformDriver {
     const native = this.native
     if (!native) return
     // Send in small UTF-16 code unit chunks; layout independent on every keyboard.
-    const units: number[] = []
-    for (let i = 0; i < text.length; i += 1) units.push(text.charCodeAt(i))
-    const chunks: number[][] = []
-    if (text.includes('\n')) {
-      let current: number[] = []
-      for (let i = 0; i < text.length; i += 1) {
-        const code = text.charCodeAt(i)
-        if (code === 10) {
-          if (current.length > 0) chunks.push(current)
-          current = []
-          chunks.push([-1])
-        } else if (code !== 13) {
-          current.push(code)
-        }
-      }
-      if (current.length > 0) chunks.push(current)
-    } else {
-      for (let i = 0; i < units.length; i += 20) chunks.push(units.slice(i, i + 20))
-    }
-
-    for (const chunk of chunks) {
+    for (const chunk of planUnicodeTyping(text)) {
       if (signal.aborted) break
-      if (chunk.length === 1 && chunk[0] === -1) {
+      if (chunk.kind === 'enter') {
         await this.postKey(36, true)
         await this.postKey(36, false)
-      } else if (chunk.length > 0) {
-        const buffer = Buffer.from(new Uint16Array(chunk).buffer)
+      } else {
+        const buffer = Buffer.from(new Uint16Array(chunk.codeUnits).buffer)
         const down = native.CGEventCreateKeyboardEvent(native.source, 0, true)
         if (down) {
-          native.CGEventKeyboardSetUnicodeString(down, chunk.length, buffer)
+          native.CGEventKeyboardSetUnicodeString(down, chunk.codeUnits.length, buffer)
           await this.post(down)
         }
         const up = native.CGEventCreateKeyboardEvent(native.source, 0, false)
         if (up) {
-          native.CGEventKeyboardSetUnicodeString(up, chunk.length, buffer)
+          native.CGEventKeyboardSetUnicodeString(up, chunk.codeUnits.length, buffer)
           await this.post(up)
         }
       }

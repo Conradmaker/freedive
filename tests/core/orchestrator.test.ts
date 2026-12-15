@@ -85,7 +85,8 @@ interface HarnessOptions {
   provider?: Provider
   secureField?: boolean
   driver?: FakeDriver
-  speak?: (text: string, signal: AbortSignal) => void
+  speak?: (text: string, signal: AbortSignal) => void | Promise<void>
+  stopSpeaking?: () => void | Promise<void>
   startNow?: number
 }
 
@@ -126,6 +127,7 @@ function makeHarness(options: HarnessOptions = {}) {
     settings: () => settings,
     emit: (event) => events.push(event),
     speak: options.speak,
+    stopSpeaking: options.stopSpeaking,
     now: () => nowValue,
     sleep: async (ms, signal) => {
       if (signal.aborted) return
@@ -264,6 +266,40 @@ describe('Orchestrator', () => {
     expect(resolved && resolved.type === 'approval.resolved' && resolved.decision).toBe('expired')
     expect(actionEvents(h.events).some((e) => e.status === 'skipped')).toBe(true)
     expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
+  })
+
+  it('aborts speech immediately when stopped (barge-in)', async () => {
+    let speakStarted = false
+    let speakAborted = false
+    let stopSpeakingCalls = 0
+    const h = makeHarness({
+      settings: { providerId: 'demo', ttsEnabled: true },
+      speak: (_text, signal) =>
+        new Promise<void>((resolve) => {
+          speakStarted = true
+          signal.addEventListener(
+            'abort',
+            () => {
+              speakAborted = true
+              resolve()
+            },
+            { once: true }
+          )
+        }),
+      stopSpeaking: () => {
+        stopSpeakingCalls += 1
+      }
+    })
+    const turn = h.orchestrator.sendText('Send the email')
+    await waitFor(() => speakStarted)
+    expect(h.orchestrator.snapshot.phase).toBe('speaking')
+    await h.orchestrator.stop('interrupted')
+    await turn
+    expect(speakAborted).toBe(true)
+    expect(stopSpeakingCalls).toBe(1)
+    expect(h.orchestrator.snapshot.phase).toBe('idle')
+    const done = h.events.filter((event) => event.type === 'session.done').at(-1)
+    expect(done && done.type === 'session.done' ? done.summary : '').toBe('Stopped (interrupted)')
   })
 
   it('reports the feedback clock without the time spent waiting on approval', async () => {
