@@ -85,6 +85,8 @@ agy --input-format stream-json --output-format stream-json --print= --json-schem
 - Temp directories (`freedive-codex-`, `freedive-agy-`) are created with `mkdtemp` (`0700`) and removed in a `finally`.
 - Error messages are flattened and secret-masked (`sanitizeCliError`) before reaching logs or the UI; raw CLI output is never printed by `smoke-cli`.
 - `pnpm cli -- smoke-cli --provider <codex|claude|antigravity|all>` runs one synthetic 640×400 screenshot with a read-only prompt and accepts only `say`/`done`/`annotate` actions. It is opt-in and never runs in unit tests or CI.
+- **Windows:** npm-installed CLIs (`codex`, `claude`) are `.cmd` shims, which Node refuses to spawn directly. `cli-runner` resolves the binary on `PATH` using `PATHEXT`; native `.exe` targets are spawned directly, and npm-style `.cmd`/`.bat` shims are parsed to their underlying Node script or native executable so arguments (including Claude's full JSON schema) bypass cmd.exe's 8191-character limit and quote mangling. Unrecognized shims fall back to `cmd.exe /d /s /c` with cross-spawn-compatible escaping. Timeouts and aborts kill the process tree with `taskkill /T /F`. This path is covered by unit tests (including fake `.cmd` shims on Windows CI) but has not been exercised against the real CLIs on a Windows desktop.
+- **File modes on Windows:** `0700` temp directories and `0600` temp frames are POSIX permissions; on Windows `chmod` is a no-op and isolation relies on the per-user profile/temp ACL instead. POSIX mode assertions are skipped on Windows in tests.
 
 ## Adding a provider
 

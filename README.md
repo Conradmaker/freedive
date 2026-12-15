@@ -187,7 +187,7 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 - **제공자**: Demo(오프라인), BYOK(OpenAI·Anthropic·Gemini·OpenAI 호환·OpenAI Realtime), 그리고 기존 로그인을 그대로 쓰는 공식 CLI 브리지(`codex`, `claude`, `agy`) — CLI는 수정하지 않고 안전 플래그와 JSON 스키마만 사용합니다.
 - **안전**: 위험 행동 승인·카운트다운, 파괴적 행동은 "한 번만 허용" 고정, 비밀번호 필드 타이핑 차단, 화면 텍스트를 지시로 따르지 않는 출처 규칙, 스코프(새 앱·새 도메인·주소창) 변경 승인, 세션 예산 경고, push-to-talk 기본, Stop 시 인플라이트 동작 취소·늦은 응답 폐기·눌린 키 해제.
 - **투명성**: 세션별 전송 프레임·오디오 시간·텍스트 턴·도메인을 보여주는 egress ledger, 프레임/오디오/키 내용을 남기지 않는 로컬 JSONL 로그(`~/.freedive`, 0700/0600), 6개 지연 시계.
-- **검증 범위(정직하게)**: macOS arm64에서 단위·통합 186개, 오프라인 self-test 14개, Playwright E2E 7개(스튜디오 6 + 실제 Electron 1), 벤치마크, 패키징, 구독 CLI 3종 실호출 스모크를 통과했습니다. 다만 이 Mac에서 TCC 화면 기록·손쉬운 사용 권한이 개발용 Electron 바이너리에 허용되지 않아 실제 클릭·유니코드 타이핑 self-test는 건너뛰었습니다(안내 메시지 출력). Windows·Linux는 구현과 CI 매트릭스(타입체크·린트·단위 테스트·빌드)까지만 검증했고 실제 데스크톱 실행은 아직 하지 않았으며, [수동 검증 체크리스트](docs/manual-test-windows-linux.md)를 제공합니다. 자세한 내용은 [docs/validation.md](docs/validation.md)에 있습니다.
+- **검증 범위(정직하게)**: macOS arm64에서 단위·통합 189개, 오프라인 self-test 14개, Playwright E2E 7개(스튜디오 6 + 실제 Electron 1), 벤치마크, 패키징, 구독 CLI 3종 실호출 스모크를 통과했습니다. 다만 이 Mac에서 TCC 화면 기록·손쉬운 사용 권한이 개발용 Electron 바이너리에 허용되지 않아 실제 클릭·유니코드 타이핑 self-test는 건너뛰었습니다(안내 메시지 출력). Windows·Linux는 구현과 CI 매트릭스(타입체크·린트·단위 테스트·빌드)까지만 검증했고 실제 데스크톱 실행은 아직 하지 않았으며, [수동 검증 체크리스트](docs/manual-test-windows-linux.md)를 제공합니다. 자세한 내용은 [docs/validation.md](docs/validation.md)에 있습니다.
 - **문서**: 연구 보고서(한국어)는 [docs/research](docs/research), 아키텍처·제공자·검증 문서는 [docs/architecture.md](docs/architecture.md), [docs/providers.md](docs/providers.md), [docs/validation.md](docs/validation.md)에 있습니다.
 
 ## License

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
-import { existsSync, statSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { dirname, extname, join, resolve, win32 } from 'node:path'
 
 export interface CliRunOptions {
   binary: string
@@ -27,6 +27,8 @@ export interface SpawnInvocation {
   command: string
   args: string[]
   verbatim: boolean
+  /** Extra environment variables for this invocation (Windows Electron-as-Node). */
+  env?: Record<string, string>
 }
 
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024
@@ -34,22 +36,23 @@ const WINDOWS_EXECUTABLE_EXTS = '.COM;.EXE;.BAT;.CMD'
 
 /**
  * cmd.exe metacharacters, including quotes. Mirrors cross-spawn's escaping so
- * arguments survive one or two rounds of cmd.exe parsing.
- * https://github.com/moxystudio/node-cross-spawn/blob/master/lib/util/escape.js
+ * arguments survive cmd.exe parsing when a shim cannot be resolved to a direct
+ * executable. https://github.com/moxystudio/node-cross-spawn/blob/master/lib/util/escape.js
  */
 const CMD_META_CHARS = /([()\][%!^"`<>&|;, *?])/g
 
+/** Escape the command token itself for a cmd.exe command line (no wrapping quotes). */
+export function escapeCmdCommand(arg: string): string {
+  return arg.replace(CMD_META_CHARS, '^$1')
+}
+
 /** Escape one argument for a command line parsed by cmd.exe. */
-export function escapeCmdArgument(arg: string, doubleEscapeMetaChars: boolean): string {
+export function escapeCmdArgument(arg: string): string {
   let escaped = `${arg}`
   escaped = escaped.replace(/(?=(\\+?)?)\1"/g, '$1$1\\"')
   escaped = escaped.replace(/(?=(\\+?)?)\1$/, '$1$1')
   escaped = `"${escaped}"`
-  escaped = escaped.replace(CMD_META_CHARS, '^$1')
-  if (doubleEscapeMetaChars) {
-    escaped = escaped.replace(CMD_META_CHARS, '^$1')
-  }
-  return escaped
+  return escaped.replace(CMD_META_CHARS, '^$1')
 }
 
 function isFile(path: string): boolean {
@@ -63,7 +66,7 @@ function isFile(path: string): boolean {
 /**
  * Find a Windows executable on disk, appending PATHEXT entries when the name
  * has no extension. On Windows, npm-installed CLIs (`codex`, `claude`) are
- * `.cmd` shims, which Node cannot spawn directly without cmd.exe.
+ * `.cmd` shims, which Node cannot spawn directly.
  */
 function resolveWindowsBinary(
   binary: string,
@@ -98,10 +101,81 @@ function resolveWindowsBinary(
   return undefined
 }
 
+export interface WindowsShimParse {
+  /** Literal program path quoted in the shim (for example a `node.exe` path). */
+  program?: string
+  /** JavaScript entry point the shim runs, expanded to an absolute Windows path. */
+  script?: string
+  /** Native executable the shim wraps. */
+  exe?: string
+}
+
+/** Expand `%~dp0` / `%dp0%` (the shim's folder) in a Windows token. */
+function expandShimToken(token: string, shimDir: string): string {
+  const stripped = token.replace(/^%~?dp0%?[\\/]?/i, '')
+  if (stripped === token) return token
+  // Production is always Windows; tests on other hosts use POSIX paths.
+  const windowsStyle = /^[a-zA-Z]:/.test(shimDir) || shimDir.includes('\\')
+  return windowsStyle ? win32.join(shimDir, stripped) : join(shimDir, stripped.replace(/\\/g, '/'))
+}
+
+function shimDirectory(shimPath: string): string {
+  const windowsStyle = /^[a-zA-Z]:/.test(shimPath) || shimPath.includes('\\')
+  return windowsStyle ? win32.dirname(shimPath) : dirname(shimPath)
+}
+
 /**
- * Direct spawn on POSIX. On Windows, resolve `.cmd`/`.bat` shims and run them
- * through cmd.exe /d /s /c with cross-spawn-compatible escaping, because Node
- * refuses to spawn batch files directly (CVE-2024-27980).
+ * Parse the common npm `.cmd` shim shapes so the real target can be started
+ * directly, without cmd.exe's 8191-character limit and quote mangling:
+ *
+ *   "@echo off\\r\\n\\"C:\\\\Program Files\\\\nodejs\\\\node.exe\\" \\"%~dp0cli.cjs\\" %*"
+ *   "endLocal & ... \\"%_prog%\\"  \\"%dp0%\\\\node_modules\\\\pkg\\\\cli.js\\" %*"
+ *   "@echo off\\r\\n\\"%dp0%\\\\bin\\\\tool.exe\\" %*"
+ */
+export function parseWindowsShim(content: string, shimPath: string): WindowsShimParse | undefined {
+  const shimDir = shimDirectory(shimPath)
+  const found: WindowsShimParse = {}
+
+  const nodeMatch = /"([^"]*[\\/]node\.exe)"/i.exec(content)
+  if (nodeMatch?.[1]) {
+    const program = expandShimToken(nodeMatch[1], shimDir)
+    if (!/%\w+%/.test(program)) found.program = program
+  }
+
+  const scriptMatch =
+    /"((?:%~?dp0%?[\\/]?|[a-z]:[\\/])[^"]+?\.(?:c|m)?js)"/i.exec(content)
+  if (scriptMatch?.[1]) found.script = expandShimToken(scriptMatch[1], shimDir)
+
+  const exeMatches = [
+    ...content.matchAll(/"((?:%~?dp0%?[\\/]?|[a-z]:[\\/])[^"]+?\.exe)"/gi)
+  ]
+  const nativeExe = exeMatches.map((match) => match[1]).find((token) => token && !/node\.exe$/i.test(token))
+  if (nativeExe && !found.script) found.exe = expandShimToken(nativeExe, shimDir)
+
+  return found.program || found.script || found.exe ? found : undefined
+}
+
+/** Resolve the Node binary used to run a JavaScript shim target. */
+function resolveNodeBinary(
+  shimProgram: string | undefined,
+  cwd: string,
+  env: NodeJS.ProcessEnv
+): { command: string; env?: Record<string, string> } {
+  if (shimProgram && existsSync(shimProgram)) return { command: shimProgram }
+  const onPath = resolveWindowsBinary('node', cwd, env)
+  if (onPath && !/\.(cmd|bat)$/i.test(onPath)) return { command: onPath }
+  // Running inside Electron: Electron doubles as Node with ELECTRON_RUN_AS_NODE.
+  if (process.versions.electron) {
+    return { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }
+  }
+  return { command: process.execPath }
+}
+
+/**
+ * Direct spawn on POSIX. On Windows, resolve `.cmd`/`.bat` shims to their
+ * underlying script/executable when possible; otherwise run through
+ * cmd.exe /d /s /c with cross-spawn-compatible escaping, because Node refuses
+ * to spawn batch files directly (CVE-2024-27980).
  */
 export function buildSpawnInvocation(
   binary: string,
@@ -117,10 +191,28 @@ export function buildSpawnInvocation(
     return { command: resolved, args, verbatim: false }
   }
 
+  let content: string | undefined
+  try {
+    content = readFileSync(resolved, 'utf8')
+  } catch {
+    content = undefined
+  }
+  const shim = content ? parseWindowsShim(content, resolved) : undefined
+  if (shim?.exe && existsSync(shim.exe)) {
+    return { command: shim.exe, args, verbatim: false }
+  }
+  if (shim?.script && existsSync(shim.script)) {
+    const node = resolveNodeBinary(shim.program, options.cwd ?? process.cwd(), env)
+    return {
+      command: node.command,
+      args: [shim.script, ...args],
+      verbatim: false,
+      ...(node.env ? { env: node.env } : {})
+    }
+  }
+
   const comspec = env.ComSpec ?? env.COMSPEC ?? 'cmd.exe'
-  const line = [resolved, ...args]
-    .map((part) => escapeCmdArgument(part, true))
-    .join(' ')
+  const line = [escapeCmdCommand(resolved), ...args.map(escapeCmdArgument)].join(' ')
   return {
     command: comspec,
     args: ['/d', '/s', '/c', `"${line}"`],
@@ -143,7 +235,7 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
       })
       child = spawn(invocation.command, invocation.args, {
         cwd: options.cwd,
-        env: options.env ?? process.env,
+        env: { ...(options.env ?? process.env), ...invocation.env },
         stdio: ['pipe', 'pipe', 'pipe'],
         shell: false,
         windowsHide: true,
@@ -177,7 +269,7 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
 
     const stopChild = (): void => {
       if (process.platform === 'win32' && child.pid) {
-        // cmd.exe /c shims spawn node as a child; kill the whole tree.
+        // cmd.exe shims may spawn node as a child; kill the whole tree.
         try {
           const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
             windowsHide: true,

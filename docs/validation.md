@@ -13,7 +13,7 @@ This document states what was verified, how, and what was not. Evidence for the 
 
 ## 2. Unit and integration tests (`pnpm test`)
 
-**186 tests in 19 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
+**189 tests in 19 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
 
 | File | Focus |
 | --- | --- |
@@ -25,7 +25,7 @@ This document states what was verified, how, and what was not. Evidence for the 
 | `tests/contracts.test.ts` (3) | Shared schema/contracts consistency. |
 | `tests/providers/turn.test.ts` (17) | OpenAI/Anthropic/Gemini/compatible request building and response mapping with fixtures (no network). |
 | `tests/providers/realtime.test.ts` (7) | Realtime event mapping, audio/transcript forwarding, turn adapter. |
-| `tests/providers/cli.test.ts` (23) | Codex/Claude/Antigravity argv construction, stdin payloads, JSONL parsing, 0600 temp files and cleanup, strict-schema transform and null stripping, clean error surfacing, timeout/abort/missing-binary behavior — all with fake CLI scripts, no real CLIs. |
+| `tests/providers/cli.test.ts` (26) | Codex/Claude/Antigravity argv construction, stdin payloads, JSONL parsing, 0600 temp files and cleanup, strict-schema transform and null stripping, clean error surfacing, timeout/abort/missing-binary behavior, Windows `.cmd` shim parsing to Node script/native target and cmd.exe fallback escaping — all with fake CLI scripts (`.cmd` shims on Windows), no real CLIs. |
 | `tests/platform/vad.test.ts` (7) | Sample-count VAD, hangover, 22.05 kHz handling, no drift. |
 | `tests/platform/frames-store.test.ts` (12) | Frame hashing/gating/target sizing and frame store behavior. |
 | `tests/platform/monitor.test.ts` (5) | Pointer/key polling, dedupe, reset on stop, driver failure tolerance. |

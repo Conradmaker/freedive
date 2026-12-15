@@ -6,6 +6,8 @@ import {
   buildSpawnInvocation,
   checkCliBinary,
   escapeCmdArgument,
+  escapeCmdCommand,
+  parseWindowsShim,
   runCli
 } from '../../src/main/providers/cli/cli-runner'
 import {
@@ -395,7 +397,7 @@ describe('cli runner robustness', () => {
     expect(result).toEqual({ available: true, version: 'fake-cli 1.2.3' })
   })
 
-  it('runs binaries directly on POSIX and resolves Windows shims through cmd.exe', () => {
+  it('runs binaries directly on POSIX and resolves Windows shims to their target', () => {
     expect(buildSpawnInvocation('codex', ['exec'], { platform: 'linux' })).toEqual({
       command: 'codex',
       args: ['exec'],
@@ -406,6 +408,13 @@ describe('cli runner robustness', () => {
     mkdirSync(binDir, { recursive: true })
     writeFileSync(join(binDir, 'fake-cli.CMD'), '@echo off\r\n', 'utf8')
     writeFileSync(join(binDir, 'native.EXE'), '', 'utf8')
+    const scriptPath = join(binDir, 'tool.cjs')
+    writeFileSync(scriptPath, 'console.log(1)\n', 'utf8')
+    writeFileSync(
+      join(binDir, 'tool.CMD'),
+      `@echo off\r\n"${process.execPath}" "%~dp0tool.cjs" %*\r\n`,
+      'utf8'
+    )
     const env = { PATH: binDir, PATHEXT: '.EXE;.CMD', ComSpec: 'C:\\Windows\\system32\\cmd.exe' }
 
     const native = buildSpawnInvocation('native', ['--version'], { platform: 'win32', env })
@@ -413,22 +422,58 @@ describe('cli runner robustness', () => {
     expect(native.command).toBe(join(binDir, 'native.EXE'))
     expect(native.args).toEqual(['--version'])
 
-    const shim = buildSpawnInvocation('fake-cli', ['one two', '--flag'], { platform: 'win32', env })
-    expect(shim.verbatim).toBe(true)
-    expect(shim.command).toBe(env.ComSpec)
-    expect(shim.args.slice(0, 3)).toEqual(['/d', '/s', '/c'])
-    const line = shim.args[3] ?? ''
+    const shim = buildSpawnInvocation('tool', ['--version'], { platform: 'win32', env })
+    expect(shim.verbatim).toBe(false)
+    expect(shim.command).toBe(process.execPath)
+    expect(shim.args).toEqual([scriptPath, '--version'])
+
+    // An unrecognized shim falls back to cmd.exe with escaped metacharacters.
+    const fallback = buildSpawnInvocation('fake-cli', ['one two', '--flag'], { platform: 'win32', env })
+    expect(fallback.verbatim).toBe(true)
+    expect(fallback.command).toBe(env.ComSpec)
+    expect(fallback.args.slice(0, 3)).toEqual(['/d', '/s', '/c'])
+    const line = fallback.args[3] ?? ''
+    expect(line).toContain('fake-cli.CMD')
+    expect(line).toContain('^"--flag^"')
     expect(line.startsWith('"')).toBe(true)
     expect(line.endsWith('"')).toBe(true)
-    expect(line).toContain('fake-cli.CMD')
-    expect(line).toContain('^"')
+  })
+
+  it('parses npm-style Windows shims to their script or native target', () => {
+    const nodeShim = '@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "%~dp0fake-cli.cjs" %*\r\n'
+    expect(parseWindowsShim(nodeShim, 'C:\\tools\\fake-cli.cmd')).toEqual({
+      program: 'C:\\Program Files\\nodejs\\node.exe',
+      script: 'C:\\tools\\fake-cli.cjs'
+    })
+
+    const npmShim = [
+      '@ECHO off',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ') ELSE (',
+      '  SET "_prog=node"',
+      ')',
+      'endLocal & "%_prog%"  "%dp0%\\node_modules\\pkg\\cli.js" %*'
+    ].join('\r\n')
+    expect(parseWindowsShim(npmShim, 'C:\\tools\\npm-cli.cmd')).toEqual({
+      program: 'C:\\tools\\node.exe',
+      script: 'C:\\tools\\node_modules\\pkg\\cli.js'
+    })
+
+    const nativeShim = '@echo off\r\n"%dp0%\\bin\\codex.exe" %*\r\n'
+    expect(parseWindowsShim(nativeShim, 'C:\\tools\\codex.cmd')).toEqual({
+      exe: 'C:\\tools\\bin\\codex.exe'
+    })
+
+    expect(parseWindowsShim('@echo off\r\necho nothing\r\n', 'C:\\tools\\empty.cmd')).toBeUndefined()
   })
 
   it('escapes cmd.exe metacharacters and embedded quotes in arguments', () => {
-    expect(escapeCmdArgument('plain', false)).toBe('^"plain^"')
-    expect(escapeCmdArgument('two words', false)).toBe('^"two^ words^"')
-    expect(escapeCmdArgument('say "hi"', false)).toBe('^"say^ \\^"hi\\^"^"')
-    expect(escapeCmdArgument('a&b', true)).toBe('^^^"a^^^&b^^^"')
-    expect(escapeCmdArgument('100%', true)).toBe('^^^"100^^^%^^^"')
+    expect(escapeCmdCommand('C:\\Program Files\\tool.cmd')).toBe('C:\\Program^ Files\\tool.cmd')
+    expect(escapeCmdArgument('plain')).toBe('^"plain^"')
+    expect(escapeCmdArgument('two words')).toBe('^"two^ words^"')
+    expect(escapeCmdArgument('say "hi"')).toBe('^"say^ \\^"hi\\^"^"')
+    expect(escapeCmdArgument('a&b')).toBe('^"a^&b^"')
+    expect(escapeCmdArgument('100%')).toBe('^"100^%^"')
   })
 })
