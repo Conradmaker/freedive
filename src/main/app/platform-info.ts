@@ -147,6 +147,52 @@ export async function requestPermission(
   )
 }
 
+const MACOS_SETTINGS_URLS: Record<PermissionKind, string> = {
+  screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
+  microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
+}
+
+/**
+ * Open the OS privacy pane for a permission kind. macOS opens the exact
+ * System Settings pane; Windows/Linux open the closest settings surface
+ * (or a no-op — the renderer still shows the recheck path). Returns the
+ * refreshed status so callers can update the readiness UI immediately.
+ */
+export async function openPermissionSettings(
+  kind: PermissionKind,
+  platform: SupportedPlatform = currentPlatform()
+): Promise<PermissionStatus> {
+  if (platform === 'macos') {
+    try {
+      const { shell } = await import('electron')
+      await shell.openExternal(MACOS_SETTINGS_URLS[kind])
+    } catch {
+      // fall through to status refresh
+    }
+  } else if (platform === 'windows' && kind === 'microphone') {
+    try {
+      const { shell } = await import('electron')
+      await shell.openExternal('ms-settings:privacy-microphone')
+    } catch {
+      // ignore
+    }
+  }
+  return (
+    getPermissions(platform).find((permission) => permission.kind === kind) ?? {
+      kind,
+      status: 'unavailable',
+      canRequest: false
+    }
+  )
+}
+
+/** Whether this permission needs an app restart after being granted (macOS TCC). */
+export function permissionRequiresRestart(kind: PermissionKind, platform: SupportedPlatform = currentPlatform()): boolean {
+  if (platform !== 'macos') return false
+  return kind === 'screen' || kind === 'accessibility'
+}
+
 export function getPlatformInfo(driver: PlatformDriver): PlatformInfo {
   const platform = currentPlatform()
   let displays: DisplaySnapshot[] = []

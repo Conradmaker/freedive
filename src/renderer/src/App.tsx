@@ -11,6 +11,7 @@ import type { ThemeMode } from '@shared/bridge'
 import { useEffect, useRef } from 'react'
 import { CloseButton, cx, Kbd, StatusDot, VoiceOrbLoader } from './components/shell'
 import { PHASE_LABEL, hotkeyParts } from './lib/format'
+import { ReadinessBar } from './components/ReadinessBar'
 import { currentRoute } from './router'
 import { DoctorScreen } from './screens/DoctorScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
@@ -18,6 +19,7 @@ import { ProvidersScreen } from './screens/ProvidersScreen'
 import { SessionScreen } from './screens/SessionScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { useAppStore, type ScreenName } from './store/app-store'
+import { useSetupStore } from './store/setup-store'
 
 const NAV: Array<{ id: ScreenName; label: string; icon: React.JSX.Element }> = [
   { id: 'session', label: 'Session', icon: <IconSparkles size={17} stroke={1.7} aria-hidden="true" /> },
@@ -151,13 +153,15 @@ export function App(): React.JSX.Element {
   const settings = useAppStore((state) => state.settings)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const phase = useAppStore((state) => state.phase)
-  const respondApproval = useAppStore((state) => state.respondApproval)
   const stopSession = useAppStore((state) => state.stopSession)
+  const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const initSetup = useSetupStore((state) => state.init)
   const lastEscapeRef = useRef(0)
 
   useEffect(() => {
     if (!initialized) void init()
-  }, [initialized, init])
+    void initSetup()
+  }, [initialized, init, initSetup])
 
   // Initial screen from the URL (?screen=doctor / #providers) — studio/e2e entry points.
   useEffect(() => {
@@ -185,8 +189,12 @@ export function App(): React.JSX.Element {
   }, [settings?.theme])
 
   // Reduced motion: settings override ('full') wins over the OS media query.
+  // Read the v2 view (canonical) with the v1 mirror as fallback so TASK-12's
+  // shell and session CSS both see data-motion="reduced".
   useEffect(() => {
-    const mode = (settings as unknown as { reducedMotion?: string } | undefined)?.reducedMotion
+    const mode =
+      settingsV2?.reducedMotion ??
+      (settings as unknown as { reducedMotion?: string } | undefined)?.reducedMotion
     if (typeof document === 'undefined') return
     const html = document.documentElement
     const body = document.body
@@ -208,30 +216,46 @@ export function App(): React.JSX.Element {
     const listener = (event: MediaQueryListEvent): void => apply(event.matches)
     media.addEventListener('change', listener)
     return () => media.removeEventListener('change', listener)
-  }, [settings])
+  }, [settings, settingsV2])
 
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        if (pendingApproval) {
-          event.preventDefault()
-          void respondApproval({ requestId: pendingApproval.id, allow: false })
-          return
-        }
-        if (ACTIVE_PHASES.has(phase)) {
-          const now = Date.now()
-          if (now - lastEscapeRef.current < 900) {
-            lastEscapeRef.current = 0
-            void stopSession()
-          } else {
-            lastEscapeRef.current = now
+      if (event.key !== 'Escape') return
+      // ApprovalCard (TASK-12) owns Esc while an approval is pending and
+      // calls preventDefault. Respect it so there is exactly one deny.
+      if (pendingApproval) {
+        const target = event.target as HTMLElement | null
+        const typing =
+          target &&
+          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        if (typing) return
+        // Let the card run first; only deny here as a fallback when the
+        // card is not mounted (e.g. overlay HUD without a card).
+        if ((event as KeyboardEvent & { defaultPrevented?: boolean }).defaultPrevented) return
+        queueMicrotask(() => {
+          if ((event as KeyboardEvent & { defaultPrevented?: boolean }).defaultPrevented) return
+          if (useAppStore.getState().pendingApproval) {
+            void useAppStore.getState().respondApproval({
+              requestId: useAppStore.getState().pendingApproval!.id,
+              allow: false
+            })
           }
+        })
+        return
+      }
+      if (ACTIVE_PHASES.has(phase)) {
+        const now = Date.now()
+        if (now - lastEscapeRef.current < 900) {
+          lastEscapeRef.current = 0
+          void stopSession()
+        } else {
+          lastEscapeRef.current = now
         }
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [pendingApproval, phase, respondApproval, stopSession])
+  }, [pendingApproval, phase, stopSession])
 
   if (!ready) {
     return (
@@ -250,7 +274,8 @@ export function App(): React.JSX.Element {
       {showOnboarding ? (
         <OnboardingScreen />
       ) : (
-        <main className="main">
+        <main className="main main-with-readiness">
+          <ReadinessBar />
           {screen === 'session' && <SessionScreen />}
           {screen === 'providers' && <ProvidersScreen />}
           {screen === 'settings' && <SettingsScreen />}

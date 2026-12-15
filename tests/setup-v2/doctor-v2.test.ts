@@ -1,0 +1,192 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PermissionStatus, PlatformInfo } from '@shared/bridge'
+import type { ProviderStatusInfo } from '@shared/provider'
+import type { ProviderStatusV2 } from '@shared/provider-status'
+import { runDoctor, runDoctorV2, type DoctorContext } from '../../src/main/app/doctor'
+import type { PlatformDriver } from '../../src/main/platform/types'
+import { SettingsStore } from '../../src/main/settings/store'
+
+const dirs: string[] = []
+
+function makeStore(): SettingsStore {
+  const dir = mkdtempSync(join(tmpdir(), 'freedive-doctor-'))
+  dirs.push(dir)
+  return new SettingsStore(dir)
+}
+
+afterEach(() => {
+  while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true })
+})
+
+const platformInfo: PlatformInfo = {
+  os: 'macos',
+  arch: 'arm64',
+  release: 'test',
+  inputDriver: 'fake',
+  captureDriver: 'fake',
+  displays: [],
+  capabilities: { voice: true, localStt: true, tts: true, accessibility: true, passwordFieldDetection: false }
+}
+
+const driver: PlatformDriver = {
+  id: 'fake-driver',
+  label: 'Fake driver',
+  available: true,
+  async execute() {
+    return { ok: true }
+  },
+  async releaseKeys() {}
+}
+
+function readyStatus(providerId: string): ProviderStatusV2 {
+  return {
+    providerId,
+    health: 'ready',
+    layers: { configured: true, connected: true, authenticated: true },
+    detailKey: 'errors.providerReady',
+    checkedAt: 1
+  }
+}
+
+function baseContext(overrides: Partial<DoctorContext> = {}): DoctorContext {
+  return {
+    driver,
+    store: makeStore(),
+    permissions: () => [
+      { kind: 'screen', status: 'granted', canRequest: false },
+      { kind: 'accessibility', status: 'granted', canRequest: false },
+      { kind: 'microphone', status: 'granted', canRequest: false }
+    ] satisfies PermissionStatus[],
+    secretStorageAvailable: true,
+    platformInfo,
+    checkProvider: async (providerId): Promise<ProviderStatusInfo> => ({
+      providerId,
+      status: 'ready',
+      detail: 'ok'
+    }),
+    checkProviderV2: async (providerId) => readyStatus(providerId),
+    providerDescriptors: [
+      { id: 'demo', label: 'Demo' },
+      { id: 'openai', label: 'OpenAI' }
+    ],
+    skipCaptureProbe: true,
+    ...overrides
+  }
+}
+
+describe('runDoctorV2', () => {
+  it('produces structured groups, i18n keys and a severity summary', async () => {
+    const report = await runDoctorV2(baseContext())
+    const groups = new Set(report.checks.map((check) => check.group))
+    expect(groups).toEqual(new Set(['input', 'capture', 'permission', 'storage', 'audio', 'provider']))
+    for (const check of report.checks) {
+      expect(check.labelKey).toBeTruthy()
+      expect(check.detail ?? check.detailKey).toBeTruthy()
+    }
+    expect(report.summary.blocking).toBe(0)
+    expect(report.summary.error).toBe(0)
+    expect(report.summary.ok).toBe(report.checks.filter((c) => c.status === 'ok').length)
+  })
+
+  it('denied permission is error + blocking; not-determined is warn', async () => {
+    const report = await runDoctorV2(
+      baseContext({
+        permissions: () => [
+          { kind: 'screen', status: 'denied', canRequest: true },
+          { kind: 'accessibility', status: 'not-determined', canRequest: true },
+          { kind: 'microphone', status: 'granted', canRequest: false }
+        ]
+      })
+    )
+    const screen = report.checks.find((c) => c.id === 'permission-screen')!
+    const accessibility = report.checks.find((c) => c.id === 'permission-accessibility')!
+    expect(screen).toMatchObject({ status: 'error', blocking: true, group: 'permission' })
+    expect(accessibility).toMatchObject({ status: 'warn' })
+    expect(report.summary.blocking).toBeGreaterThanOrEqual(1)
+  })
+
+  it('unauthenticated provider blocks; ready provider passes; checks run in parallel', async () => {
+    const started: string[] = []
+    const report = await runDoctorV2(
+      baseContext({
+        checkProviderV2: async (providerId) => {
+          started.push(providerId)
+          await new Promise((resolve) => setTimeout(resolve, providerId === 'demo' ? 25 : 1))
+          return providerId === 'demo'
+            ? readyStatus(providerId)
+            : {
+                providerId,
+                health: 'unauthenticated',
+                layers: { configured: true, connected: true, authenticated: false },
+                detailKey: 'errors.providerUnauthenticated',
+                checkedAt: 1
+              }
+        }
+      })
+    )
+    const demo = report.checks.find((c) => c.id === 'provider-demo')!
+    const openai = report.checks.find((c) => c.id === 'provider-openai')!
+    expect(demo.status).toBe('ok')
+    expect(openai).toMatchObject({ status: 'warn', blocking: true })
+    expect(openai.detailParams?.['provider']).toBe('OpenAI')
+    expect(started).toEqual(expect.arrayContaining(['demo', 'openai']))
+  })
+
+  it('falls back to the v1 provider check when no v2 checker is supplied', async () => {
+    const report = await runDoctorV2(
+      baseContext({
+        checkProviderV2: undefined,
+        checkProvider: async (providerId) => ({
+          providerId,
+          status: providerId === 'demo' ? 'ready' : 'unauthenticated',
+          detail: providerId === 'demo' ? 'ok' : 'bad key'
+        })
+      })
+    )
+    expect(report.checks.find((c) => c.id === 'provider-demo')?.status).toBe('ok')
+    expect(report.checks.find((c) => c.id === 'provider-openai')?.blocking).toBe(true)
+  })
+
+  it('unavailable input driver and missing secure storage surface honestly', async () => {
+    const report = await runDoctorV2(
+      baseContext({
+        driver: { ...driver, available: false, unavailableReason: 'no driver here' },
+        secretStorageAvailable: false
+      })
+    )
+    const input = report.checks.find((c) => c.id === 'input-driver')!
+    const secure = report.checks.find((c) => c.id === 'secure-storage')!
+    expect(input).toMatchObject({ status: 'error', blocking: true })
+    expect(input.detail).toContain('no driver here')
+    expect(secure.status).toBe('warn')
+    expect(report.summary.blocking).toBeGreaterThanOrEqual(1)
+  })
+
+  it('provider check throwing degrades to warn instead of crashing the report', async () => {
+    const report = await runDoctorV2(
+      baseContext({
+        checkProviderV2: vi.fn(async () => {
+          throw new Error('probe exploded')
+        })
+      })
+    )
+    const check = report.checks.find((c) => c.id === 'provider-demo')!
+    expect(check.status).toBe('warn')
+    expect(check.detail).toContain('probe exploded')
+  })
+
+  it('v1 wrapper keeps the legacy {ok, checks[{id,label,status,detail}]} shape', async () => {
+    const report = await runDoctor(baseContext())
+    expect(report.ok).toBe(true)
+    expect(report.checks.length).toBeGreaterThan(0)
+    for (const check of report.checks) {
+      expect(typeof check.id).toBe('string')
+      expect(typeof check.label).toBe('string')
+      expect(['ok', 'warn', 'error']).toContain(check.status)
+    }
+    expect(report.checks.find((c) => c.id === 'provider-openai')?.label).toBe('Provider: openai')
+  })
+})

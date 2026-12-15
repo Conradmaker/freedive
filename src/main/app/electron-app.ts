@@ -1,10 +1,12 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   screen,
   safeStorage,
   Tray
@@ -14,6 +16,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
   BridgeCommandName,
+  BridgeCommandNameV2,
   BridgeEvent,
   DoctorReport,
   PermissionStatus,
@@ -26,11 +29,19 @@ import { DryRunDriver } from '../platform/dry-run'
 import { createPlatformDriver } from '../platform/factory'
 import type { PlatformDriver } from '../platform/types'
 import { SettingsStore, type SecretStore } from '../settings/store'
+import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { AppController } from './controller'
-import { runDoctor } from './doctor'
-import { appVersion, getPermissions, getPlatformInfo, requestPermission } from './platform-info'
+import { runDoctor, runDoctorV2 } from './doctor'
+import {
+  appVersion,
+  getPermissions,
+  getPlatformInfo,
+  openPermissionSettings,
+  requestPermission
+} from './platform-info'
+import { PROVIDER_DESCRIPTORS } from '../providers/registry'
 
-const COMMAND_NAMES: BridgeCommandName[] = [
+const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'app.getState',
   'settings.get',
   'settings.update',
@@ -53,7 +64,24 @@ const COMMAND_NAMES: BridgeCommandName[] = [
   'activity.list',
   'overlay.setInteractive',
   'window.showMain',
-  'doctor.run'
+  'doctor.run',
+  // v2 surface (TASK-13)
+  'settings.getV2',
+  'settings.updateV2',
+  'providers.statusV2',
+  'providers.checkV2',
+  'providers.checkAllV2',
+  'doctor.runV2',
+  'permissions.openSettings',
+  'permissions.changed',
+  'cli.browse',
+  'panel.show',
+  'panel.hide',
+  'panel.showMain',
+  'window.setTheme',
+  'locale',
+  'session.steer',
+  'session.skipStep'
 ]
 
 const TINY_JPEG_BASE64 =
@@ -100,6 +128,7 @@ export async function launchElectronApp(): Promise<void> {
   const version = appVersion()
   let mainWindow: BrowserWindow | null = null
   let overlayWindow: BrowserWindow | null = null
+  let panelWindow: BrowserWindow | null = null
   let tray: Tray | null = null
   let controller: AppController
   let escapeRegistered = false
@@ -123,7 +152,7 @@ export async function launchElectronApp(): Promise<void> {
   const tts = e2e ? { speak: async () => undefined, stop: async () => undefined } : undefined
 
   const broadcast = (event: BridgeEvent): void => {
-    for (const win of [mainWindow, overlayWindow]) {
+    for (const win of [mainWindow, overlayWindow, panelWindow]) {
       if (win && !win.isDestroyed()) win.webContents.send('freedive:event', event)
     }
     if (event.type === 'session.state') {
@@ -166,8 +195,46 @@ export async function launchElectronApp(): Promise<void> {
       secretStorageAvailable: e2e ? false : electronSecretStore().isAvailable(),
       platformInfo: platformInfo(),
       checkProvider: (id) => controller.checkProvider(id),
+      checkProviderV2: (id) => controller.checkProviderV2(id),
+      providerDescriptors: PROVIDER_DESCRIPTORS,
       skipCaptureProbe: e2e
     })
+  }
+
+  const doctorReportV2 = async (): Promise<Awaited<ReturnType<typeof runDoctorV2>>> => {
+    return runDoctorV2({
+      driver,
+      store,
+      permissions: () => getPermissions(),
+      secretStorageAvailable: e2e ? false : electronSecretStore().isAvailable(),
+      platformInfo: platformInfo(),
+      checkProvider: (id) => controller.checkProvider(id),
+      checkProviderV2: (id) => controller.checkProviderV2(id),
+      providerDescriptors: PROVIDER_DESCRIPTORS,
+      skipCaptureProbe: e2e
+    })
+  }
+
+  const resolveThemeBackground = (theme: 'light' | 'dark' | 'system'): string => {
+    const resolved =
+      theme === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : theme
+    return resolved === 'dark' ? '#111112' : '#f5f5f4'
+  }
+
+  const applyThemeBackground = (theme: 'light' | 'dark' | 'system'): void => {
+    const color = resolveThemeBackground(theme)
+    for (const win of [mainWindow]) {
+      if (win && !win.isDestroyed()) win.setBackgroundColor(color)
+    }
+  }
+
+  const pushPermissionsChanged = (): void => {
+    const list = getPermissions()
+    for (const win of [mainWindow, panelWindow]) {
+      if (win && !win.isDestroyed()) {
+        win.webContents.send('freedive:event', { type: 'permissions.changed', permissions: list, at: Date.now() })
+      }
+    }
   }
 
   controller = new AppController({
@@ -183,7 +250,20 @@ export async function launchElectronApp(): Promise<void> {
           invalidate: () => capture.invalidate()
         }
       : undefined,
-    stt: e2e ? new LocalStt({ transcriber: async () => '' }) : new LocalStt({ model: store.settings.sttModel }),
+    stt: e2e
+      ? new LocalStt({ transcriber: async () => '' })
+      : new LocalStt({
+          model: store.settings.sttModel,
+          language: store.settings.sttLanguage ?? 'auto',
+          osLocale: () => app.getLocale()
+        }),
+    getOsLocale: () => app.getLocale(),
+    // Official login-status probe for subscription CLIs (TASK-8). 'unknown'
+    // stays unauthenticated (fail-closed); credential files are never read.
+    cliLoginProbe: async (_providerId, cliPath) => {
+      const status = await checkCliAuthStatus(cliPath)
+      return { loggedIn: status.state === 'authenticated', detail: status.detail ?? status.error }
+    },
     tts: tts ?? undefined,
     speakHook: e2e ? async () => undefined : undefined,
     broadcast,
@@ -191,6 +271,22 @@ export async function launchElectronApp(): Promise<void> {
     permissions,
     requestPermission: (kind) => requestPermission(kind),
     doctor: doctorReport,
+    doctorV2: doctorReportV2,
+    openPermissionSettings: (kind) => openPermissionSettings(kind),
+    browseCli: async (providerId) => {
+      const parent = panelWindow ?? mainWindow ?? undefined
+      const owner = parent && !parent.isDestroyed() ? parent : undefined
+      const result = await dialog.showOpenDialog(owner as BrowserWindow, {
+        title: providerId ? `Choose ${providerId} CLI` : 'Choose CLI executable',
+        properties: ['openFile']
+      })
+      return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
+    },
+    setTheme: (theme) => {
+      applyThemeBackground(theme)
+      nativeTheme.themeSource = theme === 'system' ? 'system' : theme
+    },
+    registerHotkey: (hotkey) => registerHotkeyNow(hotkey),
     setOverlayInteractive: (interactive) => {
       overlayInteractive = interactive
       if (overlayWindow && !overlayWindow.isDestroyed()) {
@@ -203,6 +299,16 @@ export async function launchElectronApp(): Promise<void> {
         mainWindow.show()
         mainWindow.focus()
       }
+    },
+    showPanel: () => {
+      if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()
+      if (panelWindow && !panelWindow.isDestroyed()) {
+        panelWindow.show()
+        panelWindow.focus()
+      }
+    },
+    hidePanel: () => {
+      if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide()
     }
   })
   controllerRef = controller
@@ -216,6 +322,66 @@ export async function launchElectronApp(): Promise<void> {
     } else {
       void win.loadFile(join(__dirname, '../renderer/index.html'))
     }
+  }
+
+  const loadPanelRenderer = (win: BrowserWindow): void => {
+    const devUrl = process.env['ELECTRON_RENDERER_URL']
+    if (devUrl) {
+      const base = devUrl.endsWith('/') ? devUrl.slice(0, -1) : devUrl
+      void win.loadURL(`${base}/panel.html?panel=1`)
+    } else {
+      void win.loadFile(join(__dirname, '../renderer/panel.html'), { search: 'panel=1' })
+    }
+  }
+
+  const createPanelWindow = (): BrowserWindow | null => {
+    if (e2e) return null
+    const display = screen.getPrimaryDisplay()
+    const workArea = display.workArea
+    const width = 440
+    const height = 240
+    const x = Math.round(workArea.x + (workArea.width - width) / 2)
+    const y = workArea.y + 12
+    const win = new BrowserWindow({
+      width,
+      height,
+      x,
+      y,
+      transparent: true,
+      frame: false,
+      resizable: false,
+      movable: false,
+      focusable: true,
+      skipTaskbar: true,
+      hasShadow: false,
+      alwaysOnTop: true,
+      fullscreenable: false,
+      show: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: join(__dirname, '../preload/index.js'),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        // The panel is a drag anchor: its top strip is the window drag region.
+        backgroundThrottling: false
+      }
+    })
+    win.setAlwaysOnTop(true, 'floating')
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    win.once('ready-to-show', () => win.show())
+    win.on('closed', () => {
+      panelWindow = null
+    })
+    win.on('blur', () => {
+      // Hover/close-out behavior: losing focus hides the panel (it never
+      // stays floating over the user's other work).
+      if (panelWindow && !panelWindow.isDestroyed() && panelWindow === win) {
+        win.hide()
+      }
+    })
+    loadPanelRenderer(win)
+    return win
   }
 
   const windowIcon = (): string | undefined => {
@@ -234,7 +400,7 @@ export async function launchElectronApp(): Promise<void> {
       minWidth: 1000,
       minHeight: 660,
       show: false,
-      backgroundColor: '#111112',
+      backgroundColor: resolveThemeBackground(store.settings.theme),
       title: 'Freedive',
       icon: windowIcon(),
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -249,6 +415,8 @@ export async function launchElectronApp(): Promise<void> {
     win.on('closed', () => {
       mainWindow = null
     })
+    win.on('focus', () => pushPermissionsChanged())
+    win.on('show', () => pushPermissionsChanged())
     loadRenderer(win)
     return win
   }
@@ -319,6 +487,21 @@ export async function launchElectronApp(): Promise<void> {
     }
   }
 
+  /** Re-register the push-to-talk hotkey immediately; throws on failure so the controller can roll back. */
+  const registerHotkeyNow = (hotkey: string): void => {
+    if (e2e) return
+    const previous = store.settings.hotkey
+    if (previous && previous !== hotkey) {
+      try {
+        globalShortcut.unregister(previous)
+      } catch {
+        // ignore
+      }
+    }
+    const ok = globalShortcut.register(hotkey, toggleListening)
+    if (!ok) throw new Error(`Hotkey already in use or invalid: ${hotkey}`)
+  }
+
   const createTray = (): void => {
     const candidates = [
       join(process.resourcesPath, 'trayTemplate.png'),
@@ -350,6 +533,7 @@ export async function launchElectronApp(): Promise<void> {
 
   mainWindow = createMainWindow()
   overlayWindow = createOverlayWindow()
+  panelWindow = createPanelWindow()
   controller.start()
 
   if (!e2e) {

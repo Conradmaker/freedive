@@ -20,3 +20,8 @@ export function getBridge(): FreediveBridge {
 export function isStudioBridge(): boolean {
   return getBridge().kind === 'studio'
 }
+
+/** Test hook: swap the cached bridge (jsdom tests drive the studio/electron fakes). */
+export function __setBridgeForTests(bridge: FreediveBridge | undefined): void {
+  cached = bridge
+}

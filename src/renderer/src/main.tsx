@@ -1,15 +1,20 @@
-import { StrictMode, useEffect } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { getBridge } from './bridge'
 import { I18nProvider } from './i18n'
 import { currentRoute } from './router'
 import { OverlayHud } from './screens/OverlayHud'
 import { QuickPanel } from './screens/QuickPanel'
 import './styles/app.css'
+import './styles/setup.css'
 
 function Root(): React.JSX.Element {
   const { route } = currentRoute()
+  const [savedLocale, setSavedLocale] = useState<string | null>(null)
 
+  // Seed the saved UI locale from settings v2 so the first paint already
+  // uses the user's choice (ux-gap §5.5-3). Falls back to auto-detection.
   useEffect(() => {
     document.body.classList.toggle('is-overlay', route === 'overlay')
     document.body.classList.toggle('is-panel', route === 'panel')
@@ -18,6 +23,21 @@ function Root(): React.JSX.Element {
       document.body.classList.remove('is-panel')
     }
   }, [route])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const view = await getBridge().invoke('settings.getV2')
+        if (!cancelled && view?.locale && view.locale !== 'auto') setSavedLocale(view.locale)
+      } catch {
+        // studio without v2 or main not ready: auto-detect covers it
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const content =
     route === 'overlay' ? (
@@ -28,7 +48,7 @@ function Root(): React.JSX.Element {
       <App />
     )
 
-  return <I18nProvider>{content}</I18nProvider>
+  return <I18nProvider savedLocale={savedLocale}>{content}</I18nProvider>
 }
 
 const container = document.getElementById('root')

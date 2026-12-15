@@ -1,14 +1,32 @@
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import type { SettingsView } from '@shared/bridge'
+import { isLocalePreference, type LocalePreference } from '@shared/locale'
+import type { ProviderSettingsMap, SettingsViewV2 } from '@shared/settings-v2'
+import { PROVIDER_DESCRIPTORS } from '../providers/registry'
 
 export const ActionSpeedSchema = Type.Union(
   [Type.Literal('deliberate'), Type.Literal('balanced'), Type.Literal('fast')],
   { default: 'balanced' }
 )
 
+const LocalePreferenceSchema = Type.Union([
+  Type.Literal('auto'),
+  Type.Literal('en'),
+  Type.Literal('zh'),
+  Type.Literal('ja'),
+  Type.Literal('ko'),
+  Type.Literal('hi')
+])
+
+const ProviderEntrySchema = Type.Object({
+  model: Type.Optional(Type.String({ maxLength: 200 })),
+  baseUrl: Type.Optional(Type.String({ maxLength: 400 })),
+  cliPath: Type.Optional(Type.String({ maxLength: 1024 }))
+})
+
 export const FreediveSettingsSchema = Type.Object({
-  version: Type.Literal(1),
+  version: Type.Union([Type.Literal(1), Type.Literal(2)]),
   theme: Type.Union([Type.Literal('light'), Type.Literal('dark'), Type.Literal('system')]),
   providerId: Type.String({ minLength: 1, maxLength: 64 }),
   model: Type.Optional(Type.String({ maxLength: 120 })),
@@ -36,13 +54,27 @@ export const FreediveSettingsSchema = Type.Object({
   warnAtPercent: Type.Number({ minimum: 10, maximum: 95 }),
   sttEnabled: Type.Boolean(),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
-  alwaysAllowed: Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 })
+  alwaysAllowed: Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 }),
+  // v2 (TASK-13): per-provider map + locale + voice prefs. Optional so a v1
+  // file still validates; normalizeSettings always fills them in.
+  providers: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), ProviderEntrySchema)),
+  locale: Type.Optional(LocalePreferenceSchema),
+  sttLanguage: Type.Optional(Type.String({ maxLength: 32 })),
+  ttsLanguage: Type.Optional(Type.String({ maxLength: 32 })),
+  ttsVoiceId: Type.Optional(Type.String({ maxLength: 200 })),
+  ttsRate: Type.Optional(Type.Number({ minimum: 0.5, maximum: 2 })),
+  streamingIntentEnabled: Type.Optional(Type.Boolean()),
+  streamingIntentFps: Type.Optional(Type.Number({ minimum: 0.5, maximum: 5 })),
+  streamingIntentMaxEdge: Type.Optional(Type.Number({ minimum: 320, maximum: 2560 })),
+  reducedMotion: Type.Optional(
+    Type.Union([Type.Literal('system'), Type.Literal('full'), Type.Literal('on')])
+  )
 })
 
 export type FreediveSettings = Static<typeof FreediveSettingsSchema>
 
 export const DEFAULT_SETTINGS: FreediveSettings = {
-  version: 1,
+  version: 2,
   theme: 'system',
   providerId: 'demo',
   mode: 'dry-run',
@@ -62,12 +94,20 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   sessionBudgetMinutes: 30,
   warnAtPercent: 80,
   sttEnabled: true,
-  sttModel: 'Xenova/whisper-tiny',
-  alwaysAllowed: []
+  sttModel: 'Xenova/whisper-base',
+  alwaysAllowed: [],
+  providers: {},
+  locale: 'auto',
+  sttLanguage: 'auto',
+  ttsLanguage: 'auto',
+  streamingIntentEnabled: false,
+  streamingIntentFps: 2,
+  streamingIntentMaxEdge: 1280,
+  reducedMotion: 'system'
 }
 
 const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
-  version: Type.Literal(1),
+  version: Type.Union([Type.Literal(1), Type.Literal(2)]),
   theme: FreediveSettingsSchema.properties.theme,
   providerId: FreediveSettingsSchema.properties.providerId,
   model: FreediveSettingsSchema.properties.model,
@@ -91,7 +131,17 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   warnAtPercent: FreediveSettingsSchema.properties.warnAtPercent,
   sttEnabled: FreediveSettingsSchema.properties.sttEnabled,
   sttModel: FreediveSettingsSchema.properties.sttModel,
-  alwaysAllowed: FreediveSettingsSchema.properties.alwaysAllowed
+  alwaysAllowed: FreediveSettingsSchema.properties.alwaysAllowed,
+  providers: FreediveSettingsSchema.properties.providers,
+  locale: FreediveSettingsSchema.properties.locale,
+  sttLanguage: FreediveSettingsSchema.properties.sttLanguage,
+  ttsLanguage: FreediveSettingsSchema.properties.ttsLanguage,
+  ttsVoiceId: FreediveSettingsSchema.properties.ttsVoiceId,
+  ttsRate: FreediveSettingsSchema.properties.ttsRate,
+  streamingIntentEnabled: FreediveSettingsSchema.properties.streamingIntentEnabled,
+  streamingIntentFps: FreediveSettingsSchema.properties.streamingIntentFps,
+  streamingIntentMaxEdge: FreediveSettingsSchema.properties.streamingIntentMaxEdge,
+  reducedMotion: FreediveSettingsSchema.properties.reducedMotion
 }
 
 export interface SettingsNormalization {
@@ -109,7 +159,11 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
     typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
   const output: Record<string, unknown> = { ...DEFAULT_SETTINGS }
 
-  for (const key of Object.keys(DEFAULT_SETTINGS) as Array<keyof FreediveSettings>) {
+  // Keys whose DEFAULT_SETTINGS entry is absent (optional v2 fields such as
+  // ttsVoiceId/ttsRate, plus the retired legacy mirrors model/baseUrl/cliPath)
+  // are still validated through PROPERTY_SCHEMAS instead of being dropped as
+  // "unknown". Valid values are carried over; invalid ones are warned about.
+  for (const key of Object.keys(PROPERTY_SCHEMAS) as Array<keyof FreediveSettings>) {
     const candidate = source[key]
     if (candidate === undefined) continue
     const schema = PROPERTY_SCHEMAS[key]
@@ -117,12 +171,16 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
       output[key] = candidate
     } else {
       warnings.push(`settings.${key} had an invalid value; using default`)
-      output[key] = DEFAULT_SETTINGS[key]
+      if (key in DEFAULT_SETTINGS) {
+        output[key] = DEFAULT_SETTINGS[key]
+      } else {
+        delete output[key]
+      }
     }
   }
 
   for (const key of Object.keys(source)) {
-    if (!(key in DEFAULT_SETTINGS)) {
+    if (!(key in PROPERTY_SCHEMAS)) {
       warnings.push(`settings.${key} is unknown and was ignored`)
     }
   }
@@ -134,6 +192,43 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
     settings.autoListen = false
     warnings.push('autoListen requires pushToTalk to be disabled; using push-to-talk')
   }
+
+  // v1 → v2 migration: fold the legacy single model/baseUrl/cliPath into the
+  // per-provider map for the active provider, then stamp version 2. The
+  // legacy fields stay as mirrors of the active entry (see toSettingsView).
+  settings.providers = normalizeProviderMap(settings.providers)
+  settings.version = 2
+  if (!isLocalePreference(settings.locale)) settings.locale = 'auto'
+  settings.sttLanguage ??= 'auto'
+  settings.ttsLanguage ??= 'auto'
+  settings.streamingIntentEnabled ??= false
+  settings.streamingIntentFps ??= DEFAULT_SETTINGS.streamingIntentFps
+  settings.streamingIntentMaxEdge ??= DEFAULT_SETTINGS.streamingIntentMaxEdge
+  settings.reducedMotion ??= 'system'
+  const activeEntry = settings.providers[settings.providerId] ?? {}
+  if (settings.model !== undefined && activeEntry.model === undefined) {
+    activeEntry.model = settings.model
+  }
+  if (settings.baseUrl !== undefined && activeEntry.baseUrl === undefined) {
+    activeEntry.baseUrl = settings.baseUrl
+  }
+  if (settings.cliPath !== undefined && activeEntry.cliPath === undefined) {
+    activeEntry.cliPath = settings.cliPath
+  }
+  // Never materialize an empty active entry: `providers: {}` is the canonical
+  // "nothing configured" shape and round-trips through normalizeProviderMap
+  // unchanged (empty entries are dropped there).
+  if (Object.keys(activeEntry).length > 0) {
+    settings.providers[settings.providerId] = activeEntry
+  }
+  // Only materialize mirrors that actually map to a value. Assigning
+  // `undefined` would add own keys and break deep-equality vs defaults.
+  if (activeEntry.model !== undefined) settings.model = activeEntry.model
+  else delete settings.model
+  if (activeEntry.baseUrl !== undefined) settings.baseUrl = activeEntry.baseUrl
+  else delete settings.baseUrl
+  if (activeEntry.cliPath !== undefined) settings.cliPath = activeEntry.cliPath
+  else delete settings.cliPath
 
   return { settings, warnings }
 }
@@ -147,7 +242,9 @@ export function applySettingsUpdate(
   const warnings: string[] = []
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue
-    if (!(key in DEFAULT_SETTINGS)) {
+    // Optional fields (ttsVoiceId/ttsRate/...) have no DEFAULT_SETTINGS key;
+    // PROPERTY_SCHEMAS is the authoritative field list.
+    if (!(key in PROPERTY_SCHEMAS)) {
       warnings.push(`settings.${key} is unknown and was ignored`)
       continue
     }
@@ -162,7 +259,136 @@ export function applySettingsUpdate(
     merged['autoListen'] = false
     warnings.push('autoListen requires pushToTalk to be disabled; using push-to-talk')
   }
-  return { settings: merged as unknown as FreediveSettings, warnings }
+  const settings = merged as unknown as FreediveSettings
+  settings.providers = normalizeProviderMap(settings.providers)
+  // Keep the legacy mirrors in sync with the active provider entry so the
+  // orchestrator and the v1 view keep reading the right values.
+  const activeEntry = settings.providers[settings.providerId] ?? {}
+  if (activeEntry.model !== undefined) settings.model = activeEntry.model
+  else delete settings.model
+  if (activeEntry.baseUrl !== undefined) settings.baseUrl = activeEntry.baseUrl
+  else delete settings.baseUrl
+  if (activeEntry.cliPath !== undefined) settings.cliPath = activeEntry.cliPath
+  else delete settings.cliPath
+  if (!isLocalePreference(settings.locale)) settings.locale = 'auto'
+  return { settings, warnings }
+}
+
+function cleanEntryField(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+/** Sanitize the per-provider map: drop bad ids/fields, trim, drop empty entries. */
+export function normalizeProviderMap(
+  input: ProviderSettingsMap | undefined | null
+): ProviderSettingsMap {
+  const out: ProviderSettingsMap = {}
+  if (!input || typeof input !== 'object') return out
+  for (const [providerId, raw] of Object.entries(input)) {
+    if (typeof providerId !== 'string' || providerId.length === 0 || providerId.length > 64) continue
+    if (!raw || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    const entry: { model?: string; baseUrl?: string; cliPath?: string } = {}
+    const model = cleanEntryField(record['model'])
+    const baseUrl = cleanEntryField(record['baseUrl'])
+    const cliPath = cleanEntryField(record['cliPath'])
+    if (model) entry.model = model
+    if (baseUrl) entry.baseUrl = baseUrl
+    if (cliPath) entry.cliPath = cliPath
+    if (Object.keys(entry).length > 0) out[providerId] = entry
+  }
+  return out
+}
+
+/** Apply one per-provider patch (null clears a field) without touching others. */
+export function applyProviderPatch(
+  map: ProviderSettingsMap,
+  providerId: string,
+  patch: { model?: string | null; baseUrl?: string | null; cliPath?: string | null }
+): ProviderSettingsMap {
+  const next: ProviderSettingsMap = { ...map }
+  const current = { ...next[providerId] }
+  if (patch.model !== undefined) {
+    if (patch.model === null || patch.model.trim() === '') delete current.model
+    else current.model = patch.model.trim()
+  }
+  if (patch.baseUrl !== undefined) {
+    if (patch.baseUrl === null || patch.baseUrl.trim() === '') delete current.baseUrl
+    else current.baseUrl = patch.baseUrl.trim()
+  }
+  if (patch.cliPath !== undefined) {
+    if (patch.cliPath === null || patch.cliPath.trim() === '') delete current.cliPath
+    else current.cliPath = patch.cliPath.trim()
+  }
+  if (Object.keys(current).length > 0) next[providerId] = current
+  else delete next[providerId]
+  return next
+}
+
+export function toSettingsViewV2(
+  settings: FreediveSettings,
+  hasApiKey: (providerId: string) => boolean
+): SettingsViewV2 {
+  const providers = normalizeProviderMap(settings.providers)
+  const active = providers[settings.providerId] ?? {}
+  const apiKeyStored: Record<string, boolean> = {}
+  // Report every DESCRIPTORS-known provider plus configured/active ones so
+  // ProvidersScreen can render honest per-card key flags even before a
+  // provider's entry exists (e.g. right after saving the first key).
+  for (const descriptor of PROVIDER_DESCRIPTORS) {
+    apiKeyStored[descriptor.id] = hasApiKey(descriptor.id)
+  }
+  for (const providerId of Object.keys(providers)) {
+    if (!(providerId in apiKeyStored)) apiKeyStored[providerId] = hasApiKey(providerId)
+  }
+  if (!(settings.providerId in apiKeyStored)) {
+    apiKeyStored[settings.providerId] = hasApiKey(settings.providerId)
+  }
+  const locale: LocalePreference = isLocalePreference(settings.locale) ? settings.locale : 'auto'
+  return {
+    version: 2,
+    theme: settings.theme,
+    locale,
+    providerId: settings.providerId,
+    providers,
+    model: active.model,
+    baseUrl: active.baseUrl,
+    cliPath: active.cliPath,
+    hasApiKey: hasApiKey(settings.providerId),
+    apiKeyStored,
+    mode: settings.mode,
+    approvalMode: settings.approvalMode,
+    actionSpeed: settings.actionSpeed,
+    hotkey: settings.hotkey,
+    pushToTalk: settings.pushToTalk,
+    autoListen: settings.autoListen,
+    streamingIntent: {
+      enabled: settings.streamingIntentEnabled ?? false,
+      fps: settings.streamingIntentFps ?? DEFAULT_SETTINGS.streamingIntentFps!,
+      maxEdge: settings.streamingIntentMaxEdge ?? DEFAULT_SETTINGS.streamingIntentMaxEdge!
+    },
+    stt: {
+      enabled: settings.sttEnabled,
+      model: settings.sttModel,
+      language: settings.sttLanguage ?? 'auto'
+    },
+    tts: {
+      enabled: settings.ttsEnabled,
+      language: settings.ttsLanguage ?? 'auto',
+      ...(settings.ttsVoiceId ? { voiceId: settings.ttsVoiceId } : {}),
+      ...(settings.ttsRate !== undefined ? { rate: settings.ttsRate } : {})
+    },
+    reducedMotion: settings.reducedMotion ?? 'system',
+    approvalCountdownSec: settings.approvalCountdownSec,
+    onboardingComplete: settings.onboardingComplete,
+    localCommands: settings.localCommands,
+    promptInjectionGuard: settings.promptInjectionGuard,
+    excludedApps: [...settings.excludedApps],
+    sessionBudgetMinutes: settings.sessionBudgetMinutes,
+    warnAtPercent: settings.warnAtPercent
+  }
 }
 
 export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): SettingsView {

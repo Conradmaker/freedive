@@ -7,6 +7,7 @@ import type {
   ExecutionMode,
   SessionPhase
 } from './events'
+import type { LocalePreference } from './locale'
 import type { ProviderDescriptor, ProviderStatusInfo } from './provider'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -206,7 +207,16 @@ export type { ProviderStatusV2, SettingsUpdateInputV2, SettingsViewV2 }
 export interface BridgeCommandsV2 {
   'app.getState': { args: []; result: AppState }
   'settings.getV2': { args: []; result: SettingsViewV2 }
-  'settings.updateV2': { args: [input: SettingsUpdateInputV2]; result: SettingsViewV2 }
+  'settings.updateV2': {
+    args: [input: SettingsUpdateInputV2]
+    /**
+     * TASK-13: the v2 update handler returns the view plus field warnings so
+     * save failures (e.g. secure storage unavailable) are surfaced, never
+     * discarded (ux-gap defect #7). Studio currently resolves with the bare
+     * view; callers must tolerate both shapes.
+     */
+    result: SettingsViewV2 | { view: SettingsViewV2; warnings: string[] }
+  }
   'providers.list': { args: []; result: ProviderDescriptor[] }
   'providers.statusV2': { args: []; result: ProviderStatusV2[] }
   'providers.checkV2': { args: [providerId: string]; result: ProviderStatusV2 }
@@ -218,7 +228,13 @@ export interface BridgeCommandsV2 {
   'session.skipStep': { args: [input?: { sessionId?: string }]; result: void }
   'panel.show': { args: []; result: void }
   'panel.hide': { args: []; result: void }
+  'panel.showMain': { args: []; result: void }
   'window.setTheme': { args: [theme: ThemeMode]; result: void }
+  'window.showMain': { args: []; result: void }
+  'permissions.openSettings': { args: [kind: PermissionKind]; result: PermissionStatus }
+  'permissions.changed': { args: []; result: PermissionStatus[] }
+  'cli.browse': { args: [providerId?: string]; result: string | null }
+  'locale': { args: []; result: LocalePreference }
   'doctor.runV2': { args: []; result: DoctorReportV2 }
 }
 

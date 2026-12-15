@@ -1,11 +1,14 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SettingsUpdateInput, SettingsView } from '@shared/bridge'
+import type { SettingsUpdateInputV2, SettingsViewV2 } from '@shared/settings-v2'
 import {
+  applyProviderPatch,
   applySettingsUpdate,
   DEFAULT_SETTINGS,
   normalizeSettings,
   toSettingsView,
+  toSettingsViewV2,
   type FreediveSettings
 } from '../core/settings'
 
@@ -153,15 +156,127 @@ export class SettingsStore {
     return toSettingsView(this.loaded, this.hasApiKey(this.loaded.providerId))
   }
 
+  viewV2(): SettingsViewV2 {
+    return toSettingsViewV2(this.loaded, (providerId) => this.hasApiKey(providerId))
+  }
+
+  /** Where the effective key for a provider comes from ('stored' | 'env' | 'none'). */
+  apiKeySource(providerId: string): 'stored' | 'env' | 'none' {
+    if (this.getApiKey(providerId)) return 'stored'
+    const envNames = ENV_KEY_NAMES[providerId] ?? []
+    if (envNames.some((name) => Boolean(process.env[name]))) return 'env'
+    return 'none'
+  }
+
+  /**
+   * v2 update: per-provider map patches, write-only key, merged stt/tts/
+   * streamingIntent. Warnings are returned to the caller — never discarded
+   * (ux-gap defect #7). The active provider's legacy mirrors stay in sync
+   * so the v1 view and the orchestrator keep working.
+   */
+  updateV2(input: SettingsUpdateInputV2): { view: SettingsViewV2; warnings: string[] } {
+    const warnings: string[] = []
+    const patch: Record<string, unknown> = {}
+    const assign = (key: string, value: unknown): void => {
+      if (value !== undefined) patch[key] = value
+    }
+    assign('theme', input.theme)
+    assign('locale', input.locale)
+    assign('providerId', input.providerId)
+    assign('mode', input.mode)
+    assign('approvalMode', input.approvalMode)
+    assign('actionSpeed', input.actionSpeed)
+    assign('hotkey', input.hotkey)
+    assign('pushToTalk', input.pushToTalk)
+    assign('autoListen', input.autoListen)
+    assign('reducedMotion', input.reducedMotion)
+    assign('approvalCountdownSec', input.approvalCountdownSec)
+    assign('onboardingComplete', input.onboardingComplete)
+    assign('localCommands', input.localCommands)
+    assign('promptInjectionGuard', input.promptInjectionGuard)
+    assign('excludedApps', input.excludedApps)
+    assign('sessionBudgetMinutes', input.sessionBudgetMinutes)
+    assign('warnAtPercent', input.warnAtPercent)
+    if (input.stt !== undefined) {
+      assign('sttEnabled', input.stt.enabled)
+      assign('sttModel', input.stt.model)
+      assign('sttLanguage', input.stt.language)
+    }
+    if (input.tts !== undefined) {
+      assign('ttsEnabled', input.tts.enabled)
+      assign('ttsLanguage', input.tts.language)
+      if (input.tts.voiceId !== undefined) patch['ttsVoiceId'] = input.tts.voiceId || undefined
+      if (input.tts.rate !== undefined) patch['ttsRate'] = input.tts.rate
+    }
+    if (input.streamingIntent !== undefined) {
+      assign('streamingIntentEnabled', input.streamingIntent.enabled)
+      assign('streamingIntentFps', input.streamingIntent.fps)
+      assign('streamingIntentMaxEdge', input.streamingIntent.maxEdge)
+    }
+
+    const { settings, warnings: applyWarnings } = applySettingsUpdate(this.loaded, patch)
+    warnings.push(...applyWarnings)
+
+    if (input.provider !== undefined && input.provider.providerId) {
+      settings.providers = applyProviderPatch(settings.providers ?? {}, input.provider.providerId, {
+        model: input.provider.model,
+        baseUrl: input.provider.baseUrl,
+        cliPath: input.provider.cliPath
+      })
+    }
+    // Re-sync legacy mirrors with the (possibly new) active provider entry.
+    // Delete absent mirrors instead of assigning undefined (own-key hygiene).
+    const active = (settings.providers ?? {})[settings.providerId] ?? {}
+    if (active.model !== undefined) settings.model = active.model
+    else delete settings.model
+    if (active.baseUrl !== undefined) settings.baseUrl = active.baseUrl
+    else delete settings.baseUrl
+    if (active.cliPath !== undefined) settings.cliPath = active.cliPath
+    else delete settings.cliPath
+
+    if (input.apiKey !== undefined) {
+      const targetId = input.provider?.providerId ?? settings.providerId
+      const secrets = this.readSecrets()
+      if (input.apiKey === null || input.apiKey.trim() === '') {
+        delete secrets[targetId]
+      } else if (this.secretStore.isAvailable()) {
+        try {
+          secrets[targetId] = this.secretStore.encrypt(input.apiKey.trim()).toString('base64')
+        } catch {
+          warnings.push('Secure storage is unavailable; the API key was not saved')
+        }
+      } else {
+        warnings.push('Secure storage is unavailable; the API key was not saved')
+      }
+      this.writeSecrets(secrets)
+    }
+
+    this.save(settings)
+    this.warnings = []
+    return { view: this.viewV2(), warnings }
+  }
+
   update(input: SettingsUpdateInput): { view: SettingsView; warnings: string[] } {
     const patch: Record<string, unknown> = { ...input }
     delete patch['apiKey']
     delete patch['cliPath']
     const { settings, warnings } = applySettingsUpdate(this.loaded, patch)
 
-    if (input.cliPath !== undefined) {
-      if (input.cliPath === null || input.cliPath === '') delete settings.cliPath
-      else settings.cliPath = input.cliPath
+    // v1 single-field writes target the active provider's entry so switching
+    // providers never overwrites another provider's model/baseUrl/cliPath.
+    if (input.model !== undefined || input.baseUrl !== undefined || input.cliPath !== undefined) {
+      settings.providers = applyProviderPatch(settings.providers ?? {}, settings.providerId, {
+        ...(input.model !== undefined ? { model: input.model ?? null } : {}),
+        ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl ?? null } : {}),
+        ...(input.cliPath !== undefined ? { cliPath: input.cliPath } : {})
+      })
+      const active = settings.providers[settings.providerId] ?? {}
+      if (active.model !== undefined) settings.model = active.model
+      else delete settings.model
+      if (active.baseUrl !== undefined) settings.baseUrl = active.baseUrl
+      else delete settings.baseUrl
+      if (active.cliPath !== undefined) settings.cliPath = active.cliPath
+      else delete settings.cliPath
     }
 
     if (input.apiKey !== undefined) {

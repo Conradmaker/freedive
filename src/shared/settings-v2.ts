@@ -142,7 +142,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   pushToTalk: true,
   autoListen: false,
   streamingIntent: { enabled: false, fps: 2, maxEdge: 1280 },
-  stt: { enabled: true, model: 'Xenova/whisper-tiny', language: 'auto' },
+  stt: { enabled: true, model: 'Xenova/whisper-base', language: 'auto' },
   tts: { enabled: true, language: 'auto' },
   reducedMotion: 'system',
   approvalCountdownSec: 20,

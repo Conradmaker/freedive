@@ -1,0 +1,141 @@
+import {
+  IconAlertTriangle,
+  IconCircleCheck,
+  IconPlugConnected,
+  IconRefresh,
+  IconSettings,
+  IconShieldCheck
+} from '@tabler/icons-react'
+import type { PermissionKind } from '@shared/bridge'
+import { useEffect } from 'react'
+import { useT } from '../i18n'
+import { hotkeyParts } from '../lib/format'
+import { useAppStore } from '../store/app-store'
+import { useSetupStore } from '../store/setup-store'
+import { Button, Kbd, StatusDot, cx } from './ui'
+
+/**
+ * Persistent readiness strip for the main shell (ux-gap §5.1-2): permissions,
+ * active provider, mode and hotkey are always visible. Denied permissions get
+ * Open-settings / recheck actions. Refreshes on window focus and after
+ * permission requests; never fails silently.
+ */
+export function ReadinessBar({ compact = false }: { compact?: boolean }): React.JSX.Element {
+  const t = useT()
+  const permissions = useAppStore((state) => state.permissions)
+  const refreshPermissions = useAppStore((state) => state.refreshPermissions)
+  const requestPermission = useAppStore((state) => state.requestPermission)
+  const settings = useAppStore((state) => state.settings)
+  const providers = useAppStore((state) => state.providers)
+  const setScreen = useAppStore((state) => state.setScreen)
+  const statusesV2 = useSetupStore((state) => state.statusesV2)
+  const openPermissionSettings = useSetupStore((state) => state.openPermissionSettings)
+
+  useEffect(() => {
+    const onFocus = (): void => {
+      void refreshPermissions()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [refreshPermissions])
+
+  const denied = permissions.filter((permission) => permission.status === 'denied' || permission.status === 'restricted')
+  const activeProvider = providers.find((provider) => provider.id === settings?.providerId)
+  const activeStatus = settings ? statusesV2[settings.providerId] : undefined
+  const providerReady = activeStatus?.health === 'ready' || settings?.providerId === 'demo'
+  const allGranted = permissions.length > 0 && denied.length === 0
+
+  const handleOpenSettings = (kind: PermissionKind): void => {
+    void openPermissionSettings(kind).then(() => refreshPermissions())
+  }
+
+  return (
+    <div className={cx('readiness-bar', allGranted && 'is-ok', denied.length > 0 && 'is-warn')} role="status" aria-live="polite" data-testid="readiness-bar">
+      <span className="readiness-item">
+        {allGranted ? (
+          <IconCircleCheck size={14} stroke={1.9} aria-hidden="true" />
+        ) : (
+          <IconAlertTriangle size={14} stroke={1.9} aria-hidden="true" />
+        )}
+        <strong>
+          {allGranted ? t('onboarding', 'allGranted') : t('onboarding', 'someDenied')}
+        </strong>
+        {denied.length > 0 && (
+          <span className="readiness-denied">
+            {denied.map((permission) => (
+              <span key={permission.kind} className="readiness-denied-item">
+                {permission.kind === 'screen'
+                  ? t('onboarding', 'screenRecording')
+                  : permission.kind === 'accessibility'
+                    ? t('onboarding', 'accessibility')
+                    : t('onboarding', 'microphone')}
+                <Button size="sm" variant="ghost" icon={<IconSettings size={12} stroke={1.9} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
+                  {t('onboarding', 'openSettings')}
+                </Button>
+                <Button size="sm" variant="ghost" icon={<IconRefresh size={12} stroke={1.9} aria-hidden="true" />} onClick={() => void requestPermission(permission.kind).then(() => refreshPermissions())}>
+                  {t('onboarding', 'recheck')}
+                </Button>
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+      {!compact && (
+        <>
+          <span className="readiness-sep" aria-hidden="true" />
+          <button type="button" className="readiness-provider" onClick={() => setScreen('providers')}>
+            <StatusDot tone={providerReady ? 'success' : 'warning'} />
+            <IconPlugConnected size={14} stroke={1.8} aria-hidden="true" />
+            <span>{activeProvider?.label ?? settings?.providerId ?? t('providers', 'title')}</span>
+            <span className="readiness-provider-state">
+              {activeStatus?.health === 'ready'
+                ? t('providers', 'ready')
+                : activeStatus?.health === 'unauthenticated'
+                  ? t('providers', 'unauthenticated')
+                  : activeStatus?.health === 'unreachable'
+                    ? t('providers', 'unreachable')
+                    : t('providers', 'notConfigured')}
+            </span>
+          </button>
+          <span className="readiness-sep" aria-hidden="true" />
+          <span className="readiness-item">
+            <IconShieldCheck size={14} stroke={1.8} aria-hidden="true" />
+            <span>{settings?.mode === 'drive' ? 'Drive' : 'Dry run'}</span>
+          </span>
+          {settings && (
+            <span className="readiness-item">
+              {hotkeyParts(settings.hotkey).map((part, index) => (
+                <Kbd key={`${part}-${index}`}>{part}</Kbd>
+              ))}
+            </span>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Drive-switch preflight: returns the human reasons a Drive session would
+ * fail right now (denied screen/accessibility, no ready provider) so callers
+ * can show them in a modal instead of failing silently.
+ */
+export function drivePreflightIssues(input: {
+  permissions: Array<{ kind: PermissionKind; status: string }>
+  providerHealth?: string
+  providerId?: string
+}): string[] {
+  const issues: string[] = []
+  for (const permission of input.permissions) {
+    if (permission.kind === 'screen' && permission.status !== 'granted') {
+      issues.push('Screen Recording is not granted — Drive cannot see your screen.')
+    }
+    if (permission.kind === 'accessibility' && permission.status !== 'granted') {
+      issues.push('Accessibility is not granted — Drive cannot click or type.')
+    }
+  }
+  if (input.providerId && input.providerId !== 'demo' && input.providerHealth && input.providerHealth !== 'ready') {
+    issues.push(`Provider “${input.providerId}” is ${input.providerHealth} — check it in Providers before driving.`)
+  }
+  return issues
+}
