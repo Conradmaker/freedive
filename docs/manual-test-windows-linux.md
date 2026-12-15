@@ -12,10 +12,22 @@ pnpm cli -- self-test
 pnpm e2e:electron     # real Electron app in demo mode; does not require OS permissions
 ```
 
+## v0.2 additions to check
+
+Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also verify:
+
+1. **Onboarding wizard + readiness** — first launch shows the 4-step wizard (Permissions → Provider → Safety/Mode → Ready); denied permissions show “open system settings” / re-check actions; the readiness bar stays visible in the main window after finishing.
+2. **5-language UI** — Settings → Language switches en/zh/ja/ko/hi instantly (no restart), `<html lang>` follows, tray menu and Doctor labels translate, CJK/Devanagari text renders without boxes on your system fonts.
+3. **Providers detail** — three-layer status (configured/connected/authenticated), CLI path/browse/resolved path+version+sign-in, write-only key save result, Check/Check all with timestamps; a configured-but-not-signed-in CLI must not show “Ready”.
+4. **Quick panel** — `⌃Space` toggles the floating panel (voice/text input, mini approval, open-main-window). The maintainer could not press the global hotkey end-to-end in E2E, so this needs a real desktop check.
+5. **Voice/TTS** — partial transcripts appear while speaking; platform TTS speaks `say` text and barge-in stops it (<200 ms target) on speech/input/`Esc`; cloud TTS only bills when explicitly selected.
+6. **Overlay HUD v2** — single approval card (no duplicates), arrow annotations fade out, click-through outside the card.
+7. **Narrow window** — at ~960px the Inspector is reachable (drawer/tab) and the session hero is not clipped.
+
 ## Windows 11 (alpha)
 
 1. **Doctor** — `pnpm cli -- doctor`. Expected: input driver `windows-sendinput` (Koffi loads `user32.dll`), settings directory `%USERPROFILE%\.freedive` mode is reported as best-effort on NTFS, secure storage (DPAPI) OK, TTS/STT info present, demo/CLI providers as installed.
-2. **Dry-run demo** — `pnpm dev`, finish onboarding, keep **Dry run** selected, send "Send the email" with provider Demo. Expected: action cards appear with "Dry run" badges, approvals appear for type and `cmd+enter`, summary appears. No pointer or keyboard input is injected.
+2. **Dry-run demo** — `pnpm dev`, finish onboarding, keep **Dry run** selected, send "Send the email" with provider Demo. Expected: action cards appear with "Dry run" badges, approvals appear for type and `cmd+enter`, summary appears. No pointer or keyboard input is injected. (Drive switch with missing permissions must show the preflight modal instead of failing silently.)
 3. **Live self-test** — `pnpm cli -- self-test --live`. Expected: the Freedive-owned test window opens; `input-driver-available` passes; screen capture and real click/typing pass when the OS allows injection and capture (Windows has no TCC equivalent; capture goes through `desktopCapturer`).
 4. **Real input, dry-run off** — switch the header to **Drive** with provider Demo. Click "Allow once" on approvals. Expected: the test window or focused app actually clicks/types/closes; press **Esc twice** during an action and confirm the action stops mid-flight and no keys remain held.
 5. **Takeover** — while an action sequence is running, move the physical mouse more than 3 px. Expected: the session pauses, phase shows paused, and resuming re-observes the screen.

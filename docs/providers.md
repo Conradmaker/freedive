@@ -1,6 +1,6 @@
 # Providers
 
-Every provider returns an `ActionPlan`: `{ say?: string, actions: Action[] }` validated against the shared JSON schema in `src/shared/action-schema.ts`. The orchestrator never trusts provider output: plans are schema-validated, coordinates clamped, and every action goes through the safety policy.
+Every provider returns an `ActionPlan`: `{ say?: string, actions: Action[] }` validated against the shared JSON schema in `src/shared/action-schema.ts`. The orchestrator never trusts provider output: plans are schema-validated, coordinates clamped, and every action goes through the safety policy (and, in v0.2, the decision layer behind it).
 
 | Provider id | Kind | Transport | Auth | Default model |
 | --- | --- | --- | --- | --- |
@@ -9,12 +9,16 @@ Every provider returns an `ActionPlan`: `{ say?: string, actions: Action[] }` va
 | `anthropic` | turn | HTTPS | `ANTHROPIC_API_KEY` or saved key | `claude-sonnet-4-5` |
 | `gemini` | turn | HTTPS | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-2.5-flash` |
 | `openai-compatible` | turn | HTTPS | optional key (`FREEDIVE_COMPAT_API_KEY`) | `local-model` |
-| `openai-realtime` | realtime | WebSocket | `OPENAI_API_KEY` or saved key | `gpt-realtime` |
+| `openai-realtime` | realtime | WebSocket | `OPENAI_API_KEY` or saved key | `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`; transcription `gpt-realtime-whisper`) |
 | `cli-codex` | cli | subprocess | existing `codex` sign-in | `codex-cli` |
 | `cli-claude` | cli | subprocess | existing `claude` sign-in | `claude-cli` |
 | `cli-antigravity` | cli | subprocess | existing `agy` sign-in | `antigravity-cli` |
 
-Model, base URL and CLI path are per-provider settings; API keys are write-only from the UI.
+Model, base URL and CLI path are per-provider settings (v0.2: `providers[id] = { model?, baseUrl?, cliPath? }`, migrated from the v0.1 single fields); API keys are write-only from the UI.
+
+## Provider status (three layers, v0.2)
+
+Status is split into **configured** (a key/path/model was entered) / **connected** (the binary or endpoint responds) / **authenticated** (sign-in or key actually verified). A provider with a key merely present is never shown as “Ready”: BYOK with no key reports `not-configured`, a 401 reports `unauthenticated`, and network failure reports `unreachable`; CLI sign-in probes fail closed. **Check** and **Check all** (parallel, timestamped) never make billable model requests. The Providers screen groups cards (Demo / API keys / Realtime / Subscription CLIs) with a detail panel: write-only key save result, env-fallback indicator, CLI path browse with resolved path/version/sign-in state, and custom model entry (the v0.1 hardcoded CLI model lists are gone).
 
 ## API key providers (BYOK)
 
@@ -22,9 +26,9 @@ Model, base URL and CLI path are per-provider settings; API keys are write-only 
 - **Anthropic (`anthropic`)** — Messages API with the plan schema as a tool/structured response; frames as base64 image blocks.
 - **Gemini (`gemini`)** — `generateContent` with JSON response mode and inline image data.
 - **OpenAI-compatible (`openai-compatible`)** — `/chat/completions` on any base URL (OpenRouter, Ollama, vLLM, LM Studio). Requires a base URL (setting or `FREEDIVE_COMPAT_BASE_URL`). API key optional for local servers.
-- **OpenAI Realtime (`openai-realtime`)** — WebSocket session that streams microphone PCM16 audio and screen frames. The orchestrator wraps it through `RealtimeTurnProvider`, which maps speech audio back to the renderer (`realtime.audio` bridge event) for local PCM playback and forwards transcripts. Text turns still use the same plan validation and safety pipeline.
+- **OpenAI Realtime (`openai-realtime`)** — v0.2 resident WebSocket session (`resident-session.ts`) that streams microphone PCM16 audio and screen frames continuously: server VAD, barge-in, frame sending, and tool calls routed through the same plan validation → SafetyPolicy → approval pipeline, with epoch discard on stop/supersede and full egress accounting. Speech audio maps back to the renderer (`realtime.audio` bridge event) for local PCM playback; transcripts are forwarded. Defaults moved off the end-of-life `gpt-realtime`/`whisper-1` to `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`) and `gpt-realtime-whisper`. Verified with fixture/socket-free tests only — no live socket or billable call has been run (see [validation.md](validation.md)).
 
-Keys are stored encrypted through Electron `safeStorage` (macOS Keychain, Windows DPAPI, Linux libsecret). If safeStorage is unavailable, the key is not saved and a warning is returned. Environment variables are checked as a fallback. Provider status checks never make billable model requests: API providers report `not-configured` when no key is present, `ready` otherwise.
+Keys are stored encrypted through Electron `safeStorage` (macOS Keychain, Windows DPAPI, Linux libsecret). If safeStorage is unavailable, the key is not saved and a warning is returned (the UI shows the actual save result instead of pretending success). Environment variables are checked as a fallback and shown as such in the detail panel. Provider status checks never make billable model requests and use the three layers above — a present key alone does not authenticate.
 
 ## Subscription CLI providers
 
@@ -81,6 +85,7 @@ agy --input-format stream-json --output-format stream-json --print= --json-schem
 
 ### General CLI notes
 
+- **Env sanitization (v0.2):** every subscription CLI child process is spawned with BYOK keys stripped from its environment (`sanitizeCliEnv` in `cli-runner.ts` removes `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `AZURE_OPENAI_API_KEY`, compat keys, etc.). A subscription therefore can never silently spend API billing, and an auth failure **never** falls back to a paid API call.
 - Every CLI call runs with a timeout (`90 s` default) and an `AbortSignal` wired to Stop; a stopped turn reports cancellation instead of waiting.
 - Temp directories (`freedive-codex-`, `freedive-agy-`) are created with `mkdtemp` (`0700`) and removed in a `finally`.
 - Error messages are flattened and secret-masked (`sanitizeCliError`) before reaching logs or the UI; raw CLI output is never printed by `smoke-cli`.

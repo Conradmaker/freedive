@@ -1,8 +1,56 @@
 # Validation
 
-This document states what was verified, how, and what was not. Evidence for the v0.1.0 delivery is archived in the project's workstream space under `promises/freedive/evidence/`; the summary below is self-contained.
+This document states what was verified, how, and what was not. **v0.2 results are current; v0.1.0 results are kept below and marked historical.** Evidence is archived in the project's workstream space under `promises/freedive/evidence/` (v0.2: `v02-validation.md`); the summary below is self-contained.
 
-## 1. Static checks
+## v0.2 verification (2026-12-16, macOS arm64, offline — no billable calls)
+
+| Gate | Result |
+| --- | --- |
+| `pnpm verify` (typecheck + lint + vitest + build) | **42 files / 376 tests passed** (1 Windows-only test skipped on macOS). Baseline recorded at commit `79726b6`; note the working tree may carry in-flight accessibility fixes, so re-run before release. |
+| `pnpm cli -- self-test` | **17/17** (v0.1's 14 + decision fail-closed, early-start discard, TTS barge-in) |
+| `pnpm e2e` | **8/8** (studio 7 + Electron 1), including an axe-core accessibility smoke over primary screens |
+| i18n parity | **617 keys × 5 locales**, 0 missing, 0 placeholder mismatches (`tests/i18n/validation-parity.test.tsx` + independent script) |
+| Benchmarks (`pnpm cli -- bench`, 2026-12-16) | No core regression vs v0.1.0 (see §5v2). Synthetic in-process only. |
+
+New v0.2 coverage (49 tests over the v0.1 baseline of 327 in the same files' lineage): decision fail-closed (7), cloud-TTS gating (3), playback stop (4), approval keyboard a11y (5), reduced motion (7), i18n parity/Intl (17), plus extensions to existing files. E2E specs were updated to the v0.2 UI (selector/flow refresh) in `79726b6`.
+
+**Not exercised in v0.2** (stated plainly): real Whisper model download, live microphone transcription, real TTS audio playback, a live OpenAI Realtime socket, any billable API/CLI call, macOS TCC permission prompts and real desktop injection in CI, Windows/Linux on real hardware, live affectUI.com capture (blocked in this environment; earlier public previews used as references), and pressing the `⌃Space` global hotkey end-to-end in E2E (the quick panel itself is covered by studio captures/E2E). See §10 (<a href="#10v2">v0.2 unverified</a>).
+
+### 5v2. v0.2 benchmarks (2026-12-16)
+
+`pnpm cli -- bench` (darwin/arm64, synthetic, no network), p50:
+
+| Metric | v0.2 p50 | v0.1.0 p50 (historical) |
+| --- | ---: | ---: |
+| `frame.resize-1440p-to-1280-jpeg72` | 6.080 ms | 6.703 ms |
+| `frame.hash-1280x800-rgba` | 1.639 ms | 1.692 ms |
+| `frame.gate-consider` | < 0.01 ms | < 0.01 ms |
+| `plan.validate-6-actions` | 0.002 ms | 0.003 ms |
+| `policy.evaluate-risky-type` | 0.001 ms | 0.001 ms |
+| `local-command.parse` | < 0.01 ms | < 0.01 ms |
+| `settings.normalize` | 0.005 ms | 0.003 ms |
+| `budget.evaluate` | < 0.01 ms | < 0.01 ms |
+| `egress.record-and-summary` | 0.001 ms | 0.001 ms |
+| `vad.1s-audio-16k` | 0.128 ms | 0.133 ms |
+| `eventlog.append-and-read` | 0.064 ms | 0.065 ms |
+| `orchestrator.local-scroll-dispatch` | 0.014 ms | 0.009 ms |
+| `orchestrator.demo-turn-dry-run` | 0.028 ms | 0.021 ms |
+
+The added decision/three-layer/migration layers introduce no core regression. There is no dedicated harness metric for thumbnail byte size or renderer frame time (structural/test coverage substitutes).
+
+<a id="10v2"></a>
+### 10v2. v0.2: what remains unverified
+
+- Real Whisper download/live mic, real platform TTS pronunciation, cloud TTS live billing, OpenAI Realtime live socket — mock/fake/fixtures only.
+- `⌃Space` global hotkey press, permission dialogs, “open system settings” — not drivable in Electron E2E under TCC; unit/studio coverage substitutes.
+- axe smoke: runs in studio E2E; any remaining serious violations are tracked fixes (see CI/release notes), not waived.
+- Windows (alpha) / Linux (beta) real hardware; CI 5-job green is a release gate (see TASK-14), not claimed here.
+- Translation quality (nuance/naturalness) — only keys/placeholders/rendering are machine-verified.
+- Live affectUI.com comparison capture (environment-blocked; archived public previews used).
+
+---
+
+## 1. Static checks (historical — v0.1.0)
 
 | Check | Command | Result (2026-12-15, macOS 26.3.1 arm64, Node 24.14.0) |
 | --- | --- | --- |
@@ -11,7 +59,7 @@ This document states what was verified, how, and what was not. Evidence for the 
 | Lint | `pnpm lint` | Pass, 0 warnings, 0 errors (106 files) |
 | Production build | `pnpm build` | Pass (main, preload, renderer bundles) |
 
-## 2. Unit and integration tests (`pnpm test`)
+## 2. Unit and integration tests (`pnpm test`) — historical v0.1.0 (201 tests; current v0.2 total is 376, see top)
 
 **201 tests in 21 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
 
@@ -35,13 +83,13 @@ This document states what was verified, how, and what was not. Evidence for the 
 | `tests/cli/args.test.ts` (9), `bench.test.ts` (6), `synthetic.test.ts` (4), `smoke-cli.test.ts` (4) | CLI argument parsing, benchmark math/reporting, synthetic PNG validity, smoke target resolution without launching CLIs. |
 | `tests/ui/reducer.test.ts` (11), `components.test.tsx` (9) | Pure event reducer (phases, transcripts, action upsert, annotations, approvals, latency history cap, budgets, egress, summaries, provenance) and React components (`ApprovalCard` decisions/scopes/destructive pinning/compact variant, `Timeline`, `Segmented`, `Switch`, `Badge`, `Kbd`). |
 
-## 3. Offline end-to-end self-test (`pnpm cli -- self-test`)
+## 3. Offline end-to-end self-test (`pnpm cli -- self-test`) — historical v0.1.0 (14/14; v0.2 is 17/17, see top)
 
 **14/14 scenarios passed** against the real `Orchestrator` with fake drivers/providers:
 
 `demo-turn-dry-run`, `approval-session-scope`, `destructive-pinned-once`, `secure-field-block`, `scope-change-provenance`, `new-domain-typing-asks`, `stop-cancels-inflight-and-epoch`, `late-response-discarded`, `user-takeover-pauses`, `local-command-fast-path`, `budget-warn-and-exceeded`, `egress-ledger-content-free`, `event-log-redaction-and-recovery`, `vad-sample-count-hangover`.
 
-## 4. Browser and Electron E2E (`pnpm e2e`)
+## 4. Browser and Electron E2E (`pnpm e2e`) — historical v0.1.0 (7/7; v0.2 is 8/8 with axe smoke, see top)
 
 **7/7 Playwright tests passed** (Chromium 1259, 1 worker, 23–43 s across local runs):
 
@@ -57,7 +105,7 @@ This document states what was verified, how, and what was not. Evidence for the 
 
 Screenshots generated by the studio suite live in `docs/screenshots/`.
 
-## 5. Benchmarks (`pnpm cli -- bench`)
+## 5. Benchmarks (`pnpm cli -- bench`) — historical v0.1.0 (see §5v2 for v0.2)
 
 Measured on 2026-12-15, macOS 26.3.1 arm64, Node 24.14, 30 iterations (20 for frame encode, 10 for orchestrator demo turn), synthetic in-process data, no network:
 
@@ -79,7 +127,7 @@ Measured on 2026-12-15, macOS 26.3.1 arm64, Node 24.14, 30 iterations (20 for fr
 
 **Scope of these numbers:** they cover local engine overhead only (frame encode/hash, validation, policy, pacing, VAD, logging). They exclude provider inference, network transport, OS screen capture and real input injection, which vary by model, network and machine. Results are from a single Apple Silicon machine; Windows and Linux are not benchmarked here.
 
-## 6. Live CLI smoke (`pnpm cli -- smoke-cli`)
+## 6. Live CLI smoke (`pnpm cli -- smoke-cli`) — historical v0.1.0 (still the latest live CLI evidence; no billable calls in v0.2)
 
 One synthetic 640×400 UI screenshot (generated in-process by `src/cli/synthetic.ts`, no user data) with a read-only prompt asking for `say` + a single `done` action. Only `say`/`done`/`annotate` actions are accepted; raw CLI output is not printed.
 
@@ -91,7 +139,7 @@ One synthetic 640×400 UI screenshot (generated in-process by `src/cli/synthetic
 
 The live runs surfaced and fixed real CLI incompatibilities that fake-binary unit tests could not: Codex's variadic `-i/--image` swallowing the positional prompt and its strict JSON-schema dialect; Claude's `--verbose` requirement for stream-json output and `--bare` breaking keychain sign-in; Antigravity's `-p` prompt-attachment rule and stream-json input format (text-only blocks, `event: "user"`, `--add-dir` + `view_file` for screenshots). Each fix has an offline regression test.
 
-## 7. macOS runtime
+## 7. macOS runtime — historical v0.1.0 observations (v0.2 statements are at the top and §10v2)
 
 - **`pnpm dev` / built Electron app**: launches, loads the renderer, registers IPC, exposes `window.freedive` (verified by the Electron E2E and screenshots).
 - **`pnpm cli -- doctor`** on this machine: input driver OK (`macos-cgevent`, Koffi loaded), settings dir `0700` OK, safeStorage OK, TTS (`/usr/bin/say`) OK, STT info OK, demo/CLI providers ready, API providers not configured; **screen capture error "Failed to get sources"** and permissions `screen: denied`, `accessibility: denied`, `microphone: not-determined` because TCC permissions were not granted to the development Electron binary.
@@ -100,7 +148,7 @@ The live runs surfaced and fixed real CLI incompatibilities that fake-binary uni
 
 **To complete live verification on macOS:** grant Screen Recording and Accessibility to the Electron binary (or packaged Freedive.app) in System Settings → Privacy & Security, then run `pnpm cli -- self-test --live` (or `Freedive --cli self-test --live`). The app remains in dry-run until you switch the header toggle to Drive.
 
-## 8. Packaging
+## 8. Packaging — historical v0.1.0 (v0.2 packaging is a TASK-14 release gate; re-verify at release)
 
 `pnpm package:mac` (electron-builder 26.18, `mac.target: dir`, arm64, unsigned, `identity: null`) produced `dist/mac-arm64/Freedive.app` (611 MB, mostly Electron/transformers/onnxruntime). Contents verified:
 
@@ -110,7 +158,7 @@ The live runs surfaced and fixed real CLI incompatibilities that fake-binary uni
 
 Code signing and notarization are skipped (`identity: null`) and the app is not distributed as a signed DMG in v0.1.0.
 
-## 9. CI matrix
+## 9. CI matrix — historical v0.1.0 (final v0.1.0 run below; v0.2 CI must be green before tagging — release gate, not claimed here)
 
 `.github/workflows/ci.yml` runs on `macos-latest`, `windows-latest` (alpha) and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. Two extra jobs run E2E suites: Studio E2E in headless Chromium on Ubuntu (`pnpm e2e:studio`) and Electron E2E on macOS (`pnpm e2e:electron`).
 
@@ -127,7 +175,7 @@ Getting there exposed four real cross-platform issues, all fixed in the reposito
 
 CI proves compilation and unit/integration test coverage on all three OSes, **not** live desktop input or capture on Windows/Linux. Per-OS job links, timings and the earlier failed runs are recorded in the delivery evidence (`promises/freedive/evidence/ci-matrix.md`).
 
-## 10. What remains unverified
+## 10. What remains unverified — historical v0.1.0 (see §10v2 for v0.2)
 
 - Real Windows (**alpha**) and Linux (beta) desktop runs (input drivers, capture, permissions) — implementation and unit tests only; see [manual-test-windows-linux.md](manual-test-windows-linux.md).
 - Real macOS Accessibility-gated input injection and screen capture through TCC (skipped above).
