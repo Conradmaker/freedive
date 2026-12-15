@@ -279,9 +279,6 @@ export function SessionScreen(): React.JSX.Element {
                 <span>
                   <strong>{t('session', 'dryRun')}</strong> {t('session', 'heroHintDryRun')}
                 </span>
-                <span>
-                  <strong>{t('session', 'pushToTalk')}</strong> {t('session', 'heroHintPushToTalk')}
-                </span>
               </div>
             </div>
           ) : (

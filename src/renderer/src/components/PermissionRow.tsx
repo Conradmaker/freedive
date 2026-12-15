@@ -8,6 +8,7 @@ import {
   IconSettings,
   IconShieldCheck
 } from '@tabler/icons-react'
+import { useState } from 'react'
 import type { PermissionKind, PermissionStatus } from '@shared/bridge'
 import { useT } from '../i18n'
 import { Badge, Button, type Tone } from './ui'
@@ -29,9 +30,12 @@ function requiresRestart(kind: PermissionKind): boolean {
 }
 
 /**
- * One permission row with status, why-it-matters copy, the OS settings hint,
- * Open System Settings / Request / Check again actions and the macOS TCC
- * restart note. Reused by the onboarding wizard and the readiness bar.
+ * One permission row (TASK-19 §3.1): status, short why copy, ONE primary
+ * action (Open System Settings when denied, Request when not yet asked),
+ * an icon-only recheck button whose accessible name stays
+ * t('onboarding','recheck'), and the OS path behind a details disclosure
+ * so the repeated restart/path copy leaves the row. The shared TCC note
+ * lives once in the onboarding card header. Reused by onboarding only.
  */
 export function PermissionRow({
   permission,
@@ -49,6 +53,7 @@ export function PermissionRow({
   busy?: boolean
 }): React.JSX.Element {
   const t = useT()
+  const [showPath, setShowPath] = useState(false)
   const granted = permission.status === 'granted'
   const statusLabel =
     permission.status === 'granted'
@@ -75,7 +80,19 @@ export function PermissionRow({
           </Badge>
         </div>
         <p>{why}</p>
-        {!granted && permission.settingsHint && <p className="onboarding-hint">{permission.settingsHint}</p>}
+        {!granted && permission.settingsHint && (
+          <div className="permission-path">
+            <button
+              type="button"
+              className="permission-path-toggle"
+              aria-expanded={showPath}
+              onClick={() => setShowPath((open) => !open)}
+            >
+              {t('onboarding', 'showPath')}
+            </button>
+            {showPath && <p className="onboarding-hint">{permission.settingsHint}</p>}
+          </div>
+        )}
         {!granted && requiresRestart(permission.kind) && (
           <p className="permission-restart-note">
             <IconAlertTriangle size={13} stroke={1.9} aria-hidden="true" /> {t('onboarding', 'restartRequired')}
@@ -83,20 +100,23 @@ export function PermissionRow({
         )}
       </div>
       <div className="permission-row-actions">
-        {!granted && permission.canRequest && onRequest && (
-          <Button size="sm" loading={busy} onClick={() => onRequest(permission.kind)}>
-            {t('onboarding', 'request')}
-          </Button>
-        )}
-        {!granted && onOpenSettings && (
-          <Button size="sm" variant="secondary" icon={<IconSettings size={14} stroke={1.8} aria-hidden="true" />} onClick={() => onOpenSettings(permission.kind)}>
+        {!granted && (permission.status === 'denied' || permission.status === 'restricted') && onOpenSettings ? (
+          <Button variant="primary" icon={<IconSettings size={14} stroke={1.8} aria-hidden="true" />} onClick={() => onOpenSettings(permission.kind)}>
             {t('onboarding', 'openSettings')}
           </Button>
-        )}
-        {onRecheck && (
-          <Button size="sm" variant="ghost" icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />} onClick={() => onRecheck(permission.kind)}>
-            {t('onboarding', 'recheck')}
+        ) : !granted && permission.canRequest && onRequest ? (
+          <Button loading={busy} onClick={() => onRequest(permission.kind)}>
+            {t('onboarding', 'request')}
           </Button>
+        ) : null}
+        {onRecheck && permission.canRequest !== undefined && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+            aria-label={t('onboarding', 'recheck')}
+            onClick={() => onRecheck(permission.kind)}
+          />
         )}
         {granted && <IconShieldCheck size={16} stroke={1.8} className="permission-ok" aria-hidden="true" />}
       </div>

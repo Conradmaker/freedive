@@ -573,6 +573,8 @@ export const zh = {
     skipToDryRun: '跳过，以试运行开始',
     tccRestartNote: '在 macOS 上，屏幕录制和辅助功能的更改在重启 Freedive 后生效。',
     allGranted: '所有权限已授予',
+    showPath: '查看路径',
+    deniedCount: '{count} 项权限需要处理',
     someDenied: '部分权限仍需处理'
   },
   hud: {

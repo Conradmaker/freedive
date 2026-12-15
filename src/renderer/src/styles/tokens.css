@@ -22,11 +22,15 @@
  */
 
 :root {
-  /* Typography: Inter + platform CJK / Devanagari system fallbacks (ux-gap §5.5-6) */
+  /* Typography (TASK-19 §1.2): Inter for Latin, explicit platform stacks
+     for ko/zh/ja/hi so CJK/Devanagari glyphs fall back in a defined order
+     instead of relying on the generic sans-serif tail. */
   --aui-font:
-    Inter, InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif,
-    'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans CJK SC',
-    'Noto Sans CJK JP', 'Noto Sans Devanagari', 'Nirmala UI';
+    Inter, InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui,
+    'Apple SD Gothic Neo', 'Malgun Gothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    'Yu Gothic', 'Meiryo', 'PingFang SC', 'PingFang TC', 'Microsoft YaHei', 'Microsoft JhengHei',
+    'Noto Sans KR', 'Noto Sans CJK KR', 'Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans SC',
+    'Noto Sans JP', 'Noto Sans Devanagari', 'Nirmala UI', 'Mangal', sans-serif;
   --aui-font-mono:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
@@ -90,18 +94,30 @@
   --fd-dur-calm: 320ms;
   --fd-dur-slow: 420ms;
 
-  /* Spacing (2px grid) + control heights */
+  /* Spacing (2px grid) + control heights (TASK-19 §2: desktop up-scale) */
   --fd-space-1: 2px;
   --fd-space-2: 4px;
   --fd-space-3: 6px;
   --fd-space-4: 8px;
   --fd-space-6: 12px;
   --fd-space-8: 16px;
+  --fd-space-10: 20px;
   --fd-space-12: 24px;
-  --fd-chip-h: 18px;
-  --fd-control-sm: 24px;
-  --fd-control-md: 28px;
-  --fd-control-lg: 32px;
+  --fd-space-16: 32px;
+  --fd-chip-h: 20px;
+  --fd-control-sm: 32px;
+  --fd-control-md: 36px;
+  --fd-control-lg: 40px;
+
+  /* Type scale (TASK-19 §1.3): 11 is the floor (micro labels/numbers only) */
+  --fd-fs-micro: 11px;
+  --fd-fs-meta: 12px;
+  --fd-fs-body-sm: 13px;
+  --fd-fs-body: 14px;
+  --fd-fs-title: 15px;
+  --fd-lh-body: 1.6;
+  --fd-lh-body-sm: 1.55;
+  --fd-lh-meta: 1.5;
 
   /* Freedive surface aliases (moved from app.css so tokens stay single-source) */
   --fd-bg: #ffffff;
@@ -119,9 +135,10 @@
   --fd-accent: #0190fe;
   --fd-accent-soft: rgba(1, 144, 254, 0.1);
   --fd-sidebar: #fafbfc;
-  --fd-radius-chip: var(--aui-radius-sm);
-  --fd-radius-control: var(--aui-radius);
-  --fd-radius-card: var(--aui-radius-lg);
+  --fd-radius-chip: 6px;
+  --fd-radius-control: 8px;
+  --fd-radius-card: 12px;
+  --fd-radius-composer: 16px;
   --fd-font: var(--aui-font);
   --fd-font-mono: var(--aui-font-mono);
   color-scheme: light;

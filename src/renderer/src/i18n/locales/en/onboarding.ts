@@ -68,5 +68,7 @@ export const onboarding = {
     skipToDryRun: 'Skip — start in Dry run',
     tccRestartNote: 'On macOS, screen recording and accessibility changes take effect after you restart Freedive.',
     allGranted: 'All permissions granted',
-    someDenied: 'Some permissions still need attention'
+    someDenied: 'Some permissions still need attention',
+    showPath: 'Show path',
+    deniedCount: '{count} permission(s) need attention'
 } as const

@@ -12,8 +12,8 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 7px 16px;
-  font-size: 12px;
+  padding: 10px 16px;
+  font-size: 13px;
   line-height: 18px;
   color: var(--aui-ink, rgba(0, 0, 0, 0.88));
   background: var(--aui-surface, #fff);
@@ -63,7 +63,7 @@
 }
 .readiness-provider-state {
   color: var(--aui-muted, rgba(0, 0, 0, 0.5));
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Stepper (affectUI Stepper Form pattern) */
@@ -188,9 +188,9 @@
 
 .permission-row {
   display: flex;
-  gap: 12px;
+  gap: 16px;
   align-items: flex-start;
-  padding: 12px 0;
+  padding: 20px 0;
   border-bottom: 1px solid var(--aui-border, rgba(0, 0, 0, 0.06));
 }
 .permission-row:last-child {
@@ -290,16 +290,16 @@
   margin-bottom: 10px;
 }
 .provider-checked-at {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--aui-muted, rgba(0, 0, 0, 0.5));
 }
 .provider-remove-confirm {
   margin-top: 10px;
-  padding: 10px 12px;
+  padding: 14px 16px;
   border: 1px solid rgba(220, 38, 38, 0.35);
   border-radius: 8px;
   background: rgba(220, 38, 38, 0.05);
-  font-size: 12px;
+  font-size: 13px;
   display: grid;
   gap: 6px;
 }
@@ -357,7 +357,7 @@
 .settings-shell {
   display: grid;
   grid-template-columns: 168px 1fr;
-  gap: 18px;
+  gap: 24px;
   align-items: start;
 }
 .settings-nav {
@@ -373,7 +373,7 @@
   background: transparent;
   font: inherit;
   font-size: 13px;
-  padding: 7px 10px;
+  padding: 10px 12px;
   border-radius: 7px;
   cursor: pointer;
   color: var(--aui-ink, rgba(0, 0, 0, 0.8));
@@ -388,7 +388,7 @@
 .settings-main {
   min-width: 0;
   display: grid;
-  gap: 14px;
+  gap: 24px;
 }
 @media (max-width: 900px) {
   .settings-shell {
@@ -482,3 +482,20 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 :where(.dark, [data-theme='dark']) .settings-nav-item.is-active {
   background: rgba(255, 255, 255, 0.08);
 }
+
+/* TASK-19 §3.1: permission path disclosure + one-line readiness summary */
+.permission-path-toggle {
+  margin-top: 2px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.permission-path-toggle:hover { color: var(--aui-ink); text-decoration: underline; }
+.readiness-bar { flex-wrap: nowrap; }
+.readiness-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.readiness-view-perms { flex: none; }
+.onboarding-platform-hint { font-size: 13px; line-height: 1.55; }

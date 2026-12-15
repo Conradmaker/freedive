@@ -7,7 +7,6 @@ import {
 } from '@tabler/icons-react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { isStudioBridge } from '../../bridge'
 import { useT } from '../../i18n'
 import { hotkeyParts, isMac } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
@@ -128,8 +127,6 @@ export function ChatComposer(): React.JSX.Element {
 
   const mac = isMac()
   const hotkey = hotkeyParts(settings.hotkey)
-  const studio = isStudioBridge()
-  const providerLabel = providers.find((p) => p.id === settings.providerId)?.label ?? settings.providerId
 
   return (
     <div className="composer-wrap">
@@ -171,9 +168,6 @@ export function ChatComposer(): React.JSX.Element {
                 })
               }}
             />
-            <span className="composer-provider-label" title={providerLabel}>
-              {providerLabel}
-            </span>
             <AutonomyDial value={settings.approvalMode} onChange={(mode) => void setApprovalMode(mode)} />
           </div>
           <div className="composer-right">
@@ -241,17 +235,14 @@ export function ChatComposer(): React.JSX.Element {
         </span>
         <span className="composer-hint">
           <IconCommand size={12} stroke={1.8} aria-hidden="true" />
-          <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'sendHint')} · <Kbd>{mac ? '⇧↵' : 'Shift+Enter'}</Kbd> {t('session', 'newlineHint')}
+          <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'sendHint')}
+        </span>
+        <span className="composer-hint">
+          <Kbd>{mac ? '⇧↵' : 'Shift+Enter'}</Kbd> {t('session', 'newlineHint')}
         </span>
         <span className="composer-hint">
           <Kbd>Esc</Kbd> <Kbd>Esc</Kbd> {t('session', 'escStop')}
         </span>
-        {settings.localCommands && (
-          <span className="composer-hint composer-hint-local">
-            {t('session', 'localCommand')} <code>{t('common', 'localCommandExample')}</code>
-            {studio ? t('common', 'studioPreview') : ''}
-          </span>
-        )}
       </div>
     </div>
   )

@@ -45,6 +45,7 @@ function healthLabel(health: ProviderHealth | undefined, t: ReturnType<typeof us
   if (health === 'unreachable') return t('providers', 'unreachable')
   if (health === 'not-configured') return t('providers', 'notConfigured')
   if (health === 'error') return t('providers', 'unreachable')
+  if (health === 'unknown') return t('providers', 'layerUnknown')
   return t('providers', 'notConfigured')
 }
 

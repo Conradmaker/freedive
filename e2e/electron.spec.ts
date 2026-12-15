@@ -232,6 +232,37 @@ test('TASK-18 real overlay window: idle hidden, approval visible but not focusab
   await expectOverlay((st) => st.visible === false, 'overlay hidden after session done', 15_000)
 })
 
+test('TASK-19 narrow window: session header never covers the Inspector tab column', async () => {
+  test.setTimeout(60_000)
+  // CI runners clamp the BrowserWindow below 1100px; shrink the main window
+  // explicitly so the narrow layout (wrapped header + Inspector tabs) is
+  // exercised on every machine. Regression: the non-wrapping header used to
+  // overflow .session-main and intercept clicks on .session-inspector-tab.
+  const mainWindow = await app.browserWindow(page)
+  await mainWindow.evaluate((win) => {
+    win.setSize(1000, 700)
+  })
+  await page.waitForTimeout(400)
+  await page.getByTestId('nav-session').click()
+  await expect(page.locator('.session-header')).toBeVisible()
+  // The tab bar is only displayed at <= 1100px, so its visibility proves we
+  // are actually looking at the narrow layout.
+  await expect(page.locator('.session-inspector-tabs')).toBeVisible()
+  const [headerBox, mainBox, tabsBox] = await Promise.all([
+    page.locator('.session-header').boundingBox(),
+    page.locator('.session-main').boundingBox(),
+    page.locator('.session-inspector-tabs').boundingBox()
+  ])
+  expect(headerBox && mainBox && tabsBox).toBeTruthy()
+  // Header stays inside the main column; the tabs start in the second column.
+  expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(mainBox!.x + mainBox!.width + 1)
+  expect(tabsBox!.x).toBeGreaterThanOrEqual(mainBox!.x + mainBox!.width - 1)
+  // The Activity tab (second tab; locale-independent index) is clickable —
+  // Playwright fails the click if another element intercepts pointer events.
+  await page.locator('.session-inspector-tab').nth(1).click()
+  await expect(page.getByTestId('activity-feed')).toBeVisible()
+})
+
 
 test.afterAll(async () => {
   await app?.close()

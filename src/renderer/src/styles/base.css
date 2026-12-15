@@ -15,8 +15,9 @@
   body {
     margin: 0;
     font-family: var(--aui-font);
-    font-size: 13px;
-    line-height: 1.45;
+    font-size: var(--fd-fs-body);
+    line-height: var(--fd-lh-body);
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     background: var(--fd-canvas);

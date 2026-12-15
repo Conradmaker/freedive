@@ -22,7 +22,9 @@
 }
 .session-inspector-toggle { display: inline-flex; }
 @media (max-width: 1100px) {
-  .session .inspector { display: none; }
+  /* TASK-19 narrow-window regression: 981-1100px keeps the Inspector in its
+     second-column tab view. Hiding .inspector here left the tab bar visible
+     with no panel behind it (the drawer only takes over at <= 980px). */
   .session--inspector-open { grid-template-columns: minmax(0, 1fr) 300px; }
 }
 @media (max-width: 980px) {
@@ -37,12 +39,13 @@
   }
 }
 .session-inspector-wrap { display: flex; flex-direction: column; min-width: 0; }
-.session-inspector-tabs { display: none; gap: 4px; padding: 8px 12px 0; }
+.session-inspector-tabs { display: none; gap: 4px; padding: 12px 16px 0; }
 @media (max-width: 1100px) { .session-inspector-tabs { display: flex; } }
 .session-inspector-tab {
   border: 1px solid var(--aui-border); background: var(--aui-surface); color: var(--aui-muted);
-  border-radius: 999px; padding: 4px 12px; font: 500 12px/1 var(--aui-font); cursor: pointer;
-}
+  border-radius: 999px; padding: 8px 14px; font: 500 12px/1 var(--aui-font); cursor: pointer;
+
+    font-size: 13px;}
 .session-inspector-tab.is-active { color: var(--aui-ink); background: var(--aui-subtle); border-color: var(--aui-border-strong); }
 .session-inspector-panel[data-tab='usage'] .inspector .card:last-child { display: none; }
 .session-inspector-panel[data-tab='activity'] .inspector .card:not(:last-child) { display: none; }
@@ -76,10 +79,10 @@
 
 .composer-partial {
   display: flex; gap: 8px; align-items: baseline; padding: 8px 14px 0;
-  font-size: 12px; color: var(--aui-muted);
+  font-size: 13px; color: var(--aui-muted);
 }
 .composer-partial-text { color: var(--aui-muted); font-style: italic; }
-.composer-busy-note { padding: 0 14px 8px; font-size: 11px; color: var(--aui-muted); }
+.composer-busy-note { padding: 0 14px 8px; font-size: 12px; color: var(--aui-muted); }
 .composer-skip {
   display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px;
   border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
@@ -106,7 +109,7 @@
   font-family: var(--aui-font);
 }
 .model-picker-head {
-  display: flex; justify-content: space-between; font-size: 10px; letter-spacing: .06em;
+  display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .06em;
   text-transform: uppercase; color: var(--aui-muted); padding: 2px 8px 8px;
 }
 .model-picker-cols { display: inline-flex; gap: 8px; }
@@ -161,7 +164,7 @@
   transition: transform var(--fd-dur-calm) var(--fd-ease);
 }
 .autonomy-lock { opacity: .6; }
-.autonomy-hint { display: none; font-size: 10px; color: var(--aui-muted); }
+.autonomy-hint { display: none; font-size: 11px; color: var(--aui-muted); }
 
 .tool-call-card {
   border: 1px solid var(--fd-hairline); border-radius: var(--aui-radius-lg);
@@ -204,17 +207,17 @@
 .approval-countdown.is-low { color: var(--aui-warning); font-weight: 700; }
 .approval-countdown.is-paused { color: var(--aui-muted); }
 .approval-meta { display: grid; gap: 6px; margin: 10px 0; }
-.approval-meta > div { display: flex; gap: 16px; font-size: 12px; }
+.approval-meta > div { display: flex; gap: 16px; font-size: 13px; }
 .approval-meta dt { width: 64px; flex: none; color: var(--aui-muted); }
 .approval-meta dd { margin: 0; color: var(--aui-ink); }
-.approval-resolved { display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-family: var(--aui-font); font-size: 13px; }
+.approval-resolved { display: flex; align-items: center; gap: 10px; padding: 14px 20px; font-family: var(--aui-font); font-size: 14px; }
 .approval-resolved-text { font-weight: 600; }
 .approval-resolved-action { color: var(--aui-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .usage-meter-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 8px; }
 .egress-block { margin-top: 14px; border-top: 1px solid var(--fd-hairline); padding-top: 12px; }
 .egress-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
-.egress-sub { font-weight: 400; color: var(--aui-muted); font-size: 11px; }
+.egress-sub { font-weight: 400; color: var(--aui-muted); font-size: 12px; }
 .activity-refresh { border: 0; background: transparent; color: var(--aui-muted); font: 400 11px/1 var(--aui-font); cursor: pointer; padding: 4px 0; }
 .activity-refresh:hover { color: var(--aui-ink); text-decoration: underline; }
 
@@ -272,18 +275,18 @@ body.is-panel .quick-panel.qp2 {
 .quick-panel.qp2 .quick-panel-orb { flex: none; padding-top: 2px; }
 .quick-panel.qp2 .quick-panel-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .quick-panel.qp2 .quick-panel-status {
-  font-size: 12px; font-weight: 600; line-height: 16px; color: var(--aui-ink);
+  font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--aui-ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .quick-panel.qp2 .quick-panel-row { display: flex; gap: 6px; align-items: center; }
 .quick-panel.qp2 .quick-panel-input {
-  flex: 1; min-width: 0; height: 32px; padding: 0 10px;
+  flex: 1; min-width: 0; height: 36px; padding: 0 10px;
   border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
   background: var(--aui-surface); color: var(--aui-ink);
   font: 400 13px/1 var(--aui-font);
 }
 .quick-panel.qp2 .quick-panel-btn {
-  height: 32px; padding: 0 12px; flex: none;
+  height: 36px; padding: 0 12px; flex: none;
   border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
   background: var(--aui-surface); color: var(--aui-ink);
   font: 500 12px/1 var(--aui-font);
@@ -367,3 +370,40 @@ body.is-panel .quick-panel.qp2 {
 }
 .btn-azure:hover:not(:disabled) { background: #005aa5; }
 
+
+/* TASK-19 narrow-window header: at ≤1120px the title group (title + status
+   badge + run meta ≈300px+) and the actions (mode segmented + Inspector +
+   New ≈300px) exceeded the session-main column (~500px on a clamped CI
+   window), so the non-wrapping 54px header overflowed over the inspector
+   column and intercepted clicks on .session-inspector-tab. Wrap within the
+   column, shrink the run meta, and never let the header paint outside
+   .session-main. Wide (1440px) header look is unchanged. */
+@media (max-width: 1120px) {
+  .session-header {
+    height: auto;
+    min-height: 54px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 10px 16px;
+  }
+  .session-title-group {
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .session-run-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 180px;
+  }
+  .session-header-actions {
+    flex-wrap: wrap;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+}
+@media (max-width: 980px) {
+  .session-run-meta { display: none; }
+  .session-header { padding: 8px 12px; }
+}

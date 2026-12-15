@@ -1272,18 +1272,24 @@ export class StudioBridge {
   }
 
   private permissions(): PermissionStatus[] {
+    // TASK-19 screenshot hook: ?permissions=needed shows the not-yet-granted
+    // onboarding state (denied screen, not-determined accessibility, granted
+    // microphone) so before/after captures can reproduce the reported screen.
+    const needed =
+      typeof location !== 'undefined' &&
+      new URLSearchParams(location.search).get('permissions') === 'needed'
     return [
       {
         kind: 'screen',
-        status: 'granted',
-        canRequest: false,
+        status: needed ? 'denied' : 'granted',
+        canRequest: needed,
         detail: 'Used to observe the screen and send changed frames to the selected provider.',
         settingsHint: 'System Settings → Privacy & Security → Screen Recording'
       },
       {
         kind: 'accessibility',
-        status: 'granted',
-        canRequest: false,
+        status: needed ? 'not-determined' : 'granted',
+        canRequest: needed,
         detail: 'Required to inject clicks and keystrokes in Drive mode.',
         settingsHint: 'System Settings → Privacy & Security → Accessibility'
       },

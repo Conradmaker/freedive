@@ -344,6 +344,26 @@ describe('ProvidersScreen', () => {
     await waitFor(() => expect(useAppStore.getState().toasts.some((t) => t.tone === 'success')).toBe(true))
   })
 
+  it('unknown health shows "Not checked yet", not "Not set up"', () => {
+    useAppStore.setState({ settings: { ...settingsV1, providerId: 'openai' } })
+    useSetupStore.setState({
+      statusesV2: {
+        openai: statusV2('openai', {
+          health: 'unknown',
+          layers: { configured: true, connected: null, authenticated: null }
+        })
+      }
+    })
+    render(wrap(<ReadinessBar />))
+    const bar = screen.getByTestId('readiness-bar')
+    expect(bar).toHaveTextContent('Not checked yet')
+    expect(bar).not.toHaveTextContent('Not set up')
+
+    cleanup()
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getAllByText('Not checked yet').length).toBeGreaterThan(0)
+  })
+
   it('compatible provider exposes required baseUrl; CLI provider exposes path + browse', async () => {
     useSetupStore.setState({ statusesV2: { 'cli-codex': statusV2('cli-codex') } })
     render(wrap(<ProvidersScreen />))

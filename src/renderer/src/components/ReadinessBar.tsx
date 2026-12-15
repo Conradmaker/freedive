@@ -61,23 +61,28 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
           {allGranted ? t('onboarding', 'allGranted') : t('onboarding', 'someDenied')}
         </strong>
         {denied.length > 0 && (
-          <span className="readiness-denied">
-            {denied.map((permission) => (
-              <span key={permission.kind} className="readiness-denied-item">
-                {permission.kind === 'screen'
-                  ? t('onboarding', 'screenRecording')
-                  : permission.kind === 'accessibility'
-                    ? t('onboarding', 'accessibility')
-                    : t('onboarding', 'microphone')}
-                <Button size="sm" variant="ghost" icon={<IconSettings size={12} stroke={1.9} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
+          <>
+            <span className="readiness-summary">
+              {t('onboarding', 'deniedCount', { count: denied.length })}
+              {denied.map((permission) => (
+                <span key={permission.kind} className="sr-only">
+                  {permission.kind === 'screen'
+                    ? t('onboarding', 'screenRecording')
+                    : permission.kind === 'accessibility'
+                      ? t('onboarding', 'accessibility')
+                      : t('onboarding', 'microphone')}
+                </span>
+              ))}
+            </span>
+            <span className="readiness-view-perms">
+              {denied.map((permission) => (
+                <Button key={permission.kind} size="sm" variant="ghost" icon={<IconSettings size={12} stroke={1.9} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
                   {t('onboarding', 'openSettings')}
                 </Button>
-                <Button size="sm" variant="ghost" icon={<IconRefresh size={12} stroke={1.9} aria-hidden="true" />} onClick={() => void requestPermission(permission.kind).then(() => refreshPermissions())}>
-                  {t('onboarding', 'recheck')}
-                </Button>
-              </span>
-            ))}
-          </span>
+              ))}
+              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} stroke={1.9} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => denied.forEach((permission) => void requestPermission(permission.kind).then(() => refreshPermissions()))} />
+            </span>
+          </>
         )}
       </span>
       {!compact && (
@@ -94,7 +99,9 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
                   ? t('providers', 'unauthenticated')
                   : activeStatus?.health === 'unreachable'
                     ? t('providers', 'unreachable')
-                    : t('providers', 'notConfigured')}
+                    : activeStatus?.health === 'unknown'
+                      ? t('providers', 'layerUnknown')
+                      : t('providers', 'notConfigured')}
             </span>
           </button>
           <span className="readiness-sep" aria-hidden="true" />

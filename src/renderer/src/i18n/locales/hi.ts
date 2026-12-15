@@ -576,7 +576,9 @@ export const hi = {
         skipToDryRun: 'छोड़ें — Dry run में शुरुआत करें',
         tccRestartNote: 'macOS पर स्क्रीन रिकॉर्डिंग और एक्सेसिबिलिटी बदलाव Freedive फिर शुरू करने के बाद प्रभावी होते हैं।',
         allGranted: 'सभी अनुमतियाँ दी गईं',
-        someDenied: 'कुछ अनुमतियों पर अभी ध्यान देना है'
+        someDenied: 'कुछ अनुमतियों पर अभी ध्यान देना है',
+        showPath: 'पथ दिखाएँ',
+        deniedCount: '{count} अनुमति(ओं) पर ध्यान देना है'
     },
     hud: {
         capsule: 'Freedive HUD',

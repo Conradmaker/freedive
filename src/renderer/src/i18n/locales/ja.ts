@@ -564,6 +564,8 @@ export const ja = {
         skipToDryRun: 'スキップ — Dry run で開始',
         tccRestartNote: 'macOS では、画面収録とアクセシビリティの変更は Freedive 再起動後に有効になります。',
         allGranted: 'すべての権限が許可されています',
+        showPath: 'パスを表示',
+        deniedCount: '{count} 件の権限への対応が必要です',
         someDenied: '一部の権限にまだ対応が必要です'
     },
     hud: {

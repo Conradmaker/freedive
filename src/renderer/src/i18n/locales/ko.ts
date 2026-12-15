@@ -585,6 +585,8 @@ export const ko = {
     tccRestartNote: 'macOS에서는 화면 녹화와 손쉬운 사용 변경 사항이 Freedive를 재시작한 뒤 적용됩니다.',
     allGranted: '모든 권한이 허용됨',
     someDenied: '일부 권한에 주의가 필요합니다',
+    showPath: '경로 보기',
+    deniedCount: '권한 {count}개 확인 필요',
   },
   hud: {
     capsule: 'Freedive HUD',
