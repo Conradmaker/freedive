@@ -6,6 +6,12 @@ import { FrameGate, hashFrame, targetSize } from '../../src/main/capture/frame-p
 import { SettingsStore, type SecretStore } from '../../src/main/settings/store'
 import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
 
+const posix = process.platform !== 'win32'
+/** Assert POSIX mode bits; chmod is a no-op on Windows (profile ACLs apply). */
+function expectMode(path: string, expected: number): void {
+  if (posix) expect(statSync(path).mode & 0o777).toBe(expected)
+}
+
 const dirs: string[] = []
 function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'freedive-store-test-'))
@@ -65,8 +71,8 @@ describe('SettingsStore', () => {
     const dir = join(base, 'freedive-home')
     const store = new SettingsStore(dir, new FakeSecretStore())
     store.update({ theme: 'dark' })
-    expect(statSync(dir).mode & 0o777).toBe(0o700)
-    expect(statSync(store.settingsPath).mode & 0o777).toBe(0o600)
+    expectMode(dir, 0o700)
+    expectMode(store.settingsPath, 0o600)
     expect(store.settings.theme).toBe('dark')
   })
 
@@ -74,7 +80,7 @@ describe('SettingsStore', () => {
     const dir = tempDir()
     chmodSync(dir, 0o755)
     new SettingsStore(dir, new FakeSecretStore())
-    expect(statSync(dir).mode & 0o777).toBe(0o700)
+    expectMode(dir, 0o700)
   })
 
   it('falls back to defaults when settings.json is corrupt', () => {
@@ -95,7 +101,7 @@ describe('SettingsStore', () => {
     const secretsFile = readFileSync(store.secretsPath, 'utf8')
     expect(secretsFile).not.toContain('sk-secret-key-123456789')
     expect(store.getApiKey('openai')).toBe('sk-secret-key-123456789')
-    expect(statSync(store.secretsPath).mode & 0o777).toBe(0o600)
+    expectMode(store.secretsPath, 0o600)
     store.update({ apiKey: null })
     expect(store.getApiKey('openai')).toBeUndefined()
     expect(store.hasApiKey('openai')).toBe(false)

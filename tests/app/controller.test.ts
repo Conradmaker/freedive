@@ -194,8 +194,11 @@ describe('AppController bridge', () => {
     expect(h.captureConfigure).toHaveBeenLastCalledWith({ fps: 4, maxEdge: 1280 })
 
     const settingsFile = join(h.dir, 'settings.json')
-    expect(statSync(settingsFile).mode & 0o777).toBe(0o600)
-    expect(statSync(h.dir).mode & 0o777).toBe(0o700)
+    if (process.platform !== 'win32') {
+      // POSIX mode bits; Windows relies on per-user profile ACLs instead.
+      expect(statSync(settingsFile).mode & 0o777).toBe(0o600)
+      expect(statSync(h.dir).mode & 0o777).toBe(0o700)
+    }
 
     const reloaded = new SettingsStore(h.dir)
     expect(reloaded.settings.theme).toBe('dark')

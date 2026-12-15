@@ -1,8 +1,13 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { checkCliBinary, runCli } from '../../src/main/providers/cli/cli-runner'
+import {
+  buildSpawnInvocation,
+  checkCliBinary,
+  escapeCmdArgument,
+  runCli
+} from '../../src/main/providers/cli/cli-runner'
 import {
   buildClaudeArgs,
   buildClaudeInput,
@@ -31,7 +36,20 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
+const onWindows = process.platform === 'win32'
+
+/**
+ * POSIX writes an executable node script; Windows writes a `.cjs` plus a `.cmd`
+ * shim, the same shape npm uses for global CLI installs on Windows.
+ */
 function makeScript(name: string, body: string): string {
+  if (onWindows) {
+    const js = join(tmp, `${name}.cjs`)
+    const cmd = join(tmp, `${name}.cmd`)
+    writeFileSync(js, `${body}\n`, 'utf8')
+    writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "%~dp0${name}.cjs" %*\r\n`, 'utf8')
+    return cmd
+  }
   const path = join(tmp, name)
   writeFileSync(path, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 })
   chmodSync(path, 0o755)
@@ -158,7 +176,7 @@ describe('codex bridge', () => {
     const capture = JSON.parse(readFileSync(captureFile, 'utf8')) as Record<string, unknown>
     expect(capture['schemaHasActions']).toBe(true)
     expect(capture['imageExists']).toBe(true)
-    expect(capture['imageMode']).toBe('600')
+    if (!onWindows) expect(capture['imageMode']).toBe('600')
     expect(capture['prompt']).toBe('do the thing')
     expect(String(capture['cwd']).endsWith(String(capture['dir']).replace('/private', ''))).toBe(true)
     expect(existsSync(String(capture['dir']))).toBe(false)
@@ -317,7 +335,7 @@ describe('antigravity bridge', () => {
     const capture = JSON.parse(readFileSync(captureFile, 'utf8')) as Record<string, unknown>
     expect(capture['event']).toBe('user')
     expect(capture['imageExists']).toBe(true)
-    expect(capture['imageMode']).toBe('600')
+    if (!onWindows) expect(capture['imageMode']).toBe('600')
     expect(capture['mentionsViewFile']).toBe(true)
     expect(capture['addDir']).toBe(capture['imageDir'])
     expect(existsSync(String(capture['imageDir']))).toBe(false)
@@ -375,5 +393,42 @@ describe('cli runner robustness', () => {
     const script = makeScript('versioned', `console.log('fake-cli 1.2.3')`)
     const result = await checkCliBinary(script)
     expect(result).toEqual({ available: true, version: 'fake-cli 1.2.3' })
+  })
+
+  it('runs binaries directly on POSIX and resolves Windows shims through cmd.exe', () => {
+    expect(buildSpawnInvocation('codex', ['exec'], { platform: 'linux' })).toEqual({
+      command: 'codex',
+      args: ['exec'],
+      verbatim: false
+    })
+
+    const binDir = join(tmp, 'win-bin')
+    mkdirSync(binDir, { recursive: true })
+    writeFileSync(join(binDir, 'fake-cli.CMD'), '@echo off\r\n', 'utf8')
+    writeFileSync(join(binDir, 'native.EXE'), '', 'utf8')
+    const env = { PATH: binDir, PATHEXT: '.EXE;.CMD', ComSpec: 'C:\\Windows\\system32\\cmd.exe' }
+
+    const native = buildSpawnInvocation('native', ['--version'], { platform: 'win32', env })
+    expect(native.verbatim).toBe(false)
+    expect(native.command).toBe(join(binDir, 'native.EXE'))
+    expect(native.args).toEqual(['--version'])
+
+    const shim = buildSpawnInvocation('fake-cli', ['one two', '--flag'], { platform: 'win32', env })
+    expect(shim.verbatim).toBe(true)
+    expect(shim.command).toBe(env.ComSpec)
+    expect(shim.args.slice(0, 3)).toEqual(['/d', '/s', '/c'])
+    const line = shim.args[3] ?? ''
+    expect(line.startsWith('"')).toBe(true)
+    expect(line.endsWith('"')).toBe(true)
+    expect(line).toContain('fake-cli.CMD')
+    expect(line).toContain('^"')
+  })
+
+  it('escapes cmd.exe metacharacters and embedded quotes in arguments', () => {
+    expect(escapeCmdArgument('plain', false)).toBe('^"plain^"')
+    expect(escapeCmdArgument('two words', false)).toBe('^"two^ words^"')
+    expect(escapeCmdArgument('say "hi"', false)).toBe('^"say^ \\^"hi\\^"^"')
+    expect(escapeCmdArgument('a&b', true)).toBe('^^^"a^^^&b^^^"')
+    expect(escapeCmdArgument('100%', true)).toBe('^^^"100^^^%^^^"')
   })
 })

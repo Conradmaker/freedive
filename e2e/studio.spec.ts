@@ -38,7 +38,8 @@ test('hero, approval flow and done state stay error-free (light, 1440x900)', asy
   await page.screenshot({ path: resolve(SHOTS, 'session-approval-light-1440.png') })
 
   await approval.getByRole('button', { name: 'Allow for session' }).click()
-  await expect(page.getByRole('alertdialog')).toContainText('Press ⌘↵')
+  // Key labels are platform-dependent: ⌘↵ on macOS, Ctrl+Enter elsewhere.
+  await expect(page.getByRole('alertdialog')).toContainText(/Press (⌘↵|Ctrl\+Enter)/)
   await page.getByRole('alertdialog').getByRole('button', { name: 'Allow once' }).click()
 
   await expect(page.locator('.tl-summary')).toContainText('Reply drafted and sent.')
