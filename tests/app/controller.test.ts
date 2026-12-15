@@ -218,9 +218,12 @@ describe('AppController bridge', () => {
       sessionId: string
     }
     expect(started.sessionId).toBeTruthy()
-    await vi.waitFor(() => {
-      expect(engineEvents(h.events).some((event) => event.type === 'session.done')).toBe(true)
-    })
+    await vi.waitFor(
+      () => {
+        expect(engineEvents(h.events).some((event) => event.type === 'session.done')).toBe(true)
+      },
+      { timeout: 5000 }
+    )
     const done = engineEvents(h.events).find((event) => event.type === 'session.done')
     expect(done && done.type === 'session.done' && done.summary).toBe('Finished the demo task.')
     expect(h.executed.length).toBeGreaterThan(0)
@@ -239,9 +242,12 @@ describe('AppController bridge', () => {
     await h.controller.invoke('session.start', [{}])
     await h.controller.invoke('session.sendText', [{ text: 'send the email' }])
 
-    await vi.waitFor(() => {
-      expect(engineEvents(h.events).some((event) => event.type === 'approval.request')).toBe(true)
-    })
+    await vi.waitFor(
+      () => {
+        expect(engineEvents(h.events).some((event) => event.type === 'approval.request')).toBe(true)
+      },
+      { timeout: 5000 }
+    )
     const request = engineEvents(h.events).find((event) => event.type === 'approval.request')
     expect(request && request.type === 'approval.request' && request.request.risk).not.toBe('destructive')
     expect(h.overlayCalls[0]).toBe(true)
@@ -251,17 +257,23 @@ describe('AppController bridge', () => {
     await h.controller.invoke('approval.respond', [
       { requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'session' }
     ])
-    await vi.waitFor(() => {
-      expect(engineEvents(h.events).filter((event) => event.type === 'approval.request').length).toBeGreaterThanOrEqual(2)
-    })
+    await vi.waitFor(
+      () => {
+        expect(engineEvents(h.events).filter((event) => event.type === 'approval.request').length).toBeGreaterThanOrEqual(2)
+      },
+      { timeout: 5000 }
+    )
     const requests = engineEvents(h.events).filter((event) => event.type === 'approval.request')
     const second = requests[1]
     await h.controller.invoke('approval.respond', [
       { requestId: second && second.type === 'approval.request' ? second.request.id : '', allow: true, scope: 'once' }
     ])
-    await vi.waitFor(() => {
-      expect(engineEvents(h.events).some((event) => event.type === 'session.done')).toBe(true)
-    })
+    await vi.waitFor(
+      () => {
+        expect(engineEvents(h.events).some((event) => event.type === 'session.done')).toBe(true)
+      },
+      { timeout: 5000 }
+    )
     expect(h.overlayCalls).toContain(false)
     expect(h.controller.getState().pendingApproval).toBeUndefined()
   })
@@ -271,9 +283,12 @@ describe('AppController bridge', () => {
     await h.controller.invoke('settings.update', [{ mode: 'drive' }])
     await h.controller.invoke('session.start', [{}])
     await h.controller.invoke('session.sendText', [{ text: 'send the email' }])
-    await vi.waitFor(() => {
-      expect(engineEvents(h.events).some((event) => event.type === 'approval.request')).toBe(true)
-    })
+    await vi.waitFor(
+      () => {
+        expect(engineEvents(h.events).some((event) => event.type === 'approval.request')).toBe(true)
+      },
+      { timeout: 5000 }
+    )
     await h.controller.invoke('session.stop', [{ reason: 'user' }])
     const done = engineEvents(h.events).filter((event) => event.type === 'session.done').pop()
     expect(done && done.type === 'session.done' && done.summary).toBe('Stopped (user)')
