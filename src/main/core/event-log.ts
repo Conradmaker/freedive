@@ -75,7 +75,7 @@ export function sanitizeEventForLog(event: EngineEvent): EngineEvent {
   if (event.type === 'error') {
     return { ...event, message: maskSecrets(event.message) }
   }
-  return event
+  return redactValue(event) as EngineEvent
 }
 
 export interface ParsedJsonl {

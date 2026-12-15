@@ -266,6 +266,24 @@ describe('Orchestrator', () => {
     expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
   })
 
+  it('reports the feedback clock without the time spent waiting on approval', async () => {
+    const h = makeHarness({ settings: { approvalMode: 'risky-only' } })
+    const turn = h.orchestrator.sendText('send the email')
+    await waitFor(() => approvals(h.events).length === 1)
+    h.advance(9000)
+    h.orchestrator.respondToApproval({ requestId: approvals(h.events)[0]!.request.id, allow: true, scope: 'session' })
+    await waitFor(() => approvals(h.events).length === 2)
+    h.advance(9000)
+    h.orchestrator.respondToApproval({ requestId: approvals(h.events)[1]!.request.id, allow: true, scope: 'once' })
+    await turn
+    const latency = h.events.filter((e) => e.type === 'latency').pop()
+    expect(latency?.type).toBe('latency')
+    if (latency?.type === 'latency') {
+      expect(latency.clocks.feedbackMs).toBe(0)
+      expect(latency.clocks.dispatchMs).toBe(0)
+    }
+  })
+
   it('pins destructive actions and rejects an always scope', async () => {
     const h = makeHarness({ settings: { approvalMode: 'full-access' } })
     const turn = h.orchestrator.sendText('delete the selected text')

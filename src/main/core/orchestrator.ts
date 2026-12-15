@@ -139,7 +139,6 @@ export class Orchestrator {
   private lastBudgetLevel: string = 'ok'
   private history: TurnHistoryEntry[] = []
   private turnRunning = false
-  private doneSummary: string | undefined
   private lastDisplay: DisplaySnapshot | undefined
   private idCounter = 0
   private readonly detector: TakeoverDetector
@@ -233,6 +232,11 @@ export class Orchestrator {
     return this.egress.summary(this.sessionId)
   }
 
+  /** Record audio seconds sent to a realtime provider (no content is stored). */
+  recordAudioEgress(providerId: string, seconds: number): void {
+    this.egress?.recordAudio(providerId, seconds)
+  }
+
   async startSession(input: { mode?: ExecutionMode } = {}): Promise<string> {
     // Starting a new session cancels anything still running in the old one.
     this.epoch += 1
@@ -322,6 +326,15 @@ export class Orchestrator {
     this.pendingApproval = undefined
     this.turnRunning = false
     this.phase = 'idle'
+  }
+
+  /** Reflect microphone listening in the session phase while idle. */
+  setListening(listening: boolean): void {
+    if (listening && this.phase === 'idle') {
+      this.setPhase('listening', this.sessionId)
+    } else if (!listening && this.phase === 'listening') {
+      this.setPhase('idle', this.sessionId)
+    }
   }
 
   async pause(reason: string): Promise<void> {
@@ -474,8 +487,15 @@ export class Orchestrator {
     const epochAtStart = this.epoch
     const signal = this.abort.signal
     const turnId = this.newId('turn')
-    const turnStart = this.now()
+    // Feedback clock: from the plan being ready to the first thing the user sees or hears,
+    // excluding time spent waiting on a human approval decision.
+    let responseReadyAt = this.now()
     const clocks: LatencyClocks = {}
+    const markFeedback = (): void => {
+      if (clocks.feedbackMs === undefined) {
+        clocks.feedbackMs = Math.max(0, this.now() - responseReadyAt)
+      }
+    }
     let assistantSay: string | undefined
     let planActions: Action[] = []
     let executionMode: ExecutionMode = settings.mode
@@ -504,6 +524,7 @@ export class Orchestrator {
         clocks.observeMs = 0
         clocks.transportMs = 0
         clocks.inferenceMs = 0
+        responseReadyAt = this.now()
       } else {
         const providerId = settings.providerId
         let frame: ObservedFrame | null = null
@@ -634,11 +655,13 @@ export class Orchestrator {
         }
         planActions = validation.actions
         assistantSay = response.say ?? extractSay({ say: response.say })
+        responseReadyAt = this.now()
       }
 
       if (this.epoch !== epochAtStart || signal.aborted) return
 
       if (assistantSay) {
+        markFeedback()
         this.emit({
           type: 'transcript',
           sessionId,
@@ -771,6 +794,7 @@ export class Orchestrator {
             decision.risk,
             decision.reason
           )
+          markFeedback()
           const outcome = await this.awaitApproval({ sessionId, turnId, action, decision, settings })
           if (!outcome.allowed) {
             this.emitAction(
@@ -822,6 +846,7 @@ export class Orchestrator {
           break
         }
 
+        markFeedback()
         this.setPhase('acting', sessionId)
         this.emitAction(
           sessionId,
@@ -953,7 +978,7 @@ export class Orchestrator {
       }
 
       clocks.dispatchMs = dispatchTotal
-      clocks.feedbackMs = Math.max(0, this.now() - turnStart)
+      markFeedback()
       this.emit({ type: 'latency', sessionId, turnId, clocks, at: this.now() })
       this.history.push(
         { role: 'user', text },
@@ -972,12 +997,14 @@ export class Orchestrator {
       const postBudget = this.budget?.evaluate()
       if (postBudget && postBudget.level !== 'ok') this.emitBudget(postBudget, sessionId)
 
-      if (doneSummary !== undefined) {
-        this.setPhase('done', sessionId)
-        this.emit({ type: 'session.done', sessionId, summary: doneSummary, at: this.now() })
-        return
-      }
-      this.setPhase('idle', sessionId)
+      const askAction = planActions.find((action) => action.type === 'ask')
+      const fallbackSummary =
+        askAction && askAction.type === 'ask'
+          ? askAction.question
+          : assistantSay ?? 'Task finished.'
+      const summary = doneSummary ?? fallbackSummary
+      this.setPhase('done', sessionId)
+      this.emit({ type: 'session.done', sessionId, summary, at: this.now() })
     } finally {
       this.turnRunning = false
     }
