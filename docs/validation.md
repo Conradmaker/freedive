@@ -18,7 +18,7 @@ Test-count lineage (reconciled for release): the TASK-9 validation baseline was 
 
 **v0.2 fixes reflected above:** (1) narrow-window header — at ≤1120px (the 981–1100px band where the main column is ~500px) the session header now wraps inside the main column instead of covering the Inspector tab; at ≤980px run-meta hides (verified at 960/1000/1120px in studio; the tab is hit-testable again). (2) Provider health `unknown` now renders as **“Not checked yet”** (`layerUnknown`) in both the Providers detail panel and the readiness bar — never as “Not set up”.
 
-**CI:** all 5 jobs (macOS, Ubuntu, Windows alpha, Studio E2E, Electron E2E) passed on the TASK-19 commit `5a3feb9` ([run 49617290118](https://github.com/Conradmaker/freedive/actions/runs/49617290118)). The release commit is re-verified before tagging (§9).
+**CI:** all 5 jobs (macOS, Ubuntu, Windows alpha, Studio E2E, Electron E2E) passed on the v0.2.0 release commit `97ac823` ([run 49621626984](https://github.com/Conradmaker/freedive/actions/runs/49621626984)); the final docs commit is re-verified before tagging (§9).
 
 **Not exercised in v0.2** (stated plainly): real Whisper model download, live microphone transcription, real TTS audio playback, a live OpenAI Realtime socket, any billable API/CLI call, macOS TCC permission prompts and real desktop injection in CI, Windows/Linux on real hardware, live affectUI.com capture (blocked in this environment; earlier public previews used as references), and pressing the `⌃Space` global hotkey end-to-end in E2E (the quick panel itself is covered by studio captures/E2E). See §10 (<a href="#10v2">v0.2 unverified</a>).
 
@@ -170,7 +170,7 @@ Code signing and notarization are skipped (`identity: null`); builds remain ad-h
 
 **Windows support is alpha.** The Windows job proves compilation and unit/integration tests only; no live Windows desktop session has been run, and the input driver, CLI `.cmd` shim path, overlay, tray/hotkey and TTS behavior remain unverified on real Windows hardware.
 
-**v0.2.0 release CI:** all 5 jobs green on the release commit — run link recorded in the top CI paragraph of this document (updated at release time; the tagged commit must itself be green). **Final v0.1.0 CI run (historical): all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
+**v0.2.0 release CI:** all 5 jobs green on the release commit `97ac823` ([run 49621626984](https://github.com/Conradmaker/freedive/actions/runs/49621626984)); if a follow-up docs commit lands, it is re-verified 5/5 before tagging. **Final v0.1.0 CI run (historical): all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
 
 Getting there exposed four real cross-platform issues, all fixed in the repository:
 
