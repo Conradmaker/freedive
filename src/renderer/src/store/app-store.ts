@@ -1,0 +1,476 @@
+import type {
+  ActivityEntry,
+  AppState,
+  BridgeEvent,
+  DoctorReport,
+  PermissionKind,
+  PermissionStatus,
+  SettingsUpdateInput,
+  SettingsView,
+  ThemeMode
+} from '@shared/bridge'
+import type { ApprovalDecision, SessionPhase } from '@shared/events'
+import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
+import { create } from 'zustand'
+import { getBridge } from '../bridge'
+import { MicCapture } from '../lib/mic'
+import { playPcm16Base64, stopPcm16Playback } from '../lib/playback'
+import {
+  applyBridgeEvent,
+  initialSessionState,
+  resetForNewSession,
+  type SessionViewState
+} from './reducer'
+
+export type ScreenName = 'session' | 'providers' | 'settings' | 'doctor'
+
+export interface Toast {
+  id: string
+  message: string
+  tone: 'info' | 'success' | 'error'
+}
+
+export interface AppStore extends SessionViewState {
+  initialized: boolean
+  ready: boolean
+  bridgeKind: 'electron' | 'studio'
+  version: string
+  state?: AppState
+  settings?: SettingsView
+  providers: ProviderDescriptor[]
+  statuses: Record<string, ProviderStatusInfo>
+  permissions: PermissionStatus[]
+  activity: ActivityEntry[]
+  toasts: Toast[]
+  doctor?: DoctorReport
+  doctorRunning: boolean
+  screen: ScreenName
+  micLevel: number
+  micActive: boolean
+  init(): Promise<void>
+  setScreen(screen: ScreenName): void
+  updateSettings(patch: SettingsUpdateInput): Promise<void>
+  setTheme(theme: ThemeMode): Promise<void>
+  sendText(text: string): Promise<void>
+  startSession(input: { text?: string; voice?: boolean }): Promise<void>
+  stopSession(): Promise<void>
+  newSession(): Promise<void>
+  setMode(mode: 'dry-run' | 'drive'): Promise<void>
+  setApprovalMode(mode: 'risky-only' | 'ask' | 'full-access'): Promise<void>
+  respondApproval(decision: ApprovalDecision): Promise<void>
+  startListening(): Promise<void>
+  stopListening(): Promise<void>
+  refreshProviders(): Promise<void>
+  checkProvider(providerId: string): Promise<void>
+  refreshPermissions(): Promise<void>
+  requestPermission(kind: PermissionKind): Promise<void>
+  refreshActivity(): Promise<void>
+  runDoctor(): Promise<void>
+  dismissToast(id: string): void
+  pushToast(message: string, tone?: Toast['tone']): void
+  dismissOnboarding(): Promise<void>
+}
+
+let mic: MicCapture | undefined
+let fakeLevelTimer: ReturnType<typeof setInterval> | undefined
+let activityRefreshTimer: ReturnType<typeof setTimeout> | undefined
+let toastCounter = 0
+
+function isActivePhase(phase: SessionPhase): boolean {
+  return !['idle', 'done', 'error', 'listening', 'paused'].includes(phase)
+}
+
+export const useAppStore = create<AppStore>()((set, get) => {
+  const stopFakeLevel = (): void => {
+    if (fakeLevelTimer !== undefined) {
+      clearInterval(fakeLevelTimer)
+      fakeLevelTimer = undefined
+    }
+  }
+
+  const stopMic = (): void => {
+    stopFakeLevel()
+    if (mic) {
+      mic.stop()
+      mic = undefined
+    }
+    if (get().micActive || get().micLevel !== 0) {
+      set({ micActive: false, micLevel: 0 })
+    }
+  }
+
+  const startMic = async (): Promise<void> => {
+    if (mic) return
+    const capture = new MicCapture()
+    mic = capture
+    try {
+      await capture.start(
+        (pcm16Base64, sampleRate) => {
+          void getBridge().invoke('audio.chunk', { pcm16Base64, sampleRate }).catch(() => undefined)
+        },
+        (level) => {
+          set({ micLevel: level })
+        }
+      )
+      set({ micActive: true })
+    } catch (error) {
+      mic = undefined
+      capture.stop()
+      set({ micActive: false, micLevel: 0 })
+      get().pushToast(
+        `Microphone unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        'error'
+      )
+      void getBridge().invoke('audio.stopListening').catch(() => undefined)
+    }
+  }
+
+  const syncMic = (): void => {
+    const shouldListen = get().phase === 'listening'
+    if (getBridge().kind === 'studio') {
+      if (shouldListen && fakeLevelTimer === undefined) {
+        fakeLevelTimer = setInterval(() => {
+          set({ micLevel: 0.18 + Math.random() * 0.42 })
+        }, 110)
+      } else if (!shouldListen) {
+        stopFakeLevel()
+        if (get().micLevel !== 0) set({ micLevel: 0 })
+      }
+      return
+    }
+    if (shouldListen && !mic) void startMic()
+    else if (!shouldListen && mic) stopMic()
+  }
+
+  const scheduleActivityRefresh = (): void => {
+    if (activityRefreshTimer !== undefined) clearTimeout(activityRefreshTimer)
+    activityRefreshTimer = setTimeout(() => {
+      activityRefreshTimer = undefined
+      void get().refreshActivity()
+    }, 120)
+  }
+
+  const handleEvent = (event: BridgeEvent): void => {
+    if (event.type === 'realtime.audio') {
+      playPcm16Base64(event.pcm16Base64, event.sampleRate)
+      return
+    }
+    if (event.type === 'tts') {
+      if (event.action === 'stop') stopPcm16Playback()
+      return
+    }
+    if (event.type === 'provider.status') {
+      set((state) => {
+        const current = state.statuses[event.providerId]
+        return {
+          statuses: {
+            ...state.statuses,
+            [event.providerId]: {
+              ...(current ?? { providerId: event.providerId }),
+              providerId: event.providerId,
+              status: event.status,
+              detail: event.detail
+            }
+          }
+        }
+      })
+      return
+    }
+    const previousPhase = get().phase
+    const next = applyBridgeEvent(sessionStateFrom(get()), event)
+    set(sessionPatch(next))
+    if (next.phase !== previousPhase) syncMic()
+    if (event.type === 'session.done' || event.type === 'approval.resolved' || event.type === 'error') {
+      scheduleActivityRefresh()
+    }
+    if (event.type === 'error' && !event.recoverable) {
+      get().pushToast(event.message, 'error')
+    }
+  }
+
+  return {
+    ...initialSessionState,
+    initialized: false,
+    ready: false,
+    bridgeKind: getBridge().kind,
+    version: '0.1.0',
+    state: undefined,
+    settings: undefined,
+    providers: [],
+    statuses: {},
+    permissions: [],
+    activity: [],
+    toasts: [],
+    doctor: undefined,
+    doctorRunning: false,
+    screen: 'session',
+    micLevel: 0,
+    micActive: false,
+
+    async init() {
+      if (get().initialized) return
+      set({ initialized: true })
+      const bridge = getBridge()
+      bridge.onEvent(handleEvent)
+      try {
+        const [appState, providers, permissions] = await Promise.all([
+          bridge.invoke('app.getState'),
+          bridge.invoke('providers.list'),
+          bridge.invoke('permissions.get')
+        ])
+        set({
+          state: appState,
+          settings: appState.settings,
+          version: appState.version,
+          phase: appState.phase,
+          sessionId: appState.sessionId,
+          pendingApproval: appState.pendingApproval,
+          providers,
+          permissions,
+          ready: true
+        })
+      } catch (error) {
+        get().pushToast(
+          `Could not load app state: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+        set({ ready: true })
+      }
+      void get().refreshProviders()
+      void get().refreshActivity()
+    },
+
+    setScreen(screen) {
+      set({ screen })
+    },
+
+    async updateSettings(patch) {
+      try {
+        const settings = await getBridge().invoke('settings.update', patch)
+        set((state) => ({
+          settings,
+          state: state.state
+            ? {
+                ...state.state,
+                settings,
+                mode: settings.mode,
+                approvalMode: settings.approvalMode,
+                providerId: settings.providerId,
+                model: settings.model,
+                onboardingComplete: settings.onboardingComplete
+              }
+            : state.state
+        }))
+      } catch (error) {
+        get().pushToast(
+          `Settings were not saved: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      }
+    },
+
+    async setTheme(theme) {
+      await get().updateSettings({ theme })
+    },
+
+    async sendText(text) {
+      const trimmed = text.trim()
+      if (!trimmed) return
+      try {
+        await getBridge().invoke('session.sendText', { text: trimmed })
+      } catch (error) {
+        get().pushToast(
+          `Could not send: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      }
+    },
+
+    async startSession(input) {
+      try {
+        await getBridge().invoke('session.start', input)
+      } catch (error) {
+        get().pushToast(
+          `Could not start session: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      }
+    },
+
+    async stopSession() {
+      stopMic()
+      try {
+        await getBridge().invoke('session.stop', { reason: 'user' })
+      } catch (error) {
+        get().pushToast(
+          `Could not stop: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      }
+    },
+
+    async newSession() {
+      stopMic()
+      try {
+        await getBridge().invoke('session.stop', { reason: 'clear' })
+      } catch {
+        // ignore
+      }
+      const current = get()
+      const reset = resetForNewSession(sessionStateFrom(current))
+      set({ ...sessionPatch(reset), phase: 'idle', lastSummary: undefined })
+    },
+
+    async setMode(mode) {
+      await get().updateSettings({ mode })
+    },
+
+    async setApprovalMode(mode) {
+      await get().updateSettings({ approvalMode: mode })
+    },
+
+    async respondApproval(decision) {
+      set({ pendingApproval: undefined })
+      try {
+        await getBridge().invoke('approval.respond', decision)
+      } catch (error) {
+        get().pushToast(
+          `Could not send approval: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      }
+    },
+
+    async startListening() {
+      try {
+        await getBridge().invoke('audio.startListening')
+      } catch (error) {
+        get().pushToast(
+          `Could not start listening: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      }
+    },
+
+    async stopListening() {
+      stopMic()
+      try {
+        await getBridge().invoke('audio.stopListening')
+      } catch {
+        // ignore
+      }
+    },
+
+    async refreshProviders() {
+      try {
+        const list = await getBridge().invoke('providers.status')
+        set({ statuses: Object.fromEntries(list.map((status) => [status.providerId, status])) })
+      } catch {
+        // provider status is best effort
+      }
+    },
+
+    async checkProvider(providerId) {
+      try {
+        const status = await getBridge().invoke('providers.check', providerId)
+        set((state) => ({ statuses: { ...state.statuses, [providerId]: status } }))
+      } catch (error) {
+        get().pushToast(
+          `Check failed: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      }
+    },
+
+    async refreshPermissions() {
+      try {
+        const permissions = await getBridge().invoke('permissions.get')
+        set({ permissions })
+      } catch {
+        // ignore
+      }
+    },
+
+    async requestPermission(kind) {
+      try {
+        await getBridge().invoke('permissions.request', kind)
+      } catch {
+        // ignore
+      }
+      await get().refreshPermissions()
+    },
+
+    async refreshActivity() {
+      try {
+        const activity = await getBridge().invoke('activity.list')
+        set({ activity })
+      } catch {
+        // ignore
+      }
+    },
+
+    async runDoctor() {
+      set({ doctorRunning: true })
+      try {
+        const doctor = await getBridge().invoke('doctor.run')
+        set({ doctor })
+      } catch (error) {
+        get().pushToast(
+          `Doctor failed: ${error instanceof Error ? error.message : String(error)}`,
+          'error'
+        )
+      } finally {
+        set({ doctorRunning: false })
+      }
+    },
+
+    dismissToast(id) {
+      set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }))
+    },
+
+    pushToast(message, tone = 'info') {
+      toastCounter += 1
+      const id = `toast-${toastCounter}`
+      set((state) => ({ toasts: [...state.toasts.slice(-3), { id, message, tone }] }))
+      setTimeout(() => {
+        get().dismissToast(id)
+      }, 4200)
+    },
+
+    async dismissOnboarding() {
+      await get().updateSettings({ onboardingComplete: true })
+    }
+  }
+})
+
+function sessionPatch(state: SessionViewState): SessionViewState {
+  return {
+    phase: state.phase,
+    sessionId: state.sessionId,
+    timeline: state.timeline,
+    pendingApproval: state.pendingApproval,
+    thinking: state.thinking,
+    latencyHistory: state.latencyHistory,
+    budget: state.budget,
+    egress: state.egress,
+    lastSummary: state.lastSummary,
+    annotations: state.annotations
+  }
+}
+
+function sessionStateFrom(store: AppStore): SessionViewState {
+  return {
+    phase: store.phase,
+    sessionId: store.sessionId,
+    timeline: store.timeline,
+    pendingApproval: store.pendingApproval,
+    thinking: store.thinking,
+    latencyHistory: store.latencyHistory,
+    budget: store.budget,
+    egress: store.egress,
+    lastSummary: store.lastSummary,
+    annotations: store.annotations
+  }
+}
+
+export { isActivePhase }

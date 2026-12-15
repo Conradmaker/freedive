@@ -1,10 +1,228 @@
-export function App(): React.JSX.Element {
+import {
+  IconAdjustments,
+  IconAlertTriangle,
+  IconCheck,
+  IconInfoCircle,
+  IconPlugConnected,
+  IconSparkles,
+  IconStethoscope
+} from '@tabler/icons-react'
+import type { ThemeMode } from '@shared/bridge'
+import { useEffect, useRef } from 'react'
+import { CloseButton, cx, Kbd, StatusDot, VoiceOrbLoader } from './components/shell'
+import { PHASE_LABEL, hotkeyParts } from './lib/format'
+import { DoctorScreen } from './screens/DoctorScreen'
+import { OnboardingScreen } from './screens/OnboardingScreen'
+import { ProvidersScreen } from './screens/ProvidersScreen'
+import { SessionScreen } from './screens/SessionScreen'
+import { SettingsScreen } from './screens/SettingsScreen'
+import { useAppStore, type ScreenName } from './store/app-store'
+
+const NAV: Array<{ id: ScreenName; label: string; icon: React.JSX.Element }> = [
+  { id: 'session', label: 'Session', icon: <IconSparkles size={17} stroke={1.7} aria-hidden="true" /> },
+  { id: 'providers', label: 'Providers', icon: <IconPlugConnected size={17} stroke={1.7} aria-hidden="true" /> },
+  { id: 'settings', label: 'Settings', icon: <IconAdjustments size={17} stroke={1.7} aria-hidden="true" /> },
+  { id: 'doctor', label: 'Doctor', icon: <IconStethoscope size={17} stroke={1.7} aria-hidden="true" /> }
+]
+
+const ACTIVE_PHASES = new Set(['listening', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
+
+function applyTheme(theme: ThemeMode): void {
+  if (typeof document === 'undefined') return
+  const prefersDark =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  const resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme
+  document.documentElement.dataset['theme'] = resolved
+  document.documentElement.classList.toggle('dark', resolved === 'dark')
+}
+
+function BrandMark(): React.JSX.Element {
   return (
-    <main className="grid min-h-screen place-items-center bg-[var(--aui-surface)] text-[var(--aui-ink)]">
-      <div className="flex flex-col items-center gap-2">
-        <span className="text-sm font-semibold tracking-tight">Freedive</span>
-        <span className="text-xs text-[var(--aui-muted)]">scaffold · v0.1.0</span>
+    <svg viewBox="0 0 28 28" width="24" height="24" aria-hidden="true" className="brand-mark">
+      <defs>
+        <linearGradient id="fd-mark" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#4cabff" />
+          <stop offset="1" stopColor="#0190fe" />
+        </linearGradient>
+      </defs>
+      <circle cx="14" cy="14" r="12" fill="url(#fd-mark)" opacity="0.14" />
+      <circle cx="14" cy="5" r="1.9" fill="#0190fe" />
+      <circle cx="22" cy="9" r="1.6" fill="#0190fe" opacity="0.85" />
+      <circle cx="22.5" cy="18" r="1.9" fill="#0190fe" />
+      <circle cx="15.5" cy="23" r="1.6" fill="#0190fe" opacity="0.8" />
+      <circle cx="7" cy="20" r="1.9" fill="#0190fe" opacity="0.9" />
+      <circle cx="5.5" cy="11.5" r="1.6" fill="#0190fe" opacity="0.8" />
+      <circle cx="14" cy="14" r="2.6" fill="#0190fe" />
+    </svg>
+  )
+}
+
+function Sidebar(): React.JSX.Element {
+  const screen = useAppStore((state) => state.screen)
+  const setScreen = useAppStore((state) => state.setScreen)
+  const phase = useAppStore((state) => state.phase)
+  const settings = useAppStore((state) => state.settings)
+  const providers = useAppStore((state) => state.providers)
+  const statuses = useAppStore((state) => state.statuses)
+  const version = useAppStore((state) => state.version)
+  const provider = providers.find((candidate) => candidate.id === settings?.providerId)
+  const status = provider ? statuses[provider.id] : undefined
+  const active = ACTIVE_PHASES.has(phase)
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-drag" />
+      <div className="brand">
+        <BrandMark />
+        <span className="brand-name">freedive</span>
+        <span className="brand-version">v{version}</span>
       </div>
-    </main>
+      <nav className="nav" aria-label="Primary">
+        {NAV.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={cx('nav-item', screen === item.id && 'is-active')}
+            aria-current={screen === item.id ? 'page' : undefined}
+            onClick={() => setScreen(item.id)}
+            data-testid={`nav-${item.id}`}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+            {item.id === 'session' && active && <span className="nav-live" aria-hidden="true" />}
+          </button>
+        ))}
+      </nav>
+      <div className="sidebar-spacer" />
+      <div className="sidebar-card">
+        <div className="sidebar-status-row">
+          <StatusDot tone={status?.status === 'ready' ? 'success' : status?.status === 'error' ? 'danger' : 'warning'} />
+          <span className="sidebar-status-label">{provider?.label ?? 'No provider'}</span>
+        </div>
+        <div className="sidebar-status-sub">
+          {status?.status === 'ready' ? (status.version ?? 'Ready') : (status?.detail ?? 'Not configured')}
+        </div>
+        <div className="sidebar-divider" />
+        <div className="sidebar-meta-row">
+          <span>{active ? PHASE_LABEL[phase] : settings?.mode === 'drive' ? 'Drive mode' : 'Dry run'}</span>
+          {settings && (
+            <span className="sidebar-hotkey">
+              {hotkeyParts(settings.hotkey).map((part, index) => (
+                <Kbd key={`${part}-${index}`}>{part}</Kbd>
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+function Toasts(): React.JSX.Element {
+  const toasts = useAppStore((state) => state.toasts)
+  const dismissToast = useAppStore((state) => state.dismissToast)
+  return (
+    <div className="toast-stack" aria-live="polite">
+      {toasts.map((toast) => (
+        <div key={toast.id} className={cx('toast', `toast-${toast.tone}`)} role="status">
+          {toast.tone === 'error' ? (
+            <IconAlertTriangle size={15} stroke={1.9} aria-hidden="true" />
+          ) : toast.tone === 'success' ? (
+            <IconCheck size={15} stroke={2} aria-hidden="true" />
+          ) : (
+            <IconInfoCircle size={15} stroke={1.9} aria-hidden="true" />
+          )}
+          <span className="toast-text">{toast.message}</span>
+          <CloseButton onClick={() => dismissToast(toast.id)} label="Dismiss notification" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function App(): React.JSX.Element {
+  const initialized = useAppStore((state) => state.initialized)
+  const ready = useAppStore((state) => state.ready)
+  const init = useAppStore((state) => state.init)
+  const screen = useAppStore((state) => state.screen)
+  const settings = useAppStore((state) => state.settings)
+  const pendingApproval = useAppStore((state) => state.pendingApproval)
+  const phase = useAppStore((state) => state.phase)
+  const respondApproval = useAppStore((state) => state.respondApproval)
+  const stopSession = useAppStore((state) => state.stopSession)
+  const lastEscapeRef = useRef(0)
+
+  useEffect(() => {
+    if (!initialized) void init()
+  }, [initialized, init])
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') document.body.classList.add('is-electron-shell')
+    return () => {
+      if (typeof document !== 'undefined') document.body.classList.remove('is-electron-shell')
+    }
+  }, [])
+
+  useEffect(() => {
+    const theme = settings?.theme ?? 'system'
+    applyTheme(theme)
+    if (theme !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const listener = (): void => applyTheme('system')
+    media.addEventListener('change', listener)
+    return () => media.removeEventListener('change', listener)
+  }, [settings?.theme])
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        if (pendingApproval) {
+          event.preventDefault()
+          void respondApproval({ requestId: pendingApproval.id, allow: false })
+          return
+        }
+        if (ACTIVE_PHASES.has(phase)) {
+          const now = Date.now()
+          if (now - lastEscapeRef.current < 900) {
+            lastEscapeRef.current = 0
+            void stopSession()
+          } else {
+            lastEscapeRef.current = now
+          }
+        }
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [pendingApproval, phase, respondApproval, stopSession])
+
+  if (!ready) {
+    return (
+      <div className="boot">
+        <VoiceOrbLoader />
+        <span className="boot-label">Starting Freedive…</span>
+      </div>
+    )
+  }
+
+  const showOnboarding = settings && !settings.onboardingComplete && screen !== 'providers' && screen !== 'doctor'
+
+  return (
+    <div className="app-shell">
+      <Sidebar />
+      {showOnboarding ? (
+        <OnboardingScreen />
+      ) : (
+        <main className="main">
+          {screen === 'session' && <SessionScreen />}
+          {screen === 'providers' && <ProvidersScreen />}
+          {screen === 'settings' && <SettingsScreen />}
+          {screen === 'doctor' && <DoctorScreen />}
+        </main>
+      )}
+      <Toasts />
+    </div>
   )
 }
