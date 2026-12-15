@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import AxeBuilder from '@axe-core/playwright'
 
 /**
  * v0.2 studio E2E (TASK-9 refresh). Covers: hero + approval flow (keyboard
@@ -25,12 +26,37 @@ function trackErrors(page: Page): string[] {
   return errors
 }
 
+/**
+ * TASK-17 (R2): axe accessibility smoke. Runs the real axe-core engine
+ * against the live studio DOM/styles and gates on ZERO serious/critical
+ * violations. Violations are never suppressed here — they fail the test
+ * with a per-rule/node report for the owning screen agent.
+ */
+async function expectNoSeriousAxeViolations(page: Page, screenLabel: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).analyze()
+  const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+  const report = blocking
+    .map(
+      (v) =>
+        `[${v.impact}] ${v.id}: ${v.nodes.length} node(s) — ${v.nodes
+          .slice(0, 3)
+          .map((n) => n.target.join(' '))
+          .join('; ')}`
+    )
+    .join('\n')
+  expect(
+    blocking,
+    `axe serious/critical violations on ${screenLabel}:\n${report || '(none)'}`
+  ).toEqual([])
+}
+
 test('hero, approval flow (Y key) and done state stay error-free (light, 1440x900)', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/studio.html')
   await expect(page.getByRole('heading', { name: 'Tell Freedive what to do on your screen.' })).toBeVisible()
   await expect(page.getByTestId('nav-session')).toHaveAttribute('aria-current', 'page')
   await page.waitForTimeout(900)
+  await expectNoSeriousAxeViolations(page, 'session hero (light)')
   await page.screenshot({ path: resolve(SHOTS, 'session-hero-light-1440.png') })
 
   await page.getByRole('button', { name: /Send the email/ }).click()
@@ -42,6 +68,7 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
   await expect(approval.getByRole('button', { name: /Allow once/ })).toBeVisible()
   await expect(page.locator('[data-testid="action-card"]')).toHaveCount(3)
   await page.waitForTimeout(400)
+  await expectNoSeriousAxeViolations(page, 'session approval card')
   await page.screenshot({ path: resolve(SHOTS, 'session-approval-light-1440.png') })
 
   // Keyboard approval: Y = allow once (promise R7). The card auto-focuses,
@@ -51,6 +78,12 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
   await page.getByRole('alertdialog').getByRole('button', { name: /Allow once/ }).click()
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('completion-summary')).toBeVisible()
+  // Same width guard as the Electron spec: at <=1100px the Inspector is
+  // tabbed and Activity hides behind its tab.
+  const activityTab = page.locator('.session-inspector-tab').filter({ hasText: /Activity|활동|活动|アクティビティ|गतिविधि/ })
+  if (await activityTab.isVisible().catch(() => false)) {
+    await activityTab.click()
+  }
   await expect(page.getByTestId('activity-feed')).toBeVisible()
   await page.waitForTimeout(500)
   await page.screenshot({ path: resolve(SHOTS, 'session-done-light-1440.png') })
@@ -98,6 +131,7 @@ test('providers screen: groups, 3-layer pills, write-only API key', async ({ pag
   await page.getByRole('button', { name: 'Save key' }).click()
   await expect(page.locator('.toast')).toContainText(/saved/i)
   await expect(keyInput).toHaveValue('')
+  await expectNoSeriousAxeViolations(page, 'providers detail')
   await page.screenshot({ path: resolve(SHOTS, 'providers-light-1440.png') })
   expect(errors).toEqual([])
 })
@@ -105,34 +139,13 @@ test('providers screen: groups, 3-layer pills, write-only API key', async ({ pag
 test('settings voice toggle, theme and locale persist; doctor reports summary', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/studio.html')
-  // Traced studio quirk: in full-project runs the onboarding wizard mounts
-  // over Settings several seconds AFTER page load (late settings hydration
-  // in the shared context). Guard at three points: before entering
-  // Settings, right after the voice toggles, and before the General
-  // section — dismissing (Skip → Ready → finish) and re-entering Settings
-  // whenever it flashes. Single-test runs never trigger this.
-  const skipBtn = page.getByRole('button', { name: /Skip — start in Dry run/ })
-  const dismissWizardIfPresent = async (waitMs = 2_500): Promise<boolean> => {
-    const shown = await skipBtn
-      .waitFor({ state: 'visible', timeout: waitMs })
-      .then(() => true)
-      .catch(() => false)
-    if (!shown) return false
-    await skipBtn.click()
-    await page.getByTestId('onboarding-start').click()
-    await expect(page.getByRole('heading', { name: 'Tell Freedive what to do on your screen.' })).toBeVisible({ timeout: 15_000 })
-    return true
-  }
-  const enterSettings = async (): Promise<void> => {
-    await page.getByTestId('nav-settings').click()
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-    if (await dismissWizardIfPresent()) {
-      await page.getByTestId('nav-settings').click()
-      await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-    }
-  }
-  await dismissWizardIfPresent(6_000)
-  await enterSettings()
+  // D-VAL-4 (late wizard mount over Settings) was fixed at the root in
+  // TASK-17 (hydration-aware single-source gate + agreed studio seeds);
+  // the TASK-9 dismissal guard was removed and the full suite is run
+  // repeatedly to confirm Settings is never covered.
+  await expect(page.getByRole('heading', { name: 'Tell Freedive what to do on your screen.' })).toBeVisible()
+  await page.getByTestId('nav-settings').click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 
   await page.getByTestId('settings-nav-voice').click()
   const autoListen = page.getByRole('switch', { name: /Continuous listening/ })
@@ -143,22 +156,16 @@ test('settings voice toggle, theme and locale persist; doctor reports summary', 
   await expect(autoListen).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true')
   await autoListen.click()
 
-  if (await dismissWizardIfPresent()) {
-    await enterSettings()
-    await page.getByTestId('settings-nav-voice').click()
-  }
   await page.getByTestId('settings-nav-general').click()
   await page.getByRole('radio', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.waitForTimeout(250)
+  await expectNoSeriousAxeViolations(page, 'settings general (dark)')
   await page.screenshot({ path: resolve(SHOTS, 'settings-dark-1440.png') })
   await page.getByRole('radio', { name: 'Light' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 
   // Locale switch applies immediately (ko) without restart.
-  if (await dismissWizardIfPresent()) {
-    await enterSettings()
-  }
   await page.getByTestId('settings-nav-language').click()
   await page.getByTestId('settings-locale').selectOption('ko')
   await page.waitForTimeout(600)
@@ -171,6 +178,7 @@ test('settings voice toggle, theme and locale persist; doctor reports summary', 
   await expect(page.getByTestId('doctor-summary')).toBeVisible()
   await page.getByTestId('doctor-run').click()
   await page.waitForTimeout(600)
+  await expectNoSeriousAxeViolations(page, 'doctor')
   await page.screenshot({ path: resolve(SHOTS, 'doctor-light-1440.png') })
   expect(errors).toEqual([])
 })
@@ -185,6 +193,7 @@ test('onboarding wizard completes into the session', async ({ page }) => {
     page.getByRole('heading', { name: 'A computer-use copilot you can actually audit.' })
   ).toBeVisible()
   await page.waitForTimeout(500)
+  await expectNoSeriousAxeViolations(page, 'onboarding wizard step 1')
   await page.screenshot({ path: resolve(SHOTS, 'onboarding-light-1440.png') })
   // Walk the wizard: Permissions → Provider → Safety/Mode → Ready, then
   // finish via the final-step primary button (onboarding-start).
@@ -202,6 +211,7 @@ test('error scenario shows recoverable error card with recovery actions', async 
   await page.goto('/studio.html?scenario=error')
   await expect(page.getByTestId('error-card')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByTestId('error-card')).toContainText(/Retry/i)
+  await expectNoSeriousAxeViolations(page, 'session error card')
   await page.screenshot({ path: resolve(SHOTS, 'session-error-light-1440.png') })
   expect(errors).toEqual([])
 })
@@ -217,7 +227,28 @@ test('overlay HUD shows annotations and the unified approval card', async ({ pag
   })
   await expect(page.locator('.hud-annotation-circle')).toHaveCount(1)
   await expect(page.locator('.hud-annotation-label')).toContainText('Confirm')
+  // TASK-18: the compact card must expose real Allow/Deny buttons (the
+  // unified controls) — visible with content boxes inside the 460px slot,
+  // not clipped by overflow. This studio scenario's request is 'risky',
+  // so only Deny / Allow once / Allow for session render (no Always).
+  const compactAllow = page.locator('.hud-approval-slot .approval-actions')
+  await expect(compactAllow).toBeVisible()
+  for (const name of [/Allow once/, /Allow for session/, /Deny/]) {
+    const btn = page.locator('.hud-approval-slot .approval-actions').getByRole('button', { name })
+    await expect(btn).toBeVisible()
+    const box = await btn.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.width).toBeGreaterThan(0)
+    expect(box!.height).toBeGreaterThan(0)
+  }
+  const slotBox = await page.locator('.hud-approval-slot').boundingBox()
+  const allowBox = await page.locator('.hud-approval-slot button.hud-quick-btn.allow').boundingBox()
+  expect(slotBox).not.toBeNull()
+  expect(allowBox).not.toBeNull()
+  expect(allowBox!.x).toBeGreaterThanOrEqual(slotBox!.x - 1)
+  expect(allowBox!.x + allowBox!.width).toBeLessThanOrEqual(slotBox!.x + slotBox!.width + 1)
   await page.waitForTimeout(500)
+  await expectNoSeriousAxeViolations(page, 'overlay HUD approval')
   await page.screenshot({ path: resolve(SHOTS, 'hud-approval-studio.png') })
 
   // Unified card: keyboard Y approves inside the slot (no duplicate HUD
@@ -227,5 +258,21 @@ test('overlay HUD shows annotations and the unified approval card', async ({ pag
   await page.keyboard.press('y')
   await expect(page.locator('.hud-approval-slot')).toHaveCount(0, { timeout: 10_000 })
   await expect(page.locator('.hud-capsule')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('axe smoke: quick panel and session hero (dark)', async ({ page }) => {
+  const errors = trackErrors(page)
+  // Quick panel surface (panel.html entry).
+  await page.goto('/panel.html')
+  await page.waitForTimeout(1200)
+  await expectNoSeriousAxeViolations(page, 'quick panel')
+
+  // Session hero in dark theme (contrast parity check).
+  await page.goto('/studio.html?theme=dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.getByRole('heading', { name: 'Tell Freedive what to do on your screen.' })).toBeVisible()
+  await page.waitForTimeout(900)
+  await expectNoSeriousAxeViolations(page, 'session hero (dark)')
   expect(errors).toEqual([])
 })

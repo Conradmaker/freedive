@@ -1,4 +1,10 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+
+// Renderer globals referenced inside page.evaluate callbacks (serialized
+// into the target page; this file typechecks under the node project).
+declare const window: { freedive: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> }; innerHeight: number }
+declare const document: { querySelector(selector: string): { getBoundingClientRect(): { bottom: number; height: number } } | null; documentElement: unknown }
+declare function getComputedStyle(el: unknown): { getPropertyValue(name: string): string }
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -24,6 +30,8 @@ test.beforeAll(async () => {
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') env[key] = value
   }
   env['FREEDIVE_E2E'] = '1'
+  // TASK-18: opt into the real overlay BrowserWindow for regression checks.
+  env['FREEDIVE_E2E_OVERLAY'] = '1'
   env['FREEDIVE_HOME'] = home
   // Pin the OS locale to English so the Electron boot is deterministic
   // (the host machine's ko_KR otherwise auto-selects Korean UI — which is
@@ -31,7 +39,23 @@ test.beforeAll(async () => {
   env['LANG'] = 'en_US.UTF-8'
   env['LC_ALL'] = 'en_US.UTF-8'
   app = await electron.launch({ args: ['.'], cwd: resolve(process.cwd()), env })
-  page = await app.firstWindow()
+  const first = await app.firstWindow()
+  // TASK-18: with the real overlay window enabled, firstWindow() may land
+  // on either BrowserWindow. The main spec below drives the MAIN window,
+  // so resolve it explicitly by URL (non-#overlay) and keep the overlay
+  // page for the regression test.
+  page = first
+  if (first.url().includes('overlay')) {
+    // Resolve the main page among existing windows (waitForEvent only
+    // fires for *new* windows, and the main window already exists).
+    const deadline = Date.now() + 15_000
+    let main: Page | undefined
+    while (Date.now() < deadline && !main) {
+      main = app.windows().find((w) => !w.url().includes('overlay'))
+      if (!main) await first.waitForTimeout(250)
+    }
+    if (main) page = main
+  }
   pageErrors = []
   page.on('pageerror', (error) => pageErrors.push(`pageerror: ${error.message}`))
   page.on('console', (message) => {
@@ -40,15 +64,14 @@ test.beforeAll(async () => {
   await page.waitForLoadState('domcontentloaded')
 })
 
-test.afterAll(async () => {
-  await app?.close()
-})
-
 test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () => {
   // First run: the 4-step wizard replaces the shell until dismissed.
   await expect(page.locator('.onboarding-title')).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.onboarding-step-of')).toBeVisible()
   // Skip jumps to the final Ready step; finish enters the session.
+  // D-VAL-6 (v1/v2 onboarding desync) is fixed by TASK-13:
+  // dismissOnboarding now writes the canonical v2 flag, so finishing
+  // closes the wizard without a reload.
   await page.getByRole('button', { name: /Skip|건너뛰/ }).first().click()
   await page.getByTestId('onboarding-start').click()
   await expect(page.locator('.hero-title')).toBeVisible()
@@ -71,6 +94,13 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await page.keyboard.press('y')
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('completion-summary')).toBeVisible()
+  // Narrow windows (<=1100px, e.g. CI runners) switch the Inspector to
+  // tab mode and hide the Activity card behind the Activity tab; select
+  // it when the tab bar is shown so this assertion is width-independent.
+  const activityTab = page.locator('.session-inspector-tab').filter({ hasText: /Activity|활동|活动|アクティビティ|गतिविधि/ })
+  if (await activityTab.isVisible().catch(() => false)) {
+    await activityTab.click()
+  }
   await expect(page.getByTestId('activity-feed')).toBeVisible()
   await page.screenshot({ path: resolve(SHOTS, 'electron/done.png'), scale: 'css' })
 
@@ -110,3 +140,155 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
 
   expect(pageErrors).toEqual([])
 })
+test('TASK-18 real overlay window: idle hidden, approval visible but not focusable, hit-test focus, workArea inset, done hidden', async () => {
+  test.setTimeout(120_000)
+
+  // (1) Idle at boot: overlay window exists but is hidden + unfocusable,
+  // and firstWindow() returned the main window (created/shown first).
+  await expectOverlay((st) => st.exists && st.visible === false && st.focusable === false, 'idle overlay hidden+unfocusable')
+  const mainUrl = page.url()
+  const ov = await overlayPage()
+  expect(mainUrl).not.toContain('#overlay')
+
+  // NOTE: do NOT dismiss the first-run wizard here — the onboarding spec
+  // below owns that flow and expects a fresh wizard at its start. The
+  // approval flow is driven without the wizard UI: the demo session is
+  // sent through the bridge store path below.
+
+  // Reach an approval request on the MAIN window. The composer is
+  // covered by the first-run wizard (owned by the spec below), so drive
+  // the same demo turn through the bridge; the overlay renderer receives
+  // the identical broadcast events on its own store instance.
+  await page.evaluate(async () => {
+    // The preload bridge spreads args (invoke(channel, input)), matching the
+    // renderer stores — NOT invoke(channel, [input]).
+    await window.freedive.invoke('session.start', {})
+    await window.freedive.invoke('session.sendText', { text: 'Send the email' })
+  })
+  // The approval card lives on the overlay HUD (and the main window);
+  // assert where this regression test actually looks.
+  await expect(ov.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 })
+
+  // (2) Approval pending: overlay visible above workArea, but NOT focusable
+  // until the pointer actually enters a HUD hit area.
+  await expectOverlay((st) => st.visible === true && st.focusable === false, 'approval overlay visible but unfocusable')
+  await expect(ov.locator('.hud-approval-slot')).toBeVisible({ timeout: 10_000 })
+  await expect(ov.locator('.hud-capsule')).toBeVisible()
+
+  // (4) workArea inset: injected CSS var matches display geometry and the
+  // capsule rect sits inside the workArea (above the Dock/taskbar strip).
+  const geo = await overlayState()
+  const placement = await ov.evaluate(() => {
+    const cap = document.querySelector('.hud-capsule')
+    if (!cap) return null
+    const r = cap.getBoundingClientRect()
+    const insetRaw = getComputedStyle(document.documentElement).getPropertyValue('--hud-workarea-bottom').trim()
+    return { bottom: r.bottom, height: r.height, insetRaw }
+  })
+  expect(placement).not.toBeNull()
+  const insetPx = Number.parseFloat(placement!.insetRaw || '0')
+  expect(Math.abs(insetPx - (geo.boundsInset ?? -1))).toBeLessThanOrEqual(1)
+  const work = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  // The capsule bottom edge sits at its CSS bottom offset above the
+  // viewport (= display-window-local coords in the overlay renderer;
+  // the window itself may be shifted by the menu bar on macOS).
+  // Viewport height - capsule bottom must equal bottom offset (22px +
+  // workArea inset) within a few px.
+  const viewport = await ov.evaluate(() => ({ h: window.innerHeight }))
+  const gapFromBottom = viewport.h - placement!.bottom
+  expect(Math.abs(gapFromBottom - (22 + insetPx))).toBeLessThanOrEqual(4)
+
+  // (3) Pointer hit-test drives focusability: inside capsule => focusable,
+  // outside => not. (Transitions only, so poll with slack.)
+  const capBox = await ov.locator('.hud-capsule').boundingBox()
+  expect(capBox).not.toBeNull()
+  await ov.mouse.move(capBox!.x + capBox!.width / 2, capBox!.y + capBox!.height / 2)
+  await expectOverlay((st) => st.focusable === true, 'focusable after pointer enters capsule')
+  await ov.mouse.move(10, 10)
+  await expectOverlay((st) => st.focusable === false, 'unfocusable after pointer leaves capsule')
+
+  // Resolve the first approval by CLICKING the HUD card's Allow once
+  // button (TASK-18: unified controls — the compact card must expose
+  // real clickable buttons; a mouse user has no keyboard path since
+  // hover alone never focuses the overlay). No bringToFront: Playwright
+  // click itself proves the button is hit-testable in the real window.
+  // The button label is locale-dependent (host UI may be ko), so match
+  // any Allow-once wording; the azure .allow class is locale-proof.
+  const allowOnce = ov.locator('.hud-approval-slot button.hud-quick-btn.allow')
+  await expect(allowOnce).toBeVisible({ timeout: 10_000 })
+  await allowOnce.click()
+  await expect(ov.locator('.hud-approval-slot')).toBeVisible({ timeout: 10_000 })
+  // Second approval via the keyboard path (Y on the focused card window):
+  // covered here as its own assertion alongside the click path above.
+  await ov.bringToFront()
+  await ov.keyboard.press('y')
+  // The turn completed on the overlay renderer (session.done received,
+  // approval card gone). The main window may still sit behind the
+  // first-run wizard (owned by the onboarding spec above), so timeline
+  // action-cards are not asserted here.
+  await expect(ov.getByRole('alertdialog')).toHaveCount(0, { timeout: 15_000 })
+
+  // (5) Back to idle/done: overlay window hides again.
+  await expectOverlay((st) => st.visible === false, 'overlay hidden after session done', 15_000)
+})
+
+
+test.afterAll(async () => {
+  await app?.close()
+})
+
+async function overlayState(): Promise<{
+  exists: boolean
+  visible: boolean | null
+  focusable: boolean | null
+  boundsInset: number | null
+  windowCount: number
+}> {
+  return app.evaluate(({ BrowserWindow, screen }) => {
+    // Identify the overlay by its #overlay route URL. Do NOT match on
+    // exact fullscreen bounds: on macOS, showing the fullscreen overlay
+    // window shifts it down by the menu-bar height (bounds y=39,
+    // verified in TASK-18 debugging), so an exact-bounds match misses it
+    // exactly when it matters (approval visible).
+    const wins = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
+    const display = screen.getPrimaryDisplay()
+    const isOverlay = (w: (typeof wins)[number]): boolean => w.webContents.getURL().includes('#overlay')
+    const win = wins.find(isOverlay) ?? null
+    const inset = Math.max(0, display.bounds.y + display.bounds.height - (display.workArea.y + display.workArea.height))
+    return {
+      exists: win !== null,
+      visible: win ? win.isVisible() : null,
+      focusable: win ? win.isFocusable() : null,
+      boundsInset: inset,
+      windowCount: wins.length
+    }
+  })
+}
+
+async function expectOverlay(
+  pred: (st: Awaited<ReturnType<typeof overlayState>>) => boolean,
+  label: string,
+  timeoutMs = 15_000
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  let last: Awaited<ReturnType<typeof overlayState>> | null = null
+  while (Date.now() < deadline) {
+    last = await overlayState()
+    if (pred(last)) return
+    await page.waitForTimeout(250)
+  }
+  throw new Error(`overlay check failed: ${label}; last=${JSON.stringify(last)}`)
+}
+
+async function overlayPage(): Promise<Page> {
+  // Playwright tracks BrowserWindows as pages; find the one whose URL
+  // carries #overlay (fall back to waiting for the window event).
+  const existing = app.windows().find((w) => w.url().includes('#overlay') || w.url().includes('overlay'))
+  if (existing) return existing
+  const win = await app.waitForEvent('window', { timeout: 10_000 }).catch(() => null)
+  if (win && (win.url().includes('overlay') || (await win.locator('.hud-root').count().catch(() => 0)) > -1)) return win
+  const again = app.windows().find((w) => w.url().includes('overlay'))
+  if (again) return again
+  throw new Error(`overlay page not found; windows=${app.windows().map((w) => w.url()).join(' | ')}`)
+}
+
