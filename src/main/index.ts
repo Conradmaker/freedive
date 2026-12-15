@@ -1,37 +1,23 @@
-import { app, BrowserWindow } from 'electron'
-import { join } from 'node:path'
+import { app } from 'electron'
+import { launchElectronApp } from './app/electron-app'
+import { runCliMain } from '../cli/main'
 
-function createWindow(): void {
-  const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    show: false,
-    backgroundColor: '#ffffff',
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false
-    }
+const cliIndex = process.argv.indexOf('--cli')
+
+if (cliIndex !== -1) {
+  const args = process.argv.slice(cliIndex + 1)
+  app.whenReady().then(async () => {
+    const exitCode = await runCliMain(args)
+    app.exit(exitCode)
   })
-
-  win.once('ready-to-show', () => win.show())
-
-  const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) {
-    void win.loadURL(devUrl)
+} else {
+  const gotLock = process.env['FREEDIVE_E2E'] === '1' ? true : app.requestSingleInstanceLock()
+  if (!gotLock) {
+    app.quit()
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
+    app.on('second-instance', () => {
+      app.focus({ steal: true })
+    })
+    app.whenReady().then(() => launchElectronApp())
   }
 }
-
-app.whenReady().then(() => {
-  createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
-})
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})

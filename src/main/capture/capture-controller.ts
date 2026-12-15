@@ -8,6 +8,7 @@ export interface CaptureStats {
   emitted: number
   lastCaptureMs: number
   lastBytes: number
+  lastSourceName: string
 }
 
 export interface CaptureOptions {
@@ -52,7 +53,13 @@ export class CaptureController implements FrameSource {
   private maxEdge: number
   private readonly jpegQuality: number
   private readonly excludedSourceNames: string[]
-  readonly stats: CaptureStats = { captures: 0, emitted: 0, lastCaptureMs: 0, lastBytes: 0 }
+  readonly stats: CaptureStats = {
+    captures: 0,
+    emitted: 0,
+    lastCaptureMs: 0,
+    lastBytes: 0,
+    lastSourceName: ''
+  }
 
   constructor(options: CaptureOptions = {}) {
     this.fps = Math.min(5, Math.max(0.5, options.fps ?? 2))
@@ -120,6 +127,7 @@ export class CaptureController implements FrameSource {
     }
     const jpeg = image.toJPEG(this.jpegQuality)
     this.stats.captures += 1
+    this.stats.lastSourceName = source.name
     this.stats.lastCaptureMs = Date.now() - started
     this.stats.lastBytes = jpeg.byteLength
 
