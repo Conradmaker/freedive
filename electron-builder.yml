@@ -5,14 +5,21 @@ directories:
   output: dist
 files:
   - out/**/*
+  - resources/**/*
   - package.json
   - '!**/*.map'
 asarUnpack:
   - resources/**
+extraResources:
+  - from: resources
+    to: .
+    filter:
+      - '**/*'
 mac:
   category: public.app-category.productivity
   identity: null
   hardenedRuntime: false
+  icon: build/icon.png
   target:
     - target: dir
       arch:
@@ -21,9 +28,11 @@ mac:
     NSMicrophoneUsageDescription: Freedive uses the microphone for voice commands you start.
     NSAppleEventsUsageDescription: Freedive may open applications you ask it to open.
 win:
+  icon: build/icon.png
   target:
     - nsis
 linux:
+  icon: build/icon.png
   target:
     - AppImage
   category: Utility

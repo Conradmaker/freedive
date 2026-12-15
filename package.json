@@ -12,8 +12,13 @@
     "lint": "oxlint src tests",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "icons": "node scripts/icons.ts",
     "dev:studio": "vite --config vite.studio.config.ts",
     "cli": "electron-vite build && electron . --cli",
+    "e2e": "electron-vite build && playwright test",
+    "e2e:studio": "playwright test --project=studio",
+    "e2e:electron": "electron-vite build && playwright test --project=electron",
     "package:mac": "pnpm build && electron-builder --mac dir",
     "package": "pnpm build && electron-builder"
   },
