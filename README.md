@@ -15,6 +15,7 @@ Open-source, cross-platform computer-use copilot inspired by OpenAI Skydive. Fre
 
 - [Skydive teardown](docs/research/skydive.md)
 - [Competitors: Opensky and Freefall](docs/research/competitors.md)
+- [Community feedback and improvement research](docs/research/community-feedback.md)
 - [Design system: affectUI](docs/research/design-system.md)
 - [Stack decision](docs/research/stack-decision.md)
 
