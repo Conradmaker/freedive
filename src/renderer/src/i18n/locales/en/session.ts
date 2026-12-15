@@ -41,6 +41,11 @@ export const session = {
     driveConfirmBody:
         'Freedive will move the real pointer and type into the focused app. Risky actions still ask according to your approval mode.',
     driveConfirmSwitch: 'Switch to Drive',
+    driveBlockedTitle: 'Drive mode is not ready yet',
+    driveBlockedBody: 'Fix these first, then switch to Drive. Freedive stays in Dry run until then.',
+    driveBlockedStayDry: 'Stay in Dry run',
+    driveOpenSettings: 'Open System Settings',
+    driveRecheck: 'Check again',
     listenReleaseHint: 'Release the hotkey or the microphone button to transcribe. Audio stays local.',
     listenSpeakHint: 'Speak, then stop listening to transcribe. Audio stays local.',
     cancelHint: 'Press Stop or Esc Esc to cancel at any time.',

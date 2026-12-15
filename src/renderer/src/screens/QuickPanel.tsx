@@ -36,6 +36,12 @@ export function QuickPanel(): React.JSX.Element {
 
   useEffect(() => {
     inputRef.current?.focus()
+    // Studio preview only: `?theme=dark` on the panel URL (main window theme
+    // comes from settings via AppShell in the real Electron panel).
+    if (typeof location !== 'undefined' && location.search.includes('theme=dark')) {
+      document.documentElement.dataset['theme'] = 'dark'
+      document.documentElement.classList.add('dark')
+    }
   }, [])
 
   const listening = phase === 'listening'
