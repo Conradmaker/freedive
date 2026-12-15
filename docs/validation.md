@@ -6,13 +6,19 @@ This document states what was verified, how, and what was not. **v0.2 results ar
 
 | Gate | Result |
 | --- | --- |
-| `pnpm verify` (typecheck + lint + vitest + build) | **42 files / 376 tests passed** (1 Windows-only test skipped on macOS). Baseline recorded at commit `79726b6`; note the working tree may carry in-flight accessibility fixes, so re-run before release. |
+| `pnpm verify` (typecheck + lint + vitest + build) | **43 files / 386 passed + 1 skipped (387)** (1 Windows-only test skipped on macOS) at the TASK-19 refinement (`5a3feb9`). Final re-run at release will confirm the exact count. |
 | `pnpm cli -- self-test` | **17/17** (v0.1's 14 + decision fail-closed, early-start discard, TTS barge-in) |
-| `pnpm e2e` | **8/8** (studio 7 + Electron 1), including an axe-core accessibility smoke over primary screens |
+| `pnpm e2e` | **11/11** (studio 8 + Electron 3), including an axe-core accessibility smoke over 12 primary screens with a serious/critical = 0 gate (see below) |
 | i18n parity | **617 keys × 5 locales**, 0 missing, 0 placeholder mismatches (`tests/i18n/validation-parity.test.tsx` + independent script) |
 | Benchmarks (`pnpm cli -- bench`, 2026-12-16) | No core regression vs v0.1.0 (see §5v2). Synthetic in-process only. |
 
-New v0.2 coverage (49 tests over the v0.1 baseline of 327 in the same files' lineage): decision fail-closed (7), cloud-TTS gating (3), playback stop (4), approval keyboard a11y (5), reduced motion (7), i18n parity/Intl (17), plus extensions to existing files. E2E specs were updated to the v0.2 UI (selector/flow refresh) in `79726b6`.
+New v0.2 coverage (49 tests over the v0.1 baseline of 327 in the same files' lineage): decision fail-closed (7), cloud-TTS gating (3), playback stop (4), approval keyboard a11y (5), reduced motion (7), i18n parity/Intl (17), plus extensions to existing files. E2E specs were updated to the v0.2 UI (selector/flow refresh) in `79726b6`, and the Electron suite now also covers the TASK-18 overlay behavior (idle-hidden/click-through/work-area positioning) plus TASK-19's narrow-window header regression.
+
+**Accessibility (axe):** serious/critical = **0** across the 12 probed screens (session light/dark, approval, done, providers list/detail, settings general/voice, doctor, onboarding step 1, error card, HUD, quick panel) — the gate passes with no rule waivers. All serious findings were fixed for real (light muted `.45`→`.60`; status text `#1e8a4f/#b25e00/#0070d6`→`#146b3a/#8f4a00/#005bb0`; HUD/quick-panel contrast; azure allow button on white `#0190fe`→`#0068bd`; accessible-name fixes on ApprovalCard/Stepper). Residual **moderate** findings remain recorded here rather than hidden: heading-order (1 each on settings-general, settings-voice, doctor, done, error), and landmark/heading-one/region on the standalone quick-panel and HUD windows plus onboarding (window-region artifacts) — outside the serious/critical gate; TASK-19 did not change heading structure, so these are unchanged from the pre-refinement baseline.
+
+**v0.2 fixes reflected above:** (1) narrow-window header — at ≤1120px (the 981–1100px band where the main column is ~500px) the session header now wraps inside the main column instead of covering the Inspector tab; at ≤980px run-meta hides (verified at 960/1000/1120px in studio; the tab is hit-testable again). (2) Provider health `unknown` now renders as **“Not checked yet”** (`layerUnknown`) in both the Providers detail panel and the readiness bar — never as “Not set up”.
+
+**CI:** all 5 jobs (macOS, Ubuntu, Windows alpha, Studio E2E, Electron E2E) passed on the TASK-19 commit `5a3feb9` ([run 49617290118](https://github.com/Conradmaker/freedive/actions/runs/49617290118)). The release commit is re-verified before tagging (§9).
 
 **Not exercised in v0.2** (stated plainly): real Whisper model download, live microphone transcription, real TTS audio playback, a live OpenAI Realtime socket, any billable API/CLI call, macOS TCC permission prompts and real desktop injection in CI, Windows/Linux on real hardware, live affectUI.com capture (blocked in this environment; earlier public previews used as references), and pressing the `⌃Space` global hotkey end-to-end in E2E (the quick panel itself is covered by studio captures/E2E). See §10 (<a href="#10v2">v0.2 unverified</a>).
 
@@ -43,7 +49,7 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 
 - Real Whisper download/live mic, real platform TTS pronunciation, cloud TTS live billing, OpenAI Realtime live socket — mock/fake/fixtures only.
 - `⌃Space` global hotkey press, permission dialogs, “open system settings” — not drivable in Electron E2E under TCC; unit/studio coverage substitutes.
-- axe smoke: runs in studio E2E; any remaining serious violations are tracked fixes (see CI/release notes), not waived.
+- axe smoke: serious/critical gate passes (0); residual moderate heading-order/region findings are recorded above and remain a tracked follow-up, not waived silently.
 - Windows (alpha) / Linux (beta) real hardware; CI 5-job green is a release gate (see TASK-14), not claimed here.
 - Translation quality (nuance/naturalness) — only keys/placeholders/rendering are machine-verified.
 - Live affectUI.com comparison capture (environment-blocked; archived public previews used).
@@ -59,7 +65,7 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 | Lint | `pnpm lint` | Pass, 0 warnings, 0 errors (106 files) |
 | Production build | `pnpm build` | Pass (main, preload, renderer bundles) |
 
-## 2. Unit and integration tests (`pnpm test`) — historical v0.1.0 (201 tests; current v0.2 total is 376, see top)
+## 2. Unit and integration tests (`pnpm test`) — historical v0.1.0 (201 tests; current v0.2 total is 386 passed + 1 skipped, see top)
 
 **201 tests in 21 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
 
@@ -89,7 +95,7 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 
 `demo-turn-dry-run`, `approval-session-scope`, `destructive-pinned-once`, `secure-field-block`, `scope-change-provenance`, `new-domain-typing-asks`, `stop-cancels-inflight-and-epoch`, `late-response-discarded`, `user-takeover-pauses`, `local-command-fast-path`, `budget-warn-and-exceeded`, `egress-ledger-content-free`, `event-log-redaction-and-recovery`, `vad-sample-count-hangover`.
 
-## 4. Browser and Electron E2E (`pnpm e2e`) — historical v0.1.0 (7/7; v0.2 is 8/8 with axe smoke, see top)
+## 4. Browser and Electron E2E (`pnpm e2e`) — historical v0.1.0 (7/7; v0.2 is 11/11 — studio 8 + Electron 3 — with the axe serious/critical gate, see top)
 
 **7/7 Playwright tests passed** (Chromium 1259, 1 worker, 23–43 s across local runs):
 

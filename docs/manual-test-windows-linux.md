@@ -21,8 +21,9 @@ Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also
 3. **Providers detail** — three-layer status (configured/connected/authenticated), CLI path/browse/resolved path+version+sign-in, write-only key save result, Check/Check all with timestamps; a configured-but-not-signed-in CLI must not show “Ready”.
 4. **Quick panel** — `⌃Space` toggles the floating panel (voice/text input, mini approval, open-main-window). The maintainer could not press the global hotkey end-to-end in E2E, so this needs a real desktop check.
 5. **Voice/TTS** — partial transcripts appear while speaking; platform TTS speaks `say` text and barge-in stops it (<200 ms target) on speech/input/`Esc`; cloud TTS only bills when explicitly selected.
-6. **Overlay HUD v2** — single approval card (no duplicates), arrow annotations fade out, click-through outside the card.
-7. **Narrow window** — at ~960px the Inspector is reachable (drawer/tab) and the session hero is not clipped.
+6. **Overlay HUD v2** — when idle the overlay window is hidden and unfocusable (clicks pass straight through); during an approval it appears unfocusable with a single approval card (no duplicates), becomes interactive only over the capsule/card, sits above the taskbar/Dock work area, and arrow annotations fade out.
+7. **Narrow window** — at ~960px the Inspector is reachable (drawer/tab) and the session hero is not clipped; in the 981–1100px band the session header wraps inside the main column (header actions must not cover the Inspector tab).
+8. **Provider “not checked yet”** — a provider you have not run Check on shows “Not checked yet”, not “Not set up”.
 
 ## Windows 11 (alpha)
 
