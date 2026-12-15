@@ -8,7 +8,7 @@ This document states what was verified, how, and what was not. Evidence for the 
 | --- | --- | --- |
 | TypeScript, main + preload + shared + CLI + tests + e2e | `pnpm typecheck` | Pass, 0 errors |
 | TypeScript, renderer + UI tests | `pnpm typecheck` | Pass, 0 errors |
-| Lint | `pnpm lint` | Pass, 0 warnings, 0 errors (103 files) |
+| Lint | `pnpm lint` | Pass, 0 warnings, 0 errors (106 files) |
 | Production build | `pnpm build` | Pass (main, preload, renderer bundles) |
 
 ## 2. Unit and integration tests (`pnpm test`)
@@ -114,15 +114,16 @@ Code signing and notarization are skipped (`identity: null`) and the app is not 
 
 `.github/workflows/ci.yml` runs on `macos-latest`, `windows-latest` and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. Two extra jobs run E2E suites: Studio E2E in headless Chromium on Ubuntu (`pnpm e2e:studio`) and Electron E2E on macOS (`pnpm e2e:electron`).
 
-**Final CI run: all 5 jobs passed** on commit `73245c9` ([run 49520110309](https://github.com/Conradmaker/freedive/actions/runs/49520110309)).
+**Final CI run: all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
 
-Getting there exposed three real cross-platform issues, all fixed in the repository:
+Getting there exposed four real cross-platform issues, all fixed in the repository:
 
 1. The `macos-14` runner label was rejected by GitHub Actions for this repository ("configuration 'macos-14-arm64-us-default' is not supported"), cancelling both macOS jobs; they now use `macos-latest`.
 2. On Windows, npm-installed CLIs are `.cmd` shims. The first implementation ran them through `cmd.exe`, which broke on quoting and on Claude's ~5.3 KB JSON schema (`The command line is too long`). `cli-runner` now parses npm-style shims to their underlying Node script or native executable and spawns that directly, keeping `cmd.exe` only as an escaped fallback; tests run with fake `.cmd` shims on Windows.
 3. POSIX mode-bit assertions (`0700`/`0600`) are skipped on Windows, where `chmod` is a no-op, and the studio E2E now accepts the platform-specific approval shortcut label (`⌘↵` or `Ctrl+Enter`).
+4. On the slower Windows runner, one controller test raced its default 1 s `vi.waitFor` timeout against the demo turn's pacing; the waits now allow 5 s with no change to behavior.
 
-CI proves compilation and unit/integration test coverage on all three OSes, **not** live desktop input or capture on Windows/Linux. Per-OS job links and timings are recorded in the delivery evidence (`promises/freedive/evidence/ci-matrix.md`).
+CI proves compilation and unit/integration test coverage on all three OSes, **not** live desktop input or capture on Windows/Linux. Per-OS job links, timings and the earlier failed runs are recorded in the delivery evidence (`promises/freedive/evidence/ci-matrix.md`).
 
 ## 10. What remains unverified
 
