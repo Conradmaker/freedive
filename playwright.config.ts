@@ -31,7 +31,10 @@ export default defineConfig({
       use: {
         baseURL: 'http://127.0.0.1:4173',
         viewport: { width: 1440, height: 900 },
-        deviceScaleFactor: 2
+        deviceScaleFactor: 2,
+        // Fresh storage per test: the onboarding wizard test clears
+        // localStorage, which otherwise leaks into later tests.
+        storageState: { cookies: [], origins: [] }
       }
     },
     {

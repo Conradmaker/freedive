@@ -30,5 +30,5 @@
     "e2e/**/*.ts",
     "scripts/**/*.ts"
   ],
-  "exclude": ["tests/ui/**"]
+  "exclude": ["tests/ui/**", "tests/i18n/**"]
 }

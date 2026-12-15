@@ -25,6 +25,7 @@
     "src/shared/**/*.ts",
     "tests/ui/**/*.ts",
     "tests/ui/**/*.tsx",
+    "tests/i18n/**/*.ts",
     "tests/i18n/**/*.tsx"
   ]
 }
