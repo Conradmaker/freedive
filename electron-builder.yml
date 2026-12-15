@@ -1,0 +1,29 @@
+appId: app.freedive.desktop
+productName: Freedive
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**/*
+  - package.json
+  - '!**/*.map'
+asarUnpack:
+  - resources/**
+mac:
+  category: public.app-category.productivity
+  identity: null
+  hardenedRuntime: false
+  target:
+    - target: dir
+      arch:
+        - arm64
+  extendInfo:
+    NSMicrophoneUsageDescription: Freedive uses the microphone for voice commands you start.
+    NSAppleEventsUsageDescription: Freedive may open applications you ask it to open.
+win:
+  target:
+    - nsis
+linux:
+  target:
+    - AppImage
+  category: Utility

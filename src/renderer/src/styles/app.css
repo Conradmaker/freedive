@@ -1,0 +1,35 @@
+@layer theme, base, affectui, components, utilities;
+@import 'tailwindcss';
+@import './tokens.css';
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--aui-font);
+    -webkit-font-smoothing: antialiased;
+    background: var(--aui-surface);
+    color: var(--aui-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--aui-focus);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

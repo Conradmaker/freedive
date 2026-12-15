@@ -1,0 +1,132 @@
+import type { Action } from './actions'
+import type { LatencyClocks } from './events'
+
+export type ProviderKind = 'demo' | 'turn' | 'realtime' | 'cli'
+
+export type ProviderTransport = 'offline' | 'http' | 'websocket' | 'cli'
+
+export interface ProviderCapabilities {
+  vision: boolean
+  streaming: boolean
+  voiceInput: boolean
+  voiceOutput: boolean
+  structuredOutput: boolean
+  tools: boolean
+  requiresApiKey: boolean
+  requiresCli: boolean
+}
+
+export interface ProviderDescriptor {
+  id: string
+  label: string
+  kind: ProviderKind
+  transport: ProviderTransport
+  description: string
+  defaultModel?: string
+  models?: string[]
+  capabilities: ProviderCapabilities
+  docsUrl?: string
+}
+
+export interface FramePayload {
+  mimeType: 'image/jpeg' | 'image/png'
+  dataBase64: string
+  width: number
+  height: number
+}
+
+export interface TurnHistoryEntry {
+  role: 'user' | 'assistant'
+  text: string
+  actions?: Action[]
+  results?: string[]
+}
+
+export interface ProviderRequest {
+  sessionId: string
+  turnId: string
+  /** User request or follow-up instruction for this planning step. */
+  prompt: string
+  frame?: FramePayload
+  /** Normalized display info the frame was captured from. */
+  display?: { width: number; height: number; scaleFactor: number }
+  history?: TurnHistoryEntry[]
+  signal: AbortSignal
+}
+
+export interface ProviderResponse {
+  providerId: string
+  model?: string
+  say?: string
+  actions: Action[]
+  usage?: { inputTokens?: number; outputTokens?: number }
+  latency?: LatencyClocks
+  /** Raw model text for debugging; must never contain credentials. */
+  rawText?: string
+}
+
+export interface Provider {
+  readonly descriptor: ProviderDescriptor
+  plan(request: ProviderRequest): Promise<ProviderResponse>
+  dispose?(): Promise<void>
+}
+
+export interface ProviderConfig {
+  providerId: string
+  model?: string
+  apiKey?: string
+  baseUrl?: string
+  cliPath?: string
+  maxOutputTokens?: number
+}
+
+export interface ProviderFactoryContext {
+  config: ProviderConfig
+  env?: Record<string, string | undefined>
+  platform?: string
+}
+
+export type ProviderFactory = (ctx: ProviderFactoryContext) => Provider
+
+/** Realtime (audio + frame streaming) provider contract. */
+export interface RealtimeConnectOptions {
+  sessionId: string
+  turnId: string
+  instructions?: string
+  onEvent: (event: RealtimeEvent) => void
+  signal: AbortSignal
+}
+
+export type RealtimeEvent =
+  | { type: 'status'; status: string }
+  | { type: 'transcript'; role: 'user' | 'assistant'; text: string; final: boolean }
+  | { type: 'speech'; audioBase64: string; sampleRate: number }
+  | { type: 'speech.done' }
+  | { type: 'actions'; actions: Action[]; say?: string }
+  | { type: 'error'; message: string; recoverable: boolean }
+
+export interface RealtimeSession {
+  sendAudio(pcm16: ArrayBuffer, sampleRate: number): void
+  sendFrame(frame: FramePayload): void
+  sendText(text: string): void
+  interrupt(): void
+  close(): Promise<void>
+}
+
+export interface RealtimeProvider {
+  readonly descriptor: ProviderDescriptor
+  connect(options: RealtimeConnectOptions): Promise<RealtimeSession>
+}
+
+export interface ProviderStatusInfo {
+  providerId: string
+  status:
+    | 'unknown'
+    | 'ready'
+    | 'not-configured'
+    | 'unauthenticated'
+    | 'missing-cli'
+    | 'error'
+  detail?: string
+  version?: string
+}

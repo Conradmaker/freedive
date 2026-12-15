@@ -1,0 +1,52 @@
+{
+  "name": "freedive",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, cross-platform computer-use copilot inspired by OpenAI Skydive",
+  "license": "MIT",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "pnpm run typecheck && electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "lint": "oxlint src tests",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev:studio": "vite --config vite.studio.config.ts",
+    "cli": "electron-vite build && electron . --cli",
+    "package:mac": "pnpm build && electron-builder --mac dir",
+    "package": "pnpm build && electron-builder"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@sinclair/typebox": "^0.34.52",
+    "@tabler/icons-react": "^3.59.0",
+    "clsx": "^2.1.1",
+    "koffi": "^3.5.0",
+    "motion": "^15.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "jsdom": "^27.2.0",
+    "oxlint": "^1.98.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

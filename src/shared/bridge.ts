@@ -1,0 +1,189 @@
+import type {
+  ApprovalDecision,
+  ApprovalMode,
+  ApprovalRequest,
+  EngineEvent,
+  ExecutionMode,
+  SessionPhase
+} from './events'
+import type { ProviderDescriptor, ProviderStatusInfo } from './provider'
+
+export type ThemeMode = 'light' | 'dark' | 'system'
+
+export type PermissionKind = 'screen' | 'accessibility' | 'microphone'
+
+export type PermissionState =
+  | 'granted'
+  | 'denied'
+  | 'not-determined'
+  | 'restricted'
+  | 'unavailable'
+
+export interface PermissionStatus {
+  kind: PermissionKind
+  status: PermissionState
+  canRequest: boolean
+  detail?: string
+  settingsHint?: string
+}
+
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface DisplaySnapshot {
+  id: number
+  name?: string
+  bounds: Rect
+  workArea: Rect
+  scaleFactor: number
+  primary: boolean
+}
+
+export interface PlatformInfo {
+  os: 'macos' | 'windows' | 'linux'
+  arch: string
+  release: string
+  inputDriver: string
+  captureDriver: string
+  displays: DisplaySnapshot[]
+  activeDisplayId?: number
+  capabilities: {
+    voice: boolean
+    localStt: boolean
+    tts: boolean
+    accessibility: boolean
+    passwordFieldDetection: boolean
+  }
+}
+
+export interface SettingsView {
+  theme: ThemeMode
+  providerId: string
+  model?: string
+  baseUrl?: string
+  mode: ExecutionMode
+  approvalMode: ApprovalMode
+  hotkey: string
+  captureFps: number
+  captureMaxEdge: number
+  approvalCountdownSec: number
+  ttsEnabled: boolean
+  onboardingComplete: boolean
+  /** Whether an API key is currently stored for the selected provider. */
+  hasApiKey: boolean
+}
+
+export interface SettingsUpdateInput
+  extends Partial<Omit<SettingsView, 'hasApiKey'>> {
+  /** Write-only. `null` clears the stored key. Never returned by settings.get. */
+  apiKey?: string | null
+  cliPath?: string | null
+}
+
+export interface AppState {
+  version: string
+  platform: PlatformInfo
+  phase: SessionPhase
+  sessionId?: string
+  mode: ExecutionMode
+  approvalMode: ApprovalMode
+  providerId: string
+  model?: string
+  onboardingComplete: boolean
+  settings: SettingsView
+  pendingApproval?: ApprovalRequest
+  activeProvider?: ProviderDescriptor
+}
+
+export interface SessionStartInput {
+  text?: string
+  voice?: boolean
+  mode?: ExecutionMode
+  providerId?: string
+}
+
+export interface ActivityEntry {
+  id: string
+  sessionId: string
+  at: number
+  type: string
+  summary: string
+  providerId?: string
+  mode?: ExecutionMode
+}
+
+export interface DoctorCheck {
+  id: string
+  label: string
+  status: 'ok' | 'warn' | 'error'
+  detail: string
+}
+
+export interface DoctorReport {
+  ok: boolean
+  checks: DoctorCheck[]
+  platform: PlatformInfo
+}
+
+export interface RealtimeAudioBridgeEvent {
+  type: 'realtime.audio'
+  sessionId: string
+  pcm16Base64: string
+  sampleRate: number
+}
+
+export interface TtsBridgeEvent {
+  type: 'tts'
+  sessionId?: string
+  action: 'play' | 'stop'
+  text?: string
+}
+
+export type BridgeEvent = EngineEvent | RealtimeAudioBridgeEvent | TtsBridgeEvent
+
+export interface BridgeCommands {
+  'app.getState': { args: []; result: AppState }
+  'settings.get': { args: []; result: SettingsView }
+  'settings.update': { args: [input: SettingsUpdateInput]; result: SettingsView }
+  'session.start': { args: [input: SessionStartInput]; result: { sessionId: string } }
+  'session.stop': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
+  'session.sendText': {
+    args: [input: { sessionId?: string; text: string }]
+    result: void
+  }
+  'session.setMode': { args: [input: { mode: ExecutionMode }]; result: void }
+  'session.setApprovalMode': { args: [input: { mode: ApprovalMode }]; result: void }
+  'approval.respond': { args: [decision: ApprovalDecision]; result: void }
+  'audio.startListening': { args: [input?: { sessionId?: string }]; result: void }
+  'audio.stopListening': { args: []; result: void }
+  'audio.chunk': {
+    args: [chunk: { sessionId?: string; pcm16Base64: string; sampleRate: number }]
+    result: void
+  }
+  'audio.level': { args: [level: number]; result: void }
+  'audio.interrupt': { args: []; result: void }
+  'providers.list': { args: []; result: ProviderDescriptor[] }
+  'providers.status': { args: []; result: ProviderStatusInfo[] }
+  'providers.check': { args: [providerId: string]; result: ProviderStatusInfo }
+  'permissions.get': { args: []; result: PermissionStatus[] }
+  'permissions.request': { args: [kind: PermissionKind]; result: PermissionStatus }
+  'activity.list': { args: []; result: ActivityEntry[] }
+  'overlay.setInteractive': { args: [interactive: boolean]; result: void }
+  'window.showMain': { args: []; result: void }
+  'doctor.run': { args: []; result: DoctorReport }
+}
+
+export type BridgeCommandName = keyof BridgeCommands
+
+export interface FreediveBridge {
+  readonly kind: 'electron' | 'studio'
+  invoke<K extends BridgeCommandName>(
+    channel: K,
+    ...args: BridgeCommands[K]['args']
+  ): Promise<BridgeCommands[K]['result']>
+  onEvent(listener: (event: BridgeEvent) => void): () => void
+}

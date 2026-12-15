@@ -1,0 +1,95 @@
+/*
+ * Freedive design tokens.
+ * Derived from affectUI's public theming tokens (--aui-*), with Freedive's
+ * radii and azure accent. Keep this file as the single source of truth.
+ */
+
+:root {
+  --aui-font: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --aui-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --aui-radius-sm: 6px;
+  --aui-radius: 9px;
+  --aui-radius-lg: 14px;
+
+  --aui-ink: rgba(0, 0, 0, 0.88);
+  --aui-muted: rgba(0, 0, 0, 0.45);
+  --aui-placeholder: rgba(0, 0, 0, 0.3);
+  --aui-surface: #ffffff;
+  --aui-subtle: rgba(0, 0, 0, 0.03);
+  --aui-overlay: #ffffff;
+  --aui-border: rgba(0, 0, 0, 0.08);
+  --aui-border-strong: rgba(0, 0, 0, 0.13);
+
+  --aui-primary: rgba(0, 0, 0, 0.88);
+  --aui-on-primary: #ffffff;
+  --aui-focus: rgba(0, 96, 226, 0.7);
+
+  --aui-danger: #c4320a;
+  --aui-danger-soft: rgba(240, 68, 56, 0.1);
+  --aui-warning: #b25e00;
+  --aui-warning-soft: rgba(242, 138, 46, 0.12);
+  --aui-success: #1e8a4f;
+  --aui-success-soft: rgba(95, 200, 138, 0.14);
+  --aui-info: #0070d6;
+  --aui-info-soft: rgba(1, 144, 254, 0.1);
+
+  --aui-blue: #0190fe;
+  --aui-green: #5fc88a;
+  --aui-amber: #e8b000;
+  --aui-orange: #f28a2e;
+  --aui-red: #f04438;
+  --aui-pink: #ee3e9e;
+  --aui-purple: #a651f0;
+  --aui-teal: #13b3a0;
+  --aui-cyan: #14b3f0;
+
+  --aui-shadow-card:
+    0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --aui-shadow-popover:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.06);
+  --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Freedive aliases */
+  --fd-accent: #0190fe;
+  --fd-accent-soft: rgba(1, 144, 254, 0.1);
+  --fd-sidebar: #fafbfc;
+  --fd-radius-chip: var(--aui-radius-sm);
+  --fd-radius-control: var(--aui-radius);
+  --fd-radius-card: var(--aui-radius-lg);
+  --fd-font: var(--aui-font);
+  --fd-font-mono: var(--aui-font-mono);
+}
+
+.dark,
+[data-theme='dark'] {
+  --aui-ink: rgba(255, 255, 255, 0.9);
+  --aui-muted: rgba(255, 255, 255, 0.48);
+  --aui-placeholder: rgba(255, 255, 255, 0.3);
+  --aui-surface: #111112;
+  --aui-subtle: rgba(255, 255, 255, 0.05);
+  --aui-overlay: #171719;
+  --aui-border: rgba(255, 255, 255, 0.09);
+  --aui-border-strong: rgba(255, 255, 255, 0.16);
+
+  --aui-primary: rgba(255, 255, 255, 0.92);
+  --aui-on-primary: #111112;
+
+  --aui-danger: #ff7a5c;
+  --aui-danger-soft: rgba(240, 68, 56, 0.16);
+  --aui-warning: #f0a34a;
+  --aui-warning-soft: rgba(242, 138, 46, 0.16);
+  --aui-success: #63c98d;
+  --aui-success-soft: rgba(95, 200, 138, 0.16);
+  --aui-info: #4cabff;
+  --aui-info-soft: rgba(1, 144, 254, 0.16);
+
+  --aui-shadow-card:
+    0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --aui-shadow-popover:
+    0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  --fd-accent: #4cabff;
+  --fd-accent-soft: rgba(1, 144, 254, 0.16);
+  --fd-sidebar: #0d0d0e;
+}
