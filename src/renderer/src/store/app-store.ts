@@ -171,11 +171,14 @@ export const useAppStore = create<AppStore>()((set, get) => {
     }
     // v0.2: barge-in steer — surface as a toast; the timeline entry arrives via transcript
     if (event.type === 'session.steer') {
+      const next = applyBridgeEvent(sessionStateFrom(get()), event)
+      set(sessionPatch(next))
       get().pushToast('Freedive is steering to your new instruction', 'info')
       return
     }
     if (event.type === 'tts') {
       if (event.action === 'stop') stopPcm16Playback()
+      set({ ttsStatus: event.action === 'play' ? 'playing' : 'stopped' })
       return
     }
     if (event.type === 'provider.status') {
@@ -485,7 +488,12 @@ function sessionPatch(state: SessionViewState): SessionViewState {
     budget: state.budget,
     egress: state.egress,
     lastSummary: state.lastSummary,
-    annotations: state.annotations
+    annotations: state.annotations,
+    partialTranscript: state.partialTranscript,
+    decision: state.decision,
+    streamingFrame: state.streamingFrame,
+    ttsStatus: state.ttsStatus,
+    resolvedApprovalId: state.resolvedApprovalId
   }
 }
 
@@ -500,7 +508,12 @@ function sessionStateFrom(store: AppStore): SessionViewState {
     budget: store.budget,
     egress: store.egress,
     lastSummary: store.lastSummary,
-    annotations: store.annotations
+    annotations: store.annotations,
+    partialTranscript: store.partialTranscript,
+    decision: store.decision,
+    streamingFrame: store.streamingFrame,
+    ttsStatus: store.ttsStatus,
+    resolvedApprovalId: store.resolvedApprovalId
   }
 }
 

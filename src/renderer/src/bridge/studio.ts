@@ -247,6 +247,91 @@ export class StudioBridge {
     if (typeof location !== 'undefined' && location.hash === '#overlay') {
       setTimeout(() => this.scriptOverlayScene(), 700)
     }
+    // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer
+    if (typeof location !== 'undefined') {
+      const scenario = new URLSearchParams(location.search).get('scenario')
+      if (scenario) {
+        setTimeout(() => this.scriptScenario(scenario), 500)
+      }
+    }
+  }
+
+  private scriptScenario(scenario: string): void {
+    const sessionId = this.ensureSession()
+    if (scenario === 'partial') {
+      this.setPhase(sessionId, 'listening')
+      const words = ['Send', 'the', 'email', 'to', 'Mia']
+      words.forEach((word, index) => {
+        setTimeout(() => {
+          this.emitEngine({
+            type: 'transcript.delta',
+            sessionId,
+            role: 'user',
+            text: words.slice(0, index + 1).join(' ') + '…',
+            at: now()
+          })
+          this.emitEngine({ type: 'audio.level', sessionId, level: 0.3 + index * 0.08, at: now() })
+        }, 400 * (index + 1))
+      })
+      setTimeout(() => {
+        this.emitEngine({
+          type: 'decision',
+          sessionId,
+          verdict: 'act',
+          reason: 'Addressed to Freedive, intent complete',
+          score: 0.86,
+          at: now()
+        })
+        this.emitEngine({
+          type: 'streaming.frame',
+          sessionId,
+          frameId: 'frame-demo-1',
+          width: 1728,
+          height: 1117,
+          at: now()
+        })
+      }, 400 * words.length + 300)
+      return
+    }
+    if (scenario === 'error') {
+      this.setPhase(sessionId, 'error')
+      this.emitEngine({
+        type: 'error',
+        sessionId,
+        code: 'provider-timeout',
+        message: 'The provider did not respond within 30 seconds. Your screen was not captured again.',
+        recoverable: true,
+        at: now()
+      })
+      this.recordActivity({ sessionId, type: 'error', summary: 'Provider timed out (recoverable)' })
+      return
+    }
+    if (scenario === 'approval') {
+      void this.scriptTurn(sessionId, 'Send the email', this.generation + 1)
+      this.generation += 1
+      return
+    }
+    if (scenario === 'complete') {
+      void this.scriptTurn(sessionId, 'scroll down', this.generation + 1)
+      this.generation += 1
+      return
+    }
+    if (scenario === 'steer') {
+      void this.scriptTurn(sessionId, 'Send the email', this.generation + 1)
+      this.generation += 1
+      setTimeout(() => {
+        if (this.sessionId) {
+          this.emitEngine({
+            type: 'session.steer',
+            sessionId: this.sessionId,
+            text: 'Actually, just draft it',
+            at: now()
+          })
+          this.emit({ type: 'tts', sessionId: this.sessionId, action: 'stop' })
+          this.emitEngine({ type: 'tts.state', sessionId: this.sessionId, state: 'stopped', backend: 'studio', generation: 2, at: now() })
+        }
+      }, 1800)
+    }
   }
 
   private defaultStatus(descriptor: ProviderDescriptor): ProviderStatusInfo {

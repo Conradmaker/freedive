@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
+import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
+import { ErrorCard } from '../../src/renderer/src/components/session/ErrorCard'
+import { ModelPicker, buildModelGroups } from '../../src/renderer/src/components/session/ModelPicker'
+import { Timeline } from '../../src/renderer/src/components/Timeline'
+import { I18nProvider } from '../../src/renderer/src/i18n'
+import { applyBridgeEvent, initialSessionState } from '../../src/renderer/src/store/reducer'
+import { useAppStore } from '../../src/renderer/src/store/app-store'
+
+afterEach(() => {
+  cleanup()
+  useAppStore.setState({ timeline: [], pendingApproval: undefined, phase: 'idle', screen: 'session' })
+})
+
+function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+  const now = Date.now()
+  return {
+    id: 'req-kb',
+    sessionId: 's1',
+    action: { type: 'type', text: 'Hello' },
+    risk: 'risky',
+    reason: 'Typing outside session',
+    preview: ['Types 5 characters'],
+    scopes: ['once', 'session', 'always'],
+    createdAt: now,
+    expiresAt: now + 20_000,
+    countdownMs: 20_000,
+    ...overrides
+  }
+}
+
+function wrap(node: React.ReactNode): React.JSX.Element {
+  return <I18nProvider initialLocale="en">{node}</I18nProvider>
+}
+
+describe('ApprovalCard keyboard + scopes', () => {
+  it('Y allows once, N denies, 2 allows session, 3 allows always', () => {
+    const onRespond = vi.fn<(d: ApprovalDecision) => void>()
+    const { rerender } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
+    fireEvent.keyDown(window, { key: 'y' })
+    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-kb', allow: true, scope: 'once' })
+
+    rerender(wrap(<ApprovalCard request={makeRequest({ id: 'req-kb-2' })} onRespond={onRespond} />))
+    fireEvent.keyDown(window, { key: 'n' })
+    expect(onRespond).toHaveBeenLastCalledWith({ requestId: 'req-kb-2', allow: false, scope: undefined })
+
+    rerender(wrap(<ApprovalCard request={makeRequest({ id: 'req-kb-3' })} onRespond={onRespond} />))
+    fireEvent.keyDown(window, { key: '2' })
+    expect(onRespond).toHaveBeenLastCalledWith({ requestId: 'req-kb-3', allow: true, scope: 'session' })
+
+    rerender(wrap(<ApprovalCard request={makeRequest({ id: 'req-kb-4' })} onRespond={onRespond} />))
+    fireEvent.keyDown(window, { key: '3' })
+    expect(onRespond).toHaveBeenLastCalledWith({ requestId: 'req-kb-4', allow: true, scope: 'always' })
+  })
+
+  it('destructive: 2/3 do nothing, always/session buttons hidden', () => {
+    const onRespond = vi.fn<(d: ApprovalDecision) => void>()
+    render(
+      wrap(
+        <ApprovalCard
+          request={makeRequest({ risk: 'destructive', scopes: ['once'], reason: 'Deletes' })}
+          onRespond={onRespond}
+        />
+      )
+    )
+    fireEvent.keyDown(window, { key: '2' })
+    fireEvent.keyDown(window, { key: '3' })
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /Always allow/ })).toBeNull()
+    fireEvent.keyDown(window, { key: 'y' })
+    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-kb', allow: true, scope: 'once' })
+  })
+
+  it('shows target/effect/undo meta', () => {
+    render(wrap(<ApprovalCard request={makeRequest()} onRespond={vi.fn()} />))
+    expect(screen.getByText('Target')).toBeInTheDocument()
+    expect(screen.getByText('Effect')).toBeInTheDocument()
+    expect(screen.getByText('Undo')).toBeInTheDocument()
+  })
+})
+
+describe('ErrorCard', () => {
+  it('renders message and recovery actions for recoverable errors', () => {
+    useAppStore.setState({
+      timeline: [{ kind: 'user', id: 'u1', text: 'Send the email', at: 1 }]
+    })
+    render(wrap(<ErrorCard message="Provider timed out" code="provider-timeout" recoverable />))
+    expect(screen.getByTestId('error-card')).toHaveTextContent('Provider timed out')
+    expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open settings/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Run Doctor/ })).toBeInTheDocument()
+  })
+
+  it('hides retry when not recoverable', () => {
+    render(wrap(<ErrorCard message="Fatal" recoverable={false} />))
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
+  })
+})
+
+describe('Timeline error entries render ErrorCard actions', () => {
+  it('shows retry/settings/doctor inside timeline', () => {
+    useAppStore.setState({
+      timeline: [{ kind: 'user', id: 'u1', text: 'Do it', at: 1 }]
+    })
+    render(
+      wrap(
+        <Timeline
+          entries={[
+            { kind: 'user', id: 'u1', text: 'Do it', at: 1 },
+            { kind: 'error', id: 'e1', text: 'Model timed out', at: 2, code: 'timeout', recoverable: true }
+          ]}
+        />
+      )
+    )
+    expect(screen.getByTestId('error-card')).toHaveTextContent('Model timed out')
+    expect(screen.getByText(/provider-timeout|timeout/)).toBeInTheDocument()
+  })
+})
+
+describe('ModelPicker real data', () => {
+  it('builds groups from descriptors, CLI single model, no fake models', () => {
+    const groups = buildModelGroups([
+      {
+        id: 'openai',
+        label: 'OpenAI',
+        kind: 'turn',
+        transport: 'http',
+        description: '',
+        defaultModel: 'gpt-5.4',
+        models: ['gpt-5.4', 'gpt-5.4-mini'],
+        capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: true, requiresCli: false }
+      },
+      {
+        id: 'cli-codex',
+        label: 'Codex CLI',
+        kind: 'cli',
+        transport: 'cli',
+        description: '',
+        defaultModel: 'codex-cli',
+        models: ['codex-cli'],
+        capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false, requiresCli: true }
+      }
+    ])
+    expect(groups).toHaveLength(2)
+    expect(groups[1]!.models).toEqual([{ id: 'codex-cli', label: 'codex-cli' }])
+  })
+
+  it('custom model can be submitted', () => {
+    const onChange = vi.fn()
+    render(
+      <ModelPicker
+        value="gpt-5.4"
+        groups={[{ providerId: 'openai', label: 'OpenAI', models: [{ id: 'gpt-5.4', label: 'gpt-5.4' }] }]}
+        onChange={onChange}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Model: gpt-5.4/ }))
+    fireEvent.change(screen.getByLabelText('Custom model'), { target: { value: 'my-model-x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use' }))
+    expect(onChange).toHaveBeenCalledWith('my-model-x')
+  })
+})
+
+describe('reducer v2 events', () => {
+  it('transcript.delta sets and clears partial, final transcript clears it', () => {
+    const s1 = applyBridgeEvent(initialSessionState, {
+      type: 'transcript.delta',
+      sessionId: 's',
+      role: 'user',
+      text: 'Send the…',
+      at: 1
+    })
+    expect(s1.partialTranscript?.text).toBe('Send the…')
+    const s2 = applyBridgeEvent(s1, {
+      type: 'transcript',
+      sessionId: 's',
+      role: 'user',
+      text: 'Send the email',
+      final: true,
+      at: 2
+    })
+    expect(s2.partialTranscript).toBeUndefined()
+  })
+
+  it('decision, streaming.frame, tts.state, steer land in state', () => {
+    let state = applyBridgeEvent(initialSessionState, {
+      type: 'decision',
+      sessionId: 's',
+      verdict: 'act',
+      reason: 'addressed',
+      score: 0.9,
+      at: 1
+    })
+    expect(state.decision?.verdict).toBe('act')
+    state = applyBridgeEvent(state, {
+      type: 'streaming.frame',
+      sessionId: 's',
+      frameId: 'f1',
+      width: 800,
+      height: 600,
+      at: 2
+    })
+    expect(state.streamingFrame?.frameId).toBe('f1')
+    state = applyBridgeEvent(state, {
+      type: 'tts.state',
+      sessionId: 's',
+      state: 'playing',
+      backend: 'say',
+      generation: 1,
+      at: 3
+    })
+    expect(state.ttsStatus).toBe('playing')
+    state = applyBridgeEvent(state, { type: 'session.steer', sessionId: 's', text: 'wait', at: 4 })
+    expect(state.ttsStatus).toBe('stopped')
+  })
+})

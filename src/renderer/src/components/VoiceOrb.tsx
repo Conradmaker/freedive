@@ -72,6 +72,8 @@ export function VoiceOrb({
     if (!canvas) return
     const context = canvas.getContext('2d')
     if (!context) return
+    // Stop rAF while hidden (tab/window hidden) to save CPU (R2).
+    let visible = typeof document === 'undefined' ? true : !document.hidden
     const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
     canvas.width = Math.round(size * dpr)
     canvas.height = Math.round(size * dpr)
@@ -188,13 +190,28 @@ export function VoiceOrb({
         context.stroke()
       }
 
-      if (!reduced) {
+      if (!reduced && visible) {
         frame = requestAnimationFrame(draw)
       }
     }
 
     frame = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(frame)
+    const onVis = (): void => {
+      const hidden = typeof document !== 'undefined' && document.hidden
+      if (hidden) {
+        visible = false
+        cancelAnimationFrame(frame)
+      } else if (!visible) {
+        visible = true
+        lastTime = performance.now()
+        frame = requestAnimationFrame(draw)
+      }
+    }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis)
+    return () => {
+      cancelAnimationFrame(frame)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis)
+    }
   }, [size])
 
   return (

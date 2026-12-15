@@ -3,82 +3,122 @@ import {
   IconCircleDot,
   IconEye,
   IconMail,
+  IconPlayerStop,
   IconPlus,
+  IconLayoutSidebarRight,
   IconSparkles,
   IconSquare,
   IconTerminal2
 } from '@tabler/icons-react'
-import { useEffect, useRef } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApprovalCard } from '../components/ApprovalCard'
-import { Composer } from '../components/Composer'
 import { Inspector } from '../components/Inspector'
+import { ChatComposer as Composer } from '../components/session/ChatComposer'
+import { VoiceStrip } from '../components/session/VoiceStrip'
 import { Timeline } from '../components/Timeline'
 import { VoiceOrb } from '../components/VoiceOrb'
-import { Badge, InlineNotice, Segmented, ThinkingLoader } from '../components/ui'
-import { PHASE_LABEL } from '../lib/format'
+import { Badge, cx, InlineNotice, Segmented } from '../components/ui'
+import { useT } from '../i18n'
+import { PHASE_LABEL, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
-
-const SUGGESTIONS = [
-  {
-    text: 'Send the email',
-    icon: <IconMail size={15} stroke={1.8} aria-hidden="true" />,
-    hint: 'shows the approval flow'
-  },
-  {
-    text: 'Circle the main button',
-    icon: <IconCircleDot size={15} stroke={1.8} aria-hidden="true" />,
-    hint: 'annotation overlay'
-  },
-  {
-    text: 'Open Calculator',
-    icon: <IconSquare size={15} stroke={1.8} aria-hidden="true" />,
-    hint: 'scope change asks once'
-  },
-  {
-    text: 'Summarize this page',
-    icon: <IconEye size={15} stroke={1.8} aria-hidden="true" />,
-    hint: 'dry run'
-  },
-  {
-    text: 'scroll down',
-    icon: <IconTerminal2 size={15} stroke={1.8} aria-hidden="true" />,
-    hint: 'local, zero model calls'
-  }
-]
+import '../styles/session.css'
 
 const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
 export function SessionScreen(): React.JSX.Element {
+  const t = useT()
+  const reduced = useReducedMotion()
   const phase = useAppStore((state) => state.phase)
   const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
-  const thinking = useAppStore((state) => state.thinking)
   const settings = useAppStore((state) => state.settings)
   const micLevel = useAppStore((state) => state.micLevel)
   const lastSummary = useAppStore((state) => state.lastSummary)
+  const egress = useAppStore((state) => state.egress)
+  const budget = useAppStore((state) => state.budget)
   const sendText = useAppStore((state) => state.sendText)
   const setMode = useAppStore((state) => state.setMode)
   const respondApproval = useAppStore((state) => state.respondApproval)
   const newSession = useAppStore((state) => state.newSession)
+  const stopSession = useAppStore((state) => state.stopSession)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const stickRef = useRef(true)
+  const prevCountRef = useRef(timeline.length)
+  const [unread, setUnread] = useState(0)
+  const [inspectorOpen, setInspectorOpen] = useState(false)
+  const [inspectorTab, setInspectorTab] = useState<'usage' | 'activity'>('usage')
+  const [now, setNow] = useState(() => Date.now())
+  const [driveConfirm, setDriveConfirm] = useState(false)
+
+  const empty = timeline.length === 0 && !pendingApproval
+  const active = ACTIVE_PHASES.has(phase) || phase === 'listening'
+  const listening = phase === 'listening'
+  const mode = settings?.mode ?? 'dry-run'
+
+  const SUGGESTIONS = [
+    { text: t('session', 'suggestionEmail'), icon: <IconMail size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionEmailHint') },
+    { text: t('session', 'suggestionCircle'), icon: <IconCircleDot size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionCircleHint') },
+    { text: t('session', 'suggestionCalculator'), icon: <IconSquare size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionCalculatorHint') },
+    { text: t('session', 'suggestionSummarize'), icon: <IconEye size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionSummarizeHint') },
+    { text: t('session', 'suggestionScroll'), icon: <IconTerminal2 size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionScrollHint') }
+  ]
+
+  useEffect(() => {
+    if (phase === 'idle' || phase === 'done') return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [phase])
+  const firstAt = timeline.find((entry) => entry.kind !== 'annotation')
+  const startedAt = egress?.startedAt ?? (firstAt && 'at' in firstAt ? (firstAt as { at: number }).at : now)
+  const elapsedMs = Math.max(0, now - (startedAt as number))
+  const frames = budget?.stats?.frames ?? egress?.totalFrames ?? 0
+  const requests = budget?.stats?.requests ?? egress?.totalTextTurns ?? 0
+
+  const scrollToBottom = useCallback(() => {
+    const node = scrollRef.current
+    if (!node) return
+    node.scrollTo({ top: node.scrollHeight, behavior: reduced ? 'auto' : 'smooth' })
+    stickRef.current = true
+    setUnread(0)
+  }, [reduced])
 
   useEffect(() => {
     const node = scrollRef.current
     if (!node) return
-    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
-  }, [timeline.length, pendingApproval?.id, phase])
+    const onScroll = (): void => {
+      const gap = node.scrollHeight - node.scrollTop - node.clientHeight
+      stickRef.current = gap < 80
+      if (stickRef.current) setUnread(0)
+    }
+    node.addEventListener('scroll', onScroll, { passive: true })
+    return () => node.removeEventListener('scroll', onScroll)
+  }, [])
 
-  const empty = timeline.length === 0 && !pendingApproval
-  const active = ACTIVE_PHASES.has(phase)
-  const listening = phase === 'listening'
-  const mode = settings?.mode ?? 'dry-run'
+  useEffect(() => {
+    const added = timeline.length - prevCountRef.current
+    prevCountRef.current = timeline.length
+    if (stickRef.current) {
+      scrollToBottom()
+    } else if (added > 0) {
+      setUnread((v) => v + added)
+    }
+  }, [timeline.length, pendingApproval?.id, phase, scrollToBottom])
+
+  const requestMode = (next: 'dry-run' | 'drive'): void => {
+    if (next === 'drive' && mode !== 'drive') {
+      setDriveConfirm(true)
+      return
+    }
+    void setMode(next)
+  }
 
   return (
-    <div className="session">
+    <div className={cx('session', inspectorOpen && 'session--inspector-open')}>
       <div className="session-main">
         <header className="session-header">
           <div className="session-title-group">
-            <h1 className="screen-title">Session</h1>
+            <h1 className="screen-title">{t('session', 'title')}</h1>
             <Badge
               tone={
                 phase === 'awaiting_approval'
@@ -93,25 +133,47 @@ export function SessionScreen(): React.JSX.Element {
               }
               dot
             >
-              {PHASE_LABEL[phase]}
+              {phase === 'done' && lastSummary ? lastSummary : PHASE_LABEL[phase]}
             </Badge>
+            {(active || frames > 0 || requests > 0) && (
+              <span className="session-run-meta" aria-label={t('session', 'elapsed')}>
+                {formatElapsed(elapsedMs)} · {frames} frames · {requests} turns
+              </span>
+            )}
           </div>
           <div className="session-header-actions">
             <Segmented
               size="sm"
               ariaLabel="Execution mode"
               value={mode}
-              onChange={(value) => void setMode(value)}
+              onChange={(value) => requestMode(value)}
               options={[
-                { value: 'dry-run', label: 'Dry run', title: 'Preview every action without injecting input' },
-                { value: 'drive', label: 'Drive', title: 'Inject real mouse and keyboard input' }
+                { value: 'dry-run', label: t('session', 'dryRun'), title: 'Preview every action without injecting input' },
+                { value: 'drive', label: t('session', 'drive'), title: 'Inject real mouse and keyboard input' }
               ]}
             />
+            {active && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void stopSession()}>
+                <IconPlayerStop size={14} stroke={2} aria-hidden="true" />
+                {t('session', 'stop')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm session-inspector-toggle"
+              aria-expanded={inspectorOpen}
+              aria-controls="session-inspector"
+              onClick={() => setInspectorOpen((v) => !v)}
+              title={inspectorOpen ? t('session', 'inspectorHide') : t('session', 'inspectorShow')}
+            >
+              <IconLayoutSidebarRight size={15} stroke={1.9} aria-hidden="true" />
+              {t('session', 'inspector')}
+            </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => void newSession()}
-              title="Clear the timeline and start fresh"
+              title={t('session', 'clearTimeline')}
             >
               <IconPlus size={14} stroke={2} aria-hidden="true" />
               New
@@ -125,9 +187,8 @@ export function SessionScreen(): React.JSX.Element {
         <div className="session-body" ref={scrollRef}>
           {mode === 'drive' && (
             <div className="session-notice-row">
-              <InlineNotice tone="warning" title="Drive mode is on">
-                Freedive can move the real pointer and type into the focused app. Risky actions still ask according to
-                your approval mode.
+              <InlineNotice tone="warning" title={t('session', 'driveNoticeTitle')}>
+                {t('session', 'driveNotice')}
               </InlineNotice>
             </div>
           )}
@@ -139,21 +200,13 @@ export function SessionScreen(): React.JSX.Element {
               </div>
               <p className="hero-eyebrow">
                 <IconSparkles size={13} stroke={1.9} aria-hidden="true" />
-                Cross-platform computer-use copilot
+                {t('session', 'heroEyebrow')}
               </p>
-              <h2 className="hero-title">Tell Freedive what to do on your screen.</h2>
-              <p className="hero-subtitle">
-                It observes only the active display, asks before risky actions, and shows every byte that leaves your
-                device. Start with a suggestion or type your own task.
-              </p>
-              <div className="suggestion-grid" role="group" aria-label="Example requests">
+              <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
+              <p className="hero-subtitle">{t('session', 'heroSubtitle')}</p>
+              <div className="suggestion-grid" role="group" aria-label={t('session', 'exampleRequests')}>
                 {SUGGESTIONS.map((suggestion) => (
-                  <button
-                    key={suggestion.text}
-                    type="button"
-                    className="suggestion"
-                    onClick={() => void sendText(suggestion.text)}
-                  >
+                  <button key={suggestion.text} type="button" className="suggestion" onClick={() => void sendText(suggestion.text)}>
                     <span className="suggestion-icon">{suggestion.icon}</span>
                     <span className="suggestion-text">
                       <span className="suggestion-title">{suggestion.text}</span>
@@ -165,85 +218,22 @@ export function SessionScreen(): React.JSX.Element {
               </div>
               <div className="hero-hints">
                 <span>
-                  <strong>Dry run</strong> is the default. Nothing is clicked until you switch to Drive.
+                  <strong>{t('session', 'dryRun')}</strong> {t('session', 'heroHintDryRun')}
                 </span>
                 <span>
-                  <strong>Push to talk</strong> is the default. Freedive never listens while idle.
+                  <strong>Push to talk</strong> {t('session', 'heroHintPushToTalk')}
                 </span>
               </div>
             </div>
           ) : (
             <div className="session-canvas">
-              <div className="voice-strip">
-                <div className="voice-strip-orb">
-                  <VoiceOrb
-                    state={phase}
-                    level={listening ? micLevel : 0}
-                    size={listening ? 116 : 84}
-                  />
-                </div>
-                <div className="voice-strip-meta">
-                  {listening ? (
-                    <>
-                      <span className="voice-strip-title">Listening…</span>
-                      <span className="voice-strip-sub">
-                        {settings?.pushToTalk
-                          ? 'Release the hotkey or the microphone button to transcribe. Audio stays local.'
-                          : 'Speak, then stop listening to transcribe. Audio stays local.'}
-                      </span>
-                      <div className="voice-level" aria-hidden="true">
-                        {Array.from({ length: 24 }).map((_, index) => {
-                          const weight =
-                            (Math.sin(index * 1.7 + micLevel * 9) * 0.5 + 0.5) * 0.7 + 0.3
-                          return (
-                            <span
-                              key={index}
-                              style={{
-                                transform: `scaleY(${Math.max(0.15, micLevel * weight * 1.6).toFixed(2)})`
-                              }}
-                            />
-                          )
-                        })}
-                      </div>
-                    </>
-                  ) : phase === 'thinking' || phase === 'transcribing' ? (
-                    <ThinkingLoader label={thinking?.label ?? 'Thinking…'} />
-                  ) : pendingApproval ? (
-                    <>
-                      <span className="voice-strip-title">Waiting for your approval</span>
-                      <span className="voice-strip-sub">
-                        Review the request and choose once, session or deny. It auto-denies when the countdown ends.
-                      </span>
-                    </>
-                  ) : active ? (
-                    <>
-                      <span className="voice-strip-title">{PHASE_LABEL[phase]}…</span>
-                      <span className="voice-strip-sub">Press Stop or Esc Esc to cancel at any time.</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="voice-strip-title">
-                        {phase === 'done' ? lastSummary ?? 'Task finished' : PHASE_LABEL[phase]}
-                      </span>
-                      <span className="voice-strip-sub">
-                        {phase === 'done'
-                          ? 'Send a follow-up in the same session, or start a new one.'
-                          : 'Ready for the next instruction.'}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-
+              <VoiceStrip />
               <Timeline entries={timeline} />
-
               {phase === 'paused' && (
-                <InlineNotice tone="warning" title="Paused for your input">
-                  You moved the pointer or pressed keys. Freedive stopped and will not resume until you give the next
-                  instruction.
+                <InlineNotice tone="warning" title={t('session', 'pausedTitle')}>
+                  {t('session', 'pausedBody')}
                 </InlineNotice>
               )}
-
               {pendingApproval && (
                 <div className="approval-slot">
                   <ApprovalCard request={pendingApproval} onRespond={(decision) => void respondApproval(decision)} />
@@ -253,9 +243,54 @@ export function SessionScreen(): React.JSX.Element {
           )}
         </div>
 
+        {unread > 0 && (
+          <button type="button" className="session-new-badge" onClick={scrollToBottom}>
+            {t('session', unread === 1 ? 'newItems_one' : 'newItems_other', { count: unread })} · {t('session', 'scrollToLatest')}
+          </button>
+        )}
+
         <Composer />
       </div>
-      <Inspector />
+
+      <div id="session-inspector" className="session-inspector-wrap">
+        <div className="session-inspector-tabs" role="tablist" aria-label={t('session', 'inspector')}>
+          <button type="button" role="tab" aria-selected={inspectorTab === 'usage'} className={cx('session-inspector-tab', inspectorTab === 'usage' && 'is-active')} onClick={() => setInspectorTab('usage')}>
+            {t('session', 'tabUsage')}
+          </button>
+          <button type="button" role="tab" aria-selected={inspectorTab === 'activity'} className={cx('session-inspector-tab', inspectorTab === 'activity' && 'is-active')} onClick={() => setInspectorTab('activity')}>
+            {t('session', 'tabActivity')}
+          </button>
+        </div>
+        <div className="session-inspector-panel" data-tab={inspectorTab}>
+          <Inspector />
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {driveConfirm && (
+          <motion.div className="drive-confirm-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div role="alertdialog" aria-modal="true" aria-labelledby="drive-confirm-title" className="drive-confirm">
+              <h2 id="drive-confirm-title">{t('session', 'driveConfirmTitle')}</h2>
+              <p>{t('session', 'driveConfirmBody')}</p>
+              <div className="drive-confirm-actions">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDriveConfirm(false)}>
+                  {t('common', 'cancel')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setDriveConfirm(false)
+                    void setMode('drive')
+                  }}
+                >
+                  {t('session', 'driveConfirmSwitch')}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

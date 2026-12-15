@@ -21,6 +21,32 @@ export interface TimelineMessage {
   recoverable?: boolean
 }
 
+/** Live partial transcript (v0.2 `transcript.delta`): not yet committed to the timeline. */
+export interface PartialTranscript {
+  role: 'user' | 'assistant'
+  text: string
+  at: number
+}
+
+/** Decision-model verdict surfaced in the voice strip (v0.2 `decision` event). */
+export interface DecisionView {
+  verdict: 'act' | 'ask' | 'ignore'
+  reason: string
+  score: number
+  at: number
+}
+
+/** Streaming-intent frame receipt (v0.2 `streaming.frame`): HUD/minimap preview only. */
+export interface StreamingFrameView {
+  frameId: string
+  at: number
+  width: number
+  height: number
+  previewBase64?: string
+}
+
+export type TtsStatus = 'idle' | 'playing' | 'stopped'
+
 export interface TimelineAction {
   kind: 'action'
   id: string
@@ -67,13 +93,24 @@ export interface SessionViewState {
   egress?: EgressSummary
   lastSummary?: string
   annotations: Annotation[]
+  /** v0.2 partial transcript shown grayed in the composer / voice strip. */
+  partialTranscript?: PartialTranscript
+  /** v0.2 latest decision verdict (voice strip). */
+  decision?: DecisionView
+  /** v0.2 latest streaming-intent frame receipt. */
+  streamingFrame?: StreamingFrameView
+  /** v0.2 TTS playback status (barge-in sets this to 'stopped'). */
+  ttsStatus: TtsStatus
+  /** v0.2 last resolved approval, kept for the resolved-row morph. */
+  resolvedApprovalId?: string
 }
 
 export const initialSessionState: SessionViewState = {
   phase: 'idle',
   timeline: [],
   latencyHistory: [],
-  annotations: []
+  annotations: [],
+  ttsStatus: 'idle'
 }
 
 function appendMessage(timeline: TimelineEntry[], message: TimelineMessage): TimelineEntry[] {
@@ -115,6 +152,33 @@ export function applyBridgeEvent(
       if (event.state === 'idle' && !state.pendingApproval) delete next.pendingApproval
       return next
     }
+    case 'transcript.delta': {
+      return {
+        ...state,
+        partialTranscript:
+          event.text.trim().length > 0
+            ? { role: event.role, text: event.text, at: event.at }
+            : undefined
+      }
+    }
+    case 'decision':
+      return {
+        ...state,
+        decision: { verdict: event.verdict, reason: event.reason, score: event.score, at: event.at }
+      }
+    case 'streaming.frame':
+      return {
+        ...state,
+        streamingFrame: {
+          frameId: event.frameId,
+          at: event.at,
+          width: event.width,
+          height: event.height,
+          previewBase64: event.previewBase64
+        }
+      }
+    case 'tts.state':
+      return { ...state, ttsStatus: event.state === 'playing' ? 'playing' : 'stopped' }
     case 'transcript': {
       if (event.role === 'assistant' && !event.final) {
         return {
@@ -135,6 +199,7 @@ export function applyBridgeEvent(
       const id = `msg-${event.at}-${event.role}-${localMessageCounter}`
       return {
         ...state,
+        ...(event.final ? { partialTranscript: undefined } : {}),
         timeline: appendMessage(withoutInterim, {
           kind: event.role === 'user' ? 'user' : 'assistant',
           id,
@@ -186,10 +251,19 @@ export function applyBridgeEvent(
       }
     case 'approval.resolved': {
       if (state.pendingApproval?.id !== event.requestId) return state
-      const next: SessionViewState = { ...state }
+      const next: SessionViewState = { ...state, resolvedApprovalId: event.requestId }
       delete next.pendingApproval
       return next
     }
+    case 'session.steer':
+      return {
+        ...state,
+        ttsStatus: 'stopped',
+        partialTranscript: undefined,
+        decision: undefined
+      }
+    case 'session.skipStep':
+      return { ...state, ttsStatus: 'stopped' }
     case 'latency':
       return {
         ...state,
@@ -215,6 +289,7 @@ export function applyBridgeEvent(
         ...state,
         lastSummary: event.summary,
         thinking: undefined,
+        partialTranscript: undefined,
         timeline: appendMessage(state.timeline, {
           kind: 'note',
           id: `summary-${event.at}`,
@@ -275,3 +350,6 @@ export function resetForNewSession(state: SessionViewState): SessionViewState {
     budget: state.budget
   }
 }
+
+/** v0.2 `tts` bridge events are not part of EngineEvent; route them through a narrow shape. */
+export type TtsBridgeLike = { type: 'tts'; action: 'play' | 'stop' }

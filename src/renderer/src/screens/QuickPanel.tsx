@@ -1,20 +1,30 @@
+import { IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
+import { getBridge } from '../bridge'
+import { ApprovalCard } from '../components/ApprovalCard'
 import { VoiceOrb } from '../components/VoiceOrb'
+import { useT } from '../i18n'
+import { PHASE_LABEL } from '../lib/format'
 import { useAppStore } from '../store/app-store'
+import '../styles/session.css'
 
 /**
- * Quick panel surface (`?panel=1`): the small always-available window.
- * Owns the session start/stop, push-to-talk and text-send entry points;
- * full timeline/approvals live in the main window (TASK-13 will richen this).
- * Rendered by main.tsx with the studio bridge in browser previews.
+ * Quick panel surface (`?panel=1`): compact always-on-top entry point.
+ * Main-process panel window + `panel.show/hide` handling belongs to TASK-13;
+ * this renderer uses the existing bridge commands when available.
  */
 export function QuickPanel(): React.JSX.Element {
+  const t = useT()
   const phase = useAppStore((state) => state.phase)
   const settings = useAppStore((state) => state.settings)
+  const pendingApproval = useAppStore((state) => state.pendingApproval)
+  const partialTranscript = useAppStore((state) => state.partialTranscript)
+  const lastSummary = useAppStore((state) => state.lastSummary)
   const sendText = useAppStore((state) => state.sendText)
   const startListening = useAppStore((state) => state.startListening)
   const stopListening = useAppStore((state) => state.stopListening)
   const stopSession = useAppStore((state) => state.stopSession)
+  const respondApproval = useAppStore((state) => state.respondApproval)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -22,6 +32,10 @@ export function QuickPanel(): React.JSX.Element {
     return () => {
       if (typeof document !== 'undefined') document.body.classList.remove('is-panel')
     }
+  }, [])
+
+  useEffect(() => {
+    inputRef.current?.focus()
   }, [])
 
   const listening = phase === 'listening'
@@ -62,52 +76,75 @@ export function QuickPanel(): React.JSX.Element {
     else void startListening()
   }
 
+  const hidePanel = (): void => {
+    try {
+      void (getBridge() as unknown as { invoke: (channel: string) => Promise<void> }).invoke('panel.hide').catch(() => undefined)
+    } catch {
+      // panel window is owned by TASK-13 in the main process
+    }
+  }
+  const openMain = (): void => {
+    void getBridge().invoke('window.showMain').catch(() => undefined)
+  }
+
+  const statusText = pendingApproval
+    ? t('hud', 'approvalNeeded')
+    : phase === 'done' && lastSummary
+      ? lastSummary
+      : `${PHASE_LABEL[phase]}${settings?.mode === 'drive' ? ' · Drive' : ' · Dry run'}`
+
   return (
-    <div className="quick-panel" data-testid="quick-panel">
+    <div className="quick-panel qp2" data-testid="quick-panel">
       <div className="quick-panel-orb">
-        <button
-          type="button"
-          className="quick-panel-orb-btn"
-          aria-label={listening ? 'Stop listening' : 'Start listening'}
-          aria-pressed={listening}
-          onClick={toggleListen}
-        >
+        <button type="button" className="quick-panel-orb-btn" aria-label={listening ? 'Stop listening' : 'Start listening'} aria-pressed={listening} onClick={toggleListen}>
           <VoiceOrb state={phase} size={64} />
         </button>
       </div>
       <div className="quick-panel-main">
         <div className="quick-panel-status" role="status" aria-live="polite">
-          {phase === 'idle' ? 'Ready' : phase}
-          {settings?.mode === 'drive' ? ' · Drive' : ' · Dry run'}
+          {statusText}
         </div>
-        <div className="quick-panel-row">
-          <input
-            ref={inputRef}
-            className="quick-panel-input"
-            type="text"
-            placeholder="Ask Freedive…"
-            aria-label="Ask Freedive"
-            disabled={busy}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') submit()
-            }}
-          />
-          <button type="button" className="quick-panel-btn" onClick={submit} disabled={busy}>
-            Send
-          </button>
-          <button
-            type="button"
-            className="quick-panel-btn"
-            onClick={toggleListen}
-            aria-pressed={listening}
-          >
-            {listening ? 'Stop' : 'Talk'}
-          </button>
-          <button type="button" className="quick-panel-btn" onClick={() => void stopSession()}>
-            End
-          </button>
-        </div>
+        {partialTranscript && (
+          <div className="quick-panel-partial" data-testid="panel-partial" aria-live="polite">
+            {partialTranscript.text}
+          </div>
+        )}
+        {pendingApproval ? (
+          <ApprovalCard request={pendingApproval} onRespond={(d) => void respondApproval(d)} compact />
+        ) : (
+          <div className="quick-panel-row">
+            <input
+              ref={inputRef}
+              className="quick-panel-input"
+              type="text"
+              placeholder={t('session', 'typePlaceholder')}
+              aria-label={t('common', 'appName')}
+              disabled={busy}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') submit()
+                if (event.key === 'Escape') hidePanel()
+              }}
+            />
+            <button type="button" className="quick-panel-btn" onClick={submit} disabled={busy}>
+              Send
+            </button>
+            <button type="button" className="quick-panel-btn" onClick={toggleListen} aria-pressed={listening}>
+              {listening ? 'Stop' : 'Talk'}
+            </button>
+            <button type="button" className="quick-panel-btn" onClick={() => void stopSession()}>
+              End
+            </button>
+          </div>
+        )}
         {isDragActive && <div className="quick-panel-drop">Drop to attach</div>}
+        <div className="quick-panel-foot">
+          <button type="button" className="quick-panel-open" onClick={openMain}>
+            Open Freedive
+          </button>
+          <button type="button" className="quick-panel-close" aria-label={t('common', 'close')} title={t('common', 'close')} onClick={hidePanel}>
+            <IconX size={14} stroke={2} aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
   )
