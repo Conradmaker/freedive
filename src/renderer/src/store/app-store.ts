@@ -159,6 +159,16 @@ export const useAppStore = create<AppStore>()((set, get) => {
       playPcm16Base64(event.pcm16Base64, event.sampleRate)
       return
     }
+    // Cloud TTS PCM chunks (24 kHz mono s16le) streamed from the main process
+    // only when the user explicitly opted into a cloud voice.
+    if (event.type === 'tts.audio') {
+      playPcm16Base64(event.pcm16Base64, event.sampleRate)
+      set({ ttsStatus: 'playing' })
+      return
+    }
+    if (event.type === 'tts.state') {
+      if (event.state !== 'playing') stopPcm16Playback()
+    }
     // v0.2: engine-pushed mic level (preferred over local polling)
     if (event.type === 'audio.level') {
       set({ micLevel: event.level })

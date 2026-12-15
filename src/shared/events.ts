@@ -275,3 +275,14 @@ export type EngineEvent =
       generation: number
       at: number
     }
+  /**
+   * Cloud TTS PCM chunk (24 kHz mono s16le, base64) streamed for renderer
+   * playback. TASK-13 follow-up: main process emits, renderer owns the
+   * player (TASK-12 wiring). Stop/barge-in discards stale chunks.
+   */
+  | {
+      type: 'tts.audio'
+      pcm16Base64: string
+      sampleRate: number
+      at: number
+    }

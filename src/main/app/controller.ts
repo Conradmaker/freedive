@@ -22,10 +22,20 @@ import type {
   EgressSummary,
   EngineEvent
 } from '@shared/events'
-import type { Provider, ProviderConfig, ProviderStatusInfo, RealtimeProvider } from '@shared/provider'
+import type {
+  FramePayload,
+  Provider,
+  ProviderConfig,
+  ProviderDescriptor,
+  ProviderRequest,
+  ProviderResponse,
+  ProviderStatusInfo,
+  RealtimeEvent,
+  RealtimeProvider
+} from '@shared/provider'
 import { AudioController } from '../audio/audio-controller'
 import { LocalStt } from '../audio/stt'
-import { PlatformTts, TieredTts, type TtsVoiceOptions } from '../audio/tts'
+import { CloudTts, PlatformTts, TieredTts, type TtsVoiceOptions } from '../audio/tts'
 import { LocalDecider } from '../core/decision'
 import { EventLog } from '../core/event-log'
 import {
@@ -34,7 +44,8 @@ import {
 } from '../core/orchestrator'
 import type { FreediveSettings } from '../core/settings'
 import type { PlatformDriver } from '../platform/types'
-import { RealtimeTurnProvider } from '../providers/realtime/turn-adapter'
+import { RealtimeResidentSession } from '../providers/realtime/resident-session'
+import { OPENAI_REALTIME_DESCRIPTOR } from '../providers/realtime/openai-realtime'
 import {
   checkProviderStatus,
   checkProviderStatusV2,
@@ -80,10 +91,326 @@ export interface AppControllerDeps {
   registerHotkey?: (hotkey: string) => void
   /** TASK-8 owns CLI env sanitize + login probes; registry defaults stay safe. */
   cliLoginProbe?: (providerId: string, cliPath: string) => Promise<{ loggedIn: boolean; detail?: string }>
+  /** Fired after any successful settings update (e.g. tray locale rebuild). */
+  onSettingsChanged?: () => void
   fetchImpl?: FetchLike
   realtimeFactory?: (config: ProviderConfig, apiKey?: string) => RealtimeProvider
   now?: () => number
   speakHook?: (text: string, signal: AbortSignal) => Promise<void> | void
+}
+
+interface ResidentContext {
+  sessionId?: string
+  providerId: string
+  frames: FrameSource
+  now: number
+  broadcast: (event: BridgeEvent) => void
+  handleActions: (event: Extract<RealtimeEvent, { type: 'actions' }>) => void
+  isActive: (sessionId?: string) => boolean
+  setResident: (session: RealtimeResidentSession, sessionId: string) => void
+  getResident: () => RealtimeResidentSession | undefined
+}
+
+interface ResidentProviderDeps {
+  context: () => ResidentContext
+}
+
+/**
+ * Resident realtime adapter (TASK-13 follow-up R6, `TASK-8` engine untouched).
+ * Keeps one long-lived `RealtimeResidentSession` per orchestrator session:
+ * mic audio forwarded from `audio.chunk`, frames sent on demand, server-VAD
+ * barge-in via the resident epoch, tool-call `actions` routed back through
+ * the orchestrator's normal `plan()` path so SafetyPolicy/approval/epoch all
+ * apply unchanged. One-shot behaviour is preserved when no live resident
+ * session exists (e.g. headless tests injecting a factory).
+ */
+class RealtimeResidentProviderAdapter implements Provider {
+  readonly descriptor: ProviderDescriptor = { ...OPENAI_REALTIME_DESCRIPTOR }
+  private pending: {
+    resolve: (response: ProviderResponse) => void
+    reject: (error: Error) => void
+    timer: ReturnType<typeof setTimeout>
+    sessionId: string
+    turnId: string
+    signal: AbortSignal
+    onAbort: () => void
+  } | null = null
+  private lastFrameSentAt = 0
+  private lastFrameKey: string | null = null
+  private readonly RESIDENT_FRAME_INTERVAL_MS = 1000
+
+  constructor(
+    private readonly realtime: RealtimeProvider,
+    private readonly deps: ResidentProviderDeps
+  ) {}
+
+  private async ensureResident(sessionId: string, signal: AbortSignal): Promise<RealtimeResidentSession> {
+    const ctx = this.deps.context()
+    const existing = ctx.getResident()
+    if (existing && existing.isConnected && ctx.isActive(sessionId)) return existing
+    if (existing && existing.isConnected && !ctx.isActive(sessionId)) existing.invalidate('session replaced')
+    const resident = new RealtimeResidentSession(this.realtime, {
+      sessionId,
+      instructions: 'You are Freedive, a computer-use copilot.',
+      onEvent: (event) => this.handleResidentEvent(ctx, event, sessionId),
+      onEgress: (kind, amount) => {
+        // Egress accounting hook: controller records audio seconds via
+        // recordAudioEgress in the audio.chunk path; frames are counted here.
+        if (kind === 'frame') {
+          // No-op: frame egress is recorded by the orchestrator turn path.
+        }
+        void amount
+      },
+      minFrameIntervalMs: this.RESIDENT_FRAME_INTERVAL_MS,
+      now: () => this.deps.context().now
+    })
+    ctx.setResident(resident, sessionId)
+    await resident.connect(signal)
+    return resident
+  }
+
+  private handleResidentEvent(ctx: ResidentContext, event: RealtimeEvent, sessionId: string): void {
+    if (!ctx.isActive(sessionId)) return
+    switch (event.type) {
+      case 'transcript': {
+        const id = ctx.sessionId ?? sessionId
+        if (id) {
+          ctx.broadcast({
+            type: 'transcript',
+            sessionId: id,
+            role: event.role,
+            text: event.text,
+            final: event.final,
+            at: ctx.now
+          })
+        }
+        break
+      }
+      case 'speech': {
+        const id = ctx.sessionId ?? sessionId
+        if (id) {
+          ctx.broadcast({
+            type: 'realtime.audio',
+            sessionId: id,
+            pcm16Base64: event.audioBase64,
+            sampleRate: event.sampleRate
+          })
+        }
+        break
+      }
+      case 'speech.done':
+        ctx.broadcast({ type: 'tts', action: 'stop' })
+        break
+      case 'status':
+        if (event.status === 'speech_started') {
+          // Server VAD barge-in: resident.bargeIn already bumped epoch inside
+          // RealtimeResidentSession; mirror it for local TTS here.
+          ctx.getResident()?.bargeIn()
+        }
+        break
+      case 'error':
+        if (!event.recoverable) {
+          this.rejectPending(new Error(event.message))
+        }
+        break
+      case 'actions':
+        ctx.handleActions(event)
+        // Resolve any pending plan() waiter with the same actions so its
+        // orchestrator turn proceeds through the normal safety path.
+        if (this.pending) {
+          const pending = this.pending
+          this.pending = null
+          clearTimeout(pending.timer)
+          pending.signal.removeEventListener('abort', pending.onAbort)
+          pending.resolve({
+            providerId: this.descriptor.id,
+            actions: event.actions,
+            say: event.say,
+            latency: { inferenceMs: 0 }
+          })
+        }
+        break
+      default:
+        break
+    }
+  }
+
+  private rejectPending(error: Error): void {
+    if (!this.pending) return
+    const pending = this.pending
+    this.pending = null
+    clearTimeout(pending.timer)
+    pending.signal.removeEventListener('abort', pending.onAbort)
+    pending.reject(error)
+  }
+
+  async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    const ctx = this.deps.context()
+    // Respect frame throttling: dedupe identical frames and enforce the
+    // resident interval so we don't flood the socket.
+    let frameToSend: FramePayload | undefined = request.frame
+    if (frameToSend) {
+      const key = `${frameToSend.mimeType}:${frameToSend.width}x${frameToSend.height}:${frameToSend.dataBase64.length}`
+      const now = ctx.now
+      if (key === this.lastFrameKey && now - this.lastFrameSentAt < this.RESIDENT_FRAME_INTERVAL_MS) {
+        frameToSend = undefined
+      } else {
+        this.lastFrameKey = key
+        this.lastFrameSentAt = now
+      }
+    }
+    // Connect (or reuse) the resident session for this orchestrator session.
+    let resident: RealtimeResidentSession
+    try {
+      resident = await this.ensureResident(request.sessionId, request.signal)
+    } catch (error) {
+      throw error instanceof Error ? error : new Error(String(error))
+    }
+    if (frameToSend) resident.sendFrame(frameToSend)
+    // Text-initiated turns use the proven one-shot path (sendText creates a
+    // server response); voice turns wait for server-VAD `actions` on the
+    // resident socket. If the resident socket never connected (factory stub
+    // in tests), fall back to one-shot so plan() semantics are preserved.
+    if (!resident.isConnected || request.prompt) {
+      return this.planOneShot(request)
+    }
+    return new Promise<ProviderResponse>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending) {
+          this.pending = null
+          reject(new Error('Realtime provider timed out waiting for actions'))
+        }
+      }, 30_000)
+      ;(timer as { unref?: () => void }).unref?.()
+      const onAbort = (): void => {
+        clearTimeout(timer)
+        if (this.pending) this.pending = null
+        reject(new Error('Realtime request cancelled'))
+      }
+      if (request.signal.aborted) {
+        onAbort()
+        return
+      }
+      request.signal.addEventListener('abort', onAbort, { once: true })
+      this.pending = { resolve, reject, timer, sessionId: request.sessionId, turnId: request.turnId, signal: request.signal, onAbort }
+    })
+  }
+
+  private planOneShot(request: ProviderRequest): Promise<ProviderResponse> {
+    const started = Date.now()
+    return new Promise<ProviderResponse>((resolve, reject) => {
+      let settled = false
+      let live: import('@shared/provider').RealtimeSession | undefined
+      const finish = (fn: () => void): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        request.signal.removeEventListener('abort', onAbort)
+        void live?.close().catch(() => undefined)
+        fn()
+      }
+      const timer = setTimeout(() => {
+        finish(() => reject(new Error('Realtime provider timed out waiting for actions')))
+      }, 30_000)
+      ;(timer as { unref?: () => void }).unref?.()
+      const onAbort = (): void => {
+        finish(() => reject(new Error('Realtime request cancelled')))
+      }
+      if (request.signal.aborted) {
+        onAbort()
+        return
+      }
+      request.signal.addEventListener('abort', onAbort, { once: true })
+      this.realtime
+        .connect({
+          sessionId: request.sessionId,
+          turnId: request.turnId,
+          signal: request.signal,
+          onEvent: (event) => {
+            if (settled) return
+            switch (event.type) {
+              case 'actions':
+                finish(() =>
+                  resolve({
+                    providerId: this.descriptor.id,
+                    actions: event.actions,
+                    say: event.say,
+                    latency: { inferenceMs: Date.now() - started }
+                  })
+                )
+                break
+              case 'transcript': {
+                const ctx = this.deps.context()
+                const id = ctx.sessionId ?? request.sessionId
+                if (id) {
+                  ctx.broadcast({
+                    type: 'transcript',
+                    sessionId: id,
+                    role: event.role,
+                    text: event.text,
+                    final: event.final,
+                    at: ctx.now
+                  })
+                }
+                break
+              }
+              case 'speech': {
+                const ctx = this.deps.context()
+                const id = ctx.sessionId ?? request.sessionId
+                if (id) {
+                  ctx.broadcast({
+                    type: 'realtime.audio',
+                    sessionId: id,
+                    pcm16Base64: event.audioBase64,
+                    sampleRate: event.sampleRate
+                  })
+                }
+                break
+              }
+              case 'speech.done':
+                this.deps.context().broadcast({ type: 'tts', action: 'stop' })
+                break
+              case 'error':
+                if (!event.recoverable) finish(() => reject(new Error(event.message)))
+                break
+              default:
+                break
+            }
+          }
+        })
+        .then((session) => {
+          live = session
+          if (settled) {
+            void session.close().catch(() => undefined)
+            return
+          }
+          if (request.frame) session.sendFrame(request.frame)
+          session.sendText(request.prompt)
+        })
+        .catch((error: unknown) => {
+          finish(() => reject(error instanceof Error ? error : new Error(String(error))))
+        })
+    })
+  }
+
+  /** Forward one mic chunk to the resident session (called from audio.chunk). */
+  forwardAudio(pcm16: ArrayBuffer, sampleRate: number, sessionId?: string): boolean {
+    const ctx = this.deps.context()
+    if (!ctx.isActive(sessionId)) return false
+    const resident = ctx.getResident()
+    if (!resident?.isConnected) return false
+    return resident.sendAudio(pcm16, sampleRate)
+  }
+
+  /** Barge-in: cancel server response and silence local playback. */
+  bargeIn(): void {
+    this.deps.context().getResident()?.bargeIn()
+  }
+
+  /** Invalidate on stop without closing the socket. */
+  invalidate(reason?: string): void {
+    this.deps.context().getResident()?.invalidate(reason)
+  }
 }
 
 export interface BudgetView {
@@ -110,20 +437,30 @@ export class AppController {
   private providerStatusesV2 = new Map<string, ProviderStatusV2>()
   private readonly stt: LocalStt
   private readonly platformTts: PlatformTts | undefined
+  /** Long-lived realtime session (promise R6); lazily connected per session. */
+  private residentRealtime: RealtimeResidentSession | undefined
+  // Session id the resident socket was opened for (diagnostics / invalidation).
+  private residentSessionId: string | undefined
+  /** Read by tray/menu refresh paths; kept for future resident diagnostics. */
+  get residentSession(): string | undefined {
+    return this.residentSessionId
+  }
 
   constructor(deps: AppControllerDeps) {
     this.deps = deps
     this.store = deps.store
     this.logger = new EventLog(join(deps.store.dir, 'events.jsonl'))
-    // Default TTS chain: platform voices from settings. The cloud tier is
-    // intentionally not constructed here — CloudTts construction requires an
-    // explicit user cloud-voice selection plus a BYOK key, and no settings
-    // field expresses that selection yet. Auto-enabling it would bill users.
+    // TTS chain: platform voices from settings by default. The cloud tier is
+    // constructed ONLY on explicit opt-in (settings.ttsMode === 'cloud') with
+    // a stored/env OpenAI key — never automatically, so users are never
+    // billed silently. PCM chunks are forwarded as tts.audio bridge events.
     const initialSettings = deps.store.settings
     const platformTts = deps.tts ? undefined : new PlatformTts(undefined, this.ttsVoiceOptions(initialSettings))
     this.platformTts = platformTts
-    const tts = deps.tts ?? new TieredTts({ platform: platformTts, cloud: null })
+    const cloudTts = deps.tts ? null : this.buildCloudTts()
+    const tts = deps.tts ?? new TieredTts({ platform: platformTts, cloud: cloudTts })
     this.defaultTieredTts = deps.tts ? undefined : (tts as TieredTts)
+    this.cloudTts = cloudTts
     this.orchestrator = new Orchestrator({
       platform: {
         driver: deps.driver,
@@ -139,13 +476,16 @@ export class AppController {
       speak: async (text, signal) => {
         deps.broadcast({ type: 'tts', action: 'play', text })
         if (deps.speakHook) await deps.speakHook(text, signal)
-        else await tts.speak(text, signal)
+        // Resolve the current tier at call time so cloud opt-in/out applies
+        // immediately on settings change (defaultTieredTts is swapped then).
+        else await (this.defaultTieredTts ?? tts).speak(text, signal)
         deps.broadcast({ type: 'tts', action: 'stop' })
       },
       stopSpeaking: async () => {
         deps.broadcast({ type: 'tts', action: 'stop' })
         // TieredTts barge-in discards stale generations before stopping backends.
-        if (tts instanceof TieredTts) await tts.bargeIn()
+        const currentTts = this.defaultTieredTts ?? tts
+        if (currentTts instanceof TieredTts) await currentTts.bargeIn()
         else await tts.stop()
       },
       now: deps.now,
@@ -174,6 +514,9 @@ export class AppController {
       onProcessed: (seconds) => {
         this.orchestrator.recordAudioEgress(this.store.settings.providerId, seconds)
       },
+      // Resident realtime audio egress is forwarded in the audio.chunk
+      // command handler below (the controller owns the raw PCM there);
+      // onProcessed only accounts duration here.
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
       onPartialTranscript: (text) => {
@@ -213,11 +556,47 @@ export class AppController {
   }
 
   private async stopSpeaking(): Promise<void> {
+    // Tell the renderer to silence any queued PCM (platform/cloud/realtime)
+    // before stopping main-process generations — barge-in must cut audio that
+    // is already scheduled, not only future chunks.
+    this.deps.broadcast({ type: 'tts', action: 'stop' })
     try {
       const tiered = this.orchestratorSpeakingTts()
       if (tiered) await tiered.bargeIn()
     } catch {
       // Barge-in is best effort; stopping must never throw into the audio path.
+    }
+    try {
+      this.residentRealtime?.bargeIn()
+    } catch {
+      // Resident barge-in is best effort too.
+    }
+  }
+
+  /** Route resident `actions` through the orchestrator's normal safety path. */
+  private handleResidentActions(event: Extract<RealtimeEvent, { type: 'actions' }>): void {
+    // The orchestrator executes actions only via provider.plan(); the
+    // resident adapter resolves its pending plan() waiter with these same
+    // actions, so routing here is intentionally a no-op beyond accounting.
+    void event
+  }
+
+  /** Forward one accepted mic chunk to the resident session (egress accounted). */
+  private forwardResidentAudio(pcm16Base64: string, sampleRate: number): void {
+    if (this.store.settings.providerId !== 'openai-realtime') return
+    if (!this.residentRealtime?.isConnected) return
+    // Push-to-talk / auto-listen gate: only forward while capture is allowed.
+    if (!this.audio.canCapture()) return
+    try {
+      const buffer = Buffer.from(pcm16Base64, 'base64')
+      const pcm16 = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
+      const sent = this.residentRealtime.sendAudio(pcm16, sampleRate)
+      if (sent) {
+        const seconds = sampleRate > 0 ? pcm16.byteLength / 2 / sampleRate : 0
+        if (seconds > 0) this.orchestrator.recordAudioEgress('openai-realtime', seconds)
+      }
+    } catch {
+      // Dropped chunk; local STT path is unaffected.
     }
   }
 
@@ -230,6 +609,37 @@ export class AppController {
   }
 
   private defaultTieredTts: TieredTts | undefined
+  private cloudTts: CloudTts | null = null
+
+  /**
+   * Build the cloud tier only when the user explicitly opted in
+   * (ttsMode === 'cloud') AND an OpenAI key exists (stored or env). Returns
+   * null otherwise; construction or key errors never enable billing.
+   */
+  private buildCloudTts(): CloudTts | null {
+    const settings = this.store.settings
+    if (settings.ttsMode !== 'cloud') return null
+    const apiKey = this.store.resolveApiKey('openai')
+    if (!apiKey) return null
+    try {
+      return new CloudTts({
+        apiKey,
+        voice: settings.ttsCloudVoice ?? 'alloy',
+        rate: settings.ttsRate,
+        fetchImpl: this.deps.fetchImpl,
+        onAudioChunk: (pcm16) => {
+          this.deps.broadcast({
+            type: 'tts.audio',
+            pcm16Base64: Buffer.from(pcm16).toString('base64'),
+            sampleRate: 24000,
+            at: this.now()
+          })
+        }
+      })
+    } catch {
+      return null
+    }
+  }
 
   /** Push STT/TTS runtime options from the latest persisted settings. */
   private applyAudioSettings(): void {
@@ -247,6 +657,27 @@ export class AppController {
     } catch {
       // best effort
     }
+    // Cloud opt-in/out takes effect immediately: rebuild the cloud tier
+    // (and the enclosing TieredTts) whenever the explicit mode or the
+    // OpenAI key availability flips. Injected test/e2e TTS stays untouched.
+    if (!this.deps.tts) {
+      try {
+        const nextCloud = this.buildCloudTts()
+        const hadCloud = this.cloudTts !== null
+        if ((nextCloud !== null) !== hadCloud || nextCloud === null) {
+          if (nextCloud !== null || hadCloud) {
+            this.cloudTts = nextCloud
+            this.defaultTieredTts = new TieredTts({ platform: this.platformTts, cloud: nextCloud })
+          }
+        } else if (nextCloud !== null) {
+          // Voice/rate may have changed; swap in a fresh instance.
+          this.cloudTts = nextCloud
+          this.defaultTieredTts = new TieredTts({ platform: this.platformTts, cloud: nextCloud })
+        }
+      } catch {
+        // best effort; platform tier remains available
+      }
+    }
   }
 
   start(): void {
@@ -258,6 +689,13 @@ export class AppController {
   dispose(): void {
     this.deps.capture?.stop?.()
     this.audio.stopListening()
+    try {
+      void this.residentRealtime?.close().catch(() => undefined)
+    } catch {
+      // best effort
+    }
+    this.residentRealtime = undefined
+    this.residentSessionId = undefined
   }
 
   private resolveProvider(providerId: string): Provider {
@@ -274,31 +712,23 @@ export class AppController {
       const realtime = this.deps.realtimeFactory
         ? this.deps.realtimeFactory(config, apiKey)
         : createRealtimeProvider(config, apiKey)
-      return new RealtimeTurnProvider(realtime, {
-        onSpeech: (audioBase64, sampleRate) => {
-          if (!this.orchestrator.currentSessionId) return
-          this.deps.broadcast({
-            type: 'realtime.audio',
-            sessionId: this.orchestrator.currentSessionId ?? '',
-            pcm16Base64: audioBase64,
-            sampleRate
-          })
-        },
-        onSpeechDone: () => {
-          this.deps.broadcast({ type: 'tts', action: 'stop' })
-        },
-        onTranscript: (event) => {
-          const sessionId = this.orchestrator.currentSessionId
-          if (!sessionId) return
-          this.deps.broadcast({
-            type: 'transcript',
-            sessionId,
-            role: event.role,
-            text: event.text,
-            final: event.final,
-            at: this.now()
-          })
-        }
+      return new RealtimeResidentProviderAdapter(realtime, {
+        context: () => ({
+          sessionId: this.orchestrator.currentSessionId,
+          providerId: this.store.settings.providerId,
+          frames: this.deps.frames,
+          now: this.now(),
+          broadcast: (event) => this.deps.broadcast(event),
+          handleActions: (event) => this.handleResidentActions(event),
+          isActive: (sessionId) =>
+            this.store.settings.providerId === 'openai-realtime' &&
+            (!sessionId || sessionId === this.orchestrator.currentSessionId),
+          setResident: (session, sessionId) => {
+            this.residentRealtime = session
+            this.residentSessionId = sessionId
+          },
+          getResident: () => this.residentRealtime
+        })
       })
     }
     return createProvider({
@@ -511,6 +941,7 @@ export class AppController {
     const previousHotkey = this.store.settings.hotkey
     const { view, warnings } = this.store.update(input)
     const settings = this.store.settings
+    this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
     this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
     if (settings.hotkey !== previousHotkey && this.deps.registerHotkey) {
@@ -535,6 +966,7 @@ export class AppController {
     const previousHotkey = this.store.settings.hotkey
     const { view, warnings } = this.store.updateV2(input)
     const settings = this.store.settings
+    this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
     this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
     if (settings.hotkey !== previousHotkey && this.deps.registerHotkey) {
@@ -585,6 +1017,11 @@ export class AppController {
         const input = (args[0] ?? {}) as { reason?: string }
         this.audio.stopListening()
         await this.stopSpeaking()
+        try {
+          this.residentRealtime?.invalidate('session stopped')
+        } catch {
+          // best effort
+        }
         await this.orchestrator.stop(input.reason ?? 'user')
         return undefined
       }
@@ -618,12 +1055,18 @@ export class AppController {
       case 'audio.chunk': {
         const chunk = (args[0] ?? {}) as { pcm16Base64: string; sampleRate: number }
         await this.audio.handleChunk(chunk.pcm16Base64, chunk.sampleRate)
+        this.forwardResidentAudio(chunk.pcm16Base64, chunk.sampleRate)
         return undefined
       }
       case 'audio.level':
         return undefined
       case 'audio.interrupt':
         await this.stopSpeaking()
+        try {
+          this.residentRealtime?.invalidate('interrupted')
+        } catch {
+          // best effort
+        }
         await this.orchestrator.stop('interrupted')
         return undefined
       case 'session.steer': {

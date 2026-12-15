@@ -207,6 +207,8 @@ export class SettingsStore {
       assign('ttsLanguage', input.tts.language)
       if (input.tts.voiceId !== undefined) patch['ttsVoiceId'] = input.tts.voiceId || undefined
       if (input.tts.rate !== undefined) patch['ttsRate'] = input.tts.rate
+      assign('ttsMode', input.tts.mode)
+      if (input.tts.cloudVoice !== undefined) patch['ttsCloudVoice'] = input.tts.cloudVoice || undefined
     }
     if (input.streamingIntent !== undefined) {
       assign('streamingIntentEnabled', input.streamingIntent.enabled)

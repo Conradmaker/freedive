@@ -271,10 +271,16 @@
 .layer-pill.is-on .layer-dot {
   opacity: 1;
 }
+/* Off layers stay neutral/subtle: an unconfigured provider is not an error.
+   Only the positive (proven) state is colored, so the 3-layer model reads
+   at a glance without alarm styling. */
 .layer-pill.is-off {
-  color: #b91c1c;
-  border-color: rgba(220, 38, 38, 0.3);
-  background: rgba(220, 38, 38, 0.06);
+  color: var(--aui-muted, rgba(0, 0, 0, 0.55));
+  border-color: var(--aui-border, rgba(0, 0, 0, 0.1));
+  background: rgba(0, 0, 0, 0.02);
+}
+.layer-pill.is-off .layer-dot {
+  opacity: 0.35;
 }
 .provider-detail-status {
   display: flex;
@@ -395,7 +401,35 @@
   }
 }
 
+/* Providers detail: beside the cards at wide widths (affectUI Integration
+   Picker pattern); stacked + scrolled into view (ProvidersScreen) below. */
+.provider-detail-wrap {
+  scroll-margin-top: 12px;
+}
+@media (min-width: 1120px) {
+  .providers-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    align-items: start;
+    max-width: none;
+  }
+  .providers-layout .providers-groups {
+    min-width: 0;
+  }
+  .provider-detail-wrap {
+    position: sticky;
+    top: 12px;
+    min-width: 0;
+  }
+  .provider-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+}
+
 /* Doctor */
+.doctor-layout > * {
+  flex-shrink: 0;
+}
 .doctor-action {
   margin-left: auto;
   flex: none;
@@ -438,9 +472,9 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   background: rgba(74, 222, 128, 0.08);
 }
 :where(.dark, [data-theme='dark']) .layer-pill.is-off {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.35);
-  background: rgba(248, 113, 113, 0.08);
+  color: rgba(255, 255, 255, 0.55);
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
 }
 :where(.dark, [data-theme='dark']) .settings-nav-item:hover {
   background: rgba(255, 255, 255, 0.06);

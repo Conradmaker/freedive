@@ -5,6 +5,7 @@
  */
 let context: AudioContext | undefined
 let nextStartTime = 0
+let activeSources: AudioBufferSourceNode[] = []
 
 function decodeBase64(base64: string): Uint8Array {
   const binary = atob(base64)
@@ -31,6 +32,14 @@ export function playPcm16Base64(base64: string, sampleRate: number): void {
     source.buffer = buffer
     source.connect(ctx.destination)
     const startAt = Math.max(ctx.currentTime + 0.02, nextStartTime)
+    // Track every scheduled source so barge-in / stop silences audio that is
+    // already queued (not just future chunks): resetting nextStartTime alone
+    // would let already-scheduled buffers keep playing for up to seconds.
+    source.onended = () => {
+      activeSources = activeSources.filter((candidate) => candidate !== source)
+    }
+    activeSources.push(source)
+    if (activeSources.length > 64) activeSources = activeSources.slice(-64)
     source.start(startAt)
     nextStartTime = startAt + buffer.duration
   } catch {
@@ -40,4 +49,17 @@ export function playPcm16Base64(base64: string, sampleRate: number): void {
 
 export function stopPcm16Playback(): void {
   nextStartTime = 0
+  for (const source of activeSources) {
+    try {
+      source.stop()
+    } catch {
+      // already stopped or never started
+    }
+    try {
+      source.disconnect()
+    } catch {
+      // already disconnected
+    }
+  }
+  activeSources = []
 }

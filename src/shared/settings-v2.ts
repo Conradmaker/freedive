@@ -40,6 +40,13 @@ export interface TtsSettings {
   voiceId?: string
   /** 0.5–2.0 multiplier. */
   rate?: number
+  /**
+   * Explicit TTS tier opt-in. 'cloud' is legal only when the user picked it
+   * AND an OpenAI key exists; the main process never auto-enables it.
+   */
+  mode: 'platform' | 'cloud'
+  /** Cloud voice id (e.g. alloy/nova/shimmer); used only in cloud mode. */
+  cloudVoice?: string
 }
 
 /** Streaming-intent capture cadence (Skydive-style early observation, ux-gap §5.6). */
@@ -143,7 +150,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   autoListen: false,
   streamingIntent: { enabled: false, fps: 2, maxEdge: 1280 },
   stt: { enabled: true, model: 'Xenova/whisper-base', language: 'auto' },
-  tts: { enabled: true, language: 'auto' },
+  tts: { enabled: true, language: 'auto', mode: 'platform' },
   reducedMotion: 'system',
   approvalCountdownSec: 20,
   onboardingComplete: false,

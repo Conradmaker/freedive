@@ -123,8 +123,18 @@ export function SettingsScreen(): React.JSX.Element {
 
   const localePref: LocalePreference = settingsV2?.locale ?? 'auto'
   const stt = settingsV2?.stt ?? { enabled: true, model: 'Xenova/whisper-tiny', language: 'auto' }
-  const tts = settingsV2?.tts ?? { enabled: settings.ttsEnabled, language: 'auto' }
+  const tts = settingsV2?.tts ?? {
+    enabled: settings.ttsEnabled,
+    language: 'auto',
+    mode: 'platform' as const
+  }
   const streamingIntent = settingsV2?.streamingIntent ?? { enabled: false, fps: 2, maxEdge: 1280 }
+  // Cloud TTS is an explicit opt-in that bills the user's OpenAI key, so the
+  // option stays disabled until a key/environ value exists for OpenAI.
+  const openAiKeyAvailable = Boolean(
+    settingsV2?.apiKeyStored?.['openai'] ??
+      (settingsV2?.providerId === 'openai' ? settingsV2.hasApiKey : settings.hasApiKey && settings.providerId === 'openai')
+  )
 
   const saveHotkey = async (): Promise<void> => {
     const value = hotkeyDraft.trim()
@@ -347,6 +357,38 @@ export function SettingsScreen(): React.JSX.Element {
                   void updateSettingsV2({ tts: { enabled } })
                 }}
               />
+              <Field label={t('settings', 'ttsModeLabel')} hint={t('settings', 'ttsModeDesc')}>
+                <Select
+                  value={tts.mode}
+                  onChange={(event) =>
+                    void updateSettingsV2({ tts: { mode: event.target.value as 'platform' | 'cloud' } })
+                  }
+                  aria-label={t('settings', 'ttsModeLabel')}
+                  data-testid="settings-tts-mode"
+                >
+                  <option value="platform">{t('settings', 'ttsModePlatform')}</option>
+                  <option value="cloud" disabled={!openAiKeyAvailable}>
+                    {t('settings', 'ttsModeCloud')}
+                  </option>
+                </Select>
+                {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
+              </Field>
+              {tts.mode === 'cloud' && (
+                <Field label={t('settings', 'ttsCloudVoiceLabel')}>
+                  <Select
+                    value={tts.cloudVoice ?? 'alloy'}
+                    onChange={(event) => void updateSettingsV2({ tts: { cloudVoice: event.target.value } })}
+                    aria-label={t('settings', 'ttsCloudVoiceLabel')}
+                    data-testid="settings-tts-cloud-voice"
+                  >
+                    {['alloy', 'nova', 'shimmer'].map((voice) => (
+                      <option key={voice} value={voice}>
+                        {voice}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
               <div className="setting-grid">
                 <Field label={t('settings', 'ttsLanguageLabel')}>
                   <Select

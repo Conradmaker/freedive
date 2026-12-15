@@ -29,6 +29,7 @@ import { DryRunDriver } from '../platform/dry-run'
 import { createPlatformDriver } from '../platform/factory'
 import type { PlatformDriver } from '../platform/types'
 import { SettingsStore, type SecretStore } from '../settings/store'
+import { resolveTrayLocale, trayStrings } from '@shared/i18n/tray'
 import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { AppController } from './controller'
 import { runDoctor, runDoctorV2 } from './doctor'
@@ -286,6 +287,7 @@ export async function launchElectronApp(): Promise<void> {
       applyThemeBackground(theme)
       nativeTheme.themeSource = theme === 'system' ? 'system' : theme
     },
+    onSettingsChanged: () => refreshTrayMenu(),
     registerHotkey: (hotkey) => registerHotkeyNow(hotkey),
     setOverlayInteractive: (interactive) => {
       overlayInteractive = interactive
@@ -369,7 +371,11 @@ export async function launchElectronApp(): Promise<void> {
     })
     win.setAlwaysOnTop(true, 'floating')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    win.once('ready-to-show', () => win.show())
+    // The panel stays hidden until the hotkey or panel.show asks for it;
+    // ready-to-show only marks the renderer loaded, never reveals the window.
+    win.once('ready-to-show', () => {
+      // no-op: visibility is driven by showPanel()/hotkey toggle
+    })
     win.on('closed', () => {
       panelWindow = null
     })
@@ -512,15 +518,25 @@ export async function launchElectronApp(): Promise<void> {
     const icon = nativeImage.createFromPath(iconPath)
     if (process.platform === 'darwin') icon.setTemplateImage(true)
     tray = new Tray(icon)
-    tray.setToolTip('Freedive')
+    refreshTrayMenu()
+  }
+
+  const refreshTrayMenu = (): void => {
+    if (!tray) return
+    // Settings v2 locale wins; 'auto' defers to the OS locale. Rebuilt on
+    // every settings change so a language switch applies without restart.
+    const strings = trayStrings(
+      resolveTrayLocale({ saved: store.settings.locale, osLocale: app.getLocale() })
+    )
+    tray.setToolTip(strings.tooltip)
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Open Freedive', click: () => controller.invoke('window.showMain', []) },
-        { label: 'Toggle listening', click: toggleListening },
+        { label: strings.openApp, click: () => controller.invoke('window.showMain', []) },
+        { label: strings.toggleListening, click: toggleListening },
         { type: 'separator' },
-        { label: 'Stop session', click: () => void controller.invoke('session.stop', [{ reason: 'tray' }]) },
+        { label: strings.stopSession, click: () => void controller.invoke('session.stop', [{ reason: 'tray' }]) },
         { type: 'separator' },
-        { label: 'Quit Freedive', role: 'quit' }
+        { label: strings.quit, role: 'quit' }
       ])
     )
   }

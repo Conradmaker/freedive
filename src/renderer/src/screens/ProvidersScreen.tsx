@@ -14,7 +14,7 @@ import {
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderHealth, ProviderStatusV2 } from '@shared/provider-status'
 import { motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { TextField } from '../affectui/TextField'
 import { Badge, Button, Card, Field, Select, StatusDot, cx, type Tone } from '../components/ui'
 import { useFormat, useT } from '../i18n'
@@ -116,6 +116,8 @@ export function ProvidersScreen(): React.JSX.Element {
   const [checkingAll, setCheckingAll] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const detailPanelRef = useRef<HTMLDivElement>(null)
+  const focusScrollPending = useRef(false)
 
   const activeId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
   const focused = providers.find((provider) => provider.id === (focusedId ?? activeId)) ?? providers[0]
@@ -139,6 +141,24 @@ export function ProvidersScreen(): React.JSX.Element {
     void refreshStatusesV2()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Narrow widths stack the detail below every group; bring it into view on
+  // focus change. Wide widths keep it sticky beside the cards (CSS), so the
+  // scroll is a no-op there because the panel is already visible. Reduced
+  // motion (settings override or OS media query, mirrored on data-motion by
+  // App) switches the scroll to an instant jump.
+  useEffect(() => {
+    if (!focusScrollPending.current) return
+    focusScrollPending.current = false
+    const panel = detailPanelRef.current
+    if (!panel || typeof panel.scrollIntoView !== 'function') return
+    const reduced =
+      typeof document !== 'undefined' && document.documentElement.dataset['motion'] === 'reduced'
+    panel.scrollIntoView({
+      block: 'start',
+      behavior: reduced ? 'auto' : 'smooth'
+    })
+  }, [focused?.id])
 
   const grouped = useMemo(() => {
     const map = new Map<GroupId, ProviderDescriptor[]>()
@@ -323,7 +343,10 @@ export function ProvidersScreen(): React.JSX.Element {
                           type="button"
                           className="provider-select"
                           aria-pressed={selected}
-                          onClick={() => setFocusedId(provider.id)}
+                          onClick={() => {
+                            focusScrollPending.current = true
+                            setFocusedId(provider.id)
+                          }}
                         >
                           <span className="provider-icon">{providerIcon(provider)}</span>
                           <span className="provider-heading">
@@ -370,6 +393,7 @@ export function ProvidersScreen(): React.JSX.Element {
           })}
         </div>
 
+        <div ref={detailPanelRef} className="provider-detail-wrap">
         <Card
           className="provider-detail"
           title={
@@ -616,6 +640,7 @@ export function ProvidersScreen(): React.JSX.Element {
             </div>
           )}
         </Card>
+        </div>
       </div>
     </div>
   )
