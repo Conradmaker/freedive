@@ -12,12 +12,16 @@ import {
 import {
   buildCodexArgs,
   CodexCliProvider,
-  parseCodexEvents
+  parseCodexEvents,
+  stripNullValues,
+  toCodexStrictSchema
 } from '../../src/main/providers/cli/codex'
+import { ACTION_PLAN_JSON_SCHEMA } from '../../src/shared/action-schema'
 import {
   buildAntigravityArgs,
   buildAntigravityInput,
   AntigravityCliProvider,
+  extractAntigravityError,
   parseAntigravityOutput
 } from '../../src/main/providers/cli/antigravity'
 import { checkProviderStatus } from '../../src/main/providers/registry'
@@ -38,7 +42,7 @@ const plan = JSON.stringify({ say: 'done', actions: [{ type: 'done', summary: 'o
 
 describe('codex bridge', () => {
   it('builds argv with verified safety flags and image input', () => {
-    const args = buildCodexArgs({ schemaPath: '/tmp/schema.json', prompt: 'click', imagePath: '/tmp/screen.jpg' })
+    const args = buildCodexArgs({ schemaPath: '/tmp/schema.json', imagePath: '/tmp/screen.jpg' })
     expect(args).toEqual([
       'exec',
       '--json',
@@ -50,10 +54,56 @@ describe('codex bridge', () => {
       '--ephemeral',
       '--ignore-user-config',
       '-i',
-      '/tmp/screen.jpg',
-      'click'
+      '/tmp/screen.jpg'
     ])
     expect(args).not.toContain('danger-full-access')
+  })
+
+  it('converts the shared schema to the strict response_format dialect', () => {
+    const strict = toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA) as {
+      required: string[]
+      additionalProperties: boolean
+      properties: Record<string, unknown>
+      anyOf?: unknown
+    }
+    expect(strict.required).toEqual(['say', 'actions'])
+    expect(strict.additionalProperties).toBe(false)
+    expect(JSON.stringify(strict)).not.toContain('"oneOf"')
+    const actions = strict.properties['actions'] as { items: { anyOf: unknown[] } }
+    expect(Array.isArray(actions.items.anyOf)).toBe(true)
+    const branches = actions.items.anyOf as Array<{ properties: Record<string, { type?: string }> }>
+    expect(branches.length).toBeGreaterThan(5)
+    for (const branch of branches) {
+      expect(branch.properties['type']?.type).toBe('string')
+    }
+    // Optional `say` is nullable so it can be listed in required.
+    expect(strict.properties['say']).toHaveProperty('anyOf')
+  })
+
+  it('strips null values left by nullable strict fields', () => {
+    expect(
+      stripNullValues({
+        say: null,
+        actions: [
+          { type: 'click', x: 1, y: 2, durationMs: null },
+          { type: 'done', summary: null, keep: 'ok' }
+        ]
+      })
+    ).toEqual({ actions: [{ type: 'click', x: 1, y: 2 }, { type: 'done', keep: 'ok' }] })
+  })
+
+  it('turns strict schema output with nulls into a valid plan', () => {
+    const provider = new CodexCliProvider()
+    const stdout = JSON.stringify({
+      type: 'item.completed',
+      item: { type: 'agent_message', text: '{"say":null,"actions":[{"type":"done","summary":"ok"}]}' }
+    })
+    const response = provider.finish(
+      { code: 0, stdout, stderr: '', aborted: false, timedOut: false } as never,
+      Date.now()
+    )
+    expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
+    expect(response.say).toBeUndefined()
   })
 
   it('parses JSONL agent messages and tolerates noise lines', () => {
@@ -81,15 +131,20 @@ describe('codex bridge', () => {
        const image = imageIdx >= 0 ? args[imageIdx + 1] : null;
        const imageMode = image ? (fs.statSync(image).mode & 0o777).toString(8) : null;
        const dir = image ? require('node:path').dirname(image) : null;
-       fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
-         schemaHasActions: schema.includes('actions'),
-         imageExists: image ? fs.existsSync(image) : false,
-         imageMode,
-         dir,
-         cwd: process.cwd(),
-         prompt: args[args.length - 1]
-       }));
-       process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: ${JSON.stringify(plan)} } }) + '\\n');`
+       let stdin = '';
+       process.stdin.on('data', (chunk) => { stdin += chunk; });
+       process.stdin.on('end', () => {
+         fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+           schemaHasActions: schema.includes('actions'),
+           imageExists: image ? fs.existsSync(image) : false,
+           imageMode,
+           dir,
+           cwd: process.cwd(),
+           positionalArgs: args.filter((arg) => !arg.startsWith('-') && !arg.includes('/') && !arg.includes('read-only') && !arg.includes('exec') && !arg.includes('json') && arg !== 'user-config'),
+           prompt: stdin
+         }));
+         process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: ${JSON.stringify(plan)} } }) + '\\n');
+       });`
     )
     const provider = new CodexCliProvider({ cliPath: script })
     const response = await provider.plan({
@@ -119,12 +174,18 @@ describe('codex bridge', () => {
 describe('claude bridge', () => {
   it('builds argv with tools disabled and the JSON schema', () => {
     const args = buildClaudeArgs()
-    expect(args.slice(0, 2)).toEqual(['-p', '--bare'])
+    expect(args.slice(0, 3)).toEqual(['-p', '--verbose', '--setting-sources'])
+    expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
+    expect(args).toContain('--no-session-persistence')
+    expect(args).toContain('--disable-slash-commands')
+    // --bare skips keychain reads and breaks subscription login.
+    expect(args).not.toContain('--bare')
     expect(args).toContain('--json-schema')
     const toolsIndex = args.indexOf('--tools')
     expect(args[toolsIndex + 1]).toBe('')
     expect(args).toContain('--input-format')
     expect(args[args.indexOf('--input-format') + 1]).toBe('stream-json')
+    expect(args[args.indexOf('--output-format') + 1]).toBe('stream-json')
     expect(JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}')).toHaveProperty('properties.actions')
   })
 
@@ -174,25 +235,102 @@ describe('claude bridge', () => {
       provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
     ).rejects.toThrow(/Claude CLI failed \(exit 1\): bad key \[redacted\]/)
   })
+
+  it('surfaces the short result error from stream-json failures', async () => {
+    const script = makeScript(
+      'fake-claude-limit',
+      `process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init' }) + '\\n');
+       process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'You have hit your 5-hour limit' }) + '\\n');
+       process.exit(1);`
+    )
+    const provider = new ClaudeCliProvider({ cliPath: script })
+    await expect(
+      provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
+    ).rejects.toThrow(/Claude CLI failed \(exit 1\): You have hit your 5-hour limit/)
+  })
 })
 
 describe('antigravity bridge', () => {
   it('builds argv in plan mode with sandbox and schema', () => {
     const args = buildAntigravityArgs({ prompt: 'do it' })
-    expect(args[0]).toBe('-p')
-    expect(args[1]).toBe('do it')
+    expect(args[0]).toBe('--print=do it')
+    expect(args[args.indexOf('--output-format') + 1]).toBe('json')
     expect(args).toContain('--mode')
     expect(args[args.indexOf('--mode') + 1]).toBe('plan')
     expect(args).toContain('--disable-slash-commands')
     expect(args).toContain('--sandbox')
     expect(args).toContain('--json-schema')
+    // No bare `-p`/`--print` flag that would swallow the following option.
+    expect(args).not.toContain('-p')
+    expect(args).not.toContain('--print')
   })
 
   it('uses stream-json when a frame is present', () => {
-    const args = buildAntigravityArgs({ hasFrame: true })
+    const args = buildAntigravityArgs({ hasFrame: true, addDir: '/tmp/freedive-agy-x' })
     expect(args[args.indexOf('--input-format') + 1]).toBe('stream-json')
-    const line = buildAntigravityInput('look', { mimeType: 'image/jpeg', dataBase64: 'CCCC', width: 1, height: 1 })
-    expect(JSON.parse(line.trim()).message.content[0].source.data).toBe('CCCC')
+    expect(args[args.indexOf('--output-format') + 1]).toBe('stream-json')
+    expect(args).toContain('--print=')
+    expect(args[args.indexOf('--add-dir') + 1]).toBe('/tmp/freedive-agy-x')
+    const message = JSON.parse(buildAntigravityInput('look').trim()) as {
+      event: string
+      message: { content: Array<Record<string, unknown>> }
+    }
+    expect(message.event).toBe('user')
+    expect(message.message.content).toEqual([{ type: 'text', text: 'look' }])
+  })
+
+  it('writes a private screenshot for the frame path and points the prompt at it', async () => {
+    const captureFile = join(tmp, 'agy-capture.json')
+    const script = makeScript(
+      'fake-agy-frame',
+      `const fs = require('node:fs');
+       const args = process.argv.slice(2);
+       const addDir = args[args.indexOf('--add-dir') + 1];
+       let stdin = '';
+       process.stdin.on('data', (chunk) => { stdin += chunk; });
+       process.stdin.on('end', () => {
+         const message = JSON.parse(stdin.trim());
+         const text = message.message.content[0].text;
+         const match = text.match(/saved at (\\S+)\\./);
+         const image = match ? match[1] : null;
+         fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+           event: message.event,
+           addDir,
+           cwd: process.cwd(),
+           imageExists: image ? fs.existsSync(image) : false,
+           imageMode: image ? (fs.statSync(image).mode & 0o777).toString(8) : null,
+           imageDir: image ? require('node:path').dirname(image) : null,
+           mentionsViewFile: text.includes('view_file')
+         }));
+         process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', structured_output: { actions: [{ type: 'done', summary: 'ok' }] } } }) + '\\n');
+       });`
+    )
+    const provider = new AntigravityCliProvider({ cliPath: script })
+    const response = await provider.plan({
+      sessionId: 's',
+      turnId: 't',
+      prompt: 'describe the screen',
+      frame: { mimeType: 'image/png', dataBase64: Buffer.from('pngbytes').toString('base64'), width: 8, height: 8 },
+      signal: new AbortController().signal
+    })
+    expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
+    const capture = JSON.parse(readFileSync(captureFile, 'utf8')) as Record<string, unknown>
+    expect(capture['event']).toBe('user')
+    expect(capture['imageExists']).toBe(true)
+    expect(capture['imageMode']).toBe('600')
+    expect(capture['mentionsViewFile']).toBe(true)
+    expect(capture['addDir']).toBe(capture['imageDir'])
+    expect(existsSync(String(capture['imageDir']))).toBe(false)
+  })
+
+  it('surfaces the result error message from failed runs', () => {
+    const stdout = [
+      JSON.stringify({ event: 'init' }),
+      JSON.stringify({ event: 'result', result: { status: 'ERROR', error: 'stream input "user" message has no content' } })
+    ].join('\n')
+    expect(extractAntigravityError(stdout)).toBe('stream input "user" message has no content')
+    expect(extractAntigravityError('{"error":"plain"}')).toBe('plain')
+    expect(extractAntigravityError('no json')).toBeUndefined()
   })
 
   it('parses JSON and JSONL outputs containing a plan', () => {

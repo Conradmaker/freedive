@@ -33,7 +33,14 @@ export interface ClaudeCliConfig {
 export function buildClaudeArgs(input: { model?: string } = {}): string[] {
   const args = [
     '-p',
-    '--bare',
+    // stream-json output is only accepted together with --verbose in --print mode.
+    '--verbose',
+    // `--bare` skips keychain reads, which breaks subscription sign-in; load no
+    // settings sources instead so user hooks and plugins stay out of the run.
+    '--setting-sources',
+    '',
+    '--no-session-persistence',
+    '--disable-slash-commands',
     '--input-format',
     'stream-json',
     '--output-format',
@@ -127,7 +134,13 @@ export class ClaudeCliProvider implements Provider {
     if (result.errorMessage) throw new Error(`Claude CLI could not start: ${result.errorMessage}`)
     if (result.timedOut) throw new Error('Claude CLI timed out')
     if (result.code !== 0) {
-      throw new Error(`Claude CLI failed (exit ${result.code}): ${sanitizeCliError(result.stderr || result.stdout)}`)
+      // stream-json failures (rate limits, auth) arrive as a result event on
+      // stdout; prefer its short message over the raw JSONL event stream.
+      const failure = parseClaudeOutput(result.stdout)
+      const detail = failure.resultEvent?.['result']
+      const message =
+        typeof detail === 'string' && detail.trim().length > 0 ? detail : result.stderr || result.stdout
+      throw new Error(`Claude CLI failed (exit ${result.code}): ${sanitizeCliError(message)}`)
     }
     const parsed = parseClaudeOutput(result.stdout)
     const latency = { inferenceMs: Date.now() - started }

@@ -32,7 +32,6 @@ export interface CodexConfig {
 
 export function buildCodexArgs(input: {
   schemaPath: string
-  prompt: string
   imagePath?: string
   model?: string
 }): string[] {
@@ -48,8 +47,9 @@ export function buildCodexArgs(input: {
     '--ignore-user-config'
   ]
   if (input.model) args.push('--model', input.model)
+  // `-i/--image <FILE>...` is variadic and would swallow a trailing positional
+  // prompt, so the prompt is sent on stdin and the image stays last.
   if (input.imagePath) args.push('-i', input.imagePath)
-  args.push(input.prompt)
   return args
 }
 
@@ -58,6 +58,65 @@ export interface CodexParseResult {
   planObject?: unknown
   messages: string[]
   errors: string[]
+}
+
+/**
+ * Codex passes `--output-schema` to OpenAI strict `response_format`, which only
+ * accepts a narrower JSON Schema dialect than our shared schema: `anyOf`
+ * instead of `oneOf`, `type` on every node, `additionalProperties: false`,
+ * and every property listed in `required`. Optional properties are therefore
+ * made nullable and their null values are stripped before validation.
+ */
+export function toCodexStrictSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toCodexStrictSchema)
+  if (!schema || typeof schema !== 'object') return schema
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+    if (key === 'oneOf') out['anyOf'] = toCodexStrictSchema(value)
+    else out[key] = toCodexStrictSchema(value)
+  }
+  if (out['const'] !== undefined && out['type'] === undefined) {
+    out['type'] =
+      typeof out['const'] === 'string'
+        ? 'string'
+        : typeof out['const'] === 'number'
+          ? 'number'
+          : 'boolean'
+  }
+  const properties = out['properties']
+  if (out['type'] === 'object' && properties && typeof properties === 'object' && !Array.isArray(properties)) {
+    const required = new Set(Array.isArray(out['required']) ? (out['required'] as string[]) : [])
+    const next: Record<string, unknown> = {}
+    for (const [name, propSchema] of Object.entries(properties as Record<string, unknown>)) {
+      next[name] = required.has(name) ? propSchema : { anyOf: [propSchema, { type: 'null' }] }
+    }
+    out['properties'] = next
+    out['required'] = Object.keys(next)
+    out['additionalProperties'] = false
+  }
+  return out
+}
+
+/** Remove null-valued object keys that strict nullable fields introduce. */
+export function stripNullValues(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripNullValues)
+  if (!value || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (item === null) continue
+    out[key] = stripNullValues(item)
+  }
+  return out
+}
+
+function normalizePlanText(rawText: string): string {
+  try {
+    const parsed = JSON.parse(rawText) as unknown
+    if (parsed && typeof parsed === 'object') return JSON.stringify(stripNullValues(parsed))
+  } catch {
+    // Not pure JSON; leave the text for the shared fenced-JSON extractor.
+  }
+  return rawText
 }
 
 /** Parse `codex exec --json` JSONL output and pull out the final agent message. */
@@ -116,7 +175,7 @@ export class CodexCliProvider implements Provider {
       const schemaPath = writePrivateFile(
         dir,
         'schema.json',
-        JSON.stringify(ACTION_PLAN_JSON_SCHEMA)
+        JSON.stringify(toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA))
       )
       let imagePath: string | undefined
       if (request.frame) {
@@ -128,13 +187,13 @@ export class CodexCliProvider implements Provider {
       }
       const args = buildCodexArgs({
         schemaPath,
-        prompt: request.prompt,
         imagePath,
         model: this.config.model && this.config.model !== 'codex-cli' ? this.config.model : undefined
       })
       return runCli({
         binary: this.cliPath,
         args,
+        stdin: request.prompt,
         cwd: dir,
         timeoutMs: this.timeoutMs,
         signal: request.signal
@@ -156,7 +215,7 @@ export class CodexCliProvider implements Provider {
       return toProviderResponse({
         providerId: this.descriptor.id,
         model: this.descriptor.defaultModel,
-        rawText: JSON.stringify(parsed.planObject),
+        rawText: normalizePlanText(JSON.stringify(parsed.planObject)),
         latency
       })
     }
@@ -170,7 +229,7 @@ export class CodexCliProvider implements Provider {
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.descriptor.defaultModel,
-      rawText,
+      rawText: normalizePlanText(rawText),
       latency
     })
   }
