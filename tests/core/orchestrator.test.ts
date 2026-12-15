@@ -1,0 +1,476 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { Action } from '@shared/actions'
+import type { DisplaySnapshot } from '@shared/bridge'
+import type { EngineEvent } from '@shared/events'
+import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { DemoProvider } from '../../src/main/core/demo-provider'
+import {
+  Orchestrator,
+  type DispatchContext,
+  type DispatchResult,
+  type FrameSource,
+  type InputDriver,
+  type PlatformAdapter
+} from '../../src/main/core/orchestrator'
+import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
+
+const display: DisplaySnapshot = {
+  id: 1,
+  name: 'Test Display',
+  bounds: { x: 0, y: 0, width: 1000, height: 1000 },
+  workArea: { x: 0, y: 0, width: 1000, height: 1000 },
+  scaleFactor: 1,
+  primary: true
+}
+
+class FakeDriver implements InputDriver {
+  readonly id = 'fake'
+  executed: Array<{ action: Action; dryRun: boolean }> = []
+  releaseCalls = 0
+  delayMs = 0
+  anchorAfter = true
+
+  async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
+    if (this.anchorAfter) ctx.onAnchor({ x: 10, y: 10 })
+    if (this.delayMs > 0) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, this.delayMs)
+        ctx.signal.addEventListener('abort', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+    }
+    this.executed.push({ action, dryRun: ctx.dryRun })
+    return { ok: true, detail: ctx.dryRun ? 'dry-run' : 'executed' }
+  }
+
+  async releaseKeys(): Promise<void> {
+    this.releaseCalls += 1
+  }
+}
+
+class ScriptedProvider implements Provider {
+  readonly descriptor: ProviderDescriptor = {
+    id: 'scripted',
+    label: 'Scripted',
+    kind: 'turn',
+    transport: 'offline',
+    description: 'test provider',
+    capabilities: {
+      vision: false,
+      streaming: false,
+      voiceInput: false,
+      voiceOutput: false,
+      structuredOutput: true,
+      tools: false,
+      requiresApiKey: false,
+      requiresCli: false
+    }
+  }
+  planCalls = 0
+  lastRequest?: ProviderRequest
+
+  constructor(private readonly handler: (request: ProviderRequest) => Promise<ProviderResponse> | ProviderResponse) {}
+
+  async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    this.planCalls += 1
+    this.lastRequest = request
+    return this.handler(request)
+  }
+}
+
+interface HarnessOptions {
+  settings?: Partial<FreediveSettings>
+  provider?: Provider
+  secureField?: boolean
+  driver?: FakeDriver
+  speak?: (text: string, signal: AbortSignal) => void
+  startNow?: number
+}
+
+function makeHarness(options: HarnessOptions = {}) {
+  const driver = options.driver ?? new FakeDriver()
+  const demo = new DemoProvider()
+  const provider = options.provider ?? demo
+  const events: EngineEvent[] = []
+  let settings: FreediveSettings = {
+    ...DEFAULT_SETTINGS,
+    providerId: provider.descriptor.id,
+    localCommands: false,
+    ...options.settings
+  }
+  let nowValue = options.startNow ?? 1000
+  const frames: FrameSource = {
+    snapshot: async () => ({
+      mimeType: 'image/jpeg',
+      dataBase64: 'AAAA',
+      width: 640,
+      height: 400,
+      display,
+      capturedAt: nowValue
+    })
+  }
+  let driverRef = driver
+  const platform: PlatformAdapter = {
+    get driver() {
+      return driverRef
+    },
+    activeApp: () => ({ name: 'Mail', title: 'Inbox' }),
+    isSecureFieldFocused: () => options.secureField ?? false
+  }
+  const orchestrator = new Orchestrator({
+    platform,
+    frames,
+    getProvider: () => provider,
+    settings: () => settings,
+    emit: (event) => events.push(event),
+    speak: options.speak,
+    now: () => nowValue,
+    sleep: async (ms, signal) => {
+      if (signal.aborted) return
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, Math.min(ms, 5))
+        signal.addEventListener('abort', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+    },
+    newId: (() => {
+      let n = 0
+      return (prefix: string) => `${prefix}-${++n}`
+    })()
+  })
+  return {
+    orchestrator,
+    driver,
+    demo,
+    events,
+    get settings() {
+      return settings
+    },
+    updateSettings(patch: Partial<FreediveSettings>) {
+      settings = { ...settings, ...patch }
+    },
+    advance(ms: number) {
+      nowValue += ms
+    },
+    setDriver(next: FakeDriver) {
+      driverRef = next
+    }
+  }
+}
+
+function approvals(events: EngineEvent[]) {
+  return events.filter(
+    (e): e is Extract<EngineEvent, { type: 'approval.request' }> => e.type === 'approval.request'
+  )
+}
+
+function actionEvents(events: EngineEvent[]) {
+  return events.filter(
+    (e): e is Extract<EngineEvent, { type: 'action' }> => e.type === 'action'
+  )
+}
+
+async function waitFor(check: () => boolean, timeout = 1500): Promise<void> {
+  await vi.waitFor(() => {
+    if (!check()) throw new Error('condition not met yet')
+  }, { timeout, interval: 2 })
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+describe('Orchestrator', () => {
+  it('runs a full demo turn in dry-run mode with latency and egress events', async () => {
+    const h = makeHarness({ settings: { mode: 'dry-run', providerId: 'demo' } })
+    await h.orchestrator.sendText('summarize this page')
+
+    expect(h.demo.planCalls).toBe(1)
+    expect(h.driver.executed).toHaveLength(4)
+    expect(h.driver.executed.every((e) => e.dryRun)).toBe(true)
+
+    const statuses = actionEvents(h.events).map((e) => e.status)
+    expect(statuses).toEqual([
+      'planned',
+      'executing',
+      'done',
+      'planned',
+      'executing',
+      'done',
+      'planned',
+      'executing',
+      'done',
+      'planned',
+      'executing',
+      'done'
+    ])
+
+    const latency = h.events.find((e) => e.type === 'latency')
+    expect(latency && latency.type === 'latency' && latency.clocks).toMatchObject({
+      observeMs: 0,
+      dispatchMs: 0
+    })
+    const egress = h.events.find((e) => e.type === 'egress')
+    expect(egress && egress.type === 'egress' && egress.summary.totalFrames).toBe(1)
+    const done = h.events.find((e) => e.type === 'session.done')
+    expect(done && done.type === 'session.done' && done.summary).toBe('Finished the demo task.')
+    expect(h.orchestrator.currentPhase).toBe('done')
+    const states = h.events.filter((e) => e.type === 'session.state').map((e) => e.type === 'session.state' && e.state)
+    expect(states).toContain('thinking')
+    expect(states).toContain('acting')
+    expect(states).toContain('done')
+  })
+
+  it('asks before risky actions and remembers session-scoped approvals', async () => {
+    const h = makeHarness({ settings: { approvalMode: 'risky-only' } })
+    const turn1 = h.orchestrator.sendText('send the email')
+    await waitFor(() => approvals(h.events).length === 1)
+    const first = approvals(h.events)[0]!
+    expect(first.request.action.type).toBe('type')
+    expect(first.request.scopes).toEqual(['once', 'session', 'always'])
+    h.orchestrator.respondToApproval({
+      requestId: first.request.id,
+      allow: true,
+      scope: 'session'
+    })
+    await waitFor(() => approvals(h.events).length === 2)
+    const second = approvals(h.events)[1]!
+    expect(second.request.action.type).toBe('key')
+    h.orchestrator.respondToApproval({ requestId: second.request.id, allow: false })
+    await turn1
+
+    let statuses = actionEvents(h.events).filter((e) => e.turnId === first.request.turnId)
+    expect(statuses.find((e) => e.action.type === 'key' && e.status === 'skipped')?.detail).toBe(
+      'Denied by user'
+    )
+    expect(statuses.some((e) => e.action.type === 'type' && e.status === 'done')).toBe(true)
+
+    // Turn 2: the typed text was approved for the session, so only the key asks again.
+    const turn2 = h.orchestrator.sendText('send the email again')
+    await waitFor(() => approvals(h.events).length === 3)
+    const third = approvals(h.events)[2]!
+    expect(third.request.action.type).toBe('key')
+    h.orchestrator.respondToApproval({ requestId: third.request.id, allow: true, scope: 'once' })
+    await turn2
+    expect(h.driver.executed.filter((e) => e.action.type === 'type')).toHaveLength(2)
+  })
+
+  it('expires approval requests after the countdown', async () => {
+    const h = makeHarness({ settings: { approvalCountdownSec: 0.02 } })
+    await h.orchestrator.sendText('send the email')
+    const resolved = h.events.find((e) => e.type === 'approval.resolved')
+    expect(resolved && resolved.type === 'approval.resolved' && resolved.decision).toBe('expired')
+    expect(actionEvents(h.events).some((e) => e.status === 'skipped')).toBe(true)
+    expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
+  })
+
+  it('pins destructive actions and rejects an always scope', async () => {
+    const h = makeHarness({ settings: { approvalMode: 'full-access' } })
+    const turn = h.orchestrator.sendText('delete the selected text')
+    await waitFor(() => approvals(h.events).length === 1)
+    const request = approvals(h.events)[0]!
+    expect(request.request.risk).toBe('destructive')
+    expect(request.request.scopes).toEqual(['once'])
+    h.orchestrator.respondToApproval({ requestId: request.request.id, allow: true, scope: 'always' })
+    await turn
+    const resolved = h.events.find((e) => e.type === 'approval.resolved')
+    expect(resolved && resolved.type === 'approval.resolved' && resolved.decision).toBe('deny')
+    expect(h.driver.executed.some((e) => e.action.type === 'key')).toBe(false)
+
+    // Approve once on the second turn: destructive actions still ask every time.
+    const turn2 = h.orchestrator.sendText('delete the selected text')
+    await waitFor(() => approvals(h.events).length === 2)
+    const request2 = approvals(h.events)[1]!
+    h.orchestrator.respondToApproval({ requestId: request2.request.id, allow: true, scope: 'once' })
+    await turn2
+    expect(h.driver.executed.some((e) => e.action.type === 'key')).toBe(true)
+  })
+
+  it('blocks typing into a secure password field without asking', async () => {
+    const h = makeHarness({ settings: { approvalMode: 'full-access' }, secureField: true })
+    await h.orchestrator.sendText('send the email')
+    expect(approvals(h.events)).toHaveLength(0)
+    expect(actionEvents(h.events).some((e) => e.status === 'blocked')).toBe(true)
+    const blocked = actionEvents(h.events).find((e) => e.status === 'blocked')
+    expect(blocked?.action.type).toBe('type')
+    expect(blocked?.detail).toContain('password field')
+    expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
+    expect(h.driver.executed.some((e) => e.action.type === 'key')).toBe(true)
+  })
+
+  it('asks when opening an app outside the session scope, then remembers it', async () => {
+    const h = makeHarness({ settings: { approvalMode: 'risky-only' } })
+    const turn1 = h.orchestrator.sendText('open Calculator')
+    await waitFor(() => approvals(h.events).length === 1)
+    const first = approvals(h.events)[0]!
+    expect(first.request.reason).toContain('outside this session')
+    const provenance = h.events.find((e) => e.type === 'provenance')
+    expect(provenance && provenance.type === 'provenance' && provenance.decision).toBe(
+      'requires-approval'
+    )
+    h.orchestrator.respondToApproval({ requestId: first.request.id, allow: true, scope: 'session' })
+    await turn1
+
+    await h.orchestrator.sendText('open Calculator')
+    expect(approvals(h.events)).toHaveLength(1)
+    expect(h.driver.executed.filter((e) => e.action.type === 'open-app')).toHaveLength(2)
+  })
+
+  it('asks when typing a link to a new domain', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'type', text: 'open https://new.example/path' }]
+    }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
+    const turn = h.orchestrator.sendText('type the link')
+    await waitFor(() => approvals(h.events).length === 1)
+    const request = approvals(h.events)[0]!
+    expect(request.request.reason).toContain('new.example')
+    h.orchestrator.respondToApproval({ requestId: request.request.id, allow: false })
+    await turn
+    expect(h.driver.executed).toHaveLength(0)
+  })
+
+  it('stop cancels in-flight actions, skips the rest and releases keys', async () => {
+    const driver = new FakeDriver()
+    driver.delayMs = 80
+    const h = makeHarness({ driver, settings: { actionSpeed: 'fast' } })
+    const turn = h.orchestrator.sendText('summarize this page')
+    await waitFor(() => actionEvents(h.events).some((e) => e.status === 'executing'))
+    await h.orchestrator.stop('user')
+    await turn
+
+    expect(driver.releaseCalls).toBeGreaterThanOrEqual(1)
+    expect(h.orchestrator.currentSessionId).toBeUndefined()
+    expect(h.orchestrator.currentPhase).toBe('idle')
+    const skipped = actionEvents(h.events).filter((e) => e.status === 'skipped')
+    expect(skipped.length).toBeGreaterThanOrEqual(3)
+    expect(skipped.some((e) => e.detail === 'Cancelled mid-action')).toBe(true)
+    expect(h.events.some((e) => e.type === 'session.done' && e.summary?.includes('Stopped'))).toBe(true)
+  })
+
+  it('discards a late provider response after stop', async () => {
+    const provider = new ScriptedProvider(async (request) => {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 60)
+        request.signal.addEventListener('abort', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+      return { providerId: 'scripted', actions: [{ type: 'click', x: 10, y: 10 }] }
+    })
+    const h = makeHarness({ provider })
+    const turn = h.orchestrator.sendText('click something')
+    await waitFor(() => h.events.some((e) => e.type === 'tool_call'))
+    await h.orchestrator.stop('user')
+    await turn
+    await sleep(30)
+    expect(actionEvents(h.events).some((e) => e.status === 'executing')).toBe(false)
+    expect(h.driver.executed).toHaveLength(0)
+  })
+
+  it('pauses on user takeover and never resumes on its own', async () => {
+    const driver = new FakeDriver()
+    driver.delayMs = 60
+    const h = makeHarness({
+      driver,
+      settings: { approvalMode: 'full-access', promptInjectionGuard: false }
+    })
+    const turn = h.orchestrator.sendText('open Calculator')
+    await waitFor(() => actionEvents(h.events).some((e) => e.status === 'executing'))
+    h.orchestrator.notifyPointerSample({ x: 500, y: 500, at: 1 })
+    await turn
+    expect(h.orchestrator.currentPhase).toBe('paused')
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'session-paused')).toBe(true)
+    expect(driver.releaseCalls).toBeGreaterThanOrEqual(1)
+    const executedBeforeResume = driver.executed.length
+    await sleep(20)
+    expect(driver.executed.length).toBe(executedBeforeResume)
+
+    await h.orchestrator.resume()
+    expect(h.orchestrator.currentPhase).toBe('idle')
+  })
+
+  it('reports provider errors and stays recoverable', async () => {
+    const h = makeHarness()
+    await h.orchestrator.sendText('please fail now')
+    const error = h.events.find((e) => e.type === 'error')
+    expect(error && error.type === 'error' && error.code).toBe('provider-error')
+    expect(h.orchestrator.currentPhase).toBe('idle')
+  })
+
+  it('rejects invalid plans from a model', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'teleport', x: 1 } as unknown as Action]
+    }))
+    const h = makeHarness({ provider })
+    await h.orchestrator.sendText('do something')
+    const error = h.events.find((e) => e.type === 'error')
+    expect(error && error.type === 'error' && error.code).toBe('invalid-plan')
+    expect(h.driver.executed).toHaveLength(0)
+  })
+
+  it('uses the local fast path without calling the provider', async () => {
+    const h = makeHarness({ settings: { localCommands: true } })
+    await h.orchestrator.sendText('scroll down')
+    expect(h.demo.planCalls).toBe(0)
+    expect(h.driver.executed[0]?.action).toEqual({ type: 'scroll', direction: 'down', amount: 3 })
+    const latency = h.events.find((e) => e.type === 'latency')
+    expect(latency && latency.type === 'latency' && latency.clocks.inferenceMs).toBe(0)
+    const egress = h.events.find((e) => e.type === 'egress')
+    expect(egress && egress.type === 'egress' && egress.summary.totalFrames).toBe(0)
+  })
+
+  it('warns and then blocks turns when the session budget is exhausted', async () => {
+    const h = makeHarness({ settings: { sessionBudgetMinutes: 1, warnAtPercent: 80 } })
+    await h.orchestrator.sendText('summarize this page')
+    h.advance(50_000)
+    await h.orchestrator.sendText('summarize this page')
+    expect(h.events.some((e) => e.type === 'budget' && e.level === 'warn')).toBe(true)
+    h.advance(20_000)
+    const plansBefore = h.demo.planCalls
+    await h.orchestrator.sendText('summarize this page')
+    expect(h.demo.planCalls).toBe(plansBefore)
+    expect(h.events.some((e) => e.type === 'budget' && e.level === 'exceeded')).toBe(true)
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'budget-exceeded')).toBe(true)
+  })
+
+  it('records pacing between actions according to action speed', async () => {
+    const delays: number[] = []
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [
+        { type: 'click', x: 1, y: 1 },
+        { type: 'click', x: 2, y: 2 },
+        { type: 'click', x: 3, y: 3 }
+      ]
+    }))
+    const driver = new FakeDriver()
+    const events: EngineEvent[] = []
+    const platform: PlatformAdapter = { driver, activeApp: () => null }
+    const orchestrator = new Orchestrator({
+      platform,
+      frames: { snapshot: async () => null },
+      getProvider: () => provider,
+      settings: () => ({
+        ...DEFAULT_SETTINGS,
+        providerId: 'scripted',
+        localCommands: false,
+        actionSpeed: 'deliberate',
+        mode: 'dry-run'
+      }),
+      emit: (event) => events.push(event),
+      sleep: async (ms) => {
+        delays.push(ms)
+      },
+      now: () => 1
+    })
+    await orchestrator.sendText('click three things')
+    expect(driver.executed).toHaveLength(3)
+    expect(delays).toEqual([700, 700])
+  })
+})

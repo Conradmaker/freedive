@@ -1,4 +1,5 @@
 import type {
+  ActionSpeed,
   ApprovalDecision,
   ApprovalMode,
   ApprovalRequest,
@@ -67,12 +68,22 @@ export interface SettingsView {
   baseUrl?: string
   mode: ExecutionMode
   approvalMode: ApprovalMode
+  actionSpeed: ActionSpeed
   hotkey: string
+  /** Push-to-talk is the default: listen only while the hotkey is held. */
+  pushToTalk: boolean
+  /** Explicit opt-in for continuous listening. Off by default. */
+  autoListen: boolean
   captureFps: number
   captureMaxEdge: number
   approvalCountdownSec: number
   ttsEnabled: boolean
   onboardingComplete: boolean
+  localCommands: boolean
+  promptInjectionGuard: boolean
+  excludedApps: string[]
+  sessionBudgetMinutes: number
+  warnAtPercent: number
   /** Whether an API key is currently stored for the selected provider. */
   hasApiKey: boolean
 }

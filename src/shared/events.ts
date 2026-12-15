@@ -29,6 +29,28 @@ export type ProviderStatus =
   | 'missing-cli'
   | 'error'
 
+export type ActionSpeed = 'deliberate' | 'balanced' | 'fast'
+
+export type BudgetLevel = 'ok' | 'warn' | 'exceeded'
+
+export interface EgressSummary {
+  sessionId: string
+  framesByProvider: Record<string, number>
+  audioSecondsByProvider: Record<string, number>
+  textTurnsByProvider: Record<string, number>
+  domains: string[]
+  totalFrames: number
+  totalAudioSeconds: number
+  totalTextTurns: number
+  startedAt: number
+}
+
+export interface BudgetStats {
+  elapsedMs: number
+  frames: number
+  requests: number
+}
+
 export interface ApprovalRequest {
   id: string
   sessionId: string
@@ -153,3 +175,24 @@ export type EngineEvent =
       at: number
     }
   | { type: 'session.done'; sessionId: string; summary?: string; at: number }
+  | {
+      type: 'budget'
+      sessionId: string
+      level: BudgetLevel
+      reason?: string
+      stats: BudgetStats
+      at: number
+    }
+  | { type: 'egress'
+      sessionId: string
+      summary: EgressSummary
+      at: number }
+  | {
+      type: 'provenance'
+      sessionId: string
+      turnId?: string
+      actionId: string
+      reason: string
+      decision: 'requires-approval' | 'blocked'
+      at: number
+    }

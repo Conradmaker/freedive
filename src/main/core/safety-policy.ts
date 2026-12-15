@@ -1,0 +1,174 @@
+import type { Action } from '@shared/actions'
+import type { ApprovalMode, ApprovalScope, ExecutionMode, RiskLevel } from '@shared/events'
+import { actionSignature, assessAction, parseKeyCombo } from './risk'
+
+export interface PolicyContext {
+  approvalMode: ApprovalMode
+  executionMode: ExecutionMode
+  /** Signatures already approved for the session or process ("always"). */
+  approved: ReadonlySet<string>
+  /** Apps already brought into this session's scope. */
+  sessionApps: ReadonlySet<string>
+  /** Domains already seen in this session's scope. */
+  sessionDomains: ReadonlySet<string>
+  secureFieldFocused: boolean
+  promptInjectionGuard: boolean
+}
+
+export interface PolicyDecision {
+  effect: 'allow' | 'ask' | 'block'
+  risk: RiskLevel
+  reason: string
+  preview: string[]
+  scopes: ApprovalScope[]
+  pinned: boolean
+  scopeChange: boolean
+  signature: string
+}
+
+const URL_PATTERN = /\bhttps?:\/\/([a-z0-9.-]+)(?:[/:?#]|$)/gi
+
+/** Extract hostnames (lowercase) from free text. */
+export function extractDomains(text: string): string[] {
+  const domains = new Set<string>()
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const host = match[1]?.toLowerCase()
+    if (host) domains.add(host)
+  }
+  return [...domains]
+}
+
+/**
+ * Decide what must happen before an action runs. Safety invariants:
+ * - typing into a secure password field is always blocked;
+ * - destructive actions are pinned: always asked, never granted "always";
+ * - crossing the session's app/domain scope always asks while the guard is on;
+ * - non-safe actions follow the approval mode, with session/always memory for risky actions.
+ */
+export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecision {
+  const assessment = assessAction(action)
+  const signature = actionSignature(action)
+  const preview = [...assessment.preview]
+  const reasons = [...assessment.reasons]
+  const scopeReasons: string[] = []
+
+  if (action.type === 'type' && ctx.secureFieldFocused) {
+    return {
+      effect: 'block',
+      risk: 'destructive',
+      reason: 'Typing into a secure password field is blocked',
+      preview,
+      scopes: ['once'],
+      pinned: true,
+      scopeChange: false,
+      signature
+    }
+  }
+
+  if (ctx.promptInjectionGuard) {
+    if (action.type === 'open-app') {
+      const app = action.app.trim().toLowerCase()
+      if (!ctx.sessionApps.has(app)) {
+        scopeReasons.push(`Opening ${action.app} is outside this session's app scope`)
+      }
+    }
+    if (action.type === 'type') {
+      for (const domain of extractDomains(action.text)) {
+        if (!ctx.sessionDomains.has(domain)) {
+          scopeReasons.push(`Typing a link to ${domain} is outside this session's domain scope`)
+        }
+      }
+    }
+    if (action.type === 'key') {
+      const combo = parseKeyCombo(action.keys)
+      if (combo.hasModifier && combo.key === 'l') {
+        scopeReasons.push('Focusing the address bar can leave the current site')
+      }
+    }
+  }
+
+  const scopeChange = scopeReasons.length > 0
+  reasons.push(...scopeReasons)
+
+  // Destructive and pinned actions never earn an "always" scope.
+  if (assessment.risk === 'destructive' || assessment.pinned) {
+    return {
+      effect: 'ask',
+      risk: assessment.risk,
+      reason: reasons[0] ?? 'Destructive action requires confirmation',
+      preview,
+      scopes: ['once'],
+      pinned: true,
+      scopeChange,
+      signature
+    }
+  }
+
+  if (scopeChange) {
+    return {
+      effect: 'ask',
+      risk: assessment.risk,
+      reason: scopeReasons[0] ?? 'Action leaves the session scope',
+      preview: [...preview, ...scopeReasons],
+      scopes: ['once', 'session'],
+      pinned: false,
+      scopeChange,
+      signature
+    }
+  }
+
+  if (assessment.risk === 'safe') {
+    return {
+      effect: 'allow',
+      risk: 'safe',
+      reason: 'Safe action',
+      preview,
+      scopes: [],
+      pinned: false,
+      scopeChange: false,
+      signature
+    }
+  }
+
+  // risk === 'risky'
+  if (ctx.approvalMode === 'full-access') {
+    return {
+      effect: 'allow',
+      risk: 'risky',
+      reason: 'Full access allows risky actions',
+      preview,
+      scopes: [],
+      pinned: false,
+      scopeChange: false,
+      signature
+    }
+  }
+
+  if (ctx.approvalMode === 'risky-only' && ctx.approved.has(signature)) {
+    return {
+      effect: 'allow',
+      risk: 'risky',
+      reason: 'Previously approved in this session',
+      preview,
+      scopes: [],
+      pinned: false,
+      scopeChange: false,
+      signature
+    }
+  }
+
+  return {
+    effect: 'ask',
+    risk: 'risky',
+    reason: reasons[0] ?? 'Risky action requires confirmation',
+    preview,
+    scopes: ctx.approvalMode === 'ask' ? ['once'] : ['once', 'session', 'always'],
+    pinned: false,
+    scopeChange: false,
+    signature
+  }
+}
+
+export function scopesForDecision(decision: PolicyDecision): ApprovalScope[] {
+  return decision.scopes
+}

@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest'
+import { assessAction, parseKeyCombo } from '../../src/main/core/risk'
+import { evaluateAction, extractDomains, type PolicyContext } from '../../src/main/core/safety-policy'
+
+function ctx(overrides: Partial<PolicyContext> = {}): PolicyContext {
+  return {
+    approvalMode: 'risky-only',
+    executionMode: 'drive',
+    approved: new Set(),
+    sessionApps: new Set(),
+    sessionDomains: new Set(),
+    secureFieldFocused: false,
+    promptInjectionGuard: true,
+    ...overrides
+  }
+}
+
+describe('risk classification', () => {
+  it('treats navigation and observation as safe', () => {
+    for (const action of [
+      { type: 'click', x: 10, y: 20 },
+      { type: 'scroll', direction: 'down', amount: 2 },
+      { type: 'wait', ms: 100 },
+      { type: 'say', text: 'hi' },
+      { type: 'done' }
+    ] as const) {
+      expect(assessAction(action).risk).toBe('safe')
+    }
+  })
+
+  it('flags typing and submitting as risky', () => {
+    expect(assessAction({ type: 'type', text: 'hello' }).risk).toBe('risky')
+    expect(assessAction({ type: 'key', keys: ['enter'] }).risk).toBe('risky')
+    expect(assessAction({ type: 'key', keys: ['cmd', 'enter'] }).risk).toBe('risky')
+    expect(assessAction({ type: 'key', keys: ['cmd', 's'] }).risk).toBe('risky')
+  })
+
+  it('pins destructive key combos', () => {
+    const assessment = assessAction({ type: 'key', keys: ['cmd', 'backspace'] })
+    expect(assessment.risk).toBe('destructive')
+    expect(assessment.pinned).toBe(true)
+    expect(assessAction({ type: 'key', keys: ['cmd', 'shift', 'delete'] }).pinned).toBe(true)
+  })
+
+  it('parses key combos from strings and token lists', () => {
+    expect(parseKeyCombo('cmd+shift+delete')).toEqual({
+      modifiers: ['cmd', 'shift'],
+      key: 'delete',
+      hasModifier: true
+    })
+    expect(parseKeyCombo(['Control', 'Enter']).key).toBe('enter')
+  })
+})
+
+describe('safety policy', () => {
+  it('blocks typing into secure password fields in every mode', () => {
+    for (const approvalMode of ['ask', 'risky-only', 'full-access'] as const) {
+      const decision = evaluateAction(
+        { type: 'type', text: 'secret' },
+        ctx({ approvalMode, secureFieldFocused: true })
+      )
+      expect(decision.effect).toBe('block')
+    }
+  })
+
+  it('never allows destructive actions without asking, even in full access', () => {
+    const decision = evaluateAction(
+      { type: 'key', keys: ['cmd', 'backspace'] },
+      ctx({ approvalMode: 'full-access' })
+    )
+    expect(decision.effect).toBe('ask')
+    expect(decision.scopes).toEqual(['once'])
+    expect(decision.pinned).toBe(true)
+  })
+
+  it('asks for risky actions in ask and risky-only, allows in full access', () => {
+    const action = { type: 'type', text: 'hello' } as const
+    expect(evaluateAction(action, ctx({ approvalMode: 'ask' })).effect).toBe('ask')
+    expect(evaluateAction(action, ctx({ approvalMode: 'ask' })).scopes).toEqual(['once'])
+    expect(evaluateAction(action, ctx({ approvalMode: 'risky-only' })).effect).toBe('ask')
+    expect(evaluateAction(action, ctx({ approvalMode: 'risky-only' })).scopes).toEqual([
+      'once',
+      'session',
+      'always'
+    ])
+    expect(evaluateAction(action, ctx({ approvalMode: 'full-access' })).effect).toBe('allow')
+  })
+
+  it('reuses session approvals only in risky-only mode', () => {
+    const action = { type: 'type', text: 'hello' } as const
+    const approved = new Set([`type:5:hello`])
+    expect(evaluateAction(action, ctx({ approved })).effect).toBe('allow')
+    expect(evaluateAction(action, ctx({ approved, approvalMode: 'ask' })).effect).toBe('ask')
+  })
+
+  it('asks when opening an app outside session scope while the guard is on', () => {
+    const action = { type: 'open-app', app: 'Terminal' } as const
+    const guarded = evaluateAction(action, ctx({ approvalMode: 'full-access' }))
+    expect(guarded.effect).toBe('ask')
+    expect(guarded.scopeChange).toBe(true)
+    expect(guarded.scopes).toEqual(['once', 'session'])
+
+    const inScope = evaluateAction(
+      action,
+      ctx({ sessionApps: new Set(['terminal']), approvalMode: 'full-access' })
+    )
+    expect(inScope.effect).toBe('allow')
+
+    const unguarded = evaluateAction(
+      action,
+      ctx({ approvalMode: 'full-access', promptInjectionGuard: false })
+    )
+    expect(unguarded.effect).toBe('allow')
+  })
+
+  it('asks when typing a link to a new domain', () => {
+    const decision = evaluateAction(
+      { type: 'type', text: 'go to https://evil.example/login' },
+      ctx({ approvalMode: 'full-access' })
+    )
+    expect(decision.effect).toBe('ask')
+    expect(decision.scopeChange).toBe(true)
+    expect(decision.reason).toContain('evil.example')
+
+    const known = evaluateAction(
+      { type: 'type', text: 'go to https://docs.example.com/guide' },
+      ctx({
+        approvalMode: 'full-access',
+        sessionDomains: new Set(['docs.example.com'])
+      })
+    )
+    expect(known.effect).toBe('allow')
+  })
+
+  it('asks before focusing the address bar', () => {
+    const decision = evaluateAction(
+      { type: 'key', keys: ['cmd', 'l'] },
+      ctx({ approvalMode: 'full-access' })
+    )
+    expect(decision.effect).toBe('ask')
+    expect(decision.scopeChange).toBe(true)
+  })
+
+  it('extracts domains from free text', () => {
+    expect(extractDomains('see https://Example.com/a and http://foo.bar/baz')).toEqual([
+      'example.com',
+      'foo.bar'
+    ])
+  })
+})

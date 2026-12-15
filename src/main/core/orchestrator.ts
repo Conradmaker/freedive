@@ -1,0 +1,985 @@
+import type { Action } from '@shared/actions'
+import type { DisplaySnapshot } from '@shared/bridge'
+import type {
+  ActionStatus,
+  ApprovalDecision,
+  ApprovalRequest,
+  ApprovalScope,
+  EngineEvent,
+  ExecutionMode,
+  LatencyClocks,
+  SessionPhase
+} from '@shared/events'
+import type { Provider, ProviderResponse, TurnHistoryEntry } from '@shared/provider'
+import { extractSay, validateActionPlan } from './action-validation'
+import { SessionBudget, type BudgetStatus } from './budget'
+import { EgressTracker } from './egress'
+import type { EventLog } from './event-log'
+import { parseLocalCommand } from './local-commands'
+import { buildTurnPrompt } from './prompt'
+import { evaluateAction, extractDomains, type PolicyContext, type PolicyDecision } from './safety-policy'
+import { ACTION_SPEED_DELAYS, type FreediveSettings } from './settings'
+import { TakeoverDetector } from './takeover'
+
+export interface DispatchResult {
+  ok: boolean
+  detail?: string
+}
+
+export interface DispatchContext {
+  dryRun: boolean
+  display: DisplaySnapshot
+  signal: AbortSignal
+  onAnchor: (point: { x: number; y: number } | null) => void
+}
+
+export interface InputDriver {
+  readonly id: string
+  execute(action: Action, ctx: DispatchContext): Promise<DispatchResult>
+  releaseKeys(signal?: AbortSignal): Promise<void>
+}
+
+export interface ObservedFrame {
+  mimeType: 'image/jpeg' | 'image/png'
+  dataBase64: string
+  width: number
+  height: number
+  display: DisplaySnapshot
+  capturedAt: number
+}
+
+export interface FrameSource {
+  snapshot(): Promise<ObservedFrame | null>
+}
+
+export interface PlatformAdapter {
+  driver: InputDriver
+  pointerPosition?(): { x: number; y: number } | null
+  isSecureFieldFocused?(): Promise<boolean> | boolean
+  activeApp?(): { name: string; title?: string } | null
+}
+
+export interface OrchestratorDeps {
+  platform: PlatformAdapter
+  frames: FrameSource
+  getProvider(providerId: string): Provider
+  settings(): FreediveSettings
+  emit(event: EngineEvent): void
+  logger?: EventLog
+  speak?: (text: string, signal: AbortSignal) => Promise<void> | void
+  stopSpeaking?: () => Promise<void> | void
+  now?: () => number
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  newId?: (prefix: string) => string
+  onAlwaysAllow?: (signature: string) => void
+  onProviderStatus?: (providerId: string, status: 'ready' | 'error', detail?: string) => void
+}
+
+export interface OrchestratorSnapshot {
+  phase: SessionPhase
+  sessionId?: string
+  pendingApproval?: ApprovalRequest
+  epoch: number
+  mode: ExecutionMode
+}
+
+interface PendingApproval {
+  request: ApprovalRequest
+  timer: ReturnType<typeof setTimeout>
+  resolve: (outcome: ApprovalOutcome) => void
+}
+
+interface ApprovalOutcome {
+  allowed: boolean
+  scope?: ApprovalScope
+  reason: string
+}
+
+const DEFAULT_DISPLAY: DisplaySnapshot = {
+  id: 0,
+  name: 'Display',
+  bounds: { x: 0, y: 0, width: 1280, height: 800 },
+  workArea: { x: 0, y: 0, width: 1280, height: 800 },
+  scaleFactor: 1,
+  primary: true
+}
+
+function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted || ms <= 0) {
+      resolve()
+      return
+    }
+    const finish = (): void => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      finish()
+    }
+    const timer = setTimeout(finish, ms)
+    ;(timer as { unref?: () => void }).unref?.()
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+export class Orchestrator {
+  private phase: SessionPhase = 'idle'
+  private sessionId: string | undefined
+  private epoch = 0
+  private abort = new AbortController()
+  private pendingApproval: PendingApproval | undefined
+  private sessionApproved = new Set<string>()
+  private alwaysApproved = new Set<string>()
+  private sessionApps = new Set<string>()
+  private sessionDomains = new Set<string>()
+  private egress: EgressTracker | undefined
+  private budget: SessionBudget | undefined
+  private lastBudgetLevel: string = 'ok'
+  private history: TurnHistoryEntry[] = []
+  private turnRunning = false
+  private doneSummary: string | undefined
+  private lastDisplay: DisplaySnapshot | undefined
+  private idCounter = 0
+  private readonly detector: TakeoverDetector
+  private readonly emitter: (event: EngineEvent) => void
+
+  constructor(private readonly deps: OrchestratorDeps) {
+    const tolerance = 3
+    this.detector = new TakeoverDetector({ tolerancePx: tolerance })
+    this.emitter = (event) => {
+      this.deps.logger?.append(event)
+      this.deps.emit(event)
+    }
+  }
+
+  private now(): number {
+    return this.deps.now ? this.deps.now() : Date.now()
+  }
+
+  private newId(prefix: string): string {
+    if (this.deps.newId) return this.deps.newId(prefix)
+    this.idCounter += 1
+    return `${prefix}-${this.idCounter}`
+  }
+
+  private sleep(ms: number, signal: AbortSignal): Promise<void> {
+    return this.deps.sleep ? this.deps.sleep(ms, signal) : defaultSleep(ms, signal)
+  }
+
+  private emit(event: EngineEvent): void {
+    this.emitter(event)
+  }
+
+  private setPhase(state: SessionPhase, sessionId?: string): void {
+    const id = sessionId ?? this.sessionId
+    if (this.phase === state) return
+    this.phase = state
+    if (id) {
+      this.emit({ type: 'session.state', sessionId: id, state, at: this.now() })
+    }
+  }
+
+  private emitAction(
+    sessionId: string,
+    turnId: string,
+    actionId: string,
+    action: Action,
+    status: ActionStatus,
+    mode: ExecutionMode,
+    risk?: PolicyDecision['risk'],
+    detail?: string
+  ): void {
+    this.emit({
+      type: 'action',
+      sessionId,
+      turnId,
+      actionId,
+      action,
+      status,
+      mode,
+      risk,
+      detail,
+      at: this.now()
+    })
+  }
+
+  get snapshot(): OrchestratorSnapshot {
+    const settings = this.deps.settings()
+    return {
+      phase: this.phase,
+      sessionId: this.sessionId,
+      pendingApproval: this.pendingApproval?.request,
+      epoch: this.epoch,
+      mode: settings.mode
+    }
+  }
+
+  get currentPhase(): SessionPhase {
+    return this.phase
+  }
+
+  get currentSessionId(): string | undefined {
+    return this.sessionId
+  }
+
+  get approvedSignatures(): string[] {
+    return [...new Set([...this.alwaysApproved, ...this.sessionApproved])]
+  }
+
+  get egressSummary(): ReturnType<EgressTracker['summary']> | undefined {
+    if (!this.egress || !this.sessionId) return undefined
+    return this.egress.summary(this.sessionId)
+  }
+
+  async startSession(input: { mode?: ExecutionMode } = {}): Promise<string> {
+    // Starting a new session cancels anything still running in the old one.
+    this.epoch += 1
+    this.abort.abort()
+    this.abort = new AbortController()
+    if (this.pendingApproval) {
+      this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
+    }
+    const sessionId = this.newId('session')
+    this.sessionId = sessionId
+    this.sessionApproved = new Set()
+    this.alwaysApproved = new Set(this.deps.settings().alwaysAllowed)
+    this.sessionApps = new Set()
+    this.sessionDomains = new Set()
+    this.history = []
+    this.lastBudgetLevel = 'ok'
+    const startedAt = this.now()
+    this.egress = new EgressTracker(startedAt)
+    const settings = this.deps.settings()
+    this.budget = new SessionBudget(
+      {
+        maxSessionMs: Math.round(settings.sessionBudgetMinutes * 60000),
+        warnAtPercent: settings.warnAtPercent
+      },
+      startedAt,
+      () => this.now()
+    )
+    this.detector.reset()
+    this.phase = 'idle'
+    this.emit({ type: 'session.state', sessionId, state: 'idle', at: startedAt })
+    void input
+    return sessionId
+  }
+
+  async sendText(text: string): Promise<void> {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    if (!this.sessionId) {
+      await this.startSession()
+    }
+    const sessionId = this.sessionId
+    if (!sessionId) return
+    this.emit({
+      type: 'transcript',
+      sessionId,
+      role: 'user',
+      text: trimmed,
+      final: true,
+      at: this.now()
+    })
+    await this.runTurn(trimmed)
+  }
+
+  async stop(reason = 'user'): Promise<void> {
+    const sessionId = this.sessionId
+    this.epoch += 1
+    this.abort.abort()
+    this.abort = new AbortController()
+    if (this.pendingApproval) {
+      this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
+    }
+    this.detector.reset()
+    try {
+      await this.deps.stopSpeaking?.()
+    } catch {
+      // best effort
+    }
+    try {
+      await this.deps.platform.driver.releaseKeys()
+    } catch {
+      // best effort
+    }
+    if (sessionId) {
+      if (this.egress) {
+        this.emit({
+          type: 'egress',
+          sessionId,
+          summary: this.egress.summary(sessionId),
+          at: this.now()
+        })
+      }
+      this.phase = 'idle'
+      this.emit({ type: 'session.state', sessionId, state: 'idle', at: this.now() })
+      this.emit({ type: 'session.done', sessionId, summary: `Stopped (${reason})`, at: this.now() })
+    }
+    this.sessionId = undefined
+    this.pendingApproval = undefined
+    this.turnRunning = false
+    this.phase = 'idle'
+  }
+
+  async pause(reason: string): Promise<void> {
+    const active: SessionPhase[] = ['thinking', 'acting', 'awaiting_approval', 'speaking']
+    if (!active.includes(this.phase)) return
+    const sessionId = this.sessionId
+    this.epoch += 1
+    this.abort.abort()
+    this.abort = new AbortController()
+    if (this.pendingApproval) {
+      this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
+    }
+    this.detector.reset()
+    try {
+      await this.deps.stopSpeaking?.()
+    } catch {
+      // best effort
+    }
+    try {
+      await this.deps.platform.driver.releaseKeys()
+    } catch {
+      // best effort
+    }
+    if (sessionId) {
+      this.emit({
+        type: 'error',
+        sessionId,
+        code: 'session-paused',
+        message: reason,
+        recoverable: true,
+        at: this.now()
+      })
+    }
+    this.setPhase('paused', sessionId)
+  }
+
+  async resume(): Promise<void> {
+    if (this.phase !== 'paused') return
+    this.epoch += 1
+    this.abort = new AbortController()
+    this.turnRunning = false
+    this.setPhase('idle', this.sessionId)
+  }
+
+  handleTakeover(reason: string): void {
+    void this.pause(reason)
+  }
+
+  notifyPointerSample(sample: { x: number; y: number; at: number }): void {
+    if (this.detector.samplePointer(sample)) {
+      this.handleTakeover('Pointer moved by user')
+    }
+  }
+
+  notifyKeys(pressed: readonly string[]): void {
+    if (this.detector.sampleKeys(pressed)) {
+      this.handleTakeover('Keyboard activity by user')
+    }
+  }
+
+  respondToApproval(decision: ApprovalDecision): void {
+    this.settleApproval(decision, false)
+  }
+
+  private settleApproval(decision: ApprovalDecision, expired: boolean): void {
+    const pending = this.pendingApproval
+    if (!pending || pending.request.id !== decision.requestId) return
+    clearTimeout(pending.timer)
+    this.pendingApproval = undefined
+    const request = pending.request
+    const scopeAllowed =
+      decision.scope === undefined || request.scopes.includes(decision.scope)
+    const allowed = !expired && decision.allow === true && scopeAllowed
+    const scope = allowed ? decision.scope : undefined
+    this.emit({
+      type: 'approval.resolved',
+      requestId: request.id,
+      decision: expired ? 'expired' : allowed ? 'allow' : 'deny',
+      scope,
+      at: this.now()
+    })
+    pending.resolve({
+      allowed,
+      scope,
+      reason: expired ? 'Approval expired' : allowed ? 'Approved' : 'Denied by user'
+    })
+  }
+
+  private awaitApproval(input: {
+    sessionId: string
+    turnId: string
+    action: Action
+    decision: PolicyDecision
+    settings: FreediveSettings
+  }): Promise<ApprovalOutcome> {
+    return new Promise<ApprovalOutcome>((resolve) => {
+      const countdownMs = Math.round(input.settings.approvalCountdownSec * 1000)
+      const createdAt = this.now()
+      const request: ApprovalRequest = {
+        id: this.newId('approval'),
+        sessionId: input.sessionId,
+        turnId: input.turnId,
+        action: input.action,
+        risk: input.decision.risk,
+        reason: input.decision.reason,
+        preview: input.decision.preview,
+        scopes: input.decision.scopes,
+        createdAt,
+        countdownMs,
+        expiresAt: createdAt + countdownMs
+      }
+      const timer = setTimeout(() => {
+        this.settleApproval({ requestId: request.id, allow: false }, true)
+      }, countdownMs)
+      ;(timer as { unref?: () => void }).unref?.()
+      this.pendingApproval = { request, timer, resolve }
+      this.setPhase('awaiting_approval', input.sessionId)
+      this.emit({ type: 'approval.request', request, at: createdAt })
+    })
+  }
+
+  private emitBudget(status: BudgetStatus, sessionId: string): void {
+    if (status.level === this.lastBudgetLevel) return
+    this.lastBudgetLevel = status.level
+    this.emit({
+      type: 'budget',
+      sessionId,
+      level: status.level,
+      reason: status.reason,
+      stats: status.stats,
+      at: this.now()
+    })
+  }
+
+  private async runTurn(text: string): Promise<void> {
+    if (this.turnRunning) {
+      this.emit({
+        type: 'error',
+        sessionId: this.sessionId,
+        code: 'turn-in-progress',
+        message: 'A turn is already running. Stop it before sending another request.',
+        recoverable: true,
+        at: this.now()
+      })
+      return
+    }
+    this.turnRunning = true
+    const sessionId = this.sessionId ?? (await this.startSession())
+    const settings = this.deps.settings()
+    const epochAtStart = this.epoch
+    const signal = this.abort.signal
+    const turnId = this.newId('turn')
+    const turnStart = this.now()
+    const clocks: LatencyClocks = {}
+    let assistantSay: string | undefined
+    let planActions: Action[] = []
+    let executionMode: ExecutionMode = settings.mode
+    try {
+      const preBudget = this.budget?.evaluate()
+      if (preBudget && preBudget.level === 'exceeded') {
+        this.emitBudget(preBudget, sessionId)
+        this.emit({
+          type: 'error',
+          sessionId,
+          code: 'budget-exceeded',
+          message: preBudget.reason ?? 'Session budget exceeded',
+          recoverable: true,
+          at: this.now()
+        })
+        this.setPhase('idle', sessionId)
+        return
+      }
+      if (preBudget && preBudget.level === 'warn') this.emitBudget(preBudget, sessionId)
+
+      this.setPhase('thinking', sessionId)
+
+      const local = settings.localCommands ? parseLocalCommand(text) : null
+      if (local) {
+        planActions = validateActionPlan({ actions: local.actions }).actions
+        clocks.observeMs = 0
+        clocks.transportMs = 0
+        clocks.inferenceMs = 0
+      } else {
+        const providerId = settings.providerId
+        let frame: ObservedFrame | null = null
+        try {
+          frame = await this.deps.frames.snapshot()
+        } catch {
+          frame = null
+        }
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        if (frame) {
+          this.lastDisplay = frame.display
+          clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
+          this.egress?.recordFrame(providerId)
+          this.budget?.recordFrame()
+        }
+        const prompt = buildTurnPrompt({
+          userText: text,
+          activeApp: this.deps.platform.activeApp?.() ?? null,
+          guard: settings.promptInjectionGuard,
+          excludedApps: settings.excludedApps,
+          mode: settings.mode,
+          approvalMode: settings.approvalMode
+        })
+        const provider = this.deps.getProvider(providerId)
+        this.budget?.recordRequest()
+        this.egress?.recordText(providerId, text)
+        const callId = this.newId('call')
+        const startedAt = this.now()
+        this.emit({
+          type: 'tool_call',
+          sessionId,
+          turnId,
+          callId,
+          name: `provider:${providerId}`,
+          status: 'running',
+          summary: 'Planning next actions',
+          startedAt
+        })
+        let response: ProviderResponse
+        try {
+          response = await provider.plan({
+            sessionId,
+            turnId,
+            prompt,
+            frame: frame
+              ? {
+                  mimeType: frame.mimeType,
+                  dataBase64: frame.dataBase64,
+                  width: frame.width,
+                  height: frame.height
+                }
+              : undefined,
+            display: frame
+              ? {
+                  width: frame.display.bounds.width,
+                  height: frame.display.bounds.height,
+                  scaleFactor: frame.display.scaleFactor
+                }
+              : undefined,
+            history: [...this.history],
+            signal
+          })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            this.emit({
+              type: 'tool_call',
+              sessionId,
+              turnId,
+              callId,
+              name: `provider:${providerId}`,
+              status: 'error',
+              error: 'Cancelled',
+              startedAt,
+              durationMs: this.now() - startedAt
+            })
+            return
+          }
+          this.emit({
+            type: 'tool_call',
+            sessionId,
+            turnId,
+            callId,
+            name: `provider:${providerId}`,
+            status: 'error',
+            error: message,
+            startedAt,
+            durationMs: this.now() - startedAt
+          })
+          this.emit({
+            type: 'error',
+            sessionId,
+            code: 'provider-error',
+            message,
+            recoverable: true,
+            at: this.now()
+          })
+          this.setPhase('idle', sessionId)
+          return
+        }
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        const duration = this.now() - startedAt
+        clocks.transportMs = response.latency?.transportMs ?? 0
+        clocks.inferenceMs = response.latency?.inferenceMs ?? duration
+        this.emit({
+          type: 'tool_call',
+          sessionId,
+          turnId,
+          callId,
+          name: `provider:${providerId}`,
+          status: 'success',
+          summary: `${response.actions.length} action${response.actions.length === 1 ? '' : 's'} planned`,
+          startedAt,
+          durationMs: duration
+        })
+        const validation = validateActionPlan({ actions: response.actions, say: response.say })
+        if (!validation.ok) {
+          this.emit({
+            type: 'error',
+            sessionId,
+            code: 'invalid-plan',
+            message: `Model returned an invalid plan: ${validation.errors.join('; ')}`,
+            recoverable: true,
+            at: this.now()
+          })
+          this.setPhase('idle', sessionId)
+          return
+        }
+        planActions = validation.actions
+        assistantSay = response.say ?? extractSay({ say: response.say })
+      }
+
+      if (this.epoch !== epochAtStart || signal.aborted) return
+
+      if (assistantSay) {
+        this.emit({
+          type: 'transcript',
+          sessionId,
+          role: 'assistant',
+          text: assistantSay,
+          final: true,
+          at: this.now()
+        })
+        if (settings.ttsEnabled && this.deps.speak) {
+          this.setPhase('speaking', sessionId)
+          try {
+            await this.deps.speak(assistantSay, signal)
+          } catch {
+            // speech failures never block actions
+          }
+          if (this.epoch !== epochAtStart || signal.aborted) return
+        }
+      }
+
+      const results: string[] = []
+      let dispatchTotal = 0
+      let doneSummary: string | undefined
+
+      for (let index = 0; index < planActions.length; index += 1) {
+        const action = planActions[index]
+        if (!action) continue
+        const actionId = this.newId('action')
+        const skipAll = (detail: string): void => {
+          for (let rest = index; rest < planActions.length; rest += 1) {
+            const pendingAction = planActions[rest]
+            if (!pendingAction) continue
+            this.emitAction(
+              sessionId,
+              turnId,
+              rest === index ? actionId : this.newId('action'),
+              pendingAction,
+              'skipped',
+              executionMode,
+              undefined,
+              detail
+            )
+          }
+        }
+
+        if (this.epoch !== epochAtStart || signal.aborted) {
+          skipAll('Session stopped')
+          break
+        }
+
+        const budgetStatus = this.budget?.evaluate()
+        if (budgetStatus && budgetStatus.level === 'exceeded') {
+          this.emitBudget(budgetStatus, sessionId)
+          this.emit({
+            type: 'error',
+            sessionId,
+            code: 'budget-exceeded',
+            message: budgetStatus.reason ?? 'Session budget exceeded',
+            recoverable: true,
+            at: this.now()
+          })
+          skipAll('Session budget exceeded')
+          break
+        }
+        if (budgetStatus && budgetStatus.level === 'warn') this.emitBudget(budgetStatus, sessionId)
+
+        let secure = false
+        if (action.type === 'type' && this.deps.platform.isSecureFieldFocused) {
+          try {
+            secure = await this.deps.platform.isSecureFieldFocused()
+          } catch {
+            secure = false
+          }
+        }
+        const policyCtx: PolicyContext = {
+          approvalMode: settings.approvalMode,
+          executionMode: settings.mode,
+          approved: new Set([...this.alwaysApproved, ...this.sessionApproved]),
+          sessionApps: new Set(this.sessionApps),
+          sessionDomains: new Set(this.sessionDomains),
+          secureFieldFocused: secure,
+          promptInjectionGuard: settings.promptInjectionGuard
+        }
+        const decision = evaluateAction(action, policyCtx)
+
+        this.emitAction(
+          sessionId,
+          turnId,
+          actionId,
+          action,
+          'planned',
+          executionMode,
+          decision.risk,
+          decision.reason
+        )
+
+        if (decision.effect === 'block') {
+          this.emitAction(
+            sessionId,
+            turnId,
+            actionId,
+            action,
+            'blocked',
+            executionMode,
+            decision.risk,
+            decision.reason
+          )
+          results.push(`blocked: ${decision.reason}`)
+          continue
+        }
+
+        if (decision.effect === 'ask') {
+          if (decision.scopeChange) {
+            this.emit({
+              type: 'provenance',
+              sessionId,
+              turnId,
+              actionId,
+              reason: decision.reason,
+              decision: 'requires-approval',
+              at: this.now()
+            })
+          }
+          this.emitAction(
+            sessionId,
+            turnId,
+            actionId,
+            action,
+            'awaiting-approval',
+            executionMode,
+            decision.risk,
+            decision.reason
+          )
+          const outcome = await this.awaitApproval({ sessionId, turnId, action, decision, settings })
+          if (!outcome.allowed) {
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              action,
+              'skipped',
+              executionMode,
+              decision.risk,
+              outcome.reason
+            )
+            results.push(`denied: ${action.type}`)
+            if (this.epoch !== epochAtStart || signal.aborted) {
+              const rest = planActions.slice(index + 1)
+              for (const pendingAction of rest) {
+                this.emitAction(
+                  sessionId,
+                  turnId,
+                  this.newId('action'),
+                  pendingAction,
+                  'skipped',
+                  executionMode,
+                  undefined,
+                  'Session stopped'
+                )
+              }
+              break
+            }
+            continue
+          }
+          if (outcome.scope === 'session') this.sessionApproved.add(decision.signature)
+          if (outcome.scope === 'always' && decision.scopes.includes('always')) {
+            this.alwaysApproved.add(decision.signature)
+            this.deps.onAlwaysAllow?.(decision.signature)
+          }
+        }
+
+        if (this.epoch !== epochAtStart || signal.aborted) {
+          skipAll('Session stopped')
+          break
+        }
+
+        if (index > 0) {
+          await this.sleep(ACTION_SPEED_DELAYS[settings.actionSpeed], signal)
+        }
+        if (this.epoch !== epochAtStart || signal.aborted) {
+          skipAll('Session stopped')
+          break
+        }
+
+        this.setPhase('acting', sessionId)
+        this.emitAction(
+          sessionId,
+          turnId,
+          actionId,
+          action,
+          'executing',
+          executionMode,
+          decision.risk
+        )
+        const dispatchStart = this.now()
+        const display = this.lastDisplay ?? DEFAULT_DISPLAY
+        try {
+          this.detector.reset()
+          try {
+            const currentPointer = this.deps.platform.pointerPosition?.()
+            if (currentPointer) this.detector.anchorAt(currentPointer)
+          } catch {
+            // pointer polling is best effort
+          }
+          const result = await this.deps.platform.driver.execute(action, {
+            dryRun: executionMode === 'dry-run',
+            display,
+            signal,
+            onAnchor: (point) => {
+              if (point) this.detector.anchorAt(point)
+            }
+          })
+          dispatchTotal += Math.max(0, this.now() - dispatchStart)
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              action,
+              'skipped',
+              executionMode,
+              decision.risk,
+              'Cancelled mid-action'
+            )
+            results.push(`cancelled: ${action.type}`)
+            skipAll('Session stopped')
+            break
+          }
+          if (result.ok) {
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              action,
+              'done',
+              executionMode,
+              decision.risk,
+              result.detail ?? (executionMode === 'dry-run' ? 'Dry run: input not injected' : undefined)
+            )
+            results.push(`ok: ${action.type}${result.detail ? ` (${result.detail})` : ''}`)
+          } else {
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              action,
+              'error',
+              executionMode,
+              decision.risk,
+              result.detail ?? 'Action failed'
+            )
+            results.push(`error: ${result.detail ?? action.type}`)
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          this.emitAction(
+            sessionId,
+            turnId,
+            actionId,
+            action,
+            'error',
+            executionMode,
+            decision.risk,
+            message
+          )
+          results.push(`error: ${message}`)
+        }
+
+        if (action.type === 'open-app') this.sessionApps.add(action.app.trim().toLowerCase())
+        if (action.type === 'type') {
+          for (const domain of extractDomains(action.text)) this.sessionDomains.add(domain)
+        }
+        if (action.type === 'ask') {
+          this.emit({
+            type: 'transcript',
+            sessionId,
+            role: 'assistant',
+            text: action.question,
+            final: true,
+            at: this.now()
+          })
+          if (settings.ttsEnabled && this.deps.speak) {
+            this.setPhase('speaking', sessionId)
+            try {
+              await this.deps.speak(action.question, signal)
+            } catch {
+              // ignore speech errors
+            }
+          }
+        }
+        if (action.type === 'done') doneSummary = action.summary
+      }
+
+      if (this.epoch !== epochAtStart || signal.aborted) return
+
+      const mutating = planActions.some(
+        (action) =>
+          action.type !== 'say' &&
+          action.type !== 'annotate' &&
+          action.type !== 'done' &&
+          action.type !== 'ask' &&
+          action.type !== 'wait'
+      )
+      if (mutating && executionMode === 'drive' && planActions.length > 0) {
+        const observeStart = this.now()
+        try {
+          const after = await this.deps.frames.snapshot()
+          if (after) this.lastDisplay = after.display
+        } catch {
+          // observation is best effort
+        }
+        clocks.appResponseMs = Math.max(0, this.now() - observeStart)
+      }
+
+      clocks.dispatchMs = dispatchTotal
+      clocks.feedbackMs = Math.max(0, this.now() - turnStart)
+      this.emit({ type: 'latency', sessionId, turnId, clocks, at: this.now() })
+      this.history.push(
+        { role: 'user', text },
+        { role: 'assistant', text: assistantSay ?? '', actions: planActions, results }
+      )
+      if (this.history.length > 12) this.history = this.history.slice(-12)
+
+      if (this.egress) {
+        this.emit({
+          type: 'egress',
+          sessionId,
+          summary: this.egress.summary(sessionId),
+          at: this.now()
+        })
+      }
+      const postBudget = this.budget?.evaluate()
+      if (postBudget && postBudget.level !== 'ok') this.emitBudget(postBudget, sessionId)
+
+      if (doneSummary !== undefined) {
+        this.setPhase('done', sessionId)
+        this.emit({ type: 'session.done', sessionId, summary: doneSummary, at: this.now() })
+        return
+      }
+      this.setPhase('idle', sessionId)
+    } finally {
+      this.turnRunning = false
+    }
+  }
+}
