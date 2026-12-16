@@ -592,6 +592,13 @@ export function SettingsScreen(): React.JSX.Element {
               </header>
               <div className="settings-card">
                 <Switch
+                  label={t('settings', 'rehearsalLabel')}
+                  description={settings.providerId === 'demo' ? t('settings', 'rehearsalDemoDesc') : t('settings', 'rehearsalDesc')}
+                  checked={settings.mode !== 'drive'}
+                  disabled={settings.providerId === 'demo'}
+                  onChange={(on) => void syncV2({ mode: on ? 'dry-run' : 'drive' }, { mode: on ? 'dry-run' : 'drive' })}
+                />
+                <Switch
                   label={t('settings', 'promptGuardLabel')}
                   description={t('settings', 'promptGuardDesc')}
                   checked={settings.promptInjectionGuard}

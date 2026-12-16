@@ -1,0 +1,362 @@
+/* Skydive panel — affectUI Command Menu (search row) + Agent Monitor
+ * (well, strip, steps). Values measured from the Clean previews. */
+
+body.is-panel,
+body.is-panel #root {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body.is-panel #root {
+  padding: 8px 12px 16px;
+}
+
+.sp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 10px 10px;
+  border-radius: 14px;
+  background: var(--aui-surface);
+  color: var(--aui-muted);
+  font: 400 13px/1.4 var(--aui-font);
+  box-shadow:
+    0 0 0 1px var(--aui-border),
+    0 12px 28px -10px rgb(0 0 0 / 0.16),
+    0 1px 2px rgb(0 0 0 / 0.05);
+  -webkit-app-region: drag;
+}
+
+.sp button,
+.sp input {
+  -webkit-app-region: no-drag;
+}
+
+/* Row 1: orb · input · icons (Command Menu search row) */
+.sp-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+}
+
+.sp-orb {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.sp-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  padding: 0 4px;
+  background: transparent;
+  color: var(--aui-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.sp-input::placeholder {
+  color: var(--aui-placeholder);
+}
+
+.sp-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--aui-muted);
+  cursor: pointer;
+  transition: background var(--fd-dur-hover) var(--aui-ease), color var(--fd-dur-hover) var(--aui-ease);
+}
+
+.sp-icon:hover:not(:disabled) {
+  background: var(--fd-hover);
+  color: var(--aui-ink);
+}
+
+.sp-icon:focus-visible,
+.sp-stop:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 1px;
+}
+
+.sp-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sp-icon.is-on {
+  background: var(--aui-info-soft);
+  color: var(--aui-info);
+}
+
+.sp-icon.is-send {
+  background: var(--aui-primary);
+  color: var(--aui-on-primary);
+}
+
+/* Body: current step well, strip, finished steps (Agent Monitor) */
+.sp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sp-well {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  border-radius: 8px;
+  background: var(--fd-subtle);
+  color: var(--aui-ink);
+  font-size: 12px;
+}
+
+.sp-well.is-success {
+  background: var(--aui-success-soft);
+}
+
+.sp-well.is-danger {
+  background: var(--aui-danger-soft);
+}
+
+.sp-tile,
+.sp-step-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--aui-surface);
+  color: var(--aui-muted);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 1px 1px -1px rgb(0 0 0 / 0.1),
+    0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+.sp-tile {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+
+.sp-well.is-success .sp-tile {
+  color: var(--aui-success);
+}
+
+.sp-well.is-danger .sp-tile {
+  color: var(--aui-danger);
+}
+
+.sp-task {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-clock {
+  flex: none;
+  color: var(--aui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-strip {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+}
+
+.sp-seg {
+  flex: 1;
+  border-radius: 3px;
+  background: var(--aui-border);
+}
+
+.sp-seg.is-done {
+  background: var(--aui-ink);
+  opacity: 0.55;
+}
+
+.sp-seg.is-executing,
+.sp-seg.is-planned {
+  background: var(--aui-info);
+  animation: sp-pulse 1.2s var(--aui-ease) infinite alternate;
+}
+
+.sp-seg.is-error,
+.sp-seg.is-blocked {
+  background: var(--aui-danger);
+}
+
+.sp-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sp-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px 0 6px;
+  font-size: 12px;
+}
+
+.sp-step-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+
+.sp-step.is-error .sp-step-icon,
+.sp-step.is-blocked .sp-step-icon {
+  color: var(--aui-danger);
+}
+
+.sp-step-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  color: var(--aui-danger);
+  font-size: 12px;
+}
+
+/* Footer: status · mode · stop or hint */
+.sp-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 2px 0 4px;
+  font-size: 11px;
+}
+
+.sp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-weight: 500;
+  color: var(--aui-muted);
+  background: var(--fd-subtle);
+}
+
+.sp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.sp-status.is-info {
+  color: var(--aui-info);
+  background: var(--aui-info-soft);
+}
+
+.sp-status.is-info .sp-dot {
+  animation: sp-pulse 1s var(--aui-ease) infinite alternate;
+}
+
+.sp-status.is-warning {
+  color: var(--aui-warning);
+  background: var(--aui-warning-soft);
+}
+
+.sp-status.is-success {
+  color: var(--aui-success);
+  background: var(--aui-success-soft);
+}
+
+.sp-status.is-danger {
+  color: var(--aui-danger);
+  background: var(--aui-danger-soft);
+}
+
+.sp-mode {
+  color: var(--aui-muted);
+}
+
+.sp-spacer {
+  flex: 1;
+}
+
+.sp-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--aui-muted);
+}
+
+.sp-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--fd-subtle);
+  color: var(--aui-ink);
+  font: 500 12px var(--aui-font);
+  cursor: pointer;
+}
+
+.sp-stop:hover {
+  background: var(--aui-danger-soft);
+  color: var(--aui-danger);
+}
+
+@keyframes sp-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-seg,
+  .sp-dot {
+    animation: none !important;
+  }
+}
+
+.studio-panel-slot {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 20;
+  width: 456px;
+  transform: translateX(-50%);
+}

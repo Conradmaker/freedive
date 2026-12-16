@@ -46,7 +46,7 @@ import {
   type FrameSource
 } from '../core/orchestrator'
 import { buildRealtimeInstructions } from '../core/prompt'
-import type { FreediveSettings } from '../core/settings'
+import { effectiveMode, type FreediveSettings } from '../core/settings'
 import { InputMonitor } from '../platform/monitor'
 import type { PlatformDriver } from '../platform/types'
 import { RealtimeResidentSession } from '../providers/realtime/resident-session'
@@ -103,6 +103,7 @@ export interface AppControllerDeps {
   showMainWindow?: () => void
   showPanel?: () => void
   hidePanel?: () => void
+  resizePanel?: (height: number) => void
   openPermissionSettings?: (kind: PermissionKind) => Promise<PermissionStatus>
   browseCli?: (providerId?: string) => Promise<string | null>
   setTheme?: (theme: ThemeMode) => void
@@ -502,7 +503,7 @@ export class AppController {
             invalidate: () => deps.capture?.invalidate?.()
           },
       getProvider: (providerId) => this.resolveProvider(providerId),
-      settings: () => this.store.settings,
+      settings: () => ({ ...this.store.settings, mode: effectiveMode(this.store.settings) }),
       emit: (event) => this.handleEvent(event),
       logger: this.logger,
       speak: async (text, signal) => {
@@ -1138,7 +1139,7 @@ export class AppController {
       platform: this.deps.platformInfo(),
       phase: snapshot.phase,
       sessionId: snapshot.sessionId,
-      mode: settings.mode,
+      mode: effectiveMode(settings),
       approvalMode: settings.approvalMode,
       providerId: settings.providerId,
       model: settings.model,
@@ -1644,6 +1645,9 @@ export class AppController {
         return undefined
       case 'panel.hide':
         this.deps.hidePanel?.()
+        return undefined
+      case 'panel.resize':
+        this.deps.resizePanel?.(Number(args[0]) || 0)
         return undefined
       case 'panel.showMain':
         this.deps.showMainWindow?.()

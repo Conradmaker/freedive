@@ -130,7 +130,6 @@ beforeEach(() => {
   useSetupStore.setState({
     settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined },
     statusesV2: {},
-    onboardingStep: 0,
     doctorV2: undefined,
     doctorV2Running: false,
     settingsWarnings: []
@@ -142,194 +141,56 @@ afterEach(() => {
   __setBridgeForTests(undefined)
 })
 
-describe('OnboardingScreen wizard', () => {
-  it('walks Mode → Review in two steps and finishes via dismissOnboarding', async () => {
-    useAppStore.setState({
-      permissions: granted,
-      state: {
-        version: 'test',
-        platform: {
-          os: 'macos',
-          arch: 'arm64',
-          release: 'test',
-          inputDriver: 'test-driver',
-          captureDriver: 'test-capture',
-          displays: [],
-          capabilities: {
-            voice: true,
-            localStt: true,
-            tts: true,
-            accessibility: true,
-            passwordFieldDetection: false
-          }
-        },
-        phase: 'idle',
-        mode: 'dry-run',
-        approvalMode: 'risky-only',
-        providerId: 'demo',
-        onboardingComplete: false,
-        settings: settingsV1
-      }
-    } as never)
+describe('OnboardingScreen (Skydive-style first run)', () => {
+  it('shows three rows with live status and Start finishes via dismissOnboarding', async () => {
     const dismiss = vi.fn(async () => undefined)
-    const refreshPermissions = vi.fn(async () => undefined)
-    useAppStore.setState({ dismissOnboarding: dismiss, refreshPermissions })
-
+    useAppStore.setState({ dismissOnboarding: dismiss, refreshPermissions: vi.fn(async () => undefined) })
     render(wrap(<OnboardingScreen />))
-    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument()
-    expect(screen.getByText('How should Freedive start?')).toBeInTheDocument()
-    expect(screen.getByTestId('onboarding-mode-dry-run')).toBeInTheDocument()
-    expect(screen.getByTestId('onboarding-mode-drive')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
-    await waitFor(() => expect(screen.getByText('Step 2 of 2')).toBeInTheDocument())
-    expect(screen.getByText('Ready when you are')).toBeInTheDocument()
-    expect(screen.getByText('Screen Recording')).toBeInTheDocument()
-    expect(screen.getByTestId('permission-screen')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('onboarding-provider-summary')).toHaveTextContent('Demo (offline)'))
-    expect(screen.getByTestId('onboarding-disclosure')).toBeInTheDocument()
-
+    expect(screen.getByRole('heading', { name: 'Set up Freedive' })).toBeInTheDocument()
+    expect(screen.getByTestId('onboarding-permission-summary')).toHaveClass('is-done')
+    expect(screen.getByTestId('onboarding-provider-summary')).toHaveTextContent('Demo for now')
+    expect(screen.getByTestId('onboarding-provider-summary')).not.toHaveClass('is-done')
+    expect(screen.getByText('1/3')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('onboarding-start'))
-    await waitFor(() => expect(dismiss).toHaveBeenCalledTimes(1))
-    expect(useSetupStore.getState().onboardingStep).toBe(0)
+    await waitFor(() => expect(dismiss).toHaveBeenCalled())
   })
 
-  it('keeps the wizard step across a Providers trip and reads the v2 active provider without raw IDs', async () => {
-    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
-    const setScreen = vi.fn()
+  it('Connect opens Providers; a ready provider checks the brain row', async () => {
     useSetupStore.setState({
-      onboardingStep: 1,
-      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'openai', providers: {} },
-      statusesV2: {
-        openai: statusV2('openai', { detailKey: 'errors.providerReady', detailParams: { provider: 'OpenAI' } }),
-        'cli-codex': statusV2('cli-codex', {
-          health: 'unverified',
-          layers: { configured: true, connected: true, authenticated: null },
-          detailKey: 'errors.cliAuthUnverified'
-        })
-      },
-      updateSettingsV2
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined, providerId: 'cli-codex' },
+      statusesV2: { 'cli-codex': statusV2('cli-codex', { health: 'ready' }) },
+      refreshStatusesV2: vi.fn(async () => undefined)
     })
-    // v1 settings still say demo: the wizard must read v2, not the stale v1 value.
-    useAppStore.setState({ bridgeKind: 'studio', setScreen })
+    useAppStore.setState({ refreshPermissions: vi.fn(async () => undefined) })
     render(wrap(<OnboardingScreen />))
-    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
-    expect(screen.getByText('Studio mock')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('onboarding-provider-summary')).toBeInTheDocument())
-    const summary = screen.getByTestId('onboarding-provider-summary')
-    expect(summary).toHaveTextContent('OpenAI')
-    expect(summary).toHaveTextContent('Active')
-    expect(summary).not.toHaveTextContent('providerId')
-    expect(summary).not.toHaveTextContent('cli-codex')
-    expect(updateSettingsV2).not.toHaveBeenCalled()
-
-    // Connection happens in the unified Providers hub; the wizard step survives the trip.
+    const row = screen.getByTestId('onboarding-provider-summary')
+    expect(row).toHaveClass('is-done')
+    expect(row).not.toHaveTextContent('cli-codex')
     fireEvent.click(screen.getByTestId('onboarding-choose-provider'))
-    expect(setScreen).toHaveBeenCalledWith('providers')
-    expect(useSetupStore.getState().onboardingStep).toBe(1)
-    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
+    expect(useAppStore.getState().screen).toBe('providers')
   })
 
-  it('shows macOS TCC restart note and permission actions for denied rows; skip jumps to review summary', async () => {
-    useAppStore.setState({
-      permissions: deniedScreen,
-      state: {
-        version: 'test',
-        platform: {
-          os: 'macos',
-          arch: 'arm64',
-          release: 'test',
-          inputDriver: 'test-driver',
-          captureDriver: 'test-capture',
-          displays: [],
-          capabilities: {
-            voice: true,
-            localStt: true,
-            tts: true,
-            accessibility: true,
-            passwordFieldDetection: false
-          }
-        },
-        phase: 'idle',
-        mode: 'dry-run',
-        approvalMode: 'risky-only',
-        providerId: 'demo',
-        onboardingComplete: false,
-        settings: settingsV1
-      } as never
-    })
-    const openSettings = vi.fn(async () => undefined)
-    const requestPermission = vi.fn(async () => undefined)
-    const refreshPermissions = vi.fn(async () => undefined)
-    useSetupStore.setState({ openPermissionSettings: openSettings })
-    useAppStore.setState({ requestPermission, refreshPermissions })
-
+  it('missing permissions: names them, denied opens System Settings', () => {
+    const openPermissionSettings = vi.fn(async () => undefined)
+    useAppStore.setState({ permissions: deniedScreen, refreshPermissions: vi.fn(async () => undefined) })
+    useSetupStore.setState({ openPermissionSettings, refreshStatusesV2: vi.fn(async () => undefined) })
     render(wrap(<OnboardingScreen />))
-    fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
-    await waitFor(() => expect(screen.getByText('Step 2 of 2')).toBeInTheDocument())
-    expect(screen.getByText(/take effect after you restart Freedive/)).toBeInTheDocument()
-    expect(screen.getByTestId('permission-screen')).toHaveTextContent('Denied')
+    const row = screen.getByTestId('onboarding-permission-summary')
+    expect(row).not.toHaveClass('is-done')
+    expect(row).toHaveTextContent('Still needed: Screen Recording, Accessibility')
     fireEvent.click(screen.getByTestId('onboarding-open-settings'))
-    expect(openSettings).toHaveBeenCalledWith('screen')
-
-    fireEvent.click(screen.getByTestId('onboarding-back'))
-    await waitFor(() => expect(screen.getByText('Step 1 of 2')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: /Skip — start in Dry run/ }))
-    await waitFor(() => expect(screen.getByText(/You skipped setup/)).toBeInTheDocument())
-    expect(screen.getByTestId('onboarding-permission-summary')).toHaveTextContent(/need attention/)
-    expect(screen.getByTestId('onboarding-permission-summary')).toHaveTextContent(/not asked yet/)
+    expect(openPermissionSettings).toHaveBeenCalledWith('screen')
   })
 
-  it('surfaces Drive blockers on step 1 and opens the preflight modal from Start', async () => {
-    const dismiss = vi.fn(async () => undefined)
-    const setMode = vi.fn(async () => undefined)
-    const setScreen = vi.fn()
-    useAppStore.setState({
-      permissions: deniedScreen,
-      setMode,
-      dismissOnboarding: dismiss,
-      setScreen,
-      state: {
-        version: 'test',
-        platform: {
-          os: 'macos',
-          arch: 'arm64',
-          release: 'test',
-          inputDriver: 'test-driver',
-          captureDriver: 'test-capture',
-          displays: [],
-          capabilities: { voice: true, localStt: true, tts: true, accessibility: true, passwordFieldDetection: false }
-        },
-        phase: 'idle',
-        mode: 'drive',
-        approvalMode: 'risky-only',
-        providerId: 'demo',
-        onboardingComplete: false,
-        settings: { ...settingsV1, mode: 'drive' }
-      } as never
-    })
-    useSetupStore.setState({
-      settingsV2: { ...DEFAULT_SETTINGS_V2, mode: 'drive', providers: {}, model: undefined }
-    })
-
+  it('Try it opens the panel and checks the shortcut row', () => {
+    const invoke = vi.fn(async () => undefined)
+    __setBridgeForTests({ kind: 'electron', invoke, onEvent: () => () => undefined } as never)
+    useAppStore.setState({ refreshPermissions: vi.fn(async () => undefined) })
+    useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined) })
     render(wrap(<OnboardingScreen />))
-    const blocked = screen.getByTestId('onboarding-drive-blocked')
-    expect(blocked).toHaveTextContent('Drive is unavailable until these are ready')
-    expect(blocked).toHaveTextContent('Screen Recording is not granted')
-
-    fireEvent.click(screen.getByTestId('onboarding-disclosure-link'))
-    await waitFor(() => expect(screen.getByText('Step 2 of 2')).toBeInTheDocument())
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('onboarding-disclosure')))
-    expect(screen.getByTestId('onboarding-start')).toHaveTextContent('Start in Drive')
-
-    fireEvent.click(screen.getByTestId('onboarding-start'))
-    const modal = await screen.findByTestId('onboarding-drive-preflight')
-    expect(modal).toHaveTextContent('Screen Recording is not granted')
-    expect(dismiss).not.toHaveBeenCalled()
-    fireEvent.click(within(modal).getByRole('button', { name: /Stay in Dry run/ }))
-    await waitFor(() => expect(screen.queryByTestId('onboarding-drive-preflight')).toBeNull())
-    expect(setMode).toHaveBeenCalledWith('dry-run')
-    expect(dismiss).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('onboarding-try'))
+    expect(invoke).toHaveBeenCalledWith('panel.show')
+    expect(screen.getByTestId('onboarding-shortcut')).toHaveClass('is-done')
   })
 
   it('Settings "Show onboarding again" reopens the wizard, and finishing it closes back to session (TASK-17 regression)', async () => {
@@ -428,7 +289,7 @@ describe('ReadinessBar + drive preflight', () => {
     expect(screen.getByText('Some permissions still need attention')).toBeInTheDocument()
     expect(bar).toHaveTextContent('Screen Recording')
     expect(screen.getAllByRole('button', { name: /Open System Settings/ }).length).toBeGreaterThan(0)
-    expect(bar).toHaveTextContent('Dry run')
+    expect(bar).toHaveTextContent('Rehearsal')
     expect(bar).toHaveTextContent('Ctrl')
   })
 

@@ -107,14 +107,9 @@ test.beforeAll(async () => {
 })
 
 test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () => {
-  // First run: the 4-step wizard replaces the shell until dismissed.
+  // First run: one setup card replaces the shell until Start (dismissOnboarding
+  // writes the canonical v2 flag, so it closes without a reload).
   await expect(page.locator('.onboarding-title')).toBeVisible({ timeout: 15_000 })
-  await expect(page.locator('.onboarding-step-of')).toBeVisible()
-  // Skip jumps to the final Ready step; finish enters the session.
-  // D-VAL-6 (v1/v2 onboarding desync) is fixed by TASK-13:
-  // dismissOnboarding now writes the canonical v2 flag, so finishing
-  // closes the wizard without a reload.
-  await page.getByRole('button', { name: /Skip|건너뛰/ }).first().click()
   await page.getByTestId('onboarding-start').click()
   await expect(page.locator('.hero-title')).toBeVisible()
 
@@ -179,7 +174,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
 
   expect(pageErrors).toEqual([])
 })
-test('TASK-18 real overlay window: idle hidden, approval visible but not focusable, hit-test focus, workArea inset, done hidden', async () => {
+test('real overlay window stays hidden and click-through: approvals live in the panel and main window', async () => {
   test.setTimeout(120_000)
 
   // (1) Idle at boot: overlay window exists but is hidden + unfocusable,
@@ -204,128 +199,20 @@ test('TASK-18 real overlay window: idle hidden, approval visible but not focusab
     await window.freedive.invoke('session.start', {})
     await window.freedive.invoke('session.sendText', { text: 'Send the email' })
   })
-  // The approval card lives on the overlay HUD (and the main window);
-  // assert where this regression test actually looks.
-  await expect(ov.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 })
+  // Approvals are a control-surface concern (panel/main window). The overlay
+  // only draws the agent's cursor and annotations, so a pending approval
+  // must not show or focus the full-screen overlay.
+  const pending = async (): Promise<boolean> =>
+    page.evaluate(async () => Boolean(((await window.freedive.invoke('app.getState')) as { pendingApproval?: unknown }).pendingApproval))
+  await expect.poll(pending, { timeout: 10_000 }).toBe(true)
+  await expectOverlay((st) => st.visible === false && st.focusable === false, 'overlay hidden during approval')
+  await expect(ov.getByRole('alertdialog')).toHaveCount(0)
 
-  // (2) Approval pending: overlay visible above workArea, but NOT focusable
-  // until the pointer actually enters a HUD hit area.
-  await expectOverlay((st) => st.visible === true && st.focusable === false, 'approval overlay visible but unfocusable')
-  await expect(ov.locator('.hud-approval-slot')).toBeVisible({ timeout: 10_000 })
-  await expect(ov.locator('.hud-capsule')).toBeVisible()
-
-  // (4) Physical display bounds (TASK-24): macOS may show the frameless
-  // overlay below the menu bar without shrinking it, so the window's bottom
-  // edge can sit past the display. Compare DOM rects (window-local) mapped
-  // through the real window bounds against the display's physical bounds —
-  // viewport-relative checks alone let the clipped HUD pass.
-  const geo = await overlayState()
-  const placement = await ov.evaluate(() => {
-    const rectOf = (el: DomElementLike | null): { left: number; top: number; right: number; bottom: number } | null => {
-      if (!el) return null
-      const r = el.getBoundingClientRect()
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
-    }
-    const buttons = Array.from(document.querySelectorAll('.hud-approval-slot .approval-actions button')).map((el) =>
-      rectOf(el)
-    )
-    const style = getComputedStyle(document.documentElement)
-    return {
-      capsule: rectOf(document.querySelector('.hud-capsule')),
-      orb: rectOf(document.querySelector('.hud-orb')),
-      slot: rectOf(document.querySelector('.hud-approval-slot')),
-      card: rectOf(document.querySelector('.hud-approval-slot [role="alertdialog"]')),
-      buttons,
-      insetRaw: style.getPropertyValue('--hud-workarea-bottom').trim(),
-      bottomOverflowRaw: style.getPropertyValue('--hud-bottom-overflow').trim(),
-      viewport: { w: window.innerWidth, h: window.innerHeight }
-    }
+  await page.evaluate(async () => {
+    await window.freedive.invoke('session.stop', {})
   })
-  expect(placement).not.toBeNull()
-  const winBounds = geo.windowBounds
-  const display = geo.displayBounds
-  const work = geo.workArea
-  expect(winBounds).not.toBeNull()
-  expect(display).not.toBeNull()
-  expect(work).not.toBeNull()
-  const insetPx = Number.parseFloat(placement!.insetRaw || '0')
-  expect(Math.abs(insetPx - geo.boundsInset)).toBeLessThanOrEqual(1)
-  const windowBottom = winBounds!.y + winBounds!.height
-  const windowOverflow = Math.max(0, windowBottom - (display!.y + display!.height))
-  expect(Math.abs(Number.parseFloat(placement!.bottomOverflowRaw || '0') - windowOverflow)).toBeLessThanOrEqual(1)
-  // Each rect mapped to physical screen coordinates must sit inside the
-  // display; the capsule/orb/slot must also stay above the Dock strip.
-  const toPhysical = (r: { left: number; top: number; right: number; bottom: number }): {
-    left: number
-    top: number
-    right: number
-    bottom: number
-  } => ({
-    left: winBounds!.x + r.left,
-    top: winBounds!.y + r.top,
-    right: winBounds!.x + r.right,
-    bottom: winBounds!.y + r.bottom
-  })
-  const withinDisplay = (r: { left: number; top: number; right: number; bottom: number }): boolean =>
-    r.left >= display!.x - 0.5 &&
-    r.top >= display!.y - 0.5 &&
-    r.right <= display!.x + display!.width + 0.5 &&
-    r.bottom <= display!.y + display!.height + 0.5
-  const capsule = placement!.capsule
-  const orb = placement!.orb
-  const slot = placement!.slot
-  const card = placement!.card
-  expect(capsule).not.toBeNull()
-  expect(orb).not.toBeNull()
-  expect(slot).not.toBeNull()
-  expect(card).not.toBeNull()
-  const buttonRects = placement!.buttons.filter(
-    (b): b is NonNullable<typeof b> => b !== null
-  )
-  for (const r of [capsule!, orb!, slot!, card!, ...buttonRects]) {
-    expect(withinDisplay(toPhysical(r))).toBe(true)
-  }
-  expect(buttonRects.length).toBeGreaterThanOrEqual(2)
-  expect(toPhysical(capsule!).bottom).toBeLessThanOrEqual(work!.y + work!.height + 0.5)
-  expect(toPhysical(capsule!).bottom).toBeLessThanOrEqual(display!.y + display!.height + 0.5)
-  expect(toPhysical(orb!).bottom).toBeLessThanOrEqual(display!.y + display!.height + 0.5)
-  expect(toPhysical(slot!).bottom).toBeLessThanOrEqual(work!.y + work!.height + 0.5)
-  // Viewport-relative relation still holds: the capsule sits 22px + inset
-  // above the window's bottom edge.
-  expect(Math.abs(placement!.viewport.h - capsule!.bottom - (22 + insetPx))).toBeLessThanOrEqual(4)
-
-  // (3) Pointer hit-test drives focusability: inside capsule => focusable,
-  // outside => not. (Transitions only, so poll with slack.)
-  const capBox = await ov.locator('.hud-capsule').boundingBox()
-  expect(capBox).not.toBeNull()
-  await ov.mouse.move(capBox!.x + capBox!.width / 2, capBox!.y + capBox!.height / 2)
-  await expectOverlay((st) => st.focusable === true, 'focusable after pointer enters capsule')
-  await ov.mouse.move(10, 10)
-  await expectOverlay((st) => st.focusable === false, 'unfocusable after pointer leaves capsule')
-
-  // Resolve the first approval by CLICKING the HUD card's Allow once
-  // button (TASK-18: unified controls — the compact card must expose
-  // real clickable buttons; a mouse user has no keyboard path since
-  // hover alone never focuses the overlay). No bringToFront: Playwright
-  // click itself proves the button is hit-testable in the real window.
-  // The button label is locale-dependent (host UI may be ko), so match
-  // any Allow-once wording; the azure .allow class is locale-proof.
-  const allowOnce = ov.locator('.hud-approval-slot button.hud-quick-btn.allow')
-  await expect(allowOnce).toBeVisible({ timeout: 10_000 })
-  await allowOnce.click()
-  await expect(ov.locator('.hud-approval-slot')).toBeVisible({ timeout: 10_000 })
-  // Second approval via the keyboard path (Y on the focused card window):
-  // covered here as its own assertion alongside the click path above.
-  await ov.bringToFront()
-  await ov.keyboard.press('y')
-  // The turn completed on the overlay renderer (session.done received,
-  // approval card gone). The main window may still sit behind the
-  // first-run wizard (owned by the onboarding spec above), so timeline
-  // action-cards are not asserted here.
-  await expect(ov.getByRole('alertdialog')).toHaveCount(0, { timeout: 15_000 })
-
-  // (5) Back to idle/done: overlay window hides again.
-  await expectOverlay((st) => st.visible === false, 'overlay hidden after session done', 15_000)
+  await expect.poll(pending, { timeout: 10_000 }).toBe(false)
+  await expectOverlay((st) => st.visible === false, 'overlay hidden after stop')
 })
 
 test('TASK-19 narrow window: header stays in main, Inspector opens as a 360px drawer', async () => {

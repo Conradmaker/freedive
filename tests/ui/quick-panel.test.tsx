@@ -13,6 +13,8 @@ const sendText = vi.fn(async () => true)
 const startListening = vi.fn(async () => undefined)
 const stopListening = vi.fn(async () => undefined)
 const stopSession = vi.fn(async () => undefined)
+const steer = vi.fn(async () => undefined)
+const respondApproval = vi.fn(async () => undefined)
 
 const pendingApproval: ApprovalRequest = {
   id: 'req-panel-1',
@@ -41,6 +43,7 @@ beforeEach(() => {
   startListening.mockClear()
   stopListening.mockClear()
   stopSession.mockClear()
+  steer.mockClear()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   __setBridgeForTests({
     kind: 'electron',
@@ -54,7 +57,10 @@ beforeEach(() => {
     pendingApproval: undefined,
     partialTranscript: undefined,
     lastSummary: undefined,
+    timeline: [],
     sendText,
+    steer,
+    respondApproval,
     startListening,
     stopListening,
     stopSession
@@ -67,76 +73,91 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('QuickPanel (D7)', () => {
-  it('sends on Enter, clears the input, and hides on Escape', async () => {
-    renderPanel()
-    expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Idle')
-    const input = screen.getByRole('textbox')
-    const send = screen.getByRole('button', { name: 'Send' })
-    expect(send).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'End' })).toBeDisabled()
+const step = (id: string, status: string, text: string) => ({
+  kind: 'action',
+  id,
+  actionId: id,
+  action: { type: 'type', text },
+  status,
+  mode: 'drive',
+  at: Date.now()
+})
 
+describe('Skydive panel', () => {
+  it('idle: sends on Enter, clears the input, hides on Escape', async () => {
+    renderPanel()
+    expect(screen.getByTestId('quick-panel-status')).not.toBeVisible()
+    expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull()
+    const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: 'Send the email' } })
-    expect(send).not.toBeDisabled()
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(sendText).toHaveBeenCalledWith('Send the email'))
     expect(input).toHaveValue('')
-
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(invoke).toHaveBeenCalledWith('panel.hide')
   })
 
-  it('shows sending and error states with retry', async () => {
-    let resolveSend: (value: boolean) => void = () => undefined
-    sendText.mockReturnValueOnce(new Promise<boolean>((resolve) => (resolveSend = resolve)))
+  it('a failed send shows an alert and Retry restores the draft', async () => {
+    sendText.mockResolvedValueOnce(false)
     renderPanel()
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: 'Open Mail' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(screen.getByText('Sending…')).toBeInTheDocument()
-    resolveSend(true)
-    await waitFor(() => expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Idle'))
-
-    sendText.mockResolvedValueOnce(false)
-    fireEvent.change(input, { target: { value: 'Retry me' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Could not send — try again')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send — try again')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(sendText).toHaveBeenCalledTimes(3))
+    expect(input).toHaveValue('Open Mail')
   })
 
   it('mirrors the settings theme on the document root', () => {
     useAppStore.setState({ settings: { mode: 'dry-run', theme: 'dark' } as never })
     renderPanel()
     expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(document.documentElement).toHaveClass('dark')
   })
 
-  it('shows the listening state on the orb and Talk button', () => {
+  it('mic toggles listening; the orb reflects it', () => {
     useAppStore.setState({ phase: 'listening' })
     renderPanel()
-    expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Listening')
-    const talk = screen.getByRole('button', { name: 'Stop' })
-    expect(talk).toHaveAttribute('aria-pressed', 'true')
-    expect(document.querySelector('.quick-panel-orb')).toHaveClass('is-listening')
-    expect(screen.getByText('Listening — speak now')).toBeInTheDocument()
-    fireEvent.click(talk)
+    const mic = screen.getByRole('button', { name: 'Mute mic' })
+    expect(mic).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('.sp-orb')).toHaveClass('is-listening')
+    fireEvent.click(mic)
     expect(stopListening).toHaveBeenCalled()
   })
 
-  it('shows an approval badge with Open and disables Talk while waiting', () => {
+  it('running: shows the current step and finished steps, typing steers, Stop ends', () => {
+    useAppStore.setState({
+      phase: 'acting',
+      settings: { mode: 'drive' } as never,
+      timeline: [step('a', 'done', 'hello'), step('b', 'executing', 'world')] as never
+    })
+    renderPanel()
+    expect(screen.getByTestId('panel-partial')).toHaveTextContent('world')
+    expect(document.querySelectorAll('.sp-seg')).toHaveLength(2)
+    expect(document.querySelectorAll('.sp-step')).toHaveLength(1)
+    expect(screen.queryByText('Rehearsal')).toBeNull()
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'use the other account' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(steer).toHaveBeenCalledWith('use the other account')
+    expect(sendText).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Stop/ }))
+    expect(stopSession).toHaveBeenCalled()
+  })
+
+  it('approval morphs the panel into the review card', () => {
     useAppStore.setState({ phase: 'awaiting_approval', pendingApproval })
     renderPanel()
     const pill = screen.getByTestId('quick-panel-status')
-    expect(pill).toHaveTextContent('Approval waiting · 1')
+    expect(pill).toHaveTextContent('Approval needed')
     expect(pill).toHaveClass('is-warning')
-    const open = screen.getByRole('button', { name: 'Open' })
-    fireEvent.click(open)
-    expect(invoke).toHaveBeenCalledWith('window.showMain')
-    expect(screen.getByText('Waiting for your approval')).toBeInTheDocument()
     expect(screen.getByRole('textbox')).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Talk' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'End' })).not.toBeDisabled()
+    expect(document.querySelector('.sp .approval-card')).not.toBeNull()
+  })
+
+  it('paused (user took over) offers Hand back', () => {
+    useAppStore.setState({ phase: 'paused' })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Hand back' }))
+    expect(invoke).toHaveBeenCalledWith('session.resume')
   })
 })

@@ -1980,6 +1980,7 @@ export class StudioBridge {
       }
       case 'panel.show':
       case 'panel.hide':
+      case 'panel.resize':
       case 'window.setTheme':
         return undefined
       case 'doctor.runV2':

@@ -89,11 +89,20 @@ export const FreediveSettingsSchema = Type.Object({
 
 export type FreediveSettings = Static<typeof FreediveSettingsSchema>
 
+/**
+ * The mode that actually runs. Like Skydive, Freedive acts by default and
+ * pauses before risky actions; the offline Demo provider only rehearses, so
+ * its scripted turns never touch the real screen.
+ */
+export function effectiveMode(settings: Pick<FreediveSettings, 'providerId' | 'mode'>): FreediveSettings['mode'] {
+  return settings.providerId === 'demo' ? 'dry-run' : settings.mode
+}
+
 export const DEFAULT_SETTINGS: FreediveSettings = {
   version: 2,
   theme: 'system',
   providerId: 'demo',
-  mode: 'dry-run',
+  mode: 'drive',
   approvalMode: 'risky-only',
   actionSpeed: 'balanced',
   bargeInMode: 'auto' satisfies BargeInMode,
@@ -403,7 +412,7 @@ export function toSettingsViewV2(
     hasApiKey: activeHasKey,
     apiKeyStored,
     providerKeySource,
-    mode: settings.mode,
+    mode: effectiveMode(settings),
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,
     bargeInMode: settings.bargeInMode ?? 'auto',
@@ -448,7 +457,7 @@ export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): 
     providerId: settings.providerId,
     model: settings.model,
     baseUrl: settings.baseUrl,
-    mode: settings.mode,
+    mode: effectiveMode(settings),
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,
     bargeInMode: settings.bargeInMode ?? 'auto',

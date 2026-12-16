@@ -244,6 +244,7 @@ export interface BridgeCommandsV2 {
   'session.resume': { args: []; result: void }
   'panel.show': { args: []; result: void }
   'panel.hide': { args: []; result: void }
+  'panel.resize': { args: [height: number]; result: void }
   'panel.showMain': { args: []; result: void }
   'window.setTheme': { args: [theme: ThemeMode]; result: void }
   'window.showMain': { args: []; result: void }

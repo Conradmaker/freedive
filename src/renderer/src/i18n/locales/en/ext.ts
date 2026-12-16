@@ -147,6 +147,10 @@ export const hudExt = {
     quickHintApproval: 'Waiting for your approval',
     takeOverActive: 'You have control',
     quickPanelTitle: 'Quick panel',
+    panelPlaceholder: 'Ask, or just start talking',
+    muteMic: 'Mute mic',
+    unmuteMic: 'Turn on mic',
+    voiceHint: 'voice',
     focusedField: 'Focused field',
     dismissAnnotation: 'Dismiss annotation',
 } as const

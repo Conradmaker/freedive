@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * TASK-18 regression: fullscreen HUD overlay must never intercept clicks.
- * - Electron path: idle => no render + overlay.setVisible(false),
- *   active/approval => render + setVisible(true).
+ * - Electron path: renders only when the agent shows something on screen
+ *   (annotations, cursor). Status/approvals live in the top panel.
  * - Interactivity only via mousemove rect hit-test (transition-only IPC).
  * - Studio bridge always renders (preview/e2e surface).
  */
@@ -36,16 +36,14 @@ function setPhase(phase: string, extra: Record<string, unknown> = {}) {
   useAppStore.setState({ phase: phase as never, pendingApproval: undefined, annotations: [], ...extra } as never)
 }
 
+const circle = { kind: 'circle', x: 500, y: 500, radius: 40 }
+
 function mockRects() {
-  const capsule = { left: 400, top: 600, right: 700, bottom: 660 }
-  const slot = { left: 410, top: 200, right: 690, bottom: 420 }
+  const target = { left: 400, top: 600, right: 700, bottom: 660 }
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    const r =
-      (this as Element).classList?.contains('hud-capsule')
-        ? capsule
-        : (this as Element).classList?.contains('hud-approval-slot')
-          ? slot
-          : { left: 0, top: 0, right: 0, bottom: 0 }
+    const r = (this as Element).classList?.contains('hud-annotation-circle')
+      ? target
+      : { left: 0, top: 0, right: 0, bottom: 0 }
     return {
       ...r,
       x: r.left,
@@ -55,7 +53,7 @@ function mockRects() {
       toJSON: () => r
     } as DOMRect
   })
-  return { capsule, slot }
+  return { target }
 }
 
 beforeEach(() => {
@@ -92,32 +90,19 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', false)
   })
 
-  it('active phase: renders capsule and shows the window', () => {
+  it('active session without annotations stays hidden (panel is the control surface)', () => {
     __setBridgeForTests(fakeBridge('electron'))
-    setPhase('thinking')
+    setPhase('acting')
     const { container } = renderHud()
-    expect(container.querySelector('.hud-capsule')).not.toBeNull()
-    expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
+    expect(container.querySelector('.hud-root')).toBeNull()
+    expect(invoke).toHaveBeenCalledWith('overlay.setVisible', false)
   })
 
-  it('pending approval: renders approval slot and shows the window', () => {
+  it('annotations render and show the window', () => {
     __setBridgeForTests(fakeBridge('electron'))
-    setPhase('awaiting_approval', {
-      pendingApproval: {
-        id: 'req-hud-1',
-        sessionId: 's1',
-        action: { type: 'click', x: 10, y: 20 },
-        risk: 'risky',
-        reason: 'Needs review',
-        preview: ['Clicks the screen'],
-        scopes: ['once'],
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 20_000,
-        countdownMs: 20_000
-      }
-    })
+    setPhase('acting', { annotations: [circle] })
     const { container } = renderHud()
-    expect(container.querySelector('.hud-approval-slot')).not.toBeNull()
+    expect(container.querySelector('.hud-annotation-circle')).not.toBeNull()
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
   })
 
@@ -126,28 +111,7 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     setPhase('idle')
     const { container } = renderHud()
     expect(container.querySelector('.hud-root')).not.toBeNull()
-    expect(container.querySelector('.hud-capsule')).not.toBeNull()
     expect(invoke).not.toHaveBeenCalledWith('overlay.setVisible', expect.anything())
-  })
-})
-
-describe('TASK-38 HUD take over / hand back', () => {
-  it('pauses with the user reason while active and resumes from the paused phase', async () => {
-    __setBridgeForTests(fakeBridge('electron'))
-    setPhase('thinking')
-    const first = renderHud()
-    invoke.mockClear()
-    fireEvent.click(first.getByRole('button', { name: 'Take over' }))
-    expect(invoke).toHaveBeenCalledWith('session.pause', { reason: 'user' })
-    first.unmount()
-
-    setPhase('paused')
-    const second = renderHud()
-    expect(second.container.querySelector('.hud-capsule')).toHaveClass('is-taken-over')
-    expect(second.container.querySelector('.hud-headline')).toHaveTextContent('You have control')
-    invoke.mockClear()
-    fireEvent.click(second.getByRole('button', { name: 'Hand back' }))
-    expect(invoke).toHaveBeenCalledWith('session.resume')
   })
 })
 
@@ -164,10 +128,10 @@ describe('TASK-18 mousemove hit-test interactivity', () => {
     expect(isPointerOverHud(500, 630, [null, undefined])).toBe(false)
   })
 
-  it('mousemove inside capsule turns interactive on; leaving turns it off; transitions only', () => {
+  it('mousemove over an annotation turns interactive on; leaving turns it off; transitions only', () => {
     __setBridgeForTests(fakeBridge('electron'))
     mockRects()
-    setPhase('thinking')
+    setPhase('acting', { annotations: [circle] })
     renderHud()
     invoke.mockClear()
 
@@ -178,35 +142,11 @@ describe('TASK-18 mousemove hit-test interactivity', () => {
     expect(invoke).toHaveBeenCalledTimes(1)
     expect(invoke).toHaveBeenCalledWith('overlay.setInteractive', true)
 
-    // Still inside: no duplicate IPC.
     fireEvent.mouseMove(window, { clientX: 520, clientY: 640 })
     expect(invoke).toHaveBeenCalledTimes(1)
 
     fireEvent.mouseMove(window, { clientX: 10, clientY: 10 })
     expect(invoke).toHaveBeenCalledTimes(2)
     expect(invoke).toHaveBeenLastCalledWith('overlay.setInteractive', false)
-  })
-
-  it('mousemove over the approval slot also turns interactive on', () => {
-    __setBridgeForTests(fakeBridge('electron'))
-    mockRects()
-    setPhase('awaiting_approval', {
-      pendingApproval: {
-        id: 'req-hud-2',
-        sessionId: 's1',
-        action: { type: 'click', x: 10, y: 20 },
-        risk: 'risky',
-        reason: 'Needs review',
-        preview: ['Clicks the screen'],
-        scopes: ['once'],
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 20_000,
-        countdownMs: 20_000
-      }
-    })
-    renderHud()
-    invoke.mockClear()
-    fireEvent.mouseMove(window, { clientX: 500, clientY: 300 })
-    expect(invoke).toHaveBeenCalledWith('overlay.setInteractive', true)
   })
 })

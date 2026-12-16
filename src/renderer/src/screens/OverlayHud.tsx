@@ -1,17 +1,8 @@
-import {
-  IconArrowsMove,
-  IconPlayerStop,
-  IconX
-} from '@tabler/icons-react'
+import { IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
-import { ApprovalCard } from '../components/ApprovalCard'
-import { BrandMark } from '../components/brand/BrandMark'
-import { VoiceOrb } from '../components/VoiceOrb'
-import { IconButton, cx } from '../components/ui'
+import { cx } from '../components/ui'
 import { useT } from '../i18n'
-import { localizeSessionText } from '../lib/session-text'
-import { describeAction, PHASE_HUD_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
 
@@ -154,214 +145,60 @@ function PointerBeaconLayer(): React.JSX.Element | null {
   )
 }
 
+/**
+ * Full-screen, click-through overlay: only what the agent shows on screen —
+ * its cursor and annotations. Status, steps, approvals and Stop live in the
+ * top panel (QuickPanel), the single control surface, as in Skydive.
+ */
 export function OverlayHud(): React.JSX.Element | null {
-  const t = useT()
   const initialized = useAppStore((state) => state.initialized)
   const init = useAppStore((state) => state.init)
-  const phase = useAppStore((state) => state.phase)
-  const pendingApproval = useAppStore((state) => state.pendingApproval)
-  const lastSummary = useAppStore((state) => state.lastSummary)
-  const micLevel = useAppStore((state) => state.micLevel)
-  const respondApproval = useAppStore((state) => state.respondApproval)
-  const stopSession = useAppStore((state) => state.stopSession)
   const annotations = useAppStore((state) => state.annotations)
   const pointer = useAppStore((state) => state.pointer)
+  const annotationNodesRef = useRef<Array<HTMLElement | null>>([])
+  const interactiveRef = useRef(false)
 
   useEffect(() => {
     if (!initialized) void init()
   }, [initialized, init])
 
-  const active = !['idle', 'done', 'error'].includes(phase)
-  const takeOver = phase === 'paused'
-
-  const toggleTakeOver = async (): Promise<void> => {
-    try {
-      if (takeOver) await getBridge().invoke('session.resume')
-      else await getBridge().invoke('session.pause', { reason: 'user' })
-    } catch {
-      // A pause/resume rejection (e.g. session already ended) leaves the phase unchanged.
-    }
-  }
-
-  const statusDot = pendingApproval
-    ? 'is-warning'
-    : phase === 'error'
-      ? 'is-danger'
-      : phase === 'listening' || phase === 'thinking' || phase === 'acting' || phase === 'speaking'
-        ? 'is-info'
-        : phase === 'done'
-          ? 'is-muted'
-          : phase === 'paused'
-            ? 'is-warning'
-            : 'is-muted'
-
   const studio = isStudioBridge()
-  const hasAnnotations = annotations.length > 0 || pointer != null
-  // Electron: render only when there is something to show. Studio preview
-  // always renders (existing #overlay preview + e2e expectations).
-  const visible = studio || active || pendingApproval != null || hasAnnotations
+  const visible = studio || annotations.length > 0 || pointer != null
 
-  const capsuleRef = useRef<HTMLDivElement | null>(null)
-  const slotRef = useRef<HTMLDivElement | null>(null)
-  const annotationNodesRef = useRef<Array<HTMLElement | null>>([])
-  const interactiveRef = useRef(false)
-  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | null>(null)
-  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
-  const [dragging, setDragging] = useState(false)
-
-  const onCapsulePointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) return
-    if ((event.target as HTMLElement | null)?.closest('button')) return
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      baseX: dragOffset.x,
-      baseY: dragOffset.y
-    }
-    setDragging(true)
-  }
-
-  const onCapsulePointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
-    const drag = dragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    const maxX = Math.max(120, Math.round(window.innerWidth * 0.42))
-    const maxUp = Math.max(120, window.innerHeight - 110)
-    const nextX = Math.max(-maxX, Math.min(maxX, drag.baseX + (event.clientX - drag.startX)))
-    const nextY = Math.max(-maxUp, Math.min(24, drag.baseY + (event.clientY - drag.startY)))
-    setDragOffset({ x: nextX, y: nextY })
-  }
-
-  const onCapsulePointerEnd = (event: React.PointerEvent<HTMLDivElement>): void => {
-    if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return
-    dragRef.current = null
-    setDragging(false)
-  }
-
-  // TASK-18: sync window visibility with render state (Electron path only;
-  // studio has no window to show/hide). Hidden => force non-interactive.
   useEffect(() => {
     if (studio) return
     void getBridge().invoke('overlay.setVisible', visible).catch(() => undefined)
-    if (!visible && interactiveRef.current) {
-      interactiveRef.current = false
-      void getBridge().invoke('overlay.setInteractive', false).catch(() => undefined)
-    }
   }, [studio, visible])
 
-  // TASK-18: mousemove hit-test (forwarded by Electron when ignoring mouse
-  // events). Only capsule/approval-slot rects turn interactivity on, and
-  // only transitions send IPC. Studio never toggles (no real window).
+  // Annotation close buttons are the only hit areas: turn mouse events on
+  // only while the pointer is over one.
   useEffect(() => {
     if (studio || !visible) return
-    const apply = (x: number, y: number): void => {
-      const over = isPointerOverHud(x, y, [
-        rectOf(capsuleRef.current),
-        rectOf(slotRef.current),
-        ...annotationNodesRef.current.map((node) => rectOf(node))
-      ])
+    const setInteractive = (over: boolean): void => {
       if (over === interactiveRef.current) return
       interactiveRef.current = over
       void getBridge().invoke('overlay.setInteractive', over).catch(() => undefined)
     }
-    const onMove = (event: MouseEvent): void => apply(event.clientX, event.clientY)
-    const onLeave = (): void => {
-      if (!interactiveRef.current) return
-      interactiveRef.current = false
-      void getBridge().invoke('overlay.setInteractive', false).catch(() => undefined)
-    }
-    const onBlur = (): void => onLeave()
+    const onMove = (event: MouseEvent): void =>
+      setInteractive(isPointerOverHud(event.clientX, event.clientY, annotationNodesRef.current.map(rectOf)))
+    const onLeave = (): void => setInteractive(false)
     window.addEventListener('mousemove', onMove)
     document.addEventListener('mouseleave', onLeave)
-    window.addEventListener('blur', onBlur)
+    window.addEventListener('blur', onLeave)
     return () => {
       window.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseleave', onLeave)
-      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('blur', onLeave)
       onLeave()
     }
   }, [studio, visible])
 
-  const headline = pendingApproval
-    ? describeAction(pendingApproval.action, t as never)
-    : phase === 'listening'
-      ? t('hud', 'listening')
-      : phase === 'thinking'
-        ? t('hud', 'thinking')
-        : phase === 'acting'
-          ? t('hud', 'acting')
-          : phase === 'paused'
-            ? t('hud', 'paused')
-            : phase === 'done'
-              ? (localizeSessionText(lastSummary, (key) => t('session', key as never)) ?? t('hud', 'ready'))
-              : phase === 'speaking'
-                ? t('hud', 'speaking')
-                : t('hud', 'ready')
-
   if (!visible) return null
 
   return (
-    <div className={cx('hud-root', studio && 'is-studio', pendingApproval && 'has-approval')}>
+    <div className={cx('hud-root', studio && 'is-studio')}>
       <AnnotationLayer onRegisterRects={(nodes) => { annotationNodesRef.current = nodes }} />
       <PointerBeaconLayer />
-      {pendingApproval && (
-        <div className="hud-approval-slot" ref={slotRef}>
-          {/* Unified approval card: risk badge, countdown and Allow/Deny controls live in one surface. */}
-          <ApprovalCard request={pendingApproval} onRespond={(decision) => void respondApproval(decision)} compact />
-        </div>
-      )}
-
-      <div
-        ref={capsuleRef}
-        className={cx('hud-capsule', active && 'is-active', pendingApproval && 'has-approval', takeOver && 'is-taken-over', dragging && 'is-dragging')}
-        style={
-          dragOffset.x !== 0 || dragOffset.y !== 0
-            ? { transform: `translate(calc(-50% + ${dragOffset.x}px), ${dragOffset.y}px)` }
-            : undefined
-        }
-        onPointerDown={onCapsulePointerDown}
-        onPointerMove={onCapsulePointerMove}
-        onPointerUp={onCapsulePointerEnd}
-        onPointerCancel={onCapsulePointerEnd}
-        onDoubleClick={(event) => {
-          if ((event.target as HTMLElement | null)?.closest('button')) return
-          setDragOffset({ x: 0, y: 0 })
-        }}
-      >
-        <span className="hud-orb">
-          <VoiceOrb state={phase} level={phase === 'listening' ? micLevel : 0} size={28} />
-        </span>
-        <span className="hud-text">
-          <span className="hud-phase-row">
-            <span className={cx('hud-status-dot', statusDot)} aria-hidden="true" />
-            <span className="hud-phase">{pendingApproval ? t('hud', 'approvalNeeded') : t('hud', PHASE_HUD_KEY[phase] as never)}</span>
-          </span>
-          <span className="hud-headline">{takeOver ? t('hud', 'takeOverActive') : headline}</span>
-        </span>
-        <span className="hud-actions">
-          <IconButton
-            label={takeOver ? t('hud', 'handBack') : t('hud', 'takeOver')}
-            title={takeOver ? t('hud', 'handBack') : t('hud', 'takeOver')}
-            active={takeOver}
-            onClick={() => void toggleTakeOver()}
-          >
-            <IconArrowsMove size={16} aria-hidden="true" />
-          </IconButton>
-          {active && (
-            <IconButton label={t('hud', 'stopSession')} title={t('hud', 'stopSession')} onClick={() => void stopSession()}>
-              <IconPlayerStop size={16} aria-hidden="true" />
-            </IconButton>
-          )}
-          <IconButton
-            label={t('hud', 'openFreedive')}
-            title={t('hud', 'openFreedive')}
-            onClick={() => void getBridge().invoke('window.showMain').catch(() => undefined)}
-          >
-            <BrandMark size={16} />
-          </IconButton>
-        </span>
-      </div>
     </div>
   )
 }

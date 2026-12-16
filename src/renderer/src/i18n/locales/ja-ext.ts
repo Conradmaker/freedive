@@ -135,6 +135,10 @@ export const hudExt = {
     quickHintApproval: '承認を待っています',
     takeOverActive: 'あなたが操作中',
     quickPanelTitle: 'クイックパネル',
+    panelPlaceholder: '話すか、入力してください',
+    muteMic: 'マイクをオフ',
+    unmuteMic: 'マイクをオン',
+    voiceHint: '音声',
     focusedField: 'フォーカス中の入力欄',
     dismissAnnotation: '注釈を閉じる',
 } as const

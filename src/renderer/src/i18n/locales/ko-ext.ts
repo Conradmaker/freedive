@@ -140,6 +140,10 @@ export const hudExt = {
     quickHintApproval: '승인을 기다리는 중입니다',
     takeOverActive: '사용자가 제어 중',
     quickPanelTitle: '빠른 패널',
+    panelPlaceholder: '말하거나 입력하세요',
+    muteMic: '마이크 끄기',
+    unmuteMic: '마이크 켜기',
+    voiceHint: '음성',
     focusedField: '포커스된 입력란',
     dismissAnnotation: '주석 닫기',
 } as const

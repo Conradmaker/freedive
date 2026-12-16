@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { getBridge } from './bridge'
+import { getBridge, isStudioBridge } from './bridge'
 import { I18nProvider } from './i18n'
 import './i18n/locales'
 import { currentRoute } from './router'
@@ -44,7 +44,15 @@ function Root(): React.JSX.Element {
 
   const content =
     route === 'overlay' ? (
-      <OverlayHud />
+      <>
+        {/* Studio preview: the panel sits top-center over the simulated desktop. */}
+        {isStudioBridge() && (
+          <div className="studio-panel-slot">
+            <QuickPanel />
+          </div>
+        )}
+        <OverlayHud />
+      </>
     ) : route === 'panel' ? (
       <QuickPanel />
     ) : (

@@ -5,49 +5,13 @@
  * reduced-motion policy that unit tests inspect.
  */
 
-/* Compact approval (HUD + QuickPanel): dark glass tokens fixed in both themes. */
-.approval-compact {
-  --aui-ink: var(--fd-hud-ink);
-  --aui-muted: var(--fd-hud-muted);
-  --fd-text-secondary: var(--fd-hud-muted);
-  --aui-primary: rgba(255, 255, 255, 0.94);
-  --aui-on-primary: #141414;
-  --aui-surface: rgba(255, 255, 255, 0.1);
-  --aui-subtle: rgba(255, 255, 255, 0.08);
-  --aui-overlay: #17181c;
-  --fd-surface: rgba(255, 255, 255, 0.08);
-  --fd-subtle: rgba(255, 255, 255, 0.08);
-  --fd-code-bg: rgba(255, 255, 255, 0.08);
-  --fd-border: rgba(255, 255, 255, 0.12);
-  --fd-hairline: rgba(255, 255, 255, 0.1);
-  --aui-border: rgba(255, 255, 255, 0.12);
-  --aui-border-strong: rgba(255, 255, 255, 0.2);
-  --aui-danger: #ff8a70;
-  --aui-warning: #f0a34a;
-  --aui-info: #4cabff;
-  --aui-success: #63c98d;
-  --aui-danger-soft: rgba(240, 68, 56, 0.18);
-  --aui-warning-soft: rgba(240, 163, 74, 0.18);
-  --aui-info-soft: rgba(76, 171, 255, 0.16);
-  --aui-success-soft: rgba(95, 200, 138, 0.16);
-  --fd-accent: #4cabff;
-  --fd-accent-soft: rgba(1, 144, 254, 0.22);
-  --fd-focus: rgba(119, 180, 255, 0.8);
-  --aui-focus: rgba(119, 180, 255, 0.8);
-  width: 100%;
-  max-width: 456px;
-  padding: 12px 14px;
-  gap: 8px;
-  color: var(--fd-hud-ink);
-  box-shadow: 0 0 0 0.5px var(--fd-hud-border), var(--fd-hud-shadow);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
-}
-
-/* Opaque HUD ink: a translucent card made badge/countdown contrast depend on
-   whatever the overlay happened to cover (axe read it as white). */
+/* Compact approval: lives inside the panel card and follows its theme. */
 .approval-card.approval-compact {
-  background: #17181c;
+  width: 100%;
+  padding: 2px 2px 0;
+  gap: 8px;
+  background: transparent;
+  box-shadow: none;
 }
 
 .approval-compact .approval-icon {
@@ -70,33 +34,9 @@
 }
 
 .approval-compact .approval-actions .fd-btn.ui-buttonc {
-  --h: 32px;
+  --h: 30px;
   padding: 0 8px 0 12px;
   --radius: var(--fd-radius-control);
-}
-
-.approval-compact .approval-actions .fd-kbd.ui-kbdc {
-  --ui-kbdc-bg: rgba(255, 255, 255, 0.14);
-  --ui-kbdc-edge: rgba(255, 255, 255, 0.18);
-}
-
-.approval-compact .approval-actions .fd-btn.ui-buttonc[data-variant='primary'] .fd-kbd.ui-kbdc {
-  --ui-kbdc-bg: rgba(255, 255, 255, 0.16);
-  --ui-kbdc-edge: rgba(255, 255, 255, 0.1);
-}
-
-.approval-compact .approval-progress {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.approval-compact .approval-countdown {
-  color: var(--fd-hud-phase);
-}
-
-.approval-compact .approval-resolved {
-  max-width: none;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--fd-hud-ink);
 }
 
 /* HUD annotation fade + capsule state kept compatible with TASK-17/18 axe fixes. */
@@ -229,20 +169,6 @@
   }
 }
 
-.hud-capsule {
-  cursor: grab;
-  user-select: none;
-}
-
-.hud-capsule.is-dragging {
-  cursor: grabbing;
-}
-
-.hud-capsule.is-taken-over {
-  outline: 2px solid var(--aui-warning);
-  outline-offset: 2px;
-}
-
 .hud-btn.is-active {
   background: var(--aui-warning-soft);
   color: var(--aui-warning);
@@ -258,122 +184,8 @@
   box-shadow: var(--fd-hud-shadow);
 }
 
-.hud-capsule .hud-phase {
-  color: var(--fd-hud-phase);
-}
-
 .hud-btn {
   color: var(--fd-hud-ink);
-}
-
-/* QuickPanel panel behavior (window-specific layout only). */
-.quick-panel-partial {
-  padding: 2px 0;
-  color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
-  font-style: italic;
-}
-
-.quick-panel-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 2px;
-}
-
-.quick-panel-open,
-.quick-panel-close {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: var(--fd-radius-chip);
-  background: transparent;
-  color: var(--aui-ink);
-  font-family: var(--aui-font);
-  font-size: 12px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-  opacity: 0.72;
-  cursor: pointer;
-}
-
-.quick-panel-open:hover,
-.quick-panel-close:hover,
-.quick-panel-close:focus-visible,
-.quick-panel.qp2:focus-within .quick-panel-close {
-  opacity: 1;
-}
-
-body.is-panel {
-  background: transparent;
-}
-
-body.is-panel #root {
-  background: transparent;
-}
-
-body.is-panel .quick-panel.qp2 {
-  align-items: flex-start;
-  width: min(420px, 100vw);
-  max-width: 420px;
-  height: auto;
-  min-height: 0;
-  margin: 0 auto;
-  padding: 10px 12px;
-  gap: 10px;
-  border: 0;
-  border-radius: var(--fd-radius-composer);
-  background: var(--fd-glass-strong);
-  box-shadow: 0 0 0 0.5px var(--fd-border), var(--aui-shadow-popover);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
-}
-
-.quick-panel.qp2 .quick-panel-orb {
-  flex: none;
-  padding-top: 2px;
-}
-
-.quick-panel.qp2 .quick-panel-main {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  gap: 6px;
-  min-width: 0;
-}
-
-.quick-panel.qp2 .quick-panel-status {
-  max-width: 100%;
-}
-
-.quick-panel.qp2 .quick-panel-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.quick-panel.qp2 .approval-card {
-  width: 100%;
-  max-width: none;
-}
-
-.quick-panel.qp2 .quick-panel-foot {
-  padding-top: 0;
-}
-
-.quick-panel.qp2 .quick-panel-close {
-  opacity: 0.55;
-}
-
-@media (max-width: 460px) {
-  body.is-panel .quick-panel.qp2 {
-    width: 100vw;
-    border-radius: 0;
-    border-left: 0;
-    border-right: 0;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -405,4 +217,14 @@ body.is-panel .quick-panel.qp2 {
 [data-motion='reduced'] .hud-pointer-ring,
 [data-motion='reduced'] .spin {
   animation: none;
+}
+
+/* The panel window is ~480px wide: keep one action row, drop secondary kbd hints. */
+.approval-compact .approval-actions,
+.approval-compact .approval-allow-group {
+  flex-wrap: nowrap;
+}
+
+.approval-compact .approval-allow-group .fd-btn.ui-buttonc:not([data-variant='primary']) .fd-kbd.ui-kbdc {
+  display: none;
 }

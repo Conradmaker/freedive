@@ -135,6 +135,10 @@ export const hudExt = {
     quickHintApproval: 'आपकी स्वीकृति की प्रतीक्षा है',
     takeOverActive: 'नियंत्रण आपके हाथ में है',
     quickPanelTitle: 'क्विक पैनल',
+    panelPlaceholder: 'बोलें या लिखें',
+    muteMic: 'माइक बंद करें',
+    unmuteMic: 'माइक चालू करें',
+    voiceHint: 'आवाज़',
     focusedField: 'फ़ोकस किया गया फ़ील्ड',
     dismissAnnotation: 'एनोटेशन हटाएं',
 } as const

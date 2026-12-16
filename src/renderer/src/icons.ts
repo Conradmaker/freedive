@@ -37,6 +37,7 @@ export { default as IconListCheck } from '@tabler/icons-react/icons/IconListChec
 export { default as IconLock } from '@tabler/icons-react/icons/IconLock'
 export { default as IconMessageCircle } from '@tabler/icons-react/icons/IconMessageCircle'
 export { default as IconMicrophone } from '@tabler/icons-react/icons/IconMicrophone'
+export { default as IconMicrophoneOff } from '@tabler/icons-react/icons/IconMicrophoneOff'
 export { default as IconMoon } from '@tabler/icons-react/icons/IconMoon'
 export { default as IconPlayerStop } from '@tabler/icons-react/icons/IconPlayerStop'
 export { default as IconPlugConnected } from '@tabler/icons-react/icons/IconPlugConnected'

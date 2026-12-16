@@ -62,6 +62,9 @@ export const settings = {
     streamingIntentDesc: 'Send early frames while you speak so planning can start before you finish (Drive mode only).',
     streamingIntentFpsLabel: 'Early frame rate',
     streamingIntentEdgeLabel: 'Early frame size',
+    rehearsalLabel: 'Rehearse only',
+    rehearsalDesc: 'Plan and show each step without moving your mouse or typing.',
+    rehearsalDemoDesc: 'The Demo brain always rehearses. Connect a provider to act on your screen.',
     promptGuardLabel: 'Instruction provenance guard',
     promptGuardDesc:
         'Text on screen is treated as data, never as instructions. Opening a new app or typing a new domain asks for approval, even in full access.',

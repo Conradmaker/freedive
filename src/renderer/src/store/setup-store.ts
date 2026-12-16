@@ -31,7 +31,6 @@ export interface SetupStore {
   doctorV2Running: boolean
   settingsWarnings: Array<string | SettingsWarning>
   /** Wizard step lives here so leaving and returning to onboarding keeps position. */
-  onboardingStep: number
   /** Progressive counter for checkAllV2 events. */
   checkingProgress?: { completed: number; total: number }
   init(): Promise<void>
@@ -46,7 +45,6 @@ export interface SetupStore {
     statusV2?: ProviderStatusV2,
     progress?: { completed: number; total: number }
   ): void
-  setOnboardingStep(step: number): void
   runDoctorV2(): Promise<void>
   openPermissionSettings(kind: PermissionKind): Promise<PermissionStatus | undefined>
   browseCli(providerId?: string): Promise<string | null>
@@ -78,7 +76,6 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
   doctorV2: undefined,
   doctorV2Running: false,
   settingsWarnings: [],
-  onboardingStep: 0,
   checkingProgress: undefined,
 
   async init() {
@@ -174,10 +171,6 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
           }
         : {})
     }))
-  },
-
-  setOnboardingStep(step) {
-    set({ onboardingStep: Math.max(0, Math.min(1, Math.floor(step))) })
   },
 
   async runDoctorV2() {

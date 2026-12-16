@@ -135,6 +135,10 @@ export const hudExt = {
     quickHintApproval: '等待你的审批',
     takeOverActive: '你已接管控制',
     quickPanelTitle: '快捷面板',
+    panelPlaceholder: '直接说，或输入',
+    muteMic: '关闭麦克风',
+    unmuteMic: '打开麦克风',
+    voiceHint: '语音',
     focusedField: '当前聚焦输入框',
     dismissAnnotation: '关闭标注',
 } as const

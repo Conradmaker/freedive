@@ -9,16 +9,13 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApprovalCard, ApprovalResolvedRow } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
-import { drivePreflightIssues } from '../components/ReadinessBar'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { Timeline } from '../components/Timeline'
-import { Badge, Button, cx, IconButton, InlineNotice, Segmented, ThinkingLoader } from '../components/ui'
+import { Badge, cx, IconButton, InlineNotice, ThinkingLoader } from '../components/ui'
 import { useT } from '../i18n'
 import { formatElapsed } from '../lib/format'
-import { permissionSummaryText } from '../lib/permissions'
 import { useAppStore } from '../store/app-store'
-import { useSetupStore } from '../store/setup-store'
 import '../styles/session.css'
 
 const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
@@ -50,24 +47,14 @@ export function SessionScreen(): React.JSX.Element {
   const phase = useAppStore((state) => state.phase)
   const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
-  const settings = useAppStore((state) => state.settings)
   const lastVerification = useAppStore((state) => state.lastVerification)
   const egress = useAppStore((state) => state.egress)
   const budget = useAppStore((state) => state.budget)
   const thinking = useAppStore((state) => state.thinking)
   const sendText = useAppStore((state) => state.sendText)
-  const setMode = useAppStore((state) => state.setMode)
   const respondApproval = useAppStore((state) => state.respondApproval)
   const newSession = useAppStore((state) => state.newSession)
   const stopSession = useAppStore((state) => state.stopSession)
-  const permissions = useAppStore((state) => state.permissions)
-  const refreshPermissions = useAppStore((state) => state.refreshPermissions)
-  const statusesV2 = useSetupStore((state) => state.statusesV2)
-  const settingsV2 = useSetupStore((state) => state.settingsV2)
-  const openPermissionSettings = useSetupStore((state) => state.openPermissionSettings)
-  const driveDialogRef = useRef<HTMLDivElement | null>(null)
-  const driveReturnFocusRef = useRef<HTMLElement | null>(null)
-  const hadDriveModalRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const toggleRef = useRef<HTMLButtonElement | null>(null)
   const drawerRef = useRef<HTMLElement | null>(null)
@@ -79,8 +66,6 @@ export function SessionScreen(): React.JSX.Element {
   const [dockVisible, setDockVisible] = useState(false)
   const userToggledDockRef = useRef(false)
   const [now, setNow] = useState(() => Date.now())
-  const [driveConfirm, setDriveConfirm] = useState(false)
-  const [driveBlockers, setDriveBlockers] = useState<string[] | null>(null)
   const [resolvedInfo, setResolvedInfo] = useState<{
     allow: boolean
     scope?: ApprovalDecision['scope']
@@ -89,9 +74,6 @@ export function SessionScreen(): React.JSX.Element {
 
   const empty = timeline.length === 0 && !pendingApproval
   const active = ACTIVE_PHASES.has(phase) || phase === 'listening' || Boolean(pendingApproval)
-  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
-  const activeProviderId = settingsV2?.providerId ?? settings?.providerId
-  const modalKind = driveBlockers ? 'blockers' : driveConfirm ? 'confirm' : null
 
   const SUGGESTIONS = [
     // FirstSuccess-231: the first suggestion is a safe dry-run demo (no approval).
@@ -172,123 +154,6 @@ export function SessionScreen(): React.JSX.Element {
     }
   }, [timeline.length, pendingApproval?.id, phase, scrollToBottom])
 
-  const requestMode = (next: 'dry-run' | 'drive'): void => {
-    if (next === 'drive' && mode !== 'drive') {
-      const issues = drivePreflightIssues(
-        {
-          permissions,
-          providerId: activeProviderId,
-          providerHealth: activeProviderId ? statusesV2[activeProviderId]?.health : undefined
-        },
-        (key, params) => t('common', key as never, params)
-      )
-      if (issues.length > 0) {
-        setDriveBlockers(issues)
-        return
-      }
-      setDriveConfirm(true)
-      return
-    }
-    void setMode(next)
-  }
-
-  const recheckDrive = (): void => {
-    void refreshPermissions().then(() => {
-      const currentProviderId = useSetupStore.getState().settingsV2?.providerId ?? useAppStore.getState().settings?.providerId
-      const issues = drivePreflightIssues(
-        {
-          permissions: useAppStore.getState().permissions,
-          providerId: currentProviderId,
-          providerHealth: currentProviderId
-            ? useSetupStore.getState().statusesV2[currentProviderId]?.health
-            : undefined
-        },
-        (key, params) => t('common', key as never, params)
-      )
-      if (issues.length === 0) {
-        setDriveBlockers(null)
-        setDriveConfirm(true)
-      } else {
-        setDriveBlockers(issues)
-      }
-    })
-  }
-
-  // Drive confirm/preflight dialogs: focus moves inside, Tab/Shift+Tab cycle
-  // within the dialog, Esc = Stay in Dry run, and closing returns focus to the
-  // Drive control (audit D-05, A8).
-  useEffect(() => {
-    if (!modalKind) {
-      if (hadDriveModalRef.current) {
-        hadDriveModalRef.current = false
-        const saved = driveReturnFocusRef.current
-        driveReturnFocusRef.current = null
-        const driveControl =
-          Array.from(document.querySelectorAll<HTMLElement>('.session-header [role="radio"]')).find((el) =>
-            /drive|드라이브|驱动|ドライブ|ड्राइव/i.test(el.textContent ?? '')
-          ) ?? null
-        const target =
-          driveControl ??
-          (saved && saved !== document.body && document.contains(saved) ? saved : null)
-        target?.focus()
-      }
-      return
-    }
-    if (!hadDriveModalRef.current) {
-      hadDriveModalRef.current = true
-      driveReturnFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null
-    }
-    const dialog = driveDialogRef.current
-    const focusables = (): HTMLElement[] =>
-      dialog
-        ? Array.from(
-            dialog.querySelectorAll<HTMLElement>(
-              'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-            )
-          )
-        : []
-    // SegmentedControl selects on pointerdown; the browser's default focus
-    // for that press lands after React effects, so move focus on the next
-    // task to win the race (audit D-05/A8).
-    const focusTimer = setTimeout(() => {
-      const first = focusables()[0]
-      ;(first ?? dialog)?.focus()
-    }, 0)
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        setDriveBlockers(null)
-        setDriveConfirm(false)
-        return
-      }
-      if (event.key !== 'Tab') return
-      const items = focusables()
-      if (items.length === 0) {
-        event.preventDefault()
-        dialog?.focus()
-        return
-      }
-      const activeEl = document.activeElement as HTMLElement | null
-      const index = activeEl ? items.indexOf(activeEl) : -1
-      if (event.shiftKey) {
-        if (index <= 0) {
-          event.preventDefault()
-          items[items.length - 1]!.focus()
-        }
-      } else if (index === -1 || index === items.length - 1) {
-        event.preventDefault()
-        items[0]!.focus()
-      }
-      event.stopPropagation()
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      clearTimeout(focusTimer)
-      window.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [modalKind])
 
   const closeDrawer = useCallback((): void => {
     setDrawerOpen(false)
@@ -369,7 +234,6 @@ export function SessionScreen(): React.JSX.Element {
         : active
           ? 'azure'
           : 'neutral'
-  const permissionText = permissionSummaryText(permissions, (ns, key, params) => t(ns, key as never, params))
   const headerStatsText = t('session', 'headerStats', {
     elapsed: formatElapsed(elapsedMs),
     frames,
@@ -429,16 +293,6 @@ export function SessionScreen(): React.JSX.Element {
           )}
         </div>
         <div className="session-header-actions">
-          <Segmented
-            size="sm"
-            ariaLabel={t('session', 'executionMode')}
-            value={mode}
-            onChange={(value) => requestMode(value)}
-            options={[
-              { value: 'dry-run', label: t('session', 'dryRun'), title: t('session', 'modeDryRunTitle') },
-              { value: 'drive', label: t('session', 'drive'), title: t('session', 'modeDriveTitle') }
-            ]}
-          />
           {active && (
             <IconButton
               label={t('session', 'stopSession')}
@@ -493,13 +347,6 @@ export function SessionScreen(): React.JSX.Element {
         {renderHeader()}
 
         <div className="session-body" ref={scrollRef}>
-          {mode === 'drive' && (
-            <div className="session-notice-row">
-              <InlineNotice tone="warning" title={t('session', 'driveNoticeTitle')}>
-                {t('session', 'driveNotice')}
-              </InlineNotice>
-            </div>
-          )}
 
           {empty ? (
             <div className="hero session-content">
@@ -626,75 +473,6 @@ export function SessionScreen(): React.JSX.Element {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {driveBlockers && (
-          <motion.div className="drive-confirm-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div ref={driveDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="drive-blocked-title" aria-describedby="drive-blocked-body" className="drive-confirm drive-blocked" data-testid="drive-preflight">
-              <h2 id="drive-blocked-title">{t('session', 'driveBlockedTitle')}</h2>
-              <p id="drive-blocked-body">{t('session', 'driveBlockedBody')}</p>
-              <p className="drive-blocked-summary" data-testid="drive-preflight-permission-summary">
-                {permissionText}
-              </p>
-              <ul className="drive-blocked-list">
-                {driveBlockers.map((issue) => (
-                  <li key={issue}>{issue}</li>
-                ))}
-              </ul>
-              <div className="drive-confirm-actions">
-                <Button variant="secondary" size="sm" onClick={() => setDriveBlockers(null)}>
-                  {t('session', 'driveBlockedStayDry')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    const deniedKinds = permissions
-                      .filter((p) => p.status !== 'granted')
-                      .map((p) => p.kind)
-                    const kind = deniedKinds.includes('screen') ? 'screen' : deniedKinds[0]
-                    if (kind) {
-                      void openPermissionSettings(kind).then(() => void refreshPermissions())
-                    } else {
-                      void refreshPermissions()
-                    }
-                  }}
-                >
-                  {t('session', 'driveOpenSettings')}
-                </Button>
-                <Button variant="primary" size="sm" onClick={recheckDrive}>
-                  {t('session', 'driveRecheck')}
-                </Button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {driveConfirm && (
-          <motion.div className="drive-confirm-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div ref={driveDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="drive-confirm-title" aria-describedby="drive-confirm-body" className="drive-confirm" data-testid="drive-confirm">
-              <h2 id="drive-confirm-title">{t('session', 'driveConfirmTitle')}</h2>
-              <p id="drive-confirm-body">{t('session', 'driveConfirmBody')}</p>
-              <div className="drive-confirm-actions">
-                <Button variant="secondary" size="sm" onClick={() => setDriveConfirm(false)}>
-                  {t('common', 'cancel')}
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    setDriveConfirm(false)
-                    void setMode('drive')
-                  }}
-                >
-                  {t('session', 'driveConfirmSwitch')}
-                </Button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   )
 }

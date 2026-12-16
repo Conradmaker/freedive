@@ -202,36 +202,25 @@ test('provider-byok scenarios: key rejected and keyless no-key-required', async 
   expect(errors).toEqual([])
 })
 
-test('onboarding keeps its step across a Providers trip and activates the chosen CLI explicitly', async ({ page }) => {
+test('onboarding: Connect goes to Providers, the chosen CLI shows on return', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/studio.html?scenario=ready')
   await page.getByTestId('nav-settings').click()
   await page.getByTestId('settings-nav-advanced').click()
   await page.getByRole('button', { name: 'Show onboarding again' }).click()
-  await expect(page.getByRole('heading', { name: 'A computer-use copilot you can actually audit.' })).toBeVisible()
-  await expect(page.getByText('Step 1 of 2')).toBeVisible()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByText('Step 2 of 2')).toBeVisible()
-  const summary = page.getByTestId('onboarding-provider-summary')
-  await expect(summary).toContainText('Demo (offline)')
-  await expect(summary).toContainText('Active')
-  await expect(page.getByTestId('onboarding-disclosure')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Set up Freedive' })).toBeVisible()
+  await expect(page.getByTestId('onboarding-provider-summary')).toContainText('Demo for now')
 
-  // Provider connection is delegated to the unified Providers hub.
   await page.getByTestId('onboarding-choose-provider').click()
   await expect(page.getByRole('heading', { name: 'Providers' })).toBeVisible()
   await page.getByTestId('provider-cli-codex').locator('.provider-select').click()
   await page.getByTestId('connect-use-cli-codex').click()
   await expect(page.locator('.toast').last()).toContainText(/Codex CLI is now the active provider/)
 
-  // Returning to Session shows the same wizard step with the new active provider.
   await page.getByTestId('nav-session').click()
-  await expect(page.getByText('Step 2 of 2')).toBeVisible()
   await expect(page.getByTestId('onboarding-provider-summary')).toContainText('Codex CLI')
-  await expect(page.getByTestId('onboarding-provider-summary')).toContainText('Active')
   await page.getByTestId('onboarding-start').click()
-  await expect(page.getByText('Step 2 of 2')).toHaveCount(0)
-  // Readiness bar and onboarding agree on the active provider.
+  await expect(page.getByRole('heading', { name: 'Set up Freedive' })).toHaveCount(0)
   await expect(page.getByTestId('readiness-bar')).toContainText('Codex CLI')
   expect(errors).toEqual([])
 })
@@ -314,22 +303,16 @@ test('settings voice toggle, theme and locale persist; doctor reports summary', 
   expect(errors).toEqual([])
 })
 
-test('onboarding wizard completes into the session', async ({ page }) => {
+test('onboarding completes into the session', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/studio.html')
   await page.getByTestId('nav-settings').click()
   await page.getByTestId('settings-nav-advanced').click()
   await page.getByRole('button', { name: 'Show onboarding again' }).click()
-  await expect(
-    page.getByRole('heading', { name: 'A computer-use copilot you can actually audit.' })
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Set up Freedive' })).toBeVisible()
   await page.waitForTimeout(500)
-  await expectNoSeriousAxeViolations(page, 'onboarding wizard step 1')
+  await expectNoSeriousAxeViolations(page, 'onboarding')
   await page.screenshot({ path: resolve(SHOTS, 'onboarding-light-1440.png') })
-  // FirstSuccess-231: the wizard is two steps (Permissions → Ready/Mode),
-  // then finishes via the final-step primary button (onboarding-start).
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByText('Step 2 of 2')).toBeVisible()
   await page.getByTestId('onboarding-start').click()
   await expect(page.getByRole('heading', { name: 'Tell Freedive what to do on your screen.' })).toBeVisible()
   expect(errors).toEqual([])
@@ -345,57 +328,45 @@ test('error scenario shows recoverable error card with recovery actions', async 
   expect(errors).toEqual([])
 })
 
-test('overlay HUD shows annotations and the unified approval card', async ({ page }) => {
+test('overlay preview: panel on top carries the approval, overlay draws annotations', async ({ page }) => {
   const errors = trackErrors(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/studio.html#overlay')
   await expect(page.locator('.hud-root')).toBeVisible()
-  await expect(page.locator('.hud-capsule')).toBeVisible()
-  await expect(page.locator('.hud-approval-slot [role="alertdialog"]')).toContainText('Approval needed', {
-    timeout: 8000
-  })
+  const panel = page.locator('.studio-panel-slot .sp')
+  await expect(panel).toBeVisible()
+  await expect(panel.locator('[role="alertdialog"]')).toContainText('Approval needed', { timeout: 8000 })
   await expect(page.locator('.hud-annotation-circle')).toHaveCount(1)
   await expect(page.locator('.hud-annotation-label')).toContainText('Confirm')
-  // TASK-18: the compact card must expose real Allow/Deny buttons (the
-  // unified controls) — visible with content boxes inside the 460px slot,
-  // not clipped by overflow. This studio scenario's request is 'risky',
-  // so only Deny / Allow once / Allow for session render (no Always).
-  const compactAllow = page.locator('.hud-approval-slot .approval-actions')
-  await expect(compactAllow).toBeVisible()
+  // Approval actions stay on one row inside the ~456px panel.
+  const actions = panel.locator('.approval-actions')
+  const rowBox = await actions.boundingBox()
+  expect(rowBox).not.toBeNull()
+  expect(rowBox!.height).toBeLessThan(40)
   for (const name of [/Allow once/, /Allow for session/, /Deny/]) {
-    const btn = page.locator('.hud-approval-slot .approval-actions').getByRole('button', { name })
-    await expect(btn).toBeVisible()
-    const box = await btn.boundingBox()
-    expect(box).not.toBeNull()
-    expect(box!.width).toBeGreaterThan(0)
-    expect(box!.height).toBeGreaterThan(0)
+    await expect(actions.getByRole('button', { name })).toBeVisible()
   }
-  const slotBox = await page.locator('.hud-approval-slot').boundingBox()
-  const allowBox = await page.locator('.hud-approval-slot button.hud-quick-btn.allow').boundingBox()
-  expect(slotBox).not.toBeNull()
-  expect(allowBox).not.toBeNull()
-  expect(allowBox!.x).toBeGreaterThanOrEqual(slotBox!.x - 1)
-  expect(allowBox!.x + allowBox!.width).toBeLessThanOrEqual(slotBox!.x + slotBox!.width + 1)
   await page.waitForTimeout(500)
-  await expectNoSeriousAxeViolations(page, 'overlay HUD approval')
+  await expectNoSeriousAxeViolations(page, 'overlay preview approval')
   await page.screenshot({ path: resolve(SHOTS, 'hud-approval-studio.png') })
 
-  // Unified card: keyboard Y approves inside the slot (no duplicate HUD
-  // buttons). Hovering pauses the auto-deny countdown, so hold the pointer
-  // over the slot first to keep the card alive while asserting.
-  await page.locator('.hud-approval-slot').hover()
+  // Keyboard Y approves; the panel returns to its running state.
+  await panel.hover()
   await page.keyboard.press('y')
-  await expect(page.locator('.hud-approval-slot')).toHaveCount(0, { timeout: 10_000 })
-  await expect(page.locator('.hud-capsule')).toBeVisible()
+  await expect(panel.locator('[role="alertdialog"]')).toHaveCount(0, { timeout: 10_000 })
+  await expect(panel).toBeVisible()
   expect(errors).toEqual([])
 })
 
 test('axe smoke: quick panel and session hero (dark)', async ({ page }) => {
   const errors = trackErrors(page)
   // Quick panel surface (panel.html entry).
+  await page.setViewportSize({ width: 480, height: 120 })
   await page.goto('/panel.html')
   await page.waitForTimeout(1200)
   await expectNoSeriousAxeViolations(page, 'quick panel')
+  await page.screenshot({ path: resolve(SHOTS, 'quickpanel-light.png') })
+  await page.setViewportSize({ width: 1440, height: 900 })
 
   // Session hero in dark theme (contrast parity check).
   await page.goto('/studio.html?theme=dark')

@@ -1,0 +1,172 @@
+/* First run — one column, one card. Card values from affectUI Clean
+ * Progress Tracker (radius 10, padding 14/6/6, 4px bar, 16px ring checks). */
+
+.ob {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 48px 24px;
+  overflow-y: auto;
+}
+
+.ob-inner {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+}
+
+.ob .onboarding-title {
+  margin: 24px 0 8px;
+  color: var(--aui-ink);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.ob-lead {
+  margin: 0 0 28px;
+  color: var(--aui-muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.ob-card {
+  padding: 14px 6px 6px;
+  border-radius: 10px;
+  background: var(--aui-surface);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 1px 1px -1px rgb(0 0 0 / 0.1),
+    0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+:root.dark .ob-card {
+  box-shadow: 0 0 0 1px var(--aui-border);
+}
+
+.ob-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+}
+
+.ob-card-head h2 {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.ob-count {
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-bar {
+  height: 4px;
+  margin: 10px 10px 8px;
+  border-radius: 2px;
+  background: var(--aui-border);
+  overflow: hidden;
+}
+
+.ob-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--aui-info);
+  transition: width var(--fd-dur-calm) var(--aui-ease);
+}
+
+.ob-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px;
+  border-radius: 6px;
+}
+
+.ob-row + .ob-row {
+  border-top: 1px solid var(--fd-hairline);
+}
+
+.ob-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--aui-border-strong);
+  color: #fff;
+  transition: background var(--fd-dur-standard) var(--aui-ease);
+}
+
+.ob-row.is-done .ob-check {
+  background: var(--aui-info);
+  box-shadow: none;
+}
+
+.ob-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ob-title {
+  color: var(--aui-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.ob-row.is-done .ob-title {
+  color: var(--aui-muted);
+}
+
+.ob-body {
+  color: var(--aui-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ob-row .fd-kbd {
+  margin-right: 4px;
+}
+
+.ob-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.ob-privacy {
+  margin: 0;
+  color: var(--aui-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.ob-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ob-actions .fd-select,
+.ob-actions .ui-selectc {
+  width: 160px;
+}

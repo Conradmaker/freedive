@@ -1,317 +1,230 @@
-import { IconArrowUp, IconX } from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
+import { IconArrowUp, IconCheck, IconMicrophone, IconMicrophoneOff, IconPlayerStop, IconX } from '@tabler/icons-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
+import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
-import { Button, Spinner, TextInput, cx } from '../components/ui'
+import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
+import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
 import { localizeSessionText } from '../lib/session-text'
-import { PHASE_LABEL_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
-import '../styles/session.css'
+import type { TimelineAction } from '../store/reducer'
+import '../styles/panel.css'
 
-type QuickStatus = 'idle' | 'sending' | 'error'
+const SHADOW_PAD = 24
 
-function hidePanel(): void {
+function invoke(channel: string, ...args: unknown[]): void {
   try {
-    void (getBridge() as unknown as { invoke: (channel: string) => Promise<void> }).invoke('panel.hide').catch(() => undefined)
+    void (getBridge() as unknown as { invoke: (c: string, ...a: unknown[]) => Promise<void> })
+      .invoke(channel, ...args)
+      .catch(() => undefined)
   } catch {
-    // panel window is owned by TASK-13 in the main process
+    // no bridge (tests without a stub)
   }
 }
 
 /**
- * Quick panel surface (`?panel=1`, design bible D7): 420px popover with
- * three rows (status/mode/open, input/send, orb/Talk/End/hint). The panel
- * stays compact at 420×260 and 520×360; a pending approval shows as an amber
- * status pill with Open to review it in the main window.
+ * The Skydive-style panel (`?panel=1`): one compact surface at the top of the
+ * screen. A single input row (orb · ask/steer · mic), then — only while a
+ * session runs — the current step with a clock, a step strip, the last few
+ * finished steps and Stop. Approvals morph into the same card. Layout follows
+ * affectUI Command Menu (search row) + Agent Monitor (well, strip, steps).
  */
 export function QuickPanel(): React.JSX.Element {
   const t = useT()
-  const initialized = useAppStore((state) => state.initialized)
-  const init = useAppStore((state) => state.init)
-  const phase = useAppStore((state) => state.phase)
-  const settings = useAppStore((state) => state.settings)
-  const pendingApproval = useAppStore((state) => state.pendingApproval)
-  const partialTranscript = useAppStore((state) => state.partialTranscript)
-  const lastSummary = useAppStore((state) => state.lastSummary)
-  const micLevel = useAppStore((state) => state.micLevel)
-  const sendText = useAppStore((state) => state.sendText)
-  const startListening = useAppStore((state) => state.startListening)
-  const stopListening = useAppStore((state) => state.stopListening)
-  const stopSession = useAppStore((state) => state.stopSession)
+  const initialized = useAppStore((s) => s.initialized)
+  const init = useAppStore((s) => s.init)
+  const phase = useAppStore((s) => s.phase)
+  const settings = useAppStore((s) => s.settings)
+  const timeline = useAppStore((s) => s.timeline)
+  const pendingApproval = useAppStore((s) => s.pendingApproval)
+  const partialTranscript = useAppStore((s) => s.partialTranscript)
+  const lastSummary = useAppStore((s) => s.lastSummary)
+  const micLevel = useAppStore((s) => s.micLevel)
+  const sendText = useAppStore((s) => s.sendText)
+  const steer = useAppStore((s) => s.steer)
+  const respondApproval = useAppStore((s) => s.respondApproval)
+  const startListening = useAppStore((s) => s.startListening)
+  const stopListening = useAppStore((s) => s.stopListening)
+  const stopSession = useAppStore((s) => s.stopSession)
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const panelRef = useRef<HTMLDivElement | null>(null)
   const [draft, setDraft] = useState('')
-  const [sendState, setSendState] = useState<QuickStatus>('idle')
-  const [lastFailed, setLastFailed] = useState('')
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState('')
+  const startedAt = useRef<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (!initialized) void init()
   }, [initialized, init])
 
   useEffect(() => {
-    if (typeof document !== 'undefined') document.body.classList.add('is-panel')
-    return () => {
-      if (typeof document !== 'undefined') document.body.classList.remove('is-panel')
-    }
-  }, [])
-
-  useEffect(() => {
     inputRef.current?.focus()
   }, [])
 
-  // The panel window has no AppShell, so mirror the app's theme resolution
-  // (settings theme, system fallback) on the document root.
+  // The panel window has no AppShell: mirror the theme on the root.
   useEffect(() => {
-    if (typeof document === 'undefined') return
     const theme = settings?.theme ?? 'system'
+    const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
     const apply = (): void => {
-      const prefersDark =
-        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-          ? window.matchMedia('(prefers-color-scheme: dark)').matches
-          : false
-      const resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme
+      const resolved = theme === 'system' ? (media?.matches ? 'dark' : 'light') : theme
       document.documentElement.dataset['theme'] = resolved
       document.documentElement.classList.toggle('dark', resolved === 'dark')
     }
     apply()
-    if (theme !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const listener = (): void => apply()
-    media.addEventListener?.('change', listener)
-    return () => media.removeEventListener?.('change', listener)
+    if (theme !== 'system' || !media) return
+    media.addEventListener?.('change', apply)
+    return () => media.removeEventListener?.('change', apply)
   }, [settings?.theme])
 
   const listening = phase === 'listening'
-  const active = !['idle', 'done', 'error'].includes(phase)
-  const busy = ['thinking', 'acting', 'awaiting_approval', 'transcribing'].includes(phase)
-  const sending = sendState === 'sending'
-  const sendFailed = sendState === 'error'
+  const running = !['idle', 'done', 'error', 'listening'].includes(phase)
+  const active = running || listening
+  const finished = phase === 'done' || phase === 'error'
 
+  // Session clock: starts when work begins, stops when it ends.
   useEffect(() => {
-    if (pendingApproval) panelRef.current?.focus({ preventScroll: true })
-  }, [pendingApproval])
+    if (!active) {
+      if (!finished) startedAt.current = null
+      return
+    }
+    startedAt.current ??= Date.now()
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [active, finished])
 
-  const [isDragActive, setDragActive] = useState(false)
-  useEffect(() => {
-    const onDragOver = (event: DragEvent): void => {
-      event.preventDefault()
-      setDragActive(true)
-    }
-    const onDragLeave = (): void => setDragActive(false)
-    const onDrop = (event: DragEvent): void => {
-      event.preventDefault()
-      setDragActive(false)
-      const file = event.dataTransfer?.files[0]
-      if (file) void submitValue(`[file] ${file.name}`)
-    }
-    window.addEventListener('dragover', onDragOver)
-    window.addEventListener('dragleave', onDragLeave)
-    window.addEventListener('drop', onDrop)
-    return () => {
-      window.removeEventListener('dragover', onDragOver)
-      window.removeEventListener('dragleave', onDragLeave)
-      window.removeEventListener('drop', onDrop)
-    }
-    // submitValue closes over sendText/sendState; re-register when they change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sendText, sending])
+  // Size the window to the card (main process clamps the height).
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => invoke('panel.resize', el.offsetHeight + SHADOW_PAD))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
-  const submitValue = async (raw: string): Promise<void> => {
-    const value = raw.trim()
-    if (!value || sending || pendingApproval) return
-    setSendState('sending')
-    setLastFailed('')
-    try {
-      const result = await sendText(value)
-      if (result === false) {
-        setSendState('error')
-        setLastFailed(value)
-        return
-      }
-      setSendState('idle')
-    } catch {
-      setSendState('error')
-      setLastFailed(value)
-    }
-  }
+  const steps = timeline.filter((e): e is TimelineAction => e.kind === 'action')
+  const current = [...steps].reverse().find((s) => s.status === 'executing' || s.status === 'planned')
+  const done = steps.filter((s) => s.status !== 'executing' && s.status !== 'planned' && s.status !== 'awaiting-approval')
 
-  const submit = (): void => {
+  const submit = async (): Promise<void> => {
     const value = draft.trim()
-    if (!value || sending || pendingApproval) return
+    if (!value || sending) return
     setDraft('')
-    void submitValue(value)
+    setFailed('')
+    if (running) {
+      void steer(value)
+      return
+    }
+    setSending(true)
+    const ok = await sendText(value).catch(() => false)
+    setSending(false)
+    if (ok === false) setFailed(value)
   }
 
   const retry = (): void => {
-    if (!lastFailed) return
-    void submitValue(lastFailed)
+    if (!failed) return
+    setDraft(failed)
+    setFailed('')
+    inputRef.current?.focus()
   }
 
-  const toggleListen = (): void => {
+  const toggleMic = (): void => {
     if (listening) void stopListening()
     else void startListening()
   }
 
-  const openMain = (): void => {
-    void getBridge().invoke('window.showMain').catch(() => undefined)
-  }
-
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !active) {
         event.preventDefault()
-        hidePanel()
-        return
+        invoke('panel.hide')
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !busy && !pendingApproval) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !pendingApproval) {
         event.preventDefault()
-        if (listening) void stopListening()
-        else void startListening()
+        toggleMic()
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [busy, listening, pendingApproval, startListening, stopListening])
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
-  const onPanelKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      hidePanel()
-      return
-    }
-    if (event.key !== 'Tab') return
-    const root = panelRef.current
-    if (!root) return
-    const focusables = Array.from(
-      root.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-      )
-    ).filter((el) => el.getAttribute('aria-hidden') !== 'true')
-    if (focusables.length === 0) return
-    const first = focusables[0]!
-    const last = focusables[focusables.length - 1]!
-    const current = document.activeElement
-    if (event.shiftKey && (current === first || !root.contains(current))) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && (current === last || !root.contains(current))) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-
-  const statusTone = pendingApproval
-    ? 'warning'
-    : sendFailed || phase === 'error'
-      ? 'danger'
-      : listening || busy
-        ? 'info'
-        : phase === 'done'
-          ? 'success'
-          : 'neutral'
-
-  const statusText = pendingApproval
-    ? t('hud', 'approvalWaitingCount', { count: 1 })
-    : sendFailed || phase === 'error'
-      ? t('session', PHASE_LABEL_KEY.error as never)
-      : phase === 'done' && lastSummary
-        ? localizeSessionText(lastSummary, (key) => t('session', key as never))
-        : t('session', PHASE_LABEL_KEY[phase] as never)
-
-  const modeText = settings?.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
-  const hint = pendingApproval
-    ? t('hud', 'quickHintApproval')
-    : sendFailed
-      ? t('hud', 'quickHintError')
+  const status = pendingApproval
+    ? { tone: 'warning', text: t('hud', 'approvalNeeded') }
+    : failed || phase === 'error'
+      ? { tone: 'danger', text: t('session', PHASE_LABEL_KEY.error as never) }
       : sending
-        ? t('hud', 'quickHintSending')
-        : listening
-          ? t('hud', 'quickHintListening')
-          : t('hud', 'quickHintIdle')
-  const showDot = listening || busy || pendingApproval || sendFailed
-  const canSend = draft.trim().length > 0 && !sending && !busy && !pendingApproval
+        ? { tone: 'info', text: t('hud', 'quickHintSending') }
+        : { tone: active ? 'info' : phase === 'done' ? 'success' : 'neutral', text: t('session', PHASE_LABEL_KEY[phase] as never) }
+
+  const wellText = current
+    ? describeAction(current.action, t as never)
+    : partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : t('hud', 'thinking'))
+  const summary = localizeSessionText(lastSummary, (key) => t('session', key as never))
+  const elapsed = startedAt.current && now - startedAt.current >= 1000 ? formatElapsed(now - startedAt.current) : ''
+  const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
+  const placeholder = running ? t('session', 'steerPlaceholder') : t('hud', 'panelPlaceholder')
+  const mod = keyLabel(['cmd'])
 
   return (
     <div
-      ref={panelRef}
-      className="quick-panel qp2"
+      ref={rootRef}
+      className={cx('sp', active && 'is-active', pendingApproval && 'is-review')}
       data-testid="quick-panel"
       role="region"
-      tabIndex={-1}
       aria-label={t('hud', 'quickPanelTitle')}
-      onKeyDown={onPanelKeyDown}
     >
-      <div className="quick-panel-head">
-        <span
-          className={cx('quick-panel-pill', `is-${statusTone}`)}
-          role="status"
-          aria-live="polite"
-          data-testid="quick-panel-status"
-        >
-          {showDot && <span className="quick-panel-pill-dot" aria-hidden="true" />}
-          {sending && <Spinner size={12} />}
-          <span className="quick-panel-pill-text">{statusText}</span>
+      <div className="sp-bar">
+        <span className={cx('sp-orb', listening && 'is-listening')} aria-hidden="true">
+          <VoiceOrb state={phase} level={listening ? micLevel : 0} size={26} />
         </span>
-        {pendingApproval && (
-          <button type="button" className="quick-panel-open-action" onClick={openMain}>
-            {t('hud', 'openAction')}
-          </button>
-        )}
-        <span className="quick-panel-mode">{modeText}</span>
-        <span className="quick-panel-head-spacer" />
-        <button type="button" className="quick-panel-open" onClick={openMain}>
-          <BrandMark size={14} />
-          {t('hud', 'openFreedive')}
-        </button>
-        <button
-          type="button"
-          className="quick-panel-close"
-          aria-label={t('common', 'close')}
-          title={t('common', 'close')}
-          onClick={hidePanel}
-        >
-          <IconX size={14} aria-hidden="true" />
-        </button>
-      </div>
-
-      {partialTranscript && (
-        <div className="quick-panel-partial" data-testid="panel-partial" aria-live="polite">
-          {partialTranscript.text}
-        </div>
-      )}
-
-      <div className="quick-panel-input-row">
-        <TextInput
+        <input
           ref={inputRef}
-          className="quick-panel-input"
+          className="sp-input"
           value={draft}
-          placeholder={t('session', 'typePlaceholder')}
-          aria-label={t('hud', 'quickPanelTitle')}
-          disabled={busy || sending || Boolean(pendingApproval)}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              submit()
+          placeholder={placeholder}
+          aria-label={placeholder}
+          disabled={Boolean(pendingApproval)}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void submit()
             }
           }}
         />
-        <button
-          type="button"
-          className={cx('quick-panel-send', canSend && 'is-ready')}
-          aria-label={t('session', 'send')}
-          title={t('session', 'send')}
-          disabled={!canSend}
-          onClick={submit}
-        >
-          {sending ? <Spinner size={14} /> : <IconArrowUp size={16} aria-hidden="true" />}
-        </button>
+        {draft.trim() ? (
+          <button type="button" className="sp-icon is-send" aria-label={t('session', 'send')} onClick={() => void submit()}>
+            {sending ? <Spinner size={14} /> : <IconArrowUp size={16} aria-hidden="true" />}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={cx('sp-icon', listening && 'is-on')}
+            aria-label={listening ? t('hud', 'muteMic') : t('hud', 'unmuteMic')}
+            aria-pressed={listening}
+            title={`${listening ? t('hud', 'muteMic') : t('hud', 'unmuteMic')} (${mod}D)`}
+            disabled={Boolean(pendingApproval)}
+            onClick={toggleMic}
+          >
+            {listening ? <IconMicrophone size={16} aria-hidden="true" /> : <IconMicrophoneOff size={16} aria-hidden="true" />}
+          </button>
+        )}
+        {!active && (
+          <>
+            <button type="button" className="sp-icon" aria-label={t('hud', 'openFreedive')} title={t('hud', 'openFreedive')} onClick={() => invoke('window.showMain')}>
+              <BrandMark size={14} />
+            </button>
+            <button type="button" className="sp-icon" aria-label={t('common', 'close')} title={t('common', 'close')} onClick={() => invoke('panel.hide')}>
+              <IconX size={14} aria-hidden="true" />
+            </button>
+          </>
+        )}
       </div>
 
-      {sendFailed && (
-        <div className="quick-panel-error" role="alert">
+      {failed && (
+        <div className="sp-error" role="alert">
           <span>{t('hud', 'quickHintError')}</span>
           <Button size="sm" variant="ghost" onClick={retry}>
             {t('common', 'retry')}
@@ -319,33 +232,76 @@ export function QuickPanel(): React.JSX.Element {
         </div>
       )}
 
-      <div className="quick-panel-actions-row">
-        <span className={cx('quick-panel-orb', listening && 'is-listening')} aria-hidden="true">
-          <VoiceOrb state={phase} level={listening ? micLevel : 0} size={38} />
-        </span>
-        <Button
-          variant="primary"
-          size="md"
-          className="quick-panel-talk"
-          onClick={toggleListen}
-          aria-pressed={listening}
-          disabled={busy || sending || Boolean(pendingApproval)}
-        >
-          {listening ? t('session', 'stop') : t('session', 'talk')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="md"
-          className={cx('quick-panel-end', active && 'is-danger')}
-          onClick={() => void stopSession()}
-          disabled={!active}
-        >
-          {t('session', 'end')}
-        </Button>
-        <span className="quick-panel-hint">{hint}</span>
-      </div>
+      {showBody && (
+        <div className="sp-body">
+          {pendingApproval ? (
+            <ApprovalCard request={pendingApproval} onRespond={(d) => void respondApproval(d)} compact />
+          ) : finished ? (
+            <div className={cx('sp-well', phase === 'error' ? 'is-danger' : 'is-success')} data-testid="panel-result">
+              <span className="sp-tile">{phase === 'error' ? <IconX size={13} /> : <IconCheck size={13} />}</span>
+              <span className="sp-task">{summary}</span>
+              {elapsed && <span className="sp-clock">{elapsed}</span>}
+            </div>
+          ) : (
+            <div className="sp-well" data-testid="panel-partial" aria-live="polite">
+              <span className="sp-tile"><Spinner size={12} /></span>
+              <span className="sp-task">{wellText}</span>
+              {elapsed && <span className="sp-clock">{elapsed}</span>}
+            </div>
+          )}
 
-      {isDragActive && <div className="quick-panel-drop">{t('session', 'dropToAttach')}</div>}
+          {steps.length > 0 && !pendingApproval && (
+            <>
+              <div className="sp-strip" aria-hidden="true">
+                {steps.slice(-12).map((s) => (
+                  <span key={s.id} className={cx('sp-seg', `is-${s.status}`)} />
+                ))}
+              </div>
+              <ol className="sp-steps">
+                {done.slice(-3).map((s) => (
+                  <li key={s.id} className={cx('sp-step', `is-${s.status}`)}>
+                    <span className="sp-step-icon">
+                      {s.status === 'done' ? <IconCheck size={11} /> : <IconX size={11} />}
+                    </span>
+                    <span className="sp-step-label">{describeAction(s.action, t as never)}</span>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="sp-foot">
+        <span
+          className={cx('sp-status', `is-${status.tone}`)}
+          role="status"
+          aria-live="polite"
+          data-testid="quick-panel-status"
+          hidden={Boolean(pendingApproval) || status.tone === 'neutral'}
+        >
+          <span className="sp-dot" aria-hidden="true" />
+          {status.text}
+        </span>
+        {settings?.mode !== 'drive' && <span className="sp-mode">{t('session', 'dryRun')}</span>}
+        <span className="sp-spacer" />
+        {phase === 'paused' && (
+          <button type="button" className="sp-stop" onClick={() => invoke('session.resume')}>
+            {t('hud', 'handBack')}
+          </button>
+        )}
+        {active ? (
+          <button type="button" className="sp-stop" onClick={() => void stopSession()}>
+            <IconPlayerStop size={12} aria-hidden="true" />
+            {t('session', 'stop')}
+            <Kbd>esc esc</Kbd>
+          </button>
+        ) : (
+          <span className="sp-hint">
+            <Kbd>{`${mod}D`}</Kbd> {t('hud', 'voiceHint')}
+          </span>
+        )}
+      </div>
     </div>
   )
 }

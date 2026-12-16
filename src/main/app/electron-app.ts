@@ -27,7 +27,6 @@ import { LocalStt, type SttConsent, type SttConsentHook } from '../audio/stt'
 import { CaptureController } from '../capture/capture-controller'
 import type { Bounds } from '../core/coordinates'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
-import { hudDomRectToBounds } from '../core/own-ui'
 import { DryRunDriver } from '../platform/dry-run'
 import { selectTargetDisplay, toDisplaySnapshot } from '../platform/displays'
 import { createPlatformDriver } from '../platform/factory'
@@ -92,6 +91,7 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'cli.browse',
   'panel.show',
   'panel.hide',
+  'panel.resize',
   'panel.showMain',
   'window.setTheme',
   'locale',
@@ -126,35 +126,6 @@ function stubFrames(): FrameSource {
 
 const ACTIVE_STATES = new Set(['thinking', 'acting', 'awaiting_approval', 'speaking', 'listening'])
 
-// Measure the HUD's real hit areas (capsule + approval slot) inside the
-// overlay renderer. Only reads DOM geometry; no renderer UI changes needed.
-const HUD_RECTS_SCRIPT = `(() => {
-  const out = []
-  for (const selector of ['.hud-capsule', '.hud-approval-slot']) {
-    const el = document.querySelector(selector)
-    if (!el) continue
-    const rect = el.getBoundingClientRect()
-    if (rect.width > 0 && rect.height > 0) {
-      out.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })
-    }
-  }
-  return out
-})()`
-
-async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((resolve) => {
-        timer = setTimeout(() => resolve(fallback), ms)
-        ;(timer as { unref?: () => void }).unref?.()
-      })
-    ])
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
-}
 
 export async function launchElectronApp(): Promise<void> {
   const e2e = process.env['FREEDIVE_E2E'] === '1'
@@ -173,54 +144,15 @@ export async function launchElectronApp(): Promise<void> {
   let approvalShortcutRegistered = false
   let lastEscapeAt = 0
   let controllerRef: AppController | undefined
-  let cachedHudRects: Bounds[] = []
+  const sessionActive = (): boolean => {
+    const phase = controllerRef?.getState().phase
+    return phase != null && (ACTIVE_STATES.has(phase) || phase === 'paused' || phase === 'transcribing')
+  }
 
-  // Freedive own-UI bounds for the coordinate action guard (TASK-35): visible
-  // main/QuickPanel windows plus the HUD capsule/approval slot measured from
-  // the overlay DOM. E2E uses a dry-run driver, so only the HUD is included
-  // there to keep existing dry-run click scenarios deterministic.
+  // Freedive own-UI bounds for the coordinate action guard (TASK-35): the
+  // visible main and panel windows. The overlay is click-through.
   const collectOwnUiRects = async (): Promise<Bounds[]> => {
     const rects: Bounds[] = []
-    const overlay = overlayWindow
-    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) {
-      const bounds = overlay.getBounds()
-      if (!overlay.webContents.isDestroyed()) {
-        try {
-          const measured = await withTimeout(
-            overlay.webContents.executeJavaScript(HUD_RECTS_SCRIPT, true) as Promise<unknown>,
-            200,
-            null
-          )
-          if (Array.isArray(measured)) {
-            const next: Bounds[] = []
-            for (const entry of measured) {
-              if (!entry || typeof entry !== 'object') continue
-              const value = entry as Record<string, unknown>
-              if (
-                typeof value['left'] === 'number' &&
-                typeof value['top'] === 'number' &&
-                typeof value['right'] === 'number' &&
-                typeof value['bottom'] === 'number'
-              ) {
-                const converted = hudDomRectToBounds(bounds, {
-                  left: value['left'],
-                  top: value['top'],
-                  right: value['right'],
-                  bottom: value['bottom']
-                })
-                if (converted) next.push(converted)
-              }
-            }
-            cachedHudRects = next
-          }
-        } catch {
-          // keep the last measured HUD rects while the overlay is visible
-        }
-      }
-      rects.push(...cachedHudRects)
-    } else {
-      cachedHudRects = []
-    }
     const windows = e2e ? [panelWindow] : [mainWindow, panelWindow]
     for (const win of windows) {
       if (win && !win.isDestroyed() && win.isVisible()) rects.push(win.getBounds())
@@ -325,6 +257,9 @@ export async function launchElectronApp(): Promise<void> {
     }
     if (event.type === 'session.state') {
       updateSessionShortcuts(ACTIVE_STATES.has(event.state), ESCAPE_STATES.has(event.state))
+      // The panel is the session's control surface: keep it up while a
+      // session runs, even one started from the main window.
+      if (ACTIVE_STATES.has(event.state) && !e2e) showPanelInactive()
     }
   }
 
@@ -544,9 +479,22 @@ export async function launchElectronApp(): Promise<void> {
     },
     hidePanel: () => {
       if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide()
+    },
+    resizePanel: (height: number) => {
+      if (!panelWindow || panelWindow.isDestroyed()) return
+      const next = Math.max(64, Math.min(560, Math.round(height)))
+      const { width } = panelWindow.getBounds()
+      panelWindow.setSize(width, next)
     }
   })
   controllerRef = controller
+
+  const showPanelInactive = (): void => {
+    if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()
+    if (!panelWindow || panelWindow.isDestroyed() || panelWindow.isVisible()) return
+    positionPanelOnTargetDisplay(panelWindow)
+    panelWindow.showInactive()
+  }
 
   const loadRenderer = (win: BrowserWindow, hash?: string): void => {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -580,8 +528,8 @@ export async function launchElectronApp(): Promise<void> {
     if (e2e) return null
     const display = targetDisplayForWindows() ?? screen.getPrimaryDisplay()
     const workArea = display.workArea
-    const width = 440
-    const height = 184
+    const width = 480
+    const height = 76
     const x = Math.round(workArea.x + (workArea.width - width) / 2)
     const y = workArea.y + 12
     const win = new BrowserWindow({
@@ -621,11 +569,10 @@ export async function launchElectronApp(): Promise<void> {
       panelWindow = null
     })
     win.on('blur', () => {
-      // Hover/close-out behavior: losing focus hides the panel (it never
-      // stays floating over the user's other work).
-      if (panelWindow && !panelWindow.isDestroyed() && panelWindow === win) {
-        win.hide()
-      }
+      // Idle panel closes on blur; a live session keeps it up (the agent
+      // works in other apps, so the panel always loses focus mid-run).
+      if (sessionActive()) return
+      if (panelWindow && !panelWindow.isDestroyed() && panelWindow === win) win.hide()
     })
     loadPanelRenderer(win)
     return win
@@ -738,9 +685,6 @@ export async function launchElectronApp(): Promise<void> {
         if (cur.x !== b.x || cur.y !== b.y || cur.width !== b.width || cur.height !== b.height) {
           win.setBounds(b)
         }
-        // Display origin/metrics changed; cached HUD rects belong to the old
-        // screen coordinate space and would cause false own-UI matches.
-        cachedHudRects = []
       }
       injectWorkAreaInset()
       if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) {
@@ -771,16 +715,16 @@ export async function launchElectronApp(): Promise<void> {
     return win
   }
 
+  // Skydive model: the hotkey opens the panel and starts a voice session;
+  // pressing it again during a session stops and exits.
   const toggleListening = (): void => {
-    if (!controller.orchestrator.currentSessionId) {
-      void controller.invoke('session.start', [{ voice: true }])
+    if (sessionActive()) {
+      void controller.invoke('session.stop', [{ reason: 'hotkey' }])
+      void controller.invoke('panel.hide', [])
       return
     }
-    if (controller.audio.isListening) {
-      void controller.invoke('audio.stopListening', [])
-    } else {
-      void controller.invoke('audio.startListening', [])
-    }
+    void controller.invoke('panel.show', [])
+    void controller.invoke('session.start', [{ voice: true }])
   }
 
   const registerShortcuts = (): void => {

@@ -3107,67 +3107,6 @@
   height: 18px;
 }
 
-/* Drive confirm dialog */
-
-.drive-confirm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  background: var(--fd-scrim, rgba(0, 0, 0, 0.2));
-}
-
-.drive-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(420px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  padding: 20px;
-  border-radius: var(--fd-radius-panel);
-  background: var(--aui-overlay);
-  box-shadow: var(--fd-shadow-modal);
-  color: var(--aui-ink);
-  font-family: var(--aui-font);
-}
-
-.drive-confirm h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 24px;
-  letter-spacing: -0.3px;
-}
-
-.drive-confirm p {
-  margin: 0;
-  color: var(--fd-text-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.drive-blocked-list {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--aui-ink);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.drive-blocked-list li + li {
-  margin-top: 4px;
-}
-
-.drive-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
-}
-
 /* Responsive: 960-1199 drawer, ≤1119 sidebar 208, stats hidden at 960 */
 
 @media (max-width: 1239px) {
@@ -3551,90 +3490,12 @@
   word-break: break-word;
 }
 
-/* onboarding */
-
-.onboarding {
-  height: 100vh;
-  overflow-y: auto;
-  background: radial-gradient(900px 480px at 50% -10%, var(--fd-accent-soft), transparent 70%), var(--fd-canvas);
-}
-
-.onboarding-inner {
-  max-width: 580px;
-  margin: 0 auto;
-  /* Space for the fixed action bar (66px) so the last card can scroll above it. */
-  padding: 24px 20px 68px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.onboarding-inner--wide {
-  max-width: 920px;
-}
-
-.onboarding-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-
-.onboarding-inner--wide .onboarding-grid .fd-card.ui-crdc {
-  --ui-crdc-pad: 12px;
-}
-
-@media (min-width: 1200px) {
-  .onboarding-inner--wide .onboarding-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.onboarding-grid > * {
-  min-width: 0;
-}
-
-@media (max-width: 760px) {
-  .onboarding-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.onboarding-hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 0 0 2px;
-}
-
 .onboarding-title {
   font-size: 22px;
   font-weight: 500;
   letter-spacing: -0.02em;
   line-height: 30px;
   margin-bottom: 4px;
-}
-
-.onboarding-subtitle {
-  max-width: 480px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--aui-muted);
-}
-
-.onboarding-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.onboarding-empty {
-  font-size: 12px;
-  color: var(--aui-muted);
 }
 
 .onboarding-provider {
@@ -3653,55 +3514,6 @@
   margin-top: 2px;
   font-size: 13px;
   color: var(--aui-muted);
-}
-
-.onboarding-safety {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.onboarding-safety li {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--aui-muted);
-  line-height: 1.55;
-}
-
-.onboarding-safety svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--aui-info);
-}
-
-.onboarding-safety strong {
-  color: var(--aui-ink);
-  font-weight: var(--fd-weight-medium);
-}
-
-.onboarding-actions {
-  position: fixed;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  width: min(580px, 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 12px 20px calc(14px + env(safe-area-inset-bottom));
-  background: linear-gradient(
-    to top,
-    var(--fd-canvas) 62%,
-    color-mix(in srgb, var(--fd-canvas) 86%, transparent) 82%,
-    transparent
-  );
-  z-index: 20;
 }
 
 /* doctor */
@@ -3982,23 +3794,6 @@ body.is-overlay #root {
   }
 }
 
-.hud-approval-slot {
-  pointer-events: auto;
-  position: fixed;
-  left: 50%;
-  bottom: calc(98px + var(--hud-workarea-bottom, 0px));
-  transform: translateX(-50%);
-  width: min(460px, calc(100vw - 32px));
-  max-height: calc(100vh - 110px - var(--hud-workarea-bottom, 0px));
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 2px;
-  z-index: 10;
-  scrollbar-width: thin;
-}
-
 .hud-approval-meta {
   display: flex;
   align-items: center;
@@ -4071,79 +3866,6 @@ body.is-overlay #root {
   transform: scale(0.97);
 }
 
-.hud-capsule {
-  pointer-events: auto;
-  position: fixed;
-  left: 50%;
-  bottom: calc(22px + var(--hud-workarea-bottom, 0px));
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 300px;
-  max-width: min(560px, calc(100vw - 32px));
-  padding: 8px 10px;
-  border-radius: var(--fd-radius-card);
-  background: var(--fd-hud-bg);
-  border: 1px solid var(--fd-hud-border);
-  box-shadow: var(--fd-hud-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(22px) saturate(150%);
-  color: var(--fd-hud-ink);
-}
-
-.hud-capsule.is-active {
-  border-color: color-mix(in srgb, var(--fd-accent) 40%, transparent);
-}
-
-.hud-capsule.has-approval {
-  border-color: color-mix(in srgb, var(--aui-warning) 45%, transparent);
-}
-
-.hud-orb {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.04);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.hud-text {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  min-width: 0;
-  flex: 1;
-  padding-right: 4px;
-}
-
-.hud-phase {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  line-height: 16px;
-  text-transform: uppercase;
-  color: var(--fd-hud-phase);
-}
-
-.hud-headline {
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hud-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-
 .hud-btn {
   display: inline-flex;
   align-items: center;
@@ -4186,66 +3908,6 @@ body.is-overlay #root {
   --ui-kbdc-edge: rgba(255, 255, 255, 0.18);
 }
 
-/* responsive session rules live with the session styles above */
-
-/* ---------- quick panel (?panel=1, TASK-7) ---------- */
-
-.quick-panel {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  height: 100vh;
-  padding: 16px;
-  background: var(--fd-glass-strong);
-  color: var(--aui-ink);
-  font-family: var(--aui-font);
-  font-size: 14px;
-}
-
-.quick-panel-orb {
-  flex: none;
-}
-
-.quick-panel-orb-btn {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  border-radius: var(--fd-radius-pill);
-}
-
-.quick-panel-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.quick-panel-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.quick-panel-row .quick-panel-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.quick-panel-row .quick-panel-btn.fd-btn.ui-buttonc {
-  --h: var(--fd-control-md);
-  --px: 10px;
-  --fs: 12px;
-  --radius: var(--fd-radius-control);
-  flex: none;
-}
-
-.quick-panel-drop {
-  font-size: 12px;
-  color: var(--aui-info);
-}
-
 /* TASK-27 P1-3 approval target crop preview (<=240x108) */
 .approval-crop img {
   max-width: 240px;
@@ -4253,12 +3915,6 @@ body.is-overlay #root {
   width: auto;
   height: auto;
   object-fit: cover;
-}
-.drive-blocked-summary {
-  margin: -8px 0 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--aui-ink);
 }
 
 /* TASK-27 D-12 resolved error card */
