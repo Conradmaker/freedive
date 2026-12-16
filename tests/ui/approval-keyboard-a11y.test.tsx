@@ -125,6 +125,7 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     const request = makeRequest({ mcpProposal: true, scopes: ['once'] })
     const { container, getByRole } = render(wrap(<ApprovalCard request={request} onRespond={onRespond} />))
     const card = getByRole('alertdialog')
+    expect(card).toHaveTextContent(/completed actions remain/i)
     card.blur()
     fireEvent.keyDown(window, { key: 'y' })
     expect(onRespond).not.toHaveBeenCalled()

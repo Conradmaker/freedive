@@ -351,7 +351,6 @@ export function ChatComposer(): React.JSX.Element {
       </div>
       <div className="composer-hints" id="composer-hint">
         <span className="composer-hint">
-          {pushToTalk ? t('session', 'hold') : t('session', 'press')}{' '}
           {hotkey.map((part, index) => (
             <Kbd key={`${part}-${index}`}>{part}</Kbd>
           ))}{' '}

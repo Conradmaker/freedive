@@ -40,7 +40,7 @@ describe('i18n dictionary parity', () => {
 
   it('placeholder interpolation works', () => {
     expect(translate('en', 'session', 'holdToTalk', { hotkey: 'Ctrl+Space' })).toBe(
-      'Hold Ctrl+Space to talk'
+      'Press Ctrl+Space to toggle listening'
     )
     expect(translate('en', 'errors', 'providerUnreachable', { provider: 'OpenAI' })).toBe(
       'Could not reach OpenAI.'

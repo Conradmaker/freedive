@@ -89,6 +89,17 @@ describe('MCP drafts', () => {
     useAppStore.setState(useAppStore.getInitialState(), true)
   })
 
+  it('distinguishes the microphone hold gesture from the listening shortcut', () => {
+    seed(true)
+    useAppStore.setState({ state: { platform: { os: 'windows' } } as never })
+    renderScreen()
+    expect(document.getElementById('composer-hint')).toHaveTextContent(/toggle listening/i)
+    expect(screen.getByTestId('mic-button')).toHaveAccessibleName(/hold.*button.*Control\+Space.*toggle/i)
+    expect(screen.getByRole('radio', { name: 'Ask each time' })).toHaveAttribute(
+      'title', expect.stringMatching(/risky actions.*safe navigation/i)
+    )
+  })
+
   it('keeps a new message separate while a Windows action is active', () => {
     seed(true)
     const steer = vi.fn()
