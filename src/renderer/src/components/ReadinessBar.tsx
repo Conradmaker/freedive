@@ -7,6 +7,7 @@ import {
   IconShieldCheck
 } from '@tabler/icons-react'
 import type { PermissionKind } from '@shared/bridge'
+import { effectiveMode } from '@shared/settings-v2'
 import { useEffect } from 'react'
 import { translate, useT } from '../i18n'
 import { hotkeyParts } from '../lib/format'
@@ -49,7 +50,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
   const activeStatus = activeProviderId ? statusesV2[activeProviderId] : undefined
   const providerReady = activeStatus?.health === 'ready' || activeProviderId === 'demo'
   const allGranted = permissions.length > 0 && denied.length === 0 && notDetermined.length === 0
-  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
+  const mode = effectiveMode({ providerId: activeProviderId, mode: settingsV2?.mode ?? settings?.mode ?? 'dry-run' })
 
   const handleOpenSettings = (kind: PermissionKind): void => {
     void openPermissionSettings(kind).then(() => refreshPermissions())

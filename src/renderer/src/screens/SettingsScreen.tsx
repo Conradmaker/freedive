@@ -12,7 +12,7 @@ import {
 } from '@tabler/icons-react'
 import type { BargeInMode, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
-import type { SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
 import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
@@ -594,7 +594,7 @@ export function SettingsScreen(): React.JSX.Element {
                 <Switch
                   label={t('settings', 'rehearsalLabel')}
                   description={settings.providerId === 'demo' ? t('settings', 'rehearsalDemoDesc') : t('settings', 'rehearsalDesc')}
-                  checked={settings.mode !== 'drive'}
+                  checked={effectiveMode(settings) !== 'drive'}
                   disabled={settings.providerId === 'demo'}
                   onChange={(on) => void syncV2({ mode: on ? 'dry-run' : 'drive' }, { mode: on ? 'dry-run' : 'drive' })}
                 />

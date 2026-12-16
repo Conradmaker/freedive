@@ -368,11 +368,21 @@ describe('ProvidersScreen', () => {
     useSetupStore.setState({ statusesV2: { 'cli-codex': statusV2('cli-codex') } })
     render(wrap(<ProvidersScreen />))
 
-    fireEvent.click(screen.getByRole('button', { name: /OpenAI-compatible/ }))
+    fireEvent.click(screen.getByTestId('provider-openai-compatible').querySelector('.provider-select')!)
     expect(screen.getByTestId('base-url-input')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Codex CLI/ }))
+    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('.provider-select')!)
     expect(screen.getByTestId('cli-path-input')).toBeInTheDocument()
+  })
+
+  it('goal cards recommend a brain: a ready subscription CLI, local, or live', () => {
+    useSetupStore.setState({ statusesV2: { 'cli-claude': statusV2('cli-claude', { health: 'ready' }) } })
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getByTestId('provider-goal-Plan')).toHaveTextContent('cli-claude')
+    fireEvent.click(screen.getByTestId('provider-goal-Local'))
+    expect(screen.getByTestId('base-url-input')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('provider-search-input'), { target: { value: 'gem' } })
+    expect(screen.queryByTestId('provider-goals')).toBeNull()
   })
 })
 

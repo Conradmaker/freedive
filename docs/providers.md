@@ -36,7 +36,7 @@ Status is split into **configured** (a key/path/model was entered) / **connected
 
 ## Connection flow (onboarding + Providers)
 
-Onboarding follows the two-step flow rebuilt in TASK-33 (Mode → Review). Step 2 shows the permissions summary, the active provider summary from `statusesV2`/`settingsV2` (label only, never a raw provider id) and the disclosure, and delegates connection to the unified **Providers** hub via **Choose provider**; the wizard step lives in the setup store, so a trip to Providers and back resumes at the same step instead of restarting. The Providers detail card and connection actions are built from `ProviderConnectCard` / `useProviderConnection` (Subscription CLIs first, then API keys, then Demo).
+First run shows one card with three rows — screen permission, connect a brain, try ⌃Space. *Connect* opens this Providers screen; the row turns checked once the active provider is ready. Demo works without a key but only rehearses.
 
 - **Ready** cards show the installed version / signed-in plan and an explicit **Use &lt;provider&gt;** action. Only that action activates the provider.
 - **Signed out** cards show the exact login command (`codex login`, `claude auth login`, `agy login`), a copy button and **I've signed in — Check again**.

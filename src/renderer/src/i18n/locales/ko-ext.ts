@@ -44,6 +44,13 @@ export const providersExt = {
     keyHideLabel: '비밀번호 숨기기',
     localServerDetectedTitle: '로컬 서버 감지됨',
     localServerUseAction: '감지된 주소 사용',
+    goalsTitle: '무엇을 원하세요?',
+    goalPlanTitle: 'ChatGPT·Claude 요금제로',
+    goalPlanBody: 'API 과금 없음. 이미 로그인한 CLI를 그대로 씁니다.',
+    goalLocalTitle: '모두 이 컴퓨터 안에서',
+    goalLocalBody: 'Ollama나 LM Studio의 비전 모델로. 아무것도 기기 밖으로 나가지 않습니다.',
+    goalLiveTitle: '보면서 대화하기',
+    goalLiveBody: '음성과 화면을 실시간으로 보내 가장 빠르게 응답합니다. OpenAI 키가 필요합니다.',
 } as const
 
 export const doctorExt = {

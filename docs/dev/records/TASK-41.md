@@ -1,7 +1,7 @@
 # TASK-41 · Skydive 패널 중심 흐름으로 재구성
 
 **상태:** 진행 중 · 2026-12-17
-**커밋:** Loop 1 `3c0b006` (패널) · Loop 2 `b35bc5f` (기본 실행 모드) · Loop 3 `afa3931` (첫 실행) · Loop 4 `7787b6c` (README·용어) · Loop 5 `280d132` (세션 화면 중복 제거) · Loop 6 `de1dcc5` (제공자 카피) · Loop 7 `8b4132d` · Loop 8 `0fdba8d` · Loop 9 `3776aa8` · Loop 10 `b90db11` (커밋 규칙) · Loop 11 `9421b96` (패널 위치 기억) · Loop 12 (진단 화면)
+**커밋:** Loop 1 `3c0b006` (패널) · Loop 2 `b35bc5f` (기본 실행 모드) · Loop 3 `afa3931` (첫 실행) · Loop 4 `7787b6c` (README·용어) · Loop 5 `280d132` (세션 화면 중복 제거) · Loop 6 `de1dcc5` (제공자 카피) · Loop 7 `8b4132d` · Loop 8 `0fdba8d` · Loop 9 `3776aa8` · Loop 10 `b90db11` (커밋 규칙) · Loop 11 `9421b96` (패널 위치 기억) · Loop 12 `2d76e2a` (진단 화면) · Loop 13 `9e94867` (간헐 테스트) · Loop 14 `34cbe3f` (문서 동기화) · Loop 15 `8b489f6` (실행 모드 단일화) · Loop 16 (목표로 고르기)
 
 ## 의도와 사용자 요구
 
@@ -37,6 +37,9 @@
 - **Loop 10 커밋 규칙**: 사용자 다른 저장소(readope·outerlane-web/server·f1-dashboard-back)는 `Add:/Update:/Refactor:/Fix:/Chore: 한국어 명사형 요약`. AGENTS.md가 Conventional Commits를 요구하므로 형식은 유지하고, 대응표(Add→feat 등)·명사형 어미·"및" 연결·커밋 단위 기준을 CONTRIBUTING에 문서화. 버린 선택: 이 저장소를 `Add:` 형식으로 전환 — AGENTS 규칙·기존 이력과 충돌.
 - **Loop 11 패널 위치**: 바를 드래그해 옮긴 위치를 작업 영역 기준 오프셋으로 기억하고 다시 열 때 복원(작은 화면에선 안쪽으로 클램프). 계산은 `src/main/app/panel-position.ts` 순수 함수. 버린 선택: 설정 파일에 영구 저장 — 앱 재시작 시 상단 중앙으로 돌아가는 편이 예측 가능해 세션 메모리만 사용.
 - **Loop 12 진단 화면**: 남아 있던 "드라이런/Dry-run/ドライラン" 표기(진단·도구 카드·Studio)를 리허설로 통일, 미사용 driveBlocked* 키 삭제. 목록 gap 16px + 행 패딩 + 구분선이 겹쳐 행이 ~75px이던 것을 gap 제거로 촘촘하게. 부제를 "보고·움직이고·생각할 준비" 한 문장으로.
+- **Loop 13–14**: CLI 예열 테스트의 프로세스 대기 한도 3→10초(전체 병렬 실행 시 간헐 실패). architecture·design-system·providers·manual-test 문서에서 캡슐 HUD·2단계 마법사·Dry run 토글 설명을 패널·오버레이·첫 실행 카드 기준으로 교체. validation.md는 과거 증거 기록이라 그대로 둠.
+- **Loop 15 커뮤니티·모드 정합**: HN 출시 스레드(item 50895017) 반응 — 속도(~20배)가 핵심, Windows/Linux 요구, QA·지루한 작업용, 숙련도 퇴화 우려. 점검 중 `DEFAULT_SETTINGS_V2.mode`가 아직 dry-run이던 것과, 준비 바·Inspector·패널·설정 스위치가 Demo의 실제 모드(리허설) 대신 원시 mode를 읽던 것을 발견 → `effectiveMode`를 shared로 옮기고 네 곳 모두 사용.
+- **Loop 16 목표로 고르기**: opensky `docs/fast-voice.md`의 Settings → Connection → Help me choose(목표 → 추천 모델)를 차용. 제공자 화면 상단에 "요금제로 / 모두 이 컴퓨터에서 / 보면서 대화" 카드 3개(affectUI Smart Recommendation 실측: radius 10, 마이크로 그림자, 13/500 제목, muted 본문), 클릭 시 추천 두뇌(준비된 구독 CLI 우선 → 로컬 호환 → Realtime)의 설정 열기. 검색·필터 중에는 숨김. `icons.ts` 별칭에 IconChevronRight 추가(타입체크로는 못 잡는 런타임 오류 — Studio 실사로 발견). cli-pool 유휴 테스트도 부하 시 간헐 실패(재실행 2회 통과).
 - 커밋 제목에서 태스크 ID를 뺌(CONTRIBUTING 규칙). 로컬 미푸시 커밋 5개를 메시지만 다시 씀.
 
 ## 검증
@@ -47,6 +50,7 @@
 - Loop 3: Vitest 681 passed, e2e 18/18(온보딩 axe 포함), 960px 다크 실사.
 - Loop 4: typecheck·lint, Vitest 681 passed, studio axe smoke 통과.
 - Loop 5: typecheck·lint, Vitest 681 passed, e2e 18/18.
+- Loop 16: Vitest 685 passed, e2e 18/18, 1280·960px 실사.
 - Loop 12: Vitest 684 passed(CLI warm-spare 테스트는 부하 시 간헐 실패, 단독 통과), e2e 18/18.
 - Loop 11: Vitest 684 passed(+위치 테스트 2), e2e 18/18. 실제 드래그는 Electron 수동 확인 필요.
 - Loop 9: Vitest 682 passed(+패널 두뇌 테스트), e2e 18/18, 480px 실사.

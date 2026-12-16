@@ -40,6 +40,13 @@ export const providersExt = {
     keyHideLabel: '隐藏密码',
     localServerDetectedTitle: '检测到本地服务',
     localServerUseAction: '使用检测到的地址',
+    goalsTitle: '你想怎么用？',
+    goalPlanTitle: '用 ChatGPT 或 Claude 套餐',
+    goalPlanBody: '无 API 费用。直接使用你已登录的 CLI。',
+    goalLocalTitle: '全部留在这台电脑上',
+    goalLocalBody: '在 Ollama 或 LM Studio 中运行视觉模型。数据不会离开你的设备。',
+    goalLiveTitle: '边看边聊',
+    goalLiveBody: '实时传输语音和屏幕，响应最快。需要 OpenAI 密钥。',
 } as const
 
 export const doctorExt = {

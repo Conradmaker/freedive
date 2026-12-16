@@ -1,3 +1,4 @@
+import { effectiveMode } from '@shared/settings-v2'
 import { IconArrowUp, IconCheck, IconMicrophone, IconMicrophoneOff, IconPlayerStop, IconX } from '@tabler/icons-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
@@ -88,7 +89,7 @@ export function QuickPanel(): React.JSX.Element {
   const brain = [
     providerLabel(providers.find((p) => p.id === settings?.providerId), t as never).replace(/\s*\(.*\)$/, ''),
     settings?.model,
-    settings?.mode !== 'drive' ? t('session', 'dryRun') : undefined
+    settings && effectiveMode(settings) !== 'drive' ? t('session', 'dryRun') : undefined
   ]
     .filter(Boolean)
     .join(' · ')

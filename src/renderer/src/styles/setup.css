@@ -2397,3 +2397,71 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
     transform: none;
   }
 }
+
+/* Help me choose — three goals above the catalog. affectUI Clean Smart
+ * Recommendation card: radius 10, micro-shadow, 13/500 title, muted reason. */
+.provider-goals {
+  margin-bottom: 24px;
+}
+
+.provider-goals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.provider-goal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 16px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fd-surface);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 1px 1px -1px rgb(0 0 0 / 0.1),
+    0 1px 2px rgb(0 0 0 / 0.05);
+  color: var(--aui-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--fd-dur-standard) var(--aui-ease);
+}
+
+:root.dark .provider-goal {
+  box-shadow: 0 0 0 1px var(--aui-border);
+}
+
+.provider-goal:hover {
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.12),
+    0 4px 12px -6px rgb(0 0 0 / 0.16);
+}
+
+.provider-goal:focus-visible {
+  outline: 2px solid var(--fd-accent-ring);
+  outline-offset: 2px;
+}
+
+.provider-goal-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.provider-goal-body {
+  flex: 1;
+  color: var(--aui-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.provider-goal-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}

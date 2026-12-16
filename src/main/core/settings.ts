@@ -89,14 +89,9 @@ export const FreediveSettingsSchema = Type.Object({
 
 export type FreediveSettings = Static<typeof FreediveSettingsSchema>
 
-/**
- * The mode that actually runs. Like Skydive, Freedive acts by default and
- * pauses before risky actions; the offline Demo provider only rehearses, so
- * its scripted turns never touch the real screen.
- */
-export function effectiveMode(settings: Pick<FreediveSettings, 'providerId' | 'mode'>): FreediveSettings['mode'] {
-  return settings.providerId === 'demo' ? 'dry-run' : settings.mode
-}
+import { effectiveMode } from '@shared/settings-v2'
+
+export { effectiveMode }
 
 export const DEFAULT_SETTINGS: FreediveSettings = {
   version: 2,

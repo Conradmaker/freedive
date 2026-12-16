@@ -41,7 +41,8 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
-async function waitFor(condition: () => boolean, timeoutMs = 3000): Promise<void> {
+// Spawning node can take seconds when the whole suite runs in parallel.
+async function waitFor(condition: () => boolean, timeoutMs = 10_000): Promise<void> {
   const started = Date.now()
   while (!condition()) {
     if (Date.now() - started > timeoutMs) throw new Error('timed out waiting for condition')

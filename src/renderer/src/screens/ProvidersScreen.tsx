@@ -1,6 +1,7 @@
 import {
   IconCheck,
   IconChevronDown,
+  IconChevronRight,
   IconExternalLink,
   IconFolderOpen,
   IconKey,
@@ -44,6 +45,18 @@ function groupOf(provider: ProviderDescriptor): GroupId {
   if (provider.kind === 'realtime') return 'realtime'
   return 'api'
 }
+
+// Opensky's "Help me choose": start from what the user wants, not from a catalog.
+const SUBSCRIPTION_CLIS = ['cli-codex', 'cli-claude', 'cli-antigravity']
+const GOALS = [
+  {
+    key: 'Plan',
+    pick: (statuses: Record<string, { health?: string } | undefined>) =>
+      SUBSCRIPTION_CLIS.find((id) => statuses[id]?.health === 'ready') ?? 'cli-codex'
+  },
+  { key: 'Local', pick: () => 'openai-compatible' },
+  { key: 'Live', pick: () => 'openai-realtime' }
+] as const
 
 function providerIcon(provider: ProviderDescriptor): React.JSX.Element {
   if (provider.kind === 'cli') return <IconTerminal2 size={18} aria-hidden="true" />
@@ -545,6 +558,36 @@ export function ProvidersScreen(): React.JSX.Element {
                 })}
               </div>
             </div>
+
+            {query === '' && category === 'all' && (
+              <section className="providers-group provider-goals" aria-label={t('providers', 'goalsTitle')} data-testid="provider-goals">
+                <div className="providers-group-head">
+                  <h2>{t('providers', 'goalsTitle')}</h2>
+                </div>
+                <div className="provider-goals-grid">
+                  {GOALS.map((goal) => {
+                    const id = goal.pick(statusesV2)
+                    const target = providers.find((provider) => provider.id === id)
+                    return (
+                      <button
+                        key={goal.key}
+                        type="button"
+                        className="provider-goal"
+                        onClick={(event) => openDetail(id, event.currentTarget)}
+                        data-testid={`provider-goal-${goal.key}`}
+                      >
+                        <span className="provider-goal-title">{t('providers', `goal${goal.key}Title`)}</span>
+                        <span className="provider-goal-body">{t('providers', `goal${goal.key}Body`)}</span>
+                        <span className="provider-goal-pick">
+                          {target ? providerLabel(target, t as never).replace(/\s*\(.*\)$/, '') : id}
+                          <IconChevronRight size={14} aria-hidden="true" />
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
 
             {checkError && (
               <div className="provider-error-strip" role="alert" data-testid="providers-error">

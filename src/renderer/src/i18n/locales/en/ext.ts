@@ -49,6 +49,13 @@ export const providersExt = {
     keyHideLabel: 'Hide password',
     localServerDetectedTitle: 'Local server detected',
     localServerUseAction: 'Use detected endpoint',
+    goalsTitle: 'What do you want?',
+    goalPlanTitle: 'Use my ChatGPT or Claude plan',
+    goalPlanBody: 'No API bill. Uses the CLI you are already signed in to.',
+    goalLocalTitle: 'Keep everything on this computer',
+    goalLocalBody: 'Run a vision model in Ollama or LM Studio. Nothing leaves your machine.',
+    goalLiveTitle: 'Talk while it watches',
+    goalLiveBody: 'Streams voice and screen live for the fastest replies. Needs an OpenAI key.',
 } as const
 
 export const doctorExt = {

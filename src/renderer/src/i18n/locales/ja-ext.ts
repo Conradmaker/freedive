@@ -40,6 +40,13 @@ export const providersExt = {
     keyHideLabel: 'パスワードを隠す',
     localServerDetectedTitle: 'ローカルサーバーを検出',
     localServerUseAction: '検出したアドレスを使用',
+    goalsTitle: '何をしたいですか？',
+    goalPlanTitle: 'ChatGPT・Claude のプランで',
+    goalPlanBody: 'API 課金なし。サインイン済みの CLI をそのまま使います。',
+    goalLocalTitle: 'すべてこのコンピューターで',
+    goalLocalBody: 'Ollama や LM Studio のビジョンモデルで。何も端末の外に出ません。',
+    goalLiveTitle: '見ながら話す',
+    goalLiveBody: '音声と画面をリアルタイムで送り、最速で応答します。OpenAI キーが必要です。',
 } as const
 
 export const doctorExt = {

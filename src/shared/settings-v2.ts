@@ -194,7 +194,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   hasApiKey: false,
   apiKeyStored: {},
   providerKeySource: {},
-  mode: 'dry-run',
+  mode: 'drive',
   approvalMode: 'risky-only',
   actionSpeed: 'balanced',
   bargeInMode: 'auto',
@@ -214,4 +214,13 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   warnAtPercent: 80,
   maxStepsPerTurn: 10,
   customInstructions: ''
+}
+
+/**
+ * The mode that actually runs. Like Skydive, Freedive acts by default and
+ * pauses before risky actions; the offline Demo provider only rehearses, so
+ * its scripted turns never touch the real screen.
+ */
+export function effectiveMode<M extends 'dry-run' | 'drive'>(settings: { providerId?: string; mode: M }): M | 'dry-run' {
+  return settings.providerId === 'demo' ? 'dry-run' : settings.mode
 }

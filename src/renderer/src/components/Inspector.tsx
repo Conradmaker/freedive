@@ -1,3 +1,4 @@
+import { effectiveMode } from '@shared/settings-v2'
 import {
   IconAlertTriangle,
   IconCheck,
@@ -171,8 +172,8 @@ function OverviewPanel({
       : activeProvider
         ? formatProviderLabel(activeProvider, t as never)
         : providerId
-  const modeLabel =
-    (settingsV2?.mode ?? settings?.mode) === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
+  const mode = effectiveMode({ providerId, mode: settingsV2?.mode ?? settings?.mode ?? 'dry-run' })
+  const modeLabel = mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
   const statusKey =
     phase === 'done' && lastVerification === 'stopped'
       ? 'doneStopped'
