@@ -35,6 +35,11 @@ import type { PlatformDriver } from '../platform/types'
 import { SettingsStore } from '../settings/store'
 import { electronSecretStore } from '../settings/electron-secret-store'
 import { resolveTrayLocale, trayStrings } from '@shared/i18n/tray'
+import {
+  dialogStrings,
+  formatDialogString,
+  resolveDialogLocale
+} from '@shared/i18n/dialogs'
 import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { isCliProviderId } from '@shared/cli-providers'
 import { AppController } from './controller'
@@ -238,23 +243,26 @@ export async function launchElectronApp(): Promise<void> {
       })
   const frames: FrameSource = capture ?? stubFrames()
   const tts = e2e ? { speak: async () => undefined, stop: async () => undefined } : undefined
+  const currentDialogStrings = () =>
+    dialogStrings(resolveDialogLocale({ saved: store.settings.locale, osLocale: app.getLocale() }))
 
   // Local STT downloads require an explicit choice. Saved settings can grant
   // it persistently; otherwise ask through a native dialog right before the
   // first download (audio itself never leaves the device).
   const sttConsentHook: SttConsentHook = async ({ model, cacheDir, reason }) => {
+    const strings = currentDialogStrings()
+    const recover =
+      reason === 'recover'
+        ? `${formatDialogString(strings.sttConsentRecoverDetail, { cacheDir })}\n`
+        : ''
     const { response } = await dialog.showMessageBox({
       type: 'question',
-      buttons: ['Cancel', 'Download'],
+      buttons: [strings.sttConsentCancel, strings.sttConsentDownload],
       defaultId: 0,
       cancelId: 0,
-      title: 'Download speech model',
-      message: `Download the ${model} speech model?`,
-      detail:
-        (reason === 'recover'
-          ? `The local model cache at ${cacheDir} was corrupt or incomplete and was cleaned.\n`
-          : '') +
-        'The model is downloaded over the network and stored locally. Audio stays on this device.'
+      title: strings.sttConsentTitle,
+      message: formatDialogString(strings.sttConsentMessage, { model }),
+      detail: recover + strings.sttConsentDetail
     })
     return response === 1
   }
@@ -426,8 +434,11 @@ export async function launchElectronApp(): Promise<void> {
     browseCli: async (providerId) => {
       const parent = panelWindow ?? mainWindow ?? undefined
       const owner = parent && !parent.isDestroyed() ? parent : undefined
+      const strings = currentDialogStrings()
       const result = await dialog.showOpenDialog(owner as BrowserWindow, {
-        title: providerId ? `Choose ${providerId} CLI` : 'Choose CLI executable',
+        title: providerId
+          ? formatDialogString(strings.chooseProviderCliTitle, { provider: providerId })
+          : strings.chooseCliTitle,
         properties: ['openFile']
       })
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null

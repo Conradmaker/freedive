@@ -16,6 +16,7 @@
 - **B-2 유휴 캡처 중지**: 세션·승인 대기·청취 중이 아닐 때 30초 뒤 캡처/JPEG 루프를 멈추고, 세션·패널·승인·음성·핫키·설정 활동 시 재시작하거나 무효화한다. 승인 대기 중에는 절대 멈추지 않는다. 항상 캡처하는 방식은 유휴 비용을 줄이지 못해 버렸다.
 - **B-4 송신 원장 정직화**: resident 오디오는 `sendAudio`가 실제 성공한 초만 `openai-realtime` 원장에 기록한다. 로컬 STT와 BYOK 텍스트 경로는 오디오를 외부로 보내지 않으므로 오디오 송신량을 0으로 둔다. 전사·처리 성공만으로 오디오를 셌던 이전 집계는 과대 계상이라 버렸다.
 - **TASK-37 핸드오프**: 오버레이·패널 bounds와 표시 위치는 `capture.currentTargetDisplay()`, 없으면 `selectTargetDisplay`(커서 아래 > primary)를 쓴다. `injectWorkAreaInset`은 `screen.getDisplayMatching(win.getBounds())` 기준이며, 표시 변경 시 오버레이를 재배치하고 캐시 HUD 사각형을 비운다. `diffFrames`는 display id가 다르면 `null`을 반환한다. 제외 앱 문구 두 줄은 “do not read, summarize, or act on their content; screen capture is not redacted”로 바꿨다. 저장된 `sttConsent`가 true면 동의를 주고 아니면 네이티브 확인 훅을 쓰며, 설정 변경은 `stt.updateOptions`로 반영하고 doctor에는 `sttStatus`·`sttConsent`를 넘긴다.
+- **M-2 후속**: 메인 프로세스 STT 동의·CLI 선택 네이티브 대화상자 문자열을 `src/shared/i18n/dialogs.ts`의 5개 로케일로 분리하고 저장 로케일 > OS > en으로 해석한다. 버튼 순서와 취소 기본값·취소 시 다운로드 차단 의미는 유지했다.
 - **버린 선택**: TTS 재생 중 음성 교정 전체를 막는 방식은 실제 사용자 발화까지 차단한다. 로컬 STT 오디오를 원장에 오디오 송신으로 세는 방식은 사실과 다르다. 오버레이를 primary에만 두는 방식은 다중 모니터에서 대상 화면과 어긋난다.
 
 ## 검증과 결과
