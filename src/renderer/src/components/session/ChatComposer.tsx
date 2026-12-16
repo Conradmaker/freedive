@@ -3,7 +3,6 @@ import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
 import { hotkeyParts, isMac } from '../../lib/format'
-import { providerLabel as localizedProviderLabel } from '../../lib/provider-ui'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { cx, IconButton, Kbd } from '../ui'
@@ -46,16 +45,11 @@ export function ChatComposer(): React.JSX.Element {
   const canSend = draft.trim().length > 0 && !awaitingApproval
   const controlsDisabled = busy || awaitingApproval
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
-  const activeProvider = providers.find((provider) => provider.id === activeProviderId)
-  const providerLabel = activeProvider
-    ? localizedProviderLabel(activeProvider, t as never)
-    : activeProviderId
   const groups = buildModelGroups(providers, statusesV2)
   const modelValue =
     settingsV2?.providers?.[activeProviderId]?.model ??
     (settings?.providerId === activeProviderId ? settings?.model : undefined) ??
     ''
-  const modeLabel = settings?.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
 
   useEffect(() => {
     // Autofocus the composer on first mount (hero / after onboarding), on a
@@ -267,10 +261,6 @@ export function ChatComposer(): React.JSX.Element {
         </div>
         <div className="composer-status">
           <div className="composer-status-left">
-            <span className={cx('composer-mode-dot', (settingsV2?.mode ?? settings.mode) === 'drive' && 'is-drive')} aria-hidden="true" />
-            <span className="composer-provider-label">{providerLabel}</span>
-            <span className="composer-mode-sep" aria-hidden="true">·</span>
-            <span className="composer-mode-text">{modeLabel}</span>
             {awaitingApproval && (
               <span
                 className="composer-approval-note"

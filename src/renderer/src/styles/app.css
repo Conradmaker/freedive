@@ -147,63 +147,8 @@
   flex: 1;
 }
 
-.sidebar-card {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 10px 8px 6px;
-  border-top: 1px solid var(--fd-hairline);
-  background: transparent;
-}
-
-.sidebar-status-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 16px;
-}
-
-.sidebar-status-label {
-  overflow: hidden;
-  color: var(--fd-text-secondary);
-  font-size: 12px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-status-sub {
-  overflow: hidden;
-  padding-left: 0;
-  color: var(--aui-muted);
-  font-size: var(--fd-fs-micro);
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .sidebar-divider {
   display: none;
-}
-
-.sidebar-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 18px;
-  padding-left: 13px;
-  color: var(--aui-muted);
-  font-size: var(--fd-fs-micro);
-  line-height: 16px;
-}
-
-.sidebar-hotkey {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: none;
 }
 
 .main {
@@ -1203,38 +1148,6 @@
   color: var(--aui-muted);
   font-size: var(--fd-fs-meta);
   line-height: 16px;
-}
-
-.composer-mode-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--aui-muted);
-  flex: none;
-}
-
-.composer-mode-dot.is-drive {
-  background: var(--aui-warning);
-}
-
-.composer-mode-sep {
-  opacity: 0.5;
-}
-
-.composer-mode-text {
-  color: var(--fd-text-secondary);
-  font-size: var(--fd-fs-meta);
-}
-
-.composer-provider-label {
-  max-width: 180px;
-  overflow: hidden;
-  color: var(--fd-text-secondary);
-  font-size: var(--fd-fs-meta);
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .composer-approval-note,
@@ -3328,11 +3241,6 @@
   font-weight: 500;
   letter-spacing: 0;
   line-height: 1.4;
-}
-
-.provider-kind {
-  font-size: 12px;
-  color: var(--aui-muted);
 }
 
 .provider-check {

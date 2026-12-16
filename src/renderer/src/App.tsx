@@ -9,10 +9,8 @@ import {
 import type { ThemeMode } from '@shared/bridge'
 import { useEffect, useRef } from 'react'
 import { BrandLockup, BrandMark, BrandTile, BrandWordmark } from './components/brand/BrandMark'
-import { CloseButton, cx, Kbd, StatusDot } from './components/shell'
+import { CloseButton, cx } from './components/shell'
 import { useT } from './i18n'
-import { PHASE_LABEL_KEY, hotkeyParts } from './lib/format'
-import { detailTextFor, providerLabel } from './lib/provider-ui'
 import {
   STUDIO_SCENARIOS,
   navigateStudioScenario,
@@ -54,23 +52,7 @@ function Sidebar(): React.JSX.Element {
   const screen = useAppStore((state) => state.screen)
   const setScreen = useAppStore((state) => state.setScreen)
   const phase = useAppStore((state) => state.phase)
-  const settings = useAppStore((state) => state.settings)
-  const settingsV2 = useSetupStore((state) => state.settingsV2)
-  const statusesV2 = useSetupStore((state) => state.statusesV2)
-  const providers = useAppStore((state) => state.providers)
   const version = useAppStore((state) => state.version)
-  const activeProviderId = settingsV2?.providerId ?? settings?.providerId
-  const provider = providers.find((candidate) => candidate.id === activeProviderId)
-  const statusV2 = activeProviderId ? statusesV2[activeProviderId] : undefined
-  const statusTone =
-    statusV2?.health === 'ready' || activeProviderId === 'demo'
-      ? 'success'
-      : statusV2?.health === 'unauthenticated' || statusV2?.health === 'unreachable' || statusV2?.health === 'error'
-        ? 'danger'
-        : 'warning'
-  const statusDetail = statusV2
-    ? detailTextFor(statusV2, (ns, key, params) => t(ns as never, key as never, params))
-    : undefined
   const active = ACTIVE_PHASES.has(phase)
 
   return (
@@ -98,30 +80,6 @@ function Sidebar(): React.JSX.Element {
       </nav>
       <div className="sidebar-spacer" />
       <StudioControls />
-      <div className="sidebar-card">
-        <div className="sidebar-status-row">
-          <StatusDot tone={statusTone} />
-          <span className="sidebar-status-label">{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : provider ? providerLabel(provider, t as never) : (activeProviderId ?? t('common', 'noProvider'))}</span>
-        </div>
-        <div className="sidebar-meta-row">
-          <span className="sidebar-status-sub">
-            {active
-              ? t('session', PHASE_LABEL_KEY[phase] as never)
-              : statusV2?.health === 'ready'
-                ? statusV2.detailKey
-                  ? t('providers', 'ready')
-                  : (statusDetail ?? t('providers', 'ready'))
-                : (statusDetail ?? (statusV2?.health === 'not-configured' || !statusV2 ? t('common', 'notConfigured') : statusV2.health))}
-          </span>
-          {settings && (
-            <span className="sidebar-hotkey">
-              {hotkeyParts(settings.hotkey).map((part, index) => (
-                <Kbd key={`${part}-${index}`}>{part}</Kbd>
-              ))}
-            </span>
-          )}
-        </div>
-      </div>
     </aside>
   )
 }

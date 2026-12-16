@@ -1177,12 +1177,6 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   letter-spacing: 0;
 }
 
-.provider-kind {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--aui-muted);
-}
-
 .provider-check {
   display: inline-flex;
   align-items: center;

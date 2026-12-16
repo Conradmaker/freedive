@@ -7,29 +7,29 @@
 export const providersExt = {
     'descriptors.demo.label': 'Demo (offline)',
     'descriptors.demo.description':
-        'Deterministic scripted provider for offline demos and tests. No network or keys.',
+        "Try everything with no key. It rehearses only and never touches your screen.",
     'descriptors.openai.label': 'OpenAI (API key)',
     'descriptors.openai.description':
-        'OpenAI Responses API with structured JSON action plans. Bring your own API key.',
+        "GPT models with your own OpenAI API key, billed per use.",
     'descriptors.anthropic.label': 'Anthropic (API key)',
-    'descriptors.anthropic.description': 'Anthropic Messages API with a JSON action plan response.',
+    'descriptors.anthropic.description': "Claude models with your own Anthropic API key, billed per use.",
     'descriptors.gemini.label': 'Google Gemini (API key)',
     'descriptors.gemini.description':
-        'Gemini generateContent with JSON response mode. Uses a Google AI Studio API key; Antigravity subscription sign-in is separate.',
+        "Gemini models with a Google AI Studio key. Separate from your Google subscription.",
     'descriptors.openai-compatible.label': 'OpenAI-compatible (Base URL)',
     'descriptors.openai-compatible.description':
-        'Any chat-completions compatible endpoint: OpenRouter, Ollama, vLLM, LM Studio and others. Models are probed from /models.',
+        "Any OpenAI-style server: Ollama, LM Studio, vLLM or OpenRouter. Local servers keep everything on your machine.",
     'descriptors.openai-realtime.label': 'OpenAI Realtime (WebSocket)',
     'descriptors.openai-realtime.description':
-        'Streams microphone audio and screen frames over the OpenAI Realtime WebSocket API.',
+        "Talk naturally. Streams your voice and screen live over one connection.",
     'descriptors.cli-codex.label': 'Codex CLI (ChatGPT subscription)',
     'descriptors.cli-codex.description':
-        'Runs the installed codex CLI unchanged with read-only sandbox, ephemeral session and JSON schema output.',
+        "Uses your ChatGPT plan through the codex CLI you're signed in to. No API billing.",
     'descriptors.cli-claude.label': 'Claude Code CLI (Claude subscription)',
     'descriptors.cli-claude.description':
-        'Runs the installed claude CLI in print mode with tools disabled and a JSON schema response.',
+        "Uses your Claude plan through the claude CLI you're signed in to. No API billing.",
     'descriptors.cli-antigravity.label': 'Antigravity CLI (Google subscription)',
-    'descriptors.cli-antigravity.description': 'Runs the installed agy CLI in plan mode with JSON schema output.',
+    'descriptors.cli-antigravity.description': "Uses your Google account through the agy CLI you're signed in to. No API billing.",
     searchPlaceholder: 'Search providers',
     filterAll: 'All',
     filterLabel: 'Provider categories',
@@ -90,7 +90,7 @@ export const settingsExt = {
     savingLabel: 'Saving…',
     saveFailed: 'Could not save this change.',
     sectionVoiceDesc: 'Speech recognition, voice output and interruption behavior.',
-    sectionSafetyDesc: 'Approvals, budgets and instruction provenance.',
+    sectionSafetyDesc: 'When it asks, and when it stops.',
     sectionPrivacyDesc: 'Capture rate, capture size and excluded apps.',
     sectionShortcutsDesc: 'Global shortcuts for talking to Freedive.',
     sectionAdvancedDesc: 'Streaming intent, about Freedive and onboarding.',
@@ -101,8 +101,8 @@ export const settingsExt = {
     excludedAppsLimit: 'Up to {max} at a time.',
     unitSecondsShort: 's',
     unitMinutesShort: 'min',
-    maxStepsLabel: 'Max steps per turn',
-    maxStepsDesc: 'Maximum observe-act cycles Freedive can run in Drive mode before pausing (1–25).',
+    maxStepsLabel: 'Steps per request',
+    maxStepsDesc: 'How many steps it can take before checking in with you (1–25).',
     customInstructionsLabel: 'Custom instructions',
     customInstructionsDesc: 'Default preferences for every session (for example preferred apps or keyboard shortcuts). Safety policy always overrides these.',
     customInstructionsPlaceholder: 'e.g. Use Apple Mail for email. Prefer keyboard shortcuts over mouse drags.',

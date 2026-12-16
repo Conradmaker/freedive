@@ -2,29 +2,29 @@
 
 export const providersExt = {
     'descriptors.demo.label': '데모 (오프라인)',
-    'descriptors.demo.description': '오프라인 데모와 테스트용 결정적 스크립트 제공자입니다. 네트워크나 키가 필요 없습니다.',
+    'descriptors.demo.description': "키 없이 모든 흐름을 체험합니다. 리허설만 하고 화면은 건드리지 않습니다.",
     'descriptors.openai.label': 'OpenAI (API 키)',
     'descriptors.openai.description':
-        '구조화된 JSON 작업 계획을 사용하는 OpenAI Responses API입니다. 본인 API 키를 사용합니다.',
+        "본인 OpenAI API 키로 GPT 모델을 씁니다. 사용량만큼 과금됩니다.",
     'descriptors.anthropic.label': 'Anthropic (API 키)',
-    'descriptors.anthropic.description': 'JSON 작업 계획 응답을 사용하는 Anthropic Messages API입니다.',
+    'descriptors.anthropic.description': "본인 Anthropic API 키로 Claude 모델을 씁니다. 사용량만큼 과금됩니다.",
     'descriptors.gemini.label': 'Google Gemini (API 키)',
     'descriptors.gemini.description':
-        'JSON 응답 모드를 사용하는 Gemini generateContent입니다. Google AI Studio API 키를 사용하며 Antigravity 구독 로그인과는 별개입니다.',
+        "Google AI Studio 키로 Gemini 모델을 씁니다. Google 구독과는 별개입니다.",
     'descriptors.openai-compatible.label': 'OpenAI 호환 (Base URL)',
     'descriptors.openai-compatible.description':
-        'OpenRouter, Ollama, vLLM, LM Studio 등 chat-completions 호환 엔드포인트입니다. 모델 목록은 /models에서 조회합니다.',
+        "Ollama, LM Studio, vLLM, OpenRouter 등 OpenAI 방식 서버. 로컬 서버면 모든 데이터가 기기에 남습니다.",
     'descriptors.openai-realtime.label': 'OpenAI Realtime (WebSocket)',
     'descriptors.openai-realtime.description':
-        'OpenAI Realtime WebSocket API로 마이크 오디오와 화면 프레임을 스트리밍합니다.',
+        "자연스럽게 대화하세요. 음성과 화면을 하나의 연결로 실시간 전송합니다.",
     'descriptors.cli-codex.label': 'Codex CLI (ChatGPT 구독)',
     'descriptors.cli-codex.description':
-        '설치된 codex CLI를 읽기 전용 샌드박스, 임시 세션, JSON 스키마 출력으로 그대로 실행합니다.',
+        "로그인된 codex CLI로 ChatGPT 요금제를 그대로 씁니다. API 과금 없음.",
     'descriptors.cli-claude.label': 'Claude Code CLI (Claude 구독)',
     'descriptors.cli-claude.description':
-        '설치된 claude CLI를 도구 비활성화 및 JSON 스키마 응답과 함께 print 모드로 실행합니다.',
+        "로그인된 claude CLI로 Claude 요금제를 그대로 씁니다. API 과금 없음.",
     'descriptors.cli-antigravity.label': 'Antigravity CLI (Google 구독)',
-    'descriptors.cli-antigravity.description': '설치된 agy CLI를 계획 모드와 JSON 스키마 출력으로 실행합니다.',
+    'descriptors.cli-antigravity.description': "로그인된 agy CLI로 Google 계정을 그대로 씁니다. API 과금 없음.",
     searchPlaceholder: '제공자 검색',
     filterAll: '전체',
     filterLabel: '제공자 분류',
@@ -83,7 +83,7 @@ export const settingsExt = {
     savingLabel: '저장 중…',
     saveFailed: '이 변경을 저장하지 못했습니다.',
     sectionVoiceDesc: '음성 인식, 음성 출력, 말 끊기 동작입니다.',
-    sectionSafetyDesc: '승인, 예산, 지시 출처 보호입니다.',
+    sectionSafetyDesc: '언제 묻고, 언제 멈출지.',
     sectionPrivacyDesc: '캡처 속도, 크기, 제외 앱입니다.',
     sectionShortcutsDesc: 'Freedive와 대화하는 전역 단축키입니다.',
     sectionAdvancedDesc: '스트리밍 의도, Freedive 정보, 온보딩입니다.',
@@ -94,8 +94,8 @@ export const settingsExt = {
     excludedAppsLimit: '한 번에 최대 {max}개까지 추가할 수 있습니다.',
     unitSecondsShort: '초',
     unitMinutesShort: '분',
-    maxStepsLabel: '턴당 최대 단계',
-    maxStepsDesc: '드라이브 모드에서 멈추기 전 자율적으로 실행할 최대 관찰·작업 단계 수(1–25)입니다.',
+    maxStepsLabel: '요청당 단계',
+    maxStepsDesc: '확인을 받기 전까지 진행할 수 있는 단계 수(1–25).',
     customInstructionsLabel: '사용자 지정 지침',
     customInstructionsDesc: '모든 세션에 적용할 기본 선호(예: 선호 앱, 단축키 우선). 안전 정책이 항상 우선합니다.',
     customInstructionsPlaceholder: '예: 이메일은 Apple Mail을 사용하고, 드래그보다 단축키를 우선해 주세요.',

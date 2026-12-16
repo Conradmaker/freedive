@@ -611,7 +611,6 @@ export function ProvidersScreen(): React.JSX.Element {
                                 <span className="provider-icon">{providerIcon(provider)}</span>
                                 <span className="provider-heading">
                                   <span className="provider-name">{copy.label}</span>
-                                  <span className="provider-kind">{transportLabel(provider, t)}</span>
                                 </span>
                                 {active && (
                                   <span className="provider-check" aria-label={t('providers', 'selected')}>

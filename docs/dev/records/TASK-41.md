@@ -1,7 +1,7 @@
 # TASK-41 · Skydive 패널 중심 흐름으로 재구성
 
 **상태:** 진행 중 · 2026-12-17
-**커밋:** Loop 1 `e8d63b7` (패널) · Loop 2 `593a7e6` (기본 실행 모드) · Loop 3 `7905b2b` (첫 실행) · Loop 4 `docs` (README·용어)
+**커밋:** Loop 1 `3c0b006` (패널) · Loop 2 `b35bc5f` (기본 실행 모드) · Loop 3 `afa3931` (첫 실행) · Loop 4 `7787b6c` (README·용어) · Loop 5 `280d132` (세션 화면 중복 제거) · Loop 6 `de1dcc5` (제공자 카피) · Loop 7 `8b4132d` · Loop 8 (설정 카피 2)
 
 ## 의도와 사용자 요구
 
@@ -30,6 +30,10 @@
 - **Loop 2 기본 실행**: Skydive는 Dry run 토글 없이 바로 실행하고 위험 행동 전에만 멈춘다. `effectiveMode()` 한 곳에 규칙을 둠: 기본 `drive`, Demo 프로바이더는 항상 리허설, 사용자가 설정 › 안전 "리허설만"으로 끌 수 있음. 설정 뷰·앱 상태·오케스트레이터가 모두 이 값을 씀. 세션 헤더의 Dry run/Drive 토글·Drive 경고 배너·사전점검/확인 모달과 그 테스트를 삭제(-~200줄). 기존 사용자가 저장한 `dry-run`은 유지.
 - **Loop 3 첫 실행**: 2단계 마법사(모드 선택·Drive 사전점검/확인 모달·요약 그리드·고지·Studio 권한 시뮬레이터)를 단일 카드로 교체. affectUI Clean Progress Tracker 실측(radius 10, 패딩 14/6/6, 4px 바, n/3, 링 체크)을 따른 3행: ① 화면 권한(미허용 항목 이름·허용/시스템 설정) ② 두뇌 연결(Demo는 "리허설만" 안내, 연결 → Providers) ③ ⌃Space 시험(패널 열기). 하단에 프라이버시 한 줄·언어·시작. 버린 선택: affectUI `ProgressTracker` 그대로 사용 — 사용자 토글형이라 실제 상태 연동·행별 액션에 맞지 않아 시각 언어만 차용. 옛 온보딩 CSS ~18KB와 `onboardingStep` 상태 삭제.
 - **Loop 4 README·용어**: README를 "⌃Space → 말하기 → 지켜보기" 한 문장과 패널 스크린샷 중심으로 재작성(기능 나열·내부 플래그 제거, 표는 '필요한 것' 기준). 화면 표기 "Dry run/드라이런"을 "Rehearsal/리허설/リハーサル/演练/अभ्यास"로 통일 — 설정 스위치 "Rehearse only"와 같은 말로 맞춤(내부 값 `dry-run`은 유지). 패널 스크린샷은 studio e2e가 480px로 다시 찍음.
+- **Loop 5 세션 화면**: 같은 정보(프로바이더·모드·단축키)가 상단 준비 바·사이드바 카드·입력창 하단에 세 번 보이던 것을 상단 준비 바 하나로. 히어로 부제를 "멈춰서 확인 + 예시/입력/패널" 한 문장으로. 옛 마법사 전용 onboarding 번역 키 83개×5언어 삭제. 승인 모드 다이얼은 설정에 대체 UI가 없어 유지.
+- **Loop 6 제공자 화면 카피**: 카드 설명을 구현 용어(읽기 전용 샌드박스·JSON 스키마·generateContent)에서 "무엇을 쓰고, 얼마나 과금되나"로 교체(5개 언어). 페이지 부제·그룹 힌트 축약, 섹션과 겹치던 CLI/HTTP 보조 줄 삭제(검색에는 계속 사용). 버린 선택: Skydive식 모델 속도(기본/최고속) 설정 — 프로바이더별 effort 값(`minimal`, `thinkingLevel`)을 실키 없이 검증할 수 없어 보류.
+- **Loop 7 설정 카피**: 설정 부제·작업 속도·안전 섹션(지시 출처 가드 → "화면 속 지시 무시", 로컬 빠른 명령 → "즉시 명령", 턴당 최대 단계 → "요청당 단계" 등)을 동작 결과 중심 문장으로(5개 언어). Loop 8에서 언어·음성·캡처·단축키 문구도 같은 기준으로(스트리밍 의도 → "말하는 동안 시작", 최대 캡처 변 → "스크린샷 크기").
+- 커밋 제목에서 태스크 ID를 뺌(CONTRIBUTING 규칙). 로컬 미푸시 커밋 5개를 메시지만 다시 씀.
 
 ## 검증
 
@@ -38,6 +42,8 @@
 - Loop 2: Vitest 681 passed, e2e 18/18.
 - Loop 3: Vitest 681 passed, e2e 18/18(온보딩 axe 포함), 960px 다크 실사.
 - Loop 4: typecheck·lint, Vitest 681 passed, studio axe smoke 통과.
+- Loop 5: typecheck·lint, Vitest 681 passed, e2e 18/18.
+- Loop 6–8: typecheck·lint, Vitest 681 passed, e2e 18/18.
 
 ## 남은 일
 

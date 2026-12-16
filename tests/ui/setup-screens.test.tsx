@@ -850,7 +850,7 @@ describe('Loop 11 setup UX', () => {
     fireEvent.click(screen.getByTestId('settings-nav-safety'))
     useSetupStore.setState({ updateSettingsV2 })
 
-    const input = screen.getByLabelText('Max steps per turn')
+    const input = screen.getByLabelText('Steps per request')
     expect(input).toHaveValue(10)
     fireEvent.change(input, { target: { value: '15' } })
     fireEvent.blur(input)
