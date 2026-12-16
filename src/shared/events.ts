@@ -334,3 +334,22 @@ export type EngineEvent =
       sampleRate: number
       at: number
     }
+  /**
+   * Agent pointer beacon emitted immediately before a coordinate action is
+   * dispatched in drive mode (TASK-35). Coordinates are normalized integers in
+   * [0, 1000] on the active display; dry-run, blocked, skipped and denied
+   * actions never emit. `click` marks a click-like pulse; `ok` is reserved for
+   * optional follow-up result updates.
+   */
+  | {
+      type: 'pointer'
+      sessionId: string
+      turnId?: string
+      actionId?: string
+      x: number
+      y: number
+      kind: 'move' | 'click' | 'drag' | 'scroll'
+      click?: boolean
+      ok?: boolean
+      at: number
+    }

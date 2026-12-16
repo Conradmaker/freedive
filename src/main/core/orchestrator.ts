@@ -222,6 +222,51 @@ function coordinateGuardPoints(action: Action): Array<{ x: number; y: number }> 
   }
 }
 
+interface PointerTarget {
+  x: number
+  y: number
+  kind: 'move' | 'click' | 'drag' | 'scroll'
+  click?: boolean
+}
+
+function normalizedPointerPoint(
+  x: number,
+  y: number
+): { x: number; y: number } | null {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return {
+    x: Math.min(1000, Math.max(0, Math.round(x))),
+    y: Math.min(1000, Math.max(0, Math.round(y)))
+  }
+}
+
+/** Pointer beacon target for coordinate actions; null when there is no point. */
+function pointerTargetFor(action: Action): PointerTarget | null {
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'right-click': {
+      const point = normalizedPointerPoint(action.x, action.y)
+      return point ? { ...point, kind: 'click', click: true } : null
+    }
+    case 'move': {
+      const point = normalizedPointerPoint(action.x, action.y)
+      return point ? { ...point, kind: 'move' } : null
+    }
+    case 'drag': {
+      const point = normalizedPointerPoint(action.to.x, action.to.y)
+      return point ? { ...point, kind: 'drag' } : null
+    }
+    case 'scroll': {
+      if (action.x === undefined || action.y === undefined) return null
+      const point = normalizedPointerPoint(action.x, action.y)
+      return point ? { ...point, kind: 'scroll' } : null
+    }
+    default:
+      return null
+  }
+}
+
 /** Normalized target patch point: click target, or drag end (Freefall stale()). */
 function guardTargetPoint(action: Action): { x: number; y: number } | null {
   switch (action.type) {
@@ -480,6 +525,29 @@ export class Orchestrator {
     if (this.turnFeedback.length > MAX_GUARD_FEEDBACK) {
       this.turnFeedback = this.turnFeedback.slice(-MAX_GUARD_FEEDBACK)
     }
+  }
+
+  private emitPointer(
+    sessionId: string,
+    turnId: string,
+    actionId: string,
+    action: Action,
+    mode: ExecutionMode
+  ): void {
+    if (mode !== 'drive') return
+    const target = pointerTargetFor(action)
+    if (!target) return
+    this.emit({
+      type: 'pointer',
+      sessionId,
+      turnId,
+      actionId,
+      x: target.x,
+      y: target.y,
+      kind: target.kind,
+      ...(target.click ? { click: true } : {}),
+      at: this.now()
+    })
   }
 
   private async checkInstalledApp(
@@ -1165,6 +1233,7 @@ export class Orchestrator {
         } catch {
           // pointer polling is best effort
         }
+        this.emitPointer(sessionId, turnId, actionId, action, settings.mode)
         const result = await this.deps.platform.driver.execute(action, {
           dryRun: settings.mode === 'dry-run',
           display,
@@ -1838,6 +1907,7 @@ export class Orchestrator {
           } catch {
             // pointer polling is best effort
           }
+          this.emitPointer(sessionId, turnId, actionId, action, executionMode)
           const result = await this.deps.platform.driver.execute(action, {
             dryRun: executionMode === 'dry-run',
             display,

@@ -563,4 +563,105 @@ describe('Orchestrator verification guards', () => {
     expect(calls).toBe(1)
     expect(h.driver.executed.filter((action) => action.type === 'open-app')).toHaveLength(2)
   })
+
+  it('emits a pointer beacon immediately before a drive coordinate action', async () => {
+    const h = makeHarness()
+    h.diff = () => ({ score: 5, changedRatio: 0.1 })
+    let eventsAtExecute: EngineEvent[] = []
+    h.driver.onExecute = (action) => {
+      if (action.type === 'click') eventsAtExecute = [...h.events]
+    }
+    h.queue([
+      () => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done', summary: 'Clicked' }])
+    ])
+    await h.orchestrator.sendText('click the button')
+
+    const pointers = h.events.filter(
+      (event): event is Extract<EngineEvent, { type: 'pointer' }> => event.type === 'pointer'
+    )
+    expect(pointers).toHaveLength(1)
+    expect(pointers[0]).toMatchObject({
+      type: 'pointer',
+      x: 100,
+      y: 200,
+      kind: 'click',
+      click: true
+    })
+    expect(eventsAtExecute.at(-1)?.type).toBe('pointer')
+    const pointerIndex = h.events.findIndex((event) => event.type === 'pointer')
+    const doneIndex = h.events.findIndex(
+      (event) => event.type === 'action' && event.action.type === 'click' && event.status === 'done'
+    )
+    expect(pointerIndex).toBeGreaterThanOrEqual(0)
+    expect(pointerIndex).toBeLessThan(doneIndex)
+  })
+
+  it('emits one pointer per coordinate action with drag destination and scroll point', async () => {
+    const h = makeHarness()
+    h.diff = () => ({ score: 5, changedRatio: 0.1 })
+    h.driver.onExecute = (action) => {
+      if (action.type !== 'done') h.setData(`AFTER_${action.type}_${h.nowValue}`)
+    }
+    h.queue([
+      () =>
+        plan([
+          { type: 'move', x: 300, y: 400 },
+          { type: 'drag', from: { x: 100, y: 150 }, to: { x: 700, y: 800 } },
+          { type: 'scroll', direction: 'down', amount: 3, x: 500, y: 600 },
+          { type: 'scroll', direction: 'up', amount: 2 },
+          { type: 'done' }
+        ])
+    ])
+    await h.orchestrator.sendText('move drag scroll')
+    const pointers = h.events.filter(
+      (event): event is Extract<EngineEvent, { type: 'pointer' }> => event.type === 'pointer'
+    )
+    expect(pointers.map(({ kind, x, y }) => ({ kind, x, y }))).toEqual([
+      { kind: 'move', x: 300, y: 400 },
+      { kind: 'drag', x: 700, y: 800 },
+      { kind: 'scroll', x: 500, y: 600 }
+    ])
+    expect(pointers.some((event) => event.click === true)).toBe(false)
+  })
+
+  it('does not emit pointer events for dry-run, own-UI or stale-target skips', async () => {
+    const dryRun = makeHarness({ mode: 'dry-run' })
+    dryRun.diff = () => ({ score: 5, changedRatio: 0.1 })
+    dryRun.queue([
+      () => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])
+    ])
+    await dryRun.orchestrator.sendText('click in dry run')
+    expect(dryRun.events.some((event) => event.type === 'pointer')).toBe(false)
+
+    const ownUi = makeHarness()
+    ownUi.diff = () => ({ score: 5, changedRatio: 0.1 })
+    ownUi.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+    ownUi.queue([
+      () => plan([{ type: 'click', x: 500, y: 940 }, { type: 'done' }])
+    ])
+    await ownUi.orchestrator.sendText('click hud')
+    expect(ownUi.events.some((event) => event.type === 'pointer')).toBe(false)
+    expect(
+      actionEvents(ownUi.events).some(
+        (event) => event.status === 'skipped' && event.detail === 'own-ui'
+      )
+    ).toBe(true)
+
+    const stale = makeHarness()
+    stale.diff = () => ({ score: 10, changedRatio: 0.2 })
+    stale.queue([
+      () => {
+        stale.advance(2000)
+        stale.setData('MOVED')
+        return plan([{ type: 'click', x: 100, y: 200 }])
+      }
+    ])
+    await stale.orchestrator.sendText('click moved target')
+    expect(stale.events.some((event) => event.type === 'pointer')).toBe(false)
+    expect(
+      actionEvents(stale.events).some(
+        (event) => event.status === 'skipped' && event.detail === 'stale-target'
+      )
+    ).toBe(true)
+  })
 })
