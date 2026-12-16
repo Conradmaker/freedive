@@ -91,6 +91,9 @@ export const settingsExt = {
     unitMinutesShort: '分',
     maxStepsLabel: '1ターンあたりの最大ステップ数',
     maxStepsDesc: 'ドライブモードで自律的に繰り返す観察・操作サイクルの上限（1–25）です。',
+    customInstructionsLabel: 'カスタム指示',
+    customInstructionsDesc: '各セッションに適用する既定の好み（優先アプリやショートカットなど）。安全ポリシーが常に優先されます。',
+    customInstructionsPlaceholder: '例：メールには Apple Mail を使い、ドラッグよりキーボードショートカットを優先してください。',
 } as const
 
 export const onboardingExt = {
@@ -133,6 +136,7 @@ export const hudExt = {
     takeOverActive: 'あなたが操作中',
     quickPanelTitle: 'クイックパネル',
     focusedField: 'フォーカス中の入力欄',
+    dismissAnnotation: '注釈を閉じる',
 } as const
 
 export const sessionExt = {
@@ -143,6 +147,10 @@ export const sessionExt = {
     activityActionsPlanned_other: '{count} 件の操作を計画',
     demoHeldDraft: '指示の変更を受けて下書きを保留しました。',
     localizeFailure: '要求された操作を完了できませんでした。',
+    steerHint: '次の手順を調整',
+    latencyUnderBudget: '予算内 -{ms}ms',
+    latencyOverBudget: '予算超過 +{ms}ms',
+    voiceToggleShortcut: '音声聞き取りを切替',
 } as const
 
 export const commonExt = {

@@ -43,6 +43,45 @@ import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
 import { isSensitiveWindowTitle } from './risk'
 import { evaluateAction, extractDomains, type PolicyContext, type PolicyDecision } from './safety-policy'
+
+/**
+ * Compacts long multi-step execution ledgers so 10–25 step trajectories stay
+ * bounded in prompt tokens while preserving total progress counts.
+ */
+export function compactStepLedger(entries: readonly string[], keepTail = 8): string {
+  if (entries.length === 0) return ''
+  if (entries.length <= keepTail) return entries.join('\n')
+  const omitted = entries.slice(0, entries.length - keepTail)
+  const okCount = omitted.filter((line) => line.includes('ok:')).length
+  const issueCount = omitted.length - okCount
+  const header = `[Earlier ${omitted.length} steps compacted: ${okCount} ok, ${issueCount} skipped/error]`
+  return [header, ...entries.slice(-keepTail)].join('\n')
+}
+
+const SELF_EXCLUDED_APPS = new Set(['freedive', 'electron'])
+
+/**
+ * Returns the matched excluded app name when the active foreground window belongs
+ * to a user-excluded app (ignoring Freedive's own window so prompts can start there).
+ */
+export function matchExcludedApp(
+  activeApp: { name: string; title?: string } | null | undefined,
+  excludedApps: readonly string[]
+): string | null {
+  if (!activeApp || excludedApps.length === 0) return null
+  const nameLower = activeApp.name.trim().toLowerCase()
+  const titleLower = (activeApp.title ?? '').trim().toLowerCase()
+  if (!nameLower || SELF_EXCLUDED_APPS.has(nameLower)) return null
+  for (const raw of excludedApps) {
+    const entry = raw.trim()
+    const lower = entry.toLowerCase()
+    if (!lower || SELF_EXCLUDED_APPS.has(lower)) continue
+    if (nameLower === lower || nameLower.includes(lower) || (titleLower && titleLower.includes(lower))) {
+      return entry
+    }
+  }
+  return null
+}
 import { ACTION_SPEED_DELAYS, type FreediveSettings } from './settings'
 import { TakeoverDetector } from './takeover'
 
@@ -582,14 +621,16 @@ export class Orchestrator {
     mode: ExecutionMode,
     risk?: PolicyDecision['risk'],
     detail?: string,
-    postCheck?: 'verified' | 'unverified'
+    postCheck?: 'verified' | 'unverified',
+    explicitDetailKey?: string
   ): void {
     const detailKey =
-      detail === 'Dry run: input not injected'
+      explicitDetailKey ??
+      (detail === 'Dry run: input not injected'
         ? 'session.dryRunNotInjected'
         : detail === 'Recorded by dry-run driver'
           ? 'session.dryRunRecorded'
-          : undefined
+          : undefined)
     this.emit({
       type: 'action',
       sessionId,
@@ -1657,6 +1698,20 @@ export class Orchestrator {
           responseReadyAt = this.now()
         } else {
           const providerId = currentSettings.providerId
+          const activeApp = this.deps.platform.activeApp?.() ?? null
+          const blockedExcludedApp = matchExcludedApp(activeApp, currentSettings.excludedApps)
+          if (blockedExcludedApp) {
+            this.emit({
+              type: 'error',
+              sessionId,
+              code: 'excluded-app',
+              message: `Paused: "${blockedExcludedApp}" is in Excluded apps. Switch windows or update Settings › Privacy.`,
+              recoverable: true,
+              at: this.now()
+            })
+            this.setPhase('idle', sessionId)
+            return
+          }
           let frame: ObservedFrame | null = null
           try {
             frame = await this.deps.frames.snapshot()
@@ -1672,7 +1727,7 @@ export class Orchestrator {
             this.egress?.recordFrame(providerId)
             this.budget?.recordFrame()
           }
-          const ledgerTail = stepLedger.slice(-8).join('\n')
+          const ledgerTail = compactStepLedger(stepLedger, 8)
           const stepGoalText =
             stepIndex === 0
               ? text
@@ -1684,13 +1739,14 @@ export class Orchestrator {
             : (this.deps.platform.visibleElements?.(frame?.display.bounds) ?? undefined)
           const prompt = buildTurnPrompt({
             userText: stepGoalText,
-            activeApp: this.deps.platform.activeApp?.() ?? null,
+            activeApp,
             guard: currentSettings.promptInjectionGuard,
             excludedApps: currentSettings.excludedApps,
             mode: currentSettings.mode,
             approvalMode: currentSettings.approvalMode,
             feedback: this.turnFeedback,
             history: this.history,
+            ...(currentSettings.customInstructions ? { customInstructions: currentSettings.customInstructions } : {}),
             ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
             ...(stepIndex === 0 && correctionContext.length > 0 ? { correctionContext } : {})
           })
@@ -1956,7 +2012,9 @@ export class Orchestrator {
             'blocked',
             executionMode,
             decision.risk,
-            decision.reason
+            decision.reason,
+            undefined,
+            decision.reasonKey
           )
           results.push(`blocked: ${decision.reason}`)
           continue
@@ -2053,7 +2111,9 @@ export class Orchestrator {
             'awaiting-approval',
             executionMode,
             decision.risk,
-            decision.reason
+            decision.reason,
+            undefined,
+            decision.reasonKey
           )
           markFeedback()
           const outcome = await this.awaitApproval({ sessionId, turnId: stepTurnId, action, decision, settings: currentSettings })

@@ -103,6 +103,9 @@ export const settingsExt = {
     unitMinutesShort: 'min',
     maxStepsLabel: 'Max steps per turn',
     maxStepsDesc: 'Maximum observe-act cycles Freedive can run in Drive mode before pausing (1–25).',
+    customInstructionsLabel: 'Custom instructions',
+    customInstructionsDesc: 'Default preferences for every session (for example preferred apps or keyboard shortcuts). Safety policy always overrides these.',
+    customInstructionsPlaceholder: 'e.g. Use Apple Mail for email. Prefer keyboard shortcuts over mouse drags.',
 } as const
 
 export const onboardingExt = {
@@ -145,6 +148,7 @@ export const hudExt = {
     takeOverActive: 'You have control',
     quickPanelTitle: 'Quick panel',
     focusedField: 'Focused field',
+    dismissAnnotation: 'Dismiss annotation',
 } as const
 
 export const sessionExt = {
@@ -155,6 +159,10 @@ export const sessionExt = {
     activityActionsPlanned_other: '{count} actions planned',
     demoHeldDraft: 'Held the draft after your steer.',
     localizeFailure: 'Could not finish the requested action.',
+    steerHint: 'steer next step',
+    latencyUnderBudget: '{ms} ms under',
+    latencyOverBudget: '{ms} ms over',
+    voiceToggleShortcut: 'Toggle voice listening',
 } as const
 
 export const commonExt = {

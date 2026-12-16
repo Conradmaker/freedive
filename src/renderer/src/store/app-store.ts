@@ -74,6 +74,7 @@ export interface AppStore extends SessionViewState {
   refreshActivity(): Promise<void>
   runDoctor(): Promise<void>
   dismissToast(id: string): void
+  dismissAnnotation(index: number): void
   pushToast(message: string, tone?: Toast['tone']): void
   dismissOnboarding(): Promise<void>
   /** v0.2: steer the running session with a mid-flight instruction (barge-in). */
@@ -526,6 +527,10 @@ export const useAppStore = create<AppStore>()((set, get) => {
       set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }))
     },
 
+    dismissAnnotation(index) {
+      set((state) => ({ annotations: state.annotations.filter((_, i) => i !== index) }))
+    },
+
     pushToast(message, tone = 'info') {
       toastCounter += 1
       const id = `toast-${toastCounter}`
@@ -570,6 +575,7 @@ function sessionPatch(state: SessionViewState): SessionViewState {
     lastSummary: state.lastSummary,
     lastVerification: state.lastVerification,
     annotations: state.annotations,
+    pointer: state.pointer,
     partialTranscript: state.partialTranscript,
     decision: state.decision,
     streamingFrame: state.streamingFrame,
@@ -591,6 +597,7 @@ function sessionStateFrom(store: AppStore): SessionViewState {
     lastSummary: store.lastSummary,
     lastVerification: store.lastVerification,
     annotations: store.annotations,
+    pointer: store.pointer,
     partialTranscript: store.partialTranscript,
     decision: store.decision,
     streamingFrame: store.streamingFrame,

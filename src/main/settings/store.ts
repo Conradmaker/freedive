@@ -308,6 +308,7 @@ export class SettingsStore {
     assign('sessionBudgetMinutes', input.sessionBudgetMinutes)
     assign('warnAtPercent', input.warnAtPercent)
     assign('maxStepsPerTurn', input.maxStepsPerTurn)
+    assign('customInstructions', input.customInstructions)
     if (input.stt !== undefined) {
       assign('sttEnabled', input.stt.enabled)
       assign('sttModel', input.stt.model)

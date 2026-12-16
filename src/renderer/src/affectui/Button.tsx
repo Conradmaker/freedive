@@ -447,6 +447,10 @@ const css = /* css */ `
   }
 }
 
+[data-motion="reduced"] .ui-buttonc[data-ready] .ui-buttonc__label,
+[data-motion="reduced"] .ui-buttonc[data-ready] .ui-buttonc__icon {
+  animation: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .ui-buttonc[data-ready] .ui-buttonc__label,
   .ui-buttonc[data-ready] .ui-buttonc__icon {

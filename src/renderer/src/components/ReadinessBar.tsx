@@ -85,7 +85,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
               </span>
             ))}
             <span className="readiness-view-perms">
-              {denied.map((permission) => (
+              {denied.slice(0, 1).map((permission) => (
                 <Button key={permission.kind} size="sm" variant="ghost" icon={<IconSettings size={12} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
                   {t('onboarding', 'openSettings')}
                 </Button>

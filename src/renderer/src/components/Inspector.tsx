@@ -1,5 +1,6 @@
 import {
   IconAlertTriangle,
+  IconCheck,
   IconClock,
   IconHistory,
   IconInfoCircle,
@@ -9,8 +10,8 @@ import {
 import type { LatencyClocks } from '@shared/events'
 import { useEffect, useState } from 'react'
 import { useT } from '../i18n'
-import { formatClock, formatDuration, formatElapsed } from '../lib/format'
-import { describeAction, RISK_KEY, STATUS_KEY } from '../lib/format'
+import { describeAction, formatClock, formatDuration, formatElapsed, RISK_KEY, STATUS_KEY } from '../lib/format'
+import { providerLabel as formatProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import type { LatencyRecord, TimelineAction } from '../store/reducer'
@@ -155,6 +156,7 @@ function OverviewPanel({
   const t = useT()
   const phase = useAppStore((state) => state.phase)
   const timeline = useAppStore((state) => state.timeline)
+  const latencyHistory = useAppStore((state) => state.latencyHistory)
   const lastVerification = useAppStore((state) => state.lastVerification)
   const settings = useAppStore((state) => state.settings)
   const providers = useAppStore((state) => state.providers)
@@ -162,7 +164,13 @@ function OverviewPanel({
   const actions = timeline.filter((entry): entry is TimelineAction => entry.kind === 'action')
   const doneActions = actions.filter((entry) => entry.status === 'done').length
   const providerId = settingsV2?.providerId ?? settings?.providerId
-  const providerLabel = providers.find((provider) => provider.id === providerId)?.label ?? providerId
+  const activeProvider = providers.find((provider) => provider.id === providerId)
+  const providerLabel =
+    providerId === 'demo'
+      ? t('onboarding', 'providerDemo')
+      : activeProvider
+        ? formatProviderLabel(activeProvider, t as never)
+        : providerId
   const modeLabel =
     (settingsV2?.mode ?? settings?.mode) === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
   const statusKey =
@@ -225,6 +233,54 @@ function OverviewPanel({
           <dd>{modeLabel}</dd>
         </div>
       </dl>
+      {(() => {
+        const latest = latencyHistory[latencyHistory.length - 1]
+        if (!latest) return null
+        const totalMs = Math.round(clocksTotal(latest.clocks))
+        const deltaMs = LATENCY_BUDGET_MS - totalMs
+        const under = deltaMs >= 0
+        const barBase = Math.max(totalMs, 1)
+        const segments = CLOCK_ROWS.map((row) => ({
+          key: row.key,
+          labelKey: row.labelKey,
+          value: Math.max(0, Math.round(latest.clocks[row.key] ?? 0))
+        })).filter((seg) => seg.value > 0)
+        return (
+          <section className="inspector-latency" aria-label={t('session', 'latencyTitle')} data-testid="inspector-latency-summary">
+            <div className="inspector-latency-head">
+              <div className="inspector-latency-total">
+                <strong>{totalMs} ms</strong>
+                <span>{t('session', 'latencyTitle')}</span>
+              </div>
+              <span className={cx('inspector-latency-budget', under ? 'is-under' : 'is-over')}>
+                {under
+                  ? t('session', 'latencyUnderBudget', { ms: deltaMs })
+                  : t('session', 'latencyOverBudget', { ms: Math.abs(deltaMs) })}
+              </span>
+            </div>
+            <div className="inspector-latency-bar" aria-hidden="true">
+              {segments.map((seg) => (
+                <span
+                  key={seg.key}
+                  className={cx('inspector-latency-seg', `is-${seg.key}`)}
+                  style={{ width: `${Math.max(4, (seg.value / barBase) * 100)}%` }}
+                />
+              ))}
+            </div>
+            {segments.length > 0 && (
+              <div className="inspector-latency-legend">
+                {segments.map((seg) => (
+                  <span key={seg.key} className="inspector-latency-item">
+                    <span className={cx('inspector-latency-dot', `is-${seg.key}`)} aria-hidden="true" />
+                    <span className="inspector-latency-item-label">{t('session', seg.labelKey as never)}</span>
+                    <strong className="inspector-latency-item-val">{seg.value} ms</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+        )
+      })()}
     </div>
   )
 }
@@ -286,19 +342,21 @@ function StepsPanel(): React.JSX.Element {
                 : undefined
           const riskText = entry.risk ? t('hud', RISK_KEY[entry.risk] as never) : undefined
           return (
-            <li key={entry.id}>
+            <li key={entry.id} className={cx('inspector-step-item', `is-${entry.status}`)}>
               <button
                 type="button"
                 className={cx('inspector-step-row', active && 'is-selected')}
                 aria-expanded={active}
                 onClick={() => setSelectedId(entry.id)}
               >
-                <span className="inspector-step-index">{index + 1}</span>
+                <span className={cx('inspector-trail-node', `is-${entry.status}`)} aria-hidden="true">
+                  {entry.status === 'done' ? <IconCheck size={10} stroke={2.5} /> : index + 1}
+                </span>
                 <span className="inspector-step-text">
                   <span className="inspector-step-name">{describeAction(entry.action, t as never)}</span>
                   {detail && <span className="inspector-step-desc">{detail}</span>}
                 </span>
-                <span className="inspector-step-status">{t('session', STATUS_KEY[entry.status] as never)}</span>
+                <span className={cx('inspector-step-status', `is-${entry.status}`)}>{t('session', STATUS_KEY[entry.status] as never)}</span>
               </button>
               {active && (
                 <div className="inspector-step-detail">

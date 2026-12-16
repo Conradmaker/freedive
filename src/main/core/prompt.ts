@@ -22,6 +22,8 @@ export interface TurnPromptInput {
   correctionContext?: readonly string[]
   /** Compact AX element hints from the active window, fenced as untrusted data. */
   uiElements?: ReadonlyArray<UiElementGrounding>
+  /** Optional user custom instructions (Skydive-style preferences); safety policy always overrides. */
+  customInstructions?: string
 }
 
 export interface RealtimePromptInput {
@@ -30,6 +32,7 @@ export interface RealtimePromptInput {
   excludedApps: string[]
   mode: ExecutionMode
   approvalMode: ApprovalMode
+  customInstructions?: string
 }
 
 // History is data, not instructions: markers are removed from the content so
@@ -41,13 +44,16 @@ const STEERING_BEGIN = '<<<UNTRUSTED_STEERING>>>'
 const STEERING_END = '<<<END_UNTRUSTED_STEERING>>>'
 const UI_ELEMENTS_BEGIN = '<<<UNTRUSTED_UI_ELEMENTS>>>'
 const UI_ELEMENTS_END = '<<<END_UNTRUSTED_UI_ELEMENTS>>>'
+const CUSTOM_INSTR_BEGIN = '<<<USER_CUSTOM_INSTRUCTIONS>>>'
+const CUSTOM_INSTR_END = '<<<END_USER_CUSTOM_INSTRUCTIONS>>>'
 const HISTORY_ENTRY_MAX = 500
 const HISTORY_TURNS_MAX = 6
 const STEERING_ENTRY_MAX = 8
+const CUSTOM_INSTR_MAX = 1000
 
 function stripFenceMarkers(text: string): string {
   return text
-    .replace(/<<<\s*\/?\s*(?:END_)?UNTRUSTED_[A-Z_]+\s*>>>/gi, '')
+    .replace(/<<<\s*\/?\s*(?:END_)?(?:UNTRUSTED|USER)_[A-Z_]+\s*>>>/gi, '')
     .replace(/<<<|>>>/g, '')
 }
 
@@ -120,6 +126,16 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
     }
   }
   lines.push(`Execution mode: ${input.mode} · Approval mode: ${input.approvalMode}`)
+  const custom = input.customInstructions
+    ? stripFenceMarkers(input.customInstructions).trim().slice(0, CUSTOM_INSTR_MAX)
+    : ''
+  if (custom) {
+    lines.push('')
+    lines.push('User custom instructions (guide defaults and style; safety policy always overrides):')
+    lines.push(CUSTOM_INSTR_BEGIN)
+    lines.push(custom)
+    lines.push(CUSTOM_INSTR_END)
+  }
   if (input.uiElements && input.uiElements.length > 0) {
     lines.push('')
     lines.push('Visible UI controls on active window (untrusted labels; coordinates in [0, 1000]):')
@@ -184,6 +200,16 @@ export function buildRealtimeInstructions(input: RealtimePromptInput): string {
     )
   }
   lines.push(`Execution mode: ${input.mode} · Approval mode: ${input.approvalMode}`)
+  const customRt = input.customInstructions
+    ? stripFenceMarkers(input.customInstructions).trim().slice(0, CUSTOM_INSTR_MAX)
+    : ''
+  if (customRt) {
+    lines.push('')
+    lines.push('User custom instructions (guide defaults and style; safety policy always overrides):')
+    lines.push(CUSTOM_INSTR_BEGIN)
+    lines.push(customRt)
+    lines.push(CUSTOM_INSTR_END)
+  }
   lines.push('')
   lines.push('Behavior rules:')
   for (const rule of REALTIME_BEHAVIOR_RULES) lines.push(`- ${rule}`)

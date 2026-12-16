@@ -16,7 +16,7 @@ import type { SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
 import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
-import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextInput } from '../components/ui'
+import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextInput } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
 import { formatDuration, isMac } from '../lib/format'
 import { useAppStore } from '../store/app-store'
@@ -120,6 +120,7 @@ export function SettingsScreen(): React.JSX.Element {
   const refreshSettingsV2 = useSetupStore((state) => state.refreshSettingsV2)
   const [section, setSection] = useState<SectionId>('general')
   const [hotkeyDraft, setHotkeyDraft] = useState('')
+  const [instructionsDraft, setInstructionsDraft] = useState('')
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryRef = useRef<(() => void) | null>(null)
@@ -131,6 +132,10 @@ export function SettingsScreen(): React.JSX.Element {
   useEffect(() => {
     if (settings?.hotkey !== undefined) setHotkeyDraft(settings.hotkey)
   }, [settings?.hotkey])
+
+  useEffect(() => {
+    if (settingsV2?.customInstructions !== undefined) setInstructionsDraft(settingsV2.customInstructions)
+  }, [settingsV2?.customInstructions])
 
   useEffect(() => {
     return () => {
@@ -396,6 +401,31 @@ export function SettingsScreen(): React.JSX.Element {
                       { value: 'on', label: t('settings', 'reducedMotionFull') }
                     ]}
                   />
+                </div>
+              </div>
+              <div className="settings-card">
+                <div className="setting-row setting-row-field">
+                  <Field
+                    label={t('settings', 'customInstructionsLabel')}
+                    hint={t('settings', 'customInstructionsDesc')}
+                  >
+                    <TextArea
+                      value={instructionsDraft}
+                      onChange={(event) => setInstructionsDraft(event.target.value)}
+                      onBlur={() => {
+                        const trimmed = instructionsDraft.trim()
+                        if (trimmed !== (settingsV2?.customInstructions ?? '')) {
+                          void runV2({ customInstructions: trimmed })
+                        }
+                      }}
+                      placeholder={t('settings', 'customInstructionsPlaceholder')}
+                      maxLength={1000}
+                      minRows={3}
+                      maxRows={6}
+                      aria-label={t('settings', 'customInstructionsLabel')}
+                      data-testid="custom-instructions-input"
+                    />
+                  </Field>
                 </div>
               </div>
             </section>
@@ -694,6 +724,15 @@ export function SettingsScreen(): React.JSX.Element {
                   <span className="shortcut-keys">
                     <Kbd>Esc</Kbd>
                     <Kbd>Esc</Kbd>
+                  </span>
+                </div>
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('session', 'voiceToggleShortcut')}</span>
+                    <span className="setting-desc">{t('session', 'startListening')}</span>
+                  </div>
+                  <span className="shortcut-keys">
+                    <Kbd>{isMac() ? '⌘D' : 'Ctrl+D'}</Kbd>
                   </span>
                 </div>
                 <div className="setting-row">

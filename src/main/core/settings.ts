@@ -62,6 +62,7 @@ export const FreediveSettingsSchema = Type.Object({
   sessionBudgetMinutes: Type.Number({ minimum: 1, maximum: 480 }),
   warnAtPercent: Type.Number({ minimum: 10, maximum: 95 }),
   maxStepsPerTurn: Type.Optional(Type.Number({ minimum: 1, maximum: 25 })),
+  customInstructions: Type.Optional(Type.String({ maxLength: 1000 })),
   maxFramesPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 5000 })),
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttEnabled: Type.Boolean(),
@@ -148,6 +149,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   sessionBudgetMinutes: FreediveSettingsSchema.properties.sessionBudgetMinutes,
   warnAtPercent: FreediveSettingsSchema.properties.warnAtPercent,
   maxStepsPerTurn: FreediveSettingsSchema.properties.maxStepsPerTurn,
+  customInstructions: FreediveSettingsSchema.properties.customInstructions,
   maxFramesPerSession: FreediveSettingsSchema.properties.maxFramesPerSession,
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttEnabled: FreediveSettingsSchema.properties.sttEnabled,
@@ -435,7 +437,8 @@ export function toSettingsViewV2(
     excludedApps: [...settings.excludedApps],
     sessionBudgetMinutes: settings.sessionBudgetMinutes,
     warnAtPercent: settings.warnAtPercent,
-    maxStepsPerTurn: settings.maxStepsPerTurn ?? 10
+    maxStepsPerTurn: settings.maxStepsPerTurn ?? 10,
+    customInstructions: settings.customInstructions ?? ''
   }
 }
 

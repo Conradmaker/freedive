@@ -160,13 +160,20 @@ export function QuickPanel(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      hidePanel()
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        hidePanel()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !busy && !pendingApproval) {
+        event.preventDefault()
+        if (listening) void stopListening()
+        else void startListening()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [busy, listening, pendingApproval, startListening, stopListening])
 
   const onPanelKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {

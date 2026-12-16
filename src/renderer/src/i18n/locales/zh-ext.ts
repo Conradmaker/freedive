@@ -91,6 +91,9 @@ export const settingsExt = {
     unitMinutesShort: '分',
     maxStepsLabel: '单轮最大步数',
     maxStepsDesc: '操控模式下自动执行观察与操作循环的最大步数（1–25）。',
+    customInstructionsLabel: '自定义指令',
+    customInstructionsDesc: '每次会话的默认偏好（如常用应用或快捷键）。安全策略始终优先。',
+    customInstructionsPlaceholder: '例如：发邮件使用 Apple Mail，优先使用快捷键而非鼠标拖拽。',
 } as const
 
 export const onboardingExt = {
@@ -133,6 +136,7 @@ export const hudExt = {
     takeOverActive: '你已接管控制',
     quickPanelTitle: '快捷面板',
     focusedField: '当前聚焦输入框',
+    dismissAnnotation: '关闭标注',
 } as const
 
 export const sessionExt = {
@@ -143,6 +147,10 @@ export const sessionExt = {
     activityActionsPlanned_other: '已规划 {count} 项操作',
     demoHeldDraft: '已按你的调整保留草稿。',
     localizeFailure: '未能完成请求的操作。',
+    steerHint: '调整下一步',
+    latencyUnderBudget: '低于预算 {ms}ms',
+    latencyOverBudget: '超出预算 {ms}ms',
+    voiceToggleShortcut: '切换语音聆听',
 } as const
 
 export const commonExt = {

@@ -125,12 +125,12 @@ export function TextArea({
       fit();
     });
     // A new text size (a touch screen, a zoom) changes the line height too
-    const mq = window.matchMedia("(pointer: coarse)");
-    mq.addEventListener("change", fit);
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia("(pointer: coarse)") : null;
+    mq?.addEventListener("change", fit);
     ro.observe(el);
     return () => {
       ro.disconnect();
-      mq.removeEventListener("change", fit);
+      mq?.removeEventListener("change", fit);
     };
   }); // eslint-disable-line react-hooks/exhaustive-deps
 

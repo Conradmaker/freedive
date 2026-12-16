@@ -81,6 +81,10 @@ export function ChatComposer(): React.JSX.Element {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         textareaRef.current?.focus()
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !controlsDisabled) {
+        event.preventDefault()
+        if (listening) void stopListening()
+        else void startListening()
       } else if (event.key === '/' && !typing) {
         event.preventDefault()
         textareaRef.current?.focus()
@@ -88,7 +92,7 @@ export function ChatComposer(): React.JSX.Element {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [])
+  }, [controlsDisabled, listening, startListening, stopListening])
 
   useEffect(() => {
     if (!holding) return
@@ -280,7 +284,7 @@ export function ChatComposer(): React.JSX.Element {
           <div className="composer-status-right" aria-hidden="true">
             {draft.length > 0 && <span className="composer-char-count">{draft.length}</span>}
             <span className="composer-mode-hint">
-              <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'sendHint')}
+              <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {busy && !awaitingApproval ? t('session', 'steerHint') : t('session', 'sendHint')}
             </span>
           </div>
         </div>

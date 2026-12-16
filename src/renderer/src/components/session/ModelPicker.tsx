@@ -108,7 +108,10 @@ export function ModelPicker({
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const current = groups
+  const activeGroups = activeProviderId
+    ? groups.filter((group) => group.providerId === activeProviderId)
+    : groups
+  const current = (activeGroups.length > 0 ? activeGroups : groups)
     .flatMap((group) => group.models.map((model) => ({ ...model, providerId: group.providerId, providerLabel: providerLabel({ id: group.providerId, label: group.label }, t as never) })))
     .find((model) => model.id === value)
   const optionLabel = (model: ModelOption): string =>

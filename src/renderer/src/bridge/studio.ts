@@ -1203,7 +1203,8 @@ export class StudioBridge {
       excludedApps,
       sessionBudgetMinutes,
       warnAtPercent,
-      maxStepsPerTurn
+      maxStepsPerTurn,
+      customInstructions
     } = input
     if (theme !== undefined) next.theme = theme
     if (locale !== undefined) next.locale = locale
@@ -1228,6 +1229,7 @@ export class StudioBridge {
     if (sessionBudgetMinutes !== undefined) next.sessionBudgetMinutes = sessionBudgetMinutes
     if (warnAtPercent !== undefined) next.warnAtPercent = warnAtPercent
     if (maxStepsPerTurn !== undefined) next.maxStepsPerTurn = maxStepsPerTurn
+    if (customInstructions !== undefined) next.customInstructions = customInstructions
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider
       const current = next.providers[pid] ?? {}

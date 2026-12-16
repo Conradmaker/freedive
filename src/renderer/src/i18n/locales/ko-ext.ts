@@ -96,6 +96,9 @@ export const settingsExt = {
     unitMinutesShort: '분',
     maxStepsLabel: '턴당 최대 단계',
     maxStepsDesc: '드라이브 모드에서 멈추기 전 자율적으로 실행할 최대 관찰·작업 단계 수(1–25)입니다.',
+    customInstructionsLabel: '사용자 지정 지침',
+    customInstructionsDesc: '모든 세션에 적용할 기본 선호(예: 선호 앱, 단축키 우선). 안전 정책이 항상 우선합니다.',
+    customInstructionsPlaceholder: '예: 이메일은 Apple Mail을 사용하고, 드래그보다 단축키를 우선해 주세요.',
 } as const
 
 export const onboardingExt = {
@@ -138,6 +141,7 @@ export const hudExt = {
     takeOverActive: '사용자가 제어 중',
     quickPanelTitle: '빠른 패널',
     focusedField: '포커스된 입력란',
+    dismissAnnotation: '주석 닫기',
 } as const
 
 export const sessionExt = {
@@ -148,6 +152,10 @@ export const sessionExt = {
     activityActionsPlanned_other: '작업 {count}개 계획됨',
     demoHeldDraft: '방향 전환 후 초안을 보류했습니다.',
     localizeFailure: '요청한 작업을 완료하지 못했습니다.',
+    steerHint: '다음 단계 수정',
+    latencyUnderBudget: '{ms}ms 여유',
+    latencyOverBudget: '{ms}ms 초과',
+    voiceToggleShortcut: '음성 듣기 전환',
 } as const
 
 export const commonExt = {

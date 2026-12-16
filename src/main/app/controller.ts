@@ -936,7 +936,8 @@ export class AppController {
       guard: settings.promptInjectionGuard,
       excludedApps: settings.excludedApps,
       mode: settings.mode,
-      approvalMode: settings.approvalMode
+      approvalMode: settings.approvalMode,
+      ...(settings.customInstructions ? { customInstructions: settings.customInstructions } : {})
     })
   }
 

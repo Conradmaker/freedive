@@ -91,6 +91,9 @@ export const settingsExt = {
     unitMinutesShort: 'मि',
     maxStepsLabel: 'प्रति टर्न अधिकतम चरण',
     maxStepsDesc: 'ड्राइव मोड में रुकने से पहले स्वतः चलने वाले अधिकतम अवलोकन-क्रिया चरण (1–25)।',
+    customInstructionsLabel: 'कस्टम निर्देश',
+    customInstructionsDesc: 'हर सत्र के लिए डिफ़ॉल्ट प्राथमिकताएँ (जैसे पसंदीदा ऐप या शॉर्टकट)। सुरक्षा नीति हमेशा सर्वोपरि रहती है।',
+    customInstructionsPlaceholder: 'जैसे: ईमेल के लिए Apple Mail इस्तेमाल करें और माउस ड्रैग की जगह कीबोर्ड शॉर्टकट चुनें।',
 } as const
 
 export const onboardingExt = {
@@ -133,6 +136,7 @@ export const hudExt = {
     takeOverActive: 'नियंत्रण आपके हाथ में है',
     quickPanelTitle: 'क्विक पैनल',
     focusedField: 'फ़ोकस किया गया फ़ील्ड',
+    dismissAnnotation: 'एनोटेशन हटाएं',
 } as const
 
 export const sessionExt = {
@@ -143,6 +147,10 @@ export const sessionExt = {
     activityActionsPlanned_other: '{count} क्रियाएँ योजनाबद्ध',
     demoHeldDraft: 'आपके निर्देश के बाद ड्राफ़्ट रोक दिया गया।',
     localizeFailure: 'अनुरोधित क्रिया पूरी नहीं हो सकी।',
+    steerHint: 'अगला चरण बदलें',
+    latencyUnderBudget: '{ms} ms कम',
+    latencyOverBudget: '{ms} ms अधिक',
+    voiceToggleShortcut: 'वॉइस सुनना टॉगल करें',
 } as const
 
 export const commonExt = {

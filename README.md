@@ -71,6 +71,7 @@ pnpm verify          # typecheck + oxlint + Vitest + production build
 pnpm e2e             # Playwright Studio UI + real Electron E2E (with axe WCAG AA checks)
 pnpm cli -- doctor   # check input driver, capture, permissions, storage, audio & providers
 pnpm cli -- self-test # run 17 offline end-to-end engine scenarios
+pnpm cli -- mcp      # run the zero-dependency read-only / policy-audit MCP server over stdio
 pnpm package:mac     # build macOS arm64 .app into dist/
 ```
 
@@ -99,8 +100,9 @@ See [docs/providers.md](docs/providers.md) for CLI flag details, privacy boundar
 ## Safety Model
 
 - **Three approval modes:** `Always ask`, `Ask if risky` (default), and `Full access` (scope changes, instruction-guard hits, destructive actions, and secure fields still ask or block).
+- **Local excluded-app capture guard:** When a user-excluded app (e.g., `1Password`, `Keychain Access`, banking windows) is frontmost, Freedive pauses before capturing or transmitting any frame (`0` bytes sent).
 - **Own-UI & secure-field protection:** Coordinate actions targeting Freedive's own windows or HUD are skipped automatically; password fields and sensitive titles are blocked on macOS.
-- **Prompt-injection guard:** On-screen text, conversation history, steering notes, and AX UI labels are strictly fenced as untrusted data — only your explicit request authorizes actions.
+- **Prompt-injection guard & custom instructions:** On-screen text, conversation history, steering notes, and AX UI labels are strictly fenced as untrusted data; optional **Custom instructions** (Settings › General) guide defaults while safety policy always takes precedence.
 - **Local-only config & redacted logs:** Stored in `~/.freedive` (`0700` dir, `0600` files) with OS keychain encryption for secrets. `events.jsonl` never records frames, audio, transcripts, or keys.
 
 ---
@@ -125,7 +127,7 @@ src/
   main/       Orchestrator, safety policy, AX grounding, native drivers, capture, local STT/TTS, providers
   preload/    Typed contextBridge API
   renderer/   React 19 + Zustand UI on affectUI Clean tokens, 5-language i18n, Session/Providers/Settings/Doctor/HUD/QuickPanel
-  cli/        doctor, self-test (17 scenarios), bench, smoke-cli
+  cli/        doctor, self-test (17 scenarios), bench, smoke-cli, mcp (stdio JSON-RPC 2.0)
 ```
 
 - [Architecture guide](docs/architecture.md) · [Design system](docs/design-system.md) · [Providers guide](docs/providers.md) · [Validation report](docs/validation.md)

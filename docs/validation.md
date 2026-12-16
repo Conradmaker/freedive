@@ -6,9 +6,11 @@ This document states what was verified, how, and what was not. **v0.3.0 results 
 
 | Gate | Result |
 | --- | --- |
-| `pnpm verify` (typecheck + lint + vitest + build) | **65 files / 656 passed + 2 skipped (658)** at final HEAD (typecheck pass, lint 0 warnings / 0 errors, build pass). The 2 skips are platform-specific (1 Windows-only env case, 1 non-Windows POSIX mode-bit case). The earlier baseline at `56ec69c`/`33faa11`, before `5f753b4` added the 7 dialog-i18n tests, was 64 files / 649 passed + 2 skipped (651); that earlier figure is retained where historical evidence is quoted. |
-| `pnpm exec electron . --cli self-test --json` | **17/17**, `ok: true` |
-| `pnpm e2e` (Playwright, 1 worker) | **18/18** = studio **14** + Electron **4**, zero console/page errors. Studio ran on base `56ec69c` and again at v0.3.0 after the version bump; Electron 4 passed at v0.3.0. |
+| `pnpm verify` (typecheck + lint + vitest + build) | **72 files / 681 passed + 2 skipped (683)** (typecheck pass, oxlint 0 warnings / 0 errors across 246 files, production build 623 modules in ~219 ms). The 2 skips are platform-specific (1 Windows-only env case, 1 non-Windows POSIX mode-bit case). |
+| `pnpm exec electron . --cli self-test --json` | **17/17**, `ok: true`, pure single JSON document on `stdout` (`login-shell-env` logs to `stderr`) |
+| `pnpm exec electron . --cli mcp` | JSON-RPC 2.0 MCP `stdio` server (`initialize`, `tools/list`, `tools/call`) live-verified with 4 safe/policy-audit tools. |
+| `pnpm e2e` (Playwright, 1 worker) | **18/18** = studio **14** + Electron **4**, zero console/page errors, axe serious/critical = **0** across all screens. |
+| Desktop responsive QA sweep | **7 viewports** (`960`, `1024`, `1120`, `1240`, `1440`, `1680`, `1920` px) × Light/Dark × EN/KO: 0 console errors, 0 horizontal overflow, 0 clipped controls. |
 | axe accessibility smoke | serious/critical = **0** across the 12 primary screens (`expectNoSeriousAxesViolations`, no rule waivers). |
 | A1–A12 + FirstSuccess-231 | all pass in studio and real Electron; see the tables below. |
 | Live CLI smoke (read-only) | Codex, Claude and Antigravity all OK; no BYOK key, no billable API call. |
@@ -53,7 +55,7 @@ Defined in the TASK-22 audit `tasks/TASK-22/session-first-run-audit.md` §6.7. S
 | Claude Code | `2.1.332 (Claude Code)` (`~/.local/bin/claude`) | `claude auth status` → loggedIn true, `claude.ai` | 3666 ms | `["annotate", "done"]` | ok |
 | Antigravity | `agy 1.5.32` (`~/.local/bin/agy`) | `agy login --status` → signed in Google OAuth | 37086 ms | `["done"]` | ok |
 
-Observed in this run: stdout begins with a `[login-shell-env] applied {...}` logger block before the JSON body, so the raw output is not strictly one JSON document (recorded in README Known limitations and `docs/providers.md`). The live smoke exercised the real CLI invocations; it did not exercise the warm Claude spare, which is covered by fake-CLI tests only.
+Note: in earlier v0.3.0 runs `login-shell-env` wrote `[login-shell-env]` to `stdout`; that was subsequently moved to `stderr` so `--json` CLI commands now output strictly valid JSON on `stdout`. The live smoke exercised the real CLI invocations; it did not exercise the warm Claude spare, which is covered by fake-CLI tests only.
 
 ### Packaging (v0.3.0, 2026-12-16)
 
@@ -105,8 +107,7 @@ These are single-run medians on a shared machine, not a controlled comparison. `
 - Windows (alpha) and Linux (beta) real hardware; CI green proves compilation and unit/integration tests, not live desktop input, capture, tray, overlay or TTS behavior.
 - Translation quality beyond key parity, placeholders, rendered copy and Korean leak audits; studio mock action content and annotation labels stay English in the KO studio screens.
 - Accessibility beyond the serious/critical axe gate: moderate heading-order and standalone-window region/landmark findings from v0.2 remain recorded, and v0.3 added no rule waivers.
-- Functional limits acknowledged in README: only the session time budget is configured and enforced (optional `maxFrames`/`maxRequests` exist on `SessionBudget` but no setting exposes or passes them; frames and requests are counted only); no STT checksum pinning (functional cache integrity only); sensitive window-title detection is macOS-only; excluded apps are prompt-level only; `StructuredDecider` is not wired into the controller; there is no separate approval window, no pointer beacon renderer, no HUD dragging, no `verifiedAt` field, no hard stop after three no-change actions, and no `path`/`hold`/`open-url` actions.
-- `--json` CLI output can be prefixed by a `[login-shell-env]` log block, so it is not guaranteed to be a single strict JSON document on stdout.
+- Functional limits acknowledged in README: only the session time budget is configured and enforced (optional `maxFrames`/`maxRequests` exist on `SessionBudget` but no setting exposes or passes them; frames and requests are counted only); no STT checksum pinning (functional cache integrity only); sensitive window-title and Accessibility `visibleElements` grounding are macOS-only; `excludedApps` actively blocks frontmost screen capture/provider calls locally (`code: 'excluded-app'`, 0 bytes transmitted), while background windows visible beside a non-excluded foreground app are still governed at prompt level; `StructuredDecider` is not wired into the controller; there is no separate approval window, no `verifiedAt` field, and no `path`/`hold`/`open-url` action primitives (HTTP/HTTPS URLs are supported through `open-app` across macOS, Linux, and Windows). Multi-step observe→act→verify loops (`maxStepsPerTurn` 1–25) with trajectory compaction (`compactStepLedger`), the 3-consecutive-no-change circuit breaker (`code: 'stuck'`), custom instructions, the Overlay HUD gliding agent cursor + hover-`×` annotations + draggable capsule, the zero-dependency `--cli mcp` server, and strict pure-JSON CLI `stdout` are now implemented and covered by automated tests.
 
 ## Historical — v0.2.0 verification (2026-12-16, macOS arm64, offline — no billable calls)
 

@@ -1,6 +1,7 @@
 import {
   IconArrowsMove,
-  IconPlayerStop
+  IconPlayerStop,
+  IconX
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
@@ -33,9 +34,16 @@ function rectOf(el: Element | null): HudRect | null {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
 }
 
-function AnnotationLayer(): React.JSX.Element | null {
+function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<HTMLElement | null>) => void }): React.JSX.Element | null {
+  const t = useT()
   const annotations = useAppStore((state) => state.annotations)
+  const dismissAnnotation = useAppStore((state) => state.dismissAnnotation)
+  const itemRefs = useRef<Array<HTMLElement | null>>([])
   const [fading, setFading] = useState<Record<number, boolean>>({})
+  useEffect(() => {
+    itemRefs.current = itemRefs.current.slice(0, annotations.length)
+    onRegisterRects?.(itemRefs.current)
+  }, [annotations, onRegisterRects])
   useEffect(() => {
     if (annotations.length === 0) return
     const timers = annotations.map((annotation, index) => {
@@ -45,32 +53,54 @@ function AnnotationLayer(): React.JSX.Element | null {
     return () => timers.forEach(clearTimeout)
   }, [annotations])
   if (annotations.length === 0) return null
+  const dismissBtn = (index: number): React.JSX.Element => (
+    <button
+      type="button"
+      className="hud-annotation-dismiss"
+      aria-label={t('hud', 'dismissAnnotation')}
+      title={t('hud', 'dismissAnnotation')}
+      onClick={(event) => {
+        event.stopPropagation()
+        dismissAnnotation(index)
+      }}
+    >
+      <IconX size={10} aria-hidden="true" />
+    </button>
+  )
   return (
-    <div className="hud-annotations" aria-hidden="true">
+    <div className="hud-annotations">
       {annotations.map((annotation, index) => {
-        const cls = cx('hud-annotation-fade', fading[index] && 'is-fading')
+        const cls = cx('hud-annotation-item', 'hud-annotation-fade', fading[index] && 'is-fading')
+        const setRef = (node: HTMLElement | null): void => {
+          itemRefs.current[index] = node
+        }
         switch (annotation.kind) {
           case 'circle':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: 'clamp(72px, 12vmin, 123px)', height: 'clamp(72px, 12vmin, 123px)' }} />
+              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: 'clamp(72px, 12vmin, 123px)', height: 'clamp(72px, 12vmin, 123px)' }}>
+                {dismissBtn(index)}
+              </span>
             )
           case 'box':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-box', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: `${annotation.width / 10}%`, height: `${annotation.height / 10}%` }}>
+              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-box', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: `${annotation.width / 10}%`, height: `${annotation.height / 10}%` }}>
+                {dismissBtn(index)}
                 {annotation.label && <span className="hud-annotation-label">{annotation.label}</span>}
               </span>
             )
           case 'point':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-point', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
-                <span className="hud-annotation-dot" />
+              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-point', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
+                <span className="hud-annotation-dot" aria-hidden="true" />
                 {annotation.label && <span className="hud-annotation-label">{annotation.label}</span>}
+                {dismissBtn(index)}
               </span>
             )
           case 'label':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-label is-standalone', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
+              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-label is-standalone', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
                 {annotation.text}
+                {dismissBtn(index)}
               </span>
             )
           case 'arrow': {
@@ -81,8 +111,9 @@ function AnnotationLayer(): React.JSX.Element | null {
             const len = Math.max(2, Math.hypot(dx, dy))
             const angle = (Math.atan2(dy, dx) * 180) / Math.PI
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-arrow', cls)} style={{ left: `${left}%`, top: `${top}%`, width: `${len}%`, transform: `rotate(${angle}deg)` }}>
-                <span className="hud-annotation-arrow-head" />
+              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-arrow', cls)} style={{ left: `${left}%`, top: `${top}%`, width: `${len}%`, transform: `rotate(${angle}deg)` }}>
+                <span className="hud-annotation-arrow-head" aria-hidden="true" />
+                {dismissBtn(index)}
               </span>
             )
           }
@@ -101,7 +132,7 @@ function PointerBeaconLayer(): React.JSX.Element | null {
   useEffect(() => {
     if (!pointer) return
     setVisibleAt(pointer.at)
-    const timer = setTimeout(() => setVisibleAt((current) => (current === pointer.at ? null : current)), 1400)
+    const timer = setTimeout(() => setVisibleAt((current) => (current === pointer.at ? null : current)), 1600)
     return () => clearTimeout(timer)
   }, [pointer])
 
@@ -110,12 +141,14 @@ function PointerBeaconLayer(): React.JSX.Element | null {
   return (
     <div className="hud-annotations" aria-hidden="true">
       <span
-        key={pointer.at}
         className={cx('hud-pointer-beacon', pointer.click && 'is-click')}
         style={{ left: `${pointer.x / 10}%`, top: `${pointer.y / 10}%` }}
       >
-        <span className="hud-pointer-ring" />
-        <span className="hud-pointer-core" />
+        <span key={pointer.at} className="hud-pointer-ring" />
+        <svg className="hud-pointer-cursor" width="18" height="22" viewBox="0 0 18 22" fill="none">
+          <path d="M2 2L15.5 11.4L9.2 12.6L6.6 18.6L2 2Z" fill="#111112" stroke="#ffffff" strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+        <span className="hud-pointer-pill">Freedive</span>
       </span>
     </div>
   )
@@ -170,6 +203,7 @@ export function OverlayHud(): React.JSX.Element | null {
 
   const capsuleRef = useRef<HTMLDivElement | null>(null)
   const slotRef = useRef<HTMLDivElement | null>(null)
+  const annotationNodesRef = useRef<Array<HTMLElement | null>>([])
   const interactiveRef = useRef(false)
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | null>(null)
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
@@ -222,7 +256,11 @@ export function OverlayHud(): React.JSX.Element | null {
   useEffect(() => {
     if (studio || !visible) return
     const apply = (x: number, y: number): void => {
-      const over = isPointerOverHud(x, y, [rectOf(capsuleRef.current), rectOf(slotRef.current)])
+      const over = isPointerOverHud(x, y, [
+        rectOf(capsuleRef.current),
+        rectOf(slotRef.current),
+        ...annotationNodesRef.current.map((node) => rectOf(node))
+      ])
       if (over === interactiveRef.current) return
       interactiveRef.current = over
       void getBridge().invoke('overlay.setInteractive', over).catch(() => undefined)
@@ -265,7 +303,7 @@ export function OverlayHud(): React.JSX.Element | null {
 
   return (
     <div className={cx('hud-root', studio && 'is-studio', pendingApproval && 'has-approval')}>
-      <AnnotationLayer />
+      <AnnotationLayer onRegisterRects={(nodes) => { annotationNodesRef.current = nodes }} />
       <PointerBeaconLayer />
       {pendingApproval && (
         <div className="hud-approval-slot" ref={slotRef}>

@@ -1,4 +1,4 @@
-export type CliCommandName = 'help' | 'doctor' | 'self-test' | 'bench' | 'smoke-cli' | 'version'
+export type CliCommandName = 'help' | 'doctor' | 'self-test' | 'bench' | 'smoke-cli' | 'mcp' | 'version'
 
 export interface ParsedCliArgs {
   command: CliCommandName
@@ -18,6 +18,7 @@ const COMMANDS: readonly CliCommandName[] = [
   'self-test',
   'bench',
   'smoke-cli',
+  'mcp',
   'version'
 ]
 
@@ -97,6 +98,7 @@ Commands:
   self-test --live  Open a Freedive-owned test window and verify capture + real input injection (dry-run if unavailable)
   bench             Measure frame, policy, local-command, VAD and orchestrator latency
   smoke-cli         Run one synthetic-image smoke request per installed subscription CLI
+  mcp               Start the read-only / policy-audit MCP server over stdio (JSON-RPC 2.0)
   version           Print the Freedive version
   help              Show this help
 

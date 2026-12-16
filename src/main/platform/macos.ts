@@ -589,7 +589,7 @@ export class MacOsDriver implements PlatformDriver {
             const role = String(el.role() || '');
             if (role === 'AXSecureTextField') continue;
             if (/Button|TextField|TextArea|Link|MenuItem|CheckBox|RadioButton|Tab|PopUpButton/.test(role)) {
-              const title = String(el.title() || el.description() || el.name() || '').trim();
+              const title = String(el.title() || el.description() || el.name() || el.help() || '').trim();
               const pos = el.position();
               const sz = el.size();
               if (title && pos && sz && sz[0] > 4 && sz[1] > 4) {
@@ -614,10 +614,14 @@ export class MacOsDriver implements PlatformDriver {
         const w = Math.max(1, bounds.width)
         const h = Math.max(1, bounds.height)
         const mapped: UiElementHint[] = []
+        const seen = new Set<string>()
         for (const item of parsed) {
           const nx = Math.round(((item.cx - bounds.x) / w) * 1000)
           const ny = Math.round(((item.cy - bounds.y) / h) * 1000)
           if (nx < 0 || nx > 1000 || ny < 0 || ny > 1000) continue
+          const dedupKey = `${item.role}:${item.label}:${Math.round(nx / 10)}:${Math.round(ny / 10)}`
+          if (seen.has(dedupKey)) continue
+          seen.add(dedupKey)
           mapped.push({ role: item.role, label: item.label, x: nx, y: ny })
         }
         this.elementsCache = { value: mapped, at: Date.now() }

@@ -15,6 +15,7 @@ import { electronSecretStore } from '../main/settings/electron-secret-store'
 import { cliHelpText, parseCliArgs } from './args'
 import { formatBenchReport, runBenchmarks, type NativeImageLike } from './bench'
 import { runLiveSelfTest } from './live-self-test'
+import { defaultProviderSummaryList, runMcpStdioServer } from './mcp-server'
 import { runOfflineSelfTest, type SelfTestScenario } from './offline-self-test'
 import { runCliSmoke } from './smoke-cli'
 
@@ -198,6 +199,50 @@ export async function runCliMain(argv: string[]): Promise<number> {
     case 'smoke-cli': {
       const cliPath = process.env['FREEDIVE_CLI_PATH'] || undefined
       return runSmokeCliCommand(parsed.json, parsed.provider, cliPath)
+    }
+    case 'mcp': {
+      const store = new SettingsStore(resolveHome(), electronSecretStore())
+      const driver = createPlatformDriver()
+      return runMcpStdioServer({
+        version: appVersion(),
+        getStatus: async () => ({
+          version: appVersion(),
+          providerId: store.settings.providerId,
+          mode: store.settings.mode,
+          approvalMode: store.settings.approvalMode,
+          excludedApps: store.settings.excludedApps,
+          maxStepsPerTurn: store.settings.maxStepsPerTurn ?? 10,
+          platform: getPlatformInfo(driver),
+          permissions: getPermissions()
+        }),
+        listProviders: async () => defaultProviderSummaryList(),
+        runDoctor: async () =>
+          runDoctor({
+            driver,
+            store,
+            permissions: () => getPermissions(),
+            secretStorageAvailable: electronSecretStore().isAvailable(),
+            platformInfo: getPlatformInfo(driver),
+            checkProvider: (providerId) =>
+              checkProviderStatus(providerId, {
+                config: {
+                  providerId,
+                  cliPath: store.settings.cliPath,
+                  baseUrl: store.settings.baseUrl
+                },
+                apiKey: store.resolveApiKey(providerId)
+              })
+          }),
+        getPolicyContext: () => ({
+          approvalMode: store.settings.approvalMode,
+          executionMode: store.settings.mode,
+          approved: new Set<string>(store.settings.alwaysAllowed),
+          sessionApps: new Set<string>(),
+          sessionDomains: new Set<string>(),
+          secureFieldFocused: false,
+          promptInjectionGuard: store.settings.promptInjectionGuard
+        })
+      })
     }
     default:
       out(cliHelpText())

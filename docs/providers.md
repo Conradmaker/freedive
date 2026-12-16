@@ -7,10 +7,10 @@ Provider descriptors live in `src/shared/provider-descriptors.ts` and are shared
 | Provider id | Kind | Transport | Auth | Default model |
 | --- | --- | --- | --- | --- |
 | `demo` | demo | in-process | none | `scripted-v1` |
-| `openai` | turn | HTTPS | `OPENAI_API_KEY` or saved key | `gpt-5-mini` |
-| `anthropic` | turn | HTTPS | `ANTHROPIC_API_KEY` or saved key | `claude-sonnet-4-5` |
-| `gemini` | turn | HTTPS | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-2.5-flash` |
-| `openai-compatible` | turn | HTTPS | optional key (`FREEDIVE_COMPAT_API_KEY` / `OPENAI_API_KEY`) | probed from `/models` (public catalog fallback on OpenRouter/Vercel) |
+| `openai` | turn | HTTPS | `OPENAI_API_KEY` or saved key | `gpt-5-mini` (`gpt-5`, `gpt-6-luna`, `gpt-4.1-mini`) |
+| `anthropic` | turn | HTTPS | `ANTHROPIC_API_KEY` or saved key | `claude-sonnet-5-5` (`claude-haiku-5-5`, `claude-opus-5-5`, `claude-sonnet-4-5`, `claude-haiku-4-5`) |
+| `gemini` | turn | HTTPS | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-2.5-flash` (`gemini-3.5-flash-lite`, `gemini-4-neon`, `gemini-2.5-pro`) |
+| `openai-compatible` | turn | HTTPS / loopback HTTP | optional key (`FREEDIVE_COMPAT_API_KEY` / `OPENAI_API_KEY`) | auto-detected local server or probed `/models` (vision-filtered on OpenRouter) |
 | `openai-realtime` | realtime | WebSocket | `OPENAI_API_KEY` or saved key | `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`; transcription `gpt-realtime-whisper`) |
 | `cli-codex` | cli | subprocess | existing `codex` sign-in | CLI default + custom |
 | `cli-claude` | cli | subprocess | existing `claude` sign-in | CLI default + curated catalog |
@@ -49,11 +49,11 @@ Onboarding follows the two-step flow rebuilt in TASK-33 (Mode → Review). Step 
 
 ## API key providers (BYOK)
 
-- **OpenAI (`openai`)** — Responses API with a strict structured JSON schema; screen frames are sent as `input_image` data URLs.
-- **Anthropic (`anthropic`)** — Messages API with the plan schema as a tool/structured response; frames as base64 image blocks.
-- **Gemini (`gemini`)** — `generateContent` with JSON response mode and inline image data. Uses a Google AI Studio API key; Antigravity subscription sign-in is a separate provider (`cli-antigravity`).
-- **OpenAI-compatible (`openai-compatible`)** — `/chat/completions` on any base URL (OpenRouter, Ollama, vLLM, LM Studio). Requires a base URL (setting or `FREEDIVE_COMPAT_BASE_URL`). API key optional for local servers; models are probed from `/models`.
-- **OpenAI Realtime (`openai-realtime`)** — resident WebSocket session (`resident-session.ts`) that streams microphone PCM16 audio and screen frames. Since v0.3 the mic audio is aligned to whole PCM16 samples and resampled to 24 kHz mono before it is appended, and one turn uses one resident socket: the orchestrator returns the tool result (with the next frame) on that same socket instead of opening a second one, falling back to the one-shot adapter only when connecting fails. Server VAD is enabled with `create_response: false`, so voice turns still go through the orchestrator's text plan path rather than the server replying directly; speech audio maps back to the renderer (`realtime.audio` bridge event) for local PCM playback and transcripts are forwarded. Egress counts only audio seconds actually sent on the socket (original sample count and rate), never local-STT or BYOK text turns. Defaults moved off the end-of-life `gpt-realtime`/`whisper-1` to `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`) and `gpt-realtime-whisper`. Verified with fixture/socket-free tests only — no live socket or billable call has been run (see [validation.md](validation.md)).
+- **OpenAI (`openai`)** — Responses API with a strict structured JSON schema (`src/shared/action-schema.ts`), configurable `reasoning.effort` for reasoning models, shared HTTP 429/5xx exponential backoff retry (`src/main/providers/http.ts`), and screen frames as `input_image` data URLs.
+- **Anthropic (`anthropic`)** — Messages API with the plan schema as a tool/structured response, shared HTTP retry, and frames as base64 image blocks.
+- **Gemini (`gemini`)** — `generateContent` with JSON response mode, `thinkingConfig` support, `part.thought` filtering so thinking traces never corrupt plan JSON, shared HTTP retry, and inline image data. Uses a Google AI Studio API key; Antigravity subscription sign-in is a separate provider (`cli-antigravity`).
+- **OpenAI-compatible (`openai-compatible`)** — `/chat/completions` on any base URL (OpenRouter, Ollama, vLLM, LM Studio, llama.cpp). When no base URL is saved, `checkProviderStatusV2` probes loopback ports (`11434`, `1234`, `8080`, `8000` via `src/main/providers/local-detect.ts`) and surfaces a one-click **Use detected server** banner in Providers. Falls back cleanly if a local server rejects `response_format`, and filters OpenRouter `/models` catalogs to vision-capable models. API key optional for local servers.
+- **OpenAI Realtime (`openai-realtime`)** — resident WebSocket session (`resident-session.ts`) using GA Realtime audio/transcript events (`response.output_audio.delta`, `response.output_audio_transcript.delta`, etc.), strict `act` tool schema, and session-scoped aborts. Mic audio is aligned to whole PCM16 samples and resampled to 24 kHz mono, and `audio.startListening` non-blockingly prewarms the resident socket (`prewarmResidentRealtime()`) so early voice chunks are never dropped before the first text turn. One turn reuses one resident socket end-to-end (legacy `turn-adapter.ts` removed). Server VAD uses `create_response: false` so voice turns stay behind the orchestrator's safety policy; speech audio plays locally (`realtime.audio`) with barge-in stop, and egress counts only audio seconds actually sent on the socket. Defaults use `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`) and `gpt-realtime-whisper`. Verified with fixture/socket-free tests only — no live socket or billable call has been run (see [validation.md](validation.md)).
 
 ### Key storage and source
 
@@ -82,7 +82,7 @@ A Finder/Dock launch on macOS/Linux inherits a minimal PATH (`/usr/bin:/bin:/usr
 - Attempts interactive login (`-i -l -c`) first, then non-interactive login (`-l -c`) if the first fails. The command prints a random-marker-wrapped `JSON.stringify(process.env)` from Node so rc-file noise is ignored.
 - Total timeout is 30 seconds (`FREEDIVE_SHELL_ENV_TIMEOUT_MS` overrides); timed-out shells are SIGKILLed. `FREEDIVE_SKIP_LOGIN_SHELL_ENV=1` disables it (tests set this).
 - Only **PATH and locale** values are merged from the login shell; PATH keeps existing directories appended and deduplicated, and Electron-only variables are restored. Other exported variables (proxies, credentials, rc-file state) are not imported into the app environment.
-- Failure is non-fatal: the app boots with its inherited environment and diagnostics record `loginShellEnvOk: false`. No environment values are logged (only PATH directory counts/added dirs).
+- Failure is non-fatal: the app boots with its inherited environment and diagnostics record `loginShellEnvOk: false`. Startup notes write to `stderr` (never `stdout`) so CLI `--json` commands emit strictly valid JSON documents. No environment values are logged (only PATH directory counts/added dirs).
 - The startup log/diagnostics also expose the dirs added from the login shell; users who install a new CLI can press **Check again** / **Browse…** without restarting.
 
 ### Executable resolution and trust
