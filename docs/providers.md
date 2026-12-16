@@ -1,6 +1,6 @@
 # Providers
 
-Every provider returns an `ActionPlan`: `{ say?: string, actions: Action[] }` validated against the shared JSON schema in `src/shared/action-schema.ts`. The orchestrator never trusts provider output: plans are schema-validated, coordinates clamped, and every action goes through the safety policy (and, in v0.2, the decision layer behind it).
+Every provider returns an `ActionPlan`: `{ say?: string, actions: Action[] }` validated against the shared JSON schema in `src/shared/action-schema.ts`. The orchestrator never trusts provider output: plans are schema-validated, coordinates clamped, and every action goes through the safety policy (and the fail-closed decision layer behind it).
 
 Provider descriptors live in `src/shared/provider-descriptors.ts` and are shared by the main-process registry, the renderer and the studio bridge (single source of truth).
 
@@ -32,11 +32,11 @@ Status is split into **configured** (a key/path/model was entered) / **connected
 
 - The main process caches provider status per provider for **30 seconds** (`PROVIDER_STATUS_TTL_MS`). `providers.statusV2` returns cached entries immediately and paints `unknown` (`checkedAt: 0`) for missing entries, then refreshes stale providers in the background. `providers.checkV2` forces a single-provider check and shares any in-flight request (single-flight).
 - `providers.checkAllV2` checks providers with at most **4 concurrent workers**, emits a `provider.status` event carrying `statusV2` and `progress: { completed, total }` as each provider settles, and returns the final array. The Providers header shows the progress count and disables duplicate runs.
-- Doctor v2 reuses `checkProviderV2Cached`, so a Doctor run within the TTL does not re-spawn every CLI or re-probe every endpoint.
+- In the app, the Doctor screen (`runDoctor`/`runDoctorV2` wired in `src/main/app/electron-app.ts`) receives `checkProviderV2: (id) => controller.checkProviderV2Cached(id)`, so an app Doctor run within the TTL reuses the cached v2 status instead of re-spawning every CLI or re-probing every endpoint. The standalone CLI `freedive --cli doctor` (`src/cli/main.ts`) is not wired to v2: it still calls v1 `checkProviderStatus` per provider with no shared cache.
 
 ## Connection flow (onboarding + Providers)
 
-Onboarding follows the TASK-27 two-step flow (Permissions → Ready). The Ready step shows the active provider summary from `statusesV2`/`settingsV2` (label only, never a raw provider id) and delegates connection to the unified **Providers** hub via **Choose provider**; the wizard step lives in the setup store, so a trip to Providers and back resumes at the same step instead of restarting. The Providers detail card and connection actions are built from `ProviderConnectCard` / `useProviderConnection` (Subscription CLIs first, then API keys, then Demo).
+Onboarding follows the two-step flow rebuilt in TASK-33 (Mode → Review). Step 2 shows the permissions summary, the active provider summary from `statusesV2`/`settingsV2` (label only, never a raw provider id) and the disclosure, and delegates connection to the unified **Providers** hub via **Choose provider**; the wizard step lives in the setup store, so a trip to Providers and back resumes at the same step instead of restarting. The Providers detail card and connection actions are built from `ProviderConnectCard` / `useProviderConnection` (Subscription CLIs first, then API keys, then Demo).
 
 - **Ready** cards show the installed version / signed-in plan and an explicit **Use &lt;provider&gt;** action. Only that action activates the provider.
 - **Signed out** cards show the exact login command (`codex login`, `claude auth login`, `agy login`), a copy button and **I've signed in — Check again**.
@@ -53,7 +53,7 @@ Onboarding follows the TASK-27 two-step flow (Permissions → Ready). The Ready 
 - **Anthropic (`anthropic`)** — Messages API with the plan schema as a tool/structured response; frames as base64 image blocks.
 - **Gemini (`gemini`)** — `generateContent` with JSON response mode and inline image data. Uses a Google AI Studio API key; Antigravity subscription sign-in is a separate provider (`cli-antigravity`).
 - **OpenAI-compatible (`openai-compatible`)** — `/chat/completions` on any base URL (OpenRouter, Ollama, vLLM, LM Studio). Requires a base URL (setting or `FREEDIVE_COMPAT_BASE_URL`). API key optional for local servers; models are probed from `/models`.
-- **OpenAI Realtime (`openai-realtime`)** — v0.2 resident WebSocket session (`resident-session.ts`) that streams microphone PCM16 audio and screen frames continuously: server VAD, barge-in, frame sending, and tool calls routed through the same plan validation → SafetyPolicy → approval pipeline, with epoch discard on stop/supersede and full egress accounting. Speech audio maps back to the renderer (`realtime.audio` bridge event) for local PCM playback; transcripts are forwarded. Defaults moved off the end-of-life `gpt-realtime`/`whisper-1` to `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`) and `gpt-realtime-whisper`. Verified with fixture/socket-free tests only — no live socket or billable call has been run (see [validation.md](validation.md)).
+- **OpenAI Realtime (`openai-realtime`)** — resident WebSocket session (`resident-session.ts`) that streams microphone PCM16 audio and screen frames. Since v0.3 the mic audio is aligned to whole PCM16 samples and resampled to 24 kHz mono before it is appended, and one turn uses one resident socket: the orchestrator returns the tool result (with the next frame) on that same socket instead of opening a second one, falling back to the one-shot adapter only when connecting fails. Server VAD is enabled with `create_response: false`, so voice turns still go through the orchestrator's text plan path rather than the server replying directly; speech audio maps back to the renderer (`realtime.audio` bridge event) for local PCM playback and transcripts are forwarded. Egress counts only audio seconds actually sent on the socket (original sample count and rate), never local-STT or BYOK text turns. Defaults moved off the end-of-life `gpt-realtime`/`whisper-1` to `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`) and `gpt-realtime-whisper`. Verified with fixture/socket-free tests only — no live socket or billable call has been run (see [validation.md](validation.md)).
 
 ### Key storage and source
 
@@ -93,7 +93,7 @@ A Finder/Dock launch on macOS/Linux inherits a minimal PATH (`/usr/bin:/bin:/usr
 2. `~/.local/bin`, `~/.codex/packages/standalone/current/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`, `~/.cargo/bin`, `~/.nvm/versions/node/<version>/bin` (reverse sorted).
 3. Absolute directories from the login-shell PATH and app PATH (empty, relative and cwd entries ignored), then standard system directories.
 
-Every candidate must be an absolute path passing the POSIX trust check (`lstat`: owned by root or the current user, not group/world writable; wheel/admin group writes are allowed). Windows uses `PATHEXT`/`.cmd`/`.exe` resolution without ownership checks. Candidates are probed with `--version` directly (no shell, 2s timeout, SIGKILL on timeout): only exit 0 with non-empty output succeeds. The first healthy candidate wins. Error codes distinguish `missing`, `not-executable`, `timeout`, `probe-failed` and `CLI_UNTRUSTED_PATH`; Antigravity enforces minimum version 1.5.1. `resolvedPath`/`version` in status and diagnostics are the real absolute path and normalized version (`0.172.0`, `2.1.332`, `1.5.31` or the safe raw label). If a binary is found only on the login-shell PATH, diagnostics include that directory and a one-click suggested path.
+Every candidate must be an absolute path passing the POSIX trust check (`lstat`: owned by root or the current user, not group/world writable; wheel/admin group writes are allowed). Windows uses `PATHEXT`/`.cmd`/`.exe` resolution without ownership checks. Candidates are probed with `--version` directly (no shell, 2s timeout, SIGKILL on timeout): only exit 0 with non-empty output succeeds. The first healthy candidate wins. Error codes distinguish `missing`, `not-executable`, `timeout`, `probe-failed` and `CLI_UNTRUSTED_PATH`; Antigravity enforces minimum version 1.5.1. `resolvedPath`/`version` in status and diagnostics are the real absolute path and normalized version (`0.172.0`, `2.1.332`, `1.5.32` or the safe raw label). If a binary is found only on the login-shell PATH, diagnostics include that directory and a one-click suggested path.
 
 ### Official sign-in status probes
 
@@ -144,14 +144,16 @@ codex exec --json --output-schema <schema.json> --skip-git-repo-check \
 ```
 claude -p --verbose --setting-sources '' --no-session-persistence --disable-slash-commands \
   --input-format stream-json --output-format stream-json \
-  --json-schema <schema> --tools '' [--model model]
+  --json-schema <schema> --tools '' --strict-mcp-config [--model model]
 ```
 
 - Input is one JSONL user message on stdin with image blocks inline (base64) plus text; `--tools ''` disables all tools, leaving only structured output.
 - **Why not `--bare`:** `--bare` skips keychain reads, which breaks subscription sign-in ("Not logged in"). `--setting-sources ''` loads no user/project/local settings (so hooks and plugins are not picked up), and `--no-session-persistence` keeps sessions off disk.
+- **`--strict-mcp-config`:** with no `--mcp-config` passed, strict mode means zero MCP servers — user and project MCP configuration is not loaded into the request either.
 - `--verbose` is required by the CLI whenever `--output-format stream-json` is used in print mode.
+- **Warm spare process (`cli-pool.ts`):** to hide Claude's `-p` startup, Freedive keeps at most one pre-spawned one-shot CLI process with stdin open. A spare is prewarmed when `cli-claude` is the active provider and a session starts or settings/provider selection changes (`controller.prewarmActiveCli`, `startSessionWithPrewarm`, `refreshCliPrewarm`); the first request after switching to `cli-claude` is cold, and starting a request immediately refills the next spare. The spare key is executable + args + cwd + sanitized env, so changing the model, path or `--strict-mcp-config` kills and respawns it. An unused spare that died is discarded and a fresh process is spawned; if a failure/abort/timeout happens **after** the prompt is written, it is killed and never retried (no double billing). An idle spare is drained after 60 s (`CLI_POOL_IDLE_TIMEOUT_MS`) and on controller dispose (`drainCliPool`). This is one-shot reuse of a waiting process only — not a persistent multi-turn stdin session.
 - On failure, the bridge parses the `result` event and surfaces its short message (rate limit, auth) instead of dumping the raw JSONL stream.
-- Tested live with Claude Code 2.1.332 (3.5 s, `say` + one `done` action). During an earlier attempt the account's 5-hour limit produced `Claude CLI failed (exit 1): You've hit your 5-hour limit · resets 6:40pm (Asia/Seoul)` from the short result error instead of a raw stream dump; the retry after reset passed.
+- Tested live with Claude Code 2.1.332 (v0.3 smoke: 3.7 s, `say` + `["annotate", "done"]`). During an earlier v0.1 smoke cycle the account's 5-hour limit produced `Claude CLI failed (exit 1): You've hit your 5-hour limit · resets 6:40pm (Asia/Seoul)` from the short result error instead of a raw stream dump; the retry after reset passed. The warm-spare path itself is covered by fake-CLI tests (`tests/providers-cli/cli-pool.test.ts`), not by a live paid timing measurement.
 
 ### Antigravity CLI — `cli-antigravity`
 
@@ -175,7 +177,7 @@ agy --input-format stream-json --output-format stream-json --print= --json-schem
 - Structured output arrives in the `result` event as `structured_output` (or as `response` JSON for `--output-format json`). Errors are read from `result.error`.
 - `--mode plan` is kept for intent even though current builds warn it has no effect while slash-command expansion is disabled.
 - **Subscription only:** `sanitizeCliEnv` strips `GEMINI_API_KEY`/`GOOGLE_API_KEY` and other BYOK credentials from every CLI child, so Antigravity cannot silently fall back to API-key billing. Antigravity API-key sign-in is deliberately not supported; for Google API billing use the separate `gemini` BYOK provider. The connection card states this boundary.
-- Tested live with agy 1.5.31 (30.1 s): it read the synthetic screenshot and returned `say` + a single `done` action.
+- Tested live with agy 1.5.32 (v0.3 smoke: 37.1 s, `["done"]`): it read the synthetic screenshot and returned `say` + a single `done` action.
 
 ### General CLI notes
 
@@ -191,15 +193,15 @@ agy --input-format stream-json --output-format stream-json --print= --json-schem
 
 Freedive does not use Opensky's `codex app-server` protocol or its ChatGPT OAuth flow in v0.3. Codex remains the one-shot `codex exec` path above. `codex app-server` (`codex features list`, `codex mcp list --json`, `thread/start` with dynamic tools, `item/tool/call`) is documented as a follow-up (TASK-25 P2-8) and requires its own test fixtures and feature flag before adoption.
 
-## Live measurements (2026-12-16, this Mac)
+## Live measurements (v0.3, 2026-12-16, this Mac)
 
-Read-only inspection only; templates were prompted once each with a synthetic 640×480 image and a read-only request (no actions). **No BYOK key was used and no billable API call was made.**
+Read-only inspection only; each CLI was sent one synthetic 640×400 screenshot (`src/cli/synthetic.ts`) with `pnpm exec electron . --cli smoke-cli --provider all --json` (exit 0). The prompt asks for a short `say` describing the layout plus a single `done` action; only `say`/`done`/`annotate` actions are accepted. **No BYOK key was used and no billable API call was made.** The smoke runs outside the app process, so it gets no warm Claude spare — the Claude figure is a cold one-shot.
 
-| Provider | Installed version | Status probe | One-shot plan time |
-| --- | --- | --- | --- |
-| `cli-codex` | `codex-cli 0.172.0` (`/usr/local/bin/codex`) | `codex login status` → Logged in using ChatGPT | 6.1 s |
-| `cli-claude` | `2.1.332 (Claude Code)` (`~/.local/bin/claude`) | `claude auth status` → `loggedIn:true`, pro plan | 3.5 s |
-| `cli-antigravity` | `1.5.31` (`~/.local/bin/agy`) | `agy login --status` → Google OAuth (email discarded) | 30.1 s |
+| Provider | Installed version | Status probe | One-shot plan time (v0.3) | Actions |
+| --- | --- | --- | ---: | --- |
+| `cli-codex` | `codex-cli 0.172.0` (`/usr/local/bin/codex`) | `codex login status` → Logged in using ChatGPT | 10.2 s | `["done"]` |
+| `cli-claude` | `2.1.332 (Claude Code)` (`~/.local/bin/claude`) | `claude auth status` → `loggedIn:true`, `claude.ai` | 3.7 s | `["annotate", "done"]` |
+| `cli-antigravity` | `1.5.32` (`~/.local/bin/agy`) | `agy login --status` → Google OAuth (email discarded) | 37.1 s | `["done"]` |
 
 GUI PATH reproduction (`env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c 'command -v codex; command -v claude; command -v agy'`) finds none of the three, confirming the login-shell inheritance requirement. `agy --print` is the slowest call (cold start); `agy models` takes several seconds and is cached for 24h.
 

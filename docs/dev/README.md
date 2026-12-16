@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [TASK-23](records/TASK-23.md) | 진행 중 | 2026-12-16 | v0.3 1단계: 게이트(649 passed·self-test 17/17·E2E 18/18)·A1–A12/FirstSuccess 실측, CLI 스모크, 문서·스크린샷·0.3.0 패키징, CI 그린. 태그·릴리스는 독립 리뷰 뒤 |
 | [TASK-33](records/TASK-33.md) | 완료 | 2026-12-16 | Onboarding·Providers·Settings·Doctor·HUD·QuickPanel을 Part D1/D3–D7/D8–D11로 재구축, KO 누수 정리, 960–1920 EN/KO axe 0 |
 | [TASK-38](records/TASK-38.md) | 완료 | 2026-12-16 | 실행 중 steer 교정·TTS 에코 방지·Takeover 감지·유휴 캡처/오디오 원장 정직화, TASK-37 디스플레이·동의 핸드오프 연결 |
 | [TASK-34](records/TASK-34.md) | 완료 | 2026-12-16 | Part E 토큰·D0 셸·D2 Session(히어로·승인 모프·완료·에러)·D2.7 Inspector 도킹/드로어 재구축, 960–1920 light/dark axe 0 |

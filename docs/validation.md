@@ -1,8 +1,104 @@
 # Validation
 
-This document states what was verified, how, and what was not. **v0.2 results are current; v0.1.0 results are kept below and marked historical.** Evidence is archived in the project's workstream space under `promises/freedive/evidence/` (v0.2: `v02-validation.md`); the summary below is self-contained.
+This document states what was verified, how, and what was not. **v0.3.0 results are current; v0.2.0 and v0.1.0 results are kept below and marked historical.** Evidence is archived in the project's workstream space under `promises/freedive/evidence/` (v0.3: `v03-validation.md`); the summary below is self-contained.
 
-## v0.2 verification (2026-12-16, macOS arm64, offline — no billable calls)
+## v0.3.0 verification (2026-12-16, macOS arm64, offline except one read-only CLI smoke)
+
+| Gate | Result |
+| --- | --- |
+| `pnpm verify` (typecheck + lint + vitest + build) | **64 files / 649 passed + 2 skipped (651)**; the 2 skips are platform-specific (1 Windows-only env case, 1 non-Windows POSIX mode-bit case). Lint 0 warnings / 0 errors. Run on base HEAD `56ec69c`; the version bump `33faa11` rebuilt with `pnpm build` (exit 0). |
+| `pnpm exec electron . --cli self-test --json` | **17/17**, `ok: true` |
+| `pnpm e2e` (Playwright, 1 worker) | **18/18** = studio **14** + Electron **4**, zero console/page errors. Studio ran on base `56ec69c` and again at v0.3.0 after the version bump; Electron 4 passed at v0.3.0. |
+| axe accessibility smoke | serious/critical = **0** across the 12 primary screens (`expectNoSeriousAxesViolations`, no rule waivers). |
+| A1–A12 + FirstSuccess-231 | all pass in studio and real Electron; see the tables below. |
+| Live CLI smoke (read-only) | Codex, Claude and Antigravity all OK; no BYOK key, no billable API call. |
+| `pnpm package:mac` | `dist/mac-arm64/Freedive.app` **637 MB**, unsigned (`identity: null`); packaged CLI `freedive 0.3.0`, self-test **17/17**; packaged GUI launch verified. |
+| CI (5 jobs: macOS, Ubuntu, Windows alpha, Studio E2E, Electron E2E) | all 5 jobs green on release commit `33faa11` ([run 49766871371](https://github.com/Conradmaker/freedive/actions/runs/49766871371)); the docs commit is re-verified before tagging and recorded in shared evidence. |
+
+### A1–A12 acceptance checks (v0.3)
+
+Defined in the TASK-22 audit `tasks/TASK-22/session-first-run-audit.md` §6.7. Studio checks ran against a temporary Vite studio server (`pnpm exec vite --config vite.studio.config.ts --port 4192`) in Chromium at 1440×900 Korean unless a case states otherwise; Electron checks ran the built app with `FREEDIVE_E2E=1`, `FREEDIVE_E2E_OVERLAY=1`, a temporary `FREEDIVE_HOME` and `LANG=LC_ALL=ko_KR.UTF-8` at 1240×820. A9's original four-step wording maps onto the rebuilt two-step flow (Mode → Review); the intent (Drive selection, blocked warning, preflight, Esc back to Dry run) was verified on the new steps.
+
+| # | Result | Measured evidence (final run) |
+| --- | --- | --- |
+| A1 | Pass | Studio fresh load: onboarding step 1 visible in **403 ms** — "2단계 중 1단계 · 모드", title "실제로 감사할 수 있는 컴퓨터 사용 코파일럿." Electron with a fresh home: onboarding visible **2109 ms** after launch. |
+| A2 | Pass | Studio: Skip → Start in Dry run = **2 clicks**; Step 2 label "드라이런으로 시작", Dry run radio checked; onboarding → hero **944 ms** (hero 1347 ms from load). Electron: onboarding → hero **462 ms**, 2 clicks, composer focused on hero, Dry run radio checked. |
+| A3 | Pass | Studio: first suggestion "아래로 스크롤 \| 안전한 데모 · 승인 없음" → Done in **837 ms**, 0 approvals, badge "완료", DoneCard "완료 — 검증됨 … 화면 변화 확인됨", 0 Stop buttons, composer visible and focused; second turn ("아래로 스크롤") added a second summary and user turn. Electron: suggestion → Done **343 ms**, 0 approvals, badge "완료", DoneCard includes "프레임 1개 캡처됨", composer focused, second turn OK, New session composer focused. |
+| A4 | Pass | Studio 1440×900 ko, "이메일 보내기": 2 Korean approval cards — "입력하면 포커스된 필드의 내용이 바뀝니다" (preview "33자 입력: …") and "메시지 전송은 위험한 작업입니다" (preview "키 조합 cmd+enter (↵) \| 작성한 답장을 전송합니다"); composer bottom **821 ≤ 900**, `elementFromPoint` resolves to `composer-input`; a second task completes. |
+| A5 | Pass | Electron 1240×820 ko, "이메일 보내기": approval reasons Korean — "입력하면 내용이 전송·저장·제출될 수 있습니다" (preview "33자 입력: “Thanks, I will take a look today.”") and "Enter를 누르면 전송하거나 대화상자를 확인할 수 있습니다" (preview "키 조합 cmd+enter (cmd enter)"); after two more scroll turns and opening the Activity tab, composer input bottom **741 ≤ 820**, hit test returns `TEXTAREA#composer-input`, header title "세션" fully visible (25/25 px), 0 Stop buttons, Inspector docked at x 924–1240 (316 px) with `.inspector-body` scrolling internally (722/677), document scrollHeight 820, zero page errors. |
+| A6 | Pass | Electron HUD against the real display: display bounds {0,0,1800,1169}, workArea {0,39,1800,1130}, overlay window bounds {0,39,1800,1169}; bounds inset 39 px and CSS vars `--hud-workarea-bottom` / `--hud-bottom-overflow` both 39 px. Capsule, orb, approval slot, card and all 4 buttons are inside display bounds; capsule overflow 0 px; slot inside workArea; capsule bottom 22 px above the work-area bottom; slot scroll 270/270 after settle. |
+| A7 | Pass | Studio HUD 640×400: capsule 322–378, card top 102 / bottom 320, slot 66–306 with max-height 240 px and overflow-y auto; slot scrollHeight 254 > clientHeight 240 scrolls internally; card does not overlap the capsule (2 px gap). |
+| A8 | Pass | Studio `?permissions=needed`: the permission summary "권한 1개 확인 필요 · 아직 요청하지 않은 권한 1개" matches across onboarding, readiness bar and session preflight. Session preflight takes focus, Tab ×5 stays within dialog buttons, Esc returns to Dry run checked and focus returns to the Drive radio. |
+| A9 | Pass | Studio onboarding step 1 Drive: checked immediately with the blocked note visible ("화면 녹화가 허용되지 않았습니다…", "손쉬운 사용 권한을 아직 요청하지 않았습니다…"); step 2 button reads "드라이브로 시작"; Start opens the preflight with focus trapped; Esc shows mode summary "드라이런", returns to step 1 with Dry run checked and the button back to "드라이런으로 시작"; Drive cannot be started with needed permissions. |
+| A10 | Pass | Studio onboarding step 2 → Providers → save a fake OpenAI key: step 2 preserved on return; toast "API 키가 암호화 저장소에 저장됨"; key field cleared; card shows "저장된 제공자 \| OpenAI (API 키)" while Demo stays active; readiness "모든 권한이 허용됨 \| 데모 (오프라인) \| 준비됨 \| 드라이런 \| ⌃ Space". |
+| A11 | Pass | Studio ko + dark + Drive + reload: language ko, theme dark, onboarding gone, mode persisted, hero Korean, Doctor Korean with 18 checks (summary "차단 오류 없음 · 검사 10개 통과"), zero page errors. |
+| A12 | Pass | Studio `?scenario=error`: error card ("제공자 응답 시간이 초과되었습니다", `provider-timeout`) → Retry → card marked "해결됨"; user turn "다시 시도해 주세요" runs and finishes with badge "완료". |
+
+**FirstSuccess-231** (2 screens, ≤3 pointer actions, ≤1 approval, ≤5 s to first Done, composer focused after Done):
+
+| Surface | Screens | Pointer actions | Approvals | Time to first Done | Composer focused |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Studio 1440×900 ko (fresh load → onboarding 403 ms → hero 944 ms → Done 837 ms) | 2 | 3 | 0 | **2206 ms** from load | yes |
+| Electron 1240×820 ko (onboarding → hero 462 ms → Done 343 ms; plus 2109 ms launch on fresh home) | 2 | 3 | 0 | **889 ms** from hero (2960 ms incl. launch) | yes |
+
+**Responsive and typography spot checks (studio):** EN and KO documents are 1440×900; KO step 1/2 scrollHeight 900/900, EN step 1 900 and EN step 2 904 (4 px over the 900 px viewport, with the CTA at 884.5 px and the action bar at 900 px still fully visible); no horizontal overflow; Inter Variable loaded; visible controls sampled at 22–36 px heights with one 59 px session-hero control (matching the design-system ladder).
+
+### Live CLI smoke (v0.3, 2026-12-16)
+
+`pnpm exec electron . --cli smoke-cli --provider all --json` (exit 0): one synthetic 640×400 screenshot (`src/cli/synthetic.ts`) and a read-only prompt per CLI asking for a short `say` plus a single `done`; only `say`/`done`/`annotate` actions are accepted. **No BYOK key and no billable API call were used.** The smoke runs outside the app process, so Claude is a cold one-shot with no warm spare.
+
+| CLI | Installed version | Probe | Plan time | Actions | Result |
+| --- | --- | --- | ---: | --- | --- |
+| Codex | `codex-cli 0.172.0` (`/usr/local/bin/codex`) | `codex login status` → "Logged in using ChatGPT" | 10189 ms | `["done"]` | ok |
+| Claude Code | `2.1.332 (Claude Code)` (`~/.local/bin/claude`) | `claude auth status` → loggedIn true, `claude.ai` | 3666 ms | `["annotate", "done"]` | ok |
+| Antigravity | `agy 1.5.32` (`~/.local/bin/agy`) | `agy login --status` → signed in Google OAuth | 37086 ms | `["done"]` | ok |
+
+Observed in this run: stdout begins with a `[login-shell-env] applied {...}` logger block before the JSON body, so the raw output is not strictly one JSON document (recorded in README Known limitations and `docs/providers.md`). The live smoke exercised the real CLI invocations; it did not exercise the warm Claude spare, which is covered by fake-CLI tests only.
+
+### Packaging (v0.3.0, 2026-12-16)
+
+`pnpm package:mac` (electron-builder, arm64, unsigned `identity: null`, `mac.target: dir`, exit 0) produced `dist/mac-arm64/Freedive.app`, **637 MB** (mostly Electron and ML runtime), `Info.plist` `CFBundleShortVersionString 0.3.0`, `icon.icns` present. Verified:
+
+- Packaged CLI: `Freedive.app/Contents/MacOS/Freedive --cli version` → `freedive 0.3.0`; `--cli self-test --json` → `ok: true`, **17/17** (after skipping the `[login-shell-env]` log prefix).
+- Packaged GUI: launching the packaged binary with Playwright's Electron driver reported `app.isPackaged: true`, `version: 0.3.0`, the Korean onboarding screen visible at 1240×820 with the `v0.3.0` sidebar badge and zero page errors. Capture: `docs/screenshots/electron/packaged-onboarding.png`.
+- Code signing and notarization are skipped; this is an ad-hoc unsigned build, not a distributable signed DMG.
+
+### 5v3. v0.3 benchmarks (2026-12-16)
+
+`pnpm exec electron . --cli bench --json --no-write` (darwin/arm64, synthetic, no network), p50:
+
+| Metric | v0.3 p50 | v0.2 p50 | v0.1.0 p50 |
+| --- | ---: | ---: | ---: |
+| `frame.resize-1440p-to-1280-jpeg72` | 6.05 ms | 6.080 ms | 6.703 ms |
+| `frame.hash-1280x800-rgba` | 1.687 ms | 1.639 ms | 1.692 ms |
+| `frame.gate-consider` | < 0.01 ms | < 0.01 ms | < 0.01 ms |
+| `plan.validate-6-actions` | 0.002 ms | 0.002 ms | 0.003 ms |
+| `policy.evaluate-risky-type` | 0.002 ms | 0.001 ms | 0.001 ms |
+| `local-command.parse` | 0.001 ms | < 0.01 ms | < 0.01 ms |
+| `settings.normalize` | 0.006 ms | 0.005 ms | 0.003 ms |
+| `budget.evaluate` | < 0.01 ms | < 0.01 ms | < 0.01 ms |
+| `egress.record-and-summary` | 0.001 ms | 0.001 ms | 0.001 ms |
+| `vad.1s-audio-16k` | 0.127 ms | 0.128 ms | 0.133 ms |
+| `eventlog.append-and-read` | 0.216 ms | 0.064 ms | 0.065 ms |
+| `orchestrator.local-scroll-dispatch` | 0.019 ms | 0.014 ms | 0.009 ms |
+| `orchestrator.demo-turn-dry-run` | 0.046 ms | 0.028 ms | 0.021 ms |
+
+These are single-run medians on a shared machine, not a controlled comparison. `eventlog.append-and-read` and the dry-run orchestrator paths measured higher than in v0.2 (0.216 vs 0.064 ms; 0.019/0.046 vs 0.014/0.028 ms); all local paths remain well under 1 ms. They measure local engine overhead only, not inference, network, capture or injection.
+
+<a id="10v3"></a>
+### 10v3. v0.3: what remains unverified
+
+- Real Whisper model download and live microphone transcription; real TTS audio playback; cloud TTS billing; a live OpenAI Realtime socket (mic resampling, a resident single-socket roundtrip and the one-shot fallback are fixture-tested); any billable provider call.
+- macOS TCC permission prompts and real desktop input injection; the live Electron checks used the dry-run driver. `⌃Space` panel hotkey press, the `⌘⇧↵` OS-global approval shortcut while unfocused, and the native STT consent dialog flow were not driven end-to-end (window-level shortcut, panel UI and consent settings are covered).
+- Real multi-monitor capture and overlay movement: display matching, target-display selection and negative-origin coordinates are unit-tested, while the Electron HUD geometry check ran on the development machine's single physical display layout. The Electron E2E assumes the primary display when the cursor is on it.
+- Claude warm-spare path with a live paid call (fake-CLI tests only); live CLI smoke is a cold one-shot.
+- Windows (alpha) and Linux (beta) real hardware; CI green proves compilation and unit/integration tests, not live desktop input, capture, tray, overlay or TTS behavior.
+- Translation quality beyond key parity, placeholders, rendered copy and Korean leak audits; studio mock action content and annotation labels stay English in the KO studio screens.
+- Accessibility beyond the serious/critical axe gate: moderate heading-order and standalone-window region/landmark findings from v0.2 remain recorded, and v0.3 added no rule waivers.
+- Functional limits acknowledged in README: no STT checksum pinning (functional cache integrity only); sensitive window-title detection is macOS-only; excluded apps are prompt-level only; `StructuredDecider` is not wired into the controller; there is no separate approval window, no pointer beacon renderer, no HUD dragging, no `verifiedAt` field, no hard stop after three no-change actions, and no `path`/`hold`/`open-url` actions.
+- `--json` CLI output can be prefixed by a `[login-shell-env]` log block, so it is not guaranteed to be a single strict JSON document on stdout.
+
+## Historical — v0.2.0 verification (2026-12-16, macOS arm64, offline — no billable calls)
 
 | Gate | Result |
 | --- | --- |
@@ -12,7 +108,7 @@ This document states what was verified, how, and what was not. **v0.2 results ar
 | i18n parity | **617 keys × 5 locales**, 0 missing, 0 placeholder mismatches (`tests/i18n/validation-parity.test.tsx` + independent script) |
 | Benchmarks (`pnpm cli -- bench`, 2026-12-16) | No core regression vs v0.1.0 (see §5v2). Synthetic in-process only. |
 
-Test-count lineage (reconciled for release): the TASK-9 validation baseline was **376 passed** (327 carried over + 49 new at that point, whose named groups — decision fail-closed 7, cloud-TTS gating 3, playback stop 4, approval keyboard a11y 5, reduced motion 7, i18n parity/Intl 17 — sum to 43, with the remaining 6 in extensions to existing files). TASK-17/18 regression and overlay tests then brought the total to the current **386 passed + 1 skipped (43 files)**, re-confirmed by the local `pnpm verify` re-run for this release. E2E specs were updated to the v0.2 UI (selector/flow refresh) in `79726b6`, and the Electron suite now also covers the TASK-18 overlay behavior (idle-hidden/click-through/work-area positioning) plus TASK-19's narrow-window header regression.
+Test-count lineage (reconciled for release): the TASK-9 validation baseline was **376 passed** (327 carried over + 49 new at that point, whose named groups — decision fail-closed 7, cloud-TTS gating 3, playback stop 4, approval keyboard a11y 5, reduced motion 7, i18n parity/Intl 17 — sum to 43, with the remaining 6 in extensions to existing files). TASK-17/18 regression and overlay tests then brought the total to the v0.2 total of **386 passed + 1 skipped (43 files)**, re-confirmed by the local `pnpm verify` re-run for the v0.2.0 release. E2E specs were updated to the v0.2 UI (selector/flow refresh) in `79726b6`, and the Electron suite now also covers the TASK-18 overlay behavior (idle-hidden/click-through/work-area positioning) plus TASK-19's narrow-window header regression.
 
 **Accessibility (axe):** serious/critical = **0** across the 12 probed screens (session light/dark, approval, done, providers list/detail, settings general/voice, doctor, onboarding step 1, error card, HUD, quick panel) — the gate passes with no rule waivers. All serious findings were fixed for real (light muted `.45`→`.60`; status text `#1e8a4f/#b25e00/#0070d6`→`#146b3a/#8f4a00/#005bb0`; HUD/quick-panel contrast; azure allow button on white `#0190fe`→`#0068bd`; accessible-name fixes on ApprovalCard/Stepper). Residual **moderate** findings remain recorded here rather than hidden: heading-order (1 each on settings-general, settings-voice, doctor, done, error), and landmark/heading-one/region on the standalone quick-panel and HUD windows plus onboarding (window-region artifacts) — outside the serious/critical gate; TASK-19 did not change heading structure, so these are unchanged from the pre-refinement baseline.
 
@@ -65,7 +161,7 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 | Lint | `pnpm lint` | Pass, 0 warnings, 0 errors (106 files) |
 | Production build | `pnpm build` | Pass (main, preload, renderer bundles) |
 
-## 2. Unit and integration tests (`pnpm test`) — historical v0.1.0 (201 tests; current v0.2 total is 386 passed + 1 skipped, see top)
+## 2. Unit and integration tests (`pnpm test`) — historical v0.1.0 (201 tests; v0.2 had 386 passed + 1 skipped and v0.3 has 649 passed + 2 skipped, see top)
 
 **201 tests in 21 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
 
@@ -89,13 +185,13 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 | `tests/cli/args.test.ts` (9), `bench.test.ts` (6), `synthetic.test.ts` (4), `smoke-cli.test.ts` (4) | CLI argument parsing, benchmark math/reporting, synthetic PNG validity, smoke target resolution without launching CLIs. |
 | `tests/ui/reducer.test.ts` (11), `components.test.tsx` (9) | Pure event reducer (phases, transcripts, action upsert, annotations, approvals, latency history cap, budgets, egress, summaries, provenance) and React components (`ApprovalCard` decisions/scopes/destructive pinning/compact variant, `Timeline`, `Segmented`, `Switch`, `Badge`, `Kbd`). |
 
-## 3. Offline end-to-end self-test (`pnpm cli -- self-test`) — historical v0.1.0 (14/14; v0.2 is 17/17, see top)
+## 3. Offline end-to-end self-test (`pnpm cli -- self-test`) — historical v0.1.0 (14/14; v0.2 and v0.3 are 17/17, see top)
 
 **14/14 scenarios passed** against the real `Orchestrator` with fake drivers/providers:
 
 `demo-turn-dry-run`, `approval-session-scope`, `destructive-pinned-once`, `secure-field-block`, `scope-change-provenance`, `new-domain-typing-asks`, `stop-cancels-inflight-and-epoch`, `late-response-discarded`, `user-takeover-pauses`, `local-command-fast-path`, `budget-warn-and-exceeded`, `egress-ledger-content-free`, `event-log-redaction-and-recovery`, `vad-sample-count-hangover`.
 
-## 4. Browser and Electron E2E (`pnpm e2e`) — historical v0.1.0 (7/7; v0.2 is 11/11 — studio 8 + Electron 3 — with the axe serious/critical gate, see top)
+## 4. Browser and Electron E2E (`pnpm e2e`) — historical v0.1.0 (7/7; v0.2 had 11/11 and v0.3 has 18/18 — studio 14 + Electron 4 — with the axe serious/critical gate, see top)
 
 **7/7 Playwright tests passed** (Chromium 1259, 1 worker, 23–43 s across local runs):
 
@@ -111,7 +207,7 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 
 Screenshots generated by the studio suite live in `docs/screenshots/`.
 
-## 5. Benchmarks (`pnpm cli -- bench`) — historical v0.1.0 (see §5v2 for v0.2)
+## 5. Benchmarks (`pnpm cli -- bench`) — historical v0.1.0 (see §5v3 for v0.3 and §5v2 for v0.2)
 
 Measured on 2026-12-15, macOS 26.3.1 arm64, Node 24.14, 30 iterations (20 for frame encode, 10 for orchestrator demo turn), synthetic in-process data, no network:
 
@@ -133,7 +229,7 @@ Measured on 2026-12-15, macOS 26.3.1 arm64, Node 24.14, 30 iterations (20 for fr
 
 **Scope of these numbers:** they cover local engine overhead only (frame encode/hash, validation, policy, pacing, VAD, logging). They exclude provider inference, network transport, OS screen capture and real input injection, which vary by model, network and machine. Results are from a single Apple Silicon machine; Windows and Linux are not benchmarked here.
 
-## 6. Live CLI smoke (`pnpm cli -- smoke-cli`) — historical v0.1.0 (still the latest live CLI evidence; no billable calls in v0.2)
+## 6. Live CLI smoke (`pnpm cli -- smoke-cli`) — historical v0.1.0 (v0.3 live smoke is at the top; v0.2 made no live CLI calls)
 
 One synthetic 640×400 UI screenshot (generated in-process by `src/cli/synthetic.ts`, no user data) with a read-only prompt asking for `say` + a single `done` action. Only `say`/`done`/`annotate` actions are accepted; raw CLI output is not printed.
 
@@ -145,7 +241,7 @@ One synthetic 640×400 UI screenshot (generated in-process by `src/cli/synthetic
 
 The live runs surfaced and fixed real CLI incompatibilities that fake-binary unit tests could not: Codex's variadic `-i/--image` swallowing the positional prompt and its strict JSON-schema dialect; Claude's `--verbose` requirement for stream-json output and `--bare` breaking keychain sign-in; Antigravity's `-p` prompt-attachment rule and stream-json input format (text-only blocks, `event: "user"`, `--add-dir` + `view_file` for screenshots). Each fix has an offline regression test.
 
-## 7. macOS runtime — historical v0.1.0 observations (v0.2 statements are at the top and §10v2)
+## 7. macOS runtime — historical v0.1.0 observations (current results are at the top; v0.2 is in the historical section and §10v2)
 
 - **`pnpm dev` / built Electron app**: launches, loads the renderer, registers IPC, exposes `window.freedive` (verified by the Electron E2E and screenshots).
 - **`pnpm cli -- doctor`** on this machine: input driver OK (`macos-cgevent`, Koffi loaded), settings dir `0700` OK, safeStorage OK, TTS (`/usr/bin/say`) OK, STT info OK, demo/CLI providers ready, API providers not configured; **screen capture error "Failed to get sources"** and permissions `screen: denied`, `accessibility: denied`, `microphone: not-determined` because TCC permissions were not granted to the development Electron binary.
@@ -154,7 +250,7 @@ The live runs surfaced and fixed real CLI incompatibilities that fake-binary uni
 
 **To complete live verification on macOS:** grant Screen Recording and Accessibility to the Electron binary (or packaged Freedive.app) in System Settings → Privacy & Security, then run `pnpm cli -- self-test --live` (or `Freedive --cli self-test --live`). The app remains in dry-run until you switch the header toggle to Drive.
 
-## 8. Packaging (v0.2.0, 2026-12-16; v0.1.0 packaging was 611 MB / `freedive 0.1.0` / 14-14 — historical)
+## 8. Packaging — historical (v0.2.0, 2026-12-16; v0.1.0 packaging was 611 MB / `freedive 0.1.0` / 14-14; v0.3.0 packaging is at the top)
 
 `pnpm package:mac` (electron-builder 26.18, `mac.target: dir`, arm64, unsigned, `identity: null`) rebuilt with the v0.2 code: `dist/mac-arm64/Freedive.app` (633 MB, mostly Electron/transformers/onnxruntime). Verified:
 
@@ -164,13 +260,15 @@ The live runs surfaced and fixed real CLI incompatibilities that fake-binary uni
 
 Code signing and notarization are skipped (`identity: null`); builds remain ad-hoc unsigned, not a signed DMG.
 
-## 9. CI matrix (v0.2.0 release gate; v0.1.0 final run kept below as historical)
+## 9. CI matrix (v0.3.0 release gate; v0.2.0 and v0.1.0 runs kept below as historical)
 
 `.github/workflows/ci.yml` runs on `macos-latest`, `windows-latest` (alpha) and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. Two extra jobs run E2E suites: Studio E2E in headless Chromium on Ubuntu (`pnpm e2e:studio`) and Electron E2E on macOS (`pnpm e2e:electron`).
 
 **Windows support is alpha.** The Windows job proves compilation and unit/integration tests only; no live Windows desktop session has been run, and the input driver, CLI `.cmd` shim path, overlay, tray/hotkey and TTS behavior remain unverified on real Windows hardware.
 
-**v0.2.0 release CI:** all 5 jobs green on the release commit `97ac823` ([run 49621626984](https://github.com/Conradmaker/freedive/actions/runs/49621626984)); if a follow-up docs commit lands, it is re-verified 5/5 before tagging. **Final v0.1.0 CI run (historical): all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
+**v0.3.0 release CI:** all 5 jobs green on the release commit `33faa11` ([run 49766871371](https://github.com/Conradmaker/freedive/actions/runs/49766871371)); the docs commit is re-verified and recorded in shared evidence. TASK-31 fixed the Linux and Windows unit-test failures exposed during the v0.3 cycle: absolute-path node shebangs in test fixtures, platform-deterministic PATH separators, and the win32 test contract.
+
+**v0.2.0 release CI (historical):** all 5 jobs green on the release commit `97ac823` ([run 49621626984](https://github.com/Conradmaker/freedive/actions/runs/49621626984)); if a follow-up docs commit lands, it is re-verified 5/5 before tagging. **Final v0.1.0 CI run (historical): all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
 
 Getting there exposed four real cross-platform issues, all fixed in the repository:
 
@@ -181,7 +279,7 @@ Getting there exposed four real cross-platform issues, all fixed in the reposito
 
 CI proves compilation and unit/integration test coverage on all three OSes, **not** live desktop input or capture on Windows/Linux. Per-OS job links, timings and the earlier failed runs are recorded in the delivery evidence (`promises/freedive/evidence/ci-matrix.md`).
 
-## 10. What remains unverified — historical v0.1.0 (see §10v2 for v0.2)
+## 10. What remains unverified — historical v0.1.0 (see §10v3 for v0.3 and §10v2 for v0.2)
 
 - Real Windows (**alpha**) and Linux (beta) desktop runs (input drivers, capture, permissions) — implementation and unit tests only; see [manual-test-windows-linux.md](manual-test-windows-linux.md).
 - Real macOS Accessibility-gated input injection and screen capture through TCC (skipped above).
