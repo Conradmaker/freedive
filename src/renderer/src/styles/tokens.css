@@ -8,7 +8,8 @@
  *
  * Contrast: light --aui-muted stays at .60 and the light status text tokens
  * are the AA-corrected values from TASK-17 (#146b3a / #8f4a00 / #005bb0).
- * Dark secondary text is #b5b5b5 (>=7:1 on #212121), muted stays .48.
+ * Dark secondary text is #b5b5b5 (>=7:1 on #212121); dark muted is .55 so
+ * 11-12px muted text and <Kbd> chips clear 4.8:1 on raised dark surfaces.
  */
 
 :root {
@@ -200,7 +201,7 @@
 .dark,
 [data-theme='dark'] {
   --aui-ink: #eeeeee;
-  --aui-muted: rgba(255, 255, 255, 0.48);
+  --aui-muted: rgba(255, 255, 255, 0.55);
   --aui-placeholder: rgba(255, 255, 255, 0.3);
   --aui-surface: #212121;
   --aui-subtle: rgba(255, 255, 255, 0.05);

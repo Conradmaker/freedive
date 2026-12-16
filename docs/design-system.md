@@ -13,7 +13,7 @@ Single source: `src/renderer/src/styles/tokens.css`. App UI uses only **400 / 50
 | `--fd-weight-regular` / `--fd-weight-medium` | 400 / 500 | same |
 | `--aui-ink` | `rgba(0,0,0,.88)` | `#eeeeee` |
 | `--fd-text-secondary` | `rgba(0,0,0,.61)` | `#b5b5b5` |
-| `--aui-muted` | `rgba(0,0,0,.60)`¹ | `rgba(255,255,255,.48)` |
+| `--aui-muted` | `rgba(0,0,0,.60)`¹ | `rgba(255,255,255,.55)` |
 | `--aui-placeholder` | `rgba(0,0,0,.3)` | `rgba(255,255,255,.3)` |
 | `--aui-surface` / `--fd-surface` | `#ffffff` | `#212121` |
 | `--fd-bg` / `--fd-canvas` | `#ffffff` / `#f6f7f9` | `#1a1a1a` / `#141415` |
@@ -25,7 +25,7 @@ Single source: `src/renderer/src/styles/tokens.css`. App UI uses only **400 / 50
 | `--aui-danger` / `--aui-warning` / `--aui-success` / `--aui-info` | `#c4320a` / `#8f4a00`² / `#146b3a`² / `#005bb0`² | `#ff8a7a` / `#ffb35c` / `#63c98d` / `#4fb0fe` |
 | `--aui-blue/green/amber/orange/red/pink/purple/teal/cyan` | `#0190fe` `#5fc88a` `#e8b000` `#f28a2e` `#f04438` `#ee3e9e` `#a651f0` `#13b3a0` `#14b3f0` | blue raised to `#4fb0fe`, rest shared |
 
-¹ **Adjusted (TASK-17):** the measured light muted was `rgba(0,0,0,.45)` (~3.4:1 on white, fails WCAG AA 4.5:1). It is raised to `.60` (~5.7:1 on white). Dark muted stays `.48`, which passes on `#212121`; dark secondary ink `#b5b5b5` is reserved for labels that need >7:1.
+¹ **Adjusted (TASK-17, TASK-34 follow-up):** the measured light muted was `rgba(0,0,0,.45)` (~3.4:1 on white, fails WCAG AA 4.5:1). It is raised to `.60` (~5.7:1 on white). Dark muted is raised from `.48` to `.55` so 11–12px muted labels and `<Kbd>` chips clear 4.8:1 on raised dark surfaces (`#212121` 5.8:1, `--fd-code-bg` 5.1:1, composer `#202021` 5.8:1; kbd chips 5.3:1). Dark secondary ink `#b5b5b5` stays reserved for labels needing >7:1 (hero subtitle, `.composer-mode-hint`).
 ² **Adjusted (TASK-17 follow-up):** the measured light status text colors fail AA on their own soft tints; they are darkened to `#146b3a` / `#8f4a00` / `#005bb0` (≈6:1 on their soft backgrounds). The azure allow-button variant on white is deepened `#0190fe` → `#0068bd` (≈5.7:1). Vendored Segmented labels use `--fd-text-secondary` (not dark `--aui-muted`), which clears 4.5:1 on raised dark surfaces.
 
 - **Shadows**: `--aui-shadow-card` / `--aui-shadow-popover` keep the measured Clean multi-layer values; `--fd-shadow-modal` is the single modal/drawer elevation (light `0 18px 48px rgba(0,0,0,.18)`, dark `0 18px 48px rgba(0,0,0,.48)`). `--fd-shadow-soft` was removed; app CSS no longer uses slate-tinted shadows or `rgba(15,23,42,·)`.

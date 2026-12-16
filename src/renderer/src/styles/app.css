@@ -1244,7 +1244,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--aui-muted);
+  color: var(--fd-text-secondary);
   font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
@@ -1499,6 +1499,11 @@
 
 .model-picker-footer-link:hover {
   background: var(--fd-subtle);
+}
+
+.dark .model-picker-footer-link,
+[data-theme='dark'] .model-picker-footer-link {
+  color: var(--fd-accent);
 }
 
 /* Autonomy dial (popover/general) */
