@@ -72,6 +72,21 @@ function truncate(text: string, max = 48): string {
   return `${text.slice(0, max - 1)}…`
 }
 
+const DIRECTION_KEY: Record<string, string> = {
+  down: 'directionDown',
+  up: 'directionUp',
+  left: 'directionLeft',
+  right: 'directionRight'
+}
+
+function localizedDirection(
+  direction: string,
+  t?: TranslateFn
+): string {
+  const key = DIRECTION_KEY[direction]
+  return key && t ? t('session', key) : direction
+}
+
 /** Short human description of an action, used in cards and announcements. */
 export function describeAction(action: Action, t?: TranslateFn): string {
   const fmt = (key: string, params?: Record<string, string | number>): string =>
@@ -93,7 +108,7 @@ export function describeAction(action: Action, t?: TranslateFn): string {
         y2: Math.round(action.to.y)
       })
     case 'scroll':
-      return fmt('actionScroll', { direction: action.direction, amount: action.amount })
+      return fmt('actionScroll', { direction: localizedDirection(action.direction, t), amount: action.amount })
     case 'type':
       return fmt('actionType', { text: truncate(action.text) })
     case 'key':
@@ -187,7 +202,7 @@ export function previewAction(action: Action, t?: TranslateFn): string[] {
       ]
     }
     case 'scroll':
-      return [fmt('previewScrolls', { direction: action.direction })]
+      return [fmt('previewScrolls', { direction: localizedDirection(action.direction, t) })]
     case 'drag':
       return [fmt('previewDrags')]
     case 'wait':

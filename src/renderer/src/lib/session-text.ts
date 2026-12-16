@@ -10,6 +10,7 @@ const DEMO_SUMMARY_KEYS: Record<string, string> = {
   'Here is the control you asked about.': 'demoControl',
   'Opened Calculator.': 'demoOpenedCalculator',
   'Scrolled down.': 'demoScrolledDown',
+  'Scrolling the page.': 'demoScrolling',
   'Clicking the main area and checking the result.': 'demoClicking',
   'Finished the demo task.': 'demoFinished',
   'Marked the control on screen.': 'demoMarkedControl',
