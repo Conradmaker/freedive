@@ -44,6 +44,7 @@ import {
   Orchestrator,
   type FrameSource
 } from '../core/orchestrator'
+import { buildRealtimeInstructions } from '../core/prompt'
 import type { FreediveSettings } from '../core/settings'
 import type { PlatformDriver } from '../platform/types'
 import { RealtimeResidentSession } from '../providers/realtime/resident-session'
@@ -57,6 +58,8 @@ import {
   PROVIDER_DESCRIPTORS
 } from '../providers/registry'
 import type { FetchLike } from '../providers/http'
+import { prewarmClaudeCli } from '../providers/cli/claude'
+import { drainCliPool } from '../providers/cli/cli-pool'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
@@ -702,6 +705,87 @@ export class AppController {
     }
     this.residentRealtime = undefined
     this.residentSessionId = undefined
+    drainCliPool()
+  }
+
+  /** Start a warm Claude CLI spare only when that provider is active. */
+  private prewarmActiveCli(): void {
+    const settings = this.store.settings
+    if (settings.providerId !== 'cli-claude') return
+    try {
+      prewarmClaudeCli({ cliPath: settings.cliPath, model: settings.model })
+    } catch {
+      // Missing or misconfigured CLI must never break settings or session start.
+    }
+  }
+
+  private refreshCliPrewarm(previousProvider: string): void {
+    const settings = this.store.settings
+    if (settings.providerId !== 'cli-claude') {
+      if (previousProvider === 'cli-claude') drainCliPool()
+      return
+    }
+    this.prewarmActiveCli()
+  }
+
+  private async startSessionWithPrewarm(
+    options?: Parameters<Orchestrator['startSession']>[0]
+  ): Promise<string> {
+    const sessionId = await this.orchestrator.startSession(options)
+    this.prewarmActiveCli()
+    return sessionId
+  }
+
+  private realtimeInstructions(): string {
+    const settings = this.store.settings
+    return buildRealtimeInstructions({
+      activeApp: this.deps.driver.activeApp?.() ?? null,
+      guard: settings.promptInjectionGuard,
+      excludedApps: settings.excludedApps,
+      mode: settings.mode,
+      approvalMode: settings.approvalMode
+    })
+  }
+
+  private realtimePromptKey(settings: FreediveSettings): string {
+    return JSON.stringify([
+      settings.promptInjectionGuard,
+      settings.excludedApps,
+      settings.mode,
+      settings.approvalMode
+    ])
+  }
+
+  private resetResident(reason: string): void {
+    const resident = this.residentRealtime
+    this.residentRealtime = undefined
+    this.residentSessionId = undefined
+    if (!resident) return
+    try {
+      resident.invalidate(reason)
+    } catch {
+      // best effort
+    }
+    void resident.close().catch(() => undefined)
+  }
+
+  /** Reconnect the resident socket when its session instructions become stale. */
+  private refreshResidentForSettings(previousPromptKey: string, previousProvider: string): void {
+    const settings = this.store.settings
+    if (previousProvider === 'openai-realtime' && settings.providerId !== 'openai-realtime') {
+      this.resetResident('provider changed')
+      return
+    }
+    if (previousProvider !== 'openai-realtime' && settings.providerId === 'openai-realtime') {
+      this.resetResident('provider changed')
+      return
+    }
+    if (
+      settings.providerId === 'openai-realtime' &&
+      this.realtimePromptKey(settings) !== previousPromptKey
+    ) {
+      this.resetResident('prompt settings changed')
+    }
   }
 
   private resolveProvider(providerId: string): Provider {
@@ -725,7 +809,7 @@ export class AppController {
           frames: this.deps.frames,
           now: this.now(),
           broadcast: (event) => this.deps.broadcast(event),
-          instructions: () => 'You are Freedive, a computer-use copilot.',
+          instructions: () => this.realtimeInstructions(),
           isActive: (sessionId) =>
             this.store.settings.providerId === 'openai-realtime' &&
             (!sessionId || sessionId === this.orchestrator.currentSessionId),
@@ -1086,8 +1170,11 @@ export class AppController {
   private updateSettings(input: SettingsUpdateInput) {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
+    const previousPromptKey = this.realtimePromptKey(this.store.settings)
     const { view, warnings } = this.store.update(input)
     const settings = this.store.settings
+    this.refreshResidentForSettings(previousPromptKey, previousActive)
+    this.refreshCliPrewarm(previousActive)
     this.invalidateStatusesForSettingsChange(
       previousActive,
       input.providerId,
@@ -1137,8 +1224,11 @@ export class AppController {
   private updateSettingsV2(input: SettingsUpdateInputV2) {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
+    const previousPromptKey = this.realtimePromptKey(this.store.settings)
     const { view, warnings, apiKey } = this.store.updateV2(input)
     const settings = this.store.settings
+    this.refreshResidentForSettings(previousPromptKey, previousActive)
+    this.refreshCliPrewarm(previousActive)
     this.invalidateStatusesForSettingsChange(
       previousActive,
       input.providerId,
@@ -1189,7 +1279,7 @@ export class AppController {
         if (input.mode) patch.mode = input.mode
         if (input.providerId) patch.providerId = input.providerId
         if (Object.keys(patch).length > 0) this.updateSettings(patch)
-        const sessionId = await this.orchestrator.startSession({ mode: input.mode })
+        const sessionId = await this.startSessionWithPrewarm({ mode: input.mode })
         if (input.voice) {
           this.audio.startListening()
           this.orchestrator.setListening(true)
@@ -1230,7 +1320,7 @@ export class AppController {
         this.orchestrator.respondToApproval((args[0] ?? {}) as ApprovalDecision)
         return undefined
       case 'audio.startListening':
-        if (!this.orchestrator.currentSessionId) await this.orchestrator.startSession()
+        if (!this.orchestrator.currentSessionId) await this.startSessionWithPrewarm()
         this.audio.startListening()
         this.orchestrator.setListening(true)
         return undefined
@@ -1261,7 +1351,7 @@ export class AppController {
         // Barge-in: user steering always cuts current speech first.
         await this.stopSpeaking()
         if (text) {
-          if (!this.orchestrator.currentSessionId) await this.orchestrator.startSession()
+          if (!this.orchestrator.currentSessionId) await this.startSessionWithPrewarm()
           const sessionId = this.orchestrator.currentSessionId ?? input.sessionId ?? ''
           this.handleEvent({ type: 'session.steer', sessionId, text, at: this.now() })
           void this.orchestrator.sendText(text)
