@@ -209,11 +209,13 @@ export class RealtimeResidentSession {
           this.startPrefetch()
         } else if (event.status === 'audio_committed') {
           // New utterance committed: stop discarding, flush the latest
-          // prefetched frame, and reset the tool-round counter.
+          // prefetched frame, reset the tool-round counter, then ask for a
+          // response because server VAD runs with create_response:false.
           this.dropResponse = false
           this.rounds = 0
           this.seenCallIds.clear()
           this.flushPrefetch()
+          this.session?.requestResponse?.()
         } else if (event.status === 'response_started') {
           this.dropResponse = false
           this.stopPrefetch()

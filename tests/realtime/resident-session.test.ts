@@ -22,6 +22,7 @@ class FakeLiveSession implements RealtimeSession {
   audio: Array<{ bytes: number; rate: number }> = []
   frames: FramePayload[] = []
   texts: string[] = []
+  responses = 0
   interrupts = 0
   closed = false
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): void {
@@ -32,6 +33,9 @@ class FakeLiveSession implements RealtimeSession {
   }
   sendText(text: string): void {
     this.texts.push(text)
+  }
+  requestResponse(): void {
+    this.responses += 1
   }
   interrupt(): void {
     this.interrupts += 1
@@ -220,6 +224,7 @@ describe('RealtimeResidentSession', () => {
     expect(provider.live!.frames[0]?.dataBase64).toBe('AAAA')
     provider.emit({ type: 'status', status: 'audio_committed' })
     expect(provider.live!.frames.map((frame) => frame.dataBase64)).toEqual(['AAAA', 'BBBB'])
+    expect(provider.live!.responses).toBe(1)
     expect(egress.filter(([kind]) => kind === 'frame')).toHaveLength(2)
     // Prefetch stops after commit: no further frames are sent.
     await new Promise((resolve) => setTimeout(resolve, 40))

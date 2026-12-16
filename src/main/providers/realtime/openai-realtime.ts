@@ -289,6 +289,9 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
         })
         send({ type: 'response.create' })
       },
+      requestResponse(): void {
+        send({ type: 'response.create' })
+      },
       interrupt(): void {
         send({ type: 'response.cancel' })
         send({ type: 'input_audio_buffer.clear' })

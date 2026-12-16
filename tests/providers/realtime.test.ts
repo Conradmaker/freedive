@@ -179,6 +179,7 @@ describe('OpenAIRealtimeProvider', () => {
     session.sendAudio(new Int16Array([1, 2, 3, 4]).buffer, 24000)
     session.sendFrame({ mimeType: 'image/jpeg', dataBase64: 'AAAA', width: 10, height: 10 })
     session.sendText('open mail')
+    session.requestResponse?.()
     session.interrupt()
 
     const sent = ws.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>)
@@ -187,8 +188,9 @@ describe('OpenAIRealtimeProvider', () => {
     expect(sent[2]?.['type']).toBe('conversation.item.create')
     expect(sent[3]?.['type']).toBe('conversation.item.create')
     expect(sent[4]).toEqual({ type: 'response.create' })
-    expect(sent[5]).toEqual({ type: 'response.cancel' })
-    expect(sent[6]).toEqual({ type: 'input_audio_buffer.clear' })
+    expect(sent[5]).toEqual({ type: 'response.create' })
+    expect(sent[6]).toEqual({ type: 'response.cancel' })
+    expect(sent[7]).toEqual({ type: 'input_audio_buffer.clear' })
 
     ws.emit('message', {
       data: JSON.stringify({ type: 'response.audio_transcript.done', transcript: 'Opening mail' })
