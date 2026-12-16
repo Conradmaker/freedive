@@ -36,6 +36,7 @@ import type {
 import { AudioController } from '../audio/audio-controller'
 import { LocalStt } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type TtsVoiceOptions } from '../audio/tts'
+import type { Bounds } from '../core/coordinates'
 import { LocalDecider } from '../core/decision'
 import { EventLog, maskSecrets } from '../core/event-log'
 import {
@@ -101,6 +102,8 @@ export interface AppControllerDeps {
   onSettingsChanged?: () => void
   fetchImpl?: FetchLike
   realtimeFactory?: (config: ProviderConfig, apiKey?: string) => RealtimeProvider
+  /** Current Freedive own-UI bounds (HUD capsule/approval slot, panel, main) in display DIP. */
+  ownUiRects?: () => Bounds[] | Promise<Bounds[]>
   now?: () => number
   speakHook?: (text: string, signal: AbortSignal) => Promise<void> | void
 }
@@ -492,7 +495,8 @@ export class AppController {
         driver: deps.driver,
         pointerPosition: () => deps.driver.pointerPosition?.() ?? null,
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
-        activeApp: () => deps.driver.activeApp?.() ?? null
+        activeApp: () => deps.driver.activeApp?.() ?? null,
+        ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {})
       },
       frames: deps.frames,
       getProvider: (providerId) => this.resolveProvider(providerId),

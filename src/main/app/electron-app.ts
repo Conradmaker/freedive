@@ -24,7 +24,9 @@ import type {
 } from '@shared/bridge'
 import { LocalStt } from '../audio/stt'
 import { CaptureController } from '../capture/capture-controller'
+import type { Bounds } from '../core/coordinates'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
+import { hudDomRectToBounds } from '../core/own-ui'
 import { DryRunDriver } from '../platform/dry-run'
 import { createPlatformDriver } from '../platform/factory'
 import type { PlatformDriver } from '../platform/types'
@@ -115,6 +117,36 @@ function stubFrames(): FrameSource {
 
 const ACTIVE_STATES = new Set(['thinking', 'acting', 'awaiting_approval', 'speaking', 'listening'])
 
+// Measure the HUD's real hit areas (capsule + approval slot) inside the
+// overlay renderer. Only reads DOM geometry; no renderer UI changes needed.
+const HUD_RECTS_SCRIPT = `(() => {
+  const out = []
+  for (const selector of ['.hud-capsule', '.hud-approval-slot']) {
+    const el = document.querySelector(selector)
+    if (!el) continue
+    const rect = el.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) {
+      out.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })
+    }
+  }
+  return out
+})()`
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms)
+        ;(timer as { unref?: () => void }).unref?.()
+      })
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export async function launchElectronApp(): Promise<void> {
   const e2e = process.env['FREEDIVE_E2E'] === '1'
   // C-01: GUI launches inherit a minimal PATH; pick up the user's login-shell
@@ -131,6 +163,60 @@ export async function launchElectronApp(): Promise<void> {
   let approvalShortcutRegistered = false
   let lastEscapeAt = 0
   let controllerRef: AppController | undefined
+  let cachedHudRects: Bounds[] = []
+
+  // Freedive own-UI bounds for the coordinate action guard (TASK-35): visible
+  // main/QuickPanel windows plus the HUD capsule/approval slot measured from
+  // the overlay DOM. E2E uses a dry-run driver, so only the HUD is included
+  // there to keep existing dry-run click scenarios deterministic.
+  const collectOwnUiRects = async (): Promise<Bounds[]> => {
+    const rects: Bounds[] = []
+    const overlay = overlayWindow
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) {
+      const bounds = overlay.getBounds()
+      if (!overlay.webContents.isDestroyed()) {
+        try {
+          const measured = await withTimeout(
+            overlay.webContents.executeJavaScript(HUD_RECTS_SCRIPT, true) as Promise<unknown>,
+            200,
+            null
+          )
+          if (Array.isArray(measured)) {
+            const next: Bounds[] = []
+            for (const entry of measured) {
+              if (!entry || typeof entry !== 'object') continue
+              const value = entry as Record<string, unknown>
+              if (
+                typeof value['left'] === 'number' &&
+                typeof value['top'] === 'number' &&
+                typeof value['right'] === 'number' &&
+                typeof value['bottom'] === 'number'
+              ) {
+                const converted = hudDomRectToBounds(bounds, {
+                  left: value['left'],
+                  top: value['top'],
+                  right: value['right'],
+                  bottom: value['bottom']
+                })
+                if (converted) next.push(converted)
+              }
+            }
+            cachedHudRects = next
+          }
+        } catch {
+          // keep the last measured HUD rects while the overlay is visible
+        }
+      }
+      rects.push(...cachedHudRects)
+    } else {
+      cachedHudRects = []
+    }
+    const windows = e2e ? [panelWindow] : [mainWindow, panelWindow]
+    for (const win of windows) {
+      if (win && !win.isDestroyed() && win.isVisible()) rects.push(win.getBounds())
+    }
+    return rects
+  }
 
   const homeDir = e2e
     ? process.env['FREEDIVE_HOME'] ?? mkdtempSync(join(tmpdir(), 'freedive-e2e-'))
@@ -302,6 +388,7 @@ export async function launchElectronApp(): Promise<void> {
       })
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
     },
+    ownUiRects: collectOwnUiRects,
     setTheme: (theme) => {
       applyThemeBackground(theme)
       nativeTheme.themeSource = theme === 'system' ? 'system' : theme

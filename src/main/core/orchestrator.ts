@@ -28,10 +28,12 @@ import {
   partitionEarlyActions,
   transcriptMatchesPartial
 } from './early-start'
+import { resolveActionPoint, type Bounds } from './coordinates'
 import { EgressTracker } from './egress'
 import type { EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
 import { parseLocalCommand } from './local-commands'
+import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
 import { isSensitiveWindowTitle } from './risk'
 import { evaluateAction, extractDomains, type PolicyContext, type PolicyDecision } from './safety-policy'
@@ -93,6 +95,8 @@ export interface PlatformAdapter {
   pointerPosition?(): { x: number; y: number } | null
   isSecureFieldFocused?(): Promise<boolean> | boolean
   activeApp?(): { name: string; title?: string } | null
+  /** Freedive's own interactive window/HUD bounds in display DIP. */
+  ownUiRects?(): Bounds[] | Promise<Bounds[]>
 }
 
 export interface OrchestratorDeps {
@@ -179,6 +183,28 @@ function isCoordinateAction(action: Action): boolean {
       return action.x !== undefined && action.y !== undefined
     default:
       return false
+  }
+}
+
+/** Normalized points a coordinate action would touch (own-UI guard). */
+function coordinateGuardPoints(action: Action): Array<{ x: number; y: number }> {
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'right-click':
+    case 'move':
+      return [{ x: action.x, y: action.y }]
+    case 'drag':
+      return [
+        { x: action.from.x, y: action.from.y },
+        { x: action.to.x, y: action.to.y }
+      ]
+    case 'scroll':
+      return action.x !== undefined && action.y !== undefined
+        ? [{ x: action.x, y: action.y }]
+        : []
+    default:
+      return []
   }
 }
 
@@ -421,6 +447,28 @@ export class Orchestrator {
     if (this.turnFeedback.length > MAX_GUARD_FEEDBACK) {
       this.turnFeedback = this.turnFeedback.slice(-MAX_GUARD_FEEDBACK)
     }
+  }
+
+  /**
+   * Freedive's own interactive surfaces (HUD capsule/approval slot, Quick
+   * Panel, main window) must never be hit by synthetic coordinates. This guard
+   * runs before approval so no approval mode or remembered scope can bypass it.
+   */
+  private async isOwnUiTarget(action: Action): Promise<boolean> {
+    const ownUiRects = this.deps.platform.ownUiRects
+    if (!ownUiRects) return false
+    const points = coordinateGuardPoints(action)
+    if (points.length === 0) return false
+    let rects: Bounds[]
+    try {
+      rects = await ownUiRects()
+    } catch {
+      return false
+    }
+    if (!Array.isArray(rects) || rects.length === 0) return false
+    const display = this.lastDisplay ?? DEFAULT_DISPLAY
+    const geometry = { bounds: display.bounds, scaleFactor: display.scaleFactor }
+    return points.some((point) => hitsOwnUi(resolveActionPoint(point, geometry, 'dip'), rects))
   }
 
   private sensitiveTitleActive(): boolean {
@@ -985,6 +1033,14 @@ export class Orchestrator {
       }
       const decision = evaluateAction(action, policyCtx)
       this.emitAction(sessionId, turnId, actionId, action, 'planned', settings.mode, decision.risk, decision.reason)
+      if (await this.isOwnUiTarget(action)) {
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        this.emitAction(sessionId, turnId, actionId, action, 'skipped', settings.mode, decision.risk, 'own-ui')
+        this.pushFeedback(
+          "That point is on Freedive's own controls; choose a point in the app window."
+        )
+        continue
+      }
       if (decision.effect === 'block') {
         this.emitAction(sessionId, turnId, actionId, action, 'blocked', settings.mode, decision.risk, decision.reason)
         continue
@@ -1413,6 +1469,29 @@ export class Orchestrator {
           decision.risk,
           decision.reason
         )
+
+        if (await this.isOwnUiTarget(action)) {
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('Session stopped')
+            break
+          }
+          hadFailure = true
+          this.emitAction(
+            sessionId,
+            turnId,
+            actionId,
+            action,
+            'skipped',
+            executionMode,
+            decision.risk,
+            'own-ui'
+          )
+          results.push(`skipped: own-ui (${action.type})`)
+          this.pushFeedback(
+            "That point is on Freedive's own controls; choose a point in the app window."
+          )
+          continue
+        }
 
         if (decision.effect === 'block') {
           hadFailure = true

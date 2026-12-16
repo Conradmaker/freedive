@@ -30,8 +30,13 @@ export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'sto
  * - `repeat-no-change`: the same signature was re-proposed without a visible change
  * - `stale-target`: the observed target patch changed before dispatch
  * - `post-check-unverified`: the action ran but no visible change was confirmed
+ * - `own-ui`: the point is on Freedive's own interactive controls and is never dispatched
  */
-export type ActionReasonCode = 'repeat-no-change' | 'stale-target' | 'post-check-unverified'
+export type ActionReasonCode =
+  | 'repeat-no-change'
+  | 'stale-target'
+  | 'post-check-unverified'
+  | 'own-ui'
 
 /** Completion/error codes that renderers must handle safely even when unknown. */
 export type ErrorCode = 'stuck' | 'invalid-plan' | 'budget-exceeded' | (string & {})

@@ -53,6 +53,7 @@ interface GuardHarness {
   events: EngineEvent[]
   requests: ProviderRequest[]
   sleeps: number[]
+  ownUiRects: Array<{ x: number; y: number; width: number; height: number }>
   activeApp: { name: string; title?: string } | null
   nowValue: number
   dataBase64: string
@@ -124,7 +125,8 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
 
   const platform: PlatformAdapter = {
     driver,
-    activeApp: () => harness.activeApp
+    activeApp: () => harness.activeApp,
+    ownUiRects: () => harness.ownUiRects
   }
 
   const orchestrator = new Orchestrator({
@@ -146,6 +148,7 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
     events,
     requests,
     sleeps,
+    ownUiRects: [],
     activeApp: { name: 'Mail', title: 'Inbox' },
     get nowValue() {
       return nowValue
@@ -299,6 +302,80 @@ describe('Orchestrator verification guards', () => {
     expect(h.events.some((e) => e.type === 'error' && e.code === 'stuck')).toBe(true)
     expect(h.driver.executed.filter((a) => a.type === 'click')).toHaveLength(2)
     expect(doneEvents(h.events).at(-1)?.verification).toBe('unverified')
+  })
+
+  it('skips coordinate actions that land on Freedive controls', async () => {
+    const h = makeHarness()
+    h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+    h.diff = () => ({ score: 5, changedRatio: 0.1 })
+    h.queue([
+      () =>
+        plan([
+          { type: 'click', x: 500, y: 940 },
+          { type: 'move', x: 450, y: 920 },
+          { type: 'scroll', direction: 'down', amount: 2, x: 500, y: 940 },
+          { type: 'drag', from: { x: 100, y: 100 }, to: { x: 500, y: 940 } },
+          { type: 'drag', from: { x: 500, y: 940 }, to: { x: 100, y: 100 } },
+          { type: 'click', x: 100, y: 100 },
+          { type: 'scroll', direction: 'down', amount: 1 },
+          { type: 'done' }
+        ])
+    ])
+    await h.orchestrator.sendText('click around')
+
+    const ownUiSkipped = actionEvents(h.events).filter(
+      (e) => e.status === 'skipped' && e.detail === 'own-ui'
+    )
+    expect(ownUiSkipped).toHaveLength(5)
+    expect(ownUiSkipped.every((e) => e.action.type !== 'done')).toBe(true)
+    expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 500)).toBe(false)
+    expect(h.driver.executed.some((a) => a.type === 'move')).toBe(false)
+    expect(h.driver.executed.some((a) => a.type === 'drag')).toBe(false)
+    expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 100)).toBe(true)
+    expect(h.driver.executed.some((a) => a.type === 'scroll' && a.x === undefined)).toBe(true)
+    expect(h.requests[0]?.prompt).not.toContain('own controls')
+  })
+
+  it('blocks own-UI targets without an approval prompt and feeds the reason back', async () => {
+    const h = makeHarness({ approvalMode: 'ask' })
+    h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+    h.queue([
+      () => plan([{ type: 'click', x: 500, y: 940 }, { type: 'done' }]),
+      () => plan([{ type: 'done', summary: 'Adjusted' }])
+    ])
+    await h.orchestrator.sendText('click the stop button')
+
+    expect(h.events.some((e) => e.type === 'approval.request')).toBe(false)
+    expect(
+      actionEvents(h.events).some(
+        (e) => e.action.type === 'click' && e.status === 'awaiting-approval'
+      )
+    ).toBe(false)
+    const skipped = actionEvents(h.events).find(
+      (e) => e.action.type === 'click' && e.status === 'skipped'
+    )
+    expect(skipped?.detail).toBe('own-ui')
+    expect(h.driver.executed.some((e) => e.type === 'click')).toBe(false)
+
+    await h.orchestrator.sendText('try again')
+    expect(h.requests[1]?.prompt).toContain("on Freedive's own controls")
+  })
+
+  it('consults freshly reported own-UI rects on each turn', async () => {
+    const h = makeHarness()
+    h.diff = () => ({ score: 5, changedRatio: 0.1 })
+    h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+    h.queue([
+      () => plan([{ type: 'click', x: 500, y: 940 }]),
+      () => plan([{ type: 'click', x: 500, y: 940 }, { type: 'done' }])
+    ])
+    await h.orchestrator.sendText('click the hud')
+    expect(h.driver.executed.some((a) => a.type === 'click')).toBe(false)
+
+    // HUD hidden/closed: the same point is no longer protected.
+    h.ownUiRects = []
+    await h.orchestrator.sendText('click the app')
+    expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 500)).toBe(true)
   })
 
   it('blocks typing when the active window title looks like a password form', async () => {
