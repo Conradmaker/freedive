@@ -64,6 +64,8 @@ See [docs/providers.md](docs/providers.md#adding-a-provider). CLI bridges must:
 
 Keep [README.md](README.md) and [docs/validation.md](docs/validation.md) honest: state what was verified, on which platform, and what was not. Screenshots for docs are produced by the studio E2E suite into `docs/screenshots/`.
 
+Task intent, decisions and verification history live in [docs/dev/README.md](docs/dev/README.md): agents and contributors read the index first, then only the relevant record under `docs/dev/records/`.
+
 ## Reporting security issues
 
 Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
