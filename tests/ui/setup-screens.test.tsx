@@ -944,3 +944,56 @@ describe('setup-store unwrap', () => {
     }
   })
 })
+
+describe('Loop 11 setup UX', () => {
+  it('offers one-click local server setup when openai-compatible detects a local endpoint', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
+    const checkProviderV2 = vi.fn(async () => undefined)
+    useSetupStore.setState({
+      statusesV2: {
+        'openai-compatible': statusV2('openai-compatible', {
+          health: 'not-configured',
+          layers: { configured: false, connected: null, authenticated: null },
+          diagnostics: { baseUrl: 'http://127.0.0.1:11434/v1' }
+        })
+      },
+      refreshStatusesV2: vi.fn(async () => undefined),
+      refreshSettingsV2: vi.fn(async () => undefined)
+    })
+    render(wrap(<ProvidersScreen />))
+
+    fireEvent.click(screen.getByTestId('provider-openai-compatible').querySelector('.provider-select')!)
+    useSetupStore.setState({ updateSettingsV2, checkProviderV2 })
+
+    const banner = await screen.findByTestId('detected-local-server')
+    expect(banner).toHaveTextContent('http://127.0.0.1:11434/v1')
+    fireEvent.click(screen.getByTestId('use-detected-local-url'))
+
+    await waitFor(() =>
+      expect(updateSettingsV2).toHaveBeenCalledWith({
+        provider: { providerId: 'openai-compatible', baseUrl: 'http://127.0.0.1:11434/v1' }
+      })
+    )
+    await waitFor(() => expect(checkProviderV2).toHaveBeenCalledWith('openai-compatible'))
+  })
+
+  it('persists maxStepsPerTurn in Settings > Safety', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, maxStepsPerTurn: 10 },
+      refreshSettingsV2: vi.fn(async () => undefined),
+      refreshStatusesV2: vi.fn(async () => undefined)
+    })
+    render(wrap(<SettingsScreen />))
+
+    fireEvent.click(screen.getByTestId('settings-nav-safety'))
+    useSetupStore.setState({ updateSettingsV2 })
+
+    const input = screen.getByLabelText('Max steps per turn')
+    expect(input).toHaveValue(10)
+    fireEvent.change(input, { target: { value: '15' } })
+    fireEvent.blur(input)
+
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenCalledWith({ maxStepsPerTurn: 15 }))
+  })
+})

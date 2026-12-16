@@ -467,7 +467,7 @@ export const hi = {
         connectSummary: '{ready} तैयार · {attention} पर ध्यान दें',
         studioMock: 'स्टूडियो मॉक',
         apiKeyPlaceholder: 'API कुंजी चिपकाएँ',
-        cliSubscriptionOnly: 'केवल सदस्यता साइन-इन — API बिलिंग के लिए Google Gemini (API कुंजी) का उपयोग करें।',
+        cliSubscriptionOnly: 'आपके मौजूदा सदस्यता लॉगिन का उपयोग करता है — कोई अलग API बिलिंग नहीं।',
         installedVersion: 'इंस्टॉल · v{version}',
         installedNotSignedIn: 'इंस्टॉल · साइन-इन नहीं',
         cliNotFoundTitle: '{cli} नहीं मिला',

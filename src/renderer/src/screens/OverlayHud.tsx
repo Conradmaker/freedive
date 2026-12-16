@@ -171,6 +171,39 @@ export function OverlayHud(): React.JSX.Element | null {
   const capsuleRef = useRef<HTMLDivElement | null>(null)
   const slotRef = useRef<HTMLDivElement | null>(null)
   const interactiveRef = useRef(false)
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | null>(null)
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+  const [dragging, setDragging] = useState(false)
+
+  const onCapsulePointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    if ((event.target as HTMLElement | null)?.closest('button')) return
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      baseX: dragOffset.x,
+      baseY: dragOffset.y
+    }
+    setDragging(true)
+  }
+
+  const onCapsulePointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const maxX = Math.max(120, Math.round(window.innerWidth * 0.42))
+    const maxUp = Math.max(120, window.innerHeight - 110)
+    const nextX = Math.max(-maxX, Math.min(maxX, drag.baseX + (event.clientX - drag.startX)))
+    const nextY = Math.max(-maxUp, Math.min(24, drag.baseY + (event.clientY - drag.startY)))
+    setDragOffset({ x: nextX, y: nextY })
+  }
+
+  const onCapsulePointerEnd = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return
+    dragRef.current = null
+    setDragging(false)
+  }
 
   // TASK-18: sync window visibility with render state (Electron path only;
   // studio has no window to show/hide). Hidden => force non-interactive.
@@ -241,7 +274,23 @@ export function OverlayHud(): React.JSX.Element | null {
         </div>
       )}
 
-      <div ref={capsuleRef} className={cx('hud-capsule', active && 'is-active', pendingApproval && 'has-approval', takeOver && 'is-taken-over')}>
+      <div
+        ref={capsuleRef}
+        className={cx('hud-capsule', active && 'is-active', pendingApproval && 'has-approval', takeOver && 'is-taken-over', dragging && 'is-dragging')}
+        style={
+          dragOffset.x !== 0 || dragOffset.y !== 0
+            ? { transform: `translate(calc(-50% + ${dragOffset.x}px), ${dragOffset.y}px)` }
+            : undefined
+        }
+        onPointerDown={onCapsulePointerDown}
+        onPointerMove={onCapsulePointerMove}
+        onPointerUp={onCapsulePointerEnd}
+        onPointerCancel={onCapsulePointerEnd}
+        onDoubleClick={(event) => {
+          if ((event.target as HTMLElement | null)?.closest('button')) return
+          setDragOffset({ x: 0, y: 0 })
+        }}
+      >
         <span className="hud-orb">
           <VoiceOrb state={phase} level={phase === 'listening' ? micLevel : 0} size={28} />
         </span>

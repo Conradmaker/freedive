@@ -85,11 +85,13 @@ function diagnosticsReportText(provider: ProviderDescriptor, status: ProviderSta
 function CopyButton({
   text,
   label,
+  compact = false,
   testId,
   icon
 }: {
   text: string
   label: string
+  compact?: boolean
   testId?: string
   icon?: React.ReactNode
 }): React.JSX.Element {
@@ -109,10 +111,12 @@ function CopyButton({
       size="sm"
       variant="secondary"
       icon={icon ?? <IconCopy size={14} aria-hidden="true" />}
+      aria-label={copied ? t('providers', 'copied') : label}
+      title={label}
       onClick={() => void copy()}
       data-testid={testId}
     >
-      {copied ? t('providers', 'copied') : label}
+      {copied ? t('providers', 'copied') : compact ? t('common', 'copy') : label}
     </Button>
   )
 }
@@ -402,6 +406,7 @@ export function ProviderConnectCard({
           <CopyButton
             text={installCommand}
             label={t('providers', 'copyInstallCommand')}
+            compact
             testId={`connect-copy-${provider.id}`}
           />
         </div>
@@ -413,7 +418,7 @@ export function ProviderConnectCard({
           <code data-testid={`connect-command-${provider.id}`} tabIndex={0}>
             {loginCommand}
           </code>
-          <CopyButton text={loginCommand} label={t('providers', 'copyCommand')} testId={`connect-copy-${provider.id}`} />
+          <CopyButton text={loginCommand} label={t('providers', 'copyCommand')} compact testId={`connect-copy-${provider.id}`} />
         </div>
       </div>
     ) : isUnverified && isCli && statusCommand ? (
@@ -423,7 +428,7 @@ export function ProviderConnectCard({
           <code data-testid={`connect-command-${provider.id}`} tabIndex={0}>
             {statusCommand}
           </code>
-          <CopyButton text={statusCommand} label={t('providers', 'copyCommand')} testId={`connect-copy-${provider.id}`} />
+          <CopyButton text={statusCommand} label={t('providers', 'copyCommand')} compact testId={`connect-copy-${provider.id}`} />
         </div>
       </div>
     ) : null

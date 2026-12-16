@@ -16,9 +16,9 @@ import type { SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
 import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
-import { Button, Field, Segmented, Select, Spinner, Switch, TextInput } from '../components/ui'
+import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextInput } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
-import { formatDuration } from '../lib/format'
+import { formatDuration, isMac } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
 
@@ -602,6 +602,14 @@ export function SettingsScreen(): React.JSX.Element {
                     suffix="%"
                     onCommit={(warnAtPercent) => void syncV2({ warnAtPercent }, { warnAtPercent })}
                   />
+                  <NumberSetting
+                    label={t('settings', 'maxStepsLabel')}
+                    hint={t('settings', 'maxStepsDesc')}
+                    value={settingsV2?.maxStepsPerTurn ?? 10}
+                    min={1}
+                    max={25}
+                    onCommit={(maxStepsPerTurn) => void runV2({ maxStepsPerTurn })}
+                  />
                 </div>
               </div>
             </section>
@@ -675,6 +683,39 @@ export function SettingsScreen(): React.JSX.Element {
                     spellCheck={false}
                     data-testid="settings-hotkey"
                   />
+                </div>
+              </div>
+              <div className="settings-card">
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('session', 'stopSession')}</span>
+                    <span className="setting-desc">{t('session', 'cancelHint')}</span>
+                  </div>
+                  <span className="shortcut-keys">
+                    <Kbd>Esc</Kbd>
+                    <Kbd>Esc</Kbd>
+                  </span>
+                </div>
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('hud', 'allowOnce')}</span>
+                    <span className="setting-desc">{t('hud', 'approvalTitle')}</span>
+                  </div>
+                  <span className="shortcut-keys">
+                    <Kbd>{isMac() ? '⌘⇧↵' : 'Ctrl⇧↵'}</Kbd>
+                    <Kbd>Y</Kbd>
+                  </span>
+                </div>
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('hud', 'allowSession')} / {t('hud', 'allowAlways')}</span>
+                    <span className="setting-desc">{t('hud', 'deny')}</span>
+                  </div>
+                  <span className="shortcut-keys">
+                    <Kbd>2</Kbd>
+                    <Kbd>3</Kbd>
+                    <Kbd>N</Kbd>
+                  </span>
                 </div>
               </div>
             </section>

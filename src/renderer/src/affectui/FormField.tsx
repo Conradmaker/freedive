@@ -191,14 +191,17 @@ const css = /* css */ `
   line-height: 16px;
   color: var(--ui-fldc-subtle);
   overflow-wrap: anywhere;
+}
+.ui-fldc[data-invalid] .ui-fldc__message {
+  color: var(--ui-fldc-danger);
   animation: ui-fldc-message 260ms var(--ui-fldc-ease);
 }
-.ui-fldc[data-invalid] .ui-fldc__message { color: var(--ui-fldc-danger); }
 .ui-fldc__count { flex: none; margin-inline-start: auto; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--ui-fldc-faint); white-space: nowrap; }
 
 @keyframes ui-fldc-message {
   from { opacity: 0; transform: translateY(-3px); filter: blur(2px); }
 }
+[data-motion="reduced"] .ui-fldc__message { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .ui-fldc__message { animation-duration: 1ms; }
 }

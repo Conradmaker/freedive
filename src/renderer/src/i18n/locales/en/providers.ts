@@ -92,7 +92,7 @@ export const providers = {
     connectSummary: '{ready} ready · {attention} need attention',
     studioMock: 'Studio mock',
     apiKeyPlaceholder: 'Paste API key',
-    cliSubscriptionOnly: 'Subscription sign-in only — for API billing use Google Gemini (API key).',
+    cliSubscriptionOnly: 'Uses your existing subscription login — no API key billing.',
     installedVersion: 'Installed · v{version}',
     installedNotSignedIn: 'Installed · Not signed in',
     cliNotFoundTitle: '{cli} not found',

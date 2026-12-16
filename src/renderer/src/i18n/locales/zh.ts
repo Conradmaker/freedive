@@ -469,7 +469,7 @@ export const zh = {
     connectSummary: '{ready} 个就绪 · {attention} 个需要处理',
     studioMock: 'Studio 模拟',
     apiKeyPlaceholder: '粘贴 API 密钥',
-    cliSubscriptionOnly: '仅支持订阅登录——如需按 API 计费，请使用 Google Gemini（API 密钥）。',
+    cliSubscriptionOnly: '直接使用你现有的订阅登录，不产生额外 API 计费。',
     installedVersion: '已安装 · v{version}',
     installedNotSignedIn: '已安装 · 未登录',
     cliNotFoundTitle: '未找到 {cli}',

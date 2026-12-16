@@ -80,7 +80,11 @@ export function Button({
     lastWidth.current = width;
     lastContent.current = content;
     if (!changed || !from || Math.abs(from - width) < 0.5) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (
+      document.documentElement.dataset["motion"] === "reduced" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
     el.animate([{ width: `${from}px` }, { width: `${width}px` }], {
       duration: 480,
       easing: "cubic-bezier(0.25, 1, 0.5, 1)",

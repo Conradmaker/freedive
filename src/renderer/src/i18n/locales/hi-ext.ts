@@ -38,6 +38,8 @@ export const providersExt = {
     keyReplacePlaceholder: '••••••••••••••••  (कुंजी बदलें)',
     keyShowLabel: 'पासवर्ड दिखाएँ',
     keyHideLabel: 'पासवर्ड छिपाएँ',
+    localServerDetectedTitle: 'स्थानीय सर्वर मिला',
+    localServerUseAction: 'मिला हुआ पता उपयोग करें',
 } as const
 
 export const doctorExt = {
@@ -87,6 +89,8 @@ export const settingsExt = {
     excludedAppsLimit: 'एक बार में अधिकतम {max} जोड़ सकते हैं।',
     unitSecondsShort: 'से',
     unitMinutesShort: 'मि',
+    maxStepsLabel: 'प्रति टर्न अधिकतम चरण',
+    maxStepsDesc: 'ड्राइव मोड में रुकने से पहले स्वतः चलने वाले अधिकतम अवलोकन-क्रिया चरण (1–25)।',
 } as const
 
 export const onboardingExt = {

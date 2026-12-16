@@ -42,6 +42,8 @@ export const providersExt = {
     keyReplacePlaceholder: '••••••••••••••••  (키 교체)',
     keyShowLabel: '비밀번호 표시',
     keyHideLabel: '비밀번호 숨기기',
+    localServerDetectedTitle: '로컬 서버 감지됨',
+    localServerUseAction: '감지된 주소 사용',
 } as const
 
 export const doctorExt = {
@@ -92,6 +94,8 @@ export const settingsExt = {
     excludedAppsLimit: '한 번에 최대 {max}개까지 추가할 수 있습니다.',
     unitSecondsShort: '초',
     unitMinutesShort: '분',
+    maxStepsLabel: '턴당 최대 단계',
+    maxStepsDesc: '드라이브 모드에서 멈추기 전 자율적으로 실행할 최대 관찰·작업 단계 수(1–25)입니다.',
 } as const
 
 export const onboardingExt = {

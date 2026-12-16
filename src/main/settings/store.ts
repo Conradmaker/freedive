@@ -307,6 +307,7 @@ export class SettingsStore {
     assign('excludedApps', input.excludedApps)
     assign('sessionBudgetMinutes', input.sessionBudgetMinutes)
     assign('warnAtPercent', input.warnAtPercent)
+    assign('maxStepsPerTurn', input.maxStepsPerTurn)
     if (input.stt !== undefined) {
       assign('sttEnabled', input.stt.enabled)
       assign('sttModel', input.stt.model)

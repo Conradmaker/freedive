@@ -527,30 +527,6 @@ export function OnboardingScreen(): React.JSX.Element {
                 </Card>
 
                 <Card
-                  className="onboarding-summary-card"
-                  title={t('onboarding', 'languageTitle')}
-                  subtitle={t('onboarding', 'languageSubtitle')}
-                >
-                  <Select
-                    aria-label={t('onboarding', 'languageTitle')}
-                    value={settingsV2?.locale ?? 'auto'}
-                    onChange={(value) => {
-                      const next = value as 'auto' | SupportedLocale
-                      setLocale(next === 'auto' ? detectLocale('auto') : next)
-                      void updateSettingsV2({ locale: next })
-                    }}
-                    options={[
-                      { value: 'auto', label: t('common', 'languageAuto') },
-                      { value: 'en', label: t('common', 'languageEn') },
-                      { value: 'ko', label: t('common', 'languageKo') },
-                      { value: 'zh', label: t('common', 'languageZh') },
-                      { value: 'ja', label: t('common', 'languageJa') },
-                      { value: 'hi', label: t('common', 'languageHi') }
-                    ]}
-                  />
-                </Card>
-
-                <Card
                   className="onboarding-summary-card onboarding-summary-safety"
                   title={t('onboarding', 'safety')}
                   subtitle={t('onboarding', 'safetySubtitle')}
@@ -600,6 +576,30 @@ export function OnboardingScreen(): React.JSX.Element {
                       <li className="onboarding-disclosure-always">{t('onboarding', 'disclosureAlwaysOn')}</li>
                     )}
                   </ul>
+                </Card>
+
+                <Card
+                  className="onboarding-summary-card onboarding-summary-lang"
+                  title={t('onboarding', 'languageTitle')}
+                  subtitle={t('onboarding', 'languageSubtitle')}
+                >
+                  <Select
+                    aria-label={t('onboarding', 'languageTitle')}
+                    value={settingsV2?.locale ?? 'auto'}
+                    onChange={(value) => {
+                      const next = value as 'auto' | SupportedLocale
+                      setLocale(next === 'auto' ? detectLocale('auto') : next)
+                      void updateSettingsV2({ locale: next })
+                    }}
+                    options={[
+                      { value: 'auto', label: t('common', 'languageAuto') },
+                      { value: 'en', label: t('common', 'languageEn') },
+                      { value: 'ko', label: t('common', 'languageKo') },
+                      { value: 'zh', label: t('common', 'languageZh') },
+                      { value: 'ja', label: t('common', 'languageJa') },
+                      { value: 'hi', label: t('common', 'languageHi') }
+                    ]}
+                  />
                 </Card>
               </div>
             </section>

@@ -174,6 +174,15 @@
   }
 }
 
+.hud-capsule {
+  cursor: grab;
+  user-select: none;
+}
+
+.hud-capsule.is-dragging {
+  cursor: grabbing;
+}
+
 .hud-capsule.is-taken-over {
   outline: 2px solid var(--aui-warning);
   outline-offset: 2px;

@@ -47,6 +47,8 @@ export const providersExt = {
     keyReplacePlaceholder: '••••••••••••••••  (replace key)',
     keyShowLabel: 'Show password',
     keyHideLabel: 'Hide password',
+    localServerDetectedTitle: 'Local server detected',
+    localServerUseAction: 'Use detected endpoint',
 } as const
 
 export const doctorExt = {
@@ -99,6 +101,8 @@ export const settingsExt = {
     excludedAppsLimit: 'Up to {max} at a time.',
     unitSecondsShort: 's',
     unitMinutesShort: 'min',
+    maxStepsLabel: 'Max steps per turn',
+    maxStepsDesc: 'Maximum observe-act cycles Freedive can run in Drive mode before pausing (1–25).',
 } as const
 
 export const onboardingExt = {

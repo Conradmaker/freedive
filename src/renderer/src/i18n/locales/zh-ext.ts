@@ -38,6 +38,8 @@ export const providersExt = {
     keyReplacePlaceholder: '••••••••••••••••  （替换密钥）',
     keyShowLabel: '显示密码',
     keyHideLabel: '隐藏密码',
+    localServerDetectedTitle: '检测到本地服务',
+    localServerUseAction: '使用检测到的地址',
 } as const
 
 export const doctorExt = {
@@ -87,6 +89,8 @@ export const settingsExt = {
     excludedAppsLimit: '最多同时添加 {max} 项。',
     unitSecondsShort: '秒',
     unitMinutesShort: '分',
+    maxStepsLabel: '单轮最大步数',
+    maxStepsDesc: '操控模式下自动执行观察与操作循环的最大步数（1–25）。',
 } as const
 
 export const onboardingExt = {

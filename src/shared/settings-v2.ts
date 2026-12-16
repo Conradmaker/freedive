@@ -141,6 +141,7 @@ export interface SettingsViewV2 {
   excludedApps: string[]
   sessionBudgetMinutes: number
   warnAtPercent: number
+  maxStepsPerTurn?: number
 }
 
 /**
@@ -177,6 +178,7 @@ export interface SettingsUpdateInputV2 {
   excludedApps?: string[]
   sessionBudgetMinutes?: number
   warnAtPercent?: number
+  maxStepsPerTurn?: number
 }
 
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
@@ -207,5 +209,6 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   promptInjectionGuard: true,
   excludedApps: ['Freedive'],
   sessionBudgetMinutes: 30,
-  warnAtPercent: 80
+  warnAtPercent: 80,
+  maxStepsPerTurn: 10
 }

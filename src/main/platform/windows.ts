@@ -22,7 +22,15 @@ const MOUSEEVENTF_RIGHTDOWN = 0x0008
 const MOUSEEVENTF_RIGHTUP = 0x0010
 const MOUSEEVENTF_WHEEL = 0x0800
 const MOUSEEVENTF_HWHEEL = 0x01000
+const MOUSEEVENTF_VIRTUALDESK = 0x4000
 const MOUSEEVENTF_ABSOLUTE = 0x8000
+
+export function encodeWheelDelta(direction: 'up' | 'down' | 'left' | 'right', amount: number): number {
+  const clicks = Math.max(1, Math.round(amount)) * 120
+  const signed = direction === 'up' || direction === 'right' ? clicks : -clicks
+  // MOUSEINPUT.mouseData is uint32 in Win32/Koffi; convert signed delta to two's complement.
+  return signed >>> 0
+}
 
 const KEYEVENTF_KEYUP = 0x0002
 const KEYEVENTF_UNICODE = 0x0004
@@ -219,7 +227,7 @@ export class WindowsDriver implements PlatformDriver {
 
   private moveTo(point: { x: number; y: number }): void {
     const abs = this.absolutePoint(point)
-    this.sendMouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, abs.dx, abs.dy)
+    this.sendMouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, abs.dx, abs.dy)
   }
 
   private vkFor(key: string): number | undefined {
@@ -276,33 +284,28 @@ export class WindowsDriver implements PlatformDriver {
           this.moveTo(from)
           await delay(15, ctx.signal)
           this.sendMouse(MOUSEEVENTF_LEFTDOWN)
-          const steps = Math.max(1, Math.min(24, Math.round(duration / 15)))
-          for (let i = 1; i <= steps; i += 1) {
-            if (ctx.signal.aborted) break
-            const t = i / steps
-            this.moveTo({
-              x: from.x + (to.x - from.x) * t,
-              y: from.y + (to.y - from.y) * t
-            })
-            await delay(duration / steps, ctx.signal)
+          try {
+            const steps = Math.max(1, Math.min(24, Math.round(duration / 15)))
+            for (let i = 1; i <= steps; i += 1) {
+              if (ctx.signal.aborted) break
+              const t = i / steps
+              this.moveTo({
+                x: from.x + (to.x - from.x) * t,
+                y: from.y + (to.y - from.y) * t
+              })
+              await delay(duration / steps, ctx.signal)
+            }
+          } finally {
+            this.sendMouse(MOUSEEVENTF_LEFTUP)
           }
-          this.sendMouse(MOUSEEVENTF_LEFTUP)
           ctx.onAnchor(to)
-          return { ok: true }
+          return { ok: !ctx.signal.aborted }
         }
         case 'scroll': {
           if (action.x !== undefined && action.y !== undefined) {
             this.moveTo(normalizedToPhysical(action.x, action.y, ctx.display))
           }
-          const amount = Math.max(1, Math.round(action.amount)) * 120
-          const delta =
-            action.direction === 'up'
-              ? amount
-              : action.direction === 'down'
-                ? -amount
-                : action.direction === 'right'
-                  ? amount
-                  : -amount
+          const delta = encodeWheelDelta(action.direction, action.amount)
           if (action.direction === 'left' || action.direction === 'right') {
             this.sendMouse(MOUSEEVENTF_HWHEEL, 0, 0, delta)
           } else {
@@ -332,27 +335,39 @@ export class WindowsDriver implements PlatformDriver {
           const vk = this.vkFor(combo.key)
           if (vk === undefined) return { ok: false, detail: `Unsupported key: ${combo.key}` }
           const modifiers = combo.modifiers
-            .map((name) => this.vkFor(name))
-            .filter((value): value is number => value !== undefined)
+            .map((name) => {
+              const code = this.vkFor(name)
+              return code === undefined ? undefined : { code, ext: EXTENDED_KEYS.has(name) ? KEYEVENTF_EXTENDEDKEY : 0 }
+            })
+            .filter((value): value is { code: number; ext: number } => value !== undefined)
           const extended = EXTENDED_KEYS.has(combo.key) ? KEYEVENTF_EXTENDEDKEY : 0
-          for (const mod of modifiers) this.sendKey(mod, 0, 0)
+          for (const mod of modifiers) this.sendKey(mod.code, 0, mod.ext)
           this.sendKey(vk, 0, extended)
           await delay(12, ctx.signal)
           this.sendKey(vk, 0, extended | KEYEVENTF_KEYUP)
-          for (const mod of [...modifiers].reverse()) this.sendKey(mod, 0, KEYEVENTF_KEYUP)
+          for (const mod of [...modifiers].reverse()) this.sendKey(mod.code, 0, mod.ext | KEYEVENTF_KEYUP)
           return { ok: true }
         }
         case 'open-app': {
+          const trimmed = action.app.trim()
+          if (/^https?:\/\//i.test(trimmed)) {
+            const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', trimmed], {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true
+            })
+            child.on('error', () => undefined)
+            child.unref()
+            return { ok: true, detail: `Open requested: ${trimmed}` }
+          }
           const resolution = await this.resolveApp(action.app)
           if (!resolution.ok) {
             return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
           }
-          const target = resolution.app.path ?? action.app
-          const child = spawn('cmd', ['/c', 'start', '', target], {
-            detached: true,
-            stdio: 'ignore',
-            windowsHide: true
-          })
+          const target = resolution.app.path ?? trimmed
+          const child = /\.exe$/i.test(target)
+            ? spawn(target, [], { detached: true, stdio: 'ignore' })
+            : spawn('explorer.exe', [target], { detached: true, stdio: 'ignore', windowsHide: true })
           child.on('error', () => undefined)
           child.unref()
           return { ok: true, detail: `Open requested: ${action.app}` }
@@ -375,8 +390,9 @@ export class WindowsDriver implements PlatformDriver {
   }
 
   async releaseKeys(): Promise<void> {
-    const modifiers = [0x5b, 0x10, 0x11, 0x12]
-    for (const vk of modifiers) this.sendKey(vk, 0, KEYEVENTF_KEYUP)
+    this.sendMouse(MOUSEEVENTF_LEFTUP)
+    this.sendKey(0x5b, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)
+    for (const vk of [0x10, 0x11, 0x12]) this.sendKey(vk, 0, KEYEVENTF_KEYUP)
   }
 
   async resolveApp(query: string): Promise<AppResolution> {
@@ -391,9 +407,9 @@ export class WindowsDriver implements PlatformDriver {
     const native = this.native
     if (!native) return null
     try {
-      const out: Array<{ x: number; y: number } | null> = [null]
-      if (!native.GetCursorPos(out) || !out[0]) return null
-      return { x: out[0].x, y: out[0].y }
+      const out = { x: 0, y: 0 }
+      if (!native.GetCursorPos(out)) return null
+      return { x: out.x, y: out.y }
     } catch {
       return null
     }

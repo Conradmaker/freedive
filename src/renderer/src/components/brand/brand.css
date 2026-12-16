@@ -60,9 +60,6 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--fd-hairline);
 }
 
 .about-brand-copy {

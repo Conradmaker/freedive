@@ -377,8 +377,9 @@ export function ProvidersScreen(): React.JSX.Element {
     pushToast(t('providers', 'modelSavedToast'), 'success')
   }
 
-  const saveBaseUrl = async (): Promise<void> => {
-    const value = baseUrlDraft.trim()
+  const saveBaseUrl = async (override?: string): Promise<void> => {
+    const value = (override ?? baseUrlDraft).trim()
+    if (override !== undefined) setBaseUrlDraft(value)
     const outcome = await updateSettingsV2({
       provider: { providerId: focused.id, baseUrl: value.length > 0 ? value : null }
     })
@@ -971,6 +972,26 @@ export function ProvidersScreen(): React.JSX.Element {
             {isCompatible && (
               <Field label={t('providers', 'baseUrl')} hint={t('providers', 'baseUrlRequiredHint')}>
                 <div className="field-stack">
+                  {(() => {
+                    const detectedBaseUrl = !entry.baseUrl ? status?.diagnostics?.baseUrl : undefined
+                    if (!detectedBaseUrl) return null
+                    return (
+                      <div className="connect-suggestion is-detected" role="status" data-testid="detected-local-server">
+                        <strong>{t('providers', 'localServerDetectedTitle')}</strong>
+                        <p>
+                          <code>{detectedBaseUrl}</code>
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void saveBaseUrl(detectedBaseUrl)}
+                          data-testid="use-detected-local-url"
+                        >
+                          {t('providers', 'localServerUseAction')}
+                        </Button>
+                      </div>
+                    )
+                  })()}
                   <div className="input-row">
                     <TextField
                       className="fd-text-input"

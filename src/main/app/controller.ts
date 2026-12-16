@@ -403,6 +403,11 @@ class RealtimeResidentProviderAdapter implements Provider {
     })
   }
 
+  /** Pre-connect the resident Realtime socket on voice start so early mic chunks aren't dropped. */
+  async connect(sessionId: string): Promise<void> {
+    await this.ensureResident(sessionId, new AbortController().signal)
+  }
+
   /** Forward one mic chunk to the resident session (called from audio.chunk). */
   forwardAudio(pcm16: ArrayBuffer, sampleRate: number, sessionId?: string): boolean {
     const ctx = this.deps.context()
@@ -898,6 +903,22 @@ export class AppController {
       return
     }
     this.prewarmActiveCli()
+  }
+
+  private prewarmResidentRealtime(): void {
+    if (this.store.settings.providerId !== 'openai-realtime') return
+    if (this.residentRealtime?.isConnected) return
+    const sessionId = this.orchestrator.currentSessionId
+    if (!sessionId) return
+    if (!this.deps.realtimeFactory && !this.store.resolveApiKey('openai-realtime')) return
+    try {
+      const provider = this.resolveProvider('openai-realtime')
+      if (provider instanceof RealtimeResidentProviderAdapter) {
+        void provider.connect(sessionId).catch(() => undefined)
+      }
+    } catch {
+      // Best effort; normal plan() turn path still handles connection errors cleanly.
+    }
   }
 
   private async startSessionWithPrewarm(
@@ -1519,6 +1540,7 @@ export class AppController {
         if (!this.orchestrator.currentSessionId) await this.startSessionWithPrewarm()
         this.audio.startListening()
         this.orchestrator.setListening(true)
+        this.prewarmResidentRealtime()
         this.wakeCapture(true)
         return undefined
       case 'audio.stopListening':

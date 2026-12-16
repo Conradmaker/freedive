@@ -38,6 +38,8 @@ export const providersExt = {
     keyReplacePlaceholder: '••••••••••••••••  （キーを変更）',
     keyShowLabel: 'パスワードを表示',
     keyHideLabel: 'パスワードを隠す',
+    localServerDetectedTitle: 'ローカルサーバーを検出',
+    localServerUseAction: '検出したアドレスを使用',
 } as const
 
 export const doctorExt = {
@@ -87,6 +89,8 @@ export const settingsExt = {
     excludedAppsLimit: '最大 {max} 件まで追加できます。',
     unitSecondsShort: '秒',
     unitMinutesShort: '分',
+    maxStepsLabel: '1ターンあたりの最大ステップ数',
+    maxStepsDesc: 'ドライブモードで自律的に繰り返す観察・操作サイクルの上限（1–25）です。',
 } as const
 
 export const onboardingExt = {

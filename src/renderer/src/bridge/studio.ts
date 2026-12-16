@@ -1202,7 +1202,8 @@ export class StudioBridge {
       promptInjectionGuard,
       excludedApps,
       sessionBudgetMinutes,
-      warnAtPercent
+      warnAtPercent,
+      maxStepsPerTurn
     } = input
     if (theme !== undefined) next.theme = theme
     if (locale !== undefined) next.locale = locale
@@ -1226,6 +1227,7 @@ export class StudioBridge {
     if (excludedApps !== undefined) next.excludedApps = [...excludedApps]
     if (sessionBudgetMinutes !== undefined) next.sessionBudgetMinutes = sessionBudgetMinutes
     if (warnAtPercent !== undefined) next.warnAtPercent = warnAtPercent
+    if (maxStepsPerTurn !== undefined) next.maxStepsPerTurn = maxStepsPerTurn
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider
       const current = next.providers[pid] ?? {}

@@ -434,7 +434,8 @@ export function toSettingsViewV2(
     promptInjectionGuard: settings.promptInjectionGuard,
     excludedApps: [...settings.excludedApps],
     sessionBudgetMinutes: settings.sessionBudgetMinutes,
-    warnAtPercent: settings.warnAtPercent
+    warnAtPercent: settings.warnAtPercent,
+    maxStepsPerTurn: settings.maxStepsPerTurn ?? 10
   }
 }
 

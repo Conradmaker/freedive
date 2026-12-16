@@ -81,6 +81,41 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
+const LINUX_KEYSYMS: Record<string, string> = {
+  enter: 'Return',
+  return: 'Return',
+  escape: 'Escape',
+  esc: 'Escape',
+  backspace: 'BackSpace',
+  tab: 'Tab',
+  space: 'space',
+  delete: 'Delete',
+  'forward-delete': 'Delete',
+  up: 'Up',
+  down: 'Down',
+  left: 'Left',
+  right: 'Right',
+  home: 'Home',
+  end: 'End',
+  pageup: 'Prior',
+  pagedown: 'Next',
+  cmd: 'super',
+  command: 'super',
+  meta: 'super',
+  '=': 'equal',
+  '-': 'minus',
+  '/': 'slash',
+  '.': 'period',
+  ',': 'comma'
+}
+
+export function toXdotoolKeySym(key: string): string {
+  const lower = key.toLowerCase()
+  if (LINUX_KEYSYMS[lower]) return LINUX_KEYSYMS[lower]
+  if (/^f([1-9]|1[0-2])$/.test(lower)) return lower.toUpperCase()
+  return key
+}
+
 const LINUX_MODIFIERS: Record<string, string> = {
   cmd: 'super',
   command: 'super',
@@ -173,20 +208,26 @@ export class LinuxDriver implements PlatformDriver {
           const to = point(action.to.x, action.to.y)
           await this.xdo(['mousemove', `${from.x}`, `${from.y}`], ctx.signal)
           await delay(20, ctx.signal)
-          await this.xdo(['mousedown', '1'], ctx.signal)
-          const steps = 8
-          for (let i = 1; i <= steps; i += 1) {
-            if (ctx.signal.aborted) break
-            const t = i / steps
-            await this.xdo(
-              ['mousemove', `${Math.round(from.x + (to.x - from.x) * t)}`, `${Math.round(from.y + (to.y - from.y) * t)}`],
-              ctx.signal
-            )
-            await delay(18, ctx.signal)
+          const down = await this.xdo(['mousedown', '1'], ctx.signal)
+          if (!down.ok) return { ok: false, detail: down.detail }
+          let result: { ok: boolean; stdout: string; detail?: string } = { ok: false, stdout: '' }
+          try {
+            const steps = 8
+            for (let i = 1; i <= steps; i += 1) {
+              if (ctx.signal.aborted) break
+              const t = i / steps
+              await this.xdo(
+                ['mousemove', `${Math.round(from.x + (to.x - from.x) * t)}`, `${Math.round(from.y + (to.y - from.y) * t)}`],
+                ctx.signal
+              )
+              await delay(18, ctx.signal)
+            }
+          } finally {
+            // Release without ctx.signal so aborting mid-drag never leaves button 1 stuck down.
+            result = await this.xdo(['mouseup', '1'])
           }
-          const result = await this.xdo(['mouseup', '1'], ctx.signal)
           if (result.ok) ctx.onAnchor(to)
-          return { ok: result.ok, detail: result.detail }
+          return { ok: result.ok && !ctx.signal.aborted, detail: result.detail }
         }
         case 'scroll': {
           if (action.x !== undefined && action.y !== undefined) {
@@ -212,11 +253,18 @@ export class LinuxDriver implements PlatformDriver {
         case 'key': {
           const combo = parseKeyCombo(action.keys)
           const parts = combo.modifiers.map((m) => LINUX_MODIFIERS[m] ?? m)
-          if (combo.key) parts.push(combo.key === 'cmd' ? 'super' : combo.key)
+          if (combo.key) parts.push(toXdotoolKeySym(combo.key))
           const result = await this.xdo(['key', '--', parts.join('+')], ctx.signal)
           return { ok: result.ok, detail: result.detail }
         }
         case 'open-app': {
+          const trimmed = action.app.trim()
+          if (/^https?:\/\//i.test(trimmed)) {
+            const child = spawn('xdg-open', [trimmed], { detached: true, stdio: 'ignore' })
+            child.on('error', () => undefined)
+            child.unref()
+            return { ok: true, detail: `Open requested: ${trimmed}` }
+          }
           const resolution = await this.resolveApp(action.app)
           if (!resolution.ok) {
             return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
@@ -225,7 +273,7 @@ export class LinuxDriver implements PlatformDriver {
           const child =
             exec && exec.length > 0
               ? spawn(exec[0]!, exec.slice(1), { detached: true, stdio: 'ignore' })
-              : spawn('xdg-open', [action.app], { detached: true, stdio: 'ignore' })
+              : spawn('xdg-open', [trimmed], { detached: true, stdio: 'ignore' })
           child.on('error', () => undefined)
           child.unref()
           return { ok: true, detail: `Open requested: ${action.app}` }
@@ -249,6 +297,7 @@ export class LinuxDriver implements PlatformDriver {
 
   async releaseKeys(): Promise<void> {
     if (!this.available) return
+    await this.xdo(['mouseup', '1'])
     await this.xdo(['keyup', 'super', 'ctrl', 'alt', 'shift'])
   }
 
@@ -268,8 +317,8 @@ export class LinuxDriver implements PlatformDriver {
         timeout: 800,
         stdio: ['ignore', 'pipe', 'ignore']
       })
-      const x = /X=(\d+)/.exec(output)?.[1]
-      const y = /Y=(\d+)/.exec(output)?.[1]
+      const x = /X=(-?\d+)/.exec(output)?.[1]
+      const y = /Y=(-?\d+)/.exec(output)?.[1]
       if (x === undefined || y === undefined) return null
       return { x: Number(x), y: Number(y) }
     } catch {

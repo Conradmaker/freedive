@@ -22,7 +22,7 @@ export const session = {
     heroEyebrow: 'Cross-platform computer-use copilot',
     heroTitle: 'Tell Freedive what to do on your screen.',
     heroSubtitle:
-        'It observes only the active display, asks before risky actions, and shows every byte that leaves your device. Start with a suggestion or type your own task.',
+        'Observes only the active display, asks before risky actions, and shows everything sent from your device.',
     heroHintDryRun: 'is the default. Nothing is clicked until you switch to Drive.',
     heroHintPushToTalk: 'is the default. Freedive never listens while idle.',
     exampleRequests: 'Example requests',

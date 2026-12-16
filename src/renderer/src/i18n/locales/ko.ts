@@ -475,7 +475,7 @@ export const ko = {
     connectSummary: '{ready}개 준비됨 · {attention}개 조치 필요',
     studioMock: '스튜디오 미리보기',
     apiKeyPlaceholder: 'API 키 붙여넣기',
-    cliSubscriptionOnly: '구독 로그인 전용입니다. API 과금을 원하면 Google Gemini(API 키)를 사용하세요.',
+    cliSubscriptionOnly: '기존 구독 로그인을 그대로 사용하며 별도 API 과금이 발생하지 않습니다.',
     installedVersion: '설치됨 · v{version}',
     installedNotSignedIn: '설치됨 · 로그인 안 됨',
     cliNotFoundTitle: '{cli}를 찾을 수 없음',

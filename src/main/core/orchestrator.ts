@@ -1603,6 +1603,8 @@ export class Orchestrator {
         })
       : null
     const maxSteps = local ? 1 : this.resolveMaxSteps()
+    const stepLedger: string[] = []
+    let noChangeStreak = 0
     try {
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         if (this.epoch !== epochAtStart || signal.aborted) return
@@ -1670,10 +1672,13 @@ export class Orchestrator {
             this.egress?.recordFrame(providerId)
             this.budget?.recordFrame()
           }
+          const ledgerTail = stepLedger.slice(-8).join('\n')
           const stepGoalText =
             stepIndex === 0
               ? text
-              : `Continue working toward the user's goal: ${text}`
+              : ledgerTail
+                ? `Continue working toward the user's goal: ${text}\nSteps completed so far:\n${ledgerTail}`
+                : `Continue working toward the user's goal: ${text}`
           const uiElements = this.sensitiveTitleActive()
             ? undefined
             : (this.deps.platform.visibleElements?.(frame?.display.bounds) ?? undefined)
@@ -2467,6 +2472,28 @@ export class Orchestrator {
         planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure)
       const hasAsk = planActions.some((action) => action.type === 'ask')
       const hasSay = planActions.some((action) => action.type === 'say') || Boolean(assistantSay)
+
+      // Track concise per-step progress for subsequent steps and trip a clean
+      // circuit breaker after 3 consecutive mutating steps with no visible change.
+      const stepBrief = results.slice(0, 4).join(', ') || 'no actions'
+      stepLedger.push(`- Step ${stepIndex + 1}: ${stepBrief}${turnMoved ? ' (screen changed)' : ''}`)
+      if (canVerify && mutatingPlanned > 0) {
+        noChangeStreak = turnMoved ? 0 : noChangeStreak + 1
+        if (noChangeStreak >= 3 && !stuckTriggered && !hasDone && !hasAsk) {
+          stuckTriggered = true
+          hadFailure = true
+          const stuckMsg = 'Stopped after 3 consecutive steps with no visible screen change.'
+          this.emit({
+            type: 'error',
+            sessionId,
+            code: 'stuck',
+            message: stuckMsg,
+            recoverable: true,
+            at: this.now()
+          })
+          lastSummary = stuckMsg
+        }
+      }
       // Honest completion: mutating plans need an explicit done plus visible
       // post-check evidence when frame comparison is available.
       const verifiedEffects = canVerify

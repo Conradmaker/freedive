@@ -460,7 +460,7 @@ export const ja = {
         connectSummary: '{ready} 件準備完了 · {attention} 件要対応',
         studioMock: 'スタジオモック',
         apiKeyPlaceholder: 'API キーを貼り付け',
-        cliSubscriptionOnly: 'サブスクリプションのサインイン専用です。API 課金には Google Gemini（API キー）を使用してください。',
+        cliSubscriptionOnly: '既存のサブスクリプションログインをそのまま使用します（API 課金は発生しません）。',
         installedVersion: 'インストール済み · v{version}',
         installedNotSignedIn: 'インストール済み · 未サインイン',
         cliNotFoundTitle: '{cli} が見つかりません',
