@@ -46,7 +46,7 @@ Freedive is one Electron application with three processes and a small, strictly 
 | `core/demo-provider.ts` | Deterministic offline provider for the demo, tests, E2E and offline self-test. |
 | `core/local-commands.ts` | Instant local commands (`scroll down 4`, `click 500,300`, `open Calculator`, `wait 2s`, `type …`) that bypass providers entirely. |
 | `core/settings.ts` | TypeBox schema, defaults, normalization with warnings, `applySettingsUpdate`, `toSettingsView`. v0.2 adds the per-provider map migration from legacy single `model`/`baseUrl`/`cliPath` fields, plus locale, STT language/model, TTS tier, motion preference, and hotkey (immediate re-register with rollback on failure). |
-| `core/budget.ts`, `core/egress.ts` | Session time/frame/request budgets with `ok`/`warn`/`exceeded`; per-provider egress counters plus domains (no content). |
+| `core/budget.ts`, `core/egress.ts` | Session time budget with `ok`/`warn`/`exceeded`: the orchestrator passes only `maxSessionMs` and `warnAtPercent`, while the class's optional `maxFrames`/`maxRequests` caps are not wired to settings. Counts frames/requests and per-provider egress counters plus domains (no content). |
 | `core/event-log.ts` | Append-only JSONL with secret masking, redaction of action text, partial-line recovery (`parseJsonl` returns `{ records, corruptLines }`). |
 | `core/takeover.ts` | 3 px tolerance + hysteresis detector for user pointer and key input. |
 | `platform/macos.ts` | CGEvent via Koffi: pointer, clicks, drags, scroll, key events, Unicode string typing (`CGEventKeyboardSetUnicodeString`), secure-field detection via Accessibility API. |

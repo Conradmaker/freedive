@@ -4,7 +4,7 @@ Freedive's renderer is built on the **affectUI Clean** design system: measured C
 
 ## Tokens (TASK-34 Part E)
 
-Single source: `src/renderer/src/styles/tokens.css`. App UI uses only **400 / 500** weights. The type ladder is **11 / 12 / 13 / 14 / 16 / 20 / 22 / 24px** (10px and 21px are banned); the legacy `--fd-fs-title-sm: 15px` alias is no longer referenced by `setup.css` after the TASK-33 screen rebuild; removing it from `tokens.css` is left to TASK-34 token cleanup. The `--aui-*` names remain for vendored affectUI components; their radius values are aligned to the Freedive ladder (6 / 8 / 10). Contrast deviations from measured Clean are called out explicitly below instead of hidden behind "measured":
+Single source: `src/renderer/src/styles/tokens.css`. App UI uses only **400 / 500** weights. The token ladder is **11 / 12 / 13 / 14 / 16 / 20 / 22 / 24px**; raw 10px and 21px sizes do not remain in app CSS. The ladder is the target, not yet a fully enforced invariant: app CSS still has 25 raw `12.5px` values (6 in `app.css`, 19 in `setup.css`) and 9 raw `15px` values (5 in `app.css`, 4 in `setup.css`), and `--fd-fs-title-sm: 15px` is defined in `tokens.css` with no reference in CSS or TSX. Moving these into ladder tokens is a tokenization follow-up. The `--aui-*` names remain for vendored affectUI components; their radius values are aligned to the Freedive ladder (6 / 8 / 10). Contrast deviations from measured Clean are called out explicitly below instead of hidden behind "measured":
 
 | Token | Light | Dark |
 | --- | --- | --- |
@@ -49,13 +49,13 @@ Type ladder tokens: `--fd-fs-micro` 11, `--fd-fs-meta` 12, `--fd-fs-body-sm` 13,
 | Section | 20px / 24 (`--fd-fs-section`) | section display |
 | Screen title | 22px / 30, `-0.44px` (`--fd-fs-title`) | Providers/Settings/Doctor titles (TASK-33) |
 | Display | 24px / 32, `-0.48px` (`--fd-fs-display`) | Session hero title (24/500) |
-| Header title | 15px / 500 (`--fd-fs-title-sm`) | session header title; done result headline uses `--fd-fs-title` 22/500 |
+| Header title | 15px / 500 (`--fd-fs-title-sm` defined, unreferenced) | session header title; brand name, section headings and provider/drive-confirm titles are still raw 15px; done result headline uses `--fd-fs-title` 22/500 |
 
 ## Geometry
 
 - **Spacing**: 2px grid (`--fd-space-1..16` = 2/4/6/8/12/16/20/24/32px).
 - **Controls**: `--fd-control-xs` 24 / `--fd-control-sm` 28 / `--fd-control-md` 32 / `--fd-control-lg` 36; chip height 20 (`--fd-chip-h`). Header controls and Segmented use 28px; composer toolbar buttons are 28px.
-- **Radius**: chip/kbd 6, control/row 8, card 10, panel/dialog 12, composer/modal 16, pill 999 (dots, avatars, status pills only). Raw 4/5/7/9/11/14px radii are banned in app CSS.
+- **Radius**: chip/kbd 6, control/row 8, card 10, panel/dialog 12, composer/modal 16, pill 999 (dots, avatars, status pills only). No raw 7/9/11/14px radii remain in app CSS, but raw 4/5px radii still appear in 11 places — `brand.css` (`.about-brand-meta` 5px) and `setup.css` (onboarding title focus ring/disclosure link, provider/settings skeleton lines, doctor code chip, provider status badge, HUD/QuickPanel risk chips/pills) — plus 1–2px marker remnants in `setup.css` (onboarding progress 2px, compact approval progress 1px) and `session.css` (annotation arrow 2px). Tokenizing these to the ladder is a follow-up.
 - **Layout (TASK-34 D0/D2)**: sidebar 232px (208px at 960–1119), nav rows 30px high at r8 13/500 with 20px icons; session header 54px high with a 15/500 title; page/session content max 800px (`760px` inner with 20px side padding), producing 760/712/652px inner widths at 1440/960/1240; Inspector docked column 316px at ≥1240 and 360px drawer at 960–1239.
 - **Padding**: cards 16–20px; approval card 16px (max 520px, r16); done card r12; composer 8/12/6 with r16 and 99px one-line height; Inspector body 16px.
 
@@ -120,4 +120,12 @@ Inline SVG icons in the affectUI/Tabler style (stroke-based, 1.8px in the Freedi
 
 ## Screenshots
 
-Reference captures live in [docs/screenshots/](screenshots/): session hero (light/dark, 960/1440), partial transcript, approval, completion, quick panel, HUD, providers (including detail and Korean), settings (including Korean/Hindi language sections), onboarding, and doctor. **All captures were refreshed at v0.3.0 (2026-12-16)** and show the `v0.3.0` sidebar badge where the sidebar is visible. E2E-generated shots are 2× (Playwright device scale factor 2) and the static bridge shots are 1× at 1440×900 (`electron/packaged-onboarding.png` is 1240×820 from the packaged app). Most are regenerated automatically by the Playwright studio/Electron E2E suites (studio bridge, `pnpm dev:studio`); the remaining states are re-shot through the same studio bridge with a seeded state. TASK-34 before/after pairs and the responsive sweep captures are published under `tasks/TASK-34/refs/` in the workstream shared space; the TASK-33 setup-screen matrix, dark/KO/HUD/QuickPanel captures and acceptance report are under `tasks/TASK-33/`.
+Reference captures live in [docs/screenshots/](screenshots/): session hero (light/dark, 960/1440), partial transcript, approval, completion, quick panel, HUD, providers (including detail and Korean), settings (including Korean/Hindi language sections), onboarding, and doctor. **All captures were refreshed at v0.3.0 (2026-12-16)** and show the `v0.3.0` sidebar badge where the sidebar is visible. The 26 files are:
+
+- **11 studio E2E shots** (Playwright 2×): 8 at 1440×900 → 2880×1800 (`doctor-light-1440`, `onboarding-light-1440`, `providers-light-1440`, `session-approval-light-1440`, `session-done-light-1440`, `session-error-light-1440`, `session-hero-light-1440`, `settings-dark-1440`), 2 at 1120×760 → 2240×1520 (`session-approval-dark-1120`, `session-hero-dark-1120`) and `hud-approval-studio` at 1280×800 → 2560×1600.
+- **3 Electron E2E shots** (Playwright `scale: 'css'`, 1240×820 at 1×): `electron/approval`, `electron/done`, `electron/settings-ko`.
+- **1 Electron HUD check capture**: `electron/hud-approval.png` (3600×2338, 2× overlay capture from the physical-display HUD check).
+- **1 packaged GUI capture**: `electron/packaged-onboarding.png` (1240×820, 1×).
+- **10 static studio-bridge shots** (1×): 7 at 1440×900 (`providers-detail-dark-1440`, `providers-ko-light`, `session-complete-light-1440`, `session-hero-dark-1440`, `session-partial-light-1440`, `settings-language-hi-light`, `settings-language-ko-light`), plus `hud-approval-light` (1280×800), `quickpanel-light` (520×360) and `session-hero-light-960` (960×760).
+
+Most are regenerated automatically by the Playwright studio/Electron E2E suites (studio bridge, `pnpm dev:studio`); the remaining states are re-shot through the same studio bridge with a seeded state. TASK-34 before/after pairs and the responsive sweep captures are published under `tasks/TASK-34/refs/` in the workstream shared space; the TASK-33 setup-screen matrix, dark/KO/HUD/QuickPanel captures and acceptance report are under `tasks/TASK-33/`.

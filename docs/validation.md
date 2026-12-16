@@ -63,6 +63,16 @@ Observed in this run: stdout begins with a `[login-shell-env] applied {...}` log
 - Packaged GUI: launching the packaged binary with Playwright's Electron driver reported `app.isPackaged: true`, `version: 0.3.0`, the Korean onboarding screen visible at 1240×820 with the `v0.3.0` sidebar badge and zero page errors. Capture: `docs/screenshots/electron/packaged-onboarding.png`.
 - Code signing and notarization are skipped; this is an ad-hoc unsigned build, not a distributable signed DMG.
 
+### Reference screenshots (v0.3.0)
+
+`docs/screenshots/` holds **26** PNGs, all refreshed from the v0.3.0 build on 2026-12-16:
+
+- **11 studio E2E shots** (Playwright 2×): 8 at 1440×900 → 2880×1800 (`doctor-light-1440`, `onboarding-light-1440`, `providers-light-1440`, `session-approval-light-1440`, `session-done-light-1440`, `session-error-light-1440`, `session-hero-light-1440`, `settings-dark-1440`), 2 at 1120×760 → 2240×1520 (`session-approval-dark-1120`, `session-hero-dark-1120`) and `hud-approval-studio` at 1280×800 → 2560×1600.
+- **3 Electron E2E shots** (`scale: 'css'`, 1240×820 at 1×): `electron/approval`, `electron/done`, `electron/settings-ko`.
+- **1 Electron HUD check capture**: `electron/hud-approval.png` (3600×2338, 2× overlay capture from the physical-display HUD check).
+- **1 packaged GUI capture**: `electron/packaged-onboarding.png` (1240×820, 1×).
+- **10 static studio-bridge shots** (1×): 7 at 1440×900 (`providers-detail-dark-1440`, `providers-ko-light`, `session-complete-light-1440`, `session-hero-dark-1440`, `session-partial-light-1440`, `settings-language-hi-light`, `settings-language-ko-light`), plus `hud-approval-light` (1280×800), `quickpanel-light` (520×360) and `session-hero-light-960` (960×760).
+
 ### 5v3. v0.3 benchmarks (2026-12-16)
 
 `pnpm exec electron . --cli bench --json --no-write` (darwin/arm64, synthetic, no network), p50:
@@ -95,7 +105,7 @@ These are single-run medians on a shared machine, not a controlled comparison. `
 - Windows (alpha) and Linux (beta) real hardware; CI green proves compilation and unit/integration tests, not live desktop input, capture, tray, overlay or TTS behavior.
 - Translation quality beyond key parity, placeholders, rendered copy and Korean leak audits; studio mock action content and annotation labels stay English in the KO studio screens.
 - Accessibility beyond the serious/critical axe gate: moderate heading-order and standalone-window region/landmark findings from v0.2 remain recorded, and v0.3 added no rule waivers.
-- Functional limits acknowledged in README: no STT checksum pinning (functional cache integrity only); sensitive window-title detection is macOS-only; excluded apps are prompt-level only; `StructuredDecider` is not wired into the controller; there is no separate approval window, no pointer beacon renderer, no HUD dragging, no `verifiedAt` field, no hard stop after three no-change actions, and no `path`/`hold`/`open-url` actions.
+- Functional limits acknowledged in README: only the session time budget is configured and enforced (optional `maxFrames`/`maxRequests` exist on `SessionBudget` but no setting exposes or passes them; frames and requests are counted only); no STT checksum pinning (functional cache integrity only); sensitive window-title detection is macOS-only; excluded apps are prompt-level only; `StructuredDecider` is not wired into the controller; there is no separate approval window, no pointer beacon renderer, no HUD dragging, no `verifiedAt` field, no hard stop after three no-change actions, and no `path`/`hold`/`open-url` actions.
 - `--json` CLI output can be prefixed by a `[login-shell-env]` log block, so it is not guaranteed to be a single strict JSON document on stdout.
 
 ## Historical — v0.2.0 verification (2026-12-16, macOS arm64, offline — no billable calls)
