@@ -9,6 +9,12 @@ import {
 } from '../../src/main/providers/cli/executable-resolution'
 
 const tempDirs: string[] = []
+const onWindows = process.platform === 'win32'
+
+/** Windows PATHEXT candidates may report upper-case extensions (codex.CMD). */
+function normPath(value: string): string {
+  return onWindows ? value.toLowerCase() : value
+}
 
 function tempDir(prefix = 'freedive-exec-test-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -26,7 +32,7 @@ function writeCli(dir: string, name: string, body: string, mode = 0o755): string
     return cmd
   }
   const path = join(dir, name)
-  writeFileSync(path, `#!/usr/bin/env node\n${body}\n`, { mode })
+  writeFileSync(path, `#!${process.execPath}\n${body}\n`, { mode })
   return path
 }
 
@@ -55,13 +61,15 @@ describe('resolveCliExecutable', () => {
       probeTimeoutMs: 15_000
     })
     expect(result.ok).toBe(true)
-    expect(result.path).toBe(script)
+    expect(normPath(result.path ?? '')).toBe(normPath(script))
     expect(result.version).toBe('0.172.0')
     expect(result.parsedVersion).toEqual([0, 172, 0])
     expect(result.source).toBe('path')
     expect(result.searchedDirs).toEqual([binDir])
-    expect(result.candidates).toEqual([
-      { path: script, ok: true, version: '0.172.0', parsedVersion: [0, 172, 0] }
+    expect(
+      result.candidates.map((candidate) => ({ ...candidate, path: normPath(candidate.path) }))
+    ).toEqual([
+      { path: normPath(script), ok: true, version: '0.172.0', parsedVersion: [0, 172, 0] }
     ])
   })
 
@@ -105,7 +113,7 @@ describe('resolveCliExecutable', () => {
     ])
   })
 
-  it('distinguishes a non-executable file on PATH', async () => {
+  it.skipIf(onWindows)('distinguishes a non-executable file on PATH', async () => {
     const binDir = tempDir()
     const script = writeCli(binDir, 'claude', 'console.log("2.1.300")', 0o644)
     const result = await resolveCliExecutable({
@@ -147,7 +155,8 @@ describe('resolveCliExecutable', () => {
     expect(result.ok).toBe(false)
     expect(result.foundButFailed).toBe(true)
     expect(result.errorCode).toBe('timeout')
-    expect(result.candidates[0]).toMatchObject({ path: slow, ok: false, errorCode: 'timeout' })
+    expect(normPath(result.candidates[0]!.path)).toBe(normPath(slow))
+    expect(result.candidates[0]).toMatchObject({ ok: false, errorCode: 'timeout' })
   })
 
   it('treats a nonzero exit with stdout as a failed probe', async () => {
@@ -188,13 +197,18 @@ describe('resolveCliExecutable', () => {
       probeTimeoutMs: 15_000
     })
     expect(result.ok).toBe(true)
-    expect(result.path).toBe(working)
-    expect(result.candidates.map((candidate) => candidate.path)).toEqual([broken, working])
+    expect(normPath(result.path ?? '')).toBe(normPath(working))
+    expect(result.candidates.map((candidate) => normPath(candidate.path))).toEqual([
+      normPath(broken),
+      normPath(working)
+    ])
     expect(result.candidates[0]).toMatchObject({ ok: false, errorCode: 'probe-failed' })
-    expect(result.candidates[1]).toMatchObject({ ok: true, path: working })
+    expect(normPath(result.candidates[1]!.path)).toBe(normPath(working))
+    expect(result.candidates[1]).toMatchObject({ ok: true })
   })
 
-  it('rejects world-writable candidates with CLI_UNTRUSTED_PATH', async () => {
+  // POSIX permission semantics: Windows has no chmod mode bits or POSIX owner check.
+  it.skipIf(onWindows)('rejects world-writable candidates with CLI_UNTRUSTED_PATH', async () => {
     const binDir = tempDir()
     const script = writeCli(binDir, 'codex', 'console.log("codex-cli 0.172.0")')
     chmodSync(script, 0o777)
@@ -231,7 +245,7 @@ describe('resolveCliExecutable', () => {
     expect(old.ok).toBe(false)
     expect(old.foundButFailed).toBe(true)
     expect(old.errorCode).toBe('unsupported-version')
-    expect(old.path).toBe(oldScript)
+    expect(normPath(old.path ?? '')).toBe(normPath(oldScript))
     expect(old.version).toBe('1.5.0')
     expect(old.detail).toContain('older than 1.5.1')
 
@@ -279,7 +293,9 @@ describe('resolveCliExecutable', () => {
     expect(result.ok).toBe(false)
     expect(result.errorCode).toBe('missing')
     expect(result.foundButFailed).toBe(false)
-    expect(result.suggestion).toEqual({ path: script, version: '2.1.332' })
+    expect(result.suggestion).toBeDefined()
+    expect(normPath(result.suggestion!.path)).toBe(normPath(script))
+    expect(result.suggestion!.version).toBe('2.1.332')
   })
 })
 
