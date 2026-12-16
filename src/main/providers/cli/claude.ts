@@ -6,7 +6,8 @@ import { CLAUDE_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
 export { CLAUDE_CLI_DESCRIPTOR }
 import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { toProviderResponse } from '../plan'
-import { checkCliBinary, runCli } from './cli-runner'
+import { prewarmCli, runPooledCli } from './cli-pool'
+import { checkCliBinary } from './cli-runner'
 import { collectResponseTexts, findPlanObject, parseJsonLines, sanitizeCliError } from './common'
 
 
@@ -34,11 +35,21 @@ export function buildClaudeArgs(input: { model?: string } = {}): string[] {
     '--json-schema',
     JSON.stringify(ACTION_PLAN_JSON_SCHEMA),
     '--tools',
-    ''
+    '',
+    // Without --mcp-config, strict mode means no user/project MCP servers.
+    '--strict-mcp-config'
   ]
   const model = normalizeCliModel(input.model)
   if (model) args.push('--model', model)
   return args
+}
+
+/** Start a warm Claude CLI spare for the next plan (no prompt is sent). */
+export function prewarmClaudeCli(config: ClaudeCliConfig = {}): void {
+  prewarmCli({
+    binary: config.cliPath ?? 'claude',
+    args: buildClaudeArgs({ model: config.model })
+  })
 }
 
 /** Single JSONL user message for claude's stream-json input, with optional inline image. */
@@ -110,7 +121,7 @@ export class ClaudeCliProvider implements Provider {
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
-    const result = await runCli({
+    const result = await runPooledCli({
       binary: this.cliPath,
       args: buildClaudeArgs({ model: this.config.model }),
       stdin: buildClaudeInput(request.prompt, request.frame),

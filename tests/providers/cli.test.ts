@@ -14,8 +14,10 @@ import {
   buildClaudeArgs,
   buildClaudeInput,
   ClaudeCliProvider,
-  parseClaudeOutput
+  parseClaudeOutput,
+  prewarmClaudeCli
 } from '../../src/main/providers/cli/claude'
+import { drainCliPool } from '../../src/main/providers/cli/cli-pool'
 import {
   buildCodexArgs,
   CodexCliProvider,
@@ -35,8 +37,17 @@ import { checkProviderStatus } from '../../src/main/providers/registry'
 
 const tmp = mkdtempSync(join(tmpdir(), 'freedive-cli-test-'))
 afterAll(() => {
+  drainCliPool()
   rmSync(tmp, { recursive: true, force: true })
 })
+
+async function waitFor(condition: () => boolean, timeoutMs = 3000): Promise<void> {
+  const started = Date.now()
+  while (!condition()) {
+    if (Date.now() - started > timeoutMs) throw new Error('timed out waiting for condition')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
 
 const onWindows = process.platform === 'win32'
 
@@ -208,6 +219,7 @@ describe('claude bridge', () => {
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
     expect(args).toContain('--no-session-persistence')
     expect(args).toContain('--disable-slash-commands')
+    expect(args).toContain('--strict-mcp-config')
     // --bare skips keychain reads and breaks subscription login.
     expect(args).not.toContain('--bare')
     expect(args).toContain('--json-schema')
@@ -284,6 +296,52 @@ describe('claude bridge', () => {
     await expect(
       provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
     ).rejects.toThrow(/Claude CLI failed \(exit 1\): You have hit your 5-hour limit/)
+  })
+
+  it('reuses a warm spare across provider instances and prewarms on demand', async () => {
+    const log = join(tmp, 'warm-claude.log')
+    const script = makeScript(
+      'fake-claude-warm',
+      `const fs = require('node:fs');
+       const log = ${JSON.stringify(log)};
+       fs.appendFileSync(log, 'start ' + process.pid + '\\n');
+       let input = '';
+       process.stdin.setEncoding('utf8');
+       process.stdin.on('data', (chunk) => { input += chunk; });
+       process.stdin.on('end', () => {
+         const payload = { say: 'pid-' + process.pid, actions: [{ type: 'done', summary: 'ok' }] };
+         process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: payload }) + '\\n');
+       });`
+    )
+    const readStarts = (): string[] =>
+      existsSync(log)
+        ? readFileSync(log, 'utf8').split('\n').filter((line) => line.startsWith('start '))
+        : []
+    const request = {
+      sessionId: 's',
+      turnId: 't',
+      prompt: 'go',
+      signal: new AbortController().signal
+    }
+    const pidOf = (say: string | undefined): number => Number(/pid-(\d+)/.exec(say ?? '')?.[1])
+
+    try {
+      prewarmClaudeCli({ cliPath: script, model: 'claude-opus-5-5' })
+      await waitFor(() => readStarts().length >= 1)
+
+      const first = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5' }).plan(request)
+      const firstPid = pidOf(first.say)
+      expect(first.actions).toEqual([{ type: 'done', summary: 'ok' }])
+      expect(readStarts()[0]).toBe(`start ${firstPid}`)
+
+      await waitFor(() => readStarts().length >= 2)
+      const second = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5' }).plan(request)
+      const secondPid = pidOf(second.say)
+      expect(secondPid).not.toBe(firstPid)
+      expect(readStarts()[1]).toBe(`start ${secondPid}`)
+    } finally {
+      drainCliPool()
+    }
   })
 })
 

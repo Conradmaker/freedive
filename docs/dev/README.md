@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [TASK-36](records/TASK-36.md) | 완료 | 2026-12-16 | Claude CLI 웜 예비 프로세스(cli-pool, 60초 drain)와 `--strict-mcp-config` 추가, `drainCliPool()` 정리 훅 핸드오프 |
 | [TASK-30](records/TASK-30.md) | 완료 | 2026-12-16 | Paseo·Opensky·Freefall 채택 `file:line` 재감사, 지각 캡처 게이트·실행 검증/신선도/반복 가드·파괴 입력·발화 게이트·로컬 명령·Realtime GA 적용 |
 | [TASK-29](records/TASK-29.md) | 완료 | 2026-12-16 | 로고 SVG 기반 브랜드 마스터·앱/트레이/인앱 아이콘·파비콘 적용, Tabler 아이콘 크기·스트로크 통일과 누락 아이콘 보완 |
 | [TASK-31](records/TASK-31.md) | 완료 | 2026-12-16 | Linux·Windows CI 단위 테스트 실패 해소: 절대경로 node shebang, 플랫폼 결정적 PATH 구분자, win32 테스트 계약 정리 |

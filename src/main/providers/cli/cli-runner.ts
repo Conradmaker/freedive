@@ -2,7 +2,7 @@
 // Trusted executable resolution and the child-process env allowlist follow
 // Freefall `providers/chatgpt.py` (`trusted_executable`, `child_env`) and
 // Opensky's safeStorage hardening notes (TASK-26 §6.1 P0-1/P0-2/P0-3).
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import {
   accessSync,
   constants,
@@ -716,111 +716,282 @@ export function buildSpawnInvocation(
   }
 }
 
+export interface CliProcessOptions {
+  binary: string
+  args: string[]
+  cwd?: string
+  env?: NodeJS.ProcessEnv
+}
+
+export interface CliProcessRunOptions {
+  stdin?: string
+  timeoutMs?: number
+  signal?: AbortSignal
+  timeoutKillSignal?: 'SIGTERM' | 'SIGKILL'
+}
+
+export interface CliProcess {
+  /** Stable key over the resolved command, args, cwd and sanitized env. */
+  readonly key: string
+  /** True when the child was spawned and has not exited or failed. */
+  isAlive(): boolean
+  /** True when the idle child can still accept its single stdin payload. */
+  canAcceptInput(): boolean
+  /** Deliver stdin once and collect output until exit, timeout or abort. */
+  run(options?: CliProcessRunOptions): Promise<CliRunResult>
+  /** Terminate the process; escalates to SIGKILL after 2s. */
+  kill(signal?: NodeJS.Signals): void
+  /** Do not keep the parent event loop alive while the process idles. */
+  unref(): void
+  ref(): void
+}
+
+interface ResolvedCliLaunch {
+  key: string
+  invocation: SpawnInvocation
+  env: NodeJS.ProcessEnv
+}
+
+function resolveCliLaunch(options: CliProcessOptions): ResolvedCliLaunch {
+  const baseEnv = sanitizeCliEnv(options.env, { binary: options.binary })
+  const invocation = buildSpawnInvocation(options.binary, options.args, {
+    cwd: options.cwd,
+    env: baseEnv
+  })
+  const env = { ...baseEnv, ...invocation.env }
+  const envEntries = Object.keys(env)
+    .sort()
+    .map((name) => [name, env[name] ?? null])
+  const key = JSON.stringify([
+    invocation.command,
+    invocation.args,
+    invocation.verbatim,
+    options.cwd ?? null,
+    envEntries
+  ])
+  return { key, invocation, env }
+}
+
 /**
- * Run an installed CLI binary directly (never through a shell) and collect its
- * output with timeout and abort handling. Used by the subscription CLI bridges.
+ * Launch key for a warm CLI spare: executable, args, cwd and sanitized env.
+ * A different key must never reuse an existing process.
  */
-export function runCli(options: CliRunOptions): Promise<CliRunResult> {
-  return new Promise((resolvePromise) => {
-    const timeoutMs = options.timeoutMs ?? 60_000
-    let child: ReturnType<typeof spawn>
-    try {
-      const baseEnv = sanitizeCliEnv(options.env, { binary: options.binary })
-      const invocation = buildSpawnInvocation(options.binary, options.args, {
-        cwd: options.cwd,
-        env: baseEnv
-      })
-      child = spawn(invocation.command, invocation.args, {
-        cwd: options.cwd,
-        env: { ...baseEnv, ...invocation.env },
-        stdio: ['pipe', 'pipe', 'pipe'],
-        shell: false,
-        windowsHide: true,
-        windowsVerbatimArguments: invocation.verbatim
-      })
-    } catch (error) {
-      resolvePromise({
-        code: null,
-        stdout: '',
-        stderr: '',
-        timedOut: false,
-        aborted: false,
-        errorMessage: error instanceof Error ? error.message : String(error)
-      })
-      return
-    }
+export function buildCliProcessKey(options: CliProcessOptions): string {
+  return resolveCliLaunch(options).key
+}
 
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    let aborted = false
-    let settled = false
+interface StreamWithRef {
+  unref?: () => void
+  ref?: () => void
+}
 
-    const finish = (code: number | null, errorMessage?: string): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      options.signal?.removeEventListener('abort', onAbort)
-      resolvePromise({ code, stdout, stderr, timedOut, aborted, errorMessage })
-    }
+/**
+ * Spawn a CLI child now and keep it idle until `run()` delivers its single
+ * stdin payload. Output is buffered from spawn, and abort/timeout kills the
+ * process tree just like `runCli`.
+ */
+export function createCliProcess(options: CliProcessOptions): CliProcess {
+  const { key, invocation, env } = resolveCliLaunch(options)
+  let child: ChildProcess | undefined
+  let spawnError: string | undefined
+  let closed = false
+  let closeCode: number | null = null
+  let stdout = ''
+  let stderr = ''
+  let notifyClosed: (() => void) | undefined
+  let used = false
 
-    const stopChild = (firstSignal: NodeJS.Signals = 'SIGTERM'): void => {
-      if (process.platform === 'win32' && child.pid) {
-        // cmd.exe shims may spawn node as a child; kill the whole tree.
-        try {
-          const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-            windowsHide: true,
-            stdio: 'ignore'
-          })
-          ;(killer as { unref?: () => void }).unref?.()
-        } catch {
-          // fall through to child.kill
-        }
-      }
-      if (!child.killed) child.kill(firstSignal)
-      if (firstSignal === 'SIGKILL') return
-      const killer = setTimeout(() => {
-        if (!child.killed) child.kill('SIGKILL')
-      }, 2000)
-      ;(killer as { unref?: () => void }).unref?.()
-    }
+  const finishClosed = (): void => {
+    const notify = notifyClosed
+    notifyClosed = undefined
+    notify?.()
+  }
 
-    const timer = setTimeout(() => {
-      timedOut = true
-      stopChild(options.timeoutKillSignal ?? 'SIGTERM')
-    }, timeoutMs)
+  try {
+    child = spawn(invocation.command, invocation.args, {
+      cwd: options.cwd,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: false,
+      windowsHide: true,
+      windowsVerbatimArguments: invocation.verbatim
+    })
+  } catch (error) {
+    spawnError = error instanceof Error ? error.message : String(error)
+    closed = true
+  }
 
-    const onAbort = (): void => {
-      aborted = true
-      stopChild()
-    }
-    if (options.signal) {
-      if (options.signal.aborted) onAbort()
-      else options.signal.addEventListener('abort', onAbort, { once: true })
-    }
-
+  if (child) {
     child.stdout?.on('data', (chunk: Buffer) => {
       if (stdout.length < MAX_OUTPUT_BYTES) stdout += chunk.toString('utf8')
     })
     child.stderr?.on('data', (chunk: Buffer) => {
       if (stderr.length < MAX_OUTPUT_BYTES) stderr += chunk.toString('utf8')
     })
-    child.on('error', (error) => finish(null, error.message))
-    child.on('close', (code) => finish(code))
+    // A process that exits before reading stdin can surface EPIPE here; the
+    // close handler reports the exit code instead of crashing the app.
+    child.stdin?.on('error', () => undefined)
+    child.on('error', (error) => {
+      spawnError ??= error.message
+      closed = true
+      finishClosed()
+    })
+    child.on('close', (code) => {
+      closeCode = code
+      closed = true
+      finishClosed()
+    })
+  }
 
-    if (options.stdin !== undefined) {
+  const isAlive = (): boolean =>
+    child !== undefined &&
+    child.pid !== undefined &&
+    !closed &&
+    child.exitCode === null &&
+    child.signalCode === null
+
+  const stopChild = (firstSignal: NodeJS.Signals = 'SIGTERM'): void => {
+    if (!child) return
+    if (child.exitCode !== null || child.signalCode !== null) return
+    if (process.platform === 'win32' && child.pid) {
+      // cmd.exe shims may spawn node as a child; kill the whole tree.
       try {
-        child.stdin?.end(options.stdin)
+        const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore'
+        })
+        ;(killer as { unref?: () => void }).unref?.()
       } catch {
-        // ignore
-      }
-    } else {
-      try {
-        child.stdin?.end()
-      } catch {
-        // ignore
+        // fall through to child.kill
       }
     }
+    try {
+      child.kill(firstSignal)
+    } catch {
+      // ignore
+    }
+    if (firstSignal === 'SIGKILL') return
+    const killer = setTimeout(() => {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        try {
+          child.kill('SIGKILL')
+        } catch {
+          // ignore
+        }
+      }
+    }, 2000)
+    ;(killer as { unref?: () => void }).unref?.()
+  }
+
+  const ref = (): void => {
+    ;(child as (ChildProcess & { ref?: () => void }) | undefined)?.ref?.()
+    for (const stream of [child?.stdout, child?.stderr, child?.stdin]) {
+      ;(stream as StreamWithRef | null | undefined)?.ref?.()
+    }
+  }
+
+  const unref = (): void => {
+    ;(child as (ChildProcess & { unref?: () => void }) | undefined)?.unref?.()
+    for (const stream of [child?.stdout, child?.stderr, child?.stdin]) {
+      ;(stream as StreamWithRef | null | undefined)?.unref?.()
+    }
+  }
+
+  const run = (runOptions: CliProcessRunOptions = {}): Promise<CliRunResult> => {
+    if (used) {
+      return Promise.resolve({
+        code: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        aborted: false,
+        errorMessage: 'CLI process was already used'
+      })
+    }
+    used = true
+    ref()
+    return new Promise((resolvePromise) => {
+      let timedOut = false
+      let aborted = false
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timeoutMs = runOptions.timeoutMs ?? 60_000
+
+      const onAbort = (): void => {
+        aborted = true
+        stopChild()
+      }
+
+      const finish = (code: number | null, errorMessage?: string): void => {
+        if (settled) return
+        settled = true
+        if (timer) clearTimeout(timer)
+        runOptions.signal?.removeEventListener('abort', onAbort)
+        notifyClosed = undefined
+        resolvePromise({ code, stdout, stderr, timedOut, aborted, errorMessage })
+      }
+
+      notifyClosed = (): void => {
+        finish(spawnError ? null : closeCode, spawnError)
+      }
+
+      if (closed) {
+        notifyClosed()
+        return
+      }
+
+      timer = setTimeout(() => {
+        timedOut = true
+        stopChild(runOptions.timeoutKillSignal ?? 'SIGTERM')
+      }, timeoutMs)
+
+      if (runOptions.signal?.aborted) {
+        try {
+          child?.stdin?.destroy()
+        } catch {
+          // ignore
+        }
+        onAbort()
+        return
+      }
+      runOptions.signal?.addEventListener('abort', onAbort, { once: true })
+
+      try {
+        if (runOptions.stdin !== undefined) child?.stdin?.end(runOptions.stdin)
+        else child?.stdin?.end()
+      } catch {
+        // ignore; close/error handler reports the failure
+      }
+    })
+  }
+
+  return {
+    key,
+    isAlive,
+    canAcceptInput: () =>
+      isAlive() &&
+      child?.stdin !== undefined &&
+      child.stdin !== null &&
+      !child.stdin.destroyed &&
+      !child.stdin.writableEnded,
+    run,
+    kill: stopChild,
+    unref,
+    ref
+  }
+}
+
+/**
+ * Run an installed CLI binary directly (never through a shell) and collect its
+ * output with timeout and abort handling. Used by the subscription CLI bridges.
+ */
+export function runCli(options: CliRunOptions): Promise<CliRunResult> {
+  const process = createCliProcess(options)
+  return process.run({
+    stdin: options.stdin,
+    timeoutMs: options.timeoutMs,
+    signal: options.signal,
+    timeoutKillSignal: options.timeoutKillSignal
   })
 }
 
