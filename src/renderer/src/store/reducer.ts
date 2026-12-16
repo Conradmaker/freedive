@@ -9,6 +9,7 @@ import type {
   ExecutionMode,
   LatencyClocks,
   RiskLevel,
+  SessionDoneVerification,
   SessionPhase
 } from '@shared/events'
 
@@ -19,6 +20,7 @@ export interface TimelineMessage {
   at: number
   code?: string
   recoverable?: boolean
+  verification?: SessionDoneVerification
 }
 
 /** Live partial transcript (v0.2 `transcript.delta`): not yet committed to the timeline. */
@@ -56,6 +58,8 @@ export interface TimelineAction {
   risk?: RiskLevel
   mode: ExecutionMode
   detail?: string
+  detailKey?: string
+  postCheck?: 'verified' | 'unverified'
   at: number
 }
 
@@ -92,6 +96,8 @@ export interface SessionViewState {
   budget?: BudgetView
   egress?: EgressSummary
   lastSummary?: string
+  /** Completion verification from the latest session.done (TASK-26 P0-1). */
+  lastVerification?: SessionDoneVerification
   annotations: Annotation[]
   /** v0.2 partial transcript shown grayed in the composer / voice strip. */
   partialTranscript?: PartialTranscript
@@ -150,6 +156,9 @@ export function applyBridgeEvent(
       }
       if (event.state !== 'thinking') next.thinking = undefined
       if (event.state === 'idle' && !state.pendingApproval) delete next.pendingApproval
+      if (event.state !== 'done' && event.state !== 'idle' && event.state !== 'error') {
+        delete next.lastVerification
+      }
       return next
     }
     case 'transcript.delta': {
@@ -225,6 +234,8 @@ export function applyBridgeEvent(
           risk: event.risk,
           mode: event.mode,
           detail: event.detail,
+          detailKey: event.detailKey,
+          postCheck: event.postCheck,
           at: event.at
         })
       }
@@ -285,16 +296,29 @@ export function applyBridgeEvent(
     case 'egress':
       return { ...state, egress: event.summary }
     case 'session.done': {
+      // A completion settles any in-flight turn. A prior Stop already moved
+      // the session to idle, so keep idle instead of flipping it back to done.
+      const busy =
+        state.phase === 'thinking' ||
+        state.phase === 'acting' ||
+        state.phase === 'awaiting_approval' ||
+        state.phase === 'transcribing' ||
+        state.phase === 'speaking'
       const next: SessionViewState = {
         ...state,
+        phase: busy || state.phase === 'done' ? 'done' : state.phase,
         lastSummary: event.summary,
+        ...(event.verification !== undefined
+          ? { lastVerification: event.verification }
+          : { lastVerification: undefined }),
         thinking: undefined,
         partialTranscript: undefined,
         timeline: appendMessage(state.timeline, {
           kind: 'note',
           id: `summary-${event.at}`,
-          text: event.summary ?? 'Session finished',
-          at: event.at
+          text: event.summary ?? '',
+          at: event.at,
+          ...(event.verification ? { verification: event.verification } : {})
         })
       }
       delete next.pendingApproval

@@ -65,5 +65,6 @@ export const doctor = {
     ttsMissing: 'No local TTS binary found; speech output is disabled, text stays available.',
     stt: 'Local speech-to-text',
     sttOk: 'Transformers.js Whisper ({model}); model downloads on first use with consent. Audio stays local.',
-    providerCheck: '{provider}'
+    providerCheck: '{provider}',
+    studioCapture: 'Studio preview uses synthetic frames.',
 } as const

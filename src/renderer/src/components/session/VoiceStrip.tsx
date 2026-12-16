@@ -2,6 +2,7 @@ import type { SessionPhase } from '@shared/events'
 import { useMemo } from 'react'
 import { ThinkingLoader as AuiThinkingLoader } from '../ui'
 import { useT } from '../../i18n'
+import { localizeSessionText } from '../../lib/session-text'
 import { PHASE_LABEL_KEY } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { VoiceOrb } from '../VoiceOrb'
@@ -37,7 +38,7 @@ export function VoiceStrip(): React.JSX.Element {
     : phase === 'thinking' || phase === 'transcribing'
       ? (thinking?.label ?? phaseLabel)
       : phase === 'done'
-        ? (lastSummary ?? phaseLabel)
+        ? (localizeSessionText(lastSummary, (key) => t('session', key as never)) ?? phaseLabel)
         : listening
           ? t('session', 'listening')
           : active

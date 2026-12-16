@@ -1,12 +1,17 @@
 import type { Action } from '@shared/actions'
-import type { RiskLevel } from '@shared/events'
+import type { LocalizedTextRef, RiskLevel } from '@shared/events'
 
 export interface RiskAssessment {
   risk: RiskLevel
   /** Pinned actions can only ever be approved once; they never gain an "always" scope. */
   pinned: boolean
   reasons: string[]
+  /** i18n-coded primary reason (TASK-27 D-07); `reasons` stays the English fallback. */
+  reasonKey?: string
+  reasonParams?: Record<string, string | number>
   preview: string[]
+  /** i18n-coded preview rows parallel to `preview`. */
+  previewKeys?: LocalizedTextRef[]
 }
 
 const MODIFIERS = new Set([
@@ -62,22 +67,45 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
 
-function describeType(text: string): string[] {
+function describeType(text: string): { preview: string[]; previewKeys: LocalizedTextRef[] } {
   const lines = text.split('\n')
   const first = truncate(lines[0] ?? '', 48)
   const rows = [`Types ${text.length} character${text.length === 1 ? '' : 's'}${first ? `: “${first}”` : ''}`]
-  if (lines.length > 1) rows.push(`${lines.length} lines`)
-  return rows
+  const keys: LocalizedTextRef[] = [
+    first
+      ? { key: 'hud.previewType', params: { count: text.length, sample: first } }
+      : { key: 'hud.previewTypePlain', params: { count: text.length } }
+  ]
+  if (lines.length > 1) {
+    rows.push(`${lines.length} lines`)
+    keys.push({ key: 'hud.previewTypeLines', params: { count: lines.length } })
+  }
+  return { preview: rows, previewKeys: keys }
 }
 
-function describeKey(combo: ParsedKeyCombo, keys: readonly string[]): string[] {
+function describeKey(
+  combo: ParsedKeyCombo,
+  keys: readonly string[]
+): { preview: string[]; previewKeys: LocalizedTextRef[] } {
   const label = keys.join(' ').trim()
   if (combo.hasModifier) {
     const mods = combo.modifiers.join('+')
     const key = combo.key || '?'
-    return [`Key combo ${mods}+${key}${label ? ` (${label})` : ''}`]
+    const preview = `Key combo ${mods}+${key}${label ? ` (${label})` : ''}`
+    return {
+      preview: [preview],
+      previewKeys: [
+        label
+          ? { key: 'hud.previewKeyComboLabel', params: { combo: `${mods}+${key}`, label } }
+          : { key: 'hud.previewKeyCombo', params: { combo: `${mods}+${key}` } }
+      ]
+    }
   }
-  return [`Presses ${combo.key || label || 'a key'}`]
+  const pressed = combo.key || label || 'a key'
+  return {
+    preview: [`Presses ${pressed}`],
+    previewKeys: [{ key: 'hud.previewPressesKey', params: { key: pressed } }]
+  }
 }
 
 /**
@@ -89,24 +117,35 @@ export function assessAction(action: Action): RiskAssessment {
   switch (action.type) {
     case 'type': {
       if (action.text.trim().length === 0) {
-        return { risk: 'safe', pinned: false, reasons: [], preview: ['Types whitespace'] }
+        return {
+          risk: 'safe',
+          pinned: false,
+          reasons: [],
+          preview: ['Types whitespace'],
+          previewKeys: [{ key: 'hud.previewTypesWhitespace' }]
+        }
       }
+      const typed = describeType(action.text)
       return {
         risk: 'risky',
         pinned: false,
         reasons: ['Typing can send, save or submit content'],
-        preview: describeType(action.text)
+        reasonKey: 'hud.reasonTypingRisky',
+        preview: typed.preview,
+        previewKeys: typed.previewKeys
       }
     }
     case 'key': {
       const combo = parseKeyCombo(action.keys)
-      const preview = describeKey(combo, action.keys)
+      const described = describeKey(combo, action.keys)
       if (combo.hasModifier && DESTRUCTIVE_KEYS.has(combo.key)) {
         return {
           risk: 'destructive',
           pinned: true,
           reasons: ['Destructive key combination'],
-          preview: [...preview, 'May delete data and cannot always be undone']
+          reasonKey: 'hud.reasonDestructiveKey',
+          preview: [...described.preview, 'May delete data and cannot always be undone'],
+          previewKeys: [...described.previewKeys, { key: 'hud.previewMayDelete' }]
         }
       }
       if (SUBMIT_KEYS.has(combo.key)) {
@@ -114,7 +153,9 @@ export function assessAction(action: Action): RiskAssessment {
           risk: 'risky',
           pinned: false,
           reasons: ['Pressing Enter may submit or confirm a dialog'],
-          preview
+          reasonKey: 'hud.reasonEnterSubmit',
+          preview: described.preview,
+          previewKeys: described.previewKeys
         }
       }
       if (combo.hasModifier) {
@@ -122,42 +163,124 @@ export function assessAction(action: Action): RiskAssessment {
           risk: 'risky',
           pinned: false,
           reasons: ['Keyboard shortcut changes application state'],
-          preview
+          reasonKey: 'hud.reasonShortcut',
+          preview: described.preview,
+          previewKeys: described.previewKeys
         }
       }
-      return { risk: 'safe', pinned: false, reasons: [], preview }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: described.preview,
+        previewKeys: described.previewKeys
+      }
     }
     case 'click':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Clicks the screen'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Clicks the screen'],
+        previewKeys: [{ key: 'hud.previewClicksScreenSimple' }]
+      }
     case 'double-click':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Double-clicks the screen'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Double-clicks the screen'],
+        previewKeys: [{ key: 'hud.previewDoubleClicksScreen' }]
+      }
     case 'right-click':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Right-clicks the screen'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Right-clicks the screen'],
+        previewKeys: [{ key: 'hud.previewRightClicksScreen' }]
+      }
     case 'move':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Moves the pointer'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Moves the pointer'],
+        previewKeys: [{ key: 'hud.previewMovesPointer' }]
+      }
     case 'drag':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Drags across the screen'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Drags across the screen'],
+        previewKeys: [{ key: 'hud.previewDragsScreen' }]
+      }
     case 'scroll':
       return {
         risk: 'safe',
         pinned: false,
         reasons: [],
-        preview: [`Scrolls ${action.direction}`]
+        preview: [`Scrolls ${action.direction}`],
+        previewKeys: [{ key: 'hud.previewScrollsDirection', params: { direction: action.direction } }]
       }
     case 'open-app':
-      return { risk: 'safe', pinned: false, reasons: [], preview: [`Opens ${action.app}`] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: [`Opens ${action.app}`],
+        previewKeys: [{ key: 'hud.previewOpensApp', params: { app: action.app } }]
+      }
     case 'wait':
-      return { risk: 'safe', pinned: false, reasons: [], preview: [`Waits ${action.ms} ms`] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: [`Waits ${action.ms} ms`],
+        previewKeys: [{ key: 'hud.previewWaitsMs', params: { ms: action.ms } }]
+      }
     case 'say':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Speaks to the user'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Speaks to the user'],
+        previewKeys: [{ key: 'hud.previewSpeaks' }]
+      }
     case 'annotate':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Draws on the screen'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Draws on the screen'],
+        previewKeys: [{ key: 'hud.previewDraws' }]
+      }
     case 'ask':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Asks the user a question'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Asks the user a question'],
+        previewKeys: [{ key: 'hud.previewAsks' }]
+      }
     case 'done':
-      return { risk: 'safe', pinned: false, reasons: [], preview: ['Finishes the turn'] }
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Finishes the turn'],
+        previewKeys: [{ key: 'hud.previewFinishes' }]
+      }
     default:
-      return { risk: 'risky', pinned: true, reasons: ['Unknown action'], preview: ['Unknown action'] }
+      return {
+        risk: 'risky',
+        pinned: true,
+        reasons: ['Unknown action'],
+        reasonKey: 'hud.reasonUnknown',
+        preview: ['Unknown action'],
+        previewKeys: [{ key: 'hud.previewUnknownAction' }]
+      }
   }
 }
 

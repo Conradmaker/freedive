@@ -5,6 +5,7 @@ import type {
   ProviderResponse
 } from '@shared/provider'
 
+import { classifyDemoIntent } from '@shared/demo-intent'
 import { DEMO_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { DEMO_DESCRIPTOR }
@@ -12,17 +13,17 @@ export { DEMO_DESCRIPTOR }
 
 /** Deterministic scripted plan keyed by simple intents in the user request. */
 export function demoPlanFor(userText: string): { say?: string; actions: Action[] } {
-  const text = userText.toLowerCase()
-  if (text.includes('fail') || text.includes('error')) {
+  const intent = classifyDemoIntent(userText)
+  if (intent === 'failure') {
     throw new Error('Demo provider simulated a failure')
   }
-  if (text.includes('delete') || text.includes('remove')) {
+  if (intent === 'delete') {
     return {
       say: 'I will clear the selected text after you confirm.',
       actions: [{ type: 'key', keys: ['cmd', 'backspace'] }]
     }
   }
-  if (text.includes('send') || text.includes('email') || text.includes('submit')) {
+  if (intent === 'send') {
     return {
       say: 'Drafting a short reply and submitting it.',
       actions: [
@@ -32,7 +33,7 @@ export function demoPlanFor(userText: string): { say?: string; actions: Action[]
       ]
     }
   }
-  if (text.includes('annotate') || text.includes('circle') || text.includes('point')) {
+  if (intent === 'annotate') {
     return {
       say: 'Here is the control you asked about.',
       actions: [
@@ -42,7 +43,7 @@ export function demoPlanFor(userText: string): { say?: string; actions: Action[]
       ]
     }
   }
-  if (text.includes('open') || text.includes('launch')) {
+  if (intent === 'open') {
     return {
       actions: [
         { type: 'open-app', app: 'Calculator' },
@@ -51,12 +52,12 @@ export function demoPlanFor(userText: string): { say?: string; actions: Action[]
       ]
     }
   }
-  if (text.includes('ask') || text.includes('which')) {
+  if (intent === 'ask') {
     return {
       actions: [{ type: 'ask', question: 'Which account should I use for this?' }]
     }
   }
-  if (text.includes('scroll')) {
+  if (intent === 'scroll') {
     return {
       say: 'Scrolling the page.',
       actions: [

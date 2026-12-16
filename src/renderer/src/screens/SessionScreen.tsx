@@ -21,12 +21,22 @@ import { Timeline } from '../components/Timeline'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { Badge, Button, cx, InlineNotice, Segmented } from '../components/ui'
 import { useT } from '../i18n'
+import { localizeSessionText } from '../lib/session-text'
+import { permissionSummaryText } from '../lib/permissions'
 import { PHASE_LABEL_KEY, formatElapsed } from '../lib/format'
+import type { SessionDoneVerification } from '@shared/events'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import '../styles/session.css'
 
 const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
+
+const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
+  verified: 'doneVerified',
+  unverified: 'doneUnverified',
+  asked: 'doneAsked',
+  stopped: 'doneStopped'
+}
 
 export function SessionScreen(): React.JSX.Element {
   const t = useT()
@@ -37,6 +47,7 @@ export function SessionScreen(): React.JSX.Element {
   const settings = useAppStore((state) => state.settings)
   const micLevel = useAppStore((state) => state.micLevel)
   const lastSummary = useAppStore((state) => state.lastSummary)
+  const lastVerification = useAppStore((state) => state.lastVerification)
   const egress = useAppStore((state) => state.egress)
   const budget = useAppStore((state) => state.budget)
   const sendText = useAppStore((state) => state.sendText)
@@ -47,7 +58,11 @@ export function SessionScreen(): React.JSX.Element {
   const permissions = useAppStore((state) => state.permissions)
   const refreshPermissions = useAppStore((state) => state.refreshPermissions)
   const statusesV2 = useSetupStore((state) => state.statusesV2)
+  const settingsV2 = useSetupStore((state) => state.settingsV2)
   const openPermissionSettings = useSetupStore((state) => state.openPermissionSettings)
+  const driveDialogRef = useRef<HTMLDivElement | null>(null)
+  const driveReturnFocusRef = useRef<HTMLElement | null>(null)
+  const hadDriveModalRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [heroOrbSize, setHeroOrbSize] = useState(216)
   useEffect(() => {
@@ -74,14 +89,17 @@ export function SessionScreen(): React.JSX.Element {
   const empty = timeline.length === 0 && !pendingApproval
   const active = ACTIVE_PHASES.has(phase) || phase === 'listening'
   const listening = phase === 'listening'
-  const mode = settings?.mode ?? 'dry-run'
+  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
+  const activeProviderId = settingsV2?.providerId ?? settings?.providerId
+  const modalKind = driveBlockers ? 'blockers' : driveConfirm ? 'confirm' : null
 
   const SUGGESTIONS = [
+    // FirstSuccess-231: the first suggestion is a safe dry-run demo (no approval).
+    { text: t('session', 'suggestionScroll'), icon: <IconTerminal2 size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionScrollHint') },
     { text: t('session', 'suggestionEmail'), icon: <IconMail size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionEmailHint') },
     { text: t('session', 'suggestionCircle'), icon: <IconCircleDot size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionCircleHint') },
     { text: t('session', 'suggestionCalculator'), icon: <IconSquare size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionCalculatorHint') },
-    { text: t('session', 'suggestionSummarize'), icon: <IconEye size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionSummarizeHint') },
-    { text: t('session', 'suggestionScroll'), icon: <IconTerminal2 size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionScrollHint') }
+    { text: t('session', 'suggestionSummarize'), icon: <IconEye size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionSummarizeHint') }
   ]
 
   useEffect(() => {
@@ -138,8 +156,8 @@ export function SessionScreen(): React.JSX.Element {
       const issues = drivePreflightIssues(
         {
           permissions,
-          providerId: settings?.providerId,
-          providerHealth: settings?.providerId ? statusesV2[settings.providerId]?.health : undefined
+          providerId: activeProviderId,
+          providerHealth: activeProviderId ? statusesV2[activeProviderId]?.health : undefined
         },
         (key, params) => t('common', key as never, params)
       )
@@ -155,11 +173,14 @@ export function SessionScreen(): React.JSX.Element {
 
   const recheckDrive = (): void => {
     void refreshPermissions().then(() => {
+      const currentProviderId = useSetupStore.getState().settingsV2?.providerId ?? useAppStore.getState().settings?.providerId
       const issues = drivePreflightIssues(
         {
           permissions: useAppStore.getState().permissions,
-          providerId: settings?.providerId,
-          providerHealth: settings?.providerId ? useSetupStore.getState().statusesV2[settings.providerId]?.health : undefined
+          providerId: currentProviderId,
+          providerHealth: currentProviderId
+            ? useSetupStore.getState().statusesV2[currentProviderId]?.health
+            : undefined
         },
         (key, params) => t('common', key as never, params)
       )
@@ -171,6 +192,100 @@ export function SessionScreen(): React.JSX.Element {
       }
     })
   }
+
+  // Drive confirm/preflight dialogs: focus moves inside, Tab/Shift+Tab cycle
+  // within the dialog, Esc = Stay in Dry run, and closing returns focus to the
+  // Drive control (audit D-05, A8).
+  useEffect(() => {
+    if (!modalKind) {
+      if (hadDriveModalRef.current) {
+        hadDriveModalRef.current = false
+        const saved = driveReturnFocusRef.current
+        driveReturnFocusRef.current = null
+        const driveControl =
+          Array.from(document.querySelectorAll<HTMLElement>('.session-header [role="radio"]')).find((el) =>
+            /drive|드라이브|驱动|ドライブ/i.test(el.textContent ?? '')
+          ) ?? null
+        const target =
+          driveControl ??
+          (saved && saved !== document.body && document.contains(saved) ? saved : null)
+        target?.focus()
+      }
+      return
+    }
+    if (!hadDriveModalRef.current) {
+      hadDriveModalRef.current = true
+      driveReturnFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
+    const dialog = driveDialogRef.current
+    const focusables = (): HTMLElement[] =>
+      dialog
+        ? Array.from(
+            dialog.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )
+          )
+        : []
+    // SegmentedControl selects on pointerdown; the browser's default focus
+    // for that press lands after React effects, so move focus on the next
+    // task to win the race (audit D-05/A8).
+    const focusTimer = setTimeout(() => {
+      const first = focusables()[0]
+      ;(first ?? dialog)?.focus()
+    }, 0)
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setDriveBlockers(null)
+        setDriveConfirm(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = focusables()
+      if (items.length === 0) {
+        event.preventDefault()
+        dialog?.focus()
+        return
+      }
+      const activeEl = document.activeElement as HTMLElement | null
+      const index = activeEl ? items.indexOf(activeEl) : -1
+      if (event.shiftKey) {
+        if (index <= 0) {
+          event.preventDefault()
+          items[items.length - 1]!.focus()
+        }
+      } else if (index === -1 || index === items.length - 1) {
+        event.preventDefault()
+        items[0]!.focus()
+      }
+      event.stopPropagation()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      clearTimeout(focusTimer)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [modalKind])
+
+  // A Stop moves the session to idle, then session.done records stopped:
+  // keep showing Stopped (not Idle) until the next task or New session.
+  const stopped = (phase === 'done' || phase === 'idle') && lastVerification === 'stopped'
+  const statusLabel = (() => {
+    if (phase === 'done' || stopped) {
+      return lastVerification === 'stopped' ? t('session', 'headerStopped') : t('session', 'headerDone')
+    }
+    if (phase === 'error') return t('session', 'headerError')
+    if (phase === 'thinking' || phase === 'acting' || phase === 'transcribing' || phase === 'speaking') {
+      return t('session', PHASE_LABEL_KEY[phase] as never)
+    }
+    if (phase === 'awaiting_approval') return t('session', 'phaseApprovalNeeded')
+    return t('session', PHASE_LABEL_KEY[phase] as never)
+  })()
+  const verificationLabel = lastVerification ? t('session', VERIFICATION_KEY[lastVerification] as never) : undefined
+  const localizedSummary = localizeSessionText(lastSummary, (key) => t('session', key as never))
+  const permissionText = permissionSummaryText(permissions, (ns, key, params) => t(ns, key as never, params))
 
   return (
     <div className={cx('session', inspectorOpen && 'session--inspector-open')}>
@@ -187,13 +302,28 @@ export function SessionScreen(): React.JSX.Element {
                     : phase === 'acting' || phase === 'thinking' || phase === 'speaking'
                       ? 'azure'
                       : phase === 'done'
-                        ? 'success'
-                        : 'neutral'
+                        ? lastVerification === 'stopped'
+                          ? 'neutral'
+                          : 'success'
+                        : stopped
+                          ? 'neutral'
+                          : 'neutral'
               }
               dot
+              data-testid="session-status-badge"
             >
-              {phase === 'done' && lastSummary ? lastSummary : t('session', PHASE_LABEL_KEY[phase] as never)}
+              {statusLabel}
             </Badge>
+            {(phase === 'done' || stopped) && (lastSummary || verificationLabel) && (
+              <span
+                className="session-summary-line"
+                data-testid="session-summary-line"
+                title={`${verificationLabel ?? t('session', 'completionSummary')}${localizedSummary ? ` · ${localizedSummary}` : ''}`}
+              >
+                {verificationLabel ?? t('session', 'completionSummary')}
+                {localizedSummary ? ` · ${localizedSummary}` : ''}
+              </span>
+            )}
             {(active || frames > 0 || requests > 0) && (
               <span className="session-run-meta" aria-label={t('session', 'elapsed')}>
                 {formatElapsed(elapsedMs)} · {frames} {t('common', 'framesSuffix')} · {requests} {t('common', 'turnsSuffix')}
@@ -237,7 +367,13 @@ export function SessionScreen(): React.JSX.Element {
               variant="ghost"
               size="sm"
               icon={<IconPlus size={14} stroke={2} aria-hidden="true" />}
-              onClick={() => void newSession()}
+              onClick={() => {
+                void newSession().then(() => {
+                  requestAnimationFrame(() => {
+                    document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })
+                  })
+                })
+              }}
               title={t('session', 'clearTimeline')}
             >
               {t('common', 'newLabel')}
@@ -245,7 +381,7 @@ export function SessionScreen(): React.JSX.Element {
           </div>
         </header>
         <div className="sr-only" role="status" aria-live="polite">
-          {phase === 'done' ? t('session', 'done') : t('session', PHASE_LABEL_KEY[phase] as never)}
+          {statusLabel}
         </div>
 
         <div className="session-body" ref={scrollRef}>
@@ -330,9 +466,12 @@ export function SessionScreen(): React.JSX.Element {
       <AnimatePresence>
         {driveBlockers && (
           <motion.div className="drive-confirm-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div role="alertdialog" aria-modal="true" aria-labelledby="drive-blocked-title" className="drive-confirm drive-blocked" data-testid="drive-preflight">
+            <div ref={driveDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="drive-blocked-title" aria-describedby="drive-blocked-body" className="drive-confirm drive-blocked" data-testid="drive-preflight">
               <h2 id="drive-blocked-title">{t('session', 'driveBlockedTitle')}</h2>
-              <p>{t('session', 'driveBlockedBody')}</p>
+              <p id="drive-blocked-body">{t('session', 'driveBlockedBody')}</p>
+              <p className="drive-blocked-summary" data-testid="drive-preflight-permission-summary">
+                {permissionText}
+              </p>
               <ul className="drive-blocked-list">
                 {driveBlockers.map((issue) => (
                   <li key={issue}>{issue}</li>
@@ -371,9 +510,9 @@ export function SessionScreen(): React.JSX.Element {
       <AnimatePresence>
         {driveConfirm && (
           <motion.div className="drive-confirm-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div role="alertdialog" aria-modal="true" aria-labelledby="drive-confirm-title" className="drive-confirm">
+            <div ref={driveDialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="drive-confirm-title" aria-describedby="drive-confirm-body" className="drive-confirm" data-testid="drive-confirm">
               <h2 id="drive-confirm-title">{t('session', 'driveConfirmTitle')}</h2>
-              <p>{t('session', 'driveConfirmBody')}</p>
+              <p id="drive-confirm-body">{t('session', 'driveConfirmBody')}</p>
               <div className="drive-confirm-actions">
                 <Button variant="secondary" size="sm" onClick={() => setDriveConfirm(false)}>
                   {t('common', 'cancel')}

@@ -167,7 +167,7 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
   },
 
   setOnboardingStep(step) {
-    set({ onboardingStep: Math.max(0, Math.min(3, Math.floor(step))) })
+    set({ onboardingStep: Math.max(0, Math.min(1, Math.floor(step))) })
   },
 
   async runDoctorV2() {

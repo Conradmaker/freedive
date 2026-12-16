@@ -3,7 +3,13 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 // Renderer globals referenced inside page.evaluate callbacks (serialized
 // into the target page; this file typechecks under the node project).
 type DomRectLike = { left: number; top: number; right: number; bottom: number; width: number; height: number }
-type DomElementLike = { getBoundingClientRect(): DomRectLike }
+type DomElementLike = {
+  getBoundingClientRect(): DomRectLike
+  getAttribute(name: string): string | null
+  textContent: string | null
+  scrollWidth: number
+  clientWidth: number
+}
 declare const window: {
   freedive: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> }
   innerHeight: number
@@ -12,6 +18,7 @@ declare const window: {
 declare const document: {
   querySelector(selector: string): DomElementLike | null
   querySelectorAll(selector: string): ArrayLike<DomElementLike>
+  elementFromPoint(x: number, y: number): DomElementLike | null
   documentElement: unknown
 }
 declare function getComputedStyle(el: unknown): { getPropertyValue(name: string): string }
@@ -332,6 +339,55 @@ test('TASK-19 narrow window: session header never covers the Inspector tab colum
   await expect(page.getByTestId('activity-feed')).toBeVisible()
 })
 
+test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, approval copy localized', async () => {
+  test.setTimeout(60_000)
+  const mainWindow = await app.browserWindow(page)
+  await mainWindow.evaluate((win) => {
+    win.setSize(1240, 820)
+  })
+  await page.waitForTimeout(400)
+  await page.getByTestId('nav-session').click()
+  await expect(page.locator('.session-header')).toBeVisible()
+  // Locale was switched to ko above; start a clean session.
+  await page.getByRole('button', { name: '새로', exact: true }).click()
+  await expect(page.locator('.hero-title')).toBeVisible()
+  const composer = page.getByTestId('composer-input')
+  await composer.fill('Send the email')
+  await composer.press('Enter')
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
+  await expect(dialog.locator('.approval-reason')).toContainText(/입력하면/)
+  await expect(dialog.locator('.approval-preview')).toContainText(/입력/)
+  await page.keyboard.press('y')
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
+  await expect(dialog.locator('.approval-reason')).toContainText(/전송|Enter/)
+  await page.keyboard.press('y')
+  await expect(page.getByTestId('completion-summary').last()).toBeVisible({ timeout: 10_000 })
+
+  const layout = await page.evaluate(() => {
+    const input = document.querySelector('[data-testid="composer-input"]')
+    const title = document.querySelector('.session-header .screen-title')
+    const inputRect = input?.getBoundingClientRect() ?? null
+    let hitTestId: string | null = null
+    if (inputRect) {
+      const hit = document.elementFromPoint(inputRect.left + inputRect.width / 2, inputRect.top + inputRect.height / 2)
+      hitTestId = hit?.getAttribute('data-testid') ?? null
+    }
+    return {
+      innerHeight: window.innerHeight,
+      composerBottom: inputRect?.bottom ?? null,
+      hitTestId,
+      titleText: title?.textContent ?? null,
+      titleFullyVisible: title ? title.scrollWidth <= title.clientWidth + 1 : false
+    }
+  })
+  expect(layout.composerBottom).not.toBeNull()
+  expect(layout.composerBottom!).toBeLessThanOrEqual(layout.innerHeight)
+  expect(layout.hitTestId).toBe('composer-input')
+  expect(layout.titleText).toBe('세션')
+  expect(layout.titleFullyVisible).toBe(true)
+  expect(pageErrors).toEqual([])
+})
 
 test.afterAll(async () => {
   await app?.close()

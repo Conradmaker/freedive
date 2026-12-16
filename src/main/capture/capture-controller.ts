@@ -1,4 +1,5 @@
-import { desktopCapturer, screen } from 'electron'
+import { desktopCapturer, nativeImage, screen } from 'electron'
+import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
 import { FrameGate, hashFrame, targetSize } from './frame-pipeline'
@@ -158,5 +159,57 @@ export class CaptureController implements FrameSource {
   /** Latest frame without triggering a new capture. */
   peek(): ObservedFrame | null {
     return this.lastFrame ?? this.pendingFrame
+  }
+
+  /**
+   * Crop the last observed frame around a coordinate action for the approval
+   * card (TASK-27 P1-3): normalized 0..1000 -> frame pixels, radius ~160px,
+   * resized to at most 240×108. Returns null when no frame/target exists.
+   */
+  async cropPreview(action: Action): Promise<{ dataUrl: string; width: number; height: number } | null> {
+    const point = actionPoint(action)
+    const frame = this.peek()
+    if (!point || !frame) return null
+    try {
+      const image = nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64'))
+      const size = image.getSize()
+      if (image.isEmpty() || size.width <= 0 || size.height <= 0) return null
+      const cropWidth = Math.min(size.width, Math.round(320 * (size.width / Math.max(1, frame.width))))
+      const cropHeight = Math.min(size.height, Math.round(144 * (size.height / Math.max(1, frame.height))))
+      const centerX = (point.x / 1000) * size.width
+      const centerY = (point.y / 1000) * size.height
+      const x = Math.max(0, Math.min(size.width - cropWidth, Math.round(centerX - cropWidth / 2)))
+      const y = Math.max(0, Math.min(size.height - cropHeight, Math.round(centerY - cropHeight / 2)))
+      const cropped = image.crop({ x, y, width: cropWidth, height: cropHeight })
+      if (cropped.isEmpty()) return null
+      const scale = Math.min(1, 240 / cropWidth, 108 / cropHeight)
+      const width = Math.max(1, Math.round(cropWidth * scale))
+      const height = Math.max(1, Math.round(cropHeight * scale))
+      const resized =
+        width === cropped.getSize().width && height === cropped.getSize().height
+          ? cropped
+          : cropped.resize({ width, height, quality: 'good' })
+      const dataUrl = resized.toDataURL()
+      if (!dataUrl.startsWith('data:image/')) return null
+      return { dataUrl, width, height }
+    } catch {
+      return null
+    }
+  }
+}
+
+function actionPoint(action: Action): { x: number; y: number } | null {
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'right-click':
+    case 'move':
+      return { x: action.x, y: action.y }
+    case 'drag':
+      return { x: action.from.x, y: action.from.y }
+    case 'scroll':
+      return action.x !== undefined && action.y !== undefined ? { x: action.x, y: action.y } : null
+    default:
+      return null
   }
 }

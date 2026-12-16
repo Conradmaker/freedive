@@ -1,4 +1,5 @@
 import type { Action } from '@shared/actions'
+import { localizeSessionText } from './session-text'
 import type {
   ActionStatus,
   ApprovalMode,
@@ -109,7 +110,9 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       return fmt('actionAsk', { question: truncate(action.question, 64) })
     case 'done':
       return action.summary
-        ? fmt('actionDoneSummary', { summary: truncate(action.summary, 64) })
+        ? fmt('actionDoneSummary', {
+            summary: truncate(localizeSessionText(action.summary, (key) => fmt(key)) ?? action.summary, 64)
+          })
         : fmt('actionDone')
   }
 }

@@ -63,6 +63,8 @@ export interface ObservedFrame {
 
 export interface FrameSource {
   snapshot(): Promise<ObservedFrame | null>
+  /** Optional cropped target preview for the approval card (TASK-27 P1-3). */
+  cropPreview?(action: Action): Promise<{ dataUrl: string; width: number; height: number } | null>
 }
 
 export interface PlatformAdapter {
@@ -291,6 +293,12 @@ export class Orchestrator {
     risk?: PolicyDecision['risk'],
     detail?: string
   ): void {
+    const detailKey =
+      detail === 'Dry run: input not injected'
+        ? 'session.dryRunNotInjected'
+        : detail === 'Recorded by dry-run driver'
+          ? 'session.dryRunRecorded'
+          : undefined
     this.emit({
       type: 'action',
       sessionId,
@@ -301,6 +309,7 @@ export class Orchestrator {
       mode,
       risk,
       detail,
+      ...(detailKey ? { detailKey } : {}),
       at: this.now()
     })
   }
@@ -435,7 +444,15 @@ export class Orchestrator {
       }
       this.phase = 'idle'
       this.emit({ type: 'session.state', sessionId, state: 'idle', at: this.now() })
-      this.emit({ type: 'session.done', sessionId, summary: `Stopped (${reason})`, at: this.now() })
+      if (reason !== 'clear') {
+        this.emit({
+          type: 'session.done',
+          sessionId,
+          summary: `Stopped (${reason})`,
+          verification: 'stopped',
+          at: this.now()
+        })
+      }
     }
     this.sessionId = undefined
     this.pendingApproval = undefined
@@ -539,13 +556,20 @@ export class Orchestrator {
     })
   }
 
-  private awaitApproval(input: {
+  private async awaitApproval(input: {
     sessionId: string
     turnId: string
     action: Action
     decision: PolicyDecision
     settings: FreediveSettings
   }): Promise<ApprovalOutcome> {
+    let targetCrop: ApprovalRequest['targetCrop']
+    try {
+      const crop = await this.deps.frames.cropPreview?.(input.action)
+      if (crop) targetCrop = crop
+    } catch {
+      targetCrop = undefined
+    }
     return new Promise<ApprovalOutcome>((resolve) => {
       const countdownMs = Math.round(input.settings.approvalCountdownSec * 1000)
       const createdAt = this.now()
@@ -556,7 +580,11 @@ export class Orchestrator {
         action: input.action,
         risk: input.decision.risk,
         reason: input.decision.reason,
+        ...(input.decision.reasonKey ? { reasonKey: input.decision.reasonKey } : {}),
+        ...(input.decision.reasonParams ? { reasonParams: input.decision.reasonParams } : {}),
         preview: input.decision.preview,
+        ...(input.decision.previewKeys ? { previewKeys: input.decision.previewKeys } : {}),
+        ...(targetCrop ? { targetCrop } : {}),
         scopes: input.decision.scopes,
         createdAt,
         countdownMs,
@@ -1079,12 +1107,14 @@ export class Orchestrator {
       const results: string[] = []
       let dispatchTotal = 0
       let doneSummary: string | undefined
+      let hadFailure = false
 
       for (let index = 0; index < planActions.length; index += 1) {
         const action = planActions[index]
         if (!action) continue
         const actionId = this.newId('action')
         const skipAll = (detail: string): void => {
+          hadFailure = true
           for (let rest = index; rest < planActions.length; rest += 1) {
             const pendingAction = planActions[rest]
             if (!pendingAction) continue
@@ -1163,6 +1193,7 @@ export class Orchestrator {
         )
 
         if (decision.effect === 'block') {
+          hadFailure = true
           this.emitAction(
             sessionId,
             turnId,
@@ -1202,6 +1233,7 @@ export class Orchestrator {
           markFeedback()
           const outcome = await this.awaitApproval({ sessionId, turnId, action, decision, settings })
           if (!outcome.allowed) {
+            hadFailure = true
             this.emitAction(
               sessionId,
               turnId,
@@ -1319,9 +1351,11 @@ export class Orchestrator {
               decision.risk,
               result.detail ?? 'Action failed'
             )
+            hadFailure = true
             results.push(`error: ${result.detail ?? action.type}`)
           }
         } catch (error) {
+          hadFailure = true
           const message = error instanceof Error ? error.message : String(error)
           this.emitAction(
             sessionId,
@@ -1404,12 +1438,28 @@ export class Orchestrator {
 
       const askAction = planActions.find((action) => action.type === 'ask')
       const fallbackSummary =
-        askAction && askAction.type === 'ask'
-          ? askAction.question
-          : assistantSay ?? 'Task finished.'
+        askAction && askAction.type === 'ask' ? askAction.question : assistantSay
       const summary = doneSummary ?? fallbackSummary
+      const hasDone = planActions.some((action) => action.type === 'done')
+      const hasAsk = planActions.some((action) => action.type === 'ask')
+      const hasSay = planActions.some((action) => action.type === 'say') || Boolean(assistantSay)
+      const verification = mutating
+        ? hasDone && !hadFailure
+          ? 'verified'
+          : 'unverified'
+        : hasDone && !hasAsk
+          ? 'verified'
+          : hasAsk || hasSay
+            ? 'asked'
+            : 'unverified'
       this.setPhase('done', sessionId)
-      this.emit({ type: 'session.done', sessionId, summary, at: this.now() })
+      this.emit({
+        type: 'session.done',
+        sessionId,
+        ...(summary !== undefined ? { summary } : {}),
+        verification,
+        at: this.now()
+      })
     } finally {
       this.turnRunning = false
     }

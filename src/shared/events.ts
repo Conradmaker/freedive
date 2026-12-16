@@ -21,6 +21,28 @@ export type RiskLevel = 'safe' | 'risky' | 'destructive'
 
 export type ApprovalScope = 'once' | 'session' | 'always'
 
+/** Completion verification derived from the executed plan (TASK-26 P0-1). */
+export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'stopped'
+
+/**
+ * Action reason codes carried in `action.detail` / activity summaries
+ * (TASK-26 P0-2):
+ * - `repeat-no-change`: the same signature was re-proposed without a visible change
+ * - `stale-target`: the observed target patch changed before dispatch
+ * - `post-check-unverified`: the action ran but no visible change was confirmed
+ */
+export type ActionReasonCode = 'repeat-no-change' | 'stale-target' | 'post-check-unverified'
+
+/** Completion/error codes that renderers must handle safely even when unknown. */
+export type ErrorCode = 'stuck' | 'invalid-plan' | 'budget-exceeded' | (string & {})
+
+/** A translatable reference carried alongside the raw English fallback. */
+export interface LocalizedTextRef {
+  /** Dotted i18n key, e.g. `hud.reasonTypingRisky`. */
+  key: string
+  params?: Record<string, string | number>
+}
+
 export type ProviderStatus =
   | 'unknown'
   | 'ready'
@@ -62,6 +84,13 @@ export interface ApprovalRequest {
   preview: string[]
   /** Always-ask actions and destructive actions exclude 'always'. */
   scopes: ApprovalScope[]
+  /** i18n-coded reason (TASK-27 D-07); `reason` stays the English fallback. */
+  reasonKey?: string
+  reasonParams?: Record<string, string | number>
+  /** i18n-coded preview rows parallel to `preview`. */
+  previewKeys?: LocalizedTextRef[]
+  /** Cropped last observed frame around the target (≤240×108 display). */
+  targetCrop?: { dataUrl: string; width: number; height: number }
   createdAt: number
   expiresAt: number
   countdownMs: number
@@ -120,6 +149,10 @@ export type EngineEvent =
       mode: ExecutionMode
       risk?: RiskLevel
       detail?: string
+      /** i18n-coded detail (e.g. `session.dryRunNotInjected`). */
+      detailKey?: string
+      /** Post-action observation result (TASK-26 P1-2). */
+      postCheck?: 'verified' | 'unverified'
       at: number
     }
   | {
@@ -173,12 +206,18 @@ export type EngineEvent =
   | {
       type: 'error'
       sessionId?: string
-      code: string
+      code: ErrorCode
       message: string
       recoverable: boolean
       at: number
     }
-  | { type: 'session.done'; sessionId: string; summary?: string; at: number }
+  | {
+      type: 'session.done'
+      sessionId: string
+      summary?: string
+      verification?: SessionDoneVerification
+      at: number
+    }
   | {
       type: 'budget'
       sessionId: string

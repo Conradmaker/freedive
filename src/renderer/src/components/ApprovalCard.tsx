@@ -70,7 +70,30 @@ export function ApprovalCard({
   const Icon = request.risk === 'safe' ? IconShieldCheck : IconShieldExclamation
   const canSession = request.scopes.includes('session') && request.risk !== 'destructive'
   const canAlways = request.scopes.includes('always') && request.risk !== 'destructive'
-  const preview = request.preview.length > 0 ? request.preview : previewAction(request.action, t as never)
+  const translateRef = (
+    ref: { key: string; params?: Record<string, string | number> },
+    fallback: string
+  ): string => {
+    const [ns, ...rest] = ref.key.split('.')
+    const key = rest.join('.')
+    if (ns === 'hud' || ns === 'session' || ns === 'common' || ns === 'errors') {
+      const out = i18n
+        ? i18n.t(ns as never, key as never, ref.params)
+        : translate('en', ns as never, key, ref.params ?? {})
+      if (out && out !== `${ns}.${key}`) return out
+    }
+    return fallback
+  }
+  const reasonText = request.reasonKey
+    ? translateRef({ key: request.reasonKey, params: request.reasonParams }, request.reason)
+    : request.reason
+  const preview =
+    request.preview.length > 0
+      ? request.preview.map((row, index) => {
+          const ref = request.previewKeys?.[index]
+          return ref ? translateRef(ref, row) : row
+        })
+      : previewAction(request.action, t as never)
   const riskLabel = t('hud', RISK_KEY[request.risk])
 
   const respond = useCallback(
@@ -88,6 +111,12 @@ export function ApprovalCard({
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'Enter') {
+        // Global approve shortcut (TASK-26 P1-3): works even outside card focus.
+        event.preventDefault()
+        respond(true, 'once')
+        return
+      }
       const typing =
         target &&
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
@@ -187,7 +216,7 @@ export function ApprovalCard({
               <Badge tone={tone}>{riskLabel}</Badge>
             </div>
             <p id={`approval-reason-${request.id}`} className="approval-reason">
-              {request.reason}
+              {reasonText}
             </p>
           </div>
           <div
@@ -204,12 +233,22 @@ export function ApprovalCard({
           <div className="approval-action-line">{describeAction(request.action, t as never)}</div>
           <dl className="approval-meta">
             <div><dt>{t('hud', 'targetLabel')}</dt><dd>{describeAction(request.action, t as never)}</dd></div>
-            <div><dt>{t('hud', 'effectLabel')}</dt><dd>{preview[0] ?? request.reason}</dd></div>
+            <div><dt>{t('hud', 'effectLabel')}</dt><dd>{preview[0] ?? reasonText}</dd></div>
             <div>
               <dt>{t('hud', 'undoLabel')}</dt>
               <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
             </div>
           </dl>
+          {request.targetCrop && (
+            <figure className="approval-crop" data-testid="approval-crop">
+              <img
+                src={request.targetCrop.dataUrl}
+                alt={t('hud', 'targetCropAlt')}
+                width={request.targetCrop.width}
+                height={request.targetCrop.height}
+              />
+            </figure>
+          )}
           <ul className="approval-preview">
             {preview.map((row, index) => (
               <li key={index}>{row}</li>
@@ -273,7 +312,7 @@ export function ApprovalCard({
               className="hud-quick-btn allow"
               icon={<IconCheck size={14} stroke={2.2} aria-hidden="true" />}
               onClick={() => respond(true, 'once')}
-              aria-keyshortcuts="y"
+              aria-keyshortcuts="y Control+Shift+Enter Meta+Shift+Enter"
             >
               <span>{t('hud', 'allowOnce')}</span>
               <Kbd aria-hidden="true">Y</Kbd>

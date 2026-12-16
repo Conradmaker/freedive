@@ -7,8 +7,8 @@ import type {
   BridgeEvent,
   BridgeCommandName,
   BridgeCommandNameV2,
-  DoctorCheckV2,
   DoctorReport,
+  DoctorCheckV2,
   DoctorReportV2,
   PermissionStatus,
   PlatformInfo,
@@ -32,6 +32,10 @@ import type {
   SessionPhase
 } from '@shared/events'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
+import type { LocalizedTextRef, SessionDoneVerification } from '@shared/events'
+import type { SupportedLocale } from '@shared/locale'
+import { classifyDemoIntent } from '@shared/demo-intent'
+import { translate } from '../i18n'
 
 export const STUDIO_PROVIDERS: ProviderDescriptor[] = PROVIDER_DESCRIPTORS
 
@@ -132,6 +136,143 @@ function defaultStudioSettings(): SettingsView {
   }
 }
 
+const STUDIO_STORAGE_KEY = 'freedive.studio.v1'
+type StudioPermissionSimulation = 'allow-all' | 'deny-all' | 'needed' | 'default'
+
+interface PersistedStudioState {
+  v: 1
+  settingsV2?: SettingsViewV2
+  simulation?: StudioPermissionSimulation
+  permissions?: Partial<Record<PermissionStatus['kind'], PermissionStatus['status']>>
+}
+
+function freshRequested(): boolean {
+  return typeof location !== 'undefined' && new URLSearchParams(location.search).get('fresh') === '1'
+}
+
+/**
+ * Seed params (`?fresh=1`, `locale`, `theme`) apply once when the bridge
+ * boots (TASK-27 A1/A11). Strip them afterwards so completing onboarding or
+ * changing settings in the UI survives a reload via persisted state.
+ */
+function consumeSeedParams(): void {
+  if (typeof location === 'undefined' || typeof history === 'undefined') return
+  const url = new URL(location.href)
+  let changed = false
+  for (const key of ['fresh', 'locale', 'theme']) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key)
+      changed = true
+    }
+  }
+  if (!changed) return
+  history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+function readPersisted(): PersistedStudioState | undefined {
+  if (typeof localStorage === 'undefined') return undefined
+  try {
+    const raw = localStorage.getItem(STUDIO_STORAGE_KEY)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as PersistedStudioState
+    if (!parsed || parsed.v !== 1) return undefined
+    if (freshRequested()) {
+      localStorage.removeItem(STUDIO_STORAGE_KEY)
+      return undefined
+    }
+    return parsed
+  } catch {
+    return undefined
+  }
+}
+
+function writePersisted(patch: Partial<PersistedStudioState>): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const current = readPersisted() ?? { v: 1 as const }
+    localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify({ ...current, ...patch, v: 1 }))
+  } catch {
+    // storage may be disabled (private mode); studio still works in memory
+  }
+}
+
+function clearPersisted(): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.removeItem(STUDIO_STORAGE_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+function seedStudioSettingsV2(persisted: PersistedStudioState | undefined): SettingsViewV2 {
+  const fresh = freshRequested()
+  let seeded: SettingsViewV2
+  if (persisted?.settingsV2) {
+    seeded = { ...structuredClone(DEFAULT_SETTINGS_V2), ...structuredClone(persisted.settingsV2) }
+  } else {
+    seeded = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: !fresh }
+  }
+  if (fresh) {
+    seeded.onboardingComplete = false
+    seeded.mode = 'dry-run'
+  }
+  if (typeof location !== 'undefined') {
+    const params = new URLSearchParams(location.search)
+    const locale = params.get('locale')
+    if (locale === 'en' || locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi') {
+      seeded.locale = locale
+    }
+    if (params.get('theme') === 'dark') seeded.theme = 'dark'
+    if (params.get('theme') === 'light') seeded.theme = 'light'
+    const scenario = params.get('scenario')
+    if (scenario === 'provider-byok-401') {
+      seeded.apiKeyStored = { ...seeded.apiKeyStored, openai: true }
+      seeded.providerId = 'openai'
+    }
+    if (scenario === 'provider-byok-keyless') {
+      seeded.providers = {
+        ...seeded.providers,
+        'openai-compatible': {
+          baseUrl: 'http://localhost:11434/v1',
+          model: 'llama3.2-vision'
+        }
+      }
+      seeded.providerId = 'openai-compatible'
+      seeded.model = 'llama3.2-vision'
+    }
+  }
+  return seeded
+}
+
+function v1SettingsFromV2(v2: SettingsViewV2, base: SettingsView): SettingsView {
+  const active = v2.providers[v2.providerId]
+  return {
+    ...base,
+    theme: v2.theme === 'dark' ? 'dark' : v2.theme === 'light' ? 'light' : base.theme,
+    providerId: v2.providerId,
+    model: active?.model ?? v2.model,
+    baseUrl: active?.baseUrl ?? v2.baseUrl,
+    mode: v2.mode,
+    approvalMode: v2.approvalMode,
+    actionSpeed: v2.actionSpeed,
+    hotkey: v2.hotkey,
+    pushToTalk: v2.pushToTalk,
+    autoListen: v2.autoListen,
+    captureFps: v2.streamingIntent.fps,
+    captureMaxEdge: v2.streamingIntent.maxEdge,
+    approvalCountdownSec: v2.approvalCountdownSec,
+    ttsEnabled: v2.tts.enabled,
+    onboardingComplete: v2.onboardingComplete,
+    localCommands: v2.localCommands,
+    promptInjectionGuard: v2.promptInjectionGuard,
+    excludedApps: [...v2.excludedApps],
+    sessionBudgetMinutes: v2.sessionBudgetMinutes,
+    warnAtPercent: v2.warnAtPercent,
+    hasApiKey: v2.apiKeyStored[v2.providerId] ?? false
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -159,7 +300,7 @@ function hostOf(raw: string): string {
 
 export class StudioBridge {
   readonly kind = 'studio' as const
-  private settings: SettingsView = defaultStudioSettings()
+  private settings!: SettingsView
   private listeners = new Set<(event: BridgeEvent) => void>()
   private phase: SessionPhase = 'idle'
   private sessionId: string | undefined
@@ -178,29 +319,41 @@ export class StudioBridge {
   private latencyAverage = 0
   private scenario: string | undefined
   private checkedProviders = new Set<string>()
+  private simulation: StudioPermissionSimulation | undefined
+  private permissionOverrides: Partial<Record<PermissionStatus['kind'], PermissionStatus['status']>> = {}
+  private currentPlan: Array<{ id: string; action: Action; risk?: RiskLevel; done?: boolean }> = []
 
   constructor() {
+    const persisted = readPersisted()
+    this.simulation = persisted?.simulation
+    this.permissionOverrides = { ...persisted?.permissions }
+    this.settingsV2 = seedStudioSettingsV2(persisted)
+    this.settings = v1SettingsFromV2(this.settingsV2, defaultStudioSettings())
     if (typeof location !== 'undefined') {
       this.scenario = new URLSearchParams(location.search).get('scenario') ?? undefined
     }
+    consumeSeedParams()
     for (const descriptor of STUDIO_PROVIDERS) {
       this.statuses.set(descriptor.id, this.defaultStatus(descriptor))
-    }
-    // Sync the v1 mirror with scenario-seeded v2 settings (provider-byok-*).
-    const activeScenarioEntry = this.settingsV2.providers[this.settingsV2.providerId]
-    this.settings = {
-      ...this.settings,
-      providerId: this.settingsV2.providerId,
-      model: activeScenarioEntry?.model ?? this.settingsV2.model,
-      hasApiKey: this.settingsV2.apiKeyStored[this.settingsV2.providerId] ?? false
     }
     if (typeof location !== 'undefined' && location.hash === '#overlay') {
       setTimeout(() => this.scriptOverlayScene(), 700)
     }
-    // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer.
-    // Provider scenarios (ready, provider-*) are resolved on read in statusV2For
-    // and never start a session.
-    const sessionScenarios = new Set(['partial', 'error', 'approval', 'complete', 'steer'])
+    // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer
+    // Provider mock scenarios (C-11): ready, provider-missing, provider-signed-out,
+    // provider-auth-unknown, provider-version-old, provider-gui-path,
+    // provider-checking, provider-byok-401, provider-byok-keyless.
+    const sessionScenarios = new Set([
+      'partial',
+      'error',
+      'approval',
+      'complete',
+      'steer',
+      'done-verified',
+      'done-unverified',
+      'done-asked',
+      'done-stopped'
+    ])
     if (this.scenario && sessionScenarios.has(this.scenario)) {
       setTimeout(() => this.scriptScenario(this.scenario!), 500)
     }
@@ -267,28 +420,115 @@ export class StudioBridge {
       return
     }
     if (scenario === 'steer') {
-      void this.scriptTurn(sessionId, 'Send the email', this.generation + 1)
       this.generation += 1
+      const gen = this.generation
+      void this.scriptTurn(sessionId, 'Send the email', gen)
       setTimeout(() => {
-        if (this.sessionId) {
-          this.emitEngine({
-            type: 'session.steer',
-            sessionId: this.sessionId,
-            text: 'Actually, just draft it',
-            at: now()
-          })
-          this.emit({ type: 'tts', sessionId: this.sessionId, action: 'stop' })
-          this.emitEngine({ type: 'tts.state', sessionId: this.sessionId, state: 'stopped', backend: 'studio', generation: 2, at: now() })
+        if (this.sessionId && gen === this.generation) {
+          this.applySteerScenario(this.sessionId, 'Actually, just draft it')
         }
       }, 1800)
+      return
     }
+    if (scenario === 'done-verified' || scenario === 'done-unverified' || scenario === 'done-asked' || scenario === 'done-stopped') {
+      const verification = scenario.slice('done-'.length) as SessionDoneVerification
+      this.emitEngine({
+        type: 'transcript',
+        sessionId,
+        role: 'assistant',
+        text: this.text('demoFinished'),
+        final: true,
+        at: now()
+      })
+      this.recordActivity({ sessionId, type: 'transcript', summary: this.text('demoFinished') })
+      this.finishTurn(sessionId, this.text('demoFinished'), verification)
+      return
+    }
+  }
+
+  private applySteerScenario(sessionId: string, steerText: string): void {
+    if (this.approvalWaiter) {
+      const waiter = this.approvalWaiter
+      const request = this.pendingApproval
+      clearTimeout(waiter.timer)
+      this.approvalWaiter = undefined
+      this.pendingApproval = undefined
+      if (request) {
+        this.emitEngine({
+          type: 'approval.resolved',
+          requestId: request.id,
+          decision: 'deny',
+          at: now()
+        })
+      }
+      waiter.resolve({ requestId: waiter.id, allow: false })
+    }
+    this.generation += 1
+    for (const item of this.currentPlan) {
+      if (!item.done) {
+        this.emitAction(sessionId, item.id, item.action, 'skipped', item.risk, 'stale-target')
+      }
+    }
+    this.currentPlan = []
+    this.emitEngine({ type: 'session.steer', sessionId, text: steerText, at: now() })
+    this.emit({ type: 'tts', sessionId, action: 'stop' })
+    this.emitEngine({
+      type: 'tts.state',
+      sessionId,
+      state: 'stopped',
+      backend: 'studio',
+      generation: this.generation,
+      at: now()
+    })
+    this.emitEngine({
+      type: 'transcript',
+      sessionId,
+      role: 'user',
+      text: steerText,
+      final: true,
+      at: now()
+    })
+    this.emitEngine({
+      type: 'transcript',
+      sessionId,
+      role: 'assistant',
+      text: 'Understood — I will hold the draft and not send it.',
+      final: true,
+      at: now()
+    })
+    this.recordActivity({ sessionId, type: 'transcript', summary: steerText })
+    this.finishTurn(sessionId, 'Held the draft after your steer.', 'unverified')
+  }
+
+  private text(key: string): string {
+    const locale = this.locale()
+    return translate(locale, 'session', key)
+  }
+
+  private locale(): SupportedLocale {
+    const locale = this.settingsV2?.locale
+    if (locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi' || locale === 'en') {
+      return locale
+    }
+    return 'en'
   }
 
   private defaultStatus(descriptor: ProviderDescriptor): ProviderStatusInfo {
     const status = this.statusV2For(descriptor)
     return {
       providerId: descriptor.id,
-      status: this.legacyStatusFor(status),
+      status:
+        status.health === 'ready'
+          ? 'ready'
+          : status.health === 'not-configured'
+            ? 'not-configured'
+            : status.health === 'unauthenticated'
+              ? 'unauthenticated'
+              : status.health === 'unreachable'
+                ? 'missing-cli'
+                : status.health === 'unknown'
+                  ? 'unknown'
+                  : 'error',
       detail: status.detail,
       version: status.version
     }
@@ -373,6 +613,7 @@ export class StudioBridge {
       approvalMode: next.approvalMode,
       theme: next.theme === 'dark' ? 'dark' : next.theme === 'light' ? 'light' : this.settingsV2.theme
     }
+    writePersisted({ settingsV2: this.settingsV2 })
     return this.view()
   }
 
@@ -483,19 +724,36 @@ export class StudioBridge {
     risk: RiskLevel,
     reason: string,
     preview: string[],
-    scopes: ApprovalScope[]
+    scopes: ApprovalScope[],
+    reasonKey?: string,
+    previewKeys?: LocalizedTextRef[]
   ): Promise<ApprovalDecision> {
     this.approvalCount += 1
     const requestId = `approval-${this.approvalCount}`
     const countdownMs = Math.max(1000, this.settings.approvalCountdownSec * 1000)
     const createdAt = now()
+    const targetCrop =
+      this.scenario === 'approval'
+        ? {
+            dataUrl:
+              'data:image/svg+xml;utf8,' +
+              encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="108"><rect width="240" height="108" fill="#1d2733"/><rect x="16" y="20" width="208" height="20" rx="4" fill="#2f3d4e"/><rect x="16" y="52" width="132" height="12" rx="3" fill="#40536a"/><rect x="16" y="74" width="84" height="12" rx="3" fill="#40536a"/></svg>'
+              ),
+            width: 240,
+            height: 108
+          }
+        : undefined
     const request: ApprovalRequest = {
       id: requestId,
       sessionId,
       action,
       risk,
       reason,
+      ...(reasonKey ? { reasonKey } : {}),
       preview,
+      ...(previewKeys ? { previewKeys } : {}),
+      ...(targetCrop ? { targetCrop } : {}),
       scopes,
       createdAt,
       expiresAt: createdAt + countdownMs,
@@ -585,34 +843,37 @@ export class StudioBridge {
       at: now()
     })
 
-    const lower = text.toLowerCase()
-    if (lower.includes('scroll') && this.settings.localCommands) {
+    this.currentPlan = []
+    const intent = classifyDemoIntent(text)
+    if (intent === 'scroll' && this.settings.localCommands) {
       const action: Action = { type: 'scroll', direction: 'down', amount: 4 }
       this.emitEngine({
         type: 'transcript',
         sessionId,
         role: 'assistant',
-        text: 'Scrolling down (local command, zero provider cost).',
+        text: this.text('demoLocalScroll'),
         final: true,
         at: now()
       })
       const scrollId = this.planAction(sessionId, action)
+      this.currentPlan.push({ id: scrollId, action })
       this.setPhase(sessionId, 'acting')
       this.emitAction(sessionId, scrollId, action, 'executing')
       await sleep(190)
       if (gen !== this.generation) return
-      this.emitAction(sessionId, scrollId, action, 'done')
+      this.emitAction(sessionId, scrollId, action, 'done', undefined, 'Dry run: input not injected')
+      this.currentPlan = this.currentPlan.map((item) => (item.id === scrollId ? { ...item, done: true } : item))
       this.emitEngine({
         type: 'latency',
         sessionId,
         clocks: { observeMs: 6, transportMs: 0, inferenceMs: 0, dispatchMs: 2, appResponseMs: 18, feedbackMs: 2 },
         at: now()
       })
-      this.finishTurn(sessionId, 'Scrolled down.')
+      this.finishTurn(sessionId, this.text('demoScrolledDown'))
       return
     }
 
-    if (lower.includes('annotate') || lower.includes('circle') || lower.includes('point')) {
+    if (intent === 'annotate') {
       const annotation: Action = {
         type: 'annotate',
         annotation: { kind: 'circle', x: 500, y: 420, radius: 48 }
@@ -625,7 +886,7 @@ export class StudioBridge {
         type: 'transcript',
         sessionId,
         role: 'assistant',
-        text: 'Here is the control you asked about.',
+        text: this.text('demoControl'),
         final: true,
         at: now()
       })
@@ -643,44 +904,61 @@ export class StudioBridge {
       }
       this.emitLatency(sessionId)
       this.emitEgress(sessionId, 2, 1)
-      this.finishTurn(sessionId, 'Marked the control on screen.')
+      this.finishTurn(sessionId, this.text('demoMarkedControl'))
       return
     }
 
-    const approvalScenario =
-      lower.includes('send') ||
-      lower.includes('email') ||
-      lower.includes('submit') ||
-      lower.includes('delete') ||
-      lower.includes('remove')
+    const approvalScenario = intent === 'send' || intent === 'delete'
 
     if (approvalScenario) {
-      const destructive = lower.includes('delete') || lower.includes('remove')
-      const plan: Array<{ action: Action; risk: RiskLevel; reason?: string; preview?: string[] }> = destructive
+      const destructive = intent === 'delete'
+      const draftText = 'Thanks, I will take a look today.'
+      const plan: Array<{
+        action: Action
+        risk: RiskLevel
+        reason?: string
+        reasonKey?: string
+        preview?: string[]
+        previewKeys?: LocalizedTextRef[]
+      }> = destructive
         ? [
             {
               action: { type: 'key', keys: ['cmd', 'backspace'] },
               risk: 'destructive',
               reason: 'Deleting content cannot be undone',
-              preview: ['Presses ⌘⌫ on the focused field', 'This clears the selected content']
+              reasonKey: 'hud.reasonDeleteCannotUndo',
+              preview: ['Presses ⌘⌫ on the focused field', 'This clears the selected content'],
+              previewKeys: [
+                { key: 'hud.previewKeyComboLabel', params: { combo: 'cmd+backspace', label: '⌫' } },
+                { key: 'hud.previewMayDelete' }
+              ]
             }
           ]
         : [
             { action: { type: 'click', x: 420, y: 610 }, risk: 'safe' },
             {
-              action: { type: 'type', text: 'Thanks, I will take a look today.' },
+              action: { type: 'type', text: draftText },
               risk: 'risky',
               reason: 'Typing changes the content of the focused field',
+              reasonKey: 'hud.reasonTypingChangesField',
               preview: [
-                'Types 33 characters in Mail',
-                '“Thanks, I will take a look today.”'
+                `Types ${draftText.length} characters in Mail`,
+                `“${draftText}”`
+              ],
+              previewKeys: [
+                { key: 'hud.previewType', params: { count: draftText.length, sample: draftText.slice(0, 48) } }
               ]
             },
             {
               action: { type: 'key', keys: ['cmd', 'enter'] },
               risk: 'risky',
               reason: 'Sending the message is a risky action',
-              preview: ['Presses ⌘↵ in Mail', 'This sends the composed reply']
+              reasonKey: 'hud.reasonSendingRisky',
+              preview: ['Presses ⌘↵ in Mail', 'This sends the composed reply'],
+              previewKeys: [
+                { key: 'hud.previewKeyComboLabel', params: { combo: 'cmd+enter', label: '↵' } },
+                { key: 'hud.previewSendsMessage' }
+              ]
             }
           ]
       this.emitEngine({
@@ -688,8 +966,8 @@ export class StudioBridge {
         sessionId,
         role: 'assistant',
         text: destructive
-          ? 'I will clear the selected text after you confirm.'
-          : 'Drafting a short reply and submitting it.',
+          ? this.text('demoClearSelected')
+          : this.text('demoDraftReply'),
         final: true,
         at: now()
       })
@@ -697,6 +975,7 @@ export class StudioBridge {
         ...item,
         id: this.planAction(sessionId, item.action, item.risk)
       }))
+      this.currentPlan = actions.map((item) => ({ id: item.id, action: item.action, risk: item.risk }))
       for (let index = 0; index < actions.length; index += 1) {
         const item = actions[index]!
         if (gen !== this.generation) return
@@ -708,7 +987,9 @@ export class StudioBridge {
             item.risk,
             item.reason ?? 'This action needs your approval',
             item.preview ?? [],
-            item.risk === 'destructive' ? ['once'] : ['once', 'session', 'always']
+            item.risk === 'destructive' ? ['once'] : ['once', 'session', 'always'],
+            item.reasonKey,
+            item.previewKeys
           )
           if (gen !== this.generation) return
           if (!decision.allow) {
@@ -717,7 +998,7 @@ export class StudioBridge {
               this.emitAction(sessionId, rest.id, rest.action, 'skipped', rest.risk, 'Cancelled')
             }
             this.emitLatency(sessionId)
-            this.finishTurn(sessionId, 'Stopped after approval was denied.')
+            this.finishTurn(sessionId, this.text('demoStoppedDenied'), 'stopped')
             return
           }
         }
@@ -733,12 +1014,15 @@ export class StudioBridge {
           item.risk,
           this.settings.mode === 'dry-run' ? 'Dry run: input not injected' : undefined
         )
+        this.currentPlan = this.currentPlan.map((planItem) =>
+          planItem.id === item.id ? { ...planItem, done: true } : planItem
+        )
       }
       this.emitLatency(sessionId)
       this.emitEgress(sessionId, 3, 1)
       this.finishTurn(
         sessionId,
-        destructive ? 'Cleared the selected text.' : 'Reply drafted and sent.'
+        destructive ? this.text('demoClearedSelected') : this.text('demoReplySent')
       )
       return
     }
@@ -752,7 +1036,7 @@ export class StudioBridge {
       type: 'transcript',
       sessionId,
       role: 'assistant',
-      text: 'Clicking the main area and checking the result.',
+      text: this.text('demoClicking'),
       final: true,
       at: now()
     })
@@ -760,6 +1044,7 @@ export class StudioBridge {
       action,
       id: this.planAction(sessionId, action, 'safe')
     }))
+    this.currentPlan = planned.map((item) => ({ id: item.id, action: item.action, risk: 'safe' }))
     this.setPhase(sessionId, 'acting')
     for (const item of planned) {
       if (gen !== this.generation) return
@@ -767,16 +1052,22 @@ export class StudioBridge {
       await sleep(260)
       if (gen !== this.generation) return
       this.emitAction(sessionId, item.id, item.action, 'done', 'safe', 'Dry run: input not injected')
+      this.currentPlan = this.currentPlan.map((planItem) =>
+        planItem.id === item.id ? { ...planItem, done: true } : planItem
+      )
     }
     this.emitLatency(sessionId)
     this.emitEgress(sessionId, 2, 1)
-    this.finishTurn(sessionId, 'Finished the demo task.')
+    this.finishTurn(sessionId, this.text('demoFinished'))
   }
 
-  private finishTurn(sessionId: string, summary: string): void {
+  private finishTurn(sessionId: string, summary: string, verification: SessionDoneVerification = 'verified'): void {
     this.phase = 'done'
     this.recordActivity({ sessionId, type: 'session', summary })
-    this.emitEngine({ type: 'session.done', sessionId, summary, at: now() })
+    // Always emit the done state before session.done so the reducer/renderer
+    // transitions out of Acting (TASK-27 D-02).
+    this.setPhase(sessionId, 'done')
+    this.emitEngine({ type: 'session.done', sessionId, summary, verification, at: now() })
   }
 
   private scriptOverlayScene(): void {
@@ -801,7 +1092,9 @@ export class StudioBridge {
       'risky',
       'Typing changes the content of the focused field',
       ['Types 33 characters in Mail', '“Thanks, I will take a look today.”'],
-      ['once', 'session']
+      ['once', 'session'],
+      'hud.reasonTypingChangesField',
+      [{ key: 'hud.previewType', params: { count: 33, sample: 'Thanks, I will take a look today.' } }]
     ).then((decision) => {
       if (decision.allow) {
         this.phase = 'idle'
@@ -839,7 +1132,7 @@ export class StudioBridge {
       })
       if (reason !== 'clear') {
         const summary = `Stopped (${reason})`
-        this.emitEngine({ type: 'session.done', sessionId, summary, at: now() })
+        this.emitEngine({ type: 'session.done', sessionId, summary, verification: 'stopped', at: now() })
         this.recordActivity({ sessionId, type: 'session', summary })
       }
     }
@@ -848,38 +1141,10 @@ export class StudioBridge {
   }
 
   // ---- v0.2 studio surface (TASK-7) ----
-  // Match the v1 studio seed (onboardingComplete: true): the studio preview
-  // starts already onboarded, and App gates the wizard on the v2 flag, so a
-  // false here mounted the wizard seconds after load over Settings (TASK-17).
-  // ?locale=<supported> pins the preview language for screenshots and tests
-  // regardless of the host OS locale (mirrors the ?theme= seed above).
-  private settingsV2: SettingsViewV2 = (() => {
-    const seeded: SettingsViewV2 = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: true }
-    if (typeof location !== 'undefined') {
-      const params = new URLSearchParams(location.search)
-      const locale = params.get('locale')
-      if (locale === 'en' || locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi') {
-        seeded.locale = locale
-      }
-      const scenario = params.get('scenario')
-      if (scenario === 'provider-byok-401') {
-        seeded.apiKeyStored = { ...seeded.apiKeyStored, openai: true }
-        seeded.providerId = 'openai'
-      }
-      if (scenario === 'provider-byok-keyless') {
-        seeded.providers = {
-          ...seeded.providers,
-          'openai-compatible': {
-            baseUrl: 'http://localhost:11434/v1',
-            model: 'llama3.2-vision'
-          }
-        }
-        seeded.providerId = 'openai-compatible'
-        seeded.model = 'llama3.2-vision'
-      }
-    }
-    return seeded
-  })()
+  // Settings v2 is the canonical studio state (TASK-27 D-11). It starts
+  // onboarded by default, can be seeded with ?fresh=1 (onboarding visible),
+  // and persists locale/theme/mode/onboarding across reloads in localStorage.
+  private settingsV2!: SettingsViewV2
 
   private viewV2(): SettingsViewV2 {
     const active = this.settingsV2.providers[this.settingsV2.providerId]
@@ -991,6 +1256,7 @@ export class StudioBridge {
       }
     }
     this.settingsV2 = next
+    writePersisted({ settingsV2: next })
     // Keep the v1 mirror in sync so existing screens keep working during the transition.
     this.settings = {
       ...this.settings,
@@ -1444,11 +1710,21 @@ export class StudioBridge {
         const providerId = check.id.slice('provider-'.length)
         const descriptor = STUDIO_PROVIDERS.find((candidate) => candidate.id === providerId)
         const status = descriptor ? this.statusV2For(descriptor) : undefined
+        const fallbackDetailKey =
+          status?.health === 'unknown'
+            ? 'providers.layerUnknown'
+            : status?.health === 'error' || status?.health === 'unreachable'
+              ? 'errors.cliError'
+              : undefined
         return {
           id: check.id,
           group: 'provider',
           labelKey: 'doctor.providerCheck',
-          ...(status?.detailKey ? { detailKey: status.detailKey } : {}),
+          ...(status?.detailKey
+            ? { detailKey: status.detailKey }
+            : fallbackDetailKey
+              ? { detailKey: fallbackDetailKey }
+              : {}),
           detailParams: { ...status?.detailParams, provider: status?.detailParams?.provider ?? providerId },
           status: check.status,
           detail: check.detail,
@@ -1459,11 +1735,25 @@ export class StudioBridge {
         if (check.id === 'input-driver') {
           return { detailKey: 'doctor.inputDriverOk', detailParams: { driver: 'dry-run-studio' } }
         }
+        if (check.id === 'screen-capture') return { detailKey: 'doctor.studioCapture' }
         if (check.id === 'settings-directory') return { detailKey: 'doctor.storageOk' }
         if (check.id === 'secure-storage') return { detailKey: 'doctor.secureStorageOk' }
         if (check.id === 'tts') return { detailKey: 'doctor.ttsOk', detailParams: { backend: '/usr/bin/say' } }
         if (check.id === 'stt') {
           return { detailKey: 'doctor.sttOk', detailParams: { model: 'Xenova/whisper-tiny' } }
+        }
+        if (check.id.startsWith('permission-')) {
+          const kind = check.id.slice('permission-'.length) as PermissionStatus['kind']
+          const status = this.permissions().find((permission) => permission.kind === kind)?.status ?? 'granted'
+          const key =
+            status === 'granted'
+              ? 'doctor.permissionGranted'
+              : status === 'denied'
+                ? 'doctor.permissionDenied'
+                : status === 'restricted'
+                  ? 'doctor.permissionRestricted'
+                  : 'doctor.permissionNotDetermined'
+          return { detailKey: key, detailParams: { hint: '' } }
         }
         return {}
       })()
@@ -1607,9 +1897,13 @@ export class StudioBridge {
       case 'permissions.get':
         return this.permissions()
       case 'permissions.request': {
-        const kind = String(args[0] ?? 'screen')
-        const status = this.permissions().find((permission) => permission.kind === kind)
-        return (status ?? { kind, status: 'granted', canRequest: false })
+        const kind = String(args[0] ?? 'screen') as PermissionStatus['kind']
+        const current = this.permissions().find((permission) => permission.kind === kind)
+        if (!current) return { kind, status: 'granted', canRequest: false }
+        if (current.status === 'granted') return current
+        this.permissionOverrides = { ...this.permissionOverrides, [kind]: 'granted' }
+        writePersisted({ permissions: this.permissionOverrides })
+        return { ...current, status: 'granted', canRequest: false }
       }
       case 'activity.list':
         return [...this.activity].reverse().map((entry, index) => ({
@@ -1669,47 +1963,81 @@ export class StudioBridge {
     }
   }
 
-  private permissions(): PermissionStatus[] {
-    // TASK-19 screenshot hook: ?permissions=needed shows the not-yet-granted
-    // onboarding state (denied screen, not-determined accessibility, granted
-    // microphone) so before/after captures can reproduce the reported screen.
+  setPermissionSimulation(mode: StudioPermissionSimulation): void {
+    this.simulation = mode === 'default' ? undefined : mode
+    this.permissionOverrides = {}
+    writePersisted({ simulation: this.simulation, permissions: {} })
+  }
+
+  resetStudioState(): void {
+    clearPersisted()
+    this.permissionOverrides = {}
+    this.simulation = undefined
+    this.settingsV2 = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: false }
+    this.settings = v1SettingsFromV2(this.settingsV2, defaultStudioSettings())
+  }
+
+  private permissionStatus(kind: PermissionStatus['kind']): PermissionStatus['status'] {
+    const override = this.permissionOverrides[kind]
+    if (override) return override
+    const sim = this.simulation
+    if (sim === 'allow-all') return 'granted'
+    if (sim === 'deny-all') return 'denied'
+    if (sim === 'needed') {
+      return kind === 'screen' ? 'denied' : kind === 'accessibility' ? 'not-determined' : 'granted'
+    }
     const needed =
       typeof location !== 'undefined' &&
       new URLSearchParams(location.search).get('permissions') === 'needed'
-    return [
+    if (needed) {
+      return kind === 'screen' ? 'denied' : kind === 'accessibility' ? 'not-determined' : 'granted'
+    }
+    return 'granted'
+  }
+
+  private permissions(): PermissionStatus[] {
+    // TASK-19 screenshot hook: ?permissions=needed shows the not-yet-granted
+    // onboarding state (denied screen, not-determined accessibility, granted
+    // microphone). TASK-27 adds persisted simulation/overrides + a fake
+    // permissions.request transition so first-run flows are testable.
+    const base: Array<Omit<PermissionStatus, 'status' | 'canRequest'>> = [
       {
         kind: 'screen',
-        status: needed ? 'denied' : 'granted',
-        canRequest: needed,
         detail: 'Used to observe the screen and send changed frames to the selected provider.',
         settingsHint: 'System Settings → Privacy & Security → Screen Recording'
       },
       {
         kind: 'accessibility',
-        status: needed ? 'not-determined' : 'granted',
-        canRequest: needed,
         detail: 'Required to inject clicks and keystrokes in Drive mode.',
         settingsHint: 'System Settings → Privacy & Security → Accessibility'
       },
       {
         kind: 'microphone',
-        status: 'granted',
-        canRequest: false,
         detail: 'Used for push-to-talk voice input and local transcription.',
         settingsHint: 'System Settings → Privacy & Security → Microphone'
       }
     ]
+    return base.map((permission) => {
+      const status = this.permissionStatus(permission.kind)
+      return { ...permission, status, canRequest: status !== 'granted' }
+    })
   }
 
   private doctor(): DoctorReport {
+    const permStatus = (kind: PermissionStatus['kind']): PermissionStatus['status'] =>
+      this.permissions().find((permission) => permission.kind === kind)?.status ?? 'granted'
+    const permCheck = (kind: PermissionStatus['kind']) => {
+      const status = permStatus(kind)
+      return { status: status === 'granted' ? ('ok' as const) : ('warn' as const), detail: status }
+    }
     const baseChecks: DoctorReport['checks'] = [
       { id: 'input-driver', label: 'Input driver', status: 'ok', detail: 'dry-run-studio (studio preview). Dry-run mode never injects input.' },
       { id: 'screen-capture', label: 'Screen capture', status: 'ok', detail: 'Studio preview uses synthetic frames.' },
-      { id: 'permission-screen', label: 'Permission: screen', status: 'ok', detail: 'granted' },
-      { id: 'permission-accessibility', label: 'Permission: accessibility', status: 'ok', detail: 'granted' },
-      { id: 'permission-microphone', label: 'Permission: microphone', status: 'ok', detail: 'granted' },
+      { id: 'permission-screen', label: 'Permission: screen', ...permCheck('screen') },
+      { id: 'permission-accessibility', label: 'Permission: accessibility', ...permCheck('accessibility') },
+      { id: 'permission-microphone', label: 'Permission: microphone', ...permCheck('microphone') },
       { id: 'settings-directory', label: 'Settings directory permissions', status: 'ok', detail: '~/.freedive has mode 700' },
-      { id: 'secure-storage', label: 'Secure key storage', status: 'ok', detail: 'Electron safeStorage encrypts API keys at rest.' },
+      { id: 'secure-storage', label: 'Secure key storage', status: 'ok', detail: 'Electron safeStorage encrypts API keys at rest (mock: studio preview).' },
       { id: 'tts', label: 'Text-to-speech', status: 'ok', detail: 'Backend: /usr/bin/say' },
       { id: 'stt', label: 'Local speech-to-text', status: 'ok', detail: 'Transformers.js Whisper (Xenova/whisper-tiny); audio stays local.' }
     ]

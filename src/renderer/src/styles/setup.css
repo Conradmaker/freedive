@@ -2,9 +2,11 @@
    settings sidebar, doctor. Token-based; motion respects reduced-motion. */
 
 .main-with-readiness {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .readiness-bar {
@@ -856,4 +858,89 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   .connect-diagnostics-grid dd {
     margin-bottom: 6px;
   }
+}
+
+/* TASK-27 onboarding compression + permission summary + provider summary */
+.onboarding-permission-summary {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 580;
+  color: var(--aui-ink, inherit);
+}
+.onboarding-simulation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--aui-border-strong, rgba(0, 0, 0, 0.16));
+  border-radius: var(--aui-radius-md, 10px);
+  font-size: 12px;
+  color: var(--aui-muted, rgba(0, 0, 0, 0.6));
+}
+.onboarding-simulation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.onboarding-drive-blocked {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--aui-warning) 12%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+}
+.onboarding-drive-blocked p {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.onboarding-drive-blocked ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.onboarding-provider-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+.onboarding-provider-active {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.onboarding-provider-state {
+  color: var(--aui-muted, rgba(0, 0, 0, 0.6));
+  font-size: 12px;
+}
+.onboarding-saved-providers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--aui-muted, rgba(0, 0, 0, 0.6));
+}
+.onboarding-provider-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--aui-muted, rgba(0, 0, 0, 0.6));
+}
+.onboarding-disclosure {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--aui-muted, rgba(0, 0, 0, 0.66));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.onboarding-disclosure-always {
+  color: var(--aui-warning, #b45309);
+  font-weight: 560;
 }

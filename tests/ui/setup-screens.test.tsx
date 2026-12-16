@@ -138,7 +138,7 @@ afterEach(() => {
 })
 
 describe('OnboardingScreen wizard', () => {
-  it('walks Permissions → Provider → Safety → Ready and finishes via dismissOnboarding', async () => {
+  it('walks Permissions → Ready in two steps and finishes via dismissOnboarding', async () => {
     useAppStore.setState({
       permissions: granted,
       state: {
@@ -171,23 +171,14 @@ describe('OnboardingScreen wizard', () => {
     useAppStore.setState({ dismissOnboarding: dismiss, refreshPermissions })
 
     render(wrap(<OnboardingScreen />))
-    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument()
+    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument()
     expect(screen.getByText('Screen Recording')).toBeInTheDocument()
     expect(screen.getByTestId('permission-screen')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
-    await waitFor(() => expect(screen.getByText('Step 2 of 4')).toBeInTheDocument())
-    await waitFor(() => expect(screen.getByText('Demo (offline)')).toBeInTheDocument())
-    expect(screen.getByTestId('onboarding-choose-provider')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
-    await waitFor(() => expect(screen.getByText('Step 3 of 4')).toBeInTheDocument())
-    await waitFor(() => expect(screen.getByRole('button', { name: /Continue/ })).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
-    await waitFor(() => expect(screen.getByText('Step 4 of 4')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Step 2 of 2')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByTestId('onboarding-provider-summary')).toHaveTextContent('Demo (offline)'))
-    const summary = screen.getByTestId('onboarding-provider-summary')
-    expect(summary).toHaveTextContent('Offline demo provider is always available.')
+    expect(screen.getByTestId('onboarding-disclosure')).toBeInTheDocument()
     expect(screen.getByText('Ready when you are')).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('onboarding-start'))
@@ -199,13 +190,10 @@ describe('OnboardingScreen wizard', () => {
     const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
     const setScreen = vi.fn()
     useSetupStore.setState({
-      onboardingStep: 3,
+      onboardingStep: 1,
       settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'openai', providers: {} },
       statusesV2: {
-        openai: statusV2('openai', {
-          detailKey: 'errors.providerReadyModels',
-          detailParams: { provider: 'OpenAI', count: 3 }
-        }),
+        openai: statusV2('openai', { detailKey: 'errors.providerReady', detailParams: { provider: 'OpenAI' } }),
         'cli-codex': statusV2('cli-codex', {
           health: 'unverified',
           layers: { configured: true, connected: true, authenticated: null },
@@ -217,11 +205,12 @@ describe('OnboardingScreen wizard', () => {
     // v1 settings still say demo: the wizard must read v2, not the stale v1 value.
     useAppStore.setState({ bridgeKind: 'studio', setScreen })
     render(wrap(<OnboardingScreen />))
-    expect(screen.getByText('Step 4 of 4')).toBeInTheDocument()
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
+    expect(screen.getByText('Studio mock')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('onboarding-provider-summary')).toBeInTheDocument())
     const summary = screen.getByTestId('onboarding-provider-summary')
     expect(summary).toHaveTextContent('OpenAI')
-    expect(summary).toHaveTextContent('OpenAI verified — key accepted · 3 models')
+    expect(summary).toHaveTextContent('Active')
     expect(summary).not.toHaveTextContent('providerId')
     expect(summary).not.toHaveTextContent('cli-codex')
     expect(updateSettingsV2).not.toHaveBeenCalled()
@@ -229,8 +218,8 @@ describe('OnboardingScreen wizard', () => {
     // Connection happens in the unified Providers hub; the wizard step survives the trip.
     fireEvent.click(screen.getByTestId('onboarding-choose-provider'))
     expect(setScreen).toHaveBeenCalledWith('providers')
-    expect(useSetupStore.getState().onboardingStep).toBe(3)
-    expect(screen.getByText('Step 4 of 4')).toBeInTheDocument()
+    expect(useSetupStore.getState().onboardingStep).toBe(1)
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
   })
 
   it('shows macOS TCC restart note and permission actions for denied rows; skip lists remaining tasks', async () => {

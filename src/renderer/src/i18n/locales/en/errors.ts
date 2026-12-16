@@ -29,4 +29,9 @@ export const errors = {
     providerProbeFailed: 'Provider check failed (HTTP {status}). Open details for diagnostics.',
     providerReadyModels: '{provider} verified — key accepted · {count} models',
     baseUrlInvalid: 'Invalid base URL for {provider} ({reason}). Use https, or http only for localhost.',
+    stuck: 'Freedive could not make progress — the same step kept repeating.',
+    providerTimeout: 'The provider did not respond within 30 seconds. Your screen was not captured again.',
+    repeatNoChange: 'Skipped a repeated action because the screen did not change.',
+    staleTarget: 'Skipped because the target moved before the action ran.',
+    postCheckUnverified: 'The action ran but no visible change could be verified.',
 } as const

@@ -9,6 +9,7 @@ import { ApprovalCard } from '../components/ApprovalCard'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { Badge, IconButton, cx } from '../components/ui'
 import { useT } from '../i18n'
+import { localizeSessionText } from '../lib/session-text'
 import { describeAction, PHASE_HUD_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
@@ -182,7 +183,7 @@ export function OverlayHud(): React.JSX.Element | null {
           : phase === 'paused'
             ? t('hud', 'paused')
             : phase === 'done'
-              ? (lastSummary ?? t('hud', 'ready'))
+              ? (localizeSessionText(lastSummary, (key) => t('session', key as never)) ?? t('hud', 'ready'))
               : phase === 'speaking'
                 ? t('hud', 'speaking')
                 : t('hud', 'ready')

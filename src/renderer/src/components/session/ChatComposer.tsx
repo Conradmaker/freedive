@@ -22,6 +22,7 @@ export function ChatComposer(): React.JSX.Element {
   const settings = useAppStore((state) => state.settings)
   const providers = useAppStore((state) => state.providers)
   const phase = useAppStore((state) => state.phase)
+  const sessionId = useAppStore((state) => state.sessionId)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const partialTranscript = useAppStore((state) => state.partialTranscript)
   const sendText = useAppStore((state) => state.sendText)
@@ -35,6 +36,7 @@ export function ChatComposer(): React.JSX.Element {
   const stopListening = useAppStore((state) => state.stopListening)
   const steer = useAppStore((state) => state.steer)
   const skipStep = useAppStore((state) => state.skipStep)
+  const bridgeKind = useAppStore((state) => state.bridgeKind)
 
   const [draft, setDraft] = useState('')
   const [holding, setHolding] = useState(false)
@@ -52,6 +54,21 @@ export function ChatComposer(): React.JSX.Element {
     settingsV2?.providers?.[activeProviderId]?.model ??
     (settings?.providerId === activeProviderId ? settings?.model : undefined) ??
     ''
+
+  useEffect(() => {
+    // Autofocus the composer on first mount (hero / after onboarding), on a
+    // new session, and when a turn completes (D-13, TASK-27).
+    const node = textareaRef.current
+    if (!node) return
+    if (BUSY_PHASES.has(phase) || pendingApproval) return
+    const active = document.activeElement as HTMLElement | null
+    const inOtherField =
+      active &&
+      active !== node &&
+      (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+    if (inOtherField) return
+    node.focus({ preventScroll: true })
+  }, [phase, pendingApproval, sessionId])
 
   useEffect(() => {
     const handler = (event: globalThis.KeyboardEvent): void => {
@@ -162,6 +179,7 @@ export function ChatComposer(): React.JSX.Element {
           aria-label={t('session', 'messageFreedive')}
           aria-describedby="composer-hint"
           spellCheck={false}
+          data-testid="composer-input"
         />
         <div className="composer-bar">
           <div className="composer-left">
@@ -255,6 +273,14 @@ export function ChatComposer(): React.JSX.Element {
         <span className="composer-hint">
           <Kbd>Esc</Kbd> <Kbd>Esc</Kbd> {t('session', 'escStop')}
         </span>
+        <span className="composer-hint">
+          <Kbd>{mac ? '⌘K' : 'Ctrl+K'}</Kbd> / <Kbd>/</Kbd> {t('session', 'focusHint')}
+        </span>
+        {bridgeKind === 'studio' && (
+          <span className="composer-hint composer-stt-note" data-testid="stt-studio-note">
+            {t('session', 'sttStudioNote')}
+          </span>
+        )}
       </div>
     </div>
   )

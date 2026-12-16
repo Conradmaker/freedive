@@ -225,14 +225,14 @@ describe('applyBridgeEvent', () => {
     expect(summary?.kind === 'note' && summary.text).toBe('Draft is saved.')
   })
 
-  it('falls back to a generic note when session.done has no summary', () => {
+  it('keeps an empty note when session.done has no summary (UI supplies the localized fallback)', () => {
     const state = applyBridgeEvent(initialSessionState, {
       type: 'session.done',
       sessionId: 's1',
       at: 1
     })
     const note = state.timeline[0]
-    expect(note?.kind === 'note' && note.text).toBe('Session finished')
+    expect(note?.kind === 'note' && note.text).toBe('')
     expect(state.lastSummary).toBeUndefined()
   })
 

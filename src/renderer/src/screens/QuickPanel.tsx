@@ -5,6 +5,7 @@ import { ApprovalCard } from '../components/ApprovalCard'
 import { Badge, Button, TextInput } from '../components/ui'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
+import { localizeSessionText } from '../lib/session-text'
 import { PHASE_LABEL_KEY } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
@@ -107,7 +108,7 @@ export function QuickPanel(): React.JSX.Element {
   const statusText = pendingApproval
     ? t('hud', 'approvalNeeded')
     : phase === 'done' && lastSummary
-      ? lastSummary
+      ? localizeSessionText(lastSummary, (key) => t('session', key as never))
       : `${t('session', PHASE_LABEL_KEY[phase] as never)}${settings?.mode === 'drive' ? ` · ${t('session', 'drive')}` : ` · ${t('session', 'dryRun')}`}`
 
   return (

@@ -209,10 +209,13 @@ test('onboarding keeps its step across a Providers trip and activates the chosen
   await page.getByTestId('settings-nav-advanced').click()
   await page.getByRole('button', { name: 'Show onboarding again' }).click()
   await expect(page.getByRole('heading', { name: 'A computer-use copilot you can actually audit.' })).toBeVisible()
-  await expect(page.getByText('Step 1 of 4')).toBeVisible()
+  await expect(page.getByText('Step 1 of 2')).toBeVisible()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByText('Step 2 of 4')).toBeVisible()
-  await expect(page.getByTestId('onboarding-provider-summary')).toHaveCount(0)
+  await expect(page.getByText('Step 2 of 2')).toBeVisible()
+  const summary = page.getByTestId('onboarding-provider-summary')
+  await expect(summary).toContainText('Demo (offline)')
+  await expect(summary).toContainText('Active')
+  await expect(page.getByTestId('onboarding-disclosure')).toBeVisible()
 
   // Provider connection is delegated to the unified Providers hub.
   await page.getByTestId('onboarding-choose-provider').click()
@@ -223,17 +226,11 @@ test('onboarding keeps its step across a Providers trip and activates the chosen
 
   // Returning to Session shows the same wizard step with the new active provider.
   await page.getByTestId('nav-session').click()
-  await expect(page.getByText('Step 2 of 4')).toBeVisible()
-  await expect(page.getByTestId('onboarding-provider-summary')).toHaveCount(0)
-  await expect(page.getByTestId('onboarding-choose-provider')).toBeVisible()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByText('Step 3 of 4')).toBeVisible()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByText('Step 4 of 4')).toBeVisible()
-  const summary = page.getByTestId('onboarding-provider-summary')
-  await expect(summary).toContainText('Codex CLI')
+  await expect(page.getByText('Step 2 of 2')).toBeVisible()
+  await expect(page.getByTestId('onboarding-provider-summary')).toContainText('Codex CLI')
+  await expect(page.getByTestId('onboarding-provider-summary')).toContainText('Active')
   await page.getByTestId('onboarding-start').click()
-  await expect(page.getByText('Step 4 of 4')).toHaveCount(0)
+  await expect(page.getByText('Step 2 of 2')).toHaveCount(0)
   // Readiness bar and onboarding agree on the active provider.
   await expect(page.getByTestId('readiness-bar')).toContainText('Codex CLI')
   expect(errors).toEqual([])
@@ -329,12 +326,10 @@ test('onboarding wizard completes into the session', async ({ page }) => {
   await page.waitForTimeout(500)
   await expectNoSeriousAxeViolations(page, 'onboarding wizard step 1')
   await page.screenshot({ path: resolve(SHOTS, 'onboarding-light-1440.png') })
-  // Walk the wizard: Permissions → Provider → Safety/Mode → Ready, then
-  // finish via the final-step primary button (onboarding-start).
-  for (let step = 0; step < 3; step += 1) {
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
-    await page.waitForTimeout(400)
-  }
+  // FirstSuccess-231: the wizard is two steps (Permissions → Ready/Mode),
+  // then finishes via the final-step primary button (onboarding-start).
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByText('Step 2 of 2')).toBeVisible()
   await page.getByTestId('onboarding-start').click()
   await expect(page.getByRole('heading', { name: 'Tell Freedive what to do on your screen.' })).toBeVisible()
   expect(errors).toEqual([])

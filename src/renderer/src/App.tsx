@@ -12,6 +12,13 @@ import { useEffect, useRef } from 'react'
 import { CloseButton, cx, Kbd, StatusDot, VoiceOrbLoader } from './components/shell'
 import { useT } from './i18n'
 import { PHASE_LABEL_KEY, hotkeyParts } from './lib/format'
+import { detailTextFor } from './lib/provider-ui'
+import {
+  STUDIO_SCENARIOS,
+  navigateStudioScenario,
+  resetStudioState,
+  simulateStudioPermissions
+} from './lib/studio-tools'
 import { ReadinessBar } from './components/ReadinessBar'
 import { currentRoute } from './router'
 import { DoctorScreen } from './screens/DoctorScreen'
@@ -69,11 +76,23 @@ function Sidebar(): React.JSX.Element {
   const setScreen = useAppStore((state) => state.setScreen)
   const phase = useAppStore((state) => state.phase)
   const settings = useAppStore((state) => state.settings)
+  const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const statusesV2 = useSetupStore((state) => state.statusesV2)
   const providers = useAppStore((state) => state.providers)
-  const statuses = useAppStore((state) => state.statuses)
   const version = useAppStore((state) => state.version)
-  const provider = providers.find((candidate) => candidate.id === settings?.providerId)
-  const status = provider ? statuses[provider.id] : undefined
+  const activeProviderId = settingsV2?.providerId ?? settings?.providerId
+  const provider = providers.find((candidate) => candidate.id === activeProviderId)
+  const statusV2 = activeProviderId ? statusesV2[activeProviderId] : undefined
+  const statusTone =
+    statusV2?.health === 'ready' || activeProviderId === 'demo'
+      ? 'success'
+      : statusV2?.health === 'unauthenticated' || statusV2?.health === 'unreachable' || statusV2?.health === 'error'
+        ? 'danger'
+        : 'warning'
+  const statusDetail = statusV2
+    ? detailTextFor(statusV2, (ns, key, params) => t(ns as never, key as never, params))
+    : undefined
+  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
   const active = ACTIVE_PHASES.has(phase)
 
   return (
@@ -103,15 +122,19 @@ function Sidebar(): React.JSX.Element {
       <div className="sidebar-spacer" />
       <div className="sidebar-card">
         <div className="sidebar-status-row">
-          <StatusDot tone={status?.status === 'ready' ? 'success' : status?.status === 'error' ? 'danger' : 'warning'} />
-          <span className="sidebar-status-label">{provider?.label ?? t('common', 'noProvider')}</span>
+          <StatusDot tone={statusTone} />
+          <span className="sidebar-status-label">{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : (provider?.label ?? activeProviderId ?? t('common', 'noProvider'))}</span>
         </div>
         <div className="sidebar-status-sub">
-          {status?.status === 'ready' ? (status.version ?? t('providers', 'ready')) : (status?.detail ?? t('common', 'notConfigured'))}
+          {statusV2?.health === 'ready'
+            ? statusV2.detailKey
+              ? t('providers', 'ready')
+              : (statusDetail ?? t('providers', 'ready'))
+            : (statusDetail ?? (statusV2?.health === 'not-configured' || !statusV2 ? t('common', 'notConfigured') : statusV2.health))}
         </div>
         <div className="sidebar-divider" />
         <div className="sidebar-meta-row">
-          <span>{active ? t('session', PHASE_LABEL_KEY[phase] as never) : settings?.mode === 'drive' ? t('common', 'driveMode') : t('session', 'dryRun')}</span>
+          <span>{active ? t('session', PHASE_LABEL_KEY[phase] as never) : mode === 'drive' ? t('common', 'driveMode') : t('session', 'dryRun')}</span>
           {settings && (
             <span className="sidebar-hotkey">
               {hotkeyParts(settings.hotkey).map((part, index) => (
@@ -122,6 +145,64 @@ function Sidebar(): React.JSX.Element {
         </div>
       </div>
     </aside>
+  )
+}
+
+function StudioControls(): React.JSX.Element | null {
+  const t = useT()
+  const bridgeKind = useAppStore((state) => state.bridgeKind)
+  const refreshPermissions = useAppStore((state) => state.refreshPermissions)
+  if (bridgeKind !== 'studio') return null
+  const scenario =
+    typeof location !== 'undefined' ? new URLSearchParams(location.search).get('scenario') ?? '' : ''
+  return (
+    <details className="studio-tools" data-testid="studio-tools">
+      <summary>{t('onboarding', 'studioTools')}</summary>
+      <div className="studio-tools-body">
+        <label className="studio-tools-field">
+          <span>{t('onboarding', 'studioScenarioLabel')}</span>
+          <select
+            aria-label={t('onboarding', 'studioScenarioLabel')}
+            data-testid="studio-scenario-select"
+            value={scenario}
+            onChange={(event) => navigateStudioScenario(event.target.value)}
+          >
+            {STUDIO_SCENARIOS.map((option) => (
+              <option key={option.id || 'default'} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="studio-tools-row">
+          <span>{t('onboarding', 'studioPermissionsLabel')}</span>
+          <button
+            type="button"
+            data-testid="studio-permissions-allow"
+            onClick={() => void simulateStudioPermissions('allow-all').then(() => refreshPermissions())}
+          >
+            {t('onboarding', 'simulateAllowAll')}
+          </button>
+          <button
+            type="button"
+            data-testid="studio-permissions-deny"
+            onClick={() => void simulateStudioPermissions('deny-all').then(() => refreshPermissions())}
+          >
+            {t('onboarding', 'simulateDenyAll')}
+          </button>
+          <button
+            type="button"
+            data-testid="studio-permissions-needed"
+            onClick={() => void simulateStudioPermissions('needed').then(() => refreshPermissions())}
+          >
+            {t('onboarding', 'simulateNeeded')}
+          </button>
+        </div>
+        <button type="button" className="studio-tools-reset" data-testid="studio-reset" onClick={() => resetStudioState()}>
+          {t('onboarding', 'studioReset')}
+        </button>
+      </div>
+    </details>
   )
 }
 
@@ -292,6 +373,7 @@ export function App(): React.JSX.Element {
           {screen === 'doctor' && <DoctorScreen />}
         </main>
       )}
+      <StudioControls />
       <Toasts />
     </div>
   )

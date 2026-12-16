@@ -1,5 +1,11 @@
 import type { Action } from '@shared/actions'
-import type { ApprovalMode, ApprovalScope, ExecutionMode, RiskLevel } from '@shared/events'
+import type {
+  ApprovalMode,
+  ApprovalScope,
+  ExecutionMode,
+  LocalizedTextRef,
+  RiskLevel
+} from '@shared/events'
 import { actionSignature, assessAction, parseKeyCombo } from './risk'
 
 export interface PolicyContext {
@@ -19,7 +25,10 @@ export interface PolicyDecision {
   effect: 'allow' | 'ask' | 'block'
   risk: RiskLevel
   reason: string
+  reasonKey?: string
+  reasonParams?: Record<string, string | number>
   preview: string[]
+  previewKeys?: LocalizedTextRef[]
   scopes: ApprovalScope[]
   pinned: boolean
   scopeChange: boolean
@@ -38,6 +47,12 @@ export function extractDomains(text: string): string[] {
   return [...domains]
 }
 
+interface ScopeReason {
+  text: string
+  key: string
+  params?: Record<string, string | number>
+}
+
 /**
  * Decide what must happen before an action runs. Safety invariants:
  * - typing into a secure password field is always blocked;
@@ -49,15 +64,18 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   const assessment = assessAction(action)
   const signature = actionSignature(action)
   const preview = [...assessment.preview]
+  const previewKeys: LocalizedTextRef[] = [...(assessment.previewKeys ?? [])]
   const reasons = [...assessment.reasons]
-  const scopeReasons: string[] = []
+  const scopeReasons: ScopeReason[] = []
 
   if (action.type === 'type' && ctx.secureFieldFocused) {
     return {
       effect: 'block',
       risk: 'destructive',
       reason: 'Typing into a secure password field is blocked',
+      reasonKey: 'hud.reasonSecureFieldBlocked',
       preview,
+      previewKeys,
       scopes: ['once'],
       pinned: true,
       scopeChange: false,
@@ -69,26 +87,37 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     if (action.type === 'open-app') {
       const app = action.app.trim().toLowerCase()
       if (!ctx.sessionApps.has(app)) {
-        scopeReasons.push(`Opening ${action.app} is outside this session's app scope`)
+        scopeReasons.push({
+          text: `Opening ${action.app} is outside this session's app scope`,
+          key: 'hud.reasonScopeOpenApp',
+          params: { app: action.app }
+        })
       }
     }
     if (action.type === 'type') {
       for (const domain of extractDomains(action.text)) {
         if (!ctx.sessionDomains.has(domain)) {
-          scopeReasons.push(`Typing a link to ${domain} is outside this session's domain scope`)
+          scopeReasons.push({
+            text: `Typing a link to ${domain} is outside this session's domain scope`,
+            key: 'hud.reasonScopeDomain',
+            params: { domain }
+          })
         }
       }
     }
     if (action.type === 'key') {
       const combo = parseKeyCombo(action.keys)
       if (combo.hasModifier && combo.key === 'l') {
-        scopeReasons.push('Focusing the address bar can leave the current site')
+        scopeReasons.push({
+          text: 'Focusing the address bar can leave the current site',
+          key: 'hud.reasonScopeAddressBar'
+        })
       }
     }
   }
 
   const scopeChange = scopeReasons.length > 0
-  reasons.push(...scopeReasons)
+  reasons.push(...scopeReasons.map((item) => item.text))
 
   // Destructive and pinned actions never earn an "always" scope.
   if (assessment.risk === 'destructive' || assessment.pinned) {
@@ -96,7 +125,13 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       effect: 'ask',
       risk: assessment.risk,
       reason: reasons[0] ?? 'Destructive action requires confirmation',
+      ...(assessment.reasonKey
+        ? { reasonKey: assessment.reasonKey, reasonParams: assessment.reasonParams }
+        : scopeReasons[0]
+          ? { reasonKey: scopeReasons[0].key, reasonParams: scopeReasons[0].params }
+          : { reasonKey: 'hud.reasonDestructiveGeneric' }),
       preview,
+      previewKeys,
       scopes: ['once'],
       pinned: true,
       scopeChange,
@@ -105,11 +140,21 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   }
 
   if (scopeChange) {
+    const firstScope = scopeReasons[0]!
     return {
       effect: 'ask',
       risk: assessment.risk,
-      reason: scopeReasons[0] ?? 'Action leaves the session scope',
-      preview: [...preview, ...scopeReasons],
+      reason: firstScope.text,
+      reasonKey: firstScope.key,
+      ...(firstScope.params ? { reasonParams: firstScope.params } : {}),
+      preview: [...preview, ...scopeReasons.map((item) => item.text)],
+      previewKeys: [
+        ...previewKeys,
+        ...scopeReasons.map((item) => ({
+          key: item.key,
+          ...(item.params ? { params: item.params } : {})
+        }))
+      ],
       scopes: ['once', 'session'],
       pinned: false,
       scopeChange,
@@ -122,7 +167,9 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       effect: 'allow',
       risk: 'safe',
       reason: 'Safe action',
+      reasonKey: 'hud.reasonSafe',
       preview,
+      previewKeys,
       scopes: [],
       pinned: false,
       scopeChange: false,
@@ -136,7 +183,9 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       effect: 'allow',
       risk: 'risky',
       reason: 'Full access allows risky actions',
+      reasonKey: 'hud.reasonFullAccess',
       preview,
+      previewKeys,
       scopes: [],
       pinned: false,
       scopeChange: false,
@@ -149,7 +198,9 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       effect: 'allow',
       risk: 'risky',
       reason: 'Previously approved in this session',
+      reasonKey: 'hud.reasonPreviouslyApproved',
       preview,
+      previewKeys,
       scopes: [],
       pinned: false,
       scopeChange: false,
@@ -161,7 +212,11 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     effect: 'ask',
     risk: 'risky',
     reason: reasons[0] ?? 'Risky action requires confirmation',
+    ...(assessment.reasonKey
+      ? { reasonKey: assessment.reasonKey, reasonParams: assessment.reasonParams }
+      : { reasonKey: 'hud.reasonRiskyGeneric' }),
     preview,
+    previewKeys,
     scopes: ctx.approvalMode === 'ask' ? ['once'] : ['once', 'session', 'always'],
     pinned: false,
     scopeChange: false,

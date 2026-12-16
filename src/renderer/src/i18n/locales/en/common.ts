@@ -56,4 +56,9 @@ export const common = {
     drivePreflightScreen: 'Screen Recording is not granted — Drive cannot see your screen.',
     drivePreflightAccessibility: 'Accessibility is not granted — Drive cannot click or type.',
     drivePreflightProvider: 'Provider “{provider}” is {health} — check it in Providers before driving.',
+    drivePreflightScreenNotAsked: 'Screen Recording has not been asked yet — Drive cannot see your screen until you allow it.',
+    drivePreflightAccessibilityNotAsked: 'Accessibility has not been asked yet — Drive cannot click or type until you allow it.',
+    permissionNeedAttention: '{count} permission(s) need attention',
+    permissionNotAsked: '{count} not asked yet',
+    permissionAllGranted: 'All permissions granted',
 } as const

@@ -68,7 +68,7 @@ const STATUS_TONE: Record<ActionStatus, 'neutral' | 'azure' | 'success' | 'warni
   error: 'danger'
 }
 
-function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers', key: string, params?: Record<string, string | number>) => string {
+function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers' | 'errors', key: string, params?: Record<string, string | number>) => string {
   // eslint-disable-next-line react-hooks/rules-of-hooks -- single unconditional try/catch hook call, same pattern as ApprovalCard
   const i18n = ((): ReturnType<typeof useI18n> | null => {
     try {
@@ -80,24 +80,54 @@ function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers', key: s
   return (ns, key, params) => (i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {}))
 }
 
+const DETAIL_REASON_KEY: Record<string, string> = {
+  'repeat-no-change': 'repeatNoChange',
+  'stale-target': 'staleTarget',
+  'post-check-unverified': 'postCheckUnverified'
+}
+
 export function ToolCallCard({
   action,
   status,
   risk,
   mode,
-  detail
+  detail,
+  detailKey,
+  postCheck
 }: {
   action: Action
   status: ActionStatus
   risk?: RiskLevel
   mode: 'dry-run' | 'drive'
   detail?: string
+  detailKey?: string
+  postCheck?: 'verified' | 'unverified'
 }): React.JSX.Element {
   const t = useOptionalT()
   const [open, setOpen] = useState(false)
   const active = status === 'executing' || status === 'awaiting-approval'
   const tone = risk === 'destructive' ? 'danger' : risk === 'risky' ? 'warning' : 'neutral'
   const rows = previewAction(action, t as never)
+  const localizedDetail = (() => {
+    if (detailKey) {
+      const [ns, ...rest] = detailKey.split('.')
+      const key = rest.join('.')
+      if (ns === 'session' || ns === 'common' || ns === 'hud' || ns === 'errors') {
+        const out = t(ns, key)
+        if (out && out !== `${ns}.${key}`) return out
+      }
+    }
+    if (detail === 'Dry run: input not injected') return t('session', 'dryRunNotInjected')
+    if (detail === 'Recorded by dry-run driver') return t('session', 'dryRunRecorded')
+    if (detail && DETAIL_REASON_KEY[detail]) return t('errors', DETAIL_REASON_KEY[detail]!)
+    return detail
+  })()
+  const postCheckText =
+    postCheck === 'verified'
+      ? t('session', 'postCheckVerified')
+      : postCheck === 'unverified'
+        ? t('session', 'postCheckUnverified')
+        : undefined
 
   return (
     <div
@@ -130,9 +160,18 @@ export function ToolCallCard({
         </span>
         <IconChevronDown size={14} stroke={2} className={cx('tool-call-chev', open && 'is-open')} aria-hidden="true" />
       </button>
-      {(detail || open) && (
+      {(localizedDetail || postCheckText || open) && (
         <div className="tool-call-body">
-          {detail && <p className="tool-call-detail">{detail}</p>}
+          {localizedDetail && (
+            <p className="tool-call-detail" data-testid="action-detail">
+              {localizedDetail}
+            </p>
+          )}
+          {postCheckText && (
+            <p className="tool-call-postcheck" data-testid="action-postcheck">
+              {postCheckText}
+            </p>
+          )}
           {open && (
             <ul className="tool-call-rows">
               {rows.map((row, index) => (

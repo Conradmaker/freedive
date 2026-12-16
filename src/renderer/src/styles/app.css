@@ -532,8 +532,10 @@
 .session {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 316px;
-  height: 100vh;
+  grid-template-rows: minmax(0, 1fr);
+  height: auto;
   min-height: 0;
+  overflow: hidden;
 }
 
 .session-main {
@@ -541,6 +543,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   position: relative;
 }
 
@@ -568,12 +571,37 @@
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.session-header .screen-title {
+  flex: none;
+  white-space: nowrap;
 }
 
 .screen-title {
   font-size: 15px;
   font-weight: 640;
   letter-spacing: -0.02em;
+}
+
+.session-header .badge {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+
+.session-summary-line {
+  min-width: 0;
+  flex: 1 1 120px;
+  font-size: 12px;
+  color: var(--aui-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .session-header-actions {
@@ -2098,10 +2126,32 @@
 .onboarding-inner {
   max-width: 580px;
   margin: 0 auto;
-  padding: 24px 20px 24px;
+  /* Space for the fixed action bar so the last card can scroll fully above it. */
+  padding: 24px 20px 104px;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.onboarding-inner--wide {
+  max-width: 920px;
+}
+
+.onboarding-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.onboarding-grid > * {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .onboarding-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .onboarding-hero {
@@ -2233,11 +2283,23 @@
 }
 
 .onboarding-actions {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: min(580px, 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-top: 0;
+  padding: 12px 20px calc(14px + env(safe-area-inset-bottom));
+  background: linear-gradient(
+    to top,
+    var(--fd-canvas) 62%,
+    color-mix(in srgb, var(--fd-canvas) 86%, transparent) 82%,
+    transparent
+  );
+  z-index: 20;
 }
 
 /* doctor */
@@ -2830,4 +2892,98 @@ body.is-overlay #root {
 .quick-panel-drop {
   font-size: 12px;
   color: var(--aui-info);
+}
+
+/* TASK-27 P1-3 approval target crop preview (<=240x108) */
+.approval-crop {
+  margin: 0 0 10px;
+}
+.approval-crop img {
+  display: block;
+  max-width: 240px;
+  max-height: 108px;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--aui-border);
+  object-fit: cover;
+}
+.drive-blocked-summary {
+  margin: -8px 0 12px;
+  font-size: 12px;
+  font-weight: 580;
+  color: var(--aui-ink);
+}
+
+/* TASK-27 D-12 resolved error card */
+.error-card-resolved {
+  border-style: dashed;
+}
+.error-card-resolved .error-card-icon {
+  color: var(--aui-success);
+}
+
+/* TASK-27 studio testability panel (sidebar disclosure) */
+.studio-tools {
+  position: fixed;
+  left: 12px;
+  /* Sits above the sidebar status card (TASK-27 studio testability panel). */
+  bottom: 140px;
+  z-index: 70;
+  width: 207px;
+  font-family: var(--aui-font);
+  font-size: 11px;
+  color: var(--aui-ink);
+}
+.studio-tools > summary {
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--aui-border);
+  background: var(--aui-overlay);
+  color: var(--aui-muted);
+  list-style: none;
+}
+.studio-tools-body {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--aui-border);
+  background: var(--aui-overlay);
+  box-shadow: var(--aui-shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.studio-tools-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.studio-tools-field select {
+  font: inherit;
+  padding: 3px 4px;
+  border-radius: 5px;
+  border: 1px solid var(--aui-border);
+  background: var(--aui-surface);
+  color: var(--aui-ink);
+}
+.studio-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.studio-tools-row button,
+.studio-tools-reset {
+  font: inherit;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--aui-border);
+  background: var(--aui-surface);
+  color: var(--aui-ink);
+  cursor: pointer;
+}
+.studio-tools-reset {
+  align-self: flex-start;
 }

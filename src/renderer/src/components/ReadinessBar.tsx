@@ -10,6 +10,7 @@ import type { PermissionKind } from '@shared/bridge'
 import { useEffect } from 'react'
 import { translate, useT } from '../i18n'
 import { hotkeyParts } from '../lib/format'
+import { summarizePermissions } from '../lib/permissions'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import { Button, Kbd, StatusDot, cx } from './ui'
@@ -40,12 +41,14 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
     return () => window.removeEventListener('focus', onFocus)
   }, [refreshPermissions])
 
-  const denied = permissions.filter((permission) => permission.status === 'denied' || permission.status === 'restricted')
+  const summary = summarizePermissions(permissions)
+  const denied = summary.attention
+  const notDetermined = summary.notDetermined
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId
   const activeProvider = providers.find((provider) => provider.id === activeProviderId)
   const activeStatus = activeProviderId ? statusesV2[activeProviderId] : undefined
   const providerReady = activeStatus?.health === 'ready' || activeProviderId === 'demo'
-  const allGranted = permissions.length > 0 && denied.length === 0
+  const allGranted = permissions.length > 0 && denied.length === 0 && notDetermined.length === 0
   const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
 
   const handleOpenSettings = (kind: PermissionKind): void => {
@@ -53,7 +56,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
   }
 
   return (
-    <div className={cx('readiness-bar', allGranted && 'is-ok', denied.length > 0 && 'is-warn')} role="status" aria-live="polite" data-testid="readiness-bar">
+    <div className={cx('readiness-bar', allGranted && 'is-ok', (denied.length > 0 || notDetermined.length > 0) && 'is-warn')} role="status" aria-live="polite" data-testid="readiness-bar">
       <span className="readiness-item">
         {allGranted ? (
           <IconCircleCheck size={14} stroke={1.9} aria-hidden="true" />
@@ -63,27 +66,31 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
         <strong>
           {allGranted ? t('onboarding', 'allGranted') : t('onboarding', 'someDenied')}
         </strong>
-        {denied.length > 0 && (
+        {(denied.length > 0 || notDetermined.length > 0) && (
           <>
-            <span className="readiness-summary">
-              {t('onboarding', 'deniedCount', { count: denied.length })}
-              {denied.map((permission) => (
-                <span key={permission.kind} className="sr-only">
-                  {permission.kind === 'screen'
-                    ? t('onboarding', 'screenRecording')
-                    : permission.kind === 'accessibility'
-                      ? t('onboarding', 'accessibility')
-                      : t('onboarding', 'microphone')}
-                </span>
-              ))}
+            <span className="readiness-summary" data-testid="readiness-permission-summary">
+              {denied.length > 0 && <span>{t('onboarding', 'deniedCount', { count: denied.length })}</span>}
+              {denied.length > 0 && notDetermined.length > 0 && <span> · </span>}
+              {notDetermined.length > 0 && (
+                <span data-testid="readiness-not-asked">{t('onboarding', 'notDeterminedCount', { count: notDetermined.length })}</span>
+              )}
             </span>
+            {[...denied, ...notDetermined].map((permission) => (
+              <span key={permission.kind} className="sr-only">
+                {permission.kind === 'screen'
+                  ? t('onboarding', 'screenRecording')
+                  : permission.kind === 'accessibility'
+                    ? t('onboarding', 'accessibility')
+                    : t('onboarding', 'microphone')}
+              </span>
+            ))}
             <span className="readiness-view-perms">
               {denied.map((permission) => (
                 <Button key={permission.kind} size="sm" variant="ghost" icon={<IconSettings size={12} stroke={1.9} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
                   {t('onboarding', 'openSettings')}
                 </Button>
               ))}
-              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} stroke={1.9} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => denied.forEach((permission) => void requestPermission(permission.kind).then(() => refreshPermissions()))} />
+              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} stroke={1.9} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => [...denied, ...notDetermined].forEach((permission) => void requestPermission(permission.kind).then(() => refreshPermissions()))} />
             </span>
           </>
         )}
@@ -94,7 +101,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
           <button type="button" className="readiness-provider" onClick={() => setScreen('providers')}>
             <StatusDot tone={providerReady ? 'success' : 'warning'} />
             <IconPlugConnected size={14} stroke={1.8} aria-hidden="true" />
-            <span>{activeProvider?.label ?? activeProviderId ?? t('providers', 'title')}</span>
+            <span>{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : (activeProvider?.label ?? activeProviderId ?? t('providers', 'title'))}</span>
             <span className="readiness-provider-state">
               {activeStatus?.health === 'ready'
                 ? t('providers', 'ready')
@@ -145,11 +152,12 @@ export function drivePreflightIssues(
   const t = tr ?? ((key: string, params?: Record<string, string | number>) => translate('en', 'common', key, params ?? {}))
   const issues: string[] = []
   for (const permission of input.permissions) {
+    const notAsked = permission.status === 'not-determined'
     if (permission.kind === 'screen' && permission.status !== 'granted') {
-      issues.push(t('drivePreflightScreen'))
+      issues.push(t(notAsked ? 'drivePreflightScreenNotAsked' : 'drivePreflightScreen'))
     }
     if (permission.kind === 'accessibility' && permission.status !== 'granted') {
-      issues.push(t('drivePreflightAccessibility'))
+      issues.push(t(notAsked ? 'drivePreflightAccessibilityNotAsked' : 'drivePreflightAccessibility'))
     }
   }
   if (input.providerId && input.providerId !== 'demo' && input.providerHealth && input.providerHealth !== 'ready') {

@@ -13,6 +13,7 @@ import type { ApprovalDecision, SessionPhase } from '@shared/events'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
 import { create } from 'zustand'
 import { getBridge } from '../bridge'
+import { translate } from '../i18n'
 import { useSetupStore } from './setup-store'
 import { MicCapture } from '../lib/mic'
 import { playPcm16Base64, stopPcm16Playback } from '../lib/playback'
@@ -187,7 +188,9 @@ export const useAppStore = create<AppStore>()((set, get) => {
     if (event.type === 'session.steer') {
       const next = applyBridgeEvent(sessionStateFrom(get()), event)
       set(sessionPatch(next))
-      get().pushToast('Freedive is steering to your new instruction', 'info')
+      const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en'
+      const locale = lang === 'ko' || lang === 'zh' || lang === 'ja' || lang === 'hi' ? lang : 'en'
+      get().pushToast(translate(locale, 'session', 'steerToast'), 'info')
       return
     }
     if (event.type === 'tts') {
@@ -372,11 +375,29 @@ export const useAppStore = create<AppStore>()((set, get) => {
     },
 
     async setMode(mode) {
-      await get().updateSettings({ mode })
+      const outcome = await useSetupStore.getState().updateSettingsV2({ mode })
+      if (outcome.view) {
+        const nextMode = outcome.view.mode
+        set((state) => ({
+          settings: state.settings ? { ...state.settings, mode: nextMode } : state.settings,
+          state: state.state ? { ...state.state, mode: nextMode } : state.state
+        }))
+      } else {
+        await get().updateSettings({ mode })
+      }
     },
 
     async setApprovalMode(mode) {
-      await get().updateSettings({ approvalMode: mode })
+      const outcome = await useSetupStore.getState().updateSettingsV2({ approvalMode: mode })
+      if (outcome.view) {
+        const nextMode = outcome.view.approvalMode
+        set((state) => ({
+          settings: state.settings ? { ...state.settings, approvalMode: nextMode } : state.settings,
+          state: state.state ? { ...state.state, approvalMode: nextMode } : state.state
+        }))
+      } else {
+        await get().updateSettings({ approvalMode: mode })
+      }
     },
 
     async respondApproval(decision) {
@@ -521,6 +542,7 @@ function sessionPatch(state: SessionViewState): SessionViewState {
     budget: state.budget,
     egress: state.egress,
     lastSummary: state.lastSummary,
+    lastVerification: state.lastVerification,
     annotations: state.annotations,
     partialTranscript: state.partialTranscript,
     decision: state.decision,
@@ -541,6 +563,7 @@ function sessionStateFrom(store: AppStore): SessionViewState {
     budget: store.budget,
     egress: store.egress,
     lastSummary: store.lastSummary,
+    lastVerification: store.lastVerification,
     annotations: store.annotations,
     partialTranscript: store.partialTranscript,
     decision: store.decision,

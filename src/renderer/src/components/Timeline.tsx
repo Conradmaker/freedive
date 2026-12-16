@@ -1,5 +1,6 @@
 import { IconShield } from '@tabler/icons-react'
 import { motion, useReducedMotion } from 'motion/react'
+import { localizeSessionText } from '../lib/session-text'
 import { formatClock } from '../lib/format'
 import { translate, useI18n } from '../i18n'
 import type { TimelineEntry } from '../store/reducer'
@@ -22,7 +23,7 @@ function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): Re
       return (
         <div className="tl-assistant" data-testid="timeline-assistant">
           <span className="tl-assistant-mark" aria-hidden="true" />
-          <p>{entry.text}</p>
+          <p>{localizeSessionText(entry.text, (key) => t(key))}</p>
         </div>
       )
     case 'action':
@@ -33,6 +34,8 @@ function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): Re
           risk={entry.risk}
           mode={entry.mode}
           detail={entry.detail}
+          detailKey={entry.detailKey}
+          postCheck={entry.postCheck}
         />
       )
     case 'annotation':
@@ -45,12 +48,26 @@ function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): Re
       )
     case 'note': {
       const isSummary = entry.id.startsWith('summary-')
+      const verificationKey =
+        entry.verification === 'verified'
+          ? 'doneVerified'
+          : entry.verification === 'unverified'
+            ? 'doneUnverified'
+            : entry.verification === 'asked'
+              ? 'doneAsked'
+              : entry.verification === 'stopped'
+                ? 'doneStopped'
+                : undefined
       return (
         <div className={cx('tl-note', isSummary && 'tl-summary', isLast && 'is-last')} data-testid={isSummary ? 'completion-summary' : undefined}>
           {isSummary ? (
             <>
               <span className="tl-summary-dot" aria-hidden="true" />
-              <span>{entry.text}</span>
+              <span>
+                {verificationKey
+                  ? `${t(verificationKey)}${entry.text ? ` · ${localizeSessionText(entry.text, (key) => t(key))}` : ''}`
+                  : localizeSessionText(entry.text, (key) => t(key)) || t('completionSummary')}
+              </span>
             </>
           ) : (
             <>
