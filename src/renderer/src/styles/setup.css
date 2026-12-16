@@ -1684,8 +1684,8 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .settings-card {
   display: flex;
   flex-direction: column;
-  padding: 4px 18px 14px;
-  border-radius: var(--fd-radius-card);
+  padding: 4px 0;
+  border-radius: 12px;
   background: var(--fd-surface);
   box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
 }
@@ -1719,34 +1719,25 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 
 .settings-section-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: var(--fd-weight-medium);
-  line-height: 24px;
-  letter-spacing: -0.1px;
+  line-height: 20px;
 }
 
 .settings-section-head p {
   margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--fd-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--aui-muted);
 }
 
 .settings-main .setting-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  min-height: 52px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--fd-hairline);
-}
-
-.settings-main .setting-row:last-child,
-.settings-main .setting-fields-grid:last-child,
-.settings-main .fd-switch.ui-swc:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
+  gap: 24px;
+  min-height: 44px;
+  padding: 10px 12px 10px 16px;
 }
 
 .settings-card + .settings-card {
@@ -1797,9 +1788,9 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 
 .setting-desc {
   max-width: 560px;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--fd-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--aui-muted);
 }
 
 .setting-hint {
@@ -1811,9 +1802,8 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 
 .settings-main .fd-switch.ui-swc {
   display: block;
-  min-height: 52px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--fd-hairline);
+  min-height: 44px;
+  padding: 10px 12px 10px 16px;
 }
 
 .settings-main .fd-switch.ui-swc .ui-swc__row {
@@ -1862,8 +1852,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 20px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--fd-hairline);
+  padding: 10px 16px;
 }
 
 @media (max-width: 640px) {

@@ -84,6 +84,18 @@ export function normalizeKeyName(key: string): string {
   return lowered
 }
 
+// Shortcuts that only change the view (zoom, open or switch tabs). Like Skydive,
+// these run without a pause; back/reload stay risky because they can drop input.
+const VIEW_ONLY_SHORTCUTS = new Set([
+  'cmd:=', 'cmd:-', 'cmd:0', 'cmd:t',
+  'ctrl:=', 'ctrl:-', 'ctrl:0', 'ctrl:t', 'ctrl:tab', 'ctrl+shift:tab'
+])
+
+function isViewOnlyShortcut(combo: { modifiers: string[]; key: string }): boolean {
+  const mods = combo.modifiers.map((m) => (m === 'meta' || m === 'command' ? 'cmd' : m === 'control' ? 'ctrl' : m))
+  return VIEW_ONLY_SHORTCUTS.has(`${[...new Set(mods)].sort().join('+')}:${combo.key}`)
+}
+
 export interface ParsedKeyCombo {
   modifiers: string[]
   key: string
@@ -211,7 +223,7 @@ export function assessAction(action: Action): RiskAssessment {
           previewKeys: described.previewKeys
         }
       }
-      if (combo.hasModifier) {
+      if (combo.hasModifier && !isViewOnlyShortcut(combo)) {
         return {
           risk: 'risky',
           pinned: false,

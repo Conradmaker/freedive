@@ -360,17 +360,6 @@
 .fd-switch.ui-swc {
   --ui-swc-on: var(--aui-primary);
   --ui-swc-on-hover: color-mix(in srgb, var(--aui-primary) 88%, var(--fd-bg));
-  padding: 12px 0;
-  border-bottom: 1px solid var(--fd-hairline);
-}
-
-.fd-switch.ui-swc:first-child {
-  padding-top: 0;
-}
-
-.fd-switch.ui-swc:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
 }
 
 .fd-kbd.ui-kbdc {
@@ -3337,44 +3326,6 @@
 }
 
 /* settings */
-
-.setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--fd-hairline);
-}
-
-.setting-row:first-child {
-  padding-top: 0;
-}
-
-.setting-row:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-.setting-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.setting-label {
-  font-size: 13px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 20px;
-}
-
-.setting-desc {
-  font-size: 12px;
-  color: var(--aui-muted);
-  line-height: 16px;
-  max-width: 520px;
-}
 
 .about-grid {
   display: grid;

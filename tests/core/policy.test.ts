@@ -22,6 +22,15 @@ function ctx(overrides: Partial<PolicyContext> = {}): PolicyContext {
 }
 
 describe('risk classification', () => {
+  it('view-only shortcuts run without a pause; back, reload and others still ask', () => {
+    for (const keys of [['cmd', 't'], ['ctrl', '='], ['command', '0'], ['ctrl', 'shift', 'tab']]) {
+      expect(assessAction({ type: 'key', keys }).risk).toBe('safe')
+    }
+    for (const keys of [['cmd', 'r'], ['cmd', '['], ['alt', 'left'], ['cmd', 'shift', 't'], ['cmd', 'w']]) {
+      expect(assessAction({ type: 'key', keys }).risk).toBe('risky')
+    }
+  })
+
   it('treats navigation and observation as safe', () => {
     for (const action of [
       { type: 'click', x: 10, y: 20 },

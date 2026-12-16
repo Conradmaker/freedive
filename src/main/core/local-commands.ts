@@ -40,6 +40,26 @@ const ANOTHER_PAGE = /^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)
 const TAB = /^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$/i
 const ZOOM = /^zoom\s+(in|out)$/i
 const CLICK = /^(click|double[\s-]?click|right[\s-]?click)(?:\s+at)?\s+(\d{1,4})[,\s]+(\d{1,4})$/i
+// Browser-style shortcuts (opensky docs/commands.md): one key, no screenshot.
+// `mod` is cmd on macOS and ctrl elsewhere; back/forward differ by platform.
+const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
+  'new tab': (mac) => [mac ? 'cmd' : 'ctrl', 't'],
+  'reset zoom': (mac) => [mac ? 'cmd' : 'ctrl', '0'],
+  reload: (mac) => [mac ? 'cmd' : 'ctrl', 'r'],
+  'go back': (mac) => (mac ? ['cmd', '['] : ['alt', 'left']),
+  'go forward': (mac) => (mac ? ['cmd', ']'] : ['alt', 'right'])
+}
+const SHORTCUT_ALIASES: Record<string, string> = {
+  'open a new tab': 'new tab',
+  'open new tab': 'new tab',
+  'actual size': 'reset zoom',
+  refresh: 'reload',
+  'reload the page': 'reload',
+  'refresh the page': 'reload',
+  back: 'go back',
+  forward: 'go forward'
+}
+
 const REPEAT = /^(?:(again|once\s+more|one\s+more\s+time|keep\s+going|keep\s+scrolling|scroll\s+more|more)|((?:a\s+)?(?:little|tiny|bit|wee)(?:\s+bit)?\s+more))$/i
 
 const MODIFIERS = new Set([
@@ -160,6 +180,14 @@ export function parseLocalCommand(
   if (!input || input.length > MAX_TYPE_CHARS + 64) return null
   const text = cleanInput(input)
   if (!text) return null
+
+  const lower = text.toLowerCase()
+  const phrase = Object.hasOwn(SHORTCUT_ALIASES, lower) ? SHORTCUT_ALIASES[lower]! : lower
+  const shortcut = Object.hasOwn(SHORTCUTS, phrase) ? SHORTCUTS[phrase] : undefined
+  if (shortcut) {
+    const keys = shortcut((context?.platform ?? process.platform) === 'darwin')
+    return { actions: [{ type: 'key', keys }], description: `Press ${keys.join('+')} (local command)` }
+  }
 
   const verb = text.split(/\s+/)[0]?.toLowerCase() ?? ''
   const rest = text.slice(verb.length).trim()

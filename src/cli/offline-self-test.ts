@@ -451,9 +451,10 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     // Rebuild with early start enabled (makeHarness has no earlyStart dep).
     const events: EngineEvent[] = []
     const provider: Provider = {
-      descriptor: (h as unknown as { demo: DemoProvider }).demo.descriptor,
+      // A scripted stand-in, not Demo: Demo only ever rehearses.
+      descriptor: { ...(h as unknown as { demo: DemoProvider }).demo.descriptor, id: 'self-test' },
       plan: async () => ({
-        providerId: 'demo',
+        providerId: 'self-test',
         actions: [
           { type: 'scroll', direction: 'down', amount: 3 },
           { type: 'type', text: 'must not run on a partial' }
@@ -478,7 +479,7 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
         })
       },
       getProvider: () => provider,
-      settings: () => ({ ...h.settings, mode: 'drive', approvalMode: 'full-access' }),
+      settings: () => ({ ...h.settings, providerId: 'self-test', mode: 'drive', approvalMode: 'full-access' }),
       emit: (event) => events.push(event),
       earlyStart: true
     })

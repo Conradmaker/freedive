@@ -63,6 +63,18 @@ describe('validateActionPlan', () => {
 })
 
 describe('local commands', () => {
+  it('maps browser shortcuts per platform without a model call', () => {
+    const mac = { platform: 'darwin' }
+    const win = { platform: 'win32' }
+    expect(parseLocalCommand('open a new tab', mac)?.actions[0]).toEqual({ type: 'key', keys: ['cmd', 't'] })
+    expect(parseLocalCommand('please reset zoom', win)?.actions[0]).toEqual({ type: 'key', keys: ['ctrl', '0'] })
+    expect(parseLocalCommand('go back', mac)?.actions[0]).toEqual({ type: 'key', keys: ['cmd', '['] })
+    expect(parseLocalCommand('go back', win)?.actions[0]).toEqual({ type: 'key', keys: ['alt', 'left'] })
+    expect(parseLocalCommand('Refresh the page', win)?.actions[0]).toEqual({ type: 'key', keys: ['ctrl', 'r'] })
+    expect(parseLocalCommand('constructor', mac)).toBeNull()
+    expect(parseLocalCommand('go back to the inbox', mac)).toBeNull()
+  })
+
   it('parses scroll, click, open, wait and type commands', () => {
     expect(parseLocalCommand('scroll down')).toEqual({
       actions: [{ type: 'scroll', direction: 'down', amount: 3 }],

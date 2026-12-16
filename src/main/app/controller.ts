@@ -503,7 +503,7 @@ export class AppController {
             invalidate: () => deps.capture?.invalidate?.()
           },
       getProvider: (providerId) => this.resolveProvider(providerId),
-      settings: () => ({ ...this.store.settings, mode: effectiveMode(this.store.settings) }),
+      settings: () => this.store.settings,
       emit: (event) => this.handleEvent(event),
       logger: this.logger,
       speak: async (text, signal) => {

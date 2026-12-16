@@ -24,6 +24,8 @@ describe('realtime session instructions', () => {
       'Excluded apps (do not read, summarize, or act on their content; screen capture is not redacted): Freedive'
     )
     expect(instructions).toContain('Execution mode: drive · Approval mode: risky-only')
+    expect(instructions).toContain('only annotate: circle the control')
+    expect(instructions.match(/only annotate/g)).toHaveLength(1)
     expect(instructions).toContain('Behavior rules:')
     expect(instructions).toContain('Look at the latest screen frame before acting')
     expect(instructions).toContain('Never repeat an action that produced no visible change')

@@ -82,7 +82,7 @@ export function matchExcludedApp(
   }
   return null
 }
-import { ACTION_SPEED_DELAYS, type FreediveSettings } from './settings'
+import { ACTION_SPEED_DELAYS, effectiveMode, type FreediveSettings } from './settings'
 import { TakeoverDetector } from './takeover'
 
 export interface DispatchResult {
@@ -453,6 +453,15 @@ export class Orchestrator {
     | undefined
 
   constructor(private readonly deps: OrchestratorDeps) {
+    // The Demo provider only rehearses, whoever builds the orchestrator.
+    const readSettings = deps.settings
+    this.deps = {
+      ...deps,
+      settings: () => {
+        const settings = readSettings()
+        return { ...settings, mode: effectiveMode(settings) }
+      }
+    }
     const tolerance = 3
     this.detector = new TakeoverDetector({ tolerancePx: tolerance })
     this.emitter = (event) => {

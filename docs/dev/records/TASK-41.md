@@ -1,7 +1,7 @@
 # TASK-41 · Skydive 패널 중심 흐름으로 재구성
 
 **상태:** 진행 중 · 2026-12-17
-**커밋:** Loop 1 `3c0b006` (패널) · Loop 2 `b35bc5f` (기본 실행 모드) · Loop 3 `afa3931` (첫 실행) · Loop 4 `7787b6c` (README·용어) · Loop 5 `280d132` (세션 화면 중복 제거) · Loop 6 `de1dcc5` (제공자 카피) · Loop 7 `8b4132d` · Loop 8 `0fdba8d` · Loop 9 `3776aa8` · Loop 10 `b90db11` (커밋 규칙) · Loop 11 `9421b96` (패널 위치 기억) · Loop 12 `2d76e2a` (진단 화면) · Loop 13 `9e94867` (간헐 테스트) · Loop 14 `34cbe3f` (문서 동기화) · Loop 15 `8b489f6` (실행 모드 단일화) · Loop 16 (목표로 고르기)
+**커밋:** Loop 1 `3c0b006` (패널) · Loop 2 `b35bc5f` (기본 실행 모드) · Loop 3 `afa3931` (첫 실행) · Loop 4 `7787b6c` (README·용어) · Loop 5 `280d132` (세션 화면 중복 제거) · Loop 6 `de1dcc5` (제공자 카피) · Loop 7 `8b4132d` · Loop 8 `0fdba8d` · Loop 9 `3776aa8` · Loop 10 `b90db11` (커밋 규칙) · Loop 11 `9421b96` (패널 위치 기억) · Loop 12 `2d76e2a` (진단 화면) · Loop 13 `9e94867` (간헐 테스트) · Loop 14 `34cbe3f` (문서 동기화) · Loop 15 `8b489f6` (실행 모드 단일화) · Loop 16 `5f30403` (목표로 고르기) · Loop 17 `3e0a289`·`be25b11` (즉시 명령·Demo 가드) · Loop 18 `df923b1` (가르치기) · Loop 19 (설정 카드)
 
 ## 의도와 사용자 요구
 
@@ -40,6 +40,9 @@
 - **Loop 13–14**: CLI 예열 테스트의 프로세스 대기 한도 3→10초(전체 병렬 실행 시 간헐 실패). architecture·design-system·providers·manual-test 문서에서 캡슐 HUD·2단계 마법사·Dry run 토글 설명을 패널·오버레이·첫 실행 카드 기준으로 교체. validation.md는 과거 증거 기록이라 그대로 둠.
 - **Loop 15 커뮤니티·모드 정합**: HN 출시 스레드(item 50895017) 반응 — 속도(~20배)가 핵심, Windows/Linux 요구, QA·지루한 작업용, 숙련도 퇴화 우려. 점검 중 `DEFAULT_SETTINGS_V2.mode`가 아직 dry-run이던 것과, 준비 바·Inspector·패널·설정 스위치가 Demo의 실제 모드(리허설) 대신 원시 mode를 읽던 것을 발견 → `effectiveMode`를 shared로 옮기고 네 곳 모두 사용.
 - **Loop 16 목표로 고르기**: opensky `docs/fast-voice.md`의 Settings → Connection → Help me choose(목표 → 추천 모델)를 차용. 제공자 화면 상단에 "요금제로 / 모두 이 컴퓨터에서 / 보면서 대화" 카드 3개(affectUI Smart Recommendation 실측: radius 10, 마이크로 그림자, 13/500 제목, muted 본문), 클릭 시 추천 두뇌(준비된 구독 CLI 우선 → 로컬 호환 → Realtime)의 설정 열기. 검색·필터 중에는 숨김. `icons.ts` 별칭에 IconChevronRight 추가(타입체크로는 못 잡는 런타임 오류 — Studio 실사로 발견). cli-pool 유휴 테스트도 부하 시 간헐 실패(재실행 2회 통과).
+- **Loop 17 즉시 명령·Demo 가드**: opensky `docs/commands.md`의 "open a new tab / reset zoom" 류를 즉시 명령에 추가(새 탭·확대 초기화·새로고침·뒤로·앞으로, macOS/그 외 키 분기). 보기만 바꾸는 단축키(확대·축소·초기화·새 탭·탭 전환)는 Skydive처럼 멈추지 않음; 뒤로·새로고침·닫기는 입력을 잃을 수 있어 계속 확인. 오프라인 self-test가 Loop 2 이후 실패 중이었음을 발견(CI 미실행) — Demo 리허설 강제를 컨트롤러에서 오케스트레이터로 옮겨 모든 호출자에 적용하고 self-test를 Vitest에 편입.
+- **Loop 18 가르치기**: Skydive 공식 소개(2026-12-14)·DataCamp 재조사 — "show me/teach me"는 별도 모드 없이 요청 문구로 가리키기만 함(원으로 표시, 대신 클릭 안 함), 마크는 X로 닫음, Cmd+D 음성·텍스트 전환, 동작 속도 3단계, 사용량 알림. Freedive에 이미 있는 것: X 닫기·6초 페이드·Cmd+D·속도 3단계·Esc×2. 없던 것: 모델에게 가르치기 규칙 → 액션 가이드에 1줄(TEACH_RULE, 실시간 지시에도 가이드로 1회만 포함). Demo도 "show me/where is/어디" 등을 annotate로 분류. "표시 지워줘" 명령은 페이드·X로 충분해 보류.
+- **Loop 19 설정 카드**: affectUI screens/settings-preferences 실측(카드 radius 12·마이크로 그림자, 행 패딩 10/12/10/16·간격 24·구분선 없음, 섹션 제목 14/500, 설명 12/16 muted)으로 설정 화면을 맞춤. 설정에서만 쓰던 app.css의 옛 `.setting-*`·스위치 구분선 규칙(중복) 삭제. 1280 라이트·960 다크 실사.
 - 커밋 제목에서 태스크 ID를 뺌(CONTRIBUTING 규칙). 로컬 미푸시 커밋 5개를 메시지만 다시 씀.
 
 ## 검증
@@ -50,6 +53,9 @@
 - Loop 3: Vitest 681 passed, e2e 18/18(온보딩 axe 포함), 960px 다크 실사.
 - Loop 4: typecheck·lint, Vitest 681 passed, studio axe smoke 통과.
 - Loop 5: typecheck·lint, Vitest 681 passed, e2e 18/18.
+- Loop 19: Vitest 689, e2e 18/18.
+- Loop 18: Vitest 689 passed, e2e 18/18.
+- Loop 17: Vitest 688 passed, self-test 전체 통과, e2e 18/18.
 - Loop 16: Vitest 685 passed, e2e 18/18, 1280·960px 실사.
 - Loop 12: Vitest 684 passed(CLI warm-spare 테스트는 부하 시 간헐 실패, 단독 통과), e2e 18/18.
 - Loop 11: Vitest 684 passed(+위치 테스트 2), e2e 18/18. 실제 드래그는 Electron 수동 확인 필요.
