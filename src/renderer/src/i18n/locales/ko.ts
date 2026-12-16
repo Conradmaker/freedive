@@ -1,3 +1,4 @@
+import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './ko-ext'
 import type { Dictionary, DictionaryShape } from '../index'
 
 /**
@@ -10,6 +11,7 @@ import type { Dictionary, DictionaryShape } from '../index'
  */
 export const ko = {
   common: {
+    ...commonExt,
     appName: 'Freedive',
     save: '저장',
     cancel: '취소',
@@ -73,6 +75,7 @@ export const ko = {
     permissionAllGranted: '모든 권한이 허용되었습니다',
   },
   session: {
+    ...sessionExt,
     title: '세션',
     ready: '준비됨',
     listening: '듣고 있어요…',
@@ -381,6 +384,7 @@ export const ko = {
     statusLabel: '상태',
   },
   providers: {
+    ...providersExt,
     title: '제공자',
     check: '확인',
     checkAll: '전체 확인',
@@ -408,7 +412,7 @@ export const ko = {
     groupDemoHint: '무료, 오프라인, 키 불필요',
     groupApiKeys: 'API 키',
     groupApiKeysHint: '본인 키를 입력하면 Freedive가 무료 models 호출로 검증합니다',
-    groupRealtime: 'Realtime',
+    groupRealtime: '실시간',
     groupRealtimeHint: '영속 세션으로 스트리밍 음성과 화면 전송',
     groupClis: '구독 CLI',
     groupClisHint: '기존 ChatGPT / Claude / Google 플랜 그대로 — 추가 API 요금 없음',
@@ -549,6 +553,7 @@ export const ko = {
     baseUrlInvalidInline: '올바른 https URL을 입력하세요. http는 localhost, 127.0.0.1, [::1]에서만 허용됩니다.',
   },
   settings: {
+    ...settingsExt,
     title: '설정',
     general: '일반',
     appearance: '외형',
@@ -568,6 +573,7 @@ export const ko = {
     sectionGeneral: '일반',
     sectionLanguage: '언어',
     sectionVoice: '음성 및 음성 인식',
+    navVoice: '음성 및 인식',
     sectionSafety: '안전',
     sectionPrivacy: '개인정보 및 캡처',
     sectionShortcuts: '단축키',
@@ -644,6 +650,7 @@ export const ko = {
     clampedNote: '값이 지원 범위로 조정됨 ({value})',
   },
   doctor: {
+    ...doctorExt,
     title: '진단',
     runAgain: '검사 다시 실행',
     summary: '{ok}개 통과 · 경고 {warn}개 · 오류 {error}개',
@@ -655,6 +662,7 @@ export const ko = {
     runChecks: '검사 실행',
     running: '환경 검사 중…',
     summaryOk: '차단 오류 없음 · 검사 {ok}개 통과',
+    summaryOk_one: '차단 오류 없음 · 검사 {ok}개 통과',
     summaryBlocked: '차단 중인 문제가 발견되었습니다 — 아래 항목을 확인하세요',
     groupPlatform: '플랫폼',
     groupPermissions: '권한',
@@ -713,6 +721,7 @@ export const ko = {
     studioCapture: '스튜디오 미리보기는 합성 프레임을 사용합니다.',
   },
   onboarding: {
+    ...onboardingExt,
     title: 'Freedive 설정',
     permissions: '권한',
     provider: '제공자',
@@ -818,6 +827,7 @@ export const ko = {
     startInDryRunHint: '안전: 동작은 기록만 되고 실제로 주입되지 않습니다.',
   },
   hud: {
+    ...hudExt,
     capsule: 'Freedive HUD',
     takeOver: '제어권 가져오기',
     handBack: '제어권 돌려주기',

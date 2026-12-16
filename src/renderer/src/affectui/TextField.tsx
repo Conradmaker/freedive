@@ -32,6 +32,13 @@ export type TextFieldProps = Omit<ComponentPropsWithRef<"input">, "size" | "pref
   clearable?: boolean;
   /** A copy button – for API keys, links and IDs, usually with readOnly */
   copyable?: boolean;
+  /** Localized accessible labels (default English) */
+  optionalLabel?: string;
+  clearLabel?: string;
+  showPasswordLabel?: string;
+  hidePasswordLabel?: string;
+  copyLabel?: string;
+  copiedLabel?: string;
   /** Shows "12/40" under the field; needs maxLength */
   counter?: boolean;
   /** Called after the × emptied the field (onChange fires too) */
@@ -50,6 +57,12 @@ export function TextField({
   optional = false,
   clearable = false,
   copyable = false,
+  optionalLabel = "Optional",
+  clearLabel = "Clear",
+  showPasswordLabel = "Show password",
+  hidePasswordLabel = "Hide password",
+  copyLabel = "Copy",
+  copiedLabel = "Copied",
   counter = false,
   onClear,
   onKeyDown,
@@ -142,7 +155,7 @@ export function TextField({
           <label className="ui-tfc__label" htmlFor={inputId}>
             {label}
           </label>
-          {optional && <span className="ui-tfc__optional">Optional</span>}
+          {optional && <span className="ui-tfc__optional">{optionalLabel}</span>}
         </div>
       )}
       {/* A click anywhere on the box – the prefix, the padding – puts the caret in the input */}
@@ -195,7 +208,7 @@ export function TextField({
         />
         {suffix != null && <span className="ui-tfc__affix" data-side="end">{suffix}</span>}
         {showClear && (
-          <button type="button" className="ui-tfc__action" aria-label="Clear" tabIndex={-1} onClick={clear}>
+          <button type="button" className="ui-tfc__action" aria-label={clearLabel} tabIndex={-1} onClick={clear}>
             <ClearIcon />
           </button>
         )}
@@ -203,7 +216,7 @@ export function TextField({
           <button
             type="button"
             className="ui-tfc__action"
-            aria-label={revealed ? "Hide password" : "Show password"}
+            aria-label={revealed ? hidePasswordLabel : showPasswordLabel}
             aria-pressed={revealed}
             onClick={() => setRevealed((r) => !r)}
           >
@@ -217,7 +230,7 @@ export function TextField({
             type="button"
             className="ui-tfc__action"
             data-copied={copied || undefined}
-            aria-label={copied ? "Copied" : "Copy"}
+            aria-label={copied ? copiedLabel : copyLabel}
             onClick={copy}
             disabled={disabled || !text}
           >
@@ -228,7 +241,7 @@ export function TextField({
         )}
         {copyable && (
           <span className="ui-tfc__sr" role="status">
-            {copied ? "Copied" : ""}
+            {copied ? copiedLabel : ""}
           </span>
         )}
       </div>

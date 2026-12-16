@@ -22,15 +22,15 @@ export function resetStudioState(): void {
 }
 
 export const STUDIO_SCENARIOS = [
-  { id: '', label: 'Default' },
-  { id: 'approval', label: 'Approval (Send the email)' },
-  { id: 'complete', label: 'Complete (scroll down)' },
-  { id: 'partial', label: 'Partial transcript' },
-  { id: 'error', label: 'Error + Retry' },
-  { id: 'steer', label: 'Steer mid-turn' },
-  { id: 'done-asked', label: 'Done — asked' },
-  { id: 'done-unverified', label: 'Done — unverified' },
-  { id: 'done-stopped', label: 'Done — stopped' }
+  { id: '', labelKey: 'scenarioDefault' },
+  { id: 'approval', labelKey: 'scenarioApproval' },
+  { id: 'complete', labelKey: 'scenarioComplete' },
+  { id: 'partial', labelKey: 'scenarioPartial' },
+  { id: 'error', labelKey: 'scenarioError' },
+  { id: 'steer', labelKey: 'scenarioSteer' },
+  { id: 'done-asked', labelKey: 'scenarioDoneAsked' },
+  { id: 'done-unverified', labelKey: 'scenarioDoneUnverified' },
+  { id: 'done-stopped', labelKey: 'scenarioDoneStopped' }
 ] as const
 
 export function studioUrlWithScenario(scenario: string): string {

@@ -1,7 +1,9 @@
+import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './en/ext'
 import type { Dictionary, DictionaryShape } from '../index'
 
 export const ja = {
     common: {
+        ...commonExt,
         appName: 'Freedive',
         save: '保存',
         cancel: 'キャンセル',
@@ -65,6 +67,7 @@ export const ja = {
         permissionAllGranted: 'すべての権限が許可されています',
     },
     session: {
+        ...sessionExt,
         title: 'セッション',
         ready: '準備完了',
         listening: '聞き取り中…',
@@ -369,6 +372,7 @@ export const ja = {
         statusLabel: '状態',
     },
     providers: {
+        ...providersExt,
         title: 'プロバイダー',
         check: '確認する',
         checkAll: 'すべて確認',
@@ -534,6 +538,7 @@ export const ja = {
         baseUrlInvalidInline: '有効な https URL を入力してください（http は localhost、127.0.0.1、[::1] のみ許可）。',
     },
     settings: {
+        ...settingsExt,
         title: '設定',
         general: '一般',
         appearance: '外観',
@@ -553,6 +558,7 @@ export const ja = {
         sectionGeneral: '一般',
         sectionLanguage: '言語',
         sectionVoice: '音声と音声認識',
+        navVoice: '音声・音声認識',
         sectionSafety: '安全性',
         sectionPrivacy: 'プライバシーとキャプチャ',
         sectionShortcuts: 'ショートカット',
@@ -626,6 +632,7 @@ export const ja = {
         clampedNote: '値をサポート範囲に調整しました ({value})'
     },
     doctor: {
+        ...doctorExt,
         title: '診断',
         runAgain: 'チェックを再実行',
         summary: '{ok} 件合格 · {warn} 件の警告 · {error} 件のエラー',
@@ -636,6 +643,7 @@ export const ja = {
         runChecks: 'チェックを実行',
         running: '環境チェックを実行中…',
         summaryOk: 'ブロッキングエラーなし · {ok} 件のチェックに合格',
+        summaryOk_one: 'ブロッキングエラーなし · {ok} 件のチェックに合格',
         summaryBlocked: 'ブロッキングな問題が見つかりました — 下記の項目を確認してください',
         groupPlatform: 'プラットフォーム',
         groupPermissions: '権限',
@@ -694,6 +702,7 @@ export const ja = {
         studioCapture: 'スタジオプレビューは合成フレームを使用します。',
     },
     onboarding: {
+        ...onboardingExt,
         title: 'Freedive のセットアップ',
         permissions: '権限',
         provider: 'プロバイダー',
@@ -798,6 +807,7 @@ export const ja = {
         startInDryRunHint: '安全: アクションは記録のみで、注入されません。',
     },
     hud: {
+        ...hudExt,
         capsule: 'Freedive HUD',
         takeOver: '引き継ぐ',
         handBack: '引き渡す',

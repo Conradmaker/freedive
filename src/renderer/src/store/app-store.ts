@@ -10,6 +10,7 @@ import type {
   ThemeMode
 } from '@shared/bridge'
 import type { ApprovalDecision, SessionPhase } from '@shared/events'
+import type { SupportedLocale } from '@shared/locale'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
 import { create } from 'zustand'
 import { getBridge } from '../bridge'
@@ -56,7 +57,7 @@ export interface AppStore extends SessionViewState {
   openProvider(providerId?: string): void
   updateSettings(patch: SettingsUpdateInput): Promise<void>
   setTheme(theme: ThemeMode): Promise<void>
-  sendText(text: string): Promise<void>
+  sendText(text: string): Promise<boolean>
   startSession(input: { text?: string; voice?: boolean }): Promise<void>
   stopSession(): Promise<void>
   newSession(): Promise<void>
@@ -84,6 +85,15 @@ let mic: MicCapture | undefined
 let fakeLevelTimer: ReturnType<typeof setInterval> | undefined
 let activityRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let toastCounter = 0
+
+function activeLocale(): SupportedLocale {
+  const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en'
+  return lang === 'ko' || lang === 'zh' || lang === 'ja' || lang === 'hi' ? lang : 'en'
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 function isActivePhase(phase: SessionPhase): boolean {
   return !['idle', 'done', 'error', 'listening', 'paused'].includes(phase)
@@ -127,7 +137,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
       capture.stop()
       set({ micActive: false, micLevel: 0 })
       get().pushToast(
-        `Microphone unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        translate(activeLocale(), 'common', 'toastMicUnavailable', { error: errorMessage(error) }),
         'error'
       )
       void getBridge().invoke('audio.stopListening').catch(() => undefined)
@@ -188,9 +198,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     if (event.type === 'session.steer') {
       const next = applyBridgeEvent(sessionStateFrom(get()), event)
       set(sessionPatch(next))
-      const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en'
-      const locale = lang === 'ko' || lang === 'zh' || lang === 'ja' || lang === 'hi' ? lang : 'en'
-      get().pushToast(translate(locale, 'session', 'steerToast'), 'info')
+      get().pushToast(translate(activeLocale(), 'session', 'steerToast'), 'info')
       return
     }
     if (event.type === 'tts') {
@@ -280,7 +288,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         })
       } catch (error) {
         get().pushToast(
-          `Could not load app state: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastLoadStateFailed', { error: errorMessage(error) }),
           'error'
         )
         set({ ready: true })
@@ -316,7 +324,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         }))
       } catch (error) {
         get().pushToast(
-          `Settings were not saved: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastSettingsSaveFailed', { error: errorMessage(error) }),
           'error'
         )
       }
@@ -328,14 +336,16 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
     async sendText(text) {
       const trimmed = text.trim()
-      if (!trimmed) return
+      if (!trimmed) return false
       try {
         await getBridge().invoke('session.sendText', { text: trimmed })
+        return true
       } catch (error) {
         get().pushToast(
-          `Could not send: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastSendFailed', { error: errorMessage(error) }),
           'error'
         )
+        return false
       }
     },
 
@@ -344,7 +354,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         await getBridge().invoke('session.start', input)
       } catch (error) {
         get().pushToast(
-          `Could not start session: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastStartSessionFailed', { error: errorMessage(error) }),
           'error'
         )
       }
@@ -356,7 +366,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         await getBridge().invoke('session.stop', { reason: 'user' })
       } catch (error) {
         get().pushToast(
-          `Could not stop: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastStopFailed', { error: errorMessage(error) }),
           'error'
         )
       }
@@ -406,7 +416,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         await getBridge().invoke('approval.respond', decision)
       } catch (error) {
         get().pushToast(
-          `Could not send approval: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastApprovalFailed', { error: errorMessage(error) }),
           'error'
         )
       }
@@ -417,7 +427,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         await getBridge().invoke('audio.startListening')
       } catch (error) {
         get().pushToast(
-          `Could not start listening: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastListeningFailed', { error: errorMessage(error) }),
           'error'
         )
       }
@@ -447,7 +457,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         set((state) => ({ statuses: { ...state.statuses, [providerId]: status } }))
       } catch (error) {
         get().pushToast(
-          `Check failed: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastCheckFailed', { error: errorMessage(error) }),
           'error'
         )
       }
@@ -487,7 +497,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         set({ doctor })
       } catch (error) {
         get().pushToast(
-          `Doctor failed: ${error instanceof Error ? error.message : String(error)}`,
+          translate(activeLocale(), 'common', 'toastDoctorFailed', { error: errorMessage(error) }),
           'error'
         )
       } finally {

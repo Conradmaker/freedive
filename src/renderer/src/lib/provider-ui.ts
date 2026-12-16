@@ -1,6 +1,33 @@
 import type { ProviderHealth, ProviderStatusV2 } from '@shared/provider-status'
 import type { Tone } from '../components/ui'
 
+type ProviderT = (ns: 'providers', key: string, params?: Record<string, string | number>) => string
+
+/**
+ * Localized provider label/description. Provider descriptors live in shared
+ * code with English labels; the renderer maps each id to `providers.descriptors.<id>.*`
+ * so Korean (and any other locale) never shows raw English descriptor text.
+ */
+export function providerLabel(
+  provider: { id: string; label?: string } | undefined,
+  t: ProviderT
+): string {
+  if (!provider) return ''
+  const translated = t('providers', `descriptors.${provider.id}.label`)
+  if (translated && !translated.startsWith('providers.')) return translated
+  return provider.label ?? provider.id
+}
+
+export function providerDescription(
+  provider: { id: string; description?: string } | undefined,
+  t: ProviderT
+): string {
+  if (!provider) return ''
+  const translated = t('providers', `descriptors.${provider.id}.description`)
+  if (translated && !translated.startsWith('providers.')) return translated
+  return provider.description ?? ''
+}
+
 export function healthTone(health: ProviderHealth | undefined): Tone {
   if (health === 'ready') return 'success'
   if (health === 'unauthenticated' || health === 'unreachable') return 'danger'

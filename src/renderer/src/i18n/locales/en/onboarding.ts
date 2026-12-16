@@ -1,5 +1,7 @@
+import { onboardingExt } from './ext'
 /** English `onboarding` namespace — source of truth for the Dictionary type. */
 export const onboarding = {
+    ...onboardingExt,
     title: 'Set up Freedive',
     permissions: 'Permissions',
     provider: 'Provider',

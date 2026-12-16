@@ -1,5 +1,7 @@
+import { providersExt } from './ext'
 /** English `providers` namespace — source of truth for the Dictionary type. */
 export const providers = {
+    ...providersExt,
     title: 'Providers',
     check: 'Check',
     checkAll: 'Check all',

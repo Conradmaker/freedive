@@ -1,5 +1,7 @@
+import { commonExt } from './ext'
 /** English `common` namespace — source of truth for the Dictionary type. */
 export const common = {
+    ...commonExt,
     appName: 'Freedive',
     save: 'Save',
     cancel: 'Cancel',

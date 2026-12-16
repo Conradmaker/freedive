@@ -1,5 +1,7 @@
+import { settingsExt } from './ext'
 /** English `settings` namespace — source of truth for the Dictionary type. */
 export const settings = {
+    ...settingsExt,
     title: 'Settings',
     general: 'General',
     appearance: 'Appearance',
@@ -19,6 +21,7 @@ export const settings = {
     sectionGeneral: 'General',
     sectionLanguage: 'Language',
     sectionVoice: 'Voice & speech recognition',
+    navVoice: 'Voice & speech',
     sectionSafety: 'Safety',
     sectionPrivacy: 'Privacy & capture',
     sectionShortcuts: 'Shortcuts',

@@ -1,3 +1,4 @@
+import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './en/ext'
 import type { Dictionary, DictionaryShape } from '../index'
 
 /**
@@ -11,6 +12,7 @@ import type { Dictionary, DictionaryShape } from '../index'
  */
 export const zh = {
   common: {
+    ...commonExt,
     appName: 'Freedive',
     save: '保存',
     cancel: '取消',
@@ -74,6 +76,7 @@ export const zh = {
     permissionAllGranted: '所有权限均已授予',
   },
   session: {
+    ...sessionExt,
     title: '会话',
     ready: '就绪',
     listening: '聆听中…',
@@ -378,6 +381,7 @@ export const zh = {
     statusLabel: '状态',
   },
   providers: {
+    ...providersExt,
     title: '提供商',
     check: '检查',
     checkAll: '全部检查',
@@ -543,6 +547,7 @@ export const zh = {
     baseUrlInvalidInline: '请输入有效的 https URL（http 仅允许 localhost、127.0.0.1 或 [::1]）。',
   },
   settings: {
+    ...settingsExt,
     title: '设置',
     general: '通用',
     appearance: '外观',
@@ -562,6 +567,7 @@ export const zh = {
     sectionGeneral: '通用',
     sectionLanguage: '语言',
     sectionVoice: '语音与语音识别',
+    navVoice: '语音与语音',
     sectionSafety: '安全',
     sectionPrivacy: '隐私与捕获',
     sectionShortcuts: '快捷键',
@@ -635,6 +641,7 @@ export const zh = {
     clampedNote: '数值已调整到支持范围（{value}）'
   },
   doctor: {
+    ...doctorExt,
     title: '诊断',
     runAgain: '再次运行检查',
     summary: '{ok} 通过 · {warn} 个警告 · {error} 个错误',
@@ -645,6 +652,7 @@ export const zh = {
     runChecks: '运行检查',
     running: '正在运行环境检查…',
     summaryOk: '无阻塞错误 · {ok} 项检查通过',
+    summaryOk_one: '无阻塞错误 · {ok} 项检查通过',
     summaryBlocked: '发现阻塞问题，请查看以下项目',
     groupPlatform: '平台',
     groupPermissions: '权限',
@@ -703,6 +711,7 @@ export const zh = {
     studioCapture: '工作室预览使用合成画面。',
   },
   onboarding: {
+    ...onboardingExt,
     title: '设置 Freedive',
     permissions: '权限',
     provider: '提供商',
@@ -807,6 +816,7 @@ export const zh = {
     startInDryRunHint: '安全：动作只会被记录，绝不会被注入。',
   },
   hud: {
+    ...hudExt,
     capsule: 'Freedive HUD',
     takeOver: '接管',
     handBack: '交还控制',

@@ -17,7 +17,8 @@ const DEMO_SUMMARY_KEYS: Record<string, string> = {
   'Reply drafted and sent.': 'demoReplySent',
   'Cleared the selected text.': 'demoClearedSelected',
   'Stopped after approval was denied.': 'demoStoppedDenied',
-  'Scrolling down (local command, zero provider cost).': 'demoLocalScroll'
+  'Scrolling down (local command, zero provider cost).': 'demoLocalScroll',
+  'Held the draft after your steer.': 'demoHeldDraft'
 }
 
 const STOP_REASON_KEYS: Record<string, string> = {
@@ -139,6 +140,11 @@ export function localizeActivitySummary(
     return t('activityBudgetLevel', { level: t(levelKey) })
   }
   if (trimmed === 'Session ended') return t('activitySessionEnded')
+  if (trimmed === 'Provider timed out (recoverable)') return t('activityProviderTimeout')
+  if (trimmed === 'Approval expired') return t('activityApprovalExpired')
+  if (trimmed === 'Planning next actions') return t('activityPlanningNext')
+  const planned = /^(\d+) actions? planned$/.exec(trimmed)
+  if (planned) return t('activityActionsPlanned', { count: Number(planned[1] ?? 0) })
 
   const action = /^(.*) · (done|blocked|error|skipped)(?: — (.*))?$/.exec(trimmed)
   if (action) {

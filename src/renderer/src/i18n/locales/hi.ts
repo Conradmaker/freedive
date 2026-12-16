@@ -1,7 +1,9 @@
+import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './en/ext'
 import type { Dictionary, DictionaryShape } from '../index'
 
 export const hi = {
     common: {
+        ...commonExt,
         appName: 'Freedive',
         save: 'सहेजें',
         cancel: 'रद्द करें',
@@ -65,6 +67,7 @@ export const hi = {
         permissionAllGranted: 'सभी अनुमतियाँ दी गई हैं',
     },
     session: {
+        ...sessionExt,
         title: 'सेशन',
         ready: 'तैयार',
         listening: 'सुन रहा है…',
@@ -373,6 +376,7 @@ export const hi = {
         statusLabel: 'स्थिति',
     },
     providers: {
+        ...providersExt,
         title: 'प्रोवाइडर',
         check: 'जाँचें',
         checkAll: 'सभी जाँचें',
@@ -541,6 +545,7 @@ export const hi = {
         baseUrlInvalidInline: 'मान्य https URL दर्ज करें (http केवल localhost, 127.0.0.1 या [::1] के लिए अनुमत है)।',
     },
     settings: {
+        ...settingsExt,
         title: 'सेटिंग्स',
         general: 'सामान्य',
         appearance: 'दिखावट',
@@ -560,6 +565,7 @@ export const hi = {
         sectionGeneral: 'सामान्य',
         sectionLanguage: 'भाषा',
         sectionVoice: 'आवाज़ और वाक् पहचान',
+        navVoice: 'आवाज़ और वाक्',
         sectionSafety: 'सुरक्षा',
         sectionPrivacy: 'गोपनीयता और कैप्चर',
         sectionShortcuts: 'शॉर्टकट',
@@ -636,6 +642,7 @@ export const hi = {
         clampedNote: 'मान समर्थित रेंज के हिसाब से समायोजित किया गया ({value})'
     },
     doctor: {
+        ...doctorExt,
         title: 'निदान',
         runAgain: 'जाँचें फिर चलाएँ',
         summary: '{ok} पास · {warn} चेतावनियाँ · {error} त्रुटियाँ',
@@ -647,6 +654,7 @@ export const hi = {
         runChecks: 'जाँचें चलाएँ',
         running: 'पर्यावरण जाँच चल रही है…',
         summaryOk: 'कोई अवरुद्ध त्रुटि नहीं · {ok} जाँचें पास हुईं',
+        summaryOk_one: 'कोई अवरुद्ध त्रुटि नहीं · {ok} जाँचें पास हुईं',
         summaryBlocked: 'अवरुद्ध समस्याएँ मिलीं — नीचे की आइटम देखें',
         groupPlatform: 'प्लेटफ़ॉर्म',
         groupPermissions: 'अनुमतियाँ',
@@ -705,6 +713,7 @@ export const hi = {
         studioCapture: 'स्टूडियो प्रीव्यू सिंथेटिक फ़्रेम का उपयोग करता है।',
     },
     onboarding: {
+        ...onboardingExt,
         title: 'Freedive सेट अप करें',
         permissions: 'अनुमतियाँ',
         provider: 'प्रोवाइडर',
@@ -810,6 +819,7 @@ export const hi = {
         startInDryRunHint: 'सुरक्षित: क्रियाएँ केवल लॉग होती हैं, इंजेक्ट नहीं की जातीं।',
     },
     hud: {
+        ...hudExt,
         capsule: 'Freedive HUD',
         takeOver: 'नियंत्रण लें',
         handBack: 'नियंत्रण सौंपें',

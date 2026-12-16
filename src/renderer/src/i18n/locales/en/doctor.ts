@@ -1,5 +1,7 @@
+import { doctorExt } from './ext'
 /** English `doctor` namespace — source of truth for the Dictionary type. */
 export const doctor = {
+    ...doctorExt,
     title: 'Doctor',
     runAgain: 'Run checks again',
     summary: '{ok} passed · {warn} warnings · {error} errors',
@@ -11,6 +13,7 @@ export const doctor = {
     runChecks: 'Run checks',
     running: 'Running environment checks…',
     summaryOk: 'No blocking errors · {ok} checks passed',
+    summaryOk_one: 'No blocking errors · {ok} check passed',
     summaryBlocked: 'Blocking issues found — review the items below',
     groupPlatform: 'Platform',
     groupPermissions: 'Permissions',

@@ -28,6 +28,11 @@ export type TagInputProps = {
   /** "Optional" next to the label */
   optional?: boolean;
   placeholder?: string;
+  /** Localized labels/placeholders (default English) */
+  optionalLabel?: string;
+  removeLabel?: (tag: string) => string;
+  morePlaceholder?: string;
+  limitMessage?: (max: number) => string;
   /** Checks a value before it becomes a chip: true to accept, or a message that says what's wrong */
   validate?: (tag: string) => true | string;
   /** Cleans a value before it's checked, e.g. trims and lowercases an email (default: trim) */
@@ -56,6 +61,10 @@ export function TagInput({
   error,
   optional = false,
   placeholder = "Add…",
+  optionalLabel = "Optional",
+  removeLabel = (tag) => `Remove ${tag}`,
+  morePlaceholder = "Add more…",
+  limitMessage = (limit) => `Up to ${limit} at a time.`,
   validate,
   normalize = (t) => t.trim(),
   splitOnSpace = false,
@@ -114,7 +123,7 @@ export function TagInput({
         setFlash({ tag: p, n: Date.now() });
       } else if (max != null && tags.length + added.length >= max) {
         left.push(p);
-        why ||= `Up to ${max} at a time.`;
+        why ||= limitMessage(max);
       } else added.push(p);
     }
     if (added.length) {
@@ -203,7 +212,7 @@ export function TagInput({
           <label className="ui-tagc__label" id={labelId} htmlFor={inputId}>
             {label}
           </label>
-          {optional && <span className="ui-tagc__optional">Optional</span>}
+          {optional && <span className="ui-tagc__optional">{optionalLabel}</span>}
         </div>
       )}
       {/* A click on the box's empty space puts the caret in the field */}
@@ -239,7 +248,7 @@ export function TagInput({
                 type="button"
                 className="ui-tagc__remove"
                 tabIndex={-1}
-                aria-label={`Remove ${t}`}
+                aria-label={removeLabel(t)}
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => remove(t)}
               >
@@ -259,7 +268,7 @@ export function TagInput({
           id={inputId}
           className="ui-tagc__input"
           value={draft}
-          placeholder={full ? "" : tags.length ? "Add more…" : placeholder}
+          placeholder={full ? "" : tags.length ? morePlaceholder : placeholder}
           disabled={disabled || full}
           dir="auto"
           autoComplete="off"

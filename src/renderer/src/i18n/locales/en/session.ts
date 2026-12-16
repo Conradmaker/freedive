@@ -1,5 +1,7 @@
+import { sessionExt } from './ext'
 /** English `session` namespace — source of truth for the Dictionary type. */
 export const session = {
+    ...sessionExt,
     title: 'Session',
     ready: 'Ready',
     listening: 'Listening…',

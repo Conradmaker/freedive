@@ -1,5 +1,7 @@
+import { hudExt } from './ext'
 /** English `hud` namespace — source of truth for the Dictionary type. */
 export const hud = {
+    ...hudExt,
     capsule: 'Freedive HUD',
     takeOver: 'Take over',
     handBack: 'Hand back',
