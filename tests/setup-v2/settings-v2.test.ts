@@ -135,6 +135,23 @@ describe('SettingsStore v2', () => {
     expect(store.settings.model).toBe('gpt-2')
   })
 
+  it('persists bargeInMode and STT consent through v2 updates', () => {
+    const { store } = makeStore()
+    expect(store.viewV2().bargeInMode).toBe('auto')
+    const { view, warnings } = store.updateV2({
+      bargeInMode: 'always',
+      sttConsent: true
+    })
+    expect(warnings).toEqual([])
+    expect(view.bargeInMode).toBe('always')
+    expect(view.sttConsent).toBe(true)
+    expect(store.settings.bargeInMode).toBe('always')
+    expect(store.settings.sttConsent).toBe(true)
+    const invalid = store.updateV2({ bargeInMode: 'loud' as never })
+    expect(invalid.view.bargeInMode).toBe('always')
+    expect(invalid.warnings.some((warning) => JSON.stringify(warning).includes('bargeInMode'))).toBe(true)
+  })
+
   it('maps nested stt/tts/streamingIntent patches onto flat fields', () => {
     const { store } = makeStore()
     const { view, warnings } = store.updateV2({

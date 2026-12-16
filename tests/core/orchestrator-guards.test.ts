@@ -664,4 +664,27 @@ describe('Orchestrator verification guards', () => {
       )
     ).toBe(true)
   })
+
+  it('refuses to diff frames from different displays', async () => {
+    const h = makeHarness()
+    const diffSpy = vi.fn(() => ({ score: 99, changedRatio: 1 }))
+    h.diff = diffSpy
+    const before = makeFrame('AAAA', 1000)
+    const after: ObservedFrame = {
+      ...makeFrame('BBBB', 1100),
+      display: { ...display, id: 2 }
+    }
+    const diffFrames = (
+      h.orchestrator as unknown as {
+        diffFrames: (
+          a: ObservedFrame,
+          b: ObservedFrame,
+          point?: { x: number; y: number }
+        ) => Promise<FrameDiff | null>
+      }
+    ).diffFrames
+    const result = await diffFrames.call(h.orchestrator, before, after)
+    expect(result).toBeNull()
+    expect(diffSpy).not.toHaveBeenCalled()
+  })
 })

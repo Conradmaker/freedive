@@ -18,16 +18,18 @@ import type {
   BridgeCommandName,
   BridgeCommandNameV2,
   BridgeEvent,
+  DisplaySnapshot,
   DoctorReport,
   PermissionStatus,
   PlatformInfo
 } from '@shared/bridge'
-import { LocalStt } from '../audio/stt'
+import { LocalStt, type SttConsent, type SttConsentHook } from '../audio/stt'
 import { CaptureController } from '../capture/capture-controller'
 import type { Bounds } from '../core/coordinates'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
 import { hudDomRectToBounds } from '../core/own-ui'
 import { DryRunDriver } from '../platform/dry-run'
+import { selectTargetDisplay, toDisplaySnapshot } from '../platform/displays'
 import { createPlatformDriver } from '../platform/factory'
 import type { PlatformDriver } from '../platform/types'
 import { SettingsStore } from '../settings/store'
@@ -89,7 +91,9 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'window.setTheme',
   'locale',
   'session.steer',
-  'session.skipStep'
+  'session.skipStep',
+  'session.pause',
+  'session.resume'
 ]
 
 const TINY_JPEG_BASE64 =
@@ -156,6 +160,7 @@ export async function launchElectronApp(): Promise<void> {
   let mainWindow: BrowserWindow | null = null
   let overlayWindow: BrowserWindow | null = null
   let syncOverlayInset: (() => void) | null = null
+  let repositionOverlay: (() => void) | null = null
   let panelWindow: BrowserWindow | null = null
   let tray: Tray | null = null
   let controller: AppController
@@ -234,6 +239,46 @@ export async function launchElectronApp(): Promise<void> {
   const frames: FrameSource = capture ?? stubFrames()
   const tts = e2e ? { speak: async () => undefined, stop: async () => undefined } : undefined
 
+  // Local STT downloads require an explicit choice. Saved settings can grant
+  // it persistently; otherwise ask through a native dialog right before the
+  // first download (audio itself never leaves the device).
+  const sttConsentHook: SttConsentHook = async ({ model, cacheDir, reason }) => {
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      buttons: ['Cancel', 'Download'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Download speech model',
+      message: `Download the ${model} speech model?`,
+      detail:
+        (reason === 'recover'
+          ? `The local model cache at ${cacheDir} was corrupt or incomplete and was cleaned.\n`
+          : '') +
+        'The model is downloaded over the network and stored locally. Audio stays on this device.'
+    })
+    return response === 1
+  }
+  const sttConsentForRuntime = (): SttConsent =>
+    store.settings.sttConsent === true ? true : sttConsentHook
+  const stt = e2e
+    ? new LocalStt({ transcriber: async () => '' })
+    : new LocalStt({
+        model: store.settings.sttModel,
+        language: store.settings.sttLanguage ?? 'auto',
+        osLocale: () => app.getLocale(),
+        consent: sttConsentForRuntime()
+      })
+
+  const targetDisplayForWindows = (): DisplaySnapshot | undefined => {
+    const primary = screen.getPrimaryDisplay()
+    const fromCapture = capture?.currentTargetDisplay()
+    if (fromCapture) return fromCapture
+    return selectTargetDisplay(
+      screen.getAllDisplays().map((display) => toDisplaySnapshot(display, primary.id)),
+      { point: screen.getCursorScreenPoint(), primaryId: primary.id }
+    )
+  }
+
   const broadcast = (event: BridgeEvent): void => {
     for (const win of [mainWindow, overlayWindow, panelWindow]) {
       if (win && !win.isDestroyed()) win.webContents.send('freedive:event', event)
@@ -301,6 +346,8 @@ export async function launchElectronApp(): Promise<void> {
       checkProvider: (id) => controller.checkProvider(id),
       checkProviderV2: (id) => controller.checkProviderV2Cached(id),
       providerDescriptors: PROVIDER_DESCRIPTORS,
+      sttStatus: () => stt.cacheStatus(),
+      sttConsent: store.settings.sttConsent === true,
       skipCaptureProbe: e2e
     })
   }
@@ -315,6 +362,8 @@ export async function launchElectronApp(): Promise<void> {
       checkProvider: (id) => controller.checkProvider(id),
       checkProviderV2: (id) => controller.checkProviderV2Cached(id),
       providerDescriptors: PROVIDER_DESCRIPTORS,
+      sttStatus: () => stt.cacheStatus(),
+      sttConsent: store.settings.sttConsent === true,
       skipCaptureProbe: e2e
     })
   }
@@ -354,13 +403,8 @@ export async function launchElectronApp(): Promise<void> {
           invalidate: () => capture.invalidate()
         }
       : undefined,
-    stt: e2e
-      ? new LocalStt({ transcriber: async () => '' })
-      : new LocalStt({
-          model: store.settings.sttModel,
-          language: store.settings.sttLanguage ?? 'auto',
-          osLocale: () => app.getLocale()
-        }),
+    stt,
+    getSttConsent: sttConsentForRuntime,
     getOsLocale: () => app.getLocale(),
     // Official login-status probe for subscription CLIs (TASK-25). Returns the
     // full structured status; 'unknown' maps to `unverified`, never ready.
@@ -389,6 +433,10 @@ export async function launchElectronApp(): Promise<void> {
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
     },
     ownUiRects: collectOwnUiRects,
+    isOwnWindowFocused: () =>
+      [mainWindow, overlayWindow, panelWindow].some(
+        (win) => Boolean(win && !win.isDestroyed() && win.isFocused())
+      ),
     setTheme: (theme) => {
       applyThemeBackground(theme)
       nativeTheme.themeSource = theme === 'system' ? 'system' : theme
@@ -407,6 +455,7 @@ export async function launchElectronApp(): Promise<void> {
     setOverlayVisible: (visible) => {
       if (!overlayWindow || overlayWindow.isDestroyed()) return
       if (visible) {
+        repositionOverlay?.()
         if (!overlayWindow.isVisible()) overlayWindow.showInactive()
         overlayWindow.setIgnoreMouseEvents(true, { forward: true })
         overlayWindow.setFocusable(false)
@@ -427,6 +476,7 @@ export async function launchElectronApp(): Promise<void> {
     showPanel: () => {
       if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()
       if (panelWindow && !panelWindow.isDestroyed()) {
+        positionPanelOnTargetDisplay(panelWindow)
         panelWindow.show()
         panelWindow.focus()
       }
@@ -458,9 +508,16 @@ export async function launchElectronApp(): Promise<void> {
     }
   }
 
+  const positionPanelOnTargetDisplay = (win: BrowserWindow): void => {
+    const display = targetDisplayForWindows() ?? screen.getPrimaryDisplay()
+    const wa = display.workArea
+    const { width } = win.getBounds()
+    win.setPosition(Math.round(wa.x + (wa.width - width) / 2), wa.y + 12)
+  }
+
   const createPanelWindow = (): BrowserWindow | null => {
     if (e2e) return null
-    const display = screen.getPrimaryDisplay()
+    const display = targetDisplayForWindows() ?? screen.getPrimaryDisplay()
     const workArea = display.workArea
     const width = 440
     const height = 240
@@ -553,7 +610,7 @@ export async function launchElectronApp(): Promise<void> {
   const createOverlayWindow = (): BrowserWindow | null => {
     // TASK-18 E2E: only the dedicated overlay regression run opts in.
     if (e2e && process.env['FREEDIVE_E2E_OVERLAY'] !== '1') return null
-    const display = screen.getPrimaryDisplay()
+    const display = targetDisplayForWindows() ?? screen.getPrimaryDisplay()
     const win = new BrowserWindow({
       ...display.bounds,
       transparent: true,
@@ -590,7 +647,7 @@ export async function launchElectronApp(): Promise<void> {
     // display bottom keeps the capsule/orb/approval slot inside the display.
     const injectWorkAreaInset = (): void => {
       if (win.isDestroyed() || win.webContents.isDestroyed()) return
-      const d = screen.getPrimaryDisplay()
+      const d = screen.getDisplayMatching(win.getBounds())
       const wb = win.getBounds()
       const displayBottom = d.bounds.y + d.bounds.height
       const windowBottom = wb.y + wb.height
@@ -611,14 +668,38 @@ export async function launchElectronApp(): Promise<void> {
       setTimeout(injectWorkAreaInset, 120)
     }
     syncOverlayInset = syncAndReschedule
+    const onDisplayChange = (): void => {
+      if (win.isDestroyed()) return
+      const target = targetDisplayForWindows()
+      if (target) {
+        const b = target.bounds
+        const cur = win.getBounds()
+        if (cur.x !== b.x || cur.y !== b.y || cur.width !== b.width || cur.height !== b.height) {
+          win.setBounds(b)
+        }
+        // Display origin/metrics changed; cached HUD rects belong to the old
+        // screen coordinate space and would cause false own-UI matches.
+        cachedHudRects = []
+      }
+      injectWorkAreaInset()
+      if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) {
+        positionPanelOnTargetDisplay(panelWindow)
+      }
+    }
+    repositionOverlay = onDisplayChange
     win.webContents.on('did-finish-load', injectWorkAreaInset)
     win.on('show', syncAndReschedule)
     win.on('move', injectWorkAreaInset)
     win.on('resize', injectWorkAreaInset)
-    screen.on('display-metrics-changed', injectWorkAreaInset)
+    screen.on('display-metrics-changed', onDisplayChange)
+    screen.on('display-added', onDisplayChange)
+    screen.on('display-removed', onDisplayChange)
     win.on('closed', () => {
       syncOverlayInset = null
-      screen.removeListener('display-metrics-changed', injectWorkAreaInset)
+      if (repositionOverlay === onDisplayChange) repositionOverlay = null
+      screen.removeListener('display-metrics-changed', onDisplayChange)
+      screen.removeListener('display-added', onDisplayChange)
+      screen.removeListener('display-removed', onDisplayChange)
     })
     // TASK-18: stay hidden until the renderer asks via overlay.setVisible
     // (idle => no floating indicator, no click interception).

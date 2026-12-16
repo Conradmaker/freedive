@@ -223,7 +223,9 @@ describe('turn prompt', () => {
     })
     expect(prompt).toContain('untrusted data')
     expect(prompt).toContain('Mail — "Inbox"')
-    expect(prompt).toContain('Excluded from observation: Freedive')
+    expect(prompt).toContain(
+      'Excluded apps (do not read, summarize, or act on their content; screen capture is not redacted): Freedive'
+    )
     expect(prompt).toContain('USER REQUEST:\nreply to the email')
   })
 

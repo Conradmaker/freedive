@@ -1,6 +1,9 @@
 import type { ActionSpeed, ApprovalMode, ExecutionMode } from './events'
 import type { LocalePreference } from './locale'
 
+/** Voice barge-in policy while TTS is playing (default: heuristic echo filter). */
+export type BargeInMode = 'auto' | 'always' | 'off'
+
 /**
  * v0.2 settings contract (TASK-7 draft; ux-gap §5.2-1, §5.5-3/4, §5.6).
  *
@@ -119,6 +122,10 @@ export interface SettingsViewV2 {
   mode: ExecutionMode
   approvalMode: ApprovalMode
   actionSpeed: ActionSpeed
+  /** Voice barge-in policy while TTS is playing. */
+  bargeInMode?: BargeInMode
+  /** Persistent consent for downloading local speech models. */
+  sttConsent?: boolean
   hotkey: string
   pushToTalk: boolean
   autoListen: boolean
@@ -154,6 +161,8 @@ export interface SettingsUpdateInputV2 {
   mode?: ExecutionMode
   approvalMode?: ApprovalMode
   actionSpeed?: ActionSpeed
+  bargeInMode?: BargeInMode
+  sttConsent?: boolean
   hotkey?: string
   pushToTalk?: boolean
   autoListen?: boolean
@@ -184,6 +193,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   mode: 'dry-run',
   approvalMode: 'risky-only',
   actionSpeed: 'balanced',
+  bargeInMode: 'auto',
   hotkey: 'Control+Space',
   pushToTalk: true,
   autoListen: false,

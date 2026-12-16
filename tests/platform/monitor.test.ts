@@ -14,11 +14,17 @@ function makeDriver(overrides: Partial<PlatformDriver> = {}): PlatformDriver {
 }
 
 describe('InputMonitor', () => {
-  let handlers: { onPointer: ReturnType<typeof vi.fn>; onKeys: ReturnType<typeof vi.fn> }
+  let handlers: {
+    onPointer: ReturnType<typeof vi.fn<(point: { x: number; y: number; at: number }) => void>>
+    onKeys: ReturnType<typeof vi.fn<(pressed: string[]) => void>>
+  }
 
   beforeEach(() => {
     vi.useFakeTimers()
-    handlers = { onPointer: vi.fn(), onKeys: vi.fn() }
+    handlers = {
+      onPointer: vi.fn<(point: { x: number; y: number; at: number }) => void>(),
+      onKeys: vi.fn<(pressed: string[]) => void>()
+    }
   })
 
   afterEach(() => {
@@ -118,5 +124,69 @@ describe('InputMonitor', () => {
     vi.advanceTimersByTime(50)
     expect(handlers.onPointer).toHaveBeenCalledTimes(2)
     monitor.stop()
+  })
+
+  it('ignores own-window input while keeping dedupe state and input timestamps honest', () => {
+    let now = 1000
+    let ignore = true
+    let pointer = { x: 10, y: 20 }
+    let keys: string[] = []
+    const driver = makeDriver({
+      pointerPosition: () => pointer,
+      pressedInputs: () => keys
+    })
+    const monitor = new InputMonitor(
+      driver,
+      {
+        onPointer: (point) => handlers.onPointer(point),
+        onKeys: (pressed) => handlers.onKeys(pressed),
+        shouldIgnore: () => ignore
+      },
+      50,
+      () => now
+    )
+    monitor.start()
+
+    // Movement while Freedive's own window is focused is ignored and does not
+    // count as user takeover activity, but dedupe tracks the new position.
+    vi.advanceTimersByTime(50)
+    expect(handlers.onPointer).not.toHaveBeenCalled()
+    expect(monitor.lastInputAt).toBe(0)
+    expect(monitor.isQuiet(100)).toBe(true)
+    pointer = { x: 10, y: 20 }
+    ignore = false
+    vi.advanceTimersByTime(50)
+    expect(handlers.onPointer).not.toHaveBeenCalled()
+
+    pointer = { x: 12, y: 20 }
+    now = 1200
+    vi.advanceTimersByTime(50)
+    expect(handlers.onPointer).toHaveBeenCalledTimes(1)
+    expect(handlers.onPointer).toHaveBeenLastCalledWith({ x: 12, y: 20, at: 1200 })
+    expect(monitor.lastInputAt).toBe(1200)
+    expect(monitor.isQuiet(100, 1299)).toBe(false)
+    expect(monitor.isQuiet(100, 1300)).toBe(true)
+
+    // Keys pressed during own-window focus are ignored and remembered as held.
+    ignore = true
+    keys = ['a']
+    now = 1400
+    vi.advanceTimersByTime(50)
+    expect(handlers.onKeys).not.toHaveBeenCalled()
+    expect(monitor.lastInputAt).toBe(1200)
+
+    keys = []
+    vi.advanceTimersByTime(50)
+    keys = ['b']
+    ignore = false
+    now = 1600
+    vi.advanceTimersByTime(50)
+    expect(handlers.onKeys).toHaveBeenCalledTimes(1)
+    expect(handlers.onKeys).toHaveBeenCalledWith(['b'])
+    expect(monitor.lastInputAt).toBe(1600)
+
+    monitor.stop()
+    expect(monitor.lastInputAt).toBe(0)
+    expect(monitor.running).toBe(false)
   })
 })

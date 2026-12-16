@@ -15,6 +15,8 @@ export interface AudioControllerDeps {
   /** Whole-utterance stop word ("stop", "정지", "やめて", ...) arrived. */
   onStopPhrase?: () => void
   onError?: (message: string) => void
+  /** Drop echo/duplicate transcripts before stop-phrase or user routing. */
+  shouldIgnoreTranscript?: (text: string) => boolean
   /**
    * Partial transcription callback (TASK-8): fired roughly once per second
    * while an utterance is in progress, with the accumulated-so-far text.
@@ -60,6 +62,7 @@ export class AudioController {
   private readonly vad = new VadDetector(16000)
   private listening = false
   private transcribing = false
+  private readonly transcriptionQueue: Int16Array[] = []
   private partial: PartialState | null = null
 
   constructor(private readonly deps: AudioControllerDeps) {}
@@ -159,7 +162,7 @@ export class AudioController {
       const trimmed = cleanTranscript(text)
       // Drop stale partials: a newer request may already have superseded this
       // state (listening restarted), and only the latest text matters.
-      if (this.partial === state && trimmed) {
+      if (this.partial === state && trimmed && !this.deps.shouldIgnoreTranscript?.(trimmed)) {
         await callback(trimmed)
       }
     } catch (error) {
@@ -224,23 +227,37 @@ export class AudioController {
     return { accepted: true, level }
   }
 
-  private async transcribe(utterance: Int16Array): Promise<void> {
-    if (this.transcribing) return
+  private transcribe(utterance: Int16Array): void {
     // Silence gate: nothing quieter than -55 dBFS in every 30 ms window is
     // transcribed or forwarded to a cloud speech service.
     if (!heardSpeech(utterance, 16000)) return
+    // Preserve every utterance: a transcription already in flight must not
+    // make the next finished utterance disappear.
+    this.transcriptionQueue.push(utterance)
+    if (this.transcriptionQueue.length > 8) this.transcriptionQueue.shift()
+    void this.drainTranscriptions()
+  }
+
+  private async drainTranscriptions(): Promise<void> {
+    if (this.transcribing) return
     this.transcribing = true
     try {
-      const raw = await this.deps.stt.transcribe(utterance, 16000)
-      const text = cleanTranscript(raw)
-      if (!text) return
-      if (isStopPhrase(text)) {
-        this.deps.onStopPhrase?.()
-        return
+      while (this.transcriptionQueue.length > 0) {
+        const utterance = this.transcriptionQueue.shift()!
+        try {
+          const raw = await this.deps.stt.transcribe(utterance, 16000)
+          const text = cleanTranscript(raw)
+          if (!text) continue
+          if (this.deps.shouldIgnoreTranscript?.(text)) continue
+          if (isStopPhrase(text)) {
+            this.deps.onStopPhrase?.()
+            continue
+          }
+          await this.deps.onTranscript(text)
+        } catch (error) {
+          this.deps.onError?.(error instanceof Error ? error.message : String(error))
+        }
       }
-      await this.deps.onTranscript(text)
-    } catch (error) {
-      this.deps.onError?.(error instanceof Error ? error.message : String(error))
     } finally {
       this.transcribing = false
     }

@@ -6,6 +6,98 @@
 
 export const SILENCE_DBFS = -55
 const WINDOW_SECONDS = 0.03
+export const ECHO_OVERLAP_THRESHOLD = 0.6
+
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+const WORD_CHAR = /[\p{L}\p{N}]/u
+
+function normalizeEchoText(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/\p{Mn}/gu, '')
+    .normalize('NFKC')
+    .toLowerCase()
+}
+
+/**
+ * Tokens used for TTS echo comparison: words for alphabetic languages and
+ * overlapping character bigrams for CJK (Korean/Chinese/Japanese), where
+ * whitespace tokenization would hide partial echoes.
+ */
+export function echoTokens(text: string): string[] {
+  const tokens: string[] = []
+  let word = ''
+  let cjk: string[] = []
+  const flushWord = (): void => {
+    if (word) {
+      tokens.push(word)
+      word = ''
+    }
+  }
+  const flushCjk = (): void => {
+    if (cjk.length === 1) tokens.push(cjk[0]!)
+    else if (cjk.length > 1) {
+      for (let i = 0; i < cjk.length - 1; i += 1) tokens.push(`${cjk[i]}${cjk[i + 1]}`)
+    }
+    cjk = []
+  }
+  for (const ch of normalizeEchoText(text)) {
+    if (CJK_CHAR.test(ch)) {
+      flushWord()
+      cjk.push(ch)
+    } else if (WORD_CHAR.test(ch)) {
+      // CJK spaces/punctuation are ignored so bigrams still span word
+      // boundaries; a non-CJK word ends the current CJK run.
+      flushCjk()
+      word += ch
+    } else {
+      flushWord()
+    }
+  }
+  flushWord()
+  flushCjk()
+  return tokens
+}
+
+/**
+ * Fraction of transcript tokens present in the recent spoken TTS text
+ * (multiset overlap, 0..1). Uses tokens + CJK bigrams, punctuation-insensitive.
+ */
+export function speechOverlapRatio(
+  transcript: string,
+  spoken: string | readonly string[]
+): number {
+  const source = echoTokens(transcript)
+  if (source.length === 0) return 0
+  const spokenTexts = typeof spoken === 'string' ? [spoken] : spoken
+  const pool = new Map<string, number>()
+  for (const text of spokenTexts) {
+    for (const token of echoTokens(text)) {
+      pool.set(token, (pool.get(token) ?? 0) + 1)
+    }
+  }
+  if (pool.size === 0) return 0
+  let matched = 0
+  for (const token of source) {
+    const available = pool.get(token) ?? 0
+    if (available > 0) {
+      matched += 1
+      pool.set(token, available - 1)
+    }
+  }
+  return matched / source.length
+}
+
+/** True when the transcript is mostly a repeat of what TTS just spoke. */
+export function isEchoTranscript(
+  transcript: string,
+  spoken: string | readonly string[],
+  threshold = ECHO_OVERLAP_THRESHOLD
+): boolean {
+  const cleaned = cleanTranscript(transcript)
+  if (!cleaned) return false
+  return speechOverlapRatio(cleaned, spoken) >= threshold
+}
 
 /** RMS level in dBFS (0..32768 full scale) for a PCM16 slice. */
 export function rmsDbfs(pcm: ArrayLike<number>, start = 0, end = pcm.length): number {

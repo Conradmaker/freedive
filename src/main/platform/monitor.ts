@@ -3,6 +3,8 @@ import type { InputMonitorLike, PlatformDriver } from './types'
 export interface MonitorHandlers {
   onPointer(point: { x: number; y: number; at: number }): void
   onKeys(pressed: string[]): void
+  /** Skip reporting user events (e.g. while a Freedive window owns focus). */
+  shouldIgnore?: () => boolean
 }
 
 /**
@@ -14,6 +16,7 @@ export class InputMonitor implements InputMonitorLike {
   private timer: ReturnType<typeof setInterval> | undefined
   private lastPointer: { x: number; y: number } | null = null
   private lastKeys: string[] = []
+  private lastInputAtValue = 0
 
   constructor(
     private readonly driver: PlatformDriver,
@@ -24,6 +27,15 @@ export class InputMonitor implements InputMonitorLike {
 
   get running(): boolean {
     return this.timer !== undefined
+  }
+
+  /** Timestamp of the last reported user pointer/key activity (0 = none yet). */
+  get lastInputAt(): number {
+    return this.lastInputAtValue
+  }
+
+  isQuiet(quietMs: number, now: number = this.now()): boolean {
+    return this.lastInputAtValue === 0 || now - this.lastInputAtValue >= quietMs
   }
 
   start(): void {
@@ -37,10 +49,12 @@ export class InputMonitor implements InputMonitorLike {
     this.timer = undefined
     this.lastPointer = null
     this.lastKeys = []
+    this.lastInputAtValue = 0
   }
 
   private poll(): void {
     try {
+      const ignore = this.handlers.shouldIgnore?.() === true
       const pointer = this.driver.pointerPosition?.() ?? null
       if (pointer) {
         const moved =
@@ -49,7 +63,10 @@ export class InputMonitor implements InputMonitorLike {
           Math.abs(pointer.y - this.lastPointer.y) > 0.001
         if (moved) {
           this.lastPointer = pointer
-          this.handlers.onPointer({ x: pointer.x, y: pointer.y, at: this.now() })
+          if (!ignore) {
+            this.lastInputAtValue = this.now()
+            this.handlers.onPointer({ x: pointer.x, y: pointer.y, at: this.lastInputAtValue })
+          }
         }
       }
       const keys = this.driver.pressedInputs?.() ?? []
@@ -58,7 +75,10 @@ export class InputMonitor implements InputMonitorLike {
         keys.some((key) => !this.lastKeys.includes(key))
       if (changed) {
         this.lastKeys = keys
-        if (keys.length > 0) this.handlers.onKeys(keys)
+        if (!ignore && keys.length > 0) {
+          this.lastInputAtValue = this.now()
+          this.handlers.onKeys(keys)
+        }
       }
     } catch {
       // Polling must never crash the engine.

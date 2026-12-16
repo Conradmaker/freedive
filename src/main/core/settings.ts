@@ -4,6 +4,7 @@ import type { SettingsView } from '@shared/bridge'
 import { isCliProviderId, normalizeCliModel } from '@shared/cli-providers'
 import { isLocalePreference, type LocalePreference } from '@shared/locale'
 import type {
+  BargeInMode,
   ProviderKeySource,
   ProviderSettingsMap,
   SettingsViewV2
@@ -44,6 +45,9 @@ export const FreediveSettingsSchema = Type.Object({
     Type.Literal('full-access')
   ]),
   actionSpeed: ActionSpeedSchema,
+  bargeInMode: Type.Optional(
+    Type.Union([Type.Literal('auto'), Type.Literal('always'), Type.Literal('off')])
+  ),
   hotkey: Type.String({ minLength: 1, maxLength: 64 }),
   pushToTalk: Type.Boolean(),
   autoListen: Type.Boolean(),
@@ -59,6 +63,7 @@ export const FreediveSettingsSchema = Type.Object({
   warnAtPercent: Type.Number({ minimum: 10, maximum: 95 }),
   sttEnabled: Type.Boolean(),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
+  sttConsent: Type.Optional(Type.Boolean()),
   alwaysAllowed: Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 }),
   // v2 (TASK-13): per-provider map + locale + voice prefs. Optional so a v1
   // file still validates; normalizeSettings always fills them in.
@@ -87,6 +92,7 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   mode: 'dry-run',
   approvalMode: 'risky-only',
   actionSpeed: 'balanced',
+  bargeInMode: 'auto' satisfies BargeInMode,
   hotkey: 'Control+Space',
   pushToTalk: true,
   autoListen: false,
@@ -124,6 +130,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   mode: FreediveSettingsSchema.properties.mode,
   approvalMode: FreediveSettingsSchema.properties.approvalMode,
   actionSpeed: FreediveSettingsSchema.properties.actionSpeed,
+  bargeInMode: FreediveSettingsSchema.properties.bargeInMode,
   hotkey: FreediveSettingsSchema.properties.hotkey,
   pushToTalk: FreediveSettingsSchema.properties.pushToTalk,
   autoListen: FreediveSettingsSchema.properties.autoListen,
@@ -139,6 +146,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   warnAtPercent: FreediveSettingsSchema.properties.warnAtPercent,
   sttEnabled: FreediveSettingsSchema.properties.sttEnabled,
   sttModel: FreediveSettingsSchema.properties.sttModel,
+  sttConsent: FreediveSettingsSchema.properties.sttConsent,
   alwaysAllowed: FreediveSettingsSchema.properties.alwaysAllowed,
   providers: FreediveSettingsSchema.properties.providers,
   locale: FreediveSettingsSchema.properties.locale,
@@ -215,6 +223,8 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
   settings.streamingIntentFps ??= DEFAULT_SETTINGS.streamingIntentFps
   settings.streamingIntentMaxEdge ??= DEFAULT_SETTINGS.streamingIntentMaxEdge
   settings.reducedMotion ??= 'system'
+  settings.bargeInMode ??= 'auto'
+  if (typeof settings.sttConsent !== 'boolean') delete settings.sttConsent
   const activeEntry = settings.providers[settings.providerId] ?? {}
   const legacyModel = isCliProviderId(settings.providerId)
     ? normalizeCliModel(settings.model)
@@ -388,6 +398,8 @@ export function toSettingsViewV2(
     mode: settings.mode,
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,
+    bargeInMode: settings.bargeInMode ?? 'auto',
+    ...(settings.sttConsent !== undefined ? { sttConsent: settings.sttConsent } : {}),
     hotkey: settings.hotkey,
     pushToTalk: settings.pushToTalk,
     autoListen: settings.autoListen,
@@ -429,6 +441,8 @@ export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): 
     mode: settings.mode,
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,
+    bargeInMode: settings.bargeInMode ?? 'auto',
+    ...(settings.sttConsent !== undefined ? { sttConsent: settings.sttConsent } : {}),
     hotkey: settings.hotkey,
     pushToTalk: settings.pushToTalk,
     autoListen: settings.autoListen,

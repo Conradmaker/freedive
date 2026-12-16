@@ -161,6 +161,12 @@ interface ApprovalOutcome {
   reason: string
 }
 
+interface PendingTurnRequest {
+  text: string
+  correctionContext: string[]
+  resolve: () => void
+}
+
 const DEFAULT_DISPLAY: DisplaySnapshot = {
   id: 0,
   name: 'Display',
@@ -174,6 +180,8 @@ const STALE_FRAME_AGE_MS = 1500
 const APPROVAL_SETTLE_MS = 85
 const POST_CHECK_SETTLE_MS = 120
 const MAX_GUARD_FEEDBACK = 4
+/** Wait until user pointer/key input has been quiet this long before injecting. */
+export const TAKEOVER_QUIET_MS = 200
 
 function isMutatingAction(action: Action): boolean {
   return (
@@ -369,6 +377,15 @@ export class Orchestrator {
   /** Internal feedback surfaced to the next planning prompt. */
   private turnFeedback: string[] = []
   private turnRunning = false
+  private pausing = false
+  private lastUserInputAt = 0
+  private inputActivitySeq = 0
+  private suppressPointerInput = false
+  private suppressKeyInput = false
+  private lastOwnAnchor: { x: number; y: number } | null = null
+  private pendingTurn: PendingTurnRequest | undefined
+  private turnLoop: Promise<void> | undefined
+  private activeTurn: { text: string; correctionContext: string[] } | undefined
   private lastDisplay: DisplaySnapshot | undefined
   private idCounter = 0
   private readonly detector: TakeoverDetector
@@ -471,6 +488,59 @@ export class Orchestrator {
 
   private sleep(ms: number, signal: AbortSignal): Promise<void> {
     return this.deps.sleep ? this.deps.sleep(ms, signal) : defaultSleep(ms, signal)
+  }
+
+  private anchorDetectorToCurrentPointer(): void {
+    let point: { x: number; y: number } | null = null
+    try {
+      point = this.deps.platform.pointerPosition?.() ?? null
+    } catch {
+      point = null
+    }
+    if (!point) point = this.lastOwnAnchor
+    this.detector.reset()
+    if (point) this.detector.anchorAt(point)
+  }
+
+  private async waitForQuietInput(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return false
+    if (this.lastUserInputAt <= 0) return true
+    let seq = this.inputActivitySeq
+    while (!signal.aborted) {
+      const elapsed = this.now() - this.lastUserInputAt
+      if (elapsed >= TAKEOVER_QUIET_MS) return true
+      const before = this.now()
+      await this.sleep(Math.max(1, TAKEOVER_QUIET_MS - elapsed), signal)
+      if (signal.aborted) return false
+      // No new input during the wait: with injected sleepers whose clock does
+      // not advance, treat the requested quiet interval as elapsed.
+      if (this.inputActivitySeq === seq && this.now() === before) return true
+      if (this.inputActivitySeq === seq && this.now() - this.lastUserInputAt >= TAKEOVER_QUIET_MS) {
+        return true
+      }
+      seq = this.inputActivitySeq
+    }
+    return false
+  }
+
+  private async executeDriverAction(
+    action: Action,
+    ctx: DispatchContext
+  ): Promise<DispatchResult> {
+    const coordinate = isCoordinateAction(action)
+    const previousPointer = this.suppressPointerInput
+    const previousKey = this.suppressKeyInput
+    this.suppressPointerInput = coordinate
+    this.suppressKeyInput = coordinate || action.type === 'type' || action.type === 'key'
+    try {
+      return await this.deps.platform.driver.execute(action, ctx)
+    } finally {
+      this.suppressPointerInput = previousPointer
+      this.suppressKeyInput = previousKey
+      // Own synthetic movement/keys are not user takeover; measure the next
+      // user movement from where the agent left the pointer.
+      this.anchorDetectorToCurrentPointer()
+    }
   }
 
   private emit(event: EngineEvent): void {
@@ -629,6 +699,9 @@ export class Orchestrator {
     after: ObservedFrame,
     point?: { x: number; y: number }
   ): Promise<FrameDiff | null> {
+    // Frames from different displays are never comparable; a missing diff must
+    // not be read as "no change" for cross-display evidence.
+    if (before.display.id !== after.display.id) return null
     const diff = this.deps.frames.diffFrames
     if (!diff) return null
     try {
@@ -730,6 +803,8 @@ export class Orchestrator {
     // Starting a new session cancels anything still running in the old one.
     this.epoch += 1
     this.discardEarlyStartSilent()
+    this.clearPendingTurn()
+    this.activeTurn = undefined
     this.abort.abort()
     this.abort = new AbortController()
     if (this.pendingApproval) {
@@ -766,6 +841,15 @@ export class Orchestrator {
   }
 
   async sendText(text: string): Promise<void> {
+    await this.dispatchUserText(text)
+  }
+
+  /** Mid-turn correction: abort/replan instead of rejecting with turn-in-progress. */
+  async steer(text: string): Promise<void> {
+    await this.dispatchUserText(text)
+  }
+
+  private async dispatchUserText(text: string): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return
     if (!this.sessionId) {
@@ -781,7 +865,97 @@ export class Orchestrator {
       final: true,
       at: this.now()
     })
-    await this.runTurn(trimmed)
+    if (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn) {
+      await this.enqueueSteer(trimmed)
+      return
+    }
+    await this.submitTurn(trimmed, [])
+  }
+
+  private submitTurn(text: string, correctionContext: string[]): Promise<void> {
+    const previous = this.pendingTurn
+    if (previous) previous.resolve()
+    return new Promise<void>((resolve) => {
+      this.pendingTurn = { text, correctionContext, resolve }
+      this.ensureTurnLoop()
+    })
+  }
+
+  private enqueueSteer(text: string): Promise<void> {
+    const context: string[] = []
+    if (this.pendingTurn) {
+      context.push(...this.pendingTurn.correctionContext)
+      context.push(`superseded correction: ${this.pendingTurn.text}`)
+    } else if (this.activeTurn) {
+      context.push(...this.activeTurn.correctionContext)
+      context.push(`interrupted request: ${this.activeTurn.text}`)
+    }
+    const previous = this.pendingTurn
+    this.pendingTurn = undefined
+    if (previous) previous.resolve()
+    const request: PendingTurnRequest = {
+      text,
+      correctionContext: context.slice(-8),
+      resolve: () => undefined
+    }
+    const promise = new Promise<void>((resolve) => {
+      request.resolve = resolve
+    })
+    this.pendingTurn = request
+    this.interruptActiveTurnForSteer()
+    this.ensureTurnLoop()
+    return promise
+  }
+
+  private interruptActiveTurnForSteer(): void {
+    if (!this.turnRunning && !this.activeTurn && !this.pendingApproval) return
+    this.epoch += 1
+    this.discardEarlyStartSilent()
+    this.abort.abort()
+    this.abort = new AbortController()
+    if (this.pendingApproval) {
+      this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
+    }
+    this.detector.reset()
+    try {
+      void Promise.resolve(this.deps.stopSpeaking?.()).catch(() => undefined)
+    } catch {
+      // best effort
+    }
+    try {
+      void Promise.resolve(this.deps.platform.driver.releaseKeys()).catch(() => undefined)
+    } catch {
+      // best effort
+    }
+  }
+
+  private ensureTurnLoop(): void {
+    if (this.turnLoop) return
+    this.turnLoop = (async () => {
+      try {
+        while (this.pendingTurn) {
+          const next = this.pendingTurn
+          this.pendingTurn = undefined
+          this.activeTurn = { text: next.text, correctionContext: next.correctionContext }
+          try {
+            await this.runTurn(next.text, next.correctionContext)
+          } catch {
+            // Individual turns emit their own errors; a turn must not stall the queue.
+          } finally {
+            this.activeTurn = undefined
+            next.resolve()
+          }
+        }
+      } finally {
+        this.turnLoop = undefined
+      }
+    })()
+  }
+
+  private clearPendingTurn(): void {
+    const pending = this.pendingTurn
+    this.pendingTurn = undefined
+    pending?.resolve()
   }
 
   /** Abort the provisional early plan without emitting (epoch already bumped by caller). */
@@ -800,6 +974,8 @@ export class Orchestrator {
     const sessionId = this.sessionId
     this.epoch += 1
     this.discardEarlyStartSilent()
+    this.clearPendingTurn()
+    this.activeTurn = undefined
     this.abort.abort()
     this.abort = new AbortController()
     if (this.pendingApproval) {
@@ -854,58 +1030,91 @@ export class Orchestrator {
 
   async pause(reason: string): Promise<void> {
     const active: SessionPhase[] = ['thinking', 'acting', 'awaiting_approval', 'speaking']
-    if (!active.includes(this.phase)) return
-    const sessionId = this.sessionId
-    this.epoch += 1
-    this.discardEarlyStartSilent()
-    this.abort.abort()
-    this.abort = new AbortController()
-    if (this.pendingApproval) {
-      this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
-    }
-    this.detector.reset()
+    if (!active.includes(this.phase) || this.pausing) return
+    this.pausing = true
     try {
-      await this.deps.stopSpeaking?.()
-    } catch {
-      // best effort
+      const sessionId = this.sessionId
+      this.epoch += 1
+      this.discardEarlyStartSilent()
+      this.clearPendingTurn()
+      this.activeTurn = undefined
+      this.abort.abort()
+      this.abort = new AbortController()
+      if (this.pendingApproval) {
+        this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
+      }
+      this.detector.reset()
+      try {
+        await this.deps.stopSpeaking?.()
+      } catch {
+        // best effort
+      }
+      try {
+        await this.deps.platform.driver.releaseKeys()
+      } catch {
+        // best effort
+      }
+      this.setPhase('paused', sessionId)
+      if (sessionId) {
+        this.emit({
+          type: 'error',
+          sessionId,
+          code: 'session-paused',
+          message: reason,
+          recoverable: true,
+          at: this.now()
+        })
+      }
+    } finally {
+      this.pausing = false
     }
-    try {
-      await this.deps.platform.driver.releaseKeys()
-    } catch {
-      // best effort
-    }
-    if (sessionId) {
-      this.emit({
-        type: 'error',
-        sessionId,
-        code: 'session-paused',
-        message: reason,
-        recoverable: true,
-        at: this.now()
-      })
-    }
-    this.setPhase('paused', sessionId)
   }
 
   async resume(): Promise<void> {
     if (this.phase !== 'paused') return
     this.epoch += 1
+    this.discardEarlyStartSilent()
+    this.clearPendingTurn()
+    this.activeTurn = undefined
     this.abort = new AbortController()
+    this.detector.reset()
+    this.lastUserInputAt = 0
+    this.inputActivitySeq = 0
     this.turnRunning = false
     this.setPhase('idle', this.sessionId)
   }
 
   handleTakeover(reason: string): void {
+    if (this.pausing) return
     void this.pause(reason)
   }
 
+  private isTakeoverActive(): boolean {
+    return (
+      this.phase === 'thinking' ||
+      this.phase === 'acting' ||
+      this.phase === 'awaiting_approval' ||
+      this.phase === 'speaking'
+    )
+  }
+
   notifyPointerSample(sample: { x: number; y: number; at: number }): void {
+    if (this.suppressPointerInput) return
+    this.lastUserInputAt = this.now()
+    this.inputActivitySeq += 1
+    if (!this.isTakeoverActive()) return
     if (this.detector.samplePointer(sample)) {
       this.handleTakeover('Pointer moved by user')
     }
   }
 
   notifyKeys(pressed: readonly string[]): void {
+    if (this.suppressKeyInput) return
+    if (pressed.length > 0) {
+      this.lastUserInputAt = this.now()
+      this.inputActivitySeq += 1
+    }
+    if (!this.isTakeoverActive()) return
     if (this.detector.sampleKeys(pressed)) {
       this.handleTakeover('Keyboard activity by user')
     }
@@ -1222,24 +1431,25 @@ export class Orchestrator {
         )
         continue
       }
+      if (settings.mode === 'drive' && isMutatingAction(action)) {
+        const quiet = await this.waitForQuietInput(signal)
+        if (!quiet || this.epoch !== epochAtStart || signal.aborted) return
+      }
       this.setPhase('acting', sessionId)
       this.emitAction(sessionId, turnId, actionId, action, 'executing', settings.mode, decision.risk)
       const display = this.lastDisplay ?? DEFAULT_DISPLAY
       try {
-        this.detector.reset()
-        try {
-          const currentPointer = this.deps.platform.pointerPosition?.()
-          if (currentPointer) this.detector.anchorAt(currentPointer)
-        } catch {
-          // pointer polling is best effort
-        }
+        this.anchorDetectorToCurrentPointer()
         this.emitPointer(sessionId, turnId, actionId, action, settings.mode)
-        const result = await this.deps.platform.driver.execute(action, {
+        const result = await this.executeDriverAction(action, {
           dryRun: settings.mode === 'dry-run',
           display,
           signal,
           onAnchor: (point) => {
-            if (point) this.detector.anchorAt(point)
+            if (point) {
+              this.lastOwnAnchor = point
+              this.detector.anchorAt(point)
+            }
           }
         })
         if (this.epoch !== epochAtStart || signal.aborted) return
@@ -1271,18 +1481,13 @@ export class Orchestrator {
     }
   }
 
-  private async runTurn(text: string): Promise<void> {
-    if (this.turnRunning) {
-      this.emit({
-        type: 'error',
-        sessionId: this.sessionId,
-        code: 'turn-in-progress',
-        message: 'A turn is already running. Stop it before sending another request.',
-        recoverable: true,
-        at: this.now()
-      })
-      return
-    }
+  private async runTurn(
+    text: string,
+    correctionContext: readonly string[] = []
+  ): Promise<void> {
+    // The queue guarantees a single active turn; treat an unexpected nested
+    // call as a no-op rather than rejecting a legitimate steering request.
+    if (this.turnRunning) return
     // Final transcript arrived: reconcile any provisional early-start plan.
     // A matching final commits it (the final turn still runs through the
     // normal path so deferred actions get their approvals); a divergent
@@ -1316,6 +1521,7 @@ export class Orchestrator {
     const epochAtStart = this.epoch
     const signal = this.abort.signal
     const turnId = this.newId('turn')
+    this.anchorDetectorToCurrentPointer()
     // Decision layer on the final text. Fail-closed: failures leave the
     // rule-based policy authoritative and never block the turn by themselves.
     let decisionAnswers: Awaited<ReturnType<Decider['decide']>>['answers'] | undefined
@@ -1329,7 +1535,10 @@ export class Orchestrator {
     } catch {
       decisionAnswers = undefined
     }
-    if (this.epoch !== epochAtStart || signal.aborted) return
+    if (this.epoch !== epochAtStart || signal.aborted) {
+      this.turnRunning = false
+      return
+    }
     // Feedback clock: from the plan being ready to the first thing the user sees or hears,
     // excluding time spent waiting on a human approval decision.
     let responseReadyAt = this.now()
@@ -1412,7 +1621,8 @@ export class Orchestrator {
           mode: settings.mode,
           approvalMode: settings.approvalMode,
           feedback: this.turnFeedback,
-          history: this.history
+          history: this.history,
+          ...(correctionContext.length > 0 ? { correctionContext } : {})
         })
         // Feedback is shown once to the next planning request.
         this.turnFeedback = []
@@ -1886,6 +2096,18 @@ export class Orchestrator {
           turnSignatures.push(guardSignature(action))
         }
 
+        if (executionMode === 'drive' && isMutatingAction(action)) {
+          const quiet = await this.waitForQuietInput(signal)
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('Session stopped')
+            break
+          }
+          if (!quiet) {
+            skipAll('Session stopped')
+            break
+          }
+        }
+
         markFeedback()
         this.setPhase('acting', sessionId)
         this.emitAction(
@@ -1900,20 +2122,17 @@ export class Orchestrator {
         const dispatchStart = this.now()
         const display = this.lastDisplay ?? DEFAULT_DISPLAY
         try {
-          this.detector.reset()
-          try {
-            const currentPointer = this.deps.platform.pointerPosition?.()
-            if (currentPointer) this.detector.anchorAt(currentPointer)
-          } catch {
-            // pointer polling is best effort
-          }
+          this.anchorDetectorToCurrentPointer()
           this.emitPointer(sessionId, turnId, actionId, action, executionMode)
-          const result = await this.deps.platform.driver.execute(action, {
+          const result = await this.executeDriverAction(action, {
             dryRun: executionMode === 'dry-run',
             display,
             signal,
             onAnchor: (point) => {
-              if (point) this.detector.anchorAt(point)
+              if (point) {
+                this.lastOwnAnchor = point
+                this.detector.anchorAt(point)
+              }
             }
           })
           dispatchTotal += Math.max(0, this.now() - dispatchStart)

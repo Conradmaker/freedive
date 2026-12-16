@@ -35,8 +35,9 @@ import type {
   ToolResultInput
 } from '@shared/provider'
 import { AudioController } from '../audio/audio-controller'
-import { LocalStt } from '../audio/stt'
+import { LocalStt, type SttConsent } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type TtsVoiceOptions } from '../audio/tts'
+import { isEchoTranscript, isStopPhrase } from '../audio/utterance'
 import type { Bounds } from '../core/coordinates'
 import { LocalDecider } from '../core/decision'
 import { EventLog, maskSecrets } from '../core/event-log'
@@ -46,6 +47,7 @@ import {
 } from '../core/orchestrator'
 import { buildRealtimeInstructions } from '../core/prompt'
 import type { FreediveSettings } from '../core/settings'
+import { InputMonitor } from '../platform/monitor'
 import type { PlatformDriver } from '../platform/types'
 import { RealtimeResidentSession } from '../providers/realtime/resident-session'
 import { OPENAI_REALTIME_DESCRIPTOR } from '../providers/realtime/openai-realtime'
@@ -66,6 +68,10 @@ import type { SettingsStore } from '../settings/store'
 
 const PROVIDER_STATUS_TTL_MS = 30_000
 const PROVIDER_CHECK_ALL_CONCURRENCY = 4
+/** TTS echo can arrive slightly after playback stops (room/speaker tail). */
+export const TTS_ECHO_TAIL_MS = 1500
+/** Stop idle screen capture/JPEG encoding after this much no user activity. */
+export const IDLE_CAPTURE_STOP_MS = 30_000
 
 export interface CaptureControl {
   configure(options: { fps?: number; maxEdge?: number }): void
@@ -81,6 +87,8 @@ export interface AppControllerDeps {
   frames: FrameSource
   capture?: CaptureControl
   stt?: LocalStt
+  /** Current download-consent policy for LocalStt (saved opt-in or native prompt hook). */
+  getSttConsent?: () => SttConsent
   /** OS locale provider (BCP-47) for 'auto' STT language resolution; Electron supplies app.getLocale(). */
   getOsLocale?: () => string | undefined
   tts?: { speak(text: string, signal?: AbortSignal): Promise<void>; stop(): Promise<void> } | undefined
@@ -108,6 +116,8 @@ export interface AppControllerDeps {
   realtimeFactory?: (config: ProviderConfig, apiKey?: string) => RealtimeProvider
   /** Current Freedive own-UI bounds (HUD capsule/approval slot, panel, main) in display DIP. */
   ownUiRects?: () => Bounds[] | Promise<Bounds[]>
+  /** True while one of Freedive's own windows owns focus (ignore as takeover). */
+  isOwnWindowFocused?: () => boolean
   now?: () => number
   speakHook?: (text: string, signal: AbortSignal) => Promise<void> | void
 }
@@ -440,6 +450,9 @@ export class AppController {
   private backgroundStatusRefresh?: Promise<void>
   private readonly stt: LocalStt
   private readonly platformTts: PlatformTts | undefined
+  private readonly inputMonitor: InputMonitor
+  private idleCaptureTimer: ReturnType<typeof setTimeout> | undefined
+  private captureRunning = false
   /** Long-lived realtime session (promise R6); lazily connected per session. */
   private residentRealtime: RealtimeResidentSession | undefined
   // Session id the resident socket was opened for (diagnostics / invalidation).
@@ -478,12 +491,17 @@ export class AppController {
       emit: (event) => this.handleEvent(event),
       logger: this.logger,
       speak: async (text, signal) => {
+        this.beginTts(text)
         deps.broadcast({ type: 'tts', action: 'play', text })
-        if (deps.speakHook) await deps.speakHook(text, signal)
-        // Resolve the current tier at call time so cloud opt-in/out applies
-        // immediately on settings change (defaultTieredTts is swapped then).
-        else await (this.defaultTieredTts ?? tts).speak(text, signal)
-        deps.broadcast({ type: 'tts', action: 'stop' })
+        try {
+          if (deps.speakHook) await deps.speakHook(text, signal)
+          // Resolve the current tier at call time so cloud opt-in/out applies
+          // immediately on settings change (defaultTieredTts is swapped then).
+          else await (this.defaultTieredTts ?? tts).speak(text, signal)
+          deps.broadcast({ type: 'tts', action: 'stop' })
+        } finally {
+          this.endTts(text)
+        }
       },
       stopSpeaking: async () => {
         deps.broadcast({ type: 'tts', action: 'stop' })
@@ -504,41 +522,60 @@ export class AppController {
         this.store.save({ ...current, alwaysAllowed })
       }
     })
+    this.inputMonitor = new InputMonitor(
+      deps.driver,
+      {
+        onPointer: (point) => this.orchestrator.notifyPointerSample(point),
+        onKeys: (pressed) => this.orchestrator.notifyKeys(pressed),
+        shouldIgnore: () => {
+          try {
+            return this.deps.isOwnWindowFocused?.() === true
+          } catch {
+            return false
+          }
+        }
+      },
+      50,
+      () => this.now()
+    )
     const stt =
       deps.stt ??
       new LocalStt({
         model: this.store.settings.sttModel,
         language: this.store.settings.sttLanguage ?? 'auto',
-        osLocale: () => deps.getOsLocale?.()
+        osLocale: () => deps.getOsLocale?.(),
+        consent: this.resolveSttConsent()
       })
     this.stt = stt
     this.audio = new AudioController({
       stt,
       getSettings: () => this.store.settings,
-      onProcessed: (seconds) => {
-        // Realtime audio egress is accounted when chunks are actually
-        // forwarded to the resident socket (forwardResidentAudio); counting
-        // it here again would double the reported seconds.
-        const providerId = this.store.settings.providerId
-        if (providerId === 'openai-realtime') return
-        this.orchestrator.recordAudioEgress(providerId, seconds)
+      onProcessed: () => {
+        // Audio egress is recorded only where chunks are actually forwarded
+        // to a provider (forwardResidentAudio). Local STT/BYOK text turns
+        // never send microphone audio off-device.
       },
-      // Resident realtime audio egress is forwarded in the audio.chunk
-      // command handler below (the controller owns the raw PCM there);
-      // onProcessed only accounts duration here.
+      shouldIgnoreTranscript: (text) => this.shouldIgnoreVoiceTranscript(text),
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
       onPartialTranscript: (text) => {
         void this.orchestrator.handlePartialTranscript(text)
       },
-      // User speech start = barge-in: stop current speech immediately.
+      // Raw VAD speech-start cannot tell echo from a real interruption, so
+      // only "always" mode barges in immediately; auto waits for the echo
+      // filter on transcripts.
       onSpeechStart: () => {
-        void this.stopSpeaking()
+        if ((this.store.settings.bargeInMode ?? 'auto') === 'always') {
+          void this.stopSpeaking()
+        }
       },
       onTranscript: (text) => {
         this.audio.stopListening()
         this.orchestrator.setListening(false)
-        void this.orchestrator.sendText(text)
+        if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
+          void this.stopSpeaking()
+        }
+        void this.orchestrator.steer(text)
       },
       // Whole-utterance stop word ("stop", "정지", "やめて", ...) only stops
       // the running task; it never reaches a provider as a new request.
@@ -562,6 +599,50 @@ export class AppController {
 
   private now(): number {
     return this.deps.now ? this.deps.now() : Date.now()
+  }
+
+  // --- TTS speaking-tail tracking for echo self-barge-in prevention ---
+  private readonly activeTtsTexts: string[] = []
+  private recentTts: Array<{ text: string; endedAt: number }> = []
+  private ttsTailUntil = 0
+
+  private beginTts(text: string): void {
+    const trimmed = text.trim()
+    if (trimmed) this.activeTtsTexts.push(trimmed)
+  }
+
+  private endTts(text: string): void {
+    const trimmed = text.trim()
+    if (trimmed) {
+      const index = this.activeTtsTexts.lastIndexOf(trimmed)
+      if (index >= 0) this.activeTtsTexts.splice(index, 1)
+      this.recentTts.push({ text: trimmed, endedAt: this.now() })
+      if (this.recentTts.length > 6) this.recentTts = this.recentTts.slice(-6)
+    }
+    this.ttsTailUntil = this.now() + TTS_ECHO_TAIL_MS
+  }
+
+  private isTtsWindowActive(): boolean {
+    if (this.activeTtsTexts.length > 0) return true
+    const now = this.now()
+    return now <= this.ttsTailUntil || this.recentTts.some((entry) => now - entry.endedAt <= TTS_ECHO_TAIL_MS)
+  }
+
+  private recentSpokenTexts(): string[] {
+    const now = this.now()
+    const recent = this.recentTts
+      .filter((entry) => now - entry.endedAt <= TTS_ECHO_TAIL_MS)
+      .map((entry) => entry.text)
+    return [...recent, ...this.activeTtsTexts]
+  }
+
+  private shouldIgnoreVoiceTranscript(text: string): boolean {
+    if (this.orchestrator.currentPhase === 'paused') return true
+    if (!this.isTtsWindowActive()) return false
+    const mode = this.store.settings.bargeInMode ?? 'auto'
+    if (mode === 'off') return !isStopPhrase(text)
+    if (mode === 'always') return false
+    return isEchoTranscript(text, this.recentSpokenTexts())
   }
 
   private ttsVoiceOptions(settings: FreediveSettings): TtsVoiceOptions {
@@ -650,13 +731,25 @@ export class AppController {
     }
   }
 
+  private resolveSttConsent(): SttConsent {
+    if (this.deps.getSttConsent) {
+      try {
+        return this.deps.getSttConsent()
+      } catch {
+        return false
+      }
+    }
+    return this.store.settings.sttConsent === true
+  }
+
   /** Push STT/TTS runtime options from the latest persisted settings. */
   private applyAudioSettings(): void {
     const settings = this.store.settings
     try {
       this.stt.updateOptions({
         model: settings.sttModel,
-        language: settings.sttLanguage ?? 'auto'
+        language: settings.sttLanguage ?? 'auto',
+        consent: this.resolveSttConsent()
       })
     } catch {
       // STT option application must never break settings persistence.
@@ -689,14 +782,77 @@ export class AppController {
     }
   }
 
+  private clearIdleCaptureTimer(): void {
+    if (this.idleCaptureTimer !== undefined) clearTimeout(this.idleCaptureTimer)
+    this.idleCaptureTimer = undefined
+  }
+
+  private isCaptureNeeded(): boolean {
+    const snapshot = this.orchestrator.snapshot
+    return Boolean(
+      snapshot.sessionId ||
+        this.orchestrator.currentSessionId ||
+        snapshot.pendingApproval ||
+        snapshot.phase === 'awaiting_approval' ||
+        this.audio?.isListening ||
+        this.audio?.canCapture()
+    )
+  }
+
+  private syncIdleCaptureTimer(): void {
+    this.clearIdleCaptureTimer()
+    if (!this.deps.capture || !this.captureRunning) return
+    if (this.isCaptureNeeded()) return
+    this.idleCaptureTimer = setTimeout(() => {
+      this.idleCaptureTimer = undefined
+      if (!this.captureRunning) return
+      if (this.isCaptureNeeded()) {
+        this.syncIdleCaptureTimer()
+        return
+      }
+      this.deps.capture?.stop?.()
+      this.captureRunning = false
+    }, IDLE_CAPTURE_STOP_MS)
+    ;(this.idleCaptureTimer as { unref?: () => void }).unref?.()
+  }
+
+  /** Ensure capture is running after activity; invalidate when resuming. */
+  private wakeCapture(invalidate = false): void {
+    const capture = this.deps.capture
+    if (!capture) return
+    if (!this.captureRunning) {
+      const settings = this.store.settings
+      capture.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+      capture.invalidate?.()
+      capture.start?.()
+      this.captureRunning = true
+    } else if (invalidate) {
+      capture.invalidate?.()
+    }
+    this.syncIdleCaptureTimer()
+  }
+
+  private syncCaptureForState(invalidate = false): void {
+    if (this.isCaptureNeeded()) this.wakeCapture(invalidate)
+    else this.syncIdleCaptureTimer()
+  }
+
   start(): void {
     const settings = this.store.settings
-    this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
-    this.deps.capture?.start?.()
+    if (this.deps.capture && !this.captureRunning) {
+      this.deps.capture.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+      this.deps.capture.start?.()
+      this.captureRunning = true
+    }
+    this.inputMonitor.start()
+    this.syncIdleCaptureTimer()
   }
 
   dispose(): void {
+    this.clearIdleCaptureTimer()
+    this.inputMonitor.stop()
     this.deps.capture?.stop?.()
+    this.captureRunning = false
     this.audio.stopListening()
     try {
       void this.residentRealtime?.close().catch(() => undefined)
@@ -867,6 +1023,7 @@ export class AppController {
       case 'approval.request':
         // TASK-18: approval alone must not make the fullscreen overlay
         // interactive; the renderer hit-tests pointer position instead.
+        this.wakeCapture(false)
         break
       case 'approval.resolved':
         this.pushActivity({
@@ -922,6 +1079,11 @@ export class AppController {
           summary: message
         })
         this.deps.broadcast({ ...event, message })
+        if (event.code === 'session-paused') {
+          this.audio.stopListening()
+          this.orchestrator.setListening(false)
+          this.syncIdleCaptureTimer()
+        }
         return
       }
       default:
@@ -1185,6 +1347,7 @@ export class AppController {
     this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
     this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+    this.syncCaptureForState(false)
     if (settings.hotkey !== previousHotkey && this.deps.registerHotkey) {
       try {
         this.deps.registerHotkey(settings.hotkey)
@@ -1241,6 +1404,7 @@ export class AppController {
     this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
     this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+    this.syncCaptureForState(false)
     if (settings.hotkey !== previousHotkey && this.deps.registerHotkey) {
       try {
         this.deps.registerHotkey(settings.hotkey)
@@ -1280,6 +1444,7 @@ export class AppController {
         if (input.providerId) patch.providerId = input.providerId
         if (Object.keys(patch).length > 0) this.updateSettings(patch)
         const sessionId = await this.startSessionWithPrewarm({ mode: input.mode })
+        this.wakeCapture(true)
         if (input.voice) {
           this.audio.startListening()
           this.orchestrator.setListening(true)
@@ -1299,10 +1464,25 @@ export class AppController {
           // best effort
         }
         await this.orchestrator.stop(input.reason ?? 'user')
+        this.syncIdleCaptureTimer()
+        return undefined
+      }
+      case 'session.pause': {
+        const input = (args[0] ?? {}) as { reason?: string }
+        await this.orchestrator.pause(input.reason ?? 'user')
+        this.audio.stopListening()
+        this.orchestrator.setListening(false)
+        this.syncIdleCaptureTimer()
+        return undefined
+      }
+      case 'session.resume': {
+        await this.orchestrator.resume()
+        this.wakeCapture(true)
         return undefined
       }
       case 'session.sendText': {
         const input = (args[0] ?? {}) as { text: string }
+        this.wakeCapture(false)
         void this.orchestrator.sendText(input.text)
         return undefined
       }
@@ -1323,14 +1503,17 @@ export class AppController {
         if (!this.orchestrator.currentSessionId) await this.startSessionWithPrewarm()
         this.audio.startListening()
         this.orchestrator.setListening(true)
+        this.wakeCapture(true)
         return undefined
       case 'audio.stopListening':
         this.audio.stopListening()
         this.orchestrator.setListening(false)
+        this.syncIdleCaptureTimer()
         return undefined
       case 'audio.chunk': {
         const chunk = (args[0] ?? {}) as { pcm16Base64: string; sampleRate: number }
-        await this.audio.handleChunk(chunk.pcm16Base64, chunk.sampleRate)
+        const result = await this.audio.handleChunk(chunk.pcm16Base64, chunk.sampleRate)
+        if (result.accepted) this.wakeCapture(false)
         this.forwardResidentAudio(chunk.pcm16Base64, chunk.sampleRate)
         return undefined
       }
@@ -1344,6 +1527,7 @@ export class AppController {
           // best effort
         }
         await this.orchestrator.stop('interrupted')
+        this.syncIdleCaptureTimer()
         return undefined
       case 'session.steer': {
         const input = (args[0] ?? {}) as { text?: string; sessionId?: string }
@@ -1354,7 +1538,8 @@ export class AppController {
           if (!this.orchestrator.currentSessionId) await this.startSessionWithPrewarm()
           const sessionId = this.orchestrator.currentSessionId ?? input.sessionId ?? ''
           this.handleEvent({ type: 'session.steer', sessionId, text, at: this.now() })
-          void this.orchestrator.sendText(text)
+          this.wakeCapture(false)
+          void this.orchestrator.steer(text)
         }
         return undefined
       }
@@ -1364,6 +1549,7 @@ export class AppController {
         const sessionId = this.orchestrator.currentSessionId ?? input.sessionId ?? ''
         if (sessionId) this.handleEvent({ type: 'session.skipStep', sessionId, at: this.now() })
         await this.orchestrator.stop('skipped')
+        this.syncIdleCaptureTimer()
         return undefined
       }
       case 'providers.list':
@@ -1386,6 +1572,7 @@ export class AppController {
         return undefined
       case 'window.showMain':
         this.deps.showMainWindow?.()
+        this.wakeCapture(true)
         return undefined
       case 'doctor.run':
         return this.deps.doctor()
@@ -1414,12 +1601,14 @@ export class AppController {
         return this.deps.browseCli ? this.deps.browseCli(args[0] as string | undefined) : null
       case 'panel.show':
         this.deps.showPanel?.()
+        this.wakeCapture(true)
         return undefined
       case 'panel.hide':
         this.deps.hidePanel?.()
         return undefined
       case 'panel.showMain':
         this.deps.showMainWindow?.()
+        this.wakeCapture(true)
         return undefined
       case 'window.setTheme':
         this.deps.setTheme?.(args[0] as ThemeMode)

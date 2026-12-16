@@ -70,6 +70,10 @@ export interface SettingsView {
   mode: ExecutionMode
   approvalMode: ApprovalMode
   actionSpeed: ActionSpeed
+  /** Voice barge-in policy while TTS is playing (default auto). */
+  bargeInMode?: BargeInMode
+  /** Persistent consent for downloading local speech models. */
+  sttConsent?: boolean
   hotkey: string
   /** Push-to-talk is the default: listen only while the hotkey is held. */
   pushToTalk: boolean
@@ -163,6 +167,8 @@ export interface BridgeCommands {
   'settings.update': { args: [input: SettingsUpdateInput]; result: SettingsView }
   'session.start': { args: [input: SessionStartInput]; result: { sessionId: string } }
   'session.stop': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
+  'session.pause': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
+  'session.resume': { args: []; result: void }
   'session.sendText': {
     args: [input: { sessionId?: string; text: string }]
     result: void
@@ -194,13 +200,14 @@ export type BridgeCommandName = keyof BridgeCommands
 
 import type { ProviderStatusV2 } from './provider-status'
 import type {
+  BargeInMode,
   SettingsUpdateInputV2,
   SettingsUpdateResultV2,
   SettingsViewV2
 } from './settings-v2'
 
 // Re-exported so renderer code can import everything bridge-shaped from one module.
-export type { ProviderStatusV2, SettingsUpdateInputV2, SettingsUpdateResultV2, SettingsViewV2 }
+export type { BargeInMode, ProviderStatusV2, SettingsUpdateInputV2, SettingsUpdateResultV2, SettingsViewV2 }
 
 /**
  * v0.2 bridge surface (TASK-7 draft). The v0.1 `BridgeCommands` above stays
@@ -233,6 +240,8 @@ export interface BridgeCommandsV2 {
     result: void
   }
   'session.skipStep': { args: [input?: { sessionId?: string }]; result: void }
+  'session.pause': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
+  'session.resume': { args: []; result: void }
   'panel.show': { args: []; result: void }
   'panel.hide': { args: []; result: void }
   'panel.showMain': { args: []; result: void }

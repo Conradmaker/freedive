@@ -291,7 +291,7 @@ describe('Realtime resident bridge', () => {
       expect(h.realtime.live?.texts).toHaveLength(1)
     })
     expect(h.realtime.lastInstructions).toContain('Active application: Mail — "Inbox"')
-    expect(h.realtime.lastInstructions).not.toContain('Excluded from observation')
+    expect(h.realtime.lastInstructions).not.toContain('Excluded apps (')
     const firstLive = h.realtime.live!
     h.realtime.emit({
       type: 'actions',
@@ -314,7 +314,9 @@ describe('Realtime resident bridge', () => {
       expect(h.realtime.live?.texts).toHaveLength(1)
     })
     expect(h.realtime.live).not.toBe(firstLive)
-    expect(h.realtime.lastInstructions).toContain('Excluded from observation: Freedive, Passwords')
+    expect(h.realtime.lastInstructions).toContain(
+      'Excluded apps (do not read, summarize, or act on their content; screen capture is not redacted): Freedive, Passwords'
+    )
     h.realtime.emit({
       type: 'actions',
       actions: [{ type: 'done', summary: 'Done' }],

@@ -54,6 +54,27 @@ describe('settings schema robustness', () => {
     expect(view.actionSpeed).toBe('balanced')
     expect('alwaysAllowed' in view).toBe(false)
   })
+
+  it('defaults bargeInMode to auto, validates all modes and keeps saved STT consent', () => {
+    expect(DEFAULT_SETTINGS.bargeInMode).toBe('auto')
+    expect(normalizeSettings({}).settings.bargeInMode).toBe('auto')
+    for (const mode of ['auto', 'always', 'off'] as const) {
+      const { settings, warnings } = normalizeSettings({ bargeInMode: mode, sttConsent: true })
+      expect(settings.bargeInMode).toBe(mode)
+      expect(settings.sttConsent).toBe(true)
+      expect(warnings).toEqual([])
+      expect(toSettingsView(settings, false).bargeInMode).toBe(mode)
+      expect(toSettingsView(settings, false).sttConsent).toBe(true)
+    }
+    const invalid = normalizeSettings({ bargeInMode: 'loud', sttConsent: 'yes' })
+    expect(invalid.settings.bargeInMode).toBe('auto')
+    expect(invalid.settings.sttConsent).toBeUndefined()
+    expect(invalid.warnings.some((w) => w.includes('bargeInMode'))).toBe(true)
+    expect(invalid.warnings.some((w) => w.includes('sttConsent'))).toBe(true)
+    const updated = applySettingsUpdate(DEFAULT_SETTINGS, { bargeInMode: 'always' })
+    expect(updated.settings.bargeInMode).toBe('always')
+    expect(applySettingsUpdate(DEFAULT_SETTINGS, { bargeInMode: 'nope' }).settings.bargeInMode).toBe('auto')
+  })
 })
 
 describe('takeover detector tolerance', () => {

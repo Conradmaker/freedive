@@ -20,7 +20,13 @@ function silenceChunk(ms: number, sampleRate = 16000): string {
   return pcmBase64(new Int16Array(Math.round((ms / 1000) * sampleRate)))
 }
 
-function makeAudio(options: { settings?: Partial<FreediveSettings>; transcript?: string } = {}) {
+function makeAudio(
+  options: {
+    settings?: Partial<FreediveSettings>
+    transcript?: string | ((pcm: Int16Array, rate: number) => Promise<string> | string)
+    shouldIgnoreTranscript?: (text: string) => boolean
+  } = {}
+) {
   const settings: FreediveSettings = { ...DEFAULT_SETTINGS, ...options.settings }
   const transcripts: string[] = []
   const levels: number[] = []
@@ -30,11 +36,14 @@ function makeAudio(options: { settings?: Partial<FreediveSettings>; transcript?:
   const transcribe = vi.fn(async (pcm: Int16Array, rate: number) => {
     expect(rate).toBe(16000)
     expect(pcm.length).toBeGreaterThan(0)
-    return options.transcript ?? 'hello world'
+    return typeof options.transcript === 'function'
+      ? options.transcript(pcm, rate)
+      : (options.transcript ?? 'hello world')
   })
   const audio = new AudioController({
     stt: { transcribe } as unknown as LocalStt,
     getSettings: () => settings,
+    shouldIgnoreTranscript: options.shouldIgnoreTranscript,
     onTranscript: (text) => {
       transcripts.push(text)
     },
@@ -156,6 +165,84 @@ describe('AudioController', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(silent.transcribe).not.toHaveBeenCalled()
     expect(silent.transcripts).toEqual([])
+  })
+
+  it('queues utterances that finish while transcription is still in flight', async () => {
+    let releaseFirst!: (text: string) => void
+    let call = 0
+    const h = makeAudio({
+      transcript: () => {
+        call += 1
+        if (call === 1) {
+          return new Promise<string>((resolve) => {
+            releaseFirst = resolve
+          })
+        }
+        return 'second utterance'
+      }
+    })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(700), 16000)
+    await vi.waitFor(() => {
+      expect(h.transcribe).toHaveBeenCalledTimes(1)
+    })
+    expect(h.transcripts).toEqual([])
+
+    // A second utterance ends while the first STT call is still pending;
+    // it must be queued, not silently dropped by `if (transcribing) return`.
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(700), 16000)
+    expect(h.transcribe).toHaveBeenCalledTimes(1)
+
+    releaseFirst('first utterance')
+    await vi.waitFor(() => {
+      expect(h.transcripts).toEqual(['first utterance', 'second utterance'])
+    })
+    expect(h.transcribe).toHaveBeenCalledTimes(2)
+    expect(h.speechEnds).toBe(2)
+  })
+
+  it('drops ignored echo transcripts before stop-phrase handling and callbacks', async () => {
+    const echo = makeAudio({
+      transcript: 'stop',
+      shouldIgnoreTranscript: () => true
+    })
+    echo.audio.holdStart()
+    await echo.audio.handleChunk(speechChunk(300), 16000)
+    echo.audio.holdEnd()
+    await vi.waitFor(() => {
+      expect(echo.transcribe).toHaveBeenCalledTimes(1)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(echo.transcripts).toEqual([])
+    expect(echo.stopPhrases).toBe(0)
+  })
+
+  it('guards partial transcript callbacks with the echo filter', async () => {
+    const settings: FreediveSettings = {
+      ...DEFAULT_SETTINGS,
+      autoListen: true,
+      pushToTalk: false
+    }
+    const partials: string[] = []
+    const audio = new AudioController({
+      stt: {
+        transcribe: async () => 'echo of the assistant speech'
+      } as unknown as LocalStt,
+      getSettings: () => settings,
+      shouldIgnoreTranscript: () => true,
+      onTranscript: () => undefined,
+      onPartialTranscript: (text) => {
+        partials.push(text)
+      },
+      partialIntervalMs: 100,
+      partialMinMs: 100
+    })
+    audio.startListening()
+    await audio.handleChunk(speechChunk(300), 16000)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(partials).toEqual([])
   })
 
   it('rejects empty, malformed and out-of-range audio chunks', async () => {

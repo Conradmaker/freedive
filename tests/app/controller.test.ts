@@ -6,7 +6,7 @@ import type { DisplaySnapshot } from '@shared/bridge'
 import type { BridgeEvent, DoctorReport, PlatformInfo } from '@shared/bridge'
 import type { EngineEvent } from '@shared/events'
 import type { LocalStt } from '../../src/main/audio/stt'
-import { AppController, type AppControllerDeps } from '../../src/main/app/controller'
+import { AppController, IDLE_CAPTURE_STOP_MS, TTS_ECHO_TAIL_MS, type AppControllerDeps } from '../../src/main/app/controller'
 import type { FrameSource } from '../../src/main/core/orchestrator'
 import type { PlatformDriver } from '../../src/main/platform/types'
 import { SettingsStore } from '../../src/main/settings/store'
@@ -39,6 +39,36 @@ const platformInfo: PlatformInfo = {
 
 const doctorReport: DoctorReport = { ok: true, checks: [], platform: platformInfo }
 
+function pcmBase64(samples: Int16Array): string {
+  return Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength).toString('base64')
+}
+
+function speechChunk(ms = 300, sampleRate = 16000): string {
+  const count = Math.round((ms / 1000) * sampleRate)
+  const samples = new Int16Array(count)
+  for (let i = 0; i < count; i += 1) {
+    samples[i] = Math.round(Math.sin((2 * Math.PI * 220 * i) / sampleRate) * 12000)
+  }
+  return pcmBase64(samples)
+}
+
+function silenceChunk(ms = 700, sampleRate = 16000): string {
+  return pcmBase64(new Int16Array(Math.round((ms / 1000) * sampleRate)))
+}
+
+function ttsStops(events: BridgeEvent[]): number {
+  return events.filter((event) => event.type === 'tts' && event.action === 'stop').length
+}
+
+function userTranscripts(events: BridgeEvent[]): string[] {
+  return events
+    .filter(
+      (event): event is Extract<EngineEvent, { type: 'transcript' }> =>
+        'type' in event && event.type === 'transcript' && event.role === 'user' && event.final
+    )
+    .map((event) => event.text)
+}
+
 interface Harness {
   controller: AppController
   dir: string
@@ -47,6 +77,9 @@ interface Harness {
   executed: string[]
   overlayCalls: boolean[]
   captureConfigure: ReturnType<typeof vi.fn>
+  captureStart: ReturnType<typeof vi.fn>
+  captureStop: ReturnType<typeof vi.fn>
+  captureInvalidate: ReturnType<typeof vi.fn>
   broadcast: ReturnType<typeof vi.fn>
 }
 
@@ -89,6 +122,9 @@ function makeHarness(now?: () => number, overrides: Partial<AppControllerDeps> =
     events.push(event)
   })
   const captureConfigure = vi.fn()
+  const captureStart = vi.fn()
+  const captureStop = vi.fn()
+  const captureInvalidate = vi.fn()
   const deps: AppControllerDeps = {
     version: '9.9.9-test',
     store,
@@ -96,9 +132,9 @@ function makeHarness(now?: () => number, overrides: Partial<AppControllerDeps> =
     frames,
     capture: {
       configure: captureConfigure,
-      start: vi.fn(),
-      stop: vi.fn(),
-      invalidate: vi.fn()
+      start: captureStart,
+      stop: captureStop,
+      invalidate: captureInvalidate
     },
     stt: {
       transcribe: async () => ''
@@ -124,7 +160,19 @@ function makeHarness(now?: () => number, overrides: Partial<AppControllerDeps> =
     ...overrides
   }
   const controller = new AppController(deps)
-  const harness: Harness = { controller, dir, events, driver, executed, overlayCalls, captureConfigure, broadcast }
+  const harness: Harness = {
+    controller,
+    dir,
+    events,
+    driver,
+    executed,
+    overlayCalls,
+    captureConfigure,
+    captureStart,
+    captureStop,
+    captureInvalidate,
+    broadcast
+  }
   harnesses.push(harness)
   return harness
 }
@@ -457,5 +505,407 @@ describe('AppController bridge', () => {
     await h.controller.invoke('audio.stopListening', [])
     expect(h.controller.audio.isListening).toBe(false)
     expect(h.controller.getState().sessionId).toBeTruthy()
+  })
+
+  it('routes voice transcripts through orchestrator.steer', async () => {
+    const stt = {
+      transcribe: vi.fn(async () => 'scroll the page down')
+    } as unknown as LocalStt
+    const h = makeHarness(undefined, { stt })
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    await h.controller.invoke('session.start', [{}])
+    h.controller.audio.startListening()
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    await vi.waitFor(() => {
+      expect(steer).toHaveBeenCalledWith('scroll the page down')
+    })
+    expect(h.controller.audio.isListening).toBe(false)
+  })
+
+  it('routes the session.steer bridge command through orchestrator.steer', async () => {
+    const h = makeHarness()
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    await h.controller.invoke('session.start', [{}])
+    await h.controller.invoke('session.steer', [{ text: '  use the other account  ' }])
+    expect(steer).toHaveBeenCalledWith('use the other account')
+  })
+
+  it('ignores echo transcripts while TTS is speaking in auto mode', async () => {
+    const spoken = 'Clicking the main area and checking the result.'
+    const transcribe = vi.fn(async () => spoken)
+    let aborts = 0
+    let startSpeak!: () => void
+    const speakStarted = new Promise<void>((resolve) => {
+      startSpeak = resolve
+    })
+    const h = makeHarness(undefined, {
+      stt: { transcribe } as unknown as LocalStt,
+      speakHook: (_text, signal) =>
+        new Promise<void>((resolve) => {
+          startSpeak()
+          signal.addEventListener(
+            'abort',
+            () => {
+              aborts += 1
+              resolve()
+            },
+            { once: true }
+          )
+        })
+    })
+    await h.controller.invoke('settings.update', [
+      { localCommands: false, ttsEnabled: true, approvalMode: 'full-access', actionSpeed: 'fast' }
+    ])
+    const turn = h.controller.orchestrator.sendText('summarize this page')
+    await speakStarted
+    expect(h.controller.orchestrator.currentPhase).toBe('speaking')
+
+    h.controller.audio.startListening()
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    await vi.waitFor(() => {
+      expect(transcribe).toHaveBeenCalled()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(aborts).toBe(0)
+    expect(ttsStops(h.events)).toBe(0)
+    expect(h.controller.orchestrator.currentPhase).toBe('speaking')
+    expect(userTranscripts(h.events)).toEqual(['summarize this page'])
+
+    await h.controller.invoke('session.stop', [{ reason: 'test' }])
+    await turn
+  })
+
+  it('stops TTS and steers on real (non-echo) speech in auto mode', async () => {
+    const transcribe = vi.fn(async () => 'scroll down')
+    let aborts = 0
+    let startSpeak!: () => void
+    const speakStarted = new Promise<void>((resolve) => {
+      startSpeak = resolve
+    })
+    let speakCalls = 0
+    const h = makeHarness(undefined, {
+      stt: { transcribe } as unknown as LocalStt,
+      speakHook: (_text, signal) => {
+        speakCalls += 1
+        if (speakCalls === 1) {
+          startSpeak()
+          return new Promise<void>((resolve) => {
+            signal.addEventListener(
+              'abort',
+              () => {
+                aborts += 1
+                resolve()
+              },
+              { once: true }
+            )
+          })
+        }
+        return undefined
+      }
+    })
+    await h.controller.invoke('settings.update', [
+      { localCommands: false, ttsEnabled: true, approvalMode: 'full-access', actionSpeed: 'fast' }
+    ])
+    const turn = h.controller.orchestrator.sendText('summarize this page')
+    await speakStarted
+
+    h.controller.audio.startListening()
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    await vi.waitFor(() => {
+      expect(aborts).toBe(1)
+    })
+    await vi.waitFor(() => {
+      expect(userTranscripts(h.events)).toContain('scroll down')
+    })
+    await vi.waitFor(() => {
+      expect(speakCalls).toBe(2)
+    })
+    expect(ttsStops(h.events)).toBeGreaterThanOrEqual(1)
+    await turn
+    await h.controller.invoke('session.stop', [{ reason: 'test' }])
+  })
+
+  it('honors bargeInMode always (VAD speech-start barge-in) and off (echo-only ignore)', async () => {
+    for (const mode of ['always', 'off'] as const) {
+      let startSpeak!: () => void
+      const speakStarted = new Promise<void>((resolve) => {
+        startSpeak = resolve
+      })
+      let transcribeText = mode === 'always' ? 'echo phrase' : 'scroll down'
+      const transcribe = vi.fn(async () => transcribeText)
+      let aborts = 0
+      const h = makeHarness(undefined, {
+        stt: { transcribe } as unknown as LocalStt,
+        speakHook: (_text, signal) => {
+          startSpeak()
+          return new Promise<void>((resolve) => {
+            signal.addEventListener(
+              'abort',
+              () => {
+                aborts += 1
+                resolve()
+              },
+              { once: true }
+            )
+          })
+        }
+      })
+      await h.controller.invoke('settings.update', [
+        {
+          localCommands: false,
+          ttsEnabled: true,
+          approvalMode: 'full-access',
+          actionSpeed: 'fast',
+          bargeInMode: mode
+        }
+      ])
+      const turn = h.controller.orchestrator.sendText('summarize this page')
+      await speakStarted
+      h.controller.audio.startListening()
+      await h.controller.audio.handleChunk(speechChunk(), 16000)
+      if (mode === 'always') {
+        // Speech-start alone barges in immediately, before any transcript.
+        await vi.waitFor(() => {
+          expect(ttsStops(h.events)).toBeGreaterThanOrEqual(1)
+        })
+        expect(transcribe).not.toHaveBeenCalled()
+      } else {
+        // Off ignores non-stop speech while TTS is active (no stop/steer).
+        await h.controller.audio.handleChunk(silenceChunk(), 16000)
+        await vi.waitFor(() => {
+          expect(transcribe).toHaveBeenCalled()
+        })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(ttsStops(h.events)).toBe(0)
+        expect(aborts).toBe(0)
+        expect(userTranscripts(h.events)).toEqual(['summarize this page'])
+
+        // Whole-utterance stop phrases still work in off mode.
+        transcribeText = 'stop'
+        await h.controller.audio.handleChunk(speechChunk(), 16000)
+        await h.controller.audio.handleChunk(silenceChunk(), 16000)
+        await vi.waitFor(() => {
+          expect(h.controller.orchestrator.currentPhase).toBe('idle')
+        })
+        expect(ttsStops(h.events)).toBeGreaterThanOrEqual(1)
+      }
+      await h.controller.invoke('session.stop', [{ reason: 'test' }])
+      await turn
+    }
+  })
+
+  it('tracks the TTS speaking tail and lets speech through after it expires', async () => {
+    let now = 1000
+    const spoken = 'Clicking the main area and checking the result.'
+    const transcribe = vi.fn(async () => spoken)
+    const h = makeHarness(
+      () => now,
+      {
+        stt: { transcribe } as unknown as LocalStt,
+        speakHook: async () => undefined
+      }
+    )
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    await h.controller.invoke('settings.update', [
+      { localCommands: false, ttsEnabled: true, approvalMode: 'full-access', actionSpeed: 'fast' }
+    ])
+    await h.controller.orchestrator.sendText('summarize this page')
+
+    h.controller.audio.startListening()
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    await vi.waitFor(() => {
+      expect(transcribe).toHaveBeenCalled()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(steer).not.toHaveBeenCalled()
+
+    now += TTS_ECHO_TAIL_MS + 1
+    h.controller.audio.startListening()
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    await vi.waitFor(() => {
+      expect(transcribe).toHaveBeenCalledTimes(2)
+      expect(steer).toHaveBeenCalledWith(spoken)
+    })
+  })
+
+  it('pauses active work via session.pause and resumes to idle without replay', async () => {
+    let startSpeak!: () => void
+    const speakStarted = new Promise<void>((resolve) => {
+      startSpeak = resolve
+    })
+    const h = makeHarness(undefined, {
+      speakHook: (_text, signal) =>
+        new Promise<void>((resolve) => {
+          startSpeak()
+          signal.addEventListener('abort', () => resolve(), { once: true })
+        })
+    })
+    await h.controller.invoke('settings.update', [
+      { localCommands: false, ttsEnabled: true, approvalMode: 'full-access', actionSpeed: 'fast' }
+    ])
+    const turn = h.controller.orchestrator.sendText('summarize this page')
+    await speakStarted
+    h.controller.audio.startListening()
+    await h.controller.invoke('session.pause', [{ reason: 'takeover' }])
+    expect(h.controller.orchestrator.currentPhase).toBe('paused')
+    expect(h.controller.audio.isListening).toBe(false)
+    expect(
+      engineEvents(h.events).some(
+        (event) => event.type === 'error' && event.code === 'session-paused'
+      )
+    ).toBe(true)
+    await turn
+    await h.controller.invoke('session.resume', [])
+    expect(h.controller.orchestrator.currentPhase).toBe('idle')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(h.executed).toHaveLength(0)
+  })
+
+  it('stops idle capture after 30s and resumes with invalidation on session or panel activity', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = makeHarness()
+      h.controller.start()
+      expect(h.captureStart).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(IDLE_CAPTURE_STOP_MS - 1)
+      expect(h.captureStop).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(h.captureStop).toHaveBeenCalledTimes(1)
+
+      await h.controller.invoke('session.start', [{}])
+      expect(h.captureStart).toHaveBeenCalledTimes(2)
+      expect(h.captureInvalidate).toHaveBeenCalledTimes(1)
+      await h.controller.invoke('session.stop', [{ reason: 'user' }])
+      await vi.advanceTimersByTimeAsync(IDLE_CAPTURE_STOP_MS)
+      expect(h.captureStop).toHaveBeenCalledTimes(2)
+
+      await h.controller.invoke('panel.show', [])
+      expect(h.captureStart).toHaveBeenCalledTimes(3)
+      expect(h.captureInvalidate).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never stops capture while an approval is pending', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = makeHarness()
+      await h.controller.invoke('settings.update', [
+        {
+          mode: 'drive',
+          actionSpeed: 'fast',
+          localCommands: false,
+          approvalCountdownSec: 60
+        }
+      ])
+      h.controller.start()
+      await h.controller.invoke('session.start', [{}])
+      await h.controller.invoke('session.sendText', [{ text: 'send the email' }])
+      for (let i = 0; i < 20; i += 1) {
+        if (h.controller.getState().pendingApproval) break
+        await vi.advanceTimersByTimeAsync(100)
+      }
+      expect(h.controller.getState().pendingApproval).toBeTruthy()
+      const stopsBefore = h.captureStop.mock.calls.length
+      await vi.advanceTimersByTimeAsync(IDLE_CAPTURE_STOP_MS)
+      expect(h.controller.getState().pendingApproval).toBeTruthy()
+      expect(h.captureStop).toHaveBeenCalledTimes(stopsBefore)
+      await h.controller.invoke('session.stop', [{ reason: 'test' }])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores pointer samples while a Freedive window has focus', async () => {
+    vi.useFakeTimers()
+    try {
+      let focused = true
+      const h = makeHarness(undefined, { isOwnWindowFocused: () => focused })
+      let pointer = { x: 10, y: 10 }
+      h.driver.pointerPosition = () => pointer
+      const notify = vi.spyOn(h.controller.orchestrator, 'notifyPointerSample')
+      h.controller.start()
+      await vi.advanceTimersByTimeAsync(50)
+      pointer = { x: 20, y: 10 }
+      await vi.advanceTimersByTimeAsync(50)
+      expect(notify).not.toHaveBeenCalled()
+
+      focused = false
+      pointer = { x: 30, y: 10 }
+      await vi.advanceTimersByTimeAsync(50)
+      expect(notify).toHaveBeenCalledWith({ x: 30, y: 10, at: expect.any(Number) })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('passes saved or runtime STT consent into LocalStt options on settings updates', async () => {
+    const updateOptions = vi.fn()
+    const h = makeHarness(undefined, {
+      stt: { transcribe: async () => '', updateOptions } as unknown as LocalStt
+    })
+    await h.controller.invoke('settings.update', [{ sttConsent: true }])
+    expect(updateOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ consent: true })
+    )
+
+    const hookUpdate = vi.fn()
+    const getSttConsent = vi.fn(() => false)
+    const prompted = makeHarness(undefined, {
+      stt: { transcribe: async () => '', updateOptions: hookUpdate } as unknown as LocalStt,
+      getSttConsent
+    })
+    await prompted.controller.invoke('settings.update', [{ sttConsent: true }])
+    expect(getSttConsent).toHaveBeenCalled()
+    expect(hookUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ consent: false }))
+  })
+
+  it('does not record audio egress for local STT with a BYOK text provider', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('session.start', [{}])
+    h.controller.audio.startListening()
+    const chunk = pcmBase64(new Int16Array(16000))
+    await h.controller.invoke('audio.chunk', [{ pcm16Base64: chunk, sampleRate: 16000 }])
+    await h.controller.invoke('session.stop', [{ reason: 'test' }])
+    expect(h.controller.getEgress()?.totalAudioSeconds ?? 0).toBe(0)
+  })
+
+  it('records only audio actually sent to a realtime provider and follows provider switches', async () => {
+    const h = makeHarness()
+    const record = vi.spyOn(h.controller.orchestrator, 'recordAudioEgress')
+    let connected = true
+    let accept = true
+    const fakeResident = {
+      get isConnected() {
+        return connected
+      },
+      sendAudio: vi.fn(() => accept),
+      bargeIn: vi.fn(),
+      invalidate: vi.fn(),
+      close: vi.fn(async () => undefined)
+    }
+    await h.controller.invoke('settings.update', [{ providerId: 'openai-realtime' }])
+    ;(h.controller as unknown as { residentRealtime: unknown }).residentRealtime = fakeResident
+    h.controller.audio.startListening()
+    const oneSecond = pcmBase64(new Int16Array(16000))
+    await h.controller.invoke('audio.chunk', [{ pcm16Base64: oneSecond, sampleRate: 16000 }])
+    expect(record).toHaveBeenCalledWith('openai-realtime', 1)
+    expect(record).toHaveBeenCalledTimes(1)
+
+    accept = false
+    await h.controller.invoke('audio.chunk', [{ pcm16Base64: oneSecond, sampleRate: 16000 }])
+    expect(record).toHaveBeenCalledTimes(1)
+
+    accept = true
+    await h.controller.invoke('settings.update', [{ providerId: 'demo' }])
+    await h.controller.invoke('audio.chunk', [{ pcm16Base64: oneSecond, sampleRate: 16000 }])
+    expect(record).toHaveBeenCalledTimes(1)
   })
 })
