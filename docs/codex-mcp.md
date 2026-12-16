@@ -1,10 +1,10 @@
 # Connect Codex to Freedive on Windows
 
-Codex can check the local driver, run offline tests, preview a command, and suggest a draft in Freedive. The connection uses standard input and output (stdio). It needs no network listener or model account. The MCP server does not capture or return screen images. Opening the desktop app starts its ordinary local screen capture, even in Dry run.
+Use Codex to preview a command or send a suggestion to an open Freedive window. You decide what runs in **Session**. Check the outcome there and in the target app. Codex receives no completion report.
 
 ## Register the installed app
 
-Build an unsigned x64 installer on Windows with Node 24 and pnpm 8. Run these commands in the checkout.
+Use the Windows x64 installer. To build it from a checkout with Node.js 24 and pnpm 8, run these commands in PowerShell.
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -12,9 +12,7 @@ pnpm package:win
 pnpm smoke:win
 ```
 
-The smoke test launches the unpacked executable with temporary settings. It checks the Windows driver, forced dry run, offline scenarios, and the MCP connection without sending live input. To check an installed copy, pass its executable path to `pnpm smoke:win`.
-
-Run the installer in `dist`. In PowerShell, adjust `$dir` if you installed Freedive elsewhere.
+The smoke test checks the unpacked app with temporary settings and simulated input. Run the unsigned NSIS installer in `dist/`. Adjust the installation directory below if needed.
 
 ```powershell
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\Freedive'
@@ -24,29 +22,61 @@ codex mcp add freedive --env ELECTRON_RUN_AS_NODE=1 -- "$exe" "$entry"
 codex mcp get freedive
 ```
 
-Use the app's bundled Node runtime. Keep `ELECTRON_RUN_AS_NODE` scoped to this MCP server. The ordinary Windows GUI process can close stdin before the first request arrives. The entry file lives inside the app archive, so PowerShell cannot list it as a separate file.
+Keep `ELECTRON_RUN_AS_NODE` scoped to this server. It runs the bundled entry point inside the app archive over standard input and output. The server opens no network port and needs no Freedive model account.
 
-## Check the connection
+## Check the four tools
 
-1. Start a new Codex session and ask it to call `freedive_status`. On Windows, look for `platform: windows`, `driver: windows-sendinput`, and `inputAvailable: true`. These values describe the local driver. They do not confirm delivery to a window.
-2. Ask Codex to call `freedive_self_test`. Check that the passed count equals the total. These scenarios simulate input.
-3. Ask Codex to preview `scroll down 2` with `freedive_preview`. The result includes the action type, risk, and `executed: false`.
-4. Open Freedive, finish onboarding, and select **Session**. For this test, keep **Demo** and **Dry run** selected. Leave local fast commands on.
-5. Ask Codex to call `freedive_propose` with the command `wait 100 ms`. Check the suggestion in the composer. `requested` means the server requested a handoff. It cannot confirm that the window displayed or accepted it.
-6. Select **Dismiss** to discard the suggestion. To try it, select **Use as draft**, check the text, and select **Send**.
+Start a new Codex session and ask it to call the tools by name. Only `freedive_propose` needs the desktop app open.
 
-Freedive keeps one suggestion at a time. An existing draft, voice input, an active turn, or a pending approval blocks insertion. The suggestion never sends itself. Once inserted, the draft stays local to Freedive even if you edit it. Freedive checks the command, session, mode, and approval setting again on Send. A rejected draft stays in the composer. Clear it before writing an ordinary chat message.
+| Tool | Arguments | What to check |
+| --- | --- | --- |
+| `freedive_status` | `{}` | `version`, `platform: windows`, `driver: windows-sendinput` and `inputAvailable: true` indicate driver availability. They cannot confirm delivery to an app. |
+| `freedive_self_test` | `{}` | Offline scenarios simulate input. Look for `ok: true` and equal `passed` and `total` counts. |
+| `freedive_preview` | `{"command":"scroll down 2"}` | Returns `action` and `risk` for a single command or an ordered `steps` list, plus `executed: false`. No suggestion is sent. |
+| `freedive_propose` | `{"command":["wait 100 ms","scroll down 2"]}` | `status: requested` and `executed: false` mean the server requested a handoff. Lists also return `count`. The window may ignore it. |
 
-If the mode, approval setting or local command setting no longer matches after approval, Freedive skips the action. A proposed `type` command always requires one-time approval, even in Full access. It cannot use or save a remembered approval. Freedive omits its text from the event log and the model's conversation history. This does not control Codex's own history. Avoid secrets and password fields. In Drive mode commands can send real input to the focused window. Start in Dry run.
+## Choose a command
 
-Use one command per request. Examples include `click 500 500` (coordinates from 0 to 1000), `scroll down 2`, `wait 100 ms`, and `type hello`. The scroll amount must be between 1 and 50. Waits are limited to 60 seconds. A click uses the primary display with the origin at the top left. Do not include secrets. The MCP server rejects app launches, control characters, and extra arguments. It exposes no tools for reading screens, changing modes, or approving actions.
+Preview and propose take exactly one field, `command`. Use a single string for one step.
 
-## If a suggestion does not appear
+- `scroll down 2` scrolls at the pointer. Use `up`, `down`, `left` or `right` and an integer from 1 to 50. The default is 3.
+- `wait 100 ms` waits up to 60 seconds per single command. Use `ms` or `s`. A bare number means milliseconds.
+- `click 500 500` targets the center of the primary display. Both coordinates run from 0 to 1000, starting at the top left.
+- `type hello` accepts one line of up to 4,000 UTF-16 code units after `type `. Leading and trailing whitespace is trimmed.
 
-- Wait until the session screen has loaded, then check that local commands are enabled. A window that is starting or reloading can miss a request. Check for an existing suggestion before retrying.
-- Make sure Codex and the open desktop app use the same installation and user profile. If you move the app, remove the entry and register the new paths.
-- The `cli-codex` provider lets Freedive call Codex for planning. This MCP connection lets Codex call Freedive. You can use the MCP tools with the Demo provider.
+For navigation, pass an array of **2–8 strings**. Each step can contain up to 64 UTF-16 code units. Use scrolls and waits in any order, with at most one click as the final step. Total wait time cannot exceed 15 seconds.
 
-## Remove the connection
+```json
+{"command":["scroll down 2","wait 500 ms","scroll up 1"]}
+```
 
-Run `codex mcp remove freedive` before uninstalling the app. See [Codex MCP configuration](https://developers.openai.com/codex/mcp) for client options.
+Typing in a list, a click before the last step, app launches, control characters or extra fields cause the whole request to fail. A valid sequence runs in order without checking what changed on screen. A wait only delays the next step.
+
+## Review in Freedive
+
+1. Finish onboarding. Open **Session**, enable **Local fast commands** and start with **Demo** and **Dry run**. Stop listening and wait for any current task or approval to finish.
+2. Ask Codex to propose `wait 100 ms`. For a single command, choose **Use as draft**, review or edit the command, then select **Send**. An existing draft blocks insertion. Edits stay local. Clear the draft to return to ordinary chat.
+3. Propose the example list above. Check every line and select **Simulate 3 steps**. In **Drive**, the Windows button reads **Run 3 steps once** and can send real input. Lists run directly from this button. Use **Dismiss** to discard either kind of suggestion.
+4. A proposed `type` command requires **Allow once** each time, even in **Full access**. It cannot use or save a remembered approval. Check the text and destination before you allow it. To decline with the keyboard, Tab to **Deny** and press Enter. The countdown keeps running while you review. A timeout declines the request.
+
+If a request is missing, check that Codex and Freedive use the same installation and profile. The window holds one suggestion at a time and can miss requests during startup. Check for an existing suggestion before retrying. A change to the session, mode or approval settings can invalidate a draft.
+
+## Confirm the target in Drive
+
+When **Select a window and press F8** appears, focus the intended application outside Freedive. Release mouse buttons and modifier keys. Confirm with **F8** within 30 seconds. A wait alone needs no F8. Keep the same window in front throughout the sequence.
+
+- For scrolling, place the pointer over the intended pane before confirming. Leave it there for subsequent scrolls.
+- For a click, check the marker on the primary display. A final click prompts for F8 again if you already confirmed a scroll. The marker must fall inside the selected window and outside the taskbar. A preview can classify a click as `safe` without knowing what is under the pointer. Verify the effect yourself before pressing F8.
+- For typing, place the caret in the intended field before F8. Freedive checks the foreground window and process. Moving the pointer more than three physical pixels during typing can stop the remaining input. The driver cannot verify which field or browser tab you meant.
+
+During live steps, look for **Freedive is using your computer**, the step details and **Esc to cancel**. Press **Esc once** or click the round stop control to cancel the remaining work. Completed input stays in the app. If focus changes, a display changes, a required shortcut is unavailable or a step fails, check what happened before starting again.
+
+## Privacy and limits
+
+The four tools cannot read the screen, listen, change modes or approve input. Freedive handles accepted suggestions locally and leaves them out of later model conversation history. Its event log replaces the MCP command with `[local command]` and records the length of typed input. Ordinary final transcripts can appear in that log after secret masking. The desktop interface can display a suggestion in full and Codex has its own history. Keep secrets out of suggestions and avoid password fields.
+
+Other desktop features can capture frames or send data to a configured provider, even in Dry run. Voice is separate from MCP. Windows can show partial transcripts while you speak and waits for the final transcript before acting on that text.
+
+## Disconnect
+
+Run `codex mcp remove freedive` before moving or uninstalling the app. Check `codex mcp get freedive` to confirm the entry is gone. See [Codex MCP configuration](https://developers.openai.com/codex/mcp) for client options.

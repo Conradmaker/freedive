@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [WINDOWS-CODEX](records/WINDOWS-CODEX.md) | 완료 | 2026-12-16 | Windows x64 설치·입력 검증, Codex MCP 제안 검토, F8 대상 확인과 Esc 취소 지원 |
 | [TASK-29](records/TASK-29.md) | 완료 | 2026-12-16 | 로고 SVG 기반 브랜드 마스터·앱/트레이/인앱 아이콘·파비콘 적용, Tabler 아이콘 크기·스트로크 통일과 누락 아이콘 보완 |
 | [TASK-31](records/TASK-31.md) | 완료 | 2026-12-16 | Linux·Windows CI 단위 테스트 실패 해소: 절대경로 node shebang, 플랫폼 결정적 PATH 구분자, win32 테스트 계약 정리 |
 | [TASK-27](records/TASK-27.md) | 완료 | 2026-12-16 | FirstSuccess-231 2단계 온보딩·컴포저 레이아웃·완료 상태 정직화·권한 카운트 통일·Drive 모달 포커스·i18n 코드화·TASK-26 P0/P1 세션 항목 |

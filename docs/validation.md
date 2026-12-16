@@ -1,6 +1,38 @@
 # Validation
 
-This document states what was verified, how, and what was not. **v0.2 results are current; v0.1.0 results are kept below and marked historical.** Evidence is archived in the project's workstream space under `promises/freedive/evidence/` (v0.2: `v02-validation.md`); the summary below is self-contained.
+The Windows contributor run is separate from the original macOS release results below. The project's workstream space holds the v0.2 archive under `promises/freedive/evidence/v02-validation.md`.
+
+## Windows 11 x64
+
+A contributor tested `184c5e65cad6` on Windows 11 build 26300 with a single 1920 × 1080 display at 100% scaling, Node.js 24.15.0, pnpm 8.15.9 and Electron 45.7.0. The app retains version 0.2.0. This local x64 build is unsigned. Windows remains **alpha**.
+
+| Check | Observed result |
+| --- | --- |
+| Build | Both TypeScript projects passed. Oxlint reported zero warnings and errors. `pnpm package:win` produced an x64 NSIS installer with publishing disabled. |
+| Vitest | 711 passed across 58 files with two thread workers and the repository's 30 s timeout. |
+| Playwright | 14 Studio and 5 Electron cases passed. The installed app passed the same 5 Electron cases. These tests used simulated input with zero retries. The error-card contrast test also passed five consecutive runs in both themes after disabling the entry fade for alerts. |
+| Installation | Per-user installation exited with code 0. All 243 installed payload files matched the unpacked build by SHA-256, including LICENSE and THIRD_PARTY_NOTICES.md. |
+| `pnpm smoke:win` | Both copies reported the Windows driver, forced Dry run and 17 passing offline scenarios. The MCP server exited at EOF, accepted a fresh connection, offered four tools and rejected invalid input. |
+| `--cli doctor --json` | Eight checks passed, including `windows-sendinput`. The settings-directory check compared mode 666 with POSIX 700. It does not evaluate Windows ACLs. |
+| Live self-test | On each copy, all five checks passed with no skips. A test window received a click and exact Latin, Chinese and Korean text. Capture returned a frame and the app identified its own test window as an excluded source. |
+| [Codex MCP](codex-mcp.md) | A new Codex app-server thread used the registered server to find all four tools, preview single and multi-step commands and pass the offline self-test. Isolated clients verified preservation of drafts, one-time typing approval and simulated completion. The typed sample was absent from the event file and settings. |
+
+### Windows controls
+
+A separate local harness reviewed proposals in the app, synthesized the user's confirmations and observed a disposable target window in a second test process. The production driver sent real system input only to test windows.
+
+- After F8 selected the target, the test window received two wheel events in opposite directions. The final click required another F8 over the visible marker. It reached the intended point once.
+- Esc, the stop control and a click after leaving the pointer stationary over Stop each cancelled a separate three-step sequence during its initial wait. Hovering preserved focus. No later step reached the target.
+- Moving the pointer during a long typing action stopped input after a matching prefix. Other tests changed focus, moved the pointer before a repeated scroll, occupied Esc or F8, cancelled at the F8 prompt and switched to Dry run. The app released its shortcuts afterward.
+- Pressing Esc during a separate long typing test stopped delivery after four of 959 characters. The text stayed unchanged for the next 450 ms. An unanswered F8 prompt expired after 30 seconds and skipped all three steps. Hovering over the approval countdown did not extend it. The log recorded one expiration.
+- In the Traditional Chinese UI, Tab to Deny followed by Enter recorded one denial. The F8 and running states kept the stop button at the same horizontal position.
+- A renderer test supplied simulated progress events across six language settings, three viewport widths and six states. All 108 layouts showed the cancel control without clipping.
+
+### Limits
+
+The live checks do not establish pixel-by-pixel exclusion of a window from full-display capture. A foreground window check cannot identify the intended text field or browser tab. Speech tests used synthetic audio and simulated recognition. This run used no paid model calls, live microphone or third-party input targets.
+
+Physical takeover, the listening shortcut, additional displays, mixed scaling and other Windows versions still need the [manual checklist](manual-test-windows-linux.md).
 
 ## v0.2 verification (2026-12-16, macOS arm64, offline — no billable calls)
 
@@ -46,6 +78,8 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 
 <a id="10v2"></a>
 ### 10v2. v0.2: what remains unverified
+
+This list describes the original release, before the [Windows contributor run](#windows-11-x64).
 
 - Real Whisper download/live mic, real platform TTS pronunciation, cloud TTS live billing, OpenAI Realtime live socket — mock/fake/fixtures only.
 - `⌃Space` global hotkey press, permission dialogs, “open system settings” — not drivable in Electron E2E under TCC; unit/studio coverage substitutes.
@@ -168,7 +202,7 @@ Code signing and notarization are skipped (`identity: null`); builds remain ad-h
 
 `.github/workflows/ci.yml` runs on `macos-latest`, `windows-latest` (alpha) and `ubuntu-latest` with Node 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. Two extra jobs run E2E suites: Studio E2E in headless Chromium on Ubuntu (`pnpm e2e:studio`) and Electron E2E on macOS (`pnpm e2e:electron`).
 
-**Windows support is alpha.** The Windows job proves compilation and unit/integration tests only; no live Windows desktop session has been run, and the input driver, CLI `.cmd` shim path, overlay, tray/hotkey and TTS behavior remain unverified on real Windows hardware.
+**Windows support is alpha.** The Windows CI job runs the build, static checks and unit and integration tests. The original v0.2.0 release did not include a live Windows desktop run. See the later [Windows 11 x64 contributor run](#windows-11-x64) for separate coverage of input, capture and the overlay.
 
 **v0.2.0 release CI:** all 5 jobs green on the release commit `97ac823` ([run 49621626984](https://github.com/Conradmaker/freedive/actions/runs/49621626984)); if a follow-up docs commit lands, it is re-verified 5/5 before tagging. **Final v0.1.0 CI run (historical): all 5 jobs passed** on commit `36eb52b` ([run 49521951862](https://github.com/Conradmaker/freedive/actions/runs/49521951862)).
 
