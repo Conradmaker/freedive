@@ -71,7 +71,6 @@ function Sidebar(): React.JSX.Element {
   const statusDetail = statusV2
     ? detailTextFor(statusV2, (ns, key, params) => t(ns as never, key as never, params))
     : undefined
-  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
   const active = ACTIVE_PHASES.has(phase)
 
   return (
@@ -98,21 +97,22 @@ function Sidebar(): React.JSX.Element {
         ))}
       </nav>
       <div className="sidebar-spacer" />
+      <StudioControls />
       <div className="sidebar-card">
         <div className="sidebar-status-row">
           <StatusDot tone={statusTone} />
           <span className="sidebar-status-label">{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : provider ? providerLabel(provider, t as never) : (activeProviderId ?? t('common', 'noProvider'))}</span>
         </div>
-        <div className="sidebar-status-sub">
-          {statusV2?.health === 'ready'
-            ? statusV2.detailKey
-              ? t('providers', 'ready')
-              : (statusDetail ?? t('providers', 'ready'))
-            : (statusDetail ?? (statusV2?.health === 'not-configured' || !statusV2 ? t('common', 'notConfigured') : statusV2.health))}
-        </div>
-        <div className="sidebar-divider" />
         <div className="sidebar-meta-row">
-          <span>{active ? t('session', PHASE_LABEL_KEY[phase] as never) : mode === 'drive' ? t('common', 'driveMode') : t('session', 'dryRun')}</span>
+          <span className="sidebar-status-sub">
+            {active
+              ? t('session', PHASE_LABEL_KEY[phase] as never)
+              : statusV2?.health === 'ready'
+                ? statusV2.detailKey
+                  ? t('providers', 'ready')
+                  : (statusDetail ?? t('providers', 'ready'))
+                : (statusDetail ?? (statusV2?.health === 'not-configured' || !statusV2 ? t('common', 'notConfigured') : statusV2.health))}
+          </span>
           {settings && (
             <span className="sidebar-hotkey">
               {hotkeyParts(settings.hotkey).map((part, index) => (
@@ -342,8 +342,8 @@ export function App(): React.JSX.Element {
     settings && onboardingComplete === false && screen !== 'providers' && screen !== 'doctor'
 
   return (
-    <div className="app-shell">
-      <Sidebar />
+    <div className={cx('app-shell', showOnboarding && 'app-shell--onboarding')}>
+      {!showOnboarding && <Sidebar />}
       {showOnboarding ? (
         <OnboardingScreen />
       ) : (
@@ -355,7 +355,6 @@ export function App(): React.JSX.Element {
           {screen === 'doctor' && <DoctorScreen />}
         </main>
       )}
-      <StudioControls />
       <Toasts />
     </div>
   )

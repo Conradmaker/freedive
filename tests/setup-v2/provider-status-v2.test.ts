@@ -471,7 +471,7 @@ describe('checkProviderStatusV2 — CLI truthfulness', () => {
       now: fixedNow
     })
     expect(claudeStatus.modelsSource).toBe('curated')
-    expect(claudeStatus.models?.length).toBe(3)
+    expect(claudeStatus.models?.length).toBe(4)
     expect(claudeStatus.modelsIncomplete).toBeUndefined()
 
     const agy = writeCli(

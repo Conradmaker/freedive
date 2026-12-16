@@ -42,7 +42,7 @@ export function ChatComposer(): React.JSX.Element {
   const done = !busy && !awaitingApproval && timeline.some((entry) => entry.kind === 'note' && entry.id.startsWith('summary-'))
   const listening = phase === 'listening'
   const pushToTalk = settings?.pushToTalk ?? true
-  const canSend = draft.trim().length > 0 && !busy && !awaitingApproval
+  const canSend = draft.trim().length > 0 && !awaitingApproval
   const controlsDisabled = busy || awaitingApproval
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
   const providerLabel = providers.find((provider) => provider.id === activeProviderId)?.label ?? activeProviderId
@@ -141,7 +141,14 @@ export function ChatComposer(): React.JSX.Element {
   }
 
   const onMicClick = (): void => {
-    if (pushToTalk || controlsDisabled) return
+    if (controlsDisabled) return
+    if (pushToTalk) {
+      // Allow keyboard activation (Enter/Space) to toggle listening cleanly.
+      if (holding) return
+      if (listening) void stopListening()
+      else void startListening()
+      return
+    }
     if (listening) void stopListening()
     else void startListening()
   }
@@ -171,90 +178,91 @@ export function ChatComposer(): React.JSX.Element {
           awaitingApproval && 'is-waiting-approval'
         )}
       >
-        {partialTranscript && (
-          <div className="composer-partial" data-testid="composer-partial" aria-live="polite">
-            <span className="composer-partial-label">{t('session', 'partialHeard')}</span>
-            <span className="composer-partial-text">{partialTranscript.text}</span>
-          </div>
-        )}
-        <textarea
-          ref={textareaRef}
-          className="composer-input"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          disabled={awaitingApproval}
-          rows={1}
-          aria-label={t('session', 'messageFreedive')}
-          aria-describedby="composer-hint"
-          spellCheck={false}
-          data-testid="composer-input"
-        />
-        <div className="composer-bar">
-          <div className="composer-left">
-            <ModelPicker
-              value={modelValue}
-              groups={groups}
-              activeProviderId={activeProviderId}
-              disabled={controlsDisabled}
-              onOpenProviders={() => setScreen('providers')}
-              onChange={(model) => {
-                void updateSettingsV2({
-                  provider: {
-                    providerId: activeProviderId,
-                    model: model.length > 0 ? model : null
-                  }
-                })
-              }}
-            />
-            <AutonomyDial
-              value={settings.approvalMode}
-              disabled={controlsDisabled}
-              onChange={(mode) => void setApprovalMode(mode)}
-            />
-          </div>
-          <div className="composer-right">
-            <IconButton
-              label={
-                pushToTalk
-                  ? t('session', 'holdToTalkHotkey', { hotkey: settings.hotkey })
-                  : listening
-                    ? t('session', 'stopListening')
-                    : t('session', 'startListeningHotkey', { hotkey: settings.hotkey })
-              }
-              variant="ghost"
-              size="md"
-              active={listening}
-              className={cx('mic-btn', listening && 'is-listening', holding && 'is-holding')}
-              onPointerDown={onMicPointerDown}
-              onClick={onMicClick}
-              disabled={controlsDisabled}
-              aria-pressed={listening}
-              data-testid="mic-button"
-            >
-              <IconMicrophone size={18} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label={t('session', 'send')}
-              variant="azure"
-              size="md"
-              className="send-btn"
-              disabled={!canSend}
-              onClick={submit}
-              data-testid="send-button"
-            >
-              <IconArrowUp size={18} aria-hidden="true" />
-            </IconButton>
+        <div className="composer-surface">
+          {partialTranscript && (
+            <div className="composer-partial" data-testid="composer-partial" aria-live="polite">
+              <span className="composer-partial-label">{t('session', 'partialHeard')}</span>
+              <span className="composer-partial-text">{partialTranscript.text}</span>
+            </div>
+          )}
+          <textarea
+            ref={textareaRef}
+            className="composer-input"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={placeholder}
+            disabled={awaitingApproval}
+            rows={1}
+            aria-label={t('session', 'messageFreedive')}
+            aria-describedby="composer-hint"
+            spellCheck={false}
+            data-testid="composer-input"
+          />
+          <div className="composer-bar">
+            <div className="composer-left">
+              <ModelPicker
+                value={modelValue}
+                groups={groups}
+                activeProviderId={activeProviderId}
+                disabled={controlsDisabled}
+                onOpenProviders={() => setScreen('providers')}
+                onChange={(model) => {
+                  void updateSettingsV2({
+                    provider: {
+                      providerId: activeProviderId,
+                      model: model.length > 0 ? model : null
+                    }
+                  })
+                }}
+              />
+              <AutonomyDial
+                value={settings.approvalMode}
+                disabled={controlsDisabled}
+                onChange={(mode) => void setApprovalMode(mode)}
+              />
+            </div>
+            <div className="composer-right">
+              <IconButton
+                label={
+                  pushToTalk
+                    ? t('session', 'holdToTalkHotkey', { hotkey: settings.hotkey })
+                    : listening
+                      ? t('session', 'stopListening')
+                      : t('session', 'startListeningHotkey', { hotkey: settings.hotkey })
+                }
+                variant="ghost"
+                size="md"
+                active={listening}
+                className={cx('mic-btn', listening && 'is-listening', holding && 'is-holding')}
+                onPointerDown={onMicPointerDown}
+                onClick={onMicClick}
+                disabled={controlsDisabled}
+                aria-pressed={listening}
+                data-testid="mic-button"
+              >
+                <IconMicrophone size={16} aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                label={t('session', 'send')}
+                variant="solid"
+                size="md"
+                className="send-btn"
+                disabled={!canSend}
+                onClick={submit}
+                data-testid="send-button"
+              >
+                <IconArrowUp size={16} aria-hidden="true" />
+              </IconButton>
+            </div>
           </div>
         </div>
         <div className="composer-status">
           <div className="composer-status-left">
-            <span className="composer-mode-chip">
-              <span className="composer-mode-dot" aria-hidden="true" />
-              {modeLabel}
-            </span>
+            <span className={cx('composer-mode-dot', (settingsV2?.mode ?? settings.mode) === 'drive' && 'is-drive')} aria-hidden="true" />
             <span className="composer-provider-label">{providerLabel}</span>
+            <span className="composer-mode-sep" aria-hidden="true">·</span>
+            <span className="composer-mode-text">{modeLabel}</span>
             {awaitingApproval && (
               <span
                 className="composer-approval-note"

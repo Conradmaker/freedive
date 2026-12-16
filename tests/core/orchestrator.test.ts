@@ -669,36 +669,45 @@ describe('Orchestrator', () => {
     expect(h.events.some((e) => e.type === 'error' && e.code === 'turn-in-progress')).toBe(false)
   })
 
-  it('denies approval on pointer takeover, releases keys, and resume stays idle', async () => {
+  it('does not cancel pending approval when pointer moves to click Approve, and pauses on takeover while acting', async () => {
+    const driver = new FakeDriver()
+    driver.delayMs = 50
     const provider = new ScriptedProvider(() => ({
       providerId: 'scripted',
       actions: [{ type: 'type', text: 'hello' }]
     }))
     const h = makeHarness({
+      driver,
       provider,
       settings: { approvalMode: 'risky-only', localCommands: false }
     })
     const turn = h.orchestrator.sendText('type hello')
     await waitFor(() => approvals(h.events).length === 1)
-    // First sample anchors the detector; the second exceeds tolerance.
+    // Moving the mouse to interact with the Approval card must NOT abort it.
     h.orchestrator.notifyPointerSample({ x: 100, y: 100, at: 1 })
     h.orchestrator.notifyPointerSample({ x: 300, y: 300, at: 2 })
+    await sleep(15)
+    expect(h.orchestrator.currentPhase).toBe('awaiting_approval')
+    expect(h.orchestrator.snapshot.pendingApproval).toBeDefined()
+
+    // Approve, then move the pointer during active execution -> takeover pauses.
+    h.orchestrator.respondToApproval({
+      requestId: approvals(h.events)[0]!.request.id,
+      allow: true,
+      scope: 'once'
+    })
+    await waitFor(() => actionEvents(h.events).some((e) => e.status === 'executing'))
+    h.orchestrator.notifyPointerSample({ x: 500, y: 500, at: 3 })
     await waitFor(() => h.orchestrator.currentPhase === 'paused')
     await turn
 
-    const resolved = h.events.filter((e) => e.type === 'approval.resolved').at(-1)
-    expect(resolved && resolved.type === 'approval.resolved' && resolved.decision).toBe('deny')
-    expect(h.orchestrator.snapshot.pendingApproval).toBeUndefined()
     expect(h.driver.releaseCalls).toBeGreaterThanOrEqual(1)
-    expect(h.driver.executed).toHaveLength(0)
     expect(h.events.filter((e) => e.type === 'error').at(-1)).toMatchObject({
       code: 'session-paused'
     })
 
     await h.orchestrator.resume()
     expect(h.orchestrator.currentPhase).toBe('idle')
-    await sleep(20)
-    expect(h.driver.executed).toHaveLength(0)
   })
 
   it('ignores own synthetic input, re-anchors after actions, and ignores drift within tolerance', async () => {
@@ -706,39 +715,54 @@ describe('Orchestrator', () => {
       providerId: 'scripted',
       actions: [
         { type: 'click', x: 10, y: 10 },
-        { type: 'type', text: 'hello' }
+        { type: 'click', x: 20, y: 20 }
       ]
     }))
     const driver = new FakeDriver()
     driver.anchorAfter = false
+    let holdSleep!: () => void
+    let sleepCount = 0
     const h = makeHarness({
       driver,
       provider,
-      settings: { approvalMode: 'risky-only', localCommands: false }
+      settings: { approvalMode: 'full-access', localCommands: false, actionSpeed: 'deliberate' },
+      sleep: (_ms, signal) => {
+        sleepCount += 1
+        if (sleepCount === 1) {
+          return new Promise<void>((resolve) => {
+            holdSleep = resolve
+            signal.addEventListener('abort', () => resolve(), { once: true })
+          })
+        }
+        return Promise.resolve()
+      }
     })
+    let secondStarted = false
     driver.onExecute = (action, ctx) => {
-      if (action.type === 'click') {
+      if (action.type === 'click' && action.x === 10) {
         // Synthetic monitor callbacks while the agent drives its own click
         // must not count as takeover.
         h.orchestrator.notifyPointerSample({ x: 999, y: 999, at: 1 })
         h.orchestrator.notifyKeys(['z'])
         ctx.onAnchor({ x: 200, y: 200 })
+      } else if (action.type === 'click' && action.x === 20) {
+        secondStarted = true
       }
     }
-    const turn = h.orchestrator.sendText('click then type')
-    await waitFor(() => approvals(h.events).length === 1)
-    expect(h.orchestrator.currentPhase).toBe('awaiting_approval')
+    const turn = h.orchestrator.sendText('click twice')
+    await waitFor(() => sleepCount === 1)
     expect(h.events.some((e) => e.type === 'error' && e.code === 'session-paused')).toBe(false)
 
     // Detector was re-anchored at the agent's last pointer location (200,200).
     h.orchestrator.notifyPointerSample({ x: 201, y: 200, at: 2 })
     await sleep(10)
-    expect(h.orchestrator.currentPhase).toBe('awaiting_approval')
+    expect(h.orchestrator.currentPhase).toBe('acting')
     h.orchestrator.notifyPointerSample({ x: 300, y: 200, at: 3 })
+    holdSleep?.()
     await waitFor(() => h.orchestrator.currentPhase === 'paused')
     await turn
     expect(h.events.some((e) => e.type === 'error' && e.code === 'session-paused')).toBe(true)
-    expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
+    expect(secondStarted).toBe(false)
   })
 
   it('waits for quiet user input before injecting a mutating action', async () => {

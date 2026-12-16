@@ -38,7 +38,7 @@ export const OPENAI_DESCRIPTOR: ProviderDescriptor = {
   transport: 'http',
   description: 'OpenAI Responses API with structured JSON action plans. Bring your own API key.',
   defaultModel: 'gpt-5-mini',
-  models: ['gpt-5-mini', 'gpt-5', 'gpt-4.1-mini'],
+  models: ['gpt-5-mini', 'gpt-5', 'gpt-6-luna', 'gpt-4.1-mini'],
   capabilities: {
     vision: true,
     streaming: false,
@@ -58,8 +58,8 @@ export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
   kind: 'turn',
   transport: 'http',
   description: 'Anthropic Messages API with a JSON action plan response.',
-  defaultModel: 'claude-sonnet-4-5',
-  models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5'],
+  defaultModel: 'claude-sonnet-5-5',
+  models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-4-5', 'claude-haiku-4-5'],
   capabilities: {
     vision: true,
     streaming: false,
@@ -80,7 +80,7 @@ export const GEMINI_DESCRIPTOR: ProviderDescriptor = {
   transport: 'http',
   description: 'Gemini generateContent with JSON response mode. Uses a Google AI Studio API key; Antigravity subscription sign-in is separate.',
   defaultModel: 'gemini-2.5-flash',
-  models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+  models: ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-4-neon', 'gemini-2.5-pro'],
   capabilities: {
     vision: true,
     streaming: false,

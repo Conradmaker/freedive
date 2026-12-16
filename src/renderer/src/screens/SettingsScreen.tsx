@@ -10,14 +10,14 @@ import {
   IconSun,
   IconVolume
 } from '@tabler/icons-react'
-import type { BargeInMode, ThemeMode } from '@shared/bridge'
+import type { BargeInMode, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
 import type { SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
 import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
 import { Button, Field, Segmented, Select, Spinner, Switch, TextInput } from '../components/ui'
-import { useI18n, useT } from '../i18n'
+import { detectLocale, useI18n, useT } from '../i18n'
 import { formatDuration } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
@@ -129,8 +129,8 @@ export function SettingsScreen(): React.JSX.Element {
   }, [refreshSettingsV2])
 
   useEffect(() => {
-    if (settings) setHotkeyDraft(settings.hotkey)
-  }, [settings])
+    if (settings?.hotkey !== undefined) setHotkeyDraft(settings.hotkey)
+  }, [settings?.hotkey])
 
   useEffect(() => {
     return () => {
@@ -168,6 +168,28 @@ export function SettingsScreen(): React.JSX.Element {
     }
     return run()
   }
+
+  /** Persist once via canonical v2 and mirror scalar fields to v1 store without concurrent disk writes. */
+  const syncV2 = (patch: SettingsUpdateInputV2, mirror?: Partial<SettingsView>): Promise<SettingsUpdateOutcome | undefined> =>
+    runV2(patch).then((outcome) => {
+      if (outcome && mirror) {
+        useAppStore.setState((state) => {
+          if (!state.settings) return state
+          const nextSettings = { ...state.settings, ...mirror }
+          return {
+            settings: nextSettings,
+            state: state.state
+              ? {
+                  ...state.state,
+                  settings: nextSettings,
+                  ...(mirror.onboardingComplete !== undefined ? { onboardingComplete: mirror.onboardingComplete } : {})
+                }
+              : state.state
+          }
+        })
+      }
+      return outcome
+    })
 
   if (!settings) {
     return (
@@ -229,12 +251,12 @@ export function SettingsScreen(): React.JSX.Element {
       setHotkeyDraft(settings.hotkey)
       return
     }
-    await updateSettings({ hotkey: value })
+    useAppStore.setState((state) => (state.settings ? { settings: { ...state.settings, hotkey: value } } : state))
     pushToast(t('settings', 'hotkeySavedToast'), 'success')
   }
 
   const changeLocale = (value: LocalePreference): void => {
-    setLocale(value === 'auto' ? 'en' : (value as SupportedLocale))
+    setLocale(value === 'auto' ? detectLocale('auto') : (value as SupportedLocale))
     void runV2({ locale: value })
   }
 
@@ -322,63 +344,59 @@ export function SettingsScreen(): React.JSX.Element {
                 <h2 id="settings-section-general">{t('settings', 'appearance')}</h2>
                 <p>{t('settings', 'sectionGeneralDesc')}</p>
               </header>
-              <div className="setting-row">
-                <div className="setting-text">
-                  <span className="setting-label">{t('settings', 'themeLabel')}</span>
-                  <span className="setting-desc">{t('settings', 'themeDesc')}</span>
+              <div className="settings-card">
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('settings', 'themeLabel')}</span>
+                    <span className="setting-desc">{t('settings', 'themeDesc')}</span>
+                  </div>
+                  <Segmented
+                    ariaLabel={t('settings', 'themeLabel')}
+                    value={settings.theme as ThemeMode}
+                    onChange={(theme) => void syncV2({ theme }, { theme })}
+                    options={[
+                      { value: 'light', label: t('common', 'themeLight'), icon: <IconSun size={14} aria-hidden="true" /> },
+                      { value: 'dark', label: t('common', 'themeDark'), icon: <IconMoon size={14} aria-hidden="true" /> },
+                      {
+                        value: 'system',
+                        label: t('common', 'themeSystem'),
+                        icon: <IconDeviceDesktop size={14} aria-hidden="true" />
+                      }
+                    ]}
+                  />
                 </div>
-                <Segmented
-                  ariaLabel={t('settings', 'themeLabel')}
-                  value={settings.theme as ThemeMode}
-                  onChange={(theme) => {
-                    void updateSettings({ theme })
-                    void runV2({ theme })
-                  }}
-                  options={[
-                    { value: 'light', label: t('common', 'themeLight'), icon: <IconSun size={14} aria-hidden="true" /> },
-                    { value: 'dark', label: t('common', 'themeDark'), icon: <IconMoon size={14} aria-hidden="true" /> },
-                    {
-                      value: 'system',
-                      label: t('common', 'themeSystem'),
-                      icon: <IconDeviceDesktop size={14} aria-hidden="true" />
-                    }
-                  ]}
-                />
-              </div>
-              <div className="setting-row">
-                <div className="setting-text">
-                  <span className="setting-label">{t('settings', 'actionSpeedLabel')}</span>
-                  <span className="setting-desc">{t('settings', 'actionSpeedDesc')}</span>
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('settings', 'actionSpeedLabel')}</span>
+                    <span className="setting-desc">{t('settings', 'actionSpeedDesc')}</span>
+                  </div>
+                  <Segmented
+                    ariaLabel={t('settings', 'actionSpeedLabel')}
+                    value={settings.actionSpeed}
+                    onChange={(actionSpeed) => void syncV2({ actionSpeed }, { actionSpeed })}
+                    options={[
+                      { value: 'deliberate', label: t('settings', 'actionSpeedDeliberate'), title: `${formatDuration(700)}` },
+                      { value: 'balanced', label: t('settings', 'actionSpeedBalanced'), title: `${formatDuration(280)}` },
+                      { value: 'fast', label: t('settings', 'actionSpeedFast'), title: `${formatDuration(60)}` }
+                    ]}
+                  />
                 </div>
-                <Segmented
-                  ariaLabel={t('settings', 'actionSpeedLabel')}
-                  value={settings.actionSpeed}
-                  onChange={(actionSpeed) => {
-                    void updateSettings({ actionSpeed })
-                    void runV2({ actionSpeed })
-                  }}
-                  options={[
-                    { value: 'deliberate', label: t('settings', 'actionSpeedDeliberate'), title: `${formatDuration(700)}` },
-                    { value: 'balanced', label: t('settings', 'actionSpeedBalanced'), title: `${formatDuration(280)}` },
-                    { value: 'fast', label: t('settings', 'actionSpeedFast'), title: `${formatDuration(60)}` }
-                  ]}
-                />
-              </div>
-              <div className="setting-row">
-                <div className="setting-text">
-                  <span className="setting-label">{t('settings', 'reducedMotionLabel')}</span>
-                  <span className="setting-desc">{t('settings', 'reducedMotionDesc')}</span>
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('settings', 'reducedMotionLabel')}</span>
+                    <span className="setting-desc">{t('settings', 'reducedMotionDesc')}</span>
+                  </div>
+                  <Segmented
+                    ariaLabel={t('settings', 'reducedMotionLabel')}
+                    value={(settingsV2?.reducedMotion ?? 'system') as 'system' | 'full' | 'on'}
+                    onChange={(reducedMotion) => void runV2({ reducedMotion })}
+                    options={[
+                      { value: 'system', label: t('settings', 'reducedMotionSystem') },
+                      { value: 'full', label: t('settings', 'reducedMotionReduced') },
+                      { value: 'on', label: t('settings', 'reducedMotionFull') }
+                    ]}
+                  />
                 </div>
-                <Segmented
-                  ariaLabel={t('settings', 'reducedMotionLabel')}
-                  value={(settingsV2?.reducedMotion ?? 'system') as 'system' | 'full' | 'on'}
-                  onChange={(reducedMotion) => void runV2({ reducedMotion })}
-                  options={[
-                    { value: 'system', label: t('settings', 'reducedMotionSystem') },
-                    { value: 'full', label: t('settings', 'reducedMotionReduced') },
-                    { value: 'on', label: t('settings', 'reducedMotionFull') }
-                  ]}
-                />
               </div>
             </section>
           )}
@@ -389,22 +407,24 @@ export function SettingsScreen(): React.JSX.Element {
                 <h2 id="settings-section-language">{t('settings', 'language')}</h2>
                 <p>{t('settings', 'sectionLanguageSubtitle')}</p>
               </header>
-              <div className="setting-row setting-row-field">
-                <div data-testid="settings-locale">
-                  <Select
-                    label={t('settings', 'language')}
-                    hint={t('settings', 'languageDesc')}
-                    value={localePref}
-                    onChange={(value) => changeLocale(value as LocalePreference)}
-                    options={[
-                      { value: 'auto', label: t('settings', 'languageAuto') },
-                      { value: 'en', label: t('common', 'languageEn') },
-                      { value: 'ko', label: t('common', 'languageKo') },
-                      { value: 'zh', label: t('common', 'languageZh') },
-                      { value: 'ja', label: t('common', 'languageJa') },
-                      { value: 'hi', label: t('common', 'languageHi') }
-                    ]}
-                  />
+              <div className="settings-card">
+                <div className="setting-row setting-row-field">
+                  <div data-testid="settings-locale">
+                    <Select
+                      label={t('settings', 'language')}
+                      hint={t('settings', 'languageDesc')}
+                      value={localePref}
+                      onChange={(value) => changeLocale(value as LocalePreference)}
+                      options={[
+                        { value: 'auto', label: t('settings', 'languageAuto') },
+                        { value: 'en', label: t('common', 'languageEn') },
+                        { value: 'ko', label: t('common', 'languageKo') },
+                        { value: 'zh', label: t('common', 'languageZh') },
+                        { value: 'ja', label: t('common', 'languageJa') },
+                        { value: 'hi', label: t('common', 'languageHi') }
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
             </section>
@@ -416,139 +436,120 @@ export function SettingsScreen(): React.JSX.Element {
                 <h2 id="settings-section-voice">{t('settings', 'sectionVoice')}</h2>
                 <p>{t('settings', 'sectionVoiceDesc')}</p>
               </header>
-              <Switch
-                label={t('settings', 'pushToTalkLabel')}
-                description={t('settings', 'pushToTalkDesc')}
-                checked={settings.pushToTalk}
-                onChange={(pushToTalk) => {
-                  void updateSettings({ pushToTalk })
-                  void runV2({ pushToTalk })
-                }}
-              />
-              <Switch
-                label={t('settings', 'autoListenLabel')}
-                description={t('settings', 'autoListenDesc')}
-                checked={settings.autoListen}
-                onChange={(autoListen) => {
-                  void updateSettings({ autoListen })
-                  void runV2({ autoListen })
-                }}
-              />
-              <Switch
-                label={t('settings', 'sttEnabledLabel')}
-                description={t('settings', 'sttEnabledDesc')}
-                checked={stt.enabled}
-                onChange={(enabled) => void runV2({ stt: { enabled } })}
-              />
-              <Switch
-                label={t('settings', 'sttConsentLabel')}
-                description={t('settings', 'sttConsentDesc')}
-                checked={sttConsent}
-                onChange={(next) => {
-                  void updateSettings({ sttConsent: next })
-                  void runV2({ sttConsent: next })
-                }}
-              />
-              <div className="setting-row setting-row-column" data-testid="settings-barge-in">
-                <div className="setting-text">
-                  <span className="setting-label">{t('settings', 'bargeInLabel')}</span>
-                  <span className="setting-desc">{t('settings', 'bargeInDesc')}</span>
-                </div>
-                <Segmented
-                  ariaLabel={t('settings', 'bargeInLabel')}
-                  value={bargeInMode}
-                  onChange={(nextMode) => {
-                    void updateSettings({ bargeInMode: nextMode })
-                    void runV2({ bargeInMode: nextMode })
-                  }}
-                  options={[
-                    { value: 'auto', label: t('settings', 'bargeInAuto') },
-                    { value: 'always', label: t('settings', 'bargeInAlways') },
-                    { value: 'off', label: t('settings', 'bargeInOff') }
-                  ]}
+              <div className="settings-card">
+                <Switch
+                  label={t('settings', 'pushToTalkLabel')}
+                  description={t('settings', 'pushToTalkDesc')}
+                  checked={settings.pushToTalk}
+                  onChange={(pushToTalk) => void syncV2({ pushToTalk }, { pushToTalk })}
                 />
-                <p className="setting-hint" data-testid="settings-barge-in-hint">
-                  {t('settings', BARGE_IN_DESC_KEY[bargeInMode])}
-                </p>
-              </div>
-              <div className="setting-fields-grid">
-                <Select
-                  label={t('settings', 'sttModelLabel')}
-                  hint={t('settings', 'sttModelDesc')}
-                  value={stt.model}
-                  onChange={(value) => void runV2({ stt: { model: value } })}
-                  options={STT_MODELS.map((model) => ({ value: model, label: model }))}
+                <Switch
+                  label={t('settings', 'autoListenLabel')}
+                  description={t('settings', 'autoListenDesc')}
+                  checked={settings.autoListen}
+                  onChange={(autoListen) => void syncV2({ autoListen }, { autoListen })}
                 />
-                <Select
-                  label={t('settings', 'sttLanguageLabel')}
-                  hint={t('settings', 'sttLanguageDesc')}
-                  value={stt.language}
-                  onChange={(value) => void runV2({ stt: { language: value } })}
-                  options={STT_LANGUAGES.map((language) => ({
-                    value: language,
-                    label: language === 'auto' ? t('settings', 'languageAuto') : language
-                  }))}
+                <Switch
+                  label={t('settings', 'sttEnabledLabel')}
+                  description={t('settings', 'sttEnabledDesc')}
+                  checked={stt.enabled}
+                  onChange={(enabled) => void runV2({ stt: { enabled } })}
                 />
-              </div>
-              <Switch
-                label={t('settings', 'ttsEnabledLabel')}
-                description={t('settings', 'ttsEnabledDesc')}
-                checked={tts.enabled}
-                onChange={(enabled) => {
-                  void updateSettings({ ttsEnabled: enabled })
-                  void runV2({ tts: { enabled } })
-                }}
-              />
-              <div className="setting-row setting-row-field">
-                <div className="field-stack" data-testid="settings-tts-mode">
-                  <Select
-                    label={t('settings', 'ttsModeLabel')}
-                    hint={t('settings', 'ttsModeDesc')}
-                    value={tts.mode}
-                    onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' } })}
+                <Switch
+                  label={t('settings', 'sttConsentLabel')}
+                  description={t('settings', 'sttConsentDesc')}
+                  checked={sttConsent}
+                  onChange={(next) => void syncV2({ sttConsent: next }, { sttConsent: next })}
+                />
+                <div className="setting-row setting-row-column" data-testid="settings-barge-in">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('settings', 'bargeInLabel')}</span>
+                    <span className="setting-desc">{t('settings', 'bargeInDesc')}</span>
+                  </div>
+                  <Segmented
+                    ariaLabel={t('settings', 'bargeInLabel')}
+                    value={bargeInMode}
+                    onChange={(nextMode) => void syncV2({ bargeInMode: nextMode }, { bargeInMode: nextMode })}
                     options={[
-                      { value: 'platform', label: t('settings', 'ttsModePlatform') },
-                      { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable }
+                      { value: 'auto', label: t('settings', 'bargeInAuto') },
+                      { value: 'always', label: t('settings', 'bargeInAlways') },
+                      { value: 'off', label: t('settings', 'bargeInOff') }
                     ]}
                   />
-                  {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
+                  <p className="setting-hint" data-testid="settings-barge-in-hint">
+                    {t('settings', BARGE_IN_DESC_KEY[bargeInMode])}
+                  </p>
                 </div>
-              </div>
-              {tts.mode === 'cloud' && (
-                <div className="setting-row setting-row-field" data-testid="settings-tts-cloud-voice">
+                <div className="setting-fields-grid">
                   <Select
-                    label={t('settings', 'ttsCloudVoiceLabel')}
-                    value={tts.cloudVoice ?? 'alloy'}
-                    onChange={(value) => void runV2({ tts: { cloudVoice: value } })}
-                    options={['alloy', 'nova', 'shimmer'].map((voice) => ({ value: voice, label: voice }))}
+                    label={t('settings', 'sttModelLabel')}
+                    hint={t('settings', 'sttModelDesc')}
+                    value={stt.model}
+                    onChange={(value) => void runV2({ stt: { model: value } })}
+                    options={STT_MODELS.map((model) => ({ value: model, label: model }))}
+                  />
+                  <Select
+                    label={t('settings', 'sttLanguageLabel')}
+                    hint={t('settings', 'sttLanguageDesc')}
+                    value={stt.language}
+                    onChange={(value) => void runV2({ stt: { language: value } })}
+                    options={STT_LANGUAGES.map((language) => ({
+                      value: language,
+                      label: language === 'auto' ? t('settings', 'languageAuto') : language
+                    }))}
                   />
                 </div>
-              )}
-              <div className="setting-fields-grid">
-                <Select
-                  label={t('settings', 'ttsLanguageLabel')}
-                  value={tts.language}
-                  onChange={(value) => void runV2({ tts: { language: value } })}
-                  options={STT_LANGUAGES.map((language) => ({
-                    value: language,
-                    label: language === 'auto' ? t('settings', 'languageAuto') : language
-                  }))}
+                <Switch
+                  label={t('settings', 'ttsEnabledLabel')}
+                  description={t('settings', 'ttsEnabledDesc')}
+                  checked={tts.enabled}
+                  onChange={(enabled) => void syncV2({ tts: { enabled } }, { ttsEnabled: enabled })}
                 />
-                <Select
-                  label={t('settings', 'ttsVoiceLabel')}
-                  value={tts.voiceId ?? ''}
-                  onChange={(value) => void runV2({ tts: { voiceId: value || '' } })}
-                  options={[{ value: '', label: t('settings', 'ttsVoiceDefault') }]}
-                />
-                <NumberSetting
-                  label={t('settings', 'ttsRateLabel')}
-                  value={tts.rate ?? 1}
-                  min={0.5}
-                  max={2}
-                  step={0.1}
-                  suffix="×"
-                  onCommit={(rate) => void runV2({ tts: { rate } })}
-                />
+                <div className="setting-row setting-row-field">
+                  <div className="field-stack" data-testid="settings-tts-mode">
+                    <Select
+                      label={t('settings', 'ttsModeLabel')}
+                      hint={t('settings', 'ttsModeDesc')}
+                      value={tts.mode}
+                      onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' } })}
+                      options={[
+                        { value: 'platform', label: t('settings', 'ttsModePlatform') },
+                        { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable }
+                      ]}
+                    />
+                    {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
+                  </div>
+                </div>
+                {tts.mode === 'cloud' && (
+                  <div className="setting-row setting-row-field" data-testid="settings-tts-cloud-voice">
+                    <Select
+                      label={t('settings', 'ttsCloudVoiceLabel')}
+                      value={tts.cloudVoice ?? 'alloy'}
+                      onChange={(value) => void runV2({ tts: { cloudVoice: value } })}
+                      options={['alloy', 'nova', 'shimmer'].map((voice) => ({ value: voice, label: voice }))}
+                    />
+                  </div>
+                )}
+                <div className="setting-fields-grid">
+                  <Select
+                    label={t('settings', 'ttsLanguageLabel')}
+                    value={tts.language}
+                    onChange={(value) => void runV2({ tts: { language: value } })}
+                    options={STT_LANGUAGES.map((language) => ({
+                      value: language,
+                      label: language === 'auto' ? t('settings', 'languageAuto') : language
+                    }))}
+                  />
+                  <NumberSetting
+                    label={t('settings', 'ttsRateLabel')}
+                    value={tts.rate ?? 1}
+                    min={0.5}
+                    max={2}
+                    step={0.1}
+                    suffix="×"
+                    onCommit={(rate) => void runV2({ tts: { rate } })}
+                  />
+                </div>
               </div>
             </section>
           )}
@@ -559,62 +560,49 @@ export function SettingsScreen(): React.JSX.Element {
                 <h2 id="settings-section-safety">{t('settings', 'sectionSafety')}</h2>
                 <p>{t('settings', 'sectionSafetyDesc')}</p>
               </header>
-              <Switch
-                label={t('settings', 'promptGuardLabel')}
-                description={t('settings', 'promptGuardDesc')}
-                checked={settings.promptInjectionGuard}
-                onChange={(promptInjectionGuard) => {
-                  void updateSettings({ promptInjectionGuard })
-                  void runV2({ promptInjectionGuard })
-                }}
-              />
-              <Switch
-                label={t('settings', 'localCommandsLabel')}
-                description={t('settings', 'localCommandsDesc')}
-                checked={settings.localCommands}
-                onChange={(localCommands) => {
-                  void updateSettings({ localCommands })
-                  void runV2({ localCommands })
-                }}
-              />
-              <div className="setting-fields-grid">
-                <NumberSetting
-                  label={t('settings', 'approvalCountdownLabel')}
-                  hint={t('settings', 'approvalCountdownDesc')}
-                  value={settings.approvalCountdownSec}
-                  min={2}
-                  max={120}
-                  suffix={t('settings', 'unitSecondsShort')}
-                  onCommit={(approvalCountdownSec) => {
-                    void updateSettings({ approvalCountdownSec })
-                    void runV2({ approvalCountdownSec })
-                  }}
+              <div className="settings-card">
+                <Switch
+                  label={t('settings', 'promptGuardLabel')}
+                  description={t('settings', 'promptGuardDesc')}
+                  checked={settings.promptInjectionGuard}
+                  onChange={(promptInjectionGuard) => void syncV2({ promptInjectionGuard }, { promptInjectionGuard })}
                 />
-                <NumberSetting
-                  label={t('settings', 'sessionBudgetLabel')}
-                  hint={t('settings', 'sessionBudgetDesc')}
-                  value={settings.sessionBudgetMinutes}
-                  min={1}
-                  max={480}
-                  suffix={t('settings', 'unitMinutesShort')}
-                  onCommit={(sessionBudgetMinutes) => {
-                    void updateSettings({ sessionBudgetMinutes })
-                    void runV2({ sessionBudgetMinutes })
-                  }}
+                <Switch
+                  label={t('settings', 'localCommandsLabel')}
+                  description={t('settings', 'localCommandsDesc')}
+                  checked={settings.localCommands}
+                  onChange={(localCommands) => void syncV2({ localCommands }, { localCommands })}
                 />
-                <NumberSetting
-                  label={t('settings', 'warnAtLabel')}
-                  hint={t('settings', 'warnAtDesc')}
-                  value={settings.warnAtPercent}
-                  min={10}
-                  max={95}
-                  step={5}
-                  suffix="%"
-                  onCommit={(warnAtPercent) => {
-                    void updateSettings({ warnAtPercent })
-                    void runV2({ warnAtPercent })
-                  }}
-                />
+                <div className="setting-fields-grid">
+                  <NumberSetting
+                    label={t('settings', 'approvalCountdownLabel')}
+                    hint={t('settings', 'approvalCountdownDesc')}
+                    value={settings.approvalCountdownSec}
+                    min={2}
+                    max={120}
+                    suffix={t('settings', 'unitSecondsShort')}
+                    onCommit={(approvalCountdownSec) => void syncV2({ approvalCountdownSec }, { approvalCountdownSec })}
+                  />
+                  <NumberSetting
+                    label={t('settings', 'sessionBudgetLabel')}
+                    hint={t('settings', 'sessionBudgetDesc')}
+                    value={settings.sessionBudgetMinutes}
+                    min={1}
+                    max={480}
+                    suffix={t('settings', 'unitMinutesShort')}
+                    onCommit={(sessionBudgetMinutes) => void syncV2({ sessionBudgetMinutes }, { sessionBudgetMinutes })}
+                  />
+                  <NumberSetting
+                    label={t('settings', 'warnAtLabel')}
+                    hint={t('settings', 'warnAtDesc')}
+                    value={settings.warnAtPercent}
+                    min={10}
+                    max={95}
+                    step={5}
+                    suffix="%"
+                    onCommit={(warnAtPercent) => void syncV2({ warnAtPercent }, { warnAtPercent })}
+                  />
+                </div>
               </div>
             </section>
           )}
@@ -625,45 +613,44 @@ export function SettingsScreen(): React.JSX.Element {
                 <h2 id="settings-section-privacy">{t('settings', 'sectionPrivacy')}</h2>
                 <p>{t('settings', 'sectionPrivacyDesc')}</p>
               </header>
-              <div className="setting-fields-grid">
-                <Select
-                  label={t('settings', 'captureFpsLabel')}
-                  hint={t('settings', 'captureFpsDesc')}
-                  value={String(settings.captureFps)}
-                  onChange={(value) => {
-                    void updateSettings({ captureFps: Number(value) })
-                  }}
-                  options={[1, 2, 3, 4, 5].map((fps) => ({ value: String(fps), label: `${fps} fps` }))}
-                />
-                <NumberSetting
-                  label={t('settings', 'captureEdgeLabel')}
-                  hint={t('settings', 'captureEdgeDesc')}
-                  value={settings.captureMaxEdge}
-                  min={320}
-                  max={2560}
-                  step={160}
-                  suffix="px"
-                  onCommit={(captureMaxEdge) => {
-                    void updateSettings({ captureMaxEdge })
-                  }}
-                />
-              </div>
-              <div className="setting-row setting-row-field">
-                <Field label={t('settings', 'excludedAppsLabel')} hint={t('settings', 'excludedAppsDesc')}>
-                  <TagInput
-                    value={settings.excludedApps}
-                    max={50}
-                    placeholder={t('settings', 'excludedAppsPlaceholder')}
-                    morePlaceholder={t('settings', 'excludedAppsAddMore')}
-                    removeLabel={(app) => t('settings', 'excludedAppsRemove', { app })}
-                    limitMessage={(max) => t('settings', 'excludedAppsLimit', { max })}
-                    aria-label={t('settings', 'excludedAppsLabel')}
-                    onChange={(apps) => {
-                      void updateSettings({ excludedApps: apps })
-                      void runV2({ excludedApps: apps })
+              <div className="settings-card">
+                <div className="setting-fields-grid">
+                  <Select
+                    label={t('settings', 'captureFpsLabel')}
+                    hint={t('settings', 'captureFpsDesc')}
+                    value={String(settings.captureFps)}
+                    onChange={(value) => {
+                      void updateSettings({ captureFps: Number(value) })
+                    }}
+                    options={[1, 2, 3, 4, 5].map((fps) => ({ value: String(fps), label: `${fps} fps` }))}
+                  />
+                  <NumberSetting
+                    label={t('settings', 'captureEdgeLabel')}
+                    hint={t('settings', 'captureEdgeDesc')}
+                    value={settings.captureMaxEdge}
+                    min={320}
+                    max={2560}
+                    step={160}
+                    suffix="px"
+                    onCommit={(captureMaxEdge) => {
+                      void updateSettings({ captureMaxEdge })
                     }}
                   />
-                </Field>
+                </div>
+                <div className="setting-row setting-row-field">
+                  <Field label={t('settings', 'excludedAppsLabel')} hint={t('settings', 'excludedAppsDesc')}>
+                    <TagInput
+                      value={settings.excludedApps}
+                      max={50}
+                      placeholder={t('settings', 'excludedAppsPlaceholder')}
+                      morePlaceholder={t('settings', 'excludedAppsAddMore')}
+                      removeLabel={(app) => t('settings', 'excludedAppsRemove', { app })}
+                      limitMessage={(max) => t('settings', 'excludedAppsLimit', { max })}
+                      aria-label={t('settings', 'excludedAppsLabel')}
+                      onChange={(apps) => void syncV2({ excludedApps: apps }, { excludedApps: apps })}
+                    />
+                  </Field>
+                </div>
               </div>
             </section>
           )}
@@ -674,19 +661,21 @@ export function SettingsScreen(): React.JSX.Element {
                 <h2 id="settings-section-shortcuts">{t('settings', 'sectionShortcuts')}</h2>
                 <p>{t('settings', 'sectionShortcutsDesc')}</p>
               </header>
-              <div className="setting-row setting-row-field">
-                <TextInput
-                  label={t('settings', 'hotkeyLabel')}
-                  hint={t('settings', 'hotkeyDesc')}
-                  value={hotkeyDraft}
-                  onChange={(event) => setHotkeyDraft(event.target.value)}
-                  onBlur={() => void saveHotkey()}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') void saveHotkey()
-                  }}
-                  spellCheck={false}
-                  data-testid="settings-hotkey"
-                />
+              <div className="settings-card">
+                <div className="setting-row setting-row-field">
+                  <TextInput
+                    label={t('settings', 'hotkeyLabel')}
+                    hint={t('settings', 'hotkeyDesc')}
+                    value={hotkeyDraft}
+                    onChange={(event) => setHotkeyDraft(event.target.value)}
+                    onBlur={() => void saveHotkey()}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void saveHotkey()
+                    }}
+                    spellCheck={false}
+                    data-testid="settings-hotkey"
+                  />
+                </div>
               </div>
             </section>
           )}
@@ -697,31 +686,33 @@ export function SettingsScreen(): React.JSX.Element {
                 <h2 id="settings-section-advanced">{t('settings', 'sectionAdvanced')}</h2>
                 <p>{t('settings', 'sectionAdvancedDesc')}</p>
               </header>
-              <Switch
-                label={t('settings', 'streamingIntentLabel')}
-                description={t('settings', 'streamingIntentDesc')}
-                checked={streamingIntent.enabled}
-                onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
-              />
-              <div className="setting-fields-grid">
-                <NumberSetting
-                  label={t('settings', 'streamingIntentFpsLabel')}
-                  value={streamingIntent.fps}
-                  min={0.5}
-                  max={5}
-                  step={0.5}
-                  suffix="fps"
-                  onCommit={(fps) => void runV2({ streamingIntent: { fps } })}
+              <div className="settings-card">
+                <Switch
+                  label={t('settings', 'streamingIntentLabel')}
+                  description={t('settings', 'streamingIntentDesc')}
+                  checked={streamingIntent.enabled}
+                  onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
                 />
-                <NumberSetting
-                  label={t('settings', 'streamingIntentEdgeLabel')}
-                  value={streamingIntent.maxEdge}
-                  min={320}
-                  max={2560}
-                  step={160}
-                  suffix="px"
-                  onCommit={(maxEdge) => void runV2({ streamingIntent: { maxEdge } })}
-                />
+                <div className="setting-fields-grid">
+                  <NumberSetting
+                    label={t('settings', 'streamingIntentFpsLabel')}
+                    value={streamingIntent.fps}
+                    min={0.5}
+                    max={5}
+                    step={0.5}
+                    suffix="fps"
+                    onCommit={(fps) => void runV2({ streamingIntent: { fps } })}
+                  />
+                  <NumberSetting
+                    label={t('settings', 'streamingIntentEdgeLabel')}
+                    value={streamingIntent.maxEdge}
+                    min={320}
+                    max={2560}
+                    step={160}
+                    suffix="px"
+                    onCommit={(maxEdge) => void runV2({ streamingIntent: { maxEdge } })}
+                  />
+                </div>
               </div>
               <div className="settings-panel">
                 <div className="about-brand">
@@ -764,10 +755,9 @@ export function SettingsScreen(): React.JSX.Element {
                 <Button
                   variant="secondary"
                   onClick={() => {
-                    // App gates the wizard on the canonical v2 flag, so
-                    // update both views (v1 mirror kept for legacy screens).
-                    void updateSettings({ onboardingComplete: false })
-                    void runV2({ onboardingComplete: false }).then(() => setScreen('session'))
+                    void syncV2({ onboardingComplete: false }, { onboardingComplete: false }).then(() =>
+                      setScreen('session')
+                    )
                   }}
                 >
                   {t('settings', 'showOnboardingAgain')}

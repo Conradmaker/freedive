@@ -245,7 +245,27 @@ export function ApprovalCard({
     )
   }
 
-  const modEnter = isMac() ? '⌘↵' : 'Ctrl↵'
+  const modEnter = isMac() ? '⌘⇧↵' : 'Ctrl⇧↵'
+  const targetBrief = (() => {
+    const a = request.action
+    switch (a.type) {
+      case 'click':
+      case 'double-click':
+      case 'right-click':
+      case 'move':
+        return `${Math.round(a.x)}, ${Math.round(a.y)}`
+      case 'drag':
+        return `${Math.round(a.from.x)}, ${Math.round(a.from.y)} → ${Math.round(a.to.x)}, ${Math.round(a.to.y)}`
+      case 'type':
+        return t('hud', 'focusedField') !== 'hud.focusedField' ? t('hud', 'focusedField') : 'Focused field'
+      case 'key':
+        return a.keys.join(' + ')
+      case 'open-app':
+        return a.app
+      default:
+        return a.type
+    }
+  })()
 
   return (
     <motion.div
@@ -262,11 +282,17 @@ export function ApprovalCard({
       transition={{ duration: reduced ? 0.12 : 0.2, ease: [0.22, 1, 0.36, 1] }}
       onMouseEnter={pauseCountdown}
       onMouseLeave={resumeCountdown}
-      onFocus={pauseCountdown}
-      onBlur={resumeCountdown}
+      onFocus={(event) => {
+        // Ignore programmatic container focus on mount so countdown runs live;
+        // pause only when keyboard focus enters an inner interactive button.
+        if (event.target !== cardRef.current) pauseCountdown()
+      }}
+      onBlur={(event) => {
+        if (!cardRef.current?.contains(event.relatedTarget as Node | null)) resumeCountdown()
+      }}
     >
       <header className="approval-header">
-        <span className="approval-icon" aria-hidden="true">
+        <span className={cx('approval-icon', `tone-${tone}`)} aria-hidden="true">
           <Icon size={16} />
         </span>
         <div className="approval-heading">
@@ -278,9 +304,11 @@ export function ApprovalCard({
               {riskLabel}
             </Badge>
           </div>
-          <p id={`approval-reason-${request.id}`} className="approval-reason">
-            {reasonText}
-          </p>
+          {compact && (
+            <p id={`approval-reason-${request.id}`} className="approval-reason">
+              {reasonText}
+            </p>
+          )}
         </div>
         <div
           className={cx('approval-countdown', paused && 'is-paused', low && 'is-low')}
@@ -300,11 +328,11 @@ export function ApprovalCard({
         <dl className="approval-meta">
           <div>
             <dt>{t('hud', 'targetLabel')}</dt>
-            <dd>{describeAction(request.action, t as never)}</dd>
+            <dd>{targetBrief}</dd>
           </div>
           <div>
             <dt>{t('hud', 'effectLabel')}</dt>
-            <dd>{preview[0] ?? reasonText}</dd>
+            <dd id={!compact ? `approval-reason-${request.id}` : undefined}>{reasonText}</dd>
           </div>
           <div>
             <dt>{t('hud', 'undoLabel')}</dt>

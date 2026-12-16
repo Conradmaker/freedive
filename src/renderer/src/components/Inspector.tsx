@@ -163,7 +163,8 @@ function OverviewPanel({
   const doneActions = actions.filter((entry) => entry.status === 'done').length
   const providerId = settingsV2?.providerId ?? settings?.providerId
   const providerLabel = providers.find((provider) => provider.id === providerId)?.label ?? providerId
-  const modeLabel = settings?.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
+  const modeLabel =
+    (settingsV2?.mode ?? settings?.mode) === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
   const statusKey =
     phase === 'done' && lastVerification === 'stopped'
       ? 'doneStopped'
@@ -254,7 +255,14 @@ function StepsPanel(): React.JSX.Element {
   }
 
   const localizeDetail = (action: TimelineAction): string | undefined => {
-    if (action.detailKey) return undefined
+    if (action.detailKey) {
+      const [ns, ...rest] = action.detailKey.split('.')
+      const key = rest.join('.')
+      if (ns === 'session' || ns === 'common' || ns === 'hud' || ns === 'errors') {
+        const out = t(ns as never, key as never)
+        if (out && out !== `${ns}.${key}`) return out
+      }
+    }
     if (action.detail === 'Dry run: input not injected') return t('session', 'dryRunNotInjected')
     if (action.detail === 'Recorded by dry-run driver') return t('session', 'dryRunRecorded')
     if (action.detail && DETAIL_REASON_KEY[action.detail]) {
@@ -377,6 +385,7 @@ export function Inspector({ onClose }: { onClose?: () => void }): React.JSX.Elem
           onChange={setTab}
           ariaLabel={t('session', 'inspector')}
           size="sm"
+          variant="underline"
           fullWidth
           kind="tabs"
           className="session-inspector-tabs"

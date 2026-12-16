@@ -180,6 +180,7 @@ export function Segmented<T extends string>({
   onChange,
   ariaLabel,
   size = 'md',
+  variant = 'tray',
   className,
   fullWidth = false,
   kind = 'radio',
@@ -190,6 +191,7 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void
   ariaLabel: string
   size?: 'sm' | 'md'
+  variant?: 'tray' | 'buttons' | 'underline'
   className?: string
   fullWidth?: boolean
   kind?: 'radio' | 'tabs'
@@ -201,7 +203,7 @@ export function Segmented<T extends string>({
       value={value}
       onChange={onChange}
       size={size}
-      variant="tray"
+      variant={variant}
       fullWidth={fullWidth}
       kind={kind}
       disabled={disabled}

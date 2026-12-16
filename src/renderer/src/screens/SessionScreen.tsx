@@ -55,7 +55,6 @@ export function SessionScreen(): React.JSX.Element {
   const egress = useAppStore((state) => state.egress)
   const budget = useAppStore((state) => state.budget)
   const thinking = useAppStore((state) => state.thinking)
-  const providers = useAppStore((state) => state.providers)
   const sendText = useAppStore((state) => state.sendText)
   const setMode = useAppStore((state) => state.setMode)
   const respondApproval = useAppStore((state) => state.respondApproval)
@@ -77,7 +76,8 @@ export function SessionScreen(): React.JSX.Element {
   const resolvedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [unread, setUnread] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [dockVisible, setDockVisible] = useState(true)
+  const [dockVisible, setDockVisible] = useState(false)
+  const userToggledDockRef = useRef(false)
   const [now, setNow] = useState(() => Date.now())
   const [driveConfirm, setDriveConfirm] = useState(false)
   const [driveBlockers, setDriveBlockers] = useState<string[] | null>(null)
@@ -91,8 +91,6 @@ export function SessionScreen(): React.JSX.Element {
   const active = ACTIVE_PHASES.has(phase) || phase === 'listening' || Boolean(pendingApproval)
   const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId
-  const providerLabel = providers.find((provider) => provider.id === activeProviderId)?.label ?? activeProviderId ?? '—'
-  const modeLabel = mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
   const modalKind = driveBlockers ? 'blockers' : driveConfirm ? 'confirm' : null
 
   const SUGGESTIONS = [
@@ -117,6 +115,13 @@ export function SessionScreen(): React.JSX.Element {
   useEffect(() => {
     if (!narrow) setDrawerOpen(false)
   }, [narrow])
+
+  // Auto-collapse Inspector on the empty hero screen for calm breathing room,
+  // and reveal it automatically once a run starts unless the user explicitly hid it.
+  useEffect(() => {
+    if (userToggledDockRef.current) return
+    setDockVisible(!empty)
+  }, [empty])
 
   useEffect(() => {
     if (pendingApproval) setResolvedInfo(null)
@@ -371,13 +376,6 @@ export function SessionScreen(): React.JSX.Element {
     turns: requests
   })
   const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'
-  const lastUser = [...timeline].reverse().find((entry) => entry.kind === 'user')
-  const runTitle = lastUser && lastUser.kind === 'user' ? lastUser.text : statusLabel
-  const actions = timeline.filter((entry) => entry.kind === 'action')
-  const settledActions = actions.filter((entry) =>
-    entry.kind === 'action' && ['done', 'error', 'skipped', 'blocked'].includes(entry.status)
-  ).length
-  const showRunHeader = !empty && (active || phase === 'paused')
 
   const startFresh = (): void => {
     void newSession().then(() => {
@@ -402,8 +400,12 @@ export function SessionScreen(): React.JSX.Element {
     document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })
   }
   const toggleInspector = (): void => {
-    if (narrow) setDrawerOpen((v) => !v)
-    else setDockVisible((v) => !v)
+    if (narrow) {
+      setDrawerOpen((v) => !v)
+    } else {
+      userToggledDockRef.current = true
+      setDockVisible((v) => !v)
+    }
   }
   const inspectorExpanded = narrow ? drawerOpen : dockVisible
 
@@ -501,22 +503,16 @@ export function SessionScreen(): React.JSX.Element {
 
           {empty ? (
             <div className="hero session-content">
-              <p className="hero-eyebrow">
-                <BrandMark size={14} />
-                <span>Freedive</span>
-              </p>
-              <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
-              <p className="hero-subtitle">{t('session', 'heroSubtitle')}</p>
+              <div className="hero-head">
+                <span className="hero-mark" aria-hidden="true">
+                  <BrandMark size={22} />
+                </span>
+                <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
+                <p className="hero-subtitle">{t('session', 'heroSubtitle')}</p>
+              </div>
               <div className="hero-composer">
                 <Composer />
               </div>
-              <p className="hero-meta">
-                <span>{modeLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span>{providerLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span>{permissionText}</span>
-              </p>
               <div className="suggestion-list" role="group" aria-label={t('session', 'exampleRequests')}>
                 {SUGGESTIONS.map((suggestion) => (
                   <button
@@ -536,29 +532,6 @@ export function SessionScreen(): React.JSX.Element {
             </div>
           ) : (
             <div className="session-canvas session-content">
-              {showRunHeader && (
-                <div className="run-header">
-                  <div className="run-header-text">
-                    <h2 className="run-title">{runTitle}</h2>
-                    <div className="run-meta">
-                      <span>{t('session', 'runStarted', { elapsed: formatElapsed(elapsedMs) })}</span>
-                      {actions.length > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {t('session', 'runStepOf', { step: settledActions, total: actions.length })}
-                          </span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span>{t('session', 'runToolCalls', { count: actions.length })}</span>
-                    </div>
-                  </div>
-                  <Badge tone={statusTone} dot className="run-header-pill">
-                    {statusLabel}
-                  </Badge>
-                </div>
-              )}
               {(phase === 'thinking' || phase === 'transcribing') && (
                 <div className="run-thinking">
                   <ThinkingLoader label={thinking?.label ?? t('session', 'thinking')} />

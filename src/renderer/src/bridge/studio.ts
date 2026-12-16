@@ -2065,11 +2065,14 @@ export class StudioBridge {
     ]
     const providerChecks: DoctorReport['checks'] = STUDIO_PROVIDERS.map((descriptor) => {
       const status = this.statusV2For(descriptor)
+      const isActive = descriptor.id === this.settings.providerId
+      const isOptionalUnconfigured =
+        !isActive && (status.health === 'unknown' || status.health === 'not-configured')
       return {
         id: `provider-${descriptor.id}`,
         label: `Provider: ${descriptor.id}`,
         status:
-          status.health === 'ready'
+          status.health === 'ready' || isOptionalUnconfigured
             ? 'ok'
             : status.health === 'unknown' || status.health === 'not-configured'
               ? 'warn'

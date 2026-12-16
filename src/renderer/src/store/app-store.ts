@@ -15,6 +15,7 @@ import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
 import { create } from 'zustand'
 import { getBridge } from '../bridge'
 import { translate } from '../i18n'
+import { currentRoute } from '../router'
 import { useSetupStore } from './setup-store'
 import { MicCapture } from '../lib/mic'
 import { playPcm16Base64, stopPcm16Playback } from '../lib/playback'
@@ -144,6 +145,15 @@ export const useAppStore = create<AppStore>()((set, get) => {
     }
   }
 
+  // Only the primary window owns mic capture and PCM playback in Electron.
+  // Overlay HUD and QuickPanel share the same event bus and would otherwise
+  // open 3 simultaneous microphones and play 3x echoing audio streams.
+  const ownsLocalAudio = (): boolean => {
+    if (getBridge().kind === 'studio') return true
+    const route = currentRoute().route
+    return route !== 'overlay' && route !== 'panel'
+  }
+
   const syncMic = (): void => {
     const shouldListen = get().phase === 'listening'
     if (getBridge().kind === 'studio') {
@@ -157,6 +167,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
       }
       return
     }
+    if (!ownsLocalAudio()) return
     if (shouldListen && !mic) void startMic()
     else if (!shouldListen && mic) stopMic()
   }
@@ -171,18 +182,18 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
   const handleEvent = (event: BridgeEvent): void => {
     if (event.type === 'realtime.audio') {
-      playPcm16Base64(event.pcm16Base64, event.sampleRate)
+      if (ownsLocalAudio()) playPcm16Base64(event.pcm16Base64, event.sampleRate)
       return
     }
     // Cloud TTS PCM chunks (24 kHz mono s16le) streamed from the main process
     // only when the user explicitly opted into a cloud voice.
     if (event.type === 'tts.audio') {
-      playPcm16Base64(event.pcm16Base64, event.sampleRate)
+      if (ownsLocalAudio()) playPcm16Base64(event.pcm16Base64, event.sampleRate)
       set({ ttsStatus: 'playing' })
       return
     }
     if (event.type === 'tts.state') {
-      if (event.state !== 'playing') stopPcm16Playback()
+      if (event.state !== 'playing' && ownsLocalAudio()) stopPcm16Playback()
     }
     // v0.2: engine-pushed mic level (preferred over local polling)
     if (event.type === 'audio.level') {
@@ -522,7 +533,6 @@ export const useAppStore = create<AppStore>()((set, get) => {
       // App gates the wizard on the canonical v2 flag (TASK-17 hydration
       // fix), so the v1 write alone would leave setup-store stale and the
       // wizard mounted. Update v2 (canonical) and the v1 mirror together.
-      const { useSetupStore } = await import('./setup-store')
       await useSetupStore.getState().updateSettingsV2({ onboardingComplete: true })
       await get().updateSettings({ onboardingComplete: true })
     },

@@ -367,22 +367,36 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
 
   const sttCheck: DoctorReportV2['checks'][number] = sttCheckFor(ctx)
 
+  const activeProviderId = ctx.store.settings.providerId
   const providerIds = (ctx.providerDescriptors ?? []).map((descriptor) => descriptor.id)
   const providerChecksPromise: Promise<DoctorReportV2['checks']> = Promise.all(
     providerIds.map(async (providerId): Promise<DoctorReportV2['checks'][number]> => {
       const descriptor = ctx.providerDescriptors?.find((candidate) => candidate.id === providerId)
       const label = descriptor?.label ?? providerId
+      const isActive = providerId === activeProviderId
       try {
         const statusV2 = ctx.checkProviderV2
           ? await ctx.checkProviderV2(providerId)
           : providerV1ToV2(await ctx.checkProvider(providerId))
         const ready = statusV2.health === 'ready'
-        const blocking = statusV2.health === 'not-configured' || statusV2.health === 'unauthenticated'
+        const optionalUnconfigured =
+          !isActive && (statusV2.health === 'not-configured' || statusV2.health === 'unknown')
+        const blocking =
+          isActive &&
+          (statusV2.health === 'not-configured' ||
+            statusV2.health === 'unauthenticated' ||
+            statusV2.health === 'error' ||
+            statusV2.health === 'unreachable')
         return {
           id: `provider-${providerId}`,
           group: 'provider',
           labelKey: 'doctor.providerCheck',
-          status: ready ? 'ok' : statusV2.health === 'error' ? 'error' : 'warn',
+          status:
+            ready || optionalUnconfigured
+              ? 'ok'
+              : statusV2.health === 'error' && isActive
+                ? 'error'
+                : 'warn',
           detailKey: statusV2.detailKey,
           detailParams: { ...statusV2.detailParams, provider: label },
           detail: statusV2.detail ?? statusV2.health,
@@ -396,7 +410,8 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
           labelKey: 'doctor.providerCheck',
           status: 'warn',
           detailParams: { provider: label },
-          detail: message
+          detail: message,
+          blocking: false
         }
       }
     })

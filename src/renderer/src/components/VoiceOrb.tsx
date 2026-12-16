@@ -1,53 +1,36 @@
 import type { SessionPhase } from '@shared/events'
 import { useEffect, useRef } from 'react'
 
-interface Particle {
-  x: number
-  y: number
-  z: number
-  ringAngle: number
-  ringRadius: number
-  ringZ: number
-  phase: number
-  size: number
+interface OrbPalette {
+  core: string
+  mid: string
+  ring: string
+  glow: string
 }
 
-function fibonacciSphere(count: number): Particle[] {
-  const particles: Particle[] = []
-  const golden = Math.PI * (3 - Math.sqrt(5))
-  for (let i = 0; i < count; i += 1) {
-    const y = 1 - (i / Math.max(1, count - 1)) * 2
-    const radius = Math.sqrt(Math.max(0, 1 - y * y))
-    const theta = golden * i
-    const ringAngle = (i / count) * Math.PI * 2
-    const ringBand = Math.floor(i / 24)
-    particles.push({
-      x: Math.cos(theta) * radius,
-      y,
-      z: Math.sin(theta) * radius,
-      ringAngle,
-      ringRadius: 0.78 + (ringBand % 3) * 0.11,
-      ringZ: (ringBand - 3) * 0.1,
-      phase: Math.random() * Math.PI * 2,
-      size: 0.85 + Math.random() * 0.9
-    })
+const PALETTES: Record<'azure' | 'amber' | 'danger' | 'neutral', OrbPalette> = {
+  azure: { core: '#60b8ff', mid: '#0190fe', ring: 'rgba(1, 144, 254, 0.72)', glow: 'rgba(1, 144, 254, 0.34)' },
+  amber: { core: '#fbbf24', mid: '#d97706', ring: 'rgba(245, 158, 11, 0.72)', glow: 'rgba(245, 158, 11, 0.28)' },
+  danger: { core: '#f87171', mid: '#dc2626', ring: 'rgba(239, 68, 68, 0.72)', glow: 'rgba(239, 68, 68, 0.28)' },
+  neutral: { core: '#94a3b8', mid: '#475569', ring: 'rgba(148, 163, 184, 0.55)', glow: 'rgba(100, 116, 139, 0.2)' }
+}
+
+function paletteFor(phase: SessionPhase): OrbPalette {
+  if (phase === 'error') return PALETTES.danger
+  if (phase === 'awaiting_approval' || phase === 'paused') return PALETTES.amber
+  if (phase === 'idle' || phase === 'done') return PALETTES.neutral
+  return PALETTES.azure
+}
+
+function isReducedMotion(): boolean {
+  if (typeof document !== 'undefined' && document.documentElement.dataset['motion'] === 'reduced') {
+    return true
   }
-  return particles
-}
-
-const PARTICLES = fibonacciSphere(260)
-
-const STATE_SPEED: Record<SessionPhase, number> = {
-  idle: 0.12,
-  listening: 0.35,
-  transcribing: 0.7,
-  thinking: 2.4,
-  acting: 1.8,
-  awaiting_approval: 0.3,
-  paused: 0.02,
-  speaking: 0.9,
-  done: 0.2,
-  error: 0.08
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
 }
 
 export function VoiceOrb({
@@ -70,124 +53,92 @@ export function VoiceOrb({
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const context = canvas.getContext('2d')
-    if (!context) return
-    // Stop rAF while hidden (tab/window hidden) to save CPU (R2).
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
     let visible = typeof document === 'undefined' ? true : !document.hidden
     const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
     canvas.width = Math.round(size * dpr)
     canvas.height = Math.round(size * dpr)
-    context.scale(dpr, dpr)
-    const reduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
     let frame = 0
-    let rotation = 0
-    let blend = 0
-    let lastTime = performance.now()
+    let phaseAngle = 0
     let smoothedLevel = 0
+    let lastTime = performance.now()
 
     const draw = (time: number): void => {
-      const dt = Math.min(0.05, (time - lastTime) / 1000)
+      const reduced = isReducedMotion()
+      const dt = Math.min(0.05, Math.max(0, (time - lastTime) / 1000))
       lastTime = time
+
       const currentState = stateRef.current
+      const palette = paletteFor(currentState)
       const targetLevel = Math.max(0, Math.min(1, levelRef.current))
-      smoothedLevel += (targetLevel - smoothedLevel) * Math.min(1, dt * 12)
-      const speed = STATE_SPEED[currentState] ?? 0.2
-      if (!reduced) rotation += dt * speed
-      const t = reduced ? 0 : time / 1000
+      smoothedLevel += (targetLevel - smoothedLevel) * Math.min(1, dt * 14)
 
-      const thinking = currentState === 'thinking' || currentState === 'acting'
-      blend += ((thinking ? 1 : 0) - blend) * (reduced ? 1 : Math.min(1, dt * 5))
+      const spinning = currentState === 'thinking' || currentState === 'acting' || currentState === 'transcribing'
+      const listening = currentState === 'listening'
+      const speaking = currentState === 'speaking'
+      const speed = spinning ? 2.6 : speaking ? 1.5 : listening ? 0.9 : 0.35
+      if (!reduced) phaseAngle += dt * speed
 
-      context.clearRect(0, 0, size, size)
+      ctx.clearRect(0, 0, size, size)
       const cx = size / 2
       const cy = size / 2
-      const unit = size * 0.34
+      const baseR = size * 0.31
+      const breath = reduced ? 1 : 1 + 0.035 * Math.sin(phaseAngle * 1.4)
+      const voiceBoost = listening ? 1 + smoothedLevel * 0.16 : speaking ? 1 + (reduced ? 0 : 0.07 * Math.abs(Math.sin(phaseAngle * 3))) : 1
+      const orbR = baseR * breath * voiceBoost
 
-      // Soft azure glow behind the cloud.
-      const listening = currentState === 'listening'
-      const glowRadius = size * (0.46 + smoothedLevel * 0.08)
-      const glow = context.createRadialGradient(cx, cy, size * 0.05, cx, cy, glowRadius)
-      const glowAlpha = 0.1 + (listening ? 0.12 + smoothedLevel * 0.14 : 0.02) + (thinking ? 0.08 : 0)
-      glow.addColorStop(0, `rgba(1, 144, 254, ${glowAlpha.toFixed(3)})`)
-      glow.addColorStop(0.6, `rgba(1, 144, 254, ${(glowAlpha * 0.45).toFixed(3)})`)
-      glow.addColorStop(1, 'rgba(1, 144, 254, 0)')
-      context.fillStyle = glow
-      context.fillRect(0, 0, size, size)
+      // Soft ambient halo
+      const haloR = size * (0.46 + (listening ? smoothedLevel * 0.05 : 0))
+      const halo = ctx.createRadialGradient(cx, cy, orbR * 0.4, cx, cy, haloR)
+      halo.addColorStop(0, palette.glow)
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      ctx.fillStyle = halo
+      ctx.fillRect(0, 0, size, size)
 
-      const breath = 1 + (reduced ? 0 : 0.028 * Math.sin(t * 1.3))
-      const expand = listening ? 1 + smoothedLevel * 0.22 : 1
-      const speaking = currentState === 'speaking'
-      const paused = currentState === 'paused'
+      // Fluid luminous sphere with subtle off-center highlight
+      const lightX = cx - orbR * (0.28 * Math.cos(phaseAngle * 0.6))
+      const lightY = cy - orbR * (0.28 + 0.14 * Math.sin(phaseAngle * 0.6))
+      const grad = ctx.createRadialGradient(lightX, lightY, orbR * 0.08, cx, cy, orbR)
+      grad.addColorStop(0, '#ffffff')
+      grad.addColorStop(0.28, palette.core)
+      grad.addColorStop(0.82, palette.mid)
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0.25)')
 
-      const cosY = Math.cos(rotation)
-      const sinY = Math.sin(rotation)
-      const cosX = Math.cos(rotation * 0.42)
-      const sinX = Math.sin(rotation * 0.42)
+      ctx.beginPath()
+      ctx.arc(cx, cy, orbR, 0, Math.PI * 2)
+      ctx.fillStyle = grad
+      ctx.fill()
 
-      const projected: Array<{ x: number; y: number; z: number; size: number; alpha: number }> = []
+      // Crisp specular rim
+      ctx.beginPath()
+      ctx.arc(cx, cy, orbR, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)'
+      ctx.lineWidth = Math.max(0.75, size * 0.025)
+      ctx.stroke()
 
-      for (const particle of PARTICLES) {
-        let px = particle.x
-        let py = particle.y
-        let pz = particle.z
-
-        if (blend > 0.001) {
-          const ringX = Math.cos(particle.ringAngle + rotation * 0.8) * particle.ringRadius
-          const ringY = Math.sin(particle.ringAngle + rotation * 0.8) * particle.ringRadius
-          const ringZ = particle.ringZ
-          px = px * (1 - blend) + ringX * blend
-          py = py * (1 - blend) + ringY * blend
-          pz = pz * (1 - blend) + ringZ * blend
-        }
-
-        // rotate Y then X
-        const x1 = px * cosY - pz * sinY
-        const z1 = px * sinY + pz * cosY
-        const y1 = py * cosX - z1 * sinX
-        const z2 = py * sinX + z1 * cosX
-
-        let radiusScale = breath * expand
-        if (speaking) {
-          radiusScale *= 1 + 0.07 * Math.sin(particle.phase + t * 5)
-        }
-        if (blend > 0.001) {
-          // flatten the ring's vertical footprint
-          radiusScale *= 1
-          py *= 0
-        }
-        const sx = cx + x1 * unit * radiusScale
-        const sy = cy + y1 * unit * radiusScale
-        const depth = (z2 + 1) / 2
-        const alphaBase = paused ? 0.28 : 0.22 + depth * 0.72
-        const alpha = Math.min(1, alphaBase * (listening ? 0.85 + smoothedLevel * 0.4 : 1))
-        projected.push({
-          x: sx,
-          y: sy,
-          z: z2,
-          size: particle.size * (0.85 + depth * 0.65) * Math.max(0.85, size / 220),
-          alpha
-        })
-      }
-
-      projected.sort((a, b) => a.z - b.z)
-      for (const dot of projected) {
-        context.beginPath()
-        context.arc(dot.x, dot.y, dot.size, 0, Math.PI * 2)
-        context.fillStyle = `rgba(1, 144, 254, ${dot.alpha.toFixed(3)})`
-        context.fill()
-      }
-
-      // Thinking ring accent
-      if (blend > 0.3) {
-        context.beginPath()
-        context.arc(cx, cy, unit * 0.24, 0, Math.PI * 2)
-        context.strokeStyle = `rgba(1, 144, 254, ${(0.18 * blend).toFixed(3)})`
-        context.lineWidth = 1.5
-        context.stroke()
+      // Active orbital arc (thinking/acting) or audio-reactive ring (listening/speaking)
+      if (spinning) {
+        const ringR = orbR + Math.max(2.5, size * 0.09)
+        ctx.lineCap = 'round'
+        ctx.lineWidth = Math.max(1.5, size * 0.055)
+        ctx.strokeStyle = palette.ring
+        ctx.beginPath()
+        ctx.arc(cx, cy, ringR, phaseAngle, phaseAngle + Math.PI * 0.72)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(cx, cy, ringR, phaseAngle + Math.PI, phaseAngle + Math.PI * 1.45)
+        ctx.stroke()
+      } else if (listening || speaking) {
+        const ringR = orbR + Math.max(2, size * 0.07) + smoothedLevel * (size * 0.07)
+        ctx.beginPath()
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2)
+        ctx.strokeStyle = palette.ring
+        ctx.lineWidth = Math.max(1, size * 0.035)
+        ctx.stroke()
       }
 
       if (!reduced && visible) {
@@ -212,7 +163,7 @@ export function VoiceOrb({
       cancelAnimationFrame(frame)
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis)
     }
-  }, [size])
+  }, [size, state])
 
   return (
     <canvas

@@ -1,4 +1,8 @@
-import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
+import {
+  ACTION_PLAN_JSON_SCHEMA,
+  stripNullValues,
+  toStrictJsonSchema
+} from '@shared/action-schema'
 import { normalizeCliModel } from '@shared/cli-providers'
 
 import { CODEX_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
@@ -47,54 +51,9 @@ export interface CodexParseResult {
   errors: string[]
 }
 
-/**
- * Codex passes `--output-schema` to OpenAI strict `response_format`, which only
- * accepts a narrower JSON Schema dialect than our shared schema: `anyOf`
- * instead of `oneOf`, `type` on every node, `additionalProperties: false`,
- * and every property listed in `required`. Optional properties are therefore
- * made nullable and their null values are stripped before validation.
- */
-export function toCodexStrictSchema(schema: unknown): unknown {
-  if (Array.isArray(schema)) return schema.map(toCodexStrictSchema)
-  if (!schema || typeof schema !== 'object') return schema
-  const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
-    if (key === 'oneOf') out['anyOf'] = toCodexStrictSchema(value)
-    else out[key] = toCodexStrictSchema(value)
-  }
-  if (out['const'] !== undefined && out['type'] === undefined) {
-    out['type'] =
-      typeof out['const'] === 'string'
-        ? 'string'
-        : typeof out['const'] === 'number'
-          ? 'number'
-          : 'boolean'
-  }
-  const properties = out['properties']
-  if (out['type'] === 'object' && properties && typeof properties === 'object' && !Array.isArray(properties)) {
-    const required = new Set(Array.isArray(out['required']) ? (out['required'] as string[]) : [])
-    const next: Record<string, unknown> = {}
-    for (const [name, propSchema] of Object.entries(properties as Record<string, unknown>)) {
-      next[name] = required.has(name) ? propSchema : { anyOf: [propSchema, { type: 'null' }] }
-    }
-    out['properties'] = next
-    out['required'] = Object.keys(next)
-    out['additionalProperties'] = false
-  }
-  return out
-}
-
-/** Remove null-valued object keys that strict nullable fields introduce. */
-export function stripNullValues(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripNullValues)
-  if (!value || typeof value !== 'object') return value
-  const out: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (item === null) continue
-    out[key] = stripNullValues(item)
-  }
-  return out
-}
+/** Re-exported from shared action schema for backwards compatibility. */
+export const toCodexStrictSchema = toStrictJsonSchema
+export { stripNullValues }
 
 function normalizePlanText(rawText: string): string {
   try {

@@ -1,4 +1,8 @@
-import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
+import {
+  ACTION_PLAN_JSON_SCHEMA,
+  stripNullValues,
+  toStrictJsonSchema
+} from '@shared/action-schema'
 import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 
 import { OPENAI_DESCRIPTOR } from '@shared/provider-descriptors'
@@ -7,6 +11,19 @@ export { OPENAI_DESCRIPTOR }
 import { postJson, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
+const STRICT_ACTION_PLAN_SCHEMA = toStrictJsonSchema(ACTION_PLAN_JSON_SCHEMA)
+
+function isReasoningModel(model: string): boolean {
+  return /^(?:gpt-5|gpt-6|o1|o3|o4)/i.test(model.trim())
+}
+
+function normalizeStrictOutput(raw: string): string {
+  try {
+    return JSON.stringify(stripNullValues(JSON.parse(raw)))
+  } catch {
+    return raw
+  }
+}
 
 export interface OpenAiConfig {
   apiKey: string
@@ -32,15 +49,16 @@ export function buildOpenAIResponsesRequest(input: {
   return {
     model: input.model,
     input: [{ role: 'user', content }],
+    ...(isReasoningModel(input.model) ? { reasoning: { effort: 'low' } } : {}),
     text: {
       format: {
         type: 'json_schema',
         name: 'freedive_action_plan',
         strict: true,
-        schema: ACTION_PLAN_JSON_SCHEMA
+        schema: STRICT_ACTION_PLAN_SCHEMA
       }
     },
-    max_output_tokens: input.maxOutputTokens ?? 1200
+    max_output_tokens: input.maxOutputTokens ?? 2400
   }
 }
 
@@ -62,7 +80,7 @@ export function parseOpenAIResponsesResponse(json: unknown): { text: string; usa
   if (!text) throw new Error('OpenAI response did not include output text')
   const usageRaw = record['usage'] as Record<string, unknown> | undefined
   return {
-    text,
+    text: normalizeStrictOutput(text),
     usage: usageRaw
       ? {
           inputTokens: typeof usageRaw['input_tokens'] === 'number' ? usageRaw['input_tokens'] : undefined,

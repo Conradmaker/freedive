@@ -7,7 +7,7 @@ import { getBridge, isStudioBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
 import { VoiceOrb } from '../components/VoiceOrb'
-import { Badge, IconButton, cx } from '../components/ui'
+import { IconButton, cx } from '../components/ui'
 import { useT } from '../i18n'
 import { localizeSessionText } from '../lib/session-text'
 import { describeAction, PHASE_HUD_KEY } from '../lib/format'
@@ -74,8 +74,8 @@ function AnnotationLayer(): React.JSX.Element | null {
               </span>
             )
           case 'arrow': {
-            const left = Math.min(annotation.fromX, annotation.toX) / 10
-            const top = Math.min(annotation.fromY, annotation.toY) / 10
+            const left = annotation.fromX / 10
+            const top = annotation.fromY / 10
             const dx = (annotation.toX - annotation.fromX) / 10
             const dy = (annotation.toY - annotation.fromY) / 10
             const len = Math.max(2, Math.hypot(dx, dy))
@@ -94,6 +94,33 @@ function AnnotationLayer(): React.JSX.Element | null {
   )
 }
 
+function PointerBeaconLayer(): React.JSX.Element | null {
+  const pointer = useAppStore((state) => state.pointer)
+  const [visibleAt, setVisibleAt] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!pointer) return
+    setVisibleAt(pointer.at)
+    const timer = setTimeout(() => setVisibleAt((current) => (current === pointer.at ? null : current)), 1400)
+    return () => clearTimeout(timer)
+  }, [pointer])
+
+  if (!pointer || visibleAt !== pointer.at) return null
+
+  return (
+    <div className="hud-annotations" aria-hidden="true">
+      <span
+        key={pointer.at}
+        className={cx('hud-pointer-beacon', pointer.click && 'is-click')}
+        style={{ left: `${pointer.x / 10}%`, top: `${pointer.y / 10}%` }}
+      >
+        <span className="hud-pointer-ring" />
+        <span className="hud-pointer-core" />
+      </span>
+    </div>
+  )
+}
+
 export function OverlayHud(): React.JSX.Element | null {
   const t = useT()
   const initialized = useAppStore((state) => state.initialized)
@@ -105,22 +132,14 @@ export function OverlayHud(): React.JSX.Element | null {
   const respondApproval = useAppStore((state) => state.respondApproval)
   const stopSession = useAppStore((state) => state.stopSession)
   const annotations = useAppStore((state) => state.annotations)
-  const [now, setNow] = useState(() => Date.now())
+  const pointer = useAppStore((state) => state.pointer)
 
   useEffect(() => {
     if (!initialized) void init()
   }, [initialized, init])
 
-  useEffect(() => {
-    if (!pendingApproval) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 200)
-    return () => clearInterval(timer)
-  }, [pendingApproval])
-
   const active = !['idle', 'done', 'error'].includes(phase)
   const takeOver = phase === 'paused'
-  const seconds = pendingApproval ? Math.max(0, Math.ceil((pendingApproval.expiresAt - now) / 1000)) : 0
 
   const toggleTakeOver = async (): Promise<void> => {
     try {
@@ -144,7 +163,7 @@ export function OverlayHud(): React.JSX.Element | null {
             : 'is-muted'
 
   const studio = isStudioBridge()
-  const hasAnnotations = annotations.length > 0
+  const hasAnnotations = annotations.length > 0 || pointer != null
   // Electron: render only when there is something to show. Studio preview
   // always renders (existing #overlay preview + e2e expectations).
   const visible = studio || active || pendingApproval != null || hasAnnotations
@@ -214,18 +233,10 @@ export function OverlayHud(): React.JSX.Element | null {
   return (
     <div className={cx('hud-root', studio && 'is-studio', pendingApproval && 'has-approval')}>
       <AnnotationLayer />
+      <PointerBeaconLayer />
       {pendingApproval && (
         <div className="hud-approval-slot" ref={slotRef}>
-          <div className="hud-approval-meta">
-            <Badge
-              tone={pendingApproval.risk === 'destructive' ? 'danger' : pendingApproval.risk === 'risky' ? 'warning' : 'neutral'}
-              className={cx('hud-risk', `risk-${pendingApproval.risk}`)}
-            >
-              {t('hud', pendingApproval.risk === 'destructive' ? 'riskDestructive' : pendingApproval.risk === 'risky' ? 'riskRisky' : 'riskSafe')}
-            </Badge>
-            <span>{t('hud', 'autoDeniesIn', { seconds })}</span>
-          </div>
-          {/* Unified approval card: the only Allow/Deny controls (no duplicates). */}
+          {/* Unified approval card: risk badge, countdown and Allow/Deny controls live in one surface. */}
           <ApprovalCard request={pendingApproval} onRespond={(decision) => void respondApproval(decision)} compact />
         </div>
       )}

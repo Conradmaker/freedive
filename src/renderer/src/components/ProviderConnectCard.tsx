@@ -684,7 +684,7 @@ export function ProviderConnectCard({
           </Button>
         )}
 
-        {isDemo && !conn.isActive && (
+        {isDemo && !conn.isActive && !showUseButton && (
           <Button
             size="sm"
             variant="primary"
@@ -702,7 +702,7 @@ export function ProviderConnectCard({
           </span>
         )}
 
-        {meta?.docsUrl && (isMissingCli || isUnsupported || isUntrusted) && (
+        {(!provider.docsUrl || variant !== 'detail') && meta?.docsUrl && (isMissingCli || isUnsupported || isUntrusted) && (
           <a className="provider-docs-link" href={meta.docsUrl} target="_blank" rel="noreferrer">
             <IconExternalLink size={14} aria-hidden="true" /> {t('providers', 'docsLink')}
           </a>
@@ -728,7 +728,7 @@ export function ProviderConnectCard({
         </div>
       )}
 
-      {!meta?.docsUrl && provider.docsUrl && phase !== 'ready' && (
+      {variant !== 'detail' && !meta?.docsUrl && provider.docsUrl && phase !== 'ready' && (
         <a className="provider-docs-link" href={provider.docsUrl} target="_blank" rel="noreferrer">
           <IconExternalLink size={14} aria-hidden="true" /> {t('providers', 'docsLink')}
         </a>

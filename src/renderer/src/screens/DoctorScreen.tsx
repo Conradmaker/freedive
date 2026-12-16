@@ -105,7 +105,8 @@ export function DoctorScreen(): React.JSX.Element {
   const openPermissionSettings = useSetupStore((state) => state.openPermissionSettings)
   const refreshPermissions = useAppStore((state) => state.refreshPermissions)
   const setScreen = useAppStore((state) => state.setScreen)
-  const platform = doctor?.platform ?? useAppStore.getState().state?.platform
+  const appPlatform = useAppStore((state) => state.state?.platform)
+  const platform = doctor?.platform ?? appPlatform
   const [flashChanged, setFlashChanged] = useState(false)
   const [copiedMeta, setCopiedMeta] = useState(false)
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -212,7 +213,7 @@ export function DoctorScreen(): React.JSX.Element {
             <Button
               size="md"
               variant="secondary"
-              icon={running ? <Spinner size={14} /> : <IconRefresh size={14} aria-hidden="true" />}
+              icon={<IconRefresh size={14} aria-hidden="true" />}
               loading={running}
               onClick={() => void runChecks()}
               data-testid="doctor-run"

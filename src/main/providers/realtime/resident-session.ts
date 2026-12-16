@@ -140,20 +140,30 @@ export class RealtimeResidentSession {
     return this.options.now ? this.options.now() : Date.now()
   }
 
+  private sessionAbort = new AbortController()
+  private pendingAssistantText = ''
+
   async connect(signal?: AbortSignal): Promise<void> {
     if (this.session) return
     const epochAtConnect = this.epoch
-    const controller = signal ?? new AbortController().signal
-    // The provider contract requires a signal; resident sessions own their
-    // lifetime via close()/invalidate(), so an external signal is only an
-    // additional abort source.
-    const live = await this.provider.connect({
-      sessionId: this.options.sessionId,
-      turnId: `resident-${epochAtConnect}`,
-      instructions: this.options.instructions,
-      signal: controller,
-      onEvent: (event) => this.handleServerEvent(event)
-    } satisfies RealtimeConnectOptions)
+    if (signal?.aborted) throw new Error('Realtime connection aborted')
+    // Own a session-scoped AbortController so aborting or steering a single
+    // turn never tears down the persistent WebSocket connection.
+    this.sessionAbort = new AbortController()
+    const onHandshakeAbort = (): void => this.sessionAbort.abort()
+    signal?.addEventListener('abort', onHandshakeAbort, { once: true })
+    let live: RealtimeSession
+    try {
+      live = await this.provider.connect({
+        sessionId: this.options.sessionId,
+        turnId: `resident-${epochAtConnect}`,
+        instructions: this.options.instructions,
+        signal: this.sessionAbort.signal,
+        onEvent: (event) => this.handleServerEvent(event)
+      } satisfies RealtimeConnectOptions)
+    } finally {
+      signal?.removeEventListener('abort', onHandshakeAbort)
+    }
     if (this.epoch !== epochAtConnect || this.closed || this.invalidated) {
       await live.close().catch(() => undefined)
       return
@@ -171,6 +181,7 @@ export class RealtimeResidentSession {
     const pending = this.pendingTurn
     if (!pending) return
     this.pendingTurn = null
+    this.pendingAssistantText = ''
     clearTimeout(pending.timer)
     if (pending.signal && pending.onAbort) {
       pending.signal.removeEventListener('abort', pending.onAbort)
@@ -244,6 +255,15 @@ export class RealtimeResidentSession {
         })
         return
       }
+      case 'transcript': {
+        if (event.role === 'assistant' && this.pendingTurn) {
+          this.pendingAssistantText = event.final
+            ? event.text
+            : `${this.pendingAssistantText}${event.text}`
+        }
+        this.options.onEvent(event)
+        return
+      }
       case 'status':
         if (event.status === 'speech_started') {
           // Interrupt any response in flight, then start the 350 ms prefetch
@@ -260,10 +280,23 @@ export class RealtimeResidentSession {
           this.session?.requestResponse?.()
         } else if (event.status === 'response_started') {
           this.dropResponse = false
+          this.pendingAssistantText = ''
           // Text turns never emit audio_committed, so reset per-response
           // guards at response boundaries as well as on turn start.
           this.resetRoundGuards()
           this.stopPrefetch()
+        } else if (event.status === 'idle') {
+          // Text-only reply finished without calling the `act` tool: settle
+          // immediately instead of waiting 30 s for a timeout.
+          if (this.pendingTurn) {
+            const say = this.pendingAssistantText.trim()
+            this.settlePending({
+              result: {
+                actions: [],
+                ...(say ? { say } : {})
+              }
+            })
+          }
         } else if (event.status === 'closed') {
           this.socketClosed = true
           this.rejectPending(new Error('Realtime connection closed'))
@@ -494,6 +527,7 @@ export class RealtimeResidentSession {
   async close(): Promise<void> {
     this.closed = true
     this.epoch += 1
+    this.sessionAbort.abort()
     this.rejectPending(new Error('Realtime session closed'))
     this.stopPrefetch()
     this.currentResponseGeneration = null

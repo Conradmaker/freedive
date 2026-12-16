@@ -21,10 +21,9 @@ import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TextField } from '../affectui/TextField'
 import { ProviderConnectCard } from '../components/ProviderConnectCard'
-import { Badge, Button, Card, EmptyState, Field, IconButton, Select, StatusDot, cx } from '../components/ui'
+import { Badge, Button, Card, EmptyState, Field, IconButton, Select, cx } from '../components/ui'
 import {
   authLayerLabel,
-  detailTextFor,
   healthLabel,
   healthTone,
   providerDescription,
@@ -44,10 +43,6 @@ function groupOf(provider: ProviderDescriptor): GroupId {
   if (provider.kind === 'cli') return 'cli'
   if (provider.kind === 'realtime') return 'realtime'
   return 'api'
-}
-
-function detailText(status: import('@shared/provider-status').ProviderStatusV2 | undefined, t: ReturnType<typeof useT>): string {
-  return detailTextFor(status, t as never)
 }
 
 function providerIcon(provider: ProviderDescriptor): React.JSX.Element {
@@ -641,28 +636,17 @@ export function ProvidersScreen(): React.JSX.Element {
                                     {t('providers', 'modelCount', { count: provider.models?.length ?? 0 })}
                                   </span>
                                 )}
-                                <span className="provider-status" title={detailText(providerStatus, t)}>
-                                  <StatusDot tone={healthTone(providerStatus?.health)} />
-                                </span>
                               </div>
                               <p className="provider-desc">{copy.description}</p>
                               <div className="provider-footer">
                                 <Button
-                                  size="md"
-                                  variant={active ? 'secondary' : 'primary'}
+                                  size="sm"
+                                  variant={active ? 'ghost' : 'secondary'}
+                                  icon={active ? <IconCheck size={14} aria-hidden="true" /> : <IconSettings size={14} aria-hidden="true" />}
                                   className="provider-card-select"
                                   onClick={(event) => openDetail(provider.id, event.currentTarget)}
                                 >
-                                  {active ? t('providers', 'selected') : t('providers', 'selectAction')}
-                                </Button>
-                                <Button
-                                  size="md"
-                                  variant="ghost"
-                                  icon={<IconSettings size={14} aria-hidden="true" />}
-                                  className="provider-card-settings"
-                                  onClick={(event) => openDetail(provider.id, event.currentTarget)}
-                                >
-                                  {t('providers', 'settingsAction')}
+                                  {active ? t('providers', 'selected') : t('providers', 'settingsAction')}
                                 </Button>
                               </div>
                             </div>
@@ -1060,13 +1044,13 @@ export function ProvidersScreen(): React.JSX.Element {
           <div className="provider-detail-actions">
             <Button
               variant="secondary"
+              size="sm"
               icon={<IconRefresh size={14} aria-hidden="true" />}
               loading={checking === focused.id}
               onClick={() => void runCheck(focused.id)}
             >
               {t('providers', 'check')}
             </Button>
-            {status && <span className="provider-checked-at">{t('providers', 'checkedAt', { time: formatTime(status.checkedAt) })}</span>}
           </div>
 
           {needsCli && (

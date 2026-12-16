@@ -11,7 +11,7 @@ import { motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { drivePreflightIssues } from '../components/ReadinessBar'
 import { Badge, Button, Card, Select, StatusDot, cx, type Tone } from '../components/ui'
-import { useI18n, useT } from '../i18n'
+import { detectLocale, useI18n, useT } from '../i18n'
 import { permissionSummaryText } from '../lib/permissions'
 import { detailTextFor, healthLabel, providerLabel } from '../lib/provider-ui'
 import { simulateStudioPermissions } from '../lib/studio-tools'
@@ -536,7 +536,7 @@ export function OnboardingScreen(): React.JSX.Element {
                     value={settingsV2?.locale ?? 'auto'}
                     onChange={(value) => {
                       const next = value as 'auto' | SupportedLocale
-                      setLocale(next === 'auto' ? 'en' : next)
+                      setLocale(next === 'auto' ? detectLocale('auto') : next)
                       void updateSettingsV2({ locale: next })
                     }}
                     options={[

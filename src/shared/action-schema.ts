@@ -237,3 +237,56 @@ export const ACTION_PLAN_JSON_SCHEMA = {
 } as const
 
 export const MAX_ACTIONS_PER_TURN = 8
+
+/**
+ * Convert a standard JSON Schema into the OpenAI strict `response_format`
+ * dialect (`anyOf` instead of `oneOf`, explicit `type` on `const` nodes,
+ * `additionalProperties: false`, and every property listed in `required` with
+ * optional fields nullable). Shared by OpenAI Responses API and Codex CLI.
+ */
+export function toStrictJsonSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toStrictJsonSchema)
+  if (!schema || typeof schema !== 'object') return schema
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+    if (key === 'oneOf') out['anyOf'] = toStrictJsonSchema(value)
+    else out[key] = toStrictJsonSchema(value)
+  }
+  if (out['const'] !== undefined && out['type'] === undefined) {
+    out['type'] =
+      typeof out['const'] === 'string'
+        ? 'string'
+        : typeof out['const'] === 'number'
+          ? 'number'
+          : 'boolean'
+  }
+  const properties = out['properties']
+  if (
+    out['type'] === 'object' &&
+    properties &&
+    typeof properties === 'object' &&
+    !Array.isArray(properties)
+  ) {
+    const required = new Set(Array.isArray(out['required']) ? (out['required'] as string[]) : [])
+    const next: Record<string, unknown> = {}
+    for (const [name, propSchema] of Object.entries(properties as Record<string, unknown>)) {
+      next[name] = required.has(name) ? propSchema : { anyOf: [propSchema, { type: 'null' }] }
+    }
+    out['properties'] = next
+    out['required'] = Object.keys(next)
+    out['additionalProperties'] = false
+  }
+  return out
+}
+
+/** Remove null-valued object keys introduced by strict nullable optional fields. */
+export function stripNullValues(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripNullValues)
+  if (!value || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (item === null) continue
+    out[key] = stripNullValues(item)
+  }
+  return out
+}

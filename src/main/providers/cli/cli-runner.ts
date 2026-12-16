@@ -58,6 +58,8 @@ export const CLI_ENV_KEEP: ReadonlySet<string> = new Set([
   'HOME',
   'USER',
   'LOGNAME',
+  'DBUS_SESSION_BUS_ADDRESS',
+  'XDG_RUNTIME_DIR',
   'SHELL',
   'TMPDIR',
   'TMP',
@@ -116,8 +118,8 @@ function isAbsolutePathFor(value: string, platform: NodeJS.Platform): boolean {
 export const CLI_UNTRUSTED_PATH = 'CLI_UNTRUSTED_PATH'
 export const CLI_NOT_FOUND = 'CLI_NOT_FOUND'
 
-/** Groups that can already act as root on macOS: admin/wheel may write their dirs. */
-const TRUSTED_GIDS = new Set([0, 80]) // wheel, admin
+/** Groups trusted on macOS/Debian: wheel (0), staff (50), admin (80). */
+const TRUSTED_GIDS = new Set([0, 50, 80])
 const SYSTEM_TRUSTED_DIRS = ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
 const WINDOWS_SYSTEM_SUFFIX = 'System32'
 

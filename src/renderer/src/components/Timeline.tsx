@@ -33,7 +33,7 @@ function Entry({
     case 'user':
       return (
         <div className="tl-user" data-testid="timeline-user">
-          <span className="tl-user-label">{t('you')}</span>
+          <span className="sr-only">{t('you')}</span>
           <p>{entry.text}</p>
         </div>
       )

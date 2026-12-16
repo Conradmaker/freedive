@@ -132,6 +132,7 @@ export class CaptureController implements FrameSource {
   private readonly excludedSourceNames: string[]
   private readonly backend: CaptureBackend
   private readonly now: () => number
+  private inFlight: Promise<ObservedFrame | null> | undefined
   private preferredDisplayId: number | undefined
   private lastCapturedDisplayId: number | undefined
   readonly stats: CaptureStats = {
@@ -158,11 +159,16 @@ export class CaptureController implements FrameSource {
   }
 
   configure(options: { fps?: number; maxEdge?: number }): void {
+    const prevFps = this.fps
     if (options.fps !== undefined) {
       this.fps = Math.min(5, Math.max(0.5, options.fps))
     }
     if (options.maxEdge !== undefined) {
       this.maxEdge = Math.min(2560, Math.max(320, options.maxEdge))
+    }
+    if (this.timer !== undefined && this.fps !== prevFps) {
+      this.stop()
+      this.start()
     }
   }
 
@@ -239,7 +245,15 @@ export class CaptureController implements FrameSource {
     this.stats.lastFallback = false
   }
 
-  private async captureNow(): Promise<ObservedFrame | null> {
+  private captureNow(): Promise<ObservedFrame | null> {
+    if (this.inFlight) return this.inFlight
+    this.inFlight = this.captureOnce().finally(() => {
+      this.inFlight = undefined
+    })
+    return this.inFlight
+  }
+
+  private async captureOnce(): Promise<ObservedFrame | null> {
     const started = this.now()
     const displays = this.safeDisplays()
     if (!displays || displays.length === 0) {

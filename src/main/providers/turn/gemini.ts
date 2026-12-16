@@ -15,18 +15,36 @@ export interface GeminiConfig {
   fetchImpl?: FetchLike
 }
 
-export function buildGeminiRequest(input: { prompt: string; frame?: FramePayload; maxOutputTokens?: number }): Record<string, unknown> {
+function thinkingConfigFor(model?: string): Record<string, unknown> | undefined {
+  if (!model) return undefined
+  const lower = model.trim().toLowerCase()
+  if (lower.startsWith('gemini-2.5-flash')) return { thinkingBudget: 0 }
+  if (lower.startsWith('gemini-2.5-pro')) return { thinkingBudget: 1024 }
+  if (lower.startsWith('gemini-3') || lower.startsWith('gemini-4')) return { thinkingLevel: 'low' }
+  return undefined
+}
+
+export function buildGeminiRequest(input: {
+  prompt: string
+  frame?: FramePayload
+  maxOutputTokens?: number
+  model?: string
+  includeThinkingConfig?: boolean
+}): Record<string, unknown> {
   const parts: unknown[] = []
   if (input.frame) {
     parts.push({ inline_data: { mime_type: input.frame.mimeType, data: input.frame.dataBase64 } })
   }
   parts.push({ text: input.prompt })
+  const thinkingConfig =
+    input.includeThinkingConfig === false ? undefined : thinkingConfigFor(input.model)
   return {
     contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
       temperature: 0,
-      maxOutputTokens: input.maxOutputTokens ?? 1200
+      maxOutputTokens: input.maxOutputTokens ?? 2400,
+      ...(thinkingConfig ? { thinkingConfig } : {})
     }
   }
 }
@@ -38,8 +56,9 @@ export function parseGeminiResponse(json: unknown): { text: string; usage?: { in
   const first = candidates[0]
   const content = first?.['content'] as Record<string, unknown> | undefined
   const parts = Array.isArray(content?.['parts']) ? (content['parts'] as Array<Record<string, unknown>>) : []
-  const text = parts
-    .filter((part) => typeof part['text'] === 'string')
+  const answerParts = parts.filter((part) => typeof part['text'] === 'string' && part['thought'] !== true)
+  const fallbackParts = answerParts.length > 0 ? answerParts : parts.filter((part) => typeof part['text'] === 'string')
+  const text = fallbackParts
     .map((part) => part['text'] as string)
     .join('\n')
   if (!text) {
@@ -71,17 +90,39 @@ export class GeminiProvider implements Provider {
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
+    const url = `${this.baseUrl}/models/${encodeURIComponent(this.model)}:generateContent`
+    const headers = { 'x-goog-api-key': this.config.apiKey }
     const body = buildGeminiRequest({
       prompt: request.prompt,
       frame: request.frame,
-      maxOutputTokens: this.config.maxOutputTokens
+      maxOutputTokens: this.config.maxOutputTokens,
+      model: this.model
     })
-    const response = await postJson(
-      `${this.baseUrl}/models/${encodeURIComponent(this.model)}:generateContent`,
-      { 'x-goog-api-key': this.config.apiKey },
-      body,
-      { signal: request.signal, fetchImpl: this.config.fetchImpl }
-    )
+    let response
+    try {
+      response = await postJson(url, headers, body, {
+        signal: request.signal,
+        fetchImpl: this.config.fetchImpl
+      })
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      const genConfig = body['generationConfig'] as Record<string, unknown> | undefined
+      if (genConfig?.['thinkingConfig'] && /400|thinking/i.test(msg)) {
+        const retryBody = buildGeminiRequest({
+          prompt: request.prompt,
+          frame: request.frame,
+          maxOutputTokens: this.config.maxOutputTokens,
+          model: this.model,
+          includeThinkingConfig: false
+        })
+        response = await postJson(url, headers, retryBody, {
+          signal: request.signal,
+          fetchImpl: this.config.fetchImpl
+        })
+      } else {
+        throw error
+      }
+    }
     const parsed = parseGeminiResponse(response.json)
     return toProviderResponse({
       providerId: this.descriptor.id,

@@ -294,6 +294,17 @@ function parseModelsPayload(json: unknown): ProviderModelInfo[] {
         }
       }
       if (entry['vision'] === true) vision = true
+      const arch = entry['architecture'] as Record<string, unknown> | undefined
+      const inputModalities = Array.isArray(arch?.['input_modalities'])
+        ? (arch!['input_modalities'] as unknown[]).filter((m): m is string => typeof m === 'string')
+        : undefined
+      if (inputModalities) {
+        const supportsImage = inputModalities.includes('image')
+        // Endpoints like OpenRouter expose explicit input_modalities; skip
+        // text-only models so screen-grounded computer use only offers vision models.
+        if (!supportsImage) continue
+        vision = true
+      }
     }
     if (!rawId) continue
     const id = rawId.trim()

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import type { Action } from '@shared/actions'
 import { normalizedToDip } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
@@ -65,6 +65,7 @@ type Native = {
   CGEventSourceButtonState: (...args: any[]) => boolean
   AXUIElementCreateSystemWide: (...args: any[]) => unknown
   AXUIElementCopyAttributeValue: (...args: any[]) => number
+  CFStringCreateWithCString: (...args: any[]) => unknown
   CFStringGetCString: (...args: any[]) => boolean
   koffi: any
   pointStruct: unknown
@@ -114,7 +115,10 @@ function getNative(): Native | null {
       ),
       AXUIElementCreateSystemWide: ax.func('void *AXUIElementCreateSystemWide()'),
       AXUIElementCopyAttributeValue: ax.func(
-        'int32 AXUIElementCopyAttributeValue(void *element, const char *attribute, _Out_ void **value)'
+        'int32 AXUIElementCopyAttributeValue(void *element, void *attribute, _Out_ void **value)'
+      ),
+      CFStringCreateWithCString: cf.func(
+        'void *CFStringCreateWithCString(void *alloc, const char *cStr, uint32 encoding)'
       ),
       CFStringGetCString: cf.func(
         'bool CFStringGetCString(void *string, char *buffer, long size, uint32 encoding)'
@@ -166,6 +170,8 @@ export class MacOsDriver implements PlatformDriver {
   readonly unavailableReason?: string
   private native: Native | null
   private readonly appInventory = new AppInventory({ list: { platform: 'darwin' } })
+  private activeAppCache: { value: { name: string; title?: string } | null; at: number } | null = null
+  private activeAppRefreshing = false
 
   constructor() {
     this.native = getNative()
@@ -268,7 +274,8 @@ export class MacOsDriver implements PlatformDriver {
     from: { x: number; y: number } | null,
     to: { x: number; y: number },
     durationMs: number,
-    signal: AbortSignal
+    signal: AbortSignal,
+    eventType: number = EVENT_TYPES.mouseMoved
   ): Promise<void> {
     const start = from ?? to
     const steps = Math.max(1, Math.min(24, Math.round(durationMs / 12)))
@@ -277,7 +284,7 @@ export class MacOsDriver implements PlatformDriver {
       const t = i / steps
       const x = start.x + (to.x - start.x) * t
       const y = start.y + (to.y - start.y) * t
-      await this.postMouse(EVENT_TYPES.mouseMoved, { x, y })
+      await this.postMouse(eventType, { x, y })
       await delay(Math.max(1, durationMs / steps), signal)
     }
   }
@@ -338,7 +345,7 @@ export class MacOsDriver implements PlatformDriver {
           await this.postMouse(EVENT_TYPES.mouseMoved, from)
           await delay(15, ctx.signal)
           await this.postMouse(EVENT_TYPES.leftMouseDown, from)
-          await this.moveSmooth(from, to, duration, ctx.signal)
+          await this.moveSmooth(from, to, duration, ctx.signal, EVENT_TYPES.leftMouseDragged)
           await this.postMouse(EVENT_TYPES.leftMouseUp, to)
           ctx.onAnchor(to)
           return { ok: true }
@@ -371,22 +378,44 @@ export class MacOsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'open-app': {
-          const resolution = await this.resolveApp(action.app)
-          if (!resolution.ok) {
-            return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
+          const trimmed = action.app.trim()
+          const isUrl = /^https?:\/\//i.test(trimmed)
+          let args: string[]
+          if (isUrl) {
+            args = [trimmed]
+          } else {
+            const resolution = await this.resolveApp(action.app)
+            if (!resolution.ok) {
+              return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
+            }
+            const target = resolution.app.path ?? action.app
+            args =
+              target.endsWith('.app') || /^[a-z][a-z0-9+.-]*:/i.test(target)
+                ? [target]
+                : ['-a', target]
           }
-          const target = resolution.app.path ?? action.app
-          const args =
-            target.endsWith('.app') || /^[a-z][a-z0-9+.-]*:/i.test(target)
-              ? [target]
-              : ['-a', target]
-          const child = spawn('/usr/bin/open', args, {
-            detached: true,
-            stdio: 'ignore'
+          return await new Promise<DispatchResult>((resolve) => {
+            let settled = false
+            const done = (res: DispatchResult): void => {
+              if (settled) return
+              settled = true
+              clearTimeout(timer)
+              resolve(res)
+            }
+            const child = spawn('/usr/bin/open', args, { stdio: 'ignore' })
+            const timer = setTimeout(() => {
+              child.unref()
+              done({ ok: true, detail: `Open requested: ${action.app}` })
+            }, 1500)
+            child.once('error', (err) => done({ ok: false, detail: err.message }))
+            child.once('exit', (code) => {
+              if (code === 0 || code === null) {
+                done({ ok: true, detail: `Opened: ${action.app}` })
+              } else {
+                done({ ok: false, detail: `Could not open ${action.app} (exit ${code})` })
+              }
+            })
           })
-          child.on('error', () => undefined)
-          child.unref()
-          return { ok: true, detail: `Open requested: ${action.app}` }
         }
         case 'wait': {
           await delay(Math.min(action.ms, 60000), ctx.signal)
@@ -407,9 +436,8 @@ export class MacOsDriver implements PlatformDriver {
 
   async releaseKeys(): Promise<void> {
     if (!this.native) return
-    const flags = this.flagsFor(['cmd', 'shift', 'alt', 'ctrl'])
     for (const mod of MODIFIER_KEYCODES) {
-      await this.postKey(mod.keycode, false, flags)
+      await this.postKey(mod.keycode, false, 0)
     }
   }
 
@@ -466,18 +494,17 @@ export class MacOsDriver implements PlatformDriver {
     try {
       const systemWide = native.AXUIElementCreateSystemWide()
       if (!systemWide) return false
+      const focusedAttr = native.CFStringCreateWithCString(null, 'AXFocusedUIElement', UTF8_ENCODING)
+      const subroleAttr = native.CFStringCreateWithCString(null, 'AXSubrole', UTF8_ENCODING)
       try {
+        if (!focusedAttr || !subroleAttr) return false
         const focused: unknown[] = [null]
-        const err = native.AXUIElementCopyAttributeValue(
-          systemWide,
-          'AXFocusedUIElement',
-          focused
-        )
+        const err = native.AXUIElementCopyAttributeValue(systemWide, focusedAttr, focused)
         if (err !== 0 || !focused[0]) return false
         const element = focused[0]
         try {
           const subrole: unknown[] = [null]
-          const subErr = native.AXUIElementCopyAttributeValue(element, 'AXSubrole', subrole)
+          const subErr = native.AXUIElementCopyAttributeValue(element, subroleAttr, subrole)
           if (subErr !== 0 || !subrole[0]) return false
           try {
             const buffer = Buffer.alloc(128)
@@ -491,6 +518,8 @@ export class MacOsDriver implements PlatformDriver {
           native.CFRelease(element)
         }
       } finally {
+        if (subroleAttr) native.CFRelease(subroleAttr)
+        if (focusedAttr) native.CFRelease(focusedAttr)
         native.CFRelease(systemWide)
       }
     } catch {
@@ -498,34 +527,42 @@ export class MacOsDriver implements PlatformDriver {
     }
   }
 
+  private refreshActiveAppAsync(): void {
+    if (this.activeAppRefreshing) return
+    this.activeAppRefreshing = true
+    const script = [
+      'tell application "System Events"',
+      'set frontProcess to first application process whose frontmost is true',
+      'set appName to name of frontProcess',
+      'set windowTitle to ""',
+      'try',
+      'set windowTitle to name of front window of frontProcess',
+      'end try',
+      'return appName & linefeed & windowTitle',
+      'end tell'
+    ].join('\n')
+    execFile(
+      '/usr/bin/osascript',
+      ['-e', script],
+      { timeout: 1000, encoding: 'utf8' },
+      (error, stdout) => {
+        this.activeAppRefreshing = false
+        if (error) return
+        const output = (stdout ?? '').trim()
+        const [name = '', ...titleParts] = output.split(/\r?\n/)
+        const appName = name.trim()
+        const title = titleParts.join(' ').trim()
+        const value = appName ? (title ? { name: appName, title } : { name: appName }) : null
+        this.activeAppCache = { value, at: Date.now() }
+      }
+    )
+  }
+
   activeApp(): { name: string; title?: string } | null {
-    try {
-      // Frontmost application name and front window title only; no window
-      // content is inspected. The title feeds the sensitive-window check.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { execFileSync } = require('node:child_process') as typeof import('node:child_process')
-      const script = [
-        'tell application "System Events"',
-        'set frontProcess to first application process whose frontmost is true',
-        'set appName to name of frontProcess',
-        'set windowTitle to ""',
-        'try',
-        'set windowTitle to name of front window of frontProcess',
-        'end try',
-        'return appName & linefeed & windowTitle',
-        'end tell'
-      ].join('\n')
-      const output = execFileSync('/usr/bin/osascript', ['-e', script], {
-        timeout: 1000,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore']
-      }).trim()
-      const [name = '', ...titleParts] = output.split(/\r?\n/)
-      const appName = name.trim()
-      const title = titleParts.join(' ').trim()
-      return appName ? (title ? { name: appName, title } : { name: appName }) : null
-    } catch {
-      return null
+    const now = Date.now()
+    if (!this.activeAppCache || now - this.activeAppCache.at > 1500) {
+      this.refreshActiveAppAsync()
     }
+    return this.activeAppCache?.value ?? null
   }
 }

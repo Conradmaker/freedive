@@ -40,8 +40,8 @@ export function ErrorCard({
   const setScreen = useAppStore((state) => state.setScreen)
   const openProvider = useAppStore((state) => state.openProvider)
   const activeProviderId = useSetupStore((state) => state.settingsV2?.providerId)
+  const runDoctorV2 = useSetupStore((state) => state.runDoctorV2)
   const fallbackProviderId = useAppStore((state) => state.settings?.providerId)
-  const runDoctor = useAppStore((state) => state.runDoctor)
   const sendText = useAppStore((state) => state.sendText)
   const timeline = useAppStore((state) => state.timeline)
   const [resolved, setResolved] = useState(false)
@@ -102,7 +102,7 @@ export function ErrorCard({
         {recoverable && (
           <Button
             variant="primary"
-            size="md"
+            size="sm"
             className="error-card-btn"
             icon={<IconRotateClockwise size={14} aria-hidden="true" />}
             onClick={retry}
@@ -114,7 +114,7 @@ export function ErrorCard({
         {code && code.startsWith('provider') && (
           <Button
             variant="secondary"
-            size="md"
+            size="sm"
             className="error-card-btn"
             icon={<IconTool size={14} aria-hidden="true" />}
             onClick={() => openProvider(activeProviderId ?? fallbackProviderId)}
@@ -125,7 +125,7 @@ export function ErrorCard({
         )}
         <Button
           variant="ghost"
-          size="md"
+          size="sm"
           className="error-card-btn"
           icon={<IconTool size={14} aria-hidden="true" />}
           onClick={() => setScreen('settings')}
@@ -134,12 +134,12 @@ export function ErrorCard({
         </Button>
         <Button
           variant="ghost"
-          size="md"
+          size="sm"
           className="error-card-btn"
           icon={<IconStethoscope size={14} aria-hidden="true" />}
           onClick={() => {
             setScreen('doctor')
-            void runDoctor()
+            void runDoctorV2()
           }}
         >
           {t('session', 'errorDoctor')}

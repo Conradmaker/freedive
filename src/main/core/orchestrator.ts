@@ -82,6 +82,8 @@ export interface FrameDiff {
 
 export interface FrameSource {
   snapshot(): Promise<ObservedFrame | null>
+  /** Force the next snapshot to bypass the change gate (between autonomous steps). */
+  invalidate?(): void
   /** Optional cropped target preview for the approval card (TASK-27 P1-3). */
   cropPreview?(action: Action): Promise<{ dataUrl: string; width: number; height: number } | null>
   /**
@@ -139,6 +141,12 @@ export interface OrchestratorDeps {
    * (fail-closed) unless `earlyStart` is provided directly.
    */
   earlyStart?: boolean | (() => boolean)
+  /**
+   * Maximum observe -> plan -> act iterations per user goal in Drive mode.
+   * Defaults to 1 when omitted so unit-test harnesses stay single-turn;
+   * AppController wires the autonomous multi-step cap (default 10).
+   */
+  maxSteps?: number | (() => number)
 }
 
 export interface OrchestratorSnapshot {
@@ -415,6 +423,12 @@ export class Orchestrator {
         now: () => this.now(),
         onDecision: (entry) => this.emitDecisionDetail(entry)
       })
+  }
+
+  private resolveMaxSteps(): number {
+    const raw = typeof this.deps.maxSteps === 'function' ? this.deps.maxSteps() : this.deps.maxSteps
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return 1
+    return Math.max(1, Math.min(25, Math.round(raw)))
   }
 
   /** Whether streaming early start is currently allowed by configuration. */
@@ -828,7 +842,13 @@ export class Orchestrator {
     this.budget = new SessionBudget(
       {
         maxSessionMs: Math.round(settings.sessionBudgetMinutes * 60000),
-        warnAtPercent: settings.warnAtPercent
+        warnAtPercent: settings.warnAtPercent,
+        ...(typeof settings.maxFramesPerSession === 'number' && settings.maxFramesPerSession > 0
+          ? { maxFrames: settings.maxFramesPerSession }
+          : {}),
+        ...(typeof settings.maxRequestsPerSession === 'number' && settings.maxRequestsPerSession > 0
+          ? { maxRequests: settings.maxRequestsPerSession }
+          : {})
       },
       startedAt,
       () => this.now()
@@ -1019,9 +1039,12 @@ export class Orchestrator {
     this.phase = 'idle'
   }
 
-  /** Reflect microphone listening in the session phase while idle. */
+  /** Reflect microphone listening in the session phase when ready for input. */
   setListening(listening: boolean): void {
-    if (listening && this.phase === 'idle') {
+    if (
+      listening &&
+      (this.phase === 'idle' || this.phase === 'done' || this.phase === 'error')
+    ) {
       this.setPhase('listening', this.sessionId)
     } else if (!listening && this.phase === 'listening') {
       this.setPhase('idle', this.sessionId)
@@ -1090,10 +1113,12 @@ export class Orchestrator {
   }
 
   private isTakeoverActive(): boolean {
+    // Never treat user pointer/key movement during `awaiting_approval` as a
+    // takeover: the user must be able to move the cursor to click Approve or
+    // press approval shortcuts without cancelling the pending card.
     return (
       this.phase === 'thinking' ||
       this.phase === 'acting' ||
-      this.phase === 'awaiting_approval' ||
       this.phase === 'speaking'
     )
   }
@@ -1554,7 +1579,7 @@ export class Orchestrator {
     const canVerify = typeof this.deps.frames.diffFrames === 'function' && settings.mode === 'drive'
     let referenceFrame: ObservedFrame | null = null
     let turnBaseline: ObservedFrame | null = null
-    const turnSignatures: string[] = []
+    let turnSignatures: string[] = []
     let repeatBlockedCount = 0
     let postCheckUnverifiedPending = false
     let postCheckVerifiedCount = 0
@@ -1564,215 +1589,250 @@ export class Orchestrator {
     let toolCallId: string | undefined
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
+    let lastSummary: string | undefined
+    let lastVerification: 'verified' | 'unverified' | 'asked' = 'unverified'
+    let reachedStepLimit = false
+    const local = settings.localCommands
+      ? parseLocalCommand(text, {
+          now: this.now(),
+          platform: process.platform,
+          lastScroll: this.lastScroll
+        })
+      : null
+    const maxSteps = local ? 1 : this.resolveMaxSteps()
     try {
-      const preBudget = this.budget?.evaluate()
-      if (preBudget && preBudget.level === 'exceeded') {
-        this.emitBudget(preBudget, sessionId)
-        this.emit({
-          type: 'error',
-          sessionId,
-          code: 'budget-exceeded',
-          message: preBudget.reason ?? 'Session budget exceeded',
-          recoverable: true,
-          at: this.now()
-        })
-        this.setPhase('idle', sessionId)
-        return
-      }
-      if (preBudget && preBudget.level === 'warn') this.emitBudget(preBudget, sessionId)
-
-      this.setPhase('thinking', sessionId)
-
-      const local = settings.localCommands
-        ? parseLocalCommand(text, {
-            now: this.now(),
-            platform: process.platform,
-            lastScroll: this.lastScroll
-          })
-        : null
-      if (local) {
-        planActions = validateActionPlan({ actions: local.actions }).actions
-        clocks.observeMs = 0
-        clocks.transportMs = 0
-        clocks.inferenceMs = 0
-        responseReadyAt = this.now()
-      } else {
-        const providerId = settings.providerId
-        let frame: ObservedFrame | null = null
-        try {
-          frame = await this.deps.frames.snapshot()
-        } catch {
-          frame = null
-        }
+      for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         if (this.epoch !== epochAtStart || signal.aborted) return
-        if (frame) {
-          this.lastDisplay = frame.display
-          referenceFrame = frame
-          turnBaseline = frame
-          clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
-          this.egress?.recordFrame(providerId)
-          this.budget?.recordFrame()
-        }
-        const prompt = buildTurnPrompt({
-          userText: text,
-          activeApp: this.deps.platform.activeApp?.() ?? null,
-          guard: settings.promptInjectionGuard,
-          excludedApps: settings.excludedApps,
-          mode: settings.mode,
-          approvalMode: settings.approvalMode,
-          feedback: this.turnFeedback,
-          history: this.history,
-          ...(correctionContext.length > 0 ? { correctionContext } : {})
-        })
-        // Feedback is shown once to the next planning request.
-        this.turnFeedback = []
-        const provider = this.deps.getProvider(providerId)
-        this.budget?.recordRequest()
-        this.egress?.recordText(providerId, text)
-        const callId = this.newId('call')
-        const startedAt = this.now()
-        this.emit({
-          type: 'tool_call',
-          sessionId,
-          turnId,
-          callId,
-          name: `provider:${providerId}`,
-          status: 'running',
-          summary: 'Planning next actions',
-          startedAt
-        })
-        let response: ProviderResponse
-        try {
-          response = await provider.plan({
+        const currentSettings = this.deps.settings()
+        executionMode = currentSettings.mode
+        const stepTurnId = stepIndex === 0 ? turnId : this.newId('turn')
+        assistantSay = undefined
+        planActions = []
+        referenceFrame = null
+        turnBaseline = null
+        turnSignatures = []
+        repeatBlockedCount = 0
+        postCheckUnverifiedPending = false
+        postCheckVerifiedCount = 0
+        postCheckUnverifiedCount = 0
+        turnMoved = false
+        toolProvider = undefined
+        toolCallId = undefined
+        toolResultFrame = undefined
+
+        const preBudget = this.budget?.evaluate()
+        if (preBudget && preBudget.level === 'exceeded') {
+          this.emitBudget(preBudget, sessionId)
+          this.emit({
+            type: 'error',
             sessionId,
-            turnId,
-            prompt,
-            frame: frame
-              ? {
-                  mimeType: frame.mimeType,
-                  dataBase64: frame.dataBase64,
-                  width: frame.width,
-                  height: frame.height
-                }
-              : undefined,
-            display: frame
-              ? {
-                  width: frame.display.bounds.width,
-                  height: frame.display.bounds.height,
-                  scaleFactor: frame.display.scaleFactor
-                }
-              : undefined,
-            history: [...this.history],
-            signal
+            code: 'budget-exceeded',
+            message: preBudget.reason ?? 'Session budget exceeded',
+            recoverable: true,
+            at: this.now()
           })
-          toolProvider = provider
-          if (response.callId) toolCallId = response.callId
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          if (this.epoch !== epochAtStart || signal.aborted) {
-            this.emit({
-              type: 'tool_call',
-              sessionId,
-              turnId,
-              callId,
-              name: `provider:${providerId}`,
-              status: 'error',
-              error: 'Cancelled',
-              startedAt,
-              durationMs: this.now() - startedAt
-            })
-            return
+          this.setPhase('idle', sessionId)
+          return
+        }
+        if (preBudget && preBudget.level === 'warn') this.emitBudget(preBudget, sessionId)
+
+        if (stepIndex > 0) {
+          await this.sleep(150, signal)
+          if (this.epoch !== epochAtStart || signal.aborted) return
+          this.deps.frames.invalidate?.()
+        }
+
+        this.setPhase('thinking', sessionId)
+
+        if (local && stepIndex === 0) {
+          planActions = validateActionPlan({ actions: local.actions }).actions
+          clocks.observeMs = 0
+          clocks.transportMs = 0
+          clocks.inferenceMs = 0
+          responseReadyAt = this.now()
+        } else {
+          const providerId = currentSettings.providerId
+          let frame: ObservedFrame | null = null
+          try {
+            frame = await this.deps.frames.snapshot()
+          } catch {
+            frame = null
           }
+          if (this.epoch !== epochAtStart || signal.aborted) return
+          if (frame) {
+            this.lastDisplay = frame.display
+            referenceFrame = frame
+            turnBaseline = frame
+            clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
+            this.egress?.recordFrame(providerId)
+            this.budget?.recordFrame()
+          }
+          const stepGoalText =
+            stepIndex === 0
+              ? text
+              : `Continue working toward the user's goal: ${text}`
+          const prompt = buildTurnPrompt({
+            userText: stepGoalText,
+            activeApp: this.deps.platform.activeApp?.() ?? null,
+            guard: currentSettings.promptInjectionGuard,
+            excludedApps: currentSettings.excludedApps,
+            mode: currentSettings.mode,
+            approvalMode: currentSettings.approvalMode,
+            feedback: this.turnFeedback,
+            history: this.history,
+            ...(stepIndex === 0 && correctionContext.length > 0 ? { correctionContext } : {})
+          })
+          // Feedback is shown once to the next planning request.
+          this.turnFeedback = []
+          const provider = this.deps.getProvider(providerId)
+          this.budget?.recordRequest()
+          this.egress?.recordText(providerId, stepGoalText)
+          const callId = this.newId('call')
+          const startedAt = this.now()
           this.emit({
             type: 'tool_call',
             sessionId,
-            turnId,
+            turnId: stepTurnId,
             callId,
             name: `provider:${providerId}`,
-            status: 'error',
-            error: message,
-            startedAt,
-            durationMs: this.now() - startedAt
+            status: 'running',
+            summary: stepIndex === 0 ? 'Planning next actions' : `Planning step ${stepIndex + 1}`,
+            startedAt
           })
-          this.emit({
-            type: 'error',
-            sessionId,
-            code: 'provider-error',
-            message,
-            recoverable: true,
-            at: this.now()
-          })
-          this.setPhase('idle', sessionId)
-          return
-        }
-        if (this.epoch !== epochAtStart || signal.aborted) return
-        const duration = this.now() - startedAt
-        clocks.transportMs = response.latency?.transportMs ?? 0
-        clocks.inferenceMs = response.latency?.inferenceMs ?? duration
-        this.emit({
-          type: 'tool_call',
-          sessionId,
-          turnId,
-          callId,
-          name: `provider:${providerId}`,
-          status: 'success',
-          summary: `${response.actions.length} action${response.actions.length === 1 ? '' : 's'} planned`,
-          startedAt,
-          durationMs: duration
-        })
-        const validation = validateActionPlan({ actions: response.actions, say: response.say })
-        if (!validation.ok) {
-          toolResultSummary = 'model returned an invalid plan'
-          this.emit({
-            type: 'error',
-            sessionId,
-            code: 'invalid-plan',
-            message: `Model returned an invalid plan: ${validation.errors.join('; ')}`,
-            recoverable: true,
-            at: this.now()
-          })
-          this.setPhase('idle', sessionId)
-          return
-        }
-        planActions = validation.actions
-        assistantSay = response.say ?? extractSay({ say: response.say })
-        responseReadyAt = this.now()
-      }
-
-      if (this.epoch !== epochAtStart || signal.aborted) return
-
-      if (assistantSay) {
-        markFeedback()
-        this.emit({
-          type: 'transcript',
-          sessionId,
-          role: 'assistant',
-          text: assistantSay,
-          final: true,
-          at: this.now()
-        })
-        if (settings.ttsEnabled && this.deps.speak) {
-          this.setPhase('speaking', sessionId)
+          let response: ProviderResponse
           try {
-            await this.deps.speak(assistantSay, signal)
-          } catch {
-            // speech failures never block actions
+            response = await provider.plan({
+              sessionId,
+              turnId: stepTurnId,
+              prompt,
+              frame: frame
+                ? {
+                    mimeType: frame.mimeType,
+                    dataBase64: frame.dataBase64,
+                    width: frame.width,
+                    height: frame.height
+                  }
+                : undefined,
+              display: frame
+                ? {
+                    width: frame.display.bounds.width,
+                    height: frame.display.bounds.height,
+                    scaleFactor: frame.display.scaleFactor
+                  }
+                : undefined,
+              history: [...this.history],
+              signal
+            })
+            toolProvider = provider
+            if (response.callId) toolCallId = response.callId
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            if (this.epoch !== epochAtStart || signal.aborted) {
+              this.emit({
+                type: 'tool_call',
+                sessionId,
+                turnId: stepTurnId,
+                callId,
+                name: `provider:${providerId}`,
+                status: 'error',
+                error: 'Cancelled',
+                startedAt,
+                durationMs: this.now() - startedAt
+              })
+              return
+            }
+            this.emit({
+              type: 'tool_call',
+              sessionId,
+              turnId: stepTurnId,
+              callId,
+              name: `provider:${providerId}`,
+              status: 'error',
+              error: message,
+              startedAt,
+              durationMs: this.now() - startedAt
+            })
+            this.emit({
+              type: 'error',
+              sessionId,
+              code: 'provider-error',
+              message,
+              recoverable: true,
+              at: this.now()
+            })
+            this.setPhase('idle', sessionId)
+            return
           }
           if (this.epoch !== epochAtStart || signal.aborted) return
+          const duration = this.now() - startedAt
+          clocks.transportMs = response.latency?.transportMs ?? 0
+          clocks.inferenceMs = response.latency?.inferenceMs ?? duration
+          this.emit({
+            type: 'tool_call',
+            sessionId,
+            turnId: stepTurnId,
+            callId,
+            name: `provider:${providerId}`,
+            status: 'success',
+            summary: `${response.actions.length} action${response.actions.length === 1 ? '' : 's'} planned`,
+            startedAt,
+            durationMs: duration
+          })
+          const validation = validateActionPlan({ actions: response.actions, say: response.say })
+          if (!validation.ok) {
+            toolResultSummary = 'model returned an invalid plan'
+            this.emit({
+              type: 'error',
+              sessionId,
+              code: 'invalid-plan',
+              message: `Model returned an invalid plan: ${validation.errors.join('; ')}`,
+              recoverable: true,
+              at: this.now()
+            })
+            this.setPhase('idle', sessionId)
+            return
+          }
+          planActions = validation.actions
+          assistantSay = response.say ?? extractSay({ say: response.say })
+          responseReadyAt = this.now()
         }
-      }
 
-      const results: string[] = []
-      let dispatchTotal = 0
-      let doneSummary: string | undefined
-      let hadFailure = false
+        if (this.epoch !== epochAtStart || signal.aborted) return
 
-      for (let index = 0; index < planActions.length; index += 1) {
-        const action = planActions[index]
-        if (!action) continue
-        const actionId = this.newId('action')
-        const skipAll = (detail: string): void => {
-          hadFailure = true
+        if (assistantSay) {
+          markFeedback()
+          this.emit({
+            type: 'transcript',
+            sessionId,
+            role: 'assistant',
+            text: assistantSay,
+            final: true,
+            at: this.now()
+          })
+          if (currentSettings.ttsEnabled && this.deps.speak) {
+            this.setPhase('speaking', sessionId)
+            try {
+              await this.deps.speak(assistantSay, signal)
+            } catch {
+              // speech failures never block actions
+            }
+            if (this.epoch !== epochAtStart || signal.aborted) return
+          }
+        }
+
+        const results: string[] = []
+        let dispatchTotal = 0
+        let doneSummary: string | undefined
+        let hadFailure = false
+        let userDenied = false
+        let stuckTriggered = false
+
+        for (let index = 0; index < planActions.length; index += 1) {
+          const action = planActions[index]
+          if (!action) continue
+          const actionId = this.newId('action')
+          const skipAll = (detail: string): void => {
+            hadFailure = true
           for (let rest = index; rest < planActions.length; rest += 1) {
             const pendingAction = planActions[rest]
             if (!pendingAction) continue
@@ -1984,9 +2044,10 @@ export class Orchestrator {
             decision.reason
           )
           markFeedback()
-          const outcome = await this.awaitApproval({ sessionId, turnId, action, decision, settings })
+          const outcome = await this.awaitApproval({ sessionId, turnId: stepTurnId, action, decision, settings: currentSettings })
           if (!outcome.allowed) {
             hadFailure = true
+            userDenied = true
             this.emitAction(
               sessionId,
               turnId,
@@ -2272,6 +2333,33 @@ export class Orchestrator {
         if (action.type === 'type') {
           for (const domain of extractDomains(action.text)) this.sessionDomains.add(domain)
         }
+        if (action.type === 'annotate') {
+          this.emit({
+            type: 'annotation',
+            sessionId,
+            turnId: stepTurnId,
+            annotation: action.annotation,
+            at: this.now()
+          })
+        }
+        if (action.type === 'say') {
+          this.emit({
+            type: 'transcript',
+            sessionId,
+            role: 'assistant',
+            text: action.text,
+            final: true,
+            at: this.now()
+          })
+          if (currentSettings.ttsEnabled && this.deps.speak) {
+            this.setPhase('speaking', sessionId)
+            try {
+              await this.deps.speak(action.text, signal)
+            } catch {
+              // ignore speech errors
+            }
+          }
+        }
         if (action.type === 'ask') {
           this.emit({
             type: 'transcript',
@@ -2281,7 +2369,7 @@ export class Orchestrator {
             final: true,
             at: this.now()
           })
-          if (settings.ttsEnabled && this.deps.speak) {
+          if (currentSettings.ttsEnabled && this.deps.speak) {
             this.setPhase('speaking', sessionId)
             try {
               await this.deps.speak(action.question, signal)
@@ -2315,6 +2403,7 @@ export class Orchestrator {
       if (canVerify && (turnSignatures.length > 0 || repeatBlockedCount > 0)) {
         if (repeatBlockedCount > 0 && repeatBlockedCount === mutatingPlanned) {
           hadFailure = true
+          stuckTriggered = true
           this.guardStreak += 1
           this.emit({
             type: 'error',
@@ -2345,9 +2434,9 @@ export class Orchestrator {
 
       clocks.dispatchMs = dispatchTotal
       markFeedback()
-      this.emit({ type: 'latency', sessionId, turnId, clocks, at: this.now() })
+      this.emit({ type: 'latency', sessionId, turnId: stepTurnId, clocks, at: this.now() })
       this.history.push(
-        { role: 'user', text },
+        { role: 'user', text: stepIndex === 0 ? text : `Continue: ${text}` },
         { role: 'assistant', text: assistantSay ?? '', actions: planActions, results }
       )
       if (this.history.length > 12) this.history = this.history.slice(-12)
@@ -2366,8 +2455,9 @@ export class Orchestrator {
       const askAction = planActions.find((action) => action.type === 'ask')
       const fallbackSummary =
         askAction && askAction.type === 'ask' ? askAction.question : assistantSay
-      const summary = doneSummary ?? fallbackSummary
-      const hasDone = planActions.some((action) => action.type === 'done')
+      lastSummary = doneSummary ?? fallbackSummary
+      const hasDone =
+        planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure)
       const hasAsk = planActions.some((action) => action.type === 'ask')
       const hasSay = planActions.some((action) => action.type === 'say') || Boolean(assistantSay)
       // Honest completion: mutating plans need an explicit done plus visible
@@ -2375,7 +2465,7 @@ export class Orchestrator {
       const verifiedEffects = canVerify
         ? postCheckVerifiedCount > 0 && postCheckUnverifiedCount === 0
         : true
-      const verification = mutating
+      lastVerification = mutating
         ? hasDone && !hadFailure && verifiedEffects
           ? 'verified'
           : 'unverified'
@@ -2385,14 +2475,49 @@ export class Orchestrator {
             ? 'asked'
             : 'unverified'
       if (toolCallId) {
-        toolResultSummary = summarizeToolResults(results, verification)
+        toolResultSummary = summarizeToolResults(results, lastVerification)
       }
+
+      const shouldContinue =
+        !local &&
+        executionMode === 'drive' &&
+        currentSettings.providerId !== 'demo' &&
+        !hasDone &&
+        !hasAsk &&
+        !userDenied &&
+        !stuckTriggered &&
+        (mutatingPlanned > 0 || this.turnFeedback.length > 0)
+
+      if (shouldContinue && stepIndex + 1 < maxSteps) {
+        if (toolProvider?.submitToolResult && toolCallId) {
+          try {
+            await toolProvider.submitToolResult(toolCallId, {
+              summary: toolResultSummary,
+              ...(toolResultFrame ? { frame: toolResultFrame } : {})
+            })
+          } catch {
+            // best effort
+          }
+          toolCallId = undefined
+        }
+        continue
+      }
+      if (shouldContinue && stepIndex + 1 >= maxSteps) {
+        reachedStepLimit = true
+      }
+      break
+      }
+
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      const finalSummary =
+        lastSummary ??
+        (reachedStepLimit ? `Stopped after reaching the ${maxSteps}-step limit.` : undefined)
       this.setPhase('done', sessionId)
       this.emit({
         type: 'session.done',
         sessionId,
-        ...(summary !== undefined ? { summary } : {}),
-        verification,
+        ...(finalSummary !== undefined ? { summary: finalSummary } : {}),
+        verification: lastVerification,
         at: this.now()
       })
     } finally {

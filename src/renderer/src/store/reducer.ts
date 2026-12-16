@@ -47,6 +47,15 @@ export interface StreamingFrameView {
   previewBase64?: string
 }
 
+/** Live agent pointer beacon emitted in Drive mode before coordinate input. */
+export interface PointerBeacon {
+  x: number
+  y: number
+  kind: 'move' | 'click' | 'drag' | 'scroll'
+  click?: boolean
+  at: number
+}
+
 export type TtsStatus = 'idle' | 'playing' | 'stopped'
 
 export interface TimelineAction {
@@ -109,6 +118,8 @@ export interface SessionViewState {
   ttsStatus: TtsStatus
   /** v0.2 last resolved approval, kept for the resolved-row morph. */
   resolvedApprovalId?: string
+  /** Live Drive-mode pointer beacon for Overlay HUD feedback. */
+  pointer?: PointerBeacon
 }
 
 export const initialSessionState: SessionViewState = {
@@ -167,6 +178,15 @@ export function applyBridgeEvent(
         partialTranscript:
           event.text.trim().length > 0
             ? { role: event.role, text: event.text, at: event.at }
+            : undefined
+      }
+    }
+    case 'transcript.partial': {
+      return {
+        ...state,
+        partialTranscript:
+          event.text.trim().length > 0
+            ? { role: 'user', text: event.text, at: event.at }
             : undefined
       }
     }
@@ -339,6 +359,18 @@ export function applyBridgeEvent(
             recoverable: event.recoverable
           }
         ]
+      }
+    }
+    case 'pointer': {
+      return {
+        ...state,
+        pointer: {
+          x: event.x,
+          y: event.y,
+          kind: event.kind,
+          click: event.click,
+          at: event.at
+        }
       }
     }
     case 'provenance': {

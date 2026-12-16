@@ -23,39 +23,60 @@ export function extractJsonPayload(raw: string): unknown {
     }
   }
 
-  const start = trimmed.indexOf('{')
-  if (start === -1) return undefined
-  let depth = 0
-  let inString = false
-  let escaped = false
-  for (let i = start; i < trimmed.length; i += 1) {
-    const ch = trimmed[i]
-    if (inString) {
-      if (escaped) {
-        escaped = false
-      } else if (ch === '\\') {
-        escaped = true
-      } else if (ch === '"') {
-        inString = false
+  let firstValid: unknown = undefined
+  let cursor = 0
+  while (cursor < trimmed.length) {
+    const start = trimmed.indexOf('{', cursor)
+    if (start === -1) break
+    let depth = 0
+    let inString = false
+    let escaped = false
+    let matchedEnd = -1
+    for (let i = start; i < trimmed.length; i += 1) {
+      const ch = trimmed[i]
+      if (inString) {
+        if (escaped) {
+          escaped = false
+        } else if (ch === '\\') {
+          escaped = true
+        } else if (ch === '"') {
+          inString = false
+        }
+        continue
       }
-      continue
-    }
-    if (ch === '"') {
-      inString = true
-      continue
-    }
-    if (ch === '{') depth += 1
-    if (ch === '}') {
-      depth -= 1
-      if (depth === 0) {
-        const slice = trimmed.slice(start, i + 1)
-        try {
-          return JSON.parse(slice)
-        } catch {
-          return undefined
+      if (ch === '"') {
+        inString = true
+        continue
+      }
+      if (ch === '{') depth += 1
+      if (ch === '}') {
+        depth -= 1
+        if (depth === 0) {
+          matchedEnd = i
+          break
         }
       }
     }
+    if (matchedEnd !== -1) {
+      const slice = trimmed.slice(start, matchedEnd + 1)
+      try {
+        const parsed = JSON.parse(slice)
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed) &&
+          Array.isArray((parsed as Record<string, unknown>)['actions'])
+        ) {
+          return parsed
+        }
+        if (firstValid === undefined) firstValid = parsed
+      } catch {
+        // continue scanning subsequent `{` candidates
+      }
+      cursor = start + 1
+    } else {
+      break
+    }
   }
-  return undefined
+  return firstValid
 }

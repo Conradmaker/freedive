@@ -108,9 +108,9 @@ describe('runDoctorV2', () => {
     expect(report.summary.blocking).toBeGreaterThanOrEqual(1)
   })
 
-  it('unauthenticated provider blocks; ready provider passes; checks run in parallel', async () => {
+  it('only active unauthenticated provider blocks; inactive optional providers stay non-blocking', async () => {
     const started: string[] = []
-    const report = await runDoctorV2(
+    const inactiveReport = await runDoctorV2(
       baseContext({
         checkProviderV2: async (providerId) => {
           started.push(providerId)
@@ -127,25 +127,45 @@ describe('runDoctorV2', () => {
         }
       })
     )
-    const demo = report.checks.find((c) => c.id === 'provider-demo')!
-    const openai = report.checks.find((c) => c.id === 'provider-openai')!
+    const demo = inactiveReport.checks.find((c) => c.id === 'provider-demo')!
+    const inactiveOpenai = inactiveReport.checks.find((c) => c.id === 'provider-openai')!
     expect(demo.status).toBe('ok')
-    expect(openai).toMatchObject({ status: 'warn', blocking: true })
-    expect(openai.detailParams?.['provider']).toBe('OpenAI')
+    expect(inactiveOpenai).toMatchObject({ status: 'warn', blocking: false })
+    expect(inactiveOpenai.detailParams?.['provider']).toBe('OpenAI')
     expect(started).toEqual(expect.arrayContaining(['demo', 'openai']))
+
+    // When openai IS the active provider, unauthenticated blocks.
+    const ctx = baseContext({
+      checkProviderV2: async (providerId) =>
+        providerId === 'demo'
+          ? readyStatus(providerId)
+          : {
+              providerId,
+              health: 'unauthenticated',
+              layers: { configured: true, connected: true, authenticated: false },
+              detailKey: 'errors.providerUnauthenticated',
+              checkedAt: 1
+            }
+    })
+    ctx.store.save({ ...ctx.store.settings, providerId: 'openai' })
+    const activeReport = await runDoctorV2(ctx)
+    expect(activeReport.checks.find((c) => c.id === 'provider-openai')).toMatchObject({
+      status: 'warn',
+      blocking: true
+    })
   })
 
   it('falls back to the v1 provider check when no v2 checker is supplied', async () => {
-    const report = await runDoctorV2(
-      baseContext({
-        checkProviderV2: undefined,
-        checkProvider: async (providerId) => ({
-          providerId,
-          status: providerId === 'demo' ? 'ready' : 'unauthenticated',
-          detail: providerId === 'demo' ? 'ok' : 'bad key'
-        })
+    const ctx = baseContext({
+      checkProviderV2: undefined,
+      checkProvider: async (providerId) => ({
+        providerId,
+        status: providerId === 'demo' ? 'ready' : 'unauthenticated',
+        detail: providerId === 'demo' ? 'ok' : 'bad key'
       })
-    )
+    })
+    ctx.store.save({ ...ctx.store.settings, providerId: 'openai' })
+    const report = await runDoctorV2(ctx)
     expect(report.checks.find((c) => c.id === 'provider-demo')?.status).toBe('ok')
     expect(report.checks.find((c) => c.id === 'provider-openai')?.blocking).toBe(true)
   })

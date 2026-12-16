@@ -287,36 +287,53 @@ export async function launchElectronApp(): Promise<void> {
     )
   }
 
+  const ESCAPE_STATES = new Set(['thinking', 'acting', 'speaking'])
+  let escapeSuppressed = false
+
+  const registerEscapeShortcut = (): void => {
+    if (e2e || process.platform !== 'darwin' || escapeRegistered || escapeSuppressed) return
+    try {
+      escapeRegistered = globalShortcut.register('Escape', () => {
+        const now = Date.now()
+        if (now - lastEscapeAt < 900) {
+          lastEscapeAt = 0
+          void controllerRef?.invoke('session.stop', [{ reason: 'escape' }])
+        } else {
+          lastEscapeAt = now
+        }
+      })
+    } catch {
+      escapeRegistered = false
+    }
+  }
+
+  const unregisterEscapeShortcut = (): void => {
+    if (!escapeRegistered) return
+    try {
+      globalShortcut.unregister('Escape')
+    } catch {
+      // ignore
+    }
+    escapeRegistered = false
+  }
+
+  let escapeDesired = false
+
   const broadcast = (event: BridgeEvent): void => {
     for (const win of [mainWindow, overlayWindow, panelWindow]) {
       if (win && !win.isDestroyed()) win.webContents.send('freedive:event', event)
     }
     if (event.type === 'session.state') {
-      updateSessionShortcuts(ACTIVE_STATES.has(event.state))
+      updateSessionShortcuts(ACTIVE_STATES.has(event.state), ESCAPE_STATES.has(event.state))
     }
   }
 
-  const updateSessionShortcuts = (active: boolean): void => {
+  const updateSessionShortcuts = (active: boolean, wantEscape = active): void => {
     if (e2e) return
+    escapeDesired = wantEscape
     if (process.platform === 'darwin') {
-      if (active && !escapeRegistered) {
-        try {
-          escapeRegistered = globalShortcut.register('Escape', () => {
-            const now = Date.now()
-            if (now - lastEscapeAt < 900) {
-              lastEscapeAt = 0
-              void controllerRef?.invoke('session.stop', [{ reason: 'escape' }])
-            } else {
-              lastEscapeAt = now
-            }
-          })
-        } catch {
-          escapeRegistered = false
-        }
-      } else if (!active && escapeRegistered) {
-        globalShortcut.unregister('Escape')
-        escapeRegistered = false
-      }
+      if (wantEscape) registerEscapeShortcut()
+      else unregisterEscapeShortcut()
     }
     // OS-global approve-once shortcut (Opensky review panel): works while
     // Freedive is not focused; the renderer keydown handler covers the card.
@@ -398,10 +415,42 @@ export async function launchElectronApp(): Promise<void> {
     }
   }
 
+  // Temporarily yield global Escape while the agent itself presses Escape so
+  // synthetic Escape keys never trigger Freedive's own stop hotkey.
+  const guardedDriver: typeof driver = {
+    id: driver.id,
+    label: driver.label,
+    available: driver.available,
+    unavailableReason: driver.unavailableReason,
+    execute: async (action, ctx) => {
+      const pressesEscape =
+        !ctx.dryRun &&
+        action.type === 'key' &&
+        action.keys.some((k) => k.toLowerCase() === 'escape' || k.toLowerCase() === 'esc')
+      if (!pressesEscape) return driver.execute(action, ctx)
+      escapeSuppressed = true
+      unregisterEscapeShortcut()
+      try {
+        return await driver.execute(action, ctx)
+      } finally {
+        escapeSuppressed = false
+        if (escapeDesired) registerEscapeShortcut()
+      }
+    },
+    releaseKeys: (signal) => driver.releaseKeys(signal),
+    ...(driver.pointerPosition ? { pointerPosition: () => driver.pointerPosition!() } : {}),
+    ...(driver.pressedInputs ? { pressedInputs: () => driver.pressedInputs!() } : {}),
+    ...(driver.isSecureFieldFocused
+      ? { isSecureFieldFocused: () => driver.isSecureFieldFocused!() }
+      : {}),
+    ...(driver.activeApp ? { activeApp: () => driver.activeApp!() } : {}),
+    ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
+  }
+
   controller = new AppController({
     version,
     store,
-    driver,
+    driver: guardedDriver,
     frames,
     capture: capture
       ? {
@@ -531,7 +580,7 @@ export async function launchElectronApp(): Promise<void> {
     const display = targetDisplayForWindows() ?? screen.getPrimaryDisplay()
     const workArea = display.workArea
     const width = 440
-    const height = 240
+    const height = 184
     const x = Math.round(workArea.x + (workArea.width - width) / 2)
     const y = workArea.y + 12
     const win = new BrowserWindow({
@@ -542,7 +591,7 @@ export async function launchElectronApp(): Promise<void> {
       transparent: true,
       frame: false,
       resizable: false,
-      movable: false,
+      movable: true,
       focusable: true,
       skipTaskbar: true,
       hasShadow: false,
@@ -627,7 +676,7 @@ export async function launchElectronApp(): Promise<void> {
       transparent: true,
       frame: false,
       resizable: false,
-      movable: false,
+      movable: true,
       focusable: false,
       skipTaskbar: true,
       hasShadow: false,

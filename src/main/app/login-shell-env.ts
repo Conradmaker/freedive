@@ -252,7 +252,11 @@ export function inheritLoginShellEnv(input: LoginShellEnvDependencies = {}): Log
   const spawnSync = input.spawnSync ?? defaultSpawnSync
   const userInfo = input.userInfo ?? defaultUserInfo
   const now = input.now ?? Date.now
-  const logger: LoginShellEnvLogger = input.logger ?? console
+  const defaultLogger: LoginShellEnvLogger = {
+    info: (message, meta) => console.error(message, meta),
+    warn: (message, meta) => console.warn(message, meta)
+  }
+  const logger: LoginShellEnvLogger = input.logger ?? defaultLogger
   const startedAt = now()
   const beforePath = env['PATH'] ?? env['Path']
   const pathDirsBefore = splitPathValue(beforePath, platform).length

@@ -37,13 +37,15 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: {
-      alias: {
-        '@shared': resolve(__dirname, 'src/shared'),
-        '@': resolve(__dirname, 'src/renderer/src')
-      }
+      alias: [
+        { find: '@shared', replacement: resolve(__dirname, 'src/shared') },
+        { find: '@', replacement: resolve(__dirname, 'src/renderer/src') },
+        { find: /^@tabler\/icons-react$/, replacement: resolve(__dirname, 'src/renderer/src/icons.ts') }
+      ]
     },
     plugins: [react(), tailwindcss()],
     build: {
+      minify: true,
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),

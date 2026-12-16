@@ -129,6 +129,12 @@ export const CLAUDE_CLI_CURATED_MODELS: readonly CliModelEntry[] = [
     label: 'Sonnet 5.5',
     description: 'Sonnet 5.5 · Best for everyday tasks',
     minimumVersion: '2.1.284'
+  },
+  {
+    id: 'claude-haiku-5-5',
+    label: 'Haiku 5.5',
+    description: 'Haiku 5.5 · Fast, low-latency actions',
+    minimumVersion: '2.1.280'
   }
 ]
 

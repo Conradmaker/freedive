@@ -485,7 +485,16 @@ export class AppController {
         activeApp: () => deps.driver.activeApp?.() ?? null,
         ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {})
       },
-      frames: deps.frames,
+      frames: deps.frames.invalidate
+        ? deps.frames
+        : {
+            snapshot: () => deps.frames.snapshot(),
+            ...(deps.frames.cropPreview ? { cropPreview: (a) => deps.frames.cropPreview!(a) } : {}),
+            ...(deps.frames.diffFrames
+              ? { diffFrames: (b, a, p) => deps.frames.diffFrames!(b, a, p) }
+              : {}),
+            invalidate: () => deps.capture?.invalidate?.()
+          },
       getProvider: (providerId) => this.resolveProvider(providerId),
       settings: () => this.store.settings,
       emit: (event) => this.handleEvent(event),
@@ -516,6 +525,7 @@ export class AppController {
       decider: new LocalDecider({ now: () => this.now() }),
       // Streaming early-start follows the v2 streamingIntent toggle lazily.
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
+      maxSteps: () => this.store.settings.maxStepsPerTurn ?? 10,
       onAlwaysAllow: (signature) => {
         const current = this.store.settings
         const alwaysAllowed = [...new Set([...current.alwaysAllowed, signature])].slice(0, 100)
@@ -528,6 +538,11 @@ export class AppController {
         onPointer: (point) => this.orchestrator.notifyPointerSample(point),
         onKeys: (pressed) => this.orchestrator.notifyKeys(pressed),
         shouldIgnore: () => {
+          // Never trigger takeover while waiting for the user to click Approve/Deny
+          // on the overlay card or while Freedive owns focus.
+          if (this.orchestrator.currentPhase === 'awaiting_approval') {
+            return true
+          }
           try {
             return this.deps.isOwnWindowFocused?.() === true
           } catch {

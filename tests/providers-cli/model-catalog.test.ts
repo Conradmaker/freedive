@@ -65,17 +65,20 @@ describe('claudeModelsForVersion', () => {
     expect(claudeModelsForVersion(undefined).map((model) => model.id)).toEqual([
       'claude-opus-5-5',
       'claude-fable-5-2',
-      'claude-sonnet-5-5'
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5'
     ])
     expect(claudeModelsForVersion([2, 1, 270])).toEqual([])
     expect(claudeModelsForVersion([2, 1, 300]).map((model) => model.id)).toEqual([
       'claude-opus-5-5',
-      'claude-sonnet-5-5'
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5'
     ])
     expect(claudeModelsForVersion([2, 1, 332]).map((model) => model.id)).toEqual([
       'claude-opus-5-5',
       'claude-fable-5-2',
-      'claude-sonnet-5-5'
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5'
     ])
   })
 })
@@ -88,7 +91,7 @@ describe('getCliModelCatalog', () => {
       parsedVersion: [2, 1, 332]
     })
     expect(claude.source).toBe('curated')
-    expect(claude.models.length).toBe(3)
+    expect(claude.models.length).toBe(4)
   })
 
   it('caches agy models per resolved path+version for 24h and refreshes on demand', async () => {

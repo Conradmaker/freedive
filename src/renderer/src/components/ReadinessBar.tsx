@@ -26,7 +26,6 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
   const t = useT()
   const permissions = useAppStore((state) => state.permissions)
   const refreshPermissions = useAppStore((state) => state.refreshPermissions)
-  const requestPermission = useAppStore((state) => state.requestPermission)
   const settings = useAppStore((state) => state.settings)
   const providers = useAppStore((state) => state.providers)
   const setScreen = useAppStore((state) => state.setScreen)
@@ -91,7 +90,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
                   {t('onboarding', 'openSettings')}
                 </Button>
               ))}
-              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => [...denied, ...notDetermined].forEach((permission) => void requestPermission(permission.kind).then(() => refreshPermissions()))} />
+              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => void refreshPermissions()} />
             </span>
           </>
         )}

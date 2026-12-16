@@ -15,11 +15,33 @@ export interface OpenAICompatibleConfig {
   fetchImpl?: FetchLike
 }
 
+function isLocalEndpoint(baseUrl?: string): boolean {
+  if (!baseUrl) return false
+  try {
+    const { hostname } = new URL(baseUrl)
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]'
+  } catch {
+    return false
+  }
+}
+
+function isOllamaEndpoint(baseUrl?: string): boolean {
+  if (!baseUrl) return false
+  try {
+    const parsed = new URL(baseUrl)
+    return parsed.port === '11434' || parsed.pathname.toLowerCase().includes('ollama')
+  } catch {
+    return false
+  }
+}
+
 export function buildChatCompletionsRequest(input: {
   model: string
   prompt: string
   frame?: FramePayload
   maxOutputTokens?: number
+  baseUrl?: string
+  useJsonFormat?: boolean
 }): Record<string, unknown> {
   const content: unknown[] = [{ type: 'text', text: input.prompt }]
   if (input.frame) {
@@ -28,12 +50,16 @@ export function buildChatCompletionsRequest(input: {
       image_url: { url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` }
     })
   }
+  const local = isLocalEndpoint(input.baseUrl)
+  const ollama = isOllamaEndpoint(input.baseUrl)
+  const includeJsonFormat = input.useJsonFormat ?? !local
   return {
     model: input.model,
     messages: [{ role: 'user', content }],
-    response_format: { type: 'json_object' },
+    ...(includeJsonFormat ? { response_format: { type: 'json_object' } } : {}),
+    ...(ollama ? { think: false } : {}),
     temperature: 0,
-    max_tokens: input.maxOutputTokens ?? 1200
+    max_tokens: input.maxOutputTokens ?? 2400
   }
 }
 
@@ -83,14 +109,36 @@ export class OpenAICompatibleProvider implements Provider {
       model: this.model,
       prompt: request.prompt,
       frame: request.frame,
-      maxOutputTokens: this.config.maxOutputTokens
+      maxOutputTokens: this.config.maxOutputTokens,
+      baseUrl: this.baseUrl
     })
     const headers: Record<string, string> = {}
     if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
-    const response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
-      signal: request.signal,
-      fetchImpl: this.config.fetchImpl
-    })
+    let response
+    try {
+      response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
+        signal: request.signal,
+        fetchImpl: this.config.fetchImpl
+      })
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      if (body['response_format'] && /400|response_format|json_object/i.test(msg)) {
+        const retryBody = buildChatCompletionsRequest({
+          model: this.model,
+          prompt: request.prompt,
+          frame: request.frame,
+          maxOutputTokens: this.config.maxOutputTokens,
+          baseUrl: this.baseUrl,
+          useJsonFormat: false
+        })
+        response = await postJson(`${this.baseUrl}/chat/completions`, headers, retryBody, {
+          signal: request.signal,
+          fetchImpl: this.config.fetchImpl
+        })
+      } else {
+        throw error
+      }
+    }
     const parsed = parseChatCompletionsResponse(response.json)
     return toProviderResponse({
       providerId: this.descriptor.id,

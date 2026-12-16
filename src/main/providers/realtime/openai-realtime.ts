@@ -1,6 +1,10 @@
 // GA Realtime session schema and event handling adapted from Opensky
 // `app/realtime.js` (MIT) — see THIRD_PARTY_NOTICES.md.
-import { ACTION_PLAN_JSON_SCHEMA } from '@shared/action-schema'
+import {
+  ACTION_PLAN_JSON_SCHEMA,
+  stripNullValues,
+  toStrictJsonSchema
+} from '@shared/action-schema'
 import type { FramePayload, RealtimeConnectOptions, RealtimeEvent, RealtimeProvider, RealtimeSession } from '@shared/provider'
 import {
   OPENAI_REALTIME_DEFAULT_MODEL,
@@ -37,6 +41,8 @@ export interface OpenAIRealtimeConfig {
   webSocketImpl?: new (url: string, protocols?: string | string[]) => RealtimeWebSocketLike
 }
 
+const STRICT_ACT_SCHEMA = toStrictJsonSchema(ACTION_PLAN_JSON_SCHEMA)
+
 // GA Realtime wire shape (Opensky `app/realtime.js:31-54`): text-only output,
 // audio config nested under `audio.input`, low reasoning on 2.1 models.
 export function buildSessionUpdate(
@@ -72,7 +78,7 @@ export function buildSessionUpdate(
           type: 'function',
           name: 'act',
           description: 'Propose 1-8 screen actions in normalized coordinates.',
-          parameters: ACTION_PLAN_JSON_SCHEMA
+          parameters: STRICT_ACT_SCHEMA
         }
       ],
       tool_choice: 'auto'
@@ -114,6 +120,7 @@ export function parseRealtimeServerEvent(raw: string): RealtimeEvent[] {
     case 'response.created':
       return [{ type: 'status', status: 'response_started' }]
     case 'response.output_text.delta':
+    case 'response.output_audio_transcript.delta':
     case 'response.audio_transcript.delta':
       return typeof event['delta'] === 'string'
         ? [{ type: 'transcript', role: 'assistant', text: event['delta'], final: false }]
@@ -122,21 +129,25 @@ export function parseRealtimeServerEvent(raw: string): RealtimeEvent[] {
       return typeof event['text'] === 'string'
         ? [{ type: 'transcript', role: 'assistant', text: event['text'], final: true }]
         : []
+    case 'response.output_audio_transcript.done':
     case 'response.audio_transcript.done':
       return typeof event['transcript'] === 'string'
         ? [{ type: 'transcript', role: 'assistant', text: event['transcript'], final: true }]
         : []
+    case 'response.output_audio.delta':
     case 'response.audio.delta':
       return typeof event['delta'] === 'string'
         ? [{ type: 'speech', audioBase64: event['delta'], sampleRate: OUTPUT_AUDIO_RATE }]
         : []
+    case 'response.output_audio.done':
     case 'response.audio.done':
       return [{ type: 'speech.done' }]
     case 'response.output_item.done': {
       const item = event['item'] as Record<string, unknown> | undefined
       if (!item || item['type'] !== 'function_call' || item['name'] !== 'act') return []
       const args = typeof item['arguments'] === 'string' ? item['arguments'] : ''
-      const payload = extractJsonPayload(args)
+      const rawPayload = extractJsonPayload(args)
+      const payload = stripNullValues(rawPayload)
       const validation = validateActionPlan(payload)
       if (!validation.ok) {
         return [

@@ -14,18 +14,24 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 16px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  background: var(--aui-surface, #fff);
-  border-bottom: 1px solid var(--aui-border, rgba(0, 0, 0, 0.08));
+  min-height: 34px;
+  padding: 6px 16px;
+  font-size: var(--fd-fs-meta);
+  line-height: 16px;
+  color: var(--fd-text-secondary);
+  background: transparent;
+  border-bottom: 1px solid var(--fd-hairline);
+}
+.readiness-bar strong {
+  font-weight: var(--fd-weight-medium);
+  color: var(--aui-ink);
 }
 .readiness-bar.is-warn {
-  background: color-mix(in srgb, var(--aui-warning) 10%, var(--aui-surface, #fff));
+  background: var(--aui-warning-soft);
+  color: var(--aui-ink);
 }
 .readiness-bar.is-ok {
-  background: var(--aui-surface, #fff);
+  background: transparent;
 }
 .readiness-item {
   display: inline-flex;
@@ -397,7 +403,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   cursor: pointer;
 }
 .permission-path-toggle:hover { color: var(--aui-ink); text-decoration: underline; }
-.readiness-bar { flex-wrap: nowrap; }
+.readiness-bar { flex-wrap: wrap; }
 .readiness-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .readiness-view-perms { flex: none; }
 .onboarding-platform-hint { font-size: 13px; line-height: 1.55; }
@@ -934,9 +940,9 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   min-height: 0;
   overflow-y: auto;
   width: 100%;
-  max-width: 1184px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 0 32px 40px;
+  padding: 0 28px 40px;
 }
 
 @media (max-width: 1119px) {
@@ -961,15 +967,16 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .onboarding-inner {
   width: 100%;
   max-width: 580px;
-  margin: 0 auto;
-  padding: 24px 20px 68px;
+  margin: auto;
+  padding: 32px 24px 96px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .onboarding-inner--wide {
   max-width: 920px;
+  margin: 0 auto;
 }
 
 .onboarding-hero {
@@ -1623,7 +1630,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 
 .onboarding-actions {
   position: fixed;
-  left: 232px;
+  left: 0;
   right: 0;
   bottom: 0;
   height: 66px;
@@ -1638,12 +1645,6 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   backdrop-filter: blur(16px) saturate(150%);
   z-index: 20;
-}
-
-@media (max-width: 1119px) {
-  .onboarding-actions {
-    left: 208px;
-  }
 }
 
 .onboarding-actions-inner {
@@ -1903,7 +1904,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 
 .provider-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
   gap: 12px;
   align-content: start;
 }
@@ -2064,22 +2065,16 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .provider-footer {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: auto;
-  padding-top: 4px;
-  border-top: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--fd-hairline);
 }
 
 .provider-card-select.fd-btn.ui-buttonc {
-  flex: 1;
-  min-width: 0;
-  --h: var(--fd-control-md);
-  --radius: var(--fd-radius-control);
-}
-
-.provider-card-settings.fd-btn.ui-buttonc {
   flex: none;
-  --h: var(--fd-control-md);
+  --h: var(--fd-control-sm);
   --radius: var(--fd-radius-control);
 }
 
@@ -2122,7 +2117,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 @media (min-width: 1440px) {
   .providers-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr) 372px;
     gap: 16px;
     align-items: start;
   }
@@ -2399,7 +2394,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   }
 }
 
-@media (max-width: 959px) {
+@media (max-width: 960px) {
   .settings-shell {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2480,8 +2475,22 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .settings-main {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
   min-width: 0;
+  max-width: 780px;
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 18px 14px;
+  border-radius: var(--fd-radius-card);
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
+}
+
+.settings-card + .settings-panel {
+  margin-top: 14px;
 }
 
 .settings-error-strip {
@@ -2554,7 +2563,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .settings-main .setting-row-field > * {
   min-width: 0;
   width: 100%;
-  max-width: 280px;
+  max-width: 340px;
 }
 
 .settings-main .setting-row-field > .fd-field.ui-fldc {
@@ -2620,6 +2629,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 }
 
 .settings-shell .fd-segmented.ui-segc[data-size='md'] {
+  flex: none;
   --ui-segc-h: 28px;
   --ui-segc-px: 10px;
   --ui-segc-fs: 12px;
@@ -2903,9 +2913,12 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .doctor-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 2px 16px;
   display: flex;
   flex-direction: column;
+  border-radius: var(--fd-radius-card);
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
 }
 
 .doctor-row {

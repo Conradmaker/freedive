@@ -35,6 +35,7 @@ export function QuickPanel(): React.JSX.Element {
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const partialTranscript = useAppStore((state) => state.partialTranscript)
   const lastSummary = useAppStore((state) => state.lastSummary)
+  const micLevel = useAppStore((state) => state.micLevel)
   const sendText = useAppStore((state) => state.sendText)
   const startListening = useAppStore((state) => state.startListening)
   const stopListening = useAppStore((state) => state.stopListening)
@@ -313,7 +314,7 @@ export function QuickPanel(): React.JSX.Element {
 
       <div className="quick-panel-actions-row">
         <span className={cx('quick-panel-orb', listening && 'is-listening')} aria-hidden="true">
-          <VoiceOrb state={phase} size={44} />
+          <VoiceOrb state={phase} level={listening ? micLevel : 0} size={38} />
         </span>
         <Button
           variant="primary"

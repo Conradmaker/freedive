@@ -146,9 +146,8 @@ export function ToolCallCard({
         </span>
         <span className="tool-call-title">{describeAction(action, t as never)}</span>
         <span className="tool-call-badges">
-          {risk && (
-            <Badge tone={tone}>
-              {risk !== 'safe' && <IconShield size={12} aria-hidden="true" />}
+          {risk && risk !== 'safe' && (
+            <Badge tone={tone} icon={<IconShield size={11} aria-hidden="true" />}>
               {t('hud', RISK_KEY[risk] as never)}
             </Badge>
           )}
