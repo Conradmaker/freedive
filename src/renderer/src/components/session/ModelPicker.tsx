@@ -24,6 +24,16 @@ export interface ModelProviderGroup {
 export const CLI_DEFAULT_MODEL_ID = ''
 
 /**
+ * Paseo-style curation: show tested models plus the selected one and the CLI
+ * default; fold the rest of a long `/models` list behind "Show all".
+ */
+export function shownModels(models: ModelOption[], value: string, showAll: boolean): ModelOption[] {
+  if (showAll) return models
+  const picked = models.filter((m) => m.tested || m.id === value || m.id === CLI_DEFAULT_MODEL_ID)
+  return picked.length > 0 ? picked : models
+}
+
+/**
  * Builds ModelPicker groups from real status evidence: only providers whose
  * health is `ready` are selectable (when statuses are supplied), CLI providers
  * expose CLI default + their actual catalog, and BYOK providers use the
@@ -107,6 +117,7 @@ export function ModelPicker({
   const t = useOptionalT()
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const activeGroups = activeProviderId
     ? groups.filter((group) => group.providerId === activeProviderId)
@@ -169,19 +180,16 @@ export function ModelPicker({
               return (
                 <div key={group.providerId} className="model-picker-group">
                   <div className="model-picker-group-label">{providerLabel({ id: group.providerId, label: group.label }, t as never)}</div>
-                  {group.models.map((model) => {
-                    const selected = model.id === value && !isOtherProvider
+                  {(isOtherProvider ? [] : shownModels(group.models, value, showAll)).map((model) => {
+                    const selected = model.id === value
                     return (
                       <button
                         key={`${group.providerId}:${model.id || '__default__'}`}
                         type="button"
                         role="menuitemradio"
                         aria-checked={selected}
-                        disabled={isOtherProvider}
-                        title={isOtherProvider ? t('session', 'useProviderFirstHint') : undefined}
-                        className={cx('model-picker-row', selected && 'is-selected', isOtherProvider && 'is-other-provider')}
+                        className={cx('model-picker-row', selected && 'is-selected')}
                         onClick={() => {
-                          if (isOtherProvider) return
                           onChange(model.id, group.providerId)
                           setOpen(false)
                         }}
@@ -202,6 +210,11 @@ export function ModelPicker({
                       </button>
                     )
                   })}
+                  {!isOtherProvider && !showAll && shownModels(group.models, value, false).length < group.models.length && (
+                    <button type="button" className="model-picker-more" onClick={() => setShowAll(true)}>
+                      {t('session', 'showAllModels', { count: group.models.length })}
+                    </button>
+                  )}
                   {isOtherProvider && (
                     <div className="model-picker-other-hint">{t('session', 'useProviderFirstHint')}</div>
                   )}

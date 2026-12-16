@@ -221,10 +221,37 @@ describe('ModelPicker real data', () => {
       )
     )
     fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
-    expect(screen.getByRole('menuitemradio', { name: /gpt-5\.4/ })).toBeDisabled()
+    expect(screen.queryByRole('menuitemradio', { name: /gpt-5\.4/ })).toBeNull()
     expect(screen.getByText(/Use this provider in Providers first/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Set up or switch provider/ }))
     expect(onOpenProviders).toHaveBeenCalledOnce()
+  })
+
+  it('folds untested models behind "Show all" like Paseo', () => {
+    render(
+      wrap(
+        <ModelPicker
+          value="gpt-5.4"
+          groups={[
+            {
+              providerId: 'openai',
+              label: 'OpenAI',
+              kind: 'turn',
+              models: [
+                { id: 'gpt-5.4', label: 'gpt-5.4' },
+                { id: 'gpt-5-mini', label: 'gpt-5-mini', tested: true },
+                { id: 'text-embedding-3', label: 'text-embedding-3' }
+              ]
+            }
+          ]}
+          onChange={vi.fn()}
+        />
+      )
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 3 models' }))
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(3)
   })
 
   it('custom model can be submitted', () => {

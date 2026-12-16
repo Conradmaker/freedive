@@ -81,7 +81,7 @@ function localizeActionDescription(desc: string, t: ActivityT): string {
   const say = /^Say “(.*)”$/.exec(desc)
   if (say) return t('actionSay', { text: say[1] ?? '' })
   const annotate = /^Annotate \((.+)\)$/.exec(desc)
-  if (annotate) return t('actionAnnotate', { kind: annotate[1] ?? '' })
+  if (annotate) return t('actionAnnotatePlain')
   const ask = /^Ask: (.*)$/.exec(desc)
   if (ask) return t('actionAsk', { question: ask[1] ?? '' })
   if (desc === 'Done') return t('actionDone')

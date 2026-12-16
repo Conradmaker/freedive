@@ -6,7 +6,6 @@ import { hotkeyParts, isMac } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { cx, IconButton, Kbd } from '../ui'
-import { AutonomyDial } from './AutonomyDial'
 import { buildModelGroups, ModelPicker } from './ModelPicker'
 
 const BUSY_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
@@ -25,7 +24,6 @@ export function ChatComposer(): React.JSX.Element {
   const statusesV2 = useSetupStore((state) => state.statusesV2)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
   const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
-  const setApprovalMode = useAppStore((state) => state.setApprovalMode)
   const startListening = useAppStore((state) => state.startListening)
   const stopListening = useAppStore((state) => state.stopListening)
   const steer = useAppStore((state) => state.steer)
@@ -218,11 +216,6 @@ export function ChatComposer(): React.JSX.Element {
                   })
                 }}
               />
-              <AutonomyDial
-                value={settings.approvalMode}
-                disabled={controlsDisabled}
-                onChange={(mode) => void setApprovalMode(mode)}
-              />
             </div>
             <div className="composer-right">
               <IconButton
@@ -259,25 +252,27 @@ export function ChatComposer(): React.JSX.Element {
             </div>
           </div>
         </div>
-        <div className="composer-status">
-          <div className="composer-status-left">
-            {awaitingApproval && (
-              <span
-                className="composer-approval-note"
-                role="status"
-                title={t('session', 'composerWaitingNote')}
-              >
-                {t('session', 'awaitingApproval')}
+        {(busy || awaitingApproval) && (
+          <div className="composer-status">
+            <div className="composer-status-left">
+              {awaitingApproval && (
+                <span
+                  className="composer-approval-note"
+                  role="status"
+                  title={t('session', 'composerWaitingNote')}
+                >
+                  {t('session', 'awaitingApproval')}
+                </span>
+              )}
+            </div>
+            <div className="composer-status-right" aria-hidden="true">
+              {draft.length > 0 && <span className="composer-char-count">{draft.length}</span>}
+              <span className="composer-mode-hint">
+                <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {awaitingApproval ? t('session', 'sendHint') : t('session', 'steerHint')}
               </span>
-            )}
+            </div>
           </div>
-          <div className="composer-status-right" aria-hidden="true">
-            {draft.length > 0 && <span className="composer-char-count">{draft.length}</span>}
-            <span className="composer-mode-hint">
-              <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {busy && !awaitingApproval ? t('session', 'steerHint') : t('session', 'sendHint')}
-            </span>
-          </div>
-        </div>
+        )}
       </div>
       <div className="composer-hints" id="composer-hint">
         <span className="composer-hint">

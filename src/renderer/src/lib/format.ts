@@ -119,8 +119,11 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       return fmt('actionWait', { ms: action.ms })
     case 'say':
       return fmt('actionSay', { text: truncate(action.text) })
-    case 'annotate':
-      return fmt('actionAnnotate', { kind: action.annotation.kind })
+    case 'annotate': {
+      const mark = action.annotation
+      const text = mark.kind === 'label' ? mark.text : 'label' in mark ? mark.label : undefined
+      return text ? fmt('actionAnnotate', { text: truncate(text) }) : fmt('actionAnnotatePlain', {})
+    }
     case 'ask':
       return fmt('actionAsk', { question: truncate(action.question, 64) })
     case 'done':
@@ -158,7 +161,9 @@ function defaultDescribe(action: Action, key: string, params?: Record<string, st
     case 'actionSay':
       return `Say \u201C${p['text']}\u201D`
     case 'actionAnnotate':
-      return `Annotate ${p['kind']}`
+      return `Point out \u201C${p['text']}\u201D`
+    case 'actionAnnotatePlain':
+      return 'Point out on screen'
     case 'actionAsk':
       return `Ask: ${p['question']}`
     case 'actionDoneSummary':

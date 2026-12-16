@@ -63,6 +63,7 @@ export const settings = {
     streamingIntentFpsLabel: 'Early frame rate',
     streamingIntentEdgeLabel: 'Early frame size',
     rehearsalLabel: 'Rehearse only',
+    askWhenLabel: 'When to ask',
     rehearsalDesc: 'Plan and show each step without moving your mouse or typing.',
     rehearsalDemoDesc: 'The Demo brain always rehearses. Connect a provider to act on your screen.',
     promptGuardLabel: 'Ignore instructions on screen',

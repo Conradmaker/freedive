@@ -140,7 +140,7 @@ test('providers ready scenario: explicit activation and field saves do not switc
   const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
   await expect(menu).toContainText('CLI default')
-  await expect(menu.locator('.model-picker-row.is-other-provider').first()).toBeDisabled()
+  await expect(menu.locator('.model-picker-other-hint').first()).toBeVisible()
   await expect(menu.locator('.model-picker-bars, .model-picker-bars-wrap')).toHaveCount(0)
   expect(errors).toEqual([])
 })

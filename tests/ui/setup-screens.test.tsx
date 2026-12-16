@@ -867,4 +867,13 @@ describe('Loop 11 setup UX', () => {
 
     await waitFor(() => expect(updateSettingsV2).toHaveBeenCalledWith({ maxStepsPerTurn: 15 }))
   })
+
+  it('sets when to ask in Settings > Safety, not in the composer', () => {
+    const setApprovalMode = vi.fn(async () => undefined)
+    useAppStore.setState({ setApprovalMode })
+    render(wrap(<SettingsScreen />))
+    fireEvent.click(screen.getByTestId('settings-nav-safety'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Always ask' }))
+    expect(setApprovalMode).toHaveBeenCalledWith('ask')
+  })
 })

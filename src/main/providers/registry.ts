@@ -22,7 +22,7 @@ import { redactCliOutput, type CliAuthStatus } from './cli/cli-runner'
 import { resolveCliExecutable } from './cli/executable-resolution'
 import { getCliModelCatalog, type RunModelsCommand } from './cli/model-catalog'
 import { fetchCatalog, isTestedModel, type CatalogVendor } from './catalog'
-import { detectLocalServers } from './local-detect'
+import { detectLocalServers, visionFirst } from './local-detect'
 import { AnthropicProvider } from './turn/anthropic'
 import { GeminiProvider } from './turn/gemini'
 import { OpenAiProvider } from './turn/openai'
@@ -768,7 +768,9 @@ export async function checkProviderStatusV2(
         ? probe.models.map((model) =>
             isTestedModel(catalogVendor, model.id) ? { ...model, tested: true } : model
           )
-        : probe.models
+        : isCompatible
+          ? visionFirst(probe.models)
+          : probe.models
       let modelsSource: NonNullable<ProviderStatusV2['modelsSource']> = 'probe'
       if (models.length === 0) {
         const catalog = await loadPublicCatalog(ctx, catalogVendor)

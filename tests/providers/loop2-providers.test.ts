@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RealtimeEvent, RealtimeProvider, RealtimeSession } from '@shared/provider'
 import { postJson } from '../../src/main/providers/http'
-import { detectLocalServers } from '../../src/main/providers/local-detect'
+import { detectLocalServers, visionFirst } from '../../src/main/providers/local-detect'
 import {
   buildSessionUpdate,
   parseRealtimeServerEvent
@@ -127,6 +127,16 @@ describe('Loop 2 provider & realtime upgrades', () => {
     expect(status.health).toBe('ready')
     expect(status.models?.map((m) => m.id)).toEqual(['google/gemini-4-neon'])
     expect(status.models?.[0]?.vision).toBe(true)
+  })
+
+  it('lists local vision models first so the default pick can see the screen', () => {
+    expect(visionFirst(['llama3.1:8b', 'qwen3-vl:2b-instruct', 'mistral', 'llava:7b', 'gemma3:4b'])).toEqual([
+      'qwen3-vl:2b-instruct',
+      'llava:7b',
+      'gemma3:4b',
+      'llama3.1:8b',
+      'mistral'
+    ])
   })
 
   it('auto-detects running loopback local servers (Ollama/LM Studio)', async () => {

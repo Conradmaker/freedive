@@ -189,7 +189,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .autonomy-needle,
   .tool-call-chev,
   .hud-annotation-fade,
   .session-new-badge,
@@ -205,7 +204,6 @@
   }
 }
 
-[data-motion='reduced'] .autonomy-needle,
 [data-motion='reduced'] .tool-call-chev,
 [data-motion='reduced'] .session-new-badge,
 [data-motion='reduced'] .approval-progress-fill {

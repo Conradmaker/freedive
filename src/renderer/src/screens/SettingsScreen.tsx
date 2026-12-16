@@ -18,7 +18,7 @@ import { TagInput } from '../affectui/TagInput'
 import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
 import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextInput } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
-import { formatDuration, isMac } from '../lib/format'
+import { APPROVAL_MODE_HINT_KEY, APPROVAL_MODE_KEY, formatDuration, isMac } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
 
@@ -113,6 +113,7 @@ export function SettingsScreen(): React.JSX.Element {
   const updateSettings = useAppStore((state) => state.updateSettings)
   const pushToast = useAppStore((state) => state.pushToast)
   const setScreen = useAppStore((state) => state.setScreen)
+  const setApprovalMode = useAppStore((state) => state.setApprovalMode)
   const version = useAppStore((state) => state.version)
   const platform = useAppStore((state) => state.state?.platform)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
@@ -598,6 +599,21 @@ export function SettingsScreen(): React.JSX.Element {
                   disabled={settings.providerId === 'demo'}
                   onChange={(on) => void syncV2({ mode: on ? 'dry-run' : 'drive' }, { mode: on ? 'dry-run' : 'drive' })}
                 />
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('settings', 'askWhenLabel')}</span>
+                    <span className="setting-desc">{t('session', APPROVAL_MODE_HINT_KEY[settings.approvalMode] as never)}</span>
+                  </div>
+                  <Segmented
+                    ariaLabel={t('settings', 'askWhenLabel')}
+                    value={settings.approvalMode}
+                    onChange={(mode) => void setApprovalMode(mode)}
+                    options={(['ask', 'risky-only', 'full-access'] as const).map((mode) => ({
+                      value: mode,
+                      label: t('session', APPROVAL_MODE_KEY[mode] as never)
+                    }))}
+                  />
+                </div>
                 <Switch
                   label={t('settings', 'promptGuardLabel')}
                   description={t('settings', 'promptGuardDesc')}
