@@ -2126,11 +2126,11 @@
 .onboarding-inner {
   max-width: 580px;
   margin: 0 auto;
-  /* Space for the fixed action bar so the last card can scroll fully above it. */
-  padding: 24px 20px 104px;
+  /* Space for the fixed action bar (66px) so the last card can scroll above it. */
+  padding: 24px 20px 68px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .onboarding-inner--wide {
@@ -2140,8 +2140,18 @@
 .onboarding-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   align-items: start;
+}
+
+.onboarding-inner--wide .onboarding-grid .fd-card.ui-crdc {
+  --ui-crdc-pad: 12px;
+}
+
+@media (min-width: 1200px) {
+  .onboarding-inner--wide .onboarding-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .onboarding-grid > * {
