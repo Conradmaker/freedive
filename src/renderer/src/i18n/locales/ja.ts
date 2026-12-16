@@ -802,6 +802,8 @@ export const ja = {
         'reasonEnterSubmit': 'Enter を押すと送信またはダイアログ確認になる場合があります',
         'reasonShortcut': 'キーボードショートカットがアプリの状態を変更します',
         'reasonSecureFieldBlocked': '安全なパスワード欄への入力は禁止されています',
+        'reasonDestructiveTyping': '破壊的なシェルコマンドの入力',
+        'reasonSensitiveTitleBlocked': 'パスワード・決済・セキュリティのウィンドウへの入力は禁止されています',
         'reasonScopeOpenApp': '{app} を開くことはこのセッションのアプリ範囲外です',
         'reasonScopeDomain': '{domain} へのリンク入力はこのセッションのドメイン範囲外です',
         'reasonScopeAddressBar': 'アドレスバーにフォーカスすると現在のサイトを離れる場合があります',

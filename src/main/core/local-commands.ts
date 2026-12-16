@@ -1,54 +1,241 @@
+// Instant-command grammar adapted from Freefall `instant.py` (MIT) — see
+// THIRD_PARTY_NOTICES.md.
 import type { Action, ScrollDirection } from '@shared/actions'
+import { normalizeKeyName } from './risk'
 
 export interface LocalCommand {
   actions: Action[]
   description: string
 }
 
+export interface LocalCommandContext {
+  /** Clock for the 15 s "again" window; defaults to Date.now(). */
+  now?: number
+  /** Platform used by zoom shortcuts (cmd on macOS, ctrl elsewhere). */
+  platform?: string
+  /** Last scroll that actually ran in this session. */
+  lastScroll?: { at: number; direction: ScrollDirection; amount: number } | null
+}
+
+const REPEAT_WINDOW_MS = 15_000
+const DEFAULT_NOTCHES = 3
+const MAX_AMOUNT = 50
+const PAGE_AMOUNT = 30
+const MAX_OPEN_CHARS = 60
+const MAX_TYPE_CHARS = 4000
+
 const DIRECTIONS: readonly ScrollDirection[] = ['up', 'down', 'left', 'right']
+
+// Words that make a phrase a task for the model rather than an instant command.
+const TASKY = /\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|until|so|that|which|if)\b|[,;:!?]/i
+const ARTICLE = /^(a|an|the|my|some|this|that|new)\b/i
+const OPEN_NAME = /^[\w .'&+~/-]+$/
+const POLITE = /^(?:please\s+|hey\s+freedive[,\s]+|freedive[,\s]+|can you\s+|could you\s+)+/i
+
+const SCROLL = /^scroll\s+(up|down|left|right)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$/i
+const PAGE_WORDS: Record<string, number> = { a: 1, one: 1, '1': 1, two: 2, three: 3, four: 4, five: 5 }
+const PAGE_SCROLL = /^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)(?:page|screen)s?$/i
+const PAGE_KEY = /^page\s+(up|down)$/i
+const ANOTHER_PAGE = /^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$/i
+const TAB = /^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$/i
+const ZOOM = /^zoom\s+(in|out)$/i
+const CLICK = /^(click|double[\s-]?click|right[\s-]?click)(?:\s+at)?\s+(\d{1,4})[,\s]+(\d{1,4})$/i
+const REPEAT = /^(?:(again|once\s+more|one\s+more\s+time|keep\s+going|keep\s+scrolling|scroll\s+more|more)|((?:a\s+)?(?:little|tiny|bit|wee)(?:\s+bit)?\s+more))$/i
+
+const MODIFIERS = new Set([
+  'cmd',
+  'command',
+  'meta',
+  'super',
+  'win',
+  'ctrl',
+  'control',
+  'alt',
+  'option',
+  'shift'
+])
+const NAMED_KEYS = new Set([
+  'tab',
+  'enter',
+  'return',
+  'escape',
+  'esc',
+  'space',
+  'backspace',
+  'delete',
+  'forward-delete',
+  'forwarddelete',
+  'home',
+  'end',
+  'pageup',
+  'pagedown',
+  'page-up',
+  'page-down',
+  'left',
+  'right',
+  'up',
+  'down',
+  'f1',
+  'f2',
+  'f3',
+  'f4',
+  'f5',
+  'f6',
+  'f7',
+  'f8',
+  'f9',
+  'f10',
+  'f11',
+  'f12'
+])
+const SYMBOL_KEYS = new Set(['=', '-', '[', ']', '\\', ';', "'", ',', '.', '/', '`'])
+
+function clampAmount(value: number): number {
+  return Math.min(MAX_AMOUNT, Math.max(1, Math.round(value)))
+}
+
+function cleanInput(input: string): string {
+  let text = input.trim().replace(/’/g, "'")
+  text = text.replace(POLITE, '')
+  text = text.replace(/,?\s+please[.!]*$/i, '')
+  return text.replace(/[.!]+$/g, '').trim()
+}
+
+function quoted(text: string): string | null {
+  const s = text.trim()
+  if (s.length >= 2 && s[0] === s[s.length - 1] && (s[0] === '"' || s[0] === "'" || s[0] === '“')) {
+    return s.slice(1, -1)
+  }
+  if (s.length >= 2 && s[0] === '“' && s[s.length - 1] === '”') return s.slice(1, -1)
+  return null
+}
+
+function parseChord(text: string): string[] | null {
+  let chord = text.trim().replace(/^the\s+/i, '')
+  chord = chord.replace(/\s+(key|keys)$/i, '').trim()
+  if (!chord) return null
+  const words = chord.split(/[\s+]+/).filter(Boolean)
+  if (words.length === 0 || words.length > 5) return null
+  const keys: string[] = []
+  let nonModifiers = 0
+  for (const raw of words) {
+    const normalized = normalizeKeyName(raw)
+    if (!normalized) return null
+    if (MODIFIERS.has(normalized)) {
+      keys.push(normalized)
+      continue
+    }
+    const known =
+      NAMED_KEYS.has(normalized) ||
+      SYMBOL_KEYS.has(normalized) ||
+      (normalized.length === 1 && /[a-z0-9]/i.test(normalized))
+    if (!known) return null
+    nonModifiers += 1
+    if (nonModifiers > 1) return null
+    keys.push(normalized)
+  }
+  if (nonModifiers !== 1) return null
+  return keys
+}
+
+function lastScrollWithin(
+  context: LocalCommandContext | undefined
+): { direction: ScrollDirection; amount: number } | null {
+  const last = context?.lastScroll
+  if (!last) return null
+  const now = context?.now ?? Date.now()
+  if (now - last.at < 0 || now - last.at > REPEAT_WINDOW_MS) return null
+  if (last.amount <= 0) return null
+  return { direction: last.direction, amount: last.amount }
+}
 
 /**
  * Fixed commands that never need a model. They keep common navigation instant
  * and free, and bypass inference, transport and provider cost entirely.
  */
-export function parseLocalCommand(input: string): LocalCommand | null {
-  const text = input.trim()
+export function parseLocalCommand(
+  input: string,
+  context?: LocalCommandContext
+): LocalCommand | null {
+  if (!input || input.length > MAX_TYPE_CHARS + 64) return null
+  const text = cleanInput(input)
   if (!text) return null
 
-  const scroll = /^scroll\s+(up|down|left|right)(?:\s+(\d{1,2}))?$/i.exec(text)
-  if (scroll) {
-    const direction = scroll[1] as ScrollDirection
-    const amount = Math.min(50, Math.max(1, Number(scroll[2] ?? 3)))
+  const verb = text.split(/\s+/)[0]?.toLowerCase() ?? ''
+  const rest = text.slice(verb.length).trim()
+
+  if (verb === 'type' && rest) {
+    const q = quoted(rest)
+    let body: string
+    if (q !== null) {
+      body = q
+    } else {
+      // Unquoted text is typed literally only when it does not read like a
+      // task ("type a reply to Anna" goes to the model; quote it to type it).
+      if (ARTICLE.test(rest) || TASKY.test(rest)) return null
+      body = rest
+    }
+    if (!body || body.length > MAX_TYPE_CHARS) return null
     return {
-      actions: [{ type: 'scroll', direction, amount }],
-      description: `Scroll ${direction} (local command)`
+      actions: [{ type: 'type', text: body }],
+      description: 'Type text (local command)'
     }
   }
 
-  const click = /^click(?:\s+at)?\s+(\d{1,4})[,\s]+(\d{1,4})$/i.exec(text)
-  if (click) {
-    const x = Math.min(1000, Number(click[1]))
-    const y = Math.min(1000, Number(click[2]))
+  if (verb === 'open' && rest) {
+    let name = rest.replace(/^(the|my)\s+/i, '').trim()
+    name = name.replace(/\s+(app|application)$/i, '').trim()
+    name = name.replace(/\s+folder$/i, '').trim()
+    const reserved = new Set([
+      'app',
+      'application',
+      'folder',
+      'browser',
+      'tab',
+      'window',
+      'it',
+      'this',
+      'that',
+      'up',
+      'a new tab',
+      'new tab'
+    ])
+    if (
+      !name ||
+      name.length > MAX_OPEN_CHARS ||
+      name.split(/\s+/).length > 4 ||
+      !OPEN_NAME.test(name) ||
+      ARTICLE.test(name) ||
+      TASKY.test(name) ||
+      reserved.has(name.toLowerCase())
+    ) {
+      return null
+    }
     return {
-      actions: [{ type: 'click', x, y }],
-      description: `Click ${x},${y} (local command)`
+      actions: [{ type: 'open-app', app: name }],
+      description: `Open ${name} (local command)`
     }
   }
 
-  const open = /^open\s+(.{1,60})$/i.exec(text)
-  if (open && open[1]) {
-    // Avoid swallowing sentences like "open the file and edit the first line".
-    const target = open[1].trim()
-    if (!/\b(and|then|please|the\s+\w+\s+\w+)\b/i.test(target)) {
-      return {
-        actions: [{ type: 'open-app', app: target }],
-        description: `Open ${target} (local command)`
-      }
+  const click = CLICK.exec(text)
+  if (click && click[1] !== undefined && click[2] !== undefined && click[3] !== undefined) {
+    const x = Math.min(1000, Number(click[2]))
+    const y = Math.min(1000, Number(click[3]))
+    const kind = click[1].toLowerCase()
+    const type = kind.startsWith('double')
+      ? 'double-click'
+      : kind.startsWith('right')
+        ? 'right-click'
+        : 'click'
+    const label = type === 'double-click' ? 'Double-click' : type === 'right-click' ? 'Right-click' : 'Click'
+    return {
+      actions: [{ type, x, y }],
+      description: `${label} ${x},${y} (local command)`
     }
   }
 
   const wait = /^wait\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds)?$/i.exec(text)
-  if (wait) {
+  if (wait && wait[1]) {
     const value = Number(wait[1])
     const unit = (wait[2] ?? 'ms').toLowerCase()
     const ms = Math.min(60000, Math.max(0, unit === 'ms' ? value : value * 1000))
@@ -58,20 +245,111 @@ export function parseLocalCommand(input: string): LocalCommand | null {
     }
   }
 
-  const type = /^type\s+([\s\S]+)$/i.exec(text)
-  if (type && type[1]) {
-    const value = type[1].trim()
-    if (value.length > 0 && value.length <= 4000) {
+  const scroll = SCROLL.exec(text)
+  if (scroll && scroll[1]) {
+    const direction = scroll[1].toLowerCase() as ScrollDirection
+    let amount = DEFAULT_NOTCHES
+    if (scroll[2]) {
+      amount = clampAmount(Number(scroll[2]))
+    } else if (scroll[3]) {
+      const word = scroll[3].toLowerCase()
+      amount = word.includes('lot') ? 8 : word === 'more' ? DEFAULT_NOTCHES : 1
+    }
+    return {
+      actions: [{ type: 'scroll', direction, amount }],
+      description: `Scroll ${direction} (local command)`
+    }
+  }
+
+  const pageScroll = PAGE_SCROLL.exec(text)
+  if (pageScroll && pageScroll[1]) {
+    const direction = pageScroll[1].toLowerCase() as ScrollDirection
+    let pages = 1
+    if (pageScroll[2]) {
+      pages = 0.5
+    } else if (pageScroll[3]) {
+      const word = pageScroll[3].toLowerCase()
+      pages = PAGE_WORDS[word] ?? Number(word)
+      if (!Number.isFinite(pages) || pages < 1 || pages > 10) return null
+    }
+    return {
+      actions: [{ type: 'scroll', direction, amount: clampAmount(PAGE_AMOUNT * pages) }],
+      description: `Scroll ${direction} a page (local command)`
+    }
+  }
+
+  const pageKey = PAGE_KEY.exec(text)
+  if (pageKey && pageKey[1]) {
+    const direction = pageKey[1].toLowerCase() as ScrollDirection
+    return {
+      actions: [{ type: 'scroll', direction, amount: PAGE_AMOUNT }],
+      description: `Scroll ${direction} a page (local command)`
+    }
+  }
+
+  const anotherPage = ANOTHER_PAGE.exec(text)
+  if (anotherPage) {
+    const repeated = lastScrollWithin(context)
+    const isBareAnother = /^another(?:\s+one)?$/i.test(text)
+    if (repeated) {
       return {
-        actions: [{ type: 'type', text: value }],
-        description: `Type text (local command)`
+        actions: [{ type: 'scroll', direction: repeated.direction, amount: repeated.amount }],
+        description: `Scroll ${repeated.direction} (local command)`
       }
+    }
+    if (isBareAnother) return null
+    return {
+      actions: [{ type: 'scroll', direction: 'down', amount: PAGE_AMOUNT }],
+      description: 'Scroll down a page (local command)'
+    }
+  }
+
+  const tab = TAB.exec(text)
+  if (tab && tab[1]) {
+    const next = tab[1].toLowerCase() === 'next'
+    const keys = next ? ['ctrl', 'tab'] : ['ctrl', 'shift', 'tab']
+    return {
+      actions: [{ type: 'key', keys }],
+      description: `${next ? 'Next' : 'Previous'} tab (local command)`
+    }
+  }
+
+  const zoom = ZOOM.exec(text)
+  if (zoom && zoom[1]) {
+    const modifier = (context?.platform ?? process.platform) === 'darwin' ? 'cmd' : 'ctrl'
+    const inward = zoom[1].toLowerCase() === 'in'
+    const keys = [modifier, inward ? '=' : '-']
+    return {
+      actions: [{ type: 'key', keys }],
+      description: `Zoom ${inward ? 'in' : 'out'} (local command)`
+    }
+  }
+
+  if (verb === 'press' && rest) {
+    const keys = parseChord(rest)
+    if (keys) {
+      return {
+        actions: [{ type: 'key', keys }],
+        description: `Press ${keys.join('+')} (local command)`
+      }
+    }
+  }
+
+  const repeat = REPEAT.exec(text)
+  if (repeat) {
+    const repeated = lastScrollWithin(context)
+    if (!repeated) return null
+    const scale = repeat[2] ? 0.5 : 1
+    const amount = Math.max(1, Math.round(repeated.amount * scale))
+    return {
+      actions: [{ type: 'scroll', direction: repeated.direction, amount }],
+      description: `Scroll ${repeated.direction} (local command)`
     }
   }
 
   if (DIRECTIONS.includes(text.toLowerCase() as ScrollDirection)) {
     return {
-      actions: [{ type: 'scroll', direction: text.toLowerCase() as ScrollDirection, amount: 3 }],
+      actions: [{ type: 'scroll', direction: text.toLowerCase() as ScrollDirection, amount: DEFAULT_NOTCHES }],
       description: `Scroll ${text.toLowerCase()} (local command)`
     }
   }

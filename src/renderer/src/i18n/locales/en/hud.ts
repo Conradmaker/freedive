@@ -52,6 +52,8 @@ export const hud = {
     reasonEnterSubmit: 'Pressing Enter may submit or confirm a dialog',
     reasonShortcut: 'Keyboard shortcut changes application state',
     reasonSecureFieldBlocked: 'Typing into a secure password field is blocked',
+    reasonDestructiveTyping: 'Typing a destructive shell command',
+    reasonSensitiveTitleBlocked: 'Typing into a password, payment or security window is blocked',
     reasonScopeOpenApp: 'Opening {app} is outside this session’s app scope',
     reasonScopeDomain: 'Typing a link to {domain} is outside this session’s domain scope',
     reasonScopeAddressBar: 'Focusing the address bar can leave the current site',

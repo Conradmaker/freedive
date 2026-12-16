@@ -814,6 +814,8 @@ export const hi = {
         'reasonEnterSubmit': 'Enter दबाने से भेजा या डायलॉग पुष्टि किया जा सकता है',
         'reasonShortcut': 'कीबोर्ड शॉर्टकट ऐप की स्थिति बदलता है',
         'reasonSecureFieldBlocked': 'सुरक्षित पासवर्ड फ़ील्ड में टाइप करना प्रतिबंधित है',
+        'reasonDestructiveTyping': 'विनाशकारी शेल कमांड टाइप करना',
+        'reasonSensitiveTitleBlocked': 'पासवर्ड, भुगतान या सुरक्षा विंडो में टाइप करना प्रतिबंधित है',
         'reasonScopeOpenApp': '{app} खोलना इस सत्र के ऐप दायरे से बाहर है',
         'reasonScopeDomain': '{domain} का लिंक टाइप करना इस सत्र के डोमेन दायरे से बाहर है',
         'reasonScopeAddressBar': 'एड्रेस बार पर फ़ोकस करने से मौजूदा साइट छूट सकती है',

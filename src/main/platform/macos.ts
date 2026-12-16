@@ -476,17 +476,30 @@ export class MacOsDriver implements PlatformDriver {
 
   activeApp(): { name: string; title?: string } | null {
     try {
-      // Reading the frontmost app name only; no window content is inspected.
+      // Frontmost application name and front window title only; no window
+      // content is inspected. The title feeds the sensitive-window check.
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { execFileSync } = require('node:child_process') as typeof import('node:child_process')
-      const script =
-        'tell application "System Events" to get name of first application process whose frontmost is true'
-      const name = execFileSync('/usr/bin/osascript', ['-e', script], {
-        timeout: 800,
+      const script = [
+        'tell application "System Events"',
+        'set frontProcess to first application process whose frontmost is true',
+        'set appName to name of frontProcess',
+        'set windowTitle to ""',
+        'try',
+        'set windowTitle to name of front window of frontProcess',
+        'end try',
+        'return appName & linefeed & windowTitle',
+        'end tell'
+      ].join('\n')
+      const output = execFileSync('/usr/bin/osascript', ['-e', script], {
+        timeout: 1000,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore']
       }).trim()
-      return name ? { name } : null
+      const [name = '', ...titleParts] = output.split(/\r?\n/)
+      const appName = name.trim()
+      const title = titleParts.join(' ').trim()
+      return appName ? (title ? { name: appName, title } : { name: appName }) : null
     } catch {
       return null
     }

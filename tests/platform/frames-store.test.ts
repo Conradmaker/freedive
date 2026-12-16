@@ -63,6 +63,27 @@ describe('frame pipeline', () => {
     expect(gate.consider('b', 2)).toBe(true)
     expect(gate.consider('c', 3)).toBe(false)
   })
+
+  it('ignores tiny perceptual noise and emits on threshold or heartbeat', () => {
+    const thumb = (value: number) => ({
+      width: 16,
+      height: 16,
+      data: new Uint8Array(256).fill(value)
+    })
+    const gate = new FrameGate({
+      minIntervalMs: 0,
+      perceptual: { threshold: 1.5, heartbeatMs: 2000 }
+    })
+    expect(gate.consider('a', 1000, thumb(100))).toBe(true)
+    // Different bytes, but the grayscale difference is below 1.5.
+    expect(gate.consider('b', 1100, thumb(101))).toBe(false)
+    expect(gate.consider('c', 1200, thumb(140))).toBe(true)
+    expect(gate.consider('d', 1300, thumb(140))).toBe(false)
+    // Unchanged screen is emitted after the 2 s heartbeat.
+    expect(gate.consider('e', 3200, thumb(140))).toBe(true)
+    gate.reset()
+    expect(gate.consider('f', 3300, thumb(140))).toBe(true)
+  })
 })
 
 describe('SettingsStore', () => {

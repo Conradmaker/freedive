@@ -26,6 +26,7 @@ function makeAudio(options: { settings?: Partial<FreediveSettings>; transcript?:
   const levels: number[] = []
   let processedSeconds = 0
   let speechEnds = 0
+  let stopPhrases = 0
   const transcribe = vi.fn(async (pcm: Int16Array, rate: number) => {
     expect(rate).toBe(16000)
     expect(pcm.length).toBeGreaterThan(0)
@@ -45,6 +46,9 @@ function makeAudio(options: { settings?: Partial<FreediveSettings>; transcript?:
     },
     onSpeechEnd: () => {
       speechEnds += 1
+    },
+    onStopPhrase: () => {
+      stopPhrases += 1
     }
   })
   return {
@@ -57,6 +61,9 @@ function makeAudio(options: { settings?: Partial<FreediveSettings>; transcript?:
     },
     get speechEnds() {
       return speechEnds
+    },
+    get stopPhrases() {
+      return stopPhrases
     }
   }
 }
@@ -111,6 +118,44 @@ describe('AudioController', () => {
     expect(h.audio.canCapture()).toBe(true)
     const result = await h.audio.handleChunk(silenceChunk(100), 16000)
     expect(result.accepted).toBe(true)
+  })
+
+  it('drops a whole-utterance stop phrase instead of sending it as a request', async () => {
+    const h = makeAudio({ transcript: '  [BLANK_AUDIO] 제발 멈춰! ' })
+    h.audio.holdStart()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    h.audio.holdEnd()
+    await vi.waitFor(() => {
+      expect(h.stopPhrases).toBe(1)
+    })
+    expect(h.transcripts).toEqual([])
+    expect(h.speechEnds).toBe(1)
+  })
+
+  it('cleans noise tags and skips cloud/STT calls for silent utterance audio', async () => {
+    const cleaned = makeAudio({ transcript: '♪ open [noise] mail' })
+    cleaned.audio.holdStart()
+    await cleaned.audio.handleChunk(speechChunk(300), 16000)
+    cleaned.audio.holdEnd()
+    await vi.waitFor(() => {
+      expect(cleaned.transcripts).toEqual(['open mail'])
+    })
+
+    const silent = makeAudio({ transcript: 'should not be transcribed' })
+    silent.audio.holdStart()
+    // Handle chunks that never cross VAD speech-start so state is forced via a
+    // low-amplitude tone below the utterance gate: VAD may open, but STT must
+    // not run when every 30 ms window is below -55 dBFS.
+    const count = Math.round(0.3 * 16000)
+    const quiet = new Int16Array(count)
+    for (let i = 0; i < count; i += 1) {
+      quiet[i] = Math.round(Math.sin((2 * Math.PI * 220 * i) / 16000) * 60)
+    }
+    await silent.audio.handleChunk(pcmBase64(quiet), 16000)
+    silent.audio.holdEnd()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(silent.transcribe).not.toHaveBeenCalled()
+    expect(silent.transcripts).toEqual([])
   })
 
   it('rejects empty, malformed and out-of-range audio chunks', async () => {
