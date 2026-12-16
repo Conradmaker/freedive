@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [TASK-35](records/TASK-35.md) | 완료 | 2026-12-16 | Realtime 24kHz 리샘플·자기 UI 가드·단일 소켓 tool 왕복·실시간 지침·설치 앱 모호성·포인터 계약 구현, TASK-36 CLI 풀 훅 연결 |
 | [TASK-36](records/TASK-36.md) | 완료 | 2026-12-16 | Claude CLI 웜 예비 프로세스(cli-pool, 60초 drain)와 `--strict-mcp-config` 추가, `drainCliPool()` 정리 훅 핸드오프 |
 | [TASK-30](records/TASK-30.md) | 완료 | 2026-12-16 | Paseo·Opensky·Freefall 채택 `file:line` 재감사, 지각 캡처 게이트·실행 검증/신선도/반복 가드·파괴 입력·발화 게이트·로컬 명령·Realtime GA 적용 |
 | [TASK-29](records/TASK-29.md) | 완료 | 2026-12-16 | 로고 SVG 기반 브랜드 마스터·앱/트레이/인앱 아이콘·파비콘 적용, Tabler 아이콘 크기·스트로크 통일과 누락 아이콘 보완 |
