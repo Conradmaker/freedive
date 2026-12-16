@@ -102,7 +102,7 @@ export type RealtimeEvent =
   | { type: 'transcript'; role: 'user' | 'assistant'; text: string; final: boolean }
   | { type: 'speech'; audioBase64: string; sampleRate: number }
   | { type: 'speech.done' }
-  | { type: 'actions'; actions: Action[]; say?: string }
+  | { type: 'actions'; actions: Action[]; say?: string; callId?: string }
   | { type: 'error'; message: string; recoverable: boolean }
 
 export interface RealtimeSession {

@@ -13,7 +13,10 @@ import {
   buildSessionUpdate,
   parseRealtimeServerEvent
 } from '../../src/main/providers/realtime/openai-realtime'
-import { RealtimeResidentSession } from '../../src/main/providers/realtime/resident-session'
+import {
+  RealtimeResidentSession,
+  type RealtimeResidentOptions
+} from '../../src/main/providers/realtime/resident-session'
 
 class FakeLiveSession implements RealtimeSession {
   audio: Array<{ bytes: number; rate: number }> = []
@@ -53,7 +56,10 @@ class FakeRealtimeProvider implements RealtimeProvider {
   }
 }
 
-function makeResident(provider?: FakeRealtimeProvider) {
+function makeResident(
+  provider?: FakeRealtimeProvider,
+  extra: Partial<RealtimeResidentOptions> = {}
+) {
   const p = provider ?? new FakeRealtimeProvider()
   const events: RealtimeEvent[] = []
   const egress: Array<[string, number]> = []
@@ -65,9 +71,14 @@ function makeResident(provider?: FakeRealtimeProvider) {
       play: (pcm) => played.push(new Uint8Array(pcm)[0] ?? 0),
       interrupt: () => played.push(999)
     },
-    onEgress: (kind, amount) => egress.push([kind, amount])
+    onEgress: (kind, amount) => egress.push([kind, amount]),
+    ...extra
   })
   return { provider: p, resident, events, egress, played }
+}
+
+function framePayload(dataBase64: string): FramePayload {
+  return { mimeType: 'image/jpeg', dataBase64, width: 10, height: 10 }
 }
 
 describe('realtime model defaults', () => {
@@ -79,9 +90,16 @@ describe('realtime model defaults', () => {
     expect(OPENAI_REALTIME_DESCRIPTOR.models).not.toContain('gpt-realtime')
     const update = buildSessionUpdate()
     const session = update['session'] as Record<string, unknown>
-    expect(session['input_audio_transcription']).toEqual({ model: 'gpt-realtime-whisper' })
-    const turn = session['turn_detection'] as Record<string, unknown>
+    const audio = session['audio'] as Record<string, Record<string, unknown>>
+    expect(audio['input']?.['transcription']).toEqual({ model: 'gpt-realtime-whisper' })
+    expect(audio['input']?.['format']).toEqual({ type: 'audio/pcm', rate: 24000 })
+    const turn = audio['input']?.['turn_detection'] as Record<string, unknown>
     expect(turn['type']).toBe('server_vad')
+    expect(turn['silence_duration_ms']).toBe(270)
+    expect(turn['create_response']).toBe(false)
+    expect(turn['interrupt_response']).toBe(false)
+    expect(session['output_modalities']).toEqual(['text'])
+    expect(session['reasoning']).toEqual({ effort: 'low' })
   })
 
   it('maps server VAD and transcription deltas', () => {
@@ -182,6 +200,87 @@ describe('RealtimeResidentSession', () => {
     const seen = events.length
     provider.emit({ type: 'transcript', role: 'user', text: 'stale', final: true })
     expect(events.length).toBe(seen)
+    await resident.close()
+  })
+
+  it('prefetches the opening frame on speech_started and uploads the latest on commit', async () => {
+    const frames = [framePayload('AAAA'), framePayload('BBBB'), framePayload('BBBB')]
+    let samples = 0
+    const { resident, provider, egress } = makeResident(undefined, {
+      sampleFrame: async () => frames[Math.min(samples++, frames.length - 1)] ?? null,
+      prefetchIntervalMs: 15
+    })
+    await resident.connect()
+    provider.emit({ type: 'status', status: 'speech_started' })
+    await vi.waitFor(() => {
+      expect(provider.live!.frames).toHaveLength(1)
+      expect(samples).toBeGreaterThanOrEqual(2)
+    })
+    // Later samples stay local until the utterance commits.
+    expect(provider.live!.frames[0]?.dataBase64).toBe('AAAA')
+    provider.emit({ type: 'status', status: 'audio_committed' })
+    expect(provider.live!.frames.map((frame) => frame.dataBase64)).toEqual(['AAAA', 'BBBB'])
+    expect(egress.filter(([kind]) => kind === 'frame')).toHaveLength(2)
+    // Prefetch stops after commit: no further frames are sent.
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(provider.live!.frames).toHaveLength(2)
+    expect(resident.stats.framesSent).toBe(2)
+    await resident.close()
+  })
+
+  it('drops cancelled-response actions, enforces call-id dedupe and the 20-round cap', async () => {
+    const { resident, provider, events } = makeResident()
+    await resident.connect()
+    provider.emit({ type: 'status', status: 'speech_started' })
+    const dropped: RealtimeEvent = {
+      type: 'actions',
+      actions: [{ type: 'click', x: 1, y: 1 }],
+      callId: 'cancelled'
+    }
+    provider.emit(dropped)
+    expect(events.some((event) => event.type === 'actions')).toBe(false)
+
+    provider.emit({ type: 'status', status: 'audio_committed' })
+    const first: RealtimeEvent = {
+      type: 'actions',
+      actions: [{ type: 'click', x: 2, y: 2 }],
+      callId: 'c1'
+    }
+    provider.emit(first)
+    expect(events).toContainEqual(first)
+
+    // Duplicate call id is rejected without forwarding.
+    const actionsBefore = events.filter((event) => event.type === 'actions').length
+    provider.emit({ ...first, actions: [{ type: 'click', x: 9, y: 9 }] })
+    expect(events.filter((event) => event.type === 'actions')).toHaveLength(actionsBefore)
+    expect(events.at(-1)).toEqual({
+      type: 'error',
+      message: 'Paused · Duplicate or missing tool ID.',
+      recoverable: false
+    })
+
+    // 20 rounds fit (c1 already counted as round 1); the 21st is cut off.
+    for (let i = 2; i <= 20; i += 1) {
+      provider.emit({
+        type: 'actions',
+        actions: [{ type: 'click', x: i, y: i }],
+        callId: `c${i}`
+      })
+    }
+    expect(events.filter((event) => event.type === 'actions')).toHaveLength(20)
+    provider.emit({ type: 'actions', actions: [{ type: 'click', x: 21, y: 21 }], callId: 'c21' })
+    expect(events.filter((event) => event.type === 'actions')).toHaveLength(20)
+    expect(events.at(-1)).toEqual({
+      type: 'error',
+      message: 'Paused after 20 steps. Ask to continue.',
+      recoverable: false
+    })
+
+    // A new committed utterance resets rounds and call-id memory.
+    provider.emit({ type: 'status', status: 'audio_committed' })
+    provider.emit(first)
+    expect(events.at(-1)).toEqual(first)
+    expect(resident.stats.rounds).toBe(1)
     await resident.close()
   })
 

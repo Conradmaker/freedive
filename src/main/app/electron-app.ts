@@ -128,7 +128,9 @@ export async function launchElectronApp(): Promise<void> {
   let tray: Tray | null = null
   let controller: AppController
   let escapeRegistered = false
+  let approvalShortcutRegistered = false
   let lastEscapeAt = 0
+  let controllerRef: AppController | undefined
 
   const homeDir = e2e
     ? process.env['FREEDIVE_HOME'] ?? mkdtempSync(join(tmpdir(), 'freedive-e2e-'))
@@ -151,34 +153,55 @@ export async function launchElectronApp(): Promise<void> {
       if (win && !win.isDestroyed()) win.webContents.send('freedive:event', event)
     }
     if (event.type === 'session.state') {
-      const active = ACTIVE_STATES.has(event.state)
-      updateEscapeShortcut(active)
+      updateSessionShortcuts(ACTIVE_STATES.has(event.state))
     }
   }
 
-  const updateEscapeShortcut = (active: boolean): void => {
-    if (e2e || process.platform !== 'darwin') return
-    if (active && !escapeRegistered) {
-      try {
-        escapeRegistered = globalShortcut.register('Escape', () => {
-          const now = Date.now()
-          if (now - lastEscapeAt < 900) {
-            lastEscapeAt = 0
-            void controller.invoke('session.stop', [{ reason: 'escape' }])
-          } else {
-            lastEscapeAt = now
-          }
-        })
-      } catch {
+  const updateSessionShortcuts = (active: boolean): void => {
+    if (e2e) return
+    if (process.platform === 'darwin') {
+      if (active && !escapeRegistered) {
+        try {
+          escapeRegistered = globalShortcut.register('Escape', () => {
+            const now = Date.now()
+            if (now - lastEscapeAt < 900) {
+              lastEscapeAt = 0
+              void controllerRef?.invoke('session.stop', [{ reason: 'escape' }])
+            } else {
+              lastEscapeAt = now
+            }
+          })
+        } catch {
+          escapeRegistered = false
+        }
+      } else if (!active && escapeRegistered) {
+        globalShortcut.unregister('Escape')
         escapeRegistered = false
       }
-    } else if (!active && escapeRegistered) {
-      globalShortcut.unregister('Escape')
-      escapeRegistered = false
+    }
+    // OS-global approve-once shortcut (Opensky review panel): works while
+    // Freedive is not focused; the renderer keydown handler covers the card.
+    if (active && !approvalShortcutRegistered) {
+      try {
+        approvalShortcutRegistered = globalShortcut.register(
+          'CommandOrControl+Shift+Enter',
+          () => {
+            const pending = controllerRef?.getState().pendingApproval
+            if (!pending) return
+            void controllerRef?.invoke('approval.respond', [
+              { requestId: pending.id, allow: true, scope: 'once' }
+            ])
+          }
+        )
+      } catch {
+        approvalShortcutRegistered = false
+      }
+    } else if (!active && approvalShortcutRegistered) {
+      globalShortcut.unregister('CommandOrControl+Shift+Enter')
+      approvalShortcutRegistered = false
     }
   }
 
-  let controllerRef: AppController | undefined
   const platformInfo = (): PlatformInfo => getPlatformInfo(driver)
   const permissions = (): Promise<PermissionStatus[]> => Promise.resolve(getPermissions())
 

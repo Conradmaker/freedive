@@ -23,6 +23,9 @@ import { RealtimeAudioArbiter, type RealtimeAudioSink } from '../../audio/tts'
  *   session, barge-in) discards late server events,
  * - egress accounting is reported via a callback (seconds of audio, frames),
  *   the session itself stores no audio or frames.
+ *
+ * Speech prefetch, early tool-call forwarding and round/call-id guards are
+ * adapted from Opensky `app/realtime.js` (MIT) — see THIRD_PARTY_NOTICES.md.
  */
 
 export interface RealtimeResidentOptions {
@@ -35,10 +38,25 @@ export interface RealtimeResidentOptions {
   onEgress?: (kind: 'audio' | 'frame', amount: number) => void
   /** Frame send interval gate (ms). Identical frames are always skipped. */
   minFrameIntervalMs?: number
+  /**
+   * Frame sampler for the 350 ms speech prefetch (Opensky realtime.js): the
+   * opening frame is uploaded when speech starts, later samples stay local
+   * and only the latest is uploaded when the utterance commits.
+   */
+  sampleFrame?: () => Promise<FramePayload | null>
+  prefetchIntervalMs?: number
   now?: () => number
 }
 
 const RESIDENT_AUDIO_RATE = 24000
+const PREFETCH_INTERVAL_MS = 350
+const PREFETCH_MAX_AGE_MS = 500
+const MAX_RESIDENT_ROUNDS = 20
+
+interface PrefetchedFrame {
+  frame: FramePayload
+  at: number
+}
 
 function frameFingerprint(frame: FramePayload): string {
   // Cheap content hash: length + sampled characters. Exact equality of the
@@ -56,11 +74,21 @@ export class RealtimeResidentSession {
   private session: RealtimeSession | null = null
   private epoch = 0
   private closed = false
+  private invalidated = false
+  /** Drop assistant/speech/actions from the response cancelled by barge-in. */
+  private dropResponse = false
+  private rounds = 0
+  private seenCallIds = new Set<string>()
   private audioSeconds = 0
   private framesSent = 0
   private lastFrameFingerprint: string | null = null
   private lastFrameAt = 0
   private currentResponseGeneration: number | null = null
+  private prefetchTimer: ReturnType<typeof setTimeout> | undefined
+  private prefetchGeneration = 0
+  private prefetchFirstSentKey: string | null = null
+  private prefetchUploadedKey: string | null = null
+  private prefetchLatest: PrefetchedFrame | null = null
   readonly audioArbiter: RealtimeAudioArbiter | null
 
   constructor(
@@ -75,11 +103,24 @@ export class RealtimeResidentSession {
   }
 
   get isConnected(): boolean {
-    return this.session !== null && !this.closed
+    return this.session !== null && !this.closed && !this.invalidated
   }
 
-  get stats(): { audioSeconds: number; framesSent: number; epoch: number } {
-    return { audioSeconds: this.audioSeconds, framesSent: this.framesSent, epoch: this.epoch }
+  get sessionId(): string {
+    return this.options.sessionId
+  }
+
+  get stats(): { audioSeconds: number; framesSent: number; epoch: number; rounds: number } {
+    return {
+      audioSeconds: this.audioSeconds,
+      framesSent: this.framesSent,
+      epoch: this.epoch,
+      rounds: this.rounds
+    }
+  }
+
+  private now(): number {
+    return this.options.now ? this.options.now() : Date.now()
   }
 
   async connect(signal?: AbortSignal): Promise<void> {
@@ -94,17 +135,25 @@ export class RealtimeResidentSession {
       turnId: `resident-${epochAtConnect}`,
       instructions: this.options.instructions,
       signal: controller,
-      onEvent: (event) => this.handleServerEvent(event, epochAtConnect)
+      onEvent: (event) => this.handleServerEvent(event)
     } satisfies RealtimeConnectOptions)
-    if (this.epoch !== epochAtConnect || this.closed) {
+    if (this.epoch !== epochAtConnect || this.closed || this.invalidated) {
       await live.close().catch(() => undefined)
       return
     }
     this.session = live
   }
 
-  private handleServerEvent(event: RealtimeEvent, epochAtEvent: number): void {
-    if (this.closed || this.epoch !== epochAtEvent) return // stale epoch: discard
+  private handleServerEvent(event: RealtimeEvent): void {
+    if (this.closed || this.invalidated) return
+    if (this.dropResponse) {
+      const fromCancelledResponse =
+        event.type === 'speech' ||
+        event.type === 'speech.done' ||
+        (event.type === 'transcript' && event.role === 'assistant') ||
+        event.type === 'actions'
+      if (fromCancelledResponse) return
+    }
     switch (event.type) {
       case 'speech': {
         const generation = this.currentResponseGeneration
@@ -126,9 +175,48 @@ export class RealtimeResidentSession {
         this.currentResponseGeneration = null
         this.options.onEvent(event)
         return
+      case 'actions': {
+        // Early first tool call: the validated actions are forwarded the
+        // moment the item completes, without waiting for response.done.
+        if (event.callId) {
+          if (this.seenCallIds.has(event.callId)) {
+            this.options.onEvent({
+              type: 'error',
+              message: 'Paused · Duplicate or missing tool ID.',
+              recoverable: false
+            })
+            return
+          }
+          this.seenCallIds.add(event.callId)
+        }
+        this.rounds += 1
+        if (this.rounds > MAX_RESIDENT_ROUNDS) {
+          this.options.onEvent({
+            type: 'error',
+            message: 'Paused after 20 steps. Ask to continue.',
+            recoverable: false
+          })
+          return
+        }
+        this.options.onEvent(event)
+        return
+      }
       case 'status':
         if (event.status === 'speech_started') {
+          // Interrupt any response in flight, then start the 350 ms prefetch
+          // for the utterance that just began.
           this.bargeIn()
+          this.startPrefetch()
+        } else if (event.status === 'audio_committed') {
+          // New utterance committed: stop discarding, flush the latest
+          // prefetched frame, and reset the tool-round counter.
+          this.dropResponse = false
+          this.rounds = 0
+          this.seenCallIds.clear()
+          this.flushPrefetch()
+        } else if (event.status === 'response_started') {
+          this.dropResponse = false
+          this.stopPrefetch()
         }
         this.options.onEvent(event)
         return
@@ -137,13 +225,77 @@ export class RealtimeResidentSession {
     }
   }
 
+  private startPrefetch(): void {
+    this.stopPrefetch()
+    const sample = this.options.sampleFrame
+    if (!sample) return
+    const generation = this.prefetchGeneration
+    const interval = Math.max(50, this.options.prefetchIntervalMs ?? PREFETCH_INTERVAL_MS)
+    const tick = async (): Promise<void> => {
+      this.prefetchTimer = undefined
+      if (this.closed || this.invalidated || this.prefetchGeneration !== generation) return
+      let frame: FramePayload | null = null
+      try {
+        frame = await sample()
+      } catch {
+        frame = null
+      }
+      if (this.closed || this.invalidated || this.prefetchGeneration !== generation) return
+      if (frame) {
+        this.prefetchLatest = { frame, at: this.now() }
+        const key = frameFingerprint(frame)
+        // Opening frame goes out immediately; later samples stay local and
+        // only the latest is uploaded when the utterance commits.
+        if (this.prefetchFirstSentKey === null) {
+          if (this.sendFrame(frame, { immediate: true })) {
+            this.prefetchFirstSentKey = key
+            this.prefetchUploadedKey = key
+          }
+        }
+      }
+      this.prefetchTimer = setTimeout(() => {
+        void tick()
+      }, interval)
+      ;(this.prefetchTimer as { unref?: () => void }).unref?.()
+    }
+    void tick()
+  }
+
+  private flushPrefetch(): void {
+    this.stopPrefetchTimer()
+    const latest = this.prefetchLatest
+    if (!latest) {
+      this.stopPrefetch()
+      return
+    }
+    const fresh = this.now() - latest.at <= PREFETCH_MAX_AGE_MS
+    const key = frameFingerprint(latest.frame)
+    if (fresh && key !== this.prefetchUploadedKey) {
+      this.sendFrame(latest.frame, { immediate: true })
+    }
+    this.stopPrefetch()
+  }
+
+  private stopPrefetchTimer(): void {
+    if (this.prefetchTimer !== undefined) clearTimeout(this.prefetchTimer)
+    this.prefetchTimer = undefined
+  }
+
+  private stopPrefetch(): void {
+    this.prefetchGeneration += 1
+    this.stopPrefetchTimer()
+    this.prefetchFirstSentKey = null
+    this.prefetchUploadedKey = null
+    this.prefetchLatest = null
+  }
+
   /**
    * Stream one mic chunk to the server. Caller owns the push-to-talk gate:
    * chunks only arrive here while listening is allowed. Returns false when
    * no live session exists (chunk dropped, nothing buffered).
    */
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): boolean {
-    if (!this.session || this.closed) return false
+    if (!this.session || this.closed || this.invalidated) return false
     this.session.sendAudio(pcm16, sampleRate)
     const seconds = sampleRate > 0 ? pcm16.byteLength / 2 / sampleRate : 0
     this.audioSeconds += seconds
@@ -152,13 +304,18 @@ export class RealtimeResidentSession {
   }
 
   /** Send a screen frame; identical consecutive frames and sub-interval frames are skipped. */
-  sendFrame(frame: FramePayload): boolean {
-    if (!this.session || this.closed) return false
+  sendFrame(frame: FramePayload, options: { immediate?: boolean } = {}): boolean {
+    if (!this.session || this.closed || this.invalidated) return false
     const fingerprint = frameFingerprint(frame)
     if (fingerprint === this.lastFrameFingerprint) return false
-    const now = this.options.now ? this.options.now() : Date.now()
+    const now = this.now()
     const minInterval = this.options.minFrameIntervalMs ?? 0
-    if (minInterval > 0 && this.lastFrameFingerprint !== null && now - this.lastFrameAt < minInterval) {
+    if (
+      !options.immediate &&
+      minInterval > 0 &&
+      this.lastFrameFingerprint !== null &&
+      now - this.lastFrameAt < minInterval
+    ) {
       return false
     }
     this.session.sendFrame(frame)
@@ -178,12 +335,14 @@ export class RealtimeResidentSession {
   }
 
   /**
-   * User barge-in (speech over playback, Esc, steering): bump the epoch so
-   * late events from the interrupted response are discarded, cancel the
-   * server response, and silence local playback immediately.
+   * User barge-in (speech over playback, Esc, steering): bump the epoch,
+   * discard late events from the cancelled response, cancel the server
+   * response, and silence local playback immediately.
    */
   bargeIn(): void {
     this.epoch += 1
+    this.dropResponse = true
+    this.stopPrefetch()
     this.currentResponseGeneration = null
     this.audioArbiter?.bargeIn()
     this.session?.interrupt()
@@ -193,6 +352,9 @@ export class RealtimeResidentSession {
   invalidate(reason = 'invalidated'): void {
     void reason
     this.epoch += 1
+    this.invalidated = true
+    this.dropResponse = false
+    this.stopPrefetch()
     this.currentResponseGeneration = null
     this.audioArbiter?.stop()
     this.session?.interrupt()
@@ -201,6 +363,7 @@ export class RealtimeResidentSession {
   async close(): Promise<void> {
     this.closed = true
     this.epoch += 1
+    this.stopPrefetch()
     this.currentResponseGeneration = null
     const live = this.session
     this.session = null

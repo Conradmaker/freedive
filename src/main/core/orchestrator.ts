@@ -1,4 +1,6 @@
-import type { Action } from '@shared/actions'
+// Guard and verification logic adapted from Opensky `controls/guard.js` and
+// Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
+import type { Action, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
   ActionStatus,
@@ -28,8 +30,10 @@ import {
 } from './early-start'
 import { EgressTracker } from './egress'
 import type { EventLog } from './event-log'
+import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
 import { parseLocalCommand } from './local-commands'
 import { buildTurnPrompt } from './prompt'
+import { isSensitiveWindowTitle } from './risk'
 import { evaluateAction, extractDomains, type PolicyContext, type PolicyDecision } from './safety-policy'
 import { ACTION_SPEED_DELAYS, type FreediveSettings } from './settings'
 import { TakeoverDetector } from './takeover'
@@ -61,10 +65,27 @@ export interface ObservedFrame {
   capturedAt: number
 }
 
+export interface FrameDiff {
+  /** Mean absolute grayscale difference, 0..255. */
+  score: number
+  /** Fraction of visibly changed pixels. */
+  changedRatio: number
+}
+
 export interface FrameSource {
   snapshot(): Promise<ObservedFrame | null>
   /** Optional cropped target preview for the approval card (TASK-27 P1-3). */
   cropPreview?(action: Action): Promise<{ dataUrl: string; width: number; height: number } | null>
+  /**
+   * Optional on-device frame comparison (TASK-26 §5.6): patch around a
+   * normalized point when given, otherwise the whole frame. Without it the
+   * orchestrator falls back to the legacy done-based verification.
+   */
+  diffFrames?(
+    before: ObservedFrame,
+    after: ObservedFrame,
+    point?: { x: number; y: number }
+  ): Promise<FrameDiff | null>
 }
 
 export interface PlatformAdapter {
@@ -131,6 +152,77 @@ const DEFAULT_DISPLAY: DisplaySnapshot = {
   primary: true
 }
 
+const STALE_FRAME_AGE_MS = 1500
+const APPROVAL_SETTLE_MS = 85
+const POST_CHECK_SETTLE_MS = 120
+const MAX_GUARD_FEEDBACK = 4
+
+function isMutatingAction(action: Action): boolean {
+  return (
+    action.type !== 'say' &&
+    action.type !== 'annotate' &&
+    action.type !== 'done' &&
+    action.type !== 'ask' &&
+    action.type !== 'wait'
+  )
+}
+
+function isCoordinateAction(action: Action): boolean {
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'right-click':
+    case 'move':
+    case 'drag':
+      return true
+    case 'scroll':
+      return action.x !== undefined && action.y !== undefined
+    default:
+      return false
+  }
+}
+
+/** Normalized target patch point: click target, or drag end (Freefall stale()). */
+function guardTargetPoint(action: Action): { x: number; y: number } | null {
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'right-click':
+      return { x: action.x, y: action.y }
+    case 'drag':
+      return { x: action.to.x, y: action.to.y }
+    default:
+      return null
+  }
+}
+
+function guardSignature(action: Action): string {
+  return JSON.stringify(action)
+}
+
+/** Action description for feedback without exposing typed text. */
+function describeGuardAction(action: Action): string {
+  switch (action.type) {
+    case 'type':
+      return `type (${action.text.length} chars)`
+    case 'click':
+    case 'double-click':
+    case 'right-click':
+    case 'move':
+      return `${action.type} ${Math.round(action.x)},${Math.round(action.y)}`
+    case 'drag':
+      return `drag ${Math.round(action.from.x)},${Math.round(action.from.y)} → ${Math.round(action.to.x)},${Math.round(action.to.y)}`
+    case 'scroll':
+      return `scroll ${action.direction} ${action.amount}`
+    case 'key':
+      return `key ${action.keys.join('+')}`
+    case 'open-app':
+      return `open ${action.app}`
+    default:
+      return action.type
+  }
+}
+
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted || ms <= 0) {
@@ -165,6 +257,13 @@ export class Orchestrator {
   private budget: SessionBudget | undefined
   private lastBudgetLevel: string = 'ok'
   private history: TurnHistoryEntry[] = []
+  /** Last scroll that actually ran in this session (local "again" window). */
+  private lastScroll: { at: number; direction: ScrollDirection; amount: number } | null = null
+  /** Mutating action signatures executed in the previous turn + repeat streak. */
+  private guardPrevious: string[] = []
+  private guardStreak = 0
+  /** Internal feedback surfaced to the next planning prompt. */
+  private turnFeedback: string[] = []
   private turnRunning = false
   private lastDisplay: DisplaySnapshot | undefined
   private idCounter = 0
@@ -291,7 +390,8 @@ export class Orchestrator {
     status: ActionStatus,
     mode: ExecutionMode,
     risk?: PolicyDecision['risk'],
-    detail?: string
+    detail?: string,
+    postCheck?: 'verified' | 'unverified'
   ): void {
     const detailKey =
       detail === 'Dry run: input not injected'
@@ -310,8 +410,94 @@ export class Orchestrator {
       risk,
       detail,
       ...(detailKey ? { detailKey } : {}),
+      ...(postCheck ? { postCheck } : {}),
       at: this.now()
     })
+  }
+
+  private pushFeedback(message: string): void {
+    if (this.turnFeedback.includes(message)) return
+    this.turnFeedback.push(message)
+    if (this.turnFeedback.length > MAX_GUARD_FEEDBACK) {
+      this.turnFeedback = this.turnFeedback.slice(-MAX_GUARD_FEEDBACK)
+    }
+  }
+
+  private sensitiveTitleActive(): boolean {
+    try {
+      return isSensitiveWindowTitle(this.deps.platform.activeApp?.()?.title)
+    } catch {
+      return false
+    }
+  }
+
+  private async diffFrames(
+    before: ObservedFrame,
+    after: ObservedFrame,
+    point?: { x: number; y: number }
+  ): Promise<FrameDiff | null> {
+    const diff = this.deps.frames.diffFrames
+    if (!diff) return null
+    try {
+      return await diff.call(this.deps.frames, before, after, point)
+    } catch {
+      return null
+    }
+  }
+
+  private async safeSnapshot(): Promise<ObservedFrame | null> {
+    try {
+      const frame = await this.deps.frames.snapshot()
+      if (frame) this.lastDisplay = frame.display
+      return frame
+    } catch {
+      return null
+    }
+  }
+
+  /** True when the target patch changed since the reference frame (Freefall stale()). */
+  private async isTargetStale(
+    reference: ObservedFrame,
+    latest: ObservedFrame,
+    point: { x: number; y: number },
+    force = false
+  ): Promise<boolean> {
+    if (!force && this.now() - reference.capturedAt <= STALE_FRAME_AGE_MS) return false
+    if (reference === latest) return false
+    if (
+      reference.display.id !== latest.display.id ||
+      reference.width !== latest.width ||
+      reference.height !== latest.height
+    ) {
+      return true
+    }
+    if (reference.dataBase64 === latest.dataBase64) return false
+    const diff = await this.diffFrames(reference, latest, point)
+    return isStalePatch(diff)
+  }
+
+  private async frameChanged(
+    before: ObservedFrame,
+    after: ObservedFrame | null,
+    point: { x: number; y: number } | null
+  ): Promise<boolean> {
+    if (!after) return false
+    if (
+      before.display.id !== after.display.id ||
+      before.width !== after.width ||
+      before.height !== after.height
+    ) {
+      return true
+    }
+    if (before.dataBase64 === after.dataBase64) return false
+    const diff = await this.diffFrames(before, after, point ?? undefined)
+    if (!diff) return false
+    return point ? hasVisiblePatchChange(diff) : isFrameChanged(diff)
+  }
+
+  private recordScroll(action: Action, ok: boolean, mode: ExecutionMode): void {
+    if (!ok || mode !== 'drive' || action.type !== 'scroll') return
+    this.lastScroll = { at: this.now(), direction: action.direction, amount: action.amount }
   }
 
   get snapshot(): OrchestratorSnapshot {
@@ -363,6 +549,10 @@ export class Orchestrator {
     this.sessionApps = new Set()
     this.sessionDomains = new Set()
     this.history = []
+    this.lastScroll = null
+    this.guardPrevious = []
+    this.guardStreak = 0
+    this.turnFeedback = []
     this.lastBudgetLevel = 'ok'
     const startedAt = this.now()
     this.egress = new EgressTracker(startedAt)
@@ -714,7 +904,13 @@ export class Orchestrator {
     signal: AbortSignal
   ): Promise<void> {
     const settings = this.deps.settings()
-    const local = settings.localCommands ? parseLocalCommand(partialText) : null
+    const local = settings.localCommands
+      ? parseLocalCommand(partialText, {
+          now: this.now(),
+          platform: process.platform,
+          lastScroll: this.lastScroll
+        })
+      : null
     let actions: Action[] = []
     if (local) {
       actions = validateActionPlan({ actions: local.actions }).actions
@@ -735,7 +931,9 @@ export class Orchestrator {
         guard: settings.promptInjectionGuard,
         excludedApps: settings.excludedApps,
         mode: settings.mode,
-        approvalMode: settings.approvalMode
+        approvalMode: settings.approvalMode,
+        feedback: this.turnFeedback,
+        history: this.history
       })
       try {
         const provider = this.deps.getProvider(settings.providerId)
@@ -782,6 +980,7 @@ export class Orchestrator {
         sessionApps: new Set(this.sessionApps),
         sessionDomains: new Set(this.sessionDomains),
         secureFieldFocused: secure,
+        sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
         promptInjectionGuard: settings.promptInjectionGuard
       }
       const decision = evaluateAction(action, policyCtx)
@@ -834,6 +1033,7 @@ export class Orchestrator {
           decision.risk,
           result.detail
         )
+        this.recordScroll(action, result.ok, settings.mode)
       } catch (error) {
         if (this.epoch !== epochAtStart || signal.aborted) return
         this.emitAction(
@@ -922,6 +1122,15 @@ export class Orchestrator {
     let assistantSay: string | undefined
     let planActions: Action[] = []
     let executionMode: ExecutionMode = settings.mode
+    const canVerify = typeof this.deps.frames.diffFrames === 'function' && settings.mode === 'drive'
+    let referenceFrame: ObservedFrame | null = null
+    let turnBaseline: ObservedFrame | null = null
+    const turnSignatures: string[] = []
+    let repeatBlockedCount = 0
+    let postCheckUnverifiedPending = false
+    let postCheckVerifiedCount = 0
+    let postCheckUnverifiedCount = 0
+    let turnMoved = false
     try {
       const preBudget = this.budget?.evaluate()
       if (preBudget && preBudget.level === 'exceeded') {
@@ -941,7 +1150,13 @@ export class Orchestrator {
 
       this.setPhase('thinking', sessionId)
 
-      const local = settings.localCommands ? parseLocalCommand(text) : null
+      const local = settings.localCommands
+        ? parseLocalCommand(text, {
+            now: this.now(),
+            platform: process.platform,
+            lastScroll: this.lastScroll
+          })
+        : null
       if (local) {
         planActions = validateActionPlan({ actions: local.actions }).actions
         clocks.observeMs = 0
@@ -959,6 +1174,8 @@ export class Orchestrator {
         if (this.epoch !== epochAtStart || signal.aborted) return
         if (frame) {
           this.lastDisplay = frame.display
+          referenceFrame = frame
+          turnBaseline = frame
           clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
           this.egress?.recordFrame(providerId)
           this.budget?.recordFrame()
@@ -969,8 +1186,12 @@ export class Orchestrator {
           guard: settings.promptInjectionGuard,
           excludedApps: settings.excludedApps,
           mode: settings.mode,
-          approvalMode: settings.approvalMode
+          approvalMode: settings.approvalMode,
+          feedback: this.turnFeedback,
+          history: this.history
         })
+        // Feedback is shown once to the next planning request.
+        this.turnFeedback = []
         const provider = this.deps.getProvider(providerId)
         this.budget?.recordRequest()
         this.egress?.recordText(providerId, text)
@@ -1167,6 +1388,7 @@ export class Orchestrator {
           sessionApps: new Set(this.sessionApps),
           sessionDomains: new Set(this.sessionDomains),
           secureFieldFocused: secure,
+          sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
           promptInjectionGuard: settings.promptInjectionGuard
         }
         const policyDecision = evaluateAction(action, policyCtx)
@@ -1208,6 +1430,51 @@ export class Orchestrator {
           continue
         }
 
+        // Repeat guard (Freefall `_repeats`): after an identical turn that made
+        // no visible change, the same mutating prefix is skipped outright.
+        if (canVerify && isMutatingAction(action)) {
+          const candidate = [...turnSignatures, guardSignature(action)]
+          const repeatsPrevious =
+            this.guardStreak >= 1 &&
+            candidate.length <= this.guardPrevious.length &&
+            candidate.every((value, index) => value === this.guardPrevious[index])
+          if (repeatsPrevious) {
+            repeatBlockedCount += 1
+            hadFailure = true
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              action,
+              'skipped',
+              executionMode,
+              decision.risk,
+              'repeat-no-change'
+            )
+            results.push(`skipped: repeat-no-change (${action.type})`)
+            continue
+          }
+        }
+
+        // A previous mutating action with no visible result blocks dependent
+        // coordinate actions until the turn ends (Opensky Guard.after).
+        if (canVerify && postCheckUnverifiedPending && isCoordinateAction(action)) {
+          hadFailure = true
+          this.emitAction(
+            sessionId,
+            turnId,
+            actionId,
+            action,
+            'skipped',
+            executionMode,
+            decision.risk,
+            'post-check-unverified'
+          )
+          results.push(`skipped: post-check-unverified (${action.type})`)
+          continue
+        }
+
+        let approvedNow = false
         if (decision.effect === 'ask') {
           if (decision.scopeChange) {
             this.emit({
@@ -1263,6 +1530,7 @@ export class Orchestrator {
             }
             continue
           }
+          approvedNow = true
           if (outcome.scope === 'session') this.sessionApproved.add(decision.signature)
           if (outcome.scope === 'always' && decision.scopes.includes('always')) {
             this.alwaysApproved.add(decision.signature)
@@ -1270,6 +1538,13 @@ export class Orchestrator {
           }
         }
 
+        const approvalPatchCheck =
+          approvedNow && canVerify && isMutatingAction(action) && guardTargetPoint(action) !== null
+        if (approvalPatchCheck) {
+          // Let the approval surface settle before re-checking the target
+          // patch (Opensky guard: 85 ms after approval).
+          await this.sleep(APPROVAL_SETTLE_MS, signal)
+        }
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('Session stopped')
           break
@@ -1281,6 +1556,58 @@ export class Orchestrator {
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('Session stopped')
           break
+        }
+
+        // Stale-target guard (Freefall `stale()`): when the reference frame is
+        // older than 1.5 s — or right after approval — compare the target patch
+        // on a fresh capture first.
+        let preActionFrame: ObservedFrame | null = referenceFrame
+        if (canVerify && isMutatingAction(action)) {
+          const point = guardTargetPoint(action)
+          if (
+            point &&
+            referenceFrame &&
+            (approvedNow || this.now() - referenceFrame.capturedAt > STALE_FRAME_AGE_MS)
+          ) {
+            const latest = await this.safeSnapshot()
+            if (this.epoch !== epochAtStart || signal.aborted) {
+              skipAll('Session stopped')
+              break
+            }
+            if (latest) {
+              const stale = await this.isTargetStale(referenceFrame, latest, point, approvedNow)
+              referenceFrame = latest
+              preActionFrame = latest
+              if (stale) {
+                hadFailure = true
+                this.emitAction(
+                  sessionId,
+                  turnId,
+                  actionId,
+                  action,
+                  'skipped',
+                  executionMode,
+                  decision.risk,
+                  'stale-target'
+                )
+                results.push(`skipped: stale-target (${action.type})`)
+                this.pushFeedback(
+                  'The target moved before this action ran. Look at the screen again before acting.'
+                )
+                continue
+              }
+            }
+          }
+          if (!preActionFrame) {
+            preActionFrame = await this.safeSnapshot()
+            if (this.epoch !== epochAtStart || signal.aborted) {
+              skipAll('Session stopped')
+              break
+            }
+            referenceFrame = preActionFrame
+          }
+          if (!turnBaseline) turnBaseline = preActionFrame
+          turnSignatures.push(guardSignature(action))
         }
 
         markFeedback()
@@ -1329,6 +1656,67 @@ export class Orchestrator {
             break
           }
           if (result.ok) {
+            // Post-check (Opensky Guard.after): sample after the action, wait
+            // 120 ms if nothing changed yet, then resample before deciding.
+            let postCheck: 'verified' | 'unverified' | undefined
+            if (canVerify && isMutatingAction(action)) {
+              const point = guardTargetPoint(action)
+              let after: ObservedFrame | null = null
+              if (preActionFrame) {
+                after = await this.safeSnapshot()
+                if (this.epoch !== epochAtStart || signal.aborted) {
+                  this.emitAction(
+                    sessionId,
+                    turnId,
+                    actionId,
+                    action,
+                    'skipped',
+                    executionMode,
+                    decision.risk,
+                    'Cancelled mid-action'
+                  )
+                  results.push(`cancelled: ${action.type}`)
+                  skipAll('Session stopped')
+                  break
+                }
+                let changed = await this.frameChanged(preActionFrame, after, point)
+                if (!changed) {
+                  await this.sleep(POST_CHECK_SETTLE_MS, signal)
+                  if (this.epoch !== epochAtStart || signal.aborted) {
+                    this.emitAction(
+                      sessionId,
+                      turnId,
+                      actionId,
+                      action,
+                      'skipped',
+                      executionMode,
+                      decision.risk,
+                      'Cancelled mid-action'
+                    )
+                    results.push(`cancelled: ${action.type}`)
+                    skipAll('Session stopped')
+                    break
+                  }
+                  after = await this.safeSnapshot()
+                  changed = await this.frameChanged(preActionFrame, after, point)
+                }
+                postCheck = changed ? 'verified' : 'unverified'
+              } else {
+                postCheck = 'unverified'
+              }
+              if (after) referenceFrame = after
+              if (postCheck === 'verified') {
+                turnMoved = true
+                postCheckVerifiedCount += 1
+              } else {
+                postCheckUnverifiedCount += 1
+                postCheckUnverifiedPending = true
+                hadFailure = true
+                this.pushFeedback(
+                  'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'
+                )
+              }
+            }
             this.emitAction(
               sessionId,
               turnId,
@@ -1337,9 +1725,13 @@ export class Orchestrator {
               'done',
               executionMode,
               decision.risk,
-              result.detail ?? (executionMode === 'dry-run' ? 'Dry run: input not injected' : undefined)
+              result.detail ?? (executionMode === 'dry-run' ? 'Dry run: input not injected' : undefined),
+              postCheck
             )
-            results.push(`ok: ${action.type}${result.detail ? ` (${result.detail})` : ''}`)
+            results.push(
+              `ok: ${action.type}${result.detail ? ` (${result.detail})` : ''}${postCheck === 'unverified' ? ' (post-check-unverified)' : ''}`
+            )
+            this.recordScroll(action, true, executionMode)
           } else {
             this.emitAction(
               sessionId,
@@ -1397,23 +1789,48 @@ export class Orchestrator {
 
       if (this.epoch !== epochAtStart || signal.aborted) return
 
-      const mutating = planActions.some(
-        (action) =>
-          action.type !== 'say' &&
-          action.type !== 'annotate' &&
-          action.type !== 'done' &&
-          action.type !== 'ask' &&
-          action.type !== 'wait'
-      )
+      const mutating = planActions.some(isMutatingAction)
+      const mutatingPlanned = planActions.filter(isMutatingAction).length
       if (mutating && executionMode === 'drive' && planActions.length > 0) {
         const observeStart = this.now()
-        try {
-          const after = await this.deps.frames.snapshot()
-          if (after) this.lastDisplay = after.display
-        } catch {
-          // observation is best effort
+        const after = await this.safeSnapshot()
+        if (after && turnBaseline) {
+          if (await this.frameChanged(turnBaseline, after, null)) turnMoved = true
         }
         clocks.appResponseMs = Math.max(0, this.now() - observeStart)
+      }
+
+      // Repeat/stuck bookkeeping (Freefall `_after_repeat`): only turns that
+      // actually reached the screen count, and only when nothing moved.
+      if (canVerify && (turnSignatures.length > 0 || repeatBlockedCount > 0)) {
+        if (repeatBlockedCount > 0 && repeatBlockedCount === mutatingPlanned) {
+          hadFailure = true
+          this.guardStreak += 1
+          this.emit({
+            type: 'error',
+            sessionId,
+            code: 'stuck',
+            message: 'Freedive could not make progress — the same step kept repeating.',
+            recoverable: true,
+            at: this.now()
+          })
+        } else if (turnSignatures.length > 0) {
+          const sameAsPrevious =
+            turnSignatures.length === this.guardPrevious.length &&
+            turnSignatures.every((value, index) => value === this.guardPrevious[index])
+          if (sameAsPrevious && !turnMoved) {
+            this.guardStreak += 1
+          } else {
+            this.guardStreak = 0
+          }
+          this.guardPrevious = turnSignatures
+          if (this.guardStreak === 1) {
+            const described = planActions.filter(isMutatingAction).map(describeGuardAction).join('; ')
+            this.pushFeedback(
+              `You wrote exactly the same actions as last turn: ${described}. They did not finish the task. Do something different, or say what is blocking you. The same actions again will be skipped.`
+            )
+          }
+        }
       }
 
       clocks.dispatchMs = dispatchTotal
@@ -1443,8 +1860,13 @@ export class Orchestrator {
       const hasDone = planActions.some((action) => action.type === 'done')
       const hasAsk = planActions.some((action) => action.type === 'ask')
       const hasSay = planActions.some((action) => action.type === 'say') || Boolean(assistantSay)
+      // Honest completion: mutating plans need an explicit done plus visible
+      // post-check evidence when frame comparison is available.
+      const verifiedEffects = canVerify
+        ? postCheckVerifiedCount > 0 && postCheckUnverifiedCount === 0
+        : true
       const verification = mutating
-        ? hasDone && !hadFailure
+        ? hasDone && !hadFailure && verifiedEffects
           ? 'verified'
           : 'unverified'
         : hasDone && !hasAsk
