@@ -219,8 +219,8 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
     detailKey: ctx.driver.available ? 'doctor.inputDriverOk' : 'doctor.inputDriverUnavailable',
     detailParams: { driver: `${ctx.driver.label} (${ctx.driver.id})` },
     detail: ctx.driver.available
-      ? `${ctx.driver.label} (${ctx.driver.id}). Dry-run mode never injects input.`
-      : (ctx.driver.unavailableReason ?? 'Input driver unavailable; use Dry-run mode.'),
+      ? `${ctx.driver.label} (${ctx.driver.id}). Rehearsal never sends input.`
+      : (ctx.driver.unavailableReason ?? 'Input driver unavailable; Freedive can only rehearse.'),
     blocking: !ctx.driver.available
   }
 

@@ -54,7 +54,7 @@ export const doctorExt = {
     metaOs: '{os} · {arch} · {release}',
     metaInput: 'इनपुट: {driver}',
     metaCapture: 'कैप्चर: {driver}',
-    metaInputNoInject: 'ड्राई रन कभी वास्तविक इनपुट नहीं भेजता',
+    metaInputNoInject: 'अभ्यास कभी इनपुट नहीं भेजता',
     recheck: 'फिर जाँचें',
     fix: 'सुधारें',
     rechecking: 'फिर जाँचा जा रहा है…',

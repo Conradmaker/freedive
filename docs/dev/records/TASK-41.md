@@ -1,7 +1,7 @@
 # TASK-41 · Skydive 패널 중심 흐름으로 재구성
 
 **상태:** 진행 중 · 2026-12-17
-**커밋:** Loop 1 `3c0b006` (패널) · Loop 2 `b35bc5f` (기본 실행 모드) · Loop 3 `afa3931` (첫 실행) · Loop 4 `7787b6c` (README·용어) · Loop 5 `280d132` (세션 화면 중복 제거) · Loop 6 `de1dcc5` (제공자 카피) · Loop 7 `8b4132d` · Loop 8 (설정 카피 2)
+**커밋:** Loop 1 `3c0b006` (패널) · Loop 2 `b35bc5f` (기본 실행 모드) · Loop 3 `afa3931` (첫 실행) · Loop 4 `7787b6c` (README·용어) · Loop 5 `280d132` (세션 화면 중복 제거) · Loop 6 `de1dcc5` (제공자 카피) · Loop 7 `8b4132d` · Loop 8 `0fdba8d` · Loop 9 `3776aa8` · Loop 10 `b90db11` (커밋 규칙) · Loop 11 `9421b96` (패널 위치 기억) · Loop 12 (진단 화면)
 
 ## 의도와 사용자 요구
 
@@ -33,6 +33,10 @@
 - **Loop 5 세션 화면**: 같은 정보(프로바이더·모드·단축키)가 상단 준비 바·사이드바 카드·입력창 하단에 세 번 보이던 것을 상단 준비 바 하나로. 히어로 부제를 "멈춰서 확인 + 예시/입력/패널" 한 문장으로. 옛 마법사 전용 onboarding 번역 키 83개×5언어 삭제. 승인 모드 다이얼은 설정에 대체 UI가 없어 유지.
 - **Loop 6 제공자 화면 카피**: 카드 설명을 구현 용어(읽기 전용 샌드박스·JSON 스키마·generateContent)에서 "무엇을 쓰고, 얼마나 과금되나"로 교체(5개 언어). 페이지 부제·그룹 힌트 축약, 섹션과 겹치던 CLI/HTTP 보조 줄 삭제(검색에는 계속 사용). 버린 선택: Skydive식 모델 속도(기본/최고속) 설정 — 프로바이더별 effort 값(`minimal`, `thinkingLevel`)을 실키 없이 검증할 수 없어 보류.
 - **Loop 7 설정 카피**: 설정 부제·작업 속도·안전 섹션(지시 출처 가드 → "화면 속 지시 무시", 로컬 빠른 명령 → "즉시 명령", 턴당 최대 단계 → "요청당 단계" 등)을 동작 결과 중심 문장으로(5개 언어). Loop 8에서 언어·음성·캡처·단축키 문구도 같은 기준으로(스트리밍 의도 → "말하는 동안 시작", 최대 캡처 변 → "스크린샷 크기").
+- **Loop 9 레퍼런스 재점검**: opensky(바 아래 모델 표시·드래그 이동), freefall(온보딩에서 무엇이 어디로 가는지 명시·Guide 모드), opendive(Esc×2 미구현, Ctrl+Shift+Esc), localdive(로컬 전용) README를 다시 확인. 패널 하단에 대기 중 "두뇌 · 모델 · 리허설"을 표시(opensky식)하고, 실행 중에는 상태 줄이 대신함. 후보로 남김: Guide 모드(가리키기·주석만), 패널 드래그 위치 기억.
+- **Loop 10 커밋 규칙**: 사용자 다른 저장소(readope·outerlane-web/server·f1-dashboard-back)는 `Add:/Update:/Refactor:/Fix:/Chore: 한국어 명사형 요약`. AGENTS.md가 Conventional Commits를 요구하므로 형식은 유지하고, 대응표(Add→feat 등)·명사형 어미·"및" 연결·커밋 단위 기준을 CONTRIBUTING에 문서화. 버린 선택: 이 저장소를 `Add:` 형식으로 전환 — AGENTS 규칙·기존 이력과 충돌.
+- **Loop 11 패널 위치**: 바를 드래그해 옮긴 위치를 작업 영역 기준 오프셋으로 기억하고 다시 열 때 복원(작은 화면에선 안쪽으로 클램프). 계산은 `src/main/app/panel-position.ts` 순수 함수. 버린 선택: 설정 파일에 영구 저장 — 앱 재시작 시 상단 중앙으로 돌아가는 편이 예측 가능해 세션 메모리만 사용.
+- **Loop 12 진단 화면**: 남아 있던 "드라이런/Dry-run/ドライラン" 표기(진단·도구 카드·Studio)를 리허설로 통일, 미사용 driveBlocked* 키 삭제. 목록 gap 16px + 행 패딩 + 구분선이 겹쳐 행이 ~75px이던 것을 gap 제거로 촘촘하게. 부제를 "보고·움직이고·생각할 준비" 한 문장으로.
 - 커밋 제목에서 태스크 ID를 뺌(CONTRIBUTING 규칙). 로컬 미푸시 커밋 5개를 메시지만 다시 씀.
 
 ## 검증
@@ -43,6 +47,9 @@
 - Loop 3: Vitest 681 passed, e2e 18/18(온보딩 axe 포함), 960px 다크 실사.
 - Loop 4: typecheck·lint, Vitest 681 passed, studio axe smoke 통과.
 - Loop 5: typecheck·lint, Vitest 681 passed, e2e 18/18.
+- Loop 12: Vitest 684 passed(CLI warm-spare 테스트는 부하 시 간헐 실패, 단독 통과), e2e 18/18.
+- Loop 11: Vitest 684 passed(+위치 테스트 2), e2e 18/18. 실제 드래그는 Electron 수동 확인 필요.
+- Loop 9: Vitest 682 passed(+패널 두뇌 테스트), e2e 18/18, 480px 실사.
 - Loop 6–8: typecheck·lint, Vitest 681 passed, e2e 18/18.
 
 ## 남은 일

@@ -66,7 +66,7 @@ export const doctorExt = {
     metaOs: '{os} · {arch} · {release}',
     metaInput: 'Input: {driver}',
     metaCapture: 'Capture: {driver}',
-    metaInputNoInject: 'Dry run never injects input',
+    metaInputNoInject: 'Rehearsal never sends input',
     recheck: 'Recheck',
     fix: 'Fix',
     rechecking: 'Checking again…',

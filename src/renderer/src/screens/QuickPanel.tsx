@@ -7,6 +7,7 @@ import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
+import { providerLabel } from '../lib/provider-ui'
 import { localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import type { TimelineAction } from '../store/reducer'
@@ -37,6 +38,7 @@ export function QuickPanel(): React.JSX.Element {
   const init = useAppStore((s) => s.init)
   const phase = useAppStore((s) => s.phase)
   const settings = useAppStore((s) => s.settings)
+  const providers = useAppStore((s) => s.providers)
   const timeline = useAppStore((s) => s.timeline)
   const pendingApproval = useAppStore((s) => s.pendingApproval)
   const partialTranscript = useAppStore((s) => s.partialTranscript)
@@ -82,6 +84,14 @@ export function QuickPanel(): React.JSX.Element {
   const listening = phase === 'listening'
   const running = !['idle', 'done', 'error', 'listening'].includes(phase)
   const active = running || listening
+  // Which brain answers, Opensky-style: "Codex CLI · gpt-5.4 · Rehearsal".
+  const brain = [
+    providerLabel(providers.find((p) => p.id === settings?.providerId), t as never).replace(/\s*\(.*\)$/, ''),
+    settings?.model,
+    settings?.mode !== 'drive' ? t('session', 'dryRun') : undefined
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const finished = phase === 'done' || phase === 'error'
 
   // Session clock: starts when work begins, stops when it ends.
@@ -283,7 +293,7 @@ export function QuickPanel(): React.JSX.Element {
           <span className="sp-dot" aria-hidden="true" />
           {status.text}
         </span>
-        {settings?.mode !== 'drive' && <span className="sp-mode">{t('session', 'dryRun')}</span>}
+        {!active && !pendingApproval && <span className="sp-mode" data-testid="panel-brain">{brain}</span>}
         <span className="sp-spacer" />
         {phase === 'paused' && (
           <button type="button" className="sp-stop" onClick={() => invoke('session.resume')}>

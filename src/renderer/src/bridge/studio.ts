@@ -2058,7 +2058,7 @@ export class StudioBridge {
       return { status: status === 'granted' ? ('ok' as const) : ('warn' as const), detail: status }
     }
     const baseChecks: DoctorReport['checks'] = [
-      { id: 'input-driver', label: 'Input driver', status: 'ok', detail: 'dry-run-studio (studio preview). Dry-run mode never injects input.' },
+      { id: 'input-driver', label: 'Input driver', status: 'ok', detail: 'dry-run-studio (studio preview). Rehearsal never sends input.' },
       { id: 'screen-capture', label: 'Screen capture', status: 'ok', detail: 'Studio preview uses synthetic frames.' },
       { id: 'permission-screen', label: 'Permission: screen', ...permCheck('screen') },
       { id: 'permission-accessibility', label: 'Permission: accessibility', ...permCheck('accessibility') },

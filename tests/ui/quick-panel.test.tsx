@@ -124,6 +124,15 @@ describe('Skydive panel', () => {
     expect(stopListening).toHaveBeenCalled()
   })
 
+  it('idle: names the brain and model, and says when it only rehearses', () => {
+    useAppStore.setState({
+      settings: { mode: 'dry-run', providerId: 'cli-codex', model: 'gpt-5.4-codex' } as never,
+      providers: [{ id: 'cli-codex', label: 'Codex CLI', kind: 'cli', transport: 'cli' }] as never
+    })
+    renderPanel()
+    expect(screen.getByTestId('panel-brain')).toHaveTextContent('Codex CLI · gpt-5.4-codex · Rehearsal')
+  })
+
   it('running: shows the current step and finished steps, typing steers, Stop ends', () => {
     useAppStore.setState({
       phase: 'acting',

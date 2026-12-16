@@ -59,7 +59,7 @@ export const doctorExt = {
     metaOs: '{os} · {arch} · {release}',
     metaInput: '입력: {driver}',
     metaCapture: '캡처: {driver}',
-    metaInputNoInject: '드라이런은 입력을 주입하지 않습니다',
+    metaInputNoInject: '리허설은 입력을 보내지 않습니다',
     recheck: '다시 확인',
     fix: '수정',
     rechecking: '다시 확인 중…',

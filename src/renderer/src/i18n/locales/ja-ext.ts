@@ -54,7 +54,7 @@ export const doctorExt = {
     metaOs: '{os} · {arch} · {release}',
     metaInput: '入力：{driver}',
     metaCapture: 'キャプチャ：{driver}',
-    metaInputNoInject: 'ドライランでは実際の入力は行いません',
+    metaInputNoInject: 'リハーサルでは入力を送りません',
     recheck: '再確認',
     fix: '修正',
     rechecking: '再確認中…',

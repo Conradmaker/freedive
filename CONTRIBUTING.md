@@ -44,18 +44,28 @@ pnpm cli -- smoke-cli --provider codex   # opt-in; spends one real CLI request
 
 ## Commit convention
 
-Freedive uses Conventional Commits with concise, scannable history (Korean or English):
+Freedive uses Conventional Commits, written in the maintainer's voice from their other repositories (readope, outerlane, f1-dashboard): a Korean noun-phrase summary of one change.
 
 ```text
-<type>(<scope>): <concise imperative summary>
+<type>(<scope>): <한국어 명사형 요약 — "…추가", "…개선", "…정리">
 
-- What changed (1–3 crisp bullets focused on user-visible behavior or root cause)
-- Verification summary (commands and pass counts, e.g. pnpm verify, pnpm e2e:studio)
+- What changed (1–3 bullets, user-visible behavior or root cause)
+- 검증: commands and pass counts (e.g. pnpm typecheck·lint, Vitest 682 passed, e2e 18/18)
+
+Co-authored-by: …   # agent trailer, see AGENTS.md
 ```
 
-- **Types:** `feat`, `fix`, `refactor`, `polish`, `perf`, `docs`, `test`, `chore`
-- **Scopes:** `core`, `providers`, `ui`, `i18n`, `platform`, `audio`, `cli`, `docs`, `ci` (comma-separated when tightly coupled, e.g. `fix(i18n,ui): ...`)
-- **Subject rules:** Keep under ~65 characters, imperative/summary style, and **omit internal task IDs** (e.g. write `feat(ui): 인셋 쉘 개편`, not `feat(ui): (TASK-40) ...`). Put task links in `docs/dev/records/`.
+| Other repos | Here | Use for |
+| --- | --- | --- |
+| `Add:` | `feat` | a new capability or screen |
+| `Update:` | `feat` / `polish` | a visible improvement to something that exists (`polish` for copy and visuals only) |
+| `Refactor:` | `refactor` | same behavior, simpler code or removed duplication |
+| `Fix:` | `fix` | a bug |
+| `Chore:` | `chore` / `docs` / `test` | tooling, docs, tests |
+
+- **Scopes:** the area a user would name: `panel`, `onboarding`, `ui`, `i18n`, `core`, `providers`, `platform`, `audio`, `cli`, `readme`, `docs`, `ci`. Comma-join at most two (`fix(i18n,ui)`).
+- **Subject:** ≤ 65 characters, one change, join a second related change with "및". No task IDs — put them in `docs/dev/records/`.
+- **When to commit:** one loop of work that passes typecheck, lint and tests is one commit. Don't mix a feature with an unrelated copy pass; don't commit a red tree.
 - **Atomic staging:** Never use `git add -A`. Stage only the files belonging to the commit and never commit local scratch/tooling files (`.agents/`, `skills-lock.json`, `tasks/`) or secrets/frames/audio.
 
 ## Changing platform drivers

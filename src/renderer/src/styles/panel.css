@@ -302,7 +302,11 @@ body.is-panel #root {
 }
 
 .sp-mode {
+  min-width: 0;
+  overflow: hidden;
   color: var(--aui-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sp-spacer {
