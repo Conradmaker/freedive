@@ -106,7 +106,7 @@ export interface CliModelEntry {
 /**
  * Curated Claude Code model manifest, adapted from Paseo
  * (`packages/server/src/server/agent/providers/claude/model-manifest.ts`,
- * MIT). Only current-generation, generally available entries are listed;
+ * Apache-2.0). Only current-generation, generally available entries are listed;
  * discovery-gated models (`requiresDiscovery`) are intentionally excluded so
  * Freedive never advertises access the user may not have. The CLI default
  * remains available separately; a custom model can always be typed in.

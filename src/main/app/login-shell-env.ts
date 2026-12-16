@@ -6,7 +6,7 @@ import { delimiter } from 'node:path'
 /**
  * Login-shell environment inheritance for GUI-launched Electron apps (C-01).
  *
- * Adapted from Paseo `packages/desktop/src/login-shell-env.ts`, which itself
+ * Adapted from Paseo `packages/desktop/src/login-shell-env.ts` (Apache-2.0), which itself
  * adapts VS Code `src/vs/platform/shell/node/shellEnv.ts` (MIT). Finder/Dock
  * launches on macOS/Linux inherit a minimal PATH, so user-installed CLIs
  * (codex, claude, agy) are invisible unless we ask the user's login shell for

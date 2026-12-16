@@ -1,4 +1,4 @@
-// Adapted from Paseo executable-resolution (MIT) and Freefall `find_codex`/
+// Adapted from Paseo executable-resolution (Apache-2.0) and Freefall `find_codex`/
 // `trusted_executable` (MIT) — see THIRD_PARTY_NOTICES.md.
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { homedir as defaultHomedir } from 'node:os'
