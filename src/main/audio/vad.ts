@@ -60,6 +60,24 @@ export function resamplePcm(input: Int16Array, fromRate: number, toRate: number)
   return output
 }
 
+/** Copy little-endian PCM16 bytes into an Int16Array (odd trailing byte ignored). */
+export function pcm16BufferToInt16(buffer: ArrayBuffer): Int16Array {
+  const length = Math.floor(buffer.byteLength / 2)
+  const output = new Int16Array(length)
+  const view = new DataView(buffer)
+  for (let i = 0; i < length; i += 1) output[i] = view.getInt16(i * 2, true)
+  return output
+}
+
+/** Resample a little-endian PCM16 buffer to a target rate via linear interpolation. */
+export function resamplePcmBuffer(buffer: ArrayBuffer, fromRate: number, toRate: number): ArrayBuffer {
+  if (!Number.isFinite(fromRate) || fromRate <= 0 || fromRate === toRate) return buffer
+  const input = pcm16BufferToInt16(buffer)
+  if (input.length === 0) return buffer
+  const output = resamplePcm(input, fromRate, toRate)
+  return output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength) as ArrayBuffer
+}
+
 export function int16ToFloat32(input: Int16Array): Float32Array {
   const output = new Float32Array(input.length)
   for (let i = 0; i < input.length; i += 1) output[i] = (input[i] ?? 0) / 32768

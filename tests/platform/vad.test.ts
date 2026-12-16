@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { msToSamples, resamplePcm, rmsEnergy, VadDetector } from '../../src/main/audio/vad'
+import {
+  msToSamples,
+  pcm16BufferToInt16,
+  resamplePcm,
+  resamplePcmBuffer,
+  rmsEnergy,
+  VadDetector
+} from '../../src/main/audio/vad'
 
 function tone(samples: number, amplitude = 8000): Int16Array {
   const buffer = new Int16Array(samples)
@@ -8,6 +15,27 @@ function tone(samples: number, amplitude = 8000): Int16Array {
   }
   return buffer
 }
+
+describe('PCM16 buffer resampling', () => {
+  it('resamples 48 kHz buffers to 24 kHz sample counts and keeps constant values', () => {
+    const input = new Int16Array(4800).fill(1200)
+    const output = resamplePcmBuffer(input.buffer, 48000, 24000)
+    expect(output.byteLength).toBe(2400 * 2)
+    const samples = pcm16BufferToInt16(output)
+    expect(samples).toHaveLength(2400)
+    expect(samples.every((value) => value === 1200)).toBe(true)
+  })
+
+  it('returns the original buffer at the same rate and drops odd trailing bytes when reading', () => {
+    const input = new Int16Array([10, 20, 30]).buffer
+    expect(resamplePcmBuffer(input, 24000, 24000)).toBe(input)
+    const odd = new Uint8Array([10, 0, 20, 0, 99]).buffer
+    expect(Array.from(pcm16BufferToInt16(odd))).toEqual([10, 20])
+    const resampled = resamplePcmBuffer(odd, 48000, 24000)
+    expect(resampled.byteLength).toBe(2)
+    expect(Array.from(pcm16BufferToInt16(resampled))).toEqual([10])
+  })
+})
 
 describe('VAD sample counting', () => {
   it('converts milliseconds to integer sample counts', () => {

@@ -5,6 +5,7 @@ import type {
   RealtimeProvider,
   RealtimeSession
 } from '@shared/provider'
+import { resamplePcmBuffer } from '../../audio/vad'
 import { RealtimeAudioArbiter, type RealtimeAudioSink } from '../../audio/tts'
 
 /**
@@ -298,8 +299,17 @@ export class RealtimeResidentSession {
    */
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): boolean {
     if (!this.session || this.closed || this.invalidated) return false
-    this.session.sendAudio(pcm16, sampleRate)
-    const seconds = sampleRate > 0 ? pcm16.byteLength / 2 / sampleRate : 0
+    const validRate = Number.isFinite(sampleRate) && sampleRate > 0
+    // The server session declares 24 kHz mono PCM16; renderer AudioContext
+    // chunks arrive at the device rate (usually 44.1/48 kHz), so normalize
+    // here before append instead of letting the server misread playback speed.
+    const aligned = pcm16.byteLength % 2 === 0 ? pcm16 : pcm16.slice(0, pcm16.byteLength - 1)
+    const resampled =
+      validRate && sampleRate !== RESIDENT_AUDIO_RATE
+        ? resamplePcmBuffer(aligned, sampleRate, RESIDENT_AUDIO_RATE)
+        : aligned
+    this.session.sendAudio(resampled, validRate ? RESIDENT_AUDIO_RATE : sampleRate)
+    const seconds = validRate ? pcm16.byteLength / 2 / sampleRate : 0
     this.audioSeconds += seconds
     if (seconds > 0) this.options.onEgress?.('audio', seconds)
     return true

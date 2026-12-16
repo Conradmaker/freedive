@@ -15,6 +15,7 @@ export {
   OPENAI_REALTIME_PREMIUM_MODEL,
   OPENAI_REALTIME_TRANSCRIPTION_MODEL
 }
+import { resamplePcmBuffer } from '../../audio/vad'
 import { validateActionPlan } from '../../core/action-validation'
 import { extractJsonPayload } from '../../core/plan-json'
 
@@ -257,10 +258,13 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
 
     return {
       sendAudio(pcm16: ArrayBuffer, sampleRate: number): void {
-        if (sampleRate !== 24000 && sampleRate !== 16000) {
-          // OpenAI Realtime expects pcm16; unsupported rates are still sent as-is.
-        }
-        const base64 = Buffer.from(pcm16).toString('base64')
+        // Defensive resample: the session declares audio/pcm at 24 kHz.
+        const aligned = pcm16.byteLength % 2 === 0 ? pcm16 : pcm16.slice(0, pcm16.byteLength - 1)
+        const pcm =
+          Number.isFinite(sampleRate) && sampleRate > 0 && sampleRate !== 24000
+            ? resamplePcmBuffer(aligned, sampleRate, 24000)
+            : aligned
+        const base64 = Buffer.from(pcm).toString('base64')
         send({ type: 'input_audio_buffer.append', audio: base64 })
       },
       sendFrame(frame: FramePayload): void {

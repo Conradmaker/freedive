@@ -20,6 +20,7 @@ import {
 
 class FakeLiveSession implements RealtimeSession {
   audio: Array<{ bytes: number; rate: number }> = []
+  audioSamples: Array<{ samples: number[]; rate: number }> = []
   frames: FramePayload[] = []
   texts: string[] = []
   responses = 0
@@ -27,6 +28,10 @@ class FakeLiveSession implements RealtimeSession {
   closed = false
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): void {
     this.audio.push({ bytes: pcm16.byteLength, rate: sampleRate })
+    this.audioSamples.push({
+      samples: Array.from(new Int16Array(pcm16.slice(0))),
+      rate: sampleRate
+    })
   }
   sendFrame(frame: FramePayload): void {
     this.frames.push(frame)
@@ -133,6 +138,36 @@ describe('RealtimeResidentSession', () => {
     expect(egress).toEqual([['audio', 1]])
     await resident.close()
     expect(provider.live!.closed).toBe(true)
+  })
+
+  it('resamples 48 kHz mic chunks to the declared 24 kHz input rate', async () => {
+    const { resident, provider, egress } = makeResident()
+    await resident.connect()
+    // 100 ms @ 48 kHz = 4800 samples; 24 kHz halves the sample count.
+    const input = new Int16Array(4800).fill(1200)
+    expect(resident.sendAudio(input.buffer, 48000)).toBe(true)
+    expect(provider.live!.audio).toEqual([{ bytes: 4800, rate: 24000 }])
+    expect(provider.live!.audioSamples[0]?.samples).toHaveLength(2400)
+    expect(provider.live!.audioSamples[0]?.samples.every((value) => value === 1200)).toBe(true)
+    expect(resident.stats.audioSeconds).toBeCloseTo(0.1, 6)
+    expect(egress).toEqual([['audio', 0.1]])
+    await resident.close()
+  })
+
+  it('resamples 16 kHz mic chunks up to 24 kHz and ignores odd trailing bytes', async () => {
+    const { resident, provider } = makeResident()
+    await resident.connect()
+    // 100 ms @ 16 kHz = 1600 samples -> 2400 samples @ 24 kHz.
+    const input = new Int16Array(1600).fill(-800)
+    expect(resident.sendAudio(input.buffer, 16000)).toBe(true)
+    expect(provider.live!.audio).toEqual([{ bytes: 4800, rate: 24000 }])
+    expect(provider.live!.audioSamples[0]?.samples).toHaveLength(2400)
+    expect(provider.live!.audioSamples[0]?.samples.every((value) => value === -800)).toBe(true)
+    // Odd byte length: one trailing byte is dropped, one sample remains.
+    expect(resident.sendAudio(new ArrayBuffer(5), 24000)).toBe(true)
+    expect(provider.live!.audio.at(-1)).toEqual({ bytes: 4, rate: 24000 })
+    expect(resident.stats.audioSeconds).toBeCloseTo(0.1 + 5 / 2 / 24000, 8)
+    await resident.close()
   })
 
   it('deduplicates identical frames', async () => {

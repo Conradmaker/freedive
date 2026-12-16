@@ -201,6 +201,39 @@ describe('OpenAIRealtimeProvider', () => {
     expect(ws.closed).toBe(true)
   })
 
+  it('resamples non-24k audio before appending to the 24 kHz session', async () => {
+    FakeWebSocket.instances = []
+    const provider = new OpenAIRealtimeProvider({
+      apiKey: 'sk-realtime-test',
+      webSocketImpl: FakeWebSocket
+    })
+    const controller = new AbortController()
+    const session = await provider.connect({
+      sessionId: 's',
+      turnId: 't',
+      onEvent: () => undefined,
+      signal: controller.signal
+    })
+    const ws = FakeWebSocket.instances[0]!
+    ws.sent.length = 0
+
+    // 8 samples @ 48 kHz -> 4 samples @ 24 kHz, values preserved for a constant signal.
+    session.sendAudio(new Int16Array(8).fill(1200).buffer, 48000)
+    // Odd trailing byte is dropped instead of corrupting PCM16 alignment.
+    session.sendAudio(new Int16Array([7]).buffer.slice(0, 3), 24000)
+
+    const sent = ws.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>)
+    expect(sent[0]).toEqual({
+      type: 'input_audio_buffer.append',
+      audio: Buffer.from(new Int16Array([1200, 1200, 1200, 1200]).buffer).toString('base64')
+    })
+    expect(sent[1]).toEqual({
+      type: 'input_audio_buffer.append',
+      audio: Buffer.from(new Int16Array([7]).buffer).toString('base64')
+    })
+    await session.close()
+  })
+
   it('requires an API key', () => {
     expect(() => new OpenAIRealtimeProvider({ apiKey: '' })).toThrow('API key')
   })
