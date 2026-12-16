@@ -20,6 +20,7 @@ import {
   type PlatformAdapter
 } from '../../src/main/core/orchestrator'
 import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
+import type { AppResolution } from '../../src/main/platform/apps'
 
 const display: DisplaySnapshot = {
   id: 1,
@@ -67,6 +68,7 @@ interface GuardHarness {
   sleeps: number[]
   ownUiRects: Array<{ x: number; y: number; width: number; height: number }>
   activeApp: { name: string; title?: string } | null
+  resolveApp?: (query: string) => AppResolution | Promise<AppResolution>
   nowValue: number
   dataBase64: string
   diff: (before: ObservedFrame, after: ObservedFrame, point?: { x: number; y: number }) => FrameDiff | null
@@ -142,7 +144,13 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
   const platform: PlatformAdapter = {
     driver,
     activeApp: () => harness.activeApp,
-    ownUiRects: () => harness.ownUiRects
+    ownUiRects: () => harness.ownUiRects,
+    resolveApp: (query) => {
+      if (!harness.resolveApp) {
+        return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
+      }
+      return harness.resolveApp(query)
+    }
   }
 
   const orchestrator = new Orchestrator({
@@ -471,5 +479,88 @@ describe('Orchestrator verification guards', () => {
     h.activeApp = { name: 'Mail', title: 'Inbox' }
     await h.orchestrator.sendText('type a greeting')
     expect(h.driver.executed.filter((a) => a.type === 'type')).toHaveLength(1)
+  })
+
+  it('skips an ambiguous open-app before approval and feeds candidates to the next turn', async () => {
+    const h = makeHarness()
+    h.resolveApp = () => ({
+      ok: false,
+      reason: 'ambiguous',
+      candidates: ['Google Chrome', 'Google Chrome Beta']
+    })
+    h.queue([
+      () =>
+        plan([
+          { type: 'open-app', app: 'Chrome' },
+          { type: 'done', summary: 'Opened Chrome' }
+        ]),
+      () => plan([{ type: 'done', summary: 'Clarified' }])
+    ])
+    await h.orchestrator.sendText('open chrome')
+    const openEvents = actionEvents(h.events).filter(
+      (event) => event.action.type === 'open-app'
+    )
+    expect(openEvents.some((event) => event.status === 'executing')).toBe(false)
+    expect(openEvents.find((event) => event.status === 'skipped')?.detail).toBe('app-ambiguous')
+    expect(h.events.some((event) => event.type === 'approval.request')).toBe(false)
+    expect(h.driver.executed.some((action) => action.type === 'open-app')).toBe(false)
+
+    await h.orchestrator.sendText('which chrome')
+    expect(h.requests[1]?.prompt).toContain(
+      'Multiple installed apps match "Chrome": Google Chrome, Google Chrome Beta. Choose one or ask the user.'
+    )
+  })
+
+  it('reports not-found open-app candidates and does not execute', async () => {
+    const h = makeHarness({ promptInjectionGuard: false })
+    h.resolveApp = () => ({ ok: false, reason: 'not-found', candidates: ['Slack'] })
+    h.queue([
+      () => plan([{ type: 'open-app', app: 'Slaak' }, { type: 'done' }]),
+      () => plan([{ type: 'done' }])
+    ])
+    await h.orchestrator.sendText('open slaak')
+    const skipped = actionEvents(h.events).find(
+      (event) => event.action.type === 'open-app' && event.status === 'skipped'
+    )
+    expect(skipped?.detail).toBe('app-not-found')
+    expect(h.driver.executed.some((action) => action.type === 'open-app')).toBe(false)
+
+    await h.orchestrator.sendText('what did you find')
+    expect(h.requests[1]?.prompt).toContain(
+      'No installed app matches "Slaak". Closest installed apps: Slack. Choose one or ask the user.'
+    )
+  })
+
+  it('skips ambiguous open-app in dry-run without executing', async () => {
+    const h = makeHarness({ promptInjectionGuard: false, mode: 'dry-run' })
+    h.resolveApp = () => ({ ok: false, reason: 'ambiguous', candidates: ['Notes', 'Notes Beta'] })
+    h.queue([() => plan([{ type: 'open-app', app: 'Notes' }, { type: 'done' }])])
+    await h.orchestrator.sendText('open notes')
+    expect(
+      actionEvents(h.events).some(
+        (event) => event.action.type === 'open-app' && event.status === 'skipped' && event.detail === 'app-ambiguous'
+      )
+    ).toBe(true)
+    expect(h.driver.executed.some((action) => action.type === 'open-app')).toBe(false)
+  })
+
+  it('bypasses app resolution for URLs and fails open when resolution throws', async () => {
+    const h = makeHarness({ promptInjectionGuard: false })
+    let calls = 0
+    h.resolveApp = () => {
+      calls += 1
+      throw new Error('inventory scan failed')
+    }
+    h.queue([
+      () =>
+        plan([
+          { type: 'open-app', app: 'https://example.com/docs' },
+          { type: 'open-app', app: 'Slack' },
+          { type: 'done' }
+        ])
+    ])
+    await h.orchestrator.sendText('open the doc and slack')
+    expect(calls).toBe(1)
+    expect(h.driver.executed.filter((action) => action.type === 'open-app')).toHaveLength(2)
   })
 })

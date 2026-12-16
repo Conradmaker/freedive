@@ -3,6 +3,11 @@ import type { Action } from '@shared/actions'
 import { normalizedToPhysical } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
+import {
+  AppInventory,
+  appResolutionFailureDetail,
+  type AppResolution
+} from './apps'
 import type { PlatformDriver } from './types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -161,6 +166,7 @@ export class WindowsDriver implements PlatformDriver {
   readonly available: boolean
   readonly unavailableReason?: string
   private native: Native | null
+  private readonly appInventory = new AppInventory({ list: { platform: 'win32' } })
 
   constructor() {
     this.native = getNative()
@@ -337,11 +343,17 @@ export class WindowsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'open-app': {
-          const child = spawn('cmd', ['/c', 'start', '', action.app], {
+          const resolution = await this.resolveApp(action.app)
+          if (!resolution.ok) {
+            return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
+          }
+          const target = resolution.app.path ?? action.app
+          const child = spawn('cmd', ['/c', 'start', '', target], {
             detached: true,
             stdio: 'ignore',
             windowsHide: true
           })
+          child.on('error', () => undefined)
           child.unref()
           return { ok: true, detail: `Open requested: ${action.app}` }
         }
@@ -365,6 +377,14 @@ export class WindowsDriver implements PlatformDriver {
   async releaseKeys(): Promise<void> {
     const modifiers = [0x5b, 0x10, 0x11, 0x12]
     for (const vk of modifiers) this.sendKey(vk, 0, KEYEVENTF_KEYUP)
+  }
+
+  async resolveApp(query: string): Promise<AppResolution> {
+    try {
+      return this.appInventory.resolve(query)
+    } catch {
+      return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
+    }
   }
 
   pointerPosition(): { x: number; y: number } | null {

@@ -3,6 +3,11 @@ import type { Action } from '@shared/actions'
 import { normalizedToDip } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
+import {
+  AppInventory,
+  appResolutionFailureDetail,
+  type AppResolution
+} from './apps'
 import type { PlatformDriver } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
@@ -160,6 +165,7 @@ export class MacOsDriver implements PlatformDriver {
   readonly available: boolean
   readonly unavailableReason?: string
   private native: Native | null
+  private readonly appInventory = new AppInventory({ list: { platform: 'darwin' } })
 
   constructor() {
     this.native = getNative()
@@ -365,10 +371,20 @@ export class MacOsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'open-app': {
-          const child = spawn('/usr/bin/open', ['-a', action.app], {
+          const resolution = await this.resolveApp(action.app)
+          if (!resolution.ok) {
+            return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
+          }
+          const target = resolution.app.path ?? action.app
+          const args =
+            target.endsWith('.app') || /^[a-z][a-z0-9+.-]*:/i.test(target)
+              ? [target]
+              : ['-a', target]
+          const child = spawn('/usr/bin/open', args, {
             detached: true,
             stdio: 'ignore'
           })
+          child.on('error', () => undefined)
           child.unref()
           return { ok: true, detail: `Open requested: ${action.app}` }
         }
@@ -394,6 +410,14 @@ export class MacOsDriver implements PlatformDriver {
     const flags = this.flagsFor(['cmd', 'shift', 'alt', 'ctrl'])
     for (const mod of MODIFIER_KEYCODES) {
       await this.postKey(mod.keycode, false, flags)
+    }
+  }
+
+  async resolveApp(query: string): Promise<AppResolution> {
+    try {
+      return this.appInventory.resolve(query)
+    } catch {
+      return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
     }
   }
 

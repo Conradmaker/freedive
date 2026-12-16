@@ -1,4 +1,5 @@
 import type { InputDriver } from '../core/orchestrator'
+import type { AppResolution } from './apps'
 
 export interface PlatformDriver extends InputDriver {
   /** Human-readable driver name shown in doctor/platform info. */
@@ -15,6 +16,8 @@ export interface PlatformDriver extends InputDriver {
   isSecureFieldFocused?(): boolean
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
+  /** Resolve an open-app query against installed apps (fail-open if empty). */
+  resolveApp?(query: string): Promise<AppResolution> | AppResolution
 }
 
 export interface InputMonitorLike {

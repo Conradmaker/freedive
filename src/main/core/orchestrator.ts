@@ -34,6 +34,7 @@ import {
   transcriptMatchesPartial
 } from './early-start'
 import { resolveActionPoint, type Bounds } from './coordinates'
+import { isLikelyUrlOrDomain, type AppResolution } from '../platform/apps'
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
@@ -102,6 +103,14 @@ export interface PlatformAdapter {
   activeApp?(): { name: string; title?: string } | null
   /** Freedive's own interactive window/HUD bounds in display DIP. */
   ownUiRects?(): Bounds[] | Promise<Bounds[]>
+  /** Optional installed-app resolution for open-app (fail-open when absent). */
+  resolveApp?(query: string): Promise<AppResolution> | AppResolution
+}
+
+interface OpenAppCheckFailure {
+  ok: false
+  reason: 'app-ambiguous' | 'app-not-found'
+  candidates: string[]
 }
 
 export interface OrchestratorDeps {
@@ -471,6 +480,50 @@ export class Orchestrator {
     if (this.turnFeedback.length > MAX_GUARD_FEEDBACK) {
       this.turnFeedback = this.turnFeedback.slice(-MAX_GUARD_FEEDBACK)
     }
+  }
+
+  private async checkInstalledApp(
+    query: string
+  ): Promise<{ ok: true } | OpenAppCheckFailure> {
+    const trimmed = query.trim()
+    if (!trimmed || isLikelyUrlOrDomain(trimmed)) return { ok: true }
+    const driver = this.deps.platform.driver as InputDriver & {
+      resolveApp?: (value: string) => Promise<AppResolution> | AppResolution
+    }
+    if (!this.deps.platform.resolveApp && !driver.resolveApp) return { ok: true }
+    let resolution: AppResolution
+    try {
+      resolution = this.deps.platform.resolveApp
+        ? await this.deps.platform.resolveApp(trimmed)
+        : await driver.resolveApp!(trimmed)
+    } catch {
+      return { ok: true }
+    }
+    if (resolution.ok) return { ok: true }
+    return {
+      ok: false,
+      reason: resolution.reason === 'ambiguous' ? 'app-ambiguous' : 'app-not-found',
+      candidates: resolution.candidates.slice(0, 5)
+    }
+  }
+
+  private pushOpenAppFeedback(query: string, failure: OpenAppCheckFailure): void {
+    const candidates = failure.candidates.join(', ')
+    if (failure.reason === 'app-ambiguous') {
+      this.pushFeedback(
+        `Multiple installed apps match "${query}": ${candidates}. Choose one or ask the user.`
+      )
+      return
+    }
+    if (candidates) {
+      this.pushFeedback(
+        `No installed app matches "${query}". Closest installed apps: ${candidates}. Choose one or ask the user.`
+      )
+      return
+    }
+    this.pushFeedback(
+      `No installed app matches "${query}". Do not guess; ask the user or specify an installed app.`
+    )
   }
 
   /**
@@ -1069,6 +1122,24 @@ export class Orchestrator {
         this.emitAction(sessionId, turnId, actionId, action, 'blocked', settings.mode, decision.risk, decision.reason)
         continue
       }
+      if (action.type === 'open-app') {
+        const appCheck = await this.checkInstalledApp(action.app)
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        if (!appCheck.ok) {
+          this.emitAction(
+            sessionId,
+            turnId,
+            actionId,
+            action,
+            'skipped',
+            settings.mode,
+            decision.risk,
+            appCheck.reason
+          )
+          this.pushOpenAppFeedback(action.app, appCheck)
+          continue
+        }
+      }
       if (decision.effect === 'ask') {
         // Provisional plans never prompt for approval on a partial transcript.
         this.emitAction(
@@ -1538,6 +1609,32 @@ export class Orchestrator {
           )
           results.push(`blocked: ${decision.reason}`)
           continue
+        }
+
+        if (action.type === 'open-app') {
+          const appCheck = await this.checkInstalledApp(action.app)
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('Session stopped')
+            break
+          }
+          if (!appCheck.ok) {
+            hadFailure = true
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              action,
+              'skipped',
+              executionMode,
+              decision.risk,
+              appCheck.reason
+            )
+            results.push(
+              `${appCheck.reason}: ${appCheck.candidates.join(', ') || action.app}`
+            )
+            this.pushOpenAppFeedback(action.app, appCheck)
+            continue
+          }
         }
 
         // Repeat guard (Freefall `_repeats`): after an identical turn that made

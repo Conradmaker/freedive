@@ -3,6 +3,11 @@ import type { Action } from '@shared/actions'
 import { normalizedToPhysical } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
+import {
+  AppInventory,
+  appResolutionFailureDetail,
+  type AppResolution
+} from './apps'
 import type { PlatformDriver } from './types'
 
 function which(binary: string): string | null {
@@ -94,6 +99,7 @@ export class LinuxDriver implements PlatformDriver {
   readonly unavailableReason?: string
   private readonly xdotool: string | null
   private readonly ydotool: string | null
+  private readonly appInventory = new AppInventory({ list: { platform: 'linux' } })
 
   constructor() {
     this.xdotool = which('xdotool')
@@ -211,10 +217,16 @@ export class LinuxDriver implements PlatformDriver {
           return { ok: result.ok, detail: result.detail }
         }
         case 'open-app': {
-          const child = spawn('xdg-open', [action.app], {
-            detached: true,
-            stdio: 'ignore'
-          })
+          const resolution = await this.resolveApp(action.app)
+          if (!resolution.ok) {
+            return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
+          }
+          const exec = resolution.app.exec
+          const child =
+            exec && exec.length > 0
+              ? spawn(exec[0]!, exec.slice(1), { detached: true, stdio: 'ignore' })
+              : spawn('xdg-open', [action.app], { detached: true, stdio: 'ignore' })
+          child.on('error', () => undefined)
           child.unref()
           return { ok: true, detail: `Open requested: ${action.app}` }
         }
@@ -238,6 +250,14 @@ export class LinuxDriver implements PlatformDriver {
   async releaseKeys(): Promise<void> {
     if (!this.available) return
     await this.xdo(['keyup', 'super', 'ctrl', 'alt', 'shift'])
+  }
+
+  async resolveApp(query: string): Promise<AppResolution> {
+    try {
+      return this.appInventory.resolve(query)
+    } catch {
+      return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
+    }
   }
 
   pointerPosition(): { x: number; y: number } | null {
