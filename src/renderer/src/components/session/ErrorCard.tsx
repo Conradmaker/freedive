@@ -1,8 +1,15 @@
-import { IconAlertTriangle, IconCircleCheck, IconRotateClockwise, IconStethoscope, IconTool } from '@tabler/icons-react'
+import {
+  IconAlertTriangle,
+  IconCircleCheck,
+  IconRotateClockwise,
+  IconStethoscope,
+  IconTool
+} from '@tabler/icons-react'
 import { useState } from 'react'
 import { translate, useI18n } from '../../i18n'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
+import { Button } from '../ui'
 
 const ERROR_CODE_KEY: Record<string, string> = {
   stuck: 'stuck'
@@ -48,17 +55,22 @@ export function ErrorCard({
         ? ERROR_CODE_KEY[code]
         : undefined
   const localizedMessage = codeKey ? t('errors', codeKey) : message
+  const title = !recoverable
+    ? t('session', 'errorFatalTitle')
+    : code === 'provider-timeout'
+      ? t('session', 'errorTimeoutTitle')
+      : t('session', 'errorRecoverableTitle')
 
   if (resolved) {
     return (
       <div className="error-card error-card-resolved" role="status" data-testid="error-card-resolved">
-        <span className="error-card-icon" aria-hidden="true">
-          <IconCircleCheck size={16} />
-        </span>
-        <div className="error-card-main">
-          <strong>{t('session', 'errorResolved')}</strong>
-          <p>{localizedMessage}</p>
+        <div className="error-card-head">
+          <span className="error-card-icon" aria-hidden="true">
+            <IconCircleCheck size={16} />
+          </span>
+          <strong className="error-card-title">{t('session', 'errorResolved')}</strong>
         </div>
+        <p className="error-card-message">{localizedMessage}</p>
       </div>
     )
   }
@@ -74,47 +86,64 @@ export function ErrorCard({
 
   return (
     <div className="error-card" role="alert" data-testid="error-card">
-      <span className="error-card-icon" aria-hidden="true">
-        <IconAlertTriangle size={16} />
-      </span>
-      <div className="error-card-main">
-        <strong>{recoverable ? t('session', 'errorRecoverable') : t('session', 'errorTitle')}</strong>
-        <p>{localizedMessage}</p>
-        {code && <code className="error-card-code">{code}</code>}
-        <div className="error-card-actions">
-          {recoverable && (
-            <button type="button" className="error-card-btn is-primary" onClick={retry} data-testid="error-retry">
-              <IconRotateClockwise size={14} aria-hidden="true" />
-              {t('session', 'errorRetry')}
-            </button>
-          )}
-          {code && code.startsWith('provider') && (
-            <button
-              type="button"
-              className="error-card-btn is-primary"
-              onClick={() => openProvider(activeProviderId ?? fallbackProviderId)}
-              data-testid="error-open-provider"
-            >
-              <IconTool size={14} aria-hidden="true" />
-              {t('session', 'errorProviderSettings')}
-            </button>
-          )}
-          <button type="button" className="error-card-btn" onClick={() => setScreen('settings')}>
-            <IconTool size={14} aria-hidden="true" />
-            {t('session', 'errorSettings')}
-          </button>
-          <button
-            type="button"
+      <div className="error-card-head">
+        <span className="error-card-icon" aria-hidden="true">
+          <IconAlertTriangle size={16} />
+        </span>
+        <strong className="error-card-title">{title}</strong>
+        {code && (
+          <code className="error-card-code" data-testid="error-card-code">
+            {code}
+          </code>
+        )}
+      </div>
+      <p className="error-card-message">{localizedMessage}</p>
+      <div className="error-card-actions">
+        {recoverable && (
+          <Button
+            variant="primary"
+            size="md"
             className="error-card-btn"
-            onClick={() => {
-              setScreen('doctor')
-              void runDoctor()
-            }}
+            icon={<IconRotateClockwise size={14} aria-hidden="true" />}
+            onClick={retry}
+            data-testid="error-retry"
           >
-            <IconStethoscope size={14} aria-hidden="true" />
-            {t('session', 'errorDoctor')}
-          </button>
-        </div>
+            {t('session', 'errorRetry')}
+          </Button>
+        )}
+        {code && code.startsWith('provider') && (
+          <Button
+            variant="secondary"
+            size="md"
+            className="error-card-btn"
+            icon={<IconTool size={14} aria-hidden="true" />}
+            onClick={() => openProvider(activeProviderId ?? fallbackProviderId)}
+            data-testid="error-open-provider"
+          >
+            {t('session', 'errorProviderSettings')}
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="md"
+          className="error-card-btn"
+          icon={<IconTool size={14} aria-hidden="true" />}
+          onClick={() => setScreen('settings')}
+        >
+          {t('session', 'errorSettings')}
+        </Button>
+        <Button
+          variant="ghost"
+          size="md"
+          className="error-card-btn"
+          icon={<IconStethoscope size={14} aria-hidden="true" />}
+          onClick={() => {
+            setScreen('doctor')
+            void runDoctor()
+          }}
+        >
+          {t('session', 'errorDoctor')}
+        </Button>
       </div>
     </div>
   )

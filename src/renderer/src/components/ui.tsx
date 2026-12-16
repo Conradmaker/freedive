@@ -167,6 +167,8 @@ export interface SegmentedOption<T extends string> {
   label: string
   icon?: ReactNode
   title?: string
+  disabled?: boolean
+  controls?: string
 }
 
 export function Segmented<T extends string>({
@@ -175,7 +177,10 @@ export function Segmented<T extends string>({
   onChange,
   ariaLabel,
   size = 'md',
-  className
+  className,
+  fullWidth = false,
+  kind = 'radio',
+  disabled = false
 }: {
   value: T
   options: Array<SegmentedOption<T>>
@@ -183,6 +188,9 @@ export function Segmented<T extends string>({
   ariaLabel: string
   size?: 'sm' | 'md'
   className?: string
+  fullWidth?: boolean
+  kind?: 'radio' | 'tabs'
+  disabled?: boolean
 }): React.JSX.Element {
   return (
     <SegmentedControl<T>
@@ -191,7 +199,16 @@ export function Segmented<T extends string>({
       onChange={onChange}
       size={size}
       variant="tray"
-      options={options.map((option) => ({ value: option.value, label: option.label, icon: option.icon }))}
+      fullWidth={fullWidth}
+      kind={kind}
+      disabled={disabled}
+      options={options.map((option) => ({
+        value: option.value,
+        label: option.label,
+        icon: option.icon,
+        disabled: option.disabled,
+        controls: option.controls
+      }))}
       className={cx('fd-segmented', className)}
     />
   )

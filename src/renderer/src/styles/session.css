@@ -1,387 +1,301 @@
-/* TASK-12 session experience styles. Loaded after app.css by session components. */
-.session-new-badge {
-  position: absolute;
-  left: 50%;
-  bottom: 118px;
-  transform: translateX(-50%);
-  z-index: 6;
-  border: 1px solid var(--aui-border-strong);
-  background: var(--aui-overlay);
-  color: var(--aui-ink);
-  box-shadow: var(--aui-shadow-popover);
-  border-radius: 999px;
-  padding: 6px 14px;
-  font: 500 12px/1 var(--aui-font);
-  cursor: pointer;
-}
-.session-run-meta {
-  font: 400 11px/1 var(--aui-font-mono, monospace);
-  color: var(--aui-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.session-inspector-toggle { display: inline-flex; }
-@media (max-width: 1100px) {
-  /* TASK-19 narrow-window regression: 981-1100px keeps the Inspector in its
-     second-column tab view. Hiding .inspector here left the tab bar visible
-     with no panel behind it (the drawer only takes over at <= 980px). */
-  .session--inspector-open { grid-template-columns: minmax(0, 1fr) 300px; }
-}
-@media (max-width: 980px) {
-  .session .inspector { display: block; }
-  .session:not(.session--inspector-open) .inspector { display: none; }
-  .session:not(.session--inspector-open) .session-inspector-wrap { display: none; }
-  .session--inspector-open { grid-template-columns: minmax(0, 1fr); }
-  .session--inspector-open .session-inspector-wrap {
-    position: fixed; right: 0; top: 0; bottom: 0; width: min(320px, 86vw);
-    z-index: 30; background: var(--fd-inspector); box-shadow: var(--aui-shadow-popover);
-    overflow-y: auto;
-  }
-}
-.session-inspector-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.session-inspector-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.session-inspector-panel .inspector { min-height: 0; overflow-y: auto; }
-.session-inspector-tabs { display: none; gap: 4px; padding: 12px 16px 0; }
-@media (max-width: 1100px) { .session-inspector-tabs { display: flex; } }
-.session-inspector-tab {
-  border: 1px solid var(--aui-border); background: var(--aui-surface); color: var(--aui-muted);
-  border-radius: 999px; padding: 8px 14px; font: 500 12px/1 var(--aui-font); cursor: pointer;
+/*
+ * Session/HUD/QuickPanel surface companions (TASK-34).
+ * Base session + inspector rules live in app.css; this file carries the
+ * dark-glass approval compact overrides, overlay/panel behavior, and the
+ * reduced-motion policy that unit tests inspect.
+ */
 
-    font-size: 13px;}
-.session-inspector-tab.is-active { color: var(--aui-ink); background: var(--aui-subtle); border-color: var(--aui-border-strong); }
-.session-inspector-panel[data-tab='usage'] .inspector .fd-card:last-child { display: none; }
-.session-inspector-panel[data-tab='activity'] .inspector .fd-card:not(:last-child) { display: none; }
-@media (min-width: 1101px) {
-  .session-inspector-panel[data-tab='usage'] .inspector .fd-card:last-child,
-  .session-inspector-panel[data-tab='activity'] .inspector .fd-card:not(:last-child) { display: block; }
+/* Compact approval (HUD + QuickPanel): dark glass tokens fixed in both themes. */
+.approval-compact {
+  --aui-ink: var(--fd-hud-ink);
+  --aui-muted: var(--fd-hud-muted);
+  --fd-text-secondary: var(--fd-hud-muted);
+  --aui-primary: rgba(255, 255, 255, 0.94);
+  --aui-on-primary: #141414;
+  --aui-surface: rgba(255, 255, 255, 0.1);
+  --aui-subtle: rgba(255, 255, 255, 0.08);
+  --aui-overlay: #17181c;
+  --fd-surface: rgba(255, 255, 255, 0.08);
+  --fd-subtle: rgba(255, 255, 255, 0.08);
+  --fd-code-bg: rgba(255, 255, 255, 0.08);
+  --fd-border: rgba(255, 255, 255, 0.12);
+  --fd-hairline: rgba(255, 255, 255, 0.1);
+  --aui-border: rgba(255, 255, 255, 0.12);
+  --aui-border-strong: rgba(255, 255, 255, 0.2);
+  --aui-danger: #ff8a70;
+  --aui-warning: #f0a34a;
+  --aui-info: #4cabff;
+  --aui-success: #63c98d;
+  --aui-danger-soft: rgba(240, 68, 56, 0.18);
+  --aui-warning-soft: rgba(240, 163, 74, 0.18);
+  --aui-info-soft: rgba(76, 171, 255, 0.16);
+  --aui-success-soft: rgba(95, 200, 138, 0.16);
+  --fd-accent: #4cabff;
+  --fd-accent-soft: rgba(1, 144, 254, 0.22);
+  --fd-focus: rgba(119, 180, 255, 0.8);
+  --aui-focus: rgba(119, 180, 255, 0.8);
+  width: 100%;
+  max-width: 456px;
+  padding: 12px 14px;
+  gap: 8px;
+  color: var(--fd-hud-ink);
+  box-shadow: 0 0 0 0.5px var(--fd-hud-border), var(--fd-hud-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
 }
 
-.drive-confirm-backdrop {
-  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
-  background: rgba(0,0,0,.28);
+/* Opaque HUD ink: a translucent card made badge/countdown contrast depend on
+   whatever the overlay happened to cover (axe read it as white). */
+.approval-card.approval-compact {
+  background: #17181c;
 }
-.drive-confirm {
-  width: min(420px, 90vw); background: var(--aui-overlay); color: var(--aui-ink);
-  border: 1px solid var(--aui-border); border-radius: var(--aui-radius-lg);
-  box-shadow: var(--aui-shadow-popover); padding: 20px;
-  font-family: var(--aui-font);
-}
-.drive-confirm h2 { font-size: 15px; font-weight: 640; margin: 0 0 8px; }
-.drive-confirm p { font-size: 13px; line-height: 20px; color: var(--aui-muted); margin: 0 0 16px; }
-.drive-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.drive-blocked-list { margin: 0 0 16px; padding-left: 18px; font-size: 13px; line-height: 20px; color: var(--aui-ink); }
-.drive-blocked-list li + li { margin-top: 4px; }
 
-.voice-strip-partial {
-  margin: 6px 0 0; font-size: 13px; line-height: 20px; color: var(--aui-muted);
-  font-style: italic;
+.approval-compact .approval-icon {
+  width: 28px;
+  height: 28px;
 }
-.voice-strip-decision { margin: 4px 0 0; font-size: 11px; color: var(--aui-muted); }
-.voice-strip-tts { font-size: 11px; color: var(--aui-info); }
 
-.composer-partial {
-  display: flex; gap: 8px; align-items: baseline; padding: 8px 14px 0;
-  font-size: 13px; color: var(--aui-muted);
+.approval-compact .approval-meta {
+  display: none;
 }
-.composer-partial-text { color: var(--aui-muted); font-style: italic; }
-.composer-busy-note { padding: 0 14px 8px; font-size: 12px; color: var(--aui-muted); }
-.composer-skip {
-  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px;
-  border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
-  background: var(--aui-surface); color: var(--aui-ink); font: 500 12px/1 var(--aui-font); cursor: pointer;
-}
-.composer-provider-label {
-  font-size: 11px; color: var(--aui-muted); max-width: 120px; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
-}
-.chat-composer { max-width: 680px; margin: 0 auto; width: min(680px, calc(100% - 32px)); }
 
-.model-picker { position: relative; }
-.model-picker-trigger {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
-  border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
-  background: var(--aui-surface); color: var(--aui-ink); font: 500 12px/1 var(--aui-font); cursor: pointer;
+.approval-compact .approval-preview {
+  max-height: 80px;
+  padding: 8px 10px;
 }
-.model-picker-trigger:disabled { opacity: .5; cursor: default; }
-.model-picker-value { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-picker-pop {
-  position: absolute; bottom: calc(100% + 8px); left: 0; width: 320px; z-index: 40;
-  background: var(--aui-overlay); border: 1px solid var(--aui-border);
-  border-radius: var(--aui-radius-lg); box-shadow: var(--aui-shadow-popover); padding: 10px;
-  font-family: var(--aui-font);
-}
-.model-picker-head {
-  display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--aui-muted); padding: 2px 8px 8px;
-}
-.model-picker-list { max-height: 280px; overflow-y: auto; }
-.model-picker-group { display: flex; flex-direction: column; gap: 1px; }
-.model-picker-group-label { font-size: 11px; color: var(--aui-muted); padding: 8px 8px 4px; }
-.model-picker-row {
-  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
-  border: 0; background: transparent; border-radius: var(--aui-radius);
-  padding: 7px 8px; cursor: pointer; color: var(--aui-ink);
-}
-.model-picker-row:hover, .model-picker-row.is-selected { background: var(--aui-subtle); }
-.model-picker-row:disabled { cursor: default; }
-.model-picker-row.is-other-provider { opacity: .55; }
-.model-picker-row.is-other-provider:hover { background: transparent; }
-.model-picker-initial {
-  display: grid; place-items: center; width: 24px; height: 24px; flex: none;
-  border: 1px solid var(--aui-border); border-radius: 6px; font-size: 11px; font-weight: 600;
-}
-.model-picker-meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.model-picker-name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 13px; font-weight: 550; }
-.model-picker-hint { font-size: 11px; color: var(--aui-muted); }
-.model-picker-tag {
-  padding: 1px 5px; border-radius: 999px; background: var(--fd-accent-soft);
-  color: var(--fd-accent-strong); font-size: 10px; font-weight: 600; line-height: 1.4;
-}
-.model-picker-other-hint { padding: 0 8px 4px; font-size: 11px; color: var(--aui-muted); }
-.model-picker-custom { display: flex; gap: 6px; border-top: 1px solid var(--fd-hairline); padding-top: 10px; margin-top: 6px; }
-.model-picker-custom-input {
-  flex: 1; height: 28px; border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
-  background: var(--aui-surface); color: var(--aui-ink); padding: 0 8px; font: 400 12px/1 var(--aui-font);
-}
-.model-picker-custom-btn {
-  height: 28px; padding: 0 12px; border: 1px solid var(--aui-border-strong);
-  border-radius: var(--aui-radius); background: var(--aui-primary); color: var(--aui-on-primary);
-  font: 500 12px/1 var(--aui-font); cursor: pointer;
-}
-.model-picker-custom-btn:disabled { opacity: .45; cursor: default; }
-.model-picker-empty { padding: 12px 8px; font-size: 12px; color: var(--aui-muted); }
-.model-picker-footer-link {
-  display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 8px;
-  padding: 8px; border: 0; border-top: 1px solid var(--fd-hairline);
-  background: transparent; color: var(--fd-accent-strong);
-  font: 500 12px/1 var(--aui-font); cursor: pointer;
-}
-.model-picker-footer-link:hover { background: var(--aui-subtle); }
 
-.autonomy-dial { display: inline-flex; flex-direction: column; gap: 2px; }
-.autonomy-dial-track {
-  position: relative; display: flex; border: 1px solid var(--aui-border);
-  border-radius: 999px; background: var(--aui-subtle); padding: 2px;
+.approval-compact .approval-actions {
+  gap: 6px;
+  padding-top: 2px;
 }
-.autonomy-stop {
-  position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px;
-  border: 0; background: transparent; color: var(--aui-muted);
-  border-radius: 999px; padding: 4px 10px; font: 500 11px/1 var(--aui-font); cursor: pointer;
-  white-space: nowrap;
-}
-.autonomy-stop.is-active { color: var(--aui-ink); }
-.autonomy-needle {
-  position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3);
-  background: var(--aui-surface); border: 1px solid var(--aui-border);
-  border-radius: 999px; box-shadow: var(--aui-shadow-card);
-  transition: transform var(--fd-dur-calm) var(--fd-ease);
-}
-.autonomy-lock { opacity: .6; }
-.autonomy-hint { display: none; font-size: 11px; color: var(--aui-muted); }
 
-.tool-call-card {
-  border: 1px solid var(--fd-hairline); border-radius: var(--aui-radius-lg);
-  background: var(--aui-surface); box-shadow: var(--aui-shadow-card); overflow: hidden;
+.approval-compact .approval-actions .fd-btn.ui-buttonc {
+  --h: 32px;
+  padding: 0 8px 0 12px;
+  --radius: var(--fd-radius-control);
 }
-.tool-call-head {
-  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
-  border: 0; background: transparent; padding: 10px 12px; cursor: pointer; color: var(--aui-ink);
-  font-family: var(--aui-font);
+
+.approval-compact .approval-actions .fd-kbd.ui-kbdc {
+  --ui-kbdc-bg: rgba(255, 255, 255, 0.14);
+  --ui-kbdc-edge: rgba(255, 255, 255, 0.18);
 }
-.tool-call-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 7px; background: var(--aui-subtle); color: var(--aui-muted); }
-.tool-call-title { flex: 1; font-size: 13px; font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tool-call-badges { display: inline-flex; gap: 6px; align-items: center; flex: none; }
-.tool-call-chev { color: var(--aui-muted); transition: transform var(--fd-dur-quick) var(--fd-ease); flex: none; }
-.tool-call-chev.is-open { transform: rotate(180deg); }
-.tool-call-body { padding: 0 12px 10px 50px; }
-.tool-call-detail { margin: 0 0 6px; font-size: 12px; color: var(--aui-muted); }
-.tool-call-rows { margin: 0; padding-left: 16px; font-size: 12px; color: var(--aui-muted); }
-.tool-call-card.status-executing { border-color: var(--aui-info-soft); }
-.tool-call-card.status-blocked, .tool-call-card.status-error { border-color: var(--aui-danger-soft); }
 
-.error-card {
-  display: flex; gap: 12px; border: 1px solid var(--aui-danger-soft);
-  background: var(--aui-danger-soft); border-radius: var(--aui-radius-lg); padding: 14px 16px;
-  color: var(--aui-ink); font-family: var(--aui-font);
+.approval-compact .approval-actions .fd-btn.ui-buttonc[data-variant='primary'] .fd-kbd.ui-kbdc {
+  --ui-kbdc-bg: rgba(255, 255, 255, 0.16);
+  --ui-kbdc-edge: rgba(255, 255, 255, 0.1);
 }
-.error-card-icon { color: var(--aui-danger); flex: none; margin-top: 1px; }
-.error-card-main strong { font-size: 13px; font-weight: 640; }
-.error-card-main p { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--aui-ink); }
-.error-card-code { display: inline-block; margin-top: 6px; font: 400 11px/1 var(--aui-font-mono); background: var(--aui-surface); border: 1px solid var(--aui-border); border-radius: 5px; padding: 3px 6px; }
-.error-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.error-card-btn {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
-  border: 1px solid var(--aui-border-strong); border-radius: var(--aui-radius);
-  background: var(--aui-surface); color: var(--aui-ink); font: 500 12px/1 var(--aui-font); cursor: pointer;
+
+.approval-compact .approval-progress {
+  background: rgba(255, 255, 255, 0.14);
 }
-.error-card-btn.is-primary { background: var(--aui-primary); color: var(--aui-on-primary); border-color: transparent; }
 
-.approval-card.is-low { border-color: var(--aui-warning); }
-.approval-countdown.is-low { color: var(--aui-warning); font-weight: 700; }
-.approval-countdown.is-paused { color: var(--aui-muted); }
-.approval-meta { display: grid; gap: 6px; margin: 10px 0; }
-.approval-meta > div { display: flex; gap: 16px; font-size: 13px; }
-.approval-meta dt { width: 64px; flex: none; color: var(--aui-muted); }
-.approval-meta dd { margin: 0; color: var(--aui-ink); }
-.approval-resolved { display: flex; align-items: center; gap: 10px; padding: 14px 20px; font-family: var(--aui-font); font-size: 14px; }
-.approval-resolved-text { font-weight: 600; }
-.approval-resolved-action { color: var(--aui-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.approval-compact .approval-countdown {
+  color: var(--fd-hud-phase);
+}
 
-.usage-meter-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 8px; }
-.egress-block { margin-top: 14px; border-top: 1px solid var(--fd-hairline); padding-top: 12px; }
-.egress-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
-.egress-sub { font-weight: 400; color: var(--aui-muted); font-size: 12px; }
-.activity-refresh { border: 0; background: transparent; color: var(--aui-muted); font: 400 11px/1 var(--aui-font); cursor: pointer; padding: 4px 0; }
-.activity-refresh:hover { color: var(--aui-ink); text-decoration: underline; }
+.approval-compact .approval-resolved {
+  max-width: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--fd-hud-ink);
+}
 
+/* HUD annotation fade + capsule state kept compatible with TASK-17/18 axe fixes. */
 .hud-annotation-arrow {
-  position: absolute; height: 2px; background: var(--aui-red); border-radius: 2px; transform-origin: 0 50%;
+  position: absolute;
+  height: 2px;
+  background: var(--fd-hud-annotation);
+  border-radius: 2px;
+  transform-origin: 0 50%;
 }
+
 .hud-annotation-arrow-head {
-  position: absolute; right: -1px; top: 50%; width: 0; height: 0;
-  border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 8px solid var(--aui-red);
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 8px solid var(--fd-hud-annotation);
   transform: translateY(-50%);
 }
-.hud-annotation-fade { transition: opacity 800ms var(--fd-ease); }
-.hud-annotation-fade.is-fading { opacity: .15; }
-.hud-capsule.is-taken-over { outline: 2px solid var(--aui-warning); outline-offset: 2px; }
-.hud-btn.is-active { background: var(--aui-warning-soft); color: var(--aui-warning); }
 
-.quick-panel.qp2 { flex-direction: row; align-items: flex-start; }
-.quick-panel-partial { font-size: 12px; color: var(--aui-muted); font-style: italic; padding: 2px 0; }
-.quick-panel-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
-.quick-panel-open, .quick-panel-close {
-  border: 0; background: transparent; color: var(--aui-muted); cursor: pointer;
-  font: 500 12px/1 var(--aui-font); display: inline-flex; align-items: center; padding: 4px 6px;
-}
-.quick-panel-open:hover, .quick-panel-close:hover { color: var(--aui-ink); }
-
-@media (prefers-reduced-motion: reduce) {
-  .autonomy-needle, .tool-call-chev, .hud-annotation-fade { transition: none; }
-}
-[data-motion='reduced'] .autonomy-needle,
-[data-motion='reduced'] .tool-call-chev { transition: none; }
-
-/* QuickPanel v2 layout — ~420px frameless transparent window, content height only */
-body.is-panel {
-  background: transparent;
-}
-body.is-panel #root {
-  background: transparent;
-}
-body.is-panel .quick-panel.qp2 {
-  align-items: flex-start;
-  height: auto;
-  min-height: 0;
-  width: min(420px, 100vw);
-  max-width: 420px;
-  margin: 0 auto;
-  padding: 10px 12px;
-  gap: 10px;
-  background: var(--fd-glass-strong);
-  border: 1px solid var(--aui-border);
-  border-radius: 14px;
-  box-shadow: var(--aui-shadow-popover);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-}
-.quick-panel.qp2 .quick-panel-orb { flex: none; padding-top: 2px; }
-.quick-panel.qp2 .quick-panel-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.quick-panel.qp2 .quick-panel-status { max-width: 100%; }
-.quick-panel.qp2 .quick-panel-row { display: flex; gap: 6px; align-items: center; }
-.quick-panel.qp2 .approval-card { width: 100%; box-shadow: none; }
-.quick-panel.qp2 .quick-panel-foot { padding-top: 0; }
-.quick-panel.qp2 .quick-panel-close { opacity: .55; }
-.quick-panel.qp2 .quick-panel-close:hover, .quick-panel.qp2 .quick-panel-close:focus-visible { opacity: 1; }
-.quick-panel.qp2:focus-within .quick-panel-close { opacity: 1; }
-@media (max-width: 460px) {
-  body.is-panel .quick-panel.qp2 { width: 100vw; border-radius: 0; border-left: 0; border-right: 0; }
+.hud-annotation-fade {
+  transition: opacity 800ms var(--fd-ease);
 }
 
-/* TASK-17 (D-VAL-3): 960px/short-window hero clipping. The hero sits inside
-   .session-body (overflow-y:auto), so it must never start above the scroll
-   origin: top padding comes from .session-body only. Shorten the hero's own
-   top padding at narrow/short sizes; the orb itself shrinks via JS size. */
-@media (max-width: 980px), (max-height: 820px) {
-  .session-body .hero { padding-top: 4px; }
-  .session-body .hero-orb { margin-bottom: 0; }
-  .session-body .hero-subtitle { margin-bottom: 16px; }
-  .session-body .hero-hints { margin-top: 14px; }
-}
-@media (max-height: 700px) {
-  .session-body .hero { padding-top: 0; padding-bottom: 12px; }
-  .session-body .hero-eyebrow { margin-bottom: 6px; }
-  .session-body .hero-title { margin-bottom: 6px; }
-  .session-body .hero-subtitle { margin-bottom: 12px; }
+.hud-annotation-fade.is-fading {
+  opacity: 0.15;
 }
 
-/* TASK-17 axe: HUD contrast. The approval meta row floats over the desktop
-   (transparent HUD window), so give it its own near-opaque dark pill —
-   translucent white text on a transparent background can never reach
-   4.5:1. Capsule phase label brightens to #9fd4ff (>=5.7:1 even over a white desktop). */
+.hud-capsule.is-taken-over {
+  outline: 2px solid var(--aui-warning);
+  outline-offset: 2px;
+}
+
+.hud-btn.is-active {
+  background: var(--aui-warning-soft);
+  color: var(--aui-warning);
+}
+
 .hud-approval-meta {
   align-self: center;
   background: var(--fd-hud-bg);
   border: 1px solid var(--fd-hud-border);
-  border-radius: 8px;
+  border-radius: var(--fd-radius-control);
   padding: 3px 10px 3px 4px;
   color: var(--fd-hud-ink);
   box-shadow: var(--fd-hud-shadow);
 }
-.hud-capsule .hud-phase { color: var(--fd-hud-phase); }
-.hud-btn { color: var(--fd-hud-ink); }
 
-/* TASK-17 axe: QuickPanel footer links. --aui-muted (rgba(0,0,0,0.45)) on the
-   light glass panel is ~3.4:1; give the footer stronger ink regardless of
-   the token bump in progress. */
-.quick-panel.qp2 .quick-panel-open,
-.quick-panel.qp2 .quick-panel-close {
+.hud-capsule .hud-phase {
+  color: var(--fd-hud-phase);
+}
+
+.hud-btn {
+  color: var(--fd-hud-ink);
+}
+
+/* QuickPanel panel behavior (window-specific layout only). */
+.quick-panel.qp2 {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.quick-panel-partial {
+  padding: 2px 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-style: italic;
+}
+
+.quick-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 2px;
+}
+
+.quick-panel-open,
+.quick-panel-close {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--fd-radius-chip);
+  background: transparent;
   color: var(--aui-ink);
+  font-family: var(--aui-font);
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
   opacity: 0.72;
+  cursor: pointer;
 }
-.quick-panel.qp2 .quick-panel-open:hover,
-.quick-panel.qp2 .quick-panel-close:hover,
-.quick-panel.qp2 .quick-panel-close:focus-visible,
-.quick-panel.qp2:focus-within .quick-panel-close { opacity: 1; }
 
-/* TASK-17 axe: the Allow button is the affectUI ink primary (white on
-   --aui-primary; in the dark HUD card, dark text on white .94) — both clear
-   4.5:1 without a separate azure override. */
+.quick-panel-open:hover,
+.quick-panel-close:hover,
+.quick-panel-close:focus-visible,
+.quick-panel.qp2:focus-within .quick-panel-close {
+  opacity: 1;
+}
 
+body.is-panel {
+  background: transparent;
+}
 
-/* TASK-19 narrow-window header: at ≤1120px the title group (title + status
-   badge + run meta ≈300px+) and the actions (mode segmented + Inspector +
-   New ≈300px) exceeded the session-main column (~500px on a clamped CI
-   window), so the non-wrapping 54px header overflowed over the inspector
-   column and intercepted clicks on .session-inspector-tab. Wrap within the
-   column, shrink the run meta, and never let the header paint outside
-   .session-main. Wide (1440px) header look is unchanged. */
-@media (max-width: 1120px) {
-  .session-header {
-    height: auto;
-    min-height: 54px;
-    flex-wrap: wrap;
-    row-gap: 8px;
-    padding: 10px 16px;
-  }
-  .session-title-group {
-    min-width: 0;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .session-run-meta {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 180px;
-  }
-  .session-header-actions {
-    flex-wrap: wrap;
-    min-width: 0;
-    justify-content: flex-end;
+body.is-panel #root {
+  background: transparent;
+}
+
+body.is-panel .quick-panel.qp2 {
+  align-items: flex-start;
+  width: min(420px, 100vw);
+  max-width: 420px;
+  height: auto;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 10px 12px;
+  gap: 10px;
+  border: 0;
+  border-radius: var(--fd-radius-composer);
+  background: var(--fd-glass-strong);
+  box-shadow: 0 0 0 0.5px var(--fd-border), var(--aui-shadow-popover);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+
+.quick-panel.qp2 .quick-panel-orb {
+  flex: none;
+  padding-top: 2px;
+}
+
+.quick-panel.qp2 .quick-panel-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.quick-panel.qp2 .quick-panel-status {
+  max-width: 100%;
+}
+
+.quick-panel.qp2 .quick-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quick-panel.qp2 .approval-card {
+  width: 100%;
+  max-width: none;
+}
+
+.quick-panel.qp2 .quick-panel-foot {
+  padding-top: 0;
+}
+
+.quick-panel.qp2 .quick-panel-close {
+  opacity: 0.55;
+}
+
+@media (max-width: 460px) {
+  body.is-panel .quick-panel.qp2 {
+    width: 100vw;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
   }
 }
-@media (max-width: 980px) {
-  .session-run-meta { display: none; }
-  .session-header { padding: 8px 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .autonomy-needle,
+  .tool-call-chev,
+  .hud-annotation-fade,
+  .session-new-badge,
+  .approval-progress-fill {
+    transition: none;
+  }
+
+  .nav-live,
+  .composer .mic-btn.ui-icbc[aria-pressed='true'],
+  .spin {
+    animation: none;
+  }
+}
+
+[data-motion='reduced'] .autonomy-needle,
+[data-motion='reduced'] .tool-call-chev,
+[data-motion='reduced'] .session-new-badge,
+[data-motion='reduced'] .approval-progress-fill {
+  transition: none;
+}
+
+[data-motion='reduced'] .nav-live,
+[data-motion='reduced'] .composer .mic-btn.ui-icbc[aria-pressed='true'],
+[data-motion='reduced'] .spin {
+  animation: none;
 }

@@ -1,16 +1,9 @@
-import { IconActivity, IconCircleCheck, IconClock, IconGauge, IconHistory, IconShieldLock } from '@tabler/icons-react'
+import { IconHistory } from '@tabler/icons-react'
 import { useT } from '../../i18n'
 import { formatClock } from '../../lib/format'
+import { localizeActivitySummary } from '../../lib/session-text'
 import { useAppStore } from '../../store/app-store'
-import { EmptyState, cx } from '../ui'
-
-const ACTIVITY_ICON: Record<string, React.JSX.Element> = {
-  transcript: <IconActivity size={14} aria-hidden="true" />,
-  approval: <IconShieldLock size={14} aria-hidden="true" />,
-  budget: <IconGauge size={14} aria-hidden="true" />,
-  session: <IconCircleCheck size={14} aria-hidden="true" />,
-  error: <IconClock size={14} aria-hidden="true" />
-}
+import { EmptyState } from '../ui'
 
 export function ActivityLog(): React.JSX.Element {
   const t = useT()
@@ -20,6 +13,7 @@ export function ActivityLog(): React.JSX.Element {
     return (
       <EmptyState
         bare
+        className="inspector-empty"
         icon={<IconHistory size={18} aria-hidden="true" />}
         title={t('session', 'activityEmpty')}
       />
@@ -28,19 +22,19 @@ export function ActivityLog(): React.JSX.Element {
   return (
     <ul className="activity-list" data-testid="activity-feed">
       {activity.slice(0, 14).map((entry) => (
-        <li className="activity-row" key={entry.id}>
-          <span className={cx('activity-icon', `type-${entry.type}`)}>
-            {entry.type.startsWith('action') ? (
-              <IconActivity size={14} aria-hidden="true" />
-            ) : (
-              ACTIVITY_ICON[entry.type] ?? <IconActivity size={14} aria-hidden="true" />
+        <li className="activity-row" key={entry.id} data-type={entry.type}>
+          <span className="activity-time">{formatClock(entry.at)}</span>
+          <span className="activity-summary">
+            {localizeActivitySummary(
+              entry.summary,
+              entry.type,
+              (key, params) => t('session', key as never, params),
+              (key) => t('errors', key as never)
             )}
           </span>
-          <span className="activity-summary">{entry.summary}</span>
-          <span className="activity-time">{formatClock(entry.at)}</span>
         </li>
       ))}
-      <li>
+      <li className="activity-refresh-row">
         <button type="button" className="activity-refresh" onClick={() => void refreshActivity()}>
           {t('session', 'activityRefresh')}
         </button>

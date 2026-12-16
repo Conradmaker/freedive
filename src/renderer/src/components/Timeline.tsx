@@ -5,10 +5,28 @@ import { formatClock } from '../lib/format'
 import { translate, useI18n } from '../i18n'
 import type { TimelineEntry } from '../store/reducer'
 import { cx } from './ui'
+import { DoneCard } from './session/DoneCard'
 import { ErrorCard } from './session/ErrorCard'
 import { ToolCallCard } from './session/ToolCallCard'
 
-function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): React.JSX.Element | null {
+interface TimelineProps {
+  entries: TimelineEntry[]
+  elapsedMs?: number
+  frames?: number
+  onNewSession?: () => void
+  onOpenInspector?: () => void
+  onFocusComposer?: () => void
+}
+
+function Entry({
+  entry,
+  isLast,
+  elapsedMs,
+  frames,
+  onNewSession,
+  onOpenInspector,
+  onFocusComposer
+}: { entry: TimelineEntry; isLast: boolean } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
   const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
   const t = (key: string): string => (i18n ? i18n.t('session' as never, key as never) : translate('en', 'session', key))
   switch (entry.kind) {
@@ -48,40 +66,39 @@ function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): Re
       )
     case 'note': {
       const isSummary = entry.id.startsWith('summary-')
-      const verificationKey =
-        entry.verification === 'verified'
-          ? 'doneVerified'
-          : entry.verification === 'unverified'
-            ? 'doneUnverified'
-            : entry.verification === 'asked'
-              ? 'doneAsked'
-              : entry.verification === 'stopped'
-                ? 'doneStopped'
-                : undefined
+      if (isSummary) {
+        return (
+          <DoneCard
+            text={entry.text}
+            verification={entry.verification}
+            elapsedMs={elapsedMs}
+            frames={frames}
+            onNewSession={onNewSession}
+            onOpenInspector={onOpenInspector}
+            onFocusComposer={onFocusComposer}
+          />
+        )
+      }
       return (
-        <div className={cx('tl-note', isSummary && 'tl-summary', isLast && 'is-last')} data-testid={isSummary ? 'completion-summary' : undefined}>
-          {isSummary ? (
-            <>
-              <span className="tl-summary-dot" aria-hidden="true" />
-              <span>
-                {verificationKey
-                  ? `${t(verificationKey)}${entry.text ? ` · ${localizeSessionText(entry.text, (key) => t(key))}` : ''}`
-                  : localizeSessionText(entry.text, (key) => t(key)) || t('completionSummary')}
-              </span>
-            </>
-          ) : (
-            <>
-              <IconShield size={14} aria-hidden="true" />
-              <span>{entry.text}</span>
-            </>
-          )}
+        <div className={cx('tl-note', isLast && 'is-last')}>
+          <IconShield size={14} aria-hidden="true" />
+          <span>{entry.text}</span>
         </div>
       )
     }
+    default:
+      return null
   }
 }
 
-export function Timeline({ entries }: { entries: TimelineEntry[] }): React.JSX.Element {
+export function Timeline({
+  entries,
+  elapsedMs,
+  frames,
+  onNewSession,
+  onOpenInspector,
+  onFocusComposer
+}: TimelineProps): React.JSX.Element {
   const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
   const reduced = useReducedMotion()
   const visible = entries.filter((entry) => entry.kind !== 'annotation')
@@ -91,11 +108,23 @@ export function Timeline({ entries }: { entries: TimelineEntry[] }): React.JSX.E
         <motion.div
           key={entry.id}
           className={cx('timeline-entry', `kind-${entry.kind}`)}
-          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: reduced ? 0.1 : 0.28, delay: Math.min(index, 6) * 0.03 }}
+          transition={{
+            duration: reduced ? 0.12 : 0.2,
+            ease: [0.22, 1, 0.36, 1],
+            delay: reduced ? 0 : Math.min(index, 6) * 0.02
+          }}
         >
-          <Entry entry={entry} isLast={index === visible.length - 1} />
+          <Entry
+            entry={entry}
+            isLast={index === visible.length - 1}
+            elapsedMs={elapsedMs}
+            frames={frames}
+            onNewSession={onNewSession}
+            onOpenInspector={onOpenInspector}
+            onFocusComposer={onFocusComposer}
+          />
         </motion.div>
       ))}
     </div>

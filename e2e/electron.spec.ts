@@ -20,6 +20,10 @@ declare const document: {
   querySelectorAll(selector: string): ArrayLike<DomElementLike>
   elementFromPoint(x: number, y: number): DomElementLike | null
   documentElement: unknown
+  activeElement: (DomElementLike & {
+    closest(selector: string): unknown
+    classList: { contains(name: string): boolean }
+  }) | null
 }
 declare function getComputedStyle(el: unknown): { getPropertyValue(name: string): string }
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -33,6 +37,27 @@ import { join, resolve } from 'node:path'
  * cancellation, and a ko locale switch via Settings.
  */
 const SHOTS = resolve(process.cwd(), 'docs/screenshots')
+
+/**
+ * D2.7 Inspector: Activity is a tab. At >=1240 the panel is docked and the
+ * tab bar is already visible; at 960-1199 the Inspector starts closed and
+ * opens as a 360px right drawer from the header Inspector button.
+ */
+async function revealActivityFeed(page: Page): Promise<void> {
+  const activityTab = page.getByRole('tab', { name: /Activity|활동|活动|アクティビティ|गतिविधि/ })
+  let openedDrawer = false
+  if (!(await activityTab.isVisible().catch(() => false))) {
+    await page.locator('.session-inspector-toggle').click()
+    await expect(page.locator('.session-inspector-drawer-panel')).toBeVisible()
+    openedDrawer = true
+  }
+  await activityTab.click()
+  await expect(page.getByTestId('activity-feed')).toBeVisible()
+  if (openedDrawer) {
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.session-inspector-drawer-panel')).toHaveCount(0)
+  }
+}
 
 let app: ElectronApplication
 let page: Page
@@ -111,14 +136,9 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await page.keyboard.press('y')
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('completion-summary')).toBeVisible()
-  // Narrow windows (<=1100px, e.g. CI runners) switch the Inspector to
-  // tab mode and hide the Activity card behind the Activity tab; select
-  // it when the tab bar is shown so this assertion is width-independent.
-  const activityTab = page.locator('.session-inspector-tab').filter({ hasText: /Activity|활동|活动|アクティビティ|गतिविधि/ })
-  if (await activityTab.isVisible().catch(() => false)) {
-    await activityTab.click()
-  }
-  await expect(page.getByTestId('activity-feed')).toBeVisible()
+  // D2.7: Inspector defaults to Overview; select Activity in the docked
+  // panel, or open the narrow drawer first so this stays width-independent.
+  await revealActivityFeed(page)
   await page.screenshot({ path: resolve(SHOTS, 'electron/done.png'), scale: 'css' })
 
   // 2. Destructive action: pinned to once (no session/always), visible in HUD.
@@ -308,12 +328,11 @@ test('TASK-18 real overlay window: idle hidden, approval visible but not focusab
   await expectOverlay((st) => st.visible === false, 'overlay hidden after session done', 15_000)
 })
 
-test('TASK-19 narrow window: session header never covers the Inspector tab column', async () => {
+test('TASK-19 narrow window: header stays in main, Inspector opens as a 360px drawer', async () => {
   test.setTimeout(60_000)
-  // CI runners clamp the BrowserWindow below 1100px; shrink the main window
-  // explicitly so the narrow layout (wrapped header + Inspector tabs) is
-  // exercised on every machine. Regression: the non-wrapping header used to
-  // overflow .session-main and intercept clicks on .session-inspector-tab.
+  // D2 layout at 960-1199: the Inspector is closed by default and opens as
+  // a 360px right slide-over with scrim, focus trap, Esc close and focus
+  // return to the header Inspector button (aria-expanded).
   const mainWindow = await app.browserWindow(page)
   await mainWindow.evaluate((win) => {
     win.setSize(1000, 700)
@@ -321,22 +340,54 @@ test('TASK-19 narrow window: session header never covers the Inspector tab colum
   await page.waitForTimeout(400)
   await page.getByTestId('nav-session').click()
   await expect(page.locator('.session-header')).toBeVisible()
-  // The tab bar is only displayed at <= 1100px, so its visibility proves we
-  // are actually looking at the narrow layout.
-  await expect(page.locator('.session-inspector-tabs')).toBeVisible()
-  const [headerBox, mainBox, tabsBox] = await Promise.all([
+  const toggle = page.locator('.session-inspector-toggle')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.session-inspector-drawer-panel')).toHaveCount(0)
+  const [headerBox, mainBox] = await Promise.all([
     page.locator('.session-header').boundingBox(),
-    page.locator('.session-main').boundingBox(),
-    page.locator('.session-inspector-tabs').boundingBox()
+    page.locator('.session-main').boundingBox()
   ])
-  expect(headerBox && mainBox && tabsBox).toBeTruthy()
-  // Header stays inside the main column; the tabs start in the second column.
+  expect(headerBox && mainBox).toBeTruthy()
+  // Header stays inside the main column (no horizontal overflow).
   expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(mainBox!.x + mainBox!.width + 1)
-  expect(tabsBox!.x).toBeGreaterThanOrEqual(mainBox!.x + mainBox!.width - 1)
-  // The Activity tab (second tab; locale-independent index) is clickable —
-  // Playwright fails the click if another element intercepts pointer events.
-  await page.locator('.session-inspector-tab').nth(1).click()
+
+  await toggle.click()
+  const panel = page.locator('.session-inspector-drawer-panel')
+  await expect(panel).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.session-inspector-scrim')).toBeVisible()
+  // Let the 300ms slide-in settle before measuring the final rect.
+  await page.waitForTimeout(400)
+  const panelBox = await panel.boundingBox()
+  expect(panelBox).toBeTruthy()
+  expect(panelBox!.width).toBeGreaterThanOrEqual(359)
+  expect(panelBox!.width).toBeLessThanOrEqual(361)
+  expect(panelBox!.x).toBeGreaterThanOrEqual(mainBox!.x - 1)
+  expect(panelBox!.x + panelBox!.width).toBeLessThanOrEqual(1001)
+
+  // Focus moves into the drawer and Tab stays trapped inside it.
+  await page.waitForTimeout(120)
+  expect(
+    await page.evaluate(() => Boolean(document.activeElement?.closest('.session-inspector-drawer-panel')))
+  ).toBe(true)
+  for (let index = 0; index < 6; index += 1) {
+    await page.keyboard.press('Tab')
+    expect(
+      await page.evaluate(() => Boolean(document.activeElement?.closest('.session-inspector-drawer-panel')))
+    ).toBe(true)
+  }
+
+  // The Activity tab is clickable inside the drawer and shows real rows.
+  await page.getByRole('tab', { name: /Activity|활동|活动|アクティビティ|गतिविधि/ }).click()
   await expect(page.getByTestId('activity-feed')).toBeVisible()
+
+  // Esc closes the drawer and returns focus to the header Inspector button.
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(
+    await page.evaluate(() => document.activeElement?.classList.contains('session-inspector-toggle') ?? false)
+  ).toBe(true)
 })
 
 test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, approval copy localized', async () => {

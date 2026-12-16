@@ -1,30 +1,20 @@
 /*
- * Freedive design tokens — measured affectUI Clean values (TASK-7).
+ * Freedive design tokens (TASK-34, Part E of the TASK-28 design bible).
  *
- * Source: affectUI public design-system pages + computed styles recorded in
- * docs/research/affectui-full-audit.md §2. Radius values below are the
- * *rendered* values (the audit notes Clean renders 6px where the token says
- * 7px via calc(); we absorb that derivation as requested in audit §3).
- * Vendored components under ../affectui read these --aui-* tokens directly.
+ * Surfaces, type, controls and motion are Freedive-owned. `--aui-*` names
+ * remain for the vendored affectUI components; the radius ladder is aligned
+ * to the Freedive ladder (6 / 8 / 10) as a deliberate 1px shift from
+ * upstream Clean. Light/dark surfaces follow Rico's neutral ramps.
  *
- * Contrast correction (TASK-17): light --aui-muted is raised from the
- * measured rgba(0,0,0,.45) (~3.4:1 on white, fails WCAG AA 4.5:1) to .60
- * (~5.7:1 on white, ~5.6:1 on --fd-canvas). Design intent is unchanged;
- * only the opacity steps up so secondary text stays readable. Dark muted
- * (rgba(255,255,255,.48)) already passes and is untouched.
- *
- * Status-text correction (TASK-17 follow-up): the measured light status
- * colors fail WCAG AA 4.5:1 as text on their own soft tints (success
- * #1e8a4f ≈3.9:1, warning #b25e00 ≈4.2:1, info #0070d6 ≈4.3:1). They are
- * darkened to #146b3a / #8f4a00 / #005bb0 (≈6:1 on soft, ≥6.5:1 on white).
- * Soft backgrounds and dark tokens are unchanged. docs/design-system.md
- * token table must be updated to match (success/warning/info).
+ * Contrast: light --aui-muted stays at .60 and the light status text tokens
+ * are the AA-corrected values from TASK-17 (#146b3a / #8f4a00 / #005bb0).
+ * Dark secondary text is #b5b5b5 (>=7:1 on #212121), muted stays .48.
  */
 
 :root {
-  /* Typography (TASK-19 §1.2): Inter for Latin, explicit platform stacks
-     for ko/zh/ja/hi so CJK/Devanagari glyphs fall back in a defined order
-     instead of relying on the generic sans-serif tail. */
+  /* Typography family (TASK-19 §1.2): Inter for Latin, explicit platform
+     stacks for ko/zh/ja/hi so CJK/Devanagari glyphs fall back in a defined
+     order instead of relying on the generic sans-serif tail. */
   --aui-font:
     'Inter Variable', Inter, InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui,
     'Apple SD Gothic Neo', 'Malgun Gothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
@@ -34,10 +24,63 @@
   --aui-font-mono:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
-  /* Radius (Clean rendered values) */
-  --aui-radius-sm: 5px;
-  --aui-radius: 7px;
+  /* Weights: app UI uses exactly two. */
+  --fd-weight-regular: 400;
+  --fd-weight-medium: 500;
+
+  /* Type ladder: 11 / 12 / 13 / 14 / 16 / 20 / 22 / 24 */
+  --fd-fs-micro: 11px;
+  --fd-lh-micro: 16px;
+  --fd-fs-meta: 12px;
+  --fd-lh-meta: 16px;
+  --fd-fs-body-sm: 13px;
+  --fd-lh-body-sm: 20px;
+  --fd-lh-body-sm-dense: 18px;
+  --fd-fs-body: 14px;
+  --fd-lh-body: 20px;
+  --fd-lh-prose: 22px;
+  --fd-fs-lead: 16px;
+  --fd-lh-lead: 24px;
+  --fd-fs-section: 20px;
+  --fd-lh-section: 24px;
+  --fd-fs-title: 22px;
+  --fd-lh-title: 30px;
+  --fd-tracking-title: -0.44px;
+  --fd-fs-display: 24px;
+  --fd-lh-display: 32px;
+  --fd-tracking-display: -0.48px;
+  /* Legacy size alias used by setup.css (TASK-33 pending). */
+  --fd-fs-title-sm: 15px;
+
+  /* Radius ladder: 6 / 8 / 10 / 12 / 16 / 999 */
+  --fd-radius-chip: 6px;
+  --fd-radius-control: 8px;
+  --fd-radius-card: 10px;
+  --fd-radius-panel: 12px;
+  --fd-radius-composer: 16px;
+  --fd-radius-pill: 999px;
+  /* Vendored affectUI components read these directly (aligned to app ladder). */
+  --aui-radius-sm: 6px;
+  --aui-radius: 8px;
   --aui-radius-lg: 10px;
+
+  /* Spacing (2px grid) */
+  --fd-space-1: 2px;
+  --fd-space-2: 4px;
+  --fd-space-3: 6px;
+  --fd-space-4: 8px;
+  --fd-space-6: 12px;
+  --fd-space-8: 16px;
+  --fd-space-10: 20px;
+  --fd-space-12: 24px;
+  --fd-space-16: 32px;
+
+  /* Controls: xs 24 / sm 28 / md 32 / lg 36 */
+  --fd-chip-h: 20px;
+  --fd-control-xs: 24px;
+  --fd-control-sm: 28px;
+  --fd-control-md: 32px;
+  --fd-control-lg: 36px;
 
   /* Ink / surface */
   --aui-ink: rgba(0, 0, 0, 0.88);
@@ -53,8 +96,9 @@
   --aui-primary: rgba(0, 0, 0, 0.88);
   --aui-on-primary: #ffffff;
   --aui-focus: rgba(0, 96, 226, 0.7);
+  --fd-focus: var(--aui-focus);
 
-  /* Status */
+  /* Status (AA text on own soft tint, TASK-17 values) */
   --aui-danger: #c4320a;
   --aui-danger-soft: rgba(240, 68, 56, 0.1);
   --aui-warning: #8f4a00;
@@ -75,78 +119,56 @@
   --aui-teal: #13b3a0;
   --aui-cyan: #14b3f0;
 
-  /* Shadows (audit §2.2 exact values) */
+  /* Shadows: card / popover / modal */
   --aui-shadow-card:
     0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1),
     0 1px 2px rgba(0, 0, 0, 0.05);
   --aui-shadow-popover:
     0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 24px -6px rgba(0, 0, 0, 0.14),
     0 2px 6px -2px rgba(0, 0, 0, 0.06);
+  --fd-shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
 
-  /* Motion (audit §2.4) */
+  /* Motion: press / hover / enter / panel (+ legacy aliases) */
   --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --aui-ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
   --fd-ease: var(--aui-ease);
   --fd-ease-pop: var(--aui-ease-pop);
-  --fd-dur-instant: 120ms;
-  --fd-dur-quick: 160ms;
-  --fd-dur-standard: 220ms;
-  --fd-dur-calm: 320ms;
-  --fd-dur-slow: 420ms;
+  --fd-dur-press: 120ms;
+  --fd-dur-hover: 150ms;
+  --fd-dur-enter: 200ms;
+  --fd-dur-panel: 300ms;
+  --fd-dur-standard: 200ms;
+  --fd-dur-calm: 300ms;
 
-  /* Spacing (2px grid) + control heights (TASK-19 §2: desktop up-scale) */
-  --fd-space-1: 2px;
-  --fd-space-2: 4px;
-  --fd-space-3: 6px;
-  --fd-space-4: 8px;
-  --fd-space-6: 12px;
-  --fd-space-8: 16px;
-  --fd-space-10: 20px;
-  --fd-space-12: 24px;
-  --fd-space-16: 32px;
-  --fd-chip-h: 20px;
-  --fd-control-sm: 32px;
-  --fd-control-md: 36px;
-  --fd-control-lg: 40px;
-
-  /* Type scale (TASK-19 §1.3): 11 is the floor (micro labels/numbers only) */
-  --fd-fs-micro: 11px;
-  --fd-fs-meta: 12px;
-  --fd-fs-body-sm: 13px;
-  --fd-fs-body: 14px;
-  --fd-fs-title: 15px;
-  --fd-lh-body: 1.6;
-  --fd-lh-body-sm: 1.55;
-  --fd-lh-meta: 1.5;
-
-  /* Freedive surface aliases (moved from app.css so tokens stay single-source) */
+  /* Freedive surface aliases */
   --fd-bg: #ffffff;
+  --fd-surface: #ffffff;
   --fd-canvas: #f6f7f9;
+  --fd-sidebar: #fafafa;
   --fd-inspector: #fbfcfd;
-  --fd-sidebar-border: var(--aui-border);
-  --fd-hairline: rgba(15, 23, 42, 0.07);
-  --fd-rail: rgba(15, 23, 42, 0.09);
+  --fd-subtle: rgba(0, 0, 0, 0.03);
+  --fd-hover: rgba(0, 0, 0, 0.045);
+  --fd-selected: rgba(0, 0, 0, 0.055);
+  --fd-border: rgba(0, 0, 0, 0.08);
+  --fd-hairline: rgba(0, 0, 0, 0.06);
+  --fd-border-strong: rgba(0, 0, 0, 0.13);
+  --fd-text-secondary: rgba(0, 0, 0, 0.61);
+  --fd-sidebar-border: var(--fd-hairline);
+  --fd-rail: rgba(0, 0, 0, 0.09);
+  --fd-scrim: rgba(0, 0, 0, 0.2);
   --fd-glass: rgba(255, 255, 255, 0.78);
   --fd-glass-strong: rgba(255, 255, 255, 0.92);
-  --fd-code-bg: rgba(15, 23, 42, 0.055);
-  --fd-hover: rgba(15, 23, 42, 0.045);
-  --fd-selected: rgba(1, 144, 254, 0.07);
-  --fd-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
+  --fd-code-bg: rgba(0, 0, 0, 0.055);
   --fd-accent: #0190fe;
   --fd-accent-soft: rgba(1, 144, 254, 0.1);
-  /* Azure tuned for AA text/white-button labels on white (5.65:1) and its hover (6.99:1). */
+  /* Azure tuned for AA text/white-button labels on white (5.65:1). */
   --fd-accent-strong: #0068bd;
   --fd-accent-strong-hover: #005aa5;
   --fd-accent-ring: rgba(1, 144, 254, 0.18);
-  --fd-sidebar: #fafbfc;
-  --fd-radius-chip: 6px;
-  --fd-radius-control: 8px;
-  --fd-radius-card: 12px;
-  --fd-radius-composer: 16px;
   --fd-font: var(--aui-font);
   --fd-font-mono: var(--aui-font-mono);
 
-  /* HUD dark glass: the overlay sits above any desktop, so these stay dark in both themes. */
+  /* HUD dark glass: stays dark in both themes. */
   --fd-hud-bg: rgba(18, 19, 23, 0.92);
   --fd-hud-border: rgba(255, 255, 255, 0.14);
   --fd-hud-ink: rgba(255, 255, 255, 0.92);
@@ -160,8 +182,7 @@
   --fd-hud-danger-ink: #ffa08a;
   --fd-hud-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 
-  /* Brand + icon system (TASK-29). Ink/white match the provided logo assets;
-     interactive accent tokens above stay unchanged. */
+  /* Brand + icon system (TASK-29) */
   --fd-brand-ink: #0a0d12;
   --fd-brand-white: #ffffff;
   --fd-icon-stroke: 1.8;
@@ -178,17 +199,17 @@
 
 .dark,
 [data-theme='dark'] {
-  --aui-ink: rgba(255, 255, 255, 0.9);
+  --aui-ink: #eeeeee;
   --aui-muted: rgba(255, 255, 255, 0.48);
   --aui-placeholder: rgba(255, 255, 255, 0.3);
-  --aui-surface: #1c1c1e;
+  --aui-surface: #212121;
   --aui-subtle: rgba(255, 255, 255, 0.05);
-  --aui-overlay: #171719;
+  --aui-overlay: #212121;
   --aui-border: rgba(255, 255, 255, 0.08);
-  --aui-border-strong: rgba(255, 255, 255, 0.16);
+  --aui-border-strong: rgba(255, 255, 255, 0.12);
 
   --aui-primary: rgba(255, 255, 255, 0.92);
-  --aui-on-primary: #111112;
+  --aui-on-primary: #1a1a1a;
   --aui-focus: rgba(77, 141, 255, 0.8);
 
   --aui-danger: #ff8a7a;
@@ -207,21 +228,26 @@
   --aui-shadow-popover:
     0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 24px -6px rgba(0, 0, 0, 0.5),
     0 2px 6px -2px rgba(0, 0, 0, 0.35);
+  --fd-shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.32);
 
-  --fd-bg: #111112;
-  --fd-canvas: #0c0c0d;
-  --fd-inspector: #0e0e10;
-  --fd-sidebar-border: var(--aui-border);
-  --fd-hairline: rgba(255, 255, 255, 0.075);
+  --fd-bg: #1a1a1a;
+  --fd-surface: #212121;
+  --fd-canvas: #141415;
+  --fd-sidebar: #151516;
+  --fd-inspector: #151516;
+  --fd-subtle: rgba(255, 255, 255, 0.05);
+  --fd-hover: rgba(255, 255, 255, 0.06);
+  --fd-selected: #292929;
+  --fd-border: rgba(255, 255, 255, 0.08);
+  --fd-hairline: rgba(255, 255, 255, 0.06);
+  --fd-border-strong: rgba(255, 255, 255, 0.12);
+  --fd-text-secondary: #b5b5b5;
+  --fd-sidebar-border: var(--fd-hairline);
   --fd-rail: rgba(255, 255, 255, 0.11);
-  --fd-glass: rgba(17, 17, 18, 0.78);
-  --fd-glass-strong: rgba(23, 23, 25, 0.94);
+  --fd-glass: rgba(26, 26, 26, 0.82);
+  --fd-glass-strong: rgba(33, 33, 33, 0.94);
   --fd-code-bg: rgba(255, 255, 255, 0.07);
-  --fd-hover: rgba(255, 255, 255, 0.055);
-  --fd-selected: rgba(1, 144, 254, 0.14);
-  --fd-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.35);
   --fd-accent: #4fb0fe;
   --fd-accent-soft: rgba(1, 144, 254, 0.16);
-  --fd-sidebar: #0d0d0e;
   color-scheme: dark;
 }

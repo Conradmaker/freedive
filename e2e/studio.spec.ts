@@ -78,9 +78,9 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
   await page.getByRole('alertdialog').getByRole('button', { name: /Allow once/ }).click()
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('completion-summary')).toBeVisible()
-  // Same width guard as the Electron spec: at <=1100px the Inspector is
-  // tabbed and Activity hides behind its tab.
-  const activityTab = page.locator('.session-inspector-tab').filter({ hasText: /Activity|활동|活动|アクティビティ|गतिविधि/ })
+  // D2.7: Inspector defaults to Overview; Activity is a real tab inside
+  // the docked panel (or the 360px drawer at 960-1199).
+  const activityTab = page.getByRole('tab', { name: /Activity|활동|活动|アクティビティ|गतिविधि/ })
   if (await activityTab.isVisible().catch(() => false)) {
     await activityTab.click()
   }

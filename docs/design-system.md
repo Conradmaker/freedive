@@ -1,100 +1,111 @@
 # Design system
 
-Freedive's renderer is built on the **affectUI Clean** design system: measured Clean tokens as a single source, MIT-licensed affectUI components vendored into the repo, and Freedive-owned components for the Pro patterns (whose public previews were used as references, never copied). TASK-19 refined the type scale, spacing and density on top of the measured Clean values (desktop up-scale: larger controls and a strict type ladder). The audit behind the base choices is [docs/research/affectui-full-audit.md](research/affectui-full-audit.md); the earlier survey is [docs/research/design-system.md](research/design-system.md).
+Freedive's renderer is built on the **affectUI Clean** design system: measured Clean tokens as a single source, MIT-licensed affectUI components vendored into the repo, and Freedive-owned components for the Pro patterns (whose public previews were used as references, never copied). TASK-19 refined the type scale, spacing and density on top of the measured Clean values; **TASK-34** applied the TASK-28 design bible Part E/D0/D2/D2.7 delta: two weights, a 11–24 type ladder, a 6/8/10/12/16/999 radius ladder, neutral light/dark surface ramps, the 800px session column, the rebuilt Session states and the Inspector. The audit behind the base choices is [docs/research/affectui-full-audit.md](research/affectui-full-audit.md); the earlier survey is [docs/research/design-system.md](research/design-system.md).
 
-## Tokens (measured Clean values, as adjusted)
+## Tokens (TASK-34 Part E)
 
-Single source: `src/renderer/src/styles/tokens.css`. The `--aui-*` radius values are the *rendered* Clean values (the audit notes Clean renders 6px where its token says 7px via `calc()`; Freedive absorbs that derivation). Freedive deliberately adjusts a few measured values for WCAG AA contrast — these are called out explicitly below instead of hiding behind "measured":
+Single source: `src/renderer/src/styles/tokens.css`. App UI uses only **400 / 500** weights. The type ladder is **11 / 12 / 13 / 14 / 16 / 20 / 22 / 24px** (10px and 21px are banned); the legacy `--fd-fs-title-sm: 15px` alias remains only for `setup.css` until TASK-33 migrates it. The `--aui-*` names remain for vendored affectUI components; their radius values are aligned to the Freedive ladder (6 / 8 / 10). Contrast deviations from measured Clean are called out explicitly below instead of hidden behind "measured":
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `--aui-radius-sm` / `--aui-radius` / `--aui-radius-lg` | 5px / 7px / 10px | same |
-| `--fd-radius-chip` / `--fd-radius-control` / `--fd-radius-card` / `--fd-radius-composer` | 6px / 8px / 12px / 16px (pill 999px is reserved for true pills/capsules only) | same |
-| `--aui-ink` | `rgba(0,0,0,.88)` | `rgba(255,255,255,.9)` |
+| `--fd-radius-chip` / `--fd-radius-control` / `--fd-radius-card` / `--fd-radius-panel` / `--fd-radius-composer` / `--fd-radius-pill` | 6 / 8 / 10 / 12 / 16 / 999px | same |
+| `--aui-radius-sm` / `--aui-radius` / `--aui-radius-lg` | 6px / 8px / 10px | same |
+| `--fd-weight-regular` / `--fd-weight-medium` | 400 / 500 | same |
+| `--aui-ink` | `rgba(0,0,0,.88)` | `#eeeeee` |
+| `--fd-text-secondary` | `rgba(0,0,0,.61)` | `#b5b5b5` |
 | `--aui-muted` | `rgba(0,0,0,.60)`¹ | `rgba(255,255,255,.48)` |
 | `--aui-placeholder` | `rgba(0,0,0,.3)` | `rgba(255,255,255,.3)` |
-| `--aui-surface` / `--aui-overlay` | `#ffffff` / `#ffffff` | `#1c1c1e` / `#171719` |
-| `--aui-border` / `--aui-border-strong` | `rgba(0,0,0,.08)` / `.13` | `rgba(255,255,255,.08)` / `.16` |
-| `--aui-primary` / `--aui-on-primary` | `rgba(0,0,0,.88)` / `#fff` | `rgba(255,255,255,.92)` / `#111112` |
+| `--aui-surface` / `--fd-surface` | `#ffffff` | `#212121` |
+| `--fd-bg` / `--fd-canvas` | `#ffffff` / `#f6f7f9` | `#1a1a1a` / `#141415` |
+| `--fd-sidebar` / `--fd-inspector` / `--fd-selected` | `#fafafa` / `#fbfcfd` / `rgba(0,0,0,.055)` | `#151516` / `#151516` / `#292929` |
+| `--aui-border` / `--aui-border-strong` | `rgba(0,0,0,.08)` / `.13` | `rgba(255,255,255,.08)` / `.12` |
+| `--aui-primary` / `--aui-on-primary` | `rgba(0,0,0,.88)` / `#fff` | `rgba(255,255,255,.92)` / `#1a1a1a` |
 | `--aui-focus` | `rgba(0,96,226,.7)` | `rgba(77,141,255,.8)` |
+| `--fd-accent` / `--fd-accent-strong` | `#0190fe` / `#0068bd`² | `#4fb0fe` / `#0068bd`² |
 | `--aui-danger` / `--aui-warning` / `--aui-success` / `--aui-info` | `#c4320a` / `#8f4a00`² / `#146b3a`² / `#005bb0`² | `#ff8a7a` / `#ffb35c` / `#63c98d` / `#4fb0fe` |
-| `--fd-accent` (Freedive azure) | `#0190fe` (allow-button-on-white uses `#0068bd`²) | `#4fb0fe` |
 | `--aui-blue/green/amber/orange/red/pink/purple/teal/cyan` | `#0190fe` `#5fc88a` `#e8b000` `#f28a2e` `#f04438` `#ee3e9e` `#a651f0` `#13b3a0` `#14b3f0` | blue raised to `#4fb0fe`, rest shared |
 
-¹ **Adjusted (TASK-17):** the measured light muted was `rgba(0,0,0,.45)` (~3.4:1 on white, fails WCAG AA 4.5:1). It is raised to `.60` (~5.7:1 on white). Dark muted already passes and is untouched.
-² **Adjusted (TASK-17 follow-up):** the measured light status text colors fail AA on their own soft tints (success `#1e8a4f` ≈3.9:1, warning `#b25e00` ≈4.2:1, info `#0070d6` ≈4.3:1). They are darkened to `#146b3a` / `#8f4a00` / `#005bb0` (≈6:1 on their soft backgrounds). Soft backgrounds, dark tokens, and `--aui-danger` are unchanged. The azure allow-button variant on white is likewise deepened `#0190fe` → `#0068bd` (≈5.7:1).
+¹ **Adjusted (TASK-17):** the measured light muted was `rgba(0,0,0,.45)` (~3.4:1 on white, fails WCAG AA 4.5:1). It is raised to `.60` (~5.7:1 on white). Dark muted stays `.48`, which passes on `#212121`; dark secondary ink `#b5b5b5` is reserved for labels that need >7:1.
+² **Adjusted (TASK-17 follow-up):** the measured light status text colors fail AA on their own soft tints; they are darkened to `#146b3a` / `#8f4a00` / `#005bb0` (≈6:1 on their soft backgrounds). The azure allow-button variant on white is deepened `#0190fe` → `#0068bd` (≈5.7:1). Vendored Segmented labels use `--fd-text-secondary` (not dark `--aui-muted`), which clears 4.5:1 on raised dark surfaces.
 
-- **Shadows**: card and popover use the audit's exact multi-layer values (0.5px hairline ring + soft drop), light and dark variants.
-- **Freedive surface aliases**: `--fd-bg`, `--fd-canvas`, `--fd-inspector`, `--fd-sidebar`, `--fd-glass`/`--fd-glass-strong`, `--fd-hairline`, `--fd-rail`, `--fd-hover`, `--fd-selected`, `--fd-code-bg`, `--fd-shadow-soft`.
+- **Shadows**: `--aui-shadow-card` / `--aui-shadow-popover` keep the measured Clean multi-layer values; `--fd-shadow-modal` is the single modal/drawer elevation (light `0 18px 48px rgba(0,0,0,.18)`, dark `0 18px 48px rgba(0,0,0,.48)`). `--fd-shadow-soft` was removed; app CSS no longer uses slate-tinted shadows or `rgba(15,23,42,·)`.
+- **Scrim**: `--fd-scrim: rgba(0,0,0,.2)` backs the narrow Inspector drawer.
+- **Freedive surface aliases**: `--fd-bg`, `--fd-surface`, `--fd-canvas`, `--fd-inspector`, `--fd-sidebar`, `--fd-subtle`, `--fd-hover`, `--fd-selected`, `--fd-border`, `--fd-hairline`, `--fd-border-strong`, `--fd-text-secondary`, `--fd-rail`, `--fd-scrim`, `--fd-glass`/`--fd-glass-strong`, `--fd-code-bg`, `--fd-accent-soft`, `--fd-accent-ring`.
+- **HUD dark glass** stays dark in both themes (`--fd-hud-bg` translucent for the capsule/meta; the compact approval card paints `#17181c` opaque so warning/countdown contrast is independent of what the overlay covers).
 
 ## Typography
 
 Font stack (`--aui-font`, TASK-19): Inter / InterVariable for Latin, then `-apple-system` / Segoe UI / system-ui, then explicit platform fallbacks in a defined order — Apple SD Gothic Neo, Malgun Gothic (Korean); Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic, Meiryo (Japanese); PingFang SC/TC, Microsoft YaHei/JhengHei (Chinese); Noto Sans KR, Noto Sans CJK KR/SC/JP, Noto Sans SC/JP; Noto Sans Devanagari, Nirmala UI, Mangal (Hindi); generic sans-serif last. CJK and Devanagari glyphs come from system fonts — no webfonts are downloaded. Mono: `ui-monospace` → SF Mono/Menlo/Consolas/Liberation Mono. `<html lang>` follows the active locale.
 
-Type ladder — Freedive-owned styles only use **11 / 12 / 13 / 14 / 15 / 20 / 30px** and never go below 11px. Vendored affectUI components keep their upstream CSS untouched (minor deviations such as TextField's fixed 13px and TagInput's 12.5px chip remain; TagInput's 10px avatar is not enabled, and unused vendored components are not rendered). Tokens: `--fd-fs-micro` 11, `--fd-fs-meta` 12, `--fd-fs-body-sm` 13, `--fd-fs-body` 14, `--fd-fs-title` 15.
+Type ladder tokens: `--fd-fs-micro` 11, `--fd-fs-meta` 12, `--fd-fs-body-sm` 13, `--fd-fs-body` 14, `--fd-fs-lead` 16, `--fd-fs-section` 20, `--fd-fs-title` 22, `--fd-fs-display` 24. App styles never go below 11px; vendored affectUI components keep their upstream CSS untouched.
 
 | Role | Size / line-height | Notes |
 | --- | --- | --- |
-| Body | 14px / 1.6 (`--fd-lh-body`) | `overflow-wrap: break-word` |
-| Body-sm | 13px / 1.55 | secondary text, fields |
-| Meta | 12px / 1.5 | timestamps, hints, badges (badge text 12px) |
-| Title | 15px / 600, letter-spacing 0 | section/card titles |
-| Display | 30px (26px at ≤960px) | session hero |
-| Micro | 11px | labels/numbers only — the floor |
+| Micro | 11px / 16 (`--fd-fs-micro`) | timestamps, kbd, numbers — the floor |
+| Meta | 12px / 16 (`--fd-fs-meta`) | hints, badges, status labels |
+| Body-sm | 13px / 20 (`--fd-fs-body-sm`) | secondary copy, fields, rows |
+| Body | 14px / 20 (prose 22) (`--fd-fs-body`) | default copy, `overflow-wrap: break-word` |
+| Lead | 16px / 24 (`--fd-fs-lead`) | lead paragraphs |
+| Section | 20px / 24 (`--fd-fs-section`) | section display |
+| Screen title | 22px / 30, `-0.44px` (`--fd-fs-title`) | Providers/Settings/Doctor titles (TASK-33) |
+| Display | 24px / 32, `-0.48px` (`--fd-fs-display`) | Session hero title (24/500) |
+| Header title | 15px / 500 (`--fd-fs-title-sm`) | session header title; done result headline uses `--fd-fs-title` 22/500 |
 
 ## Geometry
 
-- **Spacing**: 2px grid (`--fd-space-1..16` = 2/4/6/8/12/16/20/24/32px; TASK-19 added `--fd-space-10` 20px and `--fd-space-16` 32px).
-- **Controls**: small 32px / medium 36px / large 40px (`--fd-control-sm/md/lg`); chip height 20px (`--fd-chip-h`, badge padding `0 8px`).
-- **Radius**: chip 6px, control 8px, card 12px, composer 16px; pill 999px reserved for capsules/pills only.
-- **Padding**: cards 20px; permission rows `20px 0`; sections 24px, screen-level 32px.
-- **Columns**: reading column max 720px (onboarding/settings content); the wide layout grid is 1080px.
+- **Spacing**: 2px grid (`--fd-space-1..16` = 2/4/6/8/12/16/20/24/32px).
+- **Controls**: `--fd-control-xs` 24 / `--fd-control-sm` 28 / `--fd-control-md` 32 / `--fd-control-lg` 36; chip height 20 (`--fd-chip-h`). Header controls and Segmented use 28px; composer toolbar buttons are 28px.
+- **Radius**: chip/kbd 6, control/row 8, card 10, panel/dialog 12, composer/modal 16, pill 999 (dots, avatars, status pills only). Raw 4/5/7/9/11/14px radii are banned in app CSS.
+- **Layout (TASK-34 D0/D2)**: sidebar 232px (208px at 960–1119), nav rows 30px high at r8 13/500 with 20px icons; session header 54px high with a 15/500 title; page/session content max 800px (`760px` inner with 20px side padding), producing 760/712/652px inner widths at 1440/960/1240; Inspector docked column 316px at ≥1240 and 360px drawer at 960–1239.
+- **Padding**: cards 16–20px; approval card 16px (max 520px, r16); done card r12; composer 8/12/6 with r16 and 99px one-line height; Inspector body 16px.
 
-## Vendored affectUI components (MIT)
+## Shell and layout (TASK-34 D0)
 
-36 components are vendored from the public registry (`https://www.affectui.com/r/<slug>-clean.json`) into `src/renderer/src/affectui/`, with attribution in `NOTICE.affectui.md` (each file keeps its registry slug; adaptations are limited to removing `"use client"` directives and strict-null-safety fixes for this repo's `noUncheckedIndexedAccess`):
-
-Button, Badge, Card, TextField, TextArea, Switch, SegmentedControl, Select, Dialog, DropdownMenu, Tooltip, Kbd, Spinner, Skeleton, ThinkingLoader, ToolCallCard, EmptyState, ProgressTracker, ToggleGroup, ScrollArea, Checkbox, FormField, IconButton, Separator, Popover, Avatar, Breadcrumb, CodeBlock, NotificationStack, DecisionInbox, ContextMenu, HoverCard, Pagination, OtpInput, TagInput, NumberTicker.
-
-Pro items (chat-composer, approval-card, permission-request, autonomy-dial, model-picker, voice-session, computer-use, agent-activity-log, agent-monitor) return HTTP 401 without a license key and were **not** copied or purchased. Their public previews/docs were inspected for reference captures only.
-
-Note: a few vendored internals bypass the token scale slightly (e.g. `TextField` fixed 13px, `TagInput`, `NumberTicker`); they were left unmodified as they do not materially conflict with the scale.
+- **Sidebar** stays fixed-width on the left (232px, 208px at 960–1119); brand lockup is TASK-29's `BrandLockup`/`BrandMark`; nav rows are buttons with `aria-current="page"`, a 20px active indicator dot, and the status/hotkey card pinned to the bottom.
+- **Session header**: `Session` title 15/500, optional state pill (`session-status-badge` only for non-idle/stopped/pending phases), run stats (`session-run-meta`: elapsed · frames · turns, hidden at ≤960), Dry run | Drive segmented control (r8 tray, 28px), a single Stop icon button while active/pending, the Inspector toggle (`aria-expanded`/`aria-controls`) and New. No row of five text buttons.
+- **Session content** is always inside `.session-content` with `width: 100%; max-width: 800px; min-width: 0; padding: 0 20px`, so the timeline, hero, approval card and composer share one reading column and never exceed the main column at 960/1120/1240.
+- **Wide Inspector**: default docked right column 316px; hiding it collapses the grid to a single column (`.session--inspector-hidden`).
+- **Narrow Inspector**: opens as a 360px (or `100vw - 48px`) right slide-over with scrim, `role="dialog" aria-modal="true"`, focus trap, Esc close, focus return to the header toggle, and 300ms slide; closing restores `aria-expanded="false"`.
 
 ## Freedive-owned Pro-pattern components
 
 Reimplemented natively from the public previews (`src/renderer/src/components/` and screens):
 
-- **ApprovalCard** — morphing approve/deny card with countdown, scope buttons (destructive pinned to *Allow once*), `Y`/`Enter` allow, `N`/`Esc` deny, scope shortcuts, live-region announcements, and a compact HUD variant.
-- **Composer** (chat composer) — model picker, permission segment, voice strip with partial transcript, send/stop states (TASK-19: provider label next to the model removed; hint legend split into separate hints).
-- **VoiceOrb** — rAF-driven orb that pauses when the window is hidden and respects reduced motion.
-- **ModelPicker**, **ReadinessBar** (one-line summary + denied count + per-permission Open Settings + single re-check icon; permission names exposed `sr-only`), **Stepper** (onboarding), **PermissionRow** (one primary action per state, path collapsed, re-check icon), **Inspector** (latency/budget/activity, drawer on narrow windows).
-- **QuickPanel** — the `⌃Space` floating panel (mini status/approval cards, voice/text input, “open main window”).
-- **Overlay HUD v2** — idle-hidden and click-through when idle (renders nothing and hides the window; hit-testing only while the pointer is over the capsule/slot), single unified approval card (no duplicate buttons), annotations with circle/box/point/label/arrow, fade-out, work-area-aware bottom positioning.
+- **SessionScreen** — hero state (BrandMark eyebrow, 24/500 title, subtitle, inline 760×99 composer, mode·provider·permission meta, four one-column suggestion rows) and active run state (run header with last prompt, started elapsed, step n/m, tool-call count and state pill, thinking indicator only while thinking/transcribing, timeline, paused notice, approval slot, bottom composer). Empty and active states never duplicate the composer or the old orb card.
+- **ApprovalCard** — quiet 520px card with countdown, scope buttons, keyboard model (`Y`/`1` allow once, `N` deny, `2` session, `3` always, `Esc` deny, global `⌘/Ctrl+Shift+Enter`), destructive lock to *Allow once*, hover/focus countdown pause, focus ownership, and a compact dark-glass HUD variant. Resolved rows (`ApprovalResolvedRow`, 40px high, check/deny icon, localized verdict/scope/time, `data-testid="approval-resolved"`) morph in over 300ms; the standalone fallback resolves after 1200ms. Errors namespace included for localized error copy.
+- **Timeline / DoneCard / ErrorCard** — session timeline keeps `timeline-user`, `timeline-assistant`, `action-card` (ToolCallCard), and `timeline-error` contracts; summary notes render `DoneCard` (pill `Done — verified` / `Done — not verified` / `Done — asked a question` / `Stopped`, 22/500 result title, verification rows, one primary *New session* plus ghost *View in Inspector* / *Send next instruction*, real elapsed/frames data). ErrorCard is a 520px card with a human title, error-code chip, primary Retry only when recoverable, provider deep link when the code is provider-related, and generic Open settings / Run Doctor actions.
+- **Composer (ChatComposer)** — one composer family for hero and active states: textarea with 160px max resize, ModelPicker, AutonomyDial (supports disabled), mic, and send; no Stop button (the header owns the sole `stop-button`). Awaiting approval disables textarea and toolbar and shows the waiting placeholder/note; busy Enter steers; done state shows the continue placeholder; status row shows mode chip, provider, approval note, char count and Enter hint; sr-only `composer-hints` retains the hint legend.
+- **Inspector** — 44px header with optional close (drawer), full-width Overview/Steps/Activity Segmented tabs (`role=tablist/tab`, 150ms tabpanel fade). Overview shows real session stats (status, elapsed, steps done/total, tool calls, provider, mode) or an inspector EmptyState; Steps lists real timeline actions with selected detail (index, name, status, risk, mode, post-check, detail code, Retry ghost/secondary for failed steps) and an empty state; Activity lazy-loads localized activity rows (`.activity-time` + localized summary, refresh action, EmptyState when empty) with `data-testid="activity-feed"`.
+- **ReadinessBar** — one-line summary + denied count + per-permission Open Settings + single re-check icon; permission names exposed `sr-only`.
+- **ModelPicker**, **AutonomyDial**, **VoiceOrb** (HUD/QuickPanel), **Stepper** (onboarding), **PermissionRow**, **QuickPanel** (the `⌃Space` floating panel), and **Overlay HUD v2** (idle-hidden and click-through when idle, single unified approval card, annotations, work-area-aware bottom positioning) remain in place; TASK-33 owns the remaining screen rebuilds.
+- **Segmented** wrapper (`ui.tsx`) extends the vendored `SegmentedControl` with `fullWidth`, `kind: 'radio' | 'tabs'`, `disabled`, per-option `disabled`/`controls`; visible labels remain the accessible names (do not map `title` to `aria-label`).
 
 ## Motion
 
-- Durations: instant 120ms, quick 160ms, standard 220ms, calm 320ms, slow 420ms.
-- Easings: `--aui-ease: cubic-bezier(0.22,1,0.36,1)`; `--aui-ease-pop: cubic-bezier(0.34,1.56,0.64,1)` for pops/morphs.
-- `prefers-reduced-motion` collapses transitions; the Settings motion preference (`full` / `on` / `system`, rendered as `data-motion`) overrides it. Covered by `tests/ui/reduced-motion.test.tsx`.
-- Organic feedback: screen/list transitions, approval-card morph, number tickers, Thinking Loader phase rolling, loading shimmer, toast stack.
+- Tokens: `--fd-dur-press: 120ms`, `--fd-dur-hover: 150ms`, `--fd-dur-enter: 200ms`, `--fd-dur-panel: 300ms` (legacy aliases `--fd-dur-standard` 200ms, `--fd-dur-calm` 300ms).
+- Easings: `--fd-ease` / `--aui-ease`: `cubic-bezier(0.22,1,0.36,1)`; `--aui-ease-pop: cubic-bezier(0.34,1.56,0.64,1)` is kept for vendored pops.
+- Approval resolved morph 300ms, Inspector drawer slide 300ms, Inspector tabpanel fade 150ms; done/error cards use short enter transitions.
+- `prefers-reduced-motion` and the Settings motion preference (`data-motion="reduced"`) collapse transitions/animations, including `.approval-progress-fill`, `.session-new-badge`, `.spin`, `.autonomy-needle`, `.tool-call-chev`, `.hud-annotation-fade`; covered by `tests/ui/reduced-motion.test.tsx`.
 
 ## Focus, keyboard, and accessibility
 
-- `:focus-visible` uses the `--aui-focus` token ring everywhere.
-- Approval keyboard model: `Y`/`Enter` allow (Enter only when the card itself is focused), `N`/`Esc` deny, number keys for scopes; typing contexts are guarded so shortcuts never fire while composing text. Destructive cards lock to Deny + Allow once. Covered by `tests/ui/approval-keyboard-a11y.test.tsx`.
-- Live regions announce approval requests/resolutions and transcript milestones; icon-only controls carry `aria-label`s.
-- An **axe-core smoke** runs in the studio E2E suite over the primary screens (12 screens incl. quick panel and HUD) with a **serious/critical = 0 gate** — no rule waivers. That gate passes. Residual **moderate** findings (heading-order on several screens; region/landmark on the standalone quick-panel/HUD windows and onboarding) remain recorded in [docs/validation.md](validation.md); they are outside the gate and tracked there, not hidden.
+- `:focus-visible` uses the `--aui-focus` token ring everywhere; text fields substitute a strengthened border. Focus rings clear 3:1 on both themes.
+- Approval keyboard model: `Y`/`Enter` allow (Enter only when the card itself is focused), `N`/`Esc` deny, number keys for scopes; typing contexts are guarded so shortcuts never fire while composing text. Destructive cards lock to Deny + Allow once. Global `⌘/Ctrl+Shift+Enter` allows/denies per the card contract. Covered by `tests/ui/approval-keyboard-a11y.test.tsx`.
+- Inspector drawer traps Tab inside, moves focus into the panel on open, closes on scrim click/Esc, and returns focus to `.session-inspector-toggle`. Tab semantics use `aria-controls`/`aria-selected`.
+- Live regions announce approval requests/resolutions and transcript milestones; icon-only controls carry `aria-label`s; resolved/verification rows use real data (no stale "Needs approval" after resolution).
+- An **axe-core smoke** runs in the studio E2E suite over the primary screens (including quick panel and HUD) with a **serious/critical = 0 gate** — no rule waivers. The TASK-34 sweep also runs axe over 960–1920 light/dark (EN + KO key widths) with zero serious/critical findings. Residual **moderate** findings (heading-order on several screens; region/landmark on standalone quick-panel/HUD windows) are tracked in [docs/validation.md](validation.md), outside the gate.
 
 ## Iconography
 
-Inline SVG icons in the affectUI/Tabler style (stroke-based, 1.5px, inherited `currentColor`), drawn in the components themselves — no webfont or icon-font downloads, so the UI works fully offline.
+Inline SVG icons in the affectUI/Tabler style (stroke-based, 1.8px in the Freedive icon system, inherited `currentColor`), drawn in the components themselves — no webfont or icon-font downloads, so the UI works fully offline.
 
 ## Responsive rules
 
-- Breakpoints at 1120px and 980px: the Inspector becomes a drawer/tab instead of disappearing, sidebars compress, and the session hero reflows so nothing is clipped under the header (covered by the 960px studio capture).
-- **Narrow-header rule (TASK-19):** at ≤1120px the session header wraps (`flex-wrap`, auto height, title group shrinks, header actions wrap right-aligned) so in the 981–1100px band the header stays inside the main column and the Inspector tab remains clickable; at ≤980px the run-meta is hidden. The 1440px one-line header look is unchanged.
+- **TASK-34 breakpoints**: Inspector docks at **≥1240** (316px) and becomes a 360px drawer at **960–1239**; sidebar is 232px, 208px at **960–1119**; header wraps only at **≤960** and run stats are hidden only at **≤960** (visible at 1120/1240 where they fit). Content column is max 800px, so 960/1120/1240/1440/1680/1920 measure 752/800/692/800/800/800 outer and 712/760/652/760/760/760 inner (after 20px side padding) in the sweep.
+- **KO growth**: layouts tolerate up to 1.4× Korean string expansion — buttons/pills wrap or flex, titles allow two lines, header stats hide at ≤960; Korean sweep at 960/1120/1240/1440 (light) + 1440 (dark) shows zero horizontal overflow, zero clipped controls, and zero clipped labels.
+- **Verification**: TASK-34 measured `document.documentElement.scrollWidth <= innerWidth`, approval card ≤520, done card ≤760, error card ≤520, Inspector 316 docked / 360 drawer, hero composer 760×99 (or 712×99 at 960), header 54px, nav 30px, and axe serious/critical 0 across **960, 1120, 1240, 1440, 1680, 1920 × light/dark (EN)** plus KO key widths. Captures live in `tasks/TASK-34/refs/before` and `tasks/TASK-34/refs/after` in the workstream shared space.
 - The overlay HUD and quick panel are sized independently of the main window and remain usable at narrow widths.
 
 ## Screenshots
 
-Reference captures live in [docs/screenshots/](screenshots/): session hero (light/dark, 960/1440), partial transcript, approval, completion, quick panel, HUD, providers (including detail and Korean), settings (including Korean/Hindi language sections), onboarding, and doctor — all reflecting the TASK-19 refinement. Most are regenerated automatically by the Playwright studio/Electron E2E suites (studio bridge, `pnpm dev:studio`); a few surfaces not covered by those suites (e.g. the Korean onboarding permissions step via the studio `?permissions=needed` hook, Hindi settings, the standalone quick panel) are re-shot with capture specs. CI Electron screenshots are taken at a narrow window size and legitimately differ from local wide-window captures.
+Reference captures live in [docs/screenshots/](screenshots/): session hero (light/dark, 960/1440), partial transcript, approval, completion, quick panel, HUD, providers (including detail and Korean), settings (including Korean/Hindi language sections), onboarding, and doctor. Most are regenerated automatically by the Playwright studio/Electron E2E suites (studio bridge, `pnpm dev:studio`); a few surfaces not covered by those suites are re-shot with capture specs. TASK-34 before/after pairs and the responsive sweep captures are published under `tasks/TASK-34/refs/` in the workstream shared space.

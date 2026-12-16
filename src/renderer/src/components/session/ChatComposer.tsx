@@ -1,10 +1,4 @@
-import {
-  IconArrowUp,
-  IconCommand,
-  IconMicrophone,
-  IconPlayerStop,
-  IconPlayerSkipForward
-} from '@tabler/icons-react'
+import { IconArrowUp, IconMicrophone } from '@tabler/icons-react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
@@ -23,6 +17,7 @@ export function ChatComposer(): React.JSX.Element {
   const providers = useAppStore((state) => state.providers)
   const phase = useAppStore((state) => state.phase)
   const sessionId = useAppStore((state) => state.sessionId)
+  const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const partialTranscript = useAppStore((state) => state.partialTranscript)
   const sendText = useAppStore((state) => state.sendText)
@@ -31,11 +26,9 @@ export function ChatComposer(): React.JSX.Element {
   const settingsV2 = useSetupStore((state) => state.settingsV2)
   const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
   const setApprovalMode = useAppStore((state) => state.setApprovalMode)
-  const stopSession = useAppStore((state) => state.stopSession)
   const startListening = useAppStore((state) => state.startListening)
   const stopListening = useAppStore((state) => state.stopListening)
   const steer = useAppStore((state) => state.steer)
-  const skipStep = useAppStore((state) => state.skipStep)
   const bridgeKind = useAppStore((state) => state.bridgeKind)
 
   const [draft, setDraft] = useState('')
@@ -44,16 +37,21 @@ export function ChatComposer(): React.JSX.Element {
   const draftRef = useRef(draft)
   draftRef.current = draft
 
+  const awaitingApproval = Boolean(pendingApproval) || phase === 'awaiting_approval'
   const busy = BUSY_PHASES.has(phase)
+  const done = !busy && !awaitingApproval && timeline.some((entry) => entry.kind === 'note' && entry.id.startsWith('summary-'))
   const listening = phase === 'listening'
   const pushToTalk = settings?.pushToTalk ?? true
-  const canSend = draft.trim().length > 0 && !busy && !pendingApproval
+  const canSend = draft.trim().length > 0 && !busy && !awaitingApproval
+  const controlsDisabled = busy || awaitingApproval
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
+  const providerLabel = providers.find((provider) => provider.id === activeProviderId)?.label ?? activeProviderId
   const groups = buildModelGroups(providers, statusesV2)
   const modelValue =
     settingsV2?.providers?.[activeProviderId]?.model ??
     (settings?.providerId === activeProviderId ? settings?.model : undefined) ??
     ''
+  const modeLabel = settings?.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
 
   useEffect(() => {
     // Autofocus the composer on first mount (hero / after onboarding), on a
@@ -108,7 +106,7 @@ export function ChatComposer(): React.JSX.Element {
     const node = textareaRef.current
     if (!node) return
     node.style.height = 'auto'
-    node.style.height = `${Math.min(180, node.scrollHeight)}px`
+    node.style.height = `${Math.min(160, node.scrollHeight)}px`
   }
 
   useEffect(() => {
@@ -118,12 +116,12 @@ export function ChatComposer(): React.JSX.Element {
   const submit = (): void => {
     const text = draftRef.current.trim()
     if (!text) return
+    if (awaitingApproval) return
     if (busy) {
       setDraft('')
       void steer(text)
       return
     }
-    if (pendingApproval) return
     setDraft('')
     void sendText(text)
   }
@@ -136,14 +134,14 @@ export function ChatComposer(): React.JSX.Element {
   }
 
   const onMicPointerDown = (event: PointerEvent<HTMLButtonElement>): void => {
-    if (!pushToTalk || busy) return
+    if (!pushToTalk || controlsDisabled) return
     if (event.button !== 0) return
     setHolding(true)
     void startListening()
   }
 
   const onMicClick = (): void => {
-    if (pushToTalk) return
+    if (pushToTalk || controlsDisabled) return
     if (listening) void stopListening()
     else void startListening()
   }
@@ -152,10 +150,27 @@ export function ChatComposer(): React.JSX.Element {
 
   const mac = isMac()
   const hotkey = hotkeyParts(settings.hotkey)
+  const placeholder = awaitingApproval
+    ? t('session', 'composerWaitingPlaceholder')
+    : listening
+      ? t('session', 'listeningPlaceholder')
+      : busy
+        ? t('session', 'busyPlaceholder')
+        : done
+          ? t('session', 'composerDonePlaceholder')
+          : t('session', 'typePlaceholder')
 
   return (
     <div className="composer-wrap">
-      <div className={cx('composer', 'chat-composer', listening && 'is-listening', busy && 'is-busy')}>
+      <div
+        className={cx(
+          'composer',
+          'chat-composer',
+          listening && 'is-listening',
+          busy && 'is-busy',
+          awaitingApproval && 'is-waiting-approval'
+        )}
+      >
         {partialTranscript && (
           <div className="composer-partial" data-testid="composer-partial" aria-live="polite">
             <span className="composer-partial-label">{t('session', 'partialHeard')}</span>
@@ -168,13 +183,8 @@ export function ChatComposer(): React.JSX.Element {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={
-            listening
-              ? t('session', 'listeningPlaceholder')
-              : busy
-                ? t('session', 'busyPlaceholder')
-                : t('session', 'typePlaceholder')
-          }
+          placeholder={placeholder}
+          disabled={awaitingApproval}
           rows={1}
           aria-label={t('session', 'messageFreedive')}
           aria-describedby="composer-hint"
@@ -187,7 +197,7 @@ export function ChatComposer(): React.JSX.Element {
               value={modelValue}
               groups={groups}
               activeProviderId={activeProviderId}
-              disabled={busy}
+              disabled={controlsDisabled}
               onOpenProviders={() => setScreen('providers')}
               onChange={(model) => {
                 void updateSettingsV2({
@@ -198,15 +208,13 @@ export function ChatComposer(): React.JSX.Element {
                 })
               }}
             />
-            <AutonomyDial value={settings.approvalMode} onChange={(mode) => void setApprovalMode(mode)} />
+            <AutonomyDial
+              value={settings.approvalMode}
+              disabled={controlsDisabled}
+              onChange={(mode) => void setApprovalMode(mode)}
+            />
           </div>
           <div className="composer-right">
-            {busy && (
-              <button type="button" className="composer-skip" onClick={() => void skipStep()} title={t('common', 'skipTitle')}>
-                <IconPlayerSkipForward size={14} aria-hidden="true" />
-                {t('session', 'skip')}
-              </button>
-            )}
             <IconButton
               label={
                 pushToTalk
@@ -221,39 +229,49 @@ export function ChatComposer(): React.JSX.Element {
               className={cx('mic-btn', listening && 'is-listening', holding && 'is-holding')}
               onPointerDown={onMicPointerDown}
               onClick={onMicClick}
-              disabled={busy && !listening}
+              disabled={controlsDisabled}
               aria-pressed={listening}
               data-testid="mic-button"
             >
               <IconMicrophone size={18} aria-hidden="true" />
             </IconButton>
-            {busy || pendingApproval ? (
-              <IconButton
-                label={t('session', 'stopSession')}
-                variant="solid"
-                size="md"
-                className="send-btn stop-btn"
-                onClick={() => void stopSession()}
-                data-testid="stop-button"
-              >
-                <IconPlayerStop size={16} aria-hidden="true" />
-              </IconButton>
-            ) : (
-              <IconButton
-                label={t('session', 'send')}
-                variant="azure"
-                size="md"
-                className="send-btn"
-                disabled={!canSend}
-                onClick={submit}
-                data-testid="send-button"
-              >
-                <IconArrowUp size={18} aria-hidden="true" />
-              </IconButton>
-            )}
+            <IconButton
+              label={t('session', 'send')}
+              variant="azure"
+              size="md"
+              className="send-btn"
+              disabled={!canSend}
+              onClick={submit}
+              data-testid="send-button"
+            >
+              <IconArrowUp size={18} aria-hidden="true" />
+            </IconButton>
           </div>
         </div>
-        {busy && <div className="composer-busy-note">{t('session', 'busySteerNote')}</div>}
+        <div className="composer-status">
+          <div className="composer-status-left">
+            <span className="composer-mode-chip">
+              <span className="composer-mode-dot" aria-hidden="true" />
+              {modeLabel}
+            </span>
+            <span className="composer-provider-label">{providerLabel}</span>
+            {awaitingApproval && (
+              <span
+                className="composer-approval-note"
+                role="status"
+                title={t('session', 'composerWaitingNote')}
+              >
+                {t('session', 'awaitingApproval')}
+              </span>
+            )}
+          </div>
+          <div className="composer-status-right" aria-hidden="true">
+            {draft.length > 0 && <span className="composer-char-count">{draft.length}</span>}
+            <span className="composer-mode-hint">
+              <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'sendHint')}
+            </span>
+          </div>
+        </div>
       </div>
       <div className="composer-hints" id="composer-hint">
         <span className="composer-hint">
@@ -264,7 +282,6 @@ export function ChatComposer(): React.JSX.Element {
           {t('session', 'toTalk')}
         </span>
         <span className="composer-hint">
-          <IconCommand size={12} aria-hidden="true" />
           <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'sendHint')}
         </span>
         <span className="composer-hint">

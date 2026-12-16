@@ -1,55 +1,61 @@
 import {
-  IconArrowRight,
-  IconCircleDot,
-  IconEye,
-  IconMail,
-  IconPlayerStop,
-  IconPlus,
+  IconArrowUpRight,
   IconLayoutSidebarRight,
-  IconSquare,
-  IconTerminal2
+  IconPlayerStop,
+  IconPlus
 } from '@tabler/icons-react'
+import type { ApprovalDecision } from '@shared/events'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApprovalCard } from '../components/ApprovalCard'
+import { ApprovalCard, ApprovalResolvedRow } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
 import { drivePreflightIssues } from '../components/ReadinessBar'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
-import { VoiceStrip } from '../components/session/VoiceStrip'
 import { Timeline } from '../components/Timeline'
-import { VoiceOrb } from '../components/VoiceOrb'
-import { Badge, Button, cx, InlineNotice, Segmented } from '../components/ui'
+import { Badge, Button, cx, IconButton, InlineNotice, Segmented, ThinkingLoader } from '../components/ui'
 import { useT } from '../i18n'
-import { localizeSessionText } from '../lib/session-text'
+import { formatElapsed } from '../lib/format'
 import { permissionSummaryText } from '../lib/permissions'
-import { PHASE_LABEL_KEY, formatElapsed } from '../lib/format'
-import type { SessionDoneVerification } from '@shared/events'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import '../styles/session.css'
 
 const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
-const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
-  verified: 'doneVerified',
-  unverified: 'doneUnverified',
-  asked: 'doneAsked',
-  stopped: 'doneStopped'
+function useIsNarrow(): boolean {
+  const get = (): boolean =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 1239px)').matches
+  const [narrow, setNarrow] = useState(get)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 1239px)')
+    const onChange = (): void => setNarrow(mq.matches)
+    onChange()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange)
+      return () => mq.removeEventListener('change', onChange)
+    }
+    return undefined
+  }, [])
+  return narrow
 }
 
 export function SessionScreen(): React.JSX.Element {
   const t = useT()
   const reduced = useReducedMotion()
+  const narrow = useIsNarrow()
   const phase = useAppStore((state) => state.phase)
   const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const settings = useAppStore((state) => state.settings)
-  const micLevel = useAppStore((state) => state.micLevel)
-  const lastSummary = useAppStore((state) => state.lastSummary)
   const lastVerification = useAppStore((state) => state.lastVerification)
   const egress = useAppStore((state) => state.egress)
   const budget = useAppStore((state) => state.budget)
+  const thinking = useAppStore((state) => state.thinking)
+  const providers = useAppStore((state) => state.providers)
   const sendText = useAppStore((state) => state.sendText)
   const setMode = useAppStore((state) => state.setMode)
   const respondApproval = useAppStore((state) => state.respondApproval)
@@ -64,54 +70,64 @@ export function SessionScreen(): React.JSX.Element {
   const driveReturnFocusRef = useRef<HTMLElement | null>(null)
   const hadDriveModalRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const [heroOrbSize, setHeroOrbSize] = useState(216)
-  useEffect(() => {
-    const update = (): void => {
-      const h = typeof window !== 'undefined' ? window.innerHeight : 900
-      const w = typeof window !== 'undefined' ? window.innerWidth : 1440
-      // Short/narrow windows: shrink the hero orb so orb + title + suggestions
-      // fit above the composer without the orb sliding under the header.
-      setHeroOrbSize(w <= 980 || h <= 820 ? 144 : 216)
-    }
-    update()
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
-  }, [])
+  const toggleRef = useRef<HTMLButtonElement | null>(null)
+  const drawerRef = useRef<HTMLElement | null>(null)
   const stickRef = useRef(true)
   const prevCountRef = useRef(timeline.length)
+  const resolvedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [unread, setUnread] = useState(0)
-  const [inspectorOpen, setInspectorOpen] = useState(false)
-  const [inspectorTab, setInspectorTab] = useState<'usage' | 'activity'>('usage')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [dockVisible, setDockVisible] = useState(true)
   const [now, setNow] = useState(() => Date.now())
   const [driveConfirm, setDriveConfirm] = useState(false)
   const [driveBlockers, setDriveBlockers] = useState<string[] | null>(null)
+  const [resolvedInfo, setResolvedInfo] = useState<{
+    allow: boolean
+    scope?: ApprovalDecision['scope']
+    at: number
+  } | null>(null)
 
   const empty = timeline.length === 0 && !pendingApproval
-  const active = ACTIVE_PHASES.has(phase) || phase === 'listening'
-  const listening = phase === 'listening'
+  const active = ACTIVE_PHASES.has(phase) || phase === 'listening' || Boolean(pendingApproval)
   const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId
+  const providerLabel = providers.find((provider) => provider.id === activeProviderId)?.label ?? activeProviderId ?? '—'
+  const modeLabel = mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')
   const modalKind = driveBlockers ? 'blockers' : driveConfirm ? 'confirm' : null
 
   const SUGGESTIONS = [
     // FirstSuccess-231: the first suggestion is a safe dry-run demo (no approval).
-    { text: t('session', 'suggestionScroll'), icon: <IconTerminal2 size={16} aria-hidden="true" />, hint: t('session', 'suggestionScrollHint') },
-    { text: t('session', 'suggestionEmail'), icon: <IconMail size={16} aria-hidden="true" />, hint: t('session', 'suggestionEmailHint') },
-    { text: t('session', 'suggestionCircle'), icon: <IconCircleDot size={16} aria-hidden="true" />, hint: t('session', 'suggestionCircleHint') },
-    { text: t('session', 'suggestionCalculator'), icon: <IconSquare size={16} aria-hidden="true" />, hint: t('session', 'suggestionCalculatorHint') },
-    { text: t('session', 'suggestionSummarize'), icon: <IconEye size={16} aria-hidden="true" />, hint: t('session', 'suggestionSummarizeHint') }
+    { text: t('session', 'suggestionScroll'), hint: t('session', 'suggestionScrollHint') },
+    { text: t('session', 'suggestionEmail'), hint: t('session', 'suggestionEmailHint') },
+    { text: t('session', 'suggestionCircle'), hint: t('session', 'suggestionCircleHint') },
+    { text: t('session', 'suggestionCalculator'), hint: t('session', 'suggestionCalculatorHint') }
   ]
 
   useEffect(() => {
-    if (phase === 'idle' || phase === 'done') return
+    if (phase === 'idle' || phase === 'done' || phase === 'error') return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [phase])
   const firstAt = timeline.find((entry) => entry.kind !== 'annotation')
-  const startedAt = egress?.startedAt ?? (firstAt && 'at' in firstAt ? (firstAt as { at: number }).at : now)
-  const elapsedMs = Math.max(0, now - (startedAt as number))
+  const startedAt = egress?.startedAt ?? (firstAt && 'at' in firstAt ? firstAt.at : undefined)
+  const elapsedMs = startedAt ? Math.max(0, (phase === 'idle' || phase === 'done' || phase === 'error' ? (timeline[timeline.length - 1] && 'at' in timeline[timeline.length - 1]! ? (timeline[timeline.length - 1] as { at: number }).at : now) : now) - startedAt) : 0
   const frames = budget?.stats?.frames ?? egress?.totalFrames ?? 0
   const requests = budget?.stats?.requests ?? egress?.totalTextTurns ?? 0
+
+  useEffect(() => {
+    if (!narrow) setDrawerOpen(false)
+  }, [narrow])
+
+  useEffect(() => {
+    if (pendingApproval) setResolvedInfo(null)
+  }, [pendingApproval?.id])
+
+  useEffect(
+    () => () => {
+      if (resolvedTimerRef.current) clearTimeout(resolvedTimerRef.current)
+    },
+    []
+  )
 
   const scrollToBottom = useCallback(() => {
     const node = scrollRef.current
@@ -141,7 +157,7 @@ export function SessionScreen(): React.JSX.Element {
     const added = timeline.length - prevCountRef.current
     prevCountRef.current = timeline.length
     // Empty timeline = hero state: never auto-scroll (it would push the
-    // orb under the header in short windows). Scroll-to-bottom only kicks
+    // hero under the header in short windows). Scroll-to-bottom only kicks
     // in once conversation entries exist.
     if (timeline.length === 0) return
     if (stickRef.current) {
@@ -269,120 +285,210 @@ export function SessionScreen(): React.JSX.Element {
     }
   }, [modalKind])
 
-  // A Stop moves the session to idle, then session.done records stopped:
-  // keep showing Stopped (not Idle) until the next task or New session.
+  const closeDrawer = useCallback((): void => {
+    setDrawerOpen(false)
+  }, [])
+
+  // Narrow drawer: modal focus trap, Esc close, and focus return to the
+  // header Inspector button that opened it.
+  useEffect(() => {
+    if (!narrow || !drawerOpen) return
+    const panel = drawerRef.current
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const focusTimer = setTimeout(() => {
+      const first =
+        panel?.querySelector<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        ) ?? panel
+      first?.focus()
+    }, 20)
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setDrawerOpen(false)
+        return
+      }
+      if (event.key !== 'Tab' || !panel) return
+      const items = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      )
+      if (items.length === 0) {
+        event.preventDefault()
+        panel.focus()
+        return
+      }
+      const activeEl = document.activeElement as HTMLElement | null
+      const index = activeEl ? items.indexOf(activeEl) : -1
+      if (event.shiftKey) {
+        if (index <= 0) {
+          event.preventDefault()
+          items[items.length - 1]!.focus()
+        }
+      } else if (index === -1 || index === items.length - 1) {
+        event.preventDefault()
+        items[0]!.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      clearTimeout(focusTimer)
+      window.removeEventListener('keydown', onKeyDown, true)
+      const target = toggleRef.current ?? previous
+      if (target && document.contains(target)) target.focus()
+    }
+  }, [narrow, drawerOpen])
+
   const stopped = (phase === 'done' || phase === 'idle') && lastVerification === 'stopped'
   const statusLabel = (() => {
     if (phase === 'done' || stopped) {
       return lastVerification === 'stopped' ? t('session', 'headerStopped') : t('session', 'headerDone')
     }
     if (phase === 'error') return t('session', 'headerError')
+    if (phase === 'awaiting_approval' || pendingApproval) return t('session', 'phaseApprovalNeeded')
     if (phase === 'thinking' || phase === 'acting' || phase === 'transcribing' || phase === 'speaking') {
-      return t('session', PHASE_LABEL_KEY[phase] as never)
+      return t('session', 'running')
     }
-    if (phase === 'awaiting_approval') return t('session', 'phaseApprovalNeeded')
-    return t('session', PHASE_LABEL_KEY[phase] as never)
+    if (phase === 'listening') return t('session', 'listening')
+    if (phase === 'paused') return t('session', 'paused')
+    return t('session', 'phaseIdle')
   })()
-  const verificationLabel = lastVerification ? t('session', VERIFICATION_KEY[lastVerification] as never) : undefined
-  const localizedSummary = localizeSessionText(lastSummary, (key) => t('session', key as never))
+  const showPill = phase !== 'idle' || stopped || Boolean(pendingApproval)
+  const statusTone =
+    phase === 'awaiting_approval' || pendingApproval
+      ? 'warning'
+      : phase === 'error'
+        ? 'danger'
+        : active
+          ? 'azure'
+          : 'neutral'
   const permissionText = permissionSummaryText(permissions, (ns, key, params) => t(ns, key as never, params))
+  const headerStatsText = t('session', 'headerStats', {
+    elapsed: formatElapsed(elapsedMs),
+    frames,
+    turns: requests
+  })
+  const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'
+  const lastUser = [...timeline].reverse().find((entry) => entry.kind === 'user')
+  const runTitle = lastUser && lastUser.kind === 'user' ? lastUser.text : statusLabel
+  const actions = timeline.filter((entry) => entry.kind === 'action')
+  const settledActions = actions.filter((entry) =>
+    entry.kind === 'action' && ['done', 'error', 'skipped', 'blocked'].includes(entry.status)
+  ).length
+  const showRunHeader = !empty && (active || phase === 'paused')
 
-  return (
-    <div className={cx('session', inspectorOpen && 'session--inspector-open')}>
-      <div className="session-main">
-        <header className="session-header">
-          <div className="session-title-group">
-            <h1 className="screen-title">{t('session', 'title')}</h1>
+  const startFresh = (): void => {
+    void newSession().then(() => {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })
+      })
+    })
+  }
+
+  const handleApprovalRespond = (decision: ApprovalDecision): void => {
+    setResolvedInfo({ allow: decision.allow, scope: decision.scope, at: Date.now() })
+    if (resolvedTimerRef.current) clearTimeout(resolvedTimerRef.current)
+    resolvedTimerRef.current = setTimeout(() => setResolvedInfo(null), 1200)
+    void respondApproval(decision)
+  }
+
+  const openInspectorFromDone = (): void => {
+    if (narrow) setDrawerOpen(true)
+    else setDockVisible(true)
+  }
+  const focusComposer = (): void => {
+    document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })
+  }
+  const toggleInspector = (): void => {
+    if (narrow) setDrawerOpen((v) => !v)
+    else setDockVisible((v) => !v)
+  }
+  const inspectorExpanded = narrow ? drawerOpen : dockVisible
+
+  const renderHeader = (): React.JSX.Element => (
+    <>
+      <header className="session-header">
+        <div className="session-title-group">
+          <h1 className="screen-title">{t('session', 'title')}</h1>
+          {showPill && (
             <Badge
-              tone={
-                phase === 'awaiting_approval'
-                  ? 'warning'
-                  : phase === 'error'
-                    ? 'danger'
-                    : phase === 'acting' || phase === 'thinking' || phase === 'speaking'
-                      ? 'azure'
-                      : phase === 'done'
-                        ? lastVerification === 'stopped'
-                          ? 'neutral'
-                          : 'success'
-                        : stopped
-                          ? 'neutral'
-                          : 'neutral'
-              }
+              tone={statusTone}
               dot
+              className="session-status-pill"
               data-testid="session-status-badge"
             >
               {statusLabel}
             </Badge>
-            {(phase === 'done' || stopped) && (lastSummary || verificationLabel) && (
-              <span
-                className="session-summary-line"
-                data-testid="session-summary-line"
-                title={`${verificationLabel ?? t('session', 'completionSummary')}${localizedSummary ? ` · ${localizedSummary}` : ''}`}
-              >
-                {verificationLabel ?? t('session', 'completionSummary')}
-                {localizedSummary ? ` · ${localizedSummary}` : ''}
-              </span>
-            )}
-            {(active || frames > 0 || requests > 0) && (
-              <span className="session-run-meta" aria-label={t('session', 'elapsed')}>
-                {formatElapsed(elapsedMs)} · {frames} {t('common', 'framesSuffix')} · {requests} {t('common', 'turnsSuffix')}
-              </span>
-            )}
-          </div>
-          <div className="session-header-actions">
-            <Segmented
-              size="sm"
-              ariaLabel={t('session', 'executionMode')}
-              value={mode}
-              onChange={(value) => requestMode(value)}
-              options={[
-                { value: 'dry-run', label: t('session', 'dryRun'), title: t('session', 'modeDryRunTitle') },
-                { value: 'drive', label: t('session', 'drive'), title: t('session', 'modeDriveTitle') }
-              ]}
-            />
-            {active && (
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<IconPlayerStop size={14} aria-hidden="true" />}
-                onClick={() => void stopSession()}
-              >
-                {t('session', 'stop')}
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="session-inspector-toggle"
-              icon={<IconLayoutSidebarRight size={16} aria-hidden="true" />}
-              aria-expanded={inspectorOpen}
-              aria-controls="session-inspector"
-              onClick={() => setInspectorOpen((v) => !v)}
-              title={inspectorOpen ? t('session', 'inspectorHide') : t('session', 'inspectorShow')}
-            >
-              {t('session', 'inspector')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<IconPlus size={14} aria-hidden="true" />}
-              onClick={() => {
-                void newSession().then(() => {
-                  requestAnimationFrame(() => {
-                    document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })
-                  })
-                })
-              }}
-              title={t('session', 'clearTimeline')}
-            >
-              {t('common', 'newLabel')}
-            </Button>
-          </div>
-        </header>
-        <div className="sr-only" role="status" aria-live="polite">
-          {statusLabel}
+          )}
+          {metaVisible && (
+            <span className="session-run-meta">{headerStatsText}</span>
+          )}
         </div>
+        <div className="session-header-actions">
+          <Segmented
+            size="sm"
+            ariaLabel={t('session', 'executionMode')}
+            value={mode}
+            onChange={(value) => requestMode(value)}
+            options={[
+              { value: 'dry-run', label: t('session', 'dryRun'), title: t('session', 'modeDryRunTitle') },
+              { value: 'drive', label: t('session', 'drive'), title: t('session', 'modeDriveTitle') }
+            ]}
+          />
+          {active && (
+            <IconButton
+              label={t('session', 'stopSession')}
+              variant="ghost"
+              size="md"
+              className="session-stop-btn"
+              onClick={() => void stopSession()}
+              data-testid="stop-button"
+            >
+              <IconPlayerStop size={16} aria-hidden="true" />
+            </IconButton>
+          )}
+          <IconButton
+            ref={toggleRef}
+            label={inspectorExpanded ? t('session', 'inspectorHide') : t('session', 'inspectorShow')}
+            variant="ghost"
+            size="md"
+            className="session-inspector-toggle"
+            aria-expanded={inspectorExpanded}
+            aria-controls="session-inspector"
+            onClick={toggleInspector}
+          >
+            <IconLayoutSidebarRight size={16} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            label={t('common', 'newLabel')}
+            variant="ghost"
+            size="md"
+            className="session-new-btn"
+            onClick={startFresh}
+            title={t('session', 'clearTimeline')}
+          >
+            <IconPlus size={16} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </header>
+      <div className="sr-only" role="status" aria-live="polite">
+        {statusLabel}
+      </div>
+    </>
+  )
+
+  return (
+    <div
+      className={cx(
+        'session',
+        narrow ? 'session--narrow' : 'session--wide',
+        !narrow && !dockVisible && 'session--inspector-hidden'
+      )}
+    >
+      <div className="session-main">
+        {renderHeader()}
 
         <div className="session-body" ref={scrollRef}>
           {mode === 'drive' && (
@@ -394,46 +500,109 @@ export function SessionScreen(): React.JSX.Element {
           )}
 
           {empty ? (
-            <div className="hero">
-              <div className="hero-orb">
-                <VoiceOrb state={phase} level={listening ? micLevel : 0} size={heroOrbSize} />
-              </div>
+            <div className="hero session-content">
               <p className="hero-eyebrow">
                 <BrandMark size={14} />
-                {t('session', 'heroEyebrow')}
+                <span>Freedive</span>
               </p>
               <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
               <p className="hero-subtitle">{t('session', 'heroSubtitle')}</p>
-              <div className="suggestion-grid" role="group" aria-label={t('session', 'exampleRequests')}>
+              <div className="hero-composer">
+                <Composer />
+              </div>
+              <p className="hero-meta">
+                <span>{modeLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span>{providerLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span>{permissionText}</span>
+              </p>
+              <div className="suggestion-list" role="group" aria-label={t('session', 'exampleRequests')}>
                 {SUGGESTIONS.map((suggestion) => (
-                  <button key={suggestion.text} type="button" className="suggestion" onClick={() => void sendText(suggestion.text)}>
-                    <span className="suggestion-icon">{suggestion.icon}</span>
+                  <button
+                    key={suggestion.text}
+                    type="button"
+                    className="suggestion"
+                    onClick={() => void sendText(suggestion.text)}
+                  >
                     <span className="suggestion-text">
                       <span className="suggestion-title">{suggestion.text}</span>
                       <span className="suggestion-hint">{suggestion.hint}</span>
                     </span>
-                    <IconArrowRight size={14} className="suggestion-arrow" aria-hidden="true" />
+                    <IconArrowUpRight size={14} className="suggestion-arrow" aria-hidden="true" />
                   </button>
                 ))}
               </div>
-              <div className="hero-hints">
-                <span>
-                  <strong>{t('session', 'dryRun')}</strong> {t('session', 'heroHintDryRun')}
-                </span>
-              </div>
             </div>
           ) : (
-            <div className="session-canvas">
-              <VoiceStrip />
-              <Timeline entries={timeline} />
+            <div className="session-canvas session-content">
+              {showRunHeader && (
+                <div className="run-header">
+                  <div className="run-header-text">
+                    <h2 className="run-title">{runTitle}</h2>
+                    <div className="run-meta">
+                      <span>{t('session', 'runStarted', { elapsed: formatElapsed(elapsedMs) })}</span>
+                      {actions.length > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {t('session', 'runStepOf', { step: settledActions, total: actions.length })}
+                          </span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>{t('session', 'runToolCalls', { count: actions.length })}</span>
+                    </div>
+                  </div>
+                  <Badge tone={statusTone} dot className="run-header-pill">
+                    {statusLabel}
+                  </Badge>
+                </div>
+              )}
+              {(phase === 'thinking' || phase === 'transcribing') && (
+                <div className="run-thinking">
+                  <ThinkingLoader label={thinking?.label ?? t('session', 'thinking')} />
+                </div>
+              )}
+              <Timeline
+                entries={timeline}
+                elapsedMs={elapsedMs}
+                frames={frames}
+                onNewSession={startFresh}
+                onOpenInspector={openInspectorFromDone}
+                onFocusComposer={focusComposer}
+              />
               {phase === 'paused' && (
                 <InlineNotice tone="warning" title={t('session', 'pausedTitle')}>
                   {t('session', 'pausedBody')}
                 </InlineNotice>
               )}
-              {pendingApproval && (
+              {(pendingApproval || resolvedInfo) && (
                 <div className="approval-slot">
-                  <ApprovalCard request={pendingApproval} onRespond={(decision) => void respondApproval(decision)} />
+                  {pendingApproval ? (
+                    <ApprovalCard
+                      key={pendingApproval.id}
+                      request={pendingApproval}
+                      onRespond={handleApprovalRespond}
+                    />
+                  ) : resolvedInfo ? (
+                    <motion.div
+                      className="approval-resolved-wrap"
+                      initial={
+                        reduced
+                          ? { opacity: 0 }
+                          : { opacity: 0, y: 8, scaleY: 0.96 }
+                      }
+                      animate={{ opacity: 1, y: 0, scaleY: 1 }}
+                      transition={{ duration: reduced ? 0.01 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <ApprovalResolvedRow
+                        allow={resolvedInfo.allow}
+                        scope={resolvedInfo.scope}
+                        at={resolvedInfo.at}
+                      />
+                    </motion.div>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -446,22 +615,43 @@ export function SessionScreen(): React.JSX.Element {
           </button>
         )}
 
-        <Composer />
+        {!empty && <Composer />}
       </div>
 
-      <div id="session-inspector" className="session-inspector-wrap">
-        <div className="session-inspector-tabs" role="tablist" aria-label={t('session', 'inspector')}>
-          <button type="button" role="tab" aria-selected={inspectorTab === 'usage'} className={cx('session-inspector-tab', inspectorTab === 'usage' && 'is-active')} onClick={() => setInspectorTab('usage')}>
-            {t('session', 'tabUsage')}
-          </button>
-          <button type="button" role="tab" aria-selected={inspectorTab === 'activity'} className={cx('session-inspector-tab', inspectorTab === 'activity' && 'is-active')} onClick={() => setInspectorTab('activity')}>
-            {t('session', 'tabActivity')}
-          </button>
-        </div>
-        <div className="session-inspector-panel" data-tab={inspectorTab}>
+      {!narrow && (
+        <div id="session-inspector" className="session-inspector-wrap">
           <Inspector />
         </div>
-      </div>
+      )}
+
+      <AnimatePresence>
+        {narrow && drawerOpen && (
+          <motion.div
+            className="session-inspector-drawer"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduced ? 0.01 : 0.2 }}
+          >
+            <div className="session-inspector-scrim" onClick={closeDrawer} aria-hidden="true" />
+            <motion.aside
+              ref={drawerRef}
+              id="session-inspector"
+              className="session-inspector-drawer-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('session', 'inspector')}
+              tabIndex={-1}
+              initial={reduced ? { opacity: 0 } : { x: 360, opacity: 1 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={reduced ? { opacity: 0 } : { x: 360, opacity: 1 }}
+              transition={{ duration: reduced ? 0.01 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <Inspector onClose={closeDrawer} />
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {driveBlockers && (

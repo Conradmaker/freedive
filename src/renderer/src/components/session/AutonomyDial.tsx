@@ -15,10 +15,12 @@ const ICONS: Record<ApprovalMode, React.JSX.Element> = {
 /** Three-stop autonomy dial (own implementation from the public Autonomy Dial preview). */
 export function AutonomyDial({
   value,
-  onChange
+  onChange,
+  disabled = false
 }: {
   value: ApprovalMode
   onChange: (mode: ApprovalMode) => void
+  disabled?: boolean
 }): React.JSX.Element {
   const t = useT()
   const index = MODES.indexOf(value)
@@ -33,6 +35,7 @@ export function AutonomyDial({
             aria-checked={mode === value}
             title={t('session', APPROVAL_MODE_HINT_KEY[mode] as never)}
             className={cx('autonomy-stop', mode === value && 'is-active')}
+            disabled={disabled}
             onClick={() => onChange(mode)}
           >
             {ICONS[mode]}
