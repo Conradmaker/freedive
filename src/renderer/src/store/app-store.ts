@@ -373,6 +373,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
     async stopSession() {
       stopMic()
+      stopPcm16Playback()
       try {
         await getBridge().invoke('session.stop', { reason: 'user' })
       } catch (error) {
@@ -385,6 +386,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
     async newSession() {
       stopMic()
+      stopPcm16Playback()
       try {
         await getBridge().invoke('session.stop', { reason: 'clear' })
       } catch {
@@ -422,10 +424,14 @@ export const useAppStore = create<AppStore>()((set, get) => {
     },
 
     async respondApproval(decision) {
+      const previous = get().pendingApproval
       set({ pendingApproval: undefined })
       try {
         await getBridge().invoke('approval.respond', decision)
       } catch (error) {
+        if (previous && !get().pendingApproval) {
+          set({ pendingApproval: previous })
+        }
         get().pushToast(
           translate(activeLocale(), 'common', 'toastApprovalFailed', { error: errorMessage(error) }),
           'error'

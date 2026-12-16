@@ -54,7 +54,7 @@ export const providers = {
     neverChecked: 'Never checked',
     keyStoredHint: 'A key is stored in encrypted storage. It is write-only and never shown again.',
     keyMissingHint:
-        'Stored with Electron safeStorage (Keychain / DPAPI / libsecret). You can also use the matching environment variable.',
+        'Encrypted with OS keychain storage (Keychain / DPAPI / libsecret), or set the matching environment variable.',
     keySave: 'Save key',
     keyRemove: 'Remove key',
     keyRemoveConfirmTitle: 'Remove stored API key?',

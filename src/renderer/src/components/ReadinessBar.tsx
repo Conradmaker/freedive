@@ -161,7 +161,25 @@ export function drivePreflightIssues(
     }
   }
   if (input.providerId && input.providerId !== 'demo' && input.providerHealth && input.providerHealth !== 'ready') {
-    issues.push(t('drivePreflightProvider', { provider: input.providerId, health: input.providerHealth }))
+    const healthKey =
+      input.providerHealth === 'unauthenticated'
+        ? 'unauthenticated'
+        : input.providerHealth === 'unreachable'
+          ? 'unreachable'
+          : input.providerHealth === 'unverified'
+            ? 'unverified'
+            : input.providerHealth === 'error'
+              ? 'checkFailed'
+              : input.providerHealth === 'unknown'
+                ? 'layerUnknown'
+                : 'notConfigured'
+    const locale = typeof document !== 'undefined' ? document.documentElement.lang : 'en'
+    const localizedHealth = translate(
+      locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi' ? locale : 'en',
+      'providers',
+      healthKey
+    )
+    issues.push(t('drivePreflightProvider', { provider: input.providerId, health: localizedHealth }))
   }
   return issues
 }

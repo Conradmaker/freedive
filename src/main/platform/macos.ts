@@ -8,7 +8,7 @@ import {
   appResolutionFailureDetail,
   type AppResolution
 } from './apps'
-import type { PlatformDriver } from './types'
+import type { PlatformDriver, UiElementHint } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -172,6 +172,8 @@ export class MacOsDriver implements PlatformDriver {
   private readonly appInventory = new AppInventory({ list: { platform: 'darwin' } })
   private activeAppCache: { value: { name: string; title?: string } | null; at: number } | null = null
   private activeAppRefreshing = false
+  private elementsCache: { value: UiElementHint[]; at: number } | null = null
+  private elementsRefreshing = false
 
   constructor() {
     this.native = getNative()
@@ -564,5 +566,73 @@ export class MacOsDriver implements PlatformDriver {
       this.refreshActiveAppAsync()
     }
     return this.activeAppCache?.value ?? null
+  }
+
+  private refreshElementsAsync(bounds: { x: number; y: number; width: number; height: number }): void {
+    if (this.elementsRefreshing || this.isSecureFieldFocused()) return
+    this.elementsRefreshing = true
+    // Fast JXA accessibility probe for frontmost window interactive elements.
+    // Bounded to 24 visible controls and 800ms timeout; skips password fields.
+    const jxa = `
+      const se = Application('System Events');
+      const proc = se.applicationProcesses.whose({ frontmost: true })[0];
+      const out = [];
+      if (proc && proc.windows.length > 0) {
+        const win = proc.windows[0];
+        const queue = [];
+        try { queue.push(...win.uiElements()); } catch {}
+        let visited = 0;
+        while (queue.length > 0 && out.length < 24 && visited < 120) {
+          const el = queue.shift();
+          visited++;
+          try {
+            const role = String(el.role() || '');
+            if (role === 'AXSecureTextField') continue;
+            if (/Button|TextField|TextArea|Link|MenuItem|CheckBox|RadioButton|Tab|PopUpButton/.test(role)) {
+              const title = String(el.title() || el.description() || el.name() || '').trim();
+              const pos = el.position();
+              const sz = el.size();
+              if (title && pos && sz && sz[0] > 4 && sz[1] > 4) {
+                out.push({ role: role.replace(/^AX/, ''), label: title.slice(0, 60), cx: pos[0] + sz[0] / 2, cy: pos[1] + sz[1] / 2 });
+              }
+            }
+            if (queue.length < 80) {
+              const kids = el.uiElements();
+              if (kids && kids.length > 0) queue.push(...kids.slice(0, 16));
+            }
+          } catch {}
+        }
+      }
+      JSON.stringify(out);
+    `
+    execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], { timeout: 800, encoding: 'utf8' }, (error, stdout) => {
+      this.elementsRefreshing = false
+      if (error) return
+      try {
+        const parsed = JSON.parse((stdout ?? '').trim()) as Array<{ role: string; label: string; cx: number; cy: number }>
+        if (!Array.isArray(parsed)) return
+        const w = Math.max(1, bounds.width)
+        const h = Math.max(1, bounds.height)
+        const mapped: UiElementHint[] = []
+        for (const item of parsed) {
+          const nx = Math.round(((item.cx - bounds.x) / w) * 1000)
+          const ny = Math.round(((item.cy - bounds.y) / h) * 1000)
+          if (nx < 0 || nx > 1000 || ny < 0 || ny > 1000) continue
+          mapped.push({ role: item.role, label: item.label, x: nx, y: ny })
+        }
+        this.elementsCache = { value: mapped, at: Date.now() }
+      } catch {
+        // ignore parse errors
+      }
+    })
+  }
+
+  visibleElements(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null {
+    if (!displayBounds || displayBounds.width <= 0 || displayBounds.height <= 0) return null
+    const now = Date.now()
+    if (!this.elementsCache || now - this.elementsCache.at > 1500) {
+      this.refreshElementsAsync(displayBounds)
+    }
+    return this.elementsCache?.value.length ? this.elementsCache.value : null
   }
 }

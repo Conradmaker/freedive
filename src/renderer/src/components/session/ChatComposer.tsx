@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
 import { hotkeyParts, isMac } from '../../lib/format'
+import { providerLabel as localizedProviderLabel } from '../../lib/provider-ui'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { cx, IconButton, Kbd } from '../ui'
@@ -45,7 +46,10 @@ export function ChatComposer(): React.JSX.Element {
   const canSend = draft.trim().length > 0 && !awaitingApproval
   const controlsDisabled = busy || awaitingApproval
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
-  const providerLabel = providers.find((provider) => provider.id === activeProviderId)?.label ?? activeProviderId
+  const activeProvider = providers.find((provider) => provider.id === activeProviderId)
+  const providerLabel = activeProvider
+    ? localizedProviderLabel(activeProvider, t as never)
+    : activeProviderId
   const groups = buildModelGroups(providers, statusesV2)
   const modelValue =
     settingsV2?.providers?.[activeProviderId]?.model ??

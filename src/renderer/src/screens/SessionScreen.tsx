@@ -225,7 +225,7 @@ export function SessionScreen(): React.JSX.Element {
         driveReturnFocusRef.current = null
         const driveControl =
           Array.from(document.querySelectorAll<HTMLElement>('.session-header [role="radio"]')).find((el) =>
-            /drive|드라이브|驱动|ドライブ/i.test(el.textContent ?? '')
+            /drive|드라이브|驱动|ドライブ|ड्राइव/i.test(el.textContent ?? '')
           ) ?? null
         const target =
           driveControl ??

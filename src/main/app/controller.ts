@@ -483,6 +483,7 @@ export class AppController {
         pointerPosition: () => deps.driver.pointerPosition?.() ?? null,
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
         activeApp: () => deps.driver.activeApp?.() ?? null,
+        visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
         ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {})
       },
       frames: deps.frames.invalidate

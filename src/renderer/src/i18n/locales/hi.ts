@@ -1,4 +1,4 @@
-import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './en/ext'
+import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './hi-ext'
 import type { Dictionary, DictionaryShape } from '../index'
 
 export const hi = {
@@ -194,7 +194,7 @@ export const hi = {
         budgetExceeded: 'सीमा पार',
         sessionTimeBudget: 'सेशन समय बजट',
         dropToAttach: 'जोड़ने के लिए छोड़ें',
-        undoNextInstruction: 'आप अगले निर्देश को वापस ले सकते हैं',
+        undoNextInstruction: 'लक्ष्य ऐप में पूर्ववत करें (⌘Z / Ctrl+Z)',
         retryLastTask: 'आख़िरी कार्य फिर प्रयास करें',
         latencyTitle: 'विलंब',
         latencySubtitle: 'हर टर्न के छह क्लॉक · 800 ms बजट',
@@ -429,7 +429,7 @@ export const hi = {
         neverChecked: 'कभी जाँच नहीं हुई',
         keyStoredHint: 'कुंजी एन्क्रिप्टेड स्टोरेज में सहेजी गई है। यह केवल लिखने के लिए है और फिर कभी दिखाई नहीं देगी।',
         keyMissingHint:
-            'Electron safeStorage (Keychain / DPAPI / libsecret) के साथ सहेजी गई। आप मेल खाता पर्यावरण चर भी उपयोग कर सकते हैं।',
+            'OS एन्क्रिप्टेड स्टोरेज (Keychain / DPAPI / libsecret) में सुरक्षित सहेजी गई। आप मेल खाता पर्यावरण चर भी उपयोग कर सकते हैं।',
         keySave: 'कुंजी सहेजें',
         keyRemove: 'कुंजी हटाएँ',
         keyRemoveConfirmTitle: 'सहेजी API कुंजी हटाएँ?',
@@ -602,7 +602,7 @@ export const hi = {
         ttsCloudVoiceLabel: 'क्लाउड आवाज़',
         ttsCloudNoKeyNote: 'क्लाउड आवाज़ चालू करने के लिए Providers में OpenAI API कुंजी जोड़ें।',
         ttsRateLabel: 'बोलने की गति',
-        streamingIntentLabel: 'स्ट्रीमिंग намер',
+        streamingIntentLabel: 'स्ट्रीमिंग इंटेंट',
         streamingIntentDesc: 'आपके बोलते समय शुरुआती फ़्रेम भेजें ताकि योजना आपके खत्म होने से पहले शुरू हो सके (केवल Drive मोड)।',
         streamingIntentFpsLabel: 'शुरुआती फ़्रेम दर',
         streamingIntentEdgeLabel: 'शुरुआती फ़्रेम आकार',
@@ -626,7 +626,7 @@ export const hi = {
         excludedAppsDesc: 'कैप्चर के समय छोड़ने के लिए विंडो शीर्षक। जोड़ने के लिए Enter दबाएँ।',
         excludedAppsPlaceholder: 'ऐप शीर्षक जोड़ें…',
         hotkeyLabel: 'वैश्विक हॉटकी',
-        hotkeyDesc: 'Electron accelerator प्रारूप (जैसे Control+Space)। तुरंत फिर पंजीकृत होता है; उपलब्ध न हो तो पिछला वाला रहता है।',
+        hotkeyDesc: 'शॉर्टकट प्रारूप (जैसे Control+Space)। तुरंत पंजीकृत होता है; उपलब्ध न होने पर पिछला मान रहता है।',
         hotkeySavedToast: 'हॉटकी अपडेट हुई',
         hotkeyFailedToast: 'वह शॉर्टकट उपलब्ध नहीं है — पिछला वाला रखा गया',
         reducedMotionLabel: 'गति',
@@ -686,8 +686,8 @@ export const hi = {
         inputDriverUnavailable: 'इनपुट ड्राइवर उपलब्ध नहीं है; Dry-run मोड उपयोग करें।',
         screenCapture: 'स्क्रीन कैप्चर',
         captureSkipped: 'इस पर्यावरण में कैप्चर जाँच छोड़ी गई।',
-        captureOk: '{count} स्क्रीन स्रोत सफलतापूर्वक कैप्चर हुए (desktopCapturer)।',
-        captureEmpty: 'desktopCapturer को कोई उपयोग योग्य स्क्रीन फ़्रेम नहीं मिला। स्क्रीन रिकॉर्डिंग अनुमति जाँचें।',
+        captureOk: '{count} स्क्रीन स्रोत सफलतापूर्वक कैप्चर हुए।',
+        captureEmpty: 'कोई उपयोग योग्य स्क्रीन फ़्रेम नहीं मिला। स्क्रीन रिकॉर्डिंग अनुमति जाँचें।',
         captureFailed: 'कैप्चर जाँच विफल: {message}',
         permissionScreen: 'स्क्रीन रिकॉर्डिंग अनुमति',
         permissionAccessibility: 'एक्सेसिबिलिटी अनुमति',
@@ -702,7 +702,7 @@ export const hi = {
         storageModeWarn: 'मोड {mode} है (अपेक्षित 700)।',
         storageUnreadable: 'सेटिंग्स डायरेक्टरी पढ़ नहीं सकते: {message}',
         secureStorage: 'सुरक्षित कुंजी स्टोरेज',
-        secureStorageOk: 'Electron safeStorage उपलब्ध है; API कुंजियाँ विराम अवस्था में एन्क्रिप्ट रहती हैं।',
+        secureStorageOk: 'OS एन्क्रिप्टेड स्टोरेज उपलब्ध है; API कुंजियाँ सुरक्षित एन्क्रिप्ट रहती हैं।',
         secureStorageUnavailable: 'सुरक्षित स्टोरेज उपलब्ध नहीं है; कुंजियाँ फिर भी पर्यावरण चरों से आ सकती हैं।',
         tts: 'टेक्स्ट-टू-स्पीच',
         ttsOk: 'बैकएंड: {backend}',

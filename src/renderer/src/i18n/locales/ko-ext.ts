@@ -133,6 +133,7 @@ export const hudExt = {
     quickHintApproval: '승인을 기다리는 중입니다',
     takeOverActive: '사용자가 제어 중',
     quickPanelTitle: '빠른 패널',
+    focusedField: '포커스된 입력란',
 } as const
 
 export const sessionExt = {
@@ -151,6 +152,7 @@ export const commonExt = {
     open: '열기',
     change: '변경',
     dismissNotice: '닫기',
+    durationSeconds: '{count}초',
     toastLoadStateFailed: '앱 상태를 불러오지 못했습니다: {error}',
     toastSettingsSaveFailed: '설정을 저장하지 못했습니다: {error}',
     toastSendFailed: '보내지 못했습니다: {error}',

@@ -332,7 +332,12 @@ export function ApprovalCard({
           </div>
           <div>
             <dt>{t('hud', 'effectLabel')}</dt>
-            <dd id={!compact ? `approval-reason-${request.id}` : undefined}>{reasonText}</dd>
+            <dd
+              id={!compact ? `approval-reason-${request.id}` : undefined}
+              className={!compact ? 'approval-reason' : undefined}
+            >
+              {reasonText}
+            </dd>
           </div>
           <div>
             <dt>{t('hud', 'undoLabel')}</dt>

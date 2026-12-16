@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [TASK-40](records/TASK-40.md) | 완료 | 2026-12-16 | Freedive 디자인(heyrico·acedesign·affectUI Clean)·기술(5개 참조 저장소·멀티스텝/AX/P0 버그)·문서·커밋 규격 8루프 전면 개편 |
 | [TASK-32](records/TASK-32.md) | 완료 | 2026-12-16 | Skydive 대안 Altitude·localdive·opendive 분석과 P0 7건·P1 후보 채택, `THIRD_PARTY_NOTICES` 미추가 결정 |
 | [TASK-28](records/TASK-28.md) | 완료 | 2026-12-16 | acedesign·heyrico 원칙과 affectUI 312개 항목 전수 분석, AI slop 진단과 D0–D11 청사진·토큰 델타 디자인 바이블 |
 | [TASK-24](records/TASK-24.md) | 완료 | 2026-12-16 | affectUI 프리미티브 16종 실임포트·Inter 셀프호스트·병렬 CSS 삭제, 온보딩 EN/KO 900/900·HUD 물리 bounds 39px 보정 |

@@ -2024,11 +2024,9 @@
 /* D2.4 approval card */
 
 .approval-slot {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
+  position: relative;
   width: 100%;
-  padding: 2px 0 4px;
+  padding: 4px 0;
 }
 
 .approval-card {
@@ -2189,9 +2187,12 @@
 }
 
 .approval-crop {
+  width: fit-content;
+  max-width: 100%;
   margin: 0;
   overflow: hidden;
   border-radius: var(--fd-radius-control);
+  border: 1px solid var(--fd-hairline);
   background: var(--fd-subtle);
 }
 

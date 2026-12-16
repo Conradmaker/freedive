@@ -444,6 +444,7 @@ export async function launchElectronApp(): Promise<void> {
       ? { isSecureFieldFocused: () => driver.isSecureFieldFocused!() }
       : {}),
     ...(driver.activeApp ? { activeApp: () => driver.activeApp!() } : {}),
+    ...(driver.visibleElements ? { visibleElements: (b) => driver.visibleElements!(b) } : {}),
     ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
   }
 

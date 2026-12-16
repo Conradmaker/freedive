@@ -12,6 +12,11 @@
     height: 100%;
   }
 
+  html[lang='ko'] {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
   body {
     margin: 0;
     font-family: var(--aui-font);

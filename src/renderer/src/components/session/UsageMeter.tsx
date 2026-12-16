@@ -17,6 +17,7 @@ export function UsageMeter(): React.JSX.Element {
 
   useEffect(() => {
     setNow(Date.now())
+    if (phase === 'idle' || phase === 'done' || phase === 'error') return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [phase])

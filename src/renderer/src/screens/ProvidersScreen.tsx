@@ -726,8 +726,6 @@ export function ProvidersScreen(): React.JSX.Element {
                 )}
 
           <div className="form-grid">
-            {focused.kind === 'demo' && <p className="inspector-note">{providerDescription(focused, t as never)}</p>}
-
             {needsKey && (
               <Field
                 label={isCompatible ? t('providers', 'keyOptionalForCompatible') : t('providers', 'apiKey')}

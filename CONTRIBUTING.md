@@ -40,7 +40,23 @@ pnpm cli -- smoke-cli --provider codex   # opt-in; spends one real CLI request
 - **Security boundaries:** never log frames, audio, key contents or secrets; mask anything that could contain a token; every new action or approval path needs policy and orchestrator tests.
 - **CSS/UI:** compose on the `--aui-*` / `--fd-*` tokens in `src/renderer/src/styles/tokens.css`; put component styles in `app.css`; support light and dark themes, the 1120 px breakpoint and `prefers-reduced-motion`.
 - **Tests:** Vitest (`tests/**/*.test.ts`, `tests/ui/**/*.test.tsx`). UI tests start with `// @vitest-environment jsdom`. Never call real network APIs or real subscription CLIs from tests; use scripted providers and fake CLI scripts.
-- **Commits:** Conventional Commits (`feat(scope):`, `fix(scope):`, `docs:`, `test:`, `chore:`), concise subject and bullet body. Describe what changed and how it was verified.
+- **Commits:** Follow the [Commit convention](#commit-convention) below.
+
+## Commit convention
+
+Freedive uses Conventional Commits with concise, scannable history (Korean or English):
+
+```text
+<type>(<scope>): <concise imperative summary>
+
+- What changed (1–3 crisp bullets focused on user-visible behavior or root cause)
+- Verification summary (commands and pass counts, e.g. pnpm verify, pnpm e2e:studio)
+```
+
+- **Types:** `feat`, `fix`, `refactor`, `polish`, `perf`, `docs`, `test`, `chore`
+- **Scopes:** `core`, `providers`, `ui`, `i18n`, `platform`, `audio`, `cli`, `docs`, `ci` (comma-separated when tightly coupled, e.g. `fix(i18n,ui): ...`)
+- **Subject rules:** Keep under ~65 characters, imperative/summary style, and **omit internal task IDs** (e.g. write `feat(ui): 인셋 쉘 개편`, not `feat(ui): (TASK-40) ...`). Put task links in `docs/dev/records/`.
+- **Atomic staging:** Never use `git add -A`. Stage only the files belonging to the commit and never commit local scratch/tooling files (`.agents/`, `skills-lock.json`, `tasks/`) or secrets/frames/audio.
 
 ## Changing platform drivers
 

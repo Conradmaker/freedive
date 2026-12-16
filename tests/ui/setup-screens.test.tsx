@@ -445,7 +445,7 @@ describe('ReadinessBar + drive preflight', () => {
       })
     ).toEqual([
       'Screen Recording is not granted — Drive cannot see your screen.',
-      'Provider “openai” is unauthenticated — check it in Providers before driving.'
+      'Provider “openai” is Sign-in needed — check it in Providers before driving.'
     ])
     expect(
       drivePreflightIssues({

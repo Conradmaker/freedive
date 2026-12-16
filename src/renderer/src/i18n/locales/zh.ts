@@ -1,4 +1,4 @@
-import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './en/ext'
+import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './zh-ext'
 import type { Dictionary, DictionaryShape } from '../index'
 
 /**
@@ -199,7 +199,7 @@ export const zh = {
     budgetExceeded: '已超限',
     sessionTimeBudget: '会话时长预算',
     dropToAttach: '松开以添加附件',
-    undoNextInstruction: '你可以撤销下一条指令',
+    undoNextInstruction: '可在目标应用中撤销（⌘Z / Ctrl+Z）',
     retryLastTask: '重试上一个任务',
     latencyTitle: '延迟',
     latencySubtitle: '每轮六个时钟 · 800 ms 预算',
@@ -432,7 +432,7 @@ export const zh = {
     checkedAt: '已于 {time} 检查',
     neverChecked: '从未检查',
     keyStoredHint: '密钥已存入加密存储。仅可写入，不会再次显示。',
-    keyMissingHint: '使用 Electron safeStorage（Keychain / DPAPI / libsecret）存储。也可以使用对应的环境变量。',
+    keyMissingHint: '使用系统加密存储（Keychain / DPAPI / libsecret）保存，也可使用对应的环境变量。',
     keySave: '保存密钥',
     keyRemove: '移除密钥',
     keyRemoveConfirmTitle: '移除已存储的 API 密钥？',
@@ -566,8 +566,8 @@ export const zh = {
     navGroupSystem: '系统',
     sectionGeneral: '通用',
     sectionLanguage: '语言',
-    sectionVoice: '语音与语音识别',
-    navVoice: '语音与语音',
+    sectionVoice: '语音与朗读',
+    navVoice: '语音与朗读',
     sectionSafety: '安全',
     sectionPrivacy: '隐私与捕获',
     sectionShortcuts: '快捷键',
@@ -684,8 +684,8 @@ export const zh = {
     inputDriverUnavailable: '输入驱动不可用，请使用试运行模式。',
     screenCapture: '屏幕捕获',
     captureSkipped: '本环境跳过了捕获探测。',
-    captureOk: '已成功捕获 {count} 个屏幕源（desktopCapturer）。',
-    captureEmpty: 'desktopCapturer 未返回可用的屏幕帧。请检查屏幕录制权限。',
+    captureOk: '已成功捕获 {count} 个屏幕源。',
+    captureEmpty: '未获取到可用的屏幕帧，请检查屏幕录制权限。',
     captureFailed: '捕获探测失败：{message}',
     permissionScreen: '屏幕录制权限',
     permissionAccessibility: '辅助功能权限',
@@ -700,7 +700,7 @@ export const zh = {
     storageModeWarn: '权限模式为 {mode}（应为 700）。',
     storageUnreadable: '无法读取设置目录：{message}',
     secureStorage: '安全密钥存储',
-    secureStorageOk: 'Electron safeStorage 可用；API 密钥在本地加密存储。',
+    secureStorageOk: '系统加密存储可用，API 密钥会在本地加密保存。',
     secureStorageUnavailable: '安全存储不可用；密钥仍可通过环境变量提供。',
     tts: '文字转语音',
     ttsOk: '后端：{backend}',

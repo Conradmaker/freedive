@@ -34,6 +34,7 @@ export class MicCapture {
   private levelHandler: LevelHandler | undefined
   private lastLevel = 0
   private lastLevelAt = 0
+  private startSeq = 0
 
   get active(): boolean {
     return this.context !== undefined
@@ -41,6 +42,7 @@ export class MicCapture {
 
   async start(onChunk: ChunkHandler, onLevel: LevelHandler): Promise<void> {
     if (this.context) return
+    const seq = ++this.startSeq
     this.chunkHandler = onChunk
     this.levelHandler = onLevel
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -53,6 +55,11 @@ export class MicCapture {
         noiseSuppression: true
       }
     })
+    // If stop() ran while getUserMedia was pending, release tracks immediately.
+    if (seq !== this.startSeq) {
+      for (const track of stream.getTracks()) track.stop()
+      return
+    }
     this.stream = stream
     const context = new AudioContext()
     this.context = context
@@ -87,6 +94,7 @@ export class MicCapture {
   }
 
   stop(): void {
+    this.startSeq += 1
     try {
       this.processor?.disconnect()
       this.source?.disconnect()

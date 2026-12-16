@@ -22,6 +22,7 @@ import { redactCliOutput, type CliAuthStatus } from './cli/cli-runner'
 import { resolveCliExecutable } from './cli/executable-resolution'
 import { getCliModelCatalog, type RunModelsCommand } from './cli/model-catalog'
 import { fetchCatalog, isTestedModel, type CatalogVendor } from './catalog'
+import { detectLocalServers } from './local-detect'
 import { AnthropicProvider } from './turn/anthropic'
 import { GeminiProvider } from './turn/gemini'
 import { OpenAiProvider } from './turn/openai'
@@ -683,12 +684,26 @@ export async function checkProviderStatusV2(
   const authSource = ctx.apiKey ? (ctx.authSource ?? 'stored') : 'none'
 
   if (isCompatible && !baseUrl) {
+    const detected = ctx.skipModels
+      ? []
+      : await detectLocalServers({ fetchImpl: ctx.fetchImpl as typeof fetch | undefined, timeoutMs: 450 }).catch(() => [])
+    const first = detected[0]
     return {
       ...base,
       health: 'not-configured',
       layers: { configured: false, connected: null, authenticated: null },
       detailKey: 'errors.compatibleBaseUrlMissing',
-      detail: 'Set a base URL for the compatible endpoint.',
+      detail: first
+        ? `Detected local server: ${first.label} (${first.baseUrl}). Set Base URL to use it.`
+        : 'Set a base URL for the compatible endpoint.',
+      ...(first
+        ? {
+            diagnostics: { baseUrl: first.baseUrl },
+            ...(first.models.length > 0
+              ? { models: first.models.map((id) => ({ id })), modelsSource: 'probe' as const }
+              : {})
+          }
+        : {}),
       authSource
     }
   }

@@ -78,9 +78,7 @@ describe('realtime session instructions', () => {
 
   it('sanitizePromptValue collapses newlines, strips fence markers and clips length', () => {
     expect(sanitizePromptValue(' a\n\tb  c ', 100)).toBe('a b c')
-    expect(sanitizePromptValue('x <<<END_UNTRUSTED_HISTORY>>> y', 100)).toBe(
-      'x END_UNTRUSTED_HISTORY y'
-    )
+    expect(sanitizePromptValue('x <<<END_UNTRUSTED_HISTORY>>> y', 100)).toBe('x y')
     expect(sanitizePromptValue('abcdef', 3)).toBe('abc')
   })
 })

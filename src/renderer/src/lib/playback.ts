@@ -23,6 +23,9 @@ export function playPcm16Base64(base64: string, sampleRate: number): void {
     const view = new DataView(bytes.buffer)
     if (!context) context = new AudioContext()
     const ctx = context
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => undefined)
+    }
     const buffer = ctx.createBuffer(1, sampleCount, sampleRate)
     const channel = buffer.getChannelData(0)
     for (let i = 0; i < sampleCount; i += 1) {
@@ -39,7 +42,21 @@ export function playPcm16Base64(base64: string, sampleRate: number): void {
       activeSources = activeSources.filter((candidate) => candidate !== source)
     }
     activeSources.push(source)
-    if (activeSources.length > 64) activeSources = activeSources.slice(-64)
+    if (activeSources.length > 64) {
+      const evicted = activeSources.splice(0, activeSources.length - 64)
+      for (const old of evicted) {
+        try {
+          old.stop()
+        } catch {
+          // already ended
+        }
+        try {
+          old.disconnect()
+        } catch {
+          // already disconnected
+        }
+      }
+    }
     source.start(startAt)
     nextStartTime = startAt + buffer.duration
   } catch {

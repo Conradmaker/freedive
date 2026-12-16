@@ -140,6 +140,7 @@ export const hudExt = {
     quickHintApproval: 'Waiting for your approval',
     takeOverActive: 'You have control',
     quickPanelTitle: 'Quick panel',
+    focusedField: 'Focused field',
 } as const
 
 export const sessionExt = {
@@ -158,6 +159,7 @@ export const commonExt = {
     open: 'Open',
     change: 'Change',
     dismissNotice: 'Dismiss',
+    durationSeconds: '{count}s',
     toastLoadStateFailed: 'Could not load app state: {error}',
     toastSettingsSaveFailed: 'Settings were not saved: {error}',
     toastSendFailed: 'Could not send: {error}',

@@ -82,7 +82,7 @@ export const settings = {
     excludedAppsDesc: 'Window titles to skip when capturing. Press Enter to add.',
     excludedAppsPlaceholder: 'Add an app title…',
     hotkeyLabel: 'Global hotkey',
-    hotkeyDesc: 'Electron accelerator format (e.g. Control+Space). Re-registers immediately; rolls back if unavailable.',
+    hotkeyDesc: 'Shortcut format (e.g. Control+Space). Re-registers immediately and rolls back if unavailable.',
     hotkeySavedToast: 'Hotkey updated',
     hotkeyFailedToast: 'That shortcut is unavailable — kept the previous one',
     reducedMotionLabel: 'Motion',

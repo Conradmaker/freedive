@@ -165,7 +165,7 @@ export function I18nProvider({
         const totalSec = Math.max(0, Math.round(ms / 1000))
         const minutes = Math.floor(totalSec / 60)
         const seconds = totalSec % 60
-        if (minutes === 0) return translate(locale, 'common', 'secondsAgo', { count: seconds })
+        if (minutes === 0) return translate(locale, 'common', 'durationSeconds', { count: seconds })
         return `${minutes}:${String(seconds).padStart(2, '0')}`
       },
       formatList: (items) => listFmt.format(items)

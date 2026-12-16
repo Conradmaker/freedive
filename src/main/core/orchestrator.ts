@@ -102,7 +102,10 @@ export interface PlatformAdapter {
   driver: InputDriver
   pointerPosition?(): { x: number; y: number } | null
   isSecureFieldFocused?(): Promise<boolean> | boolean
+  /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
+  /** Optional AX element grounding hints for the frontmost window. */
+  visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Array<{ role: string; label: string; x: number; y: number }> | null
   /** Freedive's own interactive window/HUD bounds in display DIP. */
   ownUiRects?(): Bounds[] | Promise<Bounds[]>
   /** Optional installed-app resolution for open-app (fail-open when absent). */
@@ -1671,6 +1674,9 @@ export class Orchestrator {
             stepIndex === 0
               ? text
               : `Continue working toward the user's goal: ${text}`
+          const uiElements = this.sensitiveTitleActive()
+            ? undefined
+            : (this.deps.platform.visibleElements?.(frame?.display.bounds) ?? undefined)
           const prompt = buildTurnPrompt({
             userText: stepGoalText,
             activeApp: this.deps.platform.activeApp?.() ?? null,
@@ -1680,6 +1686,7 @@ export class Orchestrator {
             approvalMode: currentSettings.approvalMode,
             feedback: this.turnFeedback,
             history: this.history,
+            ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
             ...(stepIndex === 0 && correctionContext.length > 0 ? { correctionContext } : {})
           })
           // Feedback is shown once to the next planning request.

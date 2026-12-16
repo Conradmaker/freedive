@@ -1,6 +1,14 @@
 import type { InputDriver } from '../core/orchestrator'
 import type { AppResolution } from './apps'
 
+export interface UiElementHint {
+  role: string
+  label: string
+  /** Normalized display coordinates in [0, 1000]. */
+  x: number
+  y: number
+}
+
 export interface PlatformDriver extends InputDriver {
   /** Human-readable driver name shown in doctor/platform info. */
   readonly label: string
@@ -16,6 +24,8 @@ export interface PlatformDriver extends InputDriver {
   isSecureFieldFocused?(): boolean
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
+  /** Compact list of visible interactive AX elements on the frontmost window. */
+  visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null
   /** Resolve an open-app query against installed apps (fail-open if empty). */
   resolveApp?(query: string): Promise<AppResolution> | AppResolution
 }

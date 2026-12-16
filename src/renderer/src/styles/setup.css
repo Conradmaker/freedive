@@ -2394,18 +2394,6 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   }
 }
 
-@media (max-width: 960px) {
-  .settings-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .settings-nav {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-}
-
 .settings-nav {
   position: sticky;
   top: 16px;
@@ -2470,6 +2458,33 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .settings-nav-item.is-active {
   background: var(--fd-selected);
   color: var(--aui-ink);
+}
+
+@media (max-width: 960px) {
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 16px;
+  }
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--fd-hairline);
+  }
+  .settings-nav-group {
+    display: contents;
+  }
+  .settings-nav-label {
+    display: none;
+  }
+  .settings-nav-item {
+    width: auto;
+    flex: none;
+    padding: 0 10px;
+  }
 }
 
 .settings-main {

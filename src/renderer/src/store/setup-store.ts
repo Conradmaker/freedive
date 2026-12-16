@@ -69,6 +69,8 @@ function unwrapUpdateResult(result: unknown): SettingsUpdateOutcome {
   return { view: result as SettingsViewV2, warnings: [] }
 }
 
+let initStarted = false
+
 export const useSetupStore = create<SetupStore>()((set, get) => ({
   settingsV2: undefined,
   settingsV2Hydrated: false,
@@ -80,6 +82,8 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
   checkingProgress: undefined,
 
   async init() {
+    if (initStarted && get().settingsV2Hydrated) return
+    initStarted = true
     await get().refreshSettingsV2()
     void get().refreshStatusesV2()
   },
@@ -152,8 +156,9 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
         statusesV2: Object.fromEntries(list.map((status) => [status.providerId, status])),
         checkingProgress: undefined
       })
-    } catch {
+    } catch (error) {
       set({ checkingProgress: undefined })
+      throw error
     }
   },
 
@@ -162,7 +167,12 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
       ...(statusV2
         ? { statusesV2: { ...state.statusesV2, [providerId]: statusV2 } }
         : {}),
-      ...(progress ? { checkingProgress: progress } : {})
+      ...(progress && state.checkingProgress
+        ? {
+            checkingProgress:
+              progress.completed >= progress.total ? undefined : progress
+          }
+        : {})
     }))
   },
 

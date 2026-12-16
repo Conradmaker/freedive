@@ -1,4 +1,4 @@
-import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './en/ext'
+import { commonExt, sessionExt, providersExt, settingsExt, doctorExt, onboardingExt, hudExt } from './ja-ext'
 import type { Dictionary, DictionaryShape } from '../index'
 
 export const ja = {
@@ -190,7 +190,7 @@ export const ja = {
         budgetExceeded: '超過',
         sessionTimeBudget: 'セッション時間の予算',
         dropToAttach: 'ここにドロップして添付',
-        undoNextInstruction: '次の指示は元に戻せます',
+        undoNextInstruction: '対象アプリで元に戻せます (⌘Z / Ctrl+Z)',
         retryLastTask: '前のタスクを再試行してください',
         latencyTitle: 'レイテンシー',
         latencySubtitle: 'ターンごとの 6 つのクロック · 800 ms の予算',
@@ -423,7 +423,7 @@ export const ja = {
         checkedAt: '{time} に確認済み',
         neverChecked: '未確認',
         keyStoredHint: 'キーは暗号化ストレージに保存されています。書き込み専用で、再表示されることはありません。',
-        keyMissingHint: 'Electron safeStorage (Keychain / DPAPI / libsecret) に保存されます。対応する環境変数も使用できます。',
+        keyMissingHint: 'OS の暗号化ストレージ (Keychain / DPAPI / libsecret) に保存されます。対応する環境変数も使用できます。',
         keySave: 'キーを保存',
         keyRemove: 'キーを削除',
         keyRemoveConfirmTitle: '保存済み API キーを削除しますか？',
@@ -657,7 +657,7 @@ export const ja = {
         checksCount: '{count} 件のチェック',
         statusOk: '合格',
         statusWarn: '警告',
-        statusError: 'ブロッキング',
+        statusError: 'エラー',
         openSettingsAction: '設定を開く',
         reviewProvidersAction: 'プロバイダーを確認',
         platformOs: 'OS',
@@ -675,8 +675,8 @@ export const ja = {
         inputDriverUnavailable: '入力ドライバーが利用できません。Dry-run モードを使用してください。',
         screenCapture: '画面キャプチャ',
         captureSkipped: 'この環境ではキャプチャプローブをスキップしました。',
-        captureOk: '{count} 件の画面ソースのキャプチャに成功しました (desktopCapturer)。',
-        captureEmpty: 'desktopCapturer から使用可能な画面フレームが返されませんでした。画面収録の権限を確認してください。',
+        captureOk: '{count} 件の画面ソースを正常にキャプチャしました。',
+        captureEmpty: '使用可能な画面フレームを取得できませんでした。画面収録の権限を確認してください。',
         captureFailed: 'キャプチャプローブに失敗しました: {message}',
         permissionScreen: '画面収録の権限',
         permissionAccessibility: 'アクセシビリティの権限',
@@ -691,7 +691,7 @@ export const ja = {
         storageModeWarn: 'モードは {mode} です（期待値: 700）。',
         storageUnreadable: '設定ディレクトリを読み取れません: {message}',
         secureStorage: 'セキュアキー・ストレージ',
-        secureStorageOk: 'Electron safeStorage が利用可能です。API キーは保存時に暗号化されます。',
+        secureStorageOk: 'OS の暗号化ストレージが利用可能です。API キーは保存時に暗号化されます。',
         secureStorageUnavailable: 'セキュアストレージが利用できません。キーは環境変数から取得できます。',
         tts: 'テキスト読み上げ',
         ttsOk: 'バックエンド: {backend}',
