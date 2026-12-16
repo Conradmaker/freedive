@@ -11,7 +11,7 @@
 | [TASK-32](records/TASK-32.md) | 완료 | 2026-12-16 | Skydive 대안 Altitude·localdive·opendive 분석과 P0 7건·P1 후보 채택, `THIRD_PARTY_NOTICES` 미추가 결정 |
 | [TASK-28](records/TASK-28.md) | 완료 | 2026-12-16 | acedesign·heyrico 원칙과 affectUI 312개 항목 전수 분석, AI slop 진단과 D0–D11 청사진·토큰 델타 디자인 바이블 |
 | [TASK-24](records/TASK-24.md) | 완료 | 2026-12-16 | affectUI 프리미티브 16종 실임포트·Inter 셀프호스트·병렬 CSS 삭제, 온보딩 EN/KO 900/900·HUD 물리 bounds 39px 보정 |
-| [TASK-23](records/TASK-23.md) | 진행 중 | 2026-12-16 | v0.3 1단계 완료(게이트·A1–A12·CLI 스모크·문서/스크린샷·0.3.0 패키징·CI 그린), 독립 리뷰 지적 M-2 `5f753b4`·M-1/N-1/N-2 문서 정정 — 태그·릴리스는 리뷰 확인 뒤 |
+| [TASK-23](records/TASK-23.md) | 완료 | 2026-12-16 | v0.3 1단계 완료·독립 리뷰 TASK-39 2라운드 충족(M-1/M-2/N-1/N-2 해소, N-3 수치 정리), 최종 `pnpm verify` 65파일 656 passed(658), v0.3.0 태그·릴리스 게시 |
 | [TASK-33](records/TASK-33.md) | 완료 | 2026-12-16 | Onboarding·Providers·Settings·Doctor·HUD·QuickPanel을 Part D1/D3–D7/D8–D11로 재구축, KO 누수 정리, 960–1920 EN/KO axe 0 |
 | [TASK-38](records/TASK-38.md) | 완료 | 2026-12-16 | 실행 중 steer 교정·TTS 에코 방지·Takeover 감지·유휴 캡처/오디오 원장 정직화, TASK-37 디스플레이·동의 핸드오프 연결 |
 | [TASK-34](records/TASK-34.md) | 완료 | 2026-12-16 | Part E 토큰·D0 셸·D2 Session(히어로·승인 모프·완료·에러)·D2.7 Inspector 도킹/드로어 재구축, 960–1920 light/dark axe 0 |

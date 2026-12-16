@@ -6,7 +6,7 @@ This document states what was verified, how, and what was not. **v0.3.0 results 
 
 | Gate | Result |
 | --- | --- |
-| `pnpm verify` (typecheck + lint + vitest + build) | **64 files / 649 passed + 2 skipped (651)**; the 2 skips are platform-specific (1 Windows-only env case, 1 non-Windows POSIX mode-bit case). Lint 0 warnings / 0 errors. Run on base HEAD `56ec69c`; the version bump `33faa11` rebuilt with `pnpm build` (exit 0). |
+| `pnpm verify` (typecheck + lint + vitest + build) | **65 files / 656 passed + 2 skipped (658)** at final HEAD (typecheck pass, lint 0 warnings / 0 errors, build pass). The 2 skips are platform-specific (1 Windows-only env case, 1 non-Windows POSIX mode-bit case). The earlier baseline at `56ec69c`/`33faa11`, before `5f753b4` added the 7 dialog-i18n tests, was 64 files / 649 passed + 2 skipped (651); that earlier figure is retained where historical evidence is quoted. |
 | `pnpm exec electron . --cli self-test --json` | **17/17**, `ok: true` |
 | `pnpm e2e` (Playwright, 1 worker) | **18/18** = studio **14** + Electron **4**, zero console/page errors. Studio ran on base `56ec69c` and again at v0.3.0 after the version bump; Electron 4 passed at v0.3.0. |
 | axe accessibility smoke | serious/critical = **0** across the 12 primary screens (`expectNoSeriousAxesViolations`, no rule waivers). |
@@ -171,7 +171,7 @@ The added decision/three-layer/migration layers introduce no core regression. Th
 | Lint | `pnpm lint` | Pass, 0 warnings, 0 errors (106 files) |
 | Production build | `pnpm build` | Pass (main, preload, renderer bundles) |
 
-## 2. Unit and integration tests (`pnpm test`) — historical v0.1.0 (201 tests; v0.2 had 386 passed + 1 skipped and v0.3 has 649 passed + 2 skipped, see top)
+## 2. Unit and integration tests (`pnpm test`) — historical v0.1.0 (201 tests; v0.2 had 386 passed + 1 skipped and v0.3 final has 656 passed + 2 skipped, 649 before `5f753b4`, see top)
 
 **201 tests in 21 files, all passing** (Vitest; node environment plus jsdom for the two UI files).
 
