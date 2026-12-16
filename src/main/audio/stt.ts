@@ -1,3 +1,13 @@
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync
+} from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { matchSupportedLocale } from '@shared/locale'
 import { int16ToFloat32, resamplePcm } from './vad'
 
@@ -6,6 +16,26 @@ export type Transcriber = (
   sampleRate: number,
   options: { language?: string }
 ) => Promise<string>
+
+export interface SttConsentRequest {
+  model: string
+  cacheDir: string
+  /** `recover` when a corrupt/partial local cache was just cleaned. */
+  reason: 'download' | 'recover'
+}
+
+export type SttConsentHook = (request: SttConsentRequest) => boolean | Promise<boolean>
+
+/**
+ * Download consent gate. `false`/omitted blocks every network download;
+ * `true` grants it; a hook is called right before a download is needed.
+ */
+export type SttConsent = boolean | SttConsentHook
+
+export type SttPipelineLoader = (
+  model: string,
+  options: { cacheDir: string; localOnly: boolean }
+) => Promise<Transcriber>
 
 export interface SttOptions {
   model?: string
@@ -19,6 +49,12 @@ export interface SttOptions {
   /** Injectable transcriber for tests/self-test without downloading a model. */
   transcriber?: Transcriber
   targetSampleRate?: number
+  /** Root cache directory for model files; defaults to defaultSttCacheDir(). */
+  cacheDir?: string
+  /** Explicit consent requirement before any model download. */
+  consent?: SttConsent
+  /** Test seam replacing the transformers.js pipeline loader. */
+  loadPipeline?: SttPipelineLoader
 }
 
 /** Default upgraded from whisper-tiny (v0.1) per promise R6. Verified to exist on the Xenova mirror. */
@@ -33,16 +69,247 @@ export const STT_MODEL_OPTIONS = [
 
 export type SttModelOption = (typeof STT_MODEL_OPTIONS)[number]
 
+export type SttCacheState = 'missing' | 'incomplete' | 'corrupt' | 'complete'
+
+export interface SttCacheInspection {
+  model: string
+  cacheDir: string
+  path: string
+  state: SttCacheState
+  /** Required files that are absent (cache incomplete/in-progress). */
+  missing: string[]
+  /** Files present but unreadable, empty, malformed or leftover temp files. */
+  corrupt: string[]
+}
+
+export interface SttCacheCleanup {
+  path: string | null
+  existed: boolean
+  removed: boolean
+}
+
 export interface SttCacheStatus {
   model: string
-  /** Pipeline instance created (or a transcriber injected): transcription will not download. */
+  /** Pipeline instance is created (or a transcriber injected) and usable. */
   loaded: boolean
-  /** Model download/load is currently in flight. */
+  /** Model load/download/consent check is currently in flight. */
   loading: boolean
-  /** Last pipeline load error, if any (cleared on the next attempt). */
+  /** Last pipeline load error, if any (cleared on the next successful attempt). */
   lastError?: string
   /** Language that will be passed to the model right now, if resolvable. */
   language?: string
+  /** Structural inspection of the local model cache. */
+  cacheState: SttCacheState
+  /** True when the local cache is structurally complete and can load offline. */
+  cached: boolean
+  /** True when the loaded pipeline came from local cache with no network. */
+  loadedOffline: boolean
+  /** True when the latest load was refused because consent was not granted. */
+  downloadBlockedByConsent: boolean
+  /** True when an explicit consent flag or hook is configured. */
+  consentConfigured: boolean
+  /** True after consent was granted (static `true` or the hook returned true). */
+  consentGranted: boolean
+  /** Number of corrupt/partial model caches cleaned in this instance. */
+  corruptCacheCleanups: number
+  /** Last cache recovery action, if any. */
+  lastCacheAction?: 'cleaned-corrupt-cache' | 'cleaned-failed-download'
+  /** Cache root directory currently in use. */
+  cacheDir: string
+}
+
+export class SttConsentRequiredError extends Error {
+  readonly code = 'stt-consent-required'
+  constructor(
+    readonly model: string,
+    readonly reason: SttConsentRequest['reason'] = 'download'
+  ) {
+    super(`Download consent is required before loading speech model "${model}".`)
+    this.name = 'SttConsentRequiredError'
+  }
+}
+
+export function isSttConsentRequiredError(error: unknown): error is SttConsentRequiredError {
+  if (error instanceof SttConsentRequiredError) return true
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 'stt-consent-required'
+  )
+}
+
+/** Default cache root: under FREEDIVE_HOME (tests/e2e) or ~/.freedive. */
+export function defaultSttCacheDir(env: NodeJS.ProcessEnv = process.env): string {
+  const home = env['FREEDIVE_HOME']?.trim() || join(homedir(), '.freedive')
+  return join(home, 'models', 'transformers')
+}
+
+/**
+ * Resolve the per-model cache directory, refusing path traversal outside the
+ * cache root (model ids are untrusted settings strings).
+ */
+export function modelCachePath(
+  model: string,
+  cacheDir: string = defaultSttCacheDir()
+): string | null {
+  const root = resolve(cacheDir)
+  const raw = model.trim()
+  if (!raw || raw.includes('\0') || isAbsolute(raw)) return null
+  const segments = raw.split(/[\\/]+/).filter(Boolean)
+  if (segments.length === 0 || segments.some((part) => part === '.' || part === '..')) {
+    return null
+  }
+  const target = resolve(root, ...segments)
+  const rel = relative(root, target)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
+  return target
+}
+
+const REQUIRED_JSON_FILES = [
+  'config.json',
+  'tokenizer.json',
+  'tokenizer_config.json',
+  'preprocessor_config.json'
+] as const
+
+function checkJsonFile(
+  filePath: string,
+  relativePath: string,
+  missing: string[],
+  corrupt: string[]
+): void {
+  if (!existsSync(filePath)) {
+    missing.push(relativePath)
+    return
+  }
+  try {
+    const stat = statSync(filePath)
+    if (!stat.isFile() || stat.size === 0) {
+      corrupt.push(relativePath)
+      return
+    }
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as unknown
+    if (parsed === null || typeof parsed !== 'object') corrupt.push(relativePath)
+  } catch {
+    corrupt.push(relativePath)
+  }
+}
+
+function checkOnnxFile(
+  onnxDir: string,
+  entries: string[],
+  prefix: string,
+  missing: string[],
+  corrupt: string[]
+): void {
+  const matches = entries.filter((name) => name.startsWith(prefix) && name.endsWith('.onnx'))
+  if (matches.length === 0) {
+    missing.push(`onnx/${prefix}*.onnx`)
+    return
+  }
+  for (const name of matches) {
+    try {
+      const stat = statSync(join(onnxDir, name))
+      if (!stat.isFile() || stat.size === 0) corrupt.push(`onnx/${name}`)
+    } catch {
+      corrupt.push(`onnx/${name}`)
+    }
+  }
+}
+
+/**
+ * Inspect the transformers.js filesystem cache for a Whisper model without
+ * touching the network. transformers.js stores files at
+ * `<cacheDir>/<model>/<file>` with no checksum sidecar, so this verifies the
+ * required files exist, are non-empty, and JSON metadata parses.
+ */
+export function inspectSttModelCache(
+  model: string,
+  cacheDir: string = defaultSttCacheDir()
+): SttCacheInspection {
+  const root = resolve(cacheDir)
+  const path = modelCachePath(model, cacheDir)
+  const missing: string[] = []
+  const corrupt: string[] = []
+  if (!path) {
+    return {
+      model,
+      cacheDir: root,
+      path: join(root, '__invalid_model__'),
+      state: 'missing',
+      missing: ['invalid model id'],
+      corrupt
+    }
+  }
+  if (!existsSync(path)) {
+    return {
+      model,
+      cacheDir: root,
+      path,
+      state: 'missing',
+      missing: [...REQUIRED_JSON_FILES, 'onnx/'],
+      corrupt
+    }
+  }
+  let entries: string[]
+  try {
+    if (!statSync(path).isDirectory()) {
+      return { model, cacheDir: root, path, state: 'corrupt', missing, corrupt: ['.'] }
+    }
+    entries = readdirSync(path)
+  } catch {
+    return { model, cacheDir: root, path, state: 'corrupt', missing, corrupt: ['.'] }
+  }
+  if (entries.length === 0) {
+    return {
+      model,
+      cacheDir: root,
+      path,
+      state: 'missing',
+      missing: [...REQUIRED_JSON_FILES, 'onnx/'],
+      corrupt
+    }
+  }
+  for (const entry of entries.filter((name) => name.includes('.tmp.'))) {
+    corrupt.push(`${entry} (partial download)`)
+  }
+  for (const file of REQUIRED_JSON_FILES) {
+    checkJsonFile(join(path, file), file, missing, corrupt)
+  }
+  const onnxDir = join(path, 'onnx')
+  if (!existsSync(onnxDir)) {
+    missing.push('onnx/')
+  } else {
+    try {
+      const onnxEntries = readdirSync(onnxDir)
+      for (const entry of onnxEntries.filter((name) => name.includes('.tmp.'))) {
+        corrupt.push(`onnx/${entry} (partial download)`)
+      }
+      checkOnnxFile(onnxDir, onnxEntries, 'encoder_model', missing, corrupt)
+      checkOnnxFile(onnxDir, onnxEntries, 'decoder_model_merged', missing, corrupt)
+    } catch {
+      corrupt.push('onnx/')
+    }
+  }
+  const state: SttCacheState =
+    corrupt.length > 0 ? 'corrupt' : missing.length > 0 ? 'incomplete' : 'complete'
+  return { model, cacheDir: root, path, state, missing, corrupt }
+}
+
+/** Remove a model's local cache directory (never outside the cache root). */
+export function clearSttModelCache(
+  model: string,
+  cacheDir: string = defaultSttCacheDir()
+): SttCacheCleanup {
+  const path = modelCachePath(model, cacheDir)
+  if (!path) return { path: null, existed: false, removed: false }
+  if (!existsSync(path)) return { path, existed: false, removed: false }
+  try {
+    rmSync(path, { recursive: true, force: true })
+    return { path, existed: true, removed: !existsSync(path) }
+  } catch {
+    return { path, existed: true, removed: false }
+  }
 }
 
 function primarySubtag(tag: string): string | undefined {
@@ -73,21 +340,71 @@ export function resolveSttLanguage(
   return undefined
 }
 
+async function defaultLoadPipeline(
+  model: string,
+  options: { cacheDir: string; localOnly: boolean }
+): Promise<Transcriber> {
+  const transformers = await import('@huggingface/transformers')
+  // transformers.js metadata probes (tokenizer/processor detection) ignore
+  // per-call cache_dir/local_files_only and use env instead. Point env at our
+  // cache and disable remote access during offline loads so no network probe
+  // can escape before consent.
+  const env = transformers.env
+  const previousCacheDir = env.cacheDir
+  const previousAllowRemote = env.allowRemoteModels
+  env.cacheDir = options.cacheDir
+  env.useFSCache = true
+  env.allowRemoteModels = !options.localOnly
+  try {
+    const pipe = await transformers.pipeline('automatic-speech-recognition', model, {
+      cache_dir: options.cacheDir,
+      local_files_only: options.localOnly
+    })
+    return async (
+      pcm: Float32Array,
+      _sampleRate: number,
+      transcribeOptions: { language?: string }
+    ): Promise<string> => {
+      const args: Record<string, unknown> = { task: 'transcribe' }
+      if (transcribeOptions.language) args['language'] = transcribeOptions.language
+      const result = (await pipe(pcm, args as never)) as
+        | { text?: string }
+        | Array<{ text?: string }>
+      const text = Array.isArray(result) ? result[0]?.text : result.text
+      return (text ?? '').trim()
+    }
+  } finally {
+    env.cacheDir = previousCacheDir
+    env.allowRemoteModels = previousAllowRemote
+  }
+}
+
 /**
- * Local speech-to-text using Transformers.js Whisper ONNX. The model is
- * loaded lazily on first use and cached by the library (first use requires
- * network + explicit user consent at the app layer; audio never leaves the
- * machine). Language and model are runtime-adjustable via updateOptions so
- * settings changes never require a process restart.
+ * Local speech-to-text using Transformers.js Whisper ONNX. A complete local
+ * cache loads offline with no consent or network; otherwise the first model
+ * download requires explicit consent (`consent` flag/hook). Corrupt or partial
+ * caches are detected, cleaned and retried. Language and model are
+ * runtime-adjustable via updateOptions so settings changes never require a
+ * process restart.
  */
 export class LocalStt {
-  private pipelinePromise: Promise<Transcriber> | null = null
+  private loadPromise: Promise<Transcriber> | null = null
+  private loadedTranscriber: Transcriber | null = null
+  private loading = false
   private model: string
   private languageSetting: string | undefined
   private readonly osLocale: SttOptions['osLocale']
   private readonly injected?: Transcriber
   private readonly targetRate: number
+  private readonly cacheDir: string
+  private readonly loadPipeline: SttPipelineLoader
+  private consent: SttConsent | undefined
   private lastError: string | undefined
+  private loadedOffline = false
+  private downloadBlockedByConsent = false
+  private consentGranted: boolean
+  private corruptCacheCleanups = 0
+  private lastCacheAction: SttCacheStatus['lastCacheAction']
 
   constructor(options: SttOptions = {}) {
     this.model = options.model ?? DEFAULT_STT_MODEL
@@ -95,10 +412,18 @@ export class LocalStt {
     this.osLocale = options.osLocale
     this.injected = options.transcriber
     this.targetRate = options.targetSampleRate ?? 16000
+    this.cacheDir = resolve(options.cacheDir ?? defaultSttCacheDir())
+    this.consent = options.consent
+    this.consentGranted = options.consent === true
+    this.loadPipeline = options.loadPipeline ?? defaultLoadPipeline
   }
 
   get currentModel(): string {
     return this.model
+  }
+
+  get currentCacheDir(): string {
+    return this.cacheDir
   }
 
   /** Language code that will be used for the next transcription, if resolvable. */
@@ -117,29 +442,55 @@ export class LocalStt {
     return this.osLocale
   }
 
-  /** Update model/language at runtime. Changing the model drops the loaded pipeline. */
-  updateOptions(options: { model?: string; language?: string }): void {
+  /** Update the download consent gate at runtime (e.g. after a settings change). */
+  setConsent(consent: SttConsent | undefined): void {
+    this.consent = consent
+    this.consentGranted = consent === true
+    this.downloadBlockedByConsent = false
+  }
+
+  /** Update model/language/consent at runtime. Changing the model drops the loaded pipeline. */
+  updateOptions(options: { model?: string; language?: string; consent?: SttConsent }): void {
     if (options.language !== undefined) {
       this.languageSetting = options.language
     }
+    if (options.consent !== undefined) {
+      this.setConsent(options.consent)
+    }
     if (options.model && options.model !== this.model) {
       this.model = options.model
-      this.pipelinePromise = null
+      this.loadPromise = null
+      this.loadedTranscriber = null
+      this.loading = false
       this.lastError = undefined
+      this.loadedOffline = false
+      this.downloadBlockedByConsent = false
+      this.consentGranted = this.consent === true
+      this.lastCacheAction = undefined
     }
   }
 
   isModelLoaded(): boolean {
-    return this.injected !== undefined || this.pipelinePromise !== null
+    return this.injected !== undefined || this.loadedTranscriber !== null
   }
 
   cacheStatus(): SttCacheStatus {
+    const inspection = inspectSttModelCache(this.model, this.cacheDir)
     return {
       model: this.model,
       loaded: this.isModelLoaded(),
-      loading: this.pipelinePromise !== null && this.injected === undefined,
+      loading: this.loading,
       lastError: this.lastError,
-      language: this.resolvedLanguage
+      language: this.resolvedLanguage,
+      cacheState: inspection.state,
+      cached: inspection.state === 'complete',
+      loadedOffline: this.loadedOffline,
+      downloadBlockedByConsent: this.downloadBlockedByConsent,
+      consentConfigured: this.consent === true || typeof this.consent === 'function',
+      consentGranted: this.consentGranted,
+      corruptCacheCleanups: this.corruptCacheCleanups,
+      lastCacheAction: this.lastCacheAction,
+      cacheDir: this.cacheDir
     }
   }
 
@@ -147,33 +498,136 @@ export class LocalStt {
     await this.getTranscriber()
   }
 
+  private cleanModelCache(
+    model: string,
+    action: NonNullable<SttCacheStatus['lastCacheAction']>
+  ): void {
+    const cleanup = clearSttModelCache(model, this.cacheDir)
+    if (cleanup.existed && !cleanup.removed) {
+      throw new Error(
+        `Could not clean the local speech model cache at "${cleanup.path ?? this.cacheDir}".`
+      )
+    }
+    if (cleanup.existed) {
+      this.corruptCacheCleanups += 1
+      this.lastCacheAction = action
+    }
+  }
+
+  private async evaluateConsent(
+    model: string,
+    reason: SttConsentRequest['reason']
+  ): Promise<boolean> {
+    const consent = this.consent
+    if (consent === true) {
+      this.consentGranted = true
+      return true
+    }
+    if (typeof consent !== 'function') {
+      this.consentGranted = false
+      return false
+    }
+    try {
+      const granted = Boolean(
+        await consent({ model, cacheDir: this.cacheDir, reason })
+      )
+      this.consentGranted = granted
+      return granted
+    } catch {
+      this.consentGranted = false
+      return false
+    }
+  }
+
+  private async resolvePipeline(model: string): Promise<Transcriber> {
+    const inspection = inspectSttModelCache(model, this.cacheDir)
+    let recoveredCorruptCache = false
+    if (inspection.state === 'incomplete' || inspection.state === 'corrupt') {
+      this.cleanModelCache(model, 'cleaned-corrupt-cache')
+      recoveredCorruptCache = true
+    }
+    if (inspection.state === 'complete') {
+      try {
+        const transcriber = await this.loadPipeline(model, {
+          cacheDir: this.cacheDir,
+          localOnly: true
+        })
+        this.loadedOffline = true
+        this.downloadBlockedByConsent = false
+        return transcriber
+      } catch {
+        // Required files exist but could not be loaded (truncated/bad weights):
+        // treat as corrupt and clean. Downloading again still needs consent.
+        this.cleanModelCache(model, 'cleaned-corrupt-cache')
+        recoveredCorruptCache = true
+      }
+    }
+
+    const reason: SttConsentRequest['reason'] = recoveredCorruptCache ? 'recover' : 'download'
+    const granted = await this.evaluateConsent(model, reason)
+    if (!granted) {
+      this.downloadBlockedByConsent = true
+      const error = new SttConsentRequiredError(model, reason)
+      this.lastError = error.message
+      throw error
+    }
+    this.downloadBlockedByConsent = false
+
+    let lastError: unknown
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        if (!existsSync(this.cacheDir)) {
+          mkdirSync(this.cacheDir, { recursive: true, mode: 0o700 })
+        }
+        const transcriber = await this.loadPipeline(model, {
+          cacheDir: this.cacheDir,
+          localOnly: false
+        })
+        this.loadedOffline = false
+        return transcriber
+      } catch (error) {
+        lastError = error
+        try {
+          // Remove partial/corrupt files before the single retry.
+          this.cleanModelCache(model, 'cleaned-failed-download')
+        } catch (cleanError) {
+          lastError = cleanError
+          break
+        }
+      }
+    }
+    const message = lastError instanceof Error ? lastError.message : String(lastError)
+    throw lastError instanceof Error ? lastError : new Error(message)
+  }
+
   private async getTranscriber(): Promise<Transcriber> {
     if (this.injected) return this.injected
-    if (!this.pipelinePromise) {
+    if (this.loadedTranscriber) return this.loadedTranscriber
+    if (!this.loadPromise) {
       const model = this.model
-      this.pipelinePromise = (async () => {
-        const transformers = await import('@huggingface/transformers')
-        const pipe = await transformers.pipeline('automatic-speech-recognition', model)
-        return async (
-          pcm: Float32Array,
-          _sampleRate: number,
-          options: { language?: string }
-        ): Promise<string> => {
-          const args: Record<string, unknown> = { task: 'transcribe' }
-          if (options.language) args['language'] = options.language
-          const result = (await pipe(pcm, args as never)) as
-            | { text?: string }
-            | Array<{ text?: string }>
-          const text = Array.isArray(result) ? result[0]?.text : result.text
-          return (text ?? '').trim()
+      this.loading = true
+      this.lastError = undefined
+      const attempt = this.resolvePipeline(model)
+      this.loadPromise = attempt
+      void attempt.then(
+        (transcriber) => {
+          if (this.loadPromise === attempt) {
+            this.loadedTranscriber = transcriber
+            this.loading = false
+            this.loadPromise = null
+            this.lastError = undefined
+          }
+        },
+        (error: unknown) => {
+          if (this.loadPromise === attempt) {
+            this.loading = false
+            this.loadPromise = null
+            this.lastError = error instanceof Error ? error.message : String(error)
+          }
         }
-      })()
-      this.pipelinePromise.catch((error: unknown) => {
-        this.lastError = error instanceof Error ? error.message : String(error)
-        this.pipelinePromise = null
-      })
+      )
     }
-    return this.pipelinePromise
+    return this.loadPromise
   }
 
   async transcribe(pcm16: Int16Array, sampleRate: number): Promise<string> {

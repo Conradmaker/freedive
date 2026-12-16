@@ -1,10 +1,21 @@
-import { describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AudioController } from '../../src/main/audio/audio-controller'
 import {
   DEFAULT_STT_MODEL,
   LocalStt,
   STT_MODEL_OPTIONS,
-  resolveSttLanguage
+  SttConsentRequiredError,
+  clearSttModelCache,
+  defaultSttCacheDir,
+  inspectSttModelCache,
+  isSttConsentRequiredError,
+  modelCachePath,
+  resolveSttLanguage,
+  type SttPipelineLoader,
+  type Transcriber
 } from '../../src/main/audio/stt'
 import {
   CloudTts,
@@ -244,5 +255,326 @@ describe('TTS tiers and barge-in', () => {
     expect(tts.backend).toBe('say')
     tts.updateOptions({ rate: 0.8 })
     expect(tts.currentGeneration).toBe(0)
+  })
+})
+
+const sttTempDirs: string[] = []
+
+function makeSttCacheDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'freedive-stt-'))
+  sttTempDirs.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  while (sttTempDirs.length > 0) {
+    rmSync(sttTempDirs.pop()!, { recursive: true, force: true })
+  }
+})
+
+function writeCompleteModelCache(cacheDir: string, model = DEFAULT_STT_MODEL): string {
+  const dir = modelCachePath(model, cacheDir)!
+  mkdirSync(join(dir, 'onnx'), { recursive: true })
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ model_type: 'whisper' }))
+  writeFileSync(join(dir, 'tokenizer.json'), JSON.stringify({ version: '1.0' }))
+  writeFileSync(join(dir, 'tokenizer_config.json'), JSON.stringify({}))
+  writeFileSync(join(dir, 'preprocessor_config.json'), JSON.stringify({}))
+  writeFileSync(join(dir, 'onnx', 'encoder_model.onnx'), Buffer.from('encoder-weights'))
+  writeFileSync(join(dir, 'onnx', 'decoder_model_merged.onnx'), Buffer.from('decoder-weights'))
+  return dir
+}
+
+function fakeTranscriber(text = 'ok'): Transcriber {
+  return async () => text
+}
+
+function samplePcm(): Int16Array {
+  return new Int16Array([100, -100, 100])
+}
+
+describe('LocalStt consent and cache integrity', () => {
+  it('refuses the first download without consent and does not create a pipeline', async () => {
+    const cacheDir = makeSttCacheDir()
+    const loadPipeline = vi.fn<SttPipelineLoader>(async () => fakeTranscriber())
+    const stt = new LocalStt({ cacheDir, loadPipeline })
+
+    await expect(stt.transcribe(samplePcm(), 16000)).rejects.toBeInstanceOf(
+      SttConsentRequiredError
+    )
+    expect(loadPipeline).not.toHaveBeenCalled()
+    expect(existsSync(modelCachePath(DEFAULT_STT_MODEL, cacheDir)!)).toBe(false)
+    const status = stt.cacheStatus()
+    expect(status).toMatchObject({
+      loaded: false,
+      loading: false,
+      cacheState: 'missing',
+      cached: false,
+      loadedOffline: false,
+      downloadBlockedByConsent: true,
+      consentConfigured: false,
+      consentGranted: false
+    })
+    expect(status.lastError).toContain('consent')
+  })
+
+  it('calls a consent hook before downloading and stays blocked when it declines', async () => {
+    const cacheDir = makeSttCacheDir()
+    const loadPipeline = vi.fn<SttPipelineLoader>(async () => fakeTranscriber())
+    const hook = vi.fn(() => false)
+    const stt = new LocalStt({ cacheDir, consent: hook, loadPipeline })
+
+    await expect(stt.transcribe(samplePcm(), 16000)).rejects.toSatisfy((error: unknown) =>
+      isSttConsentRequiredError(error)
+    )
+    expect(hook).toHaveBeenCalledTimes(1)
+    expect(hook).toHaveBeenCalledWith({
+      model: DEFAULT_STT_MODEL,
+      cacheDir,
+      reason: 'download'
+    })
+    expect(loadPipeline).not.toHaveBeenCalled()
+    expect(stt.cacheStatus().downloadBlockedByConsent).toBe(true)
+  })
+
+  it('downloads once when consent is granted by flag or hook, then reuses the pipeline', async () => {
+    const cacheDir = makeSttCacheDir()
+    const calls: Array<{ model: string; cacheDir: string; localOnly: boolean }> = []
+    const loadPipeline: SttPipelineLoader = async (model, options) => {
+      calls.push({ model, ...options })
+      return fakeTranscriber('hello')
+    }
+    const stt = new LocalStt({ cacheDir, consent: true, loadPipeline })
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('hello')
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('hello')
+    expect(calls).toEqual([
+      { model: DEFAULT_STT_MODEL, cacheDir, localOnly: false }
+    ])
+    expect(stt.cacheStatus()).toMatchObject({
+      loaded: true,
+      loading: false,
+      loadedOffline: false,
+      consentConfigured: true,
+      consentGranted: true,
+      downloadBlockedByConsent: false
+    })
+
+    const hookCacheDir = makeSttCacheDir()
+    const hook = vi.fn(async () => true)
+    const hookLoader = vi.fn<SttPipelineLoader>(async () => fakeTranscriber('via-hook'))
+    const viaHook = new LocalStt({ cacheDir: hookCacheDir, consent: hook, loadPipeline: hookLoader })
+    expect(await viaHook.transcribe(samplePcm(), 16000)).toBe('via-hook')
+    expect(hook).toHaveBeenCalledWith({
+      model: DEFAULT_STT_MODEL,
+      cacheDir: hookCacheDir,
+      reason: 'download'
+    })
+    expect(hookLoader).toHaveBeenCalledTimes(1)
+    expect(hookLoader.mock.calls[0]?.[1]).toEqual({ cacheDir: hookCacheDir, localOnly: false })
+  })
+
+  it('loads a complete local cache offline without consent or network', async () => {
+    const cacheDir = makeSttCacheDir()
+    writeCompleteModelCache(cacheDir)
+    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir)).toMatchObject({
+      state: 'complete',
+      missing: [],
+      corrupt: []
+    })
+    const calls: Array<{ cacheDir: string; localOnly: boolean }> = []
+    const loadPipeline: SttPipelineLoader = async (_model, options) => {
+      calls.push(options)
+      return fakeTranscriber('offline-text')
+    }
+    const hook = vi.fn(() => false)
+    const stt = new LocalStt({ cacheDir, consent: hook, loadPipeline })
+
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('offline-text')
+    expect(calls).toEqual([{ cacheDir, localOnly: true }])
+    expect(hook).not.toHaveBeenCalled()
+    expect(stt.cacheStatus()).toMatchObject({
+      loaded: true,
+      loadedOffline: true,
+      cached: true,
+      cacheState: 'complete',
+      downloadBlockedByConsent: false,
+      consentGranted: false
+    })
+  })
+
+  it('cleans a structurally complete cache that fails offline load and still requires consent', async () => {
+    const cacheDir = makeSttCacheDir()
+    const modelDir = writeCompleteModelCache(cacheDir)
+    const loadPipeline = vi.fn<SttPipelineLoader>(async (_model, options) => {
+      if (options.localOnly) throw new Error('invalid onnx weights')
+      return fakeTranscriber('downloaded')
+    })
+    const stt = new LocalStt({ cacheDir, loadPipeline })
+
+    await expect(stt.transcribe(samplePcm(), 16000)).rejects.toSatisfy((error: unknown) => {
+      return (
+        isSttConsentRequiredError(error) &&
+        error.model === DEFAULT_STT_MODEL &&
+        error.reason === 'recover'
+      )
+    })
+    // Only the offline read was attempted; no download happened without consent.
+    expect(loadPipeline).toHaveBeenCalledTimes(1)
+    expect(loadPipeline.mock.calls[0]?.[1]).toEqual({ cacheDir, localOnly: true })
+    expect(existsSync(modelDir)).toBe(false)
+    const status = stt.cacheStatus()
+    expect(status).toMatchObject({
+      loaded: false,
+      cacheState: 'missing',
+      downloadBlockedByConsent: true,
+      corruptCacheCleanups: 1,
+      lastCacheAction: 'cleaned-corrupt-cache'
+    })
+  })
+
+  it('detects a corrupt cache, removes it, and downloads after consent', async () => {
+    const cacheDir = makeSttCacheDir()
+    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    mkdirSync(join(modelDir, 'onnx'), { recursive: true })
+    writeFileSync(join(modelDir, 'config.json'), '{not-json')
+    writeFileSync(join(modelDir, 'tokenizer.json'), '{}')
+    writeFileSync(join(modelDir, 'tokenizer_config.json'), '{}')
+    writeFileSync(join(modelDir, 'preprocessor_config.json'), '{}')
+    writeFileSync(join(modelDir, 'onnx', 'encoder_model.onnx'), Buffer.alloc(0))
+    writeFileSync(join(modelDir, 'onnx', 'decoder_model_merged.onnx'), Buffer.from('decoder'))
+    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir)).toMatchObject({ state: 'corrupt' })
+    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir).corrupt).toEqual(
+      expect.arrayContaining(['config.json', 'onnx/encoder_model.onnx'])
+    )
+
+    let existedInsideLoader: boolean | undefined
+    const calls: Array<{ localOnly: boolean }> = []
+    const loadPipeline: SttPipelineLoader = async (_model, options) => {
+      calls.push({ localOnly: options.localOnly })
+      existedInsideLoader = existsSync(modelDir)
+      writeCompleteModelCache(cacheDir)
+      return fakeTranscriber('recovered')
+    }
+    const stt = new LocalStt({ cacheDir, consent: true, loadPipeline })
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('recovered')
+    expect(calls).toEqual([{ localOnly: false }])
+    expect(existedInsideLoader).toBe(false)
+    expect(stt.cacheStatus()).toMatchObject({
+      loaded: true,
+      cacheState: 'complete',
+      corruptCacheCleanups: 1,
+      lastCacheAction: 'cleaned-corrupt-cache'
+    })
+  })
+
+  it('detects an incomplete cache and cleans it before downloading', async () => {
+    const cacheDir = makeSttCacheDir()
+    const modelDir = writeCompleteModelCache(cacheDir)
+    rmSync(join(modelDir, 'onnx', 'decoder_model_merged.onnx'))
+    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir)).toMatchObject({
+      state: 'incomplete'
+    })
+    const loadPipeline = vi.fn<SttPipelineLoader>(async (_model, options) => {
+      expect(options.localOnly).toBe(false)
+      expect(existsSync(modelDir)).toBe(false)
+      writeCompleteModelCache(cacheDir)
+      return fakeTranscriber('fresh')
+    })
+    const stt = new LocalStt({ cacheDir, consent: true, loadPipeline })
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('fresh')
+    expect(loadPipeline).toHaveBeenCalledTimes(1)
+    expect(stt.cacheStatus().corruptCacheCleanups).toBe(1)
+  })
+
+  it('cleans a partial download and retries once', async () => {
+    const cacheDir = makeSttCacheDir()
+    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    let attempts = 0
+    const loadPipeline: SttPipelineLoader = async (_model, options) => {
+      attempts += 1
+      if (attempts === 1) {
+        mkdirSync(join(modelDir, 'onnx'), { recursive: true })
+        writeFileSync(join(modelDir, 'onnx', 'encoder_model.onnx'), Buffer.alloc(0))
+        writeFileSync(join(modelDir, 'onnx', 'encoder_model.onnx.tmp.1.abc'), 'partial')
+        throw new Error('network interrupted')
+      }
+      expect(options.localOnly).toBe(false)
+      expect(existsSync(modelDir)).toBe(false)
+      writeCompleteModelCache(cacheDir)
+      return fakeTranscriber('retried')
+    }
+    const stt = new LocalStt({ cacheDir, consent: true, loadPipeline })
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('retried')
+    expect(attempts).toBe(2)
+    expect(stt.cacheStatus()).toMatchObject({
+      loaded: true,
+      cacheState: 'complete',
+      corruptCacheCleanups: 1,
+      lastCacheAction: 'cleaned-failed-download'
+    })
+  })
+
+  it('surfaces the last download error after both attempts fail and allows a later retry', async () => {
+    const cacheDir = makeSttCacheDir()
+    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    let attempts = 0
+    const loadPipeline: SttPipelineLoader = async () => {
+      attempts += 1
+      if (attempts <= 2) {
+        mkdirSync(join(modelDir, 'onnx'), { recursive: true })
+        writeFileSync(join(modelDir, 'onnx', 'encoder_model.onnx'), Buffer.alloc(0))
+        throw new Error(`download failed #${attempts}`)
+      }
+      writeCompleteModelCache(cacheDir)
+      return fakeTranscriber('later')
+    }
+    const stt = new LocalStt({ cacheDir, consent: true, loadPipeline })
+    await expect(stt.transcribe(samplePcm(), 16000)).rejects.toThrow('download failed #2')
+    expect(attempts).toBe(2)
+    expect(existsSync(modelDir)).toBe(false)
+    expect(stt.cacheStatus()).toMatchObject({
+      loaded: false,
+      loading: false,
+      cacheState: 'missing',
+      corruptCacheCleanups: 2
+    })
+    expect(stt.cacheStatus().lastError).toContain('download failed #2')
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('later')
+    expect(attempts).toBe(3)
+  })
+
+  it('can grant consent at runtime after a blocked attempt', async () => {
+    const cacheDir = makeSttCacheDir()
+    const loadPipeline = vi.fn<SttPipelineLoader>(async () => fakeTranscriber('allowed'))
+    const stt = new LocalStt({ cacheDir, loadPipeline })
+    await expect(stt.transcribe(samplePcm(), 16000)).rejects.toBeInstanceOf(
+      SttConsentRequiredError
+    )
+    expect(loadPipeline).not.toHaveBeenCalled()
+    stt.setConsent(true)
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('allowed')
+    expect(loadPipeline).toHaveBeenCalledTimes(1)
+    expect(stt.cacheStatus().downloadBlockedByConsent).toBe(false)
+  })
+
+  it('inspects caches safely and honours FREEDIVE_HOME for the default cache root', () => {
+    const cacheDir = makeSttCacheDir()
+    expect(defaultSttCacheDir({ FREEDIVE_HOME: '/tmp/freedive-home' })).toBe(
+      join('/tmp/freedive-home', 'models', 'transformers')
+    )
+    expect(modelCachePath('../escape', cacheDir)).toBeNull()
+    expect(modelCachePath('/absolute/model', cacheDir)).toBeNull()
+    expect(inspectSttModelCache('Xenova/whisper-tiny', cacheDir)).toMatchObject({
+      state: 'missing'
+    })
+    writeCompleteModelCache(cacheDir)
+    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir).state).toBe('complete')
+    const cleanup = clearSttModelCache(DEFAULT_STT_MODEL, cacheDir)
+    expect(cleanup).toMatchObject({ existed: true, removed: true })
+    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir).state).toBe('missing')
+    expect(clearSttModelCache('../escape', cacheDir)).toMatchObject({
+      path: null,
+      existed: false,
+      removed: false
+    })
   })
 })

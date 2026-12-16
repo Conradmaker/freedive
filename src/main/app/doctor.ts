@@ -3,6 +3,11 @@ import { desktopCapturer } from 'electron'
 import type { DoctorCheck, DoctorReport, DoctorReportV2, PermissionStatus, PlatformInfo } from '@shared/bridge'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
+import {
+  defaultSttCacheDir,
+  inspectSttModelCache,
+  type SttCacheStatus
+} from '../audio/stt'
 import type { PlatformDriver } from '../platform/types'
 import type { SettingsStore } from '../settings/store'
 
@@ -18,6 +23,135 @@ export interface DoctorContext {
   providerDescriptors?: Pick<ProviderDescriptor, 'id' | 'label'>[]
   /** Skip the live desktopCapturer probe when unavailable (e.g. some CI runners). */
   skipCaptureProbe?: boolean
+  /** Live LocalStt status; when omitted doctor inspects the model cache on disk. */
+  sttStatus?: SttCacheStatus | (() => SttCacheStatus)
+  /** Model cache root override (defaults to defaultSttCacheDir()). */
+  sttCacheDir?: string
+  /** Explicit persistent download consent, when known by the caller. */
+  sttConsent?: boolean
+}
+
+function resolveSttStatus(ctx: DoctorContext): SttCacheStatus {
+  const model = ctx.store.settings.sttModel
+  const cacheDir = ctx.sttCacheDir ?? defaultSttCacheDir()
+  if (ctx.sttStatus) {
+    try {
+      const status = typeof ctx.sttStatus === 'function' ? ctx.sttStatus() : ctx.sttStatus
+      if (status) return status
+    } catch {
+      // fall through to filesystem inspection
+    }
+  }
+  const inspection = inspectSttModelCache(model, cacheDir)
+  return {
+    model,
+    loaded: false,
+    loading: false,
+    cacheState: inspection.state,
+    cached: inspection.state === 'complete',
+    loadedOffline: false,
+    downloadBlockedByConsent: false,
+    consentConfigured: ctx.sttConsent === true,
+    consentGranted: ctx.sttConsent === true,
+    corruptCacheCleanups: 0,
+    cacheDir
+  }
+}
+
+function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
+  const model = ctx.store.settings.sttModel
+  let status: SttCacheStatus
+  try {
+    status = resolveSttStatus(ctx)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return {
+      id: 'stt',
+      group: 'audio',
+      labelKey: 'doctor.stt',
+      status: 'warn',
+      detailKey: 'doctor.sttError',
+      detailParams: { model, error: message },
+      detail: `Transformers.js Whisper (${model}) status could not be read: ${message}`
+    }
+  }
+  const effectiveModel = status.model || model
+  const recoveryNote =
+    status.corruptCacheCleanups > 0
+      ? ' A corrupt/partial local cache was cleaned and is re-downloaded only after consent.'
+      : ''
+  const base = { id: 'stt', group: 'audio' as const, labelKey: 'doctor.stt' }
+
+  if (status.downloadBlockedByConsent) {
+    return {
+      ...base,
+      status: 'warn',
+      detailKey: 'doctor.sttConsentRequired',
+      detailParams: { model: effectiveModel },
+      detail: `Transformers.js Whisper (${effectiveModel}) is not downloaded. Explicit consent is required before the first download; audio stays local.${recoveryNote}`
+    }
+  }
+  if (status.lastError) {
+    return {
+      ...base,
+      status: 'warn',
+      detailKey: 'doctor.sttError',
+      detailParams: { model: effectiveModel, error: status.lastError },
+      detail: `Transformers.js Whisper (${effectiveModel}) failed to load: ${status.lastError}.${recoveryNote}`
+    }
+  }
+  if (status.loading) {
+    return {
+      ...base,
+      status: 'ok',
+      detailKey: 'doctor.sttLoading',
+      detailParams: { model: effectiveModel },
+      detail: `Transformers.js Whisper (${effectiveModel}) is loading. Audio stays local.`
+    }
+  }
+  if (status.loadedOffline || status.cacheState === 'complete') {
+    return {
+      ...base,
+      status: 'ok',
+      detailKey: 'doctor.sttCached',
+      detailParams: { model: effectiveModel },
+      detail: `Transformers.js Whisper (${effectiveModel}) is cached locally${status.loadedOffline ? ' and loaded offline' : ''}; no download is needed. Audio stays local.${recoveryNote}`
+    }
+  }
+  if (status.loaded) {
+    return {
+      ...base,
+      status: 'ok',
+      detailKey: 'doctor.sttLoaded',
+      detailParams: { model: effectiveModel },
+      detail: `Transformers.js Whisper (${effectiveModel}) is loaded without a local model cache. Audio stays local.`
+    }
+  }
+  if (status.cacheState === 'corrupt' || status.cacheState === 'incomplete') {
+    return {
+      ...base,
+      status: 'warn',
+      detailKey: 'doctor.sttCacheIncomplete',
+      detailParams: { model: effectiveModel, cacheState: status.cacheState },
+      detail: `Transformers.js Whisper (${effectiveModel}) has a ${status.cacheState} local cache; it is cleaned before the next download, which requires explicit consent. Audio stays local.`
+    }
+  }
+  if (status.consentGranted) {
+    return {
+      ...base,
+      status: 'warn',
+      detailKey: 'doctor.sttNotDownloadedConsented',
+      detailParams: { model: effectiveModel },
+      detail: `Transformers.js Whisper (${effectiveModel}) is not downloaded yet; download consent is granted and the model downloads on first use. Audio stays local.${recoveryNote}`
+    }
+  }
+  return {
+    ...base,
+    status: 'warn',
+    detailKey: 'doctor.sttNotDownloaded',
+    detailParams: { model: effectiveModel },
+    detail: `Transformers.js Whisper (${effectiveModel}) is not downloaded yet; it downloads only after explicit consent. Audio stays local.${recoveryNote}`
+  }
 }
 
 function binaryAvailable(path: string): boolean {
@@ -231,15 +365,7 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
       : 'No local TTS binary found; speech output is disabled, text stays available.'
   }
 
-  const sttCheck: DoctorReportV2['checks'][number] = {
-    id: 'stt',
-    group: 'audio',
-    labelKey: 'doctor.stt',
-    status: 'ok',
-    detailKey: 'doctor.sttOk',
-    detailParams: { model: ctx.store.settings.sttModel },
-    detail: `Transformers.js Whisper (${ctx.store.settings.sttModel}); model downloads on first use with consent. Audio stays local.`
-  }
+  const sttCheck: DoctorReportV2['checks'][number] = sttCheckFor(ctx)
 
   const providerIds = (ctx.providerDescriptors ?? []).map((descriptor) => descriptor.id)
   const providerChecksPromise: Promise<DoctorReportV2['checks']> = Promise.all(
