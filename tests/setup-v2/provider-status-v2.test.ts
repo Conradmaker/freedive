@@ -29,7 +29,7 @@ function writeCli(name: string, body: string): string {
     return cmd
   }
   const path = join(dir, name)
-  writeFileSync(path, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 })
+  writeFileSync(path, `#!${process.execPath}\n${body}\n`, { mode: 0o755 })
   return path
 }
 

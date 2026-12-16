@@ -14,6 +14,7 @@ import {
 import { resolveCliExecutable } from '../../src/main/providers/cli/executable-resolution'
 
 const tempDirs: string[] = []
+const onWindows = process.platform === 'win32'
 
 function tempDir(prefix = 'freedive-resolution-test-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -53,7 +54,11 @@ describe('resolveTrustedCliBinary (TASK-26 P0-1)', () => {
     const home = tempDir()
     const dir = tempDir()
     const script = writeExecutable(dir, 'my-cli')
-    const result = await resolveTrustedCliBinary(script, { home, platform: 'darwin', env: { PATH: '' } })
+    const result = await resolveTrustedCliBinary(script, {
+      home,
+      platform: process.platform,
+      env: { PATH: '' }
+    })
     expect(result).toEqual({ path: script, source: 'config' })
   })
 
@@ -66,23 +71,28 @@ describe('resolveTrustedCliBinary (TASK-26 P0-1)', () => {
     expect(error.code).toBe(CLI_UNTRUSTED_PATH)
   })
 
-  it('searches well-known candidate dirs before PATH and returns source candidate', async () => {
-    const home = tempDir()
-    const envPathDir = tempDir()
-    writeExecutable(join(home, '.local', 'bin'), 'freedive-order-cli')
-    writeExecutable(envPathDir, 'freedive-order-cli')
-    const result = await resolveTrustedCliBinary('freedive-order-cli', {
-      home,
-      platform: 'darwin',
-      env: { PATH: envPathDir }
-    })
-    expect(result).toEqual({
-      path: join(home, '.local', 'bin', 'freedive-order-cli'),
-      source: 'candidate'
-    })
-  })
+  // POSIX-only contract: win32 intentionally has no ~/.local/bin or nvm/.bun
+  // home candidates, and POSIX trust checks require process.getuid().
+  it.skipIf(onWindows)(
+    'searches well-known candidate dirs before PATH and returns source candidate',
+    async () => {
+      const home = tempDir()
+      const envPathDir = tempDir()
+      writeExecutable(join(home, '.local', 'bin'), 'freedive-order-cli')
+      writeExecutable(envPathDir, 'freedive-order-cli')
+      const result = await resolveTrustedCliBinary('freedive-order-cli', {
+        home,
+        platform: 'darwin',
+        env: { PATH: envPathDir }
+      })
+      expect(result).toEqual({
+        path: join(home, '.local', 'bin', 'freedive-order-cli'),
+        source: 'candidate'
+      })
+    }
+  )
 
-  it('orders .bun before reversed nvm node versions, before PATH dirs', async () => {
+  it.skipIf(onWindows)('orders .bun before reversed nvm node versions, before PATH dirs', async () => {
     // nvm only: highest version first (reverse lexicographic).
     const homeNvm = tempDir()
     writeExecutable(join(homeNvm, '.nvm', 'versions', 'node', 'v20.11.0', 'bin'), 'freedive-nvm-cli')
@@ -143,7 +153,7 @@ describe('resolveTrustedCliBinary (TASK-26 P0-1)', () => {
     expect(isTrustedPosixOwner({ uid: 501, gid: 0, mode: 0o775 }, 501)).toBe(true)
   })
 
-  it('rejects a world-writable executable with CLI_UNTRUSTED_PATH', async () => {
+  it.skipIf(onWindows)('rejects a world-writable executable with CLI_UNTRUSTED_PATH', async () => {
     const home = tempDir()
     const binDir = join(home, '.local', 'bin')
     const script = writeExecutable(binDir, 'freedive-untrusted-cli', '#!/bin/sh\necho 1.0.0\n', 0o777)
@@ -157,22 +167,26 @@ describe('resolveTrustedCliBinary (TASK-26 P0-1)', () => {
     )
   })
 
-  it('maps an untrusted CLI candidate to errorCode CLI_UNTRUSTED_PATH in resolution', async () => {
-    const binDir = tempDir()
-    writeExecutable(binDir, 'codex', '#!/bin/sh\necho 1.0.0\n', 0o777)
-    const result = await resolveCliExecutable({
-      providerId: 'cli-codex',
-      env: { PATH: '' },
-      candidateDirs: [binDir],
-      loginShellAddedDirs: [],
-      loginShellPath: '',
-      probeTimeoutMs: 15_000
-    })
-    expect(result.ok).toBe(false)
-    expect(result.foundButFailed).toBe(true)
-    expect(result.errorCode).toBe('CLI_UNTRUSTED_PATH')
-    expect(result.detail).toContain('CLI_UNTRUSTED_PATH')
-  }, 10_000)
+  it.skipIf(onWindows)(
+    'maps an untrusted CLI candidate to errorCode CLI_UNTRUSTED_PATH in resolution',
+    async () => {
+      const binDir = tempDir()
+      writeExecutable(binDir, 'codex', '#!/bin/sh\necho 1.0.0\n', 0o777)
+      const result = await resolveCliExecutable({
+        providerId: 'cli-codex',
+        env: { PATH: '' },
+        candidateDirs: [binDir],
+        loginShellAddedDirs: [],
+        loginShellPath: '',
+        probeTimeoutMs: 15_000
+      })
+      expect(result.ok).toBe(false)
+      expect(result.foundButFailed).toBe(true)
+      expect(result.errorCode).toBe('CLI_UNTRUSTED_PATH')
+      expect(result.detail).toContain('CLI_UNTRUSTED_PATH')
+    },
+    10_000
+  )
 
   it('ignores relative, empty and current-folder PATH entries', async () => {
     const home = tempDir()

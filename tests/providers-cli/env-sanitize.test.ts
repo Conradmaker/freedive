@@ -17,7 +17,8 @@ const onWindows = process.platform === 'win32'
 
 /**
  * Build a fake subscription CLI that `runCli` can actually spawn on this host:
- * - POSIX: an executable `#!/usr/bin/env node` script (direct spawn).
+ * - POSIX: an executable script with an absolute node shebang (`#!<execPath>`),
+ *   so it still runs when the sanitized child PATH omits the node directory.
  * - Windows: a `.cjs` plus a `.cmd` shim in the standard npm shape, so
  *   `buildSpawnInvocation` exercises its real shim-resolution path
  *   (parseWindowsShim → node + script) instead of a shell.
@@ -35,7 +36,7 @@ function makeFakeCli(name: string, body: string): string {
     return cmd
   }
   const path = join(dir, name)
-  writeFileSync(path, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 })
+  writeFileSync(path, `#!${process.execPath}\n${body}\n`, { mode: 0o755 })
   return path
 }
 
@@ -83,8 +84,13 @@ describe('CLI env sanitization', () => {
     expect(cleaned['GOOGLE_API_KEY']).toBeUndefined()
     expect(cleaned['GOOGLE_GENERATIVE_AI_API_KEY']).toBeUndefined()
     // PATH is rebuilt from trusted directories only: /tmp is world-writable.
-    expect(cleaned['PATH']).toContain('/usr/bin')
-    expect(cleaned['PATH']?.split(':')).not.toContain('/tmp')
+    if (onWindows) {
+      expect(cleaned['PATH']).toContain('System32')
+      expect(cleaned['PATH']?.split(';')).not.toContain('/tmp')
+    } else {
+      expect(cleaned['PATH']).toContain('/usr/bin')
+      expect(cleaned['PATH']?.split(':')).not.toContain('/tmp')
+    }
   })
 
   it('is case-insensitive and does not mutate the input', () => {

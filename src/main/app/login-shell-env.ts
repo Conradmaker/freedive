@@ -1,7 +1,6 @@
 import { spawnSync as defaultSpawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { userInfo as defaultUserInfo } from 'node:os'
-import { delimiter } from 'node:path'
 
 /**
  * Login-shell environment inheritance for GUI-launched Electron apps (C-01).
@@ -111,7 +110,7 @@ function timeoutFromEnv(env: NodeJS.ProcessEnv): number {
 }
 
 function pathSeparator(platform: NodeJS.Platform): string {
-  return platform === 'win32' ? ';' : delimiter
+  return platform === 'win32' ? ';' : ':'
 }
 
 /** Split a PATH-like value into trimmed, non-empty entries. */

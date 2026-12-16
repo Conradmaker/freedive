@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [TASK-31](records/TASK-31.md) | 완료 | 2026-12-16 | Linux·Windows CI 단위 테스트 실패 해소: 절대경로 node shebang, 플랫폼 결정적 PATH 구분자, win32 테스트 계약 정리 |
 | [TASK-27](records/TASK-27.md) | 완료 | 2026-12-16 | FirstSuccess-231 2단계 온보딩·컴포저 레이아웃·완료 상태 정직화·권한 카운트 통일·Drive 모달 포커스·i18n 코드화·TASK-26 P0/P1 세션 항목 |
 | [TASK-25](records/TASK-25.md) | 완료 | 2026-12-16 | 구독 CLI 인증·모델·연결 허브 재구축: 셸 PATH·신뢰 경로, 실제 로그인 분류, 모델 카탈로그, Providers 허브·ModelPicker, TASK-26 보안 항목 |
 

@@ -53,7 +53,7 @@ function makeScript(name: string, body: string): string {
     return cmd
   }
   const path = join(tmp, name)
-  writeFileSync(path, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 })
+  writeFileSync(path, `#!${process.execPath}\n${body}\n`, { mode: 0o755 })
   chmodSync(path, 0o755)
   return path
 }

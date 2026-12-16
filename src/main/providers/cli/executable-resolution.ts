@@ -2,7 +2,7 @@
 // `trusted_executable` (MIT) — see THIRD_PARTY_NOTICES.md.
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { homedir as defaultHomedir } from 'node:os'
-import { basename, extname, isAbsolute, posix, win32 } from 'node:path'
+import { basename, extname, posix, win32 } from 'node:path'
 import { getCliProviderMeta, type CliProviderId } from '@shared/cli-providers'
 import {
   getLoginShellAddedPathDirs,
@@ -93,7 +93,7 @@ export interface ResolveCliExecutableInput {
 }
 
 function isAbsoluteForPlatform(value: string, platform: NodeJS.Platform): boolean {
-  return platform === 'win32' ? win32.isAbsolute(value) : isAbsolute(value)
+  return platform === 'win32' ? win32.isAbsolute(value) : posix.isAbsolute(value)
 }
 
 function joinForPlatform(platform: NodeJS.Platform, ...parts: string[]): string {

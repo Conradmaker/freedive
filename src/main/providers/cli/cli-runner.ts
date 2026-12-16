@@ -13,7 +13,7 @@ import {
   statSync
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, extname, isAbsolute, join, posix, resolve, win32 } from 'node:path'
+import { dirname, extname, join, posix, resolve, win32 } from 'node:path'
 import type { CliProviderId } from '@shared/cli-providers'
 import { getLoginShellEnvValues } from '../../app/login-shell-env'
 import { maskSecrets } from '../../core/event-log'
@@ -106,7 +106,7 @@ function pathSeparatorFor(platform: NodeJS.Platform): string {
 }
 
 function isAbsolutePathFor(value: string, platform: NodeJS.Platform): boolean {
-  return platform === 'win32' ? win32.isAbsolute(value) : isAbsolute(value)
+  return platform === 'win32' ? win32.isAbsolute(value) : posix.isAbsolute(value)
 }
 
 // ---------------------------------------------------------------------------
@@ -367,7 +367,7 @@ export async function resolveTrustedCliBinary(
         ? win32.isAbsolute(expanded)
           ? win32.normalize(expanded)
           : undefined
-        : isAbsolute(expanded)
+        : posix.isAbsolute(expanded)
           ? posix.normalize(expanded)
           : undefined
     if (!absolute) {
