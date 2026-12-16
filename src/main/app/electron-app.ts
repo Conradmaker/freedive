@@ -34,6 +34,7 @@ import { resolveTrayLocale, trayStrings } from '@shared/i18n/tray'
 import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { isCliProviderId } from '@shared/cli-providers'
 import { AppController } from './controller'
+import { operationMarker, WindowsOperations } from './windows-operations'
 import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
 import {
@@ -44,6 +45,7 @@ import {
   requestPermission
 } from './platform-info'
 import { PROVIDER_DESCRIPTORS } from '../providers/registry'
+import { parseProposal } from '../mcp/proposal'
 
 const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'app.getState',
@@ -52,6 +54,7 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'session.start',
   'session.stop',
   'session.sendText',
+  'session.sendProposal',
   'session.setMode',
   'session.setApprovalMode',
   'approval.respond',
@@ -113,7 +116,7 @@ function stubFrames(): FrameSource {
   }
 }
 
-const ACTIVE_STATES = new Set(['thinking', 'acting', 'awaiting_approval', 'speaking', 'listening'])
+const ACTIVE_STATES = new Set(['transcribing', 'thinking', 'acting', 'awaiting_approval', 'speaking', 'listening'])
 
 export async function launchElectronApp(): Promise<void> {
   const e2e = process.env['FREEDIVE_E2E'] === '1'
@@ -127,6 +130,7 @@ export async function launchElectronApp(): Promise<void> {
   let panelWindow: BrowserWindow | null = null
   let tray: Tray | null = null
   let controller: AppController
+  let quitting = false
   let escapeRegistered = false
   let lastEscapeAt = 0
 
@@ -146,12 +150,30 @@ export async function launchElectronApp(): Promise<void> {
   const frames: FrameSource = capture ?? stubFrames()
   const tts = e2e ? { speak: async () => undefined, stop: async () => undefined } : undefined
 
+  const operations = process.platform === 'win32' && !e2e ? new WindowsOperations({
+    shortcuts: globalShortcut,
+    capture: () => driver.captureTarget?.() ?? null,
+    visible: () => !!overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible() &&
+      !overlayWindow.webContents.isDestroyed() && !overlayWindow.webContents.isCrashed(),
+    show(progress) {
+      if (!overlayWindow || overlayWindow.isDestroyed() || overlayWindow.webContents.isDestroyed()) return
+      if (progress?.stage === 'target' && progress.point) {
+        progress = { ...progress, marker: operationMarker(progress.point, screen.getPrimaryDisplay()) }
+      }
+      const event: BridgeEvent = { type: 'operation.progress', progress }
+      overlayWindow.webContents.send('freedive:event', event)
+    },
+    stop: reason => { void controller.invoke('session.stop', [{ reason }]) }
+  }) : undefined
+
   const broadcast = (event: BridgeEvent): void => {
+    if (quitting) return
     for (const win of [mainWindow, overlayWindow, panelWindow]) {
       if (win && !win.isDestroyed()) win.webContents.send('freedive:event', event)
     }
     if (event.type === 'session.state') {
       const active = ACTIVE_STATES.has(event.state)
+      operations?.setActive(active)
       updateEscapeShortcut(active)
     }
   }
@@ -236,6 +258,8 @@ export async function launchElectronApp(): Promise<void> {
     version,
     store,
     driver,
+    beforeStep: operations?.beforeStep.bind(operations),
+    skipProviderDiscovery: e2e,
     frames,
     capture: capture
       ? {
@@ -288,7 +312,7 @@ export async function launchElectronApp(): Promise<void> {
     setOverlayInteractive: (interactive) => {
       if (overlayWindow && !overlayWindow.isDestroyed()) {
         overlayWindow.setIgnoreMouseEvents(!interactive, { forward: true })
-        overlayWindow.setFocusable(interactive)
+        if (!operations) overlayWindow.setFocusable(interactive)
         // TASK-18: never leave keyboard focus on the overlay when the
         // pointer has left the HUD hit areas.
         if (!interactive && overlayWindow.isFocused()) overlayWindow.blur()
@@ -299,7 +323,7 @@ export async function launchElectronApp(): Promise<void> {
       if (visible) {
         if (!overlayWindow.isVisible()) overlayWindow.showInactive()
         overlayWindow.setIgnoreMouseEvents(true, { forward: true })
-        overlayWindow.setFocusable(false)
+        if (!operations) overlayWindow.setFocusable(false)
         // Re-measure after showing: macOS may shift the frameless overlay
         // below the menu bar while keeping its full height.
         syncOverlayInset?.()
@@ -433,6 +457,8 @@ export async function launchElectronApp(): Promise<void> {
     win.once('ready-to-show', () => win.show())
     win.on('closed', () => {
       mainWindow = null
+      // An invisible overlay or tray must not keep a Windows input session alive.
+      if (operations && !quitting) app.quit()
     })
     win.on('focus', () => pushPermissionsChanged())
     win.on('show', () => pushPermissionsChanged())
@@ -445,7 +471,7 @@ export async function launchElectronApp(): Promise<void> {
     if (e2e && process.env['FREEDIVE_E2E_OVERLAY'] !== '1') return null
     const display = screen.getPrimaryDisplay()
     const win = new BrowserWindow({
-      ...display.bounds,
+      ...(operations ? display.workArea : display.bounds),
       transparent: true,
       frame: false,
       resizable: false,
@@ -505,10 +531,21 @@ export async function launchElectronApp(): Promise<void> {
     win.on('show', syncAndReschedule)
     win.on('move', injectWorkAreaInset)
     win.on('resize', injectWorkAreaInset)
-    screen.on('display-metrics-changed', injectWorkAreaInset)
+    const syncDisplay = (): void => {
+      if (operations && !win.isDestroyed()) {
+        operations.cancel('display changed')
+        win.setBounds(screen.getPrimaryDisplay().workArea)
+      }
+      injectWorkAreaInset()
+    }
+    screen.on('display-metrics-changed', syncDisplay)
+    screen.on('display-added', syncDisplay)
+    screen.on('display-removed', syncDisplay)
     win.on('closed', () => {
       syncOverlayInset = null
-      screen.removeListener('display-metrics-changed', injectWorkAreaInset)
+      screen.removeListener('display-metrics-changed', syncDisplay)
+      screen.removeListener('display-added', syncDisplay)
+      screen.removeListener('display-removed', syncDisplay)
     })
     // TASK-18: stay hidden until the renderer asks via overlay.setVisible
     // (idle => no floating indicator, no click interception).
@@ -531,10 +568,11 @@ export async function launchElectronApp(): Promise<void> {
     }
   }
 
+  let voiceShortcut: string | undefined
   const registerShortcuts = (): void => {
     const hotkey = store.settings.hotkey
     try {
-      globalShortcut.register(hotkey, toggleListening)
+      registerHotkeyNow(hotkey)
     } catch {
       // invalid accelerator in settings; user can still use the in-app controls
     }
@@ -542,17 +580,14 @@ export async function launchElectronApp(): Promise<void> {
 
   /** Re-register the push-to-talk hotkey immediately; throws on failure so the controller can roll back. */
   const registerHotkeyNow = (hotkey: string): void => {
-    if (e2e) return
-    const previous = store.settings.hotkey
-    if (previous && previous !== hotkey) {
-      try {
-        globalShortcut.unregister(previous)
-      } catch {
-        // ignore
-      }
+    if (e2e || voiceShortcut === hotkey) return
+    if (operations && /^(?:Esc|Escape|F8)$/i.test(hotkey.trim())) {
+      throw new Error('Reserved for operation controls')
     }
     const ok = globalShortcut.register(hotkey, toggleListening)
     if (!ok) throw new Error(`Hotkey already in use or invalid: ${hotkey}`)
+    if (voiceShortcut) globalShortcut.unregister(voiceShortcut)
+    voiceShortcut = hotkey
   }
 
   const resourcePath = (...parts: string[]): string | undefined => {
@@ -610,6 +645,22 @@ export async function launchElectronApp(): Promise<void> {
     )
   }
 
+  ipcMain.handle('freedive:overlay.operationReady', (event, id: number, rect) => {
+    const win = overlayWindow
+    if (!win || win.isDestroyed() || event.sender !== win.webContents || !operations) return false
+    const { x, y, width, height } = win.getContentBounds()
+    const primary = screen.getPrimaryDisplay().workArea
+    if (win.webContents.getZoomFactor() !== 1 || x !== primary.x || y !== primary.y || width !== primary.width || height !== primary.height ||
+        !rect || ![rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite) ||
+        rect.left < 0 || rect.right > width || rect.left >= rect.right ||
+        rect.top < 0 || rect.bottom > height || rect.top >= rect.bottom) return false
+    // A stationary pointer over a newly painted Cancel button generates no mousemove.
+    const cursor = screen.getCursorScreenPoint()
+    const over = cursor.x - x >= rect.left && cursor.x - x <= rect.right &&
+      cursor.y - y >= rect.top && cursor.y - y <= rect.bottom
+    if (!operations.ready(id, () => win.setIgnoreMouseEvents(!over, { forward: true }))) return false
+    return over
+  })
   for (const name of COMMAND_NAMES) {
     ipcMain.handle(`freedive:${name}`, async (_event, ...args: unknown[]) => {
       return controller.invoke(name, args)
@@ -617,6 +668,18 @@ export async function launchElectronApp(): Promise<void> {
   }
 
   mainWindow = createMainWindow()
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    if (!data || typeof data !== 'object' || !('freediveProposal' in data)) {
+      app.focus({ steal: true })
+      return
+    }
+    const plan = parseProposal(data.freediveProposal)
+    if (!plan) return
+    if (!mainWindow || mainWindow.isDestroyed() || !store.settings.localCommands) return
+    const event: BridgeEvent = { type: 'mcp.proposal', command: plan.command, at: Date.now() }
+    mainWindow.webContents.send('freedive:event', event)
+    mainWindow.showInactive()
+  })
   overlayWindow = createOverlayWindow()
   panelWindow = createPanelWindow()
   controller.start()
@@ -632,6 +695,11 @@ export async function launchElectronApp(): Promise<void> {
   })
 
   app.on('before-quit', () => {
+    quitting = true
+    if (operations && controllerRef && ACTIVE_STATES.has(controllerRef.orchestrator.currentPhase)) {
+      void controllerRef.invoke('session.stop', [{ reason: 'quit' }])
+    }
+    operations?.setActive(false)
     controllerRef?.dispose()
     globalShortcut.unregisterAll()
     tray?.destroy()

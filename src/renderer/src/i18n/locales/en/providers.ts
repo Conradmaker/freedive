@@ -108,6 +108,7 @@ export const providers = {
     replaceKey: 'Replace key',
     setupKey: 'Set up API key',
     saveAndVerify: 'Save & verify',
+    providerActivationFailed: 'Could not switch to {provider}. Check the active provider.',
     providerActivatedToast: '{provider} is now the active provider',
     keyEncryptionFailed: 'The key could not be encrypted and was not saved.',
     keyStorageUnsafe: 'This system only offers basic, unencrypted key storage. Freedive refused to store the key.',

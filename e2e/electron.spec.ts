@@ -1,4 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 // Renderer globals referenced inside page.evaluate callbacks (serialized
 // into the target page; this file typechecks under the node project).
@@ -32,7 +34,7 @@ import { join, resolve } from 'node:path'
  * approvals via keyboard + buttons, HUD unified approval card, stop
  * cancellation, and a ko locale switch via Settings.
  */
-const SHOTS = resolve(process.cwd(), 'docs/screenshots')
+const SHOTS = resolve(process.env['FREEDIVE_SCREENSHOTS_DIR'] ?? 'docs/screenshots')
 
 let app: ElectronApplication
 let page: Page
@@ -50,12 +52,16 @@ test.beforeAll(async () => {
   // TASK-18: opt into the real overlay BrowserWindow for regression checks.
   env['FREEDIVE_E2E_OVERLAY'] = '1'
   env['FREEDIVE_HOME'] = home
-  // Pin the OS locale to English so the Electron boot is deterministic
-  // (the host machine's ko_KR otherwise auto-selects Korean UI — which is
-  // correct product behavior, verified separately in the ko-switch step).
+  // Chromium on Windows ignores the POSIX locale variables.
   env['LANG'] = 'en_US.UTF-8'
   env['LC_ALL'] = 'en_US.UTF-8'
-  app = await electron.launch({ args: ['.'], cwd: resolve(process.cwd()), env })
+  const executablePath = process.env['FREEDIVE_EXECUTABLE']
+  const args = ['--lang=en-US', `--user-data-dir=${join(home, 'user-data')}`]
+  if (!executablePath) args.unshift('.')
+  app = await electron.launch({ executablePath, args, cwd: resolve(process.cwd()), env })
+  if (executablePath) {
+    expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(true)
+  }
   const first = await app.firstWindow()
   // TASK-18: with the real overlay window enabled, firstWindow() may land
   // on either BrowserWindow. The main spec below drives the MAIN window,
@@ -81,17 +87,21 @@ test.beforeAll(async () => {
   await page.waitForLoadState('domcontentloaded')
 })
 
+async function skipOnboarding(): Promise<void> {
+  await page.getByTestId('onboarding-skip').click()
+  await page.getByTestId('onboarding-start').click()
+  await expect(page.locator('.hero-title')).toBeVisible()
+}
+
 test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () => {
-  // First run: the 4-step wizard replaces the shell until dismissed.
+  // First run: the wizard replaces the shell until dismissed.
   await expect(page.locator('.onboarding-title')).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.onboarding-step-of')).toBeVisible()
   // Skip jumps to the final Ready step; finish enters the session.
   // D-VAL-6 (v1/v2 onboarding desync) is fixed by TASK-13:
   // dismissOnboarding now writes the canonical v2 flag, so finishing
   // closes the wizard without a reload.
-  await page.getByRole('button', { name: /Skip|건너뛰/ }).first().click()
-  await page.getByTestId('onboarding-start').click()
-  await expect(page.locator('.hero-title')).toBeVisible()
+  await skipOnboarding()
 
   // 1. Send the email via the composer with English text (the demo engine
   //    matches English verbs regardless of UI locale): two approvals
@@ -320,6 +330,8 @@ test('TASK-19 narrow window: session header never covers the Inspector tab colum
   })
   await page.waitForTimeout(400)
   await page.getByTestId('nav-session').click()
+  await expect(page.locator('.session-header, .onboarding-title').first()).toBeVisible()
+  if (await page.locator('.onboarding-title').isVisible()) await skipOnboarding()
   await expect(page.locator('.session-header')).toBeVisible()
   // The tab bar is only displayed at <= 1100px, so its visibility proves we
   // are actually looking at the narrow layout.
@@ -389,8 +401,107 @@ test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, appro
   expect(pageErrors).toEqual([])
 })
 
+test('MCP proposals preserve the current draft and require an explicit insert', async () => {
+  test.setTimeout(90_000)
+  await expect(page.locator('.app-shell, .onboarding-title').first()).toBeVisible()
+  if (await page.locator('.onboarding-title').isVisible()) await skipOnboarding()
+  await page.getByTestId('nav-session').click()
+  const composer = page.locator('.composer-input').first()
+  const prior = await page.evaluate(async () => {
+    const started = await window.freedive.invoke('session.start', {}) as { sessionId: string }
+    await window.freedive.invoke('session.stop', { reason: 'user' })
+    return started.sessionId
+  })
+  await composer.fill('My draft')
+  const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+  const entry = join(await app.evaluate(({ app }) => app.getAppPath()), 'out/main/mcp.js')
+  const client = new Client({ name: 'freedive-e2e', version: '1' })
+  const transport = new StdioClientTransport({
+    command: await app.evaluate(() => process.execPath),
+    args: [entry, `--user-data-dir=${userData}`],
+    env: { ELECTRON_RUN_AS_NODE: '1', FREEDIVE_HOME: userData, FREEDIVE_FORCE_DRY_RUN: '1' }
+  })
+  const propose = (command: string | string[]) => client.callTool({ name: 'freedive_propose', arguments: { command } })
+  const card = page.getByTestId('mcp-proposal')
+  const insert = page.getByTestId('mcp-insert')
+  try {
+    await client.connect(transport)
+    expect((await propose('open Calculator')).isError).toBe(true)
+    await expect(card).toHaveCount(0)
+    expect((await propose('scroll down 2')).structuredContent).toMatchObject({ executed: false })
+    await expect(card.locator('code')).toHaveText('scroll down 2')
+    await expect(composer).toHaveValue('My draft')
+    await expect(insert).toBeDisabled()
+    await propose('wait 200 ms')
+    await expect(card.locator('code')).toHaveText('scroll down 2')
+    await page.getByTestId('mcp-dismiss').click()
+    await expect(card).toHaveCount(0)
+    await expect(composer).toHaveValue('My draft')
+    await composer.fill('')
+    await propose('wait 100 ms')
+    await expect(card.locator('code')).toHaveText('wait 100 ms')
+    await expect(composer).toHaveValue('')
+    await page.screenshot({ path: resolve(SHOTS, 'electron/mcp.png'), scale: 'css' })
+    await insert.click()
+    await expect(card).toHaveCount(0)
+    await expect(composer).toHaveValue('wait 100 ms')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    const completed = page.locator('[data-testid="action-card"][data-status="done"]')
+    const before = await completed.count()
+    await page.getByTestId('send-button').click()
+    await expect(composer).toHaveValue('')
+    await expect(completed).toHaveCount(before + 1)
+    const state = await page.evaluate(() => window.freedive.invoke('app.getState')) as { sessionId: string; phase: string }
+    expect(state.sessionId).toBeTruthy()
+    expect(state.sessionId).not.toBe(prior)
+    expect(state.phase).toBe('done')
+    const steps = ['scroll down 2', 'wait 50 ms', 'scroll up 1']
+    await composer.fill('Keep this draft')
+    expect((await propose([...steps, 'type unavailable'])).isError).toBe(true)
+    await expect(card).toHaveCount(0)
+    expect((await propose(steps)).structuredContent).toMatchObject({ count: steps.length, executed: false })
+    await expect(card.locator('li')).toHaveText(steps)
+    await expect(completed).toHaveCount(before + 1)
+    await page.getByTestId('mcp-run').click()
+    await expect(card).toHaveCount(0)
+    await expect(completed).toHaveCount(before + 1 + steps.length)
+    await expect(composer).toHaveValue('Keep this draft')
+
+    const skipped = page.locator('[data-testid="action-card"][data-status="skipped"]')
+    const skippedBefore = await skipped.count()
+    const request = 'type review https://example.org'
+    expect((await propose(request)).structuredContent).toMatchObject({ executed: false })
+    await expect(card.locator('code')).toHaveText(request)
+    await expect(insert).toBeDisabled()
+    await expect(composer).toHaveValue('Keep this draft')
+    await composer.fill('')
+    await insert.click()
+    await expect(composer).toHaveValue(request)
+    await page.getByTestId('send-button').click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog.locator('.approval-preview')).toContainText('example.org')
+    await expect(dialog.locator('button')).toHaveCount(2)
+    await expect(dialog).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dialog.locator('button.deny')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect(skipped).toHaveCount(skippedBefore + 1)
+    await expect(completed).toHaveCount(before + 1 + steps.length)
+    await expect(composer).toHaveValue('')
+    expect(pageErrors).toEqual([])
+  } finally {
+    await client.close()
+  }
+})
+
 test.afterAll(async () => {
-  await app?.close()
+  if (!app) return
+  // Windows can take over 45s to exit after the inspector disconnects.
+  if (process.platform === 'win32') test.setTimeout(120_000)
+  const child = app.process()
+  await app.close()
+  expect(child.exitCode).toBe(0)
 })
 
 async function overlayState(): Promise<{

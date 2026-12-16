@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -46,8 +46,17 @@ afterAll(() => {
 
 describe('CLI env sanitization', () => {
   it('allows only the trimmed allowlist and strips BYOK/arbitrary secrets', () => {
+    const windowsRoot = onWindows ? mkdtempSync(join(tmpdir(), 'freedive-path-test-')) : undefined
+    if (windowsRoot) {
+      tempDirs.push(windowsRoot)
+      mkdirSync(join(windowsRoot, 'CLI Tools'))
+      mkdirSync(join(windowsRoot, 'System32'))
+    }
     const cleaned = sanitizeCliEnv({
-      PATH: '/usr/bin:/tmp',
+      SystemRoot: windowsRoot,
+      PATH: windowsRoot
+        ? ['"' + join(windowsRoot, 'CLI Tools') + '"', '.', '', 'relative', windowsRoot].join(';')
+        : '/usr/bin:/tmp',
       HOME: '/home/user',
       CODEX_HOME: '/home/user/.codex',
       LANG: 'ko_KR.UTF-8',
@@ -64,7 +73,7 @@ describe('CLI env sanitization', () => {
       OPENROUTER_API_KEY: 'sk-or',
       FOO_SECRET: 'super-secret',
       SOME_OTHER_VAR: 'drop-me'
-    })
+    }, { cwd: windowsRoot })
     expect(cleaned['HOME']).toBe('/home/user')
     expect(cleaned['CODEX_HOME']).toBe('/home/user/.codex')
     expect(cleaned['LANG']).toBe('ko_KR.UTF-8')
@@ -83,12 +92,12 @@ describe('CLI env sanitization', () => {
     expect(cleaned['GEMINI_API_KEY']).toBeUndefined()
     expect(cleaned['GOOGLE_API_KEY']).toBeUndefined()
     expect(cleaned['GOOGLE_GENERATIVE_AI_API_KEY']).toBeUndefined()
-    // PATH is rebuilt from trusted directories only: /tmp is world-writable.
-    if (onWindows) {
-      expect(cleaned['PATH']).toContain('System32')
-      expect(cleaned['PATH']?.split(';')).not.toContain('/tmp')
+    if (windowsRoot) {
+      // Keep the supplied CLI directory and System32, excluding empty, relative and cwd entries.
+      expect(cleaned['PATH']?.split(';')).toEqual([join(windowsRoot, 'CLI Tools'), join(windowsRoot, 'System32')])
     } else {
-      expect(cleaned['PATH']).toContain('/usr/bin')
+      // POSIX also checks ownership and permissions: /tmp is world-writable.
+      expect(cleaned['PATH']?.split(':')).toContain('/usr/bin')
       expect(cleaned['PATH']?.split(':')).not.toContain('/tmp')
     }
   })

@@ -45,19 +45,18 @@ describe('ApprovalCard', () => {
     expect(screen.getByRole('button', { name: 'Allow once' })).toBeInTheDocument()
   })
 
-  it('reports the chosen decision and scope', () => {
+  it.each([
+    ['Deny', false, undefined],
+    ['Allow for session', true, 'session'],
+    ['Always allow', true, 'always'],
+    ['Allow once', true, 'once']
+  ] as const)('reports only the first choice for a request: %s', (name, allow, scope) => {
     const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
     render(<ApprovalCard request={makeRequest()} onRespond={onRespond} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Allow for session' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Always allow' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
-    expect(onRespond.mock.calls.map(([decision]) => decision)).toEqual([
-      { requestId: 'req-1', allow: false, scope: undefined },
-      { requestId: 'req-1', allow: true, scope: 'session' },
-      { requestId: 'req-1', allow: true, scope: 'always' },
-      { requestId: 'req-1', allow: true, scope: 'once' }
-    ])
+    fireEvent.click(screen.getByRole('button', { name }))
+    fireEvent.click(screen.getByRole('button', { name: allow ? 'Deny' : 'Allow once' }))
+    expect(onRespond).toHaveBeenCalledTimes(1)
+    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow, scope })
   })
 
   it('pins destructive actions to once and hides remembered scopes', () => {

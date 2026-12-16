@@ -218,11 +218,22 @@ describe('applyBridgeEvent', () => {
       { type: 'session.done', sessionId: 's1', summary: 'Draft is saved.', at: 40 }
     ])
     expect(state.phase).toBe('done')
+    expect(state.sessionId).toBe('s1')
     expect(state.pendingApproval).toBeUndefined()
     expect(state.lastSummary).toBe('Draft is saved.')
     const summary = state.timeline.find((entry) => entry.kind === 'note')
     expect(summary?.kind === 'note' && summary.id.startsWith('summary-')).toBe(true)
     expect(summary?.kind === 'note' && summary.text).toBe('Draft is saved.')
+  })
+
+  it('detaches a stopped session but never clears a different session', () => {
+    const state: SessionViewState = {
+      ...initialSessionState, sessionId: 's2', phase: 'awaiting_approval',
+      pendingApproval: { ...approval('active'), sessionId: 's2' }, lastVerification: 'asked'
+    }
+    const stopped = { type: 'session.done', sessionId: 's1', verification: 'stopped', at: 1 } as const
+    expect(applyBridgeEvent(state, stopped)).toBe(state)
+    expect(applyBridgeEvent(state, { ...stopped, sessionId: 's2' }).sessionId).toBeUndefined()
   })
 
   it('keeps an empty note when session.done has no summary (UI supplies the localized fallback)', () => {

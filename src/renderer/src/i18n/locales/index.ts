@@ -2,12 +2,12 @@
 // side effects by `main.tsx` (renderer entry for app, panel and studio).
 import { setLocaleMessages } from '../index'
 import { ko } from './ko'
-import { zh } from './zh'
+import { chineseForDevice, zh } from './zh'
 import { ja } from './ja'
 import { hi } from './hi'
 
 setLocaleMessages('ko', ko)
-setLocaleMessages('zh', zh)
+setLocaleMessages('zh', chineseForDevice(typeof navigator === 'undefined' ? '' : navigator.language))
 setLocaleMessages('ja', ja)
 setLocaleMessages('hi', hi)
 

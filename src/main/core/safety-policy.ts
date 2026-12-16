@@ -9,6 +9,7 @@ import type {
 import { actionSignature, assessAction, parseKeyCombo } from './risk'
 
 export interface PolicyContext {
+  mcpProposal?: boolean
   approvalMode: ApprovalMode
   executionMode: ExecutionMode
   /** Signatures already approved for the session or process ("always"). */
@@ -62,7 +63,8 @@ interface ScopeReason {
  */
 export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecision {
   const assessment = assessAction(action)
-  const signature = actionSignature(action)
+  const proposedText = ctx.mcpProposal && action.type === 'type'
+  const signature = proposedText ? 'mcp:type' : actionSignature(action)
   const preview = [...assessment.preview]
   const previewKeys: LocalizedTextRef[] = [...(assessment.previewKeys ?? [])]
   const reasons = [...assessment.reasons]
@@ -118,6 +120,22 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
 
   const scopeChange = scopeReasons.length > 0
   reasons.push(...scopeReasons.map((item) => item.text))
+
+  // Typed drafts must neither inherit consent nor persist text in an approval signature.
+  if (proposedText) {
+    return {
+      effect: 'ask',
+      risk: assessment.risk,
+      reason: scopeChange ? 'Proposed text links outside the session scope' : 'Proposed text requires one-time approval',
+      reasonKey: 'hud.reasonProposedText',
+      preview: [...preview, ...scopeReasons.map((item) => item.text)],
+      previewKeys: [...previewKeys, ...scopeReasons.map(({ key, params }) => ({ key, params }))],
+      scopes: ['once'],
+      pinned: true,
+      scopeChange,
+      signature
+    }
+  }
 
   // Destructive and pinned actions never earn an "always" scope.
   if (assessment.risk === 'destructive' || assessment.pinned) {

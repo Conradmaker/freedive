@@ -4,8 +4,10 @@ import type { DisplaySnapshot } from '@shared/bridge'
 import type { EngineEvent } from '@shared/events'
 import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { DemoProvider } from '../../src/main/core/demo-provider'
+import { sanitizeEventForLog } from '../../src/main/core/event-log'
 import {
   Orchestrator,
+  type OrchestratorDeps,
   type DispatchContext,
   type DispatchResult,
   type FrameSource,
@@ -81,13 +83,16 @@ class ScriptedProvider implements Provider {
 }
 
 interface HarnessOptions {
+  beforeStep?: OrchestratorDeps['beforeStep']
   settings?: Partial<FreediveSettings>
   provider?: Provider
   secureField?: boolean
+  checkField?: () => Promise<boolean>
   driver?: FakeDriver
   speak?: (text: string, signal: AbortSignal) => void | Promise<void>
   stopSpeaking?: () => void | Promise<void>
   startNow?: number
+  earlyStart?: boolean
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -118,9 +123,11 @@ function makeHarness(options: HarnessOptions = {}) {
       return driverRef
     },
     activeApp: () => ({ name: 'Mail', title: 'Inbox' }),
-    isSecureFieldFocused: () => options.secureField ?? false
+    isSecureFieldFocused: options.checkField ?? (() => options.secureField ?? false)
   }
   const orchestrator = new Orchestrator({
+    beforeStep: options.beforeStep,
+    earlyStart: () => options.earlyStart ?? false,
     platform,
     frames,
     getProvider: () => provider,
@@ -146,6 +153,7 @@ function makeHarness(options: HarnessOptions = {}) {
   })
   return {
     orchestrator,
+    frames,
     driver,
     demo,
     events,
@@ -183,6 +191,343 @@ async function waitFor(check: () => boolean, timeout = 1500): Promise<void> {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+describe('Local drafts from MCP', () => {
+  const draft = { text: 'wait 100 ms', mode: 'dry-run', approvalMode: 'risky-only' } as const
+
+  it('waits for a final Windows command before sending the first wheel event', async () => {
+    const beforeStep = vi.fn(async () => () => true)
+    const h = makeHarness({
+      settings: { mode: 'drive', localCommands: true, approvalMode: 'risky-only' },
+      earlyStart: true, beforeStep
+    })
+    await h.orchestrator.startSession()
+    h.orchestrator.setListening(true)
+    await h.orchestrator.handlePartialTranscript('scroll down')
+    expect(h.driver.executed).toEqual([])
+    h.orchestrator.setListening(false)
+    await h.orchestrator.sendText('scroll down')
+    expect(beforeStep).toHaveBeenCalledOnce()
+    expect(h.driver.executed).toHaveLength(1)
+  })
+
+  it('uses the primary display and selected window for a regular local Drive click', async () => {
+    const target = () => true
+    const h = makeHarness({
+      settings: { mode: 'drive', localCommands: true, approvalMode: 'risky-only' },
+      beforeStep: async () => target
+    })
+    h.frames.primaryDisplay = () => display
+    const execute = vi.spyOn(h.driver, 'execute')
+    await h.orchestrator.sendText('click 500 500')
+    expect(execute).toHaveBeenCalledWith({ type: 'click', x: 500, y: 500 }, expect.objectContaining({ display, targetActive: target }))
+  })
+
+  it('stops regular Drive before unguarded input', async () => {
+    const h = makeHarness({
+      settings: { mode: 'drive', localCommands: true, approvalMode: 'risky-only' },
+      beforeStep: async () => undefined
+    })
+    await h.orchestrator.sendText('scroll down 1')
+    expect(h.driver.executed).toEqual([])
+    expect(actionEvents(h.events).at(-1)?.status).toBe('skipped')
+  })
+
+  it.each([true, false])('drops a post-action observation that settles after Esc (success=%s)', async success => {
+    let resolve!: () => void
+    const delay = new Promise<void>(done => { resolve = done })
+    const h = makeHarness({ settings: { mode: 'drive', localCommands: true, approvalMode: 'risky-only' } })
+    const capture = vi.spyOn(h.frames, 'snapshot').mockImplementation(async () => {
+      await delay
+      if (!success) throw new Error('capture ended')
+      return null
+    })
+    const run = h.orchestrator.sendText('scroll down 1')
+    await waitFor(() => capture.mock.calls.length === 1)
+    await h.orchestrator.stop('escape')
+    const id = await h.orchestrator.startSession()
+    const count = h.events.length
+    resolve()
+    await run
+    expect(h.orchestrator.currentSessionId).toBe(id)
+    expect(h.orchestrator.currentPhase).toBe('idle')
+    expect(h.events.slice(count)).toEqual([])
+  })
+
+  it('serializes a replacement session behind stop and releases the old session only once', async () => {
+    let finish!: () => void
+    const speech = new Promise<void>(resolve => { finish = resolve })
+    const { orchestrator, driver, events } = makeHarness({ stopSpeaking: () => speech })
+    const previous = await orchestrator.startSession()
+    const a = orchestrator.stop('escape')
+    const b = orchestrator.stop('user')
+    const replacement = orchestrator.startSession()
+    finish()
+    const [, , next] = await Promise.all([a, b, replacement])
+    expect(next).not.toBe(previous)
+    expect(orchestrator.currentSessionId).toBe(next)
+    expect(driver.releaseCalls).toBe(1)
+    expect(events.filter(event => event.type === 'session.done')).toHaveLength(1)
+  })
+
+  it('checks the session budget again after the user chooses the target', async () => {
+    const h = makeHarness({
+      settings: { localCommands: true, mode: 'drive', sessionBudgetMinutes: 1, approvalMode: 'risky-only' },
+      beforeStep: async () => { h.advance(61_000); return () => true }
+    })
+    expect(await h.orchestrator.sendProposal({ ...draft, mode: 'drive', text: ['scroll up', 'wait 2'] })).toBe(true)
+    await waitFor(() => h.orchestrator.currentPhase === 'done')
+    expect(h.driver.executed).toEqual([])
+    expect(actionEvents(h.events).filter(e => e.status === 'skipped')).toHaveLength(2)
+  })
+
+  it('skips the click when the main display changes between preview and F8', async () => {
+    let changed = false
+    const h = makeHarness({
+      settings: { localCommands: true, mode: 'drive', approvalMode: 'risky-only' },
+      beforeStep: async () => { changed = true; return () => true }
+    })
+    h.frames.primaryDisplay = () => ({ ...display, scaleFactor: changed ? 2 : 1 })
+    expect(await h.orchestrator.sendProposal({ ...draft, mode: 'drive', text: 'click 500 500' })).toBe(true)
+    await waitFor(() => h.orchestrator.currentPhase === 'done')
+    expect(h.driver.executed).toEqual([])
+    expect(actionEvents(h.events).at(-1)?.detail).toMatch(/display/i)
+  })
+
+  it('does not partially run a sequence containing a malformed or non-navigation command', async () => {
+    const { orchestrator, events, driver } = makeHarness({
+      settings: { localCommands: true, mode: 'dry-run', approvalMode: 'risky-only' }
+    })
+    for (const text of [['scroll up', 'type text'], ['wait 1', 'open Calculator'], Array(9).fill('scroll up')]) {
+      expect(await orchestrator.sendProposal({ ...draft, text })).toBe(false)
+    }
+    expect(events).toEqual([])
+    expect(driver.executed).toEqual([])
+  })
+
+  it.each(['result', 'exception', 'cancel'] as const)('stops a sequence on %s and records each terminal state once', async kind => {
+    const { orchestrator, events, driver } = makeHarness({
+      settings: { localCommands: true, mode: 'dry-run', approvalMode: 'risky-only' }
+    })
+    const execute = vi.spyOn(driver, 'execute').mockResolvedValueOnce({ ok: true }).mockImplementationOnce(async () => {
+      if (kind === 'exception') throw new Error('Unavailable')
+      if (kind === 'cancel') await orchestrator.stop('escape')
+      return { ok: false }
+    })
+    const text = ['scroll down', 'wait 5', 'scroll up']
+    expect(await orchestrator.sendProposal({ ...draft, text })).toBe(true)
+    const terminal = () => actionEvents(events).filter(e => ['done', 'error', 'skipped'].includes(e.status))
+    await waitFor(() => terminal().length >= 3)
+    expect(execute).toHaveBeenCalledTimes(2)
+    expect(terminal().map(e => e.status)).toEqual(['done', kind === 'cancel' ? 'skipped' : 'error', 'skipped'])
+    expect(new Set(terminal().map(e => e.actionId)).size).toBe(3)
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'session.done', summary: 'Task finished.' }))
+  })
+
+  it('never reuses a prior frame for a local MCP approval', async () => {
+    const h = makeHarness({ settings: { localCommands: true, mode: 'drive', approvalMode: 'ask' } })
+    h.frames.cropPreview = vi.fn(async () => ({ dataUrl: 'data:image/png;base64,OLD', width: 20, height: 20 }))
+    const input = { text: 'type local text', mode: 'drive', approvalMode: 'ask' } as const
+    expect(await h.orchestrator.sendProposal(input)).toBe(true)
+    await waitFor(() => approvals(h.events).length === 1)
+    const request = approvals(h.events)[0]!.request
+    h.orchestrator.respondToApproval({ requestId: request.id, allow: false })
+    await waitFor(() => h.orchestrator.currentPhase === 'done')
+    expect(h.frames.cropPreview).not.toHaveBeenCalled()
+    expect(request.targetCrop).toBeUndefined()
+    expect(h.driver.executed).toEqual([])
+  })
+
+  it('does not let a late local field check replace a newer approval', async () => {
+    let finish!: (secure: boolean) => void
+    const h = makeHarness({
+      settings: { localCommands: true, mode: 'drive', approvalMode: 'ask' },
+      checkField: vi.fn().mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve }))
+        .mockResolvedValue(false)
+    })
+    const input = { text: 'type first', mode: 'drive', approvalMode: 'ask' } as const
+    expect(await h.orchestrator.sendProposal(input)).toBe(true)
+    await waitFor(() => Boolean(finish))
+    await h.orchestrator.stop('escape')
+    expect(await h.orchestrator.sendProposal({ ...input, text: 'type second' })).toBe(true)
+    await waitFor(() => approvals(h.events).length === 1)
+    const active = approvals(h.events)[0]!.request
+    finish(false)
+    await sleep(5)
+    expect(approvals(h.events)).toHaveLength(1)
+    h.orchestrator.respondToApproval({ requestId: active.id, allow: false })
+    await waitFor(() => h.orchestrator.currentPhase === 'done')
+    expect(h.driver.executed).toEqual([])
+  })
+
+  it('discards a pending approval when Stop wins the preview race', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'type', text: 'example-private-text' }] }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'ask' } })
+    let complete!: (result: null) => void
+    h.frames.cropPreview = vi.fn(() => new Promise<null>(resolve => { complete = resolve }))
+    const turn = h.orchestrator.sendText('write the text')
+    await waitFor(() => Boolean(complete))
+    await h.orchestrator.stop('escape')
+    complete(null)
+    await Promise.resolve()
+    expect(approvals(h.events)).toEqual([])
+    expect(h.orchestrator.currentPhase).toBe('idle')
+    await turn
+    expect(h.driver.executed).toEqual([])
+  })
+
+  it('shows a provider preview only in the approval UI, outside the event log', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'type', text: 'example-private-text' }] }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'ask' } })
+    const crop = { dataUrl: 'data:image/png;base64,TEST', width: 20, height: 20 }
+    h.frames.cropPreview = async () => crop
+    const turn = h.orchestrator.sendText('write the text')
+    await waitFor(() => approvals(h.events).length === 1)
+    const request = approvals(h.events)[0]!.request
+    h.orchestrator.respondToApproval({ requestId: request.id, allow: false })
+    await turn
+    expect(request.targetCrop).toEqual(crop)
+    const records = JSON.stringify(h.events.map(sanitizeEventForLog))
+    expect(records).not.toContain(crop.dataUrl)
+    expect(records).not.toContain('example-private-text')
+    expect(request.targetCrop).toEqual(crop)
+  })
+
+  it('keeps typed drafts visible for review but out of serialized events and saved approvals', async () => {
+    const { orchestrator, events, driver } = makeHarness({
+      settings: { mode: 'drive', approvalMode: 'risky-only', localCommands: true }
+    })
+    const text = 'sample-private https://private-sample.example'
+    expect(await orchestrator.sendProposal({ ...draft, mode: 'drive', text: 'type ' + text })).toBe(true)
+    await waitFor(() => approvals(events).length === 1)
+    const { request } = approvals(events)[0]!
+    expect(request.preview.join(' ')).toContain('sample-private')
+    expect(request.preview.every(row => typeof row === 'string')).toBe(true)
+    expect(driver.executed).toEqual([])
+    orchestrator.respondToApproval({ requestId: request.id, allow: true, scope: 'once' })
+    await waitFor(() => orchestrator.currentPhase === 'done')
+    expect(driver.executed).toEqual([{ action: { type: 'type', text }, dryRun: false }])
+    expect(JSON.stringify(events.map(sanitizeEventForLog))).not.toMatch(/sample-private|private-sample/)
+    expect(request.scopes).toEqual(['once'])
+    expect(orchestrator.approvedSignatures).toEqual([])
+  })
+
+  it('rejects a late approval even before the expiry callback runs', async () => {
+    const h = makeHarness({ settings: { mode: 'drive', approvalMode: 'risky-only', localCommands: true } })
+    expect(await h.orchestrator.sendProposal({ ...draft, mode: 'drive', text: 'type example' })).toBe(true)
+    await waitFor(() => approvals(h.events).length === 1)
+    const { request } = approvals(h.events)[0]!
+    h.advance(request.countdownMs)
+    h.orchestrator.respondToApproval({ requestId: request.id, allow: true, scope: 'once' })
+    await waitFor(() => h.orchestrator.currentPhase === 'done')
+    expect(h.driver.executed).toEqual([])
+    expect(h.events).toContainEqual(expect.objectContaining({
+      type: 'approval.resolved', requestId: request.id, decision: 'expired'
+    }))
+  })
+
+  it('rejects an attempt to remember approval for proposed text', async () => {
+    const { orchestrator, events, driver } = makeHarness({
+      settings: { mode: 'drive', approvalMode: 'risky-only', localCommands: true }
+    })
+    expect(await orchestrator.sendProposal({ ...draft, text: 'type example', mode: 'drive' })).toBe(true)
+    await waitFor(() => approvals(events).length === 1)
+    orchestrator.respondToApproval({ requestId: approvals(events)[0]!.request.id, allow: true, scope: 'always' })
+    await waitFor(() => orchestrator.currentPhase === 'done')
+    expect(orchestrator.approvedSignatures).toEqual([])
+    expect(driver.executed).toEqual([])
+  })
+
+  it('rejects invalid edits, stale context, disabled shortcuts and voice input before dispatch', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [] }))
+    const { orchestrator, updateSettings, events, driver } = makeHarness({ provider })
+    expect(await orchestrator.sendProposal(draft)).toBe(false)
+    updateSettings({ localCommands: true, mode: draft.mode, approvalMode: draft.approvalMode })
+    expect(await orchestrator.sendProposal({ ...draft, text: 'ask a model' })).toBe(false)
+    expect(await orchestrator.sendProposal({ ...draft, mode: 'drive' })).toBe(false)
+    expect(await orchestrator.sendProposal({ ...draft, approvalMode: 'ask' })).toBe(false)
+    expect(events).toEqual([])
+    const sessionId = await orchestrator.startSession()
+    expect(await orchestrator.sendProposal(draft)).toBe(false)
+    orchestrator.setListening(true)
+    expect(await orchestrator.sendProposal({ ...draft, sessionId })).toBe(false)
+    expect(driver.executed).toEqual([])
+    expect(provider.planCalls).toBe(0)
+    expect(events.some(event => event.type === 'transcript')).toBe(false)
+  })
+
+  it('does not send a provider click without a matching frame for the current turn', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted', actions: [{ type: 'click', x: 500, y: 500 }]
+    }))
+    const h = makeHarness({ provider, settings: { mode: 'drive' }, beforeStep: async () => () => true })
+    h.frames.primaryDisplay = () => display
+    await h.orchestrator.sendText('first click')
+    expect(h.driver.executed).toHaveLength(1)
+    h.frames.snapshot = async () => null
+    await h.orchestrator.sendText('second click')
+    expect(h.driver.executed).toHaveLength(1)
+  })
+
+  it('uses current primary display geometry for a first click without taking a screenshot', async () => {
+    const { orchestrator, frames, driver } = makeHarness({
+      settings: { approvalMode: 'risky-only', mode: 'drive', localCommands: true }
+    })
+    const execute = vi.spyOn(driver, 'execute')
+    const capture = vi.spyOn(frames, 'snapshot')
+    frames.primaryDisplay = () => display
+    expect(await orchestrator.sendProposal({ ...draft, text: 'click 500 500', mode: 'drive' })).toBe(true)
+    await waitFor(() => orchestrator.currentPhase === 'done')
+    expect(execute).toHaveBeenCalledWith({ type: 'click', x: 500, y: 500 }, expect.objectContaining({ display }))
+    expect(capture).not.toHaveBeenCalled()
+  })
+
+  it('does not send a live click to a guessed display', async () => {
+    const { orchestrator, events, driver } = makeHarness({
+      settings: { approvalMode: 'risky-only', mode: 'drive', localCommands: true }
+    })
+    expect(await orchestrator.sendProposal({ ...draft, text: 'click 500 500', mode: 'drive' })).toBe(true)
+    await waitFor(() => orchestrator.currentPhase === 'done')
+    expect(driver.executed).toEqual([])
+    expect(actionEvents(events)).toContainEqual(expect.objectContaining({ status: 'error', detail: 'Primary display unavailable' }))
+  })
+
+  it.each([
+    { mode: 'dry-run' as const }, { localCommands: false }, { approvalMode: 'ask' as const }
+  ])('drops a pending local action if settings change before approval (%#)', async patch => {
+    const { orchestrator, events, driver, updateSettings } = makeHarness({
+      settings: { approvalMode: 'risky-only', mode: 'drive', localCommands: true }
+    })
+    const input = { ...draft, text: 'type example', mode: 'drive' as const }
+    expect(await orchestrator.sendProposal(input)).toBe(true)
+    await waitFor(() => approvals(events).length === 1)
+    updateSettings(patch)
+    orchestrator.respondToApproval({ requestId: approvals(events)[0]!.request.id, allow: true, scope: 'once' })
+    await waitFor(() => orchestrator.currentPhase === 'done')
+    expect(driver.executed).toEqual([])
+    expect(orchestrator.approvedSignatures).toEqual([])
+    expect(actionEvents(events).at(-1)).toMatchObject({ status: 'skipped', detail: 'Local command settings changed' })
+  })
+
+  it('keeps accepted text out of later provider history and respects normal approval', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [] }))
+    const { orchestrator, events, driver } = makeHarness({
+      provider, settings: { mode: 'drive', localCommands: true, approvalMode: 'ask' }
+    })
+    const input = { text: 'type example-local-text', mode: 'drive', approvalMode: 'ask' } as const
+    expect(await orchestrator.sendProposal(input)).toBe(true)
+    await waitFor(() => approvals(events).length === 1)
+    expect(provider.planCalls).toBe(0)
+    expect(driver.executed).toEqual([])
+    expect(await orchestrator.sendProposal({ ...input, sessionId: orchestrator.currentSessionId })).toBe(false)
+    orchestrator.respondToApproval({ requestId: approvals(events)[0]!.request.id, allow: false })
+    await waitFor(() => orchestrator.currentPhase === 'done')
+    expect(driver.executed).toEqual([])
+    await orchestrator.sendText('describe the screen')
+    expect(provider.planCalls).toBe(1)
+    expect(JSON.stringify(provider.lastRequest)).not.toContain('example-local-text')
+  })
+})
 
 describe('Orchestrator', () => {
   it('runs a full demo turn in dry-run mode with latency and egress events', async () => {

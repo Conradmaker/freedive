@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_SETTINGS_V2 } from '@shared/settings-v2'
 import type { PermissionStatus, SettingsView } from '@shared/bridge'
 import { I18nProvider } from '../../src/renderer/src/i18n'
 import { SessionScreen } from '../../src/renderer/src/screens/SessionScreen'
@@ -49,7 +50,7 @@ function seed(granted: boolean): void {
       : [perm('screen', 'denied'), perm('accessibility', 'denied'), perm('microphone', 'granted')],
     screen: 'session'
   })
-  useSetupStore.setState({ statusesV2: {} })
+  useSetupStore.setState({ statusesV2: {}, settingsV2: undefined })
 }
 
 // jsdom lacks layout APIs the session screen touches on mount.
@@ -83,7 +84,116 @@ function renderScreen(): void {
   )
 }
 
+describe('MCP drafts', () => {
+  afterEach(() => {
+    useAppStore.setState(useAppStore.getInitialState(), true)
+  })
+
+  it('keeps a new message separate while a Windows action is active', () => {
+    seed(true)
+    const steer = vi.fn()
+    const sendText = vi.fn()
+    useAppStore.setState({ phase: 'acting', steer, sendText, state: { platform: { os: 'windows' } } as never })
+    renderScreen()
+    const box = screen.getByRole('textbox')
+    fireEvent.change(box, { target: { value: 'message for later' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(steer).not.toHaveBeenCalled()
+    expect(sendText).not.toHaveBeenCalled()
+    expect(box).toHaveValue('message for later')
+    expect(screen.getByText(/Press Esc to stop before sending/)).toBeInTheDocument()
+    act(() => useAppStore.setState({ phase: 'done' }))
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(sendText).toHaveBeenCalledWith('message for later')
+  })
+
+  it('keeps the local draft while busy, after a mode change and after rejection', async () => {
+    seed(true)
+    const steer = vi.fn()
+    const sendText = vi.fn()
+    const sendProposal = vi.fn().mockResolvedValue(false)
+    useAppStore.setState({ proposal: 'wait 100 ms', sessionId: 'one', steer, sendText, sendProposal })
+    renderScreen()
+    const box = screen.getByRole('textbox')
+    fireEvent.click(screen.getByTestId('mcp-insert'))
+    const enter = () => fireEvent.keyDown(box, { key: 'Enter' })
+    act(() => useAppStore.setState({ phase: 'acting' }))
+    enter()
+    act(() => useAppStore.setState({ phase: 'listening' }))
+    enter()
+    act(() => useAppStore.setState({ phase: 'idle', settings: { ...settings, mode: 'drive' } }))
+    enter()
+    act(() => useAppStore.setState({ settings, sessionId: 'two' }))
+    enter()
+    expect(sendProposal).not.toHaveBeenCalled()
+    expect(steer).not.toHaveBeenCalled()
+    expect(box).toHaveValue('wait 100 ms')
+    act(() => useAppStore.setState({ sessionId: 'one' }))
+    fireEvent.change(box, { target: { value: 'ask a model' } })
+    enter()
+    await waitFor(() => expect(screen.getByTestId('mcp-local')).toHaveTextContent('Not sent'))
+    expect(sendProposal).toHaveBeenCalledTimes(1)
+    expect(sendText).not.toHaveBeenCalled()
+    expect(box).toHaveValue('ask a model')
+    fireEvent.change(box, { target: { value: '' } })
+    fireEvent.change(box, { target: { value: 'my message' } })
+    enter()
+    expect(sendText).toHaveBeenCalledWith('my message')
+  })
+
+  it('lists every step and runs the reviewed sequence locally without replacing a typed draft', async () => {
+    seed(true)
+    const proposal = ['scroll up 1', 'wait 100 ms', 'scroll down 1']
+    const sendProposal = vi.fn().mockResolvedValue(true)
+    const sendText = vi.fn()
+    useAppStore.setState({ proposal, sessionId: 'one', sendProposal, sendText })
+    renderScreen()
+    const box = screen.getByRole('textbox')
+    fireEvent.change(box, { target: { value: 'save this' } })
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(proposal)
+    expect(sendProposal).not.toHaveBeenCalled()
+    act(() => useAppStore.setState({ phase: 'acting' }))
+    expect(screen.getByTestId('mcp-run')).toBeDisabled()
+    act(() => useAppStore.setState({ phase: 'done' }))
+    fireEvent.click(screen.getByTestId('mcp-run'))
+    await waitFor(() => expect(screen.queryByTestId('mcp-proposal')).toBeNull())
+    expect(sendProposal).toHaveBeenCalledExactlyOnceWith(proposal, {
+      sessionId: 'one', mode: 'dry-run', approvalMode: 'risky-only'
+    })
+    expect(box).toHaveValue('save this')
+    expect(sendText).not.toHaveBeenCalled()
+  })
+
+  it('drops a pending proposal when starting a new session', async () => {
+    seed(true)
+    useAppStore.setState({ proposal: 'scroll up', sessionId: 'previous' })
+    await useAppStore.getState().newSession()
+    expect(useAppStore.getState().proposal).toBeUndefined()
+    expect(useAppStore.getState().sessionId).toBeUndefined()
+  })
+})
+
 describe('Drive preflight', () => {
+  it('checks the active v2 provider even when the session still shows Demo', async () => {
+    seed(true)
+    const refreshPermissions = vi.fn(async () => undefined)
+    useAppStore.setState({ refreshPermissions })
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'cli-codex', providers: {} },
+      statusesV2: {
+        'cli-codex': { providerId: 'cli-codex', health: 'unauthenticated',
+          checkedAt: 1, layers: { configured: true, connected: true, authenticated: false } }
+      }
+    })
+    renderScreen()
+    fireEvent.click(screen.getByRole('radio', { name: 'Drive' }))
+    expect(await screen.findByTestId('drive-preflight')).toHaveTextContent('cli-codex')
+    fireEvent.click(screen.getByRole('button', { name: /Check again/ }))
+    await waitFor(() => expect(refreshPermissions).toHaveBeenCalled())
+    expect(screen.getByTestId('drive-preflight')).toHaveTextContent('cli-codex')
+    expect(screen.queryByText('Switch to Drive mode?')).toBeNull()
+  })
+
   it('blocked: denied permissions show the blocker modal and Drive is not enabled', async () => {
     const setMode = vi.fn(async () => undefined)
     seed(false)

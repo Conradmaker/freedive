@@ -3,8 +3,11 @@ import type {
   AppState,
   BridgeEvent,
   DoctorReport,
+  OperationProgress,
   PermissionKind,
   PermissionStatus,
+  ProposalCommand,
+  ProposalContext,
   SettingsUpdateInput,
   SettingsView,
   ThemeMode
@@ -17,6 +20,7 @@ import { translate } from '../i18n'
 import { useSetupStore } from './setup-store'
 import { MicCapture } from '../lib/mic'
 import { playPcm16Base64, stopPcm16Playback } from '../lib/playback'
+import { currentRoute } from '../router'
 import {
   applyBridgeEvent,
   initialSessionState,
@@ -51,6 +55,11 @@ export interface AppStore extends SessionViewState {
   providerFocusId?: string
   micLevel: number
   micActive: boolean
+  proposal?: ProposalCommand
+  operation?: OperationProgress
+  conversationRevision: number
+  sendProposal(text: ProposalCommand, context: ProposalContext): Promise<boolean>
+  dismissProposal(): void
   init(): Promise<void>
   setScreen(screen: ScreenName): void
   openProvider(providerId?: string): void
@@ -90,6 +99,9 @@ function isActivePhase(phase: SessionPhase): boolean {
 }
 
 export const useAppStore = create<AppStore>()((set, get) => {
+  // A session broadcast or local stop can overtake the initial app snapshot.
+  let listeningDuringInit: boolean | undefined
+
   const stopFakeLevel = (): void => {
     if (fakeLevelTimer !== undefined) {
       clearInterval(fakeLevelTimer)
@@ -98,6 +110,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
   }
 
   const stopMic = (): void => {
+    if (!get().ready) listeningDuringInit = false
     stopFakeLevel()
     if (mic) {
       mic.stop()
@@ -121,11 +134,10 @@ export const useAppStore = create<AppStore>()((set, get) => {
           set({ micLevel: level })
         }
       )
-      set({ micActive: true })
+      if (mic === capture && capture.active) set({ micActive: true })
     } catch (error) {
-      mic = undefined
-      capture.stop()
-      set({ micActive: false, micLevel: 0 })
+      if (mic !== capture) return
+      stopMic()
       get().pushToast(
         `Microphone unavailable: ${error instanceof Error ? error.message : String(error)}`,
         'error'
@@ -136,6 +148,10 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
   const syncMic = (): void => {
     const shouldListen = get().phase === 'listening'
+    if (!get().ready) {
+      listeningDuringInit = shouldListen
+      return
+    }
     if (getBridge().kind === 'studio') {
       if (shouldListen && fakeLevelTimer === undefined) {
         fakeLevelTimer = setInterval(() => {
@@ -147,8 +163,14 @@ export const useAppStore = create<AppStore>()((set, get) => {
       }
       return
     }
-    if (shouldListen && !mic) void startMic()
-    else if (!shouldListen && mic) stopMic()
+    // All three Windows renderers receive the same listening broadcasts.
+    // The main window owns the device, including while minimized.
+    const { route } = currentRoute()
+    const auxiliary = route === 'panel' || route === 'overlay'
+    const os = get().state?.platform?.os
+    if (shouldListen && !(auxiliary && (!os || os === 'windows'))) {
+      void startMic()
+    } else if (mic) stopMic()
   }
 
   const scheduleActivityRefresh = (): void => {
@@ -160,6 +182,14 @@ export const useAppStore = create<AppStore>()((set, get) => {
   }
 
   const handleEvent = (event: BridgeEvent): void => {
+    if (event.type === 'operation.progress') {
+      set({ operation: event.progress })
+      return
+    }
+    if (event.type === 'mcp.proposal') {
+      if (get().settings?.localCommands && !get().proposal) set({ proposal: event.command })
+      return
+    }
     if (event.type === 'realtime.audio') {
       playPcm16Base64(event.pcm16Base64, event.sampleRate)
       return
@@ -226,8 +256,12 @@ export const useAppStore = create<AppStore>()((set, get) => {
     }
     const previousPhase = get().phase
     const next = applyBridgeEvent(sessionStateFrom(get()), event)
-    set(sessionPatch(next))
-    if (next.phase !== previousPhase) syncMic()
+    if (event.type === 'session.done' && event.verification === 'stopped' && event.sessionId === get().sessionId) {
+      set({ ...sessionPatch(next), proposal: undefined, conversationRevision: get().conversationRevision + 1 })
+    } else {
+      set(sessionPatch(next))
+    }
+    if (next.phase !== previousPhase || (!get().ready && event.type === 'session.state')) syncMic()
     if (event.type === 'session.done' || event.type === 'approval.resolved' || event.type === 'error') {
       scheduleActivityRefresh()
     }
@@ -255,9 +289,19 @@ export const useAppStore = create<AppStore>()((set, get) => {
     providerFocusId: undefined,
     micLevel: 0,
     micActive: false,
+    conversationRevision: 0,
+    dismissProposal: () => set({ proposal: undefined }),
+    async sendProposal(text, context) {
+      try {
+        return await getBridge().invoke('session.sendProposal', { text, ...context })
+      } catch {
+        return false
+      }
+    },
 
     async init() {
       if (get().initialized) return
+      listeningDuringInit = undefined
       set({ initialized: true })
       const bridge = getBridge()
       bridge.onEvent(handleEvent)
@@ -271,13 +315,16 @@ export const useAppStore = create<AppStore>()((set, get) => {
           state: appState,
           settings: appState.settings,
           version: appState.version,
-          phase: appState.phase,
-          sessionId: appState.sessionId,
+          phase: listeningDuringInit === undefined ? appState.phase : get().phase,
+          sessionId: listeningDuringInit === undefined ? appState.sessionId : get().sessionId,
           pendingApproval: appState.pendingApproval,
           providers,
           permissions,
           ready: true
         })
+        if (listeningDuringInit ?? (bridge.kind === 'electron' && appState.platform?.os === 'windows')) {
+          syncMic()
+        }
       } catch (error) {
         get().pushToast(
           `Could not load app state: ${error instanceof Error ? error.message : String(error)}`,
@@ -302,6 +349,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         const settings = await getBridge().invoke('settings.update', patch)
         set((state) => ({
           settings,
+          proposal: settings.localCommands ? state.proposal : undefined,
           state: state.state
             ? {
                 ...state.state,
@@ -371,7 +419,10 @@ export const useAppStore = create<AppStore>()((set, get) => {
       }
       const current = get()
       const reset = resetForNewSession(sessionStateFrom(current))
-      set({ ...sessionPatch(reset), phase: 'idle', lastSummary: undefined })
+      set({
+        ...sessionPatch(reset), phase: 'idle', lastSummary: undefined, sessionId: undefined,
+        proposal: undefined, conversationRevision: current.conversationRevision + 1
+      })
     },
 
     async setMode(mode) {
@@ -382,7 +433,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
           settings: state.settings ? { ...state.settings, mode: nextMode } : state.settings,
           state: state.state ? { ...state.state, mode: nextMode } : state.state
         }))
-      } else {
+      } else if (!useSetupStore.getState().settingsV2) {
         await get().updateSettings({ mode })
       }
     },
@@ -512,7 +563,6 @@ export const useAppStore = create<AppStore>()((set, get) => {
       // App gates the wizard on the canonical v2 flag (TASK-17 hydration
       // fix), so the v1 write alone would leave setup-store stale and the
       // wizard mounted. Update v2 (canonical) and the v1 mirror together.
-      const { useSetupStore } = await import('./setup-store')
       await useSetupStore.getState().updateSettingsV2({ onboardingComplete: true })
       await get().updateSettings({ onboardingComplete: true })
     },

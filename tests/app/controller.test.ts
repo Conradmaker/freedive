@@ -47,6 +47,7 @@ interface Harness {
   executed: string[]
   overlayCalls: boolean[]
   captureConfigure: ReturnType<typeof vi.fn>
+  captureStart: ReturnType<typeof vi.fn>
   broadcast: ReturnType<typeof vi.fn>
 }
 
@@ -89,6 +90,7 @@ function makeHarness(now?: () => number, overrides: Partial<AppControllerDeps> =
     events.push(event)
   })
   const captureConfigure = vi.fn()
+  const captureStart = vi.fn()
   const deps: AppControllerDeps = {
     version: '9.9.9-test',
     store,
@@ -96,13 +98,11 @@ function makeHarness(now?: () => number, overrides: Partial<AppControllerDeps> =
     frames,
     capture: {
       configure: captureConfigure,
-      start: vi.fn(),
+      start: captureStart,
       stop: vi.fn(),
       invalidate: vi.fn()
     },
-    stt: {
-      transcribe: async () => ''
-    } as unknown as LocalStt,
+    stt: { transcribe: async () => '' } as unknown as LocalStt,
     broadcast,
     platformInfo: () => platformInfo,
     permissions: async () => [
@@ -124,9 +124,25 @@ function makeHarness(now?: () => number, overrides: Partial<AppControllerDeps> =
     ...overrides
   }
   const controller = new AppController(deps)
-  const harness: Harness = { controller, dir, events, driver, executed, overlayCalls, captureConfigure, broadcast }
+  const harness: Harness = { controller, dir, events, driver, executed, overlayCalls, captureConfigure, captureStart, broadcast }
   harnesses.push(harness)
   return harness
+}
+
+function makeWindowsHarness(transcribe: () => Promise<string> = async () => ''): Harness {
+  return makeHarness(undefined, {
+    platformInfo: () => ({ ...platformInfo, os: 'windows' }),
+    stt: { transcribe } as unknown as LocalStt
+  })
+}
+
+async function pendingVoice(controller: AppController): Promise<void> {
+  await controller.invoke('audio.startListening', [])
+  const pcm = Int16Array.from({ length: 4800 }, (_, i) => Math.round(Math.sin(i * 0.09) * 12000))
+  await controller.audio.handleChunk(Buffer.from(pcm.buffer).toString('base64'), 16000)
+  await controller.invoke('audio.stopListening', [])
+  expect(controller.audio.isTranscribing).toBe(true)
+  expect(controller.getState().phase).toBe('transcribing')
 }
 
 function engineEvents(events: BridgeEvent[]): EngineEvent[] {
@@ -159,6 +175,30 @@ afterEach(() => {
 })
 
 describe('AppController bridge', () => {
+  it('keeps Windows capture on demand when the desktop app is opened', () => {
+    const windows = makeWindowsHarness()
+    windows.controller.start()
+    expect(windows.captureConfigure).toHaveBeenCalledOnce()
+    expect(windows.captureStart).not.toHaveBeenCalled()
+    const mac = makeHarness()
+    mac.controller.start()
+    expect(mac.captureStart).toHaveBeenCalledOnce()
+  })
+
+  it('allows offline Electron runs to open without probing providers in the background', async () => {
+    const h = makeHarness(undefined, { skipProviderDiscovery: true })
+    const legacy = vi.spyOn(h.controller, 'checkProvider').mockResolvedValue({ providerId: 'demo', status: 'ready' })
+    const background = vi.spyOn(
+      h.controller as unknown as { refreshProviderStatusesInBackground: () => Promise<void> },
+      'refreshProviderStatusesInBackground'
+    ).mockResolvedValue()
+    await h.controller.invoke('providers.status', [])
+    const snapshot = await h.controller.invoke('providers.statusV2', [])
+    expect(snapshot).toContainEqual(expect.objectContaining({ providerId: 'cli-codex', health: 'unknown' }))
+    expect(legacy).not.toHaveBeenCalled()
+    expect(background).not.toHaveBeenCalled()
+  })
+
   it('reports app state and provider descriptors', async () => {
     const h = makeHarness()
     const state = h.controller.getState()
@@ -433,6 +473,25 @@ describe('AppController bridge', () => {
     expect(h.controller.getState().pendingApproval).toBeUndefined()
   })
 
+  it('cancels an ordinary Windows Drive action immediately when switching to Dry run', async () => {
+    const h = makeWindowsHarness()
+    let active: AbortSignal | undefined
+    h.driver.execute = async (_action, context) => {
+      active = context.signal
+      if (!active.aborted) await new Promise<void>(resolve => {
+        context.signal.addEventListener('abort', () => resolve(), { once: true })
+      })
+      return { ok: false, detail: 'stopped' }
+    }
+    await h.controller.invoke('settings.update', [{ mode: 'drive' }])
+    await h.controller.invoke('session.start', [{ text: 'wait 2000 ms' }])
+    await vi.waitFor(() => expect(active?.aborted).toBe(false))
+    await h.controller.invoke('settings.update', [{ mode: 'dry-run' }])
+    expect(active?.aborted).toBe(true)
+    await vi.waitFor(() => expect(h.controller.getState().phase).toBe('idle'))
+    expect(h.events.filter(event => event.type === 'session.done')).toHaveLength(1)
+  })
+
   it('stops a running session and reports the stop reason', async () => {
     const h = makeHarness()
     await h.controller.invoke('settings.update', [{ mode: 'drive' }])
@@ -448,6 +507,81 @@ describe('AppController bridge', () => {
     const done = engineEvents(h.events).filter((event) => event.type === 'session.done').pop()
     expect(done && done.type === 'session.done' && done.summary).toBe('Stopped (user)')
     expect(h.controller.getState().pendingApproval).toBeUndefined()
+  })
+
+  it.each(['escape', 'success', 'empty', 'error', 'replacement'] as const)(
+    'keeps Esc available during final transcription and drops stale voice commands (%s)',
+    async outcome => {
+      let finish!: (text: string) => void
+      const delayed = new Promise<string>(resolve => { finish = resolve })
+      const h = makeWindowsHarness(async () => {
+        const text = await delayed
+        if (outcome === 'error') throw new Error('No transcription')
+        return text
+      })
+      const controller = h.controller
+      await pendingVoice(controller)
+      const sessionId = controller.getState().sessionId
+      expect(await controller.invoke('session.sendProposal', [
+        { sessionId, mode: 'dry-run', approvalMode: 'risky-only', text: 'scroll down 1' }
+      ])).toBe(false)
+      if (outcome === 'escape') await controller.invoke('session.stop', [{ reason: 'escape' }])
+      if (outcome === 'replacement') await controller.invoke('session.start', [{}])
+      finish(outcome === 'empty' ? '' : 'scroll down 1')
+      await delayed
+      await new Promise<void>(resolve => setTimeout(resolve, 1))
+      await vi.waitFor(() => expect(controller.getState().phase).toBe(outcome === 'success' ? 'done' : 'idle'))
+      expect(h.executed).toEqual(outcome === 'success' ? ['scroll'] : [])
+      expect(controller.audio.isTranscribing).toBe(false)
+      if (outcome === 'escape') expect(controller.getState().sessionId).toBeUndefined()
+      if (outcome === 'success') {
+        await controller.invoke('audio.startListening', [])
+        expect(controller.getState().phase).toBe('listening')
+      }
+    }
+  )
+
+  it.each([
+    ['session.skipStep', 'skipped', false],
+    ['session.skipStep', 'skipped', true],
+    ['audio.interrupt', 'interrupted', false],
+    ['audio.interrupt', 'interrupted', true]
+  ] as const)('discards pending speech on %s (%s, STT failure: %s)', async (channel, reason, fails) => {
+    let finish!: () => void
+    const delayed = new Promise<void>(resolve => { finish = resolve })
+    const { controller, events, executed } = makeWindowsHarness(async () => {
+      await delayed
+      if (fails) throw new Error('Late transcription failure')
+      return 'scroll down 1'
+    })
+    await pendingVoice(controller)
+    const pending = controller.invoke(channel, [])
+    const cancelledBeforeAwait = !controller.audio.isTranscribing
+    await pending
+    finish()
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(events.some(event => event.type === 'error' && event.code === 'stt-error')).toBe(false)
+    expect(events.some(event => event.type === 'transcript')).toBe(false)
+    expect(events.filter(event => event.type === 'session.done')).toMatchObject([{ summary: `Stopped (${reason})` }])
+    expect(controller.getState().sessionId).toBeUndefined()
+    expect(executed).toEqual([])
+    expect(cancelledBeforeAwait).toBe(true)
+  })
+
+  it.each(['session.steer', 'session.sendText'])('lets %s replace a pending voice command', async channel => {
+    let finish!: (text: string) => void
+    const delayed = new Promise<string>(resolve => { finish = resolve })
+    const { controller, events, executed } = makeWindowsHarness(() => delayed)
+    await pendingVoice(controller)
+    const replacement = controller.invoke(channel, [{ text: 'scroll up 1' }])
+    const cancelledBeforeAwait = !controller.audio.isTranscribing
+    await replacement
+    await vi.waitFor(() => expect(controller.getState().phase).toBe('done'))
+    finish('scroll down 1')
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(events.filter(event => event.type === 'transcript' && event.role === 'user')).toMatchObject([{ text: 'scroll up 1' }])
+    expect(executed).toEqual(['scroll'])
+    expect(cancelledBeforeAwait).toBe(true)
   })
 
   it('toggles audio listening commands without throwing', async () => {

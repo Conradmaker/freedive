@@ -12,6 +12,7 @@ const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'trans
 export function VoiceStrip(): React.JSX.Element {
   const t = useT()
   const phase = useAppStore((state) => state.phase)
+  const windows = useAppStore((state) => state.state?.platform.os === 'windows')
   const settings = useAppStore((state) => state.settings)
   const micLevel = useAppStore((state) => state.micLevel)
   const thinking = useAppStore((state) => state.thinking)
@@ -58,7 +59,7 @@ export function VoiceStrip(): React.JSX.Element {
       : phase === 'done'
         ? t('session', 'followUpHint')
         : active
-          ? t('session', 'cancelHint')
+          ? windows ? `Esc · ${t('session', 'stopSession')}` : t('session', 'cancelHint')
           : t('session', 'readyHint')
 
   return (
@@ -68,7 +69,7 @@ export function VoiceStrip(): React.JSX.Element {
       </div>
       <div className="voice-strip-meta">
         {phase === 'thinking' || phase === 'transcribing' ? (
-          <AuiThinkingLoader label={thinking?.label ?? t('session', 'thinking')} />
+          <AuiThinkingLoader label={thinking?.label ?? phaseLabel} />
         ) : (
           <>
             <span className="voice-strip-title">{title}</span>

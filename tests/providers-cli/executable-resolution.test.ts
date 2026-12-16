@@ -16,8 +16,8 @@ function normPath(value: string): string {
   return onWindows ? value.toLowerCase() : value
 }
 
-function tempDir(prefix = 'freedive-exec-test-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix))
+function tempDir(root = tmpdir()): string {
+  const dir = mkdtempSync(join(root, 'freedive-exec-test-'))
   tempDirs.push(dir)
   return dir
 }
@@ -113,18 +113,35 @@ describe('resolveCliExecutable', () => {
     ])
   })
 
-  it.skipIf(onWindows)('distinguishes a non-executable file on PATH', async () => {
+  it('excludes a shim outside PATHEXT on Windows and flags a missing execute bit on POSIX', async () => {
     const binDir = tempDir()
     const script = writeCli(binDir, 'claude', 'console.log("2.1.300")', 0o644)
-    const result = await resolveCliExecutable({
-      providerId: 'cli-claude',
-      env: { PATH: basePath(binDir) },
+    const options = {
+      providerId: 'cli-claude' as const,
       candidateDirs: [binDir],
       loginShellAddedDirs: [],
       loginShellPath: '',
       probeTimeoutMs: 15_000
+    }
+    const result = await resolveCliExecutable({
+      ...options,
+      env: { PATH: basePath(binDir), PATHEXT: '.EXE' }
     })
     expect(result.ok).toBe(false)
+    if (onWindows) {
+      expect(result.foundButFailed).toBe(false)
+      expect(result.errorCode).toBe('missing')
+      expect(result.searchedDirs).toEqual([binDir])
+      expect(result.candidates).toEqual([])
+      expect(result.detail).toContain('not found on PATH')
+      const allowed = await resolveCliExecutable({
+        ...options,
+        env: { PATH: basePath(binDir), PATHEXT: '.EXE;.CMD' }
+      })
+      expect(normPath(allowed.path ?? '')).toBe(normPath(script))
+      expect(allowed).toMatchObject({ ok: true, version: '2.1.300', source: 'path' })
+      return
+    }
     expect(result.foundButFailed).toBe(true)
     expect(result.errorCode).toBe('not-executable')
     expect(result.candidates[0]).toMatchObject({
@@ -207,11 +224,10 @@ describe('resolveCliExecutable', () => {
     expect(result.candidates[1]).toMatchObject({ ok: true })
   })
 
-  // POSIX permission semantics: Windows has no chmod mode bits or POSIX owner check.
-  it.skipIf(onWindows)('rejects world-writable candidates with CLI_UNTRUSTED_PATH', async () => {
-    const binDir = tempDir()
+  it('rejects relative Windows or world-writable POSIX candidates with CLI_UNTRUSTED_PATH', async () => {
+    const binDir = tempDir(onWindows ? '.' : undefined)
     const script = writeCli(binDir, 'codex', 'console.log("codex-cli 0.172.0")')
-    chmodSync(script, 0o777)
+    if (!onWindows) chmodSync(script, 0o777)
     const result = await resolveCliExecutable({
       providerId: 'cli-codex',
       env: { PATH: basePath(binDir) },
@@ -224,8 +240,8 @@ describe('resolveCliExecutable', () => {
     expect(result.foundButFailed).toBe(true)
     expect(result.errorCode).toBe('CLI_UNTRUSTED_PATH')
     expect(result.detail).toContain('CLI_UNTRUSTED_PATH')
+    expect(normPath(result.candidates[0]!.path)).toBe(normPath(script))
     expect(result.candidates[0]).toMatchObject({
-      path: script,
       ok: false,
       errorCode: 'CLI_UNTRUSTED_PATH'
     })

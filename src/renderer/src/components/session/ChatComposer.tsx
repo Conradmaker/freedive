@@ -1,3 +1,4 @@
+import type { ProposalContext } from '@shared/bridge'
 import {
   IconArrowUp,
   IconCommand,
@@ -11,7 +12,7 @@ import { useT } from '../../i18n'
 import { hotkeyParts, isMac } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
-import { cx, IconButton, Kbd } from '../ui'
+import { Button, cx, IconButton, Kbd } from '../ui'
 import { AutonomyDial } from './AutonomyDial'
 import { buildModelGroups, ModelPicker } from './ModelPicker'
 
@@ -22,9 +23,14 @@ export function ChatComposer(): React.JSX.Element {
   const settings = useAppStore((state) => state.settings)
   const providers = useAppStore((state) => state.providers)
   const phase = useAppStore((state) => state.phase)
-  const sessionId = useAppStore((state) => state.sessionId)
+  const windows = useAppStore((state) => state.state?.platform.os === 'windows')
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const partialTranscript = useAppStore((state) => state.partialTranscript)
+  const proposal = useAppStore((state) => state.proposal)
+  const dismissProposal = useAppStore((state) => state.dismissProposal)
+  const sendProposal = useAppStore((state) => state.sendProposal)
+  const sessionId = useAppStore((state) => state.sessionId)
+  const revision = useAppStore((state) => state.conversationRevision)
   const sendText = useAppStore((state) => state.sendText)
   const setScreen = useAppStore((state) => state.setScreen)
   const statusesV2 = useSetupStore((state) => state.statusesV2)
@@ -39,6 +45,9 @@ export function ChatComposer(): React.JSX.Element {
   const bridgeKind = useAppStore((state) => state.bridgeKind)
 
   const [draft, setDraft] = useState('')
+  const [local, setLocal] = useState<{ context: ProposalContext; revision: number }>()
+  const [rejected, setRejected] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [holding, setHolding] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const draftRef = useRef(draft)
@@ -47,7 +56,10 @@ export function ChatComposer(): React.JSX.Element {
   const busy = BUSY_PHASES.has(phase)
   const listening = phase === 'listening'
   const pushToTalk = settings?.pushToTalk ?? true
-  const canSend = draft.trim().length > 0 && !busy && !pendingApproval
+  const ready = settings?.localCommands && !pendingApproval && (phase === 'idle' || phase === 'done')
+  const localReady = ready && local && local.revision === revision && local.context.sessionId === sessionId &&
+    local.context.mode === settings.mode && local.context.approvalMode === settings.approvalMode
+  const canSend = draft.trim().length > 0 && !busy && !pendingApproval && !submitting && (!local || localReady)
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
   const groups = buildModelGroups(providers, statusesV2)
   const modelValue =
@@ -118,7 +130,21 @@ export function ChatComposer(): React.JSX.Element {
   const submit = (): void => {
     const text = draftRef.current.trim()
     if (!text) return
+    if (local) {
+      if (!canSend) return
+      setSubmitting(true)
+      void sendProposal(draftRef.current, local.context).then(accepted => {
+        setSubmitting(false)
+        setRejected(!accepted)
+        if (accepted) {
+          setDraft('')
+          setLocal(undefined)
+        }
+      })
+      return
+    }
     if (busy) {
+      if (windows) return
       setDraft('')
       void steer(text)
       return
@@ -156,6 +182,67 @@ export function ChatComposer(): React.JSX.Element {
   return (
     <div className="composer-wrap">
       <div className={cx('composer', 'chat-composer', listening && 'is-listening', busy && 'is-busy')}>
+        {local && (
+          <div className="composer-proposal" data-testid="mcp-local" role="status">
+            {t('session', rejected || (!localReady && !submitting) ? 'mcpBlocked' : 'mcpLocal')}
+          </div>
+        )}
+        {Array.isArray(proposal) && !local && (
+          <div className="composer-proposal" data-testid="mcp-proposal" aria-live="polite">
+            <span>{t('session', 'mcpSuggestion')} · {t('session', settings.mode === 'drive' ? 'drive' : 'dryRun')}</span>
+            <ol dir="ltr">
+              {proposal.map((line, step) => <li key={step}><code>{line}</code></li>)}
+            </ol>
+            {settings.mode === 'drive' && windows && <span>{t('session', 'mcpTarget')}</span>}
+            {rejected && <span role="alert">{t('session', 'mcpBlocked')}</span>}
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="mcp-run"
+              disabled={!ready || submitting || (settings.mode === 'drive' && !windows)}
+              onClick={() => {
+                setSubmitting(true)
+                void sendProposal(proposal, { sessionId, mode: settings.mode, approvalMode: settings.approvalMode }).then(accepted => {
+                  setSubmitting(false)
+                  if (useAppStore.getState().proposal !== proposal) return
+                  setRejected(!accepted)
+                  if (accepted) dismissProposal()
+                })
+              }}
+            >
+              {t('session', settings.mode === 'drive' ? 'mcpRun' : 'mcpSimulate', { count: proposal.length })}
+            </Button>
+            <Button variant="ghost" size="sm" data-testid="mcp-dismiss" disabled={submitting} onClick={() => {
+              setRejected(false)
+              dismissProposal()
+            }}>
+              {t('session', 'mcpDismiss')}
+            </Button>
+          </div>
+        )}
+        {typeof proposal === 'string' && !local && (
+          <div className="composer-proposal" data-testid="mcp-proposal" aria-live="polite">
+            <span>{t('session', 'mcpSuggestion')}</span>
+            <code dir="auto">{proposal}</code>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="mcp-insert"
+              disabled={!!draft || !ready}
+              onClick={() => {
+                setDraft(proposal)
+                setLocal({ context: { sessionId, mode: settings.mode, approvalMode: settings.approvalMode }, revision })
+                dismissProposal()
+                textareaRef.current?.focus()
+              }}
+            >
+              {t('session', 'mcpInsert')}
+            </Button>
+            <Button variant="ghost" size="sm" data-testid="mcp-dismiss" onClick={dismissProposal}>
+              {t('session', 'mcpDismiss')}
+            </Button>
+          </div>
+        )}
         {partialTranscript && (
           <div className="composer-partial" data-testid="composer-partial" aria-live="polite">
             <span className="composer-partial-label">{t('session', 'partialHeard')}</span>
@@ -166,12 +253,17 @@ export function ChatComposer(): React.JSX.Element {
           ref={textareaRef}
           className="composer-input"
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          readOnly={submitting}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setRejected(false)
+            if (!event.target.value) setLocal(undefined)
+          }}
           onKeyDown={onKeyDown}
           placeholder={
             listening
               ? t('session', 'listeningPlaceholder')
-              : busy
+              : busy && !windows
                 ? t('session', 'busyPlaceholder')
                 : t('session', 'typePlaceholder')
           }
@@ -201,7 +293,7 @@ export function ChatComposer(): React.JSX.Element {
             <AutonomyDial value={settings.approvalMode} onChange={(mode) => void setApprovalMode(mode)} />
           </div>
           <div className="composer-right">
-            {busy && (
+            {busy && !windows && (
               <button type="button" className="composer-skip" onClick={() => void skipStep()} title={t('common', 'skipTitle')}>
                 <IconPlayerSkipForward size={14} aria-hidden="true" />
                 {t('session', 'skip')}
@@ -253,7 +345,9 @@ export function ChatComposer(): React.JSX.Element {
             )}
           </div>
         </div>
-        {busy && <div className="composer-busy-note">{t('session', 'busySteerNote')}</div>}
+        {busy && !local && (
+          <div className="composer-busy-note">{t('session', windows ? 'busyKeepDraft' : 'busySteerNote')}</div>
+        )}
       </div>
       <div className="composer-hints" id="composer-hint">
         <span className="composer-hint">
@@ -271,7 +365,7 @@ export function ChatComposer(): React.JSX.Element {
           <Kbd>{mac ? '⇧↵' : 'Shift+Enter'}</Kbd> {t('session', 'newlineHint')}
         </span>
         <span className="composer-hint">
-          <Kbd>Esc</Kbd> <Kbd>Esc</Kbd> {t('session', 'escStop')}
+          <Kbd>Esc</Kbd> {!windows && <Kbd>Esc</Kbd>} {t('session', 'escStop')}
         </span>
         <span className="composer-hint">
           <Kbd>{mac ? '⌘K' : 'Ctrl+K'}</Kbd> / <Kbd>/</Kbd> {t('session', 'focusHint')}

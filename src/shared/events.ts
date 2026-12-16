@@ -128,6 +128,7 @@ export type EngineEvent =
       sessionId: string
       role: 'user' | 'assistant'
       text: string
+      localOnly?: boolean
       final: boolean
       at: number
     }

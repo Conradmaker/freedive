@@ -7,10 +7,14 @@
  * - Studio bridge always renders (preview/e2e surface).
  */
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import type { OperationProgress } from '../../src/shared/bridge'
+import type { SupportedLocale } from '../../src/shared/locale'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { I18nProvider } from '../../src/renderer/src/i18n'
+import '../../src/renderer/src/i18n/locales'
+import { chineseForDevice } from '../../src/renderer/src/i18n/locales/zh'
 import { isPointerOverHud, OverlayHud } from '../../src/renderer/src/screens/OverlayHud'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 
@@ -24,9 +28,9 @@ function fakeBridge(kind: 'electron' | 'studio') {
   } as never
 }
 
-function renderHud() {
+function renderHud(locale: SupportedLocale = 'en') {
   return render(
-    <I18nProvider initialLocale="en">
+    <I18nProvider initialLocale={locale}>
       <OverlayHud />
     </I18nProvider>
   )
@@ -60,11 +64,12 @@ function mockRects() {
 
 beforeEach(() => {
   invoke.mockClear()
-  useAppStore.setState({ initialized: true, phase: 'idle', pendingApproval: undefined, annotations: [] } as never)
+  useAppStore.setState({ initialized: true, phase: 'idle', pendingApproval: undefined, annotations: [], operation: undefined })
 })
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   __setBridgeForTests(undefined)
   vi.restoreAllMocks()
 })
@@ -100,9 +105,12 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
   })
 
-  it('pending approval: renders approval slot and shows the window', () => {
+  it.each([false, true])('shows approval even when the prior step is still visible (%s)', (previousStep) => {
     __setBridgeForTests(fakeBridge('electron'))
     setPhase('awaiting_approval', {
+      operation: previousStep
+        ? { id: 12, source: 'freedive', mode: 'drive', step: 1, total: 2, action: 'scroll', stage: 'running' }
+        : undefined,
       pendingApproval: {
         id: 'req-hud-1',
         sessionId: 's1',
@@ -128,6 +136,154 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     expect(container.querySelector('.hud-root')).not.toBeNull()
     expect(container.querySelector('.hud-capsule')).not.toBeNull()
     expect(invoke).not.toHaveBeenCalledWith('overlay.setVisible', expect.anything())
+  })
+})
+
+describe('Windows operation controls', () => {
+  const task: OperationProgress = {
+    id: 42, source: 'mcp', mode: 'drive', step: 2, total: 3, action: 'scroll', stage: 'running'
+  }
+
+  beforeEach(() => {
+    __setBridgeForTests(fakeBridge('electron'))
+    vi.useFakeTimers()
+  })
+
+  it('shows the active step and stops the session from the visible Cancel button', () => {
+    setPhase('acting', { operation: task })
+    const view = renderHud()
+    expect(view.getByTestId('operation-hud')).toHaveTextContent(/Freedive.*Scroll.*2\/3/)
+    const cancel = view.getByRole('button', { name: /Esc.*cancel/i })
+    expect(cancel).toHaveAttribute('aria-keyshortcuts', 'Escape')
+    fireEvent.click(cancel)
+    expect(invoke).toHaveBeenCalledWith('session.stop', { reason: 'user' })
+  })
+
+  it('keeps the controlling app, action and escape affordance separate from internal mode names', () => {
+    setPhase('acting', { operation: { ...task, action: 'wait', waitMs: 14000 } })
+    const view = renderHud()
+    const hud = view.getByTestId('operation-hud')
+    expect(hud).toHaveAttribute('data-source', 'mcp')
+    expect(hud).toHaveAttribute('data-mode', 'drive')
+    expect(view.getByRole('status')).toHaveTextContent('Freedive is using your computer')
+    expect(hud).toHaveTextContent('Wait 14 s')
+    expect(hud).not.toHaveTextContent(/MCP|Drive|14000/)
+    expect(hud.querySelector('button kbd')).toHaveTextContent('Esc')
+    expect(view.getByTestId('operation-edge')).toHaveAttribute('aria-hidden', 'true')
+    act(() => useAppStore.setState({ operation: { ...task, step: 1, total: 1, mode: 'dry-run' } }))
+    expect(view.queryByTestId('operation-edge')).toBeNull()
+    expect(hud).not.toHaveTextContent(/using your computer|1\/1/)
+    expect(hud).toHaveTextContent('Dry run')
+  })
+
+  it('shows the target instruction before input and clears it without replacing the stop button', () => {
+    setPhase('acting', { operation: { ...task, stage: 'target' } })
+    const view = renderHud()
+    const button = view.getByTestId('operation-cancel')
+    expect(view.getByRole('status')).toHaveTextContent(/F8.*Scroll/)
+    expect(view.getByRole('status')).not.toHaveTextContent('using your computer')
+    act(() => useAppStore.setState({ operation: { ...task, id: 43 } }))
+    expect(view.getByTestId('operation-cancel')).toBe(button)
+    expect(view.getByRole('status')).not.toHaveTextContent('F8')
+  })
+
+  it('marks the click target without making that spot interactive', () => {
+    mockRects()
+    const target = { ...task, stage: 'target', action: 'click', point: { x: 250, y: 800 } } as const
+    setPhase('acting', { operation: target })
+    const view = renderHud()
+    const hud = view.getByTestId('operation-hud')
+    expect(hud).toHaveTextContent('250, 800')
+    expect(hud).toHaveTextContent('F8')
+    expect(view.getByTestId('operation-target')).toHaveStyle({ left: '25%', top: '80%' })
+    fireEvent.mouseMove(window, { clientX: 250, clientY: 800 })
+    expect(invoke).not.toHaveBeenCalledWith('overlay.setInteractive', true)
+    fireEvent.mouseMove(window, { clientX: 500, clientY: 630 })
+    expect(invoke).toHaveBeenCalledWith('overlay.setInteractive', true)
+    act(() => useAppStore.setState({ operation: { ...target, id: 43, stage: 'running' } }))
+    expect(view.queryByTestId('operation-target')).toBeNull()
+    expect(hud).not.toHaveTextContent('F8')
+  })
+
+  it('positions a native crosshair in work-area pixels and keeps the normalized label', () => {
+    setPhase('acting', { operation: {
+      ...task, stage: 'target', action: 'click', point: { x: 500, y: 500 }, marker: { x: 960, y: 540 }
+    } })
+    const view = renderHud()
+    expect(view.getByTestId('operation-target')).toHaveStyle({ left: '960px', top: '540px' })
+    expect(view.getByTestId('operation-hud')).toHaveTextContent('500, 500')
+  })
+
+  it('displays the scroll direction, amount and wait time without leaking text', () => {
+    setPhase('acting', { operation: { ...task, scroll: { direction: 'down', amount: 3 } } })
+    const hud = renderHud().getByTestId('operation-hud')
+    expect(hud).toHaveTextContent('Scroll ↓ ×3')
+    act(() => useAppStore.setState({ operation: { ...task, id: 43, action: 'wait', waitMs: 250 } }))
+    expect(hud).toHaveTextContent('Wait 250 ms')
+  })
+
+  it('uses translated generic labels for simulated input', () => {
+    setPhase('acting', { operation: { ...task, source: 'freedive', mode: 'dry-run', action: 'type' } })
+    const hud = renderHud('zh').getByTestId('operation-hud')
+    expect(hud).toHaveTextContent(/Freedive.*试运行.*输入.*Esc.*取消/)
+  })
+
+  it('localizes the operation and review controls for Traditional Chinese desktops', () => {
+    for (const language of ['zh-TW', 'zh-Hant', 'zh-HK', 'zh-MO']) {
+      const { hud, session } = chineseForDevice(language)
+      expect(hud.operationLive).toContain('正在操作你的電腦')
+      expect(hud.operationTarget).toContain('視窗')
+      expect(session.mcpTarget).toContain('按 Esc')
+      expect(session.actionClick).toContain('點選')
+      expect(session.actionType).toContain('輸入')
+      expect(session.previewTypesIntoField).toContain('欄位')
+      expect(hud.riskRisky).toContain('風險')
+      expect(hud.resolvedDenied).toContain('拒絕')
+      expect(hud.approvalTitle).toContain('核准')
+      expect(hud.previewType_other).toContain('個字元')
+      expect(hud.previewTypePlain_one).toContain('輸入')
+      expect(hud.previewClicksScreenSimple).toContain('點選')
+      expect(hud.previewScrollsDirection).toContain('捲動')
+      expect(hud.reasonProposedText).toContain('核准')
+      expect(session.approvalModeRisky).toContain('風險')
+      expect(session.modeDriveTitle).toContain('滑鼠')
+    }
+    for (const language of ['zh', 'zh-CN', 'zh-Hans', 'en']) {
+      expect(chineseForDevice(language).hud.operationLive).toContain('正在操作你的电脑')
+    }
+  })
+
+  it('acknowledges only the displayed step and cancels pending frames when removed', () => {
+    const { capsule } = mockRects()
+    setPhase('acting', { operation: task })
+    const view = renderHud()
+    vi.advanceTimersByTime(16)
+    expect(invoke).not.toHaveBeenCalledWith('overlay.operationReady', task.id, capsule)
+    act(() => useAppStore.setState({ operation: { ...task, id: 43 } }))
+    vi.advanceTimersByTime(80)
+    expect(invoke).not.toHaveBeenCalledWith('overlay.operationReady', task.id, capsule)
+    expect(invoke).toHaveBeenCalledWith('overlay.operationReady', 43, capsule)
+    act(() => useAppStore.setState({ operation: { ...task, id: 44 } }))
+    view.unmount()
+    vi.advanceTimersByTime(80)
+    expect(invoke).not.toHaveBeenCalledWith('overlay.operationReady', 44, capsule)
+  })
+
+  it('waits for visibility and does not replay a readiness signal on a second show', () => {
+    const { capsule } = mockRects()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    setPhase('acting', { operation: task })
+    renderHud()
+    vi.advanceTimersByTime(80)
+    expect(invoke).not.toHaveBeenCalledWith('overlay.operationReady', task.id, capsule)
+    hidden.mockReturnValue(false)
+    fireEvent(document, new Event('visibilitychange'))
+    vi.advanceTimersByTime(80)
+    expect(invoke).toHaveBeenCalledWith('overlay.operationReady', task.id, capsule)
+    invoke.mockClear()
+    fireEvent(document, new Event('visibilitychange'))
+    vi.advanceTimersByTime(80)
+    expect(invoke).not.toHaveBeenCalledWith('overlay.operationReady', task.id, capsule)
   })
 })
 

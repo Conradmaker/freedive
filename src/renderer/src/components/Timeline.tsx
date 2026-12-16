@@ -91,7 +91,7 @@ export function Timeline({ entries }: { entries: TimelineEntry[] }): React.JSX.E
         <motion.div
           key={entry.id}
           className={cx('timeline-entry', `kind-${entry.kind}`)}
-          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+          initial={entry.kind === 'error' ? false : reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: reduced ? 0.1 : 0.28, delay: Math.min(index, 6) * 0.03 }}
         >

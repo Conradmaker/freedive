@@ -6,6 +6,8 @@ export interface AudioControllerDeps {
   stt: LocalStt
   getSettings: () => FreediveSettings
   onTranscript: (text: string) => void | Promise<void>
+  /** Called after the current final settles, including empty text and errors. */
+  onTranscriptionEnd?: () => void
   onLevel?: (level: number) => void
   /** Called with accepted audio duration (seconds); used for realtime egress. */
   onProcessed?: (seconds: number) => void
@@ -55,8 +57,8 @@ interface PartialState {
  */
 export class AudioController {
   private readonly vad = new VadDetector(16000)
-  private listening = false
-  private transcribing = false
+  private captureState: 'idle' | 'listening' | 'cancelled' = 'idle'
+  private pendingFinal?: symbol
   private partial: PartialState | null = null
 
   constructor(private readonly deps: AudioControllerDeps) {}
@@ -72,23 +74,38 @@ export class AudioController {
   }
 
   get isListening(): boolean {
-    return this.listening
+    return this.captureState === 'listening'
+  }
+
+  get isTranscribing(): boolean {
+    return this.pendingFinal !== undefined
   }
 
   canCapture(): boolean {
+    if (this.captureState === 'cancelled') return false
     const settings = this.deps.getSettings()
     if (settings.autoListen && !settings.pushToTalk) return true
-    return this.listening
+    return this.isListening
   }
 
   startListening(): void {
-    this.listening = true
+    this.captureState = 'listening'
+    this.pendingFinal = undefined
     this.vad.reset()
     this.partial = { sentSamples: 0, lastPending: 0, inFlight: false, dirty: false }
   }
 
+  /** Discard speech and invalidate outstanding STT until an explicit restart. */
+  cancelListening(): void {
+    this.captureState = 'cancelled'
+    this.pendingFinal = undefined
+    this.partial = null
+    this.vad.reset()
+  }
+
   stopListening(): void {
-    this.listening = false
+    if (this.captureState === 'cancelled') return
+    this.captureState = 'idle'
     // Push-to-talk release: finish the utterance that is still open so its
     // transcription does not wait for a silence hangover that will never arrive.
     if (this.vad.pendingSamples > 0) {
@@ -158,7 +175,9 @@ export class AudioController {
         await callback(trimmed)
       }
     } catch (error) {
-      this.deps.onError?.(error instanceof Error ? error.message : String(error))
+      if (this.partial === state) {
+        this.deps.onError?.(error instanceof Error ? error.message : String(error))
+      }
     } finally {
       state.inFlight = false
       if (state.dirty && this.partial === state) {
@@ -220,15 +239,23 @@ export class AudioController {
   }
 
   private async transcribe(utterance: Int16Array): Promise<void> {
-    if (this.transcribing) return
-    this.transcribing = true
+    if (this.isTranscribing || this.captureState === 'cancelled') return
+    // Local STT can outlive a cancellation or restart. Only the owning request
+    // may deliver results or release the current recording's lock.
+    const request = Symbol()
+    this.pendingFinal = request
     try {
       const text = await this.deps.stt.transcribe(utterance, 16000)
-      if (text.trim()) await this.deps.onTranscript(text.trim())
+      if (this.pendingFinal === request && text.trim()) await this.deps.onTranscript(text.trim())
     } catch (error) {
-      this.deps.onError?.(error instanceof Error ? error.message : String(error))
+      if (this.pendingFinal === request) {
+        this.deps.onError?.(error instanceof Error ? error.message : String(error))
+      }
     } finally {
-      this.transcribing = false
+      if (this.pendingFinal === request) {
+        this.pendingFinal = undefined
+        this.deps.onTranscriptionEnd?.()
+      }
     }
   }
 

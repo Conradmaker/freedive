@@ -79,6 +79,19 @@
 .voice-strip-decision { margin: 4px 0 0; font-size: 11px; color: var(--aui-muted); }
 .voice-strip-tts { font-size: 11px; color: var(--aui-info); }
 
+.composer-proposal {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 8px; padding: 10px; border-radius: var(--aui-radius);
+  color: var(--aui-muted); background: var(--aui-subtle); font-size: 13px;
+}
+.composer-proposal ol {
+  width: 100%; margin: 0; padding-left: 2.4em; line-height: 1.45;
+  max-height: 24vh; overflow: auto; list-style: decimal; font-variant-numeric: tabular-nums;
+}
+.composer-proposal code {
+  width: 100%; max-height: 5em; overflow: auto; color: var(--aui-ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
 .composer-partial {
   display: flex; gap: 8px; align-items: baseline; padding: 8px 14px 0;
   font-size: 13px; color: var(--aui-muted);
@@ -218,7 +231,6 @@
 
 .approval-card.is-low { border-color: var(--aui-warning); }
 .approval-countdown.is-low { color: var(--aui-warning); font-weight: 700; }
-.approval-countdown.is-paused { color: var(--aui-muted); }
 .approval-meta { display: grid; gap: 6px; margin: 10px 0; }
 .approval-meta > div { display: flex; gap: 16px; font-size: 13px; }
 .approval-meta dt { width: 64px; flex: none; color: var(--aui-muted); }

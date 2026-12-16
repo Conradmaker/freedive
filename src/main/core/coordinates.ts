@@ -61,6 +61,16 @@ export function normalizedToPhysical(
   }
 }
 
+export function displayPoint(x: number, y: number, display: Required<DisplayGeometry>): PixelPoint {
+  const point = normalizedToPhysical(x, y, display)
+  const { bounds, scaleFactor } = display
+  // The far DIP edge is exclusive. A virtual desktop can have another monitor at that pixel.
+  return {
+    x: Math.min(point.x, Math.round((bounds.x + bounds.width) * scaleFactor) - 1),
+    y: Math.min(point.y, Math.round((bounds.y + bounds.height) * scaleFactor) - 1)
+  }
+}
+
 /** Convert physical pixels back to normalized coordinates (used by tests/telemetry). */
 export function physicalToNormalized(point: PixelPoint, display: DisplayGeometry): Point {
   const scale = display.scaleFactor && display.scaleFactor > 0 ? display.scaleFactor : 1

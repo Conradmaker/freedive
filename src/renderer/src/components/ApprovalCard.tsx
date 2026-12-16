@@ -36,36 +36,31 @@ export function ApprovalCard({
     i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {})
   const reduced = useReducedMotion()
   const [now, setNow] = useState(() => Date.now())
-  const [paused, setPaused] = useState(false)
   const [resolved, setResolved] = useState<{ allow: boolean; scope?: string } | null>(null)
   const cardRef = useRef<HTMLDivElement | null>(null)
-  const deadlineRef = useRef(request.expiresAt)
-  const remainingRef = useRef(request.expiresAt - Date.now())
+  const responded = useRef<string | null>(null)
+  const resolveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   useEffect(() => {
-    deadlineRef.current = request.expiresAt
-    remainingRef.current = request.expiresAt - Date.now()
     setResolved(null)
-    setPaused(false)
-  }, [request.id, request.expiresAt])
-
-  useEffect(() => {
-    if (paused) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 120)
-    return () => clearInterval(timer)
-  }, [request.id, paused])
+    return () => {
+      clearInterval(timer)
+      clearTimeout(resolveTimer.current)
+    }
+  }, [request.id, request.expiresAt])
 
   useEffect(() => {
     cardRef.current?.focus()
   }, [request.id])
 
-  const effectiveNow = paused ? deadlineRef.current - remainingRef.current : now
-  const remaining = Math.max(0, (paused ? remainingRef.current : deadlineRef.current - effectiveNow))
+  // Focus and hover do not extend the deadline in the main process.
+  const remaining = Math.max(0, request.expiresAt - now)
   const total = Math.max(1, request.countdownMs)
   const ratio = Math.max(0, Math.min(1, remaining / total))
   const seconds = Math.ceil(remaining / 1000)
-  const low = seconds <= 10 && !paused
+  const low = seconds <= 10
   const tone = request.risk === 'destructive' ? 'danger' : request.risk === 'risky' ? 'warning' : 'info'
   const Icon = request.risk === 'safe' ? IconShieldCheck : IconShieldExclamation
   const canSession = request.scopes.includes('session') && request.risk !== 'destructive'
@@ -98,18 +93,20 @@ export function ApprovalCard({
 
   const respond = useCallback(
     (allow: boolean, scope?: ApprovalDecision['scope']): void => {
-      onRespond({ requestId: request.id, allow, scope })
-      // Brief resolved morph; the parent usually unmounts on approval.resolved.
-      // Guarded per-request so a second distinct click in tests still reports.
-      setTimeout(() => {
+      if (responded.current === request.id || Date.now() >= request.expiresAt) return
+      responded.current = request.id
+      clearTimeout(resolveTimer.current)
+      resolveTimer.current = setTimeout(() => {
         setResolved({ allow, scope: scope ?? 'once' })
       }, 1200)
+      onRespond({ requestId: request.id, allow, scope })
     },
-    [onRespond, request.id]
+    [onRespond, request.id, request.expiresAt]
   )
 
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {
+      if (event.repeat || event.isComposing || event.defaultPrevented) return
       const target = event.target as HTMLElement | null
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'Enter') {
         // Global approve shortcut (TASK-26 P1-3): works even outside card focus.
@@ -137,27 +134,14 @@ export function ApprovalCard({
       } else if (key === '3' && canAlways) {
         event.preventDefault()
         respond(true, 'always')
-      } else if (key === 'enter') {
-        const active = document.activeElement
-        const inCard = cardRef.current?.contains(active)
-        if (inCard) {
-          event.preventDefault()
-          respond(true, 'once')
-        }
+      } else if (key === 'enter' && cardRef.current === document.activeElement) {
+        event.preventDefault()
+        respond(true, 'once')
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [respond, canSession, canAlways])
-
-  const pauseCountdown = (): void => {
-    remainingRef.current = Math.max(0, deadlineRef.current - Date.now())
-    setPaused(true)
-  }
-  const resumeCountdown = (): void => {
-    deadlineRef.current = Date.now() + remainingRef.current
-    setPaused(false)
-  }
 
   const anim = reduced
     ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
@@ -199,10 +183,6 @@ export function ApprovalCard({
         animate={anim.animate}
         exit={anim.exit}
         transition={{ duration: reduced ? 0.1 : 0.32, ease: [0.22, 1, 0.36, 1] }}
-        onMouseEnter={pauseCountdown}
-        onMouseLeave={resumeCountdown}
-        onFocus={pauseCountdown}
-        onBlur={resumeCountdown}
       >
         <header className="approval-header">
           <span className={cx('approval-icon', `tone-${tone}`)}>
@@ -220,12 +200,12 @@ export function ApprovalCard({
             </p>
           </div>
           <div
-            className={cx('approval-countdown', paused && 'is-paused', low && 'is-low')}
-            title={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
-            aria-label={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
+            className={cx('approval-countdown', low && 'is-low')}
+            title={t('hud', 'autoDeniesIn', { seconds })}
+            aria-label={t('hud', 'autoDeniesIn', { seconds })}
           >
             <IconClock size={14} aria-hidden="true" />
-            <span>{paused ? '❚❚ ' : ''}{seconds}s</span>
+            <span>{seconds}s</span>
           </div>
         </header>
 

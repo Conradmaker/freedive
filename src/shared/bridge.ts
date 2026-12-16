@@ -1,3 +1,4 @@
+import type { Action } from './actions'
 import type {
   ActionSpeed,
   ApprovalDecision,
@@ -118,6 +119,29 @@ export interface SessionStartInput {
   providerId?: string
 }
 
+export type ProposalCommand = string | string[]
+
+export interface OperationProgress {
+  id: number
+  source: 'mcp' | 'freedive'
+  mode: ExecutionMode
+  step: number
+  total: number
+  action: Action['type']
+  stage: 'target' | 'running'
+  point?: { x: number; y: number }
+  /** Position within the native overlay in device-independent pixels. */
+  marker?: { x: number; y: number }
+  scroll?: Pick<Extract<Action, { type: 'scroll' }>, 'direction' | 'amount'>
+  waitMs?: number
+}
+
+export interface ProposalContext {
+  sessionId?: string
+  mode: ExecutionMode
+  approvalMode: ApprovalMode
+}
+
 export interface ActivityEntry {
   id: string
   sessionId: string
@@ -156,6 +180,8 @@ export interface TtsBridgeEvent {
 }
 
 export type BridgeEvent = EngineEvent | RealtimeAudioBridgeEvent | TtsBridgeEvent
+  | { type: 'mcp.proposal'; command: ProposalCommand; at: number }
+  | { type: 'operation.progress'; progress?: OperationProgress }
 
 export interface BridgeCommands {
   'app.getState': { args: []; result: AppState }
@@ -167,6 +193,7 @@ export interface BridgeCommands {
     args: [input: { sessionId?: string; text: string }]
     result: void
   }
+  'session.sendProposal': { args: [input: ProposalContext & { text: ProposalCommand }]; result: boolean }
   'session.setMode': { args: [input: { mode: ExecutionMode }]; result: void }
   'session.setApprovalMode': { args: [input: { mode: ApprovalMode }]; result: void }
   'approval.respond': { args: [decision: ApprovalDecision]; result: void }
@@ -186,6 +213,10 @@ export interface BridgeCommands {
   'activity.list': { args: []; result: ActivityEntry[] }
   'overlay.setInteractive': { args: [interactive: boolean]; result: void }
   'overlay.setVisible': { args: [visible: boolean]; result: void }
+  'overlay.operationReady': {
+    args: [id: number, bounds: { left: number; top: number; right: number; bottom: number }]
+    result: boolean
+  }
   'window.showMain': { args: []; result: void }
   'doctor.run': { args: []; result: DoctorReport }
 }

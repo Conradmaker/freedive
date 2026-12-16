@@ -82,7 +82,7 @@ export function ErrorCard({
         <p>{localizedMessage}</p>
         {code && <code className="error-card-code">{code}</code>}
         <div className="error-card-actions">
-          {recoverable && (
+          {recoverable && !(lastUser?.kind === 'user' && lastUser.localOnly) && (
             <button type="button" className="error-card-btn is-primary" onClick={retry} data-testid="error-retry">
               <IconRotateClockwise size={14} aria-hidden="true" />
               {t('session', 'errorRetry')}

@@ -1,6 +1,6 @@
 # Manual test checklist: Windows (alpha) and Linux (beta)
 
-Freedive's Windows (**alpha**) and Linux (**beta**) support is implemented and covered by CI builds and unit tests, but live desktop behavior has not yet been verified by the maintainer on real Windows/Linux hardware. On Windows especially, expect rough edges: the input driver, CLI `.cmd` shim handling, overlay HUD, tray/hotkey and TTS paths have never run on a real Windows desktop. Use this checklist on your machine and report results (include `doctor` and `self-test` output) in an issue or pull request.
+Windows remains **alpha** and Linux remains **beta**. CI builds and unit tests cover both platforms. A [Windows contributor run](validation.md#windows-11-x64) covers a single display and an app-owned test window. Use this checklist on your system and include redacted `doctor` and `self-test` output in an issue or pull request.
 
 Prerequisites: Node.js 24+, pnpm 8+.
 
@@ -35,7 +35,8 @@ Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also
 6. **Approval safety** — send "Delete the selected text". Expected: destructive approval card shows only **Deny** and **Allow once** (no session/always), and the countdown auto-denies.
 7. **Overlay HUD** — during an approval, the transparent overlay window should stay above other windows; clicking buttons works while the card is visible; clicking elsewhere passes through to the app underneath.
 8. **Tray and hotkey** — tray icon shows the Freedive orb; `Control+Space` toggles listening; the tray menu Stop works.
-9. **Packaging** — `pnpm package` produces an NSIS installer in `dist/`; install it and repeat steps 2–7 with the installed app.
+9. **Packaging** — Run `pnpm package:win` on Windows to produce an x64 NSIS installer in `dist/`. Run `pnpm smoke:win` on the unpacked app. Install it and run `pnpm smoke:win "C:\path\to\Freedive.exe"` before repeating steps 2–7. The smoke test uses an isolated profile. The live self-test injects real input. Keep its window focused and report any skipped checks.
+   - **Codex** — Follow the [MCP guide](codex-mcp.md). Confirm the connection, review a suggestion in Demo mode and verify that an existing draft survives. Clear the draft, insert a suggestion, and confirm that no action runs until you select Send.
 10. **Clipboard/Unicode** — with provider Demo or a real provider configured, type Korean text (e.g. `type 안녕하세요`) and confirm Unicode typing through `SendInput` produces the exact string.
 
 ## Linux (X11, beta)

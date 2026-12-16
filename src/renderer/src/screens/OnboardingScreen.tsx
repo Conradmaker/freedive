@@ -59,6 +59,8 @@ export function OnboardingScreen(): React.JSX.Element {
   const providers = useAppStore((state) => state.providers)
   const [busy, setBusy] = useState(false)
   const [skipped, setSkipped] = useState(false)
+  const [selectedMode, setSelectedMode] = useState<'dry-run' | 'drive'>()
+  const [modeSaveFailed, setModeSaveFailed] = useState(false)
   const [drivePreflightOpen, setDrivePreflightOpen] = useState(false)
   const [driveConfirmOpen, setDriveConfirmOpen] = useState(false)
   const [rechecking, setRechecking] = useState(false)
@@ -100,7 +102,7 @@ export function OnboardingScreen(): React.JSX.Element {
     [t]
   )
 
-  const mode = settingsV2?.mode ?? settings?.mode ?? 'dry-run'
+  const mode = selectedMode ?? settingsV2?.mode ?? settings?.mode ?? 'dry-run'
   const summary = summarizePermissions(permissions)
   const providerId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
   const activeProvider = providers.find((provider) => provider.id === providerId)
@@ -137,9 +139,29 @@ export function OnboardingScreen(): React.JSX.Element {
   )
   const driveBlocked = mode === 'drive' && driveIssues.length > 0
 
+  const saveMode = async (next: 'dry-run' | 'drive'): Promise<boolean> => {
+    const matches = (): boolean => {
+      const current = useSetupStore.getState().settingsV2?.mode
+      const legacy = useAppStore.getState().settings?.mode
+      return (current ?? legacy) === next && (legacy ?? current) === next
+    }
+    setModeSaveFailed(false)
+    if (matches()) return true
+    try {
+      await setMode(next)
+      if (matches()) return true
+    } catch {
+      // Keep setup open until both views agree on the saved mode.
+    }
+    setModeSaveFailed(true)
+    return false
+  }
+
   const finishNow = async (): Promise<void> => {
+    if (busy) return
     setBusy(true)
     try {
+      if (!await saveMode(mode)) return
       await dismissOnboarding()
       setStep(0)
       setScreen('session')
@@ -160,17 +182,24 @@ export function OnboardingScreen(): React.JSX.Element {
     await finishNow()
   }
 
-  const skipToDryRun = async (): Promise<void> => {
-    setSkipped(true)
-    if (mode !== 'dry-run') await setMode('dry-run')
-    setStep(STEPS.length - 1)
+  const stayInDryRun = async (skip = false): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (!await saveMode('dry-run')) return
+      setSelectedMode('dry-run')
+      setDrivePreflightOpen(false)
+      setDriveConfirmOpen(false)
+      if (skip) {
+        setSkipped(true)
+        setStep(STEPS.length - 1)
+      }
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const stayInDryRun = async (): Promise<void> => {
-    setDrivePreflightOpen(false)
-    setDriveConfirmOpen(false)
-    await setMode('dry-run')
-  }
+  const saveError = modeSaveFailed && <p role="alert">{t('onboarding', 'modeSaveFailed')}</p>
 
   // Drive preflight/confirm dialogs in onboarding: trap focus, Esc = stay in
   // Dry run, and restore focus to the Start button when closed.
@@ -224,7 +253,7 @@ export function OnboardingScreen(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [driveModalOpen])
+  }, [driveModalOpen, busy])
 
   const recheckDrive = async (): Promise<void> => {
     setRechecking(true)
@@ -244,18 +273,6 @@ export function OnboardingScreen(): React.JSX.Element {
       setRechecking(false)
     }
   }
-
-  useEffect(() => {
-    if (!drivePreflightOpen && !driveConfirmOpen) return
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        void stayInDryRun()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
 
   const whyFor = (kind: string, detail?: string): string => {
     if (kind === 'screen') return t('onboarding', 'whyScreen')
@@ -402,7 +419,12 @@ export function OnboardingScreen(): React.JSX.Element {
                   <Segmented
                     ariaLabel={t('onboarding', 'modeTitle')}
                     value={mode}
-                    onChange={(nextMode) => void setMode(nextMode)}
+                    onChange={(nextMode) => {
+                      if (busy) return
+                      setSelectedMode(nextMode)
+                      setSkipped(false)
+                      setModeSaveFailed(false)
+                    }}
                     options={[
                       { value: 'dry-run', label: t('onboarding', 'modeDryRun') },
                       { value: 'drive', label: t('onboarding', 'modeDrive') }
@@ -523,6 +545,7 @@ export function OnboardingScreen(): React.JSX.Element {
           </motion.div>
         </AnimatePresence>
 
+        {!driveModalOpen && saveError}
         <div className="onboarding-actions">
           {step > 0 && (
             <Button variant="ghost" size="lg" onClick={() => setStep(Math.max(0, step - 1))}>
@@ -531,10 +554,10 @@ export function OnboardingScreen(): React.JSX.Element {
           )}
           {step < STEPS.length - 1 && (
             <>
-              <Button variant="ghost" size="lg" onClick={() => void skipToDryRun()}>
+              <Button variant="ghost" size="lg" loading={busy} data-testid="onboarding-skip" onClick={() => void stayInDryRun(true)}>
                 {t('onboarding', 'skipToDryRun')}
               </Button>
-              <Button variant="primary" size="lg" onClick={() => setStep(Math.min(STEPS.length - 1, step + 1))}>
+              <Button variant="primary" size="lg" disabled={busy} onClick={() => setStep(Math.min(STEPS.length - 1, step + 1))}>
                 {t('onboarding', 'continueStep')}
                 <IconArrowRight size={16} aria-hidden="true" />
               </Button>
@@ -551,7 +574,7 @@ export function OnboardingScreen(): React.JSX.Element {
                 loading={busy}
                 onClick={() => void finish()}
                 data-testid="onboarding-start"
-                title={driveBlocked ? t('onboarding', 'driveBlockedInline') : t('onboarding', 'startInDryRunHint')}
+                title={mode === 'dry-run' ? t('onboarding', 'startInDryRunHint') : driveBlocked ? t('onboarding', 'driveBlockedInline') : undefined}
               >
                 <IconCheck size={16} aria-hidden="true" />
                 {mode === 'drive' ? t('onboarding', 'startInDrive') : t('onboarding', 'startInDryRun')}
@@ -580,8 +603,9 @@ export function OnboardingScreen(): React.JSX.Element {
                   <li key={issue}>{issue}</li>
                 ))}
               </ul>
+              {saveError}
               <div className="drive-confirm-actions">
-                <Button variant="secondary" size="sm" onClick={() => void stayInDryRun()}>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void stayInDryRun()}>
                   {t('session', 'driveBlockedStayDry')}
                 </Button>
                 <Button
@@ -616,11 +640,12 @@ export function OnboardingScreen(): React.JSX.Element {
             >
               <h2 id="onboarding-drive-confirm-title">{t('session', 'driveConfirmTitle')}</h2>
               <p>{t('session', 'driveConfirmBody')}</p>
+              {saveError}
               <div className="drive-confirm-actions">
-                <Button variant="secondary" size="sm" onClick={() => void stayInDryRun()}>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void stayInDryRun()}>
                   {t('common', 'cancel')}
                 </Button>
-                <Button variant="primary" size="sm" onClick={() => void finishNow()}>
+                <Button variant="primary" size="sm" loading={busy} onClick={() => void finishNow()}>
                   {t('session', 'driveConfirmSwitch')}
                 </Button>
               </div>

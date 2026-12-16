@@ -40,7 +40,8 @@ import { LocalDecider } from '../core/decision'
 import { EventLog, maskSecrets } from '../core/event-log'
 import {
   Orchestrator,
-  type FrameSource
+  type FrameSource,
+  type OrchestratorDeps
 } from '../core/orchestrator'
 import type { FreediveSettings } from '../core/settings'
 import type { PlatformDriver } from '../platform/types'
@@ -73,6 +74,7 @@ export interface AppControllerDeps {
   version: string
   store: SettingsStore
   driver: PlatformDriver
+  beforeStep?: OrchestratorDeps['beforeStep']
   frames: FrameSource
   capture?: CaptureControl
   stt?: LocalStt
@@ -100,6 +102,8 @@ export interface AppControllerDeps {
   /** Fired after any successful settings update (e.g. tray locale rebuild). */
   onSettingsChanged?: () => void
   fetchImpl?: FetchLike
+  /** Do not run background CLI or network discovery in offline desktop tests. */
+  skipProviderDiscovery?: boolean
   realtimeFactory?: (config: ProviderConfig, apiKey?: string) => RealtimeProvider
   now?: () => number
   speakHook?: (text: string, signal: AbortSignal) => Promise<void> | void
@@ -471,6 +475,7 @@ export class AppController {
     this.defaultTieredTts = deps.tts ? undefined : (tts as TieredTts)
     this.cloudTts = cloudTts
     this.orchestrator = new Orchestrator({
+      beforeStep: deps.beforeStep,
       platform: {
         driver: deps.driver,
         pointerPosition: () => deps.driver.pointerPosition?.() ?? null,
@@ -537,8 +542,11 @@ export class AppController {
       },
       onTranscript: (text) => {
         this.audio.stopListening()
-        this.orchestrator.setListening(false)
+        this.orchestrator.setListening(false, true)
         void this.orchestrator.sendText(text)
+      },
+      onTranscriptionEnd: () => {
+        if (!this.audio.isListening) this.orchestrator.setListening(false)
       },
       onError: (message) => {
         this.deps.broadcast({
@@ -562,6 +570,25 @@ export class AppController {
       ...(settings.ttsVoiceId ? { voiceId: settings.ttsVoiceId } : {}),
       ...(settings.ttsRate !== undefined ? { rate: settings.ttsRate } : {})
     }
+  }
+
+  private stopSession(reason: string): Promise<void> {
+    // Invalidate speech before any await. A late transcript could otherwise
+    // start another turn after the user has stopped or skipped this one.
+    this.audio.cancelListening()
+    const stopping = this.orchestrator.stop(reason)
+    try {
+      this.residentRealtime?.invalidate(reason === 'interrupted' ? reason : 'session stopped')
+    } catch {
+      // best effort
+    }
+    return stopping
+  }
+
+  private replacePendingVoice(): void {
+    if (!this.audio.isListening && !this.audio.isTranscribing) return
+    this.audio.cancelListening()
+    this.orchestrator.setListening(false)
   }
 
   private async stopSpeaking(): Promise<void> {
@@ -692,12 +719,14 @@ export class AppController {
   start(): void {
     const settings = this.store.settings
     this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
-    this.deps.capture?.start?.()
+    // Win32 desktopCapturer can stall the UI and delay Escape when polled.
+    // Provider turns and live voice request their own frames via snapshot().
+    if (this.deps.platformInfo().os !== 'windows') this.deps.capture?.start?.()
   }
 
   dispose(): void {
     this.deps.capture?.stop?.()
-    this.audio.stopListening()
+    this.audio.cancelListening()
     try {
       void this.residentRealtime?.close().catch(() => undefined)
     } catch {
@@ -812,7 +841,7 @@ export class AppController {
           this.pushActivity({
             sessionId: event.sessionId,
             type: 'transcript',
-            summary: event.text.slice(0, 160)
+            summary: event.localOnly ? 'Local command' : event.text.slice(0, 160)
           })
         }
         break
@@ -877,6 +906,7 @@ export class AppController {
   }
 
   async providerStatusesAll(): Promise<ProviderStatusInfo[]> {
+    if (this.deps.skipProviderDiscovery) return []
     return Promise.all(PROVIDER_DESCRIPTORS.map((descriptor) => this.checkProvider(descriptor.id)))
   }
 
@@ -1018,7 +1048,7 @@ export class AppController {
     const needsRefresh = PROVIDER_DESCRIPTORS.some(
       (descriptor) => !this.freshCachedStatusV2(descriptor.id)
     )
-    if (needsRefresh) void this.refreshProviderStatusesInBackground()
+    if (needsRefresh && !this.deps.skipProviderDiscovery) void this.refreshProviderStatusesInBackground()
     return statuses
   }
 
@@ -1087,12 +1117,13 @@ export class AppController {
   }
 
   private updateSettings(input: SettingsUpdateInput) {
-    const previousHotkey = this.store.settings.hotkey
-    const previousActive = this.store.settings.providerId
+    const previous = this.store.settings
+    const previousHotkey = previous.hotkey
     const { view, warnings } = this.store.update(input)
     const settings = this.store.settings
+    this.checkSessionSettings(previous, settings)
     this.invalidateStatusesForSettingsChange(
-      previousActive,
+      previous.providerId,
       input.providerId,
       undefined,
       input.apiKey !== undefined,
@@ -1119,6 +1150,18 @@ export class AppController {
     return { view, warnings }
   }
 
+  private checkSessionSettings(previous: FreediveSettings, settings: FreediveSettings): void {
+    const modeChanged = previous.mode !== settings.mode
+    if (modeChanged && this.deps.platformInfo().os === 'windows' &&
+        !['idle', 'done', 'error'].includes(this.orchestrator.currentPhase)) {
+      // A running input or pending voice command must not outlive the mode it started in.
+      void this.invoke('session.stop', [{ reason: 'mode changed' }])
+    } else if (modeChanged || previous.approvalMode !== settings.approvalMode ||
+        previous.localCommands !== settings.localCommands || previous.hotkey !== settings.hotkey) {
+      this.orchestrator.cancelProposal()
+    }
+  }
+
   private invalidateStatusesForSettingsChange(
     previousActive: string,
     nextActive: string | undefined,
@@ -1138,12 +1181,13 @@ export class AppController {
   }
 
   private updateSettingsV2(input: SettingsUpdateInputV2) {
-    const previousHotkey = this.store.settings.hotkey
-    const previousActive = this.store.settings.providerId
+    const previous = this.store.settings
+    const previousHotkey = previous.hotkey
     const { view, warnings, apiKey } = this.store.updateV2(input)
     const settings = this.store.settings
+    this.checkSessionSettings(previous, settings)
     this.invalidateStatusesForSettingsChange(
-      previousActive,
+      previous.providerId,
       input.providerId,
       input.provider?.providerId,
       input.apiKey !== undefined,
@@ -1192,6 +1236,7 @@ export class AppController {
         if (input.mode) patch.mode = input.mode
         if (input.providerId) patch.providerId = input.providerId
         if (Object.keys(patch).length > 0) this.updateSettings(patch)
+        if (this.audio.isListening || this.audio.isTranscribing) this.audio.cancelListening()
         const sessionId = await this.orchestrator.startSession({ mode: input.mode })
         if (input.voice) {
           this.audio.startListening()
@@ -1204,20 +1249,18 @@ export class AppController {
       }
       case 'session.stop': {
         const input = (args[0] ?? {}) as { reason?: string }
-        this.audio.stopListening()
-        await this.stopSpeaking()
-        try {
-          this.residentRealtime?.invalidate('session stopped')
-        } catch {
-          // best effort
-        }
-        await this.orchestrator.stop(input.reason ?? 'user')
-        return undefined
+        return this.stopSession(input.reason ?? 'user')
       }
       case 'session.sendText': {
         const input = (args[0] ?? {}) as { text: string }
+        if (input.text?.trim()) this.replacePendingVoice()
         void this.orchestrator.sendText(input.text)
         return undefined
+      }
+      case 'session.sendProposal': {
+        if (this.audio.isListening || this.audio.isTranscribing) return false
+        const input = args[0] as BridgeCommands['session.sendProposal']['args'][0]
+        return this.orchestrator.sendProposal(input)
       }
       case 'session.setMode': {
         const input = (args[0] ?? {}) as { mode: 'dry-run' | 'drive' }
@@ -1233,13 +1276,14 @@ export class AppController {
         this.orchestrator.respondToApproval((args[0] ?? {}) as ApprovalDecision)
         return undefined
       case 'audio.startListening':
+        if (!['idle', 'done', 'transcribing'].includes(this.orchestrator.currentPhase)) return undefined
         if (!this.orchestrator.currentSessionId) await this.orchestrator.startSession()
         this.audio.startListening()
         this.orchestrator.setListening(true)
         return undefined
       case 'audio.stopListening':
         this.audio.stopListening()
-        this.orchestrator.setListening(false)
+        this.orchestrator.setListening(false, this.audio.isTranscribing)
         return undefined
       case 'audio.chunk': {
         const chunk = (args[0] ?? {}) as { pcm16Base64: string; sampleRate: number }
@@ -1250,20 +1294,15 @@ export class AppController {
       case 'audio.level':
         return undefined
       case 'audio.interrupt':
-        await this.stopSpeaking()
-        try {
-          this.residentRealtime?.invalidate('interrupted')
-        } catch {
-          // best effort
-        }
-        await this.orchestrator.stop('interrupted')
-        return undefined
+        return this.stopSession('interrupted')
       case 'session.steer': {
         const input = (args[0] ?? {}) as { text?: string; sessionId?: string }
         const text = (input.text ?? '').trim()
         // Barge-in: user steering always cuts current speech first.
+        const previous = this.orchestrator.currentSessionId
+        if (text) this.replacePendingVoice()
         await this.stopSpeaking()
-        if (text) {
+        if (text && previous === this.orchestrator.currentSessionId) {
           if (!this.orchestrator.currentSessionId) await this.orchestrator.startSession()
           const sessionId = this.orchestrator.currentSessionId ?? input.sessionId ?? ''
           this.handleEvent({ type: 'session.steer', sessionId, text, at: this.now() })
@@ -1273,11 +1312,9 @@ export class AppController {
       }
       case 'session.skipStep': {
         const input = (args[0] ?? {}) as { sessionId?: string }
-        await this.stopSpeaking()
         const sessionId = this.orchestrator.currentSessionId ?? input.sessionId ?? ''
         if (sessionId) this.handleEvent({ type: 'session.skipStep', sessionId, at: this.now() })
-        await this.orchestrator.stop('skipped')
-        return undefined
+        return this.stopSession('skipped')
       }
       case 'providers.list':
         return PROVIDER_DESCRIPTORS

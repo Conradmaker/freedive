@@ -75,6 +75,7 @@ export const onboarding = {
     runDiagnostics: 'Run diagnostics',
     back: 'Back',
     continueStep: 'Continue',
+    modeSaveFailed: 'Could not save the execution mode. Try again.',
     skipToDryRun: 'Skip — start in Dry run',
     tccRestartNote: 'On macOS, screen recording and accessibility changes take effect after you restart Freedive.',
     allGranted: 'All permissions granted',

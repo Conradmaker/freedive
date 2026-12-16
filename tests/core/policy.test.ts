@@ -53,6 +53,18 @@ describe('risk classification', () => {
 })
 
 describe('safety policy', () => {
+  it('requires fresh, one-time consent for MCP typing in every mode', () => {
+    const action = { type: 'type', text: 'hello' } as const
+    const approved = new Set(['type:5:hello'])
+    for (const approvalMode of ['ask', 'risky-only', 'full-access'] as const) {
+      const options = ctx({ mcpProposal: true, approvalMode, approved })
+      const decision = evaluateAction(action, options)
+      expect(decision).toMatchObject({ effect: 'ask', pinned: true, scopes: ['once'] })
+      expect(decision.signature).not.toContain(action.text)
+      expect(evaluateAction(action, { ...options, secureFieldFocused: true }).effect).toBe('block')
+    }
+  })
+
   it('blocks typing into secure password fields in every mode', () => {
     for (const approvalMode of ['ask', 'risky-only', 'full-access'] as const) {
       const decision = evaluateAction(

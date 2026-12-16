@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { Action } from '@shared/actions'
+import type { EngineEvent } from '@shared/events'
+import { assessAction } from '../../src/main/core/risk'
 import {
   applySettingsUpdate,
   DEFAULT_SETTINGS,
@@ -130,6 +133,29 @@ describe('session budget', () => {
 })
 
 describe('event log safety', () => {
+  it.each<Action>([
+    { type: 'type', text: 'sample-private-text' },
+    { type: 'key', keys: ['ctrl', 'sample-private-key'] }
+  ])('omits $type contents from logged approval previews without changing the UI', (action) => {
+    const { risk, preview } = assessAction(action)
+    const event: EngineEvent = {
+      type: 'approval.request', at: 1,
+      request: {
+        id: 'a', sessionId: 's', action, risk, preview, reason: 'Confirm', scopes: ['once'],
+        createdAt: 1, countdownMs: 100, expiresAt: 101
+      }
+    }
+    expect(JSON.stringify(sanitizeEventForLog(event))).not.toContain('sample-private')
+    expect(event.request.preview.join(' ').toLowerCase()).toContain('sample-private')
+  })
+
+  it('omits local command text from transcript logs', () => {
+    const event = sanitizeEventForLog({
+      type: 'transcript', sessionId: 's', role: 'user', text: 'type local example', final: true, localOnly: true, at: 3
+    })
+    expect(JSON.stringify(event)).not.toContain('local example')
+  })
+
   it('masks credential-like strings', () => {
     expect(maskSecrets('key sk-abcdefghijklmnopqrstuvwxyz123')).toBe('key [redacted]')
     expect(maskSecrets('Authorization: Bearer abcdef12345')).toBe('Authorization: [redacted]')

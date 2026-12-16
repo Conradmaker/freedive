@@ -337,7 +337,11 @@ export function ProviderConnectCard({
   const useProvider = async (): Promise<void> => {
     setActivating(true)
     try {
-      await conn.activate()
+      const result = await conn.activate()
+      if (result.view?.providerId !== provider.id) {
+        pushToast(t('providers', 'providerActivationFailed', { provider: cliDisplayName(provider) }), 'error')
+        return
+      }
       setConfirmUnverified(false)
       pushToast(t('providers', 'providerActivatedToast', { provider: cliDisplayName(provider) }), 'success')
     } finally {

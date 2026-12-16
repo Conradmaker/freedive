@@ -119,6 +119,8 @@ beforeEach(() => {
     providerFocusId: undefined,
     toasts: [],
     state: undefined,
+    updateSettings: realAppActions.updateSettings,
+    setMode: realAppActions.setMode,
     setScreen: realAppActions.setScreen,
     dismissOnboarding: realAppActions.dismissOnboarding
   })
@@ -184,6 +186,87 @@ describe('OnboardingScreen wizard', () => {
     fireEvent.click(screen.getByTestId('onboarding-start'))
     await waitFor(() => expect(dismiss).toHaveBeenCalledTimes(1))
     expect(useSetupStore.getState().onboardingStep).toBe(0)
+  })
+
+  it.each([
+    ['drive', 'drive'],
+    ['drive', 'dry-run'],
+    ['dry-run', 'drive']
+  ] as const)('does not claim a successful skip when the saved modes remain %s and %s', async (v2, v1) => {
+    const setMode = vi.fn(async () => undefined)
+    useAppStore.setState({ settings: { ...settingsV1, mode: v1 }, setMode })
+    useSetupStore.setState({ settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, mode: v2 } })
+    render(wrap(<OnboardingScreen />))
+    fireEvent.click(screen.getByRole('button', { name: /Skip — start in Dry run/ }))
+    await waitFor(() => expect(setMode).toHaveBeenCalledWith('dry-run'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the execution mode')
+    expect(useSetupStore.getState().onboardingStep).toBe(0)
+    expect(screen.queryByTestId('onboarding-start')).toBeNull()
+  })
+
+  it('waits for the saved Dry run mode before proceeding from a previous Drive session', async () => {
+    useAppStore.setState({ settings: { ...settingsV1, mode: 'drive' } })
+    let confirm!: () => void
+    const setMode = vi.fn(() => new Promise<void>((resolve) => {
+      confirm = () => {
+        useSetupStore.setState({ settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, mode: 'dry-run' } })
+        useAppStore.setState({ settings: settingsV1 })
+        resolve()
+      }
+    }))
+    useAppStore.setState({ setMode })
+    useSetupStore.setState({ settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, mode: 'drive' } })
+    render(wrap(<OnboardingScreen />))
+    fireEvent.click(screen.getByTestId('onboarding-skip'))
+    expect(setMode).toHaveBeenCalledWith('dry-run')
+    expect(screen.queryByTestId('onboarding-start')).toBeNull()
+    confirm()
+    expect(await screen.findByTestId('onboarding-start')).toHaveTextContent('Start in Dry run')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps Drive disabled if a V2 save failed instead of writing through a different settings channel', async () => {
+    const updateSettings = vi.fn(async () => undefined)
+    useAppStore.setState({ updateSettings })
+    useSetupStore.setState({ updateSettingsV2: vi.fn(async () => ({ warnings: ['Failed'] })) })
+    await useAppStore.getState().setMode('drive')
+    expect(updateSettings).not.toHaveBeenCalled()
+    expect(useAppStore.getState().settings?.mode).toBe('dry-run')
+  })
+
+  it('saves Drive only after confirmation and stays in setup on a failed save', async () => {
+    const dismissOnboarding = vi.fn(async () => undefined)
+    const setMode = vi.fn(async () => undefined)
+    useAppStore.setState({ setMode, dismissOnboarding })
+    useSetupStore.setState({ onboardingStep: 1 })
+    render(wrap(<OnboardingScreen />))
+    fireEvent.click(screen.getByRole('radio', { name: 'Drive' }))
+    expect(setMode).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('onboarding-start'))
+    const dialog = await screen.findByTestId('onboarding-drive-confirm')
+    expect(setMode).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Switch to Drive' }))
+    await waitFor(() => expect(setMode).toHaveBeenCalledWith('drive'))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not save the execution mode')
+    expect(dismissOnboarding).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.getByTestId('onboarding-start')).toHaveTextContent('Start in Dry run')
+  })
+
+  it('keeps the warning open if Esc cannot restore Dry run', async () => {
+    const setMode = vi.fn(async () => undefined)
+    useAppStore.setState({ settings: { ...settingsV1, mode: 'drive' }, setMode })
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, mode: 'drive' }, onboardingStep: 1
+    })
+    render(wrap(<OnboardingScreen />))
+    fireEvent.click(screen.getByTestId('onboarding-start'))
+    const dialog = await screen.findByTestId('onboarding-drive-confirm')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(setMode).toHaveBeenCalledWith('dry-run'))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not save the execution mode')
+    expect(screen.getByTestId('onboarding-start')).toHaveTextContent('Start in Drive')
   })
 
   it('keeps the wizard step across a Providers trip and reads the v2 active provider without raw IDs', async () => {
@@ -469,6 +552,21 @@ describe('ProvidersScreen connection state', () => {
     render(wrap(<ProvidersScreen />))
     expect(screen.getAllByText('Stored in OS keychain').length).toBeGreaterThan(0)
     expect(screen.getByText(/A stored key takes precedence over environment variables/)).toBeInTheDocument()
+  })
+
+  it('does not confirm provider activation if the saved selection is still Demo', async () => {
+    const demo = { ...DEFAULT_SETTINGS_V2, providerId: 'demo', providers: {} }
+    const updateSettingsV2 = vi.fn(async () => ({ view: demo, warnings: [] }))
+    useSetupStore.setState({
+      settingsV2: demo, statusesV2: { 'cli-codex': statusV2('cli-codex') }, updateSettingsV2,
+      refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined)
+    })
+    render(wrap(<ProvidersScreen />))
+    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('button')!)
+    fireEvent.click(await screen.findByTestId('connect-use-cli-codex'))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenCalled())
+    await waitFor(() => expect(useAppStore.getState().toasts.at(-1)?.tone).toBe('error'))
+    expect(useSetupStore.getState().settingsV2?.providerId).toBe('demo')
   })
 
   it('unverified CLI requires confirmation before activation', async () => {

@@ -11,7 +11,7 @@ import AxeBuilder from '@axe-core/playwright'
  * Screenshots land in docs/screenshots (legacy path kept for CI artifacts);
  * the validation capture set lives in /tmp/freedive-v2/captures-validation.
  */
-const SHOTS = resolve(process.cwd(), 'docs/screenshots')
+const SHOTS = resolve(process.env['FREEDIVE_SCREENSHOTS_DIR'] ?? 'docs/screenshots')
 
 test.beforeAll(() => {
   mkdirSync(SHOTS, { recursive: true })
@@ -337,11 +337,14 @@ test('onboarding wizard completes into the session', async ({ page }) => {
 
 test('error scenario shows recoverable error card with recovery actions', async ({ page }) => {
   const errors = trackErrors(page)
-  await page.goto('/studio.html?scenario=error')
-  await expect(page.getByTestId('error-card')).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByTestId('error-card')).toContainText(/Retry/i)
-  await expectNoSeriousAxeViolations(page, 'session error card')
-  await page.screenshot({ path: resolve(SHOTS, 'session-error-light-1440.png') })
+  for (const theme of ['light', 'dark']) {
+    await page.goto(`/studio.html?scenario=error&theme=${theme}`)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await expect(page.getByTestId('error-card')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('error-card')).toContainText(/Retry/i)
+    await expectNoSeriousAxeViolations(page, `session error card (${theme})`)
+    await page.screenshot({ path: resolve(SHOTS, `session-error-${theme}-1440.png`) })
+  }
   expect(errors).toEqual([])
 })
 

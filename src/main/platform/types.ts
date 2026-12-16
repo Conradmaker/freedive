@@ -7,6 +7,8 @@ export interface PlatformDriver extends InputDriver {
   readonly available: boolean
   /** Optional detail when unavailable. */
   readonly unavailableReason?: string
+  /** Bind the foreground target without exposing details of the selected window. */
+  captureTarget?(): (() => boolean) | null
   /** Current pointer position in display DIP if the platform can read it. */
   pointerPosition?(): { x: number; y: number } | null
   /** Keys/buttons currently held down (names only, never characters). */

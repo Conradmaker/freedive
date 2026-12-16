@@ -59,7 +59,7 @@ v0.2 was verified **offline** on the development machine: unit/integration tests
 | Platform | Automated checks | Live desktop run |
 | --- | --- | --- |
 | **macOS 26.3 (arm64, Apple Silicon)** | 386 unit/integration tests passed + 1 Windows-only test skipped (43 files; 387 total) on macOS, offline self-test 17/17, Playwright E2E 11/11 (studio 8 + Electron 3, including an axe accessibility smoke over primary screens with a serious/critical = 0 gate), benchmarks, packaging | Verified within what TCC allowed: real Electron app, IPC, demo flow, overlay route, CLI `doctor`/`self-test`/`bench`. **Screen Recording and Accessibility were denied to the dev Electron binary**, so real click/typing live steps were skipped (they report hints instead of pretending). |
-| **Windows 11 (alpha)** | CI matrix: typecheck, lint, unit tests, build | **Alpha — not live-tested** on a real Windows machine. Platform driver is implemented with `SendInput`/`user32` via Koffi and unit-typed; follow [docs/manual-test-windows-linux.md](docs/manual-test-windows-linux.md) and expect rough edges. |
+| **Windows 11 x64 (alpha)** | CI checks types, lint, tests and build. See [Windows validation](docs/validation.md#windows-11-x64) for a contributor run. | The live test used a Freedive-owned window for `SendInput` clicks and Unicode typing. Follow the [manual checklist](docs/manual-test-windows-linux.md) before using Drive. |
 | **Linux (X11 / Wayland) (beta)** | CI matrix: typecheck, lint, unit tests, build | **Not live-tested** on a real Linux desktop. X11 uses `xdotool`/`ydotool` when installed; Wayland reports as unavailable and falls back to the dry-run driver. See the manual checklist. |
 
 The three subscription CLIs from the v0.1.0 cycle were smoke-tested live on macOS with one synthetic UI screenshot and a read-only prompt each (results in [docs/validation.md](docs/validation.md)):
@@ -79,9 +79,15 @@ pnpm build          # typecheck + build main/preload/renderer into out/
 pnpm test           # Vitest unit + integration tests
 pnpm e2e            # Playwright: studio UI suite + real Electron suite (needs pnpm exec playwright install chromium once)
 pnpm package:mac    # unpacked macOS arm64 .app (dist/mac-arm64/Freedive.app)
+pnpm package:win    # Windows x64 NSIS installer in dist/ (run on Windows)
+pnpm smoke:win      # test the unpacked Windows app and MCP connection
 ```
 
 On first launch the onboarding wizard checks permissions, offers the Demo provider (works offline in Dry run), and starts you in Dry run. The readiness bar stays visible afterwards.
+
+### Connect Codex on Windows
+
+The optional [stdio MCP server](docs/codex-mcp.md) lets Codex check the driver, run offline tests, preview a local command or suggest a draft. Review the suggestion in Freedive and choose whether to send it. The separate `cli-codex` provider lets Freedive use Codex for planning.
 
 ### CLI
 
@@ -184,7 +190,7 @@ Environment overrides: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` /
 
 - **macOS permissions:** Screen Recording and Accessibility are required for capture and input injection; without them Freedive stays in dry-run and `doctor`/`self-test --live` say so explicitly. The onboarding wizard explains the TCC restart requirement.
 - **Linux is beta:** implemented and covered by CI builds and unit tests, but not live-verified on a real Linux desktop by the maintainer yet. Treat it as beta until the manual checklist passes on your machine. Wayland input injection is unavailable; X11 needs `xdotool` or `ydotool`.
-- **Windows is alpha:** implemented and covered by the CI matrix (typecheck, lint, unit tests, build), but its input driver (`SendInput`), CLI `.cmd` shim handling, overlay HUD, tray/hotkey and TTS paths have not been exercised on a real Windows desktop. Expect rough edges; run the manual checklist and report issues with `doctor`/`self-test` output before relying on it.
+- **Windows is alpha.** The [Windows run](docs/validation.md#windows-11-x64) covers one display and an isolated test window. Global hotkeys, manual takeover, live speech and third-party apps still need testing.
 - **Local STT** uses `@huggingface/transformers` (default `Xenova/whisper-base`; tiny/base/small selectable) and downloads the model on first use; the first transcription is slow and requires network unless the model is cached. Live mic → Whisper transcription has not been exercised end-to-end in CI (TCC/offline constraints) — it is covered by unit tests with fake audio.
 - **Cloud TTS and Realtime** are opt-in and were verified with fake fetch/socket fixtures, not live calls: cloud speech bills only when selected, and a live OpenAI Realtime socket session has not been run against the real API by the maintainer.
 - **Subscription CLIs** are third-party tools; their flags can change. Each bridge is covered by offline unit tests with fake CLIs and by the opt-in `smoke-cli` command. Freedive never reads their credentials and never calls undocumented vendor endpoints.

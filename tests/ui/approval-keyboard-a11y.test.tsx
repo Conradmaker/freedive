@@ -7,7 +7,8 @@
  * tests/ui/session-v2.test.tsx (Y/N/1/2/3 basics).
  */
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
@@ -15,6 +16,7 @@ import { I18nProvider } from '../../src/renderer/src/i18n'
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
 })
 
 function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
@@ -39,6 +41,43 @@ function wrap(node: React.ReactNode): React.JSX.Element {
 }
 
 describe('ApprovalCard keyboard guards (validation)', () => {
+  it('tracks the real approval deadline even while focused or hovered', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const onRespond = vi.fn()
+    const { getByRole, container } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
+    const dialog = getByRole('alertdialog')
+    expect(dialog).toHaveFocus()
+    fireEvent.mouseEnter(dialog)
+    const timer = container.querySelector('.approval-countdown')
+    act(() => { vi.advanceTimersByTime(12_000) })
+    expect(timer).toHaveTextContent('8s')
+    fireEvent.mouseLeave(dialog)
+    act(() => { vi.advanceTimersByTime(8_160) })
+    expect(timer).toHaveTextContent('0s')
+    fireEvent.keyDown(window, { key: 'y' })
+    expect(onRespond).not.toHaveBeenCalled()
+  })
+
+  it('keeps a replacement request open when the previous response timer expires', () => {
+    const onRespond = vi.fn()
+    const { rerender, container } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fireEvent.keyDown(window, { key: 'y' })
+    rerender(wrap(<ApprovalCard request={makeRequest({ id: 'next' })} onRespond={onRespond} />))
+    act(() => { vi.advanceTimersByTime(1300) })
+    expect(container.querySelector('[role="alertdialog"]')).toBeInTheDocument()
+    expect(onRespond).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels pending response timers when the card unmounts', () => {
+    const { unmount } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={vi.fn()} />))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('Enter is scoped to card focus: blurred (outside) Enter is inert, focused Enter allows once', () => {
     const onRespond = vi.fn<(d: ApprovalDecision) => void>()
     const { container } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
@@ -49,11 +88,21 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(onRespond).not.toHaveBeenCalled()
 
-    const allowButton = container.querySelector('button')
-    allowButton?.focus()
+    container.querySelector<HTMLElement>('[role="alertdialog"]')!.focus()
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(onRespond).toHaveBeenCalledTimes(1)
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-a11y', allow: true, scope: 'once' })
+  })
+
+  it('honors the focused Deny button when the user presses Tab and Enter', async () => {
+    const user = userEvent.setup()
+    const onRespond = vi.fn()
+    const { container } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
+    await user.tab()
+    expect(container.querySelector('button.deny')).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(onRespond).toHaveBeenCalledTimes(1)
+    expect(onRespond).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-a11y', allow: false }))
   })
 
   it('Y/N/1/2/3 are ignored while typing in an input (no accidental approval)', () => {
@@ -80,7 +129,7 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     fireEvent.keyDown(window, { key: 'Escape' })
     const denies = onRespond.mock.calls.filter(([d]) => d.allow === false)
-    expect(denies.length).toBeGreaterThanOrEqual(1)
+    expect(denies).toHaveLength(1)
     expect(denies[0]![0]).toMatchObject({ requestId: 'req-a11y' })
   })
 

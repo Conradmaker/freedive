@@ -82,7 +82,7 @@ export class CaptureController implements FrameSource {
     if (this.timer !== undefined) return
     const interval = Math.round(1000 / this.fps)
     this.timer = setInterval(() => {
-      void this.captureNow().catch(() => undefined)
+      void this.snapshot()
     }, interval)
     ;(this.timer as { unref?: () => void }).unref?.()
   }
@@ -95,6 +95,18 @@ export class CaptureController implements FrameSource {
   /** Force the next snapshot to bypass the change gate (used after actions). */
   invalidate(): void {
     this.gate.reset()
+  }
+
+  primaryDisplay(): DisplaySnapshot {
+    const primary = screen.getPrimaryDisplay()
+    return toDisplaySnapshot(primary, primary.id)
+  }
+
+  private discardFrame(): null {
+    this.lastFrame = null
+    this.pendingFrame = null
+    this.gate.reset()
+    return null
   }
 
   private async captureNow(): Promise<ObservedFrame | null> {
@@ -110,9 +122,14 @@ export class CaptureController implements FrameSource {
       fetchWindowIcons: false
     })
     const ownNames = this.excludedSourceNames.map((name) => name.toLowerCase())
-    const source =
-      sources.find((candidate) => !ownNames.includes(candidate.name.toLowerCase())) ?? sources[0]
-    if (!source || source.thumbnail.isEmpty()) return null
+    // Electron does not guarantee source order and can omit display_id.
+    const source = sources.find((candidate) => candidate.display_id === String(primary.id)) ??
+      (sources.length === 1 && !sources[0]?.display_id && screen.getAllDisplays().length === 1
+        ? sources[0]
+        : undefined)
+    if (!source || ownNames.includes(source.name.toLowerCase()) || source.thumbnail.isEmpty()) {
+      return this.discardFrame()
+    }
 
     const original = source.thumbnail
     const raw = original.toBitmap()
@@ -141,7 +158,7 @@ export class CaptureController implements FrameSource {
       capturedAt: now
     }
     this.pendingFrame = frame
-    if (this.gate.consider(hash, now) || this.lastFrame === null) {
+    if (this.gate.consider(hash, now) || this.lastFrame?.display.id !== display.id) {
       this.lastFrame = frame
       this.stats.emitted += 1
     }
@@ -152,7 +169,7 @@ export class CaptureController implements FrameSource {
     try {
       return await this.captureNow()
     } catch {
-      return this.lastFrame
+      return this.discardFrame()
     }
   }
 

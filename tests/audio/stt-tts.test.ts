@@ -74,30 +74,46 @@ describe('STT language resolution', () => {
 })
 
 describe('AudioController partial transcription (~1s)', () => {
+  function delayedText() {
+    let resolve!: (text: string) => void
+    let reject!: (error: Error) => void
+    const result = new Promise<string>((success, failure) => {
+      resolve = success
+      reject = failure
+    })
+    return { result, resolve, reject }
+  }
+
   function makeAudio(withPartial: boolean) {
     const settings: FreediveSettings = { ...DEFAULT_SETTINGS }
     const transcripts: string[] = []
     const partials: string[] = []
+    const errors: string[] = []
+    const transcribingAtEnd: boolean[] = []
     let call = 0
-    const transcribe = vi.fn(async () => {
+    const transcribe = vi.fn(async (): Promise<string> => {
       call += 1
       // Partials arrive while the utterance is still short; the final
       // transcription (on release/VAD-end) sees the complete utterance.
       return call === 1 ? 'scroll' : 'scroll down'
     })
-    const audio = new AudioController({
+    const audio: AudioController = new AudioController({
       stt: { transcribe } as unknown as LocalStt,
       getSettings: () => settings,
+      onTranscriptionEnd: () => {
+        transcribingAtEnd.push(audio.isTranscribing)
+      },
       onTranscript: (text) => {
         transcripts.push(text)
       },
+      onError: (message) => errors.push(message),
       onPartialTranscript: withPartial
         ? (text) => {
             partials.push(text)
           }
         : undefined
     })
-    return { audio, transcripts, partials, transcribe, calls: () => call }
+    return { audio, settings, transcripts, partials, errors, transcribingAtEnd, transcribe }
   }
 
   it('fires partials while speaking and the final on release', async () => {
@@ -109,7 +125,6 @@ describe('AudioController partial transcription (~1s)', () => {
     expect(h.partials[0]).toBe('scroll')
     h.audio.holdEnd()
     await vi.waitFor(() => expect(h.transcripts).toEqual(['scroll down']))
-    void h.calls
   })
 
   it('costs nothing extra when no partial callback is wired', async () => {
@@ -128,6 +143,130 @@ describe('AudioController partial transcription (~1s)', () => {
     await h.audio.handleChunk(speech(220, 1500), 16000)
     expect(h.partials).toEqual([])
     expect(h.transcribe).not.toHaveBeenCalled()
+  })
+
+  it('accepts the next recording while an old final is pending, even if the old one returns first', async () => {
+    const h = makeAudio(false)
+    const old = delayedText()
+    const fresh = delayedText()
+    h.transcribe.mockReturnValueOnce(old.result).mockReturnValueOnce(fresh.result)
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(220, 300), 16000)
+    h.audio.holdEnd()
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(440, 300), 16000)
+    h.audio.holdEnd()
+    old.resolve('old command')
+    await old.result
+    expect(h.transcripts).toEqual([])
+    expect(h.audio.isTranscribing).toBe(true)
+    expect(h.transcribingAtEnd).toEqual([])
+    fresh.resolve('new command')
+    await vi.waitFor(() => expect(h.transcribingAtEnd).toEqual([false]))
+    expect(h.transcripts).toEqual(['new command'])
+  })
+
+  it('signals completion after a blank final, never for a partial or an empty release', async () => {
+    const h = makeAudio(true)
+    const final = delayedText()
+    h.transcribe.mockResolvedValueOnce('scroll').mockReturnValueOnce(final.result)
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(220, 1200), 16000)
+    expect(h.partials).toEqual(['scroll'])
+    expect(h.audio.isTranscribing).toBe(false)
+    expect(h.transcribingAtEnd).toEqual([])
+    h.audio.holdEnd()
+    expect(h.audio.isTranscribing).toBe(true)
+    final.resolve('   ')
+    await final.result
+    h.audio.holdEnd()
+    expect(h.transcripts).toEqual([])
+    expect(h.transcribingAtEnd).toEqual([false])
+  })
+
+  it('discards buffered speech on cancellation and blocks auto-listen until explicitly restarted', async () => {
+    const h = makeAudio(true)
+    h.settings.autoListen = true
+    h.settings.pushToTalk = false
+    await h.audio.handleChunk(speech(220, 300), 16000)
+    expect(h.audio.peekPendingUtterance().length).toBeGreaterThan(0)
+    h.audio.cancelListening()
+    h.audio.holdEnd()
+    expect(h.audio.peekPendingUtterance()).toHaveLength(0)
+    expect(h.audio.canCapture()).toBe(false)
+    expect(await h.audio.handleChunk(speech(220, 1200), 16000)).toEqual({ accepted: false })
+    expect(h.transcribe).not.toHaveBeenCalled()
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(440, 300), 16000)
+    h.audio.holdEnd()
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['scroll']))
+  })
+
+  it('drops both partial and final transcripts when cancelled after push-to-talk release', async () => {
+    const h = makeAudio(true)
+    const partial = delayedText()
+    const final = delayedText()
+    h.transcribe.mockReturnValueOnce(partial.result).mockReturnValueOnce(final.result)
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(220, 1200), 16000)
+    expect(h.transcribe).toHaveBeenCalledTimes(1)
+    h.audio.holdEnd()
+    expect(h.transcribe).toHaveBeenCalledTimes(2)
+    h.audio.cancelListening()
+    expect(h.audio.isTranscribing).toBe(false)
+    partial.resolve('scroll')
+    final.resolve('scroll down')
+    await Promise.all([partial.result, final.result])
+    expect(h.partials).toEqual([])
+    expect(h.transcripts).toEqual([])
+    expect(h.transcribingAtEnd).toEqual([])
+    expect(h.transcribe).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels a VAD final and the next open utterance with a queued partial', async () => {
+    const h = makeAudio(true)
+    const final = delayedText()
+    const partial = delayedText()
+    h.transcribe.mockReturnValueOnce(final.result).mockReturnValueOnce(partial.result)
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(220, 300), 16000)
+    await h.audio.handleChunk(pcmBase64(new Int16Array(16000)), 16000)
+    expect(h.audio.isTranscribing).toBe(true)
+    await h.audio.handleChunk(speech(440, 1200), 16000)
+    await h.audio.handleChunk(speech(440, 1200), 16000)
+    expect(h.transcribe).toHaveBeenCalledTimes(2)
+    h.audio.cancelListening()
+    expect(h.audio.isListening).toBe(false)
+    expect(h.audio.isTranscribing).toBe(false)
+    expect(h.audio.peekPendingUtterance()).toHaveLength(0)
+    partial.resolve('next partial')
+    final.resolve('old final')
+    await Promise.all([partial.result, final.result])
+    expect(h.partials).toEqual([])
+    expect(h.transcripts).toEqual([])
+    expect(h.transcribingAtEnd).toEqual([])
+    expect(h.transcribe).toHaveBeenCalledTimes(2)
+  })
+
+  it('discards errors from cancelled requests without hiding a new recording error', async () => {
+    const h = makeAudio(true)
+    const partial = delayedText()
+    const final = delayedText()
+    h.transcribe.mockReturnValueOnce(partial.result).mockReturnValueOnce(final.result)
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(220, 1200), 16000)
+    h.audio.holdEnd()
+    h.audio.cancelListening()
+    h.audio.holdStart()
+    partial.reject(new Error('old partial'))
+    final.reject(new Error('old final'))
+    await Promise.allSettled([partial.result, final.result])
+    expect(h.errors).toEqual([])
+    h.transcribe.mockRejectedValueOnce(new Error('new final'))
+    await h.audio.handleChunk(speech(440, 300), 16000)
+    h.audio.holdEnd()
+    await vi.waitFor(() => expect(h.errors).toEqual(['new final']))
+    expect(h.transcribingAtEnd).toEqual([false])
   })
 })
 

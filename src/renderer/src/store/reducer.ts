@@ -15,6 +15,7 @@ import type {
 
 export interface TimelineMessage {
   kind: 'user' | 'assistant' | 'error' | 'note'
+  localOnly?: boolean
   id: string
   text: string
   at: number
@@ -213,6 +214,7 @@ export function applyBridgeEvent(
           kind: event.role === 'user' ? 'user' : 'assistant',
           id,
           text: event.text,
+          localOnly: event.localOnly,
           at: event.at
         })
       }
@@ -296,6 +298,7 @@ export function applyBridgeEvent(
     case 'egress':
       return { ...state, egress: event.summary }
     case 'session.done': {
+      if (state.sessionId && event.sessionId !== state.sessionId) return state
       // A completion settles any in-flight turn. A prior Stop already moved
       // the session to idle, so keep idle instead of flipping it back to done.
       const busy =
@@ -307,6 +310,7 @@ export function applyBridgeEvent(
       const next: SessionViewState = {
         ...state,
         phase: busy || state.phase === 'done' ? 'done' : state.phase,
+        sessionId: event.verification === 'stopped' && event.sessionId === state.sessionId ? undefined : state.sessionId,
         lastSummary: event.summary,
         ...(event.verification !== undefined
           ? { lastVerification: event.verification }

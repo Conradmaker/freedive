@@ -45,7 +45,7 @@ pnpm cli -- smoke-cli --provider codex   # opt-in; spends one real CLI request
 ## Changing platform drivers
 
 - **macOS** (`platform/macos.ts`) uses CGEvent via Koffi plus Accessibility queries. Keep permission failures graceful: report unavailable and stay in dry-run instead of crashing.
-- **Windows (alpha)** (`platform/windows.ts`) uses `SendInput` via Koffi. Windows support is alpha and has not been live-verified on real hardware, so please run the manual checklist and report what you observed along with the unit tests.
+- **Windows (alpha)** (`platform/windows.ts`) uses `SendInput` via Koffi. Run `pnpm package:win`, then `pnpm smoke:win`. Follow the [desktop checklist](docs/manual-test-windows-linux.md) and report your Windows build, scaling, display count and any skipped checks. Omit personal paths and screen content.
 - **Linux** (`platform/linux.ts`) prefers `xdotool` / `ydotool`; on Wayland report unavailable so the app stays in dry-run.
 
 Because the maintainer cannot live-test every OS on every change, please mention in your PR what was run on real hardware and paste the relevant `doctor` / `self-test` output.

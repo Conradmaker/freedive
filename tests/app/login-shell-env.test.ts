@@ -68,6 +68,18 @@ describe('login-shell-env', () => {
     expect(addedDirs).toEqual(['/opt/homebrew/bin', '/usr/local/bin'])
   })
 
+  it('uses the requested platform for drive letters, quoted paths and separators', () => {
+    expect(mergePathValues(
+      '"C:\\CLI Tools";D:\\bin;;C:\\CLI Tools',
+      'D:\\bin;C:\\Windows\\System32',
+      'win32'
+    )).toEqual({
+      merged: 'C:\\CLI Tools;D:\\bin;C:\\Windows\\System32',
+      addedDirs: ['C:\\CLI Tools']
+    })
+    expect(splitPathValue('/opt/a;b:/usr/bin', 'linux')).toEqual(['/opt/a;b', '/usr/bin'])
+  })
+
   it('skips on windows and when disabled', () => {
     resetLoginShellEnvStateForTests()
     const win = inheritLoginShellEnv({ platform: 'win32', env: {}, logger: silentLogger })

@@ -103,6 +103,16 @@ describe('ErrorCard', () => {
     expect(useAppStore.getState().providerFocusId).toBe('openai')
   })
 
+  it('does not route a local MCP draft through the ordinary retry action', () => {
+    const next = applyBridgeEvent(initialSessionState, {
+      type: 'transcript', sessionId: 's', role: 'user', text: 'type example', final: true, localOnly: true, at: 3
+    })
+    useAppStore.setState({ timeline: next.timeline })
+    render(wrap(<ErrorCard message="Stopped" code="budget-exceeded" recoverable />))
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Open settings/ })).toBeInTheDocument()
+  })
+
   it('hides retry when not recoverable', () => {
     render(wrap(<ErrorCard message="Fatal" recoverable={false} />))
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()

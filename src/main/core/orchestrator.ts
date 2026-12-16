@@ -1,5 +1,5 @@
 import type { Action } from '@shared/actions'
-import type { DisplaySnapshot } from '@shared/bridge'
+import type { DisplaySnapshot, OperationProgress, ProposalCommand, ProposalContext } from '@shared/bridge'
 import type {
   ActionStatus,
   ApprovalDecision,
@@ -11,6 +11,7 @@ import type {
   SessionPhase
 } from '@shared/events'
 import type { Provider, ProviderResponse, TurnHistoryEntry } from '@shared/provider'
+import { parseProposal } from '../mcp/proposal'
 import { extractSay, validateActionPlan } from './action-validation'
 import { SessionBudget, type BudgetStatus } from './budget'
 import {
@@ -33,14 +34,24 @@ import { buildTurnPrompt } from './prompt'
 import { evaluateAction, extractDomains, type PolicyContext, type PolicyDecision } from './safety-policy'
 import { ACTION_SPEED_DELAYS, type FreediveSettings } from './settings'
 import { TakeoverDetector } from './takeover'
+import { operationDetails, requiresWindow } from './windows-input'
 
 export interface DispatchResult {
   ok: boolean
   detail?: string
 }
 
+function sameDisplay(a: DisplaySnapshot, b?: DisplaySnapshot): boolean {
+  return !!b && a.id === b.id && a.scaleFactor === b.scaleFactor &&
+    a.bounds.x === b.bounds.x && a.bounds.y === b.bounds.y &&
+    a.bounds.width === b.bounds.width && a.bounds.height === b.bounds.height &&
+    a.workArea.x === b.workArea.x && a.workArea.y === b.workArea.y &&
+    a.workArea.width === b.workArea.width && a.workArea.height === b.workArea.height
+}
+
 export interface DispatchContext {
   dryRun: boolean
+  targetActive?: () => boolean
   display: DisplaySnapshot
   signal: AbortSignal
   onAnchor: (point: { x: number; y: number } | null) => void
@@ -65,6 +76,7 @@ export interface FrameSource {
   snapshot(): Promise<ObservedFrame | null>
   /** Optional cropped target preview for the approval card (TASK-27 P1-3). */
   cropPreview?(action: Action): Promise<{ dataUrl: string; width: number; height: number } | null>
+  primaryDisplay?(): DisplaySnapshot
 }
 
 export interface PlatformAdapter {
@@ -76,6 +88,7 @@ export interface PlatformAdapter {
 
 export interface OrchestratorDeps {
   platform: PlatformAdapter
+  beforeStep?: (step: Omit<OperationProgress, 'id' | 'stage'>, signal: AbortSignal) => Promise<DispatchContext['targetActive']>
   frames: FrameSource
   getProvider(providerId: string): Provider
   settings(): FreediveSettings
@@ -166,6 +179,8 @@ export class Orchestrator {
   private lastBudgetLevel: string = 'ok'
   private history: TurnHistoryEntry[] = []
   private turnRunning = false
+  private stopping?: Promise<void>
+  private proposalActive = false
   private lastDisplay: DisplaySnapshot | undefined
   private idCounter = 0
   private readonly detector: TakeoverDetector
@@ -348,7 +363,10 @@ export class Orchestrator {
   }
 
   async startSession(input: { mode?: ExecutionMode } = {}): Promise<string> {
+    if (this.stopping) await this.stopping
     // Starting a new session cancels anything still running in the old one.
+    this.turnRunning = false
+    this.proposalActive = false
     this.epoch += 1
     this.discardEarlyStartSilent()
     this.abort.abort()
@@ -361,6 +379,7 @@ export class Orchestrator {
     this.sessionApproved = new Set()
     this.alwaysApproved = new Set(this.deps.settings().alwaysAllowed)
     this.sessionApps = new Set()
+    this.lastDisplay = undefined
     this.sessionDomains = new Set()
     this.history = []
     this.lastBudgetLevel = 'ok'
@@ -384,21 +403,50 @@ export class Orchestrator {
 
   async sendText(text: string): Promise<void> {
     const trimmed = text.trim()
-    if (!trimmed) return
+    if (!trimmed || this.stopping) return
     if (!this.sessionId) {
       await this.startSession()
     }
     const sessionId = this.sessionId
     if (!sessionId) return
+    await this.submitText(sessionId, trimmed)
+  }
+
+  private proposalSettingsMatch(expected: ProposalContext): boolean {
+    const current = this.deps.settings()
+    return current.localCommands && current.mode === expected.mode && current.approvalMode === expected.approvalMode
+  }
+
+  async sendProposal(input: ProposalContext & { text: ProposalCommand }): Promise<boolean> {
+    const plan = parseProposal(input?.text)
+    if (!plan || input.sessionId !== this.sessionId) return false
+    if (plan.actions.length > 1 && input.mode === 'drive' && !this.deps.beforeStep) return false
+    const ready = (): boolean =>
+      this.proposalSettingsMatch(input) && !this.stopping && !this.turnRunning && !this.pendingApproval && !this.earlyStartState &&
+      (this.phase === 'idle' || this.phase === 'done')
+    if (!ready()) return false
+    const sessionId = this.sessionId ?? await this.startSession()
+    if (sessionId !== this.sessionId || !ready()) return false
+    const label = Array.isArray(plan.command) ? plan.command.join('\n') : plan.command.trim()
+    void this.submitText(sessionId, label, plan.actions)
+    return true
+  }
+
+  cancelProposal(): void {
+    if (this.proposalActive) void this.stop('local command settings changed')
+  }
+
+  private async submitText(sessionId: string, text: string, proposal?: Action[]): Promise<void> {
     this.emit({
       type: 'transcript',
       sessionId,
       role: 'user',
-      text: trimmed,
+      text,
+      ...(proposal && { localOnly: true }),
       final: true,
       at: this.now()
     })
-    await this.runTurn(trimmed)
+    await this.runTurn(text, proposal)
   }
 
   /** Abort the provisional early plan without emitting (epoch already bumped by caller). */
@@ -413,8 +461,14 @@ export class Orchestrator {
     }
   }
 
-  async stop(reason = 'user'): Promise<void> {
+  stop(reason = 'user'): Promise<void> {
+    this.stopping ??= this.finishStop(reason).finally(() => { this.stopping = undefined })
+    return this.stopping
+  }
+
+  private async finishStop(reason: string): Promise<void> {
     const sessionId = this.sessionId
+    this.proposalActive = false
     this.epoch += 1
     this.discardEarlyStartSilent()
     this.abort.abort()
@@ -460,20 +514,23 @@ export class Orchestrator {
     this.phase = 'idle'
   }
 
-  /** Reflect microphone listening in the session phase while idle. */
-  setListening(listening: boolean): void {
-    if (listening && this.phase === 'idle') {
+  /** Keep the stop controls active until the final transcript settles. */
+  setListening(listening: boolean, transcribing = false): void {
+    if (this.stopping) return
+    if (listening && ['idle', 'done', 'transcribing'].includes(this.phase)) {
       this.setPhase('listening', this.sessionId)
-    } else if (!listening && this.phase === 'listening') {
-      this.setPhase('idle', this.sessionId)
+    } else if (!listening && (this.phase === 'listening' || this.phase === 'transcribing')) {
+      this.setPhase(transcribing ? 'transcribing' : 'idle', this.sessionId)
     }
   }
 
   async pause(reason: string): Promise<void> {
     const active: SessionPhase[] = ['thinking', 'acting', 'awaiting_approval', 'speaking']
-    if (!active.includes(this.phase)) return
+    if (this.stopping || !active.includes(this.phase)) return
+    this.proposalActive = false
     const sessionId = this.sessionId
     this.epoch += 1
+    const pausedEpoch = this.epoch
     this.discardEarlyStartSilent()
     this.abort.abort()
     this.abort = new AbortController()
@@ -491,6 +548,7 @@ export class Orchestrator {
     } catch {
       // best effort
     }
+    if (pausedEpoch !== this.epoch) return
     if (sessionId) {
       this.emit({
         type: 'error',
@@ -532,12 +590,14 @@ export class Orchestrator {
     this.settleApproval(decision, false)
   }
 
-  private settleApproval(decision: ApprovalDecision, expired: boolean): void {
+  private settleApproval(decision: ApprovalDecision, timedOut: boolean): void {
     const pending = this.pendingApproval
     if (!pending || pending.request.id !== decision.requestId) return
     clearTimeout(pending.timer)
     this.pendingApproval = undefined
     const request = pending.request
+    // A delayed timer must not extend an approval window.
+    const expired = timedOut || this.now() >= request.expiresAt
     const scopeAllowed =
       decision.scope === undefined || request.scopes.includes(decision.scope)
     const allowed = !expired && decision.allow === true && scopeAllowed
@@ -562,14 +622,18 @@ export class Orchestrator {
     action: Action
     decision: PolicyDecision
     settings: FreediveSettings
+    local: boolean
+    isCurrent: () => boolean
   }): Promise<ApprovalOutcome> {
     let targetCrop: ApprovalRequest['targetCrop']
-    try {
-      const crop = await this.deps.frames.cropPreview?.(input.action)
-      if (crop) targetCrop = crop
-    } catch {
-      targetCrop = undefined
+    if (!input.local) {
+      try {
+        targetCrop = (await this.deps.frames.cropPreview?.(input.action)) ?? undefined
+      } catch {
+        // A missing preview must never skip the approval.
+      }
     }
+    if (!input.isCurrent()) return { allowed: false, reason: 'Session stopped' }
     return new Promise<ApprovalOutcome>((resolve) => {
       const countdownMs = Math.round(input.settings.approvalCountdownSec * 1000)
       const createdAt = this.now()
@@ -623,11 +687,15 @@ export class Orchestrator {
    */
   async handlePartialTranscript(text: string): Promise<void> {
     const trimmed = text.trim()
-    if (!trimmed) return
+    if (!trimmed || this.stopping) return
     if (!this.sessionId) await this.startSession()
     const sessionId = this.sessionId
     if (!sessionId) return
     this.emit({ type: 'transcript.partial', sessionId, text: trimmed, at: this.now() })
+
+    // On Windows the final transcript owns F8 and the single execution of each step.
+    // A partial can still be displayed while the user is speaking.
+    if (this.deps.beforeStep) return
 
     // A newer partial that no longer extends the provisional plan aborts it.
     const pendingEarly = this.earlyStartState
@@ -851,7 +919,7 @@ export class Orchestrator {
     }
   }
 
-  private async runTurn(text: string): Promise<void> {
+  private async runTurn(text: string, proposal?: Action[]): Promise<void> {
     if (this.turnRunning) {
       this.emit({
         type: 'error',
@@ -891,11 +959,14 @@ export class Orchestrator {
       }
     }
     this.turnRunning = true
+    this.proposalActive = !!proposal
     const sessionId = this.sessionId ?? (await this.startSession())
     const settings = this.deps.settings()
     const epochAtStart = this.epoch
     const signal = this.abort.signal
+    const isCurrent = (): boolean => this.epoch === epochAtStart && !signal.aborted && this.sessionId === sessionId
     const turnId = this.newId('turn')
+    if (this.phase === 'transcribing') this.setPhase('thinking', sessionId)
     // Decision layer on the final text. Fail-closed: failures leave the
     // rule-based policy authoritative and never block the turn by themselves.
     let decisionAnswers: Awaited<ReturnType<Decider['decide']>>['answers'] | undefined
@@ -905,6 +976,7 @@ export class Orchestrator {
         ['addressed_to_agent', 'intent_complete', 'risk']
       )
       decisionAnswers = decided.answers
+      if (this.epoch !== epochAtStart || signal.aborted) return
       this.emitLegacyDecision(sessionId, turnId, { text, partial: false }, decided.answers)
     } catch {
       decisionAnswers = undefined
@@ -921,6 +993,7 @@ export class Orchestrator {
     }
     let assistantSay: string | undefined
     let planActions: Action[] = []
+    let observedDisplay: DisplaySnapshot | undefined
     let executionMode: ExecutionMode = settings.mode
     try {
       const preBudget = this.budget?.evaluate()
@@ -941,7 +1014,7 @@ export class Orchestrator {
 
       this.setPhase('thinking', sessionId)
 
-      const local = settings.localCommands ? parseLocalCommand(text) : null
+      const local = proposal ? { actions: proposal } : settings.localCommands ? parseLocalCommand(text) : null
       if (local) {
         planActions = validateActionPlan({ actions: local.actions }).actions
         clocks.observeMs = 0
@@ -959,6 +1032,7 @@ export class Orchestrator {
         if (this.epoch !== epochAtStart || signal.aborted) return
         if (frame) {
           this.lastDisplay = frame.display
+          observedDisplay = frame.display
           clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
           this.egress?.recordFrame(providerId)
           this.budget?.recordFrame()
@@ -1108,14 +1182,15 @@ export class Orchestrator {
       let dispatchTotal = 0
       let doneSummary: string | undefined
       let hadFailure = false
+      let completed = 0
 
       for (let index = 0; index < planActions.length; index += 1) {
         const action = planActions[index]
         if (!action) continue
         const actionId = this.newId('action')
-        const skipAll = (detail: string): void => {
+        const skipAll = (detail: string, start = index): void => {
           hadFailure = true
-          for (let rest = index; rest < planActions.length; rest += 1) {
+          for (let rest = start; rest < planActions.length; rest += 1) {
             const pendingAction = planActions[rest]
             if (!pendingAction) continue
             this.emitAction(
@@ -1160,7 +1235,9 @@ export class Orchestrator {
             secure = false
           }
         }
+        if (!isCurrent()) return
         const policyCtx: PolicyContext = {
+          mcpProposal: !!proposal,
           approvalMode: settings.approvalMode,
           executionMode: settings.mode,
           approved: new Set([...this.alwaysApproved, ...this.sessionApproved]),
@@ -1205,6 +1282,10 @@ export class Orchestrator {
             decision.reason
           )
           results.push(`blocked: ${decision.reason}`)
+          if (proposal) {
+            skipAll('Previous step blocked', index + 1)
+            break
+          }
           continue
         }
 
@@ -1231,7 +1312,10 @@ export class Orchestrator {
             decision.reason
           )
           markFeedback()
-          const outcome = await this.awaitApproval({ sessionId, turnId, action, decision, settings })
+          const outcome = await this.awaitApproval({
+            sessionId, turnId, action, decision, settings, local: !!local, isCurrent
+          })
+          if (!isCurrent()) return
           if (!outcome.allowed) {
             hadFailure = true
             this.emitAction(
@@ -1245,23 +1329,15 @@ export class Orchestrator {
               outcome.reason
             )
             results.push(`denied: ${action.type}`)
-            if (this.epoch !== epochAtStart || signal.aborted) {
-              const rest = planActions.slice(index + 1)
-              for (const pendingAction of rest) {
-                this.emitAction(
-                  sessionId,
-                  turnId,
-                  this.newId('action'),
-                  pendingAction,
-                  'skipped',
-                  executionMode,
-                  undefined,
-                  'Session stopped'
-                )
-              }
+            if (proposal) {
+              skipAll('Session stopped', index + 1)
               break
             }
             continue
+          }
+          if (proposal && !this.proposalSettingsMatch(settings)) {
+            skipAll('Local command settings changed')
+            break
           }
           if (outcome.scope === 'session') this.sessionApproved.add(decision.signature)
           if (outcome.scope === 'always' && decision.scopes.includes('always')) {
@@ -1283,8 +1359,47 @@ export class Orchestrator {
           break
         }
 
+        if (proposal && !this.proposalSettingsMatch(settings)) {
+          skipAll('Local command settings changed')
+          break
+        }
         markFeedback()
         this.setPhase('acting', sessionId)
+        const guarded = !!this.deps.beforeStep && executionMode === 'drive'
+        const details = operationDetails(action)
+        const checkDisplay = (guarded || !!proposal) && executionMode === 'drive' && !!details.point
+        const display = checkDisplay ? this.deps.frames.primaryDisplay?.() : this.lastDisplay ?? DEFAULT_DISPLAY
+        let targetActive: DispatchContext['targetActive']
+        if (this.deps.beforeStep && (proposal || executionMode === 'drive')) {
+          try {
+            targetActive = await this.deps.beforeStep({
+              source: proposal ? 'mcp' : 'freedive', mode: executionMode,
+              action: action.type, step: index + 1, total: planActions.length,
+              ...details
+            }, signal)
+            if (guarded && requiresWindow(action.type) && !targetActive?.()) {
+              throw new Error('Target window unavailable')
+            }
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : 'Operation controls unavailable'
+            skipAll(reason)
+            results.push(`cancelled: ${reason}`)
+            doneSummary = reason
+            break
+          }
+          const afterReview = this.budget?.evaluate()
+          if (afterReview?.level === 'exceeded') {
+            this.emitBudget(afterReview, sessionId)
+            skipAll('Session budget exceeded')
+            doneSummary = 'Session budget exceeded'
+            break
+          }
+          if (signal.aborted || this.epoch !== epochAtStart || this.deps.settings().mode !== executionMode ||
+            (proposal && !this.proposalSettingsMatch(settings))) {
+            skipAll('Session or mode changed')
+            break
+          }
+        }
         this.emitAction(
           sessionId,
           turnId,
@@ -1295,8 +1410,12 @@ export class Orchestrator {
           decision.risk
         )
         const dispatchStart = this.now()
-        const display = this.lastDisplay ?? DEFAULT_DISPLAY
         try {
+          if (!display) throw new Error('Primary display unavailable')
+          if (checkDisplay && (!sameDisplay(display, this.deps.frames.primaryDisplay?.()) ||
+              (!local && !sameDisplay(display, observedDisplay)))) {
+            throw new Error('Primary display changed')
+          }
           this.detector.reset()
           try {
             const currentPointer = this.deps.platform.pointerPosition?.()
@@ -1306,6 +1425,7 @@ export class Orchestrator {
           }
           const result = await this.deps.platform.driver.execute(action, {
             dryRun: executionMode === 'dry-run',
+            targetActive,
             display,
             signal,
             onAnchor: (point) => {
@@ -1325,10 +1445,11 @@ export class Orchestrator {
               'Cancelled mid-action'
             )
             results.push(`cancelled: ${action.type}`)
-            skipAll('Session stopped')
+            skipAll('Session stopped', index + 1)
             break
           }
           if (result.ok) {
+            completed += 1
             this.emitAction(
               sessionId,
               turnId,
@@ -1353,6 +1474,11 @@ export class Orchestrator {
             )
             hadFailure = true
             results.push(`error: ${result.detail ?? action.type}`)
+            if (proposal || guarded) {
+              doneSummary = result.detail ?? 'Action failed'
+              skipAll('Previous step failed', index + 1)
+              break
+            }
           }
         } catch (error) {
           hadFailure = true
@@ -1368,10 +1494,15 @@ export class Orchestrator {
             message
           )
           results.push(`error: ${message}`)
+          if (proposal || guarded) {
+            doneSummary = message
+            skipAll('Previous step failed', index + 1)
+            break
+          }
         }
 
         if (action.type === 'open-app') this.sessionApps.add(action.app.trim().toLowerCase())
-        if (action.type === 'type') {
+        if (action.type === 'type' && !proposal) {
           for (const domain of extractDomains(action.text)) this.sessionDomains.add(domain)
         }
         if (action.type === 'ask') {
@@ -1405,25 +1536,30 @@ export class Orchestrator {
           action.type !== 'ask' &&
           action.type !== 'wait'
       )
-      if (mutating && executionMode === 'drive' && planActions.length > 0) {
+      if (!proposal && mutating && executionMode === 'drive' && planActions.length > 0) {
         const observeStart = this.now()
+        let after: ObservedFrame | null = null
         try {
-          const after = await this.deps.frames.snapshot()
-          if (after) this.lastDisplay = after.display
+          after = await this.deps.frames.snapshot()
         } catch {
           // observation is best effort
         }
+        if (this.epoch !== epochAtStart || signal.aborted || this.sessionId !== sessionId) return
+        if (after) this.lastDisplay = after.display
         clocks.appResponseMs = Math.max(0, this.now() - observeStart)
       }
 
       clocks.dispatchMs = dispatchTotal
       markFeedback()
       this.emit({ type: 'latency', sessionId, turnId, clocks, at: this.now() })
-      this.history.push(
-        { role: 'user', text },
-        { role: 'assistant', text: assistantSay ?? '', actions: planActions, results }
-      )
-      if (this.history.length > 12) this.history = this.history.slice(-12)
+      // Later provider requests include history, even when earlier commands ran locally.
+      if (!proposal) {
+        this.history.push(
+          { role: 'user', text },
+          { role: 'assistant', text: assistantSay ?? '', actions: planActions, results }
+        )
+        if (this.history.length > 12) this.history = this.history.slice(-12)
+      }
 
       if (this.egress) {
         this.emit({
@@ -1439,7 +1575,9 @@ export class Orchestrator {
       const askAction = planActions.find((action) => action.type === 'ask')
       const fallbackSummary =
         askAction && askAction.type === 'ask' ? askAction.question : assistantSay
-      const summary = doneSummary ?? fallbackSummary
+      const summary = doneSummary ?? (proposal && completed !== planActions.length
+        ? `Stopped after ${completed} of ${planActions.length} steps.`
+        : fallbackSummary)
       const hasDone = planActions.some((action) => action.type === 'done')
       const hasAsk = planActions.some((action) => action.type === 'ask')
       const hasSay = planActions.some((action) => action.type === 'say') || Boolean(assistantSay)
@@ -1461,7 +1599,10 @@ export class Orchestrator {
         at: this.now()
       })
     } finally {
-      this.turnRunning = false
+      if (this.epoch === epochAtStart) {
+        this.turnRunning = false
+        this.proposalActive = false
+      }
     }
   }
 }

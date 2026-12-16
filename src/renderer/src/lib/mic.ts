@@ -30,8 +30,7 @@ export class MicCapture {
   private stream: MediaStream | undefined
   private source: MediaStreamAudioSourceNode | undefined
   private processor: ScriptProcessorNode | undefined
-  private chunkHandler: ChunkHandler | undefined
-  private levelHandler: LevelHandler | undefined
+  private generation = 0
   private lastLevel = 0
   private lastLevelAt = 0
 
@@ -41,8 +40,7 @@ export class MicCapture {
 
   async start(onChunk: ChunkHandler, onLevel: LevelHandler): Promise<void> {
     if (this.context) return
-    this.chunkHandler = onChunk
-    this.levelHandler = onLevel
+    const generation = ++this.generation
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       throw new Error('Microphone capture is not available in this environment')
     }
@@ -53,9 +51,18 @@ export class MicCapture {
         noiseSuppression: true
       }
     })
+    // getUserMedia cannot be aborted while the permission prompt is open.
+    if (this.generation !== generation) {
+      for (const track of stream.getTracks()) track.stop()
+      return
+    }
     this.stream = stream
     const context = new AudioContext()
     this.context = context
+    if (context.state === 'suspended') {
+      await context.resume()
+      if (this.generation !== generation) return
+    }
     const source = context.createMediaStreamSource(stream)
     this.source = source
     // ScriptProcessor is deprecated but available everywhere without extra
@@ -63,6 +70,7 @@ export class MicCapture {
     const processor = context.createScriptProcessor(4096, 1, 1)
     this.processor = processor
     processor.onaudioprocess = (event) => {
+      if (this.generation !== generation) return
       const input = event.inputBuffer.getChannelData(0)
       const pcm = floatToInt16(input)
       const peak = computePeak(input)
@@ -71,22 +79,21 @@ export class MicCapture {
       this.lastLevel = smoothed
       if (now - this.lastLevelAt > 60) {
         this.lastLevelAt = now
-        this.levelHandler?.(Math.min(1, smoothed), input.length / context.sampleRate)
+        onLevel(Math.min(1, smoothed), input.length / context.sampleRate)
       }
       try {
-        this.chunkHandler?.(int16ToBase64(pcm), context.sampleRate)
+        if (this.generation === generation) onChunk(int16ToBase64(pcm), context.sampleRate)
       } catch {
         // ignore conversion errors
       }
     }
     source.connect(processor)
     processor.connect(context.destination)
-    if (context.state === 'suspended') {
-      await context.resume().catch(() => undefined)
-    }
   }
 
   stop(): void {
+    this.generation += 1
+    if (this.processor) this.processor.onaudioprocess = null
     try {
       this.processor?.disconnect()
       this.source?.disconnect()
@@ -104,7 +111,7 @@ export class MicCapture {
     }
     this.context = undefined
     this.lastLevel = 0
-    this.levelHandler?.(0, 0)
+    this.lastLevelAt = 0
   }
 }
 

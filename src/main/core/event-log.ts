@@ -123,17 +123,23 @@ export function sanitizeEventForLog(event: EngineEvent): EngineEvent {
     }
   }
   if (event.type === 'transcript') {
-    return { ...event, text: maskSecrets(event.text) }
+    return { ...event, text: event.localOnly ? '[local command]' : maskSecrets(event.text) }
   }
   if (event.type === 'approval.request') {
-    return {
-      ...event,
-      request: {
-        ...event.request,
-        action: redactActionForLog(event.request.action),
-        preview: event.request.preview.map((entry) => maskSecrets(entry))
-      }
+    const action = redactActionForLog(event.request.action)
+    const request = { ...event.request, action }
+    // Screen crops and localized preview parameters are only for the live card.
+    delete request.targetCrop
+    delete request.previewKeys
+    delete request.reasonParams
+    if (action.type === 'type' || action.type === 'key') {
+      request.reason = 'Input requires approval'
+      request.preview = []
+    } else {
+      request.reason = maskSecrets(request.reason)
+      request.preview = request.preview.map((entry) => maskSecrets(entry))
     }
+    return { ...event, request }
   }
   if (event.type === 'error') {
     return { ...event, message: maskSecrets(event.message) }

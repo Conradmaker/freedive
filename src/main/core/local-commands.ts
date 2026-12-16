@@ -11,7 +11,7 @@ const DIRECTIONS: readonly ScrollDirection[] = ['up', 'down', 'left', 'right']
  * Fixed commands that never need a model. They keep common navigation instant
  * and free, and bypass inference, transport and provider cost entirely.
  */
-export function parseLocalCommand(input: string): LocalCommand | null {
+export function parseLocalCommand(input: string, options: { strict?: boolean } = {}): LocalCommand | null {
   const text = input.trim()
   if (!text) return null
 
@@ -19,6 +19,7 @@ export function parseLocalCommand(input: string): LocalCommand | null {
   if (scroll) {
     const direction = scroll[1] as ScrollDirection
     const amount = Math.min(50, Math.max(1, Number(scroll[2] ?? 3)))
+    if (options.strict && scroll[2] && amount !== Number(scroll[2])) return null
     return {
       actions: [{ type: 'scroll', direction, amount }],
       description: `Scroll ${direction} (local command)`
@@ -29,6 +30,7 @@ export function parseLocalCommand(input: string): LocalCommand | null {
   if (click) {
     const x = Math.min(1000, Number(click[1]))
     const y = Math.min(1000, Number(click[2]))
+    if (options.strict && (x !== Number(click[1]) || y !== Number(click[2]))) return null
     return {
       actions: [{ type: 'click', x, y }],
       description: `Click ${x},${y} (local command)`
@@ -51,7 +53,9 @@ export function parseLocalCommand(input: string): LocalCommand | null {
   if (wait) {
     const value = Number(wait[1])
     const unit = (wait[2] ?? 'ms').toLowerCase()
-    const ms = Math.min(60000, Math.max(0, unit === 'ms' ? value : value * 1000))
+    const requestedMs = unit === 'ms' ? value : value * 1000
+    const ms = Math.min(60000, Math.max(0, requestedMs))
+    if (options.strict && ms !== requestedMs) return null
     return {
       actions: [{ type: 'wait', ms: Math.round(ms) }],
       description: `Wait ${Math.round(ms)} ms (local command)`

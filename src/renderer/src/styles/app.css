@@ -839,7 +839,8 @@
   gap: 12px;
 }
 
-.timeline-entry {
+/* Alerts and recovery buttons need full contrast from their first frame. */
+.timeline-entry:not(.kind-error) {
   animation: tl-in 280ms var(--fd-ease) both;
 }
 

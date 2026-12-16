@@ -36,7 +36,7 @@ const NAV: Array<{ id: ScreenName; labelKey: 'session' | 'providers' | 'settings
   { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={20} aria-hidden="true" /> }
 ]
 
-const ACTIVE_PHASES = new Set(['listening', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
+const ACTIVE_PHASES = new Set(['listening', 'transcribing', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
 
 function applyTheme(theme: ThemeMode): void {
   if (typeof document === 'undefined') return
@@ -307,6 +307,11 @@ export function App(): React.JSX.Element {
         return
       }
       if (ACTIVE_PHASES.has(phase)) {
+        if (useAppStore.getState().state?.platform.os === 'windows') {
+          event.preventDefault()
+          void stopSession()
+          return
+        }
         const now = Date.now()
         if (now - lastEscapeRef.current < 900) {
           lastEscapeRef.current = 0
