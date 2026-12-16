@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [TASK-37](records/TASK-37.md) | 완료 | 2026-12-16 | 다중 모니터 캡처 display_id 매칭·실제 frame.display 반영·gate reset, STT 다운로드 동의·손상 캐시 복구·doctor 정직화 |
 | [TASK-35](records/TASK-35.md) | 완료 | 2026-12-16 | Realtime 24kHz 리샘플·자기 UI 가드·단일 소켓 tool 왕복·실시간 지침·설치 앱 모호성·포인터 계약 구현, TASK-36 CLI 풀 훅 연결 |
 | [TASK-36](records/TASK-36.md) | 완료 | 2026-12-16 | Claude CLI 웜 예비 프로세스(cli-pool, 60초 drain)와 `--strict-mcp-config` 추가, `drainCliPool()` 정리 훅 핸드오프 |
 | [TASK-30](records/TASK-30.md) | 완료 | 2026-12-16 | Paseo·Opensky·Freefall 채택 `file:line` 재감사, 지각 캡처 게이트·실행 검증/신선도/반복 가드·파괴 입력·발화 게이트·로컬 명령·Realtime GA 적용 |
