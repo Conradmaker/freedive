@@ -3,6 +3,7 @@ import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { useEffect, useRef, useState } from 'react'
 import { translate, useI18n } from '../../i18n'
+import { providerLabel } from '../../lib/provider-ui'
 import { cx } from '../ui'
 
 export interface ModelOption {
@@ -108,7 +109,7 @@ export function ModelPicker({
   const [custom, setCustom] = useState('')
   const rootRef = useRef<HTMLDivElement | null>(null)
   const current = groups
-    .flatMap((group) => group.models.map((model) => ({ ...model, providerId: group.providerId, providerLabel: group.label })))
+    .flatMap((group) => group.models.map((model) => ({ ...model, providerId: group.providerId, providerLabel: providerLabel({ id: group.providerId, label: group.label }, t as never) })))
     .find((model) => model.id === value)
   const optionLabel = (model: ModelOption): string =>
     model.id === CLI_DEFAULT_MODEL_ID ? t('session', 'cliDefaultModel') : model.label || model.id
@@ -164,7 +165,7 @@ export function ModelPicker({
               const isOtherProvider = Boolean(activeProviderId && group.providerId !== activeProviderId)
               return (
                 <div key={group.providerId} className="model-picker-group">
-                  <div className="model-picker-group-label">{group.label}</div>
+                  <div className="model-picker-group-label">{providerLabel({ id: group.providerId, label: group.label }, t as never)}</div>
                   {group.models.map((model) => {
                     const selected = model.id === value && !isOtherProvider
                     return (

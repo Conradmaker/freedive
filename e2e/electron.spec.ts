@@ -461,10 +461,15 @@ async function overlayState(): Promise<{
     // verified in TASK-18 debugging), so an exact-bounds match misses it
     // exactly when it matters (approval visible).
     const wins = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
-    const display = screen.getPrimaryDisplay()
     const isOverlay = (w: (typeof wins)[number]): boolean => w.webContents.getURL().includes('#overlay')
     const win = wins.find(isOverlay) ?? null
     const winBounds = win ? win.getBounds() : null
+    // Multi-monitor hosts: measure against the display that actually contains
+    // the overlay window (or the cursor's display before the window exists),
+    // never assume the primary display.
+    const display = winBounds
+      ? screen.getDisplayMatching(winBounds)
+      : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     const windowBottom = winBounds
       ? winBounds.y + winBounds.height
       : display.bounds.y + display.bounds.height

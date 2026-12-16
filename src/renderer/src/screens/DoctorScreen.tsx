@@ -2,18 +2,20 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconCircleX,
+  IconCopy,
   IconExternalLink,
   IconRefresh,
   IconSettings,
   IconStethoscope
 } from '@tabler/icons-react'
-import { useEffect } from 'react'
-import { Badge, Button, Card, EmptyState, cx, Spinner, type Tone } from '../components/ui'
-import { useT } from '../i18n'
-import { useAppStore } from '../store/app-store'
-import { useSetupStore } from '../store/setup-store'
+import { useEffect, useRef, useState } from 'react'
 import type { DoctorCheckV2 } from '@shared/bridge'
 import type { PermissionKind } from '@shared/bridge'
+import { Badge, Button, EmptyState, Spinner, cx, type Tone } from '../components/ui'
+import { useT } from '../i18n'
+import { providerLabel } from '../lib/provider-ui'
+import { useAppStore } from '../store/app-store'
+import { useSetupStore } from '../store/setup-store'
 
 const GROUP_ORDER = ['platform', 'input', 'capture', 'permission', 'provider', 'audio', 'storage'] as const
 
@@ -31,13 +33,24 @@ function translateKey(key: string, t: ReturnType<typeof useT>, params?: Record<s
   return key
 }
 
+function providerIdForCheck(check: DoctorCheckV2): string | undefined {
+  if (check.group !== 'provider' || !check.id.startsWith('provider-')) return undefined
+  return check.id.slice('provider-'.length)
+}
+
+function localizedProviderName(check: DoctorCheckV2, t: ReturnType<typeof useT>): string | undefined {
+  const providerId = providerIdForCheck(check)
+  if (!providerId) return undefined
+  const label = providerLabel({ id: providerId }, t as never)
+  if (label && !label.startsWith('providers.')) return label
+  const param = check.detailParams?.provider
+  return typeof param === 'string' && param ? param : providerId
+}
+
 function checkLabel(check: DoctorCheckV2, t: ReturnType<typeof useT>): string {
+  if (providerIdForCheck(check)) return localizedProviderName(check, t) ?? check.labelKey
   const translated = translateKey(check.labelKey, t, check.detailParams)
   if (translated !== check.labelKey) return translated
-  if (check.id.startsWith('provider-')) {
-    const providerId = check.id.slice('provider-'.length)
-    return t('doctor', 'providerCheck', { provider: providerId })
-  }
   if (check.id.startsWith('permission-')) {
     const kind = check.id.slice('permission-'.length)
     if (kind === 'screen') return t('doctor', 'permissionScreen')
@@ -55,13 +68,17 @@ function checkLabel(check: DoctorCheckV2, t: ReturnType<typeof useT>): string {
 
 function checkDetail(check: DoctorCheckV2, t: ReturnType<typeof useT>): string {
   if (check.detailKey) {
-    const translated = translateKey(check.detailKey, t, check.detailParams)
+    const providerName = localizedProviderName(check, t)
+    const params = providerName ? { ...check.detailParams, provider: providerName } : check.detailParams
+    const translated = translateKey(check.detailKey, t, params)
     if (translated !== check.detailKey) return translated
   }
   return check.detail ?? ''
 }
 
-function actionForCheck(check: DoctorCheckV2): { kind: 'settings' | 'providers' | 'openSettings'; permissionKind?: PermissionKind } | undefined {
+function actionForCheck(
+  check: DoctorCheckV2
+): { kind: 'settings' | 'providers' | 'openSettings'; permissionKind?: PermissionKind } | undefined {
   if (check.id.startsWith('permission-')) {
     const kind = check.id.slice('permission-'.length) as PermissionKind
     if (kind === 'screen' || kind === 'accessibility' || kind === 'microphone') {
@@ -74,10 +91,11 @@ function actionForCheck(check: DoctorCheckV2): { kind: 'settings' | 'providers' 
 }
 
 /**
- * Doctor with translated labels, severity summary (blocking/warn/ok),
- * structured groups and action links. Checks arrive pre-parallelized from
- * the main process; re-running is one click. Permission rows can open the
- * OS settings pane directly.
+ * Doctor (TASK-33, design bible D5): one centered 880px column — soft
+ * summary bar with recheck/settings actions, muted platform meta row, flat
+ * grouped check rows with hairline separators and Fix actions only on
+ * warnings/errors. Checks arrive pre-parallelized from the main process;
+ * re-running is one click and flashes changed rows.
  */
 export function DoctorScreen(): React.JSX.Element {
   const t = useT()
@@ -88,11 +106,30 @@ export function DoctorScreen(): React.JSX.Element {
   const refreshPermissions = useAppStore((state) => state.refreshPermissions)
   const setScreen = useAppStore((state) => state.setScreen)
   const platform = doctor?.platform ?? useAppStore.getState().state?.platform
+  const [flashChanged, setFlashChanged] = useState(false)
+  const [copiedMeta, setCopiedMeta] = useState(false)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     if (!doctor && !running) void runDoctorV2()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    return () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+    }
+  }, [])
+
+  const runChecks = async (): Promise<void> => {
+    if (flashTimer.current) clearTimeout(flashTimer.current)
+    setFlashChanged(false)
+    await runDoctorV2()
+    setFlashChanged(true)
+    flashTimer.current = setTimeout(() => setFlashChanged(false), 650)
+  }
 
   const groups = GROUP_ORDER.map((group) => {
     const checks = (doctor?.checks ?? []).filter((check) => check.group === group)
@@ -115,142 +152,202 @@ export function DoctorScreen(): React.JSX.Element {
 
   const summary = doctor?.summary
   const blocked = (summary?.blocking ?? 0) > 0 || (summary?.error ?? 0) > 0
+  const metaText = platform
+    ? [
+        t('doctor', 'metaOs', { os: platform.os, arch: platform.arch, release: platform.release }),
+        `${t('doctor', 'metaInput', { driver: platform.inputDriver })} · ${t('doctor', 'metaInputNoInject')}`,
+        `${t('doctor', 'metaCapture', { driver: platform.captureDriver })} · ${t('doctor', 'displayCount', {
+          count: platform.displays.length
+        })}`
+      ].join(' · ')
+    : ''
+
+  const copyMeta = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(metaText)
+      setCopiedMeta(true)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopiedMeta(false), 1400)
+    } catch {
+      // Clipboard can be unavailable (permissions); leave the button quiet.
+    }
+  }
 
   return (
     <div className="screen">
-      <header className="screen-header">
-        <div>
+      <div className="screen-body doctor-layout">
+        <header className="doctor-head">
           <h1 className="screen-title">{t('doctor', 'title')}</h1>
           <p className="screen-subtitle">{t('doctor', 'subtitle')}</p>
-        </div>
-        <Button
-          variant="primary"
-          icon={running ? <Spinner size={14} /> : <IconRefresh size={16} aria-hidden="true" />}
-          loading={running}
-          onClick={() => void runDoctorV2()}
-          data-testid="doctor-run"
+        </header>
+
+        <div
+          className={cx('doctor-summary', doctor ? (blocked ? 'is-error' : 'is-ok') : 'is-neutral')}
+          data-testid="doctor-summary"
+          role="status"
+          aria-live="polite"
         >
-          {doctor ? t('doctor', 'runAgain') : t('doctor', 'runChecks')}
-        </Button>
-      </header>
-      <div className="screen-body doctor-layout">
+          <span className="doctor-summary-text">
+            {blocked ? (
+              <IconAlertTriangle size={16} aria-hidden="true" />
+            ) : (
+              <IconCircleCheck size={16} aria-hidden="true" />
+            )}
+            <span>
+              {!doctor
+                ? running
+                  ? t('doctor', 'running')
+                  : t('doctor', 'summaryLabel')
+                : blocked
+                  ? `${t('doctor', 'summaryBlocked')} · ${t('doctor', 'summary', { ok: summary!.ok, warn: summary!.warn, error: summary!.error })}`
+                  : t('doctor', 'summaryOk', { ok: summary!.ok, count: summary!.ok })}
+            </span>
+          </span>
+          {summary && summary.blocking > 0 && (
+            <Badge size="sm" tone="danger">
+              {t('doctor', 'blocking')} · {summary.blocking}
+            </Badge>
+          )}
+          <span className="doctor-summary-actions">
+            <Button
+              size="md"
+              variant="secondary"
+              icon={running ? <Spinner size={14} /> : <IconRefresh size={14} aria-hidden="true" />}
+              loading={running}
+              onClick={() => void runChecks()}
+              data-testid="doctor-run"
+            >
+              {doctor ? t('doctor', 'runAgain') : t('doctor', 'runChecks')}
+            </Button>
+            <Button
+              size="md"
+              variant="ghost"
+              icon={<IconSettings size={14} aria-hidden="true" />}
+              onClick={() => setScreen('settings')}
+              data-testid="doctor-settings"
+              aria-label={t('common', 'settings')}
+            >
+              {t('common', 'settings')}
+            </Button>
+          </span>
+        </div>
+
         {platform && (
-          <div className="platform-cards">
-            <div className="platform-card">
-              <span className="platform-label">{t('doctor', 'platformOs')}</span>
-              <span className="platform-value">
-                {platform.os}
-                {platform.os === 'windows' ? ' (alpha)' : ''} · {platform.arch}
-              </span>
-              <span className="platform-sub">{platform.release}</span>
-            </div>
-            <div className="platform-card">
-              <span className="platform-label">{t('doctor', 'platformInputDriver')}</span>
-              <span className="platform-value">{platform.inputDriver}</span>
-              <span className="platform-sub">{t('doctor', 'inputSubDryRun')}</span>
-            </div>
-            <div className="platform-card">
-              <span className="platform-label">{t('doctor', 'platformCapture')}</span>
-              <span className="platform-value">{platform.captureDriver}</span>
-              <span className="platform-sub">
-                {t('doctor', 'displayCount', { count: platform.displays.length })}
-              </span>
-            </div>
+          <div className="doctor-meta" data-testid="doctor-meta">
+            <span className="doctor-meta-text">{metaText}</span>
+            <button
+              type="button"
+              className="doctor-meta-copy"
+              aria-label={copiedMeta ? t('common', 'copied') : t('common', 'copy')}
+              title={copiedMeta ? t('common', 'copied') : t('common', 'copy')}
+              onClick={() => void copyMeta()}
+              data-testid="doctor-meta-copy"
+            >
+              {copiedMeta ? (
+                <IconCircleCheck size={14} aria-hidden="true" />
+              ) : (
+                <IconCopy size={14} aria-hidden="true" />
+              )}
+            </button>
           </div>
         )}
 
-        {!doctor && running && (
-          <EmptyState bare icon={<Spinner size={18} />} title={t('doctor', 'running')} />
-        )}
+        {!doctor && running && <EmptyState bare icon={<Spinner size={18} />} title={t('doctor', 'running')} />}
 
-        {doctor && summary && (
-          <>
-            <div className={cx('doctor-summary', blocked ? 'is-error' : 'is-ok')} data-testid="doctor-summary">
-              {blocked ? (
-                <IconAlertTriangle size={18} aria-hidden="true" />
-              ) : (
-                <IconCircleCheck size={18} aria-hidden="true" />
-              )}
-              <span>
-                {blocked
-                  ? `${t('doctor', 'summaryBlocked')} · ${t('doctor', 'summary', { ok: summary.ok, warn: summary.warn, error: summary.error })}`
-                  : t('doctor', 'summaryOk', { ok: summary.ok })}
-              </span>
-              {summary.blocking > 0 && (
-                <Badge tone="danger">
-                  {t('doctor', 'blocking')} · {summary.blocking}
-                </Badge>
-              )}
-            </div>
-            {groups.map((group) => (
-              <Card
-                key={group.id}
-                title={group.label}
-                subtitle={t('doctor', 'checksCount', { count: group.checks.length })}
-              >
-                <ul className="doctor-list">
-                  {group.checks.map((check) => {
-                    const action = actionForCheck(check)
-                    return (
-                      <li key={check.id} className={cx('doctor-row', `doctor-${check.status}`)}>
-                        <span className={cx('doctor-icon', `tone-${checkTone(check.status)}`)}>
-                          {check.status === 'ok' ? (
-                            <IconCircleCheck size={18} aria-hidden="true" />
-                          ) : check.status === 'warn' ? (
-                            <IconAlertTriangle size={18} aria-hidden="true" />
-                          ) : (
-                            <IconCircleX size={18} aria-hidden="true" />
-                          )}
-                        </span>
-                        <div className="doctor-text">
-                          <div className="doctor-title-row">
-                            <strong>{checkLabel(check, t)}</strong>
-                            <Badge tone={checkTone(check.status)}>
-                              {check.status === 'ok'
-                                ? t('doctor', 'statusOk')
-                                : check.status === 'warn'
-                                  ? t('doctor', 'statusWarn')
-                                  : t('doctor', 'statusError')}
-                            </Badge>
-                            {check.blocking && <Badge tone="danger">{t('doctor', 'blocking')}</Badge>}
-                          </div>
-                          <p>{checkDetail(check, t)}</p>
-                        </div>
-                        {action && check.status !== 'ok' && (
-                          <div className="doctor-action">
-                            {action.kind === 'openSettings' && action.permissionKind && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                icon={<IconExternalLink size={14} aria-hidden="true" />}
-                                onClick={() => void openPermissionSettings(action.permissionKind!).then(() => refreshPermissions())}
-                              >
-                                {t('onboarding', 'openSettings')}
-                              </Button>
-                            )}
-                            {action.kind === 'providers' && (
-                              <Button size="sm" variant="secondary" icon={<IconSettings size={14} aria-hidden="true" />} onClick={() => setScreen('providers')}>
-                                {t('doctor', 'reviewProvidersAction')}
-                              </Button>
-                            )}
-                            {action.kind === 'settings' && (
-                              <Button size="sm" variant="ghost" icon={<IconSettings size={14} aria-hidden="true" />} onClick={() => setScreen('settings')}>
-                                {t('common', 'settings')}
-                              </Button>
-                            )}
-                          </div>
+        {doctor &&
+          groups.map((group) => (
+            <section key={group.id} className="doctor-group" aria-label={group.label}>
+              <div className="doctor-group-head">
+                <h2>{group.label}</h2>
+                <span>{t('doctor', 'checksCount', { count: group.checks.length })}</span>
+              </div>
+              <ul className="doctor-list">
+                {group.checks.map((check) => {
+                  const action = actionForCheck(check)
+                  const showAction = action && check.status !== 'ok'
+                  return (
+                    <li
+                      key={check.id}
+                      className={cx(
+                        'doctor-row',
+                        `doctor-${check.status}`,
+                        flashChanged && 'is-changed'
+                      )}
+                      data-testid={`doctor-check-${check.id}`}
+                    >
+                      <span className={cx('doctor-icon', `tone-${checkTone(check.status)}`)}>
+                        {check.status === 'ok' ? (
+                          <IconCircleCheck size={16} aria-hidden="true" />
+                        ) : check.status === 'warn' ? (
+                          <IconAlertTriangle size={16} aria-hidden="true" />
+                        ) : (
+                          <IconCircleX size={16} aria-hidden="true" />
                         )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </Card>
-            ))}
-          </>
-        )}
+                      </span>
+                      <div className="doctor-text">
+                        <div className="doctor-title-row">
+                          <strong>{checkLabel(check, t)}</strong>
+                          {check.status !== 'ok' && (
+                            <Badge size="sm" tone={checkTone(check.status)}>
+                              {check.status === 'warn' ? t('doctor', 'statusWarn') : t('doctor', 'statusError')}
+                            </Badge>
+                          )}
+                          {check.blocking && (
+                            <Badge size="sm" tone="danger">
+                              {t('doctor', 'blocking')}
+                            </Badge>
+                          )}
+                        </div>
+                        <p>{checkDetail(check, t)}</p>
+                      </div>
+                      {showAction && action && (
+                        <div className="doctor-action">
+                          {action.kind === 'openSettings' && action.permissionKind && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              icon={<IconExternalLink size={14} aria-hidden="true" />}
+                              onClick={() =>
+                                void openPermissionSettings(action.permissionKind!).then(() =>
+                                  refreshPermissions()
+                                )
+                              }
+                            >
+                              {t('onboarding', 'openSettings')}
+                            </Button>
+                          )}
+                          {action.kind === 'providers' && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              icon={<IconSettings size={14} aria-hidden="true" />}
+                              onClick={() => setScreen('providers')}
+                            >
+                              {t('doctor', 'reviewProvidersAction')}
+                            </Button>
+                          )}
+                          {action.kind === 'settings' && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<IconSettings size={14} aria-hidden="true" />}
+                              onClick={() => setScreen('settings')}
+                            >
+                              {t('doctor', 'fix')}
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+
         <div className="doctor-footnote">
           <span className="doctor-footnote-icon">
-            <IconStethoscope size={16} aria-hidden="true" />
+            <IconStethoscope size={14} aria-hidden="true" />
           </span>
           <span>
             {t('doctor', 'footnoteCli')}

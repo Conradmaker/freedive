@@ -114,7 +114,8 @@ export function ApprovalCard({
   }, [request.id, paused])
 
   useEffect(() => {
-    cardRef.current?.focus()
+    // Focus the card without scrolling overlay / panel scroll containers.
+    cardRef.current?.focus({ preventScroll: true })
   }, [request.id])
 
   const effectiveNow = paused ? deadlineRef.current - remainingRef.current : now

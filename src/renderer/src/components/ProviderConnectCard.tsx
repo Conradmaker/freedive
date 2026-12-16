@@ -22,6 +22,8 @@ import {
   detailTextFor,
   healthLabel,
   healthTone,
+  providerDescription,
+  providerLabel,
   warningMessageFor
 } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
@@ -29,8 +31,8 @@ import { Badge, Button, StatusDot, cx } from './ui'
 
 type ConnectTranslate = ReturnType<typeof useT>
 
-function cliDisplayName(provider: ProviderDescriptor): string {
-  return getCliProviderMeta(provider.id)?.cliName ?? provider.label
+function cliDisplayName(provider: ProviderDescriptor, fallback: string): string {
+  return getCliProviderMeta(provider.id)?.cliName ?? fallback
 }
 
 function diagnosticsReportText(provider: ProviderDescriptor, status: ProviderStatusV2 | undefined): string {
@@ -284,6 +286,9 @@ export function ProviderConnectCard({
   const status = conn.status
   const phase = conn.phase
   const meta = getCliProviderMeta(provider.id)
+  const providerName = providerLabel(provider, t as never)
+  const providerDesc = providerDescription(provider, t as never)
+  const cliName = cliDisplayName(provider, providerName)
   const isCli = provider.kind === 'cli'
   const isDemo = provider.kind === 'demo'
   const isByok = provider.kind === 'turn' || provider.kind === 'realtime'
@@ -339,7 +344,7 @@ export function ProviderConnectCard({
     try {
       await conn.activate()
       setConfirmUnverified(false)
-      pushToast(t('providers', 'providerActivatedToast', { provider: cliDisplayName(provider) }), 'success')
+      pushToast(t('providers', 'providerActivatedToast', { provider: cliName }), 'success')
     } finally {
       setActivating(false)
     }
@@ -425,13 +430,13 @@ export function ProviderConnectCard({
 
   const headline = (): string => {
     if (isCli) {
-      if (isMissingCli) return t('providers', 'cliNotFoundTitle', { cli: cliDisplayName(provider) })
+      if (isMissingCli) return t('providers', 'cliNotFoundTitle', { cli: cliName })
       if (isSignedOut) return t('providers', 'installedNotSignedIn')
       if (isUnverified) return t('providers', 'cliAuthUnverifiedTitle')
       if (isUnsupported) return t('providers', 'updateRequired', { version: status?.diagnostics?.minVersion ?? meta?.minVersion ?? '' })
       if (isUntrusted) return t('providers', 'cliUntrustedTitle')
       if (phase === 'idle') return t('providers', 'layerUnknown')
-      if (phase === 'error') return t('providers', 'checkFailedTitle', { provider: cliDisplayName(provider) })
+      if (phase === 'error') return t('providers', 'checkFailedTitle', { provider: cliName })
     }
     if (isKeyRejected) return t('providers', 'keyRejectedTitle')
     if (isByok && phase === 'error' && status?.detailKey === 'errors.providerRateLimited') {
@@ -439,11 +444,11 @@ export function ProviderConnectCard({
     }
     if (phase === 'unverified' && !isCli) return t('providers', 'unverified')
     if (phase === 'idle') return t('providers', 'layerUnknown')
-    if (phase === 'error') return t('providers', 'checkFailedTitle', { provider: provider.label })
-    return provider.label
+    if (phase === 'error') return t('providers', 'checkFailedTitle', { provider: providerName })
+    return providerName
   }
 
-  const body = status ? detail : provider.description
+  const body = status ? detail : providerDesc
 
   const showUseButton = !conn.isActive && (canUse || canUseAnyway)
   const showInstallActions = isMissingCli
@@ -465,7 +470,7 @@ export function ProviderConnectCard({
             ) : (
               <IconPlugConnected size={16} aria-hidden="true" />
             )}
-            <strong>{provider.label}</strong>
+            <strong>{providerName}</strong>
           </div>
           <div className="connect-card-badges">
             {conn.isActive && (
@@ -503,7 +508,9 @@ export function ProviderConnectCard({
 
       {phase === 'idle' && !status ? null : (
         <div className="connect-card-status">
-          {phase !== 'ready' && <strong>{headline()}</strong>}
+          {phase !== 'ready' && (variant !== 'detail' || headline() !== providerName) && (
+            <strong>{headline()}</strong>
+          )}
           <p>{body}</p>
           {isCli && authSummary && status?.health === 'ready' && (
             <p className="connect-plan-note">{t('providers', 'readyUsesPlan', { account: authSummary })}</p>
@@ -611,7 +618,7 @@ export function ProviderConnectCard({
           >
             {canUseAnyway
               ? t('providers', 'useAnyway')
-              : t('providers', 'useProviderName', { provider: cliDisplayName(provider) })}
+              : t('providers', 'useProviderName', { provider: cliName })}
           </Button>
         )}
 
@@ -685,7 +692,7 @@ export function ProviderConnectCard({
             onClick={() => void useProvider()}
             data-testid={`connect-use-${provider.id}`}
           >
-            {t('providers', 'useProviderName', { provider: provider.label })}
+            {t('providers', 'useProviderName', { provider: providerName })}
           </Button>
         )}
 
@@ -709,7 +716,7 @@ export function ProviderConnectCard({
           <strong>
             <IconAlertTriangle size={14} aria-hidden="true" /> {t('providers', 'useAnywayTitle')}
           </strong>
-          <p>{t('providers', 'useAnywayBody', { provider: provider.label })}</p>
+          <p>{t('providers', 'useAnywayBody', { provider: providerName })}</p>
           <div className="input-row">
             <Button size="sm" variant="primary" loading={activating} onClick={() => void useProvider()} data-testid={`connect-use-anyway-confirm-${provider.id}`}>
               {t('providers', 'useAnywayConfirm')}

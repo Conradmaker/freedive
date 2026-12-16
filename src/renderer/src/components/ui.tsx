@@ -73,6 +73,7 @@ export interface ButtonProps extends ComponentPropsWithRef<'button'> {
   variant?: ButtonVariant
   size?: 'sm' | 'md' | 'lg'
   icon?: ReactNode
+  iconRight?: ReactNode
   loading?: boolean
 }
 
@@ -80,6 +81,7 @@ export function Button({
   variant = 'secondary',
   size = 'md',
   icon,
+  iconRight,
   loading = false,
   children,
   className,
@@ -93,6 +95,7 @@ export function Button({
       size={size}
       loading={loading}
       icon={icon}
+      iconRight={iconRight}
       className={cx('fd-btn', variant === 'azure' && 'fd-btn-azure', className)}
       disabled={disabled}
       {...rest}

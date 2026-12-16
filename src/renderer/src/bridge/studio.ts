@@ -611,6 +611,8 @@ export class StudioBridge {
       mode: next.mode,
       providerId: next.providerId,
       approvalMode: next.approvalMode,
+      ...(next.bargeInMode !== undefined ? { bargeInMode: next.bargeInMode } : {}),
+      ...(next.sttConsent !== undefined ? { sttConsent: next.sttConsent } : {}),
       theme: next.theme === 'dark' ? 'dark' : next.theme === 'light' ? 'light' : this.settingsV2.theme
     }
     writePersisted({ settingsV2: this.settingsV2 })
@@ -1184,6 +1186,8 @@ export class StudioBridge {
       apiKey,
       mode,
       approvalMode,
+      bargeInMode,
+      sttConsent,
       actionSpeed,
       hotkey,
       pushToTalk,
@@ -1205,6 +1209,8 @@ export class StudioBridge {
     if (providerId !== undefined) next.providerId = providerId
     if (mode !== undefined) next.mode = mode
     if (approvalMode !== undefined) next.approvalMode = approvalMode
+    if (bargeInMode !== undefined) next.bargeInMode = bargeInMode
+    if (sttConsent !== undefined) next.sttConsent = sttConsent
     if (actionSpeed !== undefined) next.actionSpeed = actionSpeed
     if (hotkey !== undefined) next.hotkey = hotkey
     if (pushToTalk !== undefined) next.pushToTalk = pushToTalk
@@ -1266,6 +1272,8 @@ export class StudioBridge {
       baseUrl: next.baseUrl,
       mode: next.mode,
       approvalMode: next.approvalMode,
+      ...(next.bargeInMode !== undefined ? { bargeInMode: next.bargeInMode } : {}),
+      ...(next.sttConsent !== undefined ? { sttConsent: next.sttConsent } : {}),
       actionSpeed: next.actionSpeed,
       hotkey: next.hotkey,
       pushToTalk: next.pushToTalk,
@@ -1740,7 +1748,13 @@ export class StudioBridge {
         if (check.id === 'secure-storage') return { detailKey: 'doctor.secureStorageOk' }
         if (check.id === 'tts') return { detailKey: 'doctor.ttsOk', detailParams: { backend: '/usr/bin/say' } }
         if (check.id === 'stt') {
-          return { detailKey: 'doctor.sttOk', detailParams: { model: 'Xenova/whisper-tiny' } }
+          return {
+            detailKey:
+              this.settingsV2?.sttConsent === true
+                ? 'doctor.sttNotDownloadedConsented'
+                : 'doctor.sttNotDownloaded',
+            detailParams: { model: this.settingsV2?.stt?.model ?? 'Xenova/whisper-tiny' }
+          }
         }
         if (check.id.startsWith('permission-')) {
           const kind = check.id.slice('permission-'.length) as PermissionStatus['kind']
@@ -1842,6 +1856,14 @@ export class StudioBridge {
           this.generation += 1
           void this.scriptTurn(this.sessionId, input.text.trim(), this.generation)
         }
+        return undefined
+      }
+      case 'session.pause': {
+        if (this.sessionId) this.setPhase(this.sessionId, 'paused')
+        return undefined
+      }
+      case 'session.resume': {
+        if (this.sessionId && this.phase === 'paused') this.setPhase(this.sessionId, 'idle')
         return undefined
       }
       case 'session.setMode': {

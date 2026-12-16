@@ -11,6 +11,7 @@ import { useEffect } from 'react'
 import { translate, useT } from '../i18n'
 import { hotkeyParts } from '../lib/format'
 import { summarizePermissions } from '../lib/permissions'
+import { providerLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import { Button, Kbd, StatusDot, cx } from './ui'
@@ -101,7 +102,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
           <button type="button" className="readiness-provider" onClick={() => setScreen('providers')}>
             <StatusDot tone={providerReady ? 'success' : 'warning'} />
             <IconPlugConnected size={14} aria-hidden="true" />
-            <span>{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : (activeProvider?.label ?? activeProviderId ?? t('providers', 'title'))}</span>
+            <span>{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : activeProvider ? providerLabel(activeProvider, t as never) : (activeProviderId ?? t('providers', 'title'))}</span>
             <span className="readiness-provider-state">
               {activeStatus?.health === 'ready'
                 ? t('providers', 'ready')

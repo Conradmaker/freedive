@@ -8,6 +8,7 @@ import type { ProviderStatusV2 } from '@shared/provider-status'
 import { DEFAULT_SETTINGS_V2, type SettingsViewV2 } from '@shared/settings-v2'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { I18nProvider } from '../../src/renderer/src/i18n'
+import '../../src/renderer/src/i18n/locales'
 import { ReadinessBar, drivePreflightIssues } from '../../src/renderer/src/components/ReadinessBar'
 import { DoctorScreen } from '../../src/renderer/src/screens/DoctorScreen'
 import { OnboardingScreen } from '../../src/renderer/src/screens/OnboardingScreen'
@@ -101,6 +102,10 @@ function wrap(node: React.ReactNode): React.JSX.Element {
   return <I18nProvider initialLocale="en">{node}</I18nProvider>
 }
 
+function wrapKo(node: React.ReactNode): React.JSX.Element {
+  return <I18nProvider initialLocale="ko">{node}</I18nProvider>
+}
+
 // Capture the real setup-store actions once; individual tests swap them via
 // setState, so beforeEach restores them to keep tests order-independent.
 const realSetupActions = { ...useSetupStore.getState() }
@@ -138,7 +143,7 @@ afterEach(() => {
 })
 
 describe('OnboardingScreen wizard', () => {
-  it('walks Permissions → Ready in two steps and finishes via dismissOnboarding', async () => {
+  it('walks Mode → Review in two steps and finishes via dismissOnboarding', async () => {
     useAppStore.setState({
       permissions: granted,
       state: {
@@ -172,14 +177,17 @@ describe('OnboardingScreen wizard', () => {
 
     render(wrap(<OnboardingScreen />))
     expect(screen.getByText('Step 1 of 2')).toBeInTheDocument()
-    expect(screen.getByText('Screen Recording')).toBeInTheDocument()
-    expect(screen.getByTestId('permission-screen')).toBeInTheDocument()
+    expect(screen.getByText('How should Freedive start?')).toBeInTheDocument()
+    expect(screen.getByTestId('onboarding-mode-dry-run')).toBeInTheDocument()
+    expect(screen.getByTestId('onboarding-mode-drive')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
     await waitFor(() => expect(screen.getByText('Step 2 of 2')).toBeInTheDocument())
+    expect(screen.getByText('Ready when you are')).toBeInTheDocument()
+    expect(screen.getByText('Screen Recording')).toBeInTheDocument()
+    expect(screen.getByTestId('permission-screen')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('onboarding-provider-summary')).toHaveTextContent('Demo (offline)'))
     expect(screen.getByTestId('onboarding-disclosure')).toBeInTheDocument()
-    expect(screen.getByText('Ready when you are')).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('onboarding-start'))
     await waitFor(() => expect(dismiss).toHaveBeenCalledTimes(1))
@@ -222,8 +230,34 @@ describe('OnboardingScreen wizard', () => {
     expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
   })
 
-  it('shows macOS TCC restart note and permission actions for denied rows; skip lists remaining tasks', async () => {
-    useAppStore.setState({ permissions: deniedScreen })
+  it('shows macOS TCC restart note and permission actions for denied rows; skip jumps to review summary', async () => {
+    useAppStore.setState({
+      permissions: deniedScreen,
+      state: {
+        version: 'test',
+        platform: {
+          os: 'macos',
+          arch: 'arm64',
+          release: 'test',
+          inputDriver: 'test-driver',
+          captureDriver: 'test-capture',
+          displays: [],
+          capabilities: {
+            voice: true,
+            localStt: true,
+            tts: true,
+            accessibility: true,
+            passwordFieldDetection: false
+          }
+        },
+        phase: 'idle',
+        mode: 'dry-run',
+        approvalMode: 'risky-only',
+        providerId: 'demo',
+        onboardingComplete: false,
+        settings: settingsV1
+      } as never
+    })
     const openSettings = vi.fn(async () => undefined)
     const requestPermission = vi.fn(async () => undefined)
     const refreshPermissions = vi.fn(async () => undefined)
@@ -231,13 +265,71 @@ describe('OnboardingScreen wizard', () => {
     useAppStore.setState({ requestPermission, refreshPermissions })
 
     render(wrap(<OnboardingScreen />))
-    expect(screen.getAllByText('Restart Freedive after granting this permission').length).toBeGreaterThan(0)
-    fireEvent.click(screen.getAllByRole('button', { name: /Open System Settings/ })[0]!)
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+    await waitFor(() => expect(screen.getByText('Step 2 of 2')).toBeInTheDocument())
+    expect(screen.getByText(/take effect after you restart Freedive/)).toBeInTheDocument()
+    expect(screen.getByTestId('permission-screen')).toHaveTextContent('Denied')
+    fireEvent.click(screen.getByTestId('onboarding-open-settings'))
     expect(openSettings).toHaveBeenCalledWith('screen')
 
+    fireEvent.click(screen.getByTestId('onboarding-back'))
+    await waitFor(() => expect(screen.getByText('Step 1 of 2')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /Skip — start in Dry run/ }))
-    await waitFor(() => expect(screen.getByText(/still need attention/)).toBeInTheDocument())
-    expect(screen.getByText('Remaining tasks')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/You skipped setup/)).toBeInTheDocument())
+    expect(screen.getByTestId('onboarding-permission-summary')).toHaveTextContent(/need attention/)
+    expect(screen.getByTestId('onboarding-permission-summary')).toHaveTextContent(/not asked yet/)
+  })
+
+  it('surfaces Drive blockers on step 1 and opens the preflight modal from Start', async () => {
+    const dismiss = vi.fn(async () => undefined)
+    const setMode = vi.fn(async () => undefined)
+    const setScreen = vi.fn()
+    useAppStore.setState({
+      permissions: deniedScreen,
+      setMode,
+      dismissOnboarding: dismiss,
+      setScreen,
+      state: {
+        version: 'test',
+        platform: {
+          os: 'macos',
+          arch: 'arm64',
+          release: 'test',
+          inputDriver: 'test-driver',
+          captureDriver: 'test-capture',
+          displays: [],
+          capabilities: { voice: true, localStt: true, tts: true, accessibility: true, passwordFieldDetection: false }
+        },
+        phase: 'idle',
+        mode: 'drive',
+        approvalMode: 'risky-only',
+        providerId: 'demo',
+        onboardingComplete: false,
+        settings: { ...settingsV1, mode: 'drive' }
+      } as never
+    })
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, mode: 'drive', providers: {}, model: undefined }
+    })
+
+    render(wrap(<OnboardingScreen />))
+    const blocked = screen.getByTestId('onboarding-drive-blocked')
+    expect(blocked).toHaveTextContent('Drive is unavailable until these are ready')
+    expect(blocked).toHaveTextContent('Screen Recording is not granted')
+
+    fireEvent.click(screen.getByTestId('onboarding-disclosure-link'))
+    await waitFor(() => expect(screen.getByText('Step 2 of 2')).toBeInTheDocument())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('onboarding-disclosure')))
+    expect(screen.getByTestId('onboarding-start')).toHaveTextContent('Start in Drive')
+
+    fireEvent.click(screen.getByTestId('onboarding-start'))
+    const modal = await screen.findByTestId('onboarding-drive-preflight')
+    expect(modal).toHaveTextContent('Screen Recording is not granted')
+    expect(dismiss).not.toHaveBeenCalled()
+    fireEvent.click(within(modal).getByRole('button', { name: /Stay in Dry run/ }))
+    await waitFor(() => expect(screen.queryByTestId('onboarding-drive-preflight')).toBeNull())
+    expect(setMode).toHaveBeenCalledWith('dry-run')
+    expect(dismiss).not.toHaveBeenCalled()
   })
 
   it('Settings "Show onboarding again" reopens the wizard, and finishing it closes back to session (TASK-17 regression)', async () => {
@@ -370,9 +462,10 @@ describe('ProvidersScreen', () => {
     const checkProviderV2 = vi.fn(async (id: string) => statusV2(id))
     render(wrap(<ProvidersScreen />))
     expect(screen.getAllByText('Demo').length).toBeGreaterThan(0)
-    expect(screen.getByText('API keys')).toBeInTheDocument()
+    expect(screen.getByTestId('provider-filter-api')).toHaveTextContent('API keys')
+    expect(screen.getByRole('heading', { name: 'API keys' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /^OpenAIHTTP$/ }))
+    fireEvent.click(screen.getByTestId('provider-openai').querySelector('.provider-select')!)
     useSetupStore.setState({ updateSettingsV2, checkProviderV2 })
     expect(screen.getByTestId('api-key-input')).toBeInTheDocument()
     fireEvent.change(screen.getByTestId('api-key-input'), { target: { value: 'sk-new' } })
@@ -422,6 +515,60 @@ describe('ProvidersScreen', () => {
   })
 })
 
+describe('ProvidersScreen search and drawer', () => {
+  it('filters by query and category, and clears an empty result back to all providers', () => {
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getByTestId('provider-demo')).toBeInTheDocument()
+    expect(screen.getByTestId('provider-openai')).toBeInTheDocument()
+
+    const search = screen.getByTestId('provider-search-input')
+    fireEvent.change(search, { target: { value: 'codex' } })
+    expect(screen.getByTestId('provider-cli-codex')).toBeInTheDocument()
+    expect(screen.queryByTestId('provider-demo')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('provider-filter-api'))
+    expect(screen.getByTestId('providers-empty')).toHaveTextContent('No providers match')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByTestId('provider-demo')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('provider-filter-api'))
+    expect(screen.getByTestId('provider-openai')).toBeInTheDocument()
+    expect(screen.getByTestId('provider-openai-compatible')).toBeInTheDocument()
+    expect(screen.queryByTestId('provider-demo')).toBeNull()
+    expect(screen.queryByTestId('provider-cli-codex')).toBeNull()
+  })
+
+  it('opens the detail drawer below 1440px, traps focus, and returns focus on Escape', async () => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false)
+    })) as typeof window.matchMedia
+    try {
+      render(wrap(<ProvidersScreen />))
+      expect(document.querySelector('.provider-detail-wrap')).toBeNull()
+      const opener = screen.getByTestId('provider-openai').querySelector<HTMLButtonElement>('.provider-select')!
+      fireEvent.click(opener)
+      const drawer = await screen.findByRole('dialog', { name: 'OpenAI (API key)' })
+      expect(drawer).toHaveClass('provider-detail-wrap', 'is-drawer')
+      expect(document.querySelector('.provider-drawer-scrim')).not.toBeNull()
+      await waitFor(() => expect(document.activeElement).toBe(drawer.querySelector('.provider-detail-close')))
+
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      window.matchMedia = originalMatchMedia
+    }
+  })
+})
+
 describe('ProvidersScreen connection state', () => {
   it('shows structured key-save failures inline without claiming success', async () => {
     const updateSettingsV2 = vi.fn(async () => ({
@@ -430,7 +577,7 @@ describe('ProvidersScreen connection state', () => {
     }))
     useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
     render(wrap(<ProvidersScreen />))
-    fireEvent.click(screen.getByRole('button', { name: /^OpenAIHTTP$/ }))
+    fireEvent.click(screen.getByTestId('provider-openai').querySelector('.provider-select')!)
     useSetupStore.setState({ updateSettingsV2 })
     fireEvent.change(screen.getByTestId('api-key-input'), { target: { value: 'sk-new' } })
     fireEvent.click(screen.getByRole('button', { name: /Save key/ }))
@@ -438,6 +585,25 @@ describe('ProvidersScreen connection state', () => {
     expect(screen.getByTestId('key-save-error')).toHaveTextContent(/secure storage/i)
     expect(screen.getByTestId('key-warnings')).toHaveTextContent(/refused to store the key/i)
     expect(useAppStore.getState().toasts.some((toast) => toast.tone === 'success')).toBe(false)
+  })
+
+  it('localizes the password reveal control and replace-key placeholder in Korean', async () => {
+    useSetupStore.setState({
+      settingsV2: {
+        ...DEFAULT_SETTINGS_V2,
+        providerId: 'openai',
+        providers: {},
+        apiKeyStored: { openai: true }
+      },
+      refreshSettingsV2: vi.fn(async () => undefined),
+      refreshStatusesV2: vi.fn(async () => undefined)
+    })
+    useAppStore.setState({ providerFocusId: 'openai' })
+    render(wrapKo(<ProvidersScreen />))
+    const input = await screen.findByTestId('api-key-input')
+    expect(input).toHaveAttribute('placeholder', expect.stringContaining('키 교체'))
+    fireEvent.click(screen.getByRole('button', { name: '비밀번호 표시' }))
+    expect(screen.getByRole('button', { name: '비밀번호 숨기기' })).toBeInTheDocument()
   })
 
   it('shows env key source and stored-over-env hints', () => {
@@ -600,6 +766,22 @@ describe('ProvidersScreen connection state', () => {
 })
 
 describe('SettingsScreen', () => {
+  it('persists barge-in mode and local speech model consent through settings v2', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] as string[] }))
+    const updateSettings = vi.fn(async () => undefined)
+    useAppStore.setState({ updateSettings })
+    useSetupStore.setState({ updateSettingsV2 })
+    render(wrap(<SettingsScreen />))
+
+    fireEvent.click(screen.getByTestId('settings-nav-voice'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Stop at voice start' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenCalledWith({ bargeInMode: 'always' }))
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Allow local speech model download' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenCalledWith({ sttConsent: true }))
+    expect(screen.getByTestId('settings-barge-in-hint')).toBeInTheDocument()
+  })
+
   it('renders sections, switches locale immediately and saves hotkey with rollback toast on warning', async () => {
     const updateSettingsV2 = vi.fn(async (input: { hotkey?: string }) => ({
       warnings: input.hotkey ? ['hotkey could not be registered; keeping the previous shortcut'] : []
@@ -620,6 +802,21 @@ describe('SettingsScreen', () => {
     fireEvent.change(hotkey, { target: { value: 'Alt+Space' } })
     fireEvent.blur(hotkey)
     await waitFor(() => expect(useAppStore.getState().toasts.some((t) => t.tone === 'error')).toBe(true))
+  })
+
+  it('localizes excluded-app controls and time units in Korean', () => {
+    const refreshSettingsV2 = vi.fn(async () => undefined)
+    useSetupStore.setState({ refreshSettingsV2 })
+    render(wrapKo(<SettingsScreen />))
+    fireEvent.click(screen.getByTestId('settings-nav-privacy'))
+    expect(screen.getByRole('button', { name: 'Freedive 제거' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('더 추가…')).toBeInTheDocument()
+
+    cleanup()
+    render(wrapKo(<SettingsScreen />))
+    fireEvent.click(screen.getByTestId('settings-nav-safety'))
+    expect(screen.getByText('초')).toBeInTheDocument()
+    expect(screen.getByText('분')).toBeInTheDocument()
   })
 })
 
@@ -688,6 +885,43 @@ describe('DoctorScreen', () => {
     useSetupStore.setState({ doctorV2: undefined, runDoctorV2 })
     render(wrap(<DoctorScreen />))
     await waitFor(() => expect(runDoctorV2).toHaveBeenCalled())
+  })
+
+  it('localizes provider labels and STT detail keys, and copies the metadata row', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    useSetupStore.setState({
+      doctorV2: {
+        ...report,
+        checks: [
+          ...report.checks,
+          {
+            id: 'stt',
+            group: 'audio',
+            labelKey: 'doctor.stt',
+            status: 'warn',
+            detailKey: 'doctor.sttConsentRequired',
+            detailParams: { model: 'Xenova/whisper-base' },
+            detail: 'raw'
+          }
+        ]
+      }
+    })
+    render(wrap(<DoctorScreen />))
+
+    const provider = screen.getByTestId('doctor-check-provider-openai')
+    expect(provider).toHaveTextContent('OpenAI (API key)')
+    expect(provider).toHaveTextContent('Sign-in failed for OpenAI (API key).')
+    expect(screen.getByTestId('doctor-check-stt')).toHaveTextContent(
+      'Local speech model Xenova/whisper-base needs your consent before download.'
+    )
+
+    const meta = screen.getByTestId('doctor-meta')
+    expect(meta).toHaveTextContent('macos · arm64 · test')
+    expect(meta).toHaveTextContent('0 displays')
+    fireEvent.click(screen.getByTestId('doctor-meta-copy'))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('macos · arm64 · test')))
+    await waitFor(() => expect(screen.getByTestId('doctor-meta-copy')).toHaveAttribute('aria-label', 'Copied'))
   })
 })
 

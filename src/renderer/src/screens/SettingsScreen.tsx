@@ -10,16 +10,17 @@ import {
   IconSun,
   IconVolume
 } from '@tabler/icons-react'
-import type { ThemeMode } from '@shared/bridge'
+import type { BargeInMode, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
-import { useEffect, useState } from 'react'
+import type { SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { useEffect, useRef, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
 import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
-import { Button, Card, Field, Segmented, Select, Switch, TextInput } from '../components/ui'
+import { Button, Field, Segmented, Select, Spinner, Switch, TextInput } from '../components/ui'
 import { useI18n, useT } from '../i18n'
 import { formatDuration } from '../lib/format'
 import { useAppStore } from '../store/app-store'
-import { useSetupStore } from '../store/setup-store'
+import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
 
 const SECTIONS = ['general', 'language', 'voice', 'safety', 'privacy', 'shortcuts', 'advanced'] as const
 type SectionId = (typeof SECTIONS)[number]
@@ -92,12 +93,18 @@ function NumberSetting({
   )
 }
 
+const BARGE_IN_DESC_KEY: Record<BargeInMode, 'bargeInAutoDesc' | 'bargeInAlwaysDesc' | 'bargeInOffDesc'> = {
+  auto: 'bargeInAutoDesc',
+  always: 'bargeInAlwaysDesc',
+  off: 'bargeInOffDesc'
+}
+
 /**
- * Settings with a sidebar of sections (General / Language / Voice & STT /
- * Safety / Privacy / Shortcuts / Advanced). Row pattern with Switch /
- * Segmented / Number / Tag inputs. Language switches immediately (no
- * restart) via I18nProvider + settings.updateV2; the hotkey re-registers
- * immediately in the main process and rolls back on failure.
+ * Settings (TASK-33, design bible D4): sticky section nav + flat sections of
+ * rows (title + subtitle, 12/16 and 13/20), minimal group panels. Language
+ * switches immediately via I18nProvider + settings.updateV2; the hotkey
+ * re-registers immediately in the main process and rolls back on warning.
+ * Barge-in policy and local STT model download consent are honest opt-ins.
  */
 export function SettingsScreen(): React.JSX.Element {
   const t = useT()
@@ -113,6 +120,9 @@ export function SettingsScreen(): React.JSX.Element {
   const refreshSettingsV2 = useSetupStore((state) => state.refreshSettingsV2)
   const [section, setSection] = useState<SectionId>('general')
   const [hotkeyDraft, setHotkeyDraft] = useState('')
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const retryRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     void refreshSettingsV2()
@@ -122,12 +132,65 @@ export function SettingsScreen(): React.JSX.Element {
     if (settings) setHotkeyDraft(settings.hotkey)
   }, [settings])
 
+  useEffect(() => {
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+    }
+  }, [])
+
+  const flashSaved = (): void => {
+    setSaveState('saved')
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => setSaveState('idle'), 1600)
+  }
+
+  const runV2 = async (patch: SettingsUpdateInputV2): Promise<SettingsUpdateOutcome | undefined> => {
+    setSaveState('saving')
+    const run = async (): Promise<SettingsUpdateOutcome | undefined> => {
+      try {
+        const result = await updateSettingsV2(patch)
+        const failed =
+          !result.view &&
+          result.warnings.some((warning) => typeof warning === 'string' && warning.includes('failed'))
+        if (failed) {
+          setSaveState('error')
+          return result
+        }
+        flashSaved()
+        return result
+      } catch {
+        setSaveState('error')
+        return undefined
+      }
+    }
+    retryRef.current = () => {
+      void runV2(patch)
+    }
+    return run()
+  }
+
   if (!settings) {
     return (
       <div className="screen">
         <header className="screen-header">
           <h1 className="screen-title">{t('settings', 'title')}</h1>
         </header>
+        <div className="screen-body settings-shell">
+          <nav className="settings-nav" aria-hidden="true">
+            {[0, 1, 2, 3].map((index) => (
+              <span key={index} className="settings-skeleton-line" />
+            ))}
+          </nav>
+          <div className="settings-main" data-testid="settings-loading" aria-busy="true">
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className="settings-row-skeleton" aria-hidden="true">
+                <span className="settings-skeleton-line is-title" />
+                <span className="settings-skeleton-line" />
+              </div>
+            ))}
+            <span className="sr-only">{t('common', 'loading')}</span>
+          </div>
+        </div>
       </div>
     )
   }
@@ -140,8 +203,10 @@ export function SettingsScreen(): React.JSX.Element {
     mode: 'platform' as const
   }
   const streamingIntent = settingsV2?.streamingIntent ?? { enabled: false, fps: 2, maxEdge: 1280 }
+  const bargeInMode: BargeInMode = settingsV2?.bargeInMode ?? settings.bargeInMode ?? 'auto'
+  const sttConsent = settingsV2?.sttConsent ?? settings.sttConsent ?? false
   // Cloud TTS is an explicit opt-in that bills the user's OpenAI key, so the
-  // option stays disabled until a key/environ value exists for OpenAI.
+  // option stays disabled until a key/env value exists for OpenAI.
   const openAiKeyAvailable = Boolean(
     settingsV2?.apiKeyStored?.['openai'] ??
       (settingsV2?.providerId === 'openai' ? settingsV2.hasApiKey : settings.hasApiKey && settings.providerId === 'openai')
@@ -150,7 +215,9 @@ export function SettingsScreen(): React.JSX.Element {
   const saveHotkey = async (): Promise<void> => {
     const value = hotkeyDraft.trim()
     if (!value || value === settings.hotkey) return
-    const { warnings } = await updateSettingsV2({ hotkey: value })
+    const outcome = await runV2({ hotkey: value })
+    if (!outcome) return
+    const { warnings } = outcome
     if (
       warnings.some((warning) =>
         typeof warning === 'string'
@@ -168,13 +235,13 @@ export function SettingsScreen(): React.JSX.Element {
 
   const changeLocale = (value: LocalePreference): void => {
     setLocale(value === 'auto' ? 'en' : (value as SupportedLocale))
-    void updateSettingsV2({ locale: value })
+    void runV2({ locale: value })
   }
 
   const sectionLabel = (id: SectionId): string => {
     if (id === 'general') return t('settings', 'sectionGeneral')
     if (id === 'language') return t('settings', 'sectionLanguage')
-    if (id === 'voice') return t('settings', 'sectionVoice')
+    if (id === 'voice') return t('settings', 'navVoice')
     if (id === 'safety') return t('settings', 'sectionSafety')
     if (id === 'privacy') return t('settings', 'sectionPrivacy')
     if (id === 'shortcuts') return t('settings', 'sectionShortcuts')
@@ -198,6 +265,15 @@ export function SettingsScreen(): React.JSX.Element {
           <h1 className="screen-title">{t('settings', 'title')}</h1>
           <p className="screen-subtitle">{t('settings', 'subtitle')}</p>
         </div>
+        <div className="settings-save-status" role="status" aria-live="polite" data-testid="settings-save-status">
+          {saveState === 'saving' && (
+            <>
+              <Spinner size={14} />
+              <span>{t('settings', 'savingLabel')}</span>
+            </>
+          )}
+          {saveState === 'saved' && <span className="settings-saved">{t('settings', 'savedLabel')}</span>}
+        </div>
       </header>
       <div className="screen-body settings-shell">
         <nav className="settings-nav" aria-label={t('settings', 'title')}>
@@ -218,6 +294,7 @@ export function SettingsScreen(): React.JSX.Element {
                     className={section === item ? 'settings-nav-item is-active' : 'settings-nav-item'}
                     aria-current={section === item ? 'page' : undefined}
                     onClick={() => setSection(item)}
+                    title={sectionLabel(item)}
                     data-testid={`settings-nav-${item}`}
                   >
                     {sectionIcon(item)}
@@ -230,15 +307,21 @@ export function SettingsScreen(): React.JSX.Element {
         </nav>
 
         <div className="settings-main">
+          {saveState === 'error' && (
+            <div className="settings-error-strip" role="alert" data-testid="settings-save-error">
+              <span>{t('settings', 'saveFailed')}</span>
+              <Button size="sm" variant="secondary" onClick={() => retryRef.current?.()}>
+                {t('common', 'retry')}
+              </Button>
+            </div>
+          )}
+
           {section === 'general' && (
-            <Card
-              title={
-                <span className="card-title-icon">
-                  <IconAdjustments size={16} aria-hidden="true" />
-                  {t('settings', 'appearance')}
-                </span>
-              }
-            >
+            <section className="settings-section" aria-labelledby="settings-section-general">
+              <header className="settings-section-head">
+                <h2 id="settings-section-general">{t('settings', 'appearance')}</h2>
+                <p>{t('settings', 'sectionGeneralDesc')}</p>
+              </header>
               <div className="setting-row">
                 <div className="setting-text">
                   <span className="setting-label">{t('settings', 'themeLabel')}</span>
@@ -249,7 +332,7 @@ export function SettingsScreen(): React.JSX.Element {
                   value={settings.theme as ThemeMode}
                   onChange={(theme) => {
                     void updateSettings({ theme })
-                    void updateSettingsV2({ theme })
+                    void runV2({ theme })
                   }}
                   options={[
                     { value: 'light', label: t('common', 'themeLight'), icon: <IconSun size={14} aria-hidden="true" /> },
@@ -272,7 +355,7 @@ export function SettingsScreen(): React.JSX.Element {
                   value={settings.actionSpeed}
                   onChange={(actionSpeed) => {
                     void updateSettings({ actionSpeed })
-                    void updateSettingsV2({ actionSpeed })
+                    void runV2({ actionSpeed })
                   }}
                   options={[
                     { value: 'deliberate', label: t('settings', 'actionSpeedDeliberate'), title: `${formatDuration(700)}` },
@@ -289,7 +372,7 @@ export function SettingsScreen(): React.JSX.Element {
                 <Segmented
                   ariaLabel={t('settings', 'reducedMotionLabel')}
                   value={(settingsV2?.reducedMotion ?? 'system') as 'system' | 'full' | 'on'}
-                  onChange={(reducedMotion) => void updateSettingsV2({ reducedMotion })}
+                  onChange={(reducedMotion) => void runV2({ reducedMotion })}
                   options={[
                     { value: 'system', label: t('settings', 'reducedMotionSystem') },
                     { value: 'full', label: t('settings', 'reducedMotionReduced') },
@@ -297,53 +380,49 @@ export function SettingsScreen(): React.JSX.Element {
                   ]}
                 />
               </div>
-            </Card>
+            </section>
           )}
 
           {section === 'language' && (
-            <Card
-              title={
-                <span className="card-title-icon">
-                  <IconLanguage size={16} aria-hidden="true" />
-                  {t('settings', 'language')}
-                </span>
-              }
-              subtitle={t('settings', 'languageDesc')}
-            >
-              <div data-testid="settings-locale">
-                <Select
-                  label={t('settings', 'language')}
-                  value={localePref}
-                  onChange={(value) => changeLocale(value as LocalePreference)}
-                  options={[
-                    { value: 'auto', label: t('settings', 'languageAuto') },
-                    { value: 'en', label: t('common', 'languageEn') },
-                    { value: 'ko', label: t('common', 'languageKo') },
-                    { value: 'zh', label: t('common', 'languageZh') },
-                    { value: 'ja', label: t('common', 'languageJa') },
-                    { value: 'hi', label: t('common', 'languageHi') }
-                  ]}
-                />
+            <section className="settings-section" aria-labelledby="settings-section-language">
+              <header className="settings-section-head">
+                <h2 id="settings-section-language">{t('settings', 'language')}</h2>
+                <p>{t('settings', 'sectionLanguageSubtitle')}</p>
+              </header>
+              <div className="setting-row setting-row-field">
+                <div data-testid="settings-locale">
+                  <Select
+                    label={t('settings', 'language')}
+                    hint={t('settings', 'languageDesc')}
+                    value={localePref}
+                    onChange={(value) => changeLocale(value as LocalePreference)}
+                    options={[
+                      { value: 'auto', label: t('settings', 'languageAuto') },
+                      { value: 'en', label: t('common', 'languageEn') },
+                      { value: 'ko', label: t('common', 'languageKo') },
+                      { value: 'zh', label: t('common', 'languageZh') },
+                      { value: 'ja', label: t('common', 'languageJa') },
+                      { value: 'hi', label: t('common', 'languageHi') }
+                    ]}
+                  />
+                </div>
               </div>
-            </Card>
+            </section>
           )}
 
           {section === 'voice' && (
-            <Card
-              title={
-                <span className="card-title-icon">
-                  <IconVolume size={16} aria-hidden="true" />
-                  {t('settings', 'sectionVoice')}
-                </span>
-              }
-            >
+            <section className="settings-section" aria-labelledby="settings-section-voice">
+              <header className="settings-section-head">
+                <h2 id="settings-section-voice">{t('settings', 'sectionVoice')}</h2>
+                <p>{t('settings', 'sectionVoiceDesc')}</p>
+              </header>
               <Switch
                 label={t('settings', 'pushToTalkLabel')}
                 description={t('settings', 'pushToTalkDesc')}
                 checked={settings.pushToTalk}
                 onChange={(pushToTalk) => {
                   void updateSettings({ pushToTalk })
-                  void updateSettingsV2({ pushToTalk })
+                  void runV2({ pushToTalk })
                 }}
               />
               <Switch
@@ -352,28 +431,59 @@ export function SettingsScreen(): React.JSX.Element {
                 checked={settings.autoListen}
                 onChange={(autoListen) => {
                   void updateSettings({ autoListen })
-                  void updateSettingsV2({ autoListen })
+                  void runV2({ autoListen })
                 }}
               />
               <Switch
                 label={t('settings', 'sttEnabledLabel')}
                 description={t('settings', 'sttEnabledDesc')}
                 checked={stt.enabled}
-                onChange={(enabled) => void updateSettingsV2({ stt: { enabled } })}
+                onChange={(enabled) => void runV2({ stt: { enabled } })}
               />
-              <div className="setting-grid">
+              <Switch
+                label={t('settings', 'sttConsentLabel')}
+                description={t('settings', 'sttConsentDesc')}
+                checked={sttConsent}
+                onChange={(next) => {
+                  void updateSettings({ sttConsent: next })
+                  void runV2({ sttConsent: next })
+                }}
+              />
+              <div className="setting-row setting-row-column" data-testid="settings-barge-in">
+                <div className="setting-text">
+                  <span className="setting-label">{t('settings', 'bargeInLabel')}</span>
+                  <span className="setting-desc">{t('settings', 'bargeInDesc')}</span>
+                </div>
+                <Segmented
+                  ariaLabel={t('settings', 'bargeInLabel')}
+                  value={bargeInMode}
+                  onChange={(nextMode) => {
+                    void updateSettings({ bargeInMode: nextMode })
+                    void runV2({ bargeInMode: nextMode })
+                  }}
+                  options={[
+                    { value: 'auto', label: t('settings', 'bargeInAuto') },
+                    { value: 'always', label: t('settings', 'bargeInAlways') },
+                    { value: 'off', label: t('settings', 'bargeInOff') }
+                  ]}
+                />
+                <p className="setting-hint" data-testid="settings-barge-in-hint">
+                  {t('settings', BARGE_IN_DESC_KEY[bargeInMode])}
+                </p>
+              </div>
+              <div className="setting-fields-grid">
                 <Select
                   label={t('settings', 'sttModelLabel')}
                   hint={t('settings', 'sttModelDesc')}
                   value={stt.model}
-                  onChange={(value) => void updateSettingsV2({ stt: { model: value } })}
+                  onChange={(value) => void runV2({ stt: { model: value } })}
                   options={STT_MODELS.map((model) => ({ value: model, label: model }))}
                 />
                 <Select
                   label={t('settings', 'sttLanguageLabel')}
                   hint={t('settings', 'sttLanguageDesc')}
                   value={stt.language}
-                  onChange={(value) => void updateSettingsV2({ stt: { language: value } })}
+                  onChange={(value) => void runV2({ stt: { language: value } })}
                   options={STT_LANGUAGES.map((language) => ({
                     value: language,
                     label: language === 'auto' ? t('settings', 'languageAuto') : language
@@ -386,41 +496,39 @@ export function SettingsScreen(): React.JSX.Element {
                 checked={tts.enabled}
                 onChange={(enabled) => {
                   void updateSettings({ ttsEnabled: enabled })
-                  void updateSettingsV2({ tts: { enabled } })
+                  void runV2({ tts: { enabled } })
                 }}
               />
-              <div className="field-stack">
-                <div data-testid="settings-tts-mode">
+              <div className="setting-row setting-row-field">
+                <div className="field-stack" data-testid="settings-tts-mode">
                   <Select
                     label={t('settings', 'ttsModeLabel')}
                     hint={t('settings', 'ttsModeDesc')}
                     value={tts.mode}
-                    onChange={(value) =>
-                      void updateSettingsV2({ tts: { mode: value as 'platform' | 'cloud' } })
-                    }
+                    onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' } })}
                     options={[
                       { value: 'platform', label: t('settings', 'ttsModePlatform') },
                       { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable }
                     ]}
                   />
+                  {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
                 </div>
-                {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
               </div>
               {tts.mode === 'cloud' && (
-                <div data-testid="settings-tts-cloud-voice">
+                <div className="setting-row setting-row-field" data-testid="settings-tts-cloud-voice">
                   <Select
                     label={t('settings', 'ttsCloudVoiceLabel')}
                     value={tts.cloudVoice ?? 'alloy'}
-                    onChange={(value) => void updateSettingsV2({ tts: { cloudVoice: value } })}
+                    onChange={(value) => void runV2({ tts: { cloudVoice: value } })}
                     options={['alloy', 'nova', 'shimmer'].map((voice) => ({ value: voice, label: voice }))}
                   />
                 </div>
               )}
-              <div className="setting-grid">
+              <div className="setting-fields-grid">
                 <Select
                   label={t('settings', 'ttsLanguageLabel')}
                   value={tts.language}
-                  onChange={(value) => void updateSettingsV2({ tts: { language: value } })}
+                  onChange={(value) => void runV2({ tts: { language: value } })}
                   options={STT_LANGUAGES.map((language) => ({
                     value: language,
                     label: language === 'auto' ? t('settings', 'languageAuto') : language
@@ -429,7 +537,7 @@ export function SettingsScreen(): React.JSX.Element {
                 <Select
                   label={t('settings', 'ttsVoiceLabel')}
                   value={tts.voiceId ?? ''}
-                  onChange={(value) => void updateSettingsV2({ tts: { voiceId: value || '' } })}
+                  onChange={(value) => void runV2({ tts: { voiceId: value || '' } })}
                   options={[{ value: '', label: t('settings', 'ttsVoiceDefault') }]}
                 />
                 <NumberSetting
@@ -439,28 +547,25 @@ export function SettingsScreen(): React.JSX.Element {
                   max={2}
                   step={0.1}
                   suffix="×"
-                  onCommit={(rate) => void updateSettingsV2({ tts: { rate } })}
+                  onCommit={(rate) => void runV2({ tts: { rate } })}
                 />
               </div>
-            </Card>
+            </section>
           )}
 
           {section === 'safety' && (
-            <Card
-              title={
-                <span className="card-title-icon">
-                  <IconShieldLock size={16} aria-hidden="true" />
-                  {t('settings', 'sectionSafety')}
-                </span>
-              }
-            >
+            <section className="settings-section" aria-labelledby="settings-section-safety">
+              <header className="settings-section-head">
+                <h2 id="settings-section-safety">{t('settings', 'sectionSafety')}</h2>
+                <p>{t('settings', 'sectionSafetyDesc')}</p>
+              </header>
               <Switch
                 label={t('settings', 'promptGuardLabel')}
                 description={t('settings', 'promptGuardDesc')}
                 checked={settings.promptInjectionGuard}
                 onChange={(promptInjectionGuard) => {
                   void updateSettings({ promptInjectionGuard })
-                  void updateSettingsV2({ promptInjectionGuard })
+                  void runV2({ promptInjectionGuard })
                 }}
               />
               <Switch
@@ -469,20 +574,20 @@ export function SettingsScreen(): React.JSX.Element {
                 checked={settings.localCommands}
                 onChange={(localCommands) => {
                   void updateSettings({ localCommands })
-                  void updateSettingsV2({ localCommands })
+                  void runV2({ localCommands })
                 }}
               />
-              <div className="setting-grid">
+              <div className="setting-fields-grid">
                 <NumberSetting
                   label={t('settings', 'approvalCountdownLabel')}
                   hint={t('settings', 'approvalCountdownDesc')}
                   value={settings.approvalCountdownSec}
                   min={2}
                   max={120}
-                  suffix="s"
+                  suffix={t('settings', 'unitSecondsShort')}
                   onCommit={(approvalCountdownSec) => {
                     void updateSettings({ approvalCountdownSec })
-                    void updateSettingsV2({ approvalCountdownSec })
+                    void runV2({ approvalCountdownSec })
                   }}
                 />
                 <NumberSetting
@@ -491,10 +596,10 @@ export function SettingsScreen(): React.JSX.Element {
                   value={settings.sessionBudgetMinutes}
                   min={1}
                   max={480}
-                  suffix="min"
+                  suffix={t('settings', 'unitMinutesShort')}
                   onCommit={(sessionBudgetMinutes) => {
                     void updateSettings({ sessionBudgetMinutes })
-                    void updateSettingsV2({ sessionBudgetMinutes })
+                    void runV2({ sessionBudgetMinutes })
                   }}
                 />
                 <NumberSetting
@@ -507,23 +612,20 @@ export function SettingsScreen(): React.JSX.Element {
                   suffix="%"
                   onCommit={(warnAtPercent) => {
                     void updateSettings({ warnAtPercent })
-                    void updateSettingsV2({ warnAtPercent })
+                    void runV2({ warnAtPercent })
                   }}
                 />
               </div>
-            </Card>
+            </section>
           )}
 
           {section === 'privacy' && (
-            <Card
-              title={
-                <span className="card-title-icon">
-                  <IconEye size={16} aria-hidden="true" />
-                  {t('settings', 'sectionPrivacy')}
-                </span>
-              }
-            >
-              <div className="setting-grid">
+            <section className="settings-section" aria-labelledby="settings-section-privacy">
+              <header className="settings-section-head">
+                <h2 id="settings-section-privacy">{t('settings', 'sectionPrivacy')}</h2>
+                <p>{t('settings', 'sectionPrivacyDesc')}</p>
+              </header>
+              <div className="setting-fields-grid">
                 <Select
                   label={t('settings', 'captureFpsLabel')}
                   hint={t('settings', 'captureFpsDesc')}
@@ -546,61 +648,62 @@ export function SettingsScreen(): React.JSX.Element {
                   }}
                 />
               </div>
-              <Field label={t('settings', 'excludedAppsLabel')} hint={t('settings', 'excludedAppsDesc')}>
-                <TagInput
-                  value={settings.excludedApps}
-                  max={50}
-                  placeholder={t('settings', 'excludedAppsPlaceholder')}
-                  aria-label={t('settings', 'excludedAppsLabel')}
-                  onChange={(apps) => {
-                    void updateSettings({ excludedApps: apps })
-                    void updateSettingsV2({ excludedApps: apps })
-                  }}
-                />
-              </Field>
-            </Card>
+              <div className="setting-row setting-row-field">
+                <Field label={t('settings', 'excludedAppsLabel')} hint={t('settings', 'excludedAppsDesc')}>
+                  <TagInput
+                    value={settings.excludedApps}
+                    max={50}
+                    placeholder={t('settings', 'excludedAppsPlaceholder')}
+                    morePlaceholder={t('settings', 'excludedAppsAddMore')}
+                    removeLabel={(app) => t('settings', 'excludedAppsRemove', { app })}
+                    limitMessage={(max) => t('settings', 'excludedAppsLimit', { max })}
+                    aria-label={t('settings', 'excludedAppsLabel')}
+                    onChange={(apps) => {
+                      void updateSettings({ excludedApps: apps })
+                      void runV2({ excludedApps: apps })
+                    }}
+                  />
+                </Field>
+              </div>
+            </section>
           )}
 
           {section === 'shortcuts' && (
-            <Card
-              title={
-                <span className="card-title-icon">
-                  <IconKeyboard size={16} aria-hidden="true" />
-                  {t('settings', 'sectionShortcuts')}
-                </span>
-              }
-            >
-              <TextInput
-                label={t('settings', 'hotkeyLabel')}
-                hint={t('settings', 'hotkeyDesc')}
-                value={hotkeyDraft}
-                onChange={(event) => setHotkeyDraft(event.target.value)}
-                onBlur={() => void saveHotkey()}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void saveHotkey()
-                }}
-                spellCheck={false}
-                data-testid="settings-hotkey"
-              />
-            </Card>
+            <section className="settings-section" aria-labelledby="settings-section-shortcuts">
+              <header className="settings-section-head">
+                <h2 id="settings-section-shortcuts">{t('settings', 'sectionShortcuts')}</h2>
+                <p>{t('settings', 'sectionShortcutsDesc')}</p>
+              </header>
+              <div className="setting-row setting-row-field">
+                <TextInput
+                  label={t('settings', 'hotkeyLabel')}
+                  hint={t('settings', 'hotkeyDesc')}
+                  value={hotkeyDraft}
+                  onChange={(event) => setHotkeyDraft(event.target.value)}
+                  onBlur={() => void saveHotkey()}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void saveHotkey()
+                  }}
+                  spellCheck={false}
+                  data-testid="settings-hotkey"
+                />
+              </div>
+            </section>
           )}
 
           {section === 'advanced' && (
-            <Card
-              title={
-                <span className="card-title-icon">
-                  <IconAdjustmentsHorizontal size={16} aria-hidden="true" />
-                  {t('settings', 'sectionAdvanced')}
-                </span>
-              }
-            >
+            <section className="settings-section" aria-labelledby="settings-section-advanced">
+              <header className="settings-section-head">
+                <h2 id="settings-section-advanced">{t('settings', 'sectionAdvanced')}</h2>
+                <p>{t('settings', 'sectionAdvancedDesc')}</p>
+              </header>
               <Switch
                 label={t('settings', 'streamingIntentLabel')}
                 description={t('settings', 'streamingIntentDesc')}
                 checked={streamingIntent.enabled}
-                onChange={(enabled) => void updateSettingsV2({ streamingIntent: { enabled } })}
+                onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
               />
-              <div className="setting-grid">
+              <div className="setting-fields-grid">
                 <NumberSetting
                   label={t('settings', 'streamingIntentFpsLabel')}
                   value={streamingIntent.fps}
@@ -608,7 +711,7 @@ export function SettingsScreen(): React.JSX.Element {
                   max={5}
                   step={0.5}
                   suffix="fps"
-                  onCommit={(fps) => void updateSettingsV2({ streamingIntent: { fps } })}
+                  onCommit={(fps) => void runV2({ streamingIntent: { fps } })}
                 />
                 <NumberSetting
                   label={t('settings', 'streamingIntentEdgeLabel')}
@@ -617,56 +720,60 @@ export function SettingsScreen(): React.JSX.Element {
                   max={2560}
                   step={160}
                   suffix="px"
-                  onCommit={(maxEdge) => void updateSettingsV2({ streamingIntent: { maxEdge } })}
+                  onCommit={(maxEdge) => void runV2({ streamingIntent: { maxEdge } })}
                 />
               </div>
-              <div className="about-brand">
-                <BrandTile size={40} />
-                <div className="about-brand-copy">
-                  <span className="about-label">{t('settings', 'aboutTitle')}</span>
-                  <div className="about-brand-row">
-                    <BrandWordmark height={17} />
-                    <span className="about-brand-meta">v{version}</span>
+              <div className="settings-panel">
+                <div className="about-brand">
+                  <BrandTile size={40} />
+                  <div className="about-brand-copy">
+                    <span className="about-label">{t('settings', 'aboutTitle')}</span>
+                    <div className="about-brand-row">
+                      <BrandWordmark height={17} />
+                      <span className="about-brand-meta">v{version}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="about-grid">
+                  <div>
+                    <span className="about-label">{t('settings', 'aboutPlatform')}</span>
+                    <span className="about-value">
+                      {platform
+                        ? `${platform.os}${platform.os === 'windows' ? ' (alpha)' : ''} · ${platform.arch} · ${platform.release}`
+                        : t('common', 'unknown')}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="about-label">{t('settings', 'aboutInputDriver')}</span>
+                    <span className="about-value">{platform?.inputDriver ?? t('common', 'unknown')}</span>
+                  </div>
+                  <div>
+                    <span className="about-label">{t('settings', 'aboutCapture')}</span>
+                    <span className="about-value">
+                      {platform?.captureDriver ?? t('common', 'unknown')}
+                      {platform?.displays.length ? ` · ${platform.displays.length}` : ''}
+                    </span>
                   </div>
                 </div>
               </div>
-              <div className="about-grid">
-                <div>
-                  <span className="about-label">{t('settings', 'aboutPlatform')}</span>
-                  <span className="about-value">
-                    {platform
-                      ? `${platform.os}${platform.os === 'windows' ? ' (alpha)' : ''} · ${platform.arch} · ${platform.release}`
-                      : 'unknown'}
-                  </span>
+              <div className="settings-panel settings-panel-onboarding">
+                <div className="settings-panel-text">
+                  <span className="setting-label">{t('onboarding', 'title')}</span>
+                  <span className="setting-desc">{t('onboarding', 'reviewSubtitle')}</span>
                 </div>
-                <div>
-                  <span className="about-label">{t('settings', 'aboutInputDriver')}</span>
-                  <span className="about-value">{platform?.inputDriver ?? 'unknown'}</span>
-                </div>
-                <div>
-                  <span className="about-label">{t('settings', 'aboutCapture')}</span>
-                  <span className="about-value">
-                    {platform?.captureDriver ?? 'desktopCapturer'}
-                    {platform?.displays.length
-                      ? ` · ${platform.displays.length}`
-                      : ''}
-                  </span>
-                </div>
-                <div className="about-actions">
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      // App gates the wizard on the canonical v2 flag, so
-                      // update both views (v1 mirror kept for legacy screens).
-                      void updateSettings({ onboardingComplete: false })
-                      void updateSettingsV2({ onboardingComplete: false }).then(() => setScreen('session'))
-                    }}
-                  >
-                    {t('settings', 'showOnboardingAgain')}
-                  </Button>
-                </div>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    // App gates the wizard on the canonical v2 flag, so
+                    // update both views (v1 mirror kept for legacy screens).
+                    void updateSettings({ onboardingComplete: false })
+                    void runV2({ onboardingComplete: false }).then(() => setScreen('session'))
+                  }}
+                >
+                  {t('settings', 'showOnboardingAgain')}
+                </Button>
               </div>
-            </Card>
+            </section>
           )}
         </div>
       </div>

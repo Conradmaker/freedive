@@ -52,7 +52,7 @@ function AnnotationLayer(): React.JSX.Element | null {
         switch (annotation.kind) {
           case 'circle':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: `${(annotation.radius * 2) / 10}%` }} />
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: 'clamp(72px, 12vmin, 123px)', height: 'clamp(72px, 12vmin, 123px)' }} />
             )
           case 'box':
             return (
@@ -106,7 +106,6 @@ export function OverlayHud(): React.JSX.Element | null {
   const stopSession = useAppStore((state) => state.stopSession)
   const annotations = useAppStore((state) => state.annotations)
   const [now, setNow] = useState(() => Date.now())
-  const [takeOver, setTakeOver] = useState(false)
 
   useEffect(() => {
     if (!initialized) void init()
@@ -120,7 +119,29 @@ export function OverlayHud(): React.JSX.Element | null {
   }, [pendingApproval])
 
   const active = !['idle', 'done', 'error'].includes(phase)
+  const takeOver = phase === 'paused'
   const seconds = pendingApproval ? Math.max(0, Math.ceil((pendingApproval.expiresAt - now) / 1000)) : 0
+
+  const toggleTakeOver = async (): Promise<void> => {
+    try {
+      if (takeOver) await getBridge().invoke('session.resume')
+      else await getBridge().invoke('session.pause', { reason: 'user' })
+    } catch {
+      // A pause/resume rejection (e.g. session already ended) leaves the phase unchanged.
+    }
+  }
+
+  const statusDot = pendingApproval
+    ? 'is-warning'
+    : phase === 'error'
+      ? 'is-danger'
+      : phase === 'listening' || phase === 'thinking' || phase === 'acting' || phase === 'speaking'
+        ? 'is-info'
+        : phase === 'done'
+          ? 'is-muted'
+          : phase === 'paused'
+            ? 'is-warning'
+            : 'is-muted'
 
   const studio = isStudioBridge()
   const hasAnnotations = annotations.length > 0
@@ -191,7 +212,7 @@ export function OverlayHud(): React.JSX.Element | null {
   if (!visible) return null
 
   return (
-    <div className={cx('hud-root', studio && 'is-studio')}>
+    <div className={cx('hud-root', studio && 'is-studio', pendingApproval && 'has-approval')}>
       <AnnotationLayer />
       {pendingApproval && (
         <div className="hud-approval-slot" ref={slotRef}>
@@ -211,18 +232,21 @@ export function OverlayHud(): React.JSX.Element | null {
 
       <div ref={capsuleRef} className={cx('hud-capsule', active && 'is-active', pendingApproval && 'has-approval', takeOver && 'is-taken-over')}>
         <span className="hud-orb">
-          <VoiceOrb state={phase} level={phase === 'listening' ? micLevel : 0} size={44} />
+          <VoiceOrb state={phase} level={phase === 'listening' ? micLevel : 0} size={28} />
         </span>
         <span className="hud-text">
-          <span className="hud-phase">{pendingApproval ? t('hud', 'approvalNeeded') : t('hud', PHASE_HUD_KEY[phase] as never)}</span>
-          <span className="hud-headline">{takeOver ? t('hud', 'takeOver') : headline}</span>
+          <span className="hud-phase-row">
+            <span className={cx('hud-status-dot', statusDot)} aria-hidden="true" />
+            <span className="hud-phase">{pendingApproval ? t('hud', 'approvalNeeded') : t('hud', PHASE_HUD_KEY[phase] as never)}</span>
+          </span>
+          <span className="hud-headline">{takeOver ? t('hud', 'takeOverActive') : headline}</span>
         </span>
         <span className="hud-actions">
           <IconButton
             label={takeOver ? t('hud', 'handBack') : t('hud', 'takeOver')}
             title={takeOver ? t('hud', 'handBack') : t('hud', 'takeOver')}
             active={takeOver}
-            onClick={() => setTakeOver((v) => !v)}
+            onClick={() => void toggleTakeOver()}
           >
             <IconArrowsMove size={16} aria-hidden="true" />
           </IconButton>

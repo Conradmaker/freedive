@@ -6,20 +6,31 @@ import {
   IconKey,
   IconRefresh,
   IconRobot,
+  IconSearch,
+  IconSettings,
   IconShieldCheck,
+  IconStethoscope,
   IconTerminal2,
-  IconWorld
+  IconWorld,
+  IconX
 } from '@tabler/icons-react'
 import { checkBaseUrl } from '@shared/base-url'
 import { envKeyNamesFor } from '@shared/env-keys'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
-import { motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TextField } from '../affectui/TextField'
 import { ProviderConnectCard } from '../components/ProviderConnectCard'
-import { Badge, Button, Card, Field, Select, StatusDot, cx } from '../components/ui'
-import { authLayerLabel, detailTextFor, healthLabel, healthTone, warningMessageFor } from '../lib/provider-ui'
+import { Badge, Button, Card, EmptyState, Field, IconButton, Select, StatusDot, cx } from '../components/ui'
+import {
+  authLayerLabel,
+  detailTextFor,
+  healthLabel,
+  healthTone,
+  providerDescription,
+  providerLabel,
+  warningMessageFor
+} from '../lib/provider-ui'
 import { useFormat, useT } from '../i18n'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -107,8 +118,18 @@ export function ProvidersScreen(): React.JSX.Element {
   const [keyWarnings, setKeyWarnings] = useState<Array<string | SettingsWarning>>([])
   const [fieldWarnings, setFieldWarnings] = useState<Array<string | SettingsWarning>>([])
   const [modelsRefreshing, setModelsRefreshing] = useState(false)
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<'all' | GroupId>('all')
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [checkError, setCheckError] = useState(false)
+  const [failedCheckId, setFailedCheckId] = useState<string | undefined>(undefined)
+  const [isWide, setIsWide] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
+    return window.matchMedia('(min-width: 1440px)').matches
+  })
   const detailPanelRef = useRef<HTMLDivElement>(null)
-  const focusScrollPending = useRef(false)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const setScreen = useAppStore((state) => state.setScreen)
 
   const activeId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
   const focused = providers.find((provider) => provider.id === (focusedId ?? providerFocusId ?? activeId)) ?? providers[0]
@@ -138,8 +159,18 @@ export function ProvidersScreen(): React.JSX.Element {
   useEffect(() => {
     if (providerFocusId && providers.some((provider) => provider.id === providerFocusId)) {
       setFocusedId(providerFocusId)
+      setDetailOpen(true)
     }
   }, [providerFocusId, providers])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(min-width: 1440px)')
+    const onChange = (event: MediaQueryListEvent): void => setIsWide(event.matches)
+    setIsWide(media.matches)
+    media.addEventListener?.('change', onChange)
+    return () => media.removeEventListener?.('change', onChange)
+  }, [])
 
   useEffect(() => {
     void refreshSettingsV2()
@@ -147,27 +178,25 @@ export function ProvidersScreen(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Narrow widths stack the detail below every group; bring it into view on
-  // focus change. Wide widths keep it sticky beside the cards (CSS), so the
-  // scroll is a no-op there because the panel is already visible. Reduced
-  // motion (settings override or OS media query, mirrored on data-motion by
-  // App) switches the scroll to an instant jump.
-  useEffect(() => {
-    if (!focusScrollPending.current) return
-    focusScrollPending.current = false
-    const panel = detailPanelRef.current
-    if (!panel || typeof panel.scrollIntoView !== 'function') return
-    const reduced =
-      typeof document !== 'undefined' && document.documentElement.dataset['motion'] === 'reduced'
-    panel.scrollIntoView({
-      block: 'start',
-      behavior: reduced ? 'auto' : 'smooth'
+  const filteredProviders = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return providers.filter((provider) => {
+      if (category !== 'all' && groupOf(provider) !== category) return false
+      if (!needle) return true
+      const label = providerLabel(provider, t as never).toLowerCase()
+      const description = providerDescription(provider, t as never).toLowerCase()
+      return (
+        label.includes(needle) ||
+        description.includes(needle) ||
+        provider.id.toLowerCase().includes(needle) ||
+        transportLabel(provider, t).toLowerCase().includes(needle)
+      )
     })
-  }, [focused?.id])
+  }, [providers, category, query, t])
 
   const grouped = useMemo(() => {
     const map = new Map<GroupId, ProviderDescriptor[]>()
-    for (const provider of providers) {
+    for (const provider of filteredProviders) {
       const group = groupOf(provider)
       const list = map.get(group) ?? []
       list.push(provider)
@@ -177,7 +206,65 @@ export function ProvidersScreen(): React.JSX.Element {
       id: group,
       items: map.get(group) ?? []
     }))
-  }, [providers])
+  }, [filteredProviders])
+
+  const openDetail = useCallback((providerId: string, opener?: HTMLElement | null) => {
+    if (opener) returnFocusRef.current = opener
+    setFocusedId(providerId)
+    setDetailOpen(true)
+  }, [])
+
+  const closeDetail = useCallback(() => {
+    setDetailOpen(false)
+    const saved = returnFocusRef.current
+    returnFocusRef.current = null
+    if (saved && document.contains(saved)) saved.focus()
+  }, [])
+
+  const showDetail = isWide || detailOpen
+
+  useEffect(() => {
+    if (isWide || !detailOpen) return
+    const panel = detailPanelRef.current
+    const focusables = (): HTMLElement[] =>
+      panel
+        ? Array.from(
+            panel.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )
+          )
+        : []
+    ;(panel?.querySelector<HTMLElement>('.provider-detail-close') ?? focusables()[0] ?? panel)?.focus()
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        closeDetail()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = focusables()
+      if (items.length === 0) {
+        event.preventDefault()
+        panel?.focus()
+        return
+      }
+      const active = document.activeElement as HTMLElement | null
+      const index = active ? items.indexOf(active) : -1
+      if (event.shiftKey) {
+        if (index <= 0) {
+          event.preventDefault()
+          items[items.length - 1]!.focus()
+        }
+      } else if (index === -1 || index === items.length - 1) {
+        event.preventDefault()
+        items[0]!.focus()
+      }
+      event.stopPropagation()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [isWide, detailOpen, closeDetail])
 
   if (!settings || !focused) {
     return (
@@ -185,10 +272,24 @@ export function ProvidersScreen(): React.JSX.Element {
         <header className="screen-header">
           <h1 className="screen-title">{t('providers', 'title')}</h1>
         </header>
-        <div className="screen-body">
-          <Card>
-            <p className="inspector-note">{t('common', 'loading')}</p>
-          </Card>
+        <div className="screen-body providers-body">
+          <div
+            className="provider-skeleton-grid"
+            data-testid="providers-loading"
+            role="status"
+            aria-busy="true"
+            aria-label={t('providers', 'loading')}
+          >
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="provider-skeleton" aria-hidden="true">
+                <span className="provider-skeleton-icon" />
+                <span className="provider-skeleton-line is-wide" />
+                <span className="provider-skeleton-line" />
+                <span className="provider-skeleton-line is-short" />
+              </div>
+            ))}
+            <span className="sr-only">{t('providers', 'loading')}</span>
+          </div>
         </div>
       </div>
     )
@@ -310,8 +411,13 @@ export function ProvidersScreen(): React.JSX.Element {
 
   const runCheck = async (providerId: string): Promise<void> => {
     setChecking(providerId)
+    setCheckError(false)
+    setFailedCheckId(undefined)
     try {
       await checkProviderV2(providerId)
+    } catch {
+      setCheckError(true)
+      setFailedCheckId(providerId)
     } finally {
       setChecking(undefined)
     }
@@ -319,8 +425,12 @@ export function ProvidersScreen(): React.JSX.Element {
 
   const runCheckAll = async (): Promise<void> => {
     setCheckingAll(true)
+    setCheckError(false)
+    setFailedCheckId(undefined)
     try {
       await checkAllProvidersV2()
+    } catch {
+      setCheckError(true)
     } finally {
       setCheckingAll(false)
     }
@@ -342,6 +452,12 @@ export function ProvidersScreen(): React.JSX.Element {
     return { title: t('providers', 'groupClis'), hint: t('providers', 'groupClisHint') }
   }
 
+  const labels = (provider: ProviderDescriptor): { label: string; description: string } => ({
+    label: providerLabel(provider, t as never),
+    description: providerDescription(provider, t as never)
+  })
+  const focusedLabels = labels(focused)
+
   return (
     <div className="screen">
       <header className="screen-header">
@@ -361,145 +477,272 @@ export function ProvidersScreen(): React.JSX.Element {
             </p>
           )}
         </div>
-        <Button
-          variant="primary"
-          icon={<IconRefresh size={14} aria-hidden="true" />}
-          loading={checkingAll || Boolean(checkingProgress)}
-          disabled={Boolean(checkingProgress)}
-          onClick={() => void runCheckAll()}
-          data-testid="providers-check-all"
-        >
-          {checkingProgress
-            ? t('providers', 'checkingProgress', {
-                completed: checkingProgress.completed,
-                total: checkingProgress.total
-              })
-            : checkingAll
-              ? t('providers', 'checkAllRunning')
-              : t('providers', 'checkAll')}
-        </Button>
+        <div className="screen-header-actions">
+          <Button
+            variant="secondary"
+            icon={<IconStethoscope size={14} aria-hidden="true" />}
+            onClick={() => setScreen('doctor')}
+            data-testid="providers-doctor"
+          >
+            {t('common', 'doctor')}
+          </Button>
+          <Button
+            variant="primary"
+            icon={<IconRefresh size={14} aria-hidden="true" />}
+            loading={checkingAll || Boolean(checkingProgress)}
+            disabled={Boolean(checkingProgress)}
+            onClick={() => void runCheckAll()}
+            data-testid="providers-check-all"
+          >
+            {checkingProgress
+              ? t('providers', 'checkingProgress', {
+                  completed: checkingProgress.completed,
+                  total: checkingProgress.total
+                })
+              : checkingAll
+                ? t('providers', 'checkAllRunning')
+                : t('providers', 'checkAll')}
+          </Button>
+        </div>
       </header>
 
-      <div className="screen-body providers-layout">
-        <div className="providers-groups">
-          {grouped.map((group) => {
-            const meta = groupMeta(group.id)
-            return (
-              <section key={group.id} className="providers-group" aria-label={meta.title}>
-                <div className="providers-group-head">
-                  <h2>{meta.title}</h2>
-                  <span>{meta.hint}</span>
-                </div>
-                <div className="provider-grid" role="list">
-                  {group.items.map((provider) => {
-                    const providerStatus = statusesV2[provider.id]
-                    const selected = provider.id === focused.id
-                    const active = provider.id === activeId
-                    return (
-                      <motion.div
-                        key={provider.id}
-                        role="listitem"
-                        className={cx('provider-card', selected && 'is-selected', active && 'is-active')}
-                        data-testid={`provider-${provider.id}`}
-                        whileHover={{ y: -1 }}
-                        transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-                      >
-                        <button
-                          type="button"
-                          className="provider-select"
-                          aria-pressed={selected}
-                          onClick={() => {
-                            focusScrollPending.current = true
-                            setFocusedId(provider.id)
-                          }}
-                        >
-                          <span className="provider-icon">{providerIcon(provider)}</span>
-                          <span className="provider-heading">
-                            <span className="provider-name">{provider.label}</span>
-                            <span className="provider-kind">{transportLabel(provider, t)}</span>
-                          </span>
-                          {active && (
-                            <span className="provider-check" aria-label={t('providers', 'selected')}>
-                              <IconCheck size={14} aria-hidden="true" />
-                            </span>
-                          )}
-                        </button>
-                        <p className="provider-desc">{provider.description}</p>
-                        <div className="provider-layers" aria-label={t('providers', 'layersTitle')}>
-                          <LayerPill label={t('providers', 'layerConfigured')} value={providerStatus?.layers.configured ?? null} />
-                          <LayerPill label={t('providers', 'layerConnected')} value={providerStatus?.layers.connected ?? null} />
-                          <LayerPill
-                            label={authLayerLabel(providerStatus, (ns, key) => t(ns, key as never))}
-                            value={providerStatus?.layers.authenticated ?? null}
-                          />
-                        </div>
-                        <div className="provider-footer">
-                          <span className="provider-status" title={detailText(providerStatus, t)}>
-                            <StatusDot tone={healthTone(providerStatus?.health)} />
-                            <span>{healthLabel(providerStatus?.health, (ns, key, params) => t(ns, key as never, params))}</span>
-                            {providerStatus?.version && <span className="provider-version">{providerStatus.version}</span>}
-                            {(provider.models?.length ?? 0) > 0 && (
-                              <span className="provider-models">{t('providers', 'modelCount', { count: provider.models?.length ?? 0 })}</span>
-                            )}
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={<IconRefresh size={14} aria-hidden="true" />}
-                            loading={checking === provider.id}
-                            onClick={() => void runCheck(provider.id)}
-                          >
-                            {t('providers', 'check')}
-                          </Button>
-                        </div>
-                      </motion.div>
-                    )
-                  })}
-                </div>
-              </section>
-            )
-          })}
-        </div>
-
-        <div ref={detailPanelRef} className="provider-detail-wrap">
-        <Card
-          className="provider-detail"
-          title={
-            <span className="provider-detail-title">
-              <IconShieldCheck size={16} aria-hidden="true" />
-              {focused.label}
-            </span>
-          }
-          subtitle={focused.description}
-          actions={<Badge tone={healthTone(status?.health)} dot>{healthLabel(status?.health, (ns, key, params) => t(ns, key as never, params))}</Badge>}
-        >
-          <div className="provider-detail-status">
-            <div className="provider-layers provider-layers-lg">
-              <LayerPill label={t('providers', 'layerConfigured')} value={status?.layers.configured ?? null} />
-              <LayerPill label={t('providers', 'layerConnected')} value={status?.layers.connected ?? null} />
-              <LayerPill
-                label={authLayerLabel(status, (ns, key) => t(ns, key as never))}
-                value={status?.layers.authenticated ?? null}
-              />
+      <div className="screen-body providers-body">
+        <div className="providers-layout">
+          <div className="providers-main">
+            <div className="providers-toolbar">
+              <div className="provider-search">
+                <IconSearch size={14} aria-hidden="true" />
+                <TextField
+                  className="fd-text-input provider-search-input"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t('providers', 'searchPlaceholder')}
+                  aria-label={t('providers', 'searchPlaceholder')}
+                  spellCheck={false}
+                  data-testid="provider-search-input"
+                />
+              </div>
+              <div className="provider-filters" role="group" aria-label={t('providers', 'filterLabel')}>
+                {(['all', ...GROUP_ORDER] as const).map((id) => {
+                  const label =
+                    id === 'all'
+                      ? t('providers', 'filterAll')
+                      : id === 'demo'
+                        ? t('providers', 'groupDemo')
+                        : id === 'api'
+                          ? t('providers', 'groupApiKeys')
+                          : id === 'realtime'
+                            ? t('providers', 'groupRealtime')
+                            : t('providers', 'groupClis')
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={cx('provider-filter', category === id && 'is-active')}
+                      aria-pressed={category === id}
+                      onClick={() => setCategory(id)}
+                      data-testid={`provider-filter-${id}`}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-            <span className="provider-checked-at">
-              {status ? t('providers', 'checkedAt', { time: formatTime(status.checkedAt) }) : t('providers', 'neverChecked')}
-            </span>
-            {isActive && <Badge tone="azure">{t('providers', 'selected')}</Badge>}
+
+            {checkError && (
+              <div className="provider-error-strip" role="alert" data-testid="providers-error">
+                <span>{t('providers', 'checkError')}</span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void (failedCheckId ? runCheck(failedCheckId) : runCheckAll())}
+                >
+                  {t('providers', 'retryCheck')}
+                </Button>
+              </div>
+            )}
+
+            {grouped.length === 0 ? (
+              <div data-testid="providers-empty">
+                <EmptyState
+                  icon={<IconSearch size={18} aria-hidden="true" />}
+                  title={t('providers', 'emptyTitle')}
+                  description={t('providers', 'emptyBody')}
+                  action={
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setQuery('')
+                        setCategory('all')
+                      }}
+                    >
+                      {t('providers', 'clearSearch')}
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="providers-groups">
+                {grouped.map((group) => {
+                  const meta = groupMeta(group.id)
+                  return (
+                    <section key={group.id} className="providers-group" aria-label={meta.title}>
+                      <div className="providers-group-head">
+                        <h2>{meta.title}</h2>
+                        <span>{meta.hint}</span>
+                      </div>
+                      <div className="provider-grid" role="list">
+                        {group.items.map((provider) => {
+                          const providerStatus = statusesV2[provider.id]
+                          const selected = provider.id === focused.id
+                          const active = provider.id === activeId
+                          const copy = labels(provider)
+                          return (
+                            <div
+                              key={provider.id}
+                              role="listitem"
+                              className={cx('provider-card', selected && 'is-selected', active && 'is-active')}
+                              data-testid={`provider-${provider.id}`}
+                            >
+                              <button
+                                type="button"
+                                className="provider-select"
+                                aria-pressed={selected}
+                                onClick={(event) => openDetail(provider.id, event.currentTarget)}
+                              >
+                                <span className="provider-icon">{providerIcon(provider)}</span>
+                                <span className="provider-heading">
+                                  <span className="provider-name">{copy.label}</span>
+                                  <span className="provider-kind">{transportLabel(provider, t)}</span>
+                                </span>
+                                {active && (
+                                  <span className="provider-check" aria-label={t('providers', 'selected')}>
+                                    <IconCheck size={12} aria-hidden="true" />
+                                    <span>{t('providers', 'selected')}</span>
+                                  </span>
+                                )}
+                              </button>
+                              <div className="provider-card-meta">
+                                <Badge
+                                  size="sm"
+                                  dot
+                                  tone={healthTone(providerStatus?.health)}
+                                  className="provider-status-badge"
+                                >
+                                  {healthLabel(providerStatus?.health, (ns, key, params) => t(ns, key as never, params))}
+                                </Badge>
+                                {providerStatus?.version && (
+                                  <span className="provider-version">{providerStatus.version}</span>
+                                )}
+                                {(provider.models?.length ?? 0) > 0 && (
+                                  <span className="provider-models">
+                                    {t('providers', 'modelCount', { count: provider.models?.length ?? 0 })}
+                                  </span>
+                                )}
+                                <span className="provider-status" title={detailText(providerStatus, t)}>
+                                  <StatusDot tone={healthTone(providerStatus?.health)} />
+                                </span>
+                              </div>
+                              <p className="provider-desc">{copy.description}</p>
+                              <div className="provider-footer">
+                                <Button
+                                  size="md"
+                                  variant={active ? 'secondary' : 'primary'}
+                                  className="provider-card-select"
+                                  onClick={(event) => openDetail(provider.id, event.currentTarget)}
+                                >
+                                  {active ? t('providers', 'selected') : t('providers', 'selectAction')}
+                                </Button>
+                                <Button
+                                  size="md"
+                                  variant="ghost"
+                                  icon={<IconSettings size={14} aria-hidden="true" />}
+                                  className="provider-card-settings"
+                                  onClick={(event) => openDetail(provider.id, event.currentTarget)}
+                                >
+                                  {t('providers', 'settingsAction')}
+                                </Button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </section>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
-          <ProviderConnectCard provider={focused} variant="detail" />
-
-          {fieldWarningTexts.length > 0 && (
-            <ul className="connect-warning-list" role="status" data-testid="provider-field-warnings">
-              {fieldWarningTexts.map((message, index) => (
-                <li key={`${message}-${index}`}>{message}</li>
-              ))}
-            </ul>
+          {!isWide && detailOpen && (
+            <div className="provider-drawer-scrim" onClick={closeDetail} aria-hidden="true" />
           )}
+          {showDetail && (
+            <div
+              ref={detailPanelRef}
+              className={cx('provider-detail-wrap', isWide ? 'is-docked' : 'is-drawer')}
+              role={isWide ? undefined : 'dialog'}
+              aria-modal={isWide ? undefined : true}
+              aria-label={focusedLabels.label}
+            >
+              <Card
+                className="provider-detail"
+                title={
+                  <span className="provider-detail-title">
+                    <IconShieldCheck size={16} aria-hidden="true" />
+                    {focusedLabels.label}
+                  </span>
+                }
+                subtitle={focusedLabels.description}
+                actions={
+                  <span className="provider-detail-head-actions">
+                    <Badge tone={healthTone(status?.health)} dot>
+                      {healthLabel(status?.health, (ns, key, params) => t(ns, key as never, params))}
+                    </Badge>
+                    {!isWide && (
+                      <IconButton
+                        label={t('providers', 'closeDetails')}
+                        size="sm"
+                        className="provider-detail-close"
+                        onClick={closeDetail}
+                      >
+                        <IconX size={14} aria-hidden="true" />
+                      </IconButton>
+                    )}
+                  </span>
+                }
+              >
+                <div className="provider-detail-status">
+                  <div className="provider-layers provider-layers-lg">
+                    <LayerPill label={t('providers', 'layerConfigured')} value={status?.layers.configured ?? null} />
+                    <LayerPill label={t('providers', 'layerConnected')} value={status?.layers.connected ?? null} />
+                    <LayerPill
+                      label={authLayerLabel(status, (ns, key) => t(ns, key as never))}
+                      value={status?.layers.authenticated ?? null}
+                    />
+                  </div>
+                  <span className="provider-checked-at">
+                    {status
+                      ? t('providers', 'checkedAt', { time: formatTime(status.checkedAt) })
+                      : t('providers', 'neverChecked')}
+                  </span>
+                  {isActive && <Badge tone="neutral">{t('providers', 'selected')}</Badge>}
+                </div>
+
+                <ProviderConnectCard provider={focused} variant="detail" />
+
+                {fieldWarningTexts.length > 0 && (
+                  <ul className="connect-warning-list" role="status" data-testid="provider-field-warnings">
+                    {fieldWarningTexts.map((message, index) => (
+                      <li key={`${message}-${index}`}>{message}</li>
+                    ))}
+                  </ul>
+                )}
 
           <div className="form-grid">
-            {focused.kind === 'demo' && <p className="inspector-note">{focused.description}</p>}
+            {focused.kind === 'demo' && <p className="inspector-note">{providerDescription(focused, t as never)}</p>}
 
             {needsKey && (
               <Field
@@ -534,9 +777,11 @@ export function ProvidersScreen(): React.JSX.Element {
                       type="password"
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder={keyStored ? '••••••••••••••••  (replace key)' : 'sk-…'}
+                      placeholder={keyStored ? t('providers', 'keyReplacePlaceholder') : 'sk-…'}
                       value={apiKeyDraft}
                       onChange={(event) => setApiKeyDraft(event.target.value)}
+                      showPasswordLabel={t('providers', 'keyShowLabel')}
+                      hidePasswordLabel={t('providers', 'keyHideLabel')}
                       aria-label={t('providers', 'apiKey')}
                       data-testid="api-key-input"
                     />
@@ -571,7 +816,7 @@ export function ProvidersScreen(): React.JSX.Element {
                   {confirmRemove && (
                     <div className="provider-remove-confirm" role="alertdialog" aria-label={t('providers', 'keyRemoveConfirmTitle')}>
                       <strong>{t('providers', 'keyRemoveConfirmTitle')}</strong>
-                      <p>{t('providers', 'keyRemoveConfirmBody', { provider: focused.label })}</p>
+                      <p>{t('providers', 'keyRemoveConfirmBody', { provider: providerLabel(focused, t as never) })}</p>
                       <div className="input-row">
                         <Button variant="danger" size="sm" onClick={() => void clearKey()}>
                           {t('providers', 'keyRemove')}
@@ -830,7 +1075,9 @@ export function ProvidersScreen(): React.JSX.Element {
               <p>{t('providers', 'cliHowBody')}</p>
             </div>
           )}
-        </Card>
+              </Card>
+            </div>
+          )}
         </div>
       </div>
     </div>

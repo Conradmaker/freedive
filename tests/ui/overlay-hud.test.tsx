@@ -131,6 +131,26 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
   })
 })
 
+describe('TASK-38 HUD take over / hand back', () => {
+  it('pauses with the user reason while active and resumes from the paused phase', async () => {
+    __setBridgeForTests(fakeBridge('electron'))
+    setPhase('thinking')
+    const first = renderHud()
+    invoke.mockClear()
+    fireEvent.click(first.getByRole('button', { name: 'Take over' }))
+    expect(invoke).toHaveBeenCalledWith('session.pause', { reason: 'user' })
+    first.unmount()
+
+    setPhase('paused')
+    const second = renderHud()
+    expect(second.container.querySelector('.hud-capsule')).toHaveClass('is-taken-over')
+    expect(second.container.querySelector('.hud-headline')).toHaveTextContent('You have control')
+    invoke.mockClear()
+    fireEvent.click(second.getByRole('button', { name: 'Hand back' }))
+    expect(invoke).toHaveBeenCalledWith('session.resume')
+  })
+})
+
 describe('TASK-18 mousemove hit-test interactivity', () => {
   it('pure helper: inside capsule/slot rects (with margin), outside otherwise', () => {
     const capsule = { left: 400, top: 600, right: 700, bottom: 660 }

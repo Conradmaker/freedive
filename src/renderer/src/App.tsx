@@ -12,7 +12,7 @@ import { BrandLockup, BrandMark, BrandTile, BrandWordmark } from './components/b
 import { CloseButton, cx, Kbd, StatusDot } from './components/shell'
 import { useT } from './i18n'
 import { PHASE_LABEL_KEY, hotkeyParts } from './lib/format'
-import { detailTextFor } from './lib/provider-ui'
+import { detailTextFor, providerLabel } from './lib/provider-ui'
 import {
   STUDIO_SCENARIOS,
   navigateStudioScenario,
@@ -101,7 +101,7 @@ function Sidebar(): React.JSX.Element {
       <div className="sidebar-card">
         <div className="sidebar-status-row">
           <StatusDot tone={statusTone} />
-          <span className="sidebar-status-label">{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : (provider?.label ?? activeProviderId ?? t('common', 'noProvider'))}</span>
+          <span className="sidebar-status-label">{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : provider ? providerLabel(provider, t as never) : (activeProviderId ?? t('common', 'noProvider'))}</span>
         </div>
         <div className="sidebar-status-sub">
           {statusV2?.health === 'ready'
@@ -147,7 +147,7 @@ function StudioControls(): React.JSX.Element | null {
           >
             {STUDIO_SCENARIOS.map((option) => (
               <option key={option.id || 'default'} value={option.id}>
-                {option.label}
+                {t('onboarding', option.labelKey)}
               </option>
             ))}
           </select>
@@ -208,6 +208,7 @@ function Toasts(): React.JSX.Element {
 }
 
 export function App(): React.JSX.Element {
+  const t = useT()
   const initialized = useAppStore((state) => state.initialized)
   const ready = useAppStore((state) => state.ready)
   const init = useAppStore((state) => state.init)
@@ -327,7 +328,7 @@ export function App(): React.JSX.Element {
           <BrandTile size={56} />
           <BrandWordmark height={18} />
         </div>
-        <span className="boot-label">Starting Freedive…</span>
+        <span className="boot-label">{t('common', 'starting')}</span>
       </div>
     )
   }
