@@ -1,7 +1,7 @@
 # WINDOWS-CODEX · Reviewed local operations on Windows
 
 **Status** · 완료 · 2026-12-16
-**Code** · `184c5e65cad6` on `6847b877947e`
+**Code** · `30d55e11db8f` with upstream `cc87103d822c`
 **Summary** · A Codex client can suggest short actions. The person at the desktop keeps control of the target and can stop remaining work.
 
 ## Request
@@ -26,6 +26,9 @@
 - Cancel remaining work on a stop or target change. Completed input stays in the target app.
 - Sample selected held keys and pointer position during typing. These checks cannot detect every manual action.
 - Keep the stop target in a fixed horizontal position as the operation changes.
+- Distinguish the microphone hold gesture from the listening shortcut, which toggles listening.
+- Bind approval to the visible request. A late reply must leave a newer card intact.
+- Parse suggestions separately. Speech aliases could otherwise change a reviewed command.
 - Label simulation separately. Never display typing contents in the operation title.
 - Wait for the final Windows voice transcript. Discard obsolete work after a stop.
 - Match the primary display by source ID and drop stale capture data on failure.
@@ -35,13 +38,13 @@
 ## Verification
 
 - Typecheck, lint and production build passed on Windows 11 x64.
-- Vitest passed 711 tests in 58 files. Playwright passed 19 Studio and Electron cases without retries.
-- The installed app also passed five Electron cases with simulated input. No Playwright case retried.
+- Vitest passed 769 tests in 62 files with provider keys absent. Playwright passed 19 Studio and Electron cases without retries.
+- The unpacked and installed apps each passed the same five Electron cases with simulated input and no retries.
 - The renderer check exercised 108 layouts with simulated states.
 - Across both themes, all 240 sampled frames showed the alert at full opacity.
 - The unsigned installer updated the current user’s app. All 243 payload files matched the unpacked build.
 - Both copies passed the driver smoke test, 17 simulated scenarios and 5 live checks without skips.
-- A separate process received two scrolls, a confirmed click and multilingual text.
+- A separate test window in another process received two scrolls, a confirmed click and multilingual text.
 - Esc and the stop button both cancelled pending steps. Both pointer movement and Esc interrupted ongoing typing in separate runs.
 - The F8 and approval timeouts ended without input, even with the pointer on the approval timer.
 - Confirmed the four stdio tools with a local Codex app-server using synthetic commands.
@@ -51,6 +54,7 @@
 
 - Check physical multi-display, mixed scaling, manual takeover and live speech on more systems.
 - Verify target fields manually. Window identity cannot identify a tab or a password field.
+- Both live runs reported a DXGI timeout on the first frame and then returned a 1280 × 720 image.
 - The settings directory diagnostic compares Unix mode bits and does not assess Windows ACLs.
 - Windows remains alpha. No installer or screenshots are included in the contribution.
 

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Conradmaker/freedive/actions/workflows/ci.yml/badge.svg)](https://github.com/Conradmaker/freedive/actions/workflows/ci.yml)
 
-Open-source, cross-platform computer-use copilot inspired by OpenAI Skydive. Freedive watches your screen, listens to your voice or text requests, and drives your desktop with you in control: **Dry run by default, explicit approval for risky actions, and keyboard shortcuts to stop an operation.**
+Freedive is an open-source desktop assistant inspired by OpenAI Skydive. It can use your screen and take voice or text requests. It starts in **Dry run**. In **Drive**, your approval settings determine which actions need review. On Windows, press **Esc** once or click Stop to cancel the remaining steps.
 
 It is an Electron + TypeScript desktop app for macOS, Linux and Windows (**Windows is currently alpha** — see [Verification scope](#verification-scope-honest)). It works with your own API keys **or** your existing Claude, ChatGPT and Google Antigravity subscriptions through their official CLIs (`claude`, `codex`, `agy`) — unmodified, with your existing sign-in, the same ToS-safe pattern [Paseo](https://github.com/getpaseo/paseo) uses.
 
@@ -40,9 +40,9 @@ The **v0.2.0 release** rebuilt the product surface around a Skydive-grade sessio
 
 Most computer-use demos optimize for the best-case demo. Freedive is built around the failure modes people actually report with Skydive and its open-source alternatives (we researched them in [docs/research/community-feedback.md](docs/research/community-feedback.md)):
 
-- **Responsiveness is decoupled from model speed.** Action pacing has three deliberate speeds; risky actions always use a countdown. You can also type/click/scroll/open/wait locally without waiting on a model (`localCommands`).
+- **Action pacing.** Choose one of three speeds. Approval requests have a separate countdown. Local commands can type, click, scroll, open an app or wait without a model call.
 - **Stop controls.** During an operation on Windows, press `Esc` once or click the round stop control. On macOS and in the focused Linux app, press `Esc` twice within 0.9 s. Stopping cancels remaining steps, discards late responses and attempts to release held inputs. Completed actions stay in the target application.
-- **Push-to-talk by default.** Audio is only captured while you hold the mic button. Auto-listen is opt-in, and no audio is sent to a provider when Freedive is not listening.
+- **Voice controls.** By default, hold the microphone button to speak and release it to stop. The listening shortcut works differently. Press it once to start listening and again to stop. Continuous listening is optional.
 - **Egress ledger.** Every session shows frames, audio seconds, text turns and domains sent per provider — never their content — so you know exactly what left your machine.
 - **Instruction provenance.** On-screen text is treated as data. Changing scope (a new app or domain, a URL typed into the bar) requires approval, and destructive actions are always pinned to "Allow once" — they can never be remembered for the session or forever.
 - **Budgets.** Time, frame and request budgets warn at 80 % and stop the session when exceeded.
@@ -215,13 +215,13 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 
 ## 한국어 요약
 
-**Freedive**는 OpenAI Skydive에서 영감을 받은 오픈소스·크로스 플랫폼 컴퓨터 유즈 에이전트입니다. 화면을 보고 음성이나 텍스트 요청을 받아 데스크톱을 조작하되, **기본값은 Dry run**, 위험한 행동은 **명시적 승인**, Windows에서는 **Esc 한 번**으로 남은 동작을 중지합니다. macOS와 포커스된 Linux 앱에서는 Esc를 두 번 누릅니다.
+**Freedive**는 OpenAI Skydive에서 영감을 받은 오픈소스·크로스 플랫폼 컴퓨터 유즈 에이전트입니다. 화면을 보고 음성이나 텍스트 요청을 받습니다. **Dry run**이 기본값입니다. **Drive**에서는 승인 설정에 따라 확인이 필요한 동작이 달라집니다. Windows에서는 **Esc 한 번**으로 남은 동작을 중지합니다. macOS와 포커스된 Linux 앱에서는 Esc를 두 번 누릅니다.
 
 - **현재 주요 기능**: 실측 **affectUI Clean** 디자인 시스템(MIT 벤더링 컴포넌트 36개 + Pro 패턴 독자 구현, [docs/design-system.md](docs/design-system.md)), 영어·중국어·일본어·한국어·힌디어 **5개 언어 UI**(재시작 없이 즉시 전환), 2단계 **권한 및 준비 상태 온보딩**와 상시 readiness 바, 정직한 3층 상태(configured/connected/authenticated)를 갖춘 **Providers·Settings·Doctor 재설계**, 부분 전사·**decision 층**·조기 착수, **TTS 3단 + barge-in**, OpenAI **Realtime 상주 세션**, **퀵 패널**, 오버레이 **HUD v2**입니다.
 - **Windows용 Codex 연결**. Freedive에서 제안을 검토한 후 대상 창에 포커스를 두고 안내에 따라 **F8**을 누르세요. 클릭하기 전에는 표시된 위치를 확인하세요. **Esc 한 번** 또는 중지 버튼으로 남은 동작을 취소할 수 있습니다.
 - **스택**: Electron + TypeScript(main) · React 19 + Vite + affectUI 토큰(renderer) · Koffi FFI 입력(CGEvent / SendInput / xdotool·ydotool) · `desktopCapturer` 캡처 · Transformers.js Whisper 로컬 STT(기본 `whisper-base`, 언어 설정 연동) · 플랫폼 TTS.
 - **제공자**: Demo(오프라인), BYOK(OpenAI·Anthropic·Gemini·OpenAI 호환·OpenAI Realtime 상주 세션, 기본 모델 `gpt-realtime-2.1-mini`/`gpt-realtime-whisper`), 그리고 기존 로그인을 그대로 쓰는 공식 CLI 브리지(`codex`, `claude`, `agy`) — CLI는 수정하지 않고 안전 플래그와 JSON 스키마만 사용합니다. 구독 CLI 자식 프로세스에서는 BYOK 키를 env에서 제거해 구독이 API 과금으로 새지 않게 합니다.
-- **안전**: 위험 행동 승인·카운트다운, 파괴적 행동은 "한 번만 허용" 고정, macOS 접근성 API로 감지한 비밀번호 필드 입력 차단, 화면 텍스트를 지시로 따르지 않는 출처 규칙, 스코프(새 앱·새 도메인·주소창) 변경 승인, 세션 예산 경고, push-to-talk 기본, Stop 시 인플라이트 동작 취소·늦은 응답 폐기·눌린 키 해제. decision 층은 fail-closed이며 SafetyPolicy 뒤에 있어 `allow`를 `ask`로만 올릴 수 있습니다.
+- **안전**: 모드별 승인 설정과 요청별 카운트다운, 파괴적 행동은 "한 번만 허용" 고정, macOS 접근성 API로 감지한 비밀번호 필드 입력 차단, 화면 텍스트를 지시로 따르지 않는 출처 규칙, 스코프(새 앱·새 도메인·주소창) 변경 승인, 세션 예산 경고, push-to-talk 기본, Stop 시 인플라이트 동작 취소·늦은 응답 폐기·눌린 키 해제. decision 층은 fail-closed이며 SafetyPolicy 뒤에 있어 `allow`를 `ask`로만 올릴 수 있습니다.
 - **투명성**. 세션별 네트워크 전송량과 지연 시간을 확인할 수 있습니다. 로컬 이벤트 로그에는 화면과 오디오가 저장되지 않습니다. 일반 세션의 최종 대화 내용은 민감한 값을 가린 뒤 기록될 수 있습니다. MCP 제안 원문은 `[local command]`로 대체되며 입력 동작에는 글자 수만 기록됩니다.
 - **v0.2.0 릴리스 검증 범위**: macOS arm64에서 단위·통합 386개 통과 + 1건 스킵(43파일, 총 387개, Windows 전용 1건 스킵), 오프라인 self-test 17개, Playwright E2E 11개(스튜디오 8 + 실제 Electron 3, axe 접근성 스모크 포함 — serious/critical 0 게이트), 벤치마크, 패키징을 통과했습니다. TASK-19에서 타이포·여백·밀도를 정제했고 좁은 창(981–1100px)에서 헤더가 Inspector 탭을 가리던 회귀를 수정했습니다. 다만 실 Whisper 다운로드·실마이크 전사·실 TTS 발음·Realtime 실소켓·과금 API/CLI 호출, TCC 권한 프롬프트와 실제 데스크톱 입력 주입, Windows/Linux 실기기는 **미실행**이며(전부 fake/픽스처·CI 매트릭스로 검증), `⌃Space` 전역 핫키도 E2E에서 직접 누르지는 못했습니다(패널 자체는 캡처·E2E로 확인). 릴리스 이후 기여자가 [Windows 11 x64](docs/validation.md#windows-11-x64)에서 설치와 테스트 창의 클릭, 다국어 입력 및 중지 동작을 확인했습니다. Windows는 여전히 **알파**입니다. [수동 검증 체크리스트](docs/manual-test-windows-linux.md)와 [Codex 연결 방법](docs/codex-mcp.md)을 참고하세요. v0.1.0 태그·릴리스·이력은 그대로 보존합니다. 자세한 내용은 [docs/validation.md](docs/validation.md)에 있습니다.
 - **문서**: 연구 보고서(한국어)는 [docs/research](docs/research), 아키텍처·디자인 시스템·제공자·검증 문서는 [docs/architecture.md](docs/architecture.md), [docs/design-system.md](docs/design-system.md), [docs/providers.md](docs/providers.md), [docs/validation.md](docs/validation.md)에 있습니다.

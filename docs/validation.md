@@ -4,17 +4,17 @@ The Windows contributor run is separate from the original macOS release results 
 
 ## Windows 11 x64
 
-A contributor tested `184c5e65cad6` on Windows 11 build 26300 with a single 1920 × 1080 display at 100% scaling, Node.js 24.15.0, pnpm 8.15.9 and Electron 45.7.0. The app retains version 0.2.0. This local x64 build is unsigned. Windows remains **alpha**.
+A contributor tested `30d55e11db8f` on Windows 11 build 26300 with a single 1920 × 1080 display at 100% scaling, Node.js 24.15.0, pnpm 8.15.9 and Electron 45.7.0. The app retains version 0.2.0. This local x64 build is unsigned. Windows remains **alpha**.
 
 | Check | Observed result |
 | --- | --- |
 | Build | Both TypeScript projects passed. Oxlint reported zero warnings and errors. `pnpm package:win` produced an x64 NSIS installer with publishing disabled. |
-| Vitest | 711 passed across 58 files with two thread workers and the repository's 30 s timeout. |
-| Playwright | 14 Studio and 5 Electron cases passed. The installed app passed the same 5 Electron cases. These tests used simulated input with zero retries. The error-card contrast test also passed five consecutive runs in both themes after disabling the entry fade for alerts. |
+| Vitest | 769 passed across 62 files with two thread workers and the repository's 30 s timeout. Two settings tests expected missing provider keys. The passing run omitted those environment variables in the test process. |
+| Playwright | 14 Studio and 5 Electron cases passed. The unpacked and installed apps each passed the same 5 Electron cases. These tests used simulated input with zero retries. The error-card contrast test also passed five consecutive runs in both themes after disabling the entry fade for alerts. |
 | Installation | Per-user installation exited with code 0. All 243 installed payload files matched the unpacked build by SHA-256, including LICENSE and THIRD_PARTY_NOTICES.md. |
 | `pnpm smoke:win` | Both copies reported the Windows driver, forced Dry run and 17 passing offline scenarios. The MCP server exited at EOF, accepted a fresh connection, offered four tools and rejected invalid input. |
 | `--cli doctor --json` | Eight checks passed, including `windows-sendinput`. The settings-directory check compared mode 666 with POSIX 700. It does not evaluate Windows ACLs. |
-| Live self-test | On each copy, all five checks passed with no skips. A test window received a click and exact Latin, Chinese and Korean text. Capture returned a frame and the app identified its own test window as an excluded source. |
+| Live self-test | On each copy, all five checks passed with no skips. A test window received a click and exact Latin, Chinese and Korean text. Both runs logged a DXGI timeout on the first frame, then returned a 1280 × 720 JPEG. The app identified its test window as an excluded source. |
 | [Codex MCP](codex-mcp.md) | A new Codex app-server thread used the registered server to find all four tools, preview single and multi-step commands and pass the offline self-test. Isolated clients verified preservation of drafts, one-time typing approval and simulated completion. The typed sample was absent from the event file and settings. |
 
 ### Windows controls
@@ -25,7 +25,7 @@ A separate local harness reviewed proposals in the app, synthesized the user's c
 - Esc, the stop control and a click after leaving the pointer stationary over Stop each cancelled a separate three-step sequence during its initial wait. Hovering preserved focus. No later step reached the target.
 - Moving the pointer during a long typing action stopped input after a matching prefix. Other tests changed focus, moved the pointer before a repeated scroll, occupied Esc or F8, cancelled at the F8 prompt and switched to Dry run. The app released its shortcuts afterward.
 - Pressing Esc during a separate long typing test stopped delivery after four of 959 characters. The text stayed unchanged for the next 450 ms. An unanswered F8 prompt expired after 30 seconds and skipped all three steps. Hovering over the approval countdown did not extend it. The log recorded one expiration.
-- In the Traditional Chinese UI, Tab to Deny followed by Enter recorded one denial. The F8 and running states kept the stop button at the same horizontal position.
+- In the Traditional Chinese UI, Ctrl+Shift+Enter left the request pending. Pressing Tab to focus Deny, then Enter, recorded one denial. The running, scroll confirmation and click confirmation states all measured 380 × 52 CSS pixels and kept the stop button in the same horizontal position.
 - A renderer test supplied simulated progress events across six language settings, three viewport widths and six states. All 108 layouts showed the cancel control without clipping.
 
 ### Limits
