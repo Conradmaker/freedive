@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  boundsOf,
   clampNormalized,
   isWithinNormalized,
   normalizedToDip,
@@ -54,6 +55,25 @@ describe('normalized coordinates', () => {
     expect(normalizedToDip(0, 0, external)).toEqual({ x: 1440, y: -200 })
     const physical = normalizedToPhysical(250, 750, external)
     expect(physical).toEqual({ x: 1440 + 640, y: -200 + 1080 })
+  })
+
+  it('maps normalized points on displays with negative x and y origins', () => {
+    const left: DisplaySnapshot = {
+      id: 3,
+      name: 'Left monitor',
+      bounds: { x: -1920, y: -1080, width: 1920, height: 1080 },
+      workArea: { x: -1920, y: -1040, width: 1920, height: 1040 },
+      scaleFactor: 2,
+      primary: false
+    }
+    expect(normalizedToDip(0, 0, left)).toEqual({ x: -1920, y: -1080 })
+    expect(normalizedToDip(500, 500, left)).toEqual({ x: -960, y: -540 })
+    expect(normalizedToDip(1000, 1000, left)).toEqual({ x: 0, y: 0 })
+    expect(normalizedToPhysical(500, 250, left)).toEqual({ x: -1920, y: -1620 })
+    const physical = normalizedToPhysical(750, 750, left)
+    expect(physical).toEqual({ x: -960, y: -540 })
+    expect(physicalToNormalized(physical, left)).toEqual({ x: 750, y: 750 })
+    expect(boundsOf(left)).toEqual(left.bounds)
   })
 
   it('round-trips physical pixels back to normalized coordinates', () => {

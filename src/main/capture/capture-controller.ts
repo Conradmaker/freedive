@@ -6,6 +6,14 @@ import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
 import { bitmapToGray, diffGrayThumbs, type FrameDiffResult, type GrayThumb } from '../core/frame-compare'
+import {
+  resolveCaptureSource,
+  selectTargetDisplay,
+  thumbnailSizeForDisplay,
+  toDisplaySnapshot,
+  type CaptureDisplay,
+  type CaptureSourceLike
+} from '../platform/displays'
 import { FrameGate, hashFrame, targetSize } from './frame-pipeline'
 
 const PERCEPTUAL_THUMB_WIDTH = 96
@@ -15,7 +23,7 @@ const PATCH_SIZE = 17
 const FRAME_THUMB_WIDTH = 64
 const FRAME_THUMB_HEIGHT = 40
 
-function grayThumbnail(image: Electron.NativeImage, width: number, height: number): GrayThumb {
+function grayThumbnail(image: CaptureImage, width: number, height: number): GrayThumb {
   const bitmap = image.resize({ width, height, quality: 'good' }).toBitmap()
   return bitmapToGray(bitmap, width, height)
 }
@@ -24,12 +32,74 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+export interface CaptureImage {
+  isEmpty(): boolean
+  toBitmap(): Buffer
+  getSize(): { width: number; height: number }
+  resize(options: {
+    width: number
+    height: number
+    quality?: 'good' | 'better' | 'best'
+  }): CaptureImage
+  toJPEG(quality: number): Buffer
+}
+
+export interface CaptureSource extends CaptureSourceLike {
+  id?: string
+  name: string
+  display_id?: string
+  thumbnail: CaptureImage
+}
+
+export interface CaptureBackend {
+  getDisplays(): CaptureDisplay[]
+  getPrimaryDisplay(): CaptureDisplay
+  getCursorPoint(): { x: number; y: number }
+  getSources(options: {
+    types: ['screen']
+    thumbnailSize: { width: number; height: number }
+    fetchWindowIcons: boolean
+  }): Promise<CaptureSource[]>
+}
+
+function electronBackend(): CaptureBackend {
+  return {
+    getDisplays: () => screen.getAllDisplays(),
+    getPrimaryDisplay: () => screen.getPrimaryDisplay(),
+    getCursorPoint: () => screen.getCursorScreenPoint(),
+    getSources: (options) => desktopCapturer.getSources(options)
+  }
+}
+
+export type CaptureIssue =
+  | 'no-displays'
+  | 'no-sources'
+  | 'target-unmatched'
+  | 'source-unresolved'
+  | 'empty-thumbnail'
+
 export interface CaptureStats {
   captures: number
   emitted: number
   lastCaptureMs: number
   lastBytes: number
   lastSourceName: string
+  /** Display id of the captured frame's honest `frame.display`. */
+  lastDisplayId?: number
+  /** Display id selected from explicit target/cursor/primary. */
+  lastTargetDisplayId?: number
+  /** How the capture source was matched to its display. */
+  lastMatch: 'display-id' | 'index' | 'none'
+  /** True when the captured display differed from the selected target. */
+  lastFallback: boolean
+  /** Count of captures that used a non-target display (honestly labeled). */
+  fallbacks: number
+  /** Count of capture attempts skipped because no source matched a display. */
+  mismatches: number
+  /** Last skip or fallback diagnostic. */
+  lastIssue?: CaptureIssue
+  lastThumbnailWidth: number
+  lastThumbnailHeight: number
 }
 
 export interface CaptureOptions {
@@ -37,27 +107,9 @@ export interface CaptureOptions {
   maxEdge?: number
   jpegQuality?: number
   excludedSourceNames?: string[]
-}
-
-function toDisplaySnapshot(display: Electron.Display, primaryId: number): DisplaySnapshot {
-  return {
-    id: display.id,
-    name: display.label || undefined,
-    bounds: {
-      x: display.bounds.x,
-      y: display.bounds.y,
-      width: display.bounds.width,
-      height: display.bounds.height
-    },
-    workArea: {
-      x: display.workArea.x,
-      y: display.workArea.y,
-      width: display.workArea.width,
-      height: display.workArea.height
-    },
-    scaleFactor: display.scaleFactor,
-    primary: display.id === primaryId
-  }
+  /** Injectable screen/desktopCapturer seam for tests and headless runners. */
+  backend?: CaptureBackend
+  now?: () => number
 }
 
 /**
@@ -78,12 +130,22 @@ export class CaptureController implements FrameSource {
   private maxEdge: number
   private readonly jpegQuality: number
   private readonly excludedSourceNames: string[]
+  private readonly backend: CaptureBackend
+  private readonly now: () => number
+  private preferredDisplayId: number | undefined
+  private lastCapturedDisplayId: number | undefined
   readonly stats: CaptureStats = {
     captures: 0,
     emitted: 0,
     lastCaptureMs: 0,
     lastBytes: 0,
-    lastSourceName: ''
+    lastSourceName: '',
+    lastMatch: 'none',
+    lastFallback: false,
+    fallbacks: 0,
+    mismatches: 0,
+    lastThumbnailWidth: 0,
+    lastThumbnailHeight: 0
   }
 
   constructor(options: CaptureOptions = {}) {
@@ -91,6 +153,8 @@ export class CaptureController implements FrameSource {
     this.maxEdge = Math.min(2560, Math.max(320, options.maxEdge ?? 1280))
     this.jpegQuality = Math.min(95, Math.max(40, options.jpegQuality ?? 72))
     this.excludedSourceNames = options.excludedSourceNames ?? []
+    this.backend = options.backend ?? electronBackend()
+    this.now = options.now ?? (() => Date.now())
   }
 
   configure(options: { fps?: number; maxEdge?: number }): void {
@@ -121,29 +185,116 @@ export class CaptureController implements FrameSource {
     this.gate.reset()
   }
 
+  /** Prefer a display for subsequent captures; undefined follows the cursor. */
+  setTargetDisplayId(displayId: number | undefined): void {
+    this.preferredDisplayId = displayId
+  }
+
+  /** Display that the next capture will target (explicit target, cursor, primary). */
+  currentTargetDisplay(): DisplaySnapshot | undefined {
+    const displays = this.safeDisplays()
+    if (!displays || displays.length === 0) return undefined
+    const primary = this.primaryDisplay(displays)
+    const snapshots = displays.map((display) => toDisplaySnapshot(display, primary.id))
+    return selectTargetDisplay(snapshots, {
+      preferredId: this.preferredDisplayId,
+      point: this.cursorPoint(),
+      primaryId: primary.id
+    })
+  }
+
+  private safeDisplays(): CaptureDisplay[] | undefined {
+    try {
+      const displays = this.backend.getDisplays()
+      return Array.isArray(displays) ? displays : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  private primaryDisplay(displays: CaptureDisplay[]): CaptureDisplay {
+    try {
+      const primary = this.backend.getPrimaryDisplay()
+      if (primary) return primary
+    } catch {
+      // fall through to the first display reported by the backend
+    }
+    return displays[0]!
+  }
+
+  private cursorPoint(): { x: number; y: number } | undefined {
+    try {
+      const point = this.backend.getCursorPoint()
+      if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) return point
+    } catch {
+      // cursor is unavailable on some headless/CI setups; use primary
+    }
+    return undefined
+  }
+
+  private recordIssue(reason: CaptureIssue): void {
+    this.stats.mismatches += 1
+    this.stats.lastIssue = reason
+    this.stats.lastMatch = 'none'
+    this.stats.lastFallback = false
+  }
+
   private async captureNow(): Promise<ObservedFrame | null> {
-    const started = Date.now()
-    const primary = screen.getPrimaryDisplay()
-    const scale = primary.scaleFactor > 0 ? primary.scaleFactor : 1
-    const sources = await desktopCapturer.getSources({
+    const started = this.now()
+    const displays = this.safeDisplays()
+    if (!displays || displays.length === 0) {
+      this.recordIssue('no-displays')
+      return null
+    }
+    const primary = this.primaryDisplay(displays)
+    const snapshots = displays.map((display) => toDisplaySnapshot(display, primary.id))
+    const target = selectTargetDisplay(snapshots, {
+      preferredId: this.preferredDisplayId,
+      point: this.cursorPoint(),
+      primaryId: primary.id
+    })
+    if (!target) {
+      this.recordIssue('no-displays')
+      return null
+    }
+    this.stats.lastTargetDisplayId = target.id
+    const thumbnailRequest = thumbnailSizeForDisplay(target)
+    const rawSources = await this.backend.getSources({
       types: ['screen'],
-      thumbnailSize: {
-        width: Math.min(3840, Math.round(primary.bounds.width * scale)),
-        height: Math.min(2160, Math.round(primary.bounds.height * scale))
-      },
+      thumbnailSize: thumbnailRequest,
       fetchWindowIcons: false
     })
-    const ownNames = this.excludedSourceNames.map((name) => name.toLowerCase())
-    const source =
-      sources.find((candidate) => !ownNames.includes(candidate.name.toLowerCase())) ?? sources[0]
-    if (!source || source.thumbnail.isEmpty()) return null
+    const ownNames = new Set(this.excludedSourceNames.map((name) => name.toLowerCase()))
+    const filtered = rawSources.filter((source) => !ownNames.has(source.name.toLowerCase()))
+    const sources = filtered.length > 0 ? filtered : rawSources
+    const resolution = resolveCaptureSource(snapshots, sources, {
+      targetId: target.id,
+      primaryId: primary.id
+    })
+    if (!resolution.match) {
+      this.recordIssue(resolution.reason === 'no-sources' ? 'no-sources' : 'source-unresolved')
+      return null
+    }
+    const { source, display, matchedBy, fallback } = resolution.match
+    if (!source.thumbnail || source.thumbnail.isEmpty()) {
+      this.recordIssue('empty-thumbnail')
+      return null
+    }
+
+    const switched =
+      this.lastCapturedDisplayId !== undefined && this.lastCapturedDisplayId !== display.id
+    if (switched) {
+      // A different monitor is a different view: emit its first frame even if
+      // its pixels happen to match the previous display's thumbnail.
+      this.gate.reset()
+    }
+    this.lastCapturedDisplayId = display.id
 
     const original = source.thumbnail
     const raw = original.toBitmap()
     const hash = hashFrame(raw)
     const thumb = grayThumbnail(original, PERCEPTUAL_THUMB_WIDTH, PERCEPTUAL_THUMB_HEIGHT)
-    const now = Date.now()
-    const display = toDisplaySnapshot(primary, primary.id)
+    const now = this.now()
 
     const imageSize = original.getSize()
     const sized = targetSize(imageSize.width, imageSize.height, this.maxEdge)
@@ -154,8 +305,19 @@ export class CaptureController implements FrameSource {
     const jpeg = image.toJPEG(this.jpegQuality)
     this.stats.captures += 1
     this.stats.lastSourceName = source.name
-    this.stats.lastCaptureMs = Date.now() - started
+    this.stats.lastCaptureMs = this.now() - started
     this.stats.lastBytes = jpeg.byteLength
+    this.stats.lastDisplayId = display.id
+    this.stats.lastMatch = matchedBy
+    this.stats.lastFallback = fallback
+    this.stats.lastThumbnailWidth = thumbnailRequest.width
+    this.stats.lastThumbnailHeight = thumbnailRequest.height
+    if (fallback) {
+      this.stats.fallbacks += 1
+      this.stats.lastIssue = 'target-unmatched'
+    } else {
+      this.stats.lastIssue = undefined
+    }
 
     const frame: ObservedFrame = {
       mimeType: 'image/jpeg',
@@ -198,6 +360,9 @@ export class CaptureController implements FrameSource {
     after: ObservedFrame,
     point?: { x: number; y: number }
   ): Promise<FrameDiffResult | null> {
+    // Frames from different displays are not comparable; return "unknown"
+    // instead of a bogus changed/unchanged verdict.
+    if (before.display.id !== after.display.id) return null
     try {
       const a = nativeImage.createFromBuffer(Buffer.from(before.dataBase64, 'base64'))
       const b = nativeImage.createFromBuffer(Buffer.from(after.dataBase64, 'base64'))
