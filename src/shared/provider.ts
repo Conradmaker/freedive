@@ -102,13 +102,15 @@ export type RealtimeEvent =
   | { type: 'transcript'; role: 'user' | 'assistant'; text: string; final: boolean }
   | { type: 'speech'; audioBase64: string; sampleRate: number }
   | { type: 'speech.done' }
-  | { type: 'actions'; actions: Action[]; say?: string }
+  | { type: 'actions'; actions: Action[]; say?: string; callId?: string }
   | { type: 'error'; message: string; recoverable: boolean }
 
 export interface RealtimeSession {
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): void
   sendFrame(frame: FramePayload): void
   sendText(text: string): void
+  /** Ask the server for a response after server-VAD commits an utterance. */
+  requestResponse?(): void
   interrupt(): void
   close(): Promise<void>
 }

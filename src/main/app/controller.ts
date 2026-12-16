@@ -157,21 +157,38 @@ class RealtimeResidentProviderAdapter implements Provider {
   private async ensureResident(sessionId: string, signal: AbortSignal): Promise<RealtimeResidentSession> {
     const ctx = this.deps.context()
     const existing = ctx.getResident()
-    if (existing && existing.isConnected && ctx.isActive(sessionId)) return existing
-    if (existing && existing.isConnected && !ctx.isActive(sessionId)) existing.invalidate('session replaced')
+    if (existing && existing.isConnected && existing.sessionId === sessionId && ctx.isActive(sessionId)) {
+      return existing
+    }
+    if (existing && existing.isConnected) existing.invalidate('session replaced')
     const resident = new RealtimeResidentSession(this.realtime, {
       sessionId,
       instructions: 'You are Freedive, a computer-use copilot.',
       onEvent: (event) => this.handleResidentEvent(ctx, event, sessionId),
       onEgress: (kind, amount) => {
         // Egress accounting hook: controller records audio seconds via
-        // recordAudioEgress in the audio.chunk path; frames are counted here.
-        if (kind === 'frame') {
-          // No-op: frame egress is recorded by the orchestrator turn path.
-        }
+        // recordAudioEgress in the audio.chunk path; frames are counted by
+        // the orchestrator turn path.
+        void kind
         void amount
       },
       minFrameIntervalMs: this.RESIDENT_FRAME_INTERVAL_MS,
+      sampleFrame: async () => {
+        if (!ctx.isActive(sessionId)) return null
+        try {
+          const frame = await ctx.frames.snapshot()
+          if (!frame) return null
+          return {
+            mimeType: frame.mimeType,
+            dataBase64: frame.dataBase64,
+            width: frame.width,
+            height: frame.height
+          }
+        } catch {
+          return null
+        }
+      },
+      prefetchIntervalMs: 350,
       now: () => this.deps.context().now
     })
     ctx.setResident(resident, sessionId)
@@ -213,9 +230,9 @@ class RealtimeResidentProviderAdapter implements Provider {
         break
       case 'status':
         if (event.status === 'speech_started') {
-          // Server VAD barge-in: resident.bargeIn already bumped epoch inside
-          // RealtimeResidentSession; mirror it for local TTS here.
-          ctx.getResident()?.bargeIn()
+          // Server VAD already barged in inside RealtimeResidentSession; stop
+          // any local TTS playback here (a second bargeIn would double-count).
+          ctx.broadcast({ type: 'tts', action: 'stop' })
         }
         break
       case 'error':
@@ -260,7 +277,7 @@ class RealtimeResidentProviderAdapter implements Provider {
     // resident interval so we don't flood the socket.
     let frameToSend: FramePayload | undefined = request.frame
     if (frameToSend) {
-      const key = `${frameToSend.mimeType}:${frameToSend.width}x${frameToSend.height}:${frameToSend.dataBase64.length}`
+      const key = `${frameToSend.mimeType}:${frameToSend.width}x${frameToSend.height}:${frameToSend.dataBase64.length}:${frameToSend.dataBase64.slice(0, 24)}:${frameToSend.dataBase64.slice(-24)}`
       const now = ctx.now
       if (key === this.lastFrameKey && now - this.lastFrameSentAt < this.RESIDENT_FRAME_INTERVAL_MS) {
         frameToSend = undefined
@@ -526,7 +543,12 @@ export class AppController {
       stt,
       getSettings: () => this.store.settings,
       onProcessed: (seconds) => {
-        this.orchestrator.recordAudioEgress(this.store.settings.providerId, seconds)
+        // Realtime audio egress is accounted when chunks are actually
+        // forwarded to the resident socket (forwardResidentAudio); counting
+        // it here again would double the reported seconds.
+        const providerId = this.store.settings.providerId
+        if (providerId === 'openai-realtime') return
+        this.orchestrator.recordAudioEgress(providerId, seconds)
       },
       // Resident realtime audio egress is forwarded in the audio.chunk
       // command handler below (the controller owns the raw PCM there);
@@ -547,6 +569,9 @@ export class AppController {
       },
       onTranscriptionEnd: () => {
         if (!this.audio.isListening) this.orchestrator.setListening(false)
+      },
+      onStopPhrase: () => {
+        void this.stopSession('voice')
       },
       onError: (message) => {
         this.deps.broadcast({

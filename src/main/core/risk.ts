@@ -29,6 +29,49 @@ const MODIFIERS = new Set([
 const DESTRUCTIVE_KEYS = new Set(['delete', 'backspace', 'del', 'forward-delete', 'forwarddelete'])
 const SUBMIT_KEYS = new Set(['enter', 'return', 'numpadenter'])
 
+// Destructive typed commands follow Freefall `safety/gate.py` (MIT) — see
+// THIRD_PARTY_NOTICES.md. Patterns are matched only for typed text, after
+// shell-obfuscation normalization, so ordinary prose stays merely risky.
+const DESTRUCTIVE_TEXT_PATTERN =
+  /(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|curl[^|]*\|\s*(ba|z)?sh|wget[^|]*\|\s*(ba|z)?sh|\bdiskutil\s+erase|csrutil\s+disable)/i
+
+const WINDOWS_DESTRUCTIVE_TEXT_PATTERN = new RegExp(
+  String.raw`(?:^|[;&|({'\r\n"]|\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:[/-]\w+\s+)*)\s*@?(?:(?:[a-z]:)?[\\/\w.-]*[\\/])?(?:(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)(?:\.exe)?(?=[\s/;"']|$)|format(?:\.com|\.exe)?\s+(?:[a-z]:|/)|sc(?:\.exe)?\s+delete\b|reg(?:\.exe)?\s+(?:delete|import|restore)\b|vssadmin(?:\.exe)?\s+delete\b|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-e(?:nc(?:odedcommand)?)?\s)`,
+  'i'
+)
+
+/** Undo shell obfuscation for the deny check only; the typed text is unchanged. */
+export function normalizeForDeny(text: string): string {
+  return text
+    .replace(/\$\{IFS\}|\$IFS/g, ' ')
+    .replace(/\\(?=[A-Za-z0-9])/g, '')
+}
+
+/** True when typed text would run a destructive shell command if Enter follows. */
+export function isDestructiveTypedText(text: string): boolean {
+  return (
+    DESTRUCTIVE_TEXT_PATTERN.test(normalizeForDeny(text)) ||
+    WINDOWS_DESTRUCTIVE_TEXT_PATTERN.test(text)
+  )
+}
+
+// Window titles that suggest a password, payment, OTP or identity-document
+// field is focused. Adapted from Freefall `safety/gate.py` (MIT) but narrower
+// than its element-label list so ordinary Mail/Documents windows stay usable;
+// checked only for `type` actions.
+const SENSITIVE_TITLE_PATTERN =
+  /(password|passwd|passcode|비밀번호|암호|パスワード|暗証番号|密码|密碼|otp|one[\s-]?time|2fa|two[\s-]?factor|verification\s+code|security\s+code|인증\s?번호|認証コード|验证码|驗證碼|cvv|cvc|\bcard\s*(?:number|no\.?|details)?\b|카드\s?번호|カード番号|信用卡|银行卡|銀行卡|seed\s+phrase|recovery\s+phrase|mnemonic|助记词|助記詞|복구\s?문구|\bssn\b|social\s+security|passport|여권|주민등록|계좌\s?번호|口座番号|पासवर्ड|पिन\s?कोड|सत्यापन\s?कोड|رمز\s?المرور|رمز\s?التحقق|пароль|код\s+подтверждения)/i
+
+/** Normalize NFKC, drop format characters and match sensitive title stems. */
+export function isSensitiveWindowTitle(text: string | undefined | null): boolean {
+  if (!text) return false
+  const normalized = text
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .toLowerCase()
+  return SENSITIVE_TITLE_PATTERN.test(normalized)
+}
+
 export function normalizeKeyName(key: string): string {
   const lowered = key.trim().toLowerCase()
   if (lowered === '⌘' || lowered === 'command') return 'cmd'
@@ -126,6 +169,16 @@ export function assessAction(action: Action): RiskAssessment {
         }
       }
       const typed = describeType(action.text)
+      if (isDestructiveTypedText(action.text)) {
+        return {
+          risk: 'destructive',
+          pinned: true,
+          reasons: ['Typing a destructive shell command'],
+          reasonKey: 'hud.reasonDestructiveTyping',
+          preview: [...typed.preview, 'May delete data and cannot always be undone'],
+          previewKeys: [...typed.previewKeys, { key: 'hud.previewMayDelete' }]
+        }
+      }
       return {
         risk: 'risky',
         pinned: false,

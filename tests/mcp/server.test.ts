@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { parseProposal } from '../../src/main/mcp/proposal'
 import { createFreediveServer } from '../../src/main/mcp/server'
 
 const offer = vi.fn((_command: string | string[]) => true)
@@ -62,6 +63,24 @@ it.each([
   const result = await client.callTool({ name: 'freedive_propose', arguments: args })
   expect(result.isError).toBe(true)
   expect(offer).not.toHaveBeenCalled()
+})
+
+it.each(['please scroll down', 'page down', 'again', 'scroll down by 2', 'press ctrl+s', 'wait 2s.'])(
+  'keeps conversational shortcuts out of MCP: %s',
+  async command => {
+    for (const name of ['freedive_preview', 'freedive_propose']) {
+      const result = await client.callTool({ name, arguments: { command } })
+      expect(result.isError).toBe(true)
+    }
+    expect(offer).not.toHaveBeenCalled()
+  }
+)
+
+it('preserves literal proposal text without applying the voice grammar', () => {
+  for (const text of ['"hello!"', 'a reply to Anna', 'a note, please!', '中文。', 'again', 'stop']) {
+    expect(parseProposal('type ' + text)?.actions).toEqual([{ type: 'type', text }])
+  }
+  expect(parseProposal('SCROLL UP 2')?.actions).toEqual([{ type: 'scroll', direction: 'up', amount: 2 }])
 })
 
 it('forwards one suggestion and never claims it ran', async () => {

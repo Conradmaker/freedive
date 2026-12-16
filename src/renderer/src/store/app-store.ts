@@ -452,6 +452,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     },
 
     async respondApproval(decision) {
+      if (get().pendingApproval?.id !== decision.requestId) return
       set({ pendingApproval: undefined })
       try {
         await getBridge().invoke('approval.respond', decision)

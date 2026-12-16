@@ -387,6 +387,7 @@ describe('Local drafts from MCP', () => {
     h.orchestrator.respondToApproval({ requestId: request.id, allow: false })
     await turn
     expect(request.targetCrop).toEqual(crop)
+    expect(request.mcpProposal).toBeFalsy()
     const records = JSON.stringify(h.events.map(sanitizeEventForLog))
     expect(records).not.toContain(crop.dataUrl)
     expect(records).not.toContain('example-private-text')
@@ -401,6 +402,7 @@ describe('Local drafts from MCP', () => {
     expect(await orchestrator.sendProposal({ ...draft, mode: 'drive', text: 'type ' + text })).toBe(true)
     await waitFor(() => approvals(events).length === 1)
     const { request } = approvals(events)[0]!
+    expect(request.mcpProposal).toBe(true)
     expect(request.preview.join(' ')).toContain('sample-private')
     expect(request.preview.every(row => typeof row === 'string')).toBe(true)
     expect(driver.executed).toEqual([])
@@ -469,17 +471,69 @@ describe('Local drafts from MCP', () => {
     expect(h.driver.executed).toHaveLength(1)
   })
 
+  it.each(['moved', 'missing', 'inconclusive', 'cancelled'] as const)(
+    'does not click if the provider target cannot be confirmed after F8 (%s)',
+    async reason => {
+      const provider = new ScriptedProvider(() => ({
+        providerId: 'scripted', actions: [{ type: 'click', x: 500, y: 500 }]
+      }))
+      let selected = false
+      const h = makeHarness({
+        provider, settings: { mode: 'drive' },
+        beforeStep: async () => {
+          selected = true
+          h.advance(2000)
+          return () => true
+        }
+      })
+      h.frames.primaryDisplay = () => display
+      const snapshot = h.frames.snapshot
+      h.frames.snapshot = async () => {
+        const frame = await snapshot()
+        if (!selected || !frame) return frame
+        return reason === 'missing' ? null : { ...frame, dataBase64: 'MOVED' }
+      }
+      h.frames.diffFrames = async () => {
+        if (reason === 'inconclusive') return null
+        if (reason === 'cancelled') {
+          await h.orchestrator.stop('escape')
+          return { score: 0, changedRatio: 0 }
+        }
+        return { score: 10, changedRatio: 0.2 }
+      }
+      await h.orchestrator.sendText('click the button')
+      expect(selected).toBe(true)
+      expect(h.driver.executed).toEqual([])
+      expect(actionEvents(h.events).some(e => e.status === 'executing')).toBe(false)
+    }
+  )
+
+  it('keeps reviewed scrolls out of the voice repeat command', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done' }] }))
+    const h = makeHarness({
+      provider, settings: { mode: 'drive', approvalMode: 'risky-only', localCommands: true },
+      beforeStep: async () => () => true
+    })
+    expect(await h.orchestrator.sendProposal({ ...draft, mode: 'drive', text: 'scroll up 2' })).toBe(true)
+    await waitFor(() => h.orchestrator.currentPhase === 'done')
+    await h.orchestrator.sendText('again')
+    expect(h.driver.executed.map(step => step.action.type)).toEqual(['scroll', 'done'])
+    expect(provider.planCalls).toBe(1)
+  })
+
   it('uses current primary display geometry for a first click without taking a screenshot', async () => {
     const { orchestrator, frames, driver } = makeHarness({
       settings: { approvalMode: 'risky-only', mode: 'drive', localCommands: true }
     })
     const execute = vi.spyOn(driver, 'execute')
     const capture = vi.spyOn(frames, 'snapshot')
+    frames.diffFrames = vi.fn(async () => null)
     frames.primaryDisplay = () => display
     expect(await orchestrator.sendProposal({ ...draft, text: 'click 500 500', mode: 'drive' })).toBe(true)
     await waitFor(() => orchestrator.currentPhase === 'done')
     expect(execute).toHaveBeenCalledWith({ type: 'click', x: 500, y: 500 }, expect.objectContaining({ display }))
     expect(capture).not.toHaveBeenCalled()
+    expect(frames.diffFrames).not.toHaveBeenCalled()
   })
 
   it('does not send a live click to a guessed display', async () => {

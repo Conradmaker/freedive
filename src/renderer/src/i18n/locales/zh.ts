@@ -839,6 +839,8 @@ export const zh = {
     'reasonEnterSubmit': '按 Enter 可能会发送或确认对话框',
     'reasonShortcut': '键盘快捷键会更改应用状态',
     'reasonSecureFieldBlocked': '禁止向安全密码字段输入内容',
+    'reasonDestructiveTyping': '输入破坏性 shell 命令',
+    'reasonSensitiveTitleBlocked': '禁止向密码、支付或安全相关窗口输入内容',
     'reasonScopeOpenApp': '打开 {app} 超出了本次会话的应用范围',
     'reasonScopeDomain': '输入 {domain} 链接超出了本次会话的域名范围',
     'reasonScopeAddressBar': '聚焦地址栏可能会离开当前网站',

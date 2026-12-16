@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
+import { getBridge } from '../../src/renderer/src/bridge'
 import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
 import { ErrorCard } from '../../src/renderer/src/components/session/ErrorCard'
 import { ModelPicker, buildModelGroups } from '../../src/renderer/src/components/session/ModelPicker'
@@ -38,6 +39,26 @@ function wrap(node: React.ReactNode): React.JSX.Element {
 }
 
 describe('ApprovalCard keyboard + scopes', () => {
+  it('keeps a replacement card visible when the old response arrives late', async () => {
+    const invoke = vi.spyOn(getBridge(), 'invoke').mockResolvedValue(undefined)
+    try {
+      const first = makeRequest({ id: 'first' })
+      const next = makeRequest({ id: 'next', mcpProposal: true })
+      useAppStore.setState({ pendingApproval: first })
+      const respond = useAppStore.getState().respondApproval
+      useAppStore.setState({ pendingApproval: next })
+      await respond({ requestId: first.id, allow: true, scope: 'once' })
+      expect(useAppStore.getState().pendingApproval).toBe(next)
+      expect(invoke).not.toHaveBeenCalled()
+      const deny = { requestId: next.id, allow: false }
+      await respond(deny)
+      expect(useAppStore.getState().pendingApproval).toBeUndefined()
+      expect(invoke).toHaveBeenCalledExactlyOnceWith('approval.respond', deny)
+    } finally {
+      invoke.mockRestore()
+    }
+  })
+
   it('Y allows once, N denies, 2 allows session, 3 allows always', () => {
     const onRespond = vi.fn<(d: ApprovalDecision) => void>()
     const { rerender } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))

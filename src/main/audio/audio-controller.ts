@@ -1,6 +1,7 @@
 import { int16ToFloat32, resamplePcm, rmsEnergy, VadDetector } from './vad'
 import type { LocalStt } from './stt'
 import type { FreediveSettings } from '../core/settings'
+import { cleanTranscript, heardSpeech, isStopPhrase } from './utterance'
 
 export interface AudioControllerDeps {
   stt: LocalStt
@@ -13,6 +14,8 @@ export interface AudioControllerDeps {
   onProcessed?: (seconds: number) => void
   onSpeechStart?: () => void
   onSpeechEnd?: () => void
+  /** Whole-utterance stop word ("stop", "정지", "やめて", ...) arrived. */
+  onStopPhrase?: () => void
   onError?: (message: string) => void
   /**
    * Partial transcription callback (TASK-8): fired roughly once per second
@@ -165,10 +168,12 @@ export class AudioController {
   private async runPartial(state: PartialState, snapshot: Int16Array): Promise<void> {
     const callback = this.deps.onPartialTranscript
     if (!callback || snapshot.length === 0) return
+    // Silence gate: never send a quiet recording to local or cloud STT.
+    if (!heardSpeech(snapshot, 16000)) return
     state.inFlight = true
     try {
       const text = await this.deps.stt.transcribe(snapshot, 16000)
-      const trimmed = text.trim()
+      const trimmed = cleanTranscript(text)
       // Drop stale partials: a newer request may already have superseded this
       // state (listening restarted), and only the latest text matters.
       if (this.partial === state && trimmed) {
@@ -240,13 +245,21 @@ export class AudioController {
 
   private async transcribe(utterance: Int16Array): Promise<void> {
     if (this.isTranscribing || this.captureState === 'cancelled') return
+    if (!heardSpeech(utterance, 16000)) return
     // Local STT can outlive a cancellation or restart. Only the owning request
     // may deliver results or release the current recording's lock.
     const request = Symbol()
     this.pendingFinal = request
     try {
-      const text = await this.deps.stt.transcribe(utterance, 16000)
-      if (this.pendingFinal === request && text.trim()) await this.deps.onTranscript(text.trim())
+      const raw = await this.deps.stt.transcribe(utterance, 16000)
+      if (this.pendingFinal !== request) return
+      const text = cleanTranscript(raw)
+      if (!text) return
+      if (isStopPhrase(text)) {
+        this.deps.onStopPhrase?.()
+        return
+      }
+      await this.deps.onTranscript(text)
     } catch (error) {
       if (this.pendingFinal === request) {
         this.deps.onError?.(error instanceof Error ? error.message : String(error))

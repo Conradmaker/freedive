@@ -108,16 +108,21 @@ export function ApprovalCard({
     const handler = (event: KeyboardEvent): void => {
       if (event.repeat || event.isComposing || event.defaultPrevented) return
       const target = event.target as HTMLElement | null
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'Enter') {
-        // Global approve shortcut (TASK-26 P1-3): works even outside card focus.
-        event.preventDefault()
-        respond(true, 'once')
-        return
-      }
       const typing =
         target &&
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       if (typing) return
+      const card = cardRef.current
+      if (!card || (request.mcpProposal && !card.contains(document.activeElement))) return
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        if (event.key === 'Enter' && card.contains(document.activeElement)) {
+          event.preventDefault()
+          if (!request.mcpProposal && !event.altKey && event.shiftKey && document.activeElement === card) {
+            respond(true, 'once')
+          }
+        }
+        return
+      }
       const key = event.key.toLowerCase()
       if (key === 'y') {
         event.preventDefault()
@@ -141,7 +146,7 @@ export function ApprovalCard({
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [respond, canSession, canAlways])
+  }, [respond, canSession, canAlways, request.mcpProposal])
 
   const anim = reduced
     ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
@@ -292,7 +297,7 @@ export function ApprovalCard({
               className="hud-quick-btn allow"
               icon={<IconCheck size={14} aria-hidden="true" />}
               onClick={() => respond(true, 'once')}
-              aria-keyshortcuts="y Control+Shift+Enter Meta+Shift+Enter"
+              aria-keyshortcuts={request.mcpProposal ? 'y' : 'y Control+Shift+Enter Meta+Shift+Enter'}
             >
               <span>{t('hud', 'allowOnce')}</span>
               <Kbd aria-hidden="true">Y</Kbd>

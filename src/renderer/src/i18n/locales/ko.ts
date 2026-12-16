@@ -850,6 +850,8 @@ export const ko = {
     'reasonEnterSubmit': 'Enter를 누르면 전송하거나 대화상자를 확인할 수 있습니다',
     'reasonShortcut': '키보드 단축키가 애플리케이션 상태를 변경합니다',
     'reasonSecureFieldBlocked': '보안 비밀번호 필드에는 입력할 수 없습니다',
+    'reasonDestructiveTyping': '파괴적인 셸 명령을 입력하려 합니다',
+    'reasonSensitiveTitleBlocked': '비밀번호·결제·보안 창에는 입력할 수 없습니다',
     'reasonScopeOpenApp': '{app} 열기는 이 세션의 앱 범위를 벗어납니다',
     'reasonScopeDomain': '{domain} 링크 입력은 이 세션의 도메인 범위를 벗어납니다',
     'reasonScopeAddressBar': '주소 표시줄에 포커스하면 현재 사이트를 벗어날 수 있습니다',

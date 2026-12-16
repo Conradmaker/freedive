@@ -74,7 +74,9 @@ const VK: Record<string, number> = {
   f9: 0x78,
   f10: 0x79,
   f11: 0x7a,
-  f12: 0x7b
+  f12: 0x7b,
+  '=': 0xbb,
+  '-': 0xbd
 }
 
 const EXTENDED_KEYS = new Set([

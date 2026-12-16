@@ -105,6 +105,35 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     expect(onRespond).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-a11y', allow: false }))
   })
 
+  it.each(['ctrlKey', 'metaKey'])('keeps %s + Shift + Enter from approving a proposal or overriding Deny', modifier => {
+    const onRespond = vi.fn()
+    const chord = { key: 'Enter', [modifier]: true, shiftKey: true }
+    const { container, rerender } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
+    const deny = container.querySelector<HTMLButtonElement>('button.deny')!
+    deny.focus()
+    fireEvent.keyDown(deny, chord)
+    expect(onRespond).not.toHaveBeenCalled()
+    const request = makeRequest({ id: 'proposed', mcpProposal: true, scopes: ['once'] })
+    rerender(wrap(<ApprovalCard request={request} onRespond={onRespond} />))
+    fireEvent.keyDown(window, chord)
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
+    expect(onRespond).not.toHaveBeenCalled()
+  })
+
+  it('limits proposal shortcuts to the focused review card', () => {
+    const onRespond = vi.fn()
+    const request = makeRequest({ mcpProposal: true, scopes: ['once'] })
+    const { container, getByRole } = render(wrap(<ApprovalCard request={request} onRespond={onRespond} />))
+    const card = getByRole('alertdialog')
+    card.blur()
+    fireEvent.keyDown(window, { key: 'y' })
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(container.querySelector('button.allow')).toHaveAttribute('aria-keyshortcuts', 'y')
+    card.focus()
+    fireEvent.keyDown(card, { key: 'y' })
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith({ requestId: request.id, allow: true, scope: 'once' })
+  })
+
   it('Y/N/1/2/3 are ignored while typing in an input (no accidental approval)', () => {
     const onRespond = vi.fn<(d: ApprovalDecision) => void>()
     render(
@@ -117,6 +146,7 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     )
     const input = document.querySelector('[data-testid="composer"]') as HTMLInputElement
     input.focus()
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, shiftKey: true })
     for (const key of ['y', 'n', '1', '2', '3', 'Enter', 'Escape']) {
       fireEvent.keyDown(input, { key })
     }

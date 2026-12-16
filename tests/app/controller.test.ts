@@ -568,6 +568,21 @@ describe('AppController bridge', () => {
     expect(cancelledBeforeAwait).toBe(true)
   })
 
+  it.each([true, false])('only accepts a spoken stop from the current recording (replaced=%s)', async replaced => {
+    let finish!: (text: string) => void
+    const delayed = new Promise<string>(resolve => { finish = resolve })
+    const { controller, events, executed } = makeWindowsHarness(() => delayed)
+    await pendingVoice(controller)
+    if (replaced) await controller.invoke('session.start', [{}])
+    const id = controller.getState().sessionId
+    finish('stop')
+    await new Promise<void>(resolve => setImmediate(resolve))
+    const stops = events.filter(e => e.type === 'session.done' && e.summary === 'Stopped (voice)')
+    expect(stops).toHaveLength(replaced ? 0 : 1)
+    expect(controller.getState().sessionId).toBe(replaced ? id : undefined)
+    expect(executed).toEqual([])
+  })
+
   it.each(['session.steer', 'session.sendText'])('lets %s replace a pending voice command', async channel => {
     let finish!: (text: string) => void
     const delayed = new Promise<string>(resolve => { finish = resolve })

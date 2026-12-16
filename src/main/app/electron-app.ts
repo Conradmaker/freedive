@@ -34,6 +34,7 @@ import { resolveTrayLocale, trayStrings } from '@shared/i18n/tray'
 import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { isCliProviderId } from '@shared/cli-providers'
 import { AppController } from './controller'
+import { bindApprovalShortcut } from './approval-shortcut'
 import { operationMarker, WindowsOperations } from './windows-operations'
 import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
@@ -132,7 +133,9 @@ export async function launchElectronApp(): Promise<void> {
   let controller: AppController
   let quitting = false
   let escapeRegistered = false
+  let releaseApprovalShortcut: (() => void) | undefined
   let lastEscapeAt = 0
+  let controllerRef: AppController | undefined
 
   const homeDir = e2e
     ? process.env['FREEDIVE_HOME'] ?? mkdtempSync(join(tmpdir(), 'freedive-e2e-'))
@@ -174,33 +177,44 @@ export async function launchElectronApp(): Promise<void> {
     if (event.type === 'session.state') {
       const active = ACTIVE_STATES.has(event.state)
       operations?.setActive(active)
-      updateEscapeShortcut(active)
+      updateSessionShortcuts(active)
+    }
+    if (event.type === 'approval.resolved' || event.type === 'approval.request') {
+      releaseApprovalShortcut?.()
+      releaseApprovalShortcut = undefined
+      if (!e2e && event.type === 'approval.request') {
+        releaseApprovalShortcut = bindApprovalShortcut(globalShortcut, process.platform, event.request, requestId => {
+          if (BrowserWindow.getFocusedWindow()) return
+          void controllerRef?.invoke('approval.respond', [{ requestId, allow: true, scope: 'once' }])
+        })
+      }
     }
   }
 
-  const updateEscapeShortcut = (active: boolean): void => {
-    if (e2e || process.platform !== 'darwin') return
-    if (active && !escapeRegistered) {
-      try {
-        escapeRegistered = globalShortcut.register('Escape', () => {
-          const now = Date.now()
-          if (now - lastEscapeAt < 900) {
-            lastEscapeAt = 0
-            void controller.invoke('session.stop', [{ reason: 'escape' }])
-          } else {
-            lastEscapeAt = now
-          }
-        })
-      } catch {
+  const updateSessionShortcuts = (active: boolean): void => {
+    if (e2e) return
+    if (process.platform === 'darwin') {
+      if (active && !escapeRegistered) {
+        try {
+          escapeRegistered = globalShortcut.register('Escape', () => {
+            const now = Date.now()
+            if (now - lastEscapeAt < 900) {
+              lastEscapeAt = 0
+              void controllerRef?.invoke('session.stop', [{ reason: 'escape' }])
+            } else {
+              lastEscapeAt = now
+            }
+          })
+        } catch {
+          escapeRegistered = false
+        }
+      } else if (!active && escapeRegistered) {
+        globalShortcut.unregister('Escape')
         escapeRegistered = false
       }
-    } else if (!active && escapeRegistered) {
-      globalShortcut.unregister('Escape')
-      escapeRegistered = false
     }
   }
 
-  let controllerRef: AppController | undefined
   const platformInfo = (): PlatformInfo => getPlatformInfo(driver)
   const permissions = (): Promise<PermissionStatus[]> => Promise.resolve(getPermissions())
 

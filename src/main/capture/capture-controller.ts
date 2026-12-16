@@ -1,8 +1,28 @@
+// Perceptual frame gate and target-patch comparison adapted from Freefall
+// `capture/gate.py`, `server/dispatch.py` and Opensky `controls/guard.js` (MIT)
+// — see THIRD_PARTY_NOTICES.md.
 import { desktopCapturer, nativeImage, screen } from 'electron'
 import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
+import { bitmapToGray, diffGrayThumbs, type FrameDiffResult, type GrayThumb } from '../core/frame-compare'
 import { FrameGate, hashFrame, targetSize } from './frame-pipeline'
+
+const PERCEPTUAL_THUMB_WIDTH = 96
+const PERCEPTUAL_THUMB_HEIGHT = 60
+// Target patch size for stale-target / post-check comparison (Freefall stale()).
+const PATCH_SIZE = 17
+const FRAME_THUMB_WIDTH = 64
+const FRAME_THUMB_HEIGHT = 40
+
+function grayThumbnail(image: Electron.NativeImage, width: number, height: number): GrayThumb {
+  const bitmap = image.resize({ width, height, quality: 'good' }).toBitmap()
+  return bitmapToGray(bitmap, width, height)
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
 
 export interface CaptureStats {
   captures: number
@@ -49,7 +69,11 @@ export class CaptureController implements FrameSource {
   private timer: ReturnType<typeof setInterval> | undefined
   private lastFrame: ObservedFrame | null = null
   private pendingFrame: ObservedFrame | null = null
-  private readonly gate = new FrameGate()
+  // Perceptual gate + 2s heartbeat (Freefall ChangeGate): unchanged screens
+  // emit on heartbeat instead of leaving the model on a stale view.
+  private readonly gate = new FrameGate({
+    perceptual: { threshold: 1.5, heartbeatMs: 2000 }
+  })
   private fps: number
   private maxEdge: number
   private readonly jpegQuality: number
@@ -134,6 +158,7 @@ export class CaptureController implements FrameSource {
     const original = source.thumbnail
     const raw = original.toBitmap()
     const hash = hashFrame(raw)
+    const thumb = grayThumbnail(original, PERCEPTUAL_THUMB_WIDTH, PERCEPTUAL_THUMB_HEIGHT)
     const now = Date.now()
     const display = toDisplaySnapshot(primary, primary.id)
 
@@ -158,11 +183,18 @@ export class CaptureController implements FrameSource {
       capturedAt: now
     }
     this.pendingFrame = frame
-    if (this.gate.consider(hash, now) || this.lastFrame?.display.id !== display.id) {
+    if (this.lastFrame?.display.id !== display.id) this.gate.reset()
+    if (this.gate.consider(hash, now, thumb) || this.lastFrame === null) {
       this.lastFrame = frame
       this.stats.emitted += 1
+    } else {
+      // The screen was re-captured and found unchanged (within the perceptual
+      // threshold): refresh freshness without replacing the emitted bytes.
+      this.lastFrame = { ...this.lastFrame, capturedAt: now }
     }
-    return this.lastFrame
+    // On-demand callers (planning, stale-target, post-check) get the fresh
+    // capture even when the streaming gate would drop it as near-identical.
+    return frame
   }
 
   async snapshot(): Promise<ObservedFrame | null> {
@@ -170,6 +202,51 @@ export class CaptureController implements FrameSource {
       return await this.captureNow()
     } catch {
       return this.discardFrame()
+    }
+  }
+
+  /**
+   * Compare two observed frames in grayscale without writing anything to
+   * disk. With a normalized point, compares only a patch around the target
+   * (post-check / stale-target); without one, compares the whole frame.
+   * Returns null when either frame cannot be decoded.
+   */
+  async diffFrames(
+    before: ObservedFrame,
+    after: ObservedFrame,
+    point?: { x: number; y: number }
+  ): Promise<FrameDiffResult | null> {
+    try {
+      const a = nativeImage.createFromBuffer(Buffer.from(before.dataBase64, 'base64'))
+      const b = nativeImage.createFromBuffer(Buffer.from(after.dataBase64, 'base64'))
+      if (a.isEmpty() || b.isEmpty()) return null
+      const sizeA = a.getSize()
+      const sizeB = b.getSize()
+      if (sizeA.width <= 0 || sizeA.height <= 0 || sizeB.width <= 0 || sizeB.height <= 0) return null
+      if (sizeA.width !== sizeB.width || sizeA.height !== sizeB.height) {
+        return { score: 255, changedRatio: 1 }
+      }
+      if (point) {
+        const cropWidth = Math.min(PATCH_SIZE, sizeA.width)
+        const cropHeight = Math.min(PATCH_SIZE, sizeA.height)
+        const centerX = (clamp(point.x, 0, 1000) / 1000) * sizeA.width
+        const centerY = (clamp(point.y, 0, 1000) / 1000) * sizeA.height
+        const x = clamp(Math.round(centerX - cropWidth / 2), 0, sizeA.width - cropWidth)
+        const y = clamp(Math.round(centerY - cropHeight / 2), 0, sizeA.height - cropHeight)
+        const rect = { x, y, width: cropWidth, height: cropHeight }
+        const cropA = a.crop(rect)
+        const cropB = b.crop(rect)
+        if (cropA.isEmpty() || cropB.isEmpty()) return null
+        // Compare the raw 17×17 patch at native frame resolution (no resize).
+        const patchA = bitmapToGray(cropA.toBitmap(), cropWidth, cropHeight)
+        const patchB = bitmapToGray(cropB.toBitmap(), cropWidth, cropHeight)
+        return diffGrayThumbs(patchA, patchB)
+      }
+      const thumbA = grayThumbnail(a, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
+      const thumbB = grayThumbnail(b, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
+      return diffGrayThumbs(thumbA, thumbB)
+    } catch {
+      return null
     }
   }
 

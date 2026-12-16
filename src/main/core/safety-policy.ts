@@ -20,6 +20,8 @@ export interface PolicyContext {
   sessionDomains: ReadonlySet<string>
   secureFieldFocused: boolean
   promptInjectionGuard: boolean
+  /** Active window title/app looks like a password, payment or OTP form. */
+  sensitiveTitle?: boolean
 }
 
 export interface PolicyDecision {
@@ -76,6 +78,21 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       risk: 'destructive',
       reason: 'Typing into a secure password field is blocked',
       reasonKey: 'hud.reasonSecureFieldBlocked',
+      preview,
+      previewKeys,
+      scopes: ['once'],
+      pinned: true,
+      scopeChange: false,
+      signature
+    }
+  }
+
+  if (action.type === 'type' && ctx.sensitiveTitle) {
+    return {
+      effect: 'block',
+      risk: 'destructive',
+      reason: 'Typing into a window that looks like a password or payment form is blocked',
+      reasonKey: 'hud.reasonSensitiveTitleBlocked',
       preview,
       previewKeys,
       scopes: ['once'],

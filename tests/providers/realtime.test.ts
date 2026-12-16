@@ -46,22 +46,77 @@ describe('realtime event parsing', () => {
     expect(parseRealtimeServerEvent('not-json')[0]).toMatchObject({ type: 'error', recoverable: true })
   })
 
+  it('maps GA text-output deltas and keeps legacy audio transcript events', () => {
+    expect(
+      parseRealtimeServerEvent(JSON.stringify({ type: 'response.output_text.delta', delta: 'Opening' }))
+    ).toEqual([{ type: 'transcript', role: 'assistant', text: 'Opening', final: false }])
+    expect(
+      parseRealtimeServerEvent(JSON.stringify({ type: 'response.output_text.done', text: 'Opening mail' }))
+    ).toEqual([{ type: 'transcript', role: 'assistant', text: 'Opening mail', final: true }])
+    expect(parseRealtimeServerEvent(JSON.stringify({ type: 'response.created' }))).toEqual([
+      { type: 'status', status: 'response_started' }
+    ])
+  })
+
+  it('carries the function call id and surfaces failed responses', () => {
+    const args = JSON.stringify({ actions: [{ type: 'key', keys: ['enter'] }] })
+    const events = parseRealtimeServerEvent(
+      JSON.stringify({
+        type: 'response.output_item.done',
+        item: { type: 'function_call', name: 'act', arguments: args, call_id: 'call_1' }
+      })
+    )
+    expect(events[0]).toMatchObject({ type: 'actions', callId: 'call_1' })
+    const failed = parseRealtimeServerEvent(
+      JSON.stringify({
+        type: 'response.done',
+        response: { status: 'failed', status_details: { error: { message: 'boom' } } }
+      })
+    )
+    expect(failed[0]).toEqual({ type: 'error', message: 'boom', recoverable: true })
+  })
+
   it('ignores unrelated events', () => {
     expect(parseRealtimeServerEvent(JSON.stringify({ type: 'rate_limits.updated' }))).toEqual([])
   })
 })
 
 describe('session update', () => {
-  it('configures audio, VAD and the act tool', () => {
+  it('configures GA audio, VAD and the act tool', () => {
     const update = buildSessionUpdate('custom instructions')
     const session = update['session'] as Record<string, unknown>
     expect(update['type']).toBe('session.update')
+    expect(session['type']).toBe('realtime')
     expect(session['instructions']).toBe('custom instructions')
-    expect(session['input_audio_format']).toBe('pcm16')
+    expect(session['output_modalities']).toEqual(['text'])
+    expect(session['reasoning']).toEqual({ effort: 'low' })
+    expect(session['modalities']).toBeUndefined()
+    expect(session['input_audio_format']).toBeUndefined()
+    const audio = session['audio'] as Record<string, Record<string, unknown>>
+    expect(audio['input']?.['format']).toEqual({ type: 'audio/pcm', rate: 24000 })
+    expect(audio['input']?.['transcription']).toEqual({ model: 'gpt-realtime-whisper' })
+    expect(audio['input']?.['turn_detection']).toEqual({
+      type: 'server_vad',
+      silence_duration_ms: 270,
+      prefix_padding_ms: 300,
+      create_response: false,
+      interrupt_response: false
+    })
     const tools = session['tools'] as Array<Record<string, unknown>>
     expect(tools[0]?.['name']).toBe('act')
     const parameters = tools[0]?.['parameters'] as { properties?: Record<string, unknown> } | undefined
     expect(parameters?.properties?.['actions']).toBeDefined()
+  })
+
+  it('omits low reasoning for non-2.1 models and carries the model through', () => {
+    const update = buildSessionUpdate(undefined, { model: 'gpt-realtime-mini' })
+    const session = update['session'] as Record<string, unknown>
+    expect(session['reasoning']).toBeUndefined()
+    const defaultSession = buildSessionUpdate(undefined, { model: 'gpt-realtime-2.1' })['session'] as Record<
+      string,
+      unknown
+    >
+    expect(defaultSession['reasoning']).toEqual({ effort: 'low' })
   })
 })
 
@@ -124,6 +179,7 @@ describe('OpenAIRealtimeProvider', () => {
     session.sendAudio(new Int16Array([1, 2, 3, 4]).buffer, 24000)
     session.sendFrame({ mimeType: 'image/jpeg', dataBase64: 'AAAA', width: 10, height: 10 })
     session.sendText('open mail')
+    session.requestResponse?.()
     session.interrupt()
 
     const sent = ws.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>)
@@ -132,8 +188,9 @@ describe('OpenAIRealtimeProvider', () => {
     expect(sent[2]?.['type']).toBe('conversation.item.create')
     expect(sent[3]?.['type']).toBe('conversation.item.create')
     expect(sent[4]).toEqual({ type: 'response.create' })
-    expect(sent[5]).toEqual({ type: 'response.cancel' })
-    expect(sent[6]).toEqual({ type: 'input_audio_buffer.clear' })
+    expect(sent[5]).toEqual({ type: 'response.create' })
+    expect(sent[6]).toEqual({ type: 'response.cancel' })
+    expect(sent[7]).toEqual({ type: 'input_audio_buffer.clear' })
 
     ws.emit('message', {
       data: JSON.stringify({ type: 'response.audio_transcript.done', transcript: 'Opening mail' })

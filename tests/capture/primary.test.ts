@@ -18,6 +18,9 @@ function source(id: string, name = 'Screen ' + id) {
     name,
     thumbnail: {
       isEmpty: () => false,
+      resize: ({ width, height }: { width: number; height: number }) => ({
+        toBitmap: () => Buffer.alloc(width * height * 4)
+      }),
       toBitmap: () => Buffer.from(name),
       toJPEG: () => Buffer.from(name),
       getSize: () => bounds

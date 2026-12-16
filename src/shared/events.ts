@@ -76,6 +76,8 @@ export interface BudgetStats {
 export interface ApprovalRequest {
   id: string
   sessionId: string
+  /** Local proposals require a decision on the review card. */
+  mcpProposal?: boolean
   turnId?: string
   action: Action
   risk: RiskLevel
