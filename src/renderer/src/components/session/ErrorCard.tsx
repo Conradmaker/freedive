@@ -53,7 +53,7 @@ export function ErrorCard({
     return (
       <div className="error-card error-card-resolved" role="status" data-testid="error-card-resolved">
         <span className="error-card-icon" aria-hidden="true">
-          <IconCircleCheck size={16} stroke={1.9} />
+          <IconCircleCheck size={16} />
         </span>
         <div className="error-card-main">
           <strong>{t('session', 'errorResolved')}</strong>
@@ -75,7 +75,7 @@ export function ErrorCard({
   return (
     <div className="error-card" role="alert" data-testid="error-card">
       <span className="error-card-icon" aria-hidden="true">
-        <IconAlertTriangle size={16} stroke={1.9} />
+        <IconAlertTriangle size={16} />
       </span>
       <div className="error-card-main">
         <strong>{recoverable ? t('session', 'errorRecoverable') : t('session', 'errorTitle')}</strong>
@@ -84,7 +84,7 @@ export function ErrorCard({
         <div className="error-card-actions">
           {recoverable && (
             <button type="button" className="error-card-btn is-primary" onClick={retry} data-testid="error-retry">
-              <IconRotateClockwise size={13} stroke={2} aria-hidden="true" />
+              <IconRotateClockwise size={14} aria-hidden="true" />
               {t('session', 'errorRetry')}
             </button>
           )}
@@ -95,12 +95,12 @@ export function ErrorCard({
               onClick={() => openProvider(activeProviderId ?? fallbackProviderId)}
               data-testid="error-open-provider"
             >
-              <IconTool size={13} stroke={1.9} aria-hidden="true" />
+              <IconTool size={14} aria-hidden="true" />
               {t('session', 'errorProviderSettings')}
             </button>
           )}
           <button type="button" className="error-card-btn" onClick={() => setScreen('settings')}>
-            <IconTool size={13} stroke={1.9} aria-hidden="true" />
+            <IconTool size={14} aria-hidden="true" />
             {t('session', 'errorSettings')}
           </button>
           <button
@@ -111,7 +111,7 @@ export function ErrorCard({
               void runDoctor()
             }}
           >
-            <IconStethoscope size={13} stroke={1.9} aria-hidden="true" />
+            <IconStethoscope size={14} aria-hidden="true" />
             {t('session', 'errorDoctor')}
           </button>
         </div>

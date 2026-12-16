@@ -40,9 +40,9 @@ function detailText(status: import('@shared/provider-status').ProviderStatusV2 |
 }
 
 function providerIcon(provider: ProviderDescriptor): React.JSX.Element {
-  if (provider.kind === 'cli') return <IconTerminal2 size={18} stroke={1.7} aria-hidden="true" />
-  if (provider.kind === 'demo') return <IconRobot size={18} stroke={1.7} aria-hidden="true" />
-  return <IconWorld size={18} stroke={1.7} aria-hidden="true" />
+  if (provider.kind === 'cli') return <IconTerminal2 size={18} aria-hidden="true" />
+  if (provider.kind === 'demo') return <IconRobot size={18} aria-hidden="true" />
+  return <IconWorld size={18} aria-hidden="true" />
 }
 
 function transportLabel(provider: ProviderDescriptor, t: ReturnType<typeof useT>): string {
@@ -363,7 +363,7 @@ export function ProvidersScreen(): React.JSX.Element {
         </div>
         <Button
           variant="primary"
-          icon={<IconRefresh size={14} stroke={1.9} aria-hidden="true" />}
+          icon={<IconRefresh size={14} aria-hidden="true" />}
           loading={checkingAll || Boolean(checkingProgress)}
           disabled={Boolean(checkingProgress)}
           onClick={() => void runCheckAll()}
@@ -420,7 +420,7 @@ export function ProvidersScreen(): React.JSX.Element {
                           </span>
                           {active && (
                             <span className="provider-check" aria-label={t('providers', 'selected')}>
-                              <IconCheck size={14} stroke={2.4} aria-hidden="true" />
+                              <IconCheck size={14} aria-hidden="true" />
                             </span>
                           )}
                         </button>
@@ -445,7 +445,7 @@ export function ProvidersScreen(): React.JSX.Element {
                           <Button
                             size="sm"
                             variant="ghost"
-                            icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+                            icon={<IconRefresh size={14} aria-hidden="true" />}
                             loading={checking === provider.id}
                             onClick={() => void runCheck(provider.id)}
                           >
@@ -466,7 +466,7 @@ export function ProvidersScreen(): React.JSX.Element {
           className="provider-detail"
           title={
             <span className="provider-detail-title">
-              <IconShieldCheck size={16} stroke={1.8} aria-hidden="true" />
+              <IconShieldCheck size={16} aria-hidden="true" />
               {focused.label}
             </span>
           }
@@ -542,7 +542,7 @@ export function ProvidersScreen(): React.JSX.Element {
                     />
                     <Button
                       variant="primary"
-                      icon={<IconKey size={14} stroke={1.9} aria-hidden="true" />}
+                      icon={<IconKey size={14} aria-hidden="true" />}
                       disabled={apiKeyDraft.trim().length === 0}
                       onClick={() => void saveKey()}
                     >
@@ -676,7 +676,7 @@ export function ProvidersScreen(): React.JSX.Element {
                       <Button
                         size="sm"
                         variant="secondary"
-                        icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+                        icon={<IconRefresh size={14} aria-hidden="true" />}
                         loading={modelsRefreshing}
                         onClick={() => void refreshModels()}
                         data-testid="models-refresh"
@@ -723,7 +723,7 @@ export function ProvidersScreen(): React.JSX.Element {
                         aria-label={t('providers', 'cliPath')}
                         data-testid="cli-path-input"
                       />
-                      <Button variant="secondary" icon={<IconFolderOpen size={14} stroke={1.9} aria-hidden="true" />} onClick={() => void browse()}>
+                      <Button variant="secondary" icon={<IconFolderOpen size={14} aria-hidden="true" />} onClick={() => void browse()}>
                         {t('providers', 'browse')}
                       </Button>
                     </div>
@@ -775,7 +775,7 @@ export function ProvidersScreen(): React.JSX.Element {
                   aria-expanded={advancedOpen}
                   onClick={() => setAdvancedOpen((value) => !value)}
                 >
-                  <IconChevronDown size={14} stroke={1.9} aria-hidden="true" className={cx(advancedOpen && 'is-open')} />
+                  <IconChevronDown size={14} aria-hidden="true" className={cx(advancedOpen && 'is-open')} />
                   {t('providers', 'advanced')} — {t('providers', 'baseUrl')}
                 </button>
                 {advancedOpen && (
@@ -807,7 +807,7 @@ export function ProvidersScreen(): React.JSX.Element {
 
             {focused.docsUrl && (
               <a className="provider-docs-link" href={focused.docsUrl} target="_blank" rel="noreferrer">
-                <IconExternalLink size={13} stroke={1.9} aria-hidden="true" /> {t('providers', 'docsLink')}
+                <IconExternalLink size={14} aria-hidden="true" /> {t('providers', 'docsLink')}
               </a>
             )}
           </div>
@@ -815,7 +815,7 @@ export function ProvidersScreen(): React.JSX.Element {
           <div className="provider-detail-actions">
             <Button
               variant="secondary"
-              icon={<IconRefresh size={14} stroke={1.9} aria-hidden="true" />}
+              icon={<IconRefresh size={14} aria-hidden="true" />}
               loading={checking === focused.id}
               onClick={() => void runCheck(focused.id)}
             >

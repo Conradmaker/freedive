@@ -1,6 +1,9 @@
 import {
   IconAdjustments,
+  IconAdjustmentsHorizontal,
   IconDeviceDesktop,
+  IconEye,
+  IconKeyboard,
   IconLanguage,
   IconMoon,
   IconShieldLock,
@@ -11,6 +14,7 @@ import type { ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
 import { useEffect, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
+import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
 import { Button, Card, Field, Segmented, Select, Switch, TextInput } from '../components/ui'
 import { useI18n, useT } from '../i18n'
 import { formatDuration } from '../lib/format'
@@ -102,6 +106,7 @@ export function SettingsScreen(): React.JSX.Element {
   const updateSettings = useAppStore((state) => state.updateSettings)
   const pushToast = useAppStore((state) => state.pushToast)
   const setScreen = useAppStore((state) => state.setScreen)
+  const version = useAppStore((state) => state.version)
   const platform = useAppStore((state) => state.state?.platform)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
   const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
@@ -176,6 +181,16 @@ export function SettingsScreen(): React.JSX.Element {
     return t('settings', 'sectionAdvanced')
   }
 
+  const sectionIcon = (id: SectionId): React.JSX.Element => {
+    if (id === 'general') return <IconAdjustments size={16} aria-hidden="true" />
+    if (id === 'language') return <IconLanguage size={16} aria-hidden="true" />
+    if (id === 'voice') return <IconVolume size={16} aria-hidden="true" />
+    if (id === 'safety') return <IconShieldLock size={16} aria-hidden="true" />
+    if (id === 'privacy') return <IconEye size={16} aria-hidden="true" />
+    if (id === 'shortcuts') return <IconKeyboard size={16} aria-hidden="true" />
+    return <IconAdjustmentsHorizontal size={16} aria-hidden="true" />
+  }
+
   return (
     <div className="screen">
       <header className="screen-header">
@@ -205,7 +220,8 @@ export function SettingsScreen(): React.JSX.Element {
                     onClick={() => setSection(item)}
                     data-testid={`settings-nav-${item}`}
                   >
-                    {sectionLabel(item)}
+                    {sectionIcon(item)}
+                    <span>{sectionLabel(item)}</span>
                   </button>
                 )
               })}
@@ -218,7 +234,7 @@ export function SettingsScreen(): React.JSX.Element {
             <Card
               title={
                 <span className="card-title-icon">
-                  <IconAdjustments size={16} stroke={1.8} aria-hidden="true" />
+                  <IconAdjustments size={16} aria-hidden="true" />
                   {t('settings', 'appearance')}
                 </span>
               }
@@ -236,12 +252,12 @@ export function SettingsScreen(): React.JSX.Element {
                     void updateSettingsV2({ theme })
                   }}
                   options={[
-                    { value: 'light', label: t('common', 'themeLight'), icon: <IconSun size={14} stroke={1.8} aria-hidden="true" /> },
-                    { value: 'dark', label: t('common', 'themeDark'), icon: <IconMoon size={14} stroke={1.8} aria-hidden="true" /> },
+                    { value: 'light', label: t('common', 'themeLight'), icon: <IconSun size={14} aria-hidden="true" /> },
+                    { value: 'dark', label: t('common', 'themeDark'), icon: <IconMoon size={14} aria-hidden="true" /> },
                     {
                       value: 'system',
                       label: t('common', 'themeSystem'),
-                      icon: <IconDeviceDesktop size={14} stroke={1.8} aria-hidden="true" />
+                      icon: <IconDeviceDesktop size={14} aria-hidden="true" />
                     }
                   ]}
                 />
@@ -288,7 +304,7 @@ export function SettingsScreen(): React.JSX.Element {
             <Card
               title={
                 <span className="card-title-icon">
-                  <IconLanguage size={16} stroke={1.8} aria-hidden="true" />
+                  <IconLanguage size={16} aria-hidden="true" />
                   {t('settings', 'language')}
                 </span>
               }
@@ -316,7 +332,7 @@ export function SettingsScreen(): React.JSX.Element {
             <Card
               title={
                 <span className="card-title-icon">
-                  <IconVolume size={16} stroke={1.8} aria-hidden="true" />
+                  <IconVolume size={16} aria-hidden="true" />
                   {t('settings', 'sectionVoice')}
                 </span>
               }
@@ -433,7 +449,7 @@ export function SettingsScreen(): React.JSX.Element {
             <Card
               title={
                 <span className="card-title-icon">
-                  <IconShieldLock size={16} stroke={1.8} aria-hidden="true" />
+                  <IconShieldLock size={16} aria-hidden="true" />
                   {t('settings', 'sectionSafety')}
                 </span>
               }
@@ -499,7 +515,14 @@ export function SettingsScreen(): React.JSX.Element {
           )}
 
           {section === 'privacy' && (
-            <Card title={t('settings', 'sectionPrivacy')}>
+            <Card
+              title={
+                <span className="card-title-icon">
+                  <IconEye size={16} aria-hidden="true" />
+                  {t('settings', 'sectionPrivacy')}
+                </span>
+              }
+            >
               <div className="setting-grid">
                 <Select
                   label={t('settings', 'captureFpsLabel')}
@@ -539,7 +562,14 @@ export function SettingsScreen(): React.JSX.Element {
           )}
 
           {section === 'shortcuts' && (
-            <Card title={t('settings', 'sectionShortcuts')}>
+            <Card
+              title={
+                <span className="card-title-icon">
+                  <IconKeyboard size={16} aria-hidden="true" />
+                  {t('settings', 'sectionShortcuts')}
+                </span>
+              }
+            >
               <TextInput
                 label={t('settings', 'hotkeyLabel')}
                 hint={t('settings', 'hotkeyDesc')}
@@ -556,7 +586,14 @@ export function SettingsScreen(): React.JSX.Element {
           )}
 
           {section === 'advanced' && (
-            <Card title={t('settings', 'sectionAdvanced')}>
+            <Card
+              title={
+                <span className="card-title-icon">
+                  <IconAdjustmentsHorizontal size={16} aria-hidden="true" />
+                  {t('settings', 'sectionAdvanced')}
+                </span>
+              }
+            >
               <Switch
                 label={t('settings', 'streamingIntentLabel')}
                 description={t('settings', 'streamingIntentDesc')}
@@ -582,6 +619,16 @@ export function SettingsScreen(): React.JSX.Element {
                   suffix="px"
                   onCommit={(maxEdge) => void updateSettingsV2({ streamingIntent: { maxEdge } })}
                 />
+              </div>
+              <div className="about-brand">
+                <BrandTile size={40} />
+                <div className="about-brand-copy">
+                  <span className="about-label">{t('settings', 'aboutTitle')}</span>
+                  <div className="about-brand-row">
+                    <BrandWordmark height={17} />
+                    <span className="about-brand-meta">v{version}</span>
+                  </div>
+                </div>
               </div>
               <div className="about-grid">
                 <div>

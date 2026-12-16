@@ -8,7 +8,8 @@ import {
   nativeImage,
   nativeTheme,
   screen,
-  Tray
+  Tray,
+  type NativeImage
 } from 'electron'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -554,17 +555,35 @@ export async function launchElectronApp(): Promise<void> {
     if (!ok) throw new Error(`Hotkey already in use or invalid: ${hotkey}`)
   }
 
+  const resourcePath = (...parts: string[]): string | undefined => {
+    const relative = join(...parts)
+    return [
+      join(process.resourcesPath, relative),
+      join(app.getAppPath(), 'resources', relative)
+    ].find((candidate) => existsSync(candidate))
+  }
+
   const createTray = (): void => {
-    const candidates = [
-      join(process.resourcesPath, 'trayTemplate.png'),
-      join(app.getAppPath(), 'resources', 'trayTemplate.png')
-    ]
-    const iconPath = candidates.find((candidate) => existsSync(candidate))
+    // macOS needs a black+alpha template image it can tint; Windows/Linux get
+    // the full-colour tile so the mark stays visible on any taskbar theme.
+    const trayFile = process.platform === 'darwin' ? 'trayTemplate.png' : 'trayIcon.png'
+    const iconPath = resourcePath(trayFile)
     if (!iconPath) return
     const icon = nativeImage.createFromPath(iconPath)
     if (process.platform === 'darwin') icon.setTemplateImage(true)
     tray = new Tray(icon)
     refreshTrayMenu()
+  }
+
+  type TrayMenuIconName = 'open' | 'listen' | 'stop' | 'quit'
+  const trayMenuIcon = (name: TrayMenuIconName): { icon: NativeImage } | Record<string, never> => {
+    // Native context menus outside macOS conventionally omit item icons.
+    if (process.platform !== 'darwin') return {}
+    const iconPath = resourcePath('tray-menu', `${name}Template.png`)
+    if (!iconPath) return {}
+    const icon = nativeImage.createFromPath(iconPath)
+    icon.setTemplateImage(true)
+    return { icon }
   }
 
   const refreshTrayMenu = (): void => {
@@ -577,12 +596,16 @@ export async function launchElectronApp(): Promise<void> {
     tray.setToolTip(strings.tooltip)
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: strings.openApp, click: () => controller.invoke('window.showMain', []) },
-        { label: strings.toggleListening, click: toggleListening },
+        { label: strings.openApp, ...trayMenuIcon('open'), click: () => controller.invoke('window.showMain', []) },
+        { label: strings.toggleListening, ...trayMenuIcon('listen'), click: toggleListening },
         { type: 'separator' },
-        { label: strings.stopSession, click: () => void controller.invoke('session.stop', [{ reason: 'tray' }]) },
+        {
+          label: strings.stopSession,
+          ...trayMenuIcon('stop'),
+          click: () => void controller.invoke('session.stop', [{ reason: 'tray' }])
+        },
         { type: 'separator' },
-        { label: strings.quit, role: 'quit' }
+        { label: strings.quit, role: 'quit', ...trayMenuIcon('quit') }
       ])
     )
   }

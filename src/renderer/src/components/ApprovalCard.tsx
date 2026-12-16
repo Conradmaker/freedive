@@ -173,7 +173,7 @@ export function ApprovalCard({
         data-testid="approval-resolved"
       >
         <span className={cx('approval-icon', `tone-${tone}`)}>
-          {resolved.allow ? <IconCheck size={16} stroke={2.2} aria-hidden="true" /> : <IconX size={16} stroke={2.2} aria-hidden="true" />}
+          {resolved.allow ? <IconCheck size={16} aria-hidden="true" /> : <IconX size={16} aria-hidden="true" />}
         </span>
         <span className="approval-resolved-text">
           {resolved.allow ? t('hud', 'resolvedAllowed') : t('hud', 'resolvedDenied')}
@@ -206,7 +206,7 @@ export function ApprovalCard({
       >
         <header className="approval-header">
           <span className={cx('approval-icon', `tone-${tone}`)}>
-            <Icon size={18} stroke={1.9} aria-hidden="true" />
+            <Icon size={18} aria-hidden="true" />
           </span>
           <div className="approval-heading">
             <div className="approval-title-row">
@@ -224,7 +224,7 @@ export function ApprovalCard({
             title={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
             aria-label={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
           >
-            <IconClock size={14} stroke={1.8} aria-hidden="true" />
+            <IconClock size={14} aria-hidden="true" />
             <span>{paused ? '❚❚ ' : ''}{seconds}s</span>
           </div>
         </header>
@@ -256,7 +256,7 @@ export function ApprovalCard({
           </ul>
           {request.risk === 'destructive' && (
             <p className="approval-pinned">
-              <IconAlertTriangle size={13} stroke={1.9} aria-hidden="true" />
+              <IconAlertTriangle size={14} aria-hidden="true" />
               {t('hud', 'destructivePinned')}
             </p>
           )}
@@ -274,7 +274,7 @@ export function ApprovalCard({
             variant="ghost"
             size="sm"
             className="hud-quick-btn deny"
-            icon={<IconX size={14} stroke={2} aria-hidden="true" />}
+            icon={<IconX size={14} aria-hidden="true" />}
             onClick={() => respond(false)}
             aria-keyshortcuts="n"
           >
@@ -310,7 +310,7 @@ export function ApprovalCard({
               variant="primary"
               size="sm"
               className="hud-quick-btn allow"
-              icon={<IconCheck size={14} stroke={2.2} aria-hidden="true" />}
+              icon={<IconCheck size={14} aria-hidden="true" />}
               onClick={() => respond(true, 'once')}
               aria-keyshortcuts="y Control+Shift+Enter Meta+Shift+Enter"
             >

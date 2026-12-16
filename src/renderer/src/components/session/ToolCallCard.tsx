@@ -22,39 +22,38 @@ import { describeAction, previewAction, RISK_KEY, STATUS_KEY } from '../../lib/f
 import { Badge, cx } from '../ui'
 
 function ActionIcon({ action }: { action: Action }): React.JSX.Element {
-  const size = 15
-  const stroke = 1.8
+  const size = 16
   switch (action.type) {
     case 'click':
     case 'double-click':
     case 'right-click':
-      return <IconClick size={size} stroke={stroke} aria-hidden="true" />
+      return <IconClick size={size} aria-hidden="true" />
     case 'move':
     case 'drag':
-      return <IconHandMove size={size} stroke={stroke} aria-hidden="true" />
+      return <IconHandMove size={size} aria-hidden="true" />
     case 'scroll':
-      return <IconArrowDown size={size} stroke={stroke} aria-hidden="true" />
+      return <IconArrowDown size={size} aria-hidden="true" />
     case 'type':
-      return <IconTypography size={size} stroke={stroke} aria-hidden="true" />
+      return <IconTypography size={size} aria-hidden="true" />
     case 'key':
-      return <IconKeyboard size={size} stroke={stroke} aria-hidden="true" />
+      return <IconKeyboard size={size} aria-hidden="true" />
     case 'open-app':
-      return <IconApps size={size} stroke={stroke} aria-hidden="true" />
+      return <IconApps size={size} aria-hidden="true" />
     case 'wait':
-      return <IconClock size={size} stroke={stroke} aria-hidden="true" />
+      return <IconClock size={size} aria-hidden="true" />
     case 'say':
     case 'ask':
-      return <IconMessageCircle size={size} stroke={stroke} aria-hidden="true" />
+      return <IconMessageCircle size={size} aria-hidden="true" />
     case 'annotate':
       return action.annotation.kind === 'box' ? (
-        <IconRectangle size={size} stroke={stroke} aria-hidden="true" />
+        <IconRectangle size={size} aria-hidden="true" />
       ) : action.annotation.kind === 'point' ? (
-        <IconCircleDot size={size} stroke={stroke} aria-hidden="true" />
+        <IconCircleDot size={size} aria-hidden="true" />
       ) : (
-        <IconCursorText size={size} stroke={stroke} aria-hidden="true" />
+        <IconCursorText size={size} aria-hidden="true" />
       )
     case 'done':
-      return <IconArrowBackUp size={size} stroke={stroke} aria-hidden="true" />
+      return <IconArrowBackUp size={size} aria-hidden="true" />
   }
 }
 
@@ -149,7 +148,7 @@ export function ToolCallCard({
         <span className="tool-call-badges">
           {risk && (
             <Badge tone={tone}>
-              {risk !== 'safe' && <IconShield size={11} stroke={2} aria-hidden="true" />}
+              {risk !== 'safe' && <IconShield size={12} aria-hidden="true" />}
               {t('hud', RISK_KEY[risk] as never)}
             </Badge>
           )}
@@ -158,7 +157,7 @@ export function ToolCallCard({
           </Badge>
           {mode === 'dry-run' && <Badge tone="neutral">{t('session', 'dryRun')}</Badge>}
         </span>
-        <IconChevronDown size={14} stroke={2} className={cx('tool-call-chev', open && 'is-open')} aria-hidden="true" />
+        <IconChevronDown size={14} className={cx('tool-call-chev', open && 'is-open')} aria-hidden="true" />
       </button>
       {(localizedDetail || postCheckText || open) && (
         <div className="tool-call-body">

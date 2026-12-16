@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="fd-tile-sheen" x1="24" y1="0" x2="26" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="fd-tile-rim" x1="24" y1="0" x2="24" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fd-tile-mark" x1="24" y1="8.958" x2="24" y2="39.042" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.5"/>
+    </linearGradient>
+  </defs>
+  <rect width="48" height="48" rx="12" fill="#0A0D12"/>
+  <rect width="48" height="48" rx="12" fill="url(#fd-tile-sheen)"/>
+  <rect x="0.5" y="0.5" width="47" height="47" rx="11.5" stroke="url(#fd-tile-rim)" stroke-width="1"/>
+  <path d="M8.958 24A15.042 15.042 0 0 1 11.736 15.292H19.25V16.701A8.708 8.708 0 0 0 24 32.708V39.042A15.042 15.042 0 0 1 8.958 24Z" fill="url(#fd-tile-mark)"/>
+  <path d="M39.042 24A15.042 15.042 0 0 1 36.264 32.708H28.75V31.299A8.708 8.708 0 0 0 24 15.292V8.958A15.042 15.042 0 0 1 39.042 24Z" fill="url(#fd-tile-mark)"/>
+</svg>

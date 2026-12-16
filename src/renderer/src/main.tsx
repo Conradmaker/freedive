@@ -10,6 +10,7 @@ import { QuickPanel } from './screens/QuickPanel'
 import '@fontsource-variable/inter/wght.css'
 import './styles/app.css'
 import './styles/setup.css'
+import './styles/icons.css'
 
 function Root(): React.JSX.Element {
   const { route } = currentRoute()

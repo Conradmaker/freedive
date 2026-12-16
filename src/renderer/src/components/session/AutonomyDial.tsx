@@ -7,9 +7,9 @@ import { cx } from '../ui'
 const MODES: ApprovalMode[] = ['ask', 'risky-only', 'full-access']
 
 const ICONS: Record<ApprovalMode, React.JSX.Element> = {
-  ask: <IconShieldQuestion size={14} stroke={1.9} aria-hidden="true" />,
-  'risky-only': <IconShieldCheck size={14} stroke={1.9} aria-hidden="true" />,
-  'full-access': <IconShieldExclamation size={14} stroke={1.9} aria-hidden="true" />
+  ask: <IconShieldQuestion size={14} aria-hidden="true" />,
+  'risky-only': <IconShieldCheck size={14} aria-hidden="true" />,
+  'full-access': <IconShieldExclamation size={14} aria-hidden="true" />
 }
 
 /** Three-stop autonomy dial (own implementation from the public Autonomy Dial preview). */
@@ -37,7 +37,7 @@ export function AutonomyDial({
           >
             {ICONS[mode]}
             <span>{t('session', APPROVAL_MODE_KEY[mode] as never)}</span>
-            {i === MODES.length - 1 && <IconLock size={11} stroke={2} aria-hidden="true" className="autonomy-lock" />}
+            {i === MODES.length - 1 && <IconLock size={12} aria-hidden="true" className="autonomy-lock" />}
           </button>
         ))}
         <span className="autonomy-needle" style={{ transform: `translateX(${index * 100}%)` }} aria-hidden="true" />

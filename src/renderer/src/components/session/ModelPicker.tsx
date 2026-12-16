@@ -150,9 +150,9 @@ export function ModelPicker({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       >
-        <IconSparkles size={13} stroke={1.9} aria-hidden="true" />
+        <IconSparkles size={14} aria-hidden="true" />
         <span className="model-picker-value">{triggerLabel}</span>
-        <IconChevronDown size={13} stroke={2} aria-hidden="true" />
+        <IconChevronDown size={14} aria-hidden="true" />
       </button>
       {open && (
         <div className="model-picker-pop" role="menu" aria-label={t('session', 'modelsLabel')}>
@@ -188,7 +188,7 @@ export function ModelPicker({
                         <span className="model-picker-meta">
                           <span className="model-picker-name">
                             {optionLabel(model)}
-                            {selected && <IconCheck size={13} stroke={2.4} aria-hidden="true" />}
+                            {selected && <IconCheck size={14} aria-hidden="true" />}
                             {model.tested && (
                               <span className="model-picker-tag">{t('session', 'testedModel')}</span>
                             )}
@@ -232,7 +232,7 @@ export function ModelPicker({
                 onOpenProviders()
               }}
             >
-              <IconPlus size={13} stroke={2} aria-hidden="true" />
+              <IconPlus size={14} aria-hidden="true" />
               {t('session', 'setupProviderLink')}
             </button>
           )}

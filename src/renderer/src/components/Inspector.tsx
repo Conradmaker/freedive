@@ -44,7 +44,7 @@ export function LatencyPanel(): React.JSX.Element {
       {!latest ? (
         <EmptyState
           bare
-          icon={<IconClock size={18} stroke={1.7} aria-hidden="true" />}
+          icon={<IconClock size={18} aria-hidden="true" />}
           title={t('session', 'latencyEmpty')}
         />
       ) : (

@@ -2,6 +2,7 @@ import { IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
+import { BrandMark } from '../components/brand/BrandMark'
 import { Badge, Button, TextInput } from '../components/ui'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
@@ -169,10 +170,11 @@ export function QuickPanel(): React.JSX.Element {
         {isDragActive && <div className="quick-panel-drop">{t('session', 'dropToAttach')}</div>}
         <div className="quick-panel-foot">
           <button type="button" className="quick-panel-open" onClick={openMain}>
+            <BrandMark size={14} />
             {t('hud', 'openFreedive')}
           </button>
           <button type="button" className="quick-panel-close" aria-label={t('common', 'close')} title={t('common', 'close')} onClick={hidePanel}>
-            <IconX size={14} stroke={2} aria-hidden="true" />
+            <IconX size={14} aria-hidden="true" />
           </button>
         </div>
       </div>

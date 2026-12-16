@@ -23,7 +23,7 @@ mac:
   category: public.app-category.productivity
   identity: null
   hardenedRuntime: false
-  icon: build/icon.png
+  icon: build/icon.icns
   target:
     - target: dir
       arch:
@@ -32,11 +32,11 @@ mac:
     NSMicrophoneUsageDescription: Freedive uses the microphone for voice commands you start.
     NSAppleEventsUsageDescription: Freedive may open applications you ask it to open.
 win:
-  icon: build/icon.png
+  icon: build/icon.ico
   target:
     - nsis
 linux:
-  icon: build/icon.png
+  icon: build/icons
   target:
     - AppImage
   category: Utility

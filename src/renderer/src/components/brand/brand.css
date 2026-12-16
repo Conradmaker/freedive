@@ -1,0 +1,104 @@
+/* Brand mark, tile, wordmark, and lockup styles (TASK-29). */
+
+.fd-brand-mark,
+.fd-brand-tile,
+.fd-brand-wordmark {
+  display: block;
+  flex: none;
+}
+
+.fd-brand-tile {
+  filter: drop-shadow(0 1px 1.5px rgba(10, 13, 18, 0.22));
+}
+
+:where(.dark, [data-theme='dark']) .fd-brand-tile {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.18)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+
+.fd-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--aui-ink);
+}
+
+.fd-brand-wordmark {
+  flex: none;
+  color: inherit;
+}
+
+/* Sidebar header lockup */
+.brand .fd-brand-lockup {
+  gap: 8px;
+}
+
+/* Boot screen */
+.fd-boot-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: var(--aui-ink);
+}
+
+.fd-boot-brand .fd-brand-tile {
+  filter: drop-shadow(0 6px 16px rgba(10, 13, 18, 0.22));
+}
+
+:where(.dark, [data-theme='dark']) .fd-boot-brand .fd-brand-tile {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.2)) drop-shadow(0 8px 20px rgba(0, 0, 0, 0.55));
+}
+
+/* Hero / onboarding eyebrow mark inherits the eyebrow's accent tint */
+.hero-eyebrow .fd-brand-mark {
+  color: var(--fd-accent);
+}
+
+/* Settings › Advanced about block */
+.about-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--fd-hairline);
+}
+
+.about-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.about-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--aui-ink);
+}
+
+.about-brand-meta {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--fd-code-bg);
+  color: var(--aui-muted);
+  font-family: var(--fd-font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.about-brand + .about-grid {
+  margin-top: 14px;
+}
+
+/* Quick panel footer link */
+.quick-panel-open {
+  gap: 5px;
+}
+
+.quick-panel-open .fd-brand-mark {
+  opacity: 0.85;
+}

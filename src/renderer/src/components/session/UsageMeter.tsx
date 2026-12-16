@@ -71,7 +71,7 @@ export function UsageMeter(): React.JSX.Element {
       {budget?.reason && <p className="budget-reason">{budget.reason}</p>}
       <div className="egress-block">
         <div className="egress-head">
-          <IconShieldLock size={14} stroke={1.8} aria-hidden="true" />
+          <IconShieldLock size={14} aria-hidden="true" />
           <span>{t('session', 'egressLedger')}</span>
           <span className="egress-sub">{t('session', 'egressCountsOnly')}</span>
         </div>
@@ -101,7 +101,7 @@ export function UsageMeter(): React.JSX.Element {
         {egress && egress.domains.length > 0 && (
           <div className="egress-domains">
             <span className="egress-domain-label">
-              <IconCloudUpload size={12} stroke={1.8} aria-hidden="true" /> {t('session', 'domainsMentioned')}
+              <IconCloudUpload size={12} aria-hidden="true" /> {t('session', 'domainsMentioned')}
             </span>
             <div className="egress-chips">
               {egress.domains.map((domain) => (

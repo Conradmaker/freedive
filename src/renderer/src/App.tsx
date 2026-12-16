@@ -4,12 +4,12 @@ import {
   IconCheck,
   IconInfoCircle,
   IconPlugConnected,
-  IconSparkles,
   IconStethoscope
 } from '@tabler/icons-react'
 import type { ThemeMode } from '@shared/bridge'
 import { useEffect, useRef } from 'react'
-import { CloseButton, cx, Kbd, StatusDot, VoiceOrbLoader } from './components/shell'
+import { BrandLockup, BrandMark, BrandTile, BrandWordmark } from './components/brand/BrandMark'
+import { CloseButton, cx, Kbd, StatusDot } from './components/shell'
 import { useT } from './i18n'
 import { PHASE_LABEL_KEY, hotkeyParts } from './lib/format'
 import { detailTextFor } from './lib/provider-ui'
@@ -30,10 +30,10 @@ import { useAppStore, type ScreenName } from './store/app-store'
 import { useSetupStore } from './store/setup-store'
 
 const NAV: Array<{ id: ScreenName; labelKey: 'session' | 'providers' | 'settings' | 'doctor'; icon: React.JSX.Element }> = [
-  { id: 'session', labelKey: 'session', icon: <IconSparkles size={17} stroke={1.7} aria-hidden="true" /> },
-  { id: 'providers', labelKey: 'providers', icon: <IconPlugConnected size={17} stroke={1.7} aria-hidden="true" /> },
-  { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={17} stroke={1.7} aria-hidden="true" /> },
-  { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={17} stroke={1.7} aria-hidden="true" /> }
+  { id: 'session', labelKey: 'session', icon: <BrandMark size={20} /> },
+  { id: 'providers', labelKey: 'providers', icon: <IconPlugConnected size={20} aria-hidden="true" /> },
+  { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={20} aria-hidden="true" /> },
+  { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={20} aria-hidden="true" /> }
 ]
 
 const ACTIVE_PHASES = new Set(['listening', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
@@ -47,27 +47,6 @@ function applyTheme(theme: ThemeMode): void {
   const resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme
   document.documentElement.dataset['theme'] = resolved
   document.documentElement.classList.toggle('dark', resolved === 'dark')
-}
-
-function BrandMark(): React.JSX.Element {
-  return (
-    <svg viewBox="0 0 28 28" width="24" height="24" aria-hidden="true" className="brand-mark">
-      <defs>
-        <linearGradient id="fd-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#4cabff" />
-          <stop offset="1" stopColor="#0190fe" />
-        </linearGradient>
-      </defs>
-      <circle cx="14" cy="14" r="12" fill="url(#fd-mark)" opacity="0.14" />
-      <circle cx="14" cy="5" r="1.9" fill="#0190fe" />
-      <circle cx="22" cy="9" r="1.6" fill="#0190fe" opacity="0.85" />
-      <circle cx="22.5" cy="18" r="1.9" fill="#0190fe" />
-      <circle cx="15.5" cy="23" r="1.6" fill="#0190fe" opacity="0.8" />
-      <circle cx="7" cy="20" r="1.9" fill="#0190fe" opacity="0.9" />
-      <circle cx="5.5" cy="11.5" r="1.6" fill="#0190fe" opacity="0.8" />
-      <circle cx="14" cy="14" r="2.6" fill="#0190fe" />
-    </svg>
-  )
 }
 
 function Sidebar(): React.JSX.Element {
@@ -99,8 +78,7 @@ function Sidebar(): React.JSX.Element {
     <aside className="sidebar">
       <div className="sidebar-drag" />
       <div className="brand">
-        <BrandMark />
-        <span className="brand-name">freedive</span>
+        <BrandLockup tileSize={26} wordmarkHeight={16} />
         <span className="brand-version">v{version}</span>
       </div>
       <nav className="nav" aria-label={t('common', 'primaryNav')}>
@@ -215,11 +193,11 @@ function Toasts(): React.JSX.Element {
       {toasts.map((toast) => (
         <div key={toast.id} className={cx('toast', `toast-${toast.tone}`)} role="status">
           {toast.tone === 'error' ? (
-            <IconAlertTriangle size={15} stroke={1.9} aria-hidden="true" />
+            <IconAlertTriangle size={16} aria-hidden="true" />
           ) : toast.tone === 'success' ? (
-            <IconCheck size={15} stroke={2} aria-hidden="true" />
+            <IconCheck size={16} aria-hidden="true" />
           ) : (
-            <IconInfoCircle size={15} stroke={1.9} aria-hidden="true" />
+            <IconInfoCircle size={16} aria-hidden="true" />
           )}
           <span className="toast-text">{toast.message}</span>
           <CloseButton onClick={() => dismissToast(toast.id)} label={t('common', 'dismiss')} />
@@ -345,7 +323,10 @@ export function App(): React.JSX.Element {
   if (!ready || settingsV2Hydrated === false) {
     return (
       <div className="boot">
-        <VoiceOrbLoader />
+        <div className="fd-boot-brand" aria-hidden="true">
+          <BrandTile size={56} />
+          <BrandWordmark height={18} />
+        </div>
         <span className="boot-label">Starting Freedive…</span>
       </div>
     )

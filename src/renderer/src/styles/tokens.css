@@ -159,6 +159,20 @@
   --fd-hud-danger-bg: rgba(240, 68, 56, 0.3);
   --fd-hud-danger-ink: #ffa08a;
   --fd-hud-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
+  /* Brand + icon system (TASK-29). Ink/white match the provided logo assets;
+     interactive accent tokens above stay unchanged. */
+  --fd-brand-ink: #0a0d12;
+  --fd-brand-white: #ffffff;
+  --fd-icon-stroke: 1.8;
+  --fd-icon-xs: 12px;
+  --fd-icon-sm: 14px;
+  --fd-icon-md: 16px;
+  --fd-icon-lg: 18px;
+  --fd-icon-xl: 20px;
+  --fd-icon-2xl: 24px;
+  --fd-icon-hit: 28px;
+  --fd-icon-hit-sm: 24px;
   color-scheme: light;
 }
 

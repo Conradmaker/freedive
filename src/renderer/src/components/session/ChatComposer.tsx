@@ -203,7 +203,7 @@ export function ChatComposer(): React.JSX.Element {
           <div className="composer-right">
             {busy && (
               <button type="button" className="composer-skip" onClick={() => void skipStep()} title={t('common', 'skipTitle')}>
-                <IconPlayerSkipForward size={13} stroke={2} aria-hidden="true" />
+                <IconPlayerSkipForward size={14} aria-hidden="true" />
                 {t('session', 'skip')}
               </button>
             )}
@@ -225,7 +225,7 @@ export function ChatComposer(): React.JSX.Element {
               aria-pressed={listening}
               data-testid="mic-button"
             >
-              <IconMicrophone size={18} stroke={1.9} aria-hidden="true" />
+              <IconMicrophone size={18} aria-hidden="true" />
             </IconButton>
             {busy || pendingApproval ? (
               <IconButton
@@ -236,7 +236,7 @@ export function ChatComposer(): React.JSX.Element {
                 onClick={() => void stopSession()}
                 data-testid="stop-button"
               >
-                <IconPlayerStop size={16} stroke={2} aria-hidden="true" />
+                <IconPlayerStop size={16} aria-hidden="true" />
               </IconButton>
             ) : (
               <IconButton
@@ -248,7 +248,7 @@ export function ChatComposer(): React.JSX.Element {
                 onClick={submit}
                 data-testid="send-button"
               >
-                <IconArrowUp size={18} stroke={2.2} aria-hidden="true" />
+                <IconArrowUp size={18} aria-hidden="true" />
               </IconButton>
             )}
           </div>
@@ -264,7 +264,7 @@ export function ChatComposer(): React.JSX.Element {
           {t('session', 'toTalk')}
         </span>
         <span className="composer-hint">
-          <IconCommand size={12} stroke={1.8} aria-hidden="true" />
+          <IconCommand size={12} aria-hidden="true" />
           <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'sendHint')}
         </span>
         <span className="composer-hint">

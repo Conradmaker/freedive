@@ -297,7 +297,7 @@ export function InlineNotice({
         : IconInfoCircle
   return (
     <div className={cx('notice', `notice-${tone}`)} role={tone === 'danger' ? 'alert' : 'status'}>
-      <Icon size={16} stroke={1.8} aria-hidden="true" />
+      <Icon size={16} aria-hidden="true" />
       <div className="notice-content">
         {title && <strong>{title}</strong>}
         {children && <div>{children}</div>}
@@ -336,7 +336,7 @@ export function EmptyState({
 export function CloseButton({ onClick, label }: { onClick: () => void; label: string }): React.JSX.Element {
   return (
     <AuiIconButton
-      icon={<IconX size={14} stroke={2} aria-hidden="true" />}
+      icon={<IconX size={14} aria-hidden="true" />}
       label={label}
       variant="ghost"
       size="sm"

@@ -71,7 +71,7 @@ function Entry({ entry, isLast }: { entry: TimelineEntry; isLast: boolean }): Re
             </>
           ) : (
             <>
-              <IconShield size={13} stroke={1.8} aria-hidden="true" />
+              <IconShield size={14} aria-hidden="true" />
               <span>{entry.text}</span>
             </>
           )}

@@ -5,11 +5,11 @@ import { useAppStore } from '../../store/app-store'
 import { EmptyState, cx } from '../ui'
 
 const ACTIVITY_ICON: Record<string, React.JSX.Element> = {
-  transcript: <IconActivity size={13} stroke={1.8} aria-hidden="true" />,
-  approval: <IconShieldLock size={13} stroke={1.8} aria-hidden="true" />,
-  budget: <IconGauge size={13} stroke={1.8} aria-hidden="true" />,
-  session: <IconCircleCheck size={13} stroke={1.8} aria-hidden="true" />,
-  error: <IconClock size={13} stroke={1.8} aria-hidden="true" />
+  transcript: <IconActivity size={14} aria-hidden="true" />,
+  approval: <IconShieldLock size={14} aria-hidden="true" />,
+  budget: <IconGauge size={14} aria-hidden="true" />,
+  session: <IconCircleCheck size={14} aria-hidden="true" />,
+  error: <IconClock size={14} aria-hidden="true" />
 }
 
 export function ActivityLog(): React.JSX.Element {
@@ -20,7 +20,7 @@ export function ActivityLog(): React.JSX.Element {
     return (
       <EmptyState
         bare
-        icon={<IconHistory size={18} stroke={1.7} aria-hidden="true" />}
+        icon={<IconHistory size={18} aria-hidden="true" />}
         title={t('session', 'activityEmpty')}
       />
     )
@@ -31,9 +31,9 @@ export function ActivityLog(): React.JSX.Element {
         <li className="activity-row" key={entry.id}>
           <span className={cx('activity-icon', `type-${entry.type}`)}>
             {entry.type.startsWith('action') ? (
-              <IconActivity size={13} stroke={1.8} aria-hidden="true" />
+              <IconActivity size={14} aria-hidden="true" />
             ) : (
-              ACTIVITY_ICON[entry.type] ?? <IconActivity size={13} stroke={1.8} aria-hidden="true" />
+              ACTIVITY_ICON[entry.type] ?? <IconActivity size={14} aria-hidden="true" />
             )}
           </span>
           <span className="activity-summary">{entry.summary}</span>

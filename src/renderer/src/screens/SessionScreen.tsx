@@ -6,13 +6,13 @@ import {
   IconPlayerStop,
   IconPlus,
   IconLayoutSidebarRight,
-  IconSparkles,
   IconSquare,
   IconTerminal2
 } from '@tabler/icons-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApprovalCard } from '../components/ApprovalCard'
+import { BrandMark } from '../components/brand/BrandMark'
 import { drivePreflightIssues } from '../components/ReadinessBar'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
@@ -95,11 +95,11 @@ export function SessionScreen(): React.JSX.Element {
 
   const SUGGESTIONS = [
     // FirstSuccess-231: the first suggestion is a safe dry-run demo (no approval).
-    { text: t('session', 'suggestionScroll'), icon: <IconTerminal2 size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionScrollHint') },
-    { text: t('session', 'suggestionEmail'), icon: <IconMail size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionEmailHint') },
-    { text: t('session', 'suggestionCircle'), icon: <IconCircleDot size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionCircleHint') },
-    { text: t('session', 'suggestionCalculator'), icon: <IconSquare size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionCalculatorHint') },
-    { text: t('session', 'suggestionSummarize'), icon: <IconEye size={15} stroke={1.8} aria-hidden="true" />, hint: t('session', 'suggestionSummarizeHint') }
+    { text: t('session', 'suggestionScroll'), icon: <IconTerminal2 size={16} aria-hidden="true" />, hint: t('session', 'suggestionScrollHint') },
+    { text: t('session', 'suggestionEmail'), icon: <IconMail size={16} aria-hidden="true" />, hint: t('session', 'suggestionEmailHint') },
+    { text: t('session', 'suggestionCircle'), icon: <IconCircleDot size={16} aria-hidden="true" />, hint: t('session', 'suggestionCircleHint') },
+    { text: t('session', 'suggestionCalculator'), icon: <IconSquare size={16} aria-hidden="true" />, hint: t('session', 'suggestionCalculatorHint') },
+    { text: t('session', 'suggestionSummarize'), icon: <IconEye size={16} aria-hidden="true" />, hint: t('session', 'suggestionSummarizeHint') }
   ]
 
   useEffect(() => {
@@ -345,7 +345,7 @@ export function SessionScreen(): React.JSX.Element {
               <Button
                 variant="ghost"
                 size="sm"
-                icon={<IconPlayerStop size={14} stroke={2} aria-hidden="true" />}
+                icon={<IconPlayerStop size={14} aria-hidden="true" />}
                 onClick={() => void stopSession()}
               >
                 {t('session', 'stop')}
@@ -355,7 +355,7 @@ export function SessionScreen(): React.JSX.Element {
               variant="ghost"
               size="sm"
               className="session-inspector-toggle"
-              icon={<IconLayoutSidebarRight size={15} stroke={1.9} aria-hidden="true" />}
+              icon={<IconLayoutSidebarRight size={16} aria-hidden="true" />}
               aria-expanded={inspectorOpen}
               aria-controls="session-inspector"
               onClick={() => setInspectorOpen((v) => !v)}
@@ -366,7 +366,7 @@ export function SessionScreen(): React.JSX.Element {
             <Button
               variant="ghost"
               size="sm"
-              icon={<IconPlus size={14} stroke={2} aria-hidden="true" />}
+              icon={<IconPlus size={14} aria-hidden="true" />}
               onClick={() => {
                 void newSession().then(() => {
                   requestAnimationFrame(() => {
@@ -399,7 +399,7 @@ export function SessionScreen(): React.JSX.Element {
                 <VoiceOrb state={phase} level={listening ? micLevel : 0} size={heroOrbSize} />
               </div>
               <p className="hero-eyebrow">
-                <IconSparkles size={13} stroke={1.9} aria-hidden="true" />
+                <BrandMark size={14} />
                 {t('session', 'heroEyebrow')}
               </p>
               <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
@@ -412,7 +412,7 @@ export function SessionScreen(): React.JSX.Element {
                       <span className="suggestion-title">{suggestion.text}</span>
                       <span className="suggestion-hint">{suggestion.hint}</span>
                     </span>
-                    <IconArrowRight size={14} stroke={1.8} className="suggestion-arrow" aria-hidden="true" />
+                    <IconArrowRight size={14} className="suggestion-arrow" aria-hidden="true" />
                   </button>
                 ))}
               </div>

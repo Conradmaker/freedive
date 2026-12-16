@@ -1,11 +1,11 @@
 import {
-  IconArrowUpRight,
   IconArrowsMove,
   IconPlayerStop
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
+import { BrandMark } from '../components/brand/BrandMark'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { Badge, IconButton, cx } from '../components/ui'
 import { useT } from '../i18n'
@@ -224,11 +224,11 @@ export function OverlayHud(): React.JSX.Element | null {
             active={takeOver}
             onClick={() => setTakeOver((v) => !v)}
           >
-            <IconArrowsMove size={16} stroke={1.8} aria-hidden="true" />
+            <IconArrowsMove size={16} aria-hidden="true" />
           </IconButton>
           {active && (
             <IconButton label={t('hud', 'stopSession')} title={t('hud', 'stopSession')} onClick={() => void stopSession()}>
-              <IconPlayerStop size={16} stroke={1.8} aria-hidden="true" />
+              <IconPlayerStop size={16} aria-hidden="true" />
             </IconButton>
           )}
           <IconButton
@@ -236,7 +236,7 @@ export function OverlayHud(): React.JSX.Element | null {
             title={t('hud', 'openFreedive')}
             onClick={() => void getBridge().invoke('window.showMain').catch(() => undefined)}
           >
-            <IconArrowUpRight size={16} stroke={1.8} aria-hidden="true" />
+            <BrandMark size={16} />
           </IconButton>
         </span>
       </div>

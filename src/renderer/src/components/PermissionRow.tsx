@@ -14,9 +14,9 @@ import { useT } from '../i18n'
 import { Badge, Button, type Tone } from './ui'
 
 function permissionIcon(kind: PermissionKind): React.JSX.Element {
-  if (kind === 'screen') return <IconScreenShare size={17} stroke={1.7} aria-hidden="true" />
-  if (kind === 'accessibility') return <IconRobot size={17} stroke={1.7} aria-hidden="true" />
-  return <IconMicrophone size={17} stroke={1.7} aria-hidden="true" />
+  if (kind === 'screen') return <IconScreenShare size={18} aria-hidden="true" />
+  if (kind === 'accessibility') return <IconRobot size={18} aria-hidden="true" />
+  return <IconMicrophone size={18} aria-hidden="true" />
 }
 
 function permissionTone(status: PermissionStatus['status']): Tone {
@@ -75,7 +75,7 @@ export function PermissionRow({
                 : t('onboarding', 'microphone')}
           </strong>
           <Badge tone={permissionTone(permission.status)} dot>
-            {granted ? <IconCircleCheck size={12} stroke={2.2} aria-hidden="true" /> : null}
+            {granted ? <IconCircleCheck size={12} aria-hidden="true" /> : null}
             {statusLabel}
           </Badge>
         </div>
@@ -95,13 +95,13 @@ export function PermissionRow({
         )}
         {!granted && requiresRestart(permission.kind) && (
           <p className="permission-restart-note">
-            <IconAlertTriangle size={13} stroke={1.9} aria-hidden="true" /> {t('onboarding', 'restartRequired')}
+            <IconAlertTriangle size={14} aria-hidden="true" /> {t('onboarding', 'restartRequired')}
           </p>
         )}
       </div>
       <div className="permission-row-actions">
         {!granted && (permission.status === 'denied' || permission.status === 'restricted') && onOpenSettings ? (
-          <Button variant="primary" icon={<IconSettings size={14} stroke={1.8} aria-hidden="true" />} onClick={() => onOpenSettings(permission.kind)}>
+          <Button variant="primary" icon={<IconSettings size={14} aria-hidden="true" />} onClick={() => onOpenSettings(permission.kind)}>
             {t('onboarding', 'openSettings')}
           </Button>
         ) : !granted && permission.canRequest && onRequest ? (
@@ -113,12 +113,12 @@ export function PermissionRow({
           <Button
             size="sm"
             variant="ghost"
-            icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+            icon={<IconRefresh size={14} aria-hidden="true" />}
             aria-label={t('onboarding', 'recheck')}
             onClick={() => onRecheck(permission.kind)}
           />
         )}
-        {granted && <IconShieldCheck size={16} stroke={1.8} className="permission-ok" aria-hidden="true" />}
+        {granted && <IconShieldCheck size={16} className="permission-ok" aria-hidden="true" />}
       </div>
     </li>
   )

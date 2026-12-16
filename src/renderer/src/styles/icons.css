@@ -1,0 +1,24 @@
+/*
+ * Icon system rules (TASK-29).
+ * Tabler line icons are normalized to a single stroke weight via
+ * --fd-icon-stroke; size tiers live in tokens.css (12/14/16/18/20/24).
+ */
+
+svg.tabler-icon {
+  flex: none;
+  stroke-width: var(--fd-icon-stroke);
+}
+
+/* Settings section nav uses the same icon+label rhythm as the main sidebar nav. */
+.settings-nav-item {
+  gap: 8px;
+}
+
+.settings-nav-item svg.tabler-icon {
+  color: var(--aui-muted);
+}
+
+.settings-nav-item:hover svg.tabler-icon,
+.settings-nav-item.is-active svg.tabler-icon {
+  color: var(--aui-ink);
+}

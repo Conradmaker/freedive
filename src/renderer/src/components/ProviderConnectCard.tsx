@@ -106,7 +106,7 @@ function CopyButton({
     <Button
       size="sm"
       variant="secondary"
-      icon={icon ?? <IconCopy size={13} stroke={1.9} aria-hidden="true" />}
+      icon={icon ?? <IconCopy size={14} aria-hidden="true" />}
       onClick={() => void copy()}
       data-testid={testId}
     >
@@ -143,7 +143,7 @@ export function ProviderDiagnosticsPanel({
         onClick={() => setOpen((value) => !value)}
         data-testid={`provider-details-toggle-${provider.id}`}
       >
-        <IconChevronDown size={14} stroke={1.9} aria-hidden="true" className={cx(open && 'is-open')} />
+        <IconChevronDown size={14} aria-hidden="true" className={cx(open && 'is-open')} />
         {open ? t('providers', 'hideDetails') : t('providers', 'details')}
       </button>
       {open && (
@@ -461,9 +461,9 @@ export function ProviderConnectCard({
         <div className="connect-card-head">
           <div className="connect-card-title">
             {isCli ? (
-              <IconTerminal2 size={16} stroke={1.8} aria-hidden="true" />
+              <IconTerminal2 size={16} aria-hidden="true" />
             ) : (
-              <IconPlugConnected size={16} stroke={1.8} aria-hidden="true" />
+              <IconPlugConnected size={16} aria-hidden="true" />
             )}
             <strong>{provider.label}</strong>
           </div>
@@ -565,7 +565,7 @@ export function ProviderConnectCard({
               <Button
                 size="sm"
                 variant="primary"
-                icon={<IconKey size={13} stroke={1.9} aria-hidden="true" />}
+                icon={<IconKey size={14} aria-hidden="true" />}
                 loading={keyBusy}
                 disabled={!keyDraft.trim()}
                 onClick={() => void saveKey()}
@@ -581,7 +581,7 @@ export function ProviderConnectCard({
             <Button
               size="sm"
               variant="secondary"
-              icon={<IconKey size={13} stroke={1.9} aria-hidden="true" />}
+              icon={<IconKey size={14} aria-hidden="true" />}
               onClick={() => setKeyOpen(true)}
               data-testid={`connect-open-key-${provider.id}`}
             >
@@ -601,7 +601,7 @@ export function ProviderConnectCard({
           <Button
             size="sm"
             variant="primary"
-            icon={<IconCheck size={14} stroke={2} aria-hidden="true" />}
+            icon={<IconCheck size={14} aria-hidden="true" />}
             loading={activating}
             onClick={() => {
               if (canUseAnyway) setConfirmUnverified(true)
@@ -619,7 +619,7 @@ export function ProviderConnectCard({
           <Button
             size="sm"
             variant="primary"
-            icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+            icon={<IconRefresh size={14} aria-hidden="true" />}
             loading={checking}
             onClick={() => void runCheck()}
             data-testid={`connect-check-${provider.id}`}
@@ -633,7 +633,7 @@ export function ProviderConnectCard({
             <Button
               size="sm"
               variant="primary"
-              icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+              icon={<IconRefresh size={14} aria-hidden="true" />}
               loading={checking}
               onClick={() => void runCheck()}
               data-testid={`connect-check-${provider.id}`}
@@ -643,7 +643,7 @@ export function ProviderConnectCard({
             <Button
               size="sm"
               variant="secondary"
-              icon={<IconFolderOpen size={13} stroke={1.9} aria-hidden="true" />}
+              icon={<IconFolderOpen size={14} aria-hidden="true" />}
               onClick={() => void conn.browse()}
             >
               {t('providers', 'browse')}
@@ -655,7 +655,7 @@ export function ProviderConnectCard({
           <Button
             size="sm"
             variant="primary"
-            icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+            icon={<IconRefresh size={14} aria-hidden="true" />}
             loading={checking}
             onClick={() => void runCheck()}
             data-testid={`connect-check-${provider.id}`}
@@ -668,7 +668,7 @@ export function ProviderConnectCard({
           <Button
             size="sm"
             variant="primary"
-            icon={<IconRefresh size={13} stroke={1.9} aria-hidden="true" />}
+            icon={<IconRefresh size={14} aria-hidden="true" />}
             loading={checking}
             onClick={() => void runCheck()}
             data-testid={`connect-check-${provider.id}`}
@@ -691,13 +691,13 @@ export function ProviderConnectCard({
 
         {isByok && phase === 'ready' && conn.isActive && (
           <span className="connect-connected">
-            <IconCheck size={14} stroke={2.2} aria-hidden="true" /> {t('providers', 'connected')}
+            <IconCheck size={14} aria-hidden="true" /> {t('providers', 'connected')}
           </span>
         )}
 
         {meta?.docsUrl && (isMissingCli || isUnsupported || isUntrusted) && (
           <a className="provider-docs-link" href={meta.docsUrl} target="_blank" rel="noreferrer">
-            <IconExternalLink size={13} stroke={1.9} aria-hidden="true" /> {t('providers', 'docsLink')}
+            <IconExternalLink size={14} aria-hidden="true" /> {t('providers', 'docsLink')}
           </a>
         )}
 
@@ -707,7 +707,7 @@ export function ProviderConnectCard({
       {confirmUnverified && (
         <div className="connect-confirm" role="alertdialog" aria-label={t('providers', 'useAnywayTitle')}>
           <strong>
-            <IconAlertTriangle size={14} stroke={1.9} aria-hidden="true" /> {t('providers', 'useAnywayTitle')}
+            <IconAlertTriangle size={14} aria-hidden="true" /> {t('providers', 'useAnywayTitle')}
           </strong>
           <p>{t('providers', 'useAnywayBody', { provider: provider.label })}</p>
           <div className="input-row">
@@ -723,7 +723,7 @@ export function ProviderConnectCard({
 
       {!meta?.docsUrl && provider.docsUrl && phase !== 'ready' && (
         <a className="provider-docs-link" href={provider.docsUrl} target="_blank" rel="noreferrer">
-          <IconExternalLink size={13} stroke={1.9} aria-hidden="true" /> {t('providers', 'docsLink')}
+          <IconExternalLink size={14} aria-hidden="true" /> {t('providers', 'docsLink')}
         </a>
       )}
     </div>

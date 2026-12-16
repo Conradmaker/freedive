@@ -125,7 +125,7 @@ export function DoctorScreen(): React.JSX.Element {
         </div>
         <Button
           variant="primary"
-          icon={running ? <Spinner size={14} /> : <IconRefresh size={15} stroke={2} aria-hidden="true" />}
+          icon={running ? <Spinner size={14} /> : <IconRefresh size={16} aria-hidden="true" />}
           loading={running}
           onClick={() => void runDoctorV2()}
           data-testid="doctor-run"
@@ -167,9 +167,9 @@ export function DoctorScreen(): React.JSX.Element {
           <>
             <div className={cx('doctor-summary', blocked ? 'is-error' : 'is-ok')} data-testid="doctor-summary">
               {blocked ? (
-                <IconAlertTriangle size={18} stroke={1.9} aria-hidden="true" />
+                <IconAlertTriangle size={18} aria-hidden="true" />
               ) : (
-                <IconCircleCheck size={18} stroke={1.9} aria-hidden="true" />
+                <IconCircleCheck size={18} aria-hidden="true" />
               )}
               <span>
                 {blocked
@@ -195,11 +195,11 @@ export function DoctorScreen(): React.JSX.Element {
                       <li key={check.id} className={cx('doctor-row', `doctor-${check.status}`)}>
                         <span className={cx('doctor-icon', `tone-${checkTone(check.status)}`)}>
                           {check.status === 'ok' ? (
-                            <IconCircleCheck size={17} stroke={1.8} aria-hidden="true" />
+                            <IconCircleCheck size={18} aria-hidden="true" />
                           ) : check.status === 'warn' ? (
-                            <IconAlertTriangle size={17} stroke={1.8} aria-hidden="true" />
+                            <IconAlertTriangle size={18} aria-hidden="true" />
                           ) : (
-                            <IconCircleX size={17} stroke={1.8} aria-hidden="true" />
+                            <IconCircleX size={18} aria-hidden="true" />
                           )}
                         </span>
                         <div className="doctor-text">
@@ -222,19 +222,19 @@ export function DoctorScreen(): React.JSX.Element {
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                icon={<IconExternalLink size={13} stroke={1.9} aria-hidden="true" />}
+                                icon={<IconExternalLink size={14} aria-hidden="true" />}
                                 onClick={() => void openPermissionSettings(action.permissionKind!).then(() => refreshPermissions())}
                               >
                                 {t('onboarding', 'openSettings')}
                               </Button>
                             )}
                             {action.kind === 'providers' && (
-                              <Button size="sm" variant="secondary" icon={<IconSettings size={13} stroke={1.9} aria-hidden="true" />} onClick={() => setScreen('providers')}>
+                              <Button size="sm" variant="secondary" icon={<IconSettings size={14} aria-hidden="true" />} onClick={() => setScreen('providers')}>
                                 {t('doctor', 'reviewProvidersAction')}
                               </Button>
                             )}
                             {action.kind === 'settings' && (
-                              <Button size="sm" variant="ghost" icon={<IconSettings size={13} stroke={1.9} aria-hidden="true" />} onClick={() => setScreen('settings')}>
+                              <Button size="sm" variant="ghost" icon={<IconSettings size={14} aria-hidden="true" />} onClick={() => setScreen('settings')}>
                                 {t('common', 'settings')}
                               </Button>
                             )}
@@ -250,7 +250,7 @@ export function DoctorScreen(): React.JSX.Element {
         )}
         <div className="doctor-footnote">
           <span className="doctor-footnote-icon">
-            <IconStethoscope size={15} stroke={1.8} aria-hidden="true" />
+            <IconStethoscope size={16} aria-hidden="true" />
           </span>
           <span>
             {t('doctor', 'footnoteCli')}

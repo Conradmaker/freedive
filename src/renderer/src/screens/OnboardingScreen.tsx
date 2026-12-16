@@ -6,12 +6,12 @@ import {
   IconLanguage,
   IconPlugConnected,
   IconShieldCheck,
-  IconShieldLock,
-  IconSparkles
+  IconShieldLock
 } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PermissionRow } from '../components/PermissionRow'
+import { BrandMark } from '../components/brand/BrandMark'
 import { drivePreflightIssues } from '../components/ReadinessBar'
 import { Stepper } from '../components/Stepper'
 import { Badge, Button, Card, ProgressTracker, Segmented, Select, StatusDot, cx } from '../components/ui'
@@ -271,7 +271,7 @@ export function OnboardingScreen(): React.JSX.Element {
       <div className={cx('onboarding-inner', step === 1 && 'onboarding-inner--wide')}>
         <div className="onboarding-hero">
           <p className="hero-eyebrow">
-            <IconSparkles size={13} stroke={1.9} aria-hidden="true" />
+            <BrandMark size={14} />
             {t('onboarding', 'title')}
           </p>
           <h1 className="onboarding-title" ref={titleRef} tabIndex={-1}>
@@ -372,7 +372,7 @@ export function OnboardingScreen(): React.JSX.Element {
                 </ul>
                 {platform?.os === 'macos' && (
                   <p className="onboarding-tcc-note">
-                    <IconAlertTriangle size={14} stroke={1.9} aria-hidden="true" /> {t('onboarding', 'tccRestartNote')}
+                    <IconAlertTriangle size={14} aria-hidden="true" /> {t('onboarding', 'tccRestartNote')}
                   </p>
                 )}
               </Card>
@@ -387,7 +387,7 @@ export function OnboardingScreen(): React.JSX.Element {
                   </p>
                   {remaining.length === 0 ? (
                     <p className="onboarding-ready-ok">
-                      <IconCircleCheck size={16} stroke={1.9} aria-hidden="true" /> {t('onboarding', 'remainingNone')}
+                      <IconCircleCheck size={16} aria-hidden="true" /> {t('onboarding', 'remainingNone')}
                     </p>
                   ) : (
                     <ProgressTracker
@@ -427,7 +427,7 @@ export function OnboardingScreen(): React.JSX.Element {
                   <div className="onboarding-provider-summary" data-testid="onboarding-provider-summary">
                     <div className="onboarding-provider-active">
                       <StatusDot tone={activeHealth === 'ready' || providerId === 'demo' ? 'success' : 'warning'} />
-                      <IconPlugConnected size={15} stroke={1.8} aria-hidden="true" />
+                      <IconPlugConnected size={16} aria-hidden="true" />
                       <strong>{providerId === 'demo' ? t('onboarding', 'providerDemo') : (activeProvider?.label ?? providerId)}</strong>
                       <Badge size="sm" tone="neutral">
                         {t('onboarding', 'providerActive')}
@@ -450,12 +450,12 @@ export function OnboardingScreen(): React.JSX.Element {
                     <Button
                       variant="secondary"
                       size="sm"
-                      icon={<IconPlugConnected size={14} stroke={1.8} aria-hidden="true" />}
+                      icon={<IconPlugConnected size={14} aria-hidden="true" />}
                       onClick={() => setScreen('providers')}
                       data-testid="onboarding-choose-provider"
                     >
                       {t('onboarding', 'chooseProvider')}
-                      <IconArrowRight size={14} stroke={1.9} aria-hidden="true" />
+                      <IconArrowRight size={14} aria-hidden="true" />
                     </Button>
                   </div>
                 </Card>
@@ -463,7 +463,7 @@ export function OnboardingScreen(): React.JSX.Element {
                 <Card
                   title={
                     <span className="card-title-icon">
-                      <IconLanguage size={16} stroke={1.8} aria-hidden="true" /> {t('onboarding', 'languageTitle')}
+                      <IconLanguage size={16} aria-hidden="true" /> {t('onboarding', 'languageTitle')}
                     </span>
                   }
                   subtitle={t('onboarding', 'languageSubtitle')}
@@ -490,19 +490,19 @@ export function OnboardingScreen(): React.JSX.Element {
                 <Card title={t('onboarding', 'safety')} subtitle={t('onboarding', 'safetySubtitle')}>
                   <ul className="onboarding-safety">
                     <li>
-                      <IconShieldCheck size={16} stroke={1.8} aria-hidden="true" />
+                      <IconShieldCheck size={16} aria-hidden="true" />
                       <span>
                         <strong>{t('onboarding', 'safetyDryRunTitle')}</strong> {t('onboarding', 'safetyDryRunBody')}
                       </span>
                     </li>
                     <li>
-                      <IconShieldLock size={16} stroke={1.8} aria-hidden="true" />
+                      <IconShieldLock size={16} aria-hidden="true" />
                       <span>
                         <strong>{t('onboarding', 'safetyRiskyTitle')}</strong> {t('onboarding', 'safetyRiskyBody')}
                       </span>
                     </li>
                     <li>
-                      <IconAlertTriangle size={16} stroke={1.8} aria-hidden="true" />
+                      <IconAlertTriangle size={16} aria-hidden="true" />
                       <span>
                         <strong>{t('onboarding', 'safetyPasswordTitle')}</strong> {t('onboarding', 'safetyPasswordBody')}
                       </span>
@@ -536,7 +536,7 @@ export function OnboardingScreen(): React.JSX.Element {
               </Button>
               <Button variant="primary" size="lg" onClick={() => setStep(Math.min(STEPS.length - 1, step + 1))}>
                 {t('onboarding', 'continueStep')}
-                <IconArrowRight size={15} stroke={2} aria-hidden="true" />
+                <IconArrowRight size={16} aria-hidden="true" />
               </Button>
             </>
           )}
@@ -553,7 +553,7 @@ export function OnboardingScreen(): React.JSX.Element {
                 data-testid="onboarding-start"
                 title={driveBlocked ? t('onboarding', 'driveBlockedInline') : t('onboarding', 'startInDryRunHint')}
               >
-                <IconCheck size={16} stroke={2.2} aria-hidden="true" />
+                <IconCheck size={16} aria-hidden="true" />
                 {mode === 'drive' ? t('onboarding', 'startInDrive') : t('onboarding', 'startInDryRun')}
               </Button>
             </>

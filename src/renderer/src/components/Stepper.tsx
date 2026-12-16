@@ -54,7 +54,7 @@ export function Stepper({
                 onClick={() => onSelect?.(index)}
               >
                 <span className="stepper-index" aria-hidden="true">
-                  {done ? <IconCheck size={13} stroke={2.4} /> : index + 1}
+                  {done ? <IconCheck size={14} /> : index + 1}
                 </span>
                 <span className="stepper-label">{step.label}</span>
               </button>

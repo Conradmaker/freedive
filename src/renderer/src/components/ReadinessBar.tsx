@@ -59,9 +59,9 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
     <div className={cx('readiness-bar', allGranted && 'is-ok', (denied.length > 0 || notDetermined.length > 0) && 'is-warn')} role="status" aria-live="polite" data-testid="readiness-bar">
       <span className="readiness-item">
         {allGranted ? (
-          <IconCircleCheck size={14} stroke={1.9} aria-hidden="true" />
+          <IconCircleCheck size={14} aria-hidden="true" />
         ) : (
-          <IconAlertTriangle size={14} stroke={1.9} aria-hidden="true" />
+          <IconAlertTriangle size={14} aria-hidden="true" />
         )}
         <strong>
           {allGranted ? t('onboarding', 'allGranted') : t('onboarding', 'someDenied')}
@@ -86,11 +86,11 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
             ))}
             <span className="readiness-view-perms">
               {denied.map((permission) => (
-                <Button key={permission.kind} size="sm" variant="ghost" icon={<IconSettings size={12} stroke={1.9} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
+                <Button key={permission.kind} size="sm" variant="ghost" icon={<IconSettings size={12} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
                   {t('onboarding', 'openSettings')}
                 </Button>
               ))}
-              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} stroke={1.9} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => [...denied, ...notDetermined].forEach((permission) => void requestPermission(permission.kind).then(() => refreshPermissions()))} />
+              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => [...denied, ...notDetermined].forEach((permission) => void requestPermission(permission.kind).then(() => refreshPermissions()))} />
             </span>
           </>
         )}
@@ -100,7 +100,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
           <span className="readiness-sep" aria-hidden="true" />
           <button type="button" className="readiness-provider" onClick={() => setScreen('providers')}>
             <StatusDot tone={providerReady ? 'success' : 'warning'} />
-            <IconPlugConnected size={14} stroke={1.8} aria-hidden="true" />
+            <IconPlugConnected size={14} aria-hidden="true" />
             <span>{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : (activeProvider?.label ?? activeProviderId ?? t('providers', 'title'))}</span>
             <span className="readiness-provider-state">
               {activeStatus?.health === 'ready'
@@ -120,7 +120,7 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
           </button>
           <span className="readiness-sep" aria-hidden="true" />
           <span className="readiness-item">
-            <IconShieldCheck size={14} stroke={1.8} aria-hidden="true" />
+            <IconShieldCheck size={14} aria-hidden="true" />
             <span>{mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
           </span>
           {settings && (
