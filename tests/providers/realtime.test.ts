@@ -234,6 +234,44 @@ describe('OpenAIRealtimeProvider', () => {
     await session.close()
   })
 
+  it('sends a fresh frame then function_call_output for tool results on the same socket', async () => {
+    FakeWebSocket.instances = []
+    const provider = new OpenAIRealtimeProvider({
+      apiKey: 'sk-realtime-test',
+      webSocketImpl: FakeWebSocket
+    })
+    const controller = new AbortController()
+    const session = await provider.connect({
+      sessionId: 's',
+      turnId: 't',
+      onEvent: () => undefined,
+      signal: controller.signal
+    })
+    const ws = FakeWebSocket.instances[0]!
+    ws.sent.length = 0
+
+    session.sendToolResult?.('call_1', 'ok: click', {
+      mimeType: 'image/jpeg',
+      dataBase64: 'FRAME',
+      width: 10,
+      height: 10
+    })
+    const sent = ws.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>)
+    const frameItem = sent[0]?.['item'] as Record<string, unknown>
+    expect(frameItem['type']).toBe('message')
+    expect((frameItem['content'] as Array<Record<string, unknown>>)[0]).toEqual({
+      type: 'input_image',
+      image_url: 'data:image/jpeg;base64,FRAME'
+    })
+    expect(sent[1]).toEqual({
+      type: 'conversation.item.create',
+      item: { type: 'function_call_output', call_id: 'call_1', output: 'ok: click' }
+    })
+    // No automatic response.create: the next turn's sendText triggers it.
+    expect(sent).toHaveLength(2)
+    await session.close()
+  })
+
   it('requires an API key', () => {
     expect(() => new OpenAIRealtimeProvider({ apiKey: '' })).toThrow('API key')
   })

@@ -59,15 +59,29 @@ export interface ProviderResponse {
   model?: string
   say?: string
   actions: Action[]
+  /** Realtime tool call id when the plan came from an `act` tool call. */
+  callId?: string
   usage?: { inputTokens?: number; outputTokens?: number }
   latency?: LatencyClocks
   /** Raw model text for debugging; must never contain credentials. */
   rawText?: string
 }
 
+export interface ToolResultInput {
+  /** Redacted action outcome summary (never raw typed text). */
+  summary: string
+  /** Fresh post-action frame when a new capture was taken. */
+  frame?: FramePayload
+}
+
 export interface Provider {
   readonly descriptor: ProviderDescriptor
   plan(request: ProviderRequest): Promise<ProviderResponse>
+  /**
+   * Return a tool call result on the same session that issued `callId`.
+   * Turn-based providers omit this (no persistent tool handshake).
+   */
+  submitToolResult?(callId: string, result: ToolResultInput): Promise<void>
   dispose?(): Promise<void>
 }
 
@@ -111,6 +125,8 @@ export interface RealtimeSession {
   sendText(text: string): void
   /** Ask the server for a response after server-VAD commits an utterance. */
   requestResponse?(): void
+  /** Send a function-tool result (plus optional fresh frame) on the same socket. */
+  sendToolResult?(callId: string, output: string, frame?: FramePayload): void
   interrupt(): void
   close(): Promise<void>
 }

@@ -23,6 +23,7 @@ class FakeLiveSession implements RealtimeSession {
   audioSamples: Array<{ samples: number[]; rate: number }> = []
   frames: FramePayload[] = []
   texts: string[] = []
+  toolResults: Array<{ callId: string; output: string; frame?: FramePayload }> = []
   responses = 0
   interrupts = 0
   closed = false
@@ -41,6 +42,9 @@ class FakeLiveSession implements RealtimeSession {
   }
   requestResponse(): void {
     this.responses += 1
+  }
+  sendToolResult(callId: string, output: string, frame?: FramePayload): void {
+    this.toolResults.push({ callId, output, ...(frame ? { frame } : {}) })
   }
   interrupt(): void {
     this.interrupts += 1
@@ -227,6 +231,95 @@ describe('RealtimeResidentSession', () => {
     expect(events).toContainEqual(actionsEvent)
     expect(provider.live!.frames).toHaveLength(0)
     await resident.close()
+  })
+
+  it('sends a turn prompt on the resident socket and resolves with actions/callId', async () => {
+    const { resident, provider, events } = makeResident()
+    await resident.connect()
+    const pending = resident.requestActions('USER REQUEST: open mail')
+    expect(provider.live!.texts).toEqual(['USER REQUEST: open mail'])
+    provider.emit({
+      type: 'actions',
+      actions: [{ type: 'click', x: 10, y: 20 }],
+      say: 'opening',
+      callId: 'call_1'
+    })
+    await expect(pending).resolves.toEqual({
+      actions: [{ type: 'click', x: 10, y: 20 }],
+      say: 'opening',
+      callId: 'call_1'
+    })
+    expect(events.some((event) => event.type === 'actions')).toBe(true)
+    await resident.close()
+  })
+
+  it('resets rounds and call-id memory at turn boundaries without audio_committed', async () => {
+    const { resident, provider, events } = makeResident()
+    await resident.connect()
+    for (let i = 1; i <= 25; i += 1) {
+      const pending = resident.requestActions(`turn ${i}`)
+      provider.emit({
+        type: 'actions',
+        actions: [{ type: 'click', x: i, y: i }],
+        callId: 'same-call'
+      })
+      await expect(pending).resolves.toMatchObject({ callId: 'same-call' })
+    }
+    expect(events.filter((event) => event.type === 'actions')).toHaveLength(25)
+    expect(events.some((event) => event.type === 'error')).toBe(false)
+    expect(resident.stats.rounds).toBe(1)
+
+    // response_started is also a reset boundary for server-VAD responses.
+    provider.emit({ type: 'status', status: 'audio_committed' })
+    provider.emit({
+      type: 'actions',
+      actions: [{ type: 'click', x: 1, y: 1 }],
+      callId: 'response-call'
+    })
+    provider.emit({ type: 'status', status: 'response_started' })
+    provider.emit({
+      type: 'actions',
+      actions: [{ type: 'click', x: 2, y: 2 }],
+      callId: 'response-call'
+    })
+    expect(events.filter((event) => event.type === 'actions')).toHaveLength(27)
+    await resident.close()
+  })
+
+  it('rejects a pending turn on barge-in, invalidate and close', async () => {
+    const barge = makeResident()
+    await barge.resident.connect()
+    const bargePending = barge.resident.requestActions('do something')
+    const bargeRejection = expect(bargePending).rejects.toThrow('cancelled')
+    barge.provider.emit({ type: 'status', status: 'speech_started' })
+    await bargeRejection
+    await barge.resident.close()
+
+    const invalidated = makeResident()
+    await invalidated.resident.connect()
+    const invalidatePending = invalidated.resident.requestActions('do something')
+    const invalidateRejection = expect(invalidatePending).rejects.toThrow('cancelled')
+    invalidated.resident.invalidate('stop')
+    await invalidateRejection
+    await invalidated.resident.close()
+
+    const closing = makeResident()
+    await closing.resident.connect()
+    const closePending = closing.resident.requestActions('do something')
+    const closeRejection = expect(closePending).rejects.toThrow('closed')
+    await closing.resident.close()
+    await closeRejection
+  })
+
+  it('sends tool results with a fresh frame on the same socket', async () => {
+    const { resident, provider, egress } = makeResident()
+    await resident.connect()
+    const frame = framePayload('FRESH')
+    expect(resident.submitToolResult('call_1', { summary: 'ok: click', frame })).toBe(true)
+    expect(provider.live!.toolResults).toEqual([{ callId: 'call_1', output: 'ok: click', frame }])
+    expect(egress).toContainEqual(['frame', 1])
+    await resident.close()
+    expect(resident.submitToolResult('call_1', { summary: 'late' })).toBe(false)
   })
 
   it('invalidate() bumps the epoch and interrupts the live session', async () => {

@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { EngineEvent } from '@shared/events'
-import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type {
+  Provider,
+  ProviderDescriptor,
+  ProviderRequest,
+  ProviderResponse,
+  ToolResultInput
+} from '@shared/provider'
 import {
   Orchestrator,
   type DispatchContext,
@@ -28,8 +34,13 @@ function makeFrame(dataBase64: string, capturedAt: number): ObservedFrame {
   return { mimeType: 'image/jpeg', dataBase64, width: 640, height: 400, display, capturedAt }
 }
 
-function plan(actions: Action[], say?: string): ProviderResponse {
-  return { providerId: 'scripted', actions, ...(say !== undefined ? { say } : {}) }
+function plan(actions: Action[], say?: string, callId?: string): ProviderResponse {
+  return {
+    providerId: 'scripted',
+    actions,
+    ...(say !== undefined ? { say } : {}),
+    ...(callId ? { callId } : {})
+  }
 }
 
 class RecordingDriver implements InputDriver {
@@ -52,6 +63,7 @@ interface GuardHarness {
   driver: RecordingDriver
   events: EngineEvent[]
   requests: ProviderRequest[]
+  toolResults: Array<{ callId: string; result: ToolResultInput }>
   sleeps: number[]
   ownUiRects: Array<{ x: number; y: number; width: number; height: number }>
   activeApp: { name: string; title?: string } | null
@@ -85,6 +97,7 @@ const descriptor: ProviderDescriptor = {
 function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
   const events: EngineEvent[] = []
   const requests: ProviderRequest[] = []
+  const toolResults: Array<{ callId: string; result: ToolResultInput }> = []
   const sleeps: number[] = []
   const driver = new RecordingDriver()
   let plans: Array<() => ProviderResponse | Promise<ProviderResponse>> = []
@@ -99,6 +112,9 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
       const next = plans.shift()
       if (!next) throw new Error('no scripted plan')
       return next()
+    },
+    async submitToolResult(callId, result) {
+      toolResults.push({ callId, result })
     }
   }
 
@@ -147,6 +163,7 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
     driver,
     events,
     requests,
+    toolResults,
     sleeps,
     ownUiRects: [],
     activeApp: { name: 'Mail', title: 'Inbox' },
@@ -376,6 +393,66 @@ describe('Orchestrator verification guards', () => {
     h.ownUiRects = []
     await h.orchestrator.sendText('click the app')
     expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 500)).toBe(true)
+  })
+
+  it('submits a redacted tool-result summary with a fresh frame', async () => {
+    const h = makeHarness()
+    h.diff = () => ({ score: 5, changedRatio: 0.1 })
+    h.queue([
+      () =>
+        plan(
+          [
+            { type: 'type', text: 'secret-password' },
+            { type: 'done', summary: 'Typed' }
+          ],
+          'Typing',
+          'call-1'
+        )
+    ])
+    await h.orchestrator.sendText('type the password')
+
+    expect(h.toolResults).toHaveLength(1)
+    expect(h.toolResults[0]?.callId).toBe('call-1')
+    expect(h.toolResults[0]?.result.summary).toContain('ok: type')
+    expect(h.toolResults[0]?.result.summary).not.toContain('secret-password')
+    expect(h.toolResults[0]?.result.frame?.dataBase64).toBe(h.dataBase64)
+  })
+
+  it('submits a tool result after an own-UI skip and an approval denial', async () => {
+    const skippedHarness = makeHarness()
+    skippedHarness.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+    skippedHarness.queue([
+      () =>
+        plan([{ type: 'click', x: 500, y: 940 }, { type: 'done' }], undefined, 'call-own')
+    ])
+    await skippedHarness.orchestrator.sendText('click the hud')
+    expect(skippedHarness.toolResults).toHaveLength(1)
+    expect(skippedHarness.toolResults[0]?.callId).toBe('call-own')
+    expect(skippedHarness.toolResults[0]?.result.summary).toContain('skipped: own-ui')
+
+    const deniedHarness = makeHarness({ approvalMode: 'ask' })
+    deniedHarness.queue([
+      () =>
+        plan(
+          [{ type: 'type', text: 'draft' }, { type: 'done' }],
+          undefined,
+          'call-deny'
+        )
+    ])
+    const turn = deniedHarness.orchestrator.sendText('type something')
+    await vi.waitFor(() => {
+      expect(deniedHarness.events.some((event) => event.type === 'approval.request')).toBe(true)
+    })
+    const request = deniedHarness.events.find((event) => event.type === 'approval.request')
+    deniedHarness.orchestrator.respondToApproval({
+      requestId: request && request.type === 'approval.request' ? request.request.id : '',
+      allow: false
+    })
+    await turn
+    expect(deniedHarness.toolResults).toHaveLength(1)
+    expect(deniedHarness.toolResults[0]?.callId).toBe('call-deny')
+    expect(deniedHarness.toolResults[0]?.result.summary).toContain('denied: type')
+    expect(deniedHarness.driver.executed.some((action) => action.type === 'type')).toBe(false)
   })
 
   it('blocks typing when the active window title looks like a password form', async () => {

@@ -256,6 +256,22 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
       }
     }
 
+    const sendFrameItem = (frame: FramePayload): void => {
+      send({
+        type: 'conversation.item.create',
+        item: {
+          type: 'message',
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: `data:${frame.mimeType};base64,${frame.dataBase64}`
+            }
+          ]
+        }
+      })
+    }
+
     return {
       sendAudio(pcm16: ArrayBuffer, sampleRate: number): void {
         // Defensive resample: the session declares audio/pcm at 24 kHz.
@@ -268,19 +284,7 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
         send({ type: 'input_audio_buffer.append', audio: base64 })
       },
       sendFrame(frame: FramePayload): void {
-        send({
-          type: 'conversation.item.create',
-          item: {
-            type: 'message',
-            role: 'user',
-            content: [
-              {
-                type: 'input_image',
-                image_url: `data:${frame.mimeType};base64,${frame.dataBase64}`
-              }
-            ]
-          }
-        })
+        sendFrameItem(frame)
       },
       sendText(text: string): void {
         send({
@@ -295,6 +299,15 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
       },
       requestResponse(): void {
         send({ type: 'response.create' })
+      },
+      sendToolResult(callId: string, output: string, frame?: FramePayload): void {
+        // Order: fresh frame first, then the function result. No automatic
+        // response.create — Freedive's turn loop owns the next request.
+        if (frame) sendFrameItem(frame)
+        send({
+          type: 'conversation.item.create',
+          item: { type: 'function_call_output', call_id: callId, output }
+        })
       },
       interrupt(): void {
         send({ type: 'response.cancel' })

@@ -12,7 +12,12 @@ import type {
   LatencyClocks,
   SessionPhase
 } from '@shared/events'
-import type { Provider, ProviderResponse, TurnHistoryEntry } from '@shared/provider'
+import type {
+  FramePayload,
+  Provider,
+  ProviderResponse,
+  TurnHistoryEntry
+} from '@shared/provider'
 import { extractSay, validateActionPlan } from './action-validation'
 import { SessionBudget, type BudgetStatus } from './budget'
 import {
@@ -30,7 +35,7 @@ import {
 } from './early-start'
 import { resolveActionPoint, type Bounds } from './coordinates'
 import { EgressTracker } from './egress'
-import type { EventLog } from './event-log'
+import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
 import { parseLocalCommand } from './local-commands'
 import { hitsOwnUi } from './own-ui'
@@ -247,6 +252,25 @@ function describeGuardAction(action: Action): string {
     default:
       return action.type
   }
+}
+
+function toFramePayload(frame: ObservedFrame): FramePayload {
+  return {
+    mimeType: frame.mimeType,
+    dataBase64: frame.dataBase64,
+    width: frame.width,
+    height: frame.height
+  }
+}
+
+/** Redacted tool-result summary sent back to a realtime session (no raw text). */
+function summarizeToolResults(results: readonly string[], verification: string): string {
+  const body = results
+    .slice(0, 16)
+    .map((entry) => entry.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('; ')
+  return maskSecrets(`${body || 'No actions executed.'} Verification: ${verification}.`).slice(0, 800)
 }
 
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -1187,6 +1211,10 @@ export class Orchestrator {
     let postCheckVerifiedCount = 0
     let postCheckUnverifiedCount = 0
     let turnMoved = false
+    let toolProvider: Provider | undefined
+    let toolCallId: string | undefined
+    let toolResultSummary = 'cancelled by user'
+    let toolResultFrame: FramePayload | undefined
     try {
       const preBudget = this.budget?.evaluate()
       if (preBudget && preBudget.level === 'exceeded') {
@@ -1287,6 +1315,8 @@ export class Orchestrator {
             history: [...this.history],
             signal
           })
+          toolProvider = provider
+          if (response.callId) toolCallId = response.callId
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           if (this.epoch !== epochAtStart || signal.aborted) {
@@ -1342,6 +1372,7 @@ export class Orchestrator {
         })
         const validation = validateActionPlan({ actions: response.actions, say: response.say })
         if (!validation.ok) {
+          toolResultSummary = 'model returned an invalid plan'
           this.emit({
             type: 'error',
             sessionId,
@@ -1807,8 +1838,10 @@ export class Orchestrator {
               result.detail ?? (executionMode === 'dry-run' ? 'Dry run: input not injected' : undefined),
               postCheck
             )
+            const resultDetail =
+              action.type === 'type' || action.type === 'key' ? undefined : result.detail
             results.push(
-              `ok: ${action.type}${result.detail ? ` (${result.detail})` : ''}${postCheck === 'unverified' ? ' (post-check-unverified)' : ''}`
+              `ok: ${action.type}${resultDetail ? ` (${resultDetail})` : ''}${postCheck === 'unverified' ? ' (post-check-unverified)' : ''}`
             )
             this.recordScroll(action, true, executionMode)
           } else {
@@ -1823,7 +1856,13 @@ export class Orchestrator {
               result.detail ?? 'Action failed'
             )
             hadFailure = true
-            results.push(`error: ${result.detail ?? action.type}`)
+            results.push(
+              `error: ${
+                action.type === 'type' || action.type === 'key'
+                  ? `${action.type} failed`
+                  : (result.detail ?? action.type)
+              }`
+            )
           }
         } catch (error) {
           hadFailure = true
@@ -1838,7 +1877,9 @@ export class Orchestrator {
             decision.risk,
             message
           )
-          results.push(`error: ${message}`)
+          results.push(
+            `error: ${action.type === 'type' || action.type === 'key' ? `${action.type} failed` : message}`
+          )
         }
 
         if (action.type === 'open-app') this.sessionApps.add(action.app.trim().toLowerCase())
@@ -1873,10 +1914,14 @@ export class Orchestrator {
       if (mutating && executionMode === 'drive' && planActions.length > 0) {
         const observeStart = this.now()
         const after = await this.safeSnapshot()
-        if (after && turnBaseline) {
-          if (await this.frameChanged(turnBaseline, after, null)) turnMoved = true
+        if (after) {
+          if (turnBaseline && (await this.frameChanged(turnBaseline, after, null))) turnMoved = true
+          if (toolCallId) toolResultFrame = toFramePayload(after)
         }
         clocks.appResponseMs = Math.max(0, this.now() - observeStart)
+      } else if (toolCallId && executionMode === 'drive') {
+        const after = await this.safeSnapshot()
+        if (after) toolResultFrame = toFramePayload(after)
       }
 
       // Repeat/stuck bookkeeping (Freefall `_after_repeat`): only turns that
@@ -1953,6 +1998,9 @@ export class Orchestrator {
           : hasAsk || hasSay
             ? 'asked'
             : 'unverified'
+      if (toolCallId) {
+        toolResultSummary = summarizeToolResults(results, verification)
+      }
       this.setPhase('done', sessionId)
       this.emit({
         type: 'session.done',
@@ -1962,6 +2010,16 @@ export class Orchestrator {
         at: this.now()
       })
     } finally {
+      if (toolProvider?.submitToolResult && toolCallId) {
+        try {
+          await toolProvider.submitToolResult(toolCallId, {
+            summary: toolResultSummary,
+            ...(toolResultFrame ? { frame: toolResultFrame } : {})
+          })
+        } catch {
+          // Tool-result delivery is best effort; the turn outcome stays authoritative.
+        }
+      }
       this.turnRunning = false
     }
   }

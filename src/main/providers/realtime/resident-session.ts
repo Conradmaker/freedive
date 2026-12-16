@@ -1,9 +1,11 @@
+import type { Action } from '@shared/actions'
 import type {
   FramePayload,
   RealtimeConnectOptions,
   RealtimeEvent,
   RealtimeProvider,
-  RealtimeSession
+  RealtimeSession,
+  ToolResultInput
 } from '@shared/provider'
 import { resamplePcmBuffer } from '../../audio/vad'
 import { RealtimeAudioArbiter, type RealtimeAudioSink } from '../../audio/tts'
@@ -59,6 +61,12 @@ interface PrefetchedFrame {
   at: number
 }
 
+export interface ResidentActionsResult {
+  actions: Action[]
+  say?: string
+  callId?: string
+}
+
 function frameFingerprint(frame: FramePayload): string {
   // Cheap content hash: length + sampled characters. Exact equality of the
   // base64 payload is what matters for de-duplication; this fingerprint is
@@ -76,6 +84,14 @@ export class RealtimeResidentSession {
   private epoch = 0
   private closed = false
   private invalidated = false
+  private socketClosed = false
+  private pendingTurn: {
+    resolve: (result: ResidentActionsResult) => void
+    reject: (error: Error) => void
+    timer: ReturnType<typeof setTimeout>
+    signal?: AbortSignal
+    onAbort?: () => void
+  } | null = null
   /** Drop assistant/speech/actions from the response cancelled by barge-in. */
   private dropResponse = false
   private rounds = 0
@@ -104,7 +120,7 @@ export class RealtimeResidentSession {
   }
 
   get isConnected(): boolean {
-    return this.session !== null && !this.closed && !this.invalidated
+    return this.session !== null && !this.closed && !this.invalidated && !this.socketClosed
   }
 
   get sessionId(): string {
@@ -143,6 +159,33 @@ export class RealtimeResidentSession {
       return
     }
     this.session = live
+    this.socketClosed = false
+  }
+
+  private resetRoundGuards(): void {
+    this.rounds = 0
+    this.seenCallIds.clear()
+  }
+
+  private settlePending(outcome: { result: ResidentActionsResult } | { error: Error }): void {
+    const pending = this.pendingTurn
+    if (!pending) return
+    this.pendingTurn = null
+    clearTimeout(pending.timer)
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener('abort', pending.onAbort)
+    }
+    if ('result' in outcome) pending.resolve(outcome.result)
+    else pending.reject(outcome.error)
+  }
+
+  private rejectPending(error: Error): void {
+    if (this.pendingTurn) this.settlePending({ error })
+  }
+
+  private pause(message: string): void {
+    this.options.onEvent({ type: 'error', message, recoverable: false })
+    this.rejectPending(new Error(message))
   }
 
   private handleServerEvent(event: RealtimeEvent): void {
@@ -181,25 +224,24 @@ export class RealtimeResidentSession {
         // moment the item completes, without waiting for response.done.
         if (event.callId) {
           if (this.seenCallIds.has(event.callId)) {
-            this.options.onEvent({
-              type: 'error',
-              message: 'Paused · Duplicate or missing tool ID.',
-              recoverable: false
-            })
+            this.pause('Paused · Duplicate or missing tool ID.')
             return
           }
           this.seenCallIds.add(event.callId)
         }
         this.rounds += 1
         if (this.rounds > MAX_RESIDENT_ROUNDS) {
-          this.options.onEvent({
-            type: 'error',
-            message: 'Paused after 20 steps. Ask to continue.',
-            recoverable: false
-          })
+          this.pause('Paused after 20 steps. Ask to continue.')
           return
         }
         this.options.onEvent(event)
+        this.settlePending({
+          result: {
+            actions: event.actions,
+            ...(event.say !== undefined ? { say: event.say } : {}),
+            ...(event.callId ? { callId: event.callId } : {})
+          }
+        })
         return
       }
       case 'status':
@@ -213,14 +255,23 @@ export class RealtimeResidentSession {
           // prefetched frame, reset the tool-round counter, then ask for a
           // response because server VAD runs with create_response:false.
           this.dropResponse = false
-          this.rounds = 0
-          this.seenCallIds.clear()
+          this.resetRoundGuards()
           this.flushPrefetch()
           this.session?.requestResponse?.()
         } else if (event.status === 'response_started') {
           this.dropResponse = false
+          // Text turns never emit audio_committed, so reset per-response
+          // guards at response boundaries as well as on turn start.
+          this.resetRoundGuards()
           this.stopPrefetch()
+        } else if (event.status === 'closed') {
+          this.socketClosed = true
+          this.rejectPending(new Error('Realtime connection closed'))
         }
+        this.options.onEvent(event)
+        return
+      case 'error':
+        if (!event.recoverable) this.rejectPending(new Error(event.message))
         this.options.onEvent(event)
         return
       default:
@@ -293,6 +344,72 @@ export class RealtimeResidentSession {
   }
 
   /**
+   * Start one orchestrator turn on the resident socket: register the waiter,
+   * reset per-turn round guards, and send the turn prompt (input_text +
+   * response.create). Resolves with the validated `act` tool call.
+   */
+  requestActions(
+    prompt: string,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {}
+  ): Promise<ResidentActionsResult> {
+    if (!this.session || this.closed || this.invalidated || this.socketClosed) {
+      return Promise.reject(new Error('Realtime resident session is not connected'))
+    }
+    if (this.pendingTurn) {
+      return Promise.reject(new Error('Realtime turn already in progress'))
+    }
+    if (options.signal?.aborted) {
+      return Promise.reject(new Error('Realtime request cancelled'))
+    }
+    const live = this.session
+    return new Promise<ResidentActionsResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pendingTurn?.timer === timer) {
+          this.settlePending({ error: new Error('Realtime provider timed out waiting for actions') })
+        }
+      }, options.timeoutMs ?? 30_000)
+      ;(timer as { unref?: () => void }).unref?.()
+      const signal = options.signal
+      const onAbort = (): void => {
+        this.settlePending({ error: new Error('Realtime request cancelled') })
+      }
+      if (signal) signal.addEventListener('abort', onAbort, { once: true })
+      this.pendingTurn = {
+        resolve,
+        reject,
+        timer,
+        ...(signal ? { signal, onAbort } : {})
+      }
+      this.resetRoundGuards()
+      try {
+        live.sendText(prompt)
+      } catch (error) {
+        this.settlePending({
+          error: error instanceof Error ? error : new Error(String(error))
+        })
+      }
+    })
+  }
+
+  /**
+   * Return the action outcome (+ optional fresh frame) for `callId` on the
+   * same socket. Returns false when the socket is gone or lacks tool support.
+   */
+  submitToolResult(callId: string, result: ToolResultInput): boolean {
+    if (!this.session || this.closed || this.invalidated || this.socketClosed) return false
+    const send = this.session.sendToolResult
+    if (typeof send !== 'function') return false
+    send.call(this.session, callId, result.summary, result.frame)
+    if (result.frame) {
+      this.lastFrameFingerprint = frameFingerprint(result.frame)
+      this.lastFrameAt = this.now()
+      this.framesSent += 1
+      this.options.onEgress?.('frame', 1)
+    }
+    return true
+  }
+
+  /**
    * Stream one mic chunk to the server. Caller owns the push-to-talk gate:
    * chunks only arrive here while listening is allowed. Returns false when
    * no live session exists (chunk dropped, nothing buffered).
@@ -354,6 +471,7 @@ export class RealtimeResidentSession {
   bargeIn(): void {
     this.epoch += 1
     this.dropResponse = true
+    this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
     this.audioArbiter?.bargeIn()
@@ -366,6 +484,7 @@ export class RealtimeResidentSession {
     this.epoch += 1
     this.invalidated = true
     this.dropResponse = false
+    this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
     this.audioArbiter?.stop()
@@ -375,6 +494,7 @@ export class RealtimeResidentSession {
   async close(): Promise<void> {
     this.closed = true
     this.epoch += 1
+    this.rejectPending(new Error('Realtime session closed'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
     const live = this.session

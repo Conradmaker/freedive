@@ -31,7 +31,8 @@ import type {
   ProviderResponse,
   ProviderStatusInfo,
   RealtimeEvent,
-  RealtimeProvider
+  RealtimeProvider,
+  ToolResultInput
 } from '@shared/provider'
 import { AudioController } from '../audio/audio-controller'
 import { LocalStt } from '../audio/stt'
@@ -114,7 +115,8 @@ interface ResidentContext {
   frames: FrameSource
   now: number
   broadcast: (event: BridgeEvent) => void
-  handleActions: (event: Extract<RealtimeEvent, { type: 'actions' }>) => void
+  /** Composed realtime instructions (provenance/safety, active app, rules). */
+  instructions: () => string
   isActive: (sessionId?: string) => boolean
   setResident: (session: RealtimeResidentSession, sessionId: string) => void
   getResident: () => RealtimeResidentSession | undefined
@@ -135,17 +137,9 @@ interface ResidentProviderDeps {
  */
 class RealtimeResidentProviderAdapter implements Provider {
   readonly descriptor: ProviderDescriptor = { ...OPENAI_REALTIME_DESCRIPTOR }
-  private pending: {
-    resolve: (response: ProviderResponse) => void
-    reject: (error: Error) => void
-    timer: ReturnType<typeof setTimeout>
-    sessionId: string
-    turnId: string
-    signal: AbortSignal
-    onAbort: () => void
-  } | null = null
   private lastFrameSentAt = 0
   private lastFrameKey: string | null = null
+  private residentToolCall: { callId: string; resident: RealtimeResidentSession } | null = null
   private readonly RESIDENT_FRAME_INTERVAL_MS = 1000
 
   constructor(
@@ -159,10 +153,13 @@ class RealtimeResidentProviderAdapter implements Provider {
     if (existing && existing.isConnected && existing.sessionId === sessionId && ctx.isActive(sessionId)) {
       return existing
     }
-    if (existing && existing.isConnected) existing.invalidate('session replaced')
+    if (existing) {
+      existing.invalidate('session replaced')
+      void existing.close().catch(() => undefined)
+    }
     const resident = new RealtimeResidentSession(this.realtime, {
       sessionId,
-      instructions: 'You are Freedive, a computer-use copilot.',
+      instructions: ctx.instructions(),
       onEvent: (event) => this.handleResidentEvent(ctx, event, sessionId),
       onEgress: (kind, amount) => {
         // Egress accounting hook: controller records audio seconds via
@@ -190,8 +187,8 @@ class RealtimeResidentProviderAdapter implements Provider {
       prefetchIntervalMs: 350,
       now: () => this.deps.context().now
     })
-    ctx.setResident(resident, sessionId)
     await resident.connect(signal)
+    if (resident.isConnected) ctx.setResident(resident, sessionId)
     return resident
   }
 
@@ -234,40 +231,14 @@ class RealtimeResidentProviderAdapter implements Provider {
           ctx.broadcast({ type: 'tts', action: 'stop' })
         }
         break
-      case 'error':
-        if (!event.recoverable) {
-          this.rejectPending(new Error(event.message))
-        }
-        break
       case 'actions':
-        ctx.handleActions(event)
-        // Resolve any pending plan() waiter with the same actions so its
-        // orchestrator turn proceeds through the normal safety path.
-        if (this.pending) {
-          const pending = this.pending
-          this.pending = null
-          clearTimeout(pending.timer)
-          pending.signal.removeEventListener('abort', pending.onAbort)
-          pending.resolve({
-            providerId: this.descriptor.id,
-            actions: event.actions,
-            say: event.say,
-            latency: { inferenceMs: 0 }
-          })
-        }
+        // The waiters live in RealtimeResidentSession.requestActions(); the
+        // event is forwarded for observability only. Unsolicited actions
+        // (no pending orchestrator turn) are never executed.
         break
       default:
         break
     }
-  }
-
-  private rejectPending(error: Error): void {
-    if (!this.pending) return
-    const pending = this.pending
-    this.pending = null
-    clearTimeout(pending.timer)
-    pending.signal.removeEventListener('abort', pending.onAbort)
-    pending.reject(error)
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
@@ -290,36 +261,34 @@ class RealtimeResidentProviderAdapter implements Provider {
     try {
       resident = await this.ensureResident(request.sessionId, request.signal)
     } catch (error) {
-      throw error instanceof Error ? error : new Error(String(error))
-    }
-    if (frameToSend) resident.sendFrame(frameToSend)
-    // Text-initiated turns use the proven one-shot path (sendText creates a
-    // server response); voice turns wait for server-VAD `actions` on the
-    // resident socket. If the resident socket never connected (factory stub
-    // in tests), fall back to one-shot so plan() semantics are preserved.
-    if (!resident.isConnected || request.prompt) {
+      // Resident could not be opened (provider/network/mock): keep the turn
+      // contract by falling back to an honest one-shot connection.
+      void error
       return this.planOneShot(request)
     }
-    return new Promise<ProviderResponse>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending) {
-          this.pending = null
-          reject(new Error('Realtime provider timed out waiting for actions'))
-        }
-      }, 30_000)
-      ;(timer as { unref?: () => void }).unref?.()
-      const onAbort = (): void => {
-        clearTimeout(timer)
-        if (this.pending) this.pending = null
-        reject(new Error('Realtime request cancelled'))
-      }
-      if (request.signal.aborted) {
-        onAbort()
-        return
-      }
-      request.signal.addEventListener('abort', onAbort, { once: true })
-      this.pending = { resolve, reject, timer, sessionId: request.sessionId, turnId: request.turnId, signal: request.signal, onAbort }
-    })
+    if (!resident.isConnected) return this.planOneShot(request)
+    if (frameToSend) resident.sendFrame(frameToSend)
+    const started = Date.now()
+    const result = await resident.requestActions(request.prompt, { signal: request.signal })
+    if (result.callId) {
+      this.residentToolCall = { callId: result.callId, resident }
+    }
+    return {
+      providerId: this.descriptor.id,
+      actions: result.actions,
+      ...(result.say !== undefined ? { say: result.say } : {}),
+      ...(result.callId ? { callId: result.callId } : {}),
+      latency: { inferenceMs: Math.max(0, Date.now() - started) }
+    }
+  }
+
+  async submitToolResult(callId: string, result: ToolResultInput): Promise<void> {
+    const ctx = this.deps.context()
+    const pending = this.residentToolCall
+    if (!pending || pending.callId !== callId) return
+    this.residentToolCall = null
+    if (!pending.resident.isConnected || !ctx.isActive(pending.resident.sessionId)) return
+    pending.resident.submitToolResult(callId, result)
   }
 
   private planOneShot(request: ProviderRequest): Promise<ProviderResponse> {
@@ -351,6 +320,7 @@ class RealtimeResidentProviderAdapter implements Provider {
         .connect({
           sessionId: request.sessionId,
           turnId: request.turnId,
+          instructions: this.deps.context().instructions(),
           signal: request.signal,
           onEvent: (event) => {
             if (settled) return
@@ -361,6 +331,7 @@ class RealtimeResidentProviderAdapter implements Provider {
                     providerId: this.descriptor.id,
                     actions: event.actions,
                     say: event.say,
+                    ...(event.callId ? { callId: event.callId } : {}),
                     latency: { inferenceMs: Date.now() - started }
                   })
                 )
@@ -616,14 +587,6 @@ export class AppController {
     }
   }
 
-  /** Route resident `actions` through the orchestrator's normal safety path. */
-  private handleResidentActions(event: Extract<RealtimeEvent, { type: 'actions' }>): void {
-    // The orchestrator executes actions only via provider.plan(); the
-    // resident adapter resolves its pending plan() waiter with these same
-    // actions, so routing here is intentionally a no-op beyond accounting.
-    void event
-  }
-
   /** Forward one accepted mic chunk to the resident session (egress accounted). */
   private forwardResidentAudio(pcm16Base64: string, sampleRate: number): void {
     if (this.store.settings.providerId !== 'openai-realtime') return
@@ -762,7 +725,7 @@ export class AppController {
           frames: this.deps.frames,
           now: this.now(),
           broadcast: (event) => this.deps.broadcast(event),
-          handleActions: (event) => this.handleResidentActions(event),
+          instructions: () => 'You are Freedive, a computer-use copilot.',
           isActive: (sessionId) =>
             this.store.settings.providerId === 'openai-realtime' &&
             (!sessionId || sessionId === this.orchestrator.currentSessionId),
