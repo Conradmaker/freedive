@@ -8,6 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
+| [TASK-27](records/TASK-27.md) | 완료 | 2026-12-16 | FirstSuccess-231 2단계 온보딩·컴포저 레이아웃·완료 상태 정직화·권한 카운트 통일·Drive 모달 포커스·i18n 코드화·TASK-26 P0/P1 세션 항목 |
 | [TASK-25](records/TASK-25.md) | 완료 | 2026-12-16 | 구독 CLI 인증·모델·연결 허브 재구축: 셸 PATH·신뢰 경로, 실제 로그인 분류, 모델 카탈로그, Providers 허브·ModelPicker, TASK-26 보안 항목 |
 
 새 기록은 표 맨 위에 행을 추가하고 `records/<TASK-ID>.md`를 만든다.
