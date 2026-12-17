@@ -169,6 +169,15 @@ body.is-panel #root {
   white-space: nowrap;
 }
 
+/* An error is read, not glanced at: let it wrap. */
+.sp-well.is-danger {
+  padding-block: 6px;
+}
+.sp-well.is-danger .sp-task {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .sp-clock {
   flex: none;
   color: var(--aui-muted);

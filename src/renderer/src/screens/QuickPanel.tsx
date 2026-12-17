@@ -165,7 +165,11 @@ export function QuickPanel(): React.JSX.Element {
   const wellText = current
     ? describeAction(current.action, t as never)
     : partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : t('hud', 'thinking'))
-  const summary = localizeSessionText(lastSummary, (key) => t('session', key as never))
+  // A failed run may end without a summary: show the error itself.
+  const lastError = phase === 'error' ? [...timeline].reverse().find((e) => e.kind === 'error') : undefined
+  const summary =
+    localizeSessionText(lastSummary, (key) => t('session', key as never)) ||
+    (lastError?.kind === 'error' ? lastError.text : '')
   const elapsed = startedAt.current && now - startedAt.current >= 1000 ? formatElapsed(now - startedAt.current) : ''
   const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
   const placeholder = running ? t('session', 'steerPlaceholder') : t('hud', 'panelPlaceholder')

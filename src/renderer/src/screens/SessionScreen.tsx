@@ -237,7 +237,8 @@ export function SessionScreen(): React.JSX.Element {
           ? 'azure'
           : 'neutral'
   const headerStatsText = [
-    formatElapsed(elapsedMs),
+    // A running clock ticks from 0:00; a finished sub-second run needs no time.
+    ...(active || elapsedMs >= 1000 ? [formatElapsed(elapsedMs)] : []),
     ...(frames > 0 ? [t('session', 'headerScreens', { frames })] : []),
     ...(tokens > 0 ? [t('session', 'headerTokens', { tokens: formatCount(tokens) })] : [])
   ].join(' · ')

@@ -63,7 +63,7 @@ export function DoneCard({
     <section className="done-card" data-testid="done-card" aria-label={label}>
       <div className="done-head">
         <span className="done-question">{t('doneQuestion')}</span>
-        {typeof elapsedMs === 'number' && elapsedMs > 0 && (
+        {typeof elapsedMs === 'number' && elapsedMs >= 1000 && (
           <span className="done-elapsed">{formatElapsed(elapsedMs)}</span>
         )}
       </div>

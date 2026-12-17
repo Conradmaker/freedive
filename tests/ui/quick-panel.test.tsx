@@ -196,4 +196,13 @@ describe('Skydive panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hand back' }))
     expect(invoke).toHaveBeenCalledWith('session.resume')
   })
+
+  it('shows why a run failed when it ended without a summary', () => {
+    useAppStore.setState({
+      phase: 'error',
+      timeline: [{ kind: 'error', id: 'e1', text: 'The provider did not respond.', at: 1, code: 'provider-timeout', recoverable: true }] as never
+    })
+    renderPanel()
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('The provider did not respond.')
+  })
 })
