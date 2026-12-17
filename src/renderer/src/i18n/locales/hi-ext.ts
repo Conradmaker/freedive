@@ -99,7 +99,7 @@ export const settingsExt = {
     maxStepsLabel: 'प्रति अनुरोध कदम',
     maxStepsDesc: 'आपसे पूछने से पहले यह कितने कदम चल सकता है (1–25)।',
     customInstructionsLabel: 'कस्टम निर्देश',
-    customInstructionsDesc: 'हर सत्र के लिए डिफ़ॉल्ट प्राथमिकताएँ (जैसे पसंदीदा ऐप या शॉर्टकट)। सुरक्षा नीति हमेशा सर्वोपरि रहती है।',
+    customInstructionsDesc: 'हर सत्र के लिए प्राथमिकताएँ। पंक्ति “Mail में:” से शुरू करें तो वह सिर्फ़ उसी ऐप में लागू होगी। सुरक्षा नीति हमेशा सर्वोपरि रहती है।',
     customInstructionsPlaceholder: 'जैसे: ईमेल के लिए Apple Mail इस्तेमाल करें और माउस ड्रैग की जगह कीबोर्ड शॉर्टकट चुनें।',
 } as const
 

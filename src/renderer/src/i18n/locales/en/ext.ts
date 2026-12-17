@@ -108,7 +108,7 @@ export const settingsExt = {
     maxStepsLabel: 'Steps per request',
     maxStepsDesc: 'How many steps it can take before checking in with you (1–25).',
     customInstructionsLabel: 'Custom instructions',
-    customInstructionsDesc: 'Preferences for every session, like the apps or shortcuts you prefer. Safety rules always win.',
+    customInstructionsDesc: 'Preferences for every session. Start a line with “In Mail:” to use it only in that app. Safety rules always win.',
     customInstructionsPlaceholder: 'e.g. Use Apple Mail for email. Prefer keyboard shortcuts over mouse drags.',
 } as const
 

@@ -38,7 +38,7 @@ import { isLikelyUrlOrDomain, type AppResolution } from '../platform/apps'
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { parseLocalCommand } from './local-commands'
+import { parseLocalCommand, type NumberedTarget } from './local-commands'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
 import { isSensitiveWindowTitle } from './risk'
@@ -152,6 +152,12 @@ export interface PlatformAdapter {
   ownUiRects?(): Bounds[] | Promise<Bounds[]>
   /** Optional installed-app resolution for open-app (fail-open when absent). */
   resolveApp?(query: string): Promise<AppResolution> | AppResolution
+  /**
+   * Before keys or typing: if a Freedive window has focus (the panel after a
+   * request, the card after Approve), give it back to the app behind. False
+   * when Freedive still has it, so nothing is typed into Freedive.
+   */
+  refocusTarget?(): Promise<boolean>
 }
 
 interface OpenAppCheckFailure {
@@ -448,6 +454,8 @@ export class Orchestrator {
   private history: TurnHistoryEntry[] = []
   /** Last scroll that actually ran in this session (local "again" window). */
   private lastScroll: { at: number; direction: ScrollDirection; amount: number } | null = null
+  /** What the last "show numbers" put on screen ("click 3"). */
+  private numbered: { at: number; targets: NumberedTarget[] } | null = null
   /** Mutating action signatures executed in the previous turn + repeat streak. */
   private guardPrevious: string[] = []
   private guardStreak = 0
@@ -635,6 +643,12 @@ export class Orchestrator {
     this.suppressPointerInput = coordinate
     this.suppressKeyInput = coordinate || action.type === 'type' || action.type === 'key'
     try {
+      // Freefall `act/focus.py`: keys go to the app in front, never to Freedive.
+      if ((action.type === 'type' || action.type === 'key') && !ctx.dryRun && this.deps.platform.refocusTarget) {
+        if (!(await this.deps.platform.refocusTarget())) {
+          return { ok: false, detail: 'Freedive was in front, so nothing was typed. Click the app first.' }
+        }
+      }
       return await this.deps.platform.driver.execute(action, ctx)
     } finally {
       this.suppressPointerInput = previousPointer
@@ -922,6 +936,7 @@ export class Orchestrator {
     this.sessionDomains = new Set()
     this.history = []
     this.lastScroll = null
+    this.numbered = null
     this.guardPrevious = []
     this.guardStreak = 0
     this.turnFeedback = []
@@ -1197,6 +1212,12 @@ export class Orchestrator {
     this.setPhase('idle', this.sessionId)
   }
 
+  /** Controls for "show numbers" and the list "click 3" refers to. */
+  private numbersContext(): { elements: NumberedTarget[] | null; numbered: { at: number; targets: NumberedTarget[] } | null } {
+    const bounds = this.lastDisplay?.bounds
+    return { elements: bounds ? (this.deps.platform.visibleElements?.(bounds) ?? null) : null, numbered: this.numbered }
+  }
+
   handleTakeover(reason: string): void {
     if (this.pausing) return
     void this.pause(reason)
@@ -1425,9 +1446,11 @@ export class Orchestrator {
       ? parseLocalCommand(partialText, {
           now: this.now(),
           platform: process.platform,
-          lastScroll: this.lastScroll
+          lastScroll: this.lastScroll,
+          ...this.numbersContext()
         })
       : null
+    if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
     let actions: Action[] = []
     if (local) {
       actions = validateActionPlan({ actions: local.actions }).actions
@@ -1689,9 +1712,11 @@ export class Orchestrator {
       ? parseLocalCommand(text, {
           now: this.now(),
           platform: process.platform,
-          lastScroll: this.lastScroll
+          lastScroll: this.lastScroll,
+          ...this.numbersContext()
         })
       : null
+    if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
     const maxSteps = local ? 1 : this.resolveMaxSteps()
     const stepLedger: string[] = []
     let noChangeStreak = 0

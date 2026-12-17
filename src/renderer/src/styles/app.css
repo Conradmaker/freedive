@@ -3281,16 +3281,19 @@
 }
 
 .toast {
+  /* affectUI Toaster card: solid surface, soft ring, 13/20 text. */
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 10px 10px 12px;
-  border-radius: var(--aui-radius);
-  background: var(--fd-glass-strong);
-  border: 1px solid var(--aui-border-strong);
-  box-shadow: var(--aui-shadow-popover);
-  backdrop-filter: blur(18px);
-  font-size: 12px;
+  width: 356px;
+  max-width: 100%;
+  padding: 12px 10px 12px 12px;
+  border-radius: 10px;
+  background: var(--fd-surface);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--fd-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
   animation: toast-in 240ms var(--fd-ease) both;
 }
 
@@ -3305,25 +3308,24 @@
   }
 }
 
-.toast svg {
+.toast > svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
-.toast-success svg {
+.toast-success > svg {
   color: var(--aui-success);
 }
-.toast-error svg {
+.toast-error > svg {
   color: var(--aui-danger);
 }
-.toast-info svg {
-  color: var(--aui-info);
+.toast-info > svg {
+  color: var(--fd-text-tertiary);
 }
 
 .toast-text {
   flex: 1;
-  line-height: 1.4;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- overlay HUD ---------- */

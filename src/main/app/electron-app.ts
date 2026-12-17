@@ -11,6 +11,7 @@ import {
   Tray,
   type NativeImage
 } from 'electron'
+import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -436,6 +437,20 @@ export async function launchElectronApp(): Promise<void> {
       [mainWindow, overlayWindow, panelWindow].some(
         (win) => Boolean(win && !win.isDestroyed() && win.isFocused())
       ),
+    refocusTarget: async () => {
+      const ownFocused = (): boolean =>
+        [mainWindow, overlayWindow, panelWindow].some((win) => Boolean(win && !win.isDestroyed() && win.isFocused()))
+      if (!ownFocused()) return true
+      BrowserWindow.getFocusedWindow()?.blur()
+      const behind = driver.appBehindFreedive?.()
+      if (behind && process.platform === 'darwin') {
+        await new Promise((resolve) => execFile('/usr/bin/open', ['-a', behind], { timeout: 1000 }, () => resolve(null)))
+      }
+      for (let waited = 0; waited < 1000 && ownFocused(); waited += 50) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      return !ownFocused()
+    },
     setTheme: (theme) => {
       applyThemeBackground(theme)
       nativeTheme.themeSource = theme === 'system' ? 'system' : theme

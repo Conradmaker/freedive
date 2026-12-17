@@ -68,6 +68,26 @@ export function sanitizePromptValue(value: string, maxLength = 160): string {
     .slice(0, maxLength)
 }
 
+// Freefall `app_notes.py`: "In Mail: sign as Sam" reaches the model only while
+// Mail is in front. Lines without an app prefix apply everywhere.
+const APP_LINE = /^\s*(?:in\s+(.+?)|(.+?)\s*(?:에서|では|中|में))\s*[:：]\s*(.+)$/i
+
+/** Keep instruction lines that apply everywhere or to the app in front. */
+export function forApp(instructions: string, activeApp: { name: string } | null): string {
+  const app = activeApp?.name.trim().toLowerCase() ?? ''
+  return instructions
+    .split('\n')
+    .flatMap((line) => {
+      const scoped = APP_LINE.exec(line)
+      const raw = (scoped?.[1] ?? scoped?.[2] ?? '').trim()
+      // App names are capitalized: "In general: …" stays a normal line.
+      if (!scoped || !raw || /^[a-z]/.test(raw)) return [line]
+      const name = raw.toLowerCase()
+      return app && (app.includes(name) || name.includes(app)) ? [scoped[3]!] : []
+    })
+    .join('\n')
+}
+
 function formatActiveApp(activeApp: { name: string; title?: string } | null): string {
   if (!activeApp) return 'unknown'
   const name = sanitizePromptValue(activeApp.name, 80) || 'unknown'
@@ -136,7 +156,7 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   }
   lines.push(`Execution mode: ${input.mode} · Approval mode: ${input.approvalMode}`)
   const custom = input.customInstructions
-    ? stripFenceMarkers(input.customInstructions).trim().slice(0, CUSTOM_INSTR_MAX)
+    ? stripFenceMarkers(forApp(input.customInstructions, input.activeApp)).trim().slice(0, CUSTOM_INSTR_MAX)
     : ''
   if (custom) {
     lines.push('')
@@ -215,7 +235,7 @@ export function buildRealtimeInstructions(input: RealtimePromptInput): string {
   }
   lines.push(`Execution mode: ${input.mode} · Approval mode: ${input.approvalMode}`)
   const customRt = input.customInstructions
-    ? stripFenceMarkers(input.customInstructions).trim().slice(0, CUSTOM_INSTR_MAX)
+    ? stripFenceMarkers(forApp(input.customInstructions, input.activeApp)).trim().slice(0, CUSTOM_INSTR_MAX)
     : ''
   if (customRt) {
     lines.push('')

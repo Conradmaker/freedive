@@ -173,6 +173,7 @@ export class MacOsDriver implements PlatformDriver {
   private activeAppCache: { value: { name: string; title?: string } | null; at: number } | null = null
   private activeAppRefreshing = false
   private frontBounds: { x: number; y: number; width: number; height: number } | null = null
+  private behindApp: string | null = null
   private elementsCache: { value: UiElementHint[]; at: number } | null = null
   private elementsRefreshing = false
 
@@ -564,12 +565,19 @@ export class MacOsDriver implements PlatformDriver {
         // Another app with no window clears the rect, so masking fails closed
         // instead of showing where the previous window used to be.
         if (!/^(freedive|electron)$/i.test(appName)) {
+          if (appName) this.behindApp = appName
           this.frontBounds = width > 0 && height > 0 ? { x, y, width, height } : null
         }
         const value = appName ? (title ? { name: appName, title } : { name: appName }) : null
         this.activeAppCache = { value, at: Date.now() }
       }
     )
+  }
+
+  /** The last app in front other than Freedive: where keyboard input belongs. */
+  appBehindFreedive(): string | null {
+    this.activeApp()
+    return this.behindApp
   }
 
   frontWindowBounds(): { x: number; y: number; width: number; height: number } | null {

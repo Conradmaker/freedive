@@ -119,6 +119,8 @@ export interface AppControllerDeps {
   ownUiRects?: () => Bounds[] | Promise<Bounds[]>
   /** True while one of Freedive's own windows owns focus (ignore as takeover). */
   isOwnWindowFocused?: () => boolean
+  /** Give focus back to the app behind Freedive before keyboard input. */
+  refocusTarget?: () => Promise<boolean>
   now?: () => number
   speakHook?: (text: string, signal: AbortSignal) => Promise<void> | void
 }
@@ -494,7 +496,8 @@ export class AppController {
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
         activeApp: () => deps.driver.activeApp?.() ?? null,
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
-        ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {})
+        ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {}),
+        ...(deps.refocusTarget ? { refocusTarget: () => deps.refocusTarget!() } : {})
       },
       frames: deps.frames.invalidate
         ? deps.frames

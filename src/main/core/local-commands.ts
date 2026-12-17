@@ -3,9 +3,17 @@
 import type { Action, ScrollDirection } from '@shared/actions'
 import { normalizeKeyName } from './risk'
 
+export interface NumberedTarget {
+  label: string
+  x: number
+  y: number
+}
+
 export interface LocalCommand {
   actions: Action[]
   description: string
+  /** Set by "show numbers": the targets "click N" refers to next. */
+  numbered?: NumberedTarget[]
 }
 
 export interface LocalCommandContext {
@@ -15,9 +23,19 @@ export interface LocalCommandContext {
   platform?: string
   /** Last scroll that actually ran in this session. */
   lastScroll?: { at: number; direction: ScrollDirection; amount: number } | null
+  /** Controls on screen now, for "show numbers". */
+  elements?: readonly NumberedTarget[] | null
+  /** What the last "show numbers" put on screen. */
+  numbered?: { at: number; targets: readonly NumberedTarget[] } | null
 }
 
 const REPEAT_WINDOW_MS = 15_000
+// Opensky `controls/numbers.js`: numbers live 20 s, and an expired or unknown
+// number is never guessed: it falls through to the model.
+const NUMBERS_WINDOW_MS = 20_000
+const NUMBERS_MAX = 24
+const SHOW_NUMBERS = /^(?:show\s+numbers|number\s+(?:them|the\s+buttons)|번호\s?(?:보여\s?(?:줘|주세요)?|표시(?:해\s?줘)?)|番号を?(?:表示|見せて)|显示编号|顯示編號|नंबर\s+दिखाओ)$/i
+const PICK_NUMBER = /^(?:(?:click|press|tap|pick)\s+(?:number\s+)?(\d{1,2})|(\d{1,2})\s?번?(?:\s?(?:클릭|눌러\s?(?:줘)?))?|(\d{1,2})\s?番?を?クリック|(?:点击|點擊)\s?(\d{1,2})\s?号?)$/i
 const DEFAULT_NOTCHES = 3
 const MAX_AMOUNT = 50
 const PAGE_AMOUNT = 30
@@ -188,6 +206,30 @@ export function parseLocalCommand(
   }
   const text = cleanInput(input)
   if (!text) return null
+
+  if (SHOW_NUMBERS.test(text)) {
+    const targets = (context?.elements ?? []).filter((el) => el.label.trim()).slice(0, NUMBERS_MAX)
+    if (targets.length === 0) return null
+    return {
+      actions: targets.map((el, i) => ({
+        type: 'annotate',
+        annotation: { kind: 'label', x: el.x, y: el.y, text: String(i + 1), ttlMs: NUMBERS_WINDOW_MS }
+      })),
+      description: `Show ${targets.length} numbers (local command)`,
+      numbered: targets.map(({ label, x, y }) => ({ label, x, y }))
+    }
+  }
+  const pick = PICK_NUMBER.exec(text)
+  if (pick) {
+    const numbered = context?.numbered
+    const age = (context?.now ?? Date.now()) - (numbered?.at ?? -Infinity)
+    const target = age >= 0 && age <= NUMBERS_WINDOW_MS ? numbered?.targets[Number(pick.slice(1).find(Boolean)) - 1] : undefined
+    if (!target) return null
+    return {
+      actions: [{ type: 'click', x: target.x, y: target.y, label: target.label }],
+      description: `Click “${target.label}” (local command)`
+    }
+  }
 
   const lower = text.toLowerCase()
   const phrase = Object.hasOwn(SHORTCUT_ALIASES, lower) ? SHORTCUT_ALIASES[lower]! : lower

@@ -92,6 +92,7 @@ interface HarnessOptions {
   stopSpeaking?: () => void | Promise<void>
   startNow?: number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  refocusTarget?: () => Promise<boolean>
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -122,7 +123,8 @@ function makeHarness(options: HarnessOptions = {}) {
       return driverRef
     },
     activeApp: () => ({ name: 'Mail', title: 'Inbox' }),
-    isSecureFieldFocused: () => options.secureField ?? false
+    isSecureFieldFocused: () => options.secureField ?? false,
+    ...(options.refocusTarget ? { refocusTarget: options.refocusTarget } : {})
   }
   const orchestrator = new Orchestrator({
     platform,
@@ -191,6 +193,27 @@ async function waitFor(check: () => boolean, timeout = 1500): Promise<void> {
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('Orchestrator', () => {
+  it('never types into Freedive: keys wait for the app behind to get focus back', async () => {
+    const refocusTarget = vi.fn(async () => false)
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [] }))
+    const h = makeHarness({ provider, settings: { mode: 'drive', approvalMode: 'full-access', localCommands: true }, refocusTarget })
+    await h.orchestrator.sendText('dictate: hello')
+    expect(refocusTarget).toHaveBeenCalledTimes(1)
+    expect(h.driver.executed).toHaveLength(0)
+
+    refocusTarget.mockResolvedValue(true)
+    await h.orchestrator.sendText('dictate: hello')
+    expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'type', text: 'hello' }])
+  })
+
+  it('leaves focus alone when rehearsing', async () => {
+    const refocusTarget = vi.fn(async () => false)
+    const h = makeHarness({ settings: { mode: 'dry-run', approvalMode: 'full-access', localCommands: true }, refocusTarget })
+    await h.orchestrator.sendText('dictate: hello')
+    expect(refocusTarget).not.toHaveBeenCalled()
+    expect(h.driver.executed).toHaveLength(1)
+  })
+
   it('runs a full demo turn in dry-run mode with latency and egress events', async () => {
     const h = makeHarness({ settings: { mode: 'dry-run', providerId: 'demo' } })
     await h.orchestrator.sendText('summarize this page')

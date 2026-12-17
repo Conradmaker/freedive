@@ -99,7 +99,7 @@ export const settingsExt = {
     maxStepsLabel: '依頼ごとのステップ',
     maxStepsDesc: '確認を求めるまでに進めるステップ数（1–25）。',
     customInstructionsLabel: 'カスタム指示',
-    customInstructionsDesc: '各セッションに適用する既定の好み（優先アプリやショートカットなど）。安全ポリシーが常に優先されます。',
+    customInstructionsDesc: '各セッションに適用する好み。行を「Mailでは:」で始めると、そのアプリだけで使います。安全ポリシーが常に優先されます。',
     customInstructionsPlaceholder: '例：メールには Apple Mail を使い、ドラッグよりキーボードショートカットを優先してください。',
 } as const
 

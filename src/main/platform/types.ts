@@ -26,6 +26,8 @@ export interface PlatformDriver extends InputDriver {
   activeApp?(): { name: string; title?: string } | null
   /** Bounds (global DIP) of the last front window that is not Freedive's own. */
   frontWindowBounds?(): { x: number; y: number; width: number; height: number } | null
+  /** The last app in front other than Freedive (macOS). */
+  appBehindFreedive?(): string | null
   /** Compact list of visible interactive AX elements on the frontmost window. */
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null
   /** Resolve an open-app query against installed apps (fail-open if empty). */
