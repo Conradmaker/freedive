@@ -28,6 +28,14 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 
 <img src="docs/screenshots/quickpanel-light.png" width="480" alt="The idle panel: one field, a mic and nothing else" />
 
+## How it works
+
+1. **See** — a screenshot of the display you're on, scaled down and sent only when it changed.
+2. **Plan** — the model streams its next steps, so the first click starts before the plan is done.
+3. **Act** — each step runs through native input, is checked against the screen, and pauses for you if it's risky.
+
+That loop repeats until the task is done or you say stop. More in [docs/architecture.md](docs/architecture.md).
+
 ## Why not just Skydive?
 
 | | Skydive | Freedive |
@@ -70,7 +78,7 @@ Freedive runs the official CLIs as they are and never copies their credentials. 
 
 - Risky actions wait for review; destructive ones ask every time.
 - Your input always wins: moving the mouse or typing pauses the agent.
-- Password fields, excluded apps (1Password, banking…) and Freedive's own windows are never touched or sent.
+- Password fields are never touched, and Freedive pauses whenever an excluded app (1Password, banking…) is in front. Its pointer and highlights are hidden from screenshots.
 - On-screen text is treated as untrusted data, never as instructions.
 - Want to watch without acting? Turn on **Settings › Safety › Rehearse only**.
 
@@ -101,4 +109,4 @@ pnpm cli -- doctor
 
 ## License
 
-[MIT](LICENSE). Third-party credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Built on ideas and code from [Paseo](https://github.com/getpaseo/paseo), [Opensky](https://github.com/saadkamal/opensky) and [Freefall](https://github.com/walidboulanouar/freefall); UI components from [affectUI](https://www.affectui.com). Full credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

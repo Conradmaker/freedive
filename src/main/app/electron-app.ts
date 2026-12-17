@@ -564,6 +564,8 @@ export async function launchElectronApp(): Promise<void> {
     })
     win.setAlwaysOnTop(true, 'floating')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    // Unlike the click-through overlay, the panel stays visible in captures:
+    // it takes clicks, so the model must see it to avoid aiming underneath.
     // The panel stays hidden until the hotkey or panel.show asks for it;
     // ready-to-show only marks the renderer loaded, never reveals the window.
     win.once('ready-to-show', () => {
