@@ -93,7 +93,7 @@ export const settingsExt = {
     sectionPrivacyDesc: '캡처 속도, 크기, 제외 앱입니다.',
     sectionShortcutsDesc: 'Freedive와 대화하는 전역 단축키입니다.',
     sectionAdvancedDesc: '스트리밍 의도, Freedive 정보, 온보딩입니다.',
-    sectionGeneralDesc: '테마, 동작 속도, 모션입니다.',
+    sectionGeneralDesc: '테마, 동작 속도, 모션, 사용자 지정 지침입니다.',
     sectionLanguageSubtitle: '전환은 모든 화면에 즉시 적용됩니다.',
     excludedAppsRemove: '{app} 제거',
     excludedAppsAddMore: '더 추가…',

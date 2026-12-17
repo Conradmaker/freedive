@@ -544,7 +544,6 @@ export const hi = {
         ...settingsExt,
         title: 'सेटिंग्स',
         general: 'सामान्य',
-        appearance: 'दिखावट',
         language: 'भाषा',
         stt: 'वाक् पहचान (स्थानीय)',
         sttModel: 'मॉडल',

@@ -98,7 +98,7 @@ export const settingsExt = {
     sectionPrivacyDesc: 'Capture rate, capture size and excluded apps.',
     sectionShortcutsDesc: 'Global shortcuts for talking to Freedive.',
     sectionAdvancedDesc: 'Streaming intent, about Freedive and onboarding.',
-    sectionGeneralDesc: 'Theme, action pacing and motion.',
+    sectionGeneralDesc: 'Theme, pace, motion and custom instructions.',
     sectionLanguageSubtitle: 'Switching applies instantly everywhere.',
     excludedAppsRemove: 'Remove {app}',
     excludedAppsAddMore: 'Add more…',

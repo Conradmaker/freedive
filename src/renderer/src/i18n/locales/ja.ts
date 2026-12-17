@@ -537,7 +537,6 @@ export const ja = {
         ...settingsExt,
         title: '設定',
         general: '一般',
-        appearance: '外観',
         language: '言語',
         stt: '音声認識（ローカル）',
         sttModel: 'モデル',

@@ -1807,31 +1807,71 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   max-width: 280px;
 }
 
+/* Fields inside a settings card read as rows (affectUI settings): label and
+   hint on the left, the control on the right. */
 .setting-fields-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.setting-fields-grid > .fd-field.ui-fldc,
+.setting-fields-grid > .fd-select.ui-selc {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 20px;
-  padding: 10px 16px;
-}
-
-@media (max-width: 640px) {
-  .setting-fields-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.setting-fields-grid > * {
-  min-width: 0;
-}
-
-.setting-fields-grid .fd-select.ui-selc,
-.setting-fields-grid .fd-text-input.ui-tfc {
-  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head control'
+    'foot control';
+  align-items: center;
+  column-gap: 24px;
+  width: auto;
   max-width: none;
+  min-height: 44px;
+  padding: 10px 12px 10px 16px;
+}
+
+.setting-fields-grid > * > .ui-fldc__head,
+.setting-fields-grid > * > .ui-selc__head {
+  grid-area: head;
+  margin: 0;
+}
+
+.setting-fields-grid > * > .ui-fldc__foot,
+.setting-fields-grid > * > .ui-selc__message {
+  grid-area: foot;
+  margin: 0;
+}
+
+.setting-fields-grid > .fd-field > .number-row,
+.setting-fields-grid > .fd-select > .ui-selc__trigger {
+  grid-area: control;
+}
+
+.setting-fields-grid .ui-fldc__label,
+.setting-fields-grid .ui-selc__label {
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+  color: var(--aui-ink);
+}
+
+.setting-fields-grid .ui-fldc__message,
+.setting-fields-grid .ui-selc__message {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--aui-muted);
+}
+
+.setting-fields-grid .ui-selc__trigger {
+  width: 200px;
 }
 
 .setting-fields-grid .number-row .ui-tfc {
   width: 96px;
+}
+
+/* Same column for every number, with or without a unit. */
+.setting-fields-grid .number-row {
+  width: 124px;
 }
 
 .settings-panel {

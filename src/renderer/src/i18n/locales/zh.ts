@@ -546,7 +546,6 @@ export const zh = {
     ...settingsExt,
     title: '设置',
     general: '通用',
-    appearance: '外观',
     language: '语言',
     stt: '语音识别（本地）',
     sttModel: '模型',

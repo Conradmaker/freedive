@@ -89,7 +89,7 @@ export const settingsExt = {
     sectionPrivacyDesc: 'キャプチャ頻度、解像度上限、除外アプリ。',
     sectionShortcutsDesc: 'Freedive を呼び出すグローバルショートカット。',
     sectionAdvancedDesc: 'ストリーミング意図、バージョン情報、オンボーディング。',
-    sectionGeneralDesc: 'テーマ、操作ペース、モーション設定。',
+    sectionGeneralDesc: 'テーマ、操作ペース、モーション、カスタム指示。',
     sectionLanguageSubtitle: '切り替えると全画面に即座に反映されます。',
     excludedAppsRemove: '{app} を削除',
     excludedAppsAddMore: 'さらに追加…',

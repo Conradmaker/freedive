@@ -548,7 +548,6 @@ export const ko = {
     ...settingsExt,
     title: '설정',
     general: '일반',
-    appearance: '외형',
     language: '언어',
     stt: '음성 인식 (로컬)',
     sttModel: '모델',

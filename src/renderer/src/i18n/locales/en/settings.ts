@@ -4,7 +4,6 @@ export const settings = {
     ...settingsExt,
     title: 'Settings',
     general: 'General',
-    appearance: 'Appearance',
     language: 'Language',
     stt: 'Speech recognition (local)',
     sttModel: 'Model',

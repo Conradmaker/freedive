@@ -89,7 +89,7 @@ export const settingsExt = {
     sectionPrivacyDesc: '截屏频率、分辨率上限与排除的应用。',
     sectionShortcutsDesc: '随时唤醒 Freedive 的全局快捷键。',
     sectionAdvancedDesc: '流式意图预览、关于 Freedive 与引导设置。',
-    sectionGeneralDesc: '主题外观、操作节奏与动态效果。',
+    sectionGeneralDesc: '主题、操作节奏、动态效果和自定义指令。',
     sectionLanguageSubtitle: '切换后立即在所有界面生效。',
     excludedAppsRemove: '移除 {app}',
     excludedAppsAddMore: '继续添加…',

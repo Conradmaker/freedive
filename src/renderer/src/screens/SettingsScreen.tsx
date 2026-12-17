@@ -347,7 +347,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'general' && (
             <section className="settings-section" aria-labelledby="settings-section-general">
               <header className="settings-section-head">
-                <h2 id="settings-section-general">{t('settings', 'appearance')}</h2>
+                <h2 id="settings-section-general">{t('settings', 'sectionGeneral')}</h2>
                 <p>{t('settings', 'sectionGeneralDesc')}</p>
               </header>
               <div className="settings-card">
@@ -536,32 +536,27 @@ export function SettingsScreen(): React.JSX.Element {
                   checked={tts.enabled}
                   onChange={(enabled) => void syncV2({ tts: { enabled } }, { ttsEnabled: enabled })}
                 />
-                <div className="setting-row setting-row-field">
-                  <div className="field-stack" data-testid="settings-tts-mode">
+                <div className="setting-fields-grid">
+                  <Select
+                    data-testid="settings-tts-mode"
+                    label={t('settings', 'ttsModeLabel')}
+                    hint={openAiKeyAvailable ? t('settings', 'ttsModeDesc') : t('settings', 'ttsCloudNoKeyNote')}
+                    value={tts.mode}
+                    onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' } })}
+                    options={[
+                      { value: 'platform', label: t('settings', 'ttsModePlatform') },
+                      { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable }
+                    ]}
+                  />
+                  {tts.mode === 'cloud' && (
                     <Select
-                      label={t('settings', 'ttsModeLabel')}
-                      hint={t('settings', 'ttsModeDesc')}
-                      value={tts.mode}
-                      onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' } })}
-                      options={[
-                        { value: 'platform', label: t('settings', 'ttsModePlatform') },
-                        { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable }
-                      ]}
-                    />
-                    {!openAiKeyAvailable && <span className="field-hint">{t('settings', 'ttsCloudNoKeyNote')}</span>}
-                  </div>
-                </div>
-                {tts.mode === 'cloud' && (
-                  <div className="setting-row setting-row-field" data-testid="settings-tts-cloud-voice">
-                    <Select
+                      data-testid="settings-tts-cloud-voice"
                       label={t('settings', 'ttsCloudVoiceLabel')}
                       value={tts.cloudVoice ?? 'alloy'}
                       onChange={(value) => void runV2({ tts: { cloudVoice: value } })}
                       options={['alloy', 'nova', 'shimmer'].map((voice) => ({ value: voice, label: voice }))}
                     />
-                  </div>
-                )}
-                <div className="setting-fields-grid">
+                  )}
                   <Select
                     label={t('settings', 'ttsLanguageLabel')}
                     value={tts.language}

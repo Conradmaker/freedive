@@ -44,7 +44,7 @@ pnpm cli -- smoke-cli --provider codex   # opt-in; spends one real CLI request
 
 ## Commit convention
 
-Freedive uses Conventional Commits, written in the maintainer's voice from their other repositories (readope, outerlane, f1-dashboard): a Korean noun-phrase summary of one change.
+Freedive uses Conventional Commits, written in the maintainer's voice from their other repositories: `Type: 요약` in readope, outerlane and f1-dashboard, and the same `type(scope): 요약` form used here in wedding-invi. The summary is a Korean noun phrase about one change.
 
 ```text
 <type>(<scope>): <한국어 명사형 요약 — "…추가", "…개선", "…정리">
@@ -61,6 +61,7 @@ Co-authored-by: …   # agent trailer, see AGENTS.md
 | `Update:` | `feat` / `polish` | a visible improvement to something that exists (`polish` for copy and visuals only) |
 | `Refactor:` | `refactor` | same behavior, simpler code or removed duplication |
 | `Fix:` | `fix` | a bug |
+| — | `perf` | faster or lighter, same behavior |
 | `Chore:` | `chore` / `docs` / `test` | tooling, docs, tests |
 
 - **Scopes:** the area a user would name: `panel`, `session`, `approval`, `onboarding`, `providers`, `settings`, `doctor`, `ui`, `i18n`, `core`, `platform`, `audio`, `cli`, `readme`, `docs`, `ci`. Comma-join at most two (`fix(i18n,ui)`).
