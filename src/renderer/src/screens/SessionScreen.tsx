@@ -12,7 +12,7 @@ import { BrandMark } from '../components/brand/BrandMark'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { Timeline } from '../components/Timeline'
-import { Badge, cx, IconButton, InlineNotice, ThinkingLoader } from '../components/ui'
+import { Badge, Button, cx, IconButton, InlineNotice, ThinkingLoader } from '../components/ui'
 import { useT } from '../i18n'
 import { formatCount, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
@@ -305,16 +305,18 @@ export function SessionScreen(): React.JSX.Element {
         </div>
         <div className="session-header-actions">
           {active && (
-            <IconButton
-              label={t('session', 'stopSession')}
-              variant="ghost"
-              size="md"
+            // Labelled, like affectUI's "Stop run": the one control that must never be hunted for.
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<IconPlayerStop size={14} aria-hidden="true" />}
               className="session-stop-btn"
+              title={t('session', 'stopSession')}
               onClick={() => void stopSession()}
               data-testid="stop-button"
             >
-              <IconPlayerStop size={16} aria-hidden="true" />
-            </IconButton>
+              {t('session', 'stop')}
+            </Button>
           )}
           <IconButton
             ref={toggleRef}

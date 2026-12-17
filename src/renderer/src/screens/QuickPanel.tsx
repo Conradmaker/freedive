@@ -14,6 +14,7 @@ import { localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import type { TimelineAction } from '../store/reducer'
 import '../styles/panel.css'
+import { recallKey, rememberRequest } from '../lib/recall'
 
 const SHADOW_PAD = 24
 
@@ -115,6 +116,7 @@ export function QuickPanel(): React.JSX.Element {
   const submit = async (): Promise<void> => {
     const value = draft.trim()
     if (!value || sending) return
+    rememberRequest(value)
     setDraft('')
     setFailed('')
     if (running) {
@@ -202,7 +204,9 @@ export function QuickPanel(): React.JSX.Element {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault()
               void submit()
+              return
             }
+            recallKey(e, draft, setDraft)
           }}
         />
         {draft.trim() ? (

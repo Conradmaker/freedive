@@ -619,13 +619,7 @@
   --px: 8px;
 }
 
-.session-stop-btn.ui-icbc {
-  --radius: var(--fd-radius-control);
-  color: var(--aui-danger);
-}
-
-.session-stop-btn.ui-icbc:hover:not(:disabled) {
-  background: var(--aui-danger-soft);
+.session-stop-btn svg {
   color: var(--aui-danger);
 }
 
@@ -1644,6 +1638,24 @@
   display: grid;
   gap: 8px;
   padding: 6px 0 2px;
+}
+
+/* "4 earlier steps": a quiet text row above the latest steps. */
+.action-group-earlier {
+  justify-self: start;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fd-text-tertiary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.action-group-earlier:hover {
+  background: var(--fd-hover);
+  color: var(--fd-text-secondary);
 }
 
 [data-motion='reduced'] .action-group-body,

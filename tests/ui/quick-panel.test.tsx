@@ -205,4 +205,15 @@ describe('Skydive panel', () => {
     renderPanel()
     expect(screen.getByTestId('panel-result')).toHaveTextContent('The provider did not respond.')
   })
+
+  it('brings back the last request with the up arrow', async () => {
+    localStorage.clear()
+    renderPanel()
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'open Calculator' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(sendText).toHaveBeenCalledWith('open Calculator'))
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    expect(input).toHaveValue('open Calculator')
+  })
 })

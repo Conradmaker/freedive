@@ -7,6 +7,7 @@ import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { cx, IconButton, Kbd } from '../ui'
 import { buildModelGroups, ModelPicker } from './ModelPicker'
+import { recallKey, rememberRequest } from '../../lib/recall'
 
 const BUSY_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
@@ -118,6 +119,7 @@ export function ChatComposer(): React.JSX.Element {
     const text = draftRef.current.trim()
     if (!text) return
     if (awaitingApproval) return
+    rememberRequest(text)
     if (busy) {
       setDraft('')
       void steer(text)
@@ -131,7 +133,9 @@ export function ChatComposer(): React.JSX.Element {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
       submit()
+      return
     }
+    recallKey(event, draft, setDraft)
   }
 
   const onMicPointerDown = (event: PointerEvent<HTMLButtonElement>): void => {
@@ -288,6 +292,9 @@ export function ChatComposer(): React.JSX.Element {
         </span>
         <span className="composer-hint">
           <Kbd>{mac ? '⇧↵' : 'Shift+Enter'}</Kbd> {t('session', 'newlineHint')}
+        </span>
+        <span className="composer-hint">
+          <Kbd>↑</Kbd> {t('session', 'recallHint')}
         </span>
         <span className="composer-hint">
           <Kbd>Esc</Kbd> <Kbd>Esc</Kbd> {t('session', 'escStop')}

@@ -7,6 +7,8 @@ import { ActionIcon, ToolCallCard } from './ToolCallCard'
 
 const RUNNING = new Set(['planned', 'executing', 'awaiting-approval'])
 const MISSED = new Set(['skipped', 'blocked', 'error'])
+// While a long turn runs, keep the latest steps in view (affectUI Progress).
+const RECENT = 3
 
 /**
  * Consecutive steps of one turn under one quiet line (affectUI Tool Call Card
@@ -20,6 +22,8 @@ export function ActionGroup({ items }: { items: TimelineAction[] }): React.JSX.E
   const missed = items.filter((item) => MISSED.has(item.status)).length
   const [choice, setChoice] = useState<boolean>()
   const open = choice ?? (running || missed > 0)
+  const [all, setAll] = useState(false)
+  const hidden = running && !all && items.length > RECENT + 1 ? items.length - RECENT : 0
 
   return (
     <div className={cx('action-group', open && 'is-open')} data-testid="action-group">
@@ -40,7 +44,12 @@ export function ActionGroup({ items }: { items: TimelineAction[] }): React.JSX.E
       <div className="action-group-body" inert={!open}>
         <div className="action-group-clip">
           <div className="action-group-list">
-            {items.map((item) => (
+            {hidden > 0 && (
+              <button type="button" className="action-group-earlier" onClick={() => setAll(true)}>
+                {t('stepsEarlier', { count: hidden })}
+              </button>
+            )}
+            {items.slice(hidden).map((item) => (
               <ToolCallCard
                 key={item.id}
                 action={item.action}
