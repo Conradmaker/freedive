@@ -896,6 +896,51 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   min-width: 0;
 }
 
+.provider-in-use {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 12px;
+  background: var(--fd-surface);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 1px 1px -1px rgb(0 0 0 / 0.1),
+    0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+.provider-in-use-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.provider-in-use-label {
+  color: var(--fd-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.provider-in-use-name {
+  overflow: hidden;
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-in-use-model {
+  margin-left: 8px;
+  color: var(--fd-text-secondary);
+  font-family: var(--fd-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .providers-toolbar {
   display: flex;
   align-items: center;
@@ -2423,7 +2468,8 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   transition: box-shadow var(--fd-dur-standard) var(--aui-ease);
 }
 
-:root.dark .provider-goal {
+:root.dark .provider-goal,
+:root.dark .provider-in-use {
   box-shadow: 0 0 0 1px var(--aui-border);
 }
 

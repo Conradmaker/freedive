@@ -46,6 +46,7 @@ That loop repeats until the task is done or you say stop. More in [docs/architec
 | Offline | No | Yes, with a local model |
 | Usage | Hidden in your plan | Time, screens sent and tokens on every session |
 | Listening | Counts against your plan | Free: speech is recognized on your computer |
+| Taking over | Moving the mouse pauses; some actions may continue | Moving the mouse or typing stops it, even mid-word |
 
 ## Quick start
 

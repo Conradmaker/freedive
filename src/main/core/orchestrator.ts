@@ -102,6 +102,8 @@ export interface InputDriver {
   readonly id: string
   execute(action: Action, ctx: DispatchContext): Promise<DispatchResult>
   releaseKeys(signal?: AbortSignal): Promise<void>
+  /** The pointer in display DIP, when the platform can read it. */
+  pointerPosition?(): { x: number; y: number } | null
 }
 
 export interface ObservedFrame {
@@ -356,6 +358,7 @@ function describeGuardAction(action: Action): string {
     case 'click':
     case 'double-click':
     case 'right-click':
+      return `${action.type}${action.label ? ` "${action.label}"` : ''} ${Math.round(action.x)},${Math.round(action.y)}`
     case 'move':
       return `${action.type} ${Math.round(action.x)},${Math.round(action.y)}`
     case 'drag':
@@ -378,6 +381,25 @@ function toFramePayload(frame: ObservedFrame): FramePayload {
     width: frame.width,
     height: frame.height
   }
+}
+
+/** The user's pointer in [0, 1000] on `display`, or nothing when it is elsewhere. */
+export function pointerOn(
+  pointer: { x: number; y: number } | null | undefined,
+  display: { bounds: { x: number; y: number; width: number; height: number } }
+): { userPointer?: { x: number; y: number } } {
+  if (!pointer) return {}
+  const { x, y, width, height } = display.bounds
+  const nx = ((pointer.x - x) / width) * 1000
+  const ny = ((pointer.y - y) / height) * 1000
+  if (nx < 0 || ny < 0 || nx > 1000 || ny > 1000) return {}
+  return { userPointer: { x: nx, y: ny } }
+}
+
+/** Assistant history line: what it said, then what it did (typed text as a length only). */
+export function historyText(say: string | undefined, actions: readonly Action[]): string {
+  const did = actions.filter((action) => action.type !== 'say').map(describeGuardAction).join('; ')
+  return [say, did && `Did: ${did}`].filter(Boolean).join(' ')
 }
 
 /** Redacted tool-result summary sent back to a realtime session (no raw text). */
@@ -1778,7 +1800,9 @@ export class Orchestrator {
             history: this.history,
             ...(currentSettings.customInstructions ? { customInstructions: currentSettings.customInstructions } : {}),
             ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
-            ...(stepIndex === 0 && correctionContext.length > 0 ? { correctionContext } : {})
+            ...(stepIndex === 0 && correctionContext.length > 0 ? { correctionContext } : {}),
+            // Only before Freedive moves the pointer itself: then it is still the user's.
+            ...(stepIndex === 0 && frame ? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display) : {})
           })
           // Feedback is shown once to the next planning request.
           this.turnFeedback = []
@@ -2575,7 +2599,8 @@ export class Orchestrator {
       this.emit({ type: 'latency', sessionId, turnId: stepTurnId, clocks, at: this.now() })
       this.history.push(
         { role: 'user', text: stepIndex === 0 ? text : `Continue: ${text}` },
-        { role: 'assistant', text: assistantSay ?? '', actions: planActions, results }
+        // "Did:" keeps what ran visible to the next turn ("do the same for the next one").
+        { role: 'assistant', text: historyText(assistantSay, planActions), actions: planActions, results }
       )
       if (this.history.length > 12) this.history = this.history.slice(-12)
 

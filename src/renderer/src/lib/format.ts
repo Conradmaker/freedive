@@ -96,8 +96,10 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       if (action.label) return fmt('actionClickLabel', { label: action.label })
       return fmt('actionClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'double-click':
+      if (action.label) return fmt('actionDoubleClickLabel', { label: action.label })
       return fmt('actionDoubleClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'right-click':
+      if (action.label) return fmt('actionRightClickLabel', { label: action.label })
       return fmt('actionRightClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'move':
       return fmt('actionMove', { x: Math.round(action.x), y: Math.round(action.y) })
@@ -143,6 +145,10 @@ function defaultDescribe(action: Action, key: string, params?: Record<string, st
       return `Click at ${p['x']}, ${p['y']}`
     case 'actionClickLabel':
       return `Click “${p['label']}”`
+    case 'actionDoubleClickLabel':
+      return `Double-click “${p['label']}”`
+    case 'actionRightClickLabel':
+      return `Right-click “${p['label']}”`
     case 'actionDoubleClick':
       return `Double-click at ${p['x']}, ${p['y']}`
     case 'actionRightClick':

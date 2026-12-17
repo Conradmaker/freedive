@@ -34,6 +34,7 @@ export const providers = {
     groupClis: 'Subscription CLIs',
     groupClisHint: 'Your ChatGPT, Claude or Google plan — no API bill',
     selected: 'Active',
+    inUseTitle: 'In use',
     selectProvider: 'Use this provider',
     modelCount_other: '{count} models',
     modelCount_one: '{count} model',

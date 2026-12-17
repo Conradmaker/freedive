@@ -936,7 +936,7 @@ export class StudioBridge {
             }
           ]
         : [
-            { action: { type: 'click', x: 420, y: 610 }, risk: 'safe' },
+            { action: { type: 'click', x: 420, y: 610, label: 'Reply' }, risk: 'safe' },
             {
               action: { type: 'type', text: draftText },
               risk: 'risky',

@@ -143,6 +143,8 @@ export function ProvidersScreen(): React.JSX.Element {
   const focused = providers.find((provider) => provider.id === (focusedId ?? providerFocusId ?? activeId)) ?? providers[0]
   const entry = focused ? (settingsV2?.providers?.[focused.id] ?? {}) : {}
   const isActive = focused?.id === activeId
+  const activeProvider = providers.find((provider) => provider.id === activeId)
+  const activeModel = settingsV2?.providers?.[activeId]?.model || activeProvider?.defaultModel
   const keySourceInfo = focused ? settingsV2?.providerKeySource?.[focused.id] : undefined
   const keyStored = focused
     ? (keySourceInfo?.stored ?? settingsV2?.apiKeyStored?.[focused.id] ?? false)
@@ -520,6 +522,30 @@ export function ProvidersScreen(): React.JSX.Element {
       <div className="screen-body providers-body">
         <div className="providers-layout">
           <div className="providers-main">
+            {activeProvider && (
+              // affectUI Settings / Models "Defaults": what runs now, above the catalogue.
+              <section className="provider-in-use" aria-label={t('providers', 'inUseTitle')} data-testid="provider-in-use">
+                <span className="provider-icon">{providerIcon(activeProvider)}</span>
+                <span className="provider-in-use-text">
+                  <span className="provider-in-use-label">{t('providers', 'inUseTitle')}</span>
+                  <span className="provider-in-use-name">
+                    {labels(activeProvider).label}
+                    {activeModel && <span className="provider-in-use-model">{activeModel}</span>}
+                  </span>
+                </span>
+                <Badge size="sm" dot tone={healthTone(statusesV2[activeId]?.health)}>
+                  {healthLabel(statusesV2[activeId]?.health, (ns, key, params) => t(ns, key as never, params))}
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<IconSettings size={14} aria-hidden="true" />}
+                  onClick={(event) => openDetail(activeId, event.currentTarget)}
+                >
+                  {t('providers', 'settingsAction')}
+                </Button>
+              </section>
+            )}
             <div className="providers-toolbar">
               <div className="provider-search">
                 <IconSearch size={14} aria-hidden="true" />

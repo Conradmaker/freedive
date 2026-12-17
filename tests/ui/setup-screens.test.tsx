@@ -343,6 +343,14 @@ describe('ProvidersScreen', () => {
     await waitFor(() => expect(useAppStore.getState().toasts.some((t) => t.tone === 'success')).toBe(true))
   })
 
+  it('names the brain in use and its model above the list', () => {
+    render(wrap(<ProvidersScreen />))
+    const inUse = screen.getByTestId('provider-in-use')
+    expect(inUse).toHaveTextContent('In use')
+    expect(inUse).toHaveTextContent('Demo')
+    expect(inUse).toHaveTextContent('Not set up')
+  })
+
   it('unknown health shows "Not checked yet", not "Not set up"', () => {
     useAppStore.setState({ settings: { ...settingsV1, providerId: 'openai' } })
     useSetupStore.setState({

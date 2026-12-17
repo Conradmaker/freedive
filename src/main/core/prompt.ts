@@ -22,6 +22,8 @@ export interface TurnPromptInput {
   correctionContext?: readonly string[]
   /** Compact AX element hints from the active window, fenced as untrusted data. */
   uiElements?: ReadonlyArray<UiElementGrounding>
+  /** Where the user's own pointer rests, in [0, 1000] on the captured display ("click this"). */
+  userPointer?: { x: number; y: number }
   /** Optional user custom instructions (Skydive-style preferences); safety policy always overrides. */
   customInstructions?: string
 }
@@ -142,6 +144,11 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
     lines.push(CUSTOM_INSTR_BEGIN)
     lines.push(custom)
     lines.push(CUSTOM_INSTR_END)
+  }
+  if (input.userPointer) {
+    const { x, y } = input.userPointer
+    lines.push('')
+    lines.push(`User's pointer: (${Math.round(x)}, ${Math.round(y)}). "This", "that" or "here" usually means what is under it.`)
   }
   if (input.uiElements && input.uiElements.length > 0) {
     lines.push('')

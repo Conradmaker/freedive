@@ -11,3 +11,11 @@ describe('annotate labels', () => {
     )
   })
 })
+
+describe('click labels', () => {
+  it('names the control for every kind of click, falling back to the point', () => {
+    expect(describeAction({ type: 'double-click', x: 1, y: 2, label: 'Report.pdf' })).toBe('Double-click “Report.pdf”')
+    expect(describeAction({ type: 'right-click', x: 1, y: 2, label: 'Inbox' })).toBe('Right-click “Inbox”')
+    expect(describeAction({ type: 'right-click', x: 1, y: 2 })).toBe('Right-click at 1, 2')
+  })
+})
