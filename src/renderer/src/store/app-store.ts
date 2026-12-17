@@ -63,6 +63,8 @@ export interface AppStore extends SessionViewState {
   sendText(text: string): Promise<boolean>
   startSession(input: { text?: string; voice?: boolean }): Promise<void>
   stopSession(): Promise<void>
+  /** Take over (pause, keep the task) or hand back (resume). */
+  setPaused(paused: boolean): Promise<void>
   newSession(): Promise<void>
   setMode(mode: 'dry-run' | 'drive'): Promise<void>
   setApprovalMode(mode: 'risky-only' | 'ask' | 'full-access'): Promise<void>
@@ -371,6 +373,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
           'error'
         )
       }
+    },
+
+    async setPaused(paused) {
+      const bridge = getBridge() as unknown as { invoke: (channel: string) => Promise<unknown> }
+      await bridge.invoke(paused ? 'session.pause' : 'session.resume').catch(() => undefined)
     },
 
     async stopSession() {

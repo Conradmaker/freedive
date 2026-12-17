@@ -130,3 +130,26 @@ describe('VAD sample counting', () => {
     expect(rmsEnergy(new Int16Array(100))).toBe(0)
   })
 })
+
+describe('VAD in a noisy room (Freefall noise floor and escape)', () => {
+  const rate = 16000
+  const ms = (n: number) => (rate * n) / 1000
+
+  it('ends the utterance soon after speech when a steady fan keeps humming', () => {
+    const vad = new VadDetector(rate)
+    // Speech near -12 dBFS, then a fan near -27 dBFS: above the speech gate, far under the voice.
+    const events = [...vad.push(tone(ms(300), 8000)), ...vad.push(tone(ms(3000), 1500))]
+    const end = events.find((e) => e.type === 'speech-end' || e.type === 'forced-end')
+    expect(end?.type).toBe('speech-end')
+    expect(end!.samples).toBeLessThan(ms(1200))
+  })
+
+  it('learns a quiet hum so a slightly louder rattle does not open an utterance', () => {
+    const vad = new VadDetector(rate)
+    // Hum near -42 dBFS for 2 s, then a rattle near -35 dBFS: only 7 dB above the room.
+    const events = [...vad.push(tone(ms(2000), 260)), ...vad.push(tone(ms(500), 580))]
+    expect(events.some((e) => e.type === 'speech-start')).toBe(false)
+    // A real voice still opens one.
+    expect(vad.push(tone(ms(200), 8000)).some((e) => e.type === 'speech-start')).toBe(true)
+  })
+})

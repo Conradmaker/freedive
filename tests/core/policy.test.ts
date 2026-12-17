@@ -195,6 +195,21 @@ describe('safety policy', () => {
     expect(evaluateAction(action, ctx({ approvalMode: 'full-access' })).effect).toBe('allow')
   })
 
+  it('Always ask asks before every screen step, but not before harmless ones', () => {
+    for (const action of [
+      { type: 'click', x: 1, y: 1 },
+      { type: 'scroll', direction: 'down', amount: 3 },
+      { type: 'open-app', app: 'Notes' }
+    ] as const) {
+      const decision = evaluateAction(action as never, ctx({ approvalMode: 'ask', sessionApps: new Set(['notes']) }))
+      expect(decision.effect).toBe('ask')
+      expect(decision.scopes).toEqual(['once'])
+      expect(evaluateAction(action as never, ctx({ approvalMode: 'risky-only', sessionApps: new Set(['notes']) })).effect).toBe('allow')
+    }
+    expect(evaluateAction({ type: 'wait', ms: 300 } as never, ctx({ approvalMode: 'ask' })).effect).toBe('allow')
+    expect(evaluateAction({ type: 'move', x: 1, y: 1 } as never, ctx({ approvalMode: 'ask' })).effect).toBe('allow')
+  })
+
   it('reuses session approvals only in risky-only mode', () => {
     const action = { type: 'type', text: 'hello' } as const
     const approved = new Set([`type:5:hello`])

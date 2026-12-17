@@ -1,6 +1,8 @@
 import {
   IconArrowUpRight,
+  IconHandStop,
   IconLayoutSidebarRight,
+  IconPlayerPlay,
   IconPlayerStop,
   IconPlus
 } from '@tabler/icons-react'
@@ -56,6 +58,7 @@ export function SessionScreen(): React.JSX.Element {
   const respondApproval = useAppStore((state) => state.respondApproval)
   const newSession = useAppStore((state) => state.newSession)
   const stopSession = useAppStore((state) => state.stopSession)
+  const setPaused = useAppStore((state) => state.setPaused)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const toggleRef = useRef<HTMLButtonElement | null>(null)
   const drawerRef = useRef<HTMLElement | null>(null)
@@ -304,7 +307,19 @@ export function SessionScreen(): React.JSX.Element {
           )}
         </div>
         <div className="session-header-actions">
-          {active && (
+          {/* affectUI Computer Use: take the screen back without ending the task. */}
+          {(phase === 'thinking' || phase === 'acting' || phase === 'paused') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={phase === 'paused' ? <IconPlayerPlay size={14} aria-hidden="true" /> : <IconHandStop size={14} aria-hidden="true" />}
+              onClick={() => void setPaused(phase !== 'paused')}
+              data-testid="takeover-button"
+            >
+              {t('hud', phase === 'paused' ? 'handBack' : 'takeOver')}
+            </Button>
+          )}
+          {(active || phase === 'paused') && (
             // Labelled, like affectUI's "Stop run": the one control that must never be hunted for.
             <Button
               variant="secondary"

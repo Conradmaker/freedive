@@ -65,6 +65,7 @@ export const hud = {
     reasonRiskyGeneric: 'Risky action requires confirmation',
     reasonSafe: 'Safe action',
     reasonFullAccess: 'Full access allows risky actions',
+    reasonAlwaysAsk: 'Always ask is on',
     reasonPreviouslyApproved: 'Previously approved in this session',
     reasonUnknown: 'Unknown action',
     reasonDeleteCannotUndo: 'Deleting content cannot be undone',

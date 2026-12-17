@@ -20,7 +20,8 @@ An open-source alternative to OpenAI Skydive — for macOS, Windows and Linux, w
 
 Freedive watches your screen, listens when you talk, and operates your apps — clicking, typing, scrolling — while you watch. One small panel at the top of the screen is the whole interface.
 
-- **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel. Keep a correction for next time with one click. Say "dictate:" and the rest is typed exactly as you said it.
+- **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel. Say "dictate:" and the rest is typed exactly as you said it. Press `↑` to bring back your last request.
+- **It learns your habits.** Keep a correction for next time with one click, or write instructions like "In Mail: sign as Sam" that apply only in that app.
 - **Point and talk.** Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control, with no model call.
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over, press `Esc` twice to stop.

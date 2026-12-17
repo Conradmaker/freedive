@@ -55,12 +55,16 @@ interface ScopeReason {
   params?: Record<string, string | number>
 }
 
+// Steps that change nothing on screen never need an OK.
+const HARMLESS = new Set(['move', 'wait', 'say', 'annotate', 'ask', 'done'])
+
 /**
  * Decide what must happen before an action runs. Safety invariants:
  * - typing into a secure password field is always blocked;
  * - destructive actions are pinned: always asked, never granted "always";
  * - crossing the session's app/domain scope always asks while the guard is on;
  * - non-safe actions follow the approval mode, with session/always memory for risky actions.
+ * - "Always ask" also asks before every step that touches the screen.
  */
 export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecision {
   const assessment = assessAction(action)
@@ -175,6 +179,22 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       scopes: ['once', 'session'],
       pinned: false,
       scopeChange,
+      signature
+    }
+  }
+
+  // "Always ask" means it: anything that touches the screen waits for an OK.
+  if (assessment.risk === 'safe' && ctx.approvalMode === 'ask' && !HARMLESS.has(action.type)) {
+    return {
+      effect: 'ask',
+      risk: 'safe',
+      reason: 'Always ask is on',
+      reasonKey: 'hud.reasonAlwaysAsk',
+      preview,
+      previewKeys,
+      scopes: ['once'],
+      pinned: false,
+      scopeChange: false,
       signature
     }
   }

@@ -4,6 +4,10 @@
  * Every timing decision is computed from the number of samples received, never
  * from assumed chunk durations. That keeps 22.05 kHz, 44.1 kHz and 16 kHz streams
  * exact and avoids the clock drift seen in chunk-truncating implementations.
+ *
+ * From Freefall `vad.py`: speech has to rise 12 dB above the room's learned
+ * noise floor, and a steady sound well under the speech (a fan, a hum) ends the
+ * utterance after 750 ms instead of holding it open until the hard limit.
  */
 export interface VadOptions {
   /** Samples per analysis frame at the stream rate (default 10 ms). */
@@ -84,6 +88,11 @@ export function int16ToFloat32(input: Int16Array): Float32Array {
   return output
 }
 
+const NOISE_MARGIN_DB = 12
+const NOISE_ESCAPE_MS = 750
+const NOISE_ESCAPE_DB = 10
+const NOISE_STEADY_DB = 6
+
 export class VadDetector {
   private readonly frameMs: number
   private readonly energyThreshold: number
@@ -98,6 +107,11 @@ export class VadDetector {
   private utteranceSamples = 0
   private speechOnsetSamples = 0
   private silenceSamples = 0
+  private noiseDb = -60
+  private peakDb = -120
+  private steadySamples = 0
+  private steadyLo = 0
+  private steadyHi = 0
   private sampleRate: number
 
   constructor(sampleRate = 16000, options: VadOptions = {}) {
@@ -121,6 +135,9 @@ export class VadDetector {
     this.utteranceSamples = 0
     this.speechOnsetSamples = 0
     this.silenceSamples = 0
+    this.noiseDb = -60
+    this.peakDb = -120
+    this.steadySamples = 0
   }
 
   private frameSamples(): number {
@@ -152,11 +169,15 @@ export class VadDetector {
     const onsetFrames = Math.max(1, Math.round(this.speechOnsetMs / frameMs))
     const hangoverSamples = msToSamples(this.silenceHangoverMs, this.sampleRate)
     const maxSamples = msToSamples(this.maxUtteranceMs, this.sampleRate)
+    const escapeSamples = msToSamples(NOISE_ESCAPE_MS, this.sampleRate)
 
     for (let f = 0; f < frameCount; f += 1) {
       const frame = merged.subarray(f * frameSize, (f + 1) * frameSize)
       const energy = rmsEnergy(frame)
-      const voiced = energy >= this.energyThreshold
+      const db = energy > 0 ? 20 * Math.log10(energy) : -120
+      const voiced = energy >= this.energyThreshold && db > this.noiseDb + NOISE_MARGIN_DB
+      if (!voiced && this.state === 'silence') this.noiseDb = 0.95 * this.noiseDb + 0.05 * db
+      if (voiced) this.peakDb = Math.max(this.peakDb, db)
 
       if (this.state === 'silence') {
         if (voiced) {
@@ -177,16 +198,21 @@ export class VadDetector {
           this.utterance = []
           this.utteranceSamples = 0
           this.speechOnsetSamples = 0
+          this.peakDb = -120
         }
       } else {
         this.utterance.push(frame.slice())
         this.utteranceSamples += frameSize
         if (voiced) {
           this.silenceSamples = 0
+          this.trackSteady(db, frameSize)
         } else {
           this.silenceSamples += frameSize
         }
-        if (this.silenceSamples >= hangoverSamples) {
+        const escaped = this.steadySamples >= escapeSamples
+        // That steady sound is the room now: the next request must rise above it.
+        if (escaped) this.noiseDb = Math.max(this.noiseDb, this.steadyHi)
+        if (this.silenceSamples >= hangoverSamples || escaped) {
           events.push({
             type: 'speech-end',
             samples: this.utteranceSamples,
@@ -204,6 +230,24 @@ export class VadDetector {
       }
     }
     return events
+  }
+
+  /** Count a run of sound well under the speech peak that holds one level. */
+  private trackSteady(db: number, samples: number): void {
+    if (db > this.peakDb - NOISE_ESCAPE_DB) {
+      this.steadySamples = 0
+      return
+    }
+    const lo = Math.min(this.steadyLo, db)
+    const hi = Math.max(this.steadyHi, db)
+    if (this.steadySamples > 0 && hi - lo <= NOISE_STEADY_DB) {
+      this.steadyLo = lo
+      this.steadyHi = hi
+      this.steadySamples += samples
+    } else {
+      this.steadyLo = this.steadyHi = db
+      this.steadySamples = samples
+    }
   }
 
   private finishUtterance(): void {
@@ -224,6 +268,8 @@ export class VadDetector {
     this.utteranceSamples = 0
     this.speechOnsetSamples = 0
     this.silenceSamples = 0
+    this.peakDb = -120
+    this.steadySamples = 0
   }
 
   /** Consume and return the audio captured for the current or just-finished utterance. */
