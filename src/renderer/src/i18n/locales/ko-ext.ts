@@ -54,13 +54,13 @@ export const providersExt = {
 } as const
 
 export const doctorExt = {
-    sttConsentRequired: '로컬 음성 모델 {model}을(를) 다운로드하려면 동의가 필요합니다. 설정에서 음성 모델 다운로드 동의를 켜세요.',
+    sttConsentRequired: '음성 모델({model})을 받으려면 허용이 필요합니다. 설정에서 허용하세요.',
     sttError: '음성 모델 {model}을(를) 불러오지 못했습니다: {error}',
     sttLoading: '음성 모델 {model} 불러오는 중…',
     sttCached: '음성 모델 {model}이(가) 다운로드되어 오프라인에서 준비되었습니다.',
     sttLoaded: '음성 모델 {model}이(가) 이 기기에 로드되었습니다.',
-    sttCacheIncomplete: '음성 모델 {model} 캐시가 불완전합니다 ({cacheState}). 설정에서 다운로드 동의를 켜 복구하세요.',
-    sttNotDownloadedConsented: '음성 모델 {model}이(가) 아직 다운로드되지 않았으며 처음 사용할 때 다운로드됩니다.',
+    sttCacheIncomplete: '음성 모델({model}) 다운로드가 끝나지 않았습니다. 설정에서 다운로드를 허용해 복구하세요.',
+    sttNotDownloadedConsented: '음성 모델({model})은 처음 쓸 때 다운로드됩니다.',
     sttNotDownloaded:
         '음성 모델({model})이 아직 없습니다. 이 컴퓨터에서 받아쓰려면 설정에서 다운로드를 허용하세요.',
     metaOs: '{os} · {arch} · {release}',
@@ -84,8 +84,7 @@ export const settingsExt = {
     bargeInOff: '끊지 않음',
     bargeInOffDesc: '일반 전사로는 말을 끊지 않으며 중지 문구는 계속 작동합니다.',
     sttConsentLabel: '로컬 음성 모델 다운로드 허용',
-    sttConsentDesc:
-        '기기 내 변환용 Whisper 모델을 한 번 다운로드합니다. 꺼 두면 다운로드 시 시스템 대화상자로 확인합니다. 이미 내려받은 모델은 삭제하기 전까지 오프라인에서도 작동하며, 이 설정을 꺼도 캐시는 삭제되지 않습니다.',
+    sttConsentDesc: '음성 모델을 한 번 받아 이 컴퓨터에서 받아씁니다. 받은 모델은 오프라인에서도 작동하고, 이 설정을 꺼도 지워지지 않습니다.',
     savedLabel: '저장됨',
     savingLabel: '저장 중…',
     saveFailed: '이 변경을 저장하지 못했습니다.',
@@ -104,7 +103,7 @@ export const settingsExt = {
     maxStepsLabel: '요청당 단계',
     maxStepsDesc: '확인을 받기 전까지 진행할 수 있는 단계 수(1–25).',
     customInstructionsLabel: '사용자 지정 지침',
-    customInstructionsDesc: '모든 세션에 적용할 기본 선호(예: 선호 앱, 단축키 우선). 안전 정책이 항상 우선합니다.',
+    customInstructionsDesc: '모든 세션에 적용할 선호(즐겨 쓰는 앱, 단축키 등). 안전 규칙이 항상 우선합니다.',
     customInstructionsPlaceholder: '예: 이메일은 Apple Mail을 사용하고, 드래그보다 단축키를 우선해 주세요.',
 } as const
 

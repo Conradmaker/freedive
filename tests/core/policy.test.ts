@@ -104,6 +104,9 @@ describe('risk classification', () => {
     const assessment = assessAction({ type: 'type', text: 'Hello\nthere' })
     expect(assessment.preview).toEqual(['Types 11 characters', '2 lines'])
     expect(JSON.stringify(assessment.previewKeys)).not.toContain('Hello')
+    // Keys are already on the action line: only consequences remain.
+    expect(assessAction({ type: 'key', keys: ['enter'] }).preview).toEqual([])
+    expect(assessAction({ type: 'key', keys: ['cmd', 'backspace'] }).preview).toEqual(['May delete data'])
   })
 
   it('detects sensitive window titles across languages and ignores formatting tricks', () => {

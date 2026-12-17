@@ -70,8 +70,7 @@ export const providers = {
     cliVersion: 'Version: {version}',
     cliNotFound: 'CLI not found on PATH. Install it or browse to the executable.',
     cliHowTitle: 'How subscription CLIs work',
-    cliHowBody:
-        'Freedive runs the official CLI you are already signed in to, sends one prompt plus one downscaled screenshot, and parses the JSON plan it returns. No tokens are accessed or copied; your plan terms and limits apply.',
+    cliHowBody: 'Freedive runs the CLI you’re already signed in to and sends one prompt and one small screenshot per step. It never reads or copies your login; your plan’s limits apply.',
     baseUrlRequiredHint: 'Required. Example: http://localhost:11434/v1 for Ollama. The key is optional for local servers.',
     baseUrlAdvancedHint: 'Default endpoint is shown. Changing this can point traffic at an unexpected gateway — only override for proxies you trust.',
     baseUrlDefault: 'Default: {url}',
@@ -121,7 +120,7 @@ export const providers = {
     keySourceEnvHint: 'Using {envVar} from the environment.',
     keySourceNone: 'No key',
     envKeyHint: 'Environment fallback: {vars}',
-    keyStoredWinsEnv: 'A stored key takes precedence over environment variables. Remove the stored key to use the environment variable.',
+    keyStoredWinsEnv: 'The saved key is used instead of the environment variable. Remove it to use the variable.',
     foundInLoginShell: 'Found in your login shell',
     foundInLoginShellBody: 'Not on the app PATH, but found at {path}.',
     useThisPath: 'Use this path',

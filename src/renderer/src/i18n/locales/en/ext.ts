@@ -59,14 +59,12 @@ export const providersExt = {
 } as const
 
 export const doctorExt = {
-    sttConsentRequired:
-        'Local speech model {model} needs your consent before download. Turn on speech model download consent in Settings.',
+    sttConsentRequired: 'Speech model {model} needs your OK to download. Allow it in Settings.',
     sttError: 'Speech model {model} could not be loaded: {error}',
     sttLoading: 'Loading speech model {model}…',
     sttCached: 'Speech model {model} is downloaded and ready offline.',
     sttLoaded: 'Speech model {model} is loaded on this device.',
-    sttCacheIncomplete:
-        'Speech model {model} cache is incomplete ({cacheState}). Turn on download consent in Settings to repair it.',
+    sttCacheIncomplete: 'Speech model {model} didn’t finish downloading. Allow the download in Settings to repair it.',
     sttNotDownloadedConsented: 'Speech model {model} is not downloaded yet and will download on first use.',
     sttNotDownloaded:
         'Speech model {model} isn’t downloaded. Allow the download in Settings to transcribe on this computer.',
@@ -91,8 +89,7 @@ export const settingsExt = {
     bargeInOff: 'Do not interrupt',
     bargeInOffDesc: 'Ignore normal transcription for interruptions; stop phrases still work.',
     sttConsentLabel: 'Allow local speech model download',
-    sttConsentDesc:
-        'Download the Whisper model once for on-device transcription. If off, Freedive asks with a system dialog at download time. Already downloaded models keep working offline until deleted; turning this off does not delete the cache.',
+    sttConsentDesc: 'Download the speech model once to transcribe on this computer. Downloaded models keep working offline; turning this off doesn’t delete them.',
     savedLabel: 'Saved',
     savingLabel: 'Saving…',
     saveFailed: 'Could not save this change.',
@@ -111,7 +108,7 @@ export const settingsExt = {
     maxStepsLabel: 'Steps per request',
     maxStepsDesc: 'How many steps it can take before checking in with you (1–25).',
     customInstructionsLabel: 'Custom instructions',
-    customInstructionsDesc: 'Default preferences for every session (for example preferred apps or keyboard shortcuts). Safety policy always overrides these.',
+    customInstructionsDesc: 'Preferences for every session, like the apps or shortcuts you prefer. Safety rules always win.',
     customInstructionsPlaceholder: 'e.g. Use Apple Mail for email. Prefer keyboard shortcuts over mouse drags.',
 } as const
 

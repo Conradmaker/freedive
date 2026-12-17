@@ -37,11 +37,9 @@ export const session = {
     suggestionScroll: 'Scroll down',
     suggestionScrollHint: 'Runs instantly',
     driveNoticeTitle: 'Drive mode is on',
-    driveNotice:
-        'Freedive can move the real pointer and type into the focused app. Risky actions still ask according to your approval mode.',
+    driveNotice: 'Freedive can move the real pointer and type into the app in front. Risky steps still ask first.',
     driveConfirmTitle: 'Switch to Drive mode?',
-    driveConfirmBody:
-        'Freedive will move the real pointer and type into the focused app. Risky actions still ask according to your approval mode.',
+    driveConfirmBody: 'Freedive will move the real pointer and type into the app in front. Risky steps still ask first.',
     driveConfirmSwitch: 'Switch to Drive',
     driveOpenSettings: 'Open System Settings',
     driveRecheck: 'Check again',
@@ -52,8 +50,7 @@ export const session = {
     readyHint: 'Ready for the next instruction.',
     taskFinished: 'Task finished',
     pausedTitle: 'Paused for your input',
-    pausedBody:
-        'You moved the pointer or pressed keys. Freedive stopped and will not resume until you give the next instruction.',
+    pausedBody: 'You moved the pointer or typed, so Freedive stopped. It waits for your next instruction.',
     approvalWaitTitle: 'Waiting for your approval',
     approvalWaitBody: 'Review the request and choose once, session or deny. It auto-denies when the countdown ends.',
     newItems_other: '{count} new items',

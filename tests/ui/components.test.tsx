@@ -68,10 +68,10 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />
     )
-    expect(screen.getByText('Destructive')).toBeInTheDocument()
+    expect(screen.getByText('Can’t undo')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Allow for session' })).toBeNull()
-    expect(screen.getByText(/Destructive actions always ask/)).toBeInTheDocument()
+    expect(screen.getByText('This asks every time.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow: true, scope: 'once' })
   })

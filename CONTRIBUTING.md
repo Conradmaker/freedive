@@ -63,7 +63,7 @@ Co-authored-by: …   # agent trailer, see AGENTS.md
 | `Fix:` | `fix` | a bug |
 | `Chore:` | `chore` / `docs` / `test` | tooling, docs, tests |
 
-- **Scopes:** the area a user would name: `panel`, `onboarding`, `ui`, `i18n`, `core`, `providers`, `platform`, `audio`, `cli`, `readme`, `docs`, `ci`. Comma-join at most two (`fix(i18n,ui)`).
+- **Scopes:** the area a user would name: `panel`, `session`, `approval`, `onboarding`, `providers`, `settings`, `doctor`, `ui`, `i18n`, `core`, `platform`, `audio`, `cli`, `readme`, `docs`, `ci`. Comma-join at most two (`fix(i18n,ui)`).
 - **Subject:** ≤ 65 characters, one change, join a second related change with "및". No task IDs — put them in `docs/dev/records/`.
 - **When to commit:** one loop of work that passes typecheck, lint and tests is one commit. Don't mix a feature with an unrelated copy pass; don't commit a red tree.
 - **Atomic staging:** Never use `git add -A`. Stage only the files belonging to the commit and never commit local scratch/tooling files (`.agents/`, `skills-lock.json`, `tasks/`) or secrets/frames/audio.

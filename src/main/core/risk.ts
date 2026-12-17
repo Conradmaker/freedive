@@ -130,31 +130,6 @@ function describeType(text: string): { preview: string[]; previewKeys: Localized
   return { preview: rows, previewKeys: keys }
 }
 
-function describeKey(
-  combo: ParsedKeyCombo,
-  keys: readonly string[]
-): { preview: string[]; previewKeys: LocalizedTextRef[] } {
-  const label = keys.join(' ').trim()
-  if (combo.hasModifier) {
-    const mods = combo.modifiers.join('+')
-    const key = combo.key || '?'
-    const preview = `Key combo ${mods}+${key}${label ? ` (${label})` : ''}`
-    return {
-      preview: [preview],
-      previewKeys: [
-        label
-          ? { key: 'hud.previewKeyComboLabel', params: { combo: `${mods}+${key}`, label } }
-          : { key: 'hud.previewKeyCombo', params: { combo: `${mods}+${key}` } }
-      ]
-    }
-  }
-  const pressed = combo.key || label || 'a key'
-  return {
-    preview: [`Presses ${pressed}`],
-    previewKeys: [{ key: 'hud.previewPressesKey', params: { key: pressed } }]
-  }
-}
-
 /**
  * Deterministically classify an action's risk and build a human-readable preview.
  * Classification is intentionally conservative: typing, submitting and destructive
@@ -179,7 +154,7 @@ export function assessAction(action: Action): RiskAssessment {
           pinned: true,
           reasons: ['Typing a destructive shell command'],
           reasonKey: 'hud.reasonDestructiveTyping',
-          preview: [...typed.preview, 'May delete data and cannot always be undone'],
+          preview: [...typed.preview, 'May delete data'],
           previewKeys: [...typed.previewKeys, { key: 'hud.previewMayDelete' }]
         }
       }
@@ -193,16 +168,16 @@ export function assessAction(action: Action): RiskAssessment {
       }
     }
     case 'key': {
+      // The action line already names the keys; the preview adds only consequences.
       const combo = parseKeyCombo(action.keys)
-      const described = describeKey(combo, action.keys)
       if (combo.hasModifier && DESTRUCTIVE_KEYS.has(combo.key)) {
         return {
           risk: 'destructive',
           pinned: true,
           reasons: ['Destructive key combination'],
           reasonKey: 'hud.reasonDestructiveKey',
-          preview: [...described.preview, 'May delete data and cannot always be undone'],
-          previewKeys: [...described.previewKeys, { key: 'hud.previewMayDelete' }]
+          preview: ['May delete data'],
+          previewKeys: [{ key: 'hud.previewMayDelete' }]
         }
       }
       if (SUBMIT_KEYS.has(combo.key)) {
@@ -211,8 +186,8 @@ export function assessAction(action: Action): RiskAssessment {
           pinned: false,
           reasons: ['Pressing Enter may submit or confirm a dialog'],
           reasonKey: 'hud.reasonEnterSubmit',
-          preview: described.preview,
-          previewKeys: described.previewKeys
+          preview: [],
+          previewKeys: []
         }
       }
       if (combo.hasModifier && !isViewOnlyShortcut(combo)) {
@@ -221,16 +196,16 @@ export function assessAction(action: Action): RiskAssessment {
           pinned: false,
           reasons: ['Keyboard shortcut changes application state'],
           reasonKey: 'hud.reasonShortcut',
-          preview: described.preview,
-          previewKeys: described.previewKeys
+          preview: [],
+          previewKeys: []
         }
       }
       return {
         risk: 'safe',
         pinned: false,
         reasons: [],
-        preview: described.preview,
-        previewKeys: described.previewKeys
+        preview: [],
+        previewKeys: []
       }
     }
     case 'click':

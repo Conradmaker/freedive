@@ -931,11 +931,8 @@ export class StudioBridge {
               risk: 'destructive',
               reason: 'Deleting content cannot be undone',
               reasonKey: 'hud.reasonDeleteCannotUndo',
-              preview: ['Presses ⌘⌫ on the focused field', 'This clears the selected content'],
-              previewKeys: [
-                { key: 'hud.previewKeyComboLabel', params: { combo: 'cmd+backspace', label: '⌫' } },
-                { key: 'hud.previewMayDelete' }
-              ]
+              preview: ['May delete data'],
+              previewKeys: [{ key: 'hud.previewMayDelete' }]
             }
           ]
         : [
@@ -953,11 +950,8 @@ export class StudioBridge {
               risk: 'risky',
               reason: 'Sending the message is a risky action',
               reasonKey: 'hud.reasonSendingRisky',
-              preview: ['Presses ⌘↵ in Mail', 'This sends the composed reply'],
-              previewKeys: [
-                { key: 'hud.previewKeyComboLabel', params: { combo: 'cmd+enter', label: '↵' } },
-                { key: 'hud.previewSendsMessage' }
-              ]
+              preview: ['This sends the composed reply'],
+              previewKeys: [{ key: 'hud.previewSendsMessage' }]
             }
           ]
       this.emitEngine({

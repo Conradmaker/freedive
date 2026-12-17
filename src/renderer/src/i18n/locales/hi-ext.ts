@@ -55,7 +55,7 @@ export const doctorExt = {
     sttLoading: 'वॉइस मॉडल {model} लोड हो रहा है…',
     sttCached: 'वॉइस मॉडल {model} डाउनलोड हो चुका है और ऑफ़लाइन तैयार है।',
     sttLoaded: 'वॉइस मॉडल {model} इस डिवाइस पर लोड है।',
-    sttCacheIncomplete: 'वॉइस मॉडल {model} का कैश अधूरा है ({cacheState})। सुधारने के लिए सेटिंग्स में डाउनलोड अनुमति चालू करें।',
+    sttCacheIncomplete: 'वॉइस मॉडल ({model}) का डाउनलोड पूरा नहीं हुआ। सुधारने के लिए सेटिंग्स में डाउनलोड की अनुमति दें।',
     sttNotDownloadedConsented: 'वॉइस मॉडल {model} अभी डाउनलोड नहीं हुआ है; पहले उपयोग पर डाउनलोड होगा।',
     sttNotDownloaded: 'वॉइस मॉडल ({model}) अभी डाउनलोड नहीं है। इसी कंप्यूटर पर लिखने के लिए सेटिंग्स में डाउनलोड की अनुमति दें।',
     metaOs: '{os} · {arch} · {release}',

@@ -10,7 +10,7 @@ import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { translate, useI18n } from '../i18n'
-import { describeAction, formatClock, isMac, previewAction } from '../lib/format'
+import { describeAction, formatClock, isMac } from '../lib/format'
 import { Badge, Button, Kbd, cx } from './ui'
 
 const RISK_KEY = { safe: 'riskSafe', risky: 'riskRisky', destructive: 'riskDestructive' } as const
@@ -145,13 +145,10 @@ export function ApprovalCard({
   const reasonText = request.reasonKey
     ? translateRef({ key: request.reasonKey, params: request.reasonParams }, request.reason)
     : request.reason
-  const preview =
-    request.preview.length > 0
-      ? request.preview.map((row, index) => {
-          const ref = request.previewKeys?.[index]
-          return ref ? translateRef(ref, row) : row
-        })
-      : previewAction(request.action, t as never)
+  const preview = request.preview.map((row, index) => {
+    const ref = request.previewKeys?.[index]
+    return ref ? translateRef(ref, row) : row
+  })
   const riskLabel = t('hud', RISK_KEY[request.risk])
 
   const respond = useCallback(

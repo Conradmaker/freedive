@@ -517,7 +517,7 @@ describe('ProvidersScreen connection state', () => {
     })
     render(wrap(<ProvidersScreen />))
     expect(screen.getAllByText('Stored in OS keychain').length).toBeGreaterThan(0)
-    expect(screen.getByText(/A stored key takes precedence over environment variables/)).toBeInTheDocument()
+    expect(screen.getByText(/The saved key is used instead of the environment variable/)).toBeInTheDocument()
   })
 
   it('unverified CLI requires confirmation before activation', async () => {
@@ -820,7 +820,7 @@ describe('DoctorScreen', () => {
     expect(provider).toHaveTextContent('OpenAI (API key)')
     expect(provider).toHaveTextContent('Sign-in failed for OpenAI (API key).')
     expect(screen.getByTestId('doctor-check-stt')).toHaveTextContent(
-      'Local speech model Xenova/whisper-base needs your consent before download.'
+      'Speech model Xenova/whisper-base needs your OK to download.'
     )
 
     const meta = screen.getByTestId('doctor-meta')
