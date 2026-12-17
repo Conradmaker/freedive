@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { Action } from '@shared/actions'
-import { normalizedToPhysical } from '../core/coordinates'
+import { normalizedToDip, normalizedToPhysical, type DisplayGeometry, type PixelPoint } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
 import {
@@ -176,13 +176,20 @@ export class WindowsDriver implements PlatformDriver {
   private native: Native | null
   private readonly appInventory = new AppInventory({ list: { platform: 'win32' } })
 
-  constructor() {
+  /** `dipToScreen`: Electron's `screen.dipToScreenPoint`, right for monitors with different scaling. */
+  constructor(private readonly dipToScreen?: (point: PixelPoint) => PixelPoint) {
     this.native = getNative()
     this.available = this.native !== null
     if (!this.native) {
       this.unavailableReason =
         'user32.dll could not be loaded through Koffi; falling back to dry-run input.'
     }
+  }
+
+  private screenPoint(x: number, y: number, display: DisplayGeometry): PixelPoint {
+    if (!this.dipToScreen) return normalizedToPhysical(x, y, display)
+    const point = this.dipToScreen(normalizedToDip(x, y, display))
+    return { x: Math.round(point.x), y: Math.round(point.y) }
   }
 
   private sendMouse(
@@ -247,14 +254,14 @@ export class WindowsDriver implements PlatformDriver {
     try {
       switch (action.type) {
         case 'move': {
-          const point = normalizedToPhysical(action.x, action.y, ctx.display)
+          const point = this.screenPoint(action.x, action.y, ctx.display)
           this.moveTo(point)
           ctx.onAnchor(point)
           return { ok: true }
         }
         case 'click':
         case 'double-click': {
-          const point = normalizedToPhysical(action.x, action.y, ctx.display)
+          const point = this.screenPoint(action.x, action.y, ctx.display)
           this.moveTo(point)
           await delay(10, ctx.signal)
           const repeats = action.type === 'double-click' ? 2 : 1
@@ -268,7 +275,7 @@ export class WindowsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'right-click': {
-          const point = normalizedToPhysical(action.x, action.y, ctx.display)
+          const point = this.screenPoint(action.x, action.y, ctx.display)
           this.moveTo(point)
           await delay(10, ctx.signal)
           this.sendMouse(MOUSEEVENTF_RIGHTDOWN)
@@ -278,8 +285,8 @@ export class WindowsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'drag': {
-          const from = normalizedToPhysical(action.from.x, action.from.y, ctx.display)
-          const to = normalizedToPhysical(action.to.x, action.to.y, ctx.display)
+          const from = this.screenPoint(action.from.x, action.from.y, ctx.display)
+          const to = this.screenPoint(action.to.x, action.to.y, ctx.display)
           const duration = action.durationMs ?? 350
           this.moveTo(from)
           await delay(15, ctx.signal)
@@ -303,7 +310,7 @@ export class WindowsDriver implements PlatformDriver {
         }
         case 'scroll': {
           if (action.x !== undefined && action.y !== undefined) {
-            this.moveTo(normalizedToPhysical(action.x, action.y, ctx.display))
+            this.moveTo(this.screenPoint(action.x, action.y, ctx.display))
           }
           const delta = encodeWheelDelta(action.direction, action.amount)
           if (action.direction === 'left' || action.direction === 'right') {

@@ -77,6 +77,15 @@ export async function postJson(
   const maxRetries = Math.max(0, Math.min(4, options.maxRetries ?? 2))
   const retryBaseDelayMs = Math.max(10, options.retryBaseDelayMs ?? 350)
 
+  // Once a streamed answer has started, its actions may already be running:
+  // a retry would run them again (Freefall 0.3.0), so a drop is reported instead.
+  let streamStarted = false
+  const onEvent = options.onEvent
+    ? (data: unknown): void => {
+        streamStarted = true
+        options.onEvent!(data)
+      }
+    : undefined
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -93,10 +102,10 @@ export async function postJson(
         signal: controller.signal,
         redirect: 'error'
       })
-      const streamed = response.ok && options.onEvent && response.body &&
+      const streamed = response.ok && onEvent && response.body &&
         (response.headers?.get?.('content-type') ?? '').includes('event-stream')
       if (streamed) {
-        const text = await readEvents(response.body!, options.onEvent!)
+        const text = await readEvents(response.body!, onEvent!)
         return { status: response.status, ok: true, text, json: undefined }
       }
       const text = await response.text()
@@ -124,7 +133,7 @@ export async function postJson(
       }
       return { status: response.status, ok: response.ok, text, json }
     } catch (error) {
-      if (error instanceof ProviderHttpError || options.signal?.aborted || controller.signal.aborted) {
+      if (error instanceof ProviderHttpError || streamStarted || options.signal?.aborted || controller.signal.aborted) {
         throw error
       }
       if (attempt < maxRetries) {

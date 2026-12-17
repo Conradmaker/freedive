@@ -206,6 +206,19 @@ describe('Orchestrator', () => {
     expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'type', text: 'hello' }])
   })
 
+  it('types nothing when Stop is pressed while the app comes back to the front', async () => {
+    let h!: ReturnType<typeof makeHarness>
+    const refocusTarget = vi.fn(async () => {
+      await h.orchestrator.stop('user')
+      return true
+    })
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [] }))
+    h = makeHarness({ provider, settings: { mode: 'drive', approvalMode: 'full-access', localCommands: true }, refocusTarget })
+    await h.orchestrator.sendText('dictate: hello')
+    expect(refocusTarget).toHaveBeenCalledTimes(1)
+    expect(h.driver.executed).toHaveLength(0)
+  })
+
   it('leaves focus alone when rehearsing', async () => {
     const refocusTarget = vi.fn(async () => false)
     const h = makeHarness({ settings: { mode: 'dry-run', approvalMode: 'full-access', localCommands: true }, refocusTarget })
@@ -373,6 +386,30 @@ describe('Orchestrator', () => {
     expect(h.events.some((e) => e.type === 'transcript' && e.role === 'assistant' && e.text === 'All done')).toBe(true)
   })
 
+  it('asks once more when a plan cannot be read and nothing ran yet (Freefall 0.3.0)', async () => {
+    let calls = 0
+    const provider = new ScriptedProvider(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('Provider returned a response that did not contain a JSON action plan')
+      return { providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }
+    })
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
+    await h.orchestrator.sendText('wait')
+    expect(calls).toBe(2)
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error')).toBe(false)
+  })
+
+  it('does not ask again for other provider errors', async () => {
+    let calls = 0
+    const provider = new ScriptedProvider(async () => {
+      calls += 1
+      throw new Error('HTTP 401: bad key')
+    })
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
+    await h.orchestrator.sendText('wait')
+    expect(calls).toBe(1)
+  })
+
   it('reports a provider error that arrives after streaming started', async () => {
     const provider = new ScriptedProvider(async (request) => {
       request.onText?.('{"actions":[{"type":"wait","ms":1},')
@@ -380,7 +417,7 @@ describe('Orchestrator', () => {
     })
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
     await h.orchestrator.sendText('wait')
-    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error' && e.message === 'stream cut')).toBe(true)
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error' && e.message.startsWith('stream cut ('))).toBe(true)
   })
 
   it('acts while it talks instead of waiting for speech to finish', async () => {

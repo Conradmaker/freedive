@@ -20,12 +20,13 @@ class DryRunFallback extends DryRunDriver {
 
 export function createPlatformDriver(
   platform: SupportedPlatform = currentPlatform(),
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  dipToScreen?: (point: { x: number; y: number }) => { x: number; y: number }
 ): PlatformDriver {
   if (env['FREEDIVE_FORCE_DRY_RUN'] === '1') {
     return new DryRunFallback('Forced dry-run input via FREEDIVE_FORCE_DRY_RUN=1')
   }
   if (platform === 'macos') return new MacOsDriver()
-  if (platform === 'windows') return new WindowsDriver()
+  if (platform === 'windows') return new WindowsDriver(dipToScreen)
   return new LinuxDriver()
 }

@@ -167,7 +167,9 @@ export async function launchElectronApp(): Promise<void> {
     : process.env['FREEDIVE_HOME'] ?? join(homedir(), '.freedive')
 
   const store = new SettingsStore(homeDir, e2e ? undefined : electronSecretStore())
-  const driver: PlatformDriver = e2e ? new DryRunDriver() : createPlatformDriver()
+  const driver: PlatformDriver = e2e
+    ? new DryRunDriver()
+    : createPlatformDriver(undefined, undefined, (point) => screen.dipToScreenPoint(point))
   const capture = e2e
     ? undefined
     : new CaptureController({

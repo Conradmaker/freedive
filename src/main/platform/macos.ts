@@ -598,6 +598,7 @@ export class MacOsDriver implements PlatformDriver {
     this.elementsRefreshing = true
     // Fast JXA accessibility probe for frontmost window interactive elements.
     // Bounded to 24 visible controls and 800ms timeout; skips password fields.
+    // Open menus and sheets come first, then the front window.
     const jxa = `
       const se = Application('System Events');
       const proc = se.applicationProcesses.whose({ frontmost: true })[0];
@@ -605,6 +606,9 @@ export class MacOsDriver implements PlatformDriver {
       if (proc && proc.windows.length > 0) {
         const win = proc.windows[0];
         const queue = [];
+        // Open menus and sheets first (Freefall 0.3.0): a context menu hangs off the app, not the window.
+        try { for (const el of proc.uiElements()) { if (String(el.role()) === 'AXMenu') queue.push(el); } } catch {}
+        try { queue.push(...win.sheets()); } catch {}
         try { queue.push(...win.uiElements()); } catch {}
         let visited = 0;
         while (queue.length > 0 && out.length < 24 && visited < 120) {

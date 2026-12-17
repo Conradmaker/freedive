@@ -93,3 +93,25 @@ describe('openai-compatible baseUrl validation and redirect refusal', () => {
     expect(init.redirect).toBe('error')
   })
 })
+
+describe('a dropped stream is not retried (Freefall 0.3.0)', () => {
+  it('reports the drop instead of replaying actions that already arrived', async () => {
+    const events: unknown[] = []
+    const fetchImpl = vi.fn(async () => {
+      let reads = 0
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          reads += 1
+          if (reads === 1) controller.enqueue(new TextEncoder().encode('data: {"n":1}\n\n'))
+          else controller.error(new Error('socket hang up'))
+        }
+      })
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }) as unknown as FetchLike
+    await expect(
+      postJson('https://api.example.com/v1/chat', {}, {}, { fetchImpl, onEvent: (e) => events.push(e), retryBaseDelayMs: 10 })
+    ).rejects.toThrow('socket hang up')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(events).toEqual([{ n: 1 }])
+  })
+})

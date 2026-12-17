@@ -83,6 +83,8 @@ export function matchExcludedApp(
   return null
 }
 import { ACTION_SPEED_DELAYS, effectiveMode, type FreediveSettings } from './settings'
+import { getProviderDescriptor } from '@shared/provider-descriptors'
+import { withScheme } from '@shared/base-url'
 import { TakeoverDetector } from './takeover'
 import { LivePlan } from './action-stream'
 
@@ -389,6 +391,21 @@ function toFramePayload(frame: ObservedFrame): FramePayload {
   }
 }
 
+const UNREADABLE_PLAN = /did not contain a JSON action plan|invalid action plan/
+
+/** "Ollama · llama3.2 · localhost:11434": which brain failed (Freefall 0.3.0). */
+export function providerContext(settings: FreediveSettings): string {
+  const entry = settings.providers?.[settings.providerId]
+  let host = ''
+  try {
+    host = entry?.baseUrl ? new URL(withScheme(entry.baseUrl)).host : ''
+  } catch {
+    // an invalid address is reported by the provider itself
+  }
+  const label = getProviderDescriptor(settings.providerId)?.label ?? settings.providerId
+  return [label, entry?.model, host].filter(Boolean).join(' · ')
+}
+
 /** The user's pointer in [0, 1000] on `display`, or nothing when it is elsewhere. */
 export function pointerOn(
   pointer: { x: number; y: number } | null | undefined,
@@ -649,6 +666,8 @@ export class Orchestrator {
           return { ok: false, detail: 'Freedive was in front, so nothing was typed. Click the app first.' }
         }
       }
+      // Stop pressed while the app came back to the front: send nothing (Freefall 0.3.0).
+      if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
       return await this.deps.platform.driver.execute(action, ctx)
     } finally {
       this.suppressPointerInput = previousPointer
@@ -1848,8 +1867,8 @@ export class Orchestrator {
           })
           let response: ProviderResponse
           try {
-            const live = new LivePlan()
-            const planning = provider.plan({
+            let live = new LivePlan()
+            const ask = (into: LivePlan): Promise<ProviderResponse> => provider.plan({
               sessionId,
               turnId: stepTurnId,
               prompt,
@@ -1870,9 +1889,19 @@ export class Orchestrator {
                 : undefined,
               history: [...this.history],
               signal,
-              onText: (delta) => live.push(delta)
+              onText: (delta) => into.push(delta)
             })
-            const first = await Promise.race([planning, live.started.then(() => undefined)])
+            let planning = ask(live)
+            let first: ProviderResponse | undefined
+            try {
+              first = await Promise.race([planning, live.started.then(() => undefined)])
+            } catch (error) {
+              // A plan that could not be read, before any step ran: ask once more (Freefall 0.3.0).
+              if (signal.aborted || !UNREADABLE_PLAN.test(String(error))) throw error
+              live = new LivePlan()
+              planning = ask(live)
+              first = await Promise.race([planning, live.started.then(() => undefined)])
+            }
             if (first) {
               response = first
             } else {
@@ -1925,7 +1954,7 @@ export class Orchestrator {
               type: 'error',
               sessionId,
               code: 'provider-error',
-              message,
+              message: `${message} (${providerContext(currentSettings)})`,
               recoverable: true,
               at: this.now()
             })
@@ -2562,7 +2591,7 @@ export class Orchestrator {
         } catch (error) {
           if (this.epoch !== epochAtStart || signal.aborted) return
           const message = error instanceof Error ? error.message : String(error)
-          this.emit({ type: 'error', sessionId, code: 'provider-error', message, recoverable: true, at: this.now() })
+          this.emit({ type: 'error', sessionId, code: 'provider-error', message: `${message} (${providerContext(currentSettings)})`, recoverable: true, at: this.now() })
           this.setPhase('idle', sessionId)
           return
         }
