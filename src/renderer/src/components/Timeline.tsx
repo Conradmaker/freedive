@@ -3,8 +3,9 @@ import { motion, useReducedMotion } from 'motion/react'
 import { localizeSessionText } from '../lib/session-text'
 import { formatClock } from '../lib/format'
 import { translate, useI18n } from '../i18n'
-import type { TimelineEntry } from '../store/reducer'
+import type { TimelineAction, TimelineEntry } from '../store/reducer'
 import { cx } from './ui'
+import { ActionGroup } from './session/ActionGroup'
 import { DoneCard } from './session/DoneCard'
 import { ErrorCard } from './session/ErrorCard'
 import { ToolCallCard } from './session/ToolCallCard'
@@ -16,6 +17,21 @@ interface TimelineProps {
   onOpenInspector?: () => void
   onFocusComposer?: () => void
   onRemember?: (text: string) => void
+}
+
+type Block = TimelineEntry | { kind: 'actions'; id: string; items: TimelineAction[] }
+
+/** Runs of two or more steps fold into one group; everything else stays as is. */
+function toBlocks(entries: TimelineEntry[]): Block[] {
+  const blocks: Block[] = []
+  for (const entry of entries) {
+    const last = blocks[blocks.length - 1]
+    if (entry.kind !== 'action') blocks.push(entry)
+    else if (last?.kind === 'actions') last.items.push(entry)
+    else if (last?.kind === 'action') blocks[blocks.length - 1] = { kind: 'actions', id: `group-${last.id}`, items: [last, entry] }
+    else blocks.push(entry)
+  }
+  return blocks
 }
 
 /** For each summary, the last thing the user said after the task began (a correction), if any. */
@@ -55,7 +71,6 @@ function Entry({
     case 'assistant':
       return (
         <div className="tl-assistant" data-testid="timeline-assistant">
-          <span className="tl-assistant-mark" aria-hidden="true" />
           <p>{localizeSessionText(entry.text, (key) => t(key))}</p>
         </div>
       )
@@ -117,7 +132,7 @@ export function Timeline({
 }: TimelineProps): React.JSX.Element {
   const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
   const reduced = useReducedMotion()
-  const visible = entries.filter((entry) => entry.kind !== 'annotation')
+  const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation'))
   const corrections = correctionsBySummary(entries)
   return (
     <div className="timeline" role="log" aria-live="polite" aria-label={i18n ? i18n.t('common', 'timelineLabel') : translate('en', 'common', 'timelineLabel')}>
@@ -133,7 +148,7 @@ export function Timeline({
             delay: reduced ? 0 : Math.min(index, 6) * 0.02
           }}
         >
-          <Entry
+          {entry.kind === 'actions' ? <ActionGroup items={entry.items} /> : <Entry
             entry={entry}
             isLast={index === visible.length - 1}
             elapsedMs={elapsedMs}
@@ -142,7 +157,7 @@ export function Timeline({
             onFocusComposer={onFocusComposer}
             onRemember={onRemember}
             correction={corrections.get(entry.id)}
-          />
+          />}
         </motion.div>
       ))}
     </div>

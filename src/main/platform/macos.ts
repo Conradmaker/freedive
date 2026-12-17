@@ -561,8 +561,10 @@ export class MacOsDriver implements PlatformDriver {
         const title = titleParts.join(' ').trim()
         const [x = 0, y = 0, width = 0, height = 0] = box.split(',').map(Number)
         // Typing in the panel makes Freedive frontmost; keep the app behind it.
-        if (!/^(freedive|electron)$/i.test(appName) && width > 0 && height > 0) {
-          this.frontBounds = { x, y, width, height }
+        // Another app with no window clears the rect, so masking fails closed
+        // instead of showing where the previous window used to be.
+        if (!/^(freedive|electron)$/i.test(appName)) {
+          this.frontBounds = width > 0 && height > 0 ? { x, y, width, height } : null
         }
         const value = appName ? (title ? { name: appName, title } : { name: appName }) : null
         this.activeAppCache = { value, at: Date.now() }

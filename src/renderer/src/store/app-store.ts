@@ -213,13 +213,6 @@ export const useAppStore = create<AppStore>()((set, get) => {
       void get().refreshPermissions()
       return
     }
-    // v0.2: barge-in steer — surface as a toast; the timeline entry arrives via transcript
-    if (event.type === 'session.steer') {
-      const next = applyBridgeEvent(sessionStateFrom(get()), event)
-      set(sessionPatch(next))
-      get().pushToast(translate(activeLocale(), 'session', 'steerToast'), 'info')
-      return
-    }
     if (event.type === 'tts') {
       if (event.action === 'stop') stopPcm16Playback()
       set({ ttsStatus: event.action === 'play' ? 'playing' : 'stopped' })

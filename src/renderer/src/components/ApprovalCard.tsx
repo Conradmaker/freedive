@@ -295,8 +295,10 @@ export function ApprovalCard({
         </span>
         <div className="approval-heading">
           <div className="approval-title-row">
+            {/* affectUI Approval Card: the action is the title; "Approval needed" stays for screen readers. */}
             <h2 id={`approval-title-${request.id}`} className="approval-title">
-              {t('hud', 'approvalTitle')}
+              <span className="sr-only">{t('hud', 'approvalTitle')}: </span>
+              {describeAction(request.action, t as never)}
             </h2>
             <Badge tone={tone} className="approval-risk">
               {riskLabel}
@@ -322,7 +324,6 @@ export function ApprovalCard({
       </header>
 
       <div className="approval-body">
-        <div className="approval-action-line">{describeAction(request.action, t as never)}</div>
         <dl className="approval-meta">
           <div>
             <dt>{t('hud', 'targetLabel')}</dt>

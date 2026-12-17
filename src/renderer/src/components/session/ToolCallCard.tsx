@@ -21,7 +21,7 @@ import { translate, useI18n } from '../../i18n'
 import { describeAction, previewAction, RISK_KEY, STATUS_KEY } from '../../lib/format'
 import { Badge, cx } from '../ui'
 
-function ActionIcon({ action }: { action: Action }): React.JSX.Element {
+export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
   const size = 16
   switch (action.type) {
     case 'click':

@@ -6,11 +6,11 @@ import {
   IconPlugConnected,
   IconStethoscope
 } from '@tabler/icons-react'
-import type { ThemeMode } from '@shared/bridge'
 import { useEffect, useRef } from 'react'
 import { BrandLockup, BrandMark, BrandTile, BrandWordmark } from './components/brand/BrandMark'
 import { CloseButton, cx } from './components/shell'
 import { useT } from './i18n'
+import { useTheme } from './lib/theme'
 import {
   STUDIO_SCENARIOS,
   navigateStudioScenario,
@@ -28,24 +28,13 @@ import { useAppStore, type ScreenName } from './store/app-store'
 import { useSetupStore } from './store/setup-store'
 
 const NAV: Array<{ id: ScreenName; labelKey: 'session' | 'providers' | 'settings' | 'doctor'; icon: React.JSX.Element }> = [
-  { id: 'session', labelKey: 'session', icon: <BrandMark size={20} /> },
-  { id: 'providers', labelKey: 'providers', icon: <IconPlugConnected size={20} aria-hidden="true" /> },
-  { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={20} aria-hidden="true" /> },
-  { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={20} aria-hidden="true" /> }
+  { id: 'session', labelKey: 'session', icon: <BrandMark size={16} /> },
+  { id: 'providers', labelKey: 'providers', icon: <IconPlugConnected size={16} aria-hidden="true" /> },
+  { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={16} aria-hidden="true" /> },
+  { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={16} aria-hidden="true" /> }
 ]
 
 const ACTIVE_PHASES = new Set(['listening', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
-
-function applyTheme(theme: ThemeMode): void {
-  if (typeof document === 'undefined') return
-  const prefersDark =
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false
-  const resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme
-  document.documentElement.dataset['theme'] = resolved
-  document.documentElement.classList.toggle('dark', resolved === 'dark')
-}
 
 function Sidebar(): React.JSX.Element {
   const t = useT()
@@ -200,15 +189,7 @@ export function App(): React.JSX.Element {
     }
   }, [])
 
-  useEffect(() => {
-    const theme = settings?.theme ?? 'system'
-    applyTheme(theme)
-    if (theme !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const listener = (): void => applyTheme('system')
-    media.addEventListener('change', listener)
-    return () => media.removeEventListener('change', listener)
-  }, [settings?.theme])
+  useTheme(settings?.theme)
 
   // Reduced motion: settings override ('full') wins over the OS media query.
   // Read the v2 view (canonical) with the v1 mirror as fallback so TASK-12's

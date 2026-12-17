@@ -92,7 +92,7 @@
   background: transparent;
   color: var(--fd-text-secondary);
   font-size: 13px;
-  font-weight: var(--fd-weight-medium);
+  font-weight: var(--fd-weight-regular);
   line-height: 18px;
   text-align: left;
   cursor: pointer;
@@ -100,9 +100,16 @@
 }
 
 .nav-item svg {
+  /* affectUI app shell: 16px icons, quieter than the label until active. */
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
+  margin-inline: 2px;
+  color: var(--fd-text-tertiary);
+}
+
+.nav-item.is-active svg,
+.nav-item:hover svg {
   color: currentColor;
 }
 
@@ -1504,11 +1511,11 @@
   max-width: 78%;
   margin-left: auto;
   align-self: flex-end;
-  padding: 9px 14px;
-  border-radius: var(--fd-radius-composer) var(--fd-radius-composer) var(--fd-radius-chip) var(--fd-radius-composer);
+  /* affectUI agent chat: a plain soft bubble, no tail or outline. */
+  padding: 8px 14px;
+  border-radius: 12px;
   background: var(--fd-user-bubble);
   color: var(--aui-ink);
-  box-shadow: 0 0 0 0.5px var(--fd-border);
 }
 
 .tl-user-label {
@@ -1524,28 +1531,124 @@
 }
 
 .tl-assistant {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
   padding: 2px;
 }
 
-.tl-assistant-mark {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  margin-top: 7px;
-  border-radius: 50%;
-  background: var(--aui-muted);
-}
-
+/* affectUI agent chat: the answer is plain text, no marker. */
 .tl-assistant p {
   margin: 0;
   color: var(--aui-ink);
   font-size: 14px;
-  line-height: 20px;
+  line-height: 22px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* affectUI Tool Call Card group: one quiet line, step icons on small white tiles, cards below. */
+.action-group {
+  display: grid;
+}
+
+.action-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  max-width: 100%;
+  min-height: 32px;
+  margin-left: -6px;
+  padding: 4px 10px 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--aui-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color var(--fd-dur-hover) var(--fd-ease);
+}
+
+.action-group-head:hover {
+  background: var(--fd-hover);
+}
+
+.action-group-stack {
+  display: flex;
+  flex: none;
+  padding: 0.5px;
+}
+
+.action-group-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--aui-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-border), 0 1px 2px rgba(0, 0, 0, 0.05);
+  color: var(--fd-text-tertiary);
+}
+
+.action-group-icon + .action-group-icon {
+  margin-left: -4px;
+}
+
+.action-group-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.action-group-title {
+  font-weight: var(--fd-weight-medium);
+  white-space: nowrap;
+}
+
+.action-group-title.is-running {
+  color: var(--fd-text-secondary);
+}
+
+.action-group-missed {
+  color: var(--aui-danger, #f04438);
+  white-space: nowrap;
+}
+
+.action-group-chevron {
+  flex: none;
+  color: var(--fd-text-tertiary);
+  transition: transform 360ms var(--fd-ease);
+}
+
+.action-group.is-open .action-group-chevron {
+  transform: rotate(180deg);
+}
+
+/* Grows from 0fr to 1fr, so the height animates without measuring. */
+.action-group-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 380ms var(--fd-ease), opacity 240ms ease;
+}
+
+.action-group.is-open .action-group-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.action-group-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.action-group-list {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0 2px;
+}
+
+[data-motion='reduced'] .action-group-body,
+[data-motion='reduced'] .action-group-chevron {
+  transition: none;
 }
 
 .tool-call-card {
@@ -1844,7 +1947,6 @@
   gap: 12px;
   width: 100%;
   max-width: 580px;
-  margin-inline: auto;
   padding: 16px 18px;
   border: 0;
   border-radius: var(--fd-radius-composer);
@@ -1901,11 +2003,23 @@
 }
 
 .approval-title {
+  /* What is being approved: never truncated. */
+  min-width: 0;
   margin: 0;
   color: var(--aui-ink);
   font-size: 14px;
   font-weight: var(--fd-weight-medium);
   line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .approval-risk.ui-bdgc {
@@ -1952,14 +2066,6 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-}
-
-.approval-action-line {
-  color: var(--aui-ink);
-  font-size: 13px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 20px;
-  overflow-wrap: anywhere;
 }
 
 .approval-meta {
@@ -3157,14 +3263,14 @@
 /* toasts */
 
 .toast-stack {
+  /* Top right, under the header: the composer owns the bottom edge. */
   position: fixed;
-  left: 50%;
-  bottom: 20px;
-  transform: translateX(-50%);
+  top: 92px;
+  right: 24px;
   z-index: 60;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   max-width: 420px;
   pointer-events: none;

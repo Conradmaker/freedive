@@ -9,6 +9,7 @@ import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
 import { providerLabel } from '../lib/provider-ui'
+import { useTheme } from '../lib/theme'
 import { localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import type { TimelineAction } from '../store/reducer'
@@ -70,19 +71,7 @@ export function QuickPanel(): React.JSX.Element {
   }, [])
 
   // The panel window has no AppShell: mirror the theme on the root.
-  useEffect(() => {
-    const theme = settings?.theme ?? 'system'
-    const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
-    const apply = (): void => {
-      const resolved = theme === 'system' ? (media?.matches ? 'dark' : 'light') : theme
-      document.documentElement.dataset['theme'] = resolved
-      document.documentElement.classList.toggle('dark', resolved === 'dark')
-    }
-    apply()
-    if (theme !== 'system' || !media) return
-    media.addEventListener?.('change', apply)
-    return () => media.removeEventListener?.('change', apply)
-  }, [settings?.theme])
+  useTheme(settings?.theme)
 
   const listening = phase === 'listening'
   // The mic can stay open while a task runs, to take spoken corrections.

@@ -2,10 +2,10 @@
    settings sidebar, doctor. Token-based; motion respects reduced-motion. */
 
 .main-with-readiness {
+  /* Height comes from .main (100vh minus the inset margins). */
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
-  height: 100vh;
   overflow: hidden;
 }
 
