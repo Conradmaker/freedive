@@ -69,7 +69,7 @@ export const doctorExt = {
         'Speech model {model} cache is incomplete ({cacheState}). Turn on download consent in Settings to repair it.',
     sttNotDownloadedConsented: 'Speech model {model} is not downloaded yet and will download on first use.',
     sttNotDownloaded:
-        'Speech model {model} is not downloaded. Turn on speech model download consent in Settings to use local speech-to-text.',
+        'Speech model {model} isn’t downloaded. Allow the download in Settings to transcribe on this computer.',
     metaOs: '{os} · {arch} · {release}',
     metaInput: 'Input: {driver}',
     metaCapture: 'Capture: {driver}',

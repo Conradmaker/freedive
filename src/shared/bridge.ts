@@ -270,6 +270,8 @@ export interface DoctorCheckV2 {
   detail?: string
   /** True when this check blocks core functionality (denied permission, missing provider). */
   blocking?: boolean
+  /** An optional provider that is simply not set up: listed on one line, not as a pass. */
+  unconfigured?: boolean
 }
 
 export interface DoctorReportV2 {

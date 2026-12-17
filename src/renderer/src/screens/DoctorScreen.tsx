@@ -1,6 +1,7 @@
 import {
   IconAlertTriangle,
   IconCircleCheck,
+  IconCircleDashed,
   IconCircleX,
   IconCopy,
   IconExternalLink,
@@ -133,7 +134,9 @@ export function DoctorScreen(): React.JSX.Element {
   }
 
   const groups = GROUP_ORDER.map((group) => {
-    const checks = (doctor?.checks ?? []).filter((check) => check.group === group)
+    const all = (doctor?.checks ?? []).filter((check) => check.group === group)
+    const checks = all.filter((check) => !check.unconfigured)
+    const idle = all.filter((check) => check.unconfigured)
     const label =
       group === 'platform'
         ? t('doctor', 'groupPlatform')
@@ -148,8 +151,8 @@ export function DoctorScreen(): React.JSX.Element {
                 : group === 'capture'
                   ? t('doctor', 'groupCapture')
                   : t('doctor', 'groupInput')
-    return { id: group, label, checks }
-  }).filter((group) => group.checks.length > 0)
+    return { id: group, label, checks, idle }
+  }).filter((group) => group.checks.length + group.idle.length > 0)
 
   const summary = doctor?.summary
   const blocked = (summary?.blocking ?? 0) > 0 || (summary?.error ?? 0) > 0
@@ -342,6 +345,22 @@ export function DoctorScreen(): React.JSX.Element {
                     </li>
                   )
                 })}
+                {group.idle.length > 0 && (
+                  <li className="doctor-row doctor-idle" data-testid="doctor-idle">
+                    <span className="doctor-icon">
+                      <IconCircleDashed size={16} aria-hidden="true" />
+                    </span>
+                    <div className="doctor-text">
+                      <strong>{t('doctor', 'notSetUp')}</strong>
+                      <p>{group.idle.map((check) => checkLabel(check, t)).join(', ')}</p>
+                    </div>
+                    <div className="doctor-action">
+                      <Button size="sm" variant="ghost" onClick={() => setScreen('providers')}>
+                        {t('doctor', 'reviewProvidersAction')}
+                      </Button>
+                    </div>
+                  </li>
+                )}
               </ul>
             </section>
           ))}

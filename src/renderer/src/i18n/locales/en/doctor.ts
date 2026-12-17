@@ -30,6 +30,7 @@ export const doctor = {
     statusError: 'Blocked',
     openSettingsAction: 'Open settings',
     reviewProvidersAction: 'Review providers',
+    notSetUp: 'Not set up',
     platformOs: 'OS',
     platformInputDriver: 'Input driver',
     platformCapture: 'Capture',

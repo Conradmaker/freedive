@@ -400,7 +400,8 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
           detailKey: statusV2.detailKey,
           detailParams: { ...statusV2.detailParams, provider: label },
           detail: statusV2.detail ?? statusV2.health,
-          blocking
+          blocking,
+          ...(optionalUnconfigured ? { unconfigured: true } : {})
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

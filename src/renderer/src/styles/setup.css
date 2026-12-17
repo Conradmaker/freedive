@@ -309,17 +309,6 @@
 .doctor-layout > * {
   flex-shrink: 0;
 }
-.doctor-action {
-  margin-left: auto;
-  flex: none;
-}
-.doctor-row {
-  align-items: flex-start;
-}
-.doctor-footnote-icon {
-  display: inline-grid;
-  place-items: center;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .provider-advanced-toggle svg {
@@ -2179,10 +2168,15 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   gap: 6px;
 }
 
-.doctor-title-row strong {
+.doctor-title-row strong,
+.doctor-idle strong {
   font-size: 13px;
   font-weight: var(--fd-weight-medium);
   line-height: 20px;
+}
+
+.doctor-idle .doctor-icon {
+  color: var(--aui-muted);
 }
 
 .doctor-text p {

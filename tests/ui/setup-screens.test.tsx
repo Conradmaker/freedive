@@ -364,6 +364,18 @@ describe('ProvidersScreen', () => {
     expect(screen.getAllByText('Not checked yet').length).toBeGreaterThan(0)
   })
 
+  it('summary counts real problems, not providers that are simply not set up', () => {
+    useSetupStore.setState({
+      statusesV2: {
+        'cli-codex': statusV2('cli-codex', { health: 'ready' }),
+        openai: statusV2('openai', { health: 'not-configured' })
+      }
+    })
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getByTestId('providers-summary')).toHaveTextContent('1 ready')
+    expect(screen.getByTestId('providers-summary')).not.toHaveTextContent('attention')
+  })
+
   it('compatible provider exposes required baseUrl; CLI provider exposes path + browse', async () => {
     useSetupStore.setState({ statusesV2: { 'cli-codex': statusV2('cli-codex') } })
     render(wrap(<ProvidersScreen />))
@@ -749,6 +761,30 @@ describe('DoctorScreen', () => {
     expect(screen.getAllByRole('button', { name: /Open System Settings/ }).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: /Review providers/ })).toBeInTheDocument()
     expect(screen.getByTestId('doctor-run')).toBeInTheDocument()
+  })
+
+  it('folds optional providers that are not set up into one line', () => {
+    useSetupStore.setState({
+      doctorV2: {
+        ...report,
+        checks: [
+          ...report.checks,
+          {
+            id: 'provider-anthropic',
+            group: 'provider',
+            labelKey: 'doctor.providerCheck',
+            status: 'ok',
+            detailParams: { provider: 'Anthropic' },
+            detail: 'not-configured',
+            unconfigured: true
+          }
+        ]
+      }
+    })
+    render(wrap(<DoctorScreen />))
+    expect(screen.queryByTestId('doctor-check-provider-anthropic')).toBeNull()
+    expect(screen.getByTestId('doctor-idle')).toHaveTextContent('Not set up')
+    expect(screen.getByTestId('doctor-idle')).toHaveTextContent('Anthropic')
   })
 
   it('runs checks on mount when no report exists', async () => {

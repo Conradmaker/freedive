@@ -90,6 +90,7 @@ export const providers = {
     checkFailed: 'Check failed',
     checkingProgress: 'Checking {completed}/{total}…',
     connectSummary: '{ready} ready · {attention} need attention',
+    connectReady: '{ready} ready',
     studioMock: 'Studio mock',
     apiKeyPlaceholder: 'Paste API key',
     cliSubscriptionOnly: 'Uses your existing subscription login — no API key billing.',

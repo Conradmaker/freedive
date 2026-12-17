@@ -328,7 +328,7 @@ export function ProvidersScreen(): React.JSX.Element {
     .filter((message) => message.length > 0)
   const readyCount = Object.values(statusesV2).filter((entry) => entry.health === 'ready').length
   const attentionCount = Object.values(statusesV2).filter(
-    (entry) => entry.health !== 'ready' && entry.health !== 'unknown'
+    (entry) => entry.health !== 'ready' && entry.health !== 'unknown' && entry.health !== 'not-configured'
   ).length
   const keySourceLabel = (() => {
     if (keySourceInfo?.active === 'stored' || keyStored) return t('providers', 'keySourceStored')
@@ -482,7 +482,9 @@ export function ProvidersScreen(): React.JSX.Element {
           <p className="screen-subtitle">{t('providers', 'subtitle')}</p>
           {(readyCount > 0 || attentionCount > 0) && (
             <p className="screen-subtitle" data-testid="providers-summary">
-              {t('providers', 'connectSummary', { ready: readyCount, attention: attentionCount })}
+              {attentionCount > 0
+                ? t('providers', 'connectSummary', { ready: readyCount, attention: attentionCount })
+                : t('providers', 'connectReady', { ready: readyCount })}
             </p>
           )}
         </div>

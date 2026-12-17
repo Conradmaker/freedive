@@ -1737,7 +1737,11 @@ export class StudioBridge {
           detailParams: { ...status?.detailParams, provider: status?.detailParams?.provider ?? providerId },
           status: check.status,
           detail: check.detail,
-          blocking: check.status === 'error' && providerId === this.settings.providerId
+          blocking: check.status === 'error' && providerId === this.settings.providerId,
+          ...(providerId !== this.settings.providerId &&
+          (status?.health === 'not-configured' || status?.health === 'unknown')
+            ? { unconfigured: true }
+            : {})
         }
       }
       const detailMeta = ((): { detailKey?: string; detailParams?: Record<string, string | number> } => {
@@ -2063,7 +2067,7 @@ export class StudioBridge {
       { id: 'settings-directory', label: 'Settings directory permissions', status: 'ok', detail: '~/.freedive has mode 700' },
       { id: 'secure-storage', label: 'Secure key storage', status: 'ok', detail: 'Electron safeStorage encrypts API keys at rest (mock: studio preview).' },
       { id: 'tts', label: 'Text-to-speech', status: 'ok', detail: 'Backend: /usr/bin/say' },
-      { id: 'stt', label: 'Local speech-to-text', status: 'ok', detail: 'Transformers.js Whisper (Xenova/whisper-tiny); audio stays local.' }
+      { id: 'stt', label: 'Local speech-to-text', status: 'warn', detail: 'Transformers.js Whisper is not downloaded yet.' }
     ]
     const providerChecks: DoctorReport['checks'] = STUDIO_PROVIDERS.map((descriptor) => {
       const status = this.statusV2For(descriptor)

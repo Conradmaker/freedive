@@ -62,7 +62,7 @@ export const doctorExt = {
     sttCacheIncomplete: '음성 모델 {model} 캐시가 불완전합니다 ({cacheState}). 설정에서 다운로드 동의를 켜 복구하세요.',
     sttNotDownloadedConsented: '음성 모델 {model}이(가) 아직 다운로드되지 않았으며 처음 사용할 때 다운로드됩니다.',
     sttNotDownloaded:
-        '음성 모델 {model}이(가) 다운로드되지 않았습니다. 로컬 음성 텍스트 변환을 사용하려면 설정에서 음성 모델 다운로드 동의를 켜세요.',
+        '음성 모델({model})이 아직 없습니다. 이 컴퓨터에서 받아쓰려면 설정에서 다운로드를 허용하세요.',
     metaOs: '{os} · {arch} · {release}',
     metaInput: '입력: {driver}',
     metaCapture: '캡처: {driver}',

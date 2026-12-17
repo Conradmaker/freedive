@@ -57,7 +57,7 @@ export const doctorExt = {
     sttLoaded: '音声モデル {model} はこの端末に読み込み済みです。',
     sttCacheIncomplete: '音声モデル {model} のキャッシュが不完全です（{cacheState}）。設定でダウンロード許可をオンにして修復してください。',
     sttNotDownloadedConsented: '音声モデル {model} は未ダウンロードです。初回使用時に自動で取得されます。',
-    sttNotDownloaded: '音声モデル {model} は未ダウンロードです。ローカル文字起こしを使うには設定でダウンロード許可をオンにしてください。',
+    sttNotDownloaded: '音声モデル（{model}）がまだありません。このコンピューターで文字起こしするには、設定でダウンロードを許可してください。',
     metaOs: '{os} · {arch} · {release}',
     metaInput: '入力：{driver}',
     metaCapture: 'キャプチャ：{driver}',

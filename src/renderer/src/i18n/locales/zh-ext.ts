@@ -57,7 +57,7 @@ export const doctorExt = {
     sttLoaded: '语音模型 {model} 已在本机加载。',
     sttCacheIncomplete: '语音模型 {model} 缓存不完整（{cacheState}）。请在“设置”中开启下载许可进行修复。',
     sttNotDownloadedConsented: '语音模型 {model} 尚未下载，首次使用时将自动下载。',
-    sttNotDownloaded: '语音模型 {model} 尚未下载。请在“设置”中开启语音模型下载许可后使用本地转写。',
+    sttNotDownloaded: '语音模型（{model}）尚未下载。要在本机转写，请在“设置”中允许下载。',
     metaOs: '{os} · {arch} · {release}',
     metaInput: '输入：{driver}',
     metaCapture: '截屏：{driver}',
