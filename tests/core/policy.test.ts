@@ -257,3 +257,26 @@ describe('safety policy', () => {
     ])
   })
 })
+
+describe('click labels', () => {
+  it('asks before clicking send, publish or delete controls, in any language', () => {
+    const click = (label: string) => assessAction({ type: 'click', x: 10, y: 10, label })
+    expect(click('Publish').risk).toBe('risky')
+    expect(click('보내기').risk).toBe('risky')
+    expect(click('送信').risk).toBe('risky')
+    expect(click('Delete draft').risk).toBe('destructive')
+    expect(click('Bold').risk).toBe('safe')
+    expect(click('Publish').preview).toEqual(['Clicks “Publish”'])
+    expect(assessAction({ type: 'click', x: 10, y: 10 }).risk).toBe('safe')
+    const ctx = {
+      approvalMode: 'risky-only',
+      executionMode: 'drive',
+      approved: new Set<string>(),
+      sessionApps: new Set<string>(),
+      sessionDomains: new Set<string>(),
+      secureFieldFocused: false,
+      promptInjectionGuard: true
+    } as PolicyContext
+    expect(evaluateAction({ type: 'click', x: 10, y: 10, label: 'Publish' }, ctx).effect).toBe('ask')
+  })
+})

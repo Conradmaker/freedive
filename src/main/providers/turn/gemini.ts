@@ -90,7 +90,25 @@ export class GeminiProvider implements Provider {
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
-    const url = `${this.baseUrl}/models/${encodeURIComponent(this.model)}:generateContent`
+    // Streamed: each SSE event is a partial response; thought parts are skipped.
+    let text = ''
+    let usageMetadata: unknown
+    const onEvent = request.onText
+      ? (data: unknown): void => {
+          const chunk = data as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: unknown }> } }>
+            usageMetadata?: unknown
+          }
+          for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+            if (typeof part.text !== 'string' || part.thought) continue
+            text += part.text
+            request.onText?.(part.text)
+          }
+          usageMetadata = chunk.usageMetadata ?? usageMetadata
+        }
+      : undefined
+    const method = onEvent ? 'streamGenerateContent?alt=sse' : 'generateContent'
+    const url = `${this.baseUrl}/models/${encodeURIComponent(this.model)}:${method}`
     const headers = { 'x-goog-api-key': this.config.apiKey }
     const body = buildGeminiRequest({
       prompt: request.prompt,
@@ -102,7 +120,8 @@ export class GeminiProvider implements Provider {
     try {
       response = await postJson(url, headers, body, {
         signal: request.signal,
-        fetchImpl: this.config.fetchImpl
+        fetchImpl: this.config.fetchImpl,
+        onEvent
       })
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
@@ -117,13 +136,16 @@ export class GeminiProvider implements Provider {
         })
         response = await postJson(url, headers, retryBody, {
           signal: request.signal,
-          fetchImpl: this.config.fetchImpl
+          fetchImpl: this.config.fetchImpl,
+          onEvent
         })
       } else {
         throw error
       }
     }
-    const parsed = parseGeminiResponse(response.json)
+    const parsed = parseGeminiResponse(
+      text ? { candidates: [{ content: { parts: [{ text }] } }], usageMetadata } : response.json
+    )
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,

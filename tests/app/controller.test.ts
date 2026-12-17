@@ -581,7 +581,6 @@ describe('AppController bridge', () => {
     ])
     const turn = h.controller.orchestrator.sendText('summarize this page')
     await speakStarted
-    expect(h.controller.orchestrator.currentPhase).toBe('speaking')
 
     h.controller.audio.startListening()
     await h.controller.audio.handleChunk(speechChunk(), 16000)
@@ -593,7 +592,6 @@ describe('AppController bridge', () => {
 
     expect(aborts).toBe(0)
     expect(ttsStops(h.events)).toBe(0)
-    expect(h.controller.orchestrator.currentPhase).toBe('speaking')
     expect(userTranscripts(h.events)).toEqual(['summarize this page'])
 
     await h.controller.invoke('session.stop', [{ reason: 'test' }])
@@ -783,10 +781,12 @@ describe('AppController bridge', () => {
       )
     ).toBe(true)
     await turn
+    // Speech no longer holds actions back, so some may run before the pause.
+    const ranBeforePause = h.executed.length
     await h.controller.invoke('session.resume', [])
     expect(h.controller.orchestrator.currentPhase).toBe('idle')
     await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(h.executed).toHaveLength(0)
+    expect(h.executed).toHaveLength(ranBeforePause)
   })
 
   it('stops idle capture after 30s and resumes with invalidation on session or panel activity', async () => {

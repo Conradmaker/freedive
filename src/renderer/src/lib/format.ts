@@ -93,6 +93,7 @@ export function describeAction(action: Action, t?: TranslateFn): string {
     t ? t('session', key, params) : defaultDescribe(action, key, params)
   switch (action.type) {
     case 'click':
+      if (action.label) return fmt('actionClickLabel', { label: action.label })
       return fmt('actionClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'double-click':
       return fmt('actionDoubleClick', { x: Math.round(action.x), y: Math.round(action.y) })
@@ -140,6 +141,8 @@ function defaultDescribe(action: Action, key: string, params?: Record<string, st
   switch (key) {
     case 'actionClick':
       return `Click at ${p['x']}, ${p['y']}`
+    case 'actionClickLabel':
+      return `Click “${p['label']}”`
     case 'actionDoubleClick':
       return `Double-click at ${p['x']}, ${p['y']}`
     case 'actionRightClick':

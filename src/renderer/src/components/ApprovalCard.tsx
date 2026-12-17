@@ -249,6 +249,7 @@ export function ApprovalCard({
       case 'click':
       case 'double-click':
       case 'right-click':
+        return a.label ?? `${Math.round(a.x)}, ${Math.round(a.y)}`
       case 'move':
         return `${Math.round(a.x)}, ${Math.round(a.y)}`
       case 'drag':

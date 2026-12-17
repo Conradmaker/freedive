@@ -32,6 +32,8 @@ export function buildClaudeArgs(input: { model?: string } = {}): string[] {
     'stream-json',
     '--output-format',
     'stream-json',
+    // Stream the plan as it is written so the first action can start early.
+    '--include-partial-messages',
     '--json-schema',
     JSON.stringify(ACTION_PLAN_JSON_SCHEMA),
     '--tools',
@@ -104,6 +106,27 @@ export function parseClaudeOutput(stdout: string): ClaudeParseResult {
   return { text, planObject, resultEvent }
 }
 
+/**
+ * Turn stream-json stdout into plan text pieces: the structured-output tool's
+ * `input_json_delta` events carry the plan JSON as it is written.
+ */
+export function planDeltas(onText: (delta: string) => void): (chunk: string) => void {
+  let pending = ''
+  return (chunk) => {
+    const lines = (pending + chunk).split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.includes('input_json_delta')) continue
+      try {
+        const delta = (JSON.parse(line) as { event?: { delta?: { type?: string; partial_json?: unknown } } }).event?.delta
+        if (delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string') onText(delta.partial_json)
+      } catch {
+        // not a complete JSON line
+      }
+    }
+  }
+}
+
 export class ClaudeCliProvider implements Provider {
   readonly descriptor = CLAUDE_CLI_DESCRIPTOR
   private readonly cliPath: string
@@ -126,7 +149,8 @@ export class ClaudeCliProvider implements Provider {
       args: buildClaudeArgs({ model: this.config.model }),
       stdin: buildClaudeInput(request.prompt, request.frame),
       timeoutMs: this.timeoutMs,
-      signal: request.signal
+      signal: request.signal,
+      onStdout: request.onText ? planDeltas(request.onText) : undefined
     })
     if (result.aborted) throw new Error('Claude CLI request was cancelled')
     if (result.errorMessage) throw new Error(`Claude CLI could not start: ${result.errorMessage}`)

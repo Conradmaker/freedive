@@ -88,6 +88,13 @@ export function parseChatCompletionsResponse(json: unknown): { text: string; usa
   }
 }
 
+/** Text piece of one streamed chat-completions chunk. */
+function chatDelta(data: unknown): string {
+  const choices = (data as { choices?: Array<{ delta?: { content?: unknown } }> } | null)?.choices
+  const content = choices?.[0]?.delta?.content
+  return typeof content === 'string' ? content : ''
+}
+
 export class OpenAICompatibleProvider implements Provider {
   readonly descriptor = OPENAI_COMPATIBLE_DESCRIPTOR
   private readonly model: string
@@ -114,11 +121,23 @@ export class OpenAICompatibleProvider implements Provider {
     })
     const headers: Record<string, string> = {}
     if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
+    // Stream when the caller can act on partial plans; servers that ignore it answer as usual.
+    let streamedText = ''
+    const onEvent = request.onText
+      ? (data: unknown): void => {
+          const delta = chatDelta(data)
+          if (!delta) return
+          streamedText += delta
+          request.onText?.(delta)
+        }
+      : undefined
+    if (onEvent) body['stream'] = true
     let response
     try {
       response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
         signal: request.signal,
-        fetchImpl: this.config.fetchImpl
+        fetchImpl: this.config.fetchImpl,
+        onEvent
       })
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
@@ -131,15 +150,19 @@ export class OpenAICompatibleProvider implements Provider {
           baseUrl: this.baseUrl,
           useJsonFormat: false
         })
+        if (onEvent) retryBody['stream'] = true
         response = await postJson(`${this.baseUrl}/chat/completions`, headers, retryBody, {
           signal: request.signal,
-          fetchImpl: this.config.fetchImpl
+          fetchImpl: this.config.fetchImpl,
+          onEvent
         })
       } else {
         throw error
       }
     }
-    const parsed = parseChatCompletionsResponse(response.json)
+    const parsed = response.json === undefined && streamedText
+      ? { text: streamedText, usage: undefined }
+      : parseChatCompletionsResponse(response.json)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,

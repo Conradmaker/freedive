@@ -15,6 +15,7 @@ import {
   buildClaudeInput,
   ClaudeCliProvider,
   parseClaudeOutput,
+  planDeltas,
   prewarmClaudeCli
 } from '../../src/main/providers/cli/claude'
 import { drainCliPool } from '../../src/main/providers/cli/cli-pool'
@@ -603,5 +604,19 @@ describe('cli runner robustness', () => {
     expect(escapeCmdArgument('say "hi"')).toBe('^"say^ \\^"hi\\^"^"')
     expect(escapeCmdArgument('a&b')).toBe('^"a^&b^"')
     expect(escapeCmdArgument('100%')).toBe('^"100^%^"')
+  })
+})
+
+describe('Claude CLI plan streaming', () => {
+  it('passes structured-output JSON pieces through, across chunk boundaries', () => {
+    const seen: string[] = []
+    const push = planDeltas((delta) => seen.push(delta))
+    const line = (partial: string): string =>
+      JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: partial } } })
+    const text = `${line('{"actions": [')}\n${JSON.stringify({ type: 'assistant' })}\n${line('{"type":"wait","ms":1}')}\n`
+    push(text.slice(0, 40))
+    push(text.slice(40))
+    expect(seen).toEqual(['{"actions": [', '{"type":"wait","ms":1}'])
+    expect(buildClaudeArgs()).toContain('--include-partial-messages')
   })
 })

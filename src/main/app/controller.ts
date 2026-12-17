@@ -1046,7 +1046,7 @@ export class AppController {
       case 'click':
       case 'double-click':
       case 'right-click':
-        return `${action.type} at ${Math.round(action.x)},${Math.round(action.y)}`
+        return action.label ? `${action.type} “${action.label}”` : `${action.type} at ${Math.round(action.x)},${Math.round(action.y)}`
       case 'scroll':
         return `Scroll ${action.direction}`
       case 'say':

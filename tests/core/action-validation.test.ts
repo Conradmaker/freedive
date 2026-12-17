@@ -62,6 +62,19 @@ describe('validateActionPlan', () => {
   })
 })
 
+it('keeps a short click label and drops an empty one', () => {
+  const plan = validateActionPlan({
+    actions: [
+      { type: 'click', x: 1, y: 2, label: '  Send  ' },
+      { type: 'click', x: 1, y: 2, label: '' }
+    ]
+  })
+  expect(plan.actions).toEqual([
+    { type: 'click', x: 1, y: 2, label: 'Send' },
+    { type: 'click', x: 1, y: 2 }
+  ])
+})
+
 describe('local commands', () => {
   it('types dictated text exactly after "verb:", in every UI language', () => {
     const typed = (input: string): unknown => parseLocalCommand(input)?.actions[0]

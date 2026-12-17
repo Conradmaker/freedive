@@ -84,6 +84,7 @@ export function matchExcludedApp(
 }
 import { ACTION_SPEED_DELAYS, effectiveMode, type FreediveSettings } from './settings'
 import { TakeoverDetector } from './takeover'
+import { LivePlan } from './action-stream'
 
 export interface DispatchResult {
   ok: boolean
@@ -227,6 +228,10 @@ const DEFAULT_DISPLAY: DisplaySnapshot = {
 }
 
 const STALE_FRAME_AGE_MS = 1500
+const INPUT_ACTIONS = new Set(['click', 'double-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app'])
+/** True when an input action comes at or after `from`, so speech should not hold it up. */
+const inputFollows = (actions: readonly Action[], from: number): boolean =>
+  actions.slice(from).some((action) => INPUT_ACTIONS.has(action.type))
 const APPROVAL_SETTLE_MS = 85
 const POST_CHECK_SETTLE_MS = 120
 const MAX_GUARD_FEEDBACK = 4
@@ -549,6 +554,16 @@ export class Orchestrator {
     if (this.deps.newId) return this.deps.newId(prefix)
     this.idCounter += 1
     return `${prefix}-${this.idCounter}`
+  }
+
+  private speech: Promise<void> = Promise.resolve()
+
+  /** Queue speech so sentences never overlap; callers decide whether to wait. */
+  private say(text: string, signal: AbortSignal): Promise<void> {
+    const speak = this.deps.speak
+    if (!speak) return Promise.resolve()
+    this.speech = this.speech.then(() => speak(text, signal)).catch(() => undefined)
+    return this.speech
   }
 
   private sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -1640,6 +1655,9 @@ export class Orchestrator {
     let turnMoved = false
     let toolProvider: Provider | undefined
     let toolCallId: string | undefined
+    // Streaming providers fill livePlan while the loop already runs its first actions.
+    let livePlan: LivePlan | undefined
+    let streaming: Promise<ProviderResponse> | undefined
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
     let lastSummary: string | undefined
@@ -1664,6 +1682,8 @@ export class Orchestrator {
         const stepTurnId = stepIndex === 0 ? turnId : this.newId('turn')
         assistantSay = undefined
         planActions = []
+        livePlan = undefined
+        streaming = undefined
         referenceFrame = null
         turnBaseline = null
         turnSignatures = []
@@ -1779,7 +1799,8 @@ export class Orchestrator {
           })
           let response: ProviderResponse
           try {
-            response = await provider.plan({
+            const live = new LivePlan()
+            const planning = provider.plan({
               sessionId,
               turnId: stepTurnId,
               prompt,
@@ -1799,8 +1820,28 @@ export class Orchestrator {
                   }
                 : undefined,
               history: [...this.history],
-              signal
+              signal,
+              onText: (delta) => live.push(delta)
             })
+            const first = await Promise.race([planning, live.started.then(() => undefined)])
+            if (first) {
+              response = first
+            } else {
+              // First action is ready: start acting now and settle the rest after the loop.
+              livePlan = live
+              streaming = planning.then(
+                (full) => {
+                  live.end(validateActionPlan({ actions: full.actions }).actions)
+                  return full
+                },
+                (error: unknown) => {
+                  live.end()
+                  throw error
+                }
+              )
+              streaming.catch(() => undefined)
+              response = { providerId, actions: live.actions, say: live.say }
+            }
             toolProvider = provider
             this.egress?.recordTokens(response.usage)
             if (response.callId) toolCallId = response.callId
@@ -1871,7 +1912,7 @@ export class Orchestrator {
             this.setPhase('idle', sessionId)
             return
           }
-          planActions = validation.actions
+          planActions = livePlan ? livePlan.actions : validation.actions
           assistantSay = response.say ?? extractSay({ say: response.say })
           responseReadyAt = this.now()
         }
@@ -1890,11 +1931,9 @@ export class Orchestrator {
           })
           if (currentSettings.ttsEnabled && this.deps.speak) {
             this.setPhase('speaking', sessionId)
-            try {
-              await this.deps.speak(assistantSay, signal)
-            } catch {
-              // speech failures never block actions
-            }
+            // Talk while acting, like Skydive: wait only when nothing follows.
+            const speech = this.say(assistantSay, signal)
+            if (!inputFollows(planActions, 0)) await speech
             if (this.epoch !== epochAtStart || signal.aborted) return
           }
         }
@@ -1906,7 +1945,7 @@ export class Orchestrator {
         let userDenied = false
         let stuckTriggered = false
 
-        for (let index = 0; index < planActions.length; index += 1) {
+        for (let index = 0; index < planActions.length || (await livePlan?.has(index)); index += 1) {
           const action = planActions[index]
           if (!action) continue
           const actionId = this.newId('action')
@@ -2436,11 +2475,8 @@ export class Orchestrator {
           })
           if (currentSettings.ttsEnabled && this.deps.speak) {
             this.setPhase('speaking', sessionId)
-            try {
-              await this.deps.speak(action.text, signal)
-            } catch {
-              // ignore speech errors
-            }
+            const speech = this.say(action.text, signal)
+            if (!inputFollows(planActions, index + 1)) await speech
           }
         }
         if (action.type === 'ask') {
@@ -2455,13 +2491,32 @@ export class Orchestrator {
           if (currentSettings.ttsEnabled && this.deps.speak) {
             this.setPhase('speaking', sessionId)
             try {
-              await this.deps.speak(action.question, signal)
+              await this.say(action.question, signal)
             } catch {
               // ignore speech errors
             }
           }
         }
         if (action.type === 'done') doneSummary = action.summary
+      }
+
+      if (streaming) {
+        try {
+          const full = await streaming
+          this.egress?.recordTokens(full.usage)
+          // Some models write `say` after the actions; voice it now.
+          if (!assistantSay && full.say) {
+            assistantSay = full.say
+            this.emit({ type: 'transcript', sessionId, role: 'assistant', text: full.say, final: true, at: this.now() })
+            if (currentSettings.ttsEnabled && this.deps.speak) void this.say(full.say, signal)
+          }
+        } catch (error) {
+          if (this.epoch !== epochAtStart || signal.aborted) return
+          const message = error instanceof Error ? error.message : String(error)
+          this.emit({ type: 'error', sessionId, code: 'provider-error', message, recoverable: true, at: this.now() })
+          this.setPhase('idle', sessionId)
+          return
+        }
       }
 
       if (this.epoch !== epochAtStart || signal.aborted) return

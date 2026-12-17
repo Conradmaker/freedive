@@ -510,6 +510,8 @@ export interface CliRunOptions {
   killOnAbort?: boolean
   /** Signal sent when the timeout fires (default SIGTERM, then SIGKILL after 2s). */
   timeoutKillSignal?: 'SIGTERM' | 'SIGKILL'
+  /** Called with stdout as it arrives (streaming parsers). */
+  onStdout?: (chunk: string) => void
 }
 
 export interface CliRunResult {
@@ -730,6 +732,8 @@ export interface CliProcessRunOptions {
   timeoutMs?: number
   signal?: AbortSignal
   timeoutKillSignal?: 'SIGTERM' | 'SIGKILL'
+  /** Called with stdout as it arrives (streaming parsers). */
+  onStdout?: (chunk: string) => void
 }
 
 export interface CliProcess {
@@ -802,6 +806,7 @@ export function createCliProcess(options: CliProcessOptions): CliProcess {
   let stderr = ''
   let notifyClosed: (() => void) | undefined
   let used = false
+  let onStdout: ((chunk: string) => void) | undefined
 
   const finishClosed = (): void => {
     const notify = notifyClosed
@@ -825,7 +830,9 @@ export function createCliProcess(options: CliProcessOptions): CliProcess {
 
   if (child) {
     child.stdout?.on('data', (chunk: Buffer) => {
-      if (stdout.length < MAX_OUTPUT_BYTES) stdout += chunk.toString('utf8')
+      const text = chunk.toString('utf8')
+      if (stdout.length < MAX_OUTPUT_BYTES) stdout += text
+      onStdout?.(text)
     })
     child.stderr?.on('data', (chunk: Buffer) => {
       if (stderr.length < MAX_OUTPUT_BYTES) stderr += chunk.toString('utf8')
@@ -911,6 +918,7 @@ export function createCliProcess(options: CliProcessOptions): CliProcess {
       })
     }
     used = true
+    onStdout = runOptions.onStdout
     ref()
     return new Promise((resolvePromise) => {
       let timedOut = false

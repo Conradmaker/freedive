@@ -162,6 +162,7 @@ export const session = {
     approvalHintRisky: 'Confirm risky actions; safe navigation runs directly.',
     approvalHintFull: 'Run risky actions without asking. Pinned and destructive actions still ask.',
     actionClick: 'Click at {x}, {y}',
+    actionClickLabel: 'Click “{label}”',
     actionDoubleClick: 'Double-click at {x}, {y}',
     actionRightClick: 'Right-click at {x}, {y}',
     actionMove: 'Move pointer to {x}, {y}',

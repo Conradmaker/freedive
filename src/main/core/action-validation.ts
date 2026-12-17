@@ -142,7 +142,8 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
           ? { type, x, y }
           : { type, x, y, durationMs: duration }
       }
-      return { type, x, y }
+      const text = typeof value['label'] === 'string' ? value['label'].trim().slice(0, 60) : ''
+      return text ? { type, x, y, label: text } : { type, x, y }
     }
     case 'drag': {
       const from = parsePoint(value['from'], errors, `${label}.from`)

@@ -68,6 +68,8 @@ export async function postJson(
     timeoutMs?: number
     maxRetries?: number
     retryBaseDelayMs?: number
+    /** Read a `text/event-stream` answer event by event (each `data:` line, parsed). */
+    onEvent?: (data: unknown) => void
   } = {}
 ): Promise<HttpResponse> {
   const fetchImpl = options.fetchImpl ?? fetch
@@ -91,6 +93,12 @@ export async function postJson(
         signal: controller.signal,
         redirect: 'error'
       })
+      const streamed = response.ok && options.onEvent && response.body &&
+        (response.headers?.get?.('content-type') ?? '').includes('event-stream')
+      if (streamed) {
+        const text = await readEvents(response.body!, options.onEvent!)
+        return { status: response.status, ok: true, text, json: undefined }
+      }
       const text = await response.text()
       let json: unknown
       try {
@@ -130,6 +138,33 @@ export async function postJson(
     }
   }
   throw new Error('Request failed after retries')
+}
+
+async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (data: unknown) => void): Promise<string> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let all = ''
+  let pending = ''
+  const flush = (line: string): void => {
+    const data = line.startsWith('data:') ? line.slice(5).trim() : ''
+    if (!data || data === '[DONE]') return
+    try {
+      onEvent(JSON.parse(data))
+    } catch {
+      // ignore keep-alives and partial garbage
+    }
+  }
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    const chunk = decoder.decode(value, { stream: true })
+    all += chunk
+    const lines = (pending + chunk).split('\n')
+    pending = lines.pop() ?? ''
+    lines.forEach((line) => flush(line.trim()))
+  }
+  flush(pending.trim())
+  return all
 }
 
 function extractErrorMessage(value: unknown): string {

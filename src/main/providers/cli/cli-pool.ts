@@ -62,7 +62,8 @@ export class CliPool {
       stdin: options.stdin,
       timeoutMs: options.timeoutMs,
       signal: options.signal,
-      timeoutKillSignal: options.timeoutKillSignal
+      timeoutKillSignal: options.timeoutKillSignal,
+      onStdout: options.onStdout
     })
   }
 

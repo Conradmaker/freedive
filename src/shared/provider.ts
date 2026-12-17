@@ -52,6 +52,8 @@ export interface ProviderRequest {
   display?: { width: number; height: number; scaleFactor: number }
   history?: TurnHistoryEntry[]
   signal: AbortSignal
+  /** Streaming providers pass the plan text as it arrives, so actions can start early. */
+  onText?: (delta: string) => void
 }
 
 export interface ProviderResponse {

@@ -298,7 +298,8 @@ describe('Orchestrator', () => {
     })
     const turn = h.orchestrator.sendText('Send the email')
     await waitFor(() => speakStarted)
-    expect(h.orchestrator.snapshot.phase).toBe('speaking')
+    // Speech no longer holds up the plan: the send reaches approval while it plays.
+    await waitFor(() => h.orchestrator.snapshot.phase === 'awaiting_approval')
     await h.orchestrator.stop('interrupted')
     await turn
     expect(speakAborted).toBe(true)
@@ -306,6 +307,72 @@ describe('Orchestrator', () => {
     expect(h.orchestrator.snapshot.phase).toBe('idle')
     const done = h.events.filter((event) => event.type === 'session.done').at(-1)
     expect(done && done.type === 'session.done' ? done.summary : '').toBe('Stopped (interrupted)')
+  })
+
+  it('runs streamed actions before the model finishes the plan', async () => {
+    const driver = new FakeDriver()
+    let finish!: () => void
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    const provider = new ScriptedProvider(async (request) => {
+      request.onText?.('{"say":"","actions":[{"type":"click","x":100,"y":100},')
+      await finished
+      request.onText?.('{"type":"click","x":200,"y":200}]}')
+      return {
+        providerId: 'scripted',
+        actions: [
+          { type: 'click', x: 100, y: 100 },
+          { type: 'click', x: 200, y: 200 }
+        ]
+      }
+    })
+    const h = makeHarness({ driver, provider, settings: { approvalMode: 'full-access', maxStepsPerTurn: 1 } })
+    const turn = h.orchestrator.sendText('click both')
+    // The first click runs while the model is still writing the second.
+    await waitFor(() => driver.executed.length === 1)
+    finish()
+    await turn
+    expect(driver.executed.map((entry) => entry.action)).toEqual([
+      { type: 'click', x: 100, y: 100 },
+      { type: 'click', x: 200, y: 200 }
+    ])
+  })
+
+  it('voices a say that streams after the actions', async () => {
+    const provider = new ScriptedProvider(async (request) => {
+      request.onText?.('{"actions":[{"type":"wait","ms":1}],')
+      // The say arrives only after the first action is already running.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      request.onText?.('"say":"All done"}')
+      return { providerId: 'scripted', actions: [{ type: 'wait', ms: 1 }], say: 'All done' }
+    })
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
+    await h.orchestrator.sendText('wait')
+    expect(h.events.some((e) => e.type === 'transcript' && e.role === 'assistant' && e.text === 'All done')).toBe(true)
+  })
+
+  it('reports a provider error that arrives after streaming started', async () => {
+    const provider = new ScriptedProvider(async (request) => {
+      request.onText?.('{"actions":[{"type":"wait","ms":1},')
+      throw new Error('stream cut')
+    })
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
+    await h.orchestrator.sendText('wait')
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error' && e.message === 'stream cut')).toBe(true)
+  })
+
+  it('acts while it talks instead of waiting for speech to finish', async () => {
+    const driver = new FakeDriver()
+    const h = makeHarness({
+      driver,
+      settings: { providerId: 'demo', ttsEnabled: true, approvalMode: 'full-access' },
+      // Speech never finishes on its own; the action must still run.
+      speak: (_text, signal) =>
+        new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))
+    })
+    const turn = h.orchestrator.sendText('summarize this page')
+    await waitFor(() => driver.executed.length > 0)
+    await h.orchestrator.stop('done')
+    await turn
   })
 
   it('reports the feedback clock without the time spent waiting on approval', async () => {

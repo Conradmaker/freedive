@@ -109,13 +109,23 @@ export class OpenAiProvider implements Provider {
       frame: request.frame,
       maxOutputTokens: this.config.maxOutputTokens
     })
+    // Streamed: text deltas go to onText; the completed event carries the full response.
+    let completed: unknown
+    const onEvent = request.onText
+      ? (data: unknown): void => {
+          const event = data as { type?: string; delta?: unknown; response?: unknown }
+          if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') request.onText?.(event.delta)
+          if (event.type === 'response.completed') completed = event.response
+        }
+      : undefined
+    if (onEvent) body['stream'] = true
     const response = await postJson(
       `${this.baseUrl}/responses`,
       { authorization: `Bearer ${this.config.apiKey}` },
       body,
-      { signal: request.signal, fetchImpl: this.config.fetchImpl }
+      { signal: request.signal, fetchImpl: this.config.fetchImpl, onEvent }
     )
-    const parsed = parseOpenAIResponsesResponse(response.json)
+    const parsed = parseOpenAIResponsesResponse(completed ?? response.json)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,

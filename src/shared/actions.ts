@@ -42,9 +42,10 @@ export type Annotation =
   | (AnnotationStyle & { kind: 'point'; x: number; y: number; label?: string })
 
 export type Action =
-  | { type: 'click'; x: number; y: number }
-  | { type: 'double-click'; x: number; y: number }
-  | { type: 'right-click'; x: number; y: number }
+  /** `label` is the control's visible text ("Send"); it drives the risk check. */
+  | { type: 'click'; x: number; y: number; label?: string }
+  | { type: 'double-click'; x: number; y: number; label?: string }
+  | { type: 'right-click'; x: number; y: number; label?: string }
   | { type: 'move'; x: number; y: number; durationMs?: number }
   | { type: 'drag'; from: Point; to: Point; durationMs?: number }
   | { type: 'scroll'; direction: ScrollDirection; amount: number; x?: number; y?: number }

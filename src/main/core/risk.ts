@@ -130,6 +130,23 @@ function describeType(text: string): { preview: string[]; previewKeys: Localized
   return { preview: rows, previewKeys: keys }
 }
 
+// Buttons whose click cannot be taken back (opendive/freefall label checks).
+const DELETE_LABEL = /\b(delete|remove|erase|discard|empty trash)\b|삭제|지우기|削除|删除|हटाएं/i
+const SEND_LABEL =
+  /\b(send|publish|post|submit|reply|share|pay|buy|purchase|place order|checkout|confirm|transfer)\b|보내기|전송|게시|발행|제출|결제|구매|송금|送信|公開|投稿|購入|发送|发布|提交|支付|购买|भेजें|प्रकाशित/i
+
+function assessClickLabel(label: string): RiskAssessment {
+  const preview = [`Clicks “${label}”`]
+  const previewKeys = [{ key: 'hud.previewClicksLabel', params: { label } }]
+  if (DELETE_LABEL.test(label)) {
+    return { risk: 'destructive', pinned: true, reasons: ['Clicking it may delete data'], reasonKey: 'hud.reasonClickDeletes', preview, previewKeys }
+  }
+  if (SEND_LABEL.test(label)) {
+    return { risk: 'risky', pinned: false, reasons: ['Clicking it may send, publish or pay'], reasonKey: 'hud.reasonClickSends', preview, previewKeys }
+  }
+  return { risk: 'safe', pinned: false, reasons: [], preview, previewKeys }
+}
+
 /**
  * Deterministically classify an action's risk and build a human-readable preview.
  * Classification is intentionally conservative: typing, submitting and destructive
@@ -209,6 +226,7 @@ export function assessAction(action: Action): RiskAssessment {
       }
     }
     case 'click':
+      if (action.label) return assessClickLabel(action.label)
       return {
         risk: 'safe',
         pinned: false,

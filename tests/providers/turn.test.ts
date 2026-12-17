@@ -182,6 +182,102 @@ describe('turn providers over HTTP', () => {
     expect(response.actions).toHaveLength(1)
   })
 
+  it('streams the plan text to onText when the server sends events', async () => {
+    const pieces = ['{"say":"Hi","actions":[{"type":"click",', '"x":5,"y":6}]}']
+    const sse = pieces.map((p) => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`).join('') + 'data: [DONE]\n\n'
+    let sentStream: unknown
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://localhost:11434/v1',
+      fetchImpl: async (_url, init) => {
+        sentStream = JSON.parse(String(init?.body))['stream']
+        return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      }
+    })
+    const seen: string[] = []
+    const response = await provider.plan({
+      sessionId: 's',
+      turnId: 't',
+      prompt: 'x',
+      signal: new AbortController().signal,
+      onText: (delta) => seen.push(delta)
+    })
+    expect(sentStream).toBe(true)
+    expect(seen).toEqual(pieces)
+    expect(response.actions).toEqual([{ type: 'click', x: 5, y: 6 }])
+    expect(response.say).toBe('Hi')
+  })
+
+  describe('streaming', () => {
+    const pieces = ['{"say":"Hi","actions":[{"type":"click",', '"x":5,"y":6}]}']
+    const sse = (events: unknown[]): Response =>
+      new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' }
+      })
+    const run = async (provider: { plan: OpenAiProvider['plan'] }) => {
+      const seen: string[] = []
+      const response = await provider.plan({
+        sessionId: 's',
+        turnId: 't',
+        prompt: 'x',
+        signal: new AbortController().signal,
+        onText: (delta) => seen.push(delta)
+      })
+      expect(seen).toEqual(pieces)
+      expect(response.actions).toEqual([{ type: 'click', x: 5, y: 6 }])
+      return response
+    }
+
+    it('OpenAI Responses: output_text deltas, usage from response.completed', async () => {
+      const response = await run(
+        new OpenAiProvider({
+          apiKey: 'k',
+          fetchImpl: async () =>
+            sse([
+              ...pieces.map((delta) => ({ type: 'response.output_text.delta', delta })),
+              {
+                type: 'response.completed',
+                response: { output_text: pieces.join(''), usage: { input_tokens: 7, output_tokens: 3 } }
+              }
+            ])
+        })
+      )
+      expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 3 })
+    })
+
+    it('Anthropic: content_block_delta text and message usage', async () => {
+      const response = await run(
+        new AnthropicProvider({
+          apiKey: 'k',
+          fetchImpl: async () =>
+            sse([
+              { type: 'message_start', message: { usage: { input_tokens: 9 } } },
+              ...pieces.map((text) => ({ type: 'content_block_delta', delta: { type: 'text_delta', text } })),
+              { type: 'message_delta', usage: { output_tokens: 4 } }
+            ])
+        })
+      )
+      expect(response.usage).toEqual({ inputTokens: 9, outputTokens: 4 })
+    })
+
+    it('Gemini: streamGenerateContent chunks, skipping thoughts', async () => {
+      let url = ''
+      await run(
+        new GeminiProvider({
+          apiKey: 'k',
+          fetchImpl: async (input) => {
+            url = String(input)
+            return sse([
+              { candidates: [{ content: { parts: [{ text: 'thinking…', thought: true }] } }] },
+              ...pieces.map((text) => ({ candidates: [{ content: { parts: [{ text }] } }] }))
+            ])
+          }
+        })
+      )
+      expect(url).toContain(':streamGenerateContent?alt=sse')
+    })
+  })
+
   it('times out long requests via AbortSignal', async () => {
     const fetchImpl: typeof fetch = (_url, init) =>
       new Promise((_resolve, reject) => {

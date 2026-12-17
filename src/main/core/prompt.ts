@@ -94,7 +94,8 @@ const TEACH_RULE =
 
 const ACTION_GUIDE = `Respond with ONE JSON object: {"say": string | undefined, "actions": [ ... ]}.
 Use at most 8 actions. Coordinates are normalized integers in [0, 1000] from the top-left of the active display.
-Actions: click{x,y}, double-click{x,y}, right-click{x,y}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
+Actions: click{x,y,label}, double-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
+Give every click the visible text of the control as label ("Send", "Publish").
 Prefer annotate to point things out, ask when the request is ambiguous, and done when the task is finished.
 ${TEACH_RULE}`
 

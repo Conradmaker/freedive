@@ -80,6 +80,25 @@ export class AnthropicProvider implements Provider {
       frame: request.frame,
       maxOutputTokens: this.config.maxOutputTokens
     })
+    // Streamed: rebuild the message from text deltas and the usage events.
+    let text = ''
+    const usage: Record<string, unknown> = {}
+    const onEvent = request.onText
+      ? (data: unknown): void => {
+          const event = data as {
+            type?: string
+            delta?: { type?: string; text?: unknown }
+            message?: { usage?: Record<string, unknown> }
+            usage?: Record<string, unknown>
+          }
+          if (event.type === 'content_block_delta' && typeof event.delta?.text === 'string') {
+            text += event.delta.text
+            request.onText?.(event.delta.text)
+          }
+          Object.assign(usage, event.message?.usage, event.usage)
+        }
+      : undefined
+    if (onEvent) body['stream'] = true
     const response = await postJson(
       `${this.baseUrl}/messages`,
       {
@@ -87,9 +106,9 @@ export class AnthropicProvider implements Provider {
         'anthropic-version': '2023-06-01'
       },
       body,
-      { signal: request.signal, fetchImpl: this.config.fetchImpl }
+      { signal: request.signal, fetchImpl: this.config.fetchImpl, onEvent }
     )
-    const parsed = parseAnthropicResponse(response.json)
+    const parsed = parseAnthropicResponse(text ? { content: [{ type: 'text', text }], usage } : response.json)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,

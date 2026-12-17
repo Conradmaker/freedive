@@ -4,6 +4,8 @@
  */
 
 const coordinate = { type: 'number', minimum: 0, maximum: 1000 }
+// Visible text of the clicked control ("Send"); risky labels ask first.
+const label = { type: 'string', maxLength: 60 }
 
 const annotationSchema = {
   oneOf: [
@@ -105,19 +107,19 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             type: 'object',
             additionalProperties: false,
             required: ['type', 'x', 'y'],
-            properties: { type: { const: 'click' }, x: coordinate, y: coordinate }
+            properties: { type: { const: 'click' }, x: coordinate, y: coordinate, label }
           },
           {
             type: 'object',
             additionalProperties: false,
             required: ['type', 'x', 'y'],
-            properties: { type: { const: 'double-click' }, x: coordinate, y: coordinate }
+            properties: { type: { const: 'double-click' }, x: coordinate, y: coordinate, label }
           },
           {
             type: 'object',
             additionalProperties: false,
             required: ['type', 'x', 'y'],
-            properties: { type: { const: 'right-click' }, x: coordinate, y: coordinate }
+            properties: { type: { const: 'right-click' }, x: coordinate, y: coordinate, label }
           },
           {
             type: 'object',
