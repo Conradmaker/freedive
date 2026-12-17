@@ -74,7 +74,7 @@ export const TTS_ECHO_TAIL_MS = 1500
 export const IDLE_CAPTURE_STOP_MS = 30_000
 
 export interface CaptureControl {
-  configure(options: { fps?: number; maxEdge?: number }): void
+  configure(options: { fps?: number; maxEdge?: number; frontOnly?: boolean }): void
   start?(): void
   stop?(): void
   invalidate?(): void
@@ -440,6 +440,10 @@ export interface BudgetView {
  * the orchestrator, audio pipeline, activity feed, settings and the typed
  * bridge command handlers exposed to the renderer via IPC.
  */
+function captureConfig(settings: FreediveSettings): { fps: number; maxEdge: number; frontOnly: boolean } {
+  return { fps: settings.captureFps, maxEdge: settings.captureMaxEdge, frontOnly: settings.captureFrontOnly === true }
+}
+
 export class AppController {
   readonly orchestrator: Orchestrator
   readonly audio: AudioController
@@ -844,7 +848,7 @@ export class AppController {
     if (!capture) return
     if (!this.captureRunning) {
       const settings = this.store.settings
-      capture.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+      capture.configure(captureConfig(settings))
       capture.invalidate?.()
       capture.start?.()
       this.captureRunning = true
@@ -862,7 +866,7 @@ export class AppController {
   start(): void {
     const settings = this.store.settings
     if (this.deps.capture && !this.captureRunning) {
-      this.deps.capture.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+      this.deps.capture.configure(captureConfig(settings))
       this.deps.capture.start?.()
       this.captureRunning = true
     }
@@ -1385,7 +1389,7 @@ export class AppController {
     )
     this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
-    this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+    this.deps.capture?.configure(captureConfig(settings))
     this.syncCaptureForState(false)
     if (settings.hotkey !== previousHotkey && this.deps.registerHotkey) {
       try {
@@ -1442,7 +1446,7 @@ export class AppController {
     )
     this.deps.onSettingsChanged?.()
     this.applyAudioSettings()
-    this.deps.capture?.configure({ fps: settings.captureFps, maxEdge: settings.captureMaxEdge })
+    this.deps.capture?.configure(captureConfig(settings))
     this.syncCaptureForState(false)
     if (settings.hotkey !== previousHotkey && this.deps.registerHotkey) {
       try {

@@ -87,6 +87,14 @@ describe('frame pipeline', () => {
 })
 
 describe('SettingsStore', () => {
+  it('keeps "send only the front window" off by default and persists it', () => {
+    const dir = join(tempDir(), 'freedive-home')
+    const store = new SettingsStore(dir, new FakeSecretStore())
+    expect(store.view().captureFrontOnly).toBe(false)
+    store.update({ captureFrontOnly: true })
+    expect(new SettingsStore(dir, new FakeSecretStore()).view().captureFrontOnly).toBe(true)
+  })
+
   it('creates the settings directory with 0700 and files with 0600', () => {
     const base = tempDir()
     const dir = join(base, 'freedive-home')

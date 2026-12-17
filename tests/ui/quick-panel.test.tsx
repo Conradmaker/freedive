@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest } from '@shared/events'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
@@ -131,6 +131,19 @@ describe('Skydive panel', () => {
     })
     renderPanel()
     expect(screen.getByTestId('panel-brain')).toHaveTextContent('Codex CLI · gpt-5.4-codex · Rehearsal')
+  })
+
+  it('says how many screens this session sent, and ignores an older session', () => {
+    useAppStore.setState({
+      phase: 'acting',
+      sessionId: 's2',
+      settings: { mode: 'drive' } as never,
+      egress: { sessionId: 's1', totalFrames: 9 } as never
+    })
+    renderPanel()
+    expect(screen.queryByTestId('panel-brain')).toBeNull()
+    act(() => useAppStore.setState({ egress: { sessionId: 's2', totalFrames: 3 } as never }))
+    expect(screen.getByTestId('panel-brain')).toHaveTextContent('Screens sent: 3')
   })
 
   it('running: shows the current step and finished steps, typing steers, Stop ends', () => {

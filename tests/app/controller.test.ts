@@ -240,7 +240,7 @@ describe('AppController bridge', () => {
     expect(view.theme).toBe('dark')
     expect(view.captureFps).toBe(4)
     expect(view.approvalCountdownSec).toBe(12)
-    expect(h.captureConfigure).toHaveBeenLastCalledWith({ fps: 4, maxEdge: 1280 })
+    expect(h.captureConfigure).toHaveBeenLastCalledWith({ fps: 4, maxEdge: 1280, frontOnly: false })
 
     const settingsFile = join(h.dir, 'settings.json')
     if (process.platform !== 'win32') {

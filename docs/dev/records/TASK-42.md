@@ -1,7 +1,7 @@
 # TASK-42 · 레퍼런스 교차 점검과 Skydive 기능 정합 루프
 
 **상태:** 진행 중 · 2026-12-17
-**커밋:** Loop 16 `5f30403` (목표로 고르기) · Loop 17 `3e0a289`·`be25b11` (즉시 명령·Demo 가드) · Loop 18 `df923b1` (가르치기) · Loop 19 `2f1b928` (설정 카드) · Loop 20 `57b3214` (로컬 비전 모델) · Loop 21 `8beb559` (예시·표시 라벨) · Loop 22 `4cd780e` (입력창 상태 줄) · Loop 23 `a9acb0e` (확인 시점) · Loop 24 `aec664f` (모델 선택 줄이기) · Loop 25 `d7ad6fe` (완료 카드 판정) · Loop 26 `717f593` (헤더 메타) · Loop 27 `82f814a` (리허설 배지) · Loop 28 `b90a589` (홈 부제) · Loop 29 `7ff1fda` (README 가르치기) · Loop 30 `4fc2026`·`202e1f2` (토큰 표시·CLI 사용량) · Loop 31 `1d784cf` (반복 줄이기) · Loop 32 `979669a` (세부 정보) · Loop 33 `324eaac` (좁은 창 메타) · Loop 34 `fb97cc4` (요구 사항) · Loop 35 `fa1b648` (진단 미설정 접기) · Loop 36 `1379e0e` (진단 CSS 중복) · Loop 37 `185cc95` (STT 진단) · Loop 38 `10110b7` (제공자 요약) · Loop 39 `5fe2f9d` (승인 카드 말투) · Loop 40 `ee9fe74` (제공자 행 목록) · Loop 41 `797404c` (긴 문장 다듬기) · Loop 42 `3fce75c` (설정 입력 행) · Loop 43 (일반 섹션 제목)
+**커밋:** Loop 16 `5f30403` (목표로 고르기) · Loop 17 `3e0a289`·`be25b11` (즉시 명령·Demo 가드) · Loop 18 `df923b1` (가르치기) · Loop 19 `2f1b928` (설정 카드) · Loop 20 `57b3214` (로컬 비전 모델) · Loop 21 `8beb559` (예시·표시 라벨) · Loop 22 `4cd780e` (입력창 상태 줄) · Loop 23 `a9acb0e` (확인 시점) · Loop 24 `aec664f` (모델 선택 줄이기) · Loop 25 `d7ad6fe` (완료 카드 판정) · Loop 26 `717f593` (헤더 메타) · Loop 27 `82f814a` (리허설 배지) · Loop 28 `b90a589` (홈 부제) · Loop 29 `7ff1fda` (README 가르치기) · Loop 30 `4fc2026`·`202e1f2` (토큰 표시·CLI 사용량) · Loop 31 `1d784cf` (반복 줄이기) · Loop 32 `979669a` (세부 정보) · Loop 33 `324eaac` (좁은 창 메타) · Loop 34 `fb97cc4` (요구 사항) · Loop 35 `fa1b648` (진단 미설정 접기) · Loop 36 `1379e0e` (진단 CSS 중복) · Loop 37 `185cc95` (STT 진단) · Loop 38 `10110b7` (제공자 요약) · Loop 39 `5fe2f9d` (승인 카드 말투) · Loop 40 `ee9fe74` (제공자 행 목록) · Loop 41 `797404c` (긴 문장 다듬기) · Loop 42 `3fce75c` (설정 입력 행) · Loop 43 `73c8c5e` (일반 섹션 제목) · Loop 44 `d4eb1c4` (리뷰 조사·README 비교표·말하는 동안 시작) · Loop 45 `fa5f4aa` (패널에 보낸 화면 수) · Loop 46 (앞 창만 보내기)
 
 ## 의도
 
@@ -46,6 +46,9 @@
 - **Loop 41 긴 문장 다듬기**: CONTRIBUTING 스코프에 session·approval·settings·doctor 추가(`c0a9d27`, readope 최신 커밋 형식 재확인). acedesign 최신 works(Teamloom 빈 상태: 자리표시 행 + 한 줄 + 주 버튼) 확인. 영어 100자 넘는 문장 9개(Whisper 동의, CLI 동작, 사용자 지시, Drive, 일시정지, 저장 키, STT 캐시)를 한두 문장으로, 한국어도 같이. STT 캐시 문구의 `{cacheState}`는 5개 언어에서 제거(자리표시자 대응 테스트가 잡음).
 - **Loop 42 설정 입력 행**: 안전·개인정보·음성·고급의 숫자/선택 칸이 2열 격자(라벨 위, 칸 아래)라 위 스위치 행과 리듬이 달랐음. `.setting-fields-grid` 안 Field/Select를 CSS만으로 affectUI 설정 행(왼쪽 이름+설명, 오른쪽 칸 124px/200px)으로. 음성 엔진·클라우드 음성도 같은 목록으로 옮기고 키 없음 안내를 설명 자리에. 960/1280 확인.
 - **Loop 43**: 일반 섹션 제목이 '외형'이라 동작 속도·사용자 지정 지침과 안 맞음 → 내비와 같은 '일반'으로, 설명에 지침 포함. 안 쓰는 `appearance` 키 삭제.
+- **Loop 44**: 다른 저장소 6곳 커밋 재확인(wedding-invi는 이미 `type(scope): 요약`) → CONTRIBUTING에 반영(`d4deab8`). Skydive 리뷰(MacRumors·Kompozy·4sysops(402)): 불만은 Pro 전용·macOS 전용·전체 데스크탑을 봄·Fastest가 한도를 빨리 씀·감독 필요, 칭찬은 말하는 도중 시작·마우스 우선·Esc×2. README에 Skydive 비교표 추가(`c5f8a3a`). '말하는 동안 시작' 토글을 고급→음성으로 옮기고 고급 설명을 '초기 프레임'으로(5개 언어).
+- **Loop 45 패널에 보낸 화면 수**: 리뷰의 1순위 걱정은 '무엇이 나가는지 모름'. 패널 아래 줄에 실행 중엔 "화면 N장 보냄", 끝나면 두뇌 이름 뒤에 붙임. 지난 세션 egress가 남는 문제는 `egress.sessionId === sessionId`로 거름. 앞 앱만 보내기(창 경계 필요, 플랫폼별 작업)는 보류. 로컬 명령(스크롤 등)은 0장이라 표시 안 됨이 맞음.
+- **Loop 46 앞 창만 보내기(macOS, 기본 끔)**: Skydive 불만 "앱 하나를 말해도 데스크탑 전체를 봄". 잘라내면 좌표 매핑이 바뀌므로 프레임 크기는 그대로 두고 앞 창 밖을 검게 칠함(`maskOutside`, `windowRectInFrame`). 창 경계는 기존 osascript에 position/size 추가, 패널 입력으로 Freedive가 앞일 때는 직전 다른 앱 창 유지. 경계를 모르면 프레임을 보내지 않음(fail closed). Windows/Linux는 경계 API가 없어 설정 숨김. 실제 창에서의 마스킹 확인은 앱 실행이 필요해 수동 남김.
 - 버린 선택(계속): Skydive 모델 속도 설정 — 프로바이더별 effort 값을 실키 없이 검증할 수 없음.
 
 ## 검증

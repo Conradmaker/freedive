@@ -97,7 +97,7 @@ export const settingsExt = {
     sectionSafetyDesc: 'When it asks, and when it stops.',
     sectionPrivacyDesc: 'Capture rate, capture size and excluded apps.',
     sectionShortcutsDesc: 'Global shortcuts for talking to Freedive.',
-    sectionAdvancedDesc: 'Streaming intent, about Freedive and onboarding.',
+    sectionAdvancedDesc: 'Early frames for “Start while you talk”, about Freedive and setup.',
     sectionGeneralDesc: 'Theme, pace, motion and custom instructions.',
     sectionLanguageSubtitle: 'Switching applies instantly everywhere.',
     excludedAppsRemove: 'Remove {app}',

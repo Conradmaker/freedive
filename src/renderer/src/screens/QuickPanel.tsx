@@ -45,6 +45,7 @@ export function QuickPanel(): React.JSX.Element {
   const partialTranscript = useAppStore((s) => s.partialTranscript)
   const lastSummary = useAppStore((s) => s.lastSummary)
   const micLevel = useAppStore((s) => s.micLevel)
+  const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
   const sendText = useAppStore((s) => s.sendText)
   const steer = useAppStore((s) => s.steer)
   const respondApproval = useAppStore((s) => s.respondApproval)
@@ -177,6 +178,9 @@ export function QuickPanel(): React.JSX.Element {
   const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
   const placeholder = running ? t('session', 'steerPlaceholder') : t('hud', 'panelPlaceholder')
   const mod = keyLabel(['cmd'])
+  // What left this computer, then which brain got it (Skydive's top privacy question).
+  const sent = framesSent > 0 ? t('session', 'headerScreens', { frames: framesSent }) : ''
+  const footMeta = active ? sent : [brain, finished && sent].filter(Boolean).join(' · ')
 
   return (
     <div
@@ -294,7 +298,7 @@ export function QuickPanel(): React.JSX.Element {
           <span className="sp-dot" aria-hidden="true" />
           {status.text}
         </span>
-        {!active && !pendingApproval && <span className="sp-mode" data-testid="panel-brain">{brain}</span>}
+        {!pendingApproval && footMeta && <span className="sp-mode" data-testid="panel-brain">{footMeta}</span>}
         <span className="sp-spacer" />
         {phase === 'paused' && (
           <button type="button" className="sp-stop" onClick={() => invoke('session.resume')}>

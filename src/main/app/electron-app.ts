@@ -172,6 +172,8 @@ export async function launchElectronApp(): Promise<void> {
     : new CaptureController({
         fps: store.settings.captureFps,
         maxEdge: store.settings.captureMaxEdge,
+        frontOnly: store.settings.captureFrontOnly === true,
+        frontWindow: () => driver.frontWindowBounds?.() ?? null,
         excludedSourceNames: store.settings.excludedApps
       })
   const frames: FrameSource = capture ?? stubFrames()

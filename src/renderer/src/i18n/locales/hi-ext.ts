@@ -88,7 +88,7 @@ export const settingsExt = {
     sectionSafetyDesc: 'कब पूछे और कब रुके।',
     sectionPrivacyDesc: 'कैप्चर दर, आकार सीमा और बाहर रखे गए ऐप।',
     sectionShortcutsDesc: 'Freedive से बात करने के लिए ग्लोबल शॉर्टकट।',
-    sectionAdvancedDesc: 'स्ट्रीमिंग इंटेंट, Freedive के बारे में और ऑनबोर्डिंग।',
+    sectionAdvancedDesc: '“बोलते-बोलते शुरू करें” के शुरुआती फ़्रेम, Freedive के बारे में और ऑनबोर्डिंग।',
     sectionGeneralDesc: 'थीम, क्रिया गति, मोशन और कस्टम निर्देश।',
     sectionLanguageSubtitle: 'बदलाव तुरंत हर स्क्रीन पर लागू होता है।',
     excludedAppsRemove: '{app} हटाएँ',

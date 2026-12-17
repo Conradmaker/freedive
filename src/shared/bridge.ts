@@ -81,6 +81,8 @@ export interface SettingsView {
   autoListen: boolean
   captureFps: number
   captureMaxEdge: number
+  /** Send only the front window; the rest of the screen is blacked out (macOS). */
+  captureFrontOnly?: boolean
   approvalCountdownSec: number
   ttsEnabled: boolean
   onboardingComplete: boolean

@@ -14,7 +14,7 @@ import {
   type CaptureDisplay,
   type CaptureSourceLike
 } from '../platform/displays'
-import { FrameGate, hashFrame, targetSize } from './frame-pipeline'
+import { FrameGate, hashFrame, maskOutside, targetSize, windowRectInFrame, type PixelRect } from './frame-pipeline'
 
 const PERCEPTUAL_THUMB_WIDTH = 96
 const PERCEPTUAL_THUMB_HEIGHT = 60
@@ -77,6 +77,7 @@ export type CaptureIssue =
   | 'target-unmatched'
   | 'source-unresolved'
   | 'empty-thumbnail'
+  | 'no-front-window'
 
 export interface CaptureStats {
   captures: number
@@ -107,6 +108,10 @@ export interface CaptureOptions {
   maxEdge?: number
   jpegQuality?: number
   excludedSourceNames?: string[]
+  /** Send only the front window (everything else blacked out). */
+  frontOnly?: boolean
+  /** Front window bounds in global DIP, when the platform knows them. */
+  frontWindow?: () => PixelRect | null
   /** Injectable screen/desktopCapturer seam for tests and headless runners. */
   backend?: CaptureBackend
   now?: () => number
@@ -130,6 +135,8 @@ export class CaptureController implements FrameSource {
   private maxEdge: number
   private readonly jpegQuality: number
   private readonly excludedSourceNames: string[]
+  private frontOnly: boolean
+  private readonly frontWindow: () => PixelRect | null
   private readonly backend: CaptureBackend
   private readonly now: () => number
   private inFlight: Promise<ObservedFrame | null> | undefined
@@ -154,12 +161,15 @@ export class CaptureController implements FrameSource {
     this.maxEdge = Math.min(2560, Math.max(320, options.maxEdge ?? 1280))
     this.jpegQuality = Math.min(95, Math.max(40, options.jpegQuality ?? 72))
     this.excludedSourceNames = options.excludedSourceNames ?? []
+    this.frontOnly = options.frontOnly ?? false
+    this.frontWindow = options.frontWindow ?? (() => null)
     this.backend = options.backend ?? electronBackend()
     this.now = options.now ?? (() => Date.now())
   }
 
-  configure(options: { fps?: number; maxEdge?: number }): void {
+  configure(options: { fps?: number; maxEdge?: number; frontOnly?: boolean }): void {
     const prevFps = this.fps
+    if (options.frontOnly !== undefined) this.frontOnly = options.frontOnly
     if (options.fps !== undefined) {
       this.fps = Math.min(5, Math.max(0.5, options.fps))
     }
@@ -315,6 +325,17 @@ export class CaptureController implements FrameSource {
     let image = original
     if (sized.width !== imageSize.width || sized.height !== imageSize.height) {
       image = original.resize({ width: sized.width, height: sized.height, quality: 'good' })
+    }
+    if (this.frontOnly) {
+      // Fail closed: no known front window on this display means no frame.
+      const front = this.frontWindow()
+      const keep = front && windowRectInFrame(front, display.bounds, sized)
+      if (!keep) {
+        this.recordIssue('no-front-window')
+        return null
+      }
+      const bitmap = maskOutside(image.toBitmap(), sized.width, keep)
+      image = nativeImage.createFromBitmap(bitmap, { width: sized.width, height: sized.height })
     }
     const jpeg = image.toJPEG(this.jpegQuality)
     this.stats.captures += 1

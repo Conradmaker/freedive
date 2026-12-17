@@ -511,6 +511,12 @@ export function SettingsScreen(): React.JSX.Element {
                     {t('settings', BARGE_IN_DESC_KEY[bargeInMode])}
                   </p>
                 </div>
+                <Switch
+                  label={t('settings', 'streamingIntentLabel')}
+                  description={t('settings', 'streamingIntentDesc')}
+                  checked={streamingIntent.enabled}
+                  onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
+                />
                 <div className="setting-fields-grid">
                   <Select
                     label={t('settings', 'sttModelLabel')}
@@ -670,6 +676,14 @@ export function SettingsScreen(): React.JSX.Element {
                 <p>{t('settings', 'sectionPrivacyDesc')}</p>
               </header>
               <div className="settings-card">
+                {isMac() && (
+                  <Switch
+                    label={t('settings', 'captureFrontOnlyLabel')}
+                    description={t('settings', 'captureFrontOnlyDesc')}
+                    checked={settings.captureFrontOnly === true}
+                    onChange={(captureFrontOnly) => void updateSettings({ captureFrontOnly })}
+                  />
+                )}
                 <div className="setting-fields-grid">
                   <Select
                     label={t('settings', 'captureFpsLabel')}
@@ -785,12 +799,6 @@ export function SettingsScreen(): React.JSX.Element {
                 <p>{t('settings', 'sectionAdvancedDesc')}</p>
               </header>
               <div className="settings-card">
-                <Switch
-                  label={t('settings', 'streamingIntentLabel')}
-                  description={t('settings', 'streamingIntentDesc')}
-                  checked={streamingIntent.enabled}
-                  onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
-                />
                 <div className="setting-fields-grid">
                   <NumberSetting
                     label={t('settings', 'streamingIntentFpsLabel')}

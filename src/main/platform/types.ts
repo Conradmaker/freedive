@@ -24,6 +24,8 @@ export interface PlatformDriver extends InputDriver {
   isSecureFieldFocused?(): boolean
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
+  /** Bounds (global DIP) of the last front window that is not Freedive's own. */
+  frontWindowBounds?(): { x: number; y: number; width: number; height: number } | null
   /** Compact list of visible interactive AX elements on the frontmost window. */
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null
   /** Resolve an open-app query against installed apps (fail-open if empty). */

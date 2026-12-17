@@ -111,3 +111,42 @@ export class FrameGate {
     return this.lastAt
   }
 }
+
+export interface PixelRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * Map a window rect (global DIP) onto a frame of `size` pixels that shows
+ * `display` (global DIP). Returns the clipped pixel rect, or null when the
+ * window is not on this display.
+ */
+export function windowRectInFrame(window: PixelRect, display: PixelRect, size: Size): PixelRect | null {
+  const sx = size.width / display.width
+  const sy = size.height / display.height
+  const left = Math.max(0, Math.floor((window.x - display.x) * sx))
+  const top = Math.max(0, Math.floor((window.y - display.y) * sy))
+  const right = Math.min(size.width, Math.ceil((window.x + window.width - display.x) * sx))
+  const bottom = Math.min(size.height, Math.ceil((window.y + window.height - display.y) * sy))
+  if (right <= left || bottom <= top) return null
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/** Paint every pixel outside `keep` black in a 4-byte-per-pixel bitmap, in place. */
+export function maskOutside(bitmap: Buffer, width: number, keep: PixelRect): Buffer {
+  const height = bitmap.length / 4 / width
+  for (let y = 0; y < height; y++) {
+    const inRow = y >= keep.y && y < keep.y + keep.height
+    for (let x = 0; x < width; x++) {
+      if (inRow && x >= keep.x && x < keep.x + keep.width) continue
+      const i = (y * width + x) * 4
+      bitmap[i] = 0
+      bitmap[i + 1] = 0
+      bitmap[i + 2] = 0
+    }
+  }
+  return bitmap
+}

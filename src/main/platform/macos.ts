@@ -172,6 +172,7 @@ export class MacOsDriver implements PlatformDriver {
   private readonly appInventory = new AppInventory({ list: { platform: 'darwin' } })
   private activeAppCache: { value: { name: string; title?: string } | null; at: number } | null = null
   private activeAppRefreshing = false
+  private frontBounds: { x: number; y: number; width: number; height: number } | null = null
   private elementsCache: { value: UiElementHint[]; at: number } | null = null
   private elementsRefreshing = false
 
@@ -537,10 +538,14 @@ export class MacOsDriver implements PlatformDriver {
       'set frontProcess to first application process whose frontmost is true',
       'set appName to name of frontProcess',
       'set windowTitle to ""',
+      'set windowBox to ""',
       'try',
       'set windowTitle to name of front window of frontProcess',
+      'set {wx, wy} to position of front window of frontProcess',
+      'set {ww, wh} to size of front window of frontProcess',
+      'set windowBox to (wx as text) & "," & (wy as text) & "," & (ww as text) & "," & (wh as text)',
       'end try',
-      'return appName & linefeed & windowTitle',
+      'return appName & linefeed & windowBox & linefeed & windowTitle',
       'end tell'
     ].join('\n')
     execFile(
@@ -551,13 +556,23 @@ export class MacOsDriver implements PlatformDriver {
         this.activeAppRefreshing = false
         if (error) return
         const output = (stdout ?? '').trim()
-        const [name = '', ...titleParts] = output.split(/\r?\n/)
+        const [name = '', box = '', ...titleParts] = output.split(/\r?\n/)
         const appName = name.trim()
         const title = titleParts.join(' ').trim()
+        const [x = 0, y = 0, width = 0, height = 0] = box.split(',').map(Number)
+        // Typing in the panel makes Freedive frontmost; keep the app behind it.
+        if (!/^(freedive|electron)$/i.test(appName) && width > 0 && height > 0) {
+          this.frontBounds = { x, y, width, height }
+        }
         const value = appName ? (title ? { name: appName, title } : { name: appName }) : null
         this.activeAppCache = { value, at: Date.now() }
       }
     )
+  }
+
+  frontWindowBounds(): { x: number; y: number; width: number; height: number } | null {
+    this.activeApp()
+    return this.frontBounds
   }
 
   activeApp(): { name: string; title?: string } | null {

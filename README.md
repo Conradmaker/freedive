@@ -24,7 +24,7 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over, press `Esc` twice to stop.
 - **Bring any brain.** Your ChatGPT, Claude or Google subscription through their official CLIs, an API key, or a local model on your own machine.
-- **Private by default.** Frames and audio are never stored. With a local model, nothing leaves your computer.
+- **Private by default.** Frames and audio are never stored. On macOS you can send only the window in front, with the rest blacked out. With a local model, nothing leaves your computer.
 
 <img src="docs/screenshots/quickpanel-light.png" width="480" alt="The idle panel: one field, a mic and nothing else" />
 
