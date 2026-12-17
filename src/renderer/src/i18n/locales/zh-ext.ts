@@ -44,7 +44,7 @@ export const providersExt = {
     goalPlanTitle: '用 ChatGPT 或 Claude 套餐',
     goalPlanBody: '无 API 费用。直接使用你已登录的 CLI。',
     goalLocalTitle: '全部留在这台电脑上',
-    goalLocalBody: '先在 Ollama 或 LM Studio 中运行 qwen3-vl。数据不会离开你的设备。',
+    goalLocalBody: '先在 Ollama 或 LM Studio 中运行 qwen3‑vl。数据不会离开你的设备。',
     goalLiveTitle: '边看边聊',
     goalLiveBody: '实时传输语音和屏幕，响应最快。需要 OpenAI 密钥。',
 } as const

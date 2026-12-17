@@ -561,6 +561,31 @@ describe('ProvidersScreen connection state', () => {
     expect(screen.queryByText('Step 2 of 4')).toBeNull()
   })
 
+  it('a compatible server missing the chosen model shows its list and re-checks after a pick', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
+    const checkProviderV2 = vi.fn(async (id: string) => statusV2(id))
+    useSetupStore.setState({
+      statusesV2: {
+        'openai-compatible': statusV2('openai-compatible', {
+          health: 'not-configured',
+          detailKey: 'errors.compatibleModelMissing',
+          detailParams: { model: 'llava' },
+          models: [{ id: 'llama3.2:latest' }],
+          modelsSource: 'probe'
+        })
+      },
+      checkProviderV2
+    })
+    render(wrap(<ProvidersScreen />))
+    fireEvent.click(screen.getByTestId('provider-openai-compatible').querySelector('.provider-select')!)
+    useSetupStore.setState({ updateSettingsV2 })
+    expect(screen.getAllByText(/llava isn’t on this server/).length).toBeGreaterThan(0)
+    const custom = screen.getByTestId('custom-model-input')
+    fireEvent.change(custom, { target: { value: 'llama3.2' } })
+    fireEvent.blur(custom)
+    await waitFor(() => expect(checkProviderV2).toHaveBeenCalledWith('openai-compatible'))
+  })
+
   it('CLI model picker exposes catalog, saved model patch and manual refresh', async () => {
     const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
     const refreshModelsV2 = vi.fn(async (providerId: string) =>

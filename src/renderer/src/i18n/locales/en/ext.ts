@@ -53,7 +53,7 @@ export const providersExt = {
     goalPlanTitle: 'Use my ChatGPT or Claude plan',
     goalPlanBody: 'No API bill. Uses the CLI you are already signed in to.',
     goalLocalTitle: 'Keep everything on this computer',
-    goalLocalBody: 'Start with qwen3-vl in Ollama or LM Studio. Nothing leaves your machine.',
+    goalLocalBody: 'Start with qwen3‑vl in Ollama or LM Studio. Nothing leaves your machine.',
     goalLiveTitle: 'Talk while it watches',
     goalLiveBody: 'Streams voice and screen live for the fastest replies. Needs an OpenAI key.',
 } as const

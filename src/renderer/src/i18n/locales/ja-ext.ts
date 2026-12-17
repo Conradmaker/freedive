@@ -44,7 +44,7 @@ export const providersExt = {
     goalPlanTitle: 'ChatGPT・Claude のプランで',
     goalPlanBody: 'API 課金なし。サインイン済みの CLI をそのまま使います。',
     goalLocalTitle: 'すべてこのコンピューターで',
-    goalLocalBody: 'Ollama や LM Studio の qwen3-vl から始めましょう。何も端末の外に出ません。',
+    goalLocalBody: 'Ollama や LM Studio の qwen3‑vl から始めましょう。何も端末の外に出ません。',
     goalLiveTitle: '見ながら話す',
     goalLiveBody: '音声と画面をリアルタイムで送り、最速で応答します。OpenAI キーが必要です。',
 } as const

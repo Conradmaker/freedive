@@ -2101,7 +2101,6 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 .doctor-meta {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
   line-height: 16px;

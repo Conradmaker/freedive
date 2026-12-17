@@ -29,11 +29,18 @@ const MODIFIERS = new Set([
 const DESTRUCTIVE_KEYS = new Set(['delete', 'backspace', 'del', 'forward-delete', 'forwarddelete'])
 const SUBMIT_KEYS = new Set(['enter', 'return', 'numpadenter'])
 
+/** ⌘Q, ⌘W, Ctrl+W, Ctrl+Q, Ctrl+F4, Alt+F4: quitting or closing can lose unsaved work (Freefall 0.3.0). */
+function isQuitOrClose(combo: ParsedKeyCombo): boolean {
+  const command = combo.modifiers.some((m) => ['cmd', 'meta', 'super', 'ctrl', 'control'].includes(m))
+  if (command && ['q', 'w', 'f4'].includes(combo.key)) return true
+  return combo.key === 'f4' && combo.modifiers.includes('alt')
+}
+
 // Destructive typed commands follow Freefall `safety/gate.py` (MIT) — see
 // THIRD_PARTY_NOTICES.md. Patterns are matched only for typed text, after
 // shell-obfuscation normalization, so ordinary prose stays merely risky.
 const DESTRUCTIVE_TEXT_PATTERN =
-  /(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|curl[^|]*\|\s*(ba|z)?sh|wget[^|]*\|\s*(ba|z)?sh|\bdiskutil\s+erase|csrutil\s+disable)/i
+  /(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|(curl|wget)\b[^|]*\|\s*(sudo\s+)?((ba|z|da|fi)?sh|python[\d.]*|perl|ruby|node)\b|sh\s+(<\(|-c\s+['\x22]?\$\()\s*(curl|wget)\b|\bdiskutil\s+erase|csrutil\s+disable)/i
 
 const WINDOWS_DESTRUCTIVE_TEXT_PATTERN = new RegExp(
   String.raw`(?:^|[;&|({'\r\n"]|\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:[/-]\w+\s+)*)\s*@?(?:(?:[a-z]:)?[\\/\w.-]*[\\/])?(?:(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)(?:\.exe)?(?=[\s/;"']|$)|format(?:\.com|\.exe)?\s+(?:[a-z]:|/)|sc(?:\.exe)?\s+delete\b|reg(?:\.exe)?\s+(?:delete|import|restore)\b|vssadmin(?:\.exe)?\s+delete\b|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-e(?:nc(?:odedcommand)?)?\s)`,
@@ -187,6 +194,16 @@ export function assessAction(action: Action): RiskAssessment {
     case 'key': {
       // The action line already names the keys; the preview adds only consequences.
       const combo = parseKeyCombo(action.keys)
+      if (isQuitOrClose(combo)) {
+        return {
+          risk: 'destructive',
+          pinned: true,
+          reasons: ['Quits the app or closes a window or tab'],
+          reasonKey: 'hud.reasonQuitClose',
+          preview: ['Unsaved work may be lost'],
+          previewKeys: [{ key: 'hud.previewUnsavedLost' }]
+        }
+      }
       if (combo.hasModifier && DESTRUCTIVE_KEYS.has(combo.key)) {
         return {
           risk: 'destructive',

@@ -390,6 +390,8 @@ export function ProvidersScreen(): React.JSX.Element {
       provider: { providerId: focused.id, model: model.length > 0 ? model : null }
     })
     pushToast(t('providers', 'modelSavedToast'), 'success')
+    // A compatible server is only ready if it serves the chosen model.
+    if (isCompatible) void checkProviderV2(focused.id)
   }
 
   const saveBaseUrl = async (override?: string): Promise<void> => {

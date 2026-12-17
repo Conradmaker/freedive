@@ -44,7 +44,7 @@ export const providersExt = {
     goalPlanTitle: 'मेरे ChatGPT या Claude प्लान से',
     goalPlanBody: 'कोई API बिल नहीं। साइन-इन किया CLI ही इस्तेमाल होता है।',
     goalLocalTitle: 'सब कुछ इसी कंप्यूटर पर',
-    goalLocalBody: 'Ollama या LM Studio में qwen3-vl से शुरू करें। कुछ भी मशीन से बाहर नहीं जाता।',
+    goalLocalBody: 'Ollama या LM Studio में qwen3‑vl से शुरू करें। कुछ भी मशीन से बाहर नहीं जाता।',
     goalLiveTitle: 'देखते हुए बात करें',
     goalLiveBody: 'आवाज़ और स्क्रीन लाइव भेजता है, सबसे तेज़ जवाब। OpenAI कुंजी चाहिए।',
 } as const
