@@ -1,7 +1,7 @@
 # TASK-43 · Skydive 사용자 반응 기반 개선 루프
 
 **상태:** 진행 중 · 2026-12-17
-**커밋:** Loop 51 `b3831a4` (받아쓰기) · Loop 52 `27b4dcb` (작업 중 음성 교정) · Loop 53 `edb0b85` (README 듣기 비용) · Loop 54 `20468d9` (studio 마이크) · Loop 55 `3e006e7` (연속 실패 차단) · Loop 56 `66cc496` (opendive 대조·패널 승인 카드) · Loop 57 `39ca89b` (점검) · Loop 58 `89da99d` (클릭 라벨 승인) · Loop 59 `6fad2a3` (말하면서 동작) · Loop 60 `fdcbc4a` (스트리밍 실행) · Loop 61 `a025760` (API 제공자 스트리밍) · Loop 62 (Claude CLI 스트리밍)
+**커밋:** Loop 51 `b3831a4` (받아쓰기) · Loop 52 `27b4dcb` (작업 중 음성 교정) · Loop 53 `edb0b85` (README 듣기 비용) · Loop 54 `20468d9` (studio 마이크) · Loop 55 `3e006e7` (연속 실패 차단) · Loop 56 `66cc496` (opendive 대조·패널 승인 카드) · Loop 57 `39ca89b` (점검) · Loop 58 `89da99d` (클릭 라벨 승인) · Loop 59 `6fad2a3` (말하면서 동작) · Loop 60 `fdcbc4a` (스트리밍 실행) · Loop 61 `a025760` (API 제공자 스트리밍) · Loop 62 `a1a1934` (Claude CLI 스트리밍) · Loop 63 `6dded45` (960px 점검·계속 듣기) · Loop 64 `afdd780` (커서 이름표) · Loop 65 `3cb0ca2` (지연 요약·죽은 코드) · Loop 66 (직접 조작 버튼)
 **이전:** [TASK-42](TASK-42.md) Loop 16–50 (Skydive 사실, 리뷰·X 반응, 설정·패널·온보딩 정리)
 
 ## 의도
@@ -29,6 +29,10 @@
 - **Loop 59 말하면서 동작(속도)**: 사용자 목표 보강 "대화만으로 빠르고 부드럽게, 코어는 레퍼런스 구조와 비슷하게". 루프 대기 점검: 동작 사이 60–280ms·단계 사이 150ms·스냅샷은 즉시 캡처라 작음. 큰 병목은 모델 답의 say를 TTS로 끝까지 말한 뒤에야 첫 클릭(음성 답변 기본 켬). → 뒤에 입력 동작이 있으면 말과 동작을 동시에(Skydive처럼), 말은 큐로 순서대로 겹치지 않게. ask는 기다림. 바뀐 테스트 3개는 "말하는 동안 대기"를 전제했던 것.
 - **Loop 60 스트리밍 실행(속도)**: freefall "commands run as they stream"처럼 모델이 계획을 쓰는 중에 완성된 동작부터 실행. 제공자는 `onText`로 원문 조각만 넘기고, `ActionStream`이 `"actions":[` 안의 완성된 객체를 하나씩 꺼냄(문자열·이스케이프 처리, 항목별 검증, 8개 제한), `LivePlan`이 실행 루프에 다음 동작을 기다리게 함. 오케스트레이터는 "전체 답 vs 첫 동작" 경주 후 루프만 살아 있는 목록을 읽고, 끝나면 최종 계획으로 보정(놓친 동작 추가·토큰 기록·중간 오류 보고). 실시간(tool call) 제공자는 그대로. 1차: OpenAI 호환(Ollama·OpenRouter·LM Studio 등) SSE. 로컬 모델 서버가 없어 실제 스트림은 테스트로만 확인.
 - **Loop 61 API 제공자 스트리밍**: OpenAI Responses(`response.output_text.delta`, 사용량은 `response.completed`), Anthropic(`content_block_delta`, 사용량은 `message_start`·`message_delta`), Gemini(`streamGenerateContent?alt=sse`, thought 파트 제외)도 같은 `onEvent`로 스트리밍. strict 출력의 null 필드는 파서에서 제거. - **Loop 62 Claude CLI 스트리밍**: `--include-partial-messages`로 구조화 출력 도구의 `input_json_delta`가 계획 JSON을 조각으로 흘림(실제 CLI로 확인: 3클릭 계획에서 첫 동작 2.74초, 종료 3.81초 → 약 1초 먼저 시작). CLI 프로세스에 실행별 `onStdout` 추가(웜 풀 유지). 실측에서 say가 동작 뒤에 오는 것을 발견 → 스트림이 끝난 뒤 늦게 온 say도 말함. Codex CLI는 `exec --json`이 완성된 메시지만 내보내 스트리밍 불가, 그대로.
+- **Loop 63 960px 점검**: 세션·제공자·진단·설정 7개 섹션을 960×640에서 넘침·잘림 검사 → 없음. 대신 '지속 청취 (선택)'이 실제 동작(Loop 52: 말한 뒤에도 열어 두고 작업 끝나면 닫음)과 다른 설명이었고, 푸시 투 토크(기본 켬)와 함께 켜면 설정 정규화가 조용히 되돌림 → 이름 '계속 듣기'와 설명을 5개 언어로 고치고, 둘 중 하나를 켜면 다른 하나를 끔.
+- **Loop 64 커서 이름표**: affectUI 컴포넌트 목록에서 Freedive와 가장 가까운 `computer-use`(Pro, 커서 따라다니는 이름표 + 진행 4/6 + Take over)·`voice-session` 확인. 이름표 실측(`ui-cpuc__flag`: #141416, 분홍→보라→파랑 그라데이션 테두리, 반경 9, 4px 9px, 12px 600, 커서에서 12/17px, 색 글로우)대로 오버레이 이름표를 맞춤. 이동 곡선도 같은 cubic-bezier, 길이는 빠른 동작을 따라가도록 260ms 유지(원본 720ms). 다음 후보: 패널에 '4/6 · 단계' 진행 표기와 Take over 버튼.
+- **Loop 65 지연 요약**: affectUI `voice-session` 실측(큰 숫자 20/28 w500 -0.2px + 단위 12px 흐림, 막대 6px 반경 3·조각 반경 2·간격 2)대로 세부 정보 개요의 지연 요약을 맞춤. '디스패치' 같은 전문어를 '입력'으로(5개 언어). 렌더되지 않던 `LatencyPanel`·`BudgetEgressPanel`·`ActivityFeed`·`UsageMeter`와 그 문구 키를 지움(세션 헤더·패널이 이미 화면·요청·토큰을 보여 줌).
+- **Loop 66 직접 조작**: affectUI Computer Use의 'Take over'를 패널 바닥에 추가 — 생각·실행 중에만 보이고 기존 `session.pause`를 부름(중지 아님), 일시 정지면 '다시 맡기기'로 재개. 문구 '제어권 가져오기/돌려주기'를 '직접 조작/다시 맡기기'로 줄임. 스튜디오 데모가 일시 정지를 무시하고 재개 시 대기로 가던 것도 엔진처럼 고침. 단계 표기 '4/6'은 계획이 흘러 들어와 총수를 미리 알 수 없어 보류.
 
 ## 남은 일
 

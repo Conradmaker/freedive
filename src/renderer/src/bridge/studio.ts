@@ -1038,8 +1038,10 @@ export class StudioBridge {
       id: this.planAction(sessionId, action, 'safe')
     }))
     this.currentPlan = planned.map((item) => ({ id: item.id, action: item.action, risk: 'safe' }))
-    this.setPhase(sessionId, 'acting')
+    if (this.phase !== 'paused') this.setPhase(sessionId, 'acting')
     for (const item of planned) {
+      // Like the engine: a paused run waits for Hand back before the next step.
+      while (this.phase === 'paused' && gen === this.generation) await sleep(100)
       if (gen !== this.generation) return
       this.emitAction(sessionId, item.id, item.action, 'executing', 'safe')
       await sleep(260)
@@ -1862,7 +1864,7 @@ export class StudioBridge {
         return undefined
       }
       case 'session.resume': {
-        if (this.sessionId && this.phase === 'paused') this.setPhase(this.sessionId, 'idle')
+        if (this.sessionId && this.phase === 'paused') this.setPhase(this.sessionId, 'acting')
         return undefined
       }
       case 'session.setMode': {

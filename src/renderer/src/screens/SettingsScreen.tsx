@@ -176,6 +176,9 @@ export function SettingsScreen(): React.JSX.Element {
   }
 
   /** Persist once via canonical v2 and mirror scalar fields to v1 store without concurrent disk writes. */
+  // Push-to-talk and keep-listening exclude each other: turning one on turns the other off.
+  const setListening = (patch: { pushToTalk?: boolean; autoListen?: boolean }): void => void syncV2(patch, patch)
+
   const syncV2 = (patch: SettingsUpdateInputV2, mirror?: Partial<SettingsView>): Promise<SettingsUpdateOutcome | undefined> =>
     runV2(patch).then((outcome) => {
       if (outcome && mirror) {
@@ -472,13 +475,13 @@ export function SettingsScreen(): React.JSX.Element {
                   label={t('settings', 'pushToTalkLabel')}
                   description={t('settings', 'pushToTalkDesc')}
                   checked={settings.pushToTalk}
-                  onChange={(pushToTalk) => void syncV2({ pushToTalk }, { pushToTalk })}
+                  onChange={(pushToTalk) => setListening(pushToTalk ? { pushToTalk, autoListen: false } : { pushToTalk })}
                 />
                 <Switch
                   label={t('settings', 'autoListenLabel')}
                   description={t('settings', 'autoListenDesc')}
                   checked={settings.autoListen}
-                  onChange={(autoListen) => void syncV2({ autoListen }, { autoListen })}
+                  onChange={(autoListen) => setListening(autoListen ? { autoListen, pushToTalk: false } : { autoListen })}
                 />
                 <Switch
                   label={t('settings', 'sttEnabledLabel')}

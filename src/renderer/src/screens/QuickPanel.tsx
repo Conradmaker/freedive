@@ -1,5 +1,5 @@
 import { effectiveMode } from '@shared/settings-v2'
-import { IconArrowUp, IconCheck, IconMicrophone, IconMicrophoneOff, IconPlayerStop, IconX } from '@tabler/icons-react'
+import { IconArrowUp, IconCheck, IconHandStop, IconMicrophone, IconMicrophoneOff, IconPlayerPlay, IconPlayerStop, IconX } from '@tabler/icons-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
@@ -305,7 +305,15 @@ export function QuickPanel(): React.JSX.Element {
         <span className="sp-spacer" />
         {phase === 'paused' && (
           <button type="button" className="sp-stop" onClick={() => invoke('session.resume')}>
+            <IconPlayerPlay size={12} aria-hidden="true" />
             {t('hud', 'handBack')}
+          </button>
+        )}
+        {(phase === 'thinking' || phase === 'acting') && (
+          // affectUI Computer Use: take the mouse back without ending the task.
+          <button type="button" className="sp-stop" onClick={() => invoke('session.pause')}>
+            <IconHandStop size={12} aria-hidden="true" />
+            {t('hud', 'takeOver')}
           </button>
         )}
         {active ? (

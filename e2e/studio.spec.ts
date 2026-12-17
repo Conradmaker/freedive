@@ -268,7 +268,7 @@ test('settings voice toggle, theme and locale persist; doctor reports summary', 
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 
   await page.getByTestId('settings-nav-voice').click()
-  const autoListen = page.getByRole('switch', { name: /Continuous listening/ })
+  const autoListen = page.getByRole('switch', { name: /Keep listening/ })
   await expect(autoListen).toBeVisible()
   await expect(autoListen).toBeEnabled()
   const before = await autoListen.getAttribute('aria-checked')

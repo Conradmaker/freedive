@@ -36,9 +36,9 @@ export const settings = {
     languageAuto: 'Automatic (system)',
     pushToTalkLabel: 'Push to talk',
     pushToTalkDesc: 'Listen only while the hotkey or microphone button is held. Recommended.',
-    autoListenLabel: 'Continuous listening (opt-in)',
+    autoListenLabel: 'Keep listening',
     autoListenDesc:
-        'Keeps the mic open while a session is listening. Nothing is heard or sent while idle.',
+        'After you speak, the mic stays open so you can keep correcting. It closes when the task ends.',
     sttEnabledLabel: 'Local speech recognition',
     sttEnabledDesc: 'Whisper runs on this device. Audio is never stored or sent anywhere else.',
     sttModelLabel: 'Whisper model',

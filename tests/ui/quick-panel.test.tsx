@@ -182,6 +182,14 @@ describe('Skydive panel', () => {
     expect(document.querySelector('.sp .approval-card')).not.toBeNull()
   })
 
+  it('running offers Take over, which pauses without stopping', () => {
+    useAppStore.setState({ phase: 'acting' })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Take over' }))
+    expect(invoke).toHaveBeenCalledWith('session.pause')
+    expect(invoke).not.toHaveBeenCalledWith('session.stop', expect.anything())
+  })
+
   it('paused (user took over) offers Hand back', () => {
     useAppStore.setState({ phase: 'paused' })
     renderPanel()
