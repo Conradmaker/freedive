@@ -151,10 +151,13 @@ export function ToolCallCard({
               {t('hud', RISK_KEY[risk] as never)}
             </Badge>
           )}
-          <Badge tone={STATUS_TONE[status]} dot={active}>
-            {t('session', STATUS_KEY[status] as never)}
-          </Badge>
-          {mode === 'dry-run' && <Badge tone="neutral">{t('session', 'dryRun')}</Badge>}
+          {mode === 'dry-run' && status === 'done' ? (
+            <Badge tone="neutral">{t('session', 'dryRun')}</Badge>
+          ) : (
+            <Badge tone={STATUS_TONE[status]} dot={active}>
+              {t('session', STATUS_KEY[status] as never)}
+            </Badge>
+          )}
         </span>
         <IconChevronDown size={14} className={cx('tool-call-chev', open && 'is-open')} aria-hidden="true" />
       </button>

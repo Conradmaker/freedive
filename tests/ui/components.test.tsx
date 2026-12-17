@@ -129,6 +129,7 @@ describe('Timeline', () => {
     expect(cards[0]).toHaveAttribute('data-action-type', 'click')
     expect(cards[0]).toHaveTextContent('Rehearsal')
     expect(cards[0]).toHaveTextContent('Rehearsal: no input sent')
+    expect(cards[0]).not.toHaveTextContent('Done')
     expect(cards[1]).toHaveAttribute('data-status', 'awaiting-approval')
     expect(cards[1]).toHaveTextContent('Risky')
     expect(screen.getByTestId('timeline-error')).toHaveTextContent('Model timed out')

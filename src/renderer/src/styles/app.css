@@ -2179,14 +2179,10 @@
   gap: 12px;
 }
 
-.done-pill.ui-bdgc {
-  --h: 22px;
-  --pad: 8px;
-  border-radius: var(--fd-radius-pill);
-  font-size: 12px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-  white-space: nowrap;
+.done-question {
+  color: var(--aui-muted);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .done-elapsed {
@@ -2213,34 +2209,6 @@
   font-size: 14px;
   line-height: 20px;
   overflow-wrap: anywhere;
-}
-
-.done-checks {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.done-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  color: var(--aui-ink);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.done-check svg {
-  flex: none;
-  color: var(--aui-success);
-}
-
-.done-check.is-warning svg {
-  color: var(--aui-warning);
 }
 
 .done-actions {

@@ -12,7 +12,6 @@ import { ToolCallCard } from './session/ToolCallCard'
 interface TimelineProps {
   entries: TimelineEntry[]
   elapsedMs?: number
-  frames?: number
   onNewSession?: () => void
   onOpenInspector?: () => void
   onFocusComposer?: () => void
@@ -22,7 +21,6 @@ function Entry({
   entry,
   isLast,
   elapsedMs,
-  frames,
   onNewSession,
   onOpenInspector,
   onFocusComposer
@@ -72,7 +70,6 @@ function Entry({
             text={entry.text}
             verification={entry.verification}
             elapsedMs={elapsedMs}
-            frames={frames}
             onNewSession={onNewSession}
             onOpenInspector={onOpenInspector}
             onFocusComposer={onFocusComposer}
@@ -94,7 +91,6 @@ function Entry({
 export function Timeline({
   entries,
   elapsedMs,
-  frames,
   onNewSession,
   onOpenInspector,
   onFocusComposer
@@ -120,7 +116,6 @@ export function Timeline({
             entry={entry}
             isLast={index === visible.length - 1}
             elapsedMs={elapsedMs}
-            frames={frames}
             onNewSession={onNewSession}
             onOpenInspector={onOpenInspector}
             onFocusComposer={onFocusComposer}

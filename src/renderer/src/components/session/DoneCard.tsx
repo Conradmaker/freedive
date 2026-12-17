@@ -1,18 +1,9 @@
-import {
-  IconAlertTriangle,
-  IconArrowUpRight,
-  IconCheck,
-  IconCircleCheck,
-  IconLayoutSidebarRight,
-  IconMessageCircle,
-  IconPlayerStop,
-  IconPlus
-} from '@tabler/icons-react'
+import { IconArrowUpRight, IconLayoutSidebarRight, IconPlus } from '@tabler/icons-react'
 import type { SessionDoneVerification } from '@shared/events'
 import { translate, useI18n } from '../../i18n'
 import { formatElapsed } from '../../lib/format'
 import { localizeSessionText } from '../../lib/session-text'
-import { Badge, Button, cx } from '../ui'
+import { Button } from '../ui'
 
 const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
   verified: 'doneVerified',
@@ -21,25 +12,13 @@ const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
   stopped: 'doneStopped'
 }
 
-const VERIFICATION_TONE: Record<SessionDoneVerification, 'success' | 'warning' | 'neutral'> = {
-  verified: 'success',
-  unverified: 'warning',
-  asked: 'warning',
-  stopped: 'neutral'
-}
-
-const SUMMARY_KEY: Record<SessionDoneVerification, string> = {
+// The verdict answers "Did it work?" first; what the agent did comes second
+// (heyrico: users want to know whether they can trust it, not read it all).
+const VERDICT_KEY: Record<SessionDoneVerification, string> = {
   verified: 'doneSummaryVerified',
   unverified: 'doneSummaryUnverified',
   asked: 'doneSummaryAsked',
   stopped: 'doneSummaryStopped'
-}
-
-const CHECK_KEY: Record<SessionDoneVerification, string> = {
-  verified: 'postCheckVerified',
-  unverified: 'postCheckUnverified',
-  asked: 'doneCheckAsked',
-  stopped: 'doneCheckStopped'
 }
 
 function useOptionalSessionT(): (key: string, params?: Record<string, string | number>) => string {
@@ -58,7 +37,6 @@ export function DoneCard({
   text,
   verification,
   elapsedMs,
-  frames,
   onNewSession,
   onOpenInspector,
   onFocusComposer
@@ -66,56 +44,27 @@ export function DoneCard({
   text: string
   verification?: SessionDoneVerification
   elapsedMs?: number
-  frames?: number
   onNewSession?: () => void
   onOpenInspector?: () => void
   onFocusComposer?: () => void
 }): React.JSX.Element {
   const t = useOptionalSessionT()
-  const title = localizeSessionText(text, t) || t('completionSummary')
-  const pillLabel = verification ? t(VERIFICATION_KEY[verification]) : t('headerDone')
-  const tone = verification ? VERIFICATION_TONE[verification] : 'neutral'
-  const summary = verification ? t(SUMMARY_KEY[verification]) : t('doneSummaryDone')
-  const CheckIcon =
-    verification === 'verified'
-      ? IconCircleCheck
-      : verification === 'stopped'
-        ? IconPlayerStop
-        : verification === 'asked'
-          ? IconMessageCircle
-          : IconAlertTriangle
-  const isWarningCheck = verification === 'unverified' || verification === 'asked' || verification === 'stopped'
+  const detail = localizeSessionText(text, t) || t('completionSummary')
+  const label = verification ? t(VERIFICATION_KEY[verification]) : t('headerDone')
+  const verdict = verification ? t(VERDICT_KEY[verification]) : t('doneSummaryDone')
 
   return (
-    <section className="done-card" data-testid="done-card" aria-label={pillLabel}>
+    <section className="done-card" data-testid="done-card" aria-label={label}>
       <div className="done-head">
-        <Badge tone={tone} className="done-pill">
-          {pillLabel}
-        </Badge>
+        <span className="done-question">{t('doneQuestion')}</span>
         {typeof elapsedMs === 'number' && elapsedMs > 0 && (
           <span className="done-elapsed">{formatElapsed(elapsedMs)}</span>
         )}
       </div>
-      <h3 className="done-title" data-testid="completion-summary">
-        {title}
-      </h3>
-      <p className="done-summary">{summary}</p>
-      {(verification || (typeof frames === 'number' && frames > 0)) && (
-        <ul className="done-checks">
-          {verification && (
-            <li className={cx('done-check', isWarningCheck && 'is-warning')}>
-              <CheckIcon size={16} aria-hidden="true" />
-              <span>{t(CHECK_KEY[verification])}</span>
-            </li>
-          )}
-          {typeof frames === 'number' && frames > 0 && verification === 'verified' && (
-            <li className="done-check">
-              <IconCheck size={16} aria-hidden="true" />
-              <span>{t('doneCheckFrames', { count: frames })}</span>
-            </li>
-          )}
-        </ul>
-      )}
+      <h3 className="done-title">{verdict}</h3>
+      <p className="done-summary" data-testid="completion-summary">
+        {detail}
+      </p>
       <div className="done-actions">
         <Button
           variant="primary"

@@ -236,8 +236,7 @@ export function SessionScreen(): React.JSX.Element {
           : 'neutral'
   const headerStatsText = t('session', 'headerStats', {
     elapsed: formatElapsed(elapsedMs),
-    frames,
-    turns: requests
+    frames
   })
   const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'
 
@@ -387,7 +386,6 @@ export function SessionScreen(): React.JSX.Element {
               <Timeline
                 entries={timeline}
                 elapsedMs={elapsedMs}
-                frames={frames}
                 onNewSession={startFresh}
                 onOpenInspector={openInspectorFromDone}
                 onFocusComposer={focusComposer}
