@@ -167,3 +167,13 @@ export function localizeActivitySummary(
   if (localized && localized !== trimmed) return localized
   return summary
 }
+
+/** Only the engine's own timeout text is remapped; provider messages stay verbatim. */
+const PROVIDER_TIMEOUT_MESSAGE =
+  'The provider did not respond within 30 seconds. Your screen was not captured again.'
+
+/** The `errors` key for an engine error, or nothing when its text is shown as it is. */
+export function errorKey(message: string, code?: string): string | undefined {
+  if (code === 'provider-timeout') return message === PROVIDER_TIMEOUT_MESSAGE ? 'providerTimeout' : undefined
+  return code === 'stuck' ? 'stuck' : undefined
+}

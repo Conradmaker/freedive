@@ -206,6 +206,32 @@ describe('Skydive panel', () => {
     expect(screen.getByTestId('panel-result')).toHaveTextContent('The provider did not respond.')
   })
 
+  it('shows engine errors in the interface language, like the session screen', () => {
+    useAppStore.setState({
+      phase: 'error',
+      timeline: [{ kind: 'error', id: 'e1', text: 'Stopped after 3 failed steps in a row.', at: 1, code: 'stuck', recoverable: true }] as never
+    })
+    renderPanel()
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('the same step kept repeating')
+  })
+
+  it('shows a microphone, not a spinner, while it hears you', () => {
+    useAppStore.setState({ phase: 'listening', partialTranscript: { text: 'Send the email', final: false } } as never)
+    const { container } = renderPanel()
+    expect(screen.getByTestId('panel-partial')).toHaveTextContent('Send the email')
+    expect(container.querySelector('.sp-tile .tabler-icon-microphone')).not.toBeNull()
+  })
+
+  it('drops the progress strip once the run is finished', () => {
+    useAppStore.setState({
+      phase: 'done',
+      lastSummary: 'Scrolled down.',
+      timeline: [{ kind: 'action', id: 'a1', at: 1, action: { type: 'scroll', direction: 'down', amount: 4 }, status: 'done' }] as never
+    })
+    const { container } = renderPanel()
+    expect(container.querySelector('.sp-strip')).toBeNull()
+  })
+
   it('brings back the last request with the up arrow', async () => {
     localStorage.clear()
     renderPanel()

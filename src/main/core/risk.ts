@@ -252,6 +252,7 @@ export function assessAction(action: Action): RiskAssessment {
         previewKeys: [{ key: 'hud.previewClicksScreenSimple' }]
       }
     case 'double-click':
+      if (action.label) return assessClickLabel(action.label)
       return {
         risk: 'safe',
         pinned: false,

@@ -93,6 +93,7 @@ interface HarnessOptions {
   startNow?: number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   refocusTarget?: () => Promise<boolean>
+  elements?: Array<{ role: string; label: string; x: number; y: number }>
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -124,7 +125,8 @@ function makeHarness(options: HarnessOptions = {}) {
     },
     activeApp: () => ({ name: 'Mail', title: 'Inbox' }),
     isSecureFieldFocused: () => options.secureField ?? false,
-    ...(options.refocusTarget ? { refocusTarget: options.refocusTarget } : {})
+    ...(options.refocusTarget ? { refocusTarget: options.refocusTarget } : {}),
+    ...(options.elements ? { visibleElements: () => options.elements ?? null } : {})
   }
   const orchestrator = new Orchestrator({
     platform,
@@ -217,6 +219,16 @@ describe('Orchestrator', () => {
     await h.orchestrator.sendText('dictate: hello')
     expect(refocusTarget).toHaveBeenCalledTimes(1)
     expect(h.driver.executed).toHaveLength(0)
+  })
+
+  it('names an unlabelled click after the button under it and asks before Send', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'click', x: 902, y: 948 }] }))
+    const h = makeHarness({ provider, settings: { mode: 'drive' }, elements: [{ role: 'Button', label: 'Send', x: 900, y: 950 }] })
+    void h.orchestrator.sendText('send it')
+    await waitFor(() => h.events.some((e) => e.type === 'approval.request'))
+    const planned = actionEvents(h.events).find((e) => e.status === 'planned')
+    expect(planned?.action).toEqual({ type: 'click', x: 902, y: 948, label: 'Send' })
+    await h.orchestrator.stop('user')
   })
 
   it('leaves focus alone when rehearsing', async () => {

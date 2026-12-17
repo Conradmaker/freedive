@@ -391,6 +391,28 @@ function toFramePayload(frame: ObservedFrame): FramePayload {
   }
 }
 
+/**
+ * A click the model sent without a label gets the name of the control under it,
+ * so clicking "Send" or "Delete" still asks (Freefall `safety/gate.py`).
+ */
+export function withTargetLabel(
+  action: Action,
+  elements: ReadonlyArray<{ label: string; x: number; y: number }> | null
+): Action {
+  if (action.type !== 'click' && action.type !== 'double-click') return action
+  if (action.label || !elements) return action
+  let best: { label: string } | undefined
+  let bestDistance = 30 // in the 0–1000 grid: about 3% of the screen
+  for (const element of elements) {
+    const distance = Math.hypot(element.x - action.x, element.y - action.y)
+    if (distance < bestDistance) {
+      best = element
+      bestDistance = distance
+    }
+  }
+  return best ? { ...action, label: best.label } : action
+}
+
 const UNREADABLE_PLAN = /did not contain a JSON action plan|invalid action plan/
 
 /** "Ollama · llama3.2 · localhost:11434": which brain failed (Freefall 0.3.0). */
@@ -2024,8 +2046,10 @@ export class Orchestrator {
         let stuckTriggered = false
 
         for (let index = 0; index < planActions.length || (await livePlan?.has(index)); index += 1) {
-          const action = planActions[index]
-          if (!action) continue
+          const planned = planActions[index]
+          if (!planned) continue
+          // Named after the control under it, so the card and the safety check both see "Send".
+          const action = withTargetLabel(planned, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
           const actionId = this.newId('action')
           const skipAll = (detail: string): void => {
             hadFailure = true

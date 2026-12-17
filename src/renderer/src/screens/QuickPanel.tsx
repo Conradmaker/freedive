@@ -10,7 +10,7 @@ import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
 import { providerLabel } from '../lib/provider-ui'
 import { useTheme } from '../lib/theme'
-import { localizeSessionText } from '../lib/session-text'
+import { errorKey, localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import type { TimelineAction } from '../store/reducer'
 import '../styles/panel.css'
@@ -169,9 +169,9 @@ export function QuickPanel(): React.JSX.Element {
     : partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : t('hud', 'thinking'))
   // A failed run may end without a summary: show the error itself.
   const lastError = phase === 'error' ? [...timeline].reverse().find((e) => e.kind === 'error') : undefined
-  const summary =
-    localizeSessionText(lastSummary, (key) => t('session', key as never)) ||
-    (lastError?.kind === 'error' ? lastError.text : '')
+  const errorKeyName = lastError?.kind === 'error' ? errorKey(lastError.text, lastError.code) : undefined
+  const errorText = errorKeyName ? t('errors', errorKeyName as never) : lastError?.kind === 'error' ? lastError.text : ''
+  const summary = localizeSessionText(lastSummary, (key) => t('session', key as never)) || errorText
   const elapsed = startedAt.current && now - startedAt.current >= 1000 ? formatElapsed(now - startedAt.current) : ''
   const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
   const placeholder = running ? t('session', 'steerPlaceholder') : t('hud', 'panelPlaceholder')
@@ -259,7 +259,8 @@ export function QuickPanel(): React.JSX.Element {
             </div>
           ) : (
             <div className="sp-well" data-testid="panel-partial" aria-live="polite">
-              <span className="sp-tile"><Spinner size={12} /></span>
+              {/* While you speak it is listening, not working yet. */}
+              <span className="sp-tile">{listening ? <IconMicrophone size={13} /> : <Spinner size={12} />}</span>
               <span className="sp-task">{wellText}</span>
               {elapsed && <span className="sp-clock">{elapsed}</span>}
             </div>
@@ -267,11 +268,14 @@ export function QuickPanel(): React.JSX.Element {
 
           {steps.length > 0 && !pendingApproval && (
             <>
-              <div className="sp-strip" aria-hidden="true">
-                {steps.slice(-12).map((s) => (
-                  <span key={s.id} className={cx('sp-seg', `is-${s.status}`)} />
-                ))}
-              </div>
+              {/* Progress while it runs; once finished, the summary above says it. */}
+              {!finished && (
+                <div className="sp-strip" aria-hidden="true">
+                  {steps.slice(-12).map((s) => (
+                    <span key={s.id} className={cx('sp-seg', `is-${s.status}`)} />
+                  ))}
+                </div>
+              )}
               <ol className="sp-steps">
                 {done.slice(-3).map((s) => (
                   <li key={s.id} className={cx('sp-step', `is-${s.status}`)}>

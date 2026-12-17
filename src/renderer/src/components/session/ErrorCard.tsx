@@ -10,14 +10,7 @@ import { translate, useI18n } from '../../i18n'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { Button } from '../ui'
-
-const ERROR_CODE_KEY: Record<string, string> = {
-  stuck: 'stuck'
-}
-
-/** Only remap the engine/studio default text; custom provider messages stay verbatim. */
-const PROVIDER_TIMEOUT_MESSAGE =
-  'The provider did not respond within 30 seconds. Your screen was not captured again.'
+import { errorKey } from '../../lib/session-text'
 
 export function ErrorCard({
   message,
@@ -46,14 +39,7 @@ export function ErrorCard({
   const timeline = useAppStore((state) => state.timeline)
   const [resolved, setResolved] = useState(false)
   const lastUser = [...timeline].reverse().find((entry) => entry.kind === 'user')
-  const codeKey =
-    code === 'provider-timeout'
-      ? message === PROVIDER_TIMEOUT_MESSAGE
-        ? 'providerTimeout'
-        : undefined
-      : code
-        ? ERROR_CODE_KEY[code]
-        : undefined
+  const codeKey = errorKey(message, code)
   const localizedMessage = codeKey ? t('errors', codeKey) : message
   const title = !recoverable
     ? t('session', 'errorFatalTitle')

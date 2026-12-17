@@ -78,6 +78,12 @@
 - **Loop 109 Windows 다중 배율 모니터**: 참고 저장소 최신 커밋 훑음(Opensky는 웹사이트·문서, Opendive는 Android·CI, Paseo는 무관). Localdive #117(디스플레이 배율·회전·음수 원점) 대조. macOS는 DIP 좌표라 음수 원점 포함 정상. Windows는 (DIP 원점 + 오프셋) × 그 모니터 배율로 물리 좌표를 만들었는데, 배율이 다른 모니터가 섞이면 전역 DIP 원점이 물리 원점과 비례하지 않아 클릭이 빗나감(예: 150% 주 모니터 오른쪽 100% 모니터에서 640px) → Electron `screen.dipToScreenPoint`(win32·linux)를 드라이버에 넘겨 변환, 없으면 기존 계산. Linux는 Wayland 미지원이라 그대로. Windows 실기 확인은 못 함(테스트 2개로 변환 경로만 확인).
 - **Loop 110 열린 메뉴·시트 먼저**: Freefall 'Open menus, popovers and dialogs are found first'. macOS 요소 목록은 앞 창의 uiElements만 BFS(최대 120개 방문·24개)라 앱에 붙는 컨텍스트 메뉴(AXMenu)는 빠지고, 저장 시트 같은 sheet는 뒤로 밀려 잘릴 수 있었음 → 큐를 '앱의 열린 AXMenu → 창의 sheets → 창'으로 시작. 각 단계 try로 감싸 실패 시 기존과 같음. osacompile로 문법 확인; 실제 실행은 System Events 권한 창 때문에 멈춰 중단(사용자 권한 필요) → 실기 확인 남음.
 - **Loop 111 입력 직전 정지 확인**: Freefall 'Stop is checked again right before every input'. 속도 대기·입력 조용함 대기 뒤엔 확인했지만, 입력·키 전에 앞 앱으로 포커스를 돌리는 단계(최대 1초) 뒤엔 확인 안 해 그사이 누른 정지에도 글자가 입력됐음 → 드라이버 호출 직전에 signal 확인. 수정 없이 실패하는 테스트 추가.
+- **Loop 112 Tooltip 미채택**: 기록에 없던 affectUI 컴포넌트 중 Tooltip(tooltip-clean, 384줄: 지연 500ms·이웃 즉시 표시·단축키 표시) 검토. Freedive는 아이콘 버튼 5개에 기본 title 툴팁을 쓰는데, affectUI Clean IconButton 자체도 라벨을 title로 보여 줌 → 같은 방식. 예전 번들 경량화 때 미사용으로 지운 것이기도 해 다시 넣지 않음.
+- **Loop 113 채팅 입력란 Return**: Freefall gate.py 확인 — Return 확인은 confirmations=False면 allow로 바뀌고 끝내기·닫기 단축키만 계속 물음. Freedive도 '위험하면 확인'(기본)에선 Return을 묻고, '전체 액세스'에선 허용, 끝내기·닫기는 항상 물음(Loop 100) → 동일, 변경 없음.
+- **Loop 114 클릭 대상 이름으로 위험 판단**: Freefall gate.py는 실제 요소 이름(Send·Submit·Pay)으로 확인. Freedive는 모델이 붙인 label만 봐서, label을 빼면 '보내기' 클릭도 안전으로 통과 → label 없는 클릭·더블클릭은 화면 요소 목록에서 30/1000 안의 가장 가까운 컨트롤 이름으로 판단(정책 평가에만, 실행 동작은 그대로). 더블클릭도 label을 보게 함(삭제 더블클릭). 우클릭은 메뉴만 열어 안전 유지. 테스트 3개.
+- **Loop 115 카드에 찾은 버튼 이름**: Loop 114는 이름을 정책 평가에만 써서 카드가 '화면 클릭'으로 보였음 → 계획에서 동작을 꺼낼 때 이름을 붙여 카드·단계 목록·기록('Did: click "Send"')이 모두 버튼 이름을 씀. 클릭 실행은 좌표만 써서 영향 없음. 하네스에 요소 목록 옵션 추가, 수정 없이 실패하는 테스트 1개.
+- **Loop 116 패널 완료·오류 상태**: 스튜디오 패널 확인. (1) 끝난 뒤에도 단계 진행 막대가 남아 한 단계면 굵은 짙은 줄 하나 → 실행 중에만 표시. (2) 패널 오류는 원문 그대로라 한국어 화면에 영어 시간 초과 문구 → ErrorCard의 오류 코드→번역 규칙을 lib/session-text `errorKey`로 옮겨 두 화면이 같이 씀. 승인 상태는 깨짐 없음. 수정 없이 실패하는 테스트 2개.
+- **Loop 117 듣는 중 아이콘**: 패널이 말을 받아 적는 동안에도 스피너를 보여 이미 일하는 것처럼 보였음 → 듣는 중엔 마이크 아이콘, 실행 중엔 스피너. 다른 화면의 오류 표시는 모두 ErrorCard를 거쳐 번역됨 확인. 수정 없이 실패하는 테스트 1개.
 
 ## 남은 일
 
