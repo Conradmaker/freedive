@@ -14,6 +14,7 @@ import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
 import { I18nProvider } from '../../src/renderer/src/i18n'
 
 afterEach(() => {
+  vi.restoreAllMocks()
   cleanup()
 })
 
@@ -40,6 +41,9 @@ function wrap(node: React.ReactNode): React.JSX.Element {
 
 describe('ApprovalCard keyboard guards (validation)', () => {
   it('Enter is scoped to card focus: blurred (outside) Enter is inert, focused Enter allows once', () => {
+    // Each press comes well after its card appeared (APPROVE_ARM_MS).
+    let clock = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 600))
     const onRespond = vi.fn<(d: ApprovalDecision) => void>()
     const { container } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
     // The card auto-focuses itself on mount (tabIndex=-1), so Enter right
@@ -111,5 +115,27 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     // Countdown exposes an aria-label so it is announced without a live region.
     const countdown = container.querySelector('[class*="approval-countdown"]')
     expect(countdown?.getAttribute('aria-label')).toBeTruthy()
+  })
+
+  it('ignores keys typed ahead of the card and held-down repeats, but denies at once', () => {
+    const onRespond = vi.fn<(d: ApprovalDecision) => void>()
+    const start = Date.now()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start)
+    render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
+    for (const key of ['y', '1', 'Enter']) fireEvent.keyDown(window, { key })
+    expect(onRespond).not.toHaveBeenCalled()
+
+    now.mockReturnValue(start + 1000)
+    fireEvent.keyDown(window, { key: 'y', repeat: true })
+    expect(onRespond).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: 'y' })
+    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-a11y', allow: true, scope: 'once' })
+  })
+
+  it('lets N deny the moment the card appears', () => {
+    const onRespond = vi.fn<(d: ApprovalDecision) => void>()
+    render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
+    fireEvent.keyDown(window, { key: 'n' })
+    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-a11y', allow: false, scope: undefined })
   })
 })

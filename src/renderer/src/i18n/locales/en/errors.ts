@@ -13,6 +13,7 @@ export const errors = {
     keyPresentUnverified: 'API key configured (not verified)',
     compatibleBaseUrlMissing: 'Set a base URL for the compatible endpoint.',
     compatibleReady: 'Compatible endpoint responded',
+    compatibleModelMissing: '{model} isn’t on this server. Pick a model from the list, or download it first.',
     cliMissing: '{provider} CLI not found. Install it or browse to the executable. Docs: {docsUrl}',
     cliError: '{provider} CLI failed to run. Open details for diagnostics.',
     cliNotLoggedIn: '{provider} is installed but not signed in. Run its login command first.',

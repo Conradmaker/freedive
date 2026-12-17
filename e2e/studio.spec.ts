@@ -73,6 +73,7 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
 
   // Keyboard approval: Y = allow once (promise R7). The card auto-focuses,
   // and each pending action asks separately (typing, then the key combo).
+  await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 })
   await page.getByRole('alertdialog').getByRole('button', { name: /Allow once/ }).click()
@@ -352,6 +353,7 @@ test('overlay preview: panel on top carries the approval, overlay draws annotati
 
   // Keyboard Y approves; the panel returns to its running state.
   await panel.hover()
+  await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(panel.locator('[role="alertdialog"]')).toHaveCount(0, { timeout: 10_000 })
   await expect(panel).toBeVisible()

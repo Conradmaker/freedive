@@ -780,6 +780,23 @@ export async function checkProviderStatusV2(
         }
       }
       const modelCount = models.length
+      // Opensky: a server is only usable if it serves the model you chose
+      // ("llama3.2" matches Ollama's "llama3.2:latest").
+      const chosen = ctx.config.model?.trim()
+      if (chosen && probe.models.length > 0 && !probe.models.some((m) => m.id === chosen || m.id.split(':')[0] === chosen)) {
+        return {
+          ...base,
+          health: 'not-configured',
+          layers: { configured: false, connected: true, authenticated: keyless ? null : true },
+          detailKey: 'errors.compatibleModelMissing',
+          detailParams: { model: chosen },
+          detail: `${chosen} isn't on this server`,
+          models,
+          modelsSource,
+          authSource,
+          diagnostics
+        }
+      }
       return {
         ...base,
         health: 'ready',

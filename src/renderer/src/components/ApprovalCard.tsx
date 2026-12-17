@@ -13,6 +13,10 @@ import { translate, useI18n } from '../i18n'
 import { describeAction, formatClock, isMac } from '../lib/format'
 import { Badge, Button, Kbd, cx } from './ui'
 
+// Freefall: keys typed ahead never answer a card. Approving needs a fresh
+// press after the card has been up this long; denying works at once.
+export const APPROVE_ARM_MS = 500
+
 const RISK_KEY = { safe: 'riskSafe', risky: 'riskRisky', destructive: 'riskDestructive' } as const
 
 function useApprovalT(): (ns: 'hud' | 'session' | 'common' | 'errors', key: string, params?: Record<string, string | number>) => string {
@@ -85,6 +89,8 @@ export function ApprovalCard({
   const deadlineRef = useRef(request.expiresAt)
   const remainingRef = useRef(request.expiresAt - Date.now())
   const escapeLockRef = useRef<string | null>(null)
+  const shownAtRef = useRef({ id: '', at: 0 })
+  if (shownAtRef.current.id !== request.id) shownAtRef.current = { id: request.id, at: Date.now() }
   const resolvedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -167,6 +173,8 @@ export function ApprovalCard({
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
+      const armed = !event.repeat && Date.now() - shownAtRef.current.at >= APPROVE_ARM_MS
+      if (!armed && !['n', 'escape'].includes(event.key.toLowerCase())) return
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'Enter') {
         // Global approve shortcut (TASK-26 P1-3): works even outside card focus.
         event.preventDefault()

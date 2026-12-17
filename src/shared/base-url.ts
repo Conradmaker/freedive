@@ -4,6 +4,17 @@ export interface BaseUrlCheck {
 }
 
 /**
+ * "localhost:11434/v1" → "http://localhost:11434/v1" (Localdive): an address
+ * typed without a scheme gets http on this machine and https anywhere else.
+ */
+export function withScheme(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed
+  const local = /^(localhost|127\.|\[::1\])/i.test(trimmed)
+  return `${local ? 'http' : 'https'}://${trimmed}`
+}
+
+/**
  * Validate a user-supplied provider base URL (TASK-26 §6.1 P1-7).
  * HTTPS is the default. Cleartext HTTP is only accepted for loopback hosts
  * when the caller opts in (`allowCleartextLoopback`), e.g. local Ollama/vLLM.
@@ -11,7 +22,7 @@ export interface BaseUrlCheck {
  * belong in headers, never in URLs.
  */
 export function checkBaseUrl(raw: string, opts: { allowCleartextLoopback?: boolean } = {}): BaseUrlCheck {
-  const trimmed = raw.trim()
+  const trimmed = withScheme(raw)
   if (!trimmed) return { ok: false, reason: 'invalid' }
   let url: URL
   try {

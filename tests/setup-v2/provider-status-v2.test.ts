@@ -202,6 +202,25 @@ describe('checkProviderStatusV2 — 3 layers', () => {
     expect(ready.version).toBeUndefined()
   })
 
+  it('openai-compatible is not ready when the chosen model is not on the server (Opensky)', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(200, { data: [{ id: 'llama3.2:latest' }, { id: 'qwen2.5vl:7b' }] })
+    ) as unknown as FetchLike
+    const check = (model: string) =>
+      checkProviderStatusV2('openai-compatible', {
+        config: { providerId: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', model },
+        fetchImpl,
+        now: fixedNow
+      })
+    const missing = await check('llava')
+    expect(missing.health).toBe('not-configured')
+    expect(missing.detailKey).toBe('errors.compatibleModelMissing')
+    expect(missing.detailParams).toEqual({ model: 'llava' })
+    expect(missing.models?.length).toBe(2)
+    expect((await check('llama3.2')).health).toBe('ready')
+    expect((await check('qwen2.5vl:7b')).health).toBe('ready')
+  })
+
   it('openai-compatible rejects invalid base URLs before any request', async () => {
     const fetchImpl = vi.fn() as unknown as FetchLike
     const creds = await checkProviderStatusV2('openai-compatible', {

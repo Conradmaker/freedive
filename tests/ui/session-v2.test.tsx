@@ -12,6 +12,7 @@ import { applyBridgeEvent, initialSessionState } from '../../src/renderer/src/st
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 
 afterEach(() => {
+  vi.restoreAllMocks()
   cleanup()
   useAppStore.setState({ timeline: [], pendingApproval: undefined, phase: 'idle', screen: 'session', settings: undefined, providerFocusId: undefined })
 })
@@ -39,6 +40,9 @@ function wrap(node: React.ReactNode): React.JSX.Element {
 
 describe('ApprovalCard keyboard + scopes', () => {
   it('Y allows once, N denies, 2 allows session, 3 allows always', () => {
+    // Each press comes well after its card appeared (APPROVE_ARM_MS).
+    let clock = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 600))
     const onRespond = vi.fn<(d: ApprovalDecision) => void>()
     const { rerender } = render(wrap(<ApprovalCard request={makeRequest()} onRespond={onRespond} />))
     fireEvent.keyDown(window, { key: 'y' })
@@ -58,6 +62,9 @@ describe('ApprovalCard keyboard + scopes', () => {
   })
 
   it('destructive: 2/3 do nothing, always/session buttons hidden', () => {
+    // Each press comes well after its card appeared (APPROVE_ARM_MS).
+    let clock = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 600))
     const onRespond = vi.fn<(d: ApprovalDecision) => void>()
     render(
       wrap(

@@ -1,6 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
 import { checkBaseUrl, postJson, type FetchLike } from '../../src/main/providers/http'
 import { OpenAICompatibleProvider } from '../../src/main/providers/turn/openai-compatible'
+import { withScheme } from '../../src/shared/base-url'
+
+describe('addresses typed without a scheme (Localdive)', () => {
+  it('adds http on this machine and https elsewhere, and leaves full URLs alone', () => {
+    expect(withScheme(' localhost:11434/v1 ')).toBe('http://localhost:11434/v1')
+    expect(withScheme('127.0.0.1:1234')).toBe('http://127.0.0.1:1234')
+    expect(withScheme('[::1]:8080/v1')).toBe('http://[::1]:8080/v1')
+    expect(withScheme('openrouter.ai/api/v1')).toBe('https://openrouter.ai/api/v1')
+    expect(withScheme('http://localhost:1234')).toBe('http://localhost:1234')
+    expect(withScheme('')).toBe('')
+  })
+
+  it('lets such an address pass the check', () => {
+    expect(checkBaseUrl('localhost:11434/v1', { allowCleartextLoopback: true })).toEqual({ ok: true })
+    expect(checkBaseUrl('openrouter.ai/api/v1')).toEqual({ ok: true })
+  })
+})
 
 describe('checkBaseUrl — TASK-26 P1-7', () => {
   it('accepts https URLs without credentials, query or fragment', () => {

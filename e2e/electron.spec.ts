@@ -126,8 +126,10 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await page.screenshot({ path: resolve(SHOTS, 'electron/approval.png'), scale: 'css' })
 
   // Keyboard Y allows the first action; the second asks separately.
+  await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 })
+  await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('completion-summary')).toBeVisible()
@@ -148,6 +150,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   // overlay is a separate BrowserWindow; setting location.hash in the main
   // window does not re-route it because the route is parsed once at boot).
   // Here we resolve the same pending request via keyboard Y.
+  await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(page.getByRole('alertdialog')).toHaveCount(0, { timeout: 10_000 })
   await expect(page.locator('.app-shell')).toBeVisible()
@@ -296,9 +299,11 @@ test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, appro
   await expect(dialog).toBeVisible({ timeout: 10_000 })
   await expect(dialog.locator('.approval-reason')).toContainText(/입력하면/)
   await expect(dialog.locator('.approval-preview')).toContainText(/입력/)
+  await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(dialog).toBeVisible({ timeout: 10_000 })
   await expect(dialog.locator('.approval-reason')).toContainText(/전송|Enter/)
+  await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(page.getByTestId('completion-summary').last()).toBeVisible({ timeout: 10_000 })
 

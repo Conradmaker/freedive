@@ -1,5 +1,6 @@
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
+import { withScheme } from '@shared/base-url'
 import type { SettingsView } from '@shared/bridge'
 import { isCliProviderId, normalizeCliModel } from '@shared/cli-providers'
 import { isLocalePreference, type LocalePreference } from '@shared/locale'
@@ -357,7 +358,7 @@ export function applyProviderPatch(
   }
   if (patch.baseUrl !== undefined) {
     if (patch.baseUrl === null || patch.baseUrl.trim() === '') delete current.baseUrl
-    else current.baseUrl = patch.baseUrl.trim()
+    else current.baseUrl = withScheme(patch.baseUrl)
   }
   if (patch.cliPath !== undefined) {
     if (patch.cliPath === null || patch.cliPath.trim() === '') delete current.cliPath

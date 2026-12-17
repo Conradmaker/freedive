@@ -15,7 +15,7 @@ import {
   IconWorld,
   IconX
 } from '@tabler/icons-react'
-import { checkBaseUrl } from '@shared/base-url'
+import { checkBaseUrl, withScheme } from '@shared/base-url'
 import { envKeyNamesFor } from '@shared/env-keys'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
@@ -393,8 +393,8 @@ export function ProvidersScreen(): React.JSX.Element {
   }
 
   const saveBaseUrl = async (override?: string): Promise<void> => {
-    const value = (override ?? baseUrlDraft).trim()
-    if (override !== undefined) setBaseUrlDraft(value)
+    const value = withScheme(override ?? baseUrlDraft)
+    setBaseUrlDraft(value)
     const outcome = await updateSettingsV2({
       provider: { providerId: focused.id, baseUrl: value.length > 0 ? value : null }
     })
