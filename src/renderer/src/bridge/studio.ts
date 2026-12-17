@@ -688,6 +688,8 @@ export class StudioBridge {
       totalFrames: (previous?.totalFrames ?? 0) + frames,
       totalAudioSeconds: (previous?.totalAudioSeconds ?? 0) + audioSeconds,
       totalTextTurns: (previous?.totalTextTurns ?? 0) + textTurns,
+      // Studio mimics an API provider that reports ~1.2k tokens per request.
+      totalTokens: (previous?.totalTokens ?? 0) + textTurns * 1200,
       startedAt: previous?.startedAt ?? now()
     }
     this.egress = summary

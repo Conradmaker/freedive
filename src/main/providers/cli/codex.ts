@@ -11,7 +11,7 @@ export { CODEX_CLI_DESCRIPTOR }
 import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli, type CliRunResult } from './cli-runner'
-import { collectResponseTexts, findPlanObject, sanitizeCliError, withTempDir, writePrivateFile } from './common'
+import { cliUsage, collectResponseTexts, findPlanObject, sanitizeCliError, withTempDir, writePrivateFile } from './common'
 
 
 export interface CodexConfig {
@@ -162,7 +162,8 @@ export class CodexCliProvider implements Provider {
         providerId: this.descriptor.id,
         model: normalizeCliModel(this.config.model),
         rawText: normalizePlanText(JSON.stringify(parsed.planObject)),
-        latency
+        latency,
+        usage: cliUsage(result.stdout)
       })
     }
     const candidates = [...parsed.messages, ...collectResponseTexts(result.stdout)]
@@ -176,7 +177,8 @@ export class CodexCliProvider implements Provider {
       providerId: this.descriptor.id,
       model: normalizeCliModel(this.config.model),
       rawText: normalizePlanText(rawText),
-      latency
+      latency,
+      usage: cliUsage(result.stdout)
     })
   }
 }

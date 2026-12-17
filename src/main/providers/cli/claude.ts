@@ -8,7 +8,7 @@ import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '
 import { toProviderResponse } from '../plan'
 import { prewarmCli, runPooledCli } from './cli-pool'
 import { checkCliBinary } from './cli-runner'
-import { collectResponseTexts, findPlanObject, parseJsonLines, sanitizeCliError } from './common'
+import { cliUsage, collectResponseTexts, findPlanObject, parseJsonLines, sanitizeCliError } from './common'
 
 
 export interface ClaudeCliConfig {
@@ -150,7 +150,8 @@ export class ClaudeCliProvider implements Provider {
         providerId: this.descriptor.id,
         model: normalizeCliModel(this.config.model),
         rawText: JSON.stringify(parsed.planObject),
-        latency
+        latency,
+        usage: cliUsage(result.stdout)
       })
     }
     if (!parsed.text) throw new Error('Claude CLI returned no action plan')
@@ -158,7 +159,8 @@ export class ClaudeCliProvider implements Provider {
       providerId: this.descriptor.id,
       model: normalizeCliModel(this.config.model),
       rawText: parsed.text,
-      latency
+      latency,
+      usage: cliUsage(result.stdout)
     })
   }
 }

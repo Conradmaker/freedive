@@ -200,6 +200,7 @@ describe('applyBridgeEvent', () => {
           totalFrames: 3,
           totalAudioSeconds: 1.5,
           totalTextTurns: 2,
+          totalTokens: 0,
           startedAt: 1
         },
         at: 80
@@ -301,6 +302,7 @@ describe('resetForNewSession', () => {
           totalFrames: 3,
           totalAudioSeconds: 1.5,
           totalTextTurns: 2,
+          totalTokens: 0,
           startedAt: 1
         },
         at: 2

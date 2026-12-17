@@ -79,6 +79,21 @@ export function findPlanObject(value: unknown, depth = 0): unknown {
 }
 
 /** Parse stdout that may be plain JSON, JSONL or prose; returns parsed values in order. */
+/**
+ * Token usage from the CLI's final event (codex `turn.completed`, claude `result`):
+ * the last top-level `usage` with numeric `input_tokens`/`output_tokens`.
+ */
+export function cliUsage(stdout: string): { inputTokens: number; outputTokens: number } | undefined {
+  let found: { inputTokens: number; outputTokens: number } | undefined
+  for (const event of parseJsonLines(stdout)) {
+    const usage = (event as { usage?: { input_tokens?: unknown; output_tokens?: unknown } } | null)?.usage
+    if (typeof usage?.input_tokens === 'number' && typeof usage.output_tokens === 'number') {
+      found = { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens }
+    }
+  }
+  return found
+}
+
 export function parseJsonLines(stdout: string): unknown[] {
   const trimmed = stdout.trim()
   if (!trimmed) return []

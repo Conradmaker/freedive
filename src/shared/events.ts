@@ -69,6 +69,8 @@ export interface EgressSummary {
   totalFrames: number
   totalAudioSeconds: number
   totalTextTurns: number
+  /** Model tokens in + out, when the provider reports them. */
+  totalTokens: number
   startedAt: number
 }
 

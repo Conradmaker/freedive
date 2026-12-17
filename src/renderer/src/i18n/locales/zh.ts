@@ -337,6 +337,7 @@ export const zh = {
     composerWaitingNote: '请批准或拒绝上方请求以继续。',
     composerDonePlaceholder: '继续此会话…',
     headerStats: '{elapsed} · 已发送 {frames} 张画面',
+    headerTokens: '{tokens} token',
     tabOverview: '概览',
     tabSteps: '步骤',
     stepsEmpty: '尚无步骤。Freedive 运行时步骤会显示在这里。',

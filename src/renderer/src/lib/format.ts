@@ -307,6 +307,11 @@ export function formatClock(at: number): string {
   }
 }
 
+/** 1234 → 1.2K: short enough for a header line. */
+export function formatCount(value: number): string {
+  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+}
+
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
   const minutes = Math.floor(total / 60)

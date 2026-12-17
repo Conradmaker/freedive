@@ -1801,6 +1801,7 @@ export class Orchestrator {
               signal
             })
             toolProvider = provider
+            this.egress?.recordTokens(response.usage)
             if (response.callId) toolCallId = response.callId
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)

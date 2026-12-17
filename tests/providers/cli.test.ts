@@ -18,6 +18,7 @@ import {
   prewarmClaudeCli
 } from '../../src/main/providers/cli/claude'
 import { drainCliPool } from '../../src/main/providers/cli/cli-pool'
+import { cliUsage } from '../../src/main/providers/cli/common'
 import {
   buildCodexArgs,
   CodexCliProvider,
@@ -71,6 +72,22 @@ function makeScript(name: string, body: string): string {
 }
 
 const plan = JSON.stringify({ say: 'done', actions: [{ type: 'done', summary: 'ok' }] })
+
+describe('cli usage', () => {
+  it('reads token usage from the final codex and claude events', () => {
+    const codex = [
+      '{"type":"thread.started"}',
+      '{"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":800,"output_tokens":40}}'
+    ].join('\n')
+    expect(cliUsage(codex)).toEqual({ inputTokens: 1200, outputTokens: 40 })
+    const claude = [
+      '{"type":"assistant","message":{"usage":{"input_tokens":5,"output_tokens":1}}}',
+      '{"type":"result","usage":{"input_tokens":900,"output_tokens":60}}'
+    ].join('\n')
+    expect(cliUsage(claude)).toEqual({ inputTokens: 900, outputTokens: 60 })
+    expect(cliUsage('{"type":"result"}')).toBeUndefined()
+  })
+})
 
 describe('codex bridge', () => {
   it('builds argv with verified safety flags and image input', () => {

@@ -14,7 +14,7 @@ import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { Timeline } from '../components/Timeline'
 import { Badge, cx, IconButton, InlineNotice, ThinkingLoader } from '../components/ui'
 import { useT } from '../i18n'
-import { formatElapsed } from '../lib/format'
+import { formatCount, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
 
@@ -93,6 +93,7 @@ export function SessionScreen(): React.JSX.Element {
   const elapsedMs = startedAt ? Math.max(0, (phase === 'idle' || phase === 'done' || phase === 'error' ? (timeline[timeline.length - 1] && 'at' in timeline[timeline.length - 1]! ? (timeline[timeline.length - 1] as { at: number }).at : now) : now) - startedAt) : 0
   const frames = budget?.stats?.frames ?? egress?.totalFrames ?? 0
   const requests = budget?.stats?.requests ?? egress?.totalTextTurns ?? 0
+  const tokens = egress?.totalTokens ?? 0
 
   useEffect(() => {
     if (!narrow) setDrawerOpen(false)
@@ -234,10 +235,10 @@ export function SessionScreen(): React.JSX.Element {
         : active
           ? 'azure'
           : 'neutral'
-  const headerStatsText = t('session', 'headerStats', {
-    elapsed: formatElapsed(elapsedMs),
-    frames
-  })
+  const headerStatsText = [
+    t('session', 'headerStats', { elapsed: formatElapsed(elapsedMs), frames }),
+    ...(tokens > 0 ? [t('session', 'headerTokens', { tokens: formatCount(tokens) })] : [])
+  ].join(' · ')
   const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'
 
   const startFresh = (): void => {

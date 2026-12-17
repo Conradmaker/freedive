@@ -340,6 +340,7 @@ export const ko = {
     composerWaitingNote: '계속하려면 위 요청을 승인하거나 거부하세요.',
     composerDonePlaceholder: '이 세션을 이어서 지시하세요…',
     headerStats: '{elapsed} · 화면 {frames}장 보냄',
+    headerTokens: '토큰 {tokens}',
     tabOverview: '개요',
     tabSteps: '단계',
     stepsEmpty: '아직 단계가 없습니다. Freedive가 실행하면 여기에 표시됩니다.',

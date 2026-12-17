@@ -328,6 +328,7 @@ export const ja = {
         composerWaitingNote: '続けるには上のリクエストを承認または拒否してください。',
         composerDonePlaceholder: 'このセッションを続ける…',
         headerStats: '{elapsed} · 画面 {frames} 枚を送信',
+        headerTokens: '{tokens} トークン',
         tabOverview: '概要',
         tabSteps: 'ステップ',
         stepsEmpty: 'まだステップはありません。Freedive の実行に合わせてここに表示されます。',

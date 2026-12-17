@@ -266,6 +266,7 @@ export const session = {
     composerWaitingNote: 'Approve or deny the request above to continue.',
     composerDonePlaceholder: 'Continue this session…',
     headerStats: '{elapsed} · {frames} screens sent',
+    headerTokens: '{tokens} tokens',
     tabOverview: 'Overview',
     tabSteps: 'Steps',
     stepsEmpty: 'No steps yet. Actions will appear here as Freedive runs.',

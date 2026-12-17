@@ -11,6 +11,7 @@ export class EgressTracker {
   private audioSeconds = new Map<string, number>()
   private textTurns = new Map<string, number>()
   private domains = new Set<string>()
+  private tokens = 0
   private startedAt: number
 
   constructor(startedAt: number) {
@@ -31,6 +32,10 @@ export class EgressTracker {
     for (const domain of extractDomains(text)) this.domains.add(domain)
   }
 
+  recordTokens(usage?: { inputTokens?: number; outputTokens?: number }): void {
+    this.tokens += (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0)
+  }
+
   summary(sessionId: string): EgressSummary {
     const sum = (values: Map<string, number>): number =>
       [...values.values()].reduce((acc, value) => acc + value, 0)
@@ -43,6 +48,7 @@ export class EgressTracker {
       totalFrames: sum(this.frames),
       totalAudioSeconds: Math.round(sum(this.audioSeconds) * 1000) / 1000,
       totalTextTurns: sum(this.textTurns),
+      totalTokens: this.tokens,
       startedAt: this.startedAt
     }
   }
