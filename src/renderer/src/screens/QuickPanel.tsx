@@ -45,6 +45,7 @@ export function QuickPanel(): React.JSX.Element {
   const partialTranscript = useAppStore((s) => s.partialTranscript)
   const lastSummary = useAppStore((s) => s.lastSummary)
   const micLevel = useAppStore((s) => s.micLevel)
+  const micOn = useAppStore((s) => s.micOn)
   const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
   const sendText = useAppStore((s) => s.sendText)
   const steer = useAppStore((s) => s.steer)
@@ -84,6 +85,8 @@ export function QuickPanel(): React.JSX.Element {
   }, [settings?.theme])
 
   const listening = phase === 'listening'
+  // The mic can stay open while a task runs, to take spoken corrections.
+  const micOpen = listening || micOn
   const running = !['idle', 'done', 'error', 'listening'].includes(phase)
   const active = running || listening
   // Which brain answers, Opensky-style: "Codex CLI · gpt-5.4 · Rehearsal".
@@ -143,7 +146,7 @@ export function QuickPanel(): React.JSX.Element {
   }
 
   const toggleMic = (): void => {
-    if (listening) void stopListening()
+    if (micOpen) void stopListening()
     else void startListening()
   }
 
@@ -216,14 +219,14 @@ export function QuickPanel(): React.JSX.Element {
         ) : (
           <button
             type="button"
-            className={cx('sp-icon', listening && 'is-on')}
-            aria-label={listening ? t('hud', 'muteMic') : t('hud', 'unmuteMic')}
-            aria-pressed={listening}
-            title={`${listening ? t('hud', 'muteMic') : t('hud', 'unmuteMic')} (${mod}D)`}
+            className={cx('sp-icon', micOpen && 'is-on')}
+            aria-label={micOpen ? t('hud', 'muteMic') : t('hud', 'unmuteMic')}
+            aria-pressed={micOpen}
+            title={`${micOpen ? t('hud', 'muteMic') : t('hud', 'unmuteMic')} (${mod}D)`}
             disabled={Boolean(pendingApproval)}
             onClick={toggleMic}
           >
-            {listening ? <IconMicrophone size={16} aria-hidden="true" /> : <IconMicrophoneOff size={16} aria-hidden="true" />}
+            {micOpen ? <IconMicrophone size={16} aria-hidden="true" /> : <IconMicrophoneOff size={16} aria-hidden="true" />}
           </button>
         )}
         {!active && (

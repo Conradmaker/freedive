@@ -38,7 +38,8 @@ export function ChatComposer(): React.JSX.Element {
   const awaitingApproval = Boolean(pendingApproval) || phase === 'awaiting_approval'
   const busy = BUSY_PHASES.has(phase)
   const done = !busy && !awaitingApproval && timeline.some((entry) => entry.kind === 'note' && entry.id.startsWith('summary-'))
-  const listening = phase === 'listening'
+  const micOn = useAppStore((state) => state.micOn)
+  const listening = phase === 'listening' || micOn
   const pushToTalk = settings?.pushToTalk ?? true
   const canSend = draft.trim().length > 0 && !awaitingApproval
   const controlsDisabled = busy || awaitingApproval

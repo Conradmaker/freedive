@@ -53,6 +53,8 @@ export interface AppStore extends SessionViewState {
   providerFocusId?: string
   micLevel: number
   micActive: boolean
+  /** The engine wants audio (it can listen while a task runs, to take corrections). */
+  micOn: boolean
   init(): Promise<void>
   setScreen(screen: ScreenName): void
   openProvider(providerId?: string): void
@@ -156,7 +158,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
   }
 
   const syncMic = (): void => {
-    const shouldListen = get().phase === 'listening'
+    const shouldListen = get().micOn || get().phase === 'listening'
     if (getBridge().kind === 'studio') {
       if (shouldListen && fakeLevelTimer === undefined) {
         fakeLevelTimer = setInterval(() => {
@@ -195,6 +197,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
     }
     if (event.type === 'tts.state') {
       if (event.state !== 'playing' && ownsLocalAudio()) stopPcm16Playback()
+    }
+    if (event.type === 'mic') {
+      set({ micOn: event.listening })
+      syncMic()
+      return
     }
     // v0.2: engine-pushed mic level (preferred over local polling)
     if (event.type === 'audio.level') {
@@ -275,6 +282,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     providerFocusId: undefined,
     micLevel: 0,
     micActive: false,
+    micOn: false,
 
     async init() {
       if (get().initialized) return

@@ -2210,6 +2210,30 @@
   overflow-wrap: anywhere;
 }
 
+.done-remember {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--fd-radius-control);
+  background: var(--aui-subtle);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--aui-muted);
+}
+
+.done-remember-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.done-remember q {
+  color: var(--aui-ink);
+}
+
 .done-actions {
   display: flex;
   align-items: center;

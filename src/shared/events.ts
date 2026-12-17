@@ -258,6 +258,8 @@ export type EngineEvent =
       /** Downscaled preview for the HUD/minimap; the full frame stays in the engine. */
       previewBase64?: string
     }
+  /** The engine opened or closed the microphone (renderer capture follows this). */
+  | { type: 'mic'; listening: boolean; at: number }
   /** Live mic level stream (replaces 110ms polling of the full audio state). */
   | { type: 'audio.level'; sessionId: string; level: number; at: number }
   /** Incremental transcript tokens (partial ASR / realtime deltas). */

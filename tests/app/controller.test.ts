@@ -193,7 +193,8 @@ function engineEvents(events: BridgeEvent[]): EngineEvent[] {
         'egress',
         'budget',
         'transcript',
-        'error'
+        'error',
+        'mic'
       ].includes(String((event as { type?: unknown }).type))
   )
 }
@@ -521,6 +522,27 @@ describe('AppController bridge', () => {
       expect(steer).toHaveBeenCalledWith('scroll the page down')
     })
     expect(h.controller.audio.isListening).toBe(false)
+  })
+
+  it('tells the renderer when the mic opens and closes', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('audio.startListening', [])
+    await h.controller.invoke('audio.stopListening', [])
+    const mic = engineEvents(h.events).filter((event) => event.type === 'mic')
+    expect(mic.map((event) => event.type === 'mic' && event.listening)).toEqual([true, false])
+  })
+
+  it('keeps listening after a correction when "keep listening" is on', async () => {
+    const stt = { transcribe: vi.fn(async () => 'use the other account') } as unknown as LocalStt
+    const h = makeHarness(undefined, { stt })
+    await h.controller.invoke('settings.update', [{ pushToTalk: false, autoListen: true }])
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    await h.controller.invoke('session.start', [{}])
+    await h.controller.invoke('audio.startListening', [])
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith('use the other account'))
+    expect(h.controller.audio.isListening).toBe(true)
   })
 
   it('routes the session.steer bridge command through orchestrator.steer', async () => {

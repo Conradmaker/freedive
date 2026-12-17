@@ -596,8 +596,8 @@ export class AppController {
         }
       },
       onTranscript: (text) => {
-        this.audio.stopListening()
-        this.orchestrator.setListening(false)
+        // "Keep listening" leaves the mic open for the next correction.
+        if (!this.store.settings.autoListen) this.setMic(false)
         if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
           void this.stopSpeaking()
         }
@@ -606,8 +606,7 @@ export class AppController {
       // Whole-utterance stop word ("stop", "정지", "やめて", ...) only stops
       // the running task; it never reaches a provider as a new request.
       onStopPhrase: () => {
-        this.audio.stopListening()
-        this.orchestrator.setListening(false)
+        this.setMic(false)
         void this.stopSpeaking()
         void this.orchestrator.stop('voice')
       },
@@ -621,6 +620,14 @@ export class AppController {
         })
       }
     })
+  }
+
+  /** Open or close the mic; the renderer captures audio while this says so. */
+  private setMic(listening: boolean): void {
+    if (listening) this.audio.startListening()
+    else this.audio.stopListening()
+    this.orchestrator.setListening(listening)
+    this.deps.broadcast({ type: 'mic', listening, at: this.now() })
   }
 
   private now(): number {
@@ -1108,6 +1115,7 @@ export class AppController {
         }
         break
       case 'session.done':
+        if (this.store.settings.autoListen) this.setMic(false)
         this.pushActivity({
           sessionId: event.sessionId,
           type: 'session',
@@ -1123,8 +1131,7 @@ export class AppController {
         })
         this.deps.broadcast({ ...event, message })
         if (event.code === 'session-paused') {
-          this.audio.stopListening()
-          this.orchestrator.setListening(false)
+          this.setMic(false)
           this.syncIdleCaptureTimer()
         }
         return
@@ -1489,8 +1496,7 @@ export class AppController {
         const sessionId = await this.startSessionWithPrewarm({ mode: input.mode })
         this.wakeCapture(true)
         if (input.voice) {
-          this.audio.startListening()
-          this.orchestrator.setListening(true)
+          this.setMic(true)
         }
         if (input.text && input.text.trim()) {
           void this.orchestrator.sendText(input.text)
@@ -1499,7 +1505,7 @@ export class AppController {
       }
       case 'session.stop': {
         const input = (args[0] ?? {}) as { reason?: string }
-        this.audio.stopListening()
+        this.setMic(false)
         await this.stopSpeaking()
         try {
           this.residentRealtime?.invalidate('session stopped')
@@ -1513,8 +1519,7 @@ export class AppController {
       case 'session.pause': {
         const input = (args[0] ?? {}) as { reason?: string }
         await this.orchestrator.pause(input.reason ?? 'user')
-        this.audio.stopListening()
-        this.orchestrator.setListening(false)
+        this.setMic(false)
         this.syncIdleCaptureTimer()
         return undefined
       }
@@ -1544,14 +1549,12 @@ export class AppController {
         return undefined
       case 'audio.startListening':
         if (!this.orchestrator.currentSessionId) await this.startSessionWithPrewarm()
-        this.audio.startListening()
-        this.orchestrator.setListening(true)
+        this.setMic(true)
         this.prewarmResidentRealtime()
         this.wakeCapture(true)
         return undefined
       case 'audio.stopListening':
-        this.audio.stopListening()
-        this.orchestrator.setListening(false)
+        this.setMic(false)
         this.syncIdleCaptureTimer()
         return undefined
       case 'audio.chunk': {

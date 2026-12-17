@@ -15,6 +15,21 @@ interface TimelineProps {
   onNewSession?: () => void
   onOpenInspector?: () => void
   onFocusComposer?: () => void
+  onRemember?: (text: string) => void
+}
+
+/** For each summary, the last thing the user said after the task began (a correction), if any. */
+function correctionsBySummary(entries: TimelineEntry[]): Map<string, string> {
+  const result = new Map<string, string>()
+  let said: string[] = []
+  for (const entry of entries) {
+    if (entry.kind === 'user') said.push(entry.text)
+    if (entry.kind === 'note' && entry.id.startsWith('summary-')) {
+      if (said.length > 1) result.set(entry.id, said[said.length - 1]!)
+      said = []
+    }
+  }
+  return result
 }
 
 function Entry({
@@ -23,8 +38,10 @@ function Entry({
   elapsedMs,
   onNewSession,
   onOpenInspector,
-  onFocusComposer
-}: { entry: TimelineEntry; isLast: boolean } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
+  onFocusComposer,
+  onRemember,
+  correction
+}: { entry: TimelineEntry; isLast: boolean; correction?: string } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
   const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
   const t = (key: string): string => (i18n ? i18n.t('session' as never, key as never) : translate('en', 'session', key))
   switch (entry.kind) {
@@ -73,6 +90,8 @@ function Entry({
             onNewSession={onNewSession}
             onOpenInspector={onOpenInspector}
             onFocusComposer={onFocusComposer}
+            correction={correction}
+            onRemember={onRemember}
           />
         )
       }
@@ -93,11 +112,13 @@ export function Timeline({
   elapsedMs,
   onNewSession,
   onOpenInspector,
-  onFocusComposer
+  onFocusComposer,
+  onRemember
 }: TimelineProps): React.JSX.Element {
   const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
   const reduced = useReducedMotion()
   const visible = entries.filter((entry) => entry.kind !== 'annotation')
+  const corrections = correctionsBySummary(entries)
   return (
     <div className="timeline" role="log" aria-live="polite" aria-label={i18n ? i18n.t('common', 'timelineLabel') : translate('en', 'common', 'timelineLabel')}>
       {visible.map((entry, index) => (
@@ -119,6 +140,8 @@ export function Timeline({
             onNewSession={onNewSession}
             onOpenInspector={onOpenInspector}
             onFocusComposer={onFocusComposer}
+            onRemember={onRemember}
+            correction={corrections.get(entry.id)}
           />
         </motion.div>
       ))}

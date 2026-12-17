@@ -133,6 +133,12 @@ describe('Skydive panel', () => {
     expect(screen.getByTestId('panel-brain')).toHaveTextContent('Codex CLI · gpt-5.4-codex · Rehearsal')
   })
 
+  it('shows the mic as on while a task runs and the engine is listening', () => {
+    useAppStore.setState({ phase: 'acting', micOn: true, settings: { mode: 'drive' } as never })
+    renderPanel()
+    expect(screen.getByRole('button', { name: 'Mute mic' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('says how many screens this session sent, and ignores an older session', () => {
     useAppStore.setState({
       phase: 'acting',

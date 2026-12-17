@@ -1655,6 +1655,7 @@ export class Orchestrator {
     const maxSteps = local ? 1 : this.resolveMaxSteps()
     const stepLedger: string[] = []
     let noChangeStreak = 0
+    let failStreak = 0
     try {
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         if (this.epoch !== epochAtStart || signal.aborted) return
@@ -2563,6 +2564,13 @@ export class Orchestrator {
           })
           lastSummary = stuckMsg
         }
+      }
+      // localdive: three failing steps in a row means retrying will not help.
+      failStreak = hadFailure && !hasDone ? failStreak + 1 : 0
+      if (failStreak >= 3 && !stuckTriggered) {
+        stuckTriggered = true
+        lastSummary = 'Stopped after 3 failed steps in a row.'
+        this.emit({ type: 'error', sessionId, code: 'stuck', message: lastSummary, recoverable: true, at: this.now() })
       }
       // Honest completion: mutating plans need an explicit done plus visible
       // post-check evidence when frame comparison is available.

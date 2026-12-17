@@ -106,4 +106,32 @@ describe('Loop 10: multi-step step ledger & 3-no-change circuit breaker', () => 
     expect(events.some((e) => e.type === 'error' && e.code === 'stuck')).toBe(true)
     expect(events.some((e) => e.type === 'session.done' && e.verification === 'unverified')).toBe(true)
   })
+
+  it('stops after 3 failed steps in a row', async () => {
+    let step = 0
+    const planSpy = vi.fn(async () => {
+      step += 1
+      return { providerId: 'openai', actions: [{ type: 'click' as const, x: 100 + step * 50, y: 200 }] }
+    })
+    const events: EngineEvent[] = []
+    let snap = 0
+    const orchestrator = new Orchestrator({
+      platform: {
+        driver: { id: 'test', execute: async () => ({ ok: false, detail: 'no target' }), releaseKeys: async () => undefined }
+      },
+      frames: {
+        snapshot: async () => makeFrame(`frame-${++snap}`),
+        diffFrames: async () => ({ changed: true, score: 0.25, changedRatio: 0.25 })
+      },
+      getProvider: () => ({ descriptor: DESC, plan: planSpy }),
+      settings: () => ({ ...DEFAULT_SETTINGS, providerId: 'openai', mode: 'drive', approvalMode: 'full-access' }),
+      emit: (event) => events.push(event),
+      sleep: async () => undefined,
+      maxSteps: () => 10
+    })
+    await orchestrator.startSession({ mode: 'drive' })
+    await orchestrator.sendText('Click the missing button')
+    expect(planSpy).toHaveBeenCalledTimes(3)
+    expect(events.some((e) => e.type === 'error' && e.code === 'stuck')).toBe(true)
+  })
 })

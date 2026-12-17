@@ -60,6 +60,10 @@ const SHORTCUT_ALIASES: Record<string, string> = {
   forward: 'go forward'
 }
 
+// Dictation: "verb: text" types the text exactly, punctuation included, in
+// every UI language. The colon is what separates words to type from a task.
+const DICTATE = /^(?:dictate|type|받아\s?써(?:\s?줘)?|입력(?:해)?(?:\s?줘)?|入力|输入|लिखो)\s*[:：]\s*([\s\S]+)$/i
+
 const REPEAT = /^(?:(again|once\s+more|one\s+more\s+time|keep\s+going|keep\s+scrolling|scroll\s+more|more)|((?:a\s+)?(?:little|tiny|bit|wee)(?:\s+bit)?\s+more))$/i
 
 const MODIFIERS = new Set([
@@ -178,6 +182,10 @@ export function parseLocalCommand(
   context?: LocalCommandContext
 ): LocalCommand | null {
   if (!input || input.length > MAX_TYPE_CHARS + 64) return null
+  const dictated = DICTATE.exec(input.trim())?.[1]?.trim()
+  if (dictated && dictated.length <= MAX_TYPE_CHARS) {
+    return { actions: [{ type: 'type', text: dictated }], description: 'Type text (local command)' }
+  }
   const text = cleanInput(input)
   if (!text) return null
 

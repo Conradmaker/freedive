@@ -20,7 +20,7 @@ An open-source alternative to OpenAI Skydive — for macOS, Windows and Linux, w
 
 Freedive watches your screen, listens when you talk, and operates your apps — clicking, typing, scrolling — while you watch. One small panel at the top of the screen is the whole interface.
 
-- **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel.
+- **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel. Keep a correction for next time with one click. Say "dictate:" and the rest is typed exactly as you said it.
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over, press `Esc` twice to stop.
 - **Bring any brain.** Your ChatGPT, Claude or Google subscription through their official CLIs, an API key, or a local model on your own machine.
@@ -37,6 +37,7 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 | Models | OpenAI only | Your ChatGPT, Claude or Google plan, any API, or local |
 | Offline | No | Yes, with a local model |
 | Usage | Hidden in your plan | Time, screens sent and tokens on every session |
+| Listening | Counts against your plan | Free: speech is recognized on your computer |
 
 ## Quick start
 

@@ -16,6 +16,7 @@ import { Badge, cx, IconButton, InlineNotice, ThinkingLoader } from '../componen
 import { useT } from '../i18n'
 import { formatCount, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
+import { useSetupStore } from '../store/setup-store'
 import '../styles/session.css'
 
 const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
@@ -261,6 +262,14 @@ export function SessionScreen(): React.JSX.Element {
     if (narrow) setDrawerOpen(true)
     else setDockVisible(true)
   }
+  // Skydive users' top memory complaint: a correction is forgotten next time.
+  // Saving it appends one line to the custom instructions every session reads.
+  const rememberCorrection = (text: string): void => {
+    const { settingsV2, updateSettingsV2 } = useSetupStore.getState()
+    const current = settingsV2?.customInstructions ?? ''
+    if (current.split('\n').includes(text)) return
+    void updateSettingsV2({ customInstructions: (current ? `${current}\n${text}` : text).slice(0, 1000) })
+  }
   const focusComposer = (): void => {
     document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })
   }
@@ -391,6 +400,7 @@ export function SessionScreen(): React.JSX.Element {
                 onNewSession={startFresh}
                 onOpenInspector={openInspectorFromDone}
                 onFocusComposer={focusComposer}
+                onRemember={rememberCorrection}
               />
               {phase === 'paused' && (
                 <InlineNotice tone="warning" title={t('session', 'pausedTitle')}>

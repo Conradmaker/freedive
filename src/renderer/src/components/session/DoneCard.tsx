@@ -1,4 +1,5 @@
-import { IconArrowUpRight, IconLayoutSidebarRight, IconPlus } from '@tabler/icons-react'
+import { IconArrowUpRight, IconBookmark, IconCheck, IconLayoutSidebarRight, IconPlus } from '@tabler/icons-react'
+import { useState } from 'react'
 import type { SessionDoneVerification } from '@shared/events'
 import { translate, useI18n } from '../../i18n'
 import { formatElapsed } from '../../lib/format'
@@ -39,7 +40,9 @@ export function DoneCard({
   elapsedMs,
   onNewSession,
   onOpenInspector,
-  onFocusComposer
+  onFocusComposer,
+  correction,
+  onRemember
 }: {
   text: string
   verification?: SessionDoneVerification
@@ -47,11 +50,14 @@ export function DoneCard({
   onNewSession?: () => void
   onOpenInspector?: () => void
   onFocusComposer?: () => void
+  correction?: string
+  onRemember?: (text: string) => void
 }): React.JSX.Element {
   const t = useOptionalSessionT()
   const detail = localizeSessionText(text, t) || t('completionSummary')
   const label = verification ? t(VERIFICATION_KEY[verification]) : t('headerDone')
   const verdict = verification ? t(VERDICT_KEY[verification]) : t('doneSummaryDone')
+  const [remembered, setRemembered] = useState(false)
 
   return (
     <section className="done-card" data-testid="done-card" aria-label={label}>
@@ -65,6 +71,25 @@ export function DoneCard({
       <p className="done-summary" data-testid="completion-summary">
         {detail}
       </p>
+      {correction && onRemember && (
+        <div className="done-remember" data-testid="done-remember">
+          <span className="done-remember-text">
+            {t('doneRememberPrompt')} <q>{correction}</q>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={remembered}
+            icon={remembered ? <IconCheck size={13} aria-hidden="true" /> : <IconBookmark size={13} aria-hidden="true" />}
+            onClick={() => {
+              onRemember(correction)
+              setRemembered(true)
+            }}
+          >
+            {remembered ? t('doneRemembered') : t('doneRemember')}
+          </Button>
+        </div>
+      )}
       <div className="done-actions">
         <Button
           variant="primary"

@@ -63,6 +63,16 @@ describe('validateActionPlan', () => {
 })
 
 describe('local commands', () => {
+  it('types dictated text exactly after "verb:", in every UI language', () => {
+    const typed = (input: string): unknown => parseLocalCommand(input)?.actions[0]
+    expect(typed('dictate: Thanks, I will look at it today!')).toEqual({ type: 'type', text: 'Thanks, I will look at it today!' })
+    expect(typed('받아써: 오늘 안에 확인하고 답장 드릴게요.')).toEqual({ type: 'type', text: '오늘 안에 확인하고 답장 드릴게요.' })
+    expect(typed('入力：了解しました。')).toEqual({ type: 'type', text: '了解しました。' })
+    expect(typed('输入: 好的')).toEqual({ type: 'type', text: '好的' })
+    // Without the colon it stays a task for the model.
+    expect(parseLocalCommand('dictate a reply to Anna')).toBeNull()
+  })
+
   it('maps browser shortcuts per platform without a model call', () => {
     const mac = { platform: 'darwin' }
     const win = { platform: 'win32' }

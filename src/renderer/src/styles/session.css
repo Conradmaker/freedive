@@ -8,6 +8,8 @@
 /* Compact approval: lives inside the panel card and follows its theme. */
 .approval-card.approval-compact {
   width: 100%;
+  max-width: none;
+  margin-inline: 0;
   padding: 2px 2px 0;
   gap: 8px;
   background: transparent;

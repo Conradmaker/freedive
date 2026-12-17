@@ -1878,15 +1878,18 @@ export class StudioBridge {
       case 'approval.respond':
         this.respondToApproval((args[0] ?? {}) as ApprovalDecision)
         return undefined
+      // Like the engine: the mic can open mid-task; only a resting session shows "listening".
       case 'audio.startListening': {
         const sessionId = this.ensureSession()
-        this.setPhase(sessionId, 'listening')
+        if (['idle', 'done', 'error'].includes(this.phase)) this.setPhase(sessionId, 'listening')
+        this.emit({ type: 'mic', listening: true, at: now() })
         return undefined
       }
       case 'audio.stopListening': {
         if (this.phase === 'listening' && this.sessionId) {
           this.setPhase(this.sessionId, 'idle')
         }
+        this.emit({ type: 'mic', listening: false, at: now() })
         return undefined
       }
       case 'audio.chunk':

@@ -137,6 +137,24 @@ describe('Timeline', () => {
     expect(screen.queryByText('hidden')).toBeNull()
   })
 
+  it('offers to remember a mid-task correction, once', () => {
+    const onRemember = vi.fn()
+    const steered: TimelineEntry[] = [
+      { kind: 'user', id: 'u1', text: 'Send the email', at: 1 },
+      { kind: 'user', id: 'u2', text: 'Use my work account', at: 2 },
+      { kind: 'note', id: 'summary-3', text: 'Sent.', at: 3 },
+      { kind: 'user', id: 'u3', text: 'Scroll down', at: 4 },
+      { kind: 'note', id: 'summary-4', text: 'Scrolled.', at: 5 }
+    ]
+    render(<Timeline entries={steered} onRemember={onRemember} />)
+    const rows = screen.getAllByTestId('done-remember')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('Use my work account')
+    fireEvent.click(screen.getByRole('button', { name: 'Remember for next time' }))
+    expect(onRemember).toHaveBeenCalledWith('Use my work account')
+    expect(screen.getByRole('button', { name: 'Saved to custom instructions' })).toBeDisabled()
+  })
+
   it('renders an empty log without crashing', () => {
     render(<Timeline entries={[]} />)
     expect(screen.getByRole('log')).toBeEmptyDOMElement()
