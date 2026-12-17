@@ -17,6 +17,10 @@ describe('parseCliArgs', () => {
     })
   })
 
+  it('skips the bare -- that `pnpm cli -- doctor` forwards', () => {
+    expect(parseCliArgs(['--', 'doctor'])).toMatchObject({ command: 'doctor', unknown: [] })
+  })
+
   it('parses every known command', () => {
     for (const command of ['help', 'doctor', 'self-test', 'bench', 'smoke-cli', 'version'] as const) {
       expect(parseCliArgs([command]).command).toBe(command)

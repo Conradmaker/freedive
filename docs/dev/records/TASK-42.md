@@ -1,7 +1,7 @@
 # TASK-42 · 레퍼런스 교차 점검과 Skydive 기능 정합 루프
 
 **상태:** 진행 중 · 2026-12-17
-**커밋:** Loop 16 `5f30403` (목표로 고르기) · Loop 17 `3e0a289`·`be25b11` (즉시 명령·Demo 가드) · Loop 18 `df923b1` (가르치기) · Loop 19 `2f1b928` (설정 카드) · Loop 20 `57b3214` (로컬 비전 모델) · Loop 21 `8beb559` (예시·표시 라벨) · Loop 22 `4cd780e` (입력창 상태 줄) · Loop 23 `a9acb0e` (확인 시점) · Loop 24 `aec664f` (모델 선택 줄이기) · Loop 25 `d7ad6fe` (완료 카드 판정) · Loop 26 `717f593` (헤더 메타) · Loop 27 `82f814a` (리허설 배지) · Loop 28 `b90a589` (홈 부제) · Loop 29 `7ff1fda` (README 가르치기) · Loop 30 `4fc2026`·`202e1f2` (토큰 표시·CLI 사용량) · Loop 31 `1d784cf` (반복 줄이기) · Loop 32 `979669a` (세부 정보) · Loop 33 `324eaac` (좁은 창 메타) · Loop 34 `fb97cc4` (요구 사항) · Loop 35 `fa1b648` (진단 미설정 접기) · Loop 36 `1379e0e` (진단 CSS 중복) · Loop 37 `185cc95` (STT 진단) · Loop 38 `10110b7` (제공자 요약) · Loop 39 `5fe2f9d` (승인 카드 말투) · Loop 40 `ee9fe74` (제공자 행 목록) · Loop 41 `797404c` (긴 문장 다듬기) · Loop 42 `3fce75c` (설정 입력 행) · Loop 43 `73c8c5e` (일반 섹션 제목) · Loop 44 `d4eb1c4` (리뷰 조사·README 비교표·말하는 동안 시작) · Loop 45 `fa5f4aa` (패널에 보낸 화면 수) · Loop 46 (앞 창만 보내기)
+**커밋:** Loop 16 `5f30403` (목표로 고르기) · Loop 17 `3e0a289`·`be25b11` (즉시 명령·Demo 가드) · Loop 18 `df923b1` (가르치기) · Loop 19 `2f1b928` (설정 카드) · Loop 20 `57b3214` (로컬 비전 모델) · Loop 21 `8beb559` (예시·표시 라벨) · Loop 22 `4cd780e` (입력창 상태 줄) · Loop 23 `a9acb0e` (확인 시점) · Loop 24 `aec664f` (모델 선택 줄이기) · Loop 25 `d7ad6fe` (완료 카드 판정) · Loop 26 `717f593` (헤더 메타) · Loop 27 `82f814a` (리허설 배지) · Loop 28 `b90a589` (홈 부제) · Loop 29 `7ff1fda` (README 가르치기) · Loop 30 `4fc2026`·`202e1f2` (토큰 표시·CLI 사용량) · Loop 31 `1d784cf` (반복 줄이기) · Loop 32 `979669a` (세부 정보) · Loop 33 `324eaac` (좁은 창 메타) · Loop 34 `fb97cc4` (요구 사항) · Loop 35 `fa1b648` (진단 미설정 접기) · Loop 36 `1379e0e` (진단 CSS 중복) · Loop 37 `185cc95` (STT 진단) · Loop 38 `10110b7` (제공자 요약) · Loop 39 `5fe2f9d` (승인 카드 말투) · Loop 40 `ee9fe74` (제공자 행 목록) · Loop 41 `797404c` (긴 문장 다듬기) · Loop 42 `3fce75c` (설정 입력 행) · Loop 43 `73c8c5e` (일반 섹션 제목) · Loop 44 `d4eb1c4` (리뷰 조사·README 비교표·말하는 동안 시작) · Loop 45 `fa5f4aa` (패널에 보낸 화면 수) · Loop 46 `0cb56b0` (앞 창만 보내기) · Loop 47 `73733c2` (온보딩 문구·패널 위치 버그) · Loop 48 `bc3a501` (빈 상태) · Loop 49 (CLI 점검)
 
 ## 의도
 
@@ -49,6 +49,9 @@
 - **Loop 44**: 다른 저장소 6곳 커밋 재확인(wedding-invi는 이미 `type(scope): 요약`) → CONTRIBUTING에 반영(`d4deab8`). Skydive 리뷰(MacRumors·Kompozy·4sysops(402)): 불만은 Pro 전용·macOS 전용·전체 데스크탑을 봄·Fastest가 한도를 빨리 씀·감독 필요, 칭찬은 말하는 도중 시작·마우스 우선·Esc×2. README에 Skydive 비교표 추가(`c5f8a3a`). '말하는 동안 시작' 토글을 고급→음성으로 옮기고 고급 설명을 '초기 프레임'으로(5개 언어).
 - **Loop 45 패널에 보낸 화면 수**: 리뷰의 1순위 걱정은 '무엇이 나가는지 모름'. 패널 아래 줄에 실행 중엔 "화면 N장 보냄", 끝나면 두뇌 이름 뒤에 붙임. 지난 세션 egress가 남는 문제는 `egress.sessionId === sessionId`로 거름. 앞 앱만 보내기(창 경계 필요, 플랫폼별 작업)는 보류. 로컬 명령(스크롤 등)은 0장이라 표시 안 됨이 맞음.
 - **Loop 46 앞 창만 보내기(macOS, 기본 끔)**: Skydive 불만 "앱 하나를 말해도 데스크탑 전체를 봄". 잘라내면 좌표 매핑이 바뀌므로 프레임 크기는 그대로 두고 앞 창 밖을 검게 칠함(`maskOutside`, `windowRectInFrame`). 창 경계는 기존 osascript에 position/size 추가, 패널 입력으로 Freedive가 앞일 때는 직전 다른 앱 창 유지. 경계를 모르면 프레임을 보내지 않음(fail closed). Windows/Linux는 경계 API가 없어 설정 숨김. 실제 창에서의 마스킹 확인은 앱 실행이 필요해 수동 남김.
+- **Loop 47**: 온보딩 개인정보 줄을 "저장 안 함" 먼저, 용어를 같은 화면의 '두뇌'로(`f61c5b8`). 패널 위치: Electron `moved`는 macOS에서 프로그램이 옮긴 것도 알리고(기본 가운데 자리를 '끌어 놓은 자리'로 저장 → 다른 너비 모니터에서 안 가운데), Linux에선 안 옴. `move` + 마지막으로 놓은 자리와 같으면 무시(`draggedOffset`)로 둘 다 해결. e2e는 패널 창을 띄우지 않아 실제 끌기 확인은 여전히 수동.
+- **Loop 48 빈 상태**: affectUI Screens의 Empty State 규칙(타일 아이콘 + 제목 + 한 줄 + 버튼)에 맞춰 세부 정보·단계·활동 빈 상태를 긴 한 문장에서 짧은 제목 + 한 줄로 분리(5개 언어). 1440에서 확인.
+- **Loop 49 CLI 점검**: 이 Mac에서 `pnpm cli -- doctor` 실행. 문서대로 쓰면 `--`가 넘어가 매번 "ignored arguments" 경고 → 인자 파서가 맨 `--`를 건너뜀. `safeStorage.isEncryptionAvailable` deprecated 경고는 비동기 API로 옮기면 비밀 저장소 전체가 async가 되어 보류(Electron 45에선 동작). 982kB 'icons' 청크는 앱 전체 번들 이름일 뿐이라 그대로.
 - 버린 선택(계속): Skydive 모델 속도 설정 — 프로바이더별 effort 값을 실키 없이 검증할 수 없음.
 
 ## 검증

@@ -43,6 +43,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let commandSet = false
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!
+    // `pnpm cli -- doctor` forwards the bare separator; it is not an argument.
+    if (arg === '--') continue
     if (arg === '--json') {
       parsed.json = true
     } else if (arg === '--live') {

@@ -26,3 +26,17 @@ export function panelPosition(area: Area, size: { width: number; height: number 
 export function panelOffset(area: Area, bounds: { x: number; y: number }): PanelOffset {
   return { dx: bounds.x - area.x, dy: bounds.y - area.y }
 }
+
+/**
+ * The offset to remember after a window move, or undefined when the window
+ * only sits where Freedive placed it (Electron reports its own setPosition
+ * as a move on macOS, and Linux has no separate "moved" event).
+ */
+export function draggedOffset(
+  area: Area,
+  bounds: { x: number; y: number },
+  placed: { x: number; y: number } | undefined
+): PanelOffset | undefined {
+  if (placed && bounds.x === placed.x && bounds.y === placed.y) return undefined
+  return panelOffset(area, bounds)
+}

@@ -188,6 +188,7 @@ function OverviewPanel({
           className="inspector-empty"
           icon={<IconInfoCircle size={18} aria-hidden="true" />}
           title={t('session', 'inspectorEmpty')}
+          description={t('session', 'inspectorEmptyText')}
         />
       </div>
     )
@@ -302,6 +303,7 @@ function StepsPanel(): React.JSX.Element {
           className="inspector-empty"
           icon={<IconListCheck size={18} aria-hidden="true" />}
           title={t('session', 'stepsEmpty')}
+          description={t('session', 'stepsEmptyText')}
         />
       </div>
     )

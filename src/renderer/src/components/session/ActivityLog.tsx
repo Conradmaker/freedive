@@ -16,6 +16,7 @@ export function ActivityLog(): React.JSX.Element {
         className="inspector-empty"
         icon={<IconHistory size={18} aria-hidden="true" />}
         title={t('session', 'activityEmpty')}
+        description={t('session', 'activityEmptyText')}
       />
     )
   }

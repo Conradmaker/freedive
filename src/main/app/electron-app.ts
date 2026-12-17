@@ -42,7 +42,7 @@ import {
 import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { isCliProviderId } from '@shared/cli-providers'
 import { AppController } from './controller'
-import { panelOffset, panelPosition, type PanelOffset } from './panel-position'
+import { draggedOffset, panelPosition, type PanelOffset } from './panel-position'
 import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
 import {
@@ -522,9 +522,11 @@ export async function launchElectronApp(): Promise<void> {
 
   // Opensky-style: the panel reopens where the user last dragged it.
   let draggedPanelOffset: PanelOffset | undefined
+  let placedPanelAt: { x: number; y: number } | undefined
   const panelWorkArea = () => (targetDisplayForWindows() ?? screen.getPrimaryDisplay()).workArea
   const positionPanelOnTargetDisplay = (win: BrowserWindow): void => {
     const { x, y } = panelPosition(panelWorkArea(), win.getBounds(), draggedPanelOffset)
+    placedPanelAt = { x, y }
     win.setPosition(x, y)
   }
 
@@ -533,6 +535,7 @@ export async function launchElectronApp(): Promise<void> {
     const width = 480
     const height = 76
     const { x, y } = panelPosition(panelWorkArea(), { width, height }, draggedPanelOffset)
+    placedPanelAt = { x, y }
     const win = new BrowserWindow({
       width,
       height,
@@ -569,8 +572,8 @@ export async function launchElectronApp(): Promise<void> {
     win.on('closed', () => {
       panelWindow = null
     })
-    win.on('moved', () => {
-      draggedPanelOffset = panelOffset(panelWorkArea(), win.getBounds())
+    win.on('move', () => {
+      draggedPanelOffset = draggedOffset(panelWorkArea(), win.getBounds(), placedPanelAt) ?? draggedPanelOffset
     })
     win.on('blur', () => {
       // Idle panel closes on blur; a live session keeps it up (the agent

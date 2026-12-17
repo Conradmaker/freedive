@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { panelOffset, panelPosition } from '../../src/main/app/panel-position'
+import { draggedOffset, panelOffset, panelPosition } from '../../src/main/app/panel-position'
 
 const area = { x: 0, y: 25, width: 1440, height: 875 }
 const size = { width: 480, height: 76 }
@@ -14,5 +14,12 @@ describe('panel position', () => {
     expect(panelPosition(area, size, offset)).toEqual({ x: 900, y: 600 })
     // A smaller display clamps the remembered spot instead of losing the panel.
     expect(panelPosition({ x: 0, y: 25, width: 1024, height: 600 }, size, offset)).toEqual({ x: 544, y: 549 })
+  })
+
+  it('ignores moves to where Freedive placed the panel and keeps real drags', () => {
+    const area = { x: 0, y: 25, width: 1440, height: 875 }
+    expect(draggedOffset(area, { x: 480, y: 37 }, { x: 480, y: 37 })).toBeUndefined()
+    expect(draggedOffset(area, { x: 100, y: 300 }, { x: 480, y: 37 })).toEqual({ dx: 100, dy: 275 })
+    expect(draggedOffset(area, { x: 100, y: 300 }, undefined)).toEqual({ dx: 100, dy: 275 })
   })
 })
