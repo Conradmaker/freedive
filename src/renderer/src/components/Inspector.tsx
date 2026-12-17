@@ -222,10 +222,6 @@ function OverviewPanel({
           </dd>
         </div>
         <div className="inspector-stat">
-          <dt>{t('session', 'statToolCalls')}</dt>
-          <dd>{actions.length}</dd>
-        </div>
-        <div className="inspector-stat">
           <dt>{t('session', 'statProvider')}</dt>
           <dd>{providerLabel ?? '—'}</dd>
         </div>

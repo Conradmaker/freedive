@@ -49,7 +49,7 @@ export const common = {
     driveMode: 'Drive mode',
     newLabel: 'New',
     timelineLabel: 'Session timeline',
-    inspectorLabel: 'Session inspector',
+    inspectorLabel: 'Session details',
     skipTitle: 'Skip current step',
     studioPreview: ' · studio preview',
     localCommandExample: 'scroll down',

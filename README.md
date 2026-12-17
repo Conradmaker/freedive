@@ -67,9 +67,11 @@ Freedive runs the official CLIs as they are and never copies their credentials. 
 
 | | Status |
 | --- | --- |
-| macOS | Primary — native input, Accessibility grounding |
-| Linux (X11) | Beta — Wayland rehearses only |
+| macOS 12+ | Primary — native input, Accessibility grounding |
+| Linux (X11, 64-bit) | Beta — Wayland rehearses only |
 | Windows 10/11 | Alpha |
+
+Freedive asks for Screen Recording and Accessibility on macOS the first time you run it; **Doctor** shows what's missing.
 
 ## Develop
 

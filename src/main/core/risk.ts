@@ -118,19 +118,11 @@ export function parseKeyCombo(keys: string | readonly string[]): ParsedKeyCombo 
   return { modifiers, key, hasModifier: modifiers.length > 0 }
 }
 
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
-}
-
 function describeType(text: string): { preview: string[]; previewKeys: LocalizedTextRef[] } {
+  // The action line already quotes the text; the preview adds only its size.
   const lines = text.split('\n')
-  const first = truncate(lines[0] ?? '', 48)
-  const rows = [`Types ${text.length} character${text.length === 1 ? '' : 's'}${first ? `: “${first}”` : ''}`]
-  const keys: LocalizedTextRef[] = [
-    first
-      ? { key: 'hud.previewType', params: { count: text.length, sample: first } }
-      : { key: 'hud.previewTypePlain', params: { count: text.length } }
-  ]
+  const rows = [`Types ${text.length} character${text.length === 1 ? '' : 's'}`]
+  const keys: LocalizedTextRef[] = [{ key: 'hud.previewTypePlain', params: { count: text.length } }]
   if (lines.length > 1) {
     rows.push(`${lines.length} lines`)
     keys.push({ key: 'hud.previewTypeLines', params: { count: lines.length } })

@@ -100,6 +100,12 @@ describe('risk classification', () => {
     expect(assessment.previewKeys?.some((item) => item.key === 'hud.previewMayDelete')).toBe(true)
   })
 
+  it('previews typing by size only, since the action line already quotes the text', () => {
+    const assessment = assessAction({ type: 'type', text: 'Hello\nthere' })
+    expect(assessment.preview).toEqual(['Types 11 characters', '2 lines'])
+    expect(JSON.stringify(assessment.previewKeys)).not.toContain('Hello')
+  })
+
   it('detects sensitive window titles across languages and ignores formatting tricks', () => {
     for (const title of [
       'Enter your password',

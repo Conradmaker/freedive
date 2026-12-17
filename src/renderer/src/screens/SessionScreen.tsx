@@ -236,7 +236,8 @@ export function SessionScreen(): React.JSX.Element {
           ? 'azure'
           : 'neutral'
   const headerStatsText = [
-    t('session', 'headerStats', { elapsed: formatElapsed(elapsedMs), frames }),
+    formatElapsed(elapsedMs),
+    ...(frames > 0 ? [t('session', 'headerScreens', { frames })] : []),
     ...(tokens > 0 ? [t('session', 'headerTokens', { tokens: formatCount(tokens) })] : [])
   ].join(' · ')
   const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'

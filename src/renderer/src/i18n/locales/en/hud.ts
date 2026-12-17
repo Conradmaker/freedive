@@ -68,8 +68,6 @@ export const hud = {
     reasonDeleteCannotUndo: 'Deleting content cannot be undone',
     reasonTypingChangesField: 'Typing changes the content of the focused field',
     reasonSendingRisky: 'Sending the message is a risky action',
-    previewType_one: 'Types 1 character: “{sample}”',
-    previewType_other: 'Types {count} characters: “{sample}”',
     previewTypePlain_one: 'Types 1 character',
     previewTypePlain_other: 'Types {count} characters',
     previewTypeLines_one: '1 line',

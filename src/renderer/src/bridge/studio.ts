@@ -945,13 +945,8 @@ export class StudioBridge {
               risk: 'risky',
               reason: 'Typing changes the content of the focused field',
               reasonKey: 'hud.reasonTypingChangesField',
-              preview: [
-                `Types ${draftText.length} characters in Mail`,
-                `“${draftText}”`
-              ],
-              previewKeys: [
-                { key: 'hud.previewType', params: { count: draftText.length, sample: draftText.slice(0, 48) } }
-              ]
+              preview: [`Types ${draftText.length} characters`],
+              previewKeys: [{ key: 'hud.previewTypePlain', params: { count: draftText.length } }]
             },
             {
               action: { type: 'key', keys: ['cmd', 'enter'] },
@@ -1095,10 +1090,10 @@ export class StudioBridge {
       { type: 'type', text: 'Thanks, I will take a look today.' },
       'risky',
       'Typing changes the content of the focused field',
-      ['Types 33 characters in Mail', '“Thanks, I will take a look today.”'],
+      ['Types 33 characters'],
       ['once', 'session'],
       'hud.reasonTypingChangesField',
-      [{ key: 'hud.previewType', params: { count: 33, sample: 'Thanks, I will take a look today.' } }]
+      [{ key: 'hud.previewTypePlain', params: { count: 33 } }]
     ).then((decision) => {
       if (decision.allow) {
         this.phase = 'idle'
