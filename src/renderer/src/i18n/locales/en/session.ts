@@ -235,6 +235,8 @@ export const session = {
     doneSummaryDone: 'It finished.',
     viewInInspector: 'View details',
     doneCopy: 'Copy',
+    doneReadAloud: 'Read aloud',
+    doneStopReading: 'Stop reading',
     doneCopied: 'Copied',
     doneRunAgain: 'Run again',
     errorFatalTitle: 'Freedive could not continue',

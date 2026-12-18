@@ -293,6 +293,8 @@ export const zh = {
     doneSummaryDone: '已结束。',
     viewInInspector: '查看详情',
     doneCopy: '复制',
+    doneReadAloud: '朗读',
+    doneStopReading: '停止朗读',
     doneCopied: '已复制',
     doneRunAgain: '再次运行',
     errorFatalTitle: 'Freedive 无法继续',

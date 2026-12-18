@@ -71,6 +71,8 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'audio.chunk',
   'audio.level',
   'audio.interrupt',
+  'speech.read',
+  'speech.stop',
   'providers.list',
   'providers.status',
   'providers.check',

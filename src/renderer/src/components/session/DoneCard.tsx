@@ -18,6 +18,13 @@ const COPY =
 const COPIED =
   'M1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Zm8.9-1.2a.5.5 0 0 0-.8-.6L7.44 9.23 6.35 8.15a.5.5 0 1 0-.7.7l1.5 1.5a.5.5 0 0 0 .76-.06l2.5-3.5Z'
 const AGAIN = 'M13 8a5 5 0 1 1-1.46-3.54M13 2.5v2.5h-2.5'
+// The speaker: a solid body with two thin sound waves.
+const Speaker = (): React.JSX.Element => (
+  <svg viewBox="0 0 16 16" className="mac-glyph" aria-hidden="true">
+    <path className="mac-fill" d="M7.4 3.2a.6.6 0 0 1 1 .46v8.68a.6.6 0 0 1-1 .46L4.6 10.5H3A1.5 1.5 0 0 1 1.5 9V7A1.5 1.5 0 0 1 3 5.5h1.6l2.8-2.3Z" />
+    <path d="M10.6 6.2a2.6 2.6 0 0 1 0 3.6M12.4 4.4a5.2 5.2 0 0 1 0 7.2" />
+  </svg>
+)
 const DETAILS = 'M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5ZM9.5 2.5v11'
 
 const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
@@ -76,6 +83,9 @@ export function DoneCard({
   const [copied, setCopied] = useState(false)
   const [spins, setSpins] = useState(0)
   const sendText = useAppStore((state) => state.sendText)
+  const readAloud = useAppStore((state) => state.readAloud)
+  const reading = useAppStore((state) => Boolean(detail.trim()) && state.speaking === detail.trim())
+  const readLabel = reading ? t('doneStopReading') : t('doneReadAloud')
 
   // affectUI AI Chat / Agents: the answer is plain text in the thread, its next steps quiet pill chips.
   return (
@@ -157,6 +167,25 @@ export function DoneCard({
             </span>
           </span>
         )}
+        {/* Read aloud: the speaker turns into a small equalizer while it speaks; a second press stops it. */}
+        <span className="mac-item">
+          <button type="button" className="mac-btn" aria-pressed={reading} aria-label={readLabel} onClick={() => readAloud(detail.trim())}>
+            <span className="mac-morph">
+              <span className="mac-layer" data-on={!reading || undefined}>
+                <Speaker />
+              </span>
+              <span className="mac-layer mac-eq" data-on={reading || undefined}>
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+            </span>
+          </button>
+          <span className="mac-tip" aria-hidden="true">
+            {readLabel}
+          </span>
+        </span>
         {/* Left out while the details panel is already open. */}
         {onOpenInspector && (
           <span className="mac-item">

@@ -1594,6 +1594,12 @@ export class AppController {
       }
       case 'audio.level':
         return undefined
+      case 'speech.read':
+        this.orchestrator.readAloud(String(args[0] ?? ''))
+        return undefined
+      case 'speech.stop':
+        await this.stopSpeaking()
+        return undefined
       case 'audio.interrupt':
         await this.stopSpeaking()
         try {

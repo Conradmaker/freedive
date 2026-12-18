@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DoneCard } from '../../src/renderer/src/components/session/DoneCard'
 import { I18nProvider } from '../../src/renderer/src/i18n'
@@ -43,6 +43,29 @@ describe('done answer (affectUI AI Chat / Agents)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     expect(writeText).toHaveBeenCalledWith('Scrolled down.')
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  })
+})
+
+describe('read aloud (affectUI Message Actions)', () => {
+  it('reads the answer, turns into an equalizer while it speaks and stops on a second press', () => {
+    const readAloud = vi.fn()
+    useAppStore.setState({ readAloud, speaking: undefined } as never)
+    const view = render(
+      <I18nProvider initialLocale="en">
+        <DoneCard text="Scrolled down." verification="verified" />
+      </I18nProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }))
+    expect(readAloud).toHaveBeenCalledWith('Scrolled down.')
+
+    // Only the answer being spoken lights up.
+    act(() => useAppStore.setState({ speaking: 'Something else.' } as never))
+    expect(screen.getByRole('button', { name: 'Read aloud' })).toHaveAttribute('aria-pressed', 'false')
+    act(() => useAppStore.setState({ speaking: 'Scrolled down.' } as never))
+    const stop = screen.getByRole('button', { name: 'Stop reading' })
+    expect(stop).toHaveAttribute('aria-pressed', 'true')
+    expect(view.container.querySelector('.mac-eq')).toHaveAttribute('data-on')
+    useAppStore.setState({ speaking: undefined } as never)
   })
 })
 

@@ -65,6 +65,10 @@ export interface AppStore extends SessionViewState {
   updateSettings(patch: SettingsUpdateInput): Promise<void>
   setTheme(theme: ThemeMode): Promise<void>
   sendText(text: string): Promise<boolean>
+  /** The text speaking now: Read aloud lights up the reply it belongs to. */
+  speaking?: string
+  /** Read a reply aloud, or stop it when it is the one speaking. */
+  readAloud(text: string): void
   startSession(input: { text?: string; voice?: boolean }): Promise<void>
   stopSession(): Promise<void>
   /** Take over (pause, keep the task) or hand back (resume). */
@@ -231,7 +235,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     }
     if (event.type === 'tts') {
       if (event.action === 'stop') stopPcm16Playback()
-      set({ ttsStatus: event.action === 'play' ? 'playing' : 'stopped' })
+      set({ ttsStatus: event.action === 'play' ? 'playing' : 'stopped', speaking: event.action === 'play' ? event.text : undefined })
       return
     }
     if (event.type === 'provider.status') {
@@ -378,6 +382,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
         )
         return false
       }
+    },
+
+    readAloud(text) {
+      const bridge = getBridge()
+      void (get().speaking === text ? bridge.invoke('speech.stop') : bridge.invoke('speech.read', text)).catch(() => undefined)
     },
 
     async startSession(input) {

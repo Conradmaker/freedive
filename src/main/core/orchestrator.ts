@@ -666,6 +666,11 @@ export class Orchestrator {
 
   private speech: Promise<void> = Promise.resolve()
 
+  /** Read aloud: a reply said again on request, after anything already speaking. */
+  readAloud(text: string): void {
+    if (text.trim()) void this.say(text.trim(), this.abort.signal)
+  }
+
   /** Queue speech so sentences never overlap; callers decide whether to wait. */
   private say(text: string, signal: AbortSignal): Promise<void> {
     const speak = this.deps.speak

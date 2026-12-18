@@ -268,6 +268,34 @@
   color-scheme: dark;
 }
 
+/* macOS "Increase contrast" (and Windows contrast settings) ask for more: quiet text and hairlines step up. */
+@media (prefers-contrast: more) {
+  :root {
+    --aui-muted: rgba(0, 0, 0, 0.75);
+    --aui-placeholder: rgba(0, 0, 0, 0.55);
+    --aui-border: rgba(0, 0, 0, 0.22);
+    --aui-border-strong: rgba(0, 0, 0, 0.32);
+    --fd-text-secondary: rgba(0, 0, 0, 0.75);
+    --fd-text-tertiary: rgba(0, 0, 0, 0.62);
+    --fd-border: rgba(0, 0, 0, 0.22);
+    --fd-hairline: rgba(0, 0, 0, 0.18);
+    --fd-border-strong: rgba(0, 0, 0, 0.32);
+  }
+
+  .dark,
+  [data-theme='dark'] {
+    --aui-muted: rgba(255, 255, 255, 0.75);
+    --aui-placeholder: rgba(255, 255, 255, 0.55);
+    --aui-border: rgba(255, 255, 255, 0.24);
+    --aui-border-strong: rgba(255, 255, 255, 0.34);
+    --fd-text-secondary: #d6d6d6;
+    --fd-text-tertiary: rgba(255, 255, 255, 0.62);
+    --fd-border: rgba(255, 255, 255, 0.24);
+    --fd-hairline: rgba(255, 255, 255, 0.2);
+    --fd-border-strong: rgba(255, 255, 255, 0.34);
+  }
+}
+
 /* While the theme switches, colors jump instead of fading from the old theme. */
 [data-theme-switching] *,
 [data-theme-switching] *::before,

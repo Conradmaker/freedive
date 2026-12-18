@@ -286,6 +286,8 @@ export const hi = {
         doneSummaryDone: 'पूरा हुआ।',
         viewInInspector: 'विवरण देखें',
         doneCopy: 'कॉपी करें',
+        doneReadAloud: 'पढ़कर सुनाएँ',
+        doneStopReading: 'पढ़ना रोकें',
         doneCopied: 'कॉपी हुआ',
         doneRunAgain: 'फिर से चलाएँ',
         errorFatalTitle: 'Freedive आगे नहीं बढ़ सका',

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildSessionUpdate,
   OpenAIRealtimeProvider,
@@ -122,6 +122,7 @@ describe('session update', () => {
 
 class FakeWebSocket implements RealtimeWebSocketLike {
   static instances: FakeWebSocket[] = []
+  static opens = true
   sent: string[] = []
   url: string
   protocols: string | string[] | undefined
@@ -132,7 +133,7 @@ class FakeWebSocket implements RealtimeWebSocketLike {
     this.url = url
     this.protocols = protocols
     FakeWebSocket.instances.push(this)
-    setTimeout(() => this.emit('open', {}), 0)
+    if (FakeWebSocket.opens) setTimeout(() => this.emit('open', {}), 0)
   }
 
   send(data: string): void {
@@ -270,6 +271,31 @@ describe('OpenAIRealtimeProvider', () => {
     // No automatic response.create: the next turn's sendText triggers it.
     expect(sent).toHaveLength(2)
     await session.close()
+  })
+
+  it('closes a socket that never opens, on timeout or when you stop', async () => {
+    FakeWebSocket.instances = []
+    FakeWebSocket.opens = false
+    vi.useFakeTimers()
+    try {
+      const provider = new OpenAIRealtimeProvider({ apiKey: 'sk-realtime-test', webSocketImpl: FakeWebSocket })
+      const connect = (signal: AbortSignal) =>
+        provider.connect({ sessionId: 's', turnId: 't', onEvent: () => undefined, signal })
+
+      const timedOut = expect(connect(new AbortController().signal)).rejects.toThrow('timed out')
+      await vi.advanceTimersByTimeAsync(15_000)
+      await timedOut
+      expect(FakeWebSocket.instances[0]!.closed).toBe(true)
+
+      const controller = new AbortController()
+      const stopped = expect(connect(controller.signal)).rejects.toThrow('cancelled')
+      controller.abort()
+      await stopped
+      expect(FakeWebSocket.instances[1]!.closed).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      FakeWebSocket.opens = true
+    }
   })
 
   it('requires an API key', () => {

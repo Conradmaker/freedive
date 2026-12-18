@@ -45,6 +45,20 @@ afterAll(() => {
 })
 
 describe('CLI env sanitization', () => {
+  it("keeps a moved Claude sign-in folder and drops an outer Claude Code session's markers (Paseo #12254)", () => {
+    const cleaned = sanitizeCliEnv({
+      HOME: '/home/user',
+      CLAUDE_CONFIG_DIR: '/home/user/.claude-work',
+      CLAUDECODE: '1',
+      CLAUDE_CODE_ENTRYPOINT: 'cli',
+      CLAUDE_CODE_SSE_PORT: '51234'
+    })
+    expect(cleaned['CLAUDE_CONFIG_DIR']).toBe('/home/user/.claude-work')
+    expect(cleaned['CLAUDECODE']).toBeUndefined()
+    expect(cleaned['CLAUDE_CODE_ENTRYPOINT']).toBeUndefined()
+    expect(cleaned['CLAUDE_CODE_SSE_PORT']).toBeUndefined()
+  })
+
   it('allows only the trimmed allowlist and strips BYOK/arbitrary secrets', () => {
     const cleaned = sanitizeCliEnv({
       PATH: '/usr/bin:/tmp',

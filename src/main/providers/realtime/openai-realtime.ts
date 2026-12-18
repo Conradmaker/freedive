@@ -210,26 +210,25 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
     const url = `${base}?model=${encodeURIComponent(model)}`
     const ws = new WebSocketImpl(url, ['realtime', `openai-insecure-api-key.${this.config.apiKey}`])
 
+    // A socket that gives up (timeout, error, Stop) is closed, so a late open never leaves one behind.
     await new Promise<void>((resolve, reject) => {
-      let settled = false
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true
-          reject(new Error('Realtime connection timed out'))
+      const close = (reason?: string): void => {
+        clearTimeout(timer)
+        try {
+          ws.close()
+        } catch {
+          // ignore
         }
-      }, 15_000)
+        if (reason) reject(new Error(reason))
+      }
+      const timer = setTimeout(() => close('Realtime connection timed out'), 15_000)
       ws.addEventListener('open', () => {
-        if (settled) return
-        settled = true
         clearTimeout(timer)
         resolve()
       })
-      ws.addEventListener('error', () => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        reject(new Error('Realtime WebSocket connection failed'))
-      })
+      ws.addEventListener('error', () => close('Realtime WebSocket connection failed'))
+      if (options.signal.aborted) close('Realtime connection cancelled')
+      options.signal.addEventListener('abort', () => close('Realtime connection cancelled'))
     })
 
     ws.send(
@@ -250,13 +249,6 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
     })
     ws.addEventListener('close', () => {
       options.onEvent({ type: 'status', status: 'closed' })
-    })
-    options.signal.addEventListener('abort', () => {
-      try {
-        ws.close()
-      } catch {
-        // ignore
-      }
     })
 
     const send = (payload: Record<string, unknown>): void => {

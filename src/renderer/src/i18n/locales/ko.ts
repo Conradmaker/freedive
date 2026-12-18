@@ -293,6 +293,8 @@ export const ko = {
     doneSummaryDone: '끝났습니다.',
     viewInInspector: '세부 정보 보기',
     doneCopy: '복사',
+    doneReadAloud: '읽어 주기',
+    doneStopReading: '그만 읽기',
     doneCopied: '복사됨',
     doneRunAgain: '다시 실행',
     errorFatalTitle: 'Freedive가 계속할 수 없습니다',

@@ -316,6 +316,7 @@ export class StudioBridge {
   private generation = 0
   private heard = ''
   private heardTimer: ReturnType<typeof setInterval> | undefined
+  private speechTimer: ReturnType<typeof setTimeout> | undefined
   private timers = new Set<ReturnType<typeof setTimeout>>()
   private activity: StudioActivitySeed[] = []
   private statuses = new Map<string, ProviderStatusInfo>()
@@ -1972,6 +1973,18 @@ export class StudioBridge {
         return undefined
       case 'audio.interrupt':
         await this.stopSession('interrupted')
+        return undefined
+      case 'speech.read': {
+        // No voice in the studio: the reply "speaks" about as long as a voice would take.
+        const text = String(args[0] ?? '')
+        clearTimeout(this.speechTimer)
+        this.emit({ type: 'tts', action: 'play', text })
+        this.speechTimer = setTimeout(() => this.emit({ type: 'tts', action: 'stop' }), Math.max(2600, text.split(/\s+/).length * 380))
+        return undefined
+      }
+      case 'speech.stop':
+        clearTimeout(this.speechTimer)
+        this.emit({ type: 'tts', action: 'stop' })
         return undefined
       case 'providers.list':
         return STUDIO_PROVIDERS

@@ -196,6 +196,9 @@ export interface BridgeCommands {
   }
   'audio.level': { args: [level: number]; result: void }
   'audio.interrupt': { args: []; result: void }
+  /** Read aloud: say a reply again (after any speech already playing); `speech.stop` cuts it off. */
+  'speech.read': { args: [text: string]; result: void }
+  'speech.stop': { args: []; result: void }
   'providers.list': { args: []; result: ProviderDescriptor[] }
   'providers.status': { args: []; result: ProviderStatusInfo[] }
   'providers.check': { args: [providerId: string]; result: ProviderStatusInfo }

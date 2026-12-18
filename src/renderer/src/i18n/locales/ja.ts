@@ -284,6 +284,8 @@ export const ja = {
         doneSummaryDone: '完了しました。',
         viewInInspector: '詳細を見る',
         doneCopy: 'コピー',
+        doneReadAloud: '読み上げ',
+        doneStopReading: '読み上げを停止',
         doneCopied: 'コピーしました',
         doneRunAgain: 'もう一度実行',
         errorFatalTitle: 'Freedive は続行できません',
