@@ -718,6 +718,7 @@ export const ja = {
         'reasonClickSends': '押すと送信・公開・支払いが行われる場合があります',
         'reasonNumberPick': '番号や名前は聞き間違えることがあります。ボタンを確認してください。',
         'reasonClickDeletes': '押すとデータが削除される場合があります',
+        'reasonDeleteAll': 'すべて選択した直後なので、選択したものをすべて削除します',
         'reasonDestructiveKey': '削除したり閉じたりするショートカットです',
         'reasonQuitClose': 'アプリを終了するか、ウインドウやタブを閉じます',
         'reasonEnterSubmit': 'Enter を押すと送信またはダイアログ確認になる場合があります',

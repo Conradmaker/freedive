@@ -27,6 +27,7 @@ describe('provider errors name the brain that failed (Freefall 0.3.0)', () => {
       ['HTTP 404: No endpoints found that support image input', 'provider-vision'],
       ['HTTP 400: Model does not support images. Please use a model that does.', 'provider-vision'],
       ['HTTP 500: this model is missing data required for image input', 'provider-vision'],
+      ['HTTP 400: Qwen/Qwen3-8B is not a multimodal model', 'provider-vision'],
       ['Claude CLI timed out', 'provider-timeout'],
       ['This operation was aborted', 'provider-timeout'],
       ['fetch failed', 'provider-offline'],

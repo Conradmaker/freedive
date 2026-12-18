@@ -40,6 +40,7 @@ export const hud = {
     reasonClickSends: 'Clicking it may send, publish or pay',
     reasonNumberPick: 'Numbers and names can be misheard. Check the button.',
     reasonClickDeletes: 'Clicking it may delete data',
+    reasonDeleteAll: 'Right after Select All, this deletes everything selected',
     reasonDestructiveKey: 'This shortcut can delete or close things',
     reasonQuitClose: 'Quits the app or closes a window or tab',
     reasonEnterSubmit: 'Pressing Enter may submit or confirm a dialog',

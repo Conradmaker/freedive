@@ -22,6 +22,15 @@ function ctx(overrides: Partial<PolicyContext> = {}): PolicyContext {
 }
 
 describe('risk classification', () => {
+  it('Delete right after Select All asks every time, even with full access (Skydive bulk deletes)', () => {
+    const del = { type: 'key' as const, keys: ['delete'] }
+    const after = evaluateAction(del, ctx({ approvalMode: 'full-access', afterSelectAll: true }))
+    expect(after).toMatchObject({ effect: 'ask', pinned: true, scopes: ['once'], reasonKey: 'hud.reasonDeleteAll' })
+    expect(evaluateAction({ type: 'key', keys: ['backspace'] }, ctx({ afterSelectAll: true })).effect).toBe('ask')
+    // On its own, Delete removes a character or one item: no pause.
+    expect(evaluateAction(del, ctx()).effect).toBe('allow')
+  })
+
   it('view-only shortcuts run without a pause; back, reload and others still ask', () => {
     for (const keys of [['cmd', 't'], ['ctrl', '='], ['command', '0'], ['ctrl', 'shift', 'tab'], ['cmd', 'up'], ['ctrl', 'end'], ['cmd', 'f']]) {
       expect(assessAction({ type: 'key', keys }).risk).toBe('safe')

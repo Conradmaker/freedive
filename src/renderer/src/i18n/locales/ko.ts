@@ -733,6 +733,7 @@ export const ko = {
     'reasonClickSends': '누르면 보내거나 게시하거나 결제될 수 있습니다',
     'reasonNumberPick': '번호나 이름은 잘못 들릴 수 있어요. 버튼을 확인하세요.',
     'reasonClickDeletes': '누르면 데이터가 삭제될 수 있습니다',
+    'reasonDeleteAll': '전체 선택 직후라 선택한 것을 모두 지웁니다',
     'reasonDestructiveKey': '삭제하거나 닫을 수 있는 단축키입니다',
     'reasonQuitClose': '앱을 끝내거나 창·탭을 닫습니다',
     'reasonEnterSubmit': 'Enter를 누르면 전송하거나 대화상자를 확인할 수 있습니다',

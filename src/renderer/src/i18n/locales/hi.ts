@@ -727,6 +727,7 @@ export const hi = {
         'reasonClickSends': 'क्लिक करने से कुछ भेजा, प्रकाशित या भुगतान हो सकता है',
         'reasonNumberPick': 'नंबर या नाम गलत सुना जा सकता है। बटन जांच लें।',
         'reasonClickDeletes': 'क्लिक करने से डेटा हट सकता है',
+        'reasonDeleteAll': 'सब चुनने के ठीक बाद, यह चुनी हुई हर चीज़ हटा देगा',
         'reasonDestructiveKey': 'यह शॉर्टकट कुछ हटा या बंद कर सकता है',
         'reasonQuitClose': 'ऐप बंद करता है या विंडो या टैब बंद करता है',
         'reasonEnterSubmit': 'Enter दबाने से भेजा या डायलॉग पुष्टि किया जा सकता है',

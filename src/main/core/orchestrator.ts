@@ -43,7 +43,7 @@ import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, ask
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
-import { isSensitiveWindowTitle } from './risk'
+import { isSensitiveWindowTitle, parseKeyCombo } from './risk'
 import { evaluateAction, extractDomains, type PolicyContext, type PolicyDecision } from './safety-policy'
 
 /**
@@ -472,8 +472,9 @@ export function providerErrorCode(message: string): string {
   if (/\bHTTP 40[13]\b|api key|unauthori[sz]ed|authenticat|not (logged|signed) in/i.test(message)) return 'provider-auth'
   if (/\bHTTP 429\b|rate.?limit|quota|usage limit|too many requests/i.test(message)) return 'provider-rate'
   // A model that cannot take the screenshot (OpenRouter answers 404, so before provider-model): LM Studio
-  // "does not support images", Ollama "missing data required for image input", llama.cpp "image input is not supported".
-  if (/image input|support images|image_url is only supported/i.test(message)) return 'provider-vision'
+  // "does not support images", Ollama "missing data required for image input", llama.cpp "image input is not supported",
+  // vLLM "… is not a multimodal model".
+  if (/image input|support images|image_url is only supported|not a multimodal model/i.test(message)) return 'provider-vision'
   if (/\bHTTP 404\b|no such model|model\b.*\b(not found|does not exist|not available)/i.test(message)) return 'provider-model'
   if (/timed out|timeout|aborted/i.test(message)) return 'provider-timeout'
   if (/fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|network|socket hang up/i.test(message)) return 'provider-offline'
@@ -574,6 +575,8 @@ export class Orchestrator {
   private suppressKeyInput = false
   /** Until then, keys seen are Freedive's own, still settling. */
   private ownKeysUntil = 0
+  /** The last step that changed anything was Select All, so Delete would remove everything selected. */
+  private selectedAll = false
   private lastOwnAnchor: { x: number; y: number } | null = null
   private pendingTurn: PendingTurnRequest | undefined
   private turnLoop: Promise<void> | undefined
@@ -766,7 +769,12 @@ export class Orchestrator {
       // Stop pressed while the app came back to the front: send nothing (Freefall 0.3.0).
       if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
       const glideMs = CLICK_GLIDE_MS[this.deps.settings().actionSpeed] ?? 0
-      return await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
+      const result = await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
+      if (isMutatingAction(action)) {
+        const combo = action.type === 'key' ? parseKeyCombo(action.keys) : null
+        this.selectedAll = combo !== null && combo.hasModifier && combo.key === 'a'
+      }
+      return result
     } finally {
       if (this.suppressKeyInput) this.ownKeysUntil = this.now() + OWN_KEYS_SETTLE_MS
       this.suppressPointerInput = previousPointer
@@ -1755,7 +1763,8 @@ export class Orchestrator {
         sessionDomains: new Set(this.sessionDomains),
         secureFieldFocused: secure,
         sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
-        promptInjectionGuard: settings.promptInjectionGuard
+        promptInjectionGuard: settings.promptInjectionGuard,
+        afterSelectAll: this.selectedAll
       }
       const decision = evaluateAction(action, policyCtx)
       this.emitAction(sessionId, turnId, actionId, action, 'planned', settings.mode, decision.risk, decision.reason)
@@ -2300,7 +2309,8 @@ export class Orchestrator {
           sessionDomains: new Set(this.sessionDomains),
           secureFieldFocused: secure,
           sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
-          promptInjectionGuard: settings.promptInjectionGuard
+          promptInjectionGuard: settings.promptInjectionGuard,
+          afterSelectAll: this.selectedAll
         }
         const evaluated = evaluateAction(action, policyCtx)
         const policyDecision: PolicyDecision =

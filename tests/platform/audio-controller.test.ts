@@ -121,9 +121,22 @@ describe('AudioController', () => {
     const instant = makeAudio({ transcript: 'scroll down', isInstant: (text) => text === 'scroll down' })
     instant.audio.startListening()
     await instant.audio.handleChunk(speechChunk(300), 16000)
-    await instant.audio.handleChunk(silenceChunk(250), 16000)
+    await instant.audio.handleChunk(silenceChunk(150), 16000)
+    // Transcribed at 120 ms of quiet, but a command still waits for 260 ms.
+    await vi.waitFor(() => expect(instant.transcribe).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+    expect(instant.speechEnds).toBe(0)
+    await instant.audio.handleChunk(silenceChunk(150), 16000)
     await vi.waitFor(() => expect(instant.transcripts).toEqual(['scroll down']))
     expect(instant.speechEnds).toBe(1)
+    expect(instant.transcribe).toHaveBeenCalledTimes(1)
+
+    // A long clip is not a command: its early start waits for the usual 200 ms.
+    const long = makeAudio({ transcript: 'a long sentence' })
+    long.audio.startListening()
+    await long.audio.handleChunk(speechChunk(3500), 16000)
+    await long.audio.handleChunk(silenceChunk(150), 16000)
+    expect(long.transcribe).not.toHaveBeenCalled()
   })
 
   it('"I speak slowly" keeps a 1.5 s pause inside the sentence (P2-17)', async () => {

@@ -62,6 +62,11 @@ interface PartialState {
  */
 /** A pause this long starts the final transcription early. */
 const EARLY_PAUSE_SAMPLES = 16000 * 0.2
+/** Sooner for a clip short enough to be a command (Opensky: 120 ms, clips up to 3 s). */
+const EARLY_COMMAND_PAUSE_SAMPLES = 16000 * 0.12
+const COMMAND_MAX_SAMPLES = 16000 * 3
+/** An instant command still waits for this much quiet, so a gap between words does not cut it (Opensky: 260 ms). */
+const INSTANT_END_SAMPLES = 16000 * 0.26
 /**
  * Opensky #376: a pause for thought must not cut a request in two, so a sentence
  * ends after 0.9 s of quiet; an instant command or "stop" heard at the early pause ends at once.
@@ -77,6 +82,8 @@ export class AudioController {
   private readonly transcriptionQueue: Array<() => Promise<string>> = []
   /** The transcription started when the current pause began (see maybeEarly). */
   private early: Promise<string> | null = null
+  /** The early transcription is an instant command: end once the pause is long enough. */
+  private instant = false
   /** Bumped by each discard, so a transcription that finishes afterwards is dropped. */
   private discards = 0
   private partial: PartialState | null = null
@@ -260,10 +267,14 @@ export class AudioController {
    * end-of-speech wait and the transcription overlap. Speaking again drops it.
    */
   private maybeEarly(): void {
-    if (this.vad.trailingSilenceSamples < EARLY_PAUSE_SAMPLES) {
+    const quiet = this.vad.trailingSilenceSamples
+    const startAt = this.vad.pendingSamples <= COMMAND_MAX_SAMPLES ? EARLY_COMMAND_PAUSE_SAMPLES : EARLY_PAUSE_SAMPLES
+    if (quiet < startAt) {
       this.early = null
+      this.instant = false
       return
     }
+    if (this.instant && quiet >= INSTANT_END_SAMPLES) return this.endUtterance()
     if (this.early) return
     const snapshot = this.vad.peekUtterance()
     if (!heardSpeech(snapshot, 16000)) return
@@ -272,12 +283,15 @@ export class AudioController {
     this.early = text
     void text.then((raw) => {
       const heard = cleanTranscript(raw)
-      // Still quiet since the pause began, and nothing a model needs: end the utterance now.
-      if (this.early === text && (isStopPhrase(heard) || this.deps.isInstant?.(heard))) this.endUtterance()
+      // Still quiet since the pause began, and nothing a model needs: end the utterance once the pause is long enough.
+      if (this.early !== text || !(isStopPhrase(heard) || this.deps.isInstant?.(heard))) return
+      this.instant = true
+      if (this.vad.trailingSilenceSamples >= INSTANT_END_SAMPLES) this.endUtterance()
     }, () => undefined)
   }
 
   private endUtterance(): void {
+    this.instant = false
     const utterance = this.vad.takeUtterance()
     this.vad.reset()
     this.partial = null

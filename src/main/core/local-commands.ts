@@ -133,6 +133,17 @@ export function dictationRequest(text: string, first: boolean): string {
   return `dictate:${first || NO_SPACE_BEFORE.test(words) ? ' ' : '  '}${words}`
 }
 
+/**
+ * May speech end at a short pause for this command? Only when it is whole on its own (Opensky
+ * fast-voice.md): "click", typing and Return are often followed by more ("type hello… world"), so
+ * they wait for the usual end of speech. They still run locally, just not early.
+ */
+export function endsEarly(command: LocalCommand): boolean {
+  return !command.confirm && command.actions.every((action) =>
+    action.type === 'scroll' || action.type === 'open-app' || action.type === 'annotate' ||
+    (action.type === 'key' && !action.keys.some((key) => /^(?:enter|return)$/i.test(key))))
+}
+
 export function asksToClearMarks(text: string): boolean {
   return CLEAR_MARKS.test(text.trim())
 }

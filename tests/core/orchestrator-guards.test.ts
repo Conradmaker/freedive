@@ -699,6 +699,25 @@ describe('Orchestrator verification guards', () => {
     expect(h.driver.executed.filter((a) => a.type === 'click')).toHaveLength(1)
   })
 
+  it('Select All then Delete waits for an OK, even with full access; a lone Delete does not', async () => {
+    const h = makeHarness({ approvalMode: 'full-access' })
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.queue([() => plan([{ type: 'key', keys: ['cmd', 'a'] }, { type: 'key', keys: ['delete'] }, { type: 'done' }])])
+    const turn = h.orchestrator.sendText('clear my inbox')
+    await vi.waitFor(() => expect(h.events.some((e) => e.type === 'approval.request')).toBe(true))
+    const request = h.events.find((e) => e.type === 'approval.request')
+    expect(request && request.type === 'approval.request' && request.request.action).toEqual({ type: 'key', keys: ['delete'] })
+    h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: false })
+    await turn
+    expect(h.driver.executed).toEqual([{ type: 'key', keys: ['cmd', 'a'] }])
+
+    const lone = makeHarness({ approvalMode: 'full-access' })
+    lone.diff = () => ({ score: 10, changedRatio: 0.2 })
+    lone.queue([() => plan([{ type: 'key', keys: ['delete'] }, { type: 'done' }])])
+    await lone.orchestrator.sendText('delete that character')
+    expect(lone.events.some((e) => e.type === 'approval.request')).toBe(false)
+  })
+
   it('"hide numbers" sends nothing, and the numbers it hid are not clicked by number (Opensky)', async () => {
     const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
     h.diff = () => ({ score: 10, changedRatio: 0.2 })

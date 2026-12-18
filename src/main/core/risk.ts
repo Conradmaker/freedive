@@ -26,7 +26,7 @@ const MODIFIERS = new Set([
   'shift'
 ])
 
-const DESTRUCTIVE_KEYS = new Set(['delete', 'backspace', 'del', 'forward-delete', 'forwarddelete'])
+export const DESTRUCTIVE_KEYS = new Set(['delete', 'backspace', 'del', 'forward-delete', 'forwarddelete'])
 const SUBMIT_KEYS = new Set(['enter', 'return', 'numpadenter'])
 
 /** ⌘Q, ⌘W, Ctrl+W, Ctrl+Q, Ctrl+F4, Alt+F4: quitting or closing can lose unsaved work (Freefall 0.3.0). */

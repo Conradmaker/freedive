@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
-import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
+import { dictationRequest, dictationSwitch, endsEarly, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
 import { parseRemember, parseRoutine, parseSaveLast } from '../../src/main/core/memory'
 import { extractJsonPayload } from '../../src/main/core/plan-json'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
@@ -340,6 +340,13 @@ describe('local commands', () => {
       expect(parseLocalCommand(text!, { numbered })?.actions[0], text).toMatchObject({ type: 'click', label })
     for (const text of ['hide numbers', '隐藏编号', '隱藏編號', '번호 숨겨줘', '番号を消して']) expect(asksToHideNumbers(text), text).toBe(true)
     expect(asksToHideNumbers('hide the sidebar')).toBe(false)
+  })
+
+  it('ends speech early only for a command that is whole on its own (Opensky fast-voice)', () => {
+    const early = (text: string): boolean => endsEarly(parseLocalCommand(text, { platform: 'darwin' })!)
+    for (const text of ['scroll down', 'open Safari', 'new tab', 'undo', 'press tab twice', '아래로 스크롤']) expect(early(text), text).toBe(true)
+    // More may follow: "type hello… world", "press enter" in a form, a click that asks first.
+    for (const text of ['type hello', 'press enter', 'click 500,300', 'dictate: Hi']) expect(early(text), text).toBe(false)
   })
 
   it('presses a key named in Korean, Japanese or Chinese', () => {

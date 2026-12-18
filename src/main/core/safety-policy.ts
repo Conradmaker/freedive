@@ -6,7 +6,7 @@ import type {
   LocalizedTextRef,
   RiskLevel
 } from '@shared/events'
-import { actionSignature, assessAction, parseKeyCombo } from './risk'
+import { DESTRUCTIVE_KEYS, actionSignature, assessAction, parseKeyCombo } from './risk'
 
 export interface PolicyContext {
   approvalMode: ApprovalMode
@@ -21,6 +21,8 @@ export interface PolicyContext {
   promptInjectionGuard: boolean
   /** Active window title/app looks like a password, payment or OTP form. */
   sensitiveTitle?: boolean
+  /** The last step that changed anything was Select All. */
+  afterSelectAll?: boolean
 }
 
 export interface PolicyDecision {
@@ -101,6 +103,26 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       pinned: true,
       scopeChange: false,
       signature
+    }
+  }
+
+  // Select All, then Delete: everything selected goes at once (Mail moves every message to the Trash).
+  // Skydive slows or refuses bulk deletes; here it is asked every time.
+  if (action.type === 'key' && ctx.afterSelectAll) {
+    const combo = parseKeyCombo(action.keys)
+    if (!combo.hasModifier && DESTRUCTIVE_KEYS.has(combo.key)) {
+      return {
+        effect: 'ask',
+        risk: 'destructive',
+        reason: 'Deletes everything selected',
+        reasonKey: 'hud.reasonDeleteAll',
+        preview: [...preview, 'May delete data'],
+        previewKeys: [...previewKeys, { key: 'hud.previewMayDelete' }],
+        scopes: ['once'],
+        pinned: true,
+        scopeChange: false,
+        signature
+      }
     }
   }
 

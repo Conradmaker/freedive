@@ -727,6 +727,7 @@ export const zh = {
     'reasonClickSends': '点击后可能会发送、发布或付款',
     'reasonNumberPick': '编号或名称可能听错，请确认按钮。',
     'reasonClickDeletes': '点击后可能会删除数据',
+    'reasonDeleteAll': '刚全选过，这会删除所有选中的内容',
     'reasonDestructiveKey': '这个快捷键可能删除或关闭内容',
     'reasonQuitClose': '会退出应用或关闭窗口、标签页',
     'reasonEnterSubmit': '按 Enter 可能会发送或确认对话框',
