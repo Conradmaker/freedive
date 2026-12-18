@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Action } from '@shared/actions'
-import { ActionStream } from '../../src/main/core/action-stream'
+import { ActionStream, LivePlan } from '../../src/main/core/action-stream'
 
 function feed(chunks: string[]): Action[][] {
   const seen: Action[] = []
@@ -44,5 +44,24 @@ describe('ActionStream', () => {
   it('skips invalid actions and stops at the end of the array', () => {
     const [seen] = feed(['{"actions":[{"type":"warp"},{"type":"wait","ms":10}],"extra":[{"type":"click","x":1,"y":1}]}'])
     expect(seen).toEqual([{ type: 'wait', ms: 10 }])
+  })
+})
+
+describe('LivePlan', () => {
+  const click = (x: number): Action => ({ type: 'click', x, y: 1 })
+
+  it('appends what the stream missed at the end of the full plan', () => {
+    const live = new LivePlan()
+    live.push(`{"actions":[${JSON.stringify(click(1))}`)
+    live.end([click(1), click(2)])
+    expect(live.actions).toEqual([click(1), click(2)])
+  })
+
+  it('never runs a streamed click twice when the full plan disagrees with the stream', () => {
+    const live = new LivePlan()
+    live.push(`{"actions":[${JSON.stringify(click(1))},${JSON.stringify(click(3))}`)
+    // The full plan has an action the stream skipped: positions no longer line up.
+    live.end([click(1), click(2), click(3)])
+    expect(live.actions).toEqual([click(1), click(3)])
   })
 })

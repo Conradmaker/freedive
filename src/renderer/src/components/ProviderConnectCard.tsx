@@ -16,7 +16,7 @@ import type { ProviderStatusV2 } from '@shared/provider-status'
 import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
 import { useEffect, useMemo, useState } from 'react'
 import { useProviderConnection } from '../hooks/useProviderConnection'
-import { useT } from '../i18n'
+import { useFormat, useT } from '../i18n'
 import {
   authLayerLabel,
   detailTextFor,
@@ -285,6 +285,7 @@ export function ProviderConnectCard({
   variant?: 'hub' | 'detail'
 }): React.JSX.Element {
   const t = useT()
+  const { formatDate } = useFormat()
   const pushToast = useAppStore((state) => state.pushToast)
   const conn = useProviderConnection(provider)
   const status = conn.status
@@ -333,6 +334,9 @@ export function ProviderConnectCard({
   const authSummary = status?.auth
     ? [status.auth.plan, status.auth.method].filter(Boolean).join(' · ') || status.auth.account
     : undefined
+  // A CLI sign-in that ends within a week: say when, before a task fails on it.
+  const signInEnds = isCli && status?.auth?.expiresAt ? Date.parse(status.auth.expiresAt) : NaN
+  const signInEndsSoon = signInEnds - Date.now() < 7 * 24 * 60 * 60 * 1000
 
   const runCheck = async (): Promise<void> => {
     setChecking(true)
@@ -411,7 +415,7 @@ export function ProviderConnectCard({
           />
         </div>
       </div>
-    ) : isSignedOut && loginCommand ? (
+    ) : (isSignedOut || signInEndsSoon) && loginCommand ? (
       <div className="connect-command">
         <div className="connect-command-head">{t('providers', 'loginCommandLabel')}</div>
         <div className="connect-command-row">
@@ -519,6 +523,11 @@ export function ProviderConnectCard({
           <p>{body}</p>
           {isCli && authSummary && status?.health === 'ready' && (
             <p className="connect-plan-note">{t('providers', 'readyUsesPlan', { account: authSummary })}</p>
+          )}
+          {signInEndsSoon && (
+            <p className="connect-plan-note" data-testid={`connect-signin-ends-${provider.id}`}>
+              {t('providers', 'signInEnds', { date: formatDate(signInEnds, { month: 'short', day: 'numeric' }) })}
+            </p>
           )}
           {isCli && meta?.subscriptionOnly && (
             <p className="connect-plan-note">{t('providers', 'cliSubscriptionOnly')}</p>

@@ -131,6 +131,7 @@ export const providers = {
     useAnywayBody: 'Freedive could not confirm sign-in for {provider}. Requests may fail until it is verified.',
     useAnywayConfirm: 'Use anyway',
     readyUsesPlan: 'Ready — uses your {account} plan limits.',
+    signInEnds: 'Your sign-in ends {date}. Sign in again before then to keep it working.',
     refreshModels: 'Refresh models',
     cliDefaultOption: 'CLI default (recommended)',
     defaultModel: 'Provider default',

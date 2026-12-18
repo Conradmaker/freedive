@@ -421,6 +421,7 @@ export const zh = {
     useAnywayBody: 'Freedive 无法确认 {provider} 的登录状态。验证前请求可能会失败。',
     useAnywayConfirm: '仍然使用',
     readyUsesPlan: '就绪——使用你的 {account} 套餐额度。',
+    signInEnds: '登录将于 {date} 失效。在此之前重新登录即可继续使用。',
     refreshModels: '刷新模型',
     cliDefaultOption: 'CLI 默认（推荐）',
     defaultModel: '提供商默认',

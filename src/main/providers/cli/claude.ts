@@ -8,7 +8,7 @@ import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '
 import { toProviderResponse } from '../plan'
 import { prewarmCli, runPooledCli } from './cli-pool'
 import { checkCliBinary } from './cli-runner'
-import { cliUsage, collectResponseTexts, findPlanObject, parseJsonLines, sanitizeCliError } from './common'
+import { cliUsage, collectResponseTexts, findPlanObject, jsonLineReader, parseJsonLines, sanitizeCliError } from './common'
 
 
 export interface ClaudeCliConfig {
@@ -111,20 +111,10 @@ export function parseClaudeOutput(stdout: string): ClaudeParseResult {
  * `input_json_delta` events carry the plan JSON as it is written.
  */
 export function planDeltas(onText: (delta: string) => void): (chunk: string) => void {
-  let pending = ''
-  return (chunk) => {
-    const lines = (pending + chunk).split('\n')
-    pending = lines.pop() ?? ''
-    for (const line of lines) {
-      if (!line.includes('input_json_delta')) continue
-      try {
-        const delta = (JSON.parse(line) as { event?: { delta?: { type?: string; partial_json?: unknown } } }).event?.delta
-        if (delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string') onText(delta.partial_json)
-      } catch {
-        // not a complete JSON line
-      }
-    }
-  }
+  return jsonLineReader('input_json_delta', (value) => {
+    const delta = (value as { event?: { delta?: { type?: string; partial_json?: unknown } } }).event?.delta
+    if (delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string') onText(delta.partial_json)
+  })
 }
 
 export class ClaudeCliProvider implements Provider {

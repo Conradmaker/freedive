@@ -1001,7 +1001,8 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
     stdin: options.stdin,
     timeoutMs: options.timeoutMs,
     signal: options.signal,
-    timeoutKillSignal: options.timeoutKillSignal
+    timeoutKillSignal: options.timeoutKillSignal,
+    onStdout: options.onStdout
   })
 }
 

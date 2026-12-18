@@ -10,6 +10,7 @@ import { checkCliBinary, runCli } from './cli-runner'
 import {
   collectResponseTexts,
   findPlanObject,
+  jsonLineReader,
   parseJsonLines,
   sanitizeCliError,
   withTempDir,
@@ -96,6 +97,20 @@ export function extractAntigravityError(stdout: string): string | undefined {
   return undefined
 }
 
+/**
+ * Turn agy stream-json stdout into plan text pieces: `agent_response` steps
+ * carry the reply as `text_delta`. Only text written after agy has opened the
+ * screenshot counts, so a guess made before looking never runs.
+ */
+export function antigravityPlanDeltas(onText: (delta: string) => void): (chunk: string) => void {
+  let looked = false
+  return jsonLineReader('step_update', (value) => {
+    const step = (value as { step_update?: { step_type?: string; state?: string; text_delta?: unknown } }).step_update
+    if (step?.step_type === 'tool' && step.state === 'DONE') looked = true
+    else if (looked && step?.step_type === 'agent_response' && typeof step.text_delta === 'string') onText(step.text_delta)
+  })
+}
+
 export function parseAntigravityOutput(stdout: string): AntigravityParseResult {
   const values = parseJsonLines(stdout)
   let planObject: unknown
@@ -141,7 +156,8 @@ export class AntigravityCliProvider implements Provider {
             stdin: buildAntigravityInput(buildAntigravityFramePrompt(request.prompt, imagePath)),
             cwd: dir,
             timeoutMs: this.timeoutMs,
-            signal: request.signal
+            signal: request.signal,
+            onStdout: request.onText ? antigravityPlanDeltas(request.onText) : undefined
           })
         })
       : await runCli({

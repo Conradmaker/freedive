@@ -412,6 +412,7 @@ export const ja = {
         useAnywayBody: 'Freedive は {provider} のサインインを確認できませんでした。確認されるまでリクエストが失敗する可能性があります。',
         useAnywayConfirm: 'そのまま使う',
         readyUsesPlan: '準備完了 — {account} プランの制限を使用します。',
+        signInEnds: 'ログインは {date} に切れます。それまでにもう一度ログインしてください。',
         refreshModels: 'モデルを更新',
         cliDefaultOption: 'CLI 既定 (推奨)',
         defaultModel: 'プロバイダーの既定',

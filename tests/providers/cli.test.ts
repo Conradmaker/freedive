@@ -455,6 +455,29 @@ describe('antigravity bridge', () => {
     expect(existsSync(String(capture['imageDir']))).toBe(false)
   })
 
+  it('streams the plan as agy writes it, but only after it has opened the screenshot', async () => {
+    const step = (fields: Record<string, unknown>) => JSON.stringify({ event: 'step_update', step_update: fields })
+    const lines = [
+      step({ step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: '{"actions":[{"type":"wait","ms":9}' }),
+      step({ step_index: 2, state: 'DONE', step_type: 'tool' }),
+      step({ step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: '{"say":"ok","actions":[' }),
+      step({ step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: '{"type":"wait","ms":1}]}' }),
+      JSON.stringify({ event: 'result', result: { status: 'SUCCESS', structured_output: { say: 'ok', actions: [{ type: 'wait', ms: 1 }] } } })
+    ]
+    const script = makeScript('fake-agy-stream', `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(lines.join('\n') + '\n')}));`)
+    const seen: string[] = []
+    const response = await new AntigravityCliProvider({ cliPath: script }).plan({
+      sessionId: 's',
+      turnId: 't',
+      prompt: 'wait',
+      frame: { mimeType: 'image/png', dataBase64: Buffer.from('png').toString('base64'), width: 8, height: 8 },
+      signal: new AbortController().signal,
+      onText: (delta) => seen.push(delta)
+    })
+    expect(seen).toEqual(['{"say":"ok","actions":[', '{"type":"wait","ms":1}]}'])
+    expect(response.actions).toEqual([{ type: 'wait', ms: 1 }])
+  })
+
   it('surfaces the result error message from failed runs', () => {
     const stdout = [
       JSON.stringify({ event: 'init' }),

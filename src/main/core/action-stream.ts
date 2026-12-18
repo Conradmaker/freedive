@@ -101,9 +101,14 @@ export class LivePlan {
     this.parser.push(delta)
   }
 
-  /** Finish with the provider's full plan; anything the stream missed is appended. */
+  /**
+   * Finish with the provider's full plan; what the stream missed at the end is
+   * appended. If the two disagree, what already ran stands and the next step
+   * replans: an action is never run twice (Freefall 0.2.0).
+   */
   end(final: readonly Action[] = []): void {
-    this.actions.push(...final.slice(this.actions.length))
+    const ranAsPlanned = this.actions.every((action, i) => JSON.stringify(action) === JSON.stringify(final[i]))
+    if (ranAsPlanned) this.actions.push(...final.slice(this.actions.length))
     this.ended = true
     this.wake()
   }

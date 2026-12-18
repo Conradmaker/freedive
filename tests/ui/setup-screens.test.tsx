@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DoctorReportV2, PermissionStatus, SettingsView } from '@shared/bridge'
 import type { ProviderDescriptor } from '@shared/provider'
@@ -671,6 +671,25 @@ describe('ProvidersScreen connection state', () => {
     expect(screen.getByText('Login-shell PATH additions')).toBeInTheDocument()
     expect(screen.getByText('/Users/test/.local/bin')).toBeInTheDocument()
     expect(screen.getByTestId('provider-copy-report-cli-codex')).toBeInTheDocument()
+  })
+
+  it('warns a week before a CLI sign-in ends and shows the command to sign in again', () => {
+    const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+    const signedIn = (expiresAt: string) => ({
+      'cli-codex': statusV2('cli-codex', { auth: { state: 'authenticated' as const, account: 'chatgpt' as const, method: 'ChatGPT', expiresAt } })
+    })
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'demo', providers: {} },
+      statusesV2: signedIn(inDays(3)),
+      refreshStatusesV2: vi.fn(async () => undefined),
+      refreshSettingsV2: vi.fn(async () => undefined)
+    })
+    render(wrap(<ProvidersScreen />))
+    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('button')!)
+    expect(screen.getByTestId('connect-signin-ends-cli-codex')).toHaveTextContent(/Your sign-in ends .+\. Sign in again/)
+    expect(screen.getByTestId('connect-command-cli-codex')).toHaveTextContent('codex login')
+    act(() => useSetupStore.setState({ statusesV2: signedIn(inDays(30)) }))
+    expect(screen.queryByTestId('connect-signin-ends-cli-codex')).toBeNull()
   })
 
   it('marks studio mock providers and warns when compatible model list is unsupported', () => {

@@ -417,6 +417,7 @@ export const hi = {
         useAnywayBody: 'Freedive {provider} का साइन-इन सत्यापित नहीं कर सका। सत्यापन तक अनुरोध विफल हो सकते हैं।',
         useAnywayConfirm: 'फिर भी उपयोग करें',
         readyUsesPlan: 'तैयार — आपके {account} प्लान की सीमाएँ उपयोग करता है।',
+        signInEnds: 'आपका साइन-इन {date} को खत्म होगा। चलते रहने के लिए उससे पहले फिर से साइन इन करें।',
         refreshModels: 'मॉडल ताज़ा करें',
         cliDefaultOption: 'CLI डिफ़ॉल्ट (अनुशंसित)',
         defaultModel: 'प्रोवाइडर डिफ़ॉल्ट',

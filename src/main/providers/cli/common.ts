@@ -94,6 +94,23 @@ export function cliUsage(stdout: string): { inputTokens: number; outputTokens: n
   return found
 }
 
+/** Read stdout as it arrives: `onValue` gets each complete JSON line that mentions `marker`. */
+export function jsonLineReader(marker: string, onValue: (value: unknown) => void): (chunk: string) => void {
+  let pending = ''
+  return (chunk) => {
+    const lines = (pending + chunk).split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.includes(marker)) continue
+      try {
+        onValue(JSON.parse(line))
+      } catch {
+        // not a complete JSON line
+      }
+    }
+  }
+}
+
 export function parseJsonLines(stdout: string): unknown[] {
   const trimmed = stdout.trim()
   if (!trimmed) return []

@@ -153,7 +153,7 @@ const LOCALIZED: Record<string, readonly string[]> = {
   again: ['다시', '한번더', '계속', 'もう一度', 'もっと', '再来', '再一次', '继续', '繼續', 'फिरसे']
 }
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
-const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|一下|करो|करें|कीजिए|करिए)$/g
+const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
 const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$/
 
 function fromLocalized(text: string): string {

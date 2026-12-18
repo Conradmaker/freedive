@@ -106,8 +106,10 @@ describe('local commands', () => {
     expect(parseLocalCommand('카카오톡 열어줘', mac)).toBeNull()
   })
 
-  it('every example Settings › Instant commands shows runs instantly', () => {
+  it('every example promised to run instantly does', () => {
+    // Settings › Instant commands, then the session's "Runs instantly" example in each language.
     const examples = ['scroll down', 'open Calculator', '아래로 스크롤해 줘', '새로고침', '向下滚动', '刷新', '下にスクロールして', 'リロード', 'नीचे स्क्रॉल करें', 'रीलोड करें']
+    examples.push('Scroll down', '아래로 스크롤', '下にスクロールする', 'नीचे स्क्रॉल करें')
     for (const example of examples) expect(parseLocalCommand(example, { platform: 'darwin' }), example).not.toBeNull()
   })
 

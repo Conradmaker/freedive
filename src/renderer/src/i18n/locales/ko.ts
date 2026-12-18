@@ -423,6 +423,7 @@ export const ko = {
     useAnywayBody: 'Freedive가 {provider}의 로그인을 확인하지 못했습니다. 확인될 때까지 요청이 실패할 수 있습니다.',
     useAnywayConfirm: '그래도 사용',
     readyUsesPlan: '준비됨 — {account} 요금제 한도를 사용합니다.',
+    signInEnds: '로그인이 {date}에 끝납니다. 그 전에 다시 로그인하면 계속 쓸 수 있습니다.',
     refreshModels: '모델 새로고침',
     cliDefaultOption: 'CLI 기본값 (권장)',
     defaultModel: '제공자 기본값',
