@@ -40,3 +40,18 @@ describe('session header take over', () => {
     expect(screen.getByTestId('stop-button')).toBeInTheDocument()
   })
 })
+
+describe('session header crumbs (affectUI AI Chat bar)', () => {
+  it('reads "Session / the first request" once a task starts', () => {
+    useAppStore.setState({
+      timeline: [
+        { kind: 'user', id: 'u1', text: 'Send the email', at: 1 },
+        { kind: 'user', id: 'u2', text: 'Actually, just draft it', at: 2 }
+      ]
+    })
+    const { container } = renderSession()
+    expect(container.querySelector('.session-header')).toHaveTextContent(/^Session\/Send the email/)
+    expect(container.querySelector('.session-task')).toHaveAttribute('title', 'Send the email')
+  })
+})
+

@@ -2,6 +2,7 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconRotateClockwise,
+  IconSettings,
   IconStethoscope,
   IconTool
 } from '@tabler/icons-react'
@@ -9,7 +10,7 @@ import { useState } from 'react'
 import { translate, useI18n } from '../../i18n'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
-import { Button } from '../ui'
+import { cx } from '../ui'
 import { errorKey } from '../../lib/session-text'
 
 export function ErrorCard({
@@ -49,15 +50,13 @@ export function ErrorCard({
 
   if (resolved) {
     return (
-      <div className="error-card error-card-resolved" role="status" data-testid="error-card-resolved">
-        <div className="error-card-head">
-          <span className="error-card-icon" aria-hidden="true">
-            <IconCircleCheck size={16} />
-          </span>
-          <strong className="error-card-title">{t('session', 'errorResolved')}</strong>
-        </div>
-        <p className="error-card-message">{localizedMessage}</p>
-      </div>
+      <section className="done" role="status" data-testid="error-card-resolved" data-verification="verified">
+        <p className="done-verdict">
+          <IconCircleCheck size={16} aria-hidden="true" />
+          {t('session', 'errorResolved')}
+        </p>
+        <p className="done-summary">{localizedMessage}</p>
+      </section>
     )
   }
 
@@ -70,67 +69,46 @@ export function ErrorCard({
     void sendText(prompt)
   }
 
+  // Same plain answer as a finished run (affectUI AI Chat / Agents), with a red alert and next steps as chips.
+  const chips = [
+    recoverable && { key: 'errorRetry', icon: <IconRotateClockwise size={16} />, run: retry, testId: 'error-retry' },
+    code?.startsWith('provider') && {
+      key: 'errorProviderSettings',
+      icon: <IconTool size={16} />,
+      run: () => openProvider(activeProviderId ?? fallbackProviderId),
+      testId: 'error-open-provider'
+    },
+    { key: 'errorSettings', icon: <IconSettings size={16} />, run: () => setScreen('settings') },
+    {
+      key: 'errorDoctor',
+      icon: <IconStethoscope size={16} />,
+      run: () => {
+        setScreen('doctor')
+        void runDoctorV2()
+      }
+    }
+  ].filter((chip) => chip !== false && chip !== undefined)
+
   return (
-    <div className="error-card" role="alert" data-testid="error-card">
-      <div className="error-card-head">
-        <span className="error-card-icon" aria-hidden="true">
-          <IconAlertTriangle size={16} />
-        </span>
-        <strong className="error-card-title">{title}</strong>
+    <section className="done is-error" role="alert" data-testid="error-card">
+      <p className="done-verdict">
+        <IconAlertTriangle size={16} aria-hidden="true" />
+        {title}
         {code && (
-          <code className="error-card-code" data-testid="error-card-code">
+          <code className="done-code" data-testid="error-card-code">
             {code}
           </code>
         )}
+      </p>
+      <p className="done-summary">{localizedMessage}</p>
+      <div className="done-actions">
+        {chips.map(({ key, icon, run, testId }, index) => (
+          <button key={key} type="button" className={cx('done-chip', index === 0 && 'is-primary')} onClick={run} data-testid={testId}>
+            {icon}
+            <span>{t('session', key)}</span>
+          </button>
+        ))}
       </div>
-      <p className="error-card-message">{localizedMessage}</p>
-      <div className="error-card-actions">
-        {recoverable && (
-          <Button
-            variant="primary"
-            size="sm"
-            className="error-card-btn"
-            icon={<IconRotateClockwise size={14} aria-hidden="true" />}
-            onClick={retry}
-            data-testid="error-retry"
-          >
-            {t('session', 'errorRetry')}
-          </Button>
-        )}
-        {code && code.startsWith('provider') && (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="error-card-btn"
-            icon={<IconTool size={14} aria-hidden="true" />}
-            onClick={() => openProvider(activeProviderId ?? fallbackProviderId)}
-            data-testid="error-open-provider"
-          >
-            {t('session', 'errorProviderSettings')}
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          className="error-card-btn"
-          icon={<IconTool size={14} aria-hidden="true" />}
-          onClick={() => setScreen('settings')}
-        >
-          {t('session', 'errorSettings')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="error-card-btn"
-          icon={<IconStethoscope size={14} aria-hidden="true" />}
-          onClick={() => {
-            setScreen('doctor')
-            void runDoctorV2()
-          }}
-        >
-          {t('session', 'errorDoctor')}
-        </Button>
-      </div>
-    </div>
+    </section>
   )
 }

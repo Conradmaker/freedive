@@ -1,16 +1,33 @@
-import { IconArrowUpRight, IconBookmark, IconCheck, IconLayoutSidebarRight, IconPlus } from '@tabler/icons-react'
+import {
+  IconArrowUpRight,
+  IconBookmark,
+  IconCheck,
+  IconCircleCheck,
+  IconInfoCircle,
+  IconLayoutSidebarRight,
+  IconMessageCircle,
+  IconPlayerStop,
+  IconPlus
+} from '@tabler/icons-react'
 import { useState } from 'react'
 import type { SessionDoneVerification } from '@shared/events'
 import { translate, useI18n } from '../../i18n'
 import { formatElapsed } from '../../lib/format'
 import { localizeSessionText } from '../../lib/session-text'
-import { Button } from '../ui'
+import { Button, cx } from '../ui'
 
 const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
   verified: 'doneVerified',
   unverified: 'doneUnverified',
   asked: 'doneAsked',
   stopped: 'doneStopped'
+}
+
+const VERDICT_ICON: Record<SessionDoneVerification, React.JSX.Element> = {
+  verified: <IconCircleCheck size={16} aria-hidden="true" />,
+  unverified: <IconInfoCircle size={16} aria-hidden="true" />,
+  asked: <IconMessageCircle size={16} aria-hidden="true" />,
+  stopped: <IconPlayerStop size={16} aria-hidden="true" />
 }
 
 // The verdict answers "Did it work?" first; what the agent did comes second
@@ -59,15 +76,14 @@ export function DoneCard({
   const verdict = verification ? t(VERDICT_KEY[verification]) : t('doneSummaryDone')
   const [remembered, setRemembered] = useState(false)
 
+  // affectUI AI Chat / Agents: the answer is plain text in the thread, its next steps quiet pill chips.
   return (
-    <section className="done-card" data-testid="done-card" aria-label={label}>
-      <div className="done-head">
-        <span className="done-question">{t('doneQuestion')}</span>
-        {typeof elapsedMs === 'number' && elapsedMs >= 1000 && (
-          <span className="done-elapsed">{formatElapsed(elapsedMs)}</span>
-        )}
-      </div>
-      <h3 className="done-title">{verdict}</h3>
+    <section className="done" data-testid="done-card" data-verification={verification} aria-label={label}>
+      <p className="done-verdict">
+        {VERDICT_ICON[verification ?? 'verified']}
+        <span>{verdict}</span>
+        {typeof elapsedMs === 'number' && elapsedMs >= 1000 && <span className="done-elapsed">{formatElapsed(elapsedMs)}</span>}
+      </p>
       <p className="done-summary" data-testid="completion-summary">
         {detail}
       </p>
@@ -91,30 +107,16 @@ export function DoneCard({
         </div>
       )}
       <div className="done-actions">
-        <Button
-          variant="primary"
-          size="md"
-          icon={<IconPlus size={14} aria-hidden="true" />}
-          onClick={() => onNewSession?.()}
-        >
-          {t('newSession')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="md"
-          icon={<IconLayoutSidebarRight size={14} aria-hidden="true" />}
-          onClick={() => onOpenInspector?.()}
-        >
-          {t('viewInInspector')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="md"
-          icon={<IconArrowUpRight size={14} aria-hidden="true" />}
-          onClick={() => onFocusComposer?.()}
-        >
-          {t('sendNextInstruction')}
-        </Button>
+        {[
+          { key: 'newSession', icon: <IconPlus size={16} aria-hidden="true" />, run: onNewSession },
+          { key: 'viewInInspector', icon: <IconLayoutSidebarRight size={16} aria-hidden="true" />, run: onOpenInspector },
+          { key: 'sendNextInstruction', icon: <IconArrowUpRight size={16} aria-hidden="true" />, run: onFocusComposer }
+        ].map(({ key, icon, run }, index) => (
+          <button key={key} type="button" className={cx('done-chip', index === 0 && 'is-primary')} onClick={() => run?.()}>
+            {icon}
+            <span>{t(key)}</span>
+          </button>
+        ))}
       </div>
     </section>
   )

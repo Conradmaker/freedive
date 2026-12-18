@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ActionGroup } from '../../src/renderer/src/components/session/ActionGroup'
+import { ThinkingSteps } from '../../src/renderer/src/components/session/ThinkingSteps'
 import { I18nProvider } from '../../src/renderer/src/i18n'
 
 const steps = (count: number, lastStatus: string) =>
@@ -18,13 +18,13 @@ const steps = (count: number, lastStatus: string) =>
 const group = (items: never) =>
   render(
     <I18nProvider initialLocale="en">
-      <ActionGroup items={items} />
+      <ThinkingSteps items={items} />
     </I18nProvider>
   )
 
 afterEach(cleanup)
 
-describe('action group while running', () => {
+describe('thinking steps while running', () => {
   it('keeps the latest three steps in view and folds the rest', () => {
     group(steps(7, 'executing'))
     expect(screen.getAllByTestId('action-card')).toHaveLength(3)
@@ -36,5 +36,25 @@ describe('action group while running', () => {
     group(steps(7, 'done'))
     expect(screen.queryByText(/earlier steps/)).toBeNull()
     expect(screen.getAllByTestId('action-card')).toHaveLength(7)
+  })
+})
+
+describe('thinking steps once the turn is over (affectUI Thinking State)', () => {
+  const at = (times: number[], status: string) =>
+    times.map((time, i) => ({ kind: 'action', id: `t${i}`, actionId: `t${i}`, action: { type: 'key', keys: ['F1'] }, status, at: time })) as never
+
+  it('folds to one line with the count and the time, and opens on click', () => {
+    group(at([0, 1500, 65_000], 'done'))
+    const head = screen.getByRole('button', { name: /3 steps/ })
+    expect(head).toHaveAttribute('aria-expanded', 'false')
+    expect(head).toHaveTextContent('1:05')
+    fireEvent.click(head)
+    expect(head).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('stays open and names a step that failed', () => {
+    group(at([0, 10], 'error'))
+    expect(screen.getByRole('button', { name: /2 not done/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getAllByTestId('action-card')[0]).toHaveTextContent('Failed')
   })
 })

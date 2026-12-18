@@ -187,7 +187,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tool-call-chev,
   .hud-annotation-fade,
   .session-new-badge {
     transition: none;
@@ -200,7 +199,6 @@
   }
 }
 
-[data-motion='reduced'] .tool-call-chev,
 [data-motion='reduced'] .session-new-badge {
   transition: none;
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DoneCard } from '../../src/renderer/src/components/session/DoneCard'
 import { I18nProvider } from '../../src/renderer/src/i18n'
 
@@ -21,5 +21,20 @@ describe('done card run time', () => {
     cleanup()
     card(65_000)
     expect(screen.getByText('1:05')).toBeInTheDocument()
+  })
+})
+
+describe('done answer (affectUI AI Chat / Agents)', () => {
+  it('answers in the thread and offers the next steps as chips', () => {
+    const onNewSession = vi.fn()
+    render(
+      <I18nProvider initialLocale="en">
+        <DoneCard text="Scrolled down." verification="verified" onNewSession={onNewSession} />
+      </I18nProvider>
+    )
+    expect(screen.getByTestId('done-card')).toHaveAttribute('data-verification', 'verified')
+    expect(screen.getByTestId('completion-summary')).toHaveTextContent('Scrolled down.')
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+    expect(onNewSession).toHaveBeenCalled()
   })
 })

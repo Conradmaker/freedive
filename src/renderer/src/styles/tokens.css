@@ -152,6 +152,10 @@
   --fd-inspector: #fbfcfd;
   --fd-subtle: rgba(0, 0, 0, 0.03);
   --fd-hover: rgba(0, 0, 0, 0.045);
+  /* affectUI Thinking State / Agent Island: the agent's pixel mark and the steps' rail. */
+  --fd-agent: rgba(0, 96, 226, 0.765);
+  --fd-rail: rgba(0, 0, 0, 0.08);
+  --fd-shine: rgba(255, 255, 255, 0.82);
   --fd-selected: rgba(0, 0, 0, 0.055);
   --fd-border: rgba(0, 0, 0, 0.08);
   --fd-hairline: rgba(0, 0, 0, 0.06);
@@ -245,6 +249,9 @@
   --fd-inspector: #151517;
   --fd-subtle: rgba(255, 255, 255, 0.05);
   --fd-hover: rgba(255, 255, 255, 0.06);
+  --fd-agent: #4fb0fe;
+  --fd-rail: rgba(255, 255, 255, 0.1);
+  --fd-shine: #ffffff;
   --fd-selected: #292929;
   --fd-border: rgba(255, 255, 255, 0.08);
   --fd-hairline: rgba(255, 255, 255, 0.06);

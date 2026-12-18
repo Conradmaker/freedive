@@ -1,20 +1,24 @@
 import {
-  IconArrowUpRight,
+  IconApps,
+  IconArrowDown,
+  IconCircleDot,
   IconHandStop,
   IconLayoutSidebarRight,
   IconPlayerPlay,
   IconPlayerStop,
-  IconPlus
+  IconMessageCircle,
+  IconPlus,
+  IconSparkles
 } from '@tabler/icons-react'
 import type { ApprovalDecision } from '@shared/events'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApprovalCard, ApprovalResolvedRow } from '../components/ApprovalCard'
-import { BrandMark } from '../components/brand/BrandMark'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { Timeline } from '../components/Timeline'
-import { Badge, Button, cx, IconButton, InlineNotice, ThinkingLoader } from '../components/ui'
+import { Badge, Button, cx, IconButton, InlineNotice } from '../components/ui'
+import { WorkMark } from '../components/session/ThinkingSteps'
 import { useT } from '../i18n'
 import { formatCount, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
@@ -81,10 +85,10 @@ export function SessionScreen(): React.JSX.Element {
 
   const SUGGESTIONS = [
     // FirstSuccess-231: the first suggestion is a safe dry-run demo (no approval).
-    { text: t('session', 'suggestionScroll'), hint: t('session', 'suggestionScrollHint') },
-    { text: t('session', 'suggestionEmail'), hint: t('session', 'suggestionEmailHint') },
-    { text: t('session', 'suggestionCircle'), hint: t('session', 'suggestionCircleHint') },
-    { text: t('session', 'suggestionCalculator'), hint: t('session', 'suggestionCalculatorHint') }
+    { text: t('session', 'suggestionScroll'), hint: t('session', 'suggestionScrollHint'), icon: <IconArrowDown size={12} /> },
+    { text: t('session', 'suggestionEmail'), hint: t('session', 'suggestionEmailHint'), icon: <IconMessageCircle size={12} /> },
+    { text: t('session', 'suggestionCircle'), hint: t('session', 'suggestionCircleHint'), icon: <IconCircleDot size={12} /> },
+    { text: t('session', 'suggestionCalculator'), hint: t('session', 'suggestionCalculatorHint'), icon: <IconApps size={12} /> }
   ]
 
   useEffect(() => {
@@ -246,6 +250,9 @@ export function SessionScreen(): React.JSX.Element {
     ...(tokens > 0 ? [t('session', 'headerTokens', { tokens: formatCount(tokens) })] : [])
   ].join(' · ')
   const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'
+  // affectUI AI Chat bar: "Session / the task", the task being the first request.
+  const ask = timeline.find((entry) => entry.kind === 'user')
+  const task = ask && 'text' in ask ? ask.text : ''
 
   const startFresh = (): void => {
     void newSession().then(() => {
@@ -292,6 +299,14 @@ export function SessionScreen(): React.JSX.Element {
       <header className="session-header">
         <div className="session-title-group">
           <h1 className="screen-title">{t('session', 'title')}</h1>
+          {task && (
+            <>
+              <i className="session-crumb-sep" aria-hidden="true">/</i>
+              <b className="session-task" title={task}>
+                {task}
+              </b>
+            </>
+          )}
           {showPill && (
             <Badge
               tone={statusTone}
@@ -377,41 +392,35 @@ export function SessionScreen(): React.JSX.Element {
         <div className="session-body" ref={scrollRef}>
 
           {empty ? (
+            // affectUI AI Chat / Overview: a title, the composer, and the numbers card under it.
             <div className="hero session-content">
-              <div className="hero-head">
-                <span className="hero-mark" aria-hidden="true">
-                  <BrandMark size={22} />
-                </span>
-                <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
-                <p className="hero-subtitle">{t('session', 'heroSubtitle')}</p>
-              </div>
+              <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
+              <p className="hero-subtitle">{t('session', 'heroSubtitle')}</p>
               <div className="hero-composer">
                 <Composer />
               </div>
-              <div className="suggestion-list" role="group" aria-label={t('session', 'exampleRequests')}>
-                {SUGGESTIONS.map((suggestion) => (
-                  <button
-                    key={suggestion.text}
-                    type="button"
-                    className="suggestion"
-                    onClick={() => void sendText(suggestion.text)}
-                  >
-                    <span className="suggestion-text">
-                      <span className="suggestion-title">{suggestion.text}</span>
-                      <span className="suggestion-hint">{suggestion.hint}</span>
-                    </span>
-                    <IconArrowUpRight size={14} className="suggestion-arrow" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
+              <section className="ov-card" aria-labelledby="hero-examples">
+                <h3 className="ov-head" id="hero-examples">
+                  <IconSparkles size={14} aria-hidden="true" />
+                  {t('session', 'exampleRequests')}
+                </h3>
+                <ul className="ov-list">
+                  {SUGGESTIONS.map((suggestion) => (
+                    <li key={suggestion.text}>
+                      <button type="button" className="ov-row" onClick={() => void sendText(suggestion.text)}>
+                        <span className="ov-mark" aria-hidden="true">
+                          {suggestion.icon}
+                        </span>
+                        <span className="ov-title">{suggestion.text}</span>
+                        <span className="ov-meta">{suggestion.hint}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             </div>
           ) : (
             <div className="session-canvas session-content">
-              {(phase === 'thinking' || phase === 'transcribing') && (
-                <div className="run-thinking">
-                  <ThinkingLoader label={thinking?.label ?? t('session', 'thinking')} />
-                </div>
-              )}
               <Timeline
                 entries={timeline}
                 elapsedMs={elapsedMs}
@@ -420,6 +429,19 @@ export function SessionScreen(): React.JSX.Element {
                 onFocusComposer={focusComposer}
                 onRemember={rememberCorrection}
               />
+              {(phase === 'thinking' || phase === 'transcribing') && (
+                // affectUI Thinking State head: the pixel mark and a shimmering word, under the last message.
+                <div className="think run-thinking" data-running="">
+                  <span className="think-head">
+                    <WorkMark working />
+                    <span className="think-title">
+                      <span className="shimmer" data-text={thinking?.label ?? t('session', 'thinking')}>
+                        {thinking?.label ?? t('session', 'thinking')}
+                      </span>
+                    </span>
+                  </span>
+                </div>
+              )}
               {phase === 'paused' && (
                 <InlineNotice tone="warning" title={t('session', 'pausedTitle')}>
                   {t('session', 'pausedBody')}

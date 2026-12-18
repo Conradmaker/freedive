@@ -1,0 +1,204 @@
+import {
+  IconAlertCircle,
+  IconApps,
+  IconArrowBackUp,
+  IconArrowDown,
+  IconChevronDown,
+  IconCircleDot,
+  IconClick,
+  IconClock,
+  IconCursorText,
+  IconHandMove,
+  IconKeyboard,
+  IconMessageCircle,
+  IconRectangle,
+  IconTypography
+} from '@tabler/icons-react'
+import type { Action } from '@shared/actions'
+import { useEffect, useState } from 'react'
+import { translate, useI18n } from '../../i18n'
+import { describeAction, formatElapsed, STATUS_KEY } from '../../lib/format'
+import type { TimelineAction } from '../../store/reducer'
+
+export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
+  const size = 16
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'right-click':
+      return <IconClick size={size} aria-hidden="true" />
+    case 'move':
+    case 'drag':
+      return <IconHandMove size={size} aria-hidden="true" />
+    case 'scroll':
+      return <IconArrowDown size={size} aria-hidden="true" />
+    case 'type':
+      return <IconTypography size={size} aria-hidden="true" />
+    case 'key':
+      return <IconKeyboard size={size} aria-hidden="true" />
+    case 'open-app':
+      return <IconApps size={size} aria-hidden="true" />
+    case 'wait':
+      return <IconClock size={size} aria-hidden="true" />
+    case 'say':
+    case 'ask':
+      return <IconMessageCircle size={size} aria-hidden="true" />
+    case 'annotate':
+      return action.annotation.kind === 'box' ? (
+        <IconRectangle size={size} aria-hidden="true" />
+      ) : action.annotation.kind === 'point' ? (
+        <IconCircleDot size={size} aria-hidden="true" />
+      ) : (
+        <IconCursorText size={size} aria-hidden="true" />
+      )
+    case 'done':
+      return <IconArrowBackUp size={size} aria-hidden="true" />
+  }
+}
+
+/** The 3×3 pixel mark of affectUI Thinking State and Agent Island: it blinks while the agent works. */
+export function WorkMark({ working }: { working: boolean }): React.JSX.Element {
+  return (
+    <span className="work-mark" data-working={working || undefined} aria-hidden="true">
+      {[0, 1, 2, 1, 2, 3, 2, 3, 4].map((wave, index) => (
+        <i key={index} style={{ animationDelay: `${wave * 120}ms` }} />
+      ))}
+    </span>
+  )
+}
+
+const RUNNING = new Set(['planned', 'executing', 'awaiting-approval'])
+const ACTIVE = new Set(['executing', 'awaiting-approval'])
+const MISSED = new Set(['skipped', 'blocked', 'error'])
+// While a long turn runs, keep the latest steps in view (affectUI Progress).
+const RECENT = 3
+
+const DETAIL_REASON_KEY: Record<string, string> = {
+  'repeat-no-change': 'repeatNoChange',
+  'stale-target': 'staleTarget',
+  'post-check-unverified': 'postCheckUnverified'
+}
+
+type T = (ns: 'session' | 'common' | 'hud' | 'errors', key: string, params?: Record<string, string | number>) => string
+
+function useOptionalT(): T {
+  const i18n = ((): ReturnType<typeof useI18n> | null => {
+    try {
+      return useI18n()
+    } catch {
+      return null
+    }
+  })()
+  return (ns, key, params) => (i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {}))
+}
+
+function stepDetail(item: TimelineAction, t: T): string | undefined {
+  if (item.detailKey) {
+    const [ns, ...rest] = item.detailKey.split('.')
+    const key = rest.join('.')
+    if (ns === 'session' || ns === 'common' || ns === 'hud' || ns === 'errors') {
+      const out = t(ns, key)
+      if (out && out !== `${ns}.${key}`) return out
+    }
+  }
+  if (item.detail === 'Dry run: input not injected') return t('session', 'dryRunNotInjected')
+  if (item.detail === 'Recorded by dry-run driver') return t('session', 'dryRunRecorded')
+  if (item.detail && DETAIL_REASON_KEY[item.detail]) return t('errors', DETAIL_REASON_KEY[item.detail]!)
+  return item.detail
+}
+
+/** One step on the rail: a dot, what it does, and a quiet line when there is more to say. */
+function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
+  const label = describeAction(item.action, t as never)
+  const detail = stepDetail(item, t)
+  const check =
+    item.postCheck === 'verified' ? t('session', 'postCheckVerified') : item.postCheck === 'unverified' ? t('session', 'postCheckUnverified') : undefined
+  const active = ACTIVE.has(item.status)
+  return (
+    <li
+      className="think-item"
+      data-testid="action-card"
+      data-action-type={item.action.type}
+      data-status={item.status}
+      data-active={active || undefined}
+    >
+      <span className="think-node" aria-hidden="true">
+        {MISSED.has(item.status) ? <IconAlertCircle size={14} /> : <span className="think-dot" />}
+      </span>
+      <div className="think-content">
+        <span className="think-label" data-text={label}>
+          {label}
+        </span>
+        {item.status !== 'done' && <span className="think-state"> · {t('session', STATUS_KEY[item.status] as never)}</span>}
+        {detail && (
+          <p className="think-detail" data-testid="action-detail">
+            {detail}
+          </p>
+        )}
+        {check && (
+          <p className="think-detail" data-testid="action-postcheck">
+            {check}
+          </p>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/**
+ * A turn's computer-use steps as affectUI Thinking State: a quiet line with the
+ * pixel mark and the time, and the steps on a thin rail under it. Open while the
+ * steps run or when one went wrong, folded once all is done.
+ */
+export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX.Element {
+  const t = useOptionalT()
+  const running = items.some((item) => RUNNING.has(item.status))
+  const missed = items.filter((item) => MISSED.has(item.status)).length
+  const [choice, setChoice] = useState<boolean>()
+  const open = choice ?? (running || missed > 0)
+  const [all, setAll] = useState(false)
+  const hidden = running && !all && items.length > RECENT + 1 ? items.length - RECENT : 0
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!running) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [running])
+  const ms = (running ? now : items[items.length - 1]!.at) - items[0]!.at
+  const title = running ? t('session', 'stepsRunning') : t('session', 'stepsDone', { count: items.length })
+
+  return (
+    <div className="think" data-testid="action-group" data-running={running || undefined}>
+      <button type="button" className="think-head" aria-expanded={open} onClick={() => setChoice(!open)}>
+        <WorkMark working={running} />
+        <span className="think-title">
+          <span className={running ? 'shimmer' : undefined} data-text={title}>
+            {title}
+          </span>
+          {ms >= 1000 && <span className="think-time">{formatElapsed(ms)}</span>}
+          {!running && missed > 0 && <span className="think-missed">{t('session', 'stepsMissed', { count: missed })}</span>}
+        </span>
+        <IconChevronDown className="think-chevron" size={16} aria-hidden="true" />
+      </button>
+      <div className="think-body" data-open={open} inert={!open}>
+        <div className="think-clip">
+          <ol className="think-list">
+            {hidden > 0 && (
+              <li className="think-item">
+                <span className="think-node" aria-hidden="true">
+                  <span className="think-dot" />
+                </span>
+                <button type="button" className="think-earlier" onClick={() => setAll(true)}>
+                  {t('session', 'stepsEarlier', { count: hidden })}
+                </button>
+              </li>
+            )}
+            {items.slice(hidden).map((item) => (
+              <Step key={item.id} item={item} t={t} />
+            ))}
+          </ol>
+        </div>
+      </div>
+    </div>
+  )
+}

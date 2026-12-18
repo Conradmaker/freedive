@@ -160,8 +160,9 @@ describe('Skydive panel', () => {
     })
     renderPanel()
     expect(screen.getByTestId('panel-partial')).toHaveTextContent('world')
-    expect(document.querySelectorAll('.sp-seg')).toHaveLength(2)
-    expect(document.querySelectorAll('.sp-step')).toHaveLength(1)
+    // Agent Island: a ring half full (one of two steps done), the finished step under it.
+    expect(document.querySelector('.isl-arc')).toHaveAttribute('stroke-dasharray', expect.stringMatching(/^18\.8/))
+    expect(document.querySelectorAll('.isl-step')).toHaveLength(1)
     expect(screen.queryByText('Rehearsal')).toBeNull()
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: 'use the other account' } })
@@ -219,17 +220,18 @@ describe('Skydive panel', () => {
     useAppStore.setState({ phase: 'listening', partialTranscript: { text: 'Send the email', final: false } } as never)
     const { container } = renderPanel()
     expect(screen.getByTestId('panel-partial')).toHaveTextContent('Send the email')
-    expect(container.querySelector('.sp-tile .tabler-icon-microphone')).not.toBeNull()
+    expect(container.querySelector('.isl-head .tabler-icon-microphone')).not.toBeNull()
   })
 
-  it('drops the progress strip once the run is finished', () => {
+  it('turns the progress ring into a check once the run is finished', () => {
     useAppStore.setState({
       phase: 'done',
       lastSummary: 'Scrolled down.',
       timeline: [{ kind: 'action', id: 'a1', at: 1, action: { type: 'scroll', direction: 'down', amount: 4 }, status: 'done' }] as never
     })
     const { container } = renderPanel()
-    expect(container.querySelector('.sp-strip')).toBeNull()
+    expect(container.querySelector('.isl-arc')).toBeNull()
+    expect(container.querySelector('.isl-state.is-done')).not.toBeNull()
   })
 
   it('brings back the last request with the up arrow', async () => {

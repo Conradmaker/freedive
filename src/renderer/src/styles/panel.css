@@ -1,5 +1,5 @@
-/* Skydive panel — affectUI Command Menu (search row) + Agent Monitor
- * (well, strip, steps). Values measured from the Clean previews. */
+/* Skydive panel — affectUI Command Menu (search row) + Agent Island
+ * (what it does now, the last steps, Pause/Stop). Values measured from the Clean previews. */
 
 body.is-panel,
 body.is-panel #root {
@@ -17,15 +17,28 @@ body.is-panel #root {
   flex-direction: column;
   gap: 10px;
   padding: 6px 10px 10px;
-  border-radius: 14px;
+  /* Agent Island: a 22px-round island that opens rounder (26px) while it works. */
+  border-radius: 22px;
   background: var(--aui-surface);
   color: var(--aui-muted);
   font: 400 13px/1.4 var(--aui-font);
   box-shadow:
-    0 0 0 1px var(--aui-border),
-    0 12px 28px -10px rgb(0 0 0 / 0.16),
-    0 1px 2px rgb(0 0 0 / 0.05);
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 1px 1px -1px rgb(0 0 0 / 0.1),
+    0 12px 28px -10px rgb(0 0 0 / 0.16);
+  transition: border-radius 560ms var(--aui-ease);
   -webkit-app-region: drag;
+}
+
+.sp.is-active {
+  border-radius: 26px;
+}
+
+:root.dark .sp {
+  background: #000;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    0 24px 48px -16px rgb(0 0 0 / 0.9);
 }
 
 .sp button,
@@ -86,7 +99,7 @@ body.is-panel #root {
 }
 
 .sp-icon:focus-visible,
-.sp-stop:focus-visible {
+.sp-act:focus-visible {
   outline: 2px solid var(--aui-focus);
   outline-offset: 1px;
 }
@@ -106,146 +119,124 @@ body.is-panel #root {
   color: var(--aui-on-primary);
 }
 
-/* Body: current step well, strip, finished steps (Agent Monitor) */
+/* Body: affectUI Agent Island (.ui-islc) — head row, then the last steps */
 .sp-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.sp-well {
+.isl {
+  display: grid;
+  gap: 4px;
+  padding: 0 6px;
+  color: var(--aui-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.isl-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 10px 0 6px;
-  border-radius: 8px;
-  background: var(--fd-subtle);
-  color: var(--aui-ink);
-  font-size: 12px;
-}
-
-.sp-well.is-success {
-  background: var(--aui-success-soft);
-}
-
-.sp-well.is-danger {
-  background: var(--aui-danger-soft);
-}
-
-.sp-tile,
-.sp-step-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  background: var(--aui-surface);
-  color: var(--aui-muted);
-  box-shadow:
-    0 0 0 0.5px rgb(0 0 0 / 0.06),
-    0 1px 1px -1px rgb(0 0 0 / 0.1),
-    0 1px 2px rgb(0 0 0 / 0.05);
-}
-
-.sp-tile {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-}
-
-.sp-well.is-success .sp-tile {
-  color: var(--aui-success);
-}
-
-.sp-well.is-danger .sp-tile {
-  color: var(--aui-danger);
-}
-
-.sp-task {
-  flex: 1;
   min-width: 0;
-  font-weight: 500;
+  min-height: 28px;
+}
+
+.isl-mic {
+  flex: none;
+  color: var(--fd-agent);
+}
+
+.isl-now {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /* An error is read, not glanced at: let it wrap. */
-.sp-well.is-danger {
-  padding-block: 6px;
-}
-.sp-well.is-danger .sp-task {
+.isl-head.is-error .isl-now {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.sp-clock {
+.isl-time {
   flex: none;
   color: var(--aui-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.sp-strip {
-  display: flex;
-  gap: 2px;
-  height: 6px;
+.isl-state {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--fd-agent);
 }
 
-.sp-seg {
-  flex: 1;
-  border-radius: 3px;
-  background: var(--aui-border);
+.isl-state[data-spin] {
+  animation: isl-spin 900ms linear infinite;
 }
 
-.sp-seg.is-done {
-  background: var(--aui-ink);
-  opacity: 0.55;
+.isl-arc {
+  transition: stroke-dasharray 400ms var(--aui-ease);
 }
 
-.sp-seg.is-executing,
-.sp-seg.is-planned {
-  background: var(--aui-info);
-  animation: sp-pulse 1.2s var(--aui-ease) infinite alternate;
+.isl-state.is-done {
+  color: var(--aui-success);
 }
 
-.sp-seg.is-error,
-.sp-seg.is-blocked {
-  background: var(--aui-danger);
+.isl-state.is-error {
+  color: var(--aui-danger);
 }
 
-.sp-steps {
-  display: flex;
-  flex-direction: column;
+.isl-steps {
+  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.sp-step {
+.isl-step {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 26px;
-  padding: 0 8px 0 6px;
-  font-size: 12px;
+  min-width: 0;
+  height: 28px;
+  color: var(--aui-muted);
+  animation: isl-row 420ms var(--aui-ease) both;
 }
 
-.sp-step-icon {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
+.isl-step svg {
+  flex: none;
 }
 
-.sp-step.is-error .sp-step-icon,
-.sp-step.is-blocked .sp-step-icon {
+.isl-step:is(.is-error, .is-blocked) svg {
   color: var(--aui-danger);
 }
 
-.sp-step-label {
-  flex: 1;
+.isl-label {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  color: var(--fd-text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@keyframes isl-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes isl-row {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
 }
 
 .sp-error {
@@ -257,12 +248,12 @@ body.is-panel #root {
   font-size: 12px;
 }
 
-/* Footer: status · mode · stop or hint */
+/* Footer: status · mode · acts or hint */
 .sp-foot {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 24px;
+  gap: 6px;
+  min-height: 24px;
   padding: 0 2px 0 4px;
   font-size: 11px;
 }
@@ -330,23 +321,42 @@ body.is-panel #root {
   color: var(--aui-muted);
 }
 
-.sp-stop {
+/* Agent Island acts: soft 32px pills; Stop is tinted red. */
+.sp-act {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 4px 0 8px;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 16px;
   background: var(--fd-subtle);
   color: var(--aui-ink);
-  font: 500 12px var(--aui-font);
+  font: 500 13px var(--aui-font);
   cursor: pointer;
+  transition: background-color 160ms ease;
 }
 
-.sp-stop:hover {
-  background: var(--aui-danger-soft);
+.sp-act:hover {
+  background: var(--fd-hover);
+}
+
+.sp-act.is-stop {
+  padding-right: 8px;
+  background: color-mix(in srgb, var(--aui-danger) 9%, transparent);
   color: var(--aui-danger);
+}
+
+.sp-act.is-stop:hover {
+  background: color-mix(in srgb, var(--aui-danger) 14%, transparent);
+}
+
+/* The key chip sits on the red tint itself, so its text keeps AA contrast. */
+.sp-act.is-stop kbd {
+  background: none;
+  box-shadow: inset 0 0 0 0.5px currentColor;
+  color: inherit;
 }
 
 @keyframes sp-pulse {
@@ -359,10 +369,15 @@ body.is-panel #root {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sp-seg,
+  .isl-state,
+  .isl-step,
   .sp-dot {
     animation: none !important;
   }
+}
+
+[data-motion='reduced'] :is(.isl-state, .isl-step, .sp-dot) {
+  animation: none !important;
 }
 
 .studio-panel-slot {

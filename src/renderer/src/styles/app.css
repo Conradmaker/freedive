@@ -549,6 +549,30 @@
   white-space: nowrap;
 }
 
+.session-title-group:has(.session-task) .screen-title {
+  color: var(--aui-muted);
+  font-weight: 400;
+}
+
+.session-crumb-sep {
+  flex: none;
+  color: var(--aui-placeholder);
+  font-size: 13px;
+  font-style: normal;
+}
+
+.session-task {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-status-pill.ui-bdgc {
   --h: 22px;
   --pad: 8px;
@@ -604,10 +628,8 @@
   --radius: var(--fd-radius-control);
 }
 
-.run-thinking {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
+.run-thinking .think-head {
+  cursor: default;
 }
 
 .session-new-badge {
@@ -653,15 +675,16 @@
   padding: 0 20px;
 }
 
+/* affectUI AI Chat / Agents: a 680px column, 22px between turns. */
 .session-canvas {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 22px;
   width: 100%;
-  max-width: 800px;
+  max-width: 744px;
   min-width: 0;
   margin: 0 auto;
-  padding: 16px 20px 24px;
+  padding: 40px 32px 16px;
 }
 
 .session-notice-row {
@@ -720,143 +743,141 @@
   white-space: nowrap;
 }
 
-/* D2.1 hero (Rico / affectUI Clean empty session) */
+/* D2.1 hero: affectUI AI Chat / Overview (.ui-as-start + .ui-ov) */
 
 .hero {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 100%;
-  max-width: 720px;
+  width: min(672px, calc(100% - 48px));
+  max-width: none;
   margin-block: auto;
-  padding: 28px 20px 36px;
-  text-align: center;
-}
-
-.hero-head {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 22px;
-}
-
-.hero-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  margin-bottom: 14px;
-  border-radius: var(--fd-radius-card);
-  background: var(--fd-subtle);
-  box-shadow: 0 0 0 1px var(--fd-border);
-  color: var(--aui-ink);
+  padding: 64px 0;
 }
 
 .hero-title {
-  max-width: 540px;
-  margin: 0 0 6px;
+  margin: 0;
   color: var(--aui-ink);
-  font-size: var(--fd-fs-display);
+  font-size: 28px;
   font-weight: var(--fd-weight-medium);
-  line-height: var(--fd-lh-display);
-  letter-spacing: var(--fd-tracking-display);
+  line-height: 34px;
+  letter-spacing: -0.025em;
+  text-align: center;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
 .hero-subtitle {
   max-width: 480px;
-  margin: 0;
+  margin: 8px 0 0;
   color: var(--fd-text-secondary);
-  font-size: var(--fd-fs-body-sm);
-  line-height: var(--fd-lh-body-sm);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
 .hero-composer {
   width: 100%;
+  margin-top: 30px;
 }
 
-/* D2.1 compact 2x2 suggestion cards */
-
-.suggestion-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.ov-card {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   width: 100%;
-  max-width: 680px;
-  margin-top: 16px;
+  margin-top: 28px;
+  padding: 10px 12px;
+  border-radius: var(--fd-radius-panel);
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 1px var(--fd-hairline);
+}
+
+.ov-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
+}
+
+.ov-head svg {
+  color: var(--aui-muted);
+}
+
+.ov-list {
+  display: grid;
+  gap: 2px;
+  margin: 0 -6px;
   padding: 0;
   list-style: none;
 }
 
-.suggestion {
+.ov-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 54px;
-  padding: 10px 13px;
+  min-width: 0;
+  padding: 3px 6px;
   border: 0;
-  border-radius: var(--fd-radius-card);
-  background: var(--fd-surface);
-  box-shadow: 0 0 0 1px var(--fd-border);
-  color: var(--aui-ink);
+  border-radius: var(--fd-radius-control);
+  background: none;
+  font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--fd-dur-hover) var(--fd-ease), box-shadow var(--fd-dur-hover) var(--fd-ease);
+  transition: background-color 120ms ease;
 }
 
-.suggestion:hover {
+.ov-row:hover {
+  background: var(--fd-hover);
+}
+
+.ov-row:focus-visible {
+  outline: 2px solid var(--fd-focus);
+  outline-offset: -2px;
+}
+
+.ov-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--fd-radius-chip);
   background: var(--fd-subtle);
-  box-shadow: 0 0 0 1px var(--fd-border-strong);
-}
-
-.suggestion:active {
-  transition-duration: var(--fd-dur-press);
-}
-
-.suggestion-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-
-.suggestion-title {
-  color: var(--aui-ink);
-  font-size: var(--fd-fs-body-sm);
-  font-weight: var(--fd-weight-medium);
-  line-height: 18px;
-}
-
-.suggestion-hint {
   color: var(--aui-muted);
-  font-size: var(--fd-fs-meta);
-  line-height: 16px;
 }
 
-.suggestion-arrow {
+.ov-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--aui-ink);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-meta {
   flex: none;
   color: var(--aui-muted);
-  opacity: 0.65;
-  transition: opacity var(--fd-dur-hover) var(--fd-ease), color var(--fd-dur-hover) var(--fd-ease), transform var(--fd-dur-hover) var(--fd-ease);
-}
-
-.suggestion:hover .suggestion-arrow {
-  opacity: 1;
-  color: var(--aui-ink);
-  transform: translate(1px, -1px);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
 }
 
 /* D2.2 composer (affectUI Clean double-layer tray + white card) */
 
 .composer-wrap {
   flex: none;
-  padding: 10px 20px 14px;
+  padding: 8px 32px 24px;
   background: var(--fd-bg);
 }
 
@@ -1487,7 +1508,7 @@
 .timeline {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 22px;
   min-width: 0;
 }
 
@@ -1535,232 +1556,291 @@
   overflow-wrap: anywhere;
 }
 
-/* affectUI Tool Call Card group: one quiet line, step icons on small white tiles, cards below. */
-.action-group {
+.work-mark {
   display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 3px);
+  grid-auto-rows: 3px;
+  gap: 1.5px;
+  place-content: center;
+  width: 16px;
+  height: 16px;
 }
 
-.action-group-head {
+.work-mark i {
+  border-radius: 0.75px;
+  background: var(--fd-agent);
+  animation: work-settle 420ms var(--fd-ease) both;
+}
+
+.work-mark[data-working] i {
+  animation: work-pixel 1.2s ease-in-out infinite both;
+}
+
+/* Text that a soft light sweeps across while the agent works. */
+.shimmer {
+  position: relative;
+}
+
+.shimmer::after {
+  content: attr(data-text);
+  content: attr(data-text) / '';
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  white-space: inherit;
+  background: linear-gradient(90deg, transparent 38%, var(--fd-shine) 50%, transparent 62%) 100% 0 / 300% 100% no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: work-sweep 1.6s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes work-pixel {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@keyframes work-settle {
+  from {
+    opacity: 0.2;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes work-sweep {
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes think-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+}
+
+@keyframes think-line {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes think-pulse {
+  50% {
+    transform: scale(0.7);
+    opacity: 0.45;
+  }
+}
+
+/* affectUI Thinking State (.ui-thinkc): a quiet line, then the steps on a thin rail. */
+.think {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.think-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  justify-self: start;
+  gap: 10px;
+  width: fit-content;
   max-width: 100%;
-  min-height: 32px;
-  margin-left: -6px;
-  padding: 4px 10px 4px 6px;
+  height: 36px;
+  margin-left: -8px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--aui-ink);
+  border-radius: var(--fd-radius-control);
+  background: none;
   font: inherit;
-  font-size: 13px;
+  text-align: left;
   cursor: pointer;
-  transition: background-color var(--fd-dur-hover) var(--fd-ease);
 }
 
-.action-group-head:hover {
-  background: var(--fd-hover);
-}
-
-.action-group-stack {
-  display: flex;
-  flex: none;
-  padding: 0.5px;
-}
-
-.action-group-icon {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--aui-surface);
-  box-shadow: 0 0 0 0.5px var(--fd-border), 0 1px 2px rgba(0, 0, 0, 0.05);
-  color: var(--fd-text-tertiary);
-}
-
-.action-group-icon + .action-group-icon {
-  margin-left: -4px;
-}
-
-.action-group-icon svg {
-  width: 12px;
-  height: 12px;
-}
-
-.action-group-title {
+.think-title {
+  display: inline-flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--aui-ink);
   font-weight: var(--fd-weight-medium);
   white-space: nowrap;
+  transition: color 160ms ease;
 }
 
-.action-group-title.is-running {
-  color: var(--fd-text-secondary);
+.think-head:hover .think-title {
+  color: var(--aui-muted);
 }
 
-.action-group-missed {
-  color: var(--aui-danger, #f04438);
-  white-space: nowrap;
+.think[data-running] .think-title > span:first-child {
+  color: var(--aui-muted);
 }
 
-.action-group-chevron {
+.think-time {
+  /* affectUI shows time in its faint grey; muted keeps it at AA. */
+  color: var(--aui-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.think-missed {
+  color: var(--aui-danger);
+  font-weight: 400;
+}
+
+.think-chevron {
   flex: none;
-  color: var(--fd-text-tertiary);
-  transition: transform 360ms var(--fd-ease);
+  margin-left: -4px;
+  color: var(--aui-muted);
+  opacity: 0;
+  transform: rotate(-90deg);
+  transition: opacity 160ms ease, transform 260ms var(--fd-ease);
 }
 
-.action-group.is-open .action-group-chevron {
-  transform: rotate(180deg);
+.think-head:is(:hover, :focus-visible) .think-chevron {
+  opacity: 0.6;
+}
+
+.think-head[aria-expanded='true'] .think-chevron {
+  transform: none;
 }
 
 /* Grows from 0fr to 1fr, so the height animates without measuring. */
-.action-group-body {
+.think-body {
   display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 360ms var(--fd-ease), opacity 260ms ease;
+}
+
+.think-body[data-open='false'] {
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 380ms var(--fd-ease), opacity 240ms ease;
 }
 
-.action-group.is-open .action-group-body {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.action-group-clip {
+.think-clip {
   min-height: 0;
   overflow: hidden;
 }
 
-.action-group-list {
+.think-list {
+  margin: 0;
+  padding: 8px 0 0;
+  list-style: none;
+}
+
+.think-item {
+  position: relative;
   display: grid;
-  gap: 8px;
-  padding: 6px 0 2px;
-}
-
-/* "4 earlier steps": a quiet text row above the latest steps. */
-.action-group-earlier {
-  justify-self: start;
-  padding: 2px 6px;
-  margin-left: -6px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--fd-text-tertiary);
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.action-group-earlier:hover {
-  background: var(--fd-hover);
-  color: var(--fd-text-secondary);
-}
-
-[data-motion='reduced'] .action-group-body,
-[data-motion='reduced'] .action-group-chevron {
-  transition: none;
-}
-
-.tool-call-card {
-  /* affectUI Tool Call Card (Clean): 44px head, bare 16px icon, one status mark. */
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--fd-surface);
-  box-shadow: 0 0 0 0.5px var(--fd-border), var(--aui-shadow-card);
-}
-
-.tool-call-head {
-  display: flex;
-  align-items: center;
+  grid-template-columns: 16px minmax(0, 1fr);
   gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--aui-ink);
-  font-family: var(--aui-font);
-  font-size: 13px;
-  line-height: 20px;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--fd-dur-hover) var(--fd-ease);
+  padding-bottom: 12px;
+  animation: think-in 520ms var(--fd-ease) both;
 }
 
-.tool-call-head:hover {
-  background: var(--fd-hover);
+.think-item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 22px;
+  bottom: 2px;
+  left: 7.5px;
+  width: 1px;
+  background: var(--fd-rail);
+  transform-origin: top;
+  animation: think-line 520ms var(--fd-ease) both;
 }
 
-.tool-call-icon {
-  display: inline-flex;
-  flex: none;
-  color: var(--aui-muted);
-}
-
-.tool-call-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--aui-ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tool-call-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
-.tool-call-status.is-awaiting-approval {
-  color: var(--aui-warning);
-}
-
-.tool-call-status.is-error,
-.tool-call-status.is-blocked {
+.think-node {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
   color: var(--aui-danger);
 }
 
-.tool-call-chev {
-  flex: none;
-  color: var(--aui-muted);
-  transition: transform var(--fd-dur-hover) var(--fd-ease);
+.think-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--aui-placeholder);
+  transition: background-color 300ms ease, border-radius 300ms ease;
 }
 
-.tool-call-chev.is-open {
-  transform: rotate(180deg);
+.think-item[data-active] .think-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  background: var(--fd-agent);
+  animation: think-pulse 1s ease-in-out infinite;
 }
 
-.tool-call-body {
-  padding: 0 14px 12px 40px;
-}
-
-.tool-call-detail {
-  margin: 0 0 4px;
-  color: var(--fd-text-secondary);
-  font-size: 12.5px;
-  line-height: 18px;
+.think-content {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.tool-call-postcheck {
-  margin: 0;
+.think-label {
+  color: var(--fd-text-secondary);
+}
+
+.think-item[data-status='planned'] .think-label,
+.think-item[data-active] .think-label {
+  color: var(--aui-muted);
+}
+
+.think-item:is([data-status='error'], [data-status='blocked']) .think-label {
+  color: var(--aui-danger);
+}
+
+.think-state {
+  color: var(--aui-muted);
+}
+
+.think-item[data-status='awaiting-approval'] .think-state {
+  color: var(--aui-warning);
+}
+
+.think-detail {
+  margin: 2px 0 0;
   color: var(--aui-muted);
   font-size: 12px;
   line-height: 16px;
 }
 
-.tool-call-rows {
-  margin: 6px 0 0;
-  padding-left: 16px;
+.think-earlier {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.think-earlier:hover {
+  color: var(--aui-ink);
+}
+
+.think-head:focus-visible,
+.think-earlier:focus-visible {
+  outline: 2px solid var(--fd-focus);
+  outline-offset: 2px;
+}
+
+[data-motion='reduced'] :is(.work-mark i, .shimmer::after, .think-item, .think-item::before, .think-dot),
+[data-motion='reduced'] .think-body,
+[data-motion='reduced'] .think-chevron {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.work-mark i, .shimmer::after, .think-item, .think-item::before, .think-dot),
+  .think-body,
+  .think-chevron {
+    animation: none;
+    transition: none;
+  }
 }
 
 .tl-error {
@@ -2087,29 +2167,13 @@
 }
 
 .approval-remember {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
   margin-right: auto;
-  color: var(--fd-text-secondary);
-  cursor: pointer;
 }
 
 .approval-remember.is-pinned {
   color: var(--aui-danger);
   cursor: default;
-}
-
-.approval-remember input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--aui-ink);
-}
-
-:root.dark .approval-remember input {
-  color-scheme: dark;
 }
 
 .approval-actions .fd-btn.ui-buttonc {
@@ -2187,56 +2251,46 @@
   text-align: center;
 }
 
-/* D2.5 done card */
+/* D2.5 done answer: affectUI AI Chat / Agents — plain text in the thread, next steps as pill chips. */
 
-.done-card {
+.done {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 10px;
-  width: 100%;
-  padding: 16px;
-  border-radius: var(--fd-radius-panel);
-  background: var(--fd-surface);
-  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
   color: var(--aui-ink);
 }
 
-.done-head {
+.done-verdict {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 22px;
+  overflow-wrap: anywhere;
 }
 
-.done-question {
+.done-verdict svg {
+  flex: none;
   color: var(--aui-muted);
-  font-size: 13px;
-  line-height: 20px;
+}
+
+.done[data-verification='verified'] .done-verdict svg {
+  color: var(--aui-success);
 }
 
 .done-elapsed {
-  flex: none;
   color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-}
-
-.done-title {
-  margin: 0;
-  color: var(--aui-ink);
-  font-size: 22px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 30px;
-  letter-spacing: -0.44px;
-  overflow-wrap: anywhere;
 }
 
 .done-summary {
   margin: 0;
-  color: var(--fd-text-secondary);
   font-size: 14px;
-  line-height: 20px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
@@ -2245,6 +2299,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  align-self: stretch;
   padding: 8px 8px 8px 12px;
   border-radius: var(--fd-radius-control);
   background: var(--aui-subtle);
@@ -2266,112 +2321,76 @@
 
 .done-actions {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  max-width: 100%;
   margin-top: 2px;
 }
 
-.done-actions .fd-btn.ui-buttonc {
-  --h: var(--fd-control-md);
-  --radius: var(--fd-radius-control);
+/* affectUI .ui-as-chat__agent */
+.done-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: var(--fd-radius-pill);
+  background: none;
+  box-shadow: inset 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.14));
+  color: var(--fd-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color var(--fd-dur-hover) var(--fd-ease), color var(--fd-dur-hover) var(--fd-ease);
 }
 
-/* D2.6 error card */
+.done-chip svg {
+  flex: none;
+  color: var(--aui-muted);
+}
 
-.error-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  max-width: 600px;
-  margin-inline: auto;
-  padding: 16px;
-  border-radius: var(--fd-radius-panel);
-  background: var(--fd-surface);
-  box-shadow: 0 0 0 0.5px var(--fd-border), var(--aui-shadow-card);
+.done-chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.done-chip:hover,
+.done-chip.is-primary {
+  background: var(--fd-user-bubble);
+  box-shadow: none;
   color: var(--aui-ink);
 }
 
-.error-card-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
+.done-chip.is-primary svg {
+  color: var(--aui-ink);
 }
 
-.error-card-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: var(--fd-radius-control);
-  background: var(--aui-danger-soft);
+.done-chip.is-primary:hover {
+  background: var(--fd-selected);
+}
+
+.done-chip:focus-visible {
+  outline: 2px solid var(--fd-focus);
+  outline-offset: 2px;
+}
+
+/* D2.6 error answer: the done answer with a red alert and the error code as a mono chip. */
+
+.done.is-error .done-verdict svg {
   color: var(--aui-danger);
 }
 
-.error-card-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--aui-ink);
-  font-size: 14px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 20px;
-}
-
-.error-card-code {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  height: 20px;
-  max-width: 180px;
-  padding: 0 6px;
+.done-code {
   overflow: hidden;
-  border-radius: var(--fd-radius-chip);
-  background: var(--fd-code-bg);
-  color: var(--fd-text-secondary);
+  color: var(--aui-muted);
   font-family: var(--aui-font-mono);
-  font-size: 11px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
+  font-size: 11.5px;
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.error-card-message {
-  margin: 0;
-  color: var(--fd-text-secondary);
-  font-size: 13px;
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.error-card-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.error-card-actions .fd-btn.ui-buttonc {
-  --h: var(--fd-control-md);
-  --radius: var(--fd-radius-control);
-}
-
-.error-card-resolved {
-  gap: 10px;
-}
-
-.error-card-resolved .error-card-icon {
-  background: var(--aui-success-soft);
-  color: var(--aui-success);
-}
-
-.error-card-resolved .error-card-title {
-  color: var(--aui-ink);
 }
 
 /* D2.7 inspector */
@@ -3439,11 +3458,6 @@ body.is-overlay #root {
   width: auto;
   height: auto;
   object-fit: cover;
-}
-
-/* TASK-27 D-12 resolved error card */
-.error-card-resolved {
-  border: 0;
 }
 
 /* Studio testability disclosure: docked cleanly inside sidebar above status card */

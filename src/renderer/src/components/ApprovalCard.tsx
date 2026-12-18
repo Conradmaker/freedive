@@ -4,8 +4,8 @@ import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { translate, useI18n } from '../i18n'
 import { describeAction, formatClock, isMac } from '../lib/format'
-import { ActionIcon } from './session/ToolCallCard'
-import { Badge, Button, Kbd, cx } from './ui'
+import { ActionIcon } from './session/ThinkingSteps'
+import { Badge, Button, Checkbox, Kbd, cx } from './ui'
 
 // Freefall: keys typed ahead never answer a card. Approving needs a fresh
 // press after the card has been up this long; denying works at once.
@@ -352,10 +352,12 @@ export function ApprovalCard({
 
       <footer className="approval-actions">
         {rememberScope ? (
-          <label className="approval-remember">
-            <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
-            <span>{t('hud', rememberScope === 'session' ? 'allowSession' : 'allowAlways')}</span>
-          </label>
+          <Checkbox
+            className="approval-remember"
+            checked={remember}
+            onChange={(event) => setRemember(event.target.checked)}
+            label={t('hud', rememberScope === 'session' ? 'allowSession' : 'allowAlways')}
+          />
         ) : (
           <span className="approval-remember is-pinned">
             {request.risk === 'destructive' ? t('hud', 'destructivePinned') : ''}

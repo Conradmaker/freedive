@@ -5,10 +5,9 @@ import { formatClock } from '../lib/format'
 import { translate, useI18n } from '../i18n'
 import type { TimelineAction, TimelineEntry } from '../store/reducer'
 import { cx } from './ui'
-import { ActionGroup } from './session/ActionGroup'
 import { DoneCard } from './session/DoneCard'
 import { ErrorCard } from './session/ErrorCard'
-import { ToolCallCard } from './session/ToolCallCard'
+import { ThinkingSteps } from './session/ThinkingSteps'
 
 interface TimelineProps {
   entries: TimelineEntry[]
@@ -21,15 +20,14 @@ interface TimelineProps {
 
 type Block = TimelineEntry | { kind: 'actions'; id: string; items: TimelineAction[] }
 
-/** Runs of two or more steps fold into one group; everything else stays as is. */
+/** Each run of steps becomes one Thinking State; everything else stays as is. */
 function toBlocks(entries: TimelineEntry[]): Block[] {
   const blocks: Block[] = []
   for (const entry of entries) {
     const last = blocks[blocks.length - 1]
     if (entry.kind !== 'action') blocks.push(entry)
     else if (last?.kind === 'actions') last.items.push(entry)
-    else if (last?.kind === 'action') blocks[blocks.length - 1] = { kind: 'actions', id: `group-${last.id}`, items: [last, entry] }
-    else blocks.push(entry)
+    else blocks.push({ kind: 'actions', id: `group-${entry.id}`, items: [entry] })
   }
   return blocks
 }
@@ -75,16 +73,6 @@ function Entry({
         </div>
       )
     case 'action':
-      return (
-        <ToolCallCard
-          action={entry.action}
-          status={entry.status}
-          mode={entry.mode}
-          detail={entry.detail}
-          detailKey={entry.detailKey}
-          postCheck={entry.postCheck}
-        />
-      )
     case 'annotation':
       return null
     case 'error':
@@ -147,7 +135,7 @@ export function Timeline({
             delay: reduced ? 0 : Math.min(index, 6) * 0.02
           }}
         >
-          {entry.kind === 'actions' ? <ActionGroup items={entry.items} /> : <Entry
+          {entry.kind === 'actions' ? <ThinkingSteps items={entry.items} /> : <Entry
             entry={entry}
             isLast={index === visible.length - 1}
             elapsedMs={elapsedMs}

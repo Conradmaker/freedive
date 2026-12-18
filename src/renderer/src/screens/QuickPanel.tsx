@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
+import { WorkMark } from '../components/session/ThinkingSteps'
 import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
@@ -17,6 +18,30 @@ import '../styles/panel.css'
 import { recallKey, rememberRequest } from '../lib/recall'
 
 const SHADOW_PAD = 24
+const RING = 2 * Math.PI * 6
+
+/** Agent Island's state mark: a ring that fills with the steps done, a check when done, a cross when it failed. */
+function IslandState({ phase, share }: { phase: string; share: number }): React.JSX.Element {
+  if (phase === 'done') return <IconCheck className="isl-state is-done" size={16} aria-hidden="true" />
+  if (phase === 'error') return <IconX className="isl-state is-error" size={16} aria-hidden="true" />
+  return (
+    <svg className="isl-state" viewBox="0 0 16 16" aria-hidden="true" data-spin={share === 0 || undefined}>
+      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
+      <circle
+        className="isl-arc"
+        cx="8"
+        cy="8"
+        r="6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray={`${(share || 0.28) * RING} ${RING}`}
+        transform="rotate(-90 8 8)"
+      />
+    </svg>
+  )
+}
 
 function invoke(channel: string, ...args: unknown[]): void {
   try {
@@ -31,9 +56,9 @@ function invoke(channel: string, ...args: unknown[]): void {
 /**
  * The Skydive-style panel (`?panel=1`): one compact surface at the top of the
  * screen. A single input row (orb · ask/steer · mic), then — only while a
- * session runs — the current step with a clock, a step strip, the last few
+ * session runs — the current step with a clock, a progress ring, the last few
  * finished steps and Stop. Approvals morph into the same card. Layout follows
- * affectUI Command Menu (search row) + Agent Monitor (well, strip, steps).
+ * affectUI Command Menu (search row) + Agent Island (now, steps, acts).
  */
 export function QuickPanel(): React.JSX.Element {
   const t = useT()
@@ -251,42 +276,29 @@ export function QuickPanel(): React.JSX.Element {
         <div className="sp-body">
           {pendingApproval ? (
             <ApprovalCard request={pendingApproval} onRespond={(d) => void respondApproval(d)} compact />
-          ) : finished ? (
-            <div className={cx('sp-well', phase === 'error' ? 'is-danger' : 'is-success')} data-testid="panel-result">
-              <span className="sp-tile">{phase === 'error' ? <IconX size={13} /> : <IconCheck size={13} />}</span>
-              <span className="sp-task">{summary}</span>
-              {elapsed && <span className="sp-clock">{elapsed}</span>}
-            </div>
           ) : (
-            <div className="sp-well" data-testid="panel-partial" aria-live="polite">
-              {/* While you speak it is listening, not working yet. */}
-              <span className="sp-tile">{listening ? <IconMicrophone size={13} /> : <Spinner size={12} />}</span>
-              <span className="sp-task">{wellText}</span>
-              {elapsed && <span className="sp-clock">{elapsed}</span>}
-            </div>
-          )}
-
-          {steps.length > 0 && !pendingApproval && (
-            <>
-              {/* Progress while it runs; once finished, the summary above says it. */}
-              {!finished && (
-                <div className="sp-strip" aria-hidden="true">
-                  {steps.slice(-12).map((s) => (
-                    <span key={s.id} className={cx('sp-seg', `is-${s.status}`)} />
+            // affectUI Agent Island: what it is doing now, the time and a ring; the last steps under it.
+            <div className="isl" data-testid={finished ? 'panel-result' : 'panel-partial'} aria-live="polite">
+              <div className={cx('isl-head', phase === 'error' && 'is-error')}>
+                {/* While you speak it is listening, not working yet. */}
+                {listening ? <IconMicrophone className="isl-mic" size={16} aria-hidden="true" /> : <WorkMark working={running} />}
+                <span className={cx('isl-now', running && 'shimmer')} data-text={finished ? summary : wellText}>
+                  {finished ? summary : wellText}
+                </span>
+                {elapsed && <span className="isl-time">{elapsed}</span>}
+                {!listening && <IslandState phase={phase} share={steps.length > 0 ? done.length / steps.length : 0} />}
+              </div>
+              {steps.length > 0 && (
+                <ol className="isl-steps">
+                  {done.slice(-3).map((s) => (
+                    <li key={s.id} className={cx('isl-step', `is-${s.status}`)}>
+                      {s.status === 'done' ? <IconCheck size={16} aria-hidden="true" /> : <IconX size={16} aria-hidden="true" />}
+                      <span className="isl-label">{describeAction(s.action, t as never)}</span>
+                    </li>
                   ))}
-                </div>
+                </ol>
               )}
-              <ol className="sp-steps">
-                {done.slice(-3).map((s) => (
-                  <li key={s.id} className={cx('sp-step', `is-${s.status}`)}>
-                    <span className="sp-step-icon">
-                      {s.status === 'done' ? <IconCheck size={11} /> : <IconX size={11} />}
-                    </span>
-                    <span className="sp-step-label">{describeAction(s.action, t as never)}</span>
-                  </li>
-                ))}
-              </ol>
-            </>
+            </div>
           )}
         </div>
       )}
@@ -305,20 +317,20 @@ export function QuickPanel(): React.JSX.Element {
         {!pendingApproval && footMeta && <span className="sp-mode" data-testid="panel-brain">{footMeta}</span>}
         <span className="sp-spacer" />
         {phase === 'paused' && (
-          <button type="button" className="sp-stop" onClick={() => invoke('session.resume')}>
+          <button type="button" className="sp-act" onClick={() => invoke('session.resume')}>
             <IconPlayerPlay size={12} aria-hidden="true" />
             {t('hud', 'handBack')}
           </button>
         )}
         {(phase === 'thinking' || phase === 'acting') && (
           // affectUI Computer Use: take the mouse back without ending the task.
-          <button type="button" className="sp-stop" onClick={() => invoke('session.pause')}>
+          <button type="button" className="sp-act" onClick={() => invoke('session.pause')}>
             <IconHandStop size={12} aria-hidden="true" />
             {t('hud', 'takeOver')}
           </button>
         )}
         {active ? (
-          <button type="button" className="sp-stop" onClick={() => void stopSession()}>
+          <button type="button" className="sp-act is-stop" onClick={() => void stopSession()}>
             <IconPlayerStop size={12} aria-hidden="true" />
             {t('session', 'stop')}
             <Kbd>esc esc</Kbd>
