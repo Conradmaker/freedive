@@ -25,6 +25,11 @@ describe('show numbers, then click N (no model call)', () => {
     }
   })
 
+  it('marks a pick to ask first and uses its number up', () => {
+    const numbered = { at: 1000, targets: [elements[0]!] }
+    expect(parseLocalCommand('click 1', { now: 2000, numbered })).toMatchObject({ confirm: true, numbered: [] })
+  })
+
   it('never guesses: expired, unknown or missing numbers go to the model', () => {
     const numbered = { at: 1000, targets: [elements[0]!] }
     expect(parseLocalCommand('click 1', { now: 1000 + 21_000, numbered })).toBeNull()

@@ -12,8 +12,10 @@ export interface NumberedTarget {
 export interface LocalCommand {
   actions: Action[]
   description: string
-  /** Set by "show numbers": the targets "click N" refers to next. */
+  /** Set by "show numbers": the targets "click N" refers to next; empty once one is used. */
   numbered?: NumberedTarget[]
+  /** Ask before each step even when it looks harmless: speech can mishear a number (Opensky NUM-3). */
+  confirm?: boolean
 }
 
 export interface LocalCommandContext {
@@ -296,7 +298,10 @@ export function parseLocalCommand(
     if (!target) return null
     return {
       actions: [{ type: 'click', x: target.x, y: target.y, label: target.label }],
-      description: `Click “${target.label}” (local command)`
+      description: `Click “${target.label}” (local command)`,
+      // A number is used once: the screen may change with this click (Opensky NUM-2).
+      numbered: [],
+      confirm: true
     }
   }
 

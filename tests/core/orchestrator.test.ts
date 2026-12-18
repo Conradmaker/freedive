@@ -320,6 +320,9 @@ describe('Orchestrator', () => {
     expect(resolved && resolved.type === 'approval.resolved' && resolved.decision).toBe('expired')
     expect(actionEvents(h.events).some((e) => e.status === 'skipped')).toBe(true)
     expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
+    // Nobody said no: the result says the question ran out (Opensky ASK-2).
+    const done = h.events.find((e) => e.type === 'session.done')
+    expect(done).toMatchObject({ verification: 'stopped', summary: 'Stopped: no answer to the question.' })
   })
 
   it('aborts speech immediately when stopped (barge-in)', async () => {

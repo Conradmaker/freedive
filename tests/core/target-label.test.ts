@@ -14,8 +14,18 @@ describe('clicks are checked by the control under them (Freefall gate.py)', () =
     expect(assessAction(action).risk).toBe('risky')
   })
 
-  it('keeps the model’s own label and ignores far controls', () => {
-    expect(withTargetLabel({ type: 'click', x: 905, y: 960, label: 'Reply all' }, elements)).toMatchObject({ label: 'Reply all' })
+  it('keeps the model’s label beside the real one, so its name can add a question but not remove one (Opensky ASK-8)', () => {
+    // A page told the model the Pay button is "OK": the control's own name still asks.
+    const pay = withTargetLabel({ type: 'click', x: 905, y: 960, label: 'OK' }, [{ label: 'Pay', x: 900, y: 950 }])
+    expect(pay).toMatchObject({ label: 'Pay (OK)' })
+    expect(assessAction(pay).risk).toBe('risky')
+    // The model saw a Delete the accessibility name misses: that still asks too.
+    const vague = withTargetLabel({ type: 'click', x: 102, y: 201, label: 'Delete' }, elements)
+    expect(vague).toMatchObject({ label: 'Inbox (Delete)' })
+    expect(assessAction(vague).risk).toBe('destructive')
+    // The same name once; a model label with nothing near keeps its own name; far controls are ignored.
+    expect(withTargetLabel({ type: 'click', x: 905, y: 960, label: 'send' }, elements)).toMatchObject({ label: 'Send' })
+    expect(withTargetLabel({ type: 'click', x: 500, y: 500, label: 'Reply all' }, elements)).toMatchObject({ label: 'Reply all' })
     expect(withTargetLabel({ type: 'click', x: 500, y: 500 }, elements)).not.toHaveProperty('label')
   })
 

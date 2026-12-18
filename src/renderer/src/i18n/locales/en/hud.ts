@@ -38,6 +38,7 @@ export const hud = {
     phaseSpeaking: 'Speaking',
     reasonTypingRisky: 'Typing can send, save or submit content',
     reasonClickSends: 'Clicking it may send, publish or pay',
+    reasonNumberPick: 'Numbers can be misheard. Check the button.',
     reasonClickDeletes: 'Clicking it may delete data',
     reasonDestructiveKey: 'This shortcut can delete or close things',
     reasonQuitClose: 'Quits the app or closes a window or tab',

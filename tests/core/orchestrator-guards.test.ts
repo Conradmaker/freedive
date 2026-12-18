@@ -59,6 +59,12 @@ class RecordingDriver implements InputDriver {
   }
 
   async releaseKeys(): Promise<void> {}
+
+  /** What the person holds; a test changes it as time passes. */
+  held: string[] = []
+  pressedInputs(): string[] {
+    return this.held
+  }
 }
 
 interface GuardHarness {
@@ -71,6 +77,8 @@ interface GuardHarness {
   ownUiRects: Array<{ x: number; y: number; width: number; height: number }>
   movePanelAside?: (point: { x: number; y: number }) => boolean
   activeApp: { name: string; title?: string } | null
+  /** Controls on screen, for "show numbers". */
+  elements?: Array<{ role: string; label: string; x: number; y: number }>
   resolveApp?: (query: string) => AppResolution | Promise<AppResolution>
   nowValue: number
   dataBase64: string
@@ -151,6 +159,7 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
     activeApp: () => harness.activeApp,
     ownUiRects: () => harness.ownUiRects,
     movePanelAside: (point) => harness.movePanelAside?.(point) ?? false,
+    visibleElements: () => harness.elements ?? null,
     resolveApp: (query) => {
       if (!harness.resolveApp) {
         return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
@@ -334,6 +343,36 @@ describe('Orchestrator verification guards', () => {
     const typed = actionEvents(h.events).find((e) => e.action.type === 'type' && e.status === 'skipped')
     expect(typed?.detail).toBe('post-check-unverified')
     expect(h.driver.executed.some((a) => a.type === 'type')).toBe(false)
+  })
+
+  it('waits for a held ⌘ to be let go before typing, so the keys never combine', async () => {
+    const h = makeHarness()
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.driver.held = ['cmd']
+    let polls = 0
+    h.driver.pressedInputs = () => (++polls > 3 ? [] : h.driver.held)
+    h.queue([() => plan([{ type: 'type', text: 'hello' }, { type: 'done' }])])
+    await h.orchestrator.sendText('type hello')
+
+    expect(polls).toBeGreaterThan(3)
+    expect(h.driver.executed.map((a) => a.type).filter((type) => type !== 'done')).toEqual(['type'])
+  })
+
+  it('pauses instead of clicking into a mouse button the person keeps holding', async () => {
+    const h = makeHarness()
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.driver.held = ['mouse-left']
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
+    await h.orchestrator.sendText('click the button')
+
+    expect(h.driver.executed).toHaveLength(0)
+    expect(h.orchestrator.currentPhase).toBe('paused')
+    // Space and Return are what they typed to us, not a hand on the controls.
+    h.driver.held = ['space', 'enter']
+    await h.orchestrator.resume()
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
+    await h.orchestrator.sendText('click the button')
+    expect(h.driver.executed.map((a) => a.type).filter((type) => type !== 'done')).toEqual(['click'])
   })
 
   it('skips a stale coordinate target and feeds the reason back into the next prompt', async () => {
@@ -602,6 +641,29 @@ describe('Orchestrator verification guards', () => {
     expect(deniedHarness.toolResults[0]?.callId).toBe('call-deny')
     expect(deniedHarness.toolResults[0]?.result.summary).toContain('denied: type')
     expect(deniedHarness.driver.executed.some((action) => action.type === 'type')).toBe(false)
+  })
+
+  it('clicking a number asks first even with full access, and the number is used once (Opensky NUM-2, NUM-3)', async () => {
+    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
+    // One ordinary turn first, so the screen is known.
+    h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
+    await h.orchestrator.sendText('hello')
+    await h.orchestrator.sendText('show numbers')
+    const turn = h.orchestrator.sendText('click 1')
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
+    const request = h.events.find((event) => event.type === 'approval.request')
+    expect(request && request.type === 'approval.request' && request.request.scopes).toEqual(['once'])
+    h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'once' })
+    await turn
+    expect(h.driver.executed.filter((a) => a.type === 'click')).toEqual([{ type: 'click', x: 300, y: 200, label: 'Archive' }])
+
+    // The same number again is not a local click any more: it goes to the model.
+    h.queue([() => plan([{ type: 'done', summary: 'No numbers on screen' }])])
+    await h.orchestrator.sendText('click 1')
+    expect(h.requests).toHaveLength(2)
+    expect(h.driver.executed.filter((a) => a.type === 'click')).toHaveLength(1)
   })
 
   it('a denied step stops the plan: what was planned on top of it never runs', async () => {

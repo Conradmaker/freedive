@@ -110,6 +110,8 @@ export interface InputDriver {
   releaseKeys(signal?: AbortSignal): Promise<void>
   /** The pointer in display DIP, when the platform can read it. */
   pointerPosition?(): { x: number; y: number } | null
+  /** Keys and mouse buttons held right now ('cmd', 'mouse-left', …), when the platform can read them. */
+  pressedInputs?(): string[]
 }
 
 export interface ObservedFrame {
@@ -270,6 +272,11 @@ const MAX_GUARD_FEEDBACK = 4
 /** Wait until user pointer/key input has been quiet this long before injecting. */
 export const TAKEOVER_QUIET_MS = 200
 
+/** Held by the person, these would join our input: Ctrl + Return sends, a click mid-drag drops. */
+const HANDS_ON_INPUTS = new Set(['cmd', 'ctrl', 'alt', 'shift', 'mouse-left', 'mouse-right'])
+/** How long to wait for them to let go before pausing (Opensky ACT-5 waits 5 s for a mouse button). */
+const HANDS_ON_WAIT_MS = 3000
+
 function isMutatingAction(action: Action): boolean {
   return (
     action.type !== 'say' &&
@@ -414,15 +421,16 @@ function toFramePayload(frame: ObservedFrame): FramePayload {
 }
 
 /**
- * A click the model sent without a label gets the name of the control under it,
- * so clicking "Send" or "Delete" still asks (Freefall `safety/gate.py`).
+ * A click gets the name of the control under it, so clicking "Send" or "Delete" still asks (Freefall
+ * `safety/gate.py`). The model's own name is kept beside it, never instead: it can add a question but
+ * not take one away (Opensky ASK-8), and the card shows the control's real name first (ASK-4).
  */
 export function withTargetLabel(
   action: Action,
   elements: ReadonlyArray<{ label: string; x: number; y: number }> | null
 ): Action {
   if (action.type !== 'click' && action.type !== 'double-click') return action
-  if (action.label || !elements) return action
+  if (!elements) return action
   let best: { label: string } | undefined
   let bestDistance = 30 // in the 0–1000 grid: about 3% of the screen
   for (const element of elements) {
@@ -432,7 +440,10 @@ export function withTargetLabel(
       bestDistance = distance
     }
   }
-  return best ? { ...action, label: best.label } : action
+  if (!best) return action
+  const said = action.label?.trim()
+  const same = !said || said.toLowerCase() === best.label.trim().toLowerCase()
+  return { ...action, label: same ? best.label : `${best.label} (${said})` }
 }
 
 const UNREADABLE_PLAN = /did not contain a JSON action plan|invalid action plan/
@@ -1361,6 +1372,17 @@ export class Orchestrator {
     return { elements: bounds ? (this.deps.platform.visibleElements?.(bounds) ?? null) : null, numbered: this.numbered }
   }
 
+  /** Waits while the person holds a modifier or mouse button; false when they still do after HANDS_ON_WAIT_MS. */
+  private async waitForHandsOff(signal: AbortSignal): Promise<boolean> {
+    const held = (): boolean =>
+      (this.deps.platform.driver.pressedInputs?.() ?? []).some((input) => HANDS_ON_INPUTS.has(input))
+    for (let waited = 0; held(); waited += 50) {
+      if (waited >= HANDS_ON_WAIT_MS || signal.aborted) return false
+      await this.sleep(50, signal)
+    }
+    return true
+  }
+
   handleTakeover(reason: string): void {
     if (this.pausing) return
     void this.pause(reason)
@@ -1593,6 +1615,8 @@ export class Orchestrator {
           ...this.numbersContext()
         })
       : null
+    // A number pick asks first, and a partial transcript never asks: the final turn does it.
+    if (local?.confirm) return
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
     let actions: Action[] = []
     if (local) {
@@ -2139,6 +2163,8 @@ export class Orchestrator {
         let doneSummary: string | undefined
         let hadFailure = false
         let userDenied = false
+        // The question ran out with no answer: nothing was done, but nobody said no (Opensky ASK-2).
+        let noAnswer = false
         let stuckTriggered = false
 
         for (let index = 0; index < planActions.length || (await livePlan?.has(index)); index += 1) {
@@ -2204,7 +2230,17 @@ export class Orchestrator {
           sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
           promptInjectionGuard: settings.promptInjectionGuard
         }
-        const policyDecision = evaluateAction(action, policyCtx)
+        const evaluated = evaluateAction(action, policyCtx)
+        const policyDecision: PolicyDecision =
+          local?.confirm && evaluated.effect === 'allow'
+            ? {
+                ...evaluated,
+                effect: 'ask',
+                reason: 'Clicking a number always asks: speech can mishear it',
+                reasonKey: 'hud.reasonNumberPick',
+                scopes: ['once']
+              }
+            : evaluated
         // Decision risk may only upgrade allow -> one-time ask. SafetyPolicy
         // block/pinned-ask always wins (applyDecisionRisk preserves both).
         const decision = decisionAnswers
@@ -2369,6 +2405,7 @@ export class Orchestrator {
           const outcome = await this.awaitApproval({ sessionId, turnId: stepTurnId, action, decision, settings: currentSettings })
           if (!outcome.allowed) {
             userDenied = true
+            noAnswer = outcome.reason === 'Approval expired'
             this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, outcome.reason)
             results.push(`denied: ${action.type}`)
             // The rest was planned on top of this step: without it, none of it runs.
@@ -2396,6 +2433,12 @@ export class Orchestrator {
         }
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')
+          break
+        }
+        // Never act into keys or a mouse button the person is holding (Opensky ACT-5).
+        if (executionMode === 'drive' && isMutatingAction(action) && !(await this.waitForHandsOff(signal))) {
+          skipAll('cut-short')
+          this.handleTakeover('Keys or mouse button held by user')
           break
         }
 
@@ -2756,7 +2799,11 @@ export class Orchestrator {
       const askAction = planActions.find((action) => action.type === 'ask')
       const fallbackSummary =
         askAction && askAction.type === 'ask' ? askAction.question : assistantSay
-      lastSummary = userDenied ? 'Stopped after approval was denied.' : (doneSummary ?? fallbackSummary)
+      lastSummary = noAnswer
+        ? 'Stopped: no answer to the question.'
+        : userDenied
+          ? 'Stopped after approval was denied.'
+          : (doneSummary ?? fallbackSummary)
       const hasDone =
         planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure)
       const hasAsk = planActions.some((action) => action.type === 'ask')
