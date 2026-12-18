@@ -8,7 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
-| [TASK-44](records/TASK-44.md) | 진행 중 | 2026-12-18 | TASK-43 이후 개선 루프(Loop 262~): 종료 모델 대응, 승인·입력·창 보안·음성·앱 자리(로그인 시 열기, 업데이트 확인)를 Opensky 규칙에 맞춤 |
+| [TASK-44](records/TASK-44.md) | 진행 중 | 2026-12-19 | TASK-43 이후 개선 루프(Loop 262~): 승인·입력·창 보안·음성을 Opensky 규칙에 맞추고, 빠른 대화 조작(즉시 명령, MCP, 루틴, 가이드 모드) |
 | [TASK-43](records/TASK-43.md) | 완료 | 2026-12-18 | Loop 51–261: 음성·속도·승인·정직한 결과·제공자·기억·affectUI 클론·언어별 문구, 주제별 요약과 버린 선택 |
 | [TASK-42](records/TASK-42.md) | 완료 | 2026-12-17 | 레퍼런스 교차 점검(opensky 목표 카드·즉시 명령·로컬 비전 모델)과 Skydive 가르치기·affectUI 설정 카드, Demo 리허설 가드·self-test CI 편입 |
 | [TASK-41](records/TASK-41.md) | 완료 | 2026-12-17 | Skydive 재조사 후 상단 패널을 유일한 조작면으로 재구성(⌃Space 세션 토글·affectUI Agent Monitor 패널·오버레이는 커서/주석만) |

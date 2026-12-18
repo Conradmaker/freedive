@@ -699,6 +699,40 @@ describe('Orchestrator verification guards', () => {
     expect(h.driver.executed.filter((a) => a.type === 'click')).toHaveLength(1)
   })
 
+  it('"click Archive" clicks the one control with that name after asking, with no model call (Opensky)', async () => {
+    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
+    h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
+    await h.orchestrator.sendText('hello')
+    const turn = h.orchestrator.sendText('Archive 눌러줘')
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
+    const request = h.events.find((event) => event.type === 'approval.request')
+    h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'once' })
+    await turn
+    expect(h.requests).toHaveLength(1)
+    expect(h.driver.executed.filter((a) => a.type === 'click')).toEqual([{ type: 'click', x: 300, y: 200, label: 'Archive' }])
+  })
+
+  it('"Search에 cats 입력해줘" clicks the one field called Search and types, asking once (Opensky)', async () => {
+    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.elements = [{ role: 'textfield', label: 'Search', x: 400, y: 60 }]
+    h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
+    await h.orchestrator.sendText('hello')
+    const turn = h.orchestrator.sendText('Search에 cats 입력해줘')
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
+    const request = h.events.find((event) => event.type === 'approval.request')
+    h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'once' })
+    await turn
+    expect(h.requests).toHaveLength(1)
+    expect(h.events.filter((event) => event.type === 'approval.request')).toHaveLength(1)
+    expect(h.driver.executed.filter((a) => a.type !== 'done')).toEqual([
+      { type: 'click', x: 400, y: 60, label: 'Search' },
+      { type: 'type', text: 'cats' }
+    ])
+  })
+
   it('a denied step stops the plan: what was planned on top of it never runs', async () => {
     const h = makeHarness({ approvalMode: 'ask' })
     h.queue([() => plan([{ type: 'type', text: 'draft' }, { type: 'key', keys: ['Enter'] }, { type: 'done', summary: 'Sent the draft' }])])

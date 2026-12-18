@@ -722,7 +722,7 @@ export const hi = {
         phaseSpeaking: 'बोल रहा है',
         'reasonTypingRisky': 'टाइप करने से सामग्री भेजी, सहेजी या सबमिट हो सकती है',
         'reasonClickSends': 'क्लिक करने से कुछ भेजा, प्रकाशित या भुगतान हो सकता है',
-        'reasonNumberPick': 'नंबर गलत सुना जा सकता है। बटन जांच लें।',
+        'reasonNumberPick': 'नंबर या नाम गलत सुना जा सकता है। बटन जांच लें।',
         'reasonClickDeletes': 'क्लिक करने से डेटा हट सकता है',
         'reasonDestructiveKey': 'यह शॉर्टकट कुछ हटा या बंद कर सकता है',
         'reasonQuitClose': 'ऐप बंद करता है या विंडो या टैब बंद करता है',

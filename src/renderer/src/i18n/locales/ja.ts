@@ -713,7 +713,7 @@ export const ja = {
         phaseSpeaking: '話しています',
         'reasonTypingRisky': '入力によって送信・保存・提出される場合があります',
         'reasonClickSends': '押すと送信・公開・支払いが行われる場合があります',
-        'reasonNumberPick': '番号は聞き間違えることがあります。ボタンを確認してください。',
+        'reasonNumberPick': '番号や名前は聞き間違えることがあります。ボタンを確認してください。',
         'reasonClickDeletes': '押すとデータが削除される場合があります',
         'reasonDestructiveKey': '削除したり閉じたりするショートカットです',
         'reasonQuitClose': 'アプリを終了するか、ウインドウやタブを閉じます',

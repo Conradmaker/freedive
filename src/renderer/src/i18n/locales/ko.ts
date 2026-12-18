@@ -728,7 +728,7 @@ export const ko = {
     phaseSpeaking: '말하는 중',
     'reasonTypingRisky': '입력하면 내용이 전송·저장·제출될 수 있습니다',
     'reasonClickSends': '누르면 보내거나 게시하거나 결제될 수 있습니다',
-    'reasonNumberPick': '번호는 잘못 들릴 수 있어요. 버튼을 확인하세요.',
+    'reasonNumberPick': '번호나 이름은 잘못 들릴 수 있어요. 버튼을 확인하세요.',
     'reasonClickDeletes': '누르면 데이터가 삭제될 수 있습니다',
     'reasonDestructiveKey': '삭제하거나 닫을 수 있는 단축키입니다',
     'reasonQuitClose': '앱을 끝내거나 창·탭을 닫습니다',

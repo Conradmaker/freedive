@@ -23,6 +23,9 @@ These run the moment you say or type them: no screenshot, no model call. Anythin
 
 | Say or type | What happens |
 | --- | --- |
+| `point to the Save button` · `where is Save?` · `Save 버튼 어디 있어?` | Marks the one control with that name, at once. With none or several, the model looks. |
+| `click Save` · `Save 버튼 눌러줘` | Clicks the one control with that name, after you confirm. |
+| `type cats in Search` · `Search에 cats 입력해줘` | Clicks the one field with that name and types, after you confirm once. |
 | `show numbers` | Numbers the buttons in the window in front. |
 | `click 3` · `3` | Clicks number 3, after you confirm. Numbers last a short while and work once. |
 

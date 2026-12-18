@@ -138,7 +138,7 @@ describe('local commands', () => {
       const text = example.replace('…', 'hello')
       // "more" follows a scroll and "3" follows "show numbers", as the page says.
       const target = { x: 10, y: 10, label: 'Save' }
-      const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target], numbered: { at: 1000, targets: [target, target, target] } }
+      const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target, { x: 20, y: 20, label: 'Search' }], numbered: { at: 1000, targets: [target, target, target] } }
       const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
       expect(instant, example).toBeTruthy()
     }
@@ -274,6 +274,32 @@ describe('local commands', () => {
       expect(asksToClearMarks(text), text).toBe(true)
     for (const text of ['clear the search field', 'delete that email', '메일 지워줘', 'remove the attachment'])
       expect(asksToClearMarks(text), text).toBe(false)
+  })
+
+  it('points at the one control with that name at once, and leaves the rest to the model (Opensky)', () => {
+    const elements = [
+      { label: 'Search', x: 120, y: 40 },
+      { label: 'Save', x: 300, y: 40 },
+      { label: 'Save', x: 600, y: 900 },
+      { label: '보내기', x: 800, y: 40 }
+    ]
+    const point = (text: string): unknown => parseLocalCommand(text, { platform: 'darwin', elements })?.actions[0]
+    const search = { type: 'annotate', annotation: { kind: 'point', x: 120, y: 40, label: 'Search' } }
+    for (const text of ['point to the Search button', 'where is search?', "where's the search field", 'Search 버튼 어디 있어?', 'Searchはどこ', 'Search在哪里'])
+      expect(point(text), text).toEqual(search)
+    expect(point('보내기 어디야')).toMatchObject({ annotation: { label: '보내기' } })
+    // Clicking by name asks first, as clicking a number does.
+    for (const text of ['click Search', 'click on the search button', 'Search 버튼 눌러줘', 'Searchをクリックして', '点击Search'])
+      expect(parseLocalCommand(text, { platform: 'darwin', elements }), text).toMatchObject({ actions: [{ type: 'click', x: 120, y: 40, label: 'Search' }], confirm: true })
+    expect(parseLocalCommand('click save', { platform: 'darwin', elements })).toBeNull()
+    // Typing into a named field: click it, then type, asking once.
+    for (const text of ['type cats in Search', 'type "ferry tickets" into the search field', 'Search에 cats 입력해줘', 'Search 칸에 cats라고 써줘'])
+      expect(parseLocalCommand(text, { platform: 'darwin', elements })?.actions[0], text).toEqual({ type: 'click', x: 120, y: 40, label: 'Search' })
+    expect(parseLocalCommand('type "ferry tickets" into the search field', { platform: 'darwin', elements })?.actions[1]).toEqual({ type: 'type', text: 'ferry tickets' })
+    expect(parseLocalCommand('type cats in the notes', { platform: 'darwin', elements })).toBeNull()
+    // Two "Save" controls, or none called that: the model looks at the screen.
+    expect(point('where is the save button')).toBeUndefined()
+    expect(point('where is the export button')).toBeUndefined()
   })
 
   it('leaves conversational requests to the model', () => {

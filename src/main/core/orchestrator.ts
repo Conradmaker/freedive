@@ -2270,11 +2270,11 @@ export class Orchestrator {
         }
         const evaluated = evaluateAction(action, policyCtx)
         const policyDecision: PolicyDecision =
-          local?.confirm && evaluated.effect === 'allow'
+          local?.confirm && index === 0 && evaluated.effect === 'allow'
             ? {
                 ...evaluated,
                 effect: 'ask',
-                reason: 'Clicking a number always asks: speech can mishear it',
+                reason: 'Clicking by number or name always asks: speech can mishear it',
                 reasonKey: 'hud.reasonNumberPick',
                 scopes: ['once']
               }

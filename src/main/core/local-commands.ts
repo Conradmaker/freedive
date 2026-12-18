@@ -92,6 +92,38 @@ const NUMBERS_WINDOW_MS = 20_000
 const NUMBERS_MAX = 24
 const SHOW_NUMBERS = /^(?:show\s+numbers|number\s+(?:them|the\s+buttons)|번호\s?(?:보여\s?(?:줘|주세요)?|표시(?:해\s?줘)?)|番号を?(?:表示|見せて)|显示编号|顯示編號|नंबर\s+दिखाओ)$/i
 const PICK_NUMBER = /^(?:(?:click|press|tap|pick)\s+(?:number\s+)?(\d{1,2})|(\d{1,2})\s?번?(?:\s?(?:클릭|눌러\s?(?:줘)?))?|(\d{1,2})\s?番?を?クリック|(?:点击|點擊)\s?(\d{1,2})\s?号?)$/i
+// Opensky "point to the Search button": one control with that name on screen is marked at once, no model.
+const POINT_AT = [
+  /^(?:point\s+(?:to|at)|where(?:'s|\s+is)|show\s+me)\s+(?:the\s+)?(.+?)(?:\s+(?:button|link|field|tab|menu))?\s*\??$/i,
+  /^(.+?)\s*(?:버튼|링크|메뉴)?\s*(?:은|는|이|가)?\s*어디(?:\s*(?:있어|야|에\s*있어|있나요|예요|있어요))?\s*\??$/,
+  /^(.+?)(?:ボタン)?\s*は\s*どこ(?:ですか|にある)?[?？]?$/,
+  /^(.+?)(?:按钮|按鈕)?\s*在哪(?:里|裡|儿)?[?？]?$/
+]
+
+// Opensky "click Reports": the one control with that name is clicked after you confirm, no model.
+const CLICK_NAMED = [
+  /^(?:click|tap)\s+(?:on\s+)?(?:the\s+)?(.+?)(?:\s+(?:button|link|tab))?$/i,
+  /^(.+?)\s*(?:버튼|링크|탭)?\s*(?:을|를)?\s*(?:클릭|눌러)\s*(?:해)?\s*(?:줘요?|주세요)?$/,
+  /^(.+?)(?:ボタン)?\s*を\s*(?:クリック|押)して(?:ください)?$/,
+  /^(?:点击|點擊|按)\s*(.+?)(?:按钮|按鈕)?$/
+]
+
+// "type cats in Search": click the one field with that name, then type.
+const TYPE_INTO = [
+  /^(?:type|enter|write)\s+["“'‘]?(?<text>.+?)["”'’]?\s+(?:in|into)\s+(?:the\s+)?(?<field>.+?)(?:\s+(?:field|box|bar))?$/i,
+  /^(?<field>.+?)\s*(?:칸|창|필드)?\s*에\s*["“'‘]?(?<text>.+?)["”'’]?\s*(?:이?라고\s*)?(?:입력|써)\s*(?:해)?\s*(?:줘요?|주세요)?$/
+]
+
+/** The one control called `name` (case ignored); none when no control or several have it. */
+function byName(name: string | undefined, elements: readonly NumberedTarget[] | null | undefined): NumberedTarget | undefined {
+  const key = name?.trim().toLowerCase()
+  const matches = key ? (elements ?? []).filter((el) => el.label.trim().toLowerCase() === key) : []
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+const nameIn = (patterns: readonly RegExp[], text: string): string | undefined =>
+  patterns.map((pattern) => pattern.exec(text)?.[1]).find(Boolean)
+
 const DEFAULT_NOTCHES = 3
 const MAX_AMOUNT = 50
 const PAGE_AMOUNT = 30
@@ -391,6 +423,37 @@ export function parseLocalCommand(
   }
   const text = cleanInput(input)
   if (!text) return null
+
+  const target = byName(nameIn(POINT_AT, text), context?.elements)
+  if (target) {
+    return {
+      actions: [{ type: 'annotate', annotation: { kind: 'point', x: target.x, y: target.y, label: target.label } }],
+      description: `Point at “${target.label}” (local command)`
+    }
+  }
+  const button = byName(nameIn(CLICK_NAMED, text), context?.elements)
+  if (button) {
+    return {
+      actions: [{ type: 'click', x: button.x, y: button.y, label: button.label }],
+      description: `Click “${button.label}” (local command)`,
+      // Speech can mishear a name: ask first, as for a number.
+      confirm: true
+    }
+  }
+  for (const pattern of TYPE_INTO) {
+    const { text: words, field: name } = pattern.exec(text)?.groups ?? {}
+    const field = byName(name, context?.elements)
+    if (words && field && words.length <= MAX_TYPE_CHARS) {
+      return {
+        actions: [
+          { type: 'click', x: field.x, y: field.y, label: field.label },
+          { type: 'type', text: words }
+        ],
+        description: `Type into “${field.label}” (local command)`,
+        confirm: true
+      }
+    }
+  }
 
   if (SHOW_NUMBERS.test(text)) {
     const targets = (context?.elements ?? []).filter((el) => el.label.trim()).slice(0, NUMBERS_MAX)
