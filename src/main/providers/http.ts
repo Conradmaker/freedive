@@ -80,15 +80,24 @@ export async function postJson(
   // Once a streamed answer has started, its actions may already be running:
   // a retry would run them again (Freefall 0.3.0), so a drop is reported instead.
   let streamStarted = false
+  // The timeout waits for the answer to start, then for each next event: a model streaming slowly
+  // but steadily (a local one on a laptop) is not cut off; a stalled connection still is.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let rearm = (): void => undefined
   const onEvent = options.onEvent
     ? (data: unknown): void => {
         streamStarted = true
+        rearm()
         options.onEvent!(data)
       }
     : undefined
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    rearm = (): void => {
+      clearTimeout(timer)
+      timer = setTimeout(() => controller.abort(), timeoutMs)
+    }
+    rearm()
     const onAbort = (): void => controller.abort()
     if (options.signal) {
       if (options.signal.aborted) controller.abort()

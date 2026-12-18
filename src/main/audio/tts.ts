@@ -2,6 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { OPENAI_REALTIME_DEFAULT_MODEL } from '@shared/provider-descriptors'
 import { currentPlatform, type SupportedPlatform } from '../platform/factory'
 
+const SPEAK_GRACE_MS = 5000
+const SPEAK_MS_PER_CHAR = 150
+
 export interface Tts {
   readonly available: boolean
   readonly backend: string
@@ -118,22 +121,26 @@ export class PlatformTts implements Tts {
     if (!trimmed) return Promise.resolve()
     const generation = ++this.generation
     const isCurrent = (): boolean => generation === this.generation
+    // A voice that hangs (macOS `say` when the headset goes away) must not hold up the turn waiting
+    // on it: allow well over speaking time (about 15 characters a second), then stop it.
+    const limitMs = SPEAK_GRACE_MS + trimmed.length * SPEAK_MS_PER_CHAR
     if (this.platform === 'linux') {
-      return this.run(linuxCommand(trimmed, this.options), signal, isCurrent).catch(() =>
-        this.run({ binary: 'espeak-ng', args: espeakArgs(trimmed, this.options) }, signal, isCurrent).catch(() =>
-          this.run({ binary: 'espeak', args: espeakArgs(trimmed, this.options) }, signal, isCurrent).catch(() => undefined)
+      return this.run(linuxCommand(trimmed, this.options), signal, isCurrent, limitMs).catch(() =>
+        this.run({ binary: 'espeak-ng', args: espeakArgs(trimmed, this.options) }, signal, isCurrent, limitMs).catch(() =>
+          this.run({ binary: 'espeak', args: espeakArgs(trimmed, this.options) }, signal, isCurrent, limitMs).catch(() => undefined)
         )
       )
     }
     const command = commandFor(this.platform, trimmed, this.options)
     if (!command) return Promise.resolve()
-    return this.run(command, signal, isCurrent).catch(() => undefined)
+    return this.run(command, signal, isCurrent, limitMs).catch(() => undefined)
   }
 
   private run(
     command: Command,
     signal: AbortSignal | undefined,
-    isCurrent: () => boolean
+    isCurrent: () => boolean,
+    limitMs: number
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted || !isCurrent()) {
@@ -142,7 +149,9 @@ export class PlatformTts implements Tts {
       }
       const child = spawn(command.binary, command.args, { stdio: 'ignore' })
       this.child = child
+      const timer = setTimeout(() => child.kill('SIGTERM'), limitMs)
       const cleanup = (): void => {
+        clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)
         if (this.child === child) this.child = null
       }

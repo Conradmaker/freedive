@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { DisplaySnapshot } from '@shared/bridge'
 import {
   CaptureController,
@@ -368,5 +368,31 @@ describe('display helpers', () => {
     })
     expect(unresolved.match).toBeUndefined()
     expect(unresolved.reason).toBe('source-unresolved')
+  })
+})
+
+describe('CaptureController stalls', () => {
+  it('gives up on a capture that hangs, keeps the last frame, and captures again next time', async () => {
+    const backend = makeBackend({ sources: [source('Built-in screen', '1', 2880, 1800)] })
+    const controller = controllerFor(backend)
+    const first = await controller.snapshot()
+    expect(first).not.toBeNull()
+    const working = backend.getSources
+    backend.getSources = (request) => {
+      backend.requests.push({ ...request.thumbnailSize })
+      return new Promise(() => undefined)
+    }
+    vi.useFakeTimers()
+    try {
+      const stalled = controller.snapshot()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await stalled).toBe(first)
+    } finally {
+      vi.useRealTimers()
+    }
+    backend.getSources = working
+    const before = backend.requests.length
+    expect(await controller.snapshot()).not.toBeNull()
+    expect(backend.requests.length).toBe(before + 1)
   })
 })

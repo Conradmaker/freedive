@@ -115,3 +115,38 @@ describe('a dropped stream is not retried (Freefall 0.3.0)', () => {
     expect(events).toEqual([{ n: 1 }])
   })
 })
+
+describe('a slow but steady stream is not cut off', () => {
+  // Events every 40 ms, against a 100 ms timeout: the wait restarts with each event, and a stall still ends it.
+  const streaming = (events: number): FetchLike =>
+    (async (_url: string, init?: RequestInit) => {
+      let sent = 0
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          // Like fetch: aborting the request errors the body being read.
+          init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted')))
+        },
+        async pull(controller) {
+          if (sent === events) return new Promise<void>(() => undefined) // stalls
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          sent += 1
+          controller.enqueue(new TextEncoder().encode(`data: {"n":${sent}}\n\n`))
+          if (sent === 5) controller.close()
+        }
+      })
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }) as unknown as FetchLike
+
+  it('waits for each next event, not for the whole answer', async () => {
+    const events: unknown[] = []
+    await postJson('https://api.example.com/v1/chat', {}, {}, { fetchImpl: streaming(5), timeoutMs: 100, onEvent: (e) => events.push(e) })
+    expect(events).toHaveLength(5)
+  })
+
+  it('still ends a stream that stops sending', async () => {
+    const events: unknown[] = []
+    const run = postJson('https://api.example.com/v1/chat', {}, {}, { fetchImpl: streaming(2), timeoutMs: 100, onEvent: (e) => events.push(e) })
+    await expect(run).rejects.toThrow()
+    expect(events).toHaveLength(2)
+  })
+})

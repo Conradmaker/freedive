@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   AnthropicProvider,
   buildAnthropicRequest,
@@ -185,6 +185,27 @@ describe('turn providers over HTTP', () => {
     const response = await provider.plan({ sessionId: 's', turnId: 't', prompt: 'x', signal: new AbortController().signal })
     expect(seenAuth).toBeNull()
     expect(response.actions).toHaveLength(1)
+  })
+
+  it('gives a server on this computer 3 minutes to load the model, a cloud one the usual minute', async () => {
+    vi.useFakeTimers()
+    try {
+      const hangs: typeof fetch = (_url, init) =>
+        new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+      const settledAfter = async (baseUrl: string, ms: number): Promise<boolean> => {
+        let settled = false
+        const provider = new OpenAICompatibleProvider({ baseUrl, fetchImpl: hangs })
+        void provider.plan({ sessionId: 's', turnId: 't', prompt: 'x', signal: new AbortController().signal })
+          .catch(() => undefined).finally(() => { settled = true })
+        await vi.advanceTimersByTimeAsync(ms)
+        return settled
+      }
+      expect(await settledAfter('http://localhost:11434/v1', 61_000)).toBe(false)
+      expect(await settledAfter('http://localhost:11434/v1', 181_000)).toBe(true)
+      expect(await settledAfter('https://api.example.com/v1', 61_000)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('streams the plan text to onText when the server sends events', async () => {

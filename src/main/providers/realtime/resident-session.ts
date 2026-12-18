@@ -398,6 +398,9 @@ export class RealtimeResidentSession {
     return new Promise<ResidentActionsResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pendingTurn?.timer === timer) {
+          // No answer at all: after sleep or a Wi-Fi change the socket can be half-open and never close.
+          // Count it as gone so the next turn opens a fresh one instead of waiting here again.
+          this.socketClosed = true
           this.settlePending({ error: new Error('Realtime provider timed out waiting for actions') })
         }
       }, options.timeoutMs ?? 30_000)

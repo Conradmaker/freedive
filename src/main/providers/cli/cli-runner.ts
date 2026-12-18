@@ -920,7 +920,6 @@ export function createCliProcess(options: CliProcessOptions): CliProcess {
       })
     }
     used = true
-    onStdout = runOptions.onStdout
     ref()
     return new Promise((resolvePromise) => {
       let timedOut = false
@@ -952,10 +951,21 @@ export function createCliProcess(options: CliProcessOptions): CliProcess {
         return
       }
 
-      timer = setTimeout(() => {
-        timedOut = true
-        stopChild(runOptions.timeoutKillSignal ?? 'SIGTERM')
-      }, timeoutMs)
+      // The timeout waits for output, then restarts with each piece: a CLI streaming its answer slowly
+      // but steadily is not killed halfway; one that goes silent still is.
+      const arm = (): void => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => {
+          timedOut = true
+          stopChild(runOptions.timeoutKillSignal ?? 'SIGTERM')
+        }, timeoutMs)
+      }
+      onStdout = (chunk) => {
+        if (settled) return
+        arm()
+        runOptions.onStdout?.(chunk)
+      }
+      arm()
 
       if (runOptions.signal?.aborted) {
         try {

@@ -512,6 +512,15 @@ describe('cli runner robustness', () => {
     expect(result.timedOut).toBe(true)
   })
 
+  it('keeps a CLI that streams slowly but steadily (the wait restarts with each output)', async () => {
+    // Prints at once (so a slow start under load does not count), then every 400 ms: about 3.2 s in all,
+    // against a 2 s timeout that the old whole-run limit enforced.
+    const script = makeScript('steady', `let n = 0; const say = () => process.stdout.write('{"n":' + ++n + '}\\n'); say(); const t = setInterval(() => { say(); if (n === 9) clearInterval(t) }, 400)`)
+    const result = await runCli({ binary: script, args: [], timeoutMs: 2000 })
+    expect(result.timedOut).toBe(false)
+    expect(result.stdout.trim().split('\n')).toHaveLength(9)
+  }, 15_000)
+
   it('aborts on signal', async () => {
     const script = makeScript('hang2', `setTimeout(() => {}, 10000)`)
     const controller = new AbortController()

@@ -6,6 +6,8 @@ export { OPENAI_COMPATIBLE_DESCRIPTOR }
 import { checkBaseUrl, postJson, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
+/** How long a server on this computer may take to start answering (loading the model included). */
+const LOCAL_FIRST_ANSWER_MS = 180_000
 
 export interface OpenAICompatibleConfig {
   apiKey?: string
@@ -99,6 +101,7 @@ export class OpenAICompatibleProvider implements Provider {
   readonly descriptor = OPENAI_COMPATIBLE_DESCRIPTOR
   private readonly model: string
   private readonly baseUrl: string
+  private readonly timeoutMs: number | undefined
 
   constructor(private readonly config: OpenAICompatibleConfig) {
     if (!config.baseUrl) throw new Error('OpenAI-compatible provider requires a base URL')
@@ -108,6 +111,9 @@ export class OpenAICompatibleProvider implements Provider {
     }
     this.model = config.model ?? OPENAI_COMPATIBLE_DESCRIPTOR.defaultModel ?? 'local-model'
     this.baseUrl = config.baseUrl.trim().replace(/\/$/, '')
+    // Plain http is allowed only on this computer: a local server may first load the model (Ollama on
+    // a laptop can take minutes), so it gets longer to start answering than a cloud API.
+    this.timeoutMs = /^http:/i.test(this.baseUrl) ? LOCAL_FIRST_ANSWER_MS : undefined
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
@@ -137,6 +143,7 @@ export class OpenAICompatibleProvider implements Provider {
       response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
         signal: request.signal,
         fetchImpl: this.config.fetchImpl,
+        timeoutMs: this.timeoutMs,
         onEvent
       })
     } catch (error) {
@@ -154,6 +161,7 @@ export class OpenAICompatibleProvider implements Provider {
         response = await postJson(`${this.baseUrl}/chat/completions`, headers, retryBody, {
           signal: request.signal,
           fetchImpl: this.config.fetchImpl,
+          timeoutMs: this.timeoutMs,
           onEvent
         })
       } else {

@@ -16,6 +16,8 @@ import {
 } from '../platform/displays'
 import { FrameGate, hashFrame, maskOutside, targetSize, windowRectInFrame, type PixelRect } from './frame-pipeline'
 
+/** Longest a single screen capture may take before the last frame is used instead. */
+const CAPTURE_TIMEOUT_MS = 4000
 const PERCEPTUAL_THUMB_WIDTH = 96
 const PERCEPTUAL_THUMB_HEIGHT = 60
 // Target patch size for stale-target / post-check comparison (Freefall stale()).
@@ -257,7 +259,14 @@ export class CaptureController implements FrameSource {
 
   private captureNow(): Promise<ObservedFrame | null> {
     if (this.inFlight) return this.inFlight
-    this.inFlight = this.captureOnce().finally(() => {
+    // desktopCapturer can hang (macOS permission or ScreenCaptureKit stalls). Every capture shares
+    // this promise, so one hang would stall every later turn: give up after a few seconds instead.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stalled = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Screen capture timed out')), CAPTURE_TIMEOUT_MS)
+    })
+    this.inFlight = Promise.race([this.captureOnce(), stalled]).finally(() => {
+      clearTimeout(timer)
       this.inFlight = undefined
     })
     return this.inFlight

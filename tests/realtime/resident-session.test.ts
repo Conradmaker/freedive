@@ -311,6 +311,14 @@ describe('RealtimeResidentSession', () => {
     await closeRejection
   })
 
+  it('counts a turn with no answer as a dead socket, so the next turn reconnects (half-open after sleep)', async () => {
+    const { resident } = makeResident()
+    await resident.connect()
+    await expect(resident.requestActions('do something', { timeoutMs: 20 })).rejects.toThrow('timed out')
+    expect(resident.isConnected).toBe(false)
+    await resident.close()
+  })
+
   it('sends tool results with a fresh frame on the same socket', async () => {
     const { resident, provider, egress } = makeResident()
     await resident.connect()
