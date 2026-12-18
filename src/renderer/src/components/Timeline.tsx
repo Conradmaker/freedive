@@ -15,16 +15,19 @@ interface TimelineProps {
   onRemember?: (text: string) => void
 }
 
-type Block = TimelineEntry | { kind: 'actions'; id: string; items: TimelineAction[] }
+type Block = TimelineEntry | { kind: 'actions'; id: string; items: TimelineAction[]; since?: number }
 
 /** Each run of steps becomes one Thinking State; everything else stays as is. */
 function toBlocks(entries: TimelineEntry[]): Block[] {
   const blocks: Block[] = []
+  // The steps' clock starts when you asked, like the header's, not at the first step.
+  let asked: number | undefined
   for (const entry of entries) {
     const last = blocks[blocks.length - 1]
+    if (entry.kind === 'user') asked = entry.at
     if (entry.kind !== 'action') blocks.push(entry)
     else if (last?.kind === 'actions') last.items.push(entry)
-    else blocks.push({ kind: 'actions', id: `group-${entry.id}`, items: [entry] })
+    else blocks.push({ kind: 'actions', id: `group-${entry.id}`, items: [entry], since: asked })
   }
   return blocks
 }
@@ -152,7 +155,7 @@ export function Timeline({
             delay: reduced ? 0 : Math.min(index, 6) * 0.02
           }}
         >
-          {entry.kind === 'actions' ? <ThinkingSteps items={entry.items} /> : <Entry
+          {entry.kind === 'actions' ? <ThinkingSteps items={entry.items} since={entry.since} /> : <Entry
             entry={entry}
             isLast={index === visible.length - 1}
             elapsedMs={elapsedMs}

@@ -160,7 +160,7 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
  * pixel mark and the time, and the steps on a thin rail under it. Open while the
  * steps run or when one went wrong, folded once all is done.
  */
-export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX.Element {
+export function ThinkingSteps({ items, since }: { items: TimelineAction[]; since?: number }): React.JSX.Element {
   const t = useOptionalT()
   const running = items.some((item) => RUNNING.has(item.status))
   // While it waits for you (you have the controls, or a step needs your OK) nothing runs: say so and stop
@@ -179,7 +179,7 @@ export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [running])
-  const ms = (running ? now : items[items.length - 1]!.at) - items[0]!.at
+  const ms = (running ? now : items[items.length - 1]!.at) - (since ?? items[0]!.at)
   const title = !running
     ? t('session', 'stepsDone', { count: items.length })
     : paused

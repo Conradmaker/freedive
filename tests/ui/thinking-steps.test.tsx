@@ -94,6 +94,17 @@ describe('thinking steps once the turn is over (affectUI Thinking State)', () =>
     expect(step).not.toHaveTextContent('cut-short')
   })
 
+  it('times the steps from when you asked, the way the header does, not from the first step', () => {
+    const items = (steps(2, 'done') as unknown as { at: number }[]).map((item, i) => ({ ...item, at: 10_000 + i * 2_000 }))
+    render(
+      <I18nProvider initialLocale="en">
+        <ThinkingSteps items={items as never} since={5_000} />
+      </I18nProvider>
+    )
+    // Asked at 5 s, last step at 12 s: 7 s, thinking included.
+    expect(screen.getByTestId('action-group')).toHaveTextContent('0:07')
+  })
+
   it('says engine notes in your language and keeps untranslated ones to failures', () => {
     const items = [
       { kind: 'action', id: 'a', actionId: 'a', action: { type: 'click', x: 1, y: 1 }, status: 'planned', detail: 'Safe action', at: 0 },

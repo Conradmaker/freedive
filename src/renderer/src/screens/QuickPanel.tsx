@@ -102,9 +102,12 @@ export function QuickPanel(): React.JSX.Element {
     if (!initialized) void init()
   }, [initialized, init])
 
+  // On open, and once an answered approval card leaves (it held focus), the next words go to the input.
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
+    if (pendingApproval) return
+    const at = document.activeElement
+    if (!at || at === document.body) inputRef.current?.focus()
+  }, [pendingApproval])
 
   // The panel window has no AppShell: mirror the theme on the root.
   useTheme(settings?.theme)
@@ -212,11 +215,14 @@ export function QuickPanel(): React.JSX.Element {
   // A takeover: you have the controls, so nothing may look like it is still working.
   const paused = phase === 'paused'
   const working = running && !paused
+  // Before the first step, Agent Island's head names the task: what you asked, as it was heard
+  // (the footer already says Thinking).
+  const lastAsk = [...timeline].reverse().find((e) => e.kind === 'user')
   const wellText = paused
     ? t('hud', 'pausedWell')
     : current
       ? describeAction(current.action, t as never)
-      : (partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : t('hud', 'thinking')))
+      : (partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : lastAsk?.kind === 'user' ? lastAsk.text : t('hud', 'thinking')))
   // A failed run may end without a summary: show the error itself.
   const lastError = phase === 'error' ? [...timeline].reverse().find((e) => e.kind === 'error') : undefined
   const errorKeyName = lastError?.kind === 'error' ? errorKey(lastError.code) : undefined

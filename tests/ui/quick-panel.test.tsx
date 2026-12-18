@@ -234,6 +234,18 @@ describe('Skydive panel', () => {
     expect(screen.getByTestId('panel-brain')).toHaveTextContent('Screens sent: 3')
   })
 
+  it('while it thinks, the island names the task as it was heard; the footer says Thinking', () => {
+    useAppStore.setState({
+      phase: 'thinking',
+      settings: { mode: 'drive' } as never,
+      timeline: [{ kind: 'user', id: 'u1', text: 'reply to Anna saying thanks', at: 1 }] as never
+    })
+    renderPanel()
+    expect(screen.getByTestId('panel-partial')).toHaveTextContent('reply to Anna saying thanks')
+    expect(screen.getByTestId('panel-partial')).not.toHaveTextContent('Thinking')
+    expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Thinking')
+  })
+
   it("says on the right what each finished step did to the screen (Agent Island's step result)", () => {
     useAppStore.setState({
       phase: 'acting',
@@ -279,6 +291,9 @@ describe('Skydive panel', () => {
     expect(pill).toHaveClass('is-warning')
     expect(screen.getByRole('textbox')).toBeDisabled()
     expect(document.querySelector('.sp .approval-card')).not.toBeNull()
+    // Answered: the card leaves with focus, which goes back to the input for the next words.
+    act(() => useAppStore.setState({ phase: 'acting', pendingApproval: undefined }))
+    expect(screen.getByRole('textbox')).toHaveFocus()
   })
 
   it('running offers Take over, which pauses without stopping', () => {

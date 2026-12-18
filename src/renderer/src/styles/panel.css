@@ -131,6 +131,11 @@ body.is-panel #root {
   gap: 8px;
 }
 
+/* The window resizes at once; what arrives in it (the approval card, the island after Allow) rises in. */
+.sp-body > * {
+  animation: isl-row 240ms var(--aui-ease) both;
+}
+
 .isl {
   display: grid;
   gap: 4px;
@@ -389,12 +394,13 @@ body.is-panel #root {
 @media (prefers-reduced-motion: reduce) {
   .isl-state,
   .isl-step,
+  .sp-body > *,
   .sp-dot {
     animation: none !important;
   }
 }
 
-[data-motion='reduced'] :is(.isl-state, .isl-step, .sp-dot) {
+[data-motion='reduced'] :is(.isl-state, .isl-step, .sp-body > *, .sp-dot) {
   animation: none !important;
 }
 
