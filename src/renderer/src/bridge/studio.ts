@@ -17,7 +17,7 @@ import type {
   SettingsViewV2,
   SettingsUpdateInput
 } from '@shared/bridge'
-import { DEFAULT_SETTINGS_V2, type SettingsUpdateResultV2, type SettingsWarning } from '@shared/settings-v2'
+import { DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateResultV2, type SettingsWarning } from '@shared/settings-v2'
 import { UNKNOWN_LAYERS, type ProviderStatusV2 } from '@shared/provider-status'
 import { PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
 import { CLAUDE_CLI_CURATED_MODELS, CLI_PROVIDER_META, isCliProviderId } from '@shared/cli-providers'
@@ -1022,7 +1022,8 @@ export class StudioBridge {
       this.emitEgress(sessionId, 3, 1)
       this.finishTurn(
         sessionId,
-        destructive ? this.text('demoClearedSelected') : this.text('demoReplySent')
+        destructive ? this.text('demoClearedSelected') : this.text('demoReplySent'),
+        this.changeVerdict()
       )
       return
     }
@@ -1060,7 +1061,12 @@ export class StudioBridge {
     }
     this.emitLatency(sessionId)
     this.emitEgress(sessionId, 2, 1)
-    this.finishTurn(sessionId, this.text('demoFinished'))
+    this.finishTurn(sessionId, this.text('demoFinished'), this.changeVerdict())
+  }
+
+  /** Like the engine: a run that changed something, in rehearsal, only rehearsed it. */
+  private changeVerdict(): SessionDoneVerification {
+    return effectiveMode(this.settings) === 'dry-run' ? 'rehearsed' : 'verified'
   }
 
   private finishTurn(sessionId: string, summary: string, verification: SessionDoneVerification = 'verified'): void {

@@ -460,7 +460,7 @@ export function SessionScreen(): React.JSX.Element {
                 entries={timeline}
                 elapsedMs={elapsedMs}
                 onNewSession={startFresh}
-                onOpenInspector={openInspectorFromDone}
+                onOpenInspector={inspectorExpanded ? undefined : openInspectorFromDone}
                 onFocusComposer={focusComposer}
                 onRemember={rememberCorrection}
               />

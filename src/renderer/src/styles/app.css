@@ -1815,6 +1815,7 @@
   font-size: 14px;
   font-weight: 550;
   line-height: 20px;
+  letter-spacing: -0.011em;
   overflow-wrap: anywhere;
 }
 
@@ -1948,16 +1949,20 @@
   white-space: nowrap;
 }
 
+/* affectUI Approval Card: Deny reads in full ink, not muted. */
+.approval-actions .fd-btn.ui-buttonc:not([data-variant='primary']) {
+  color: var(--aui-ink);
+}
+
 .approval-actions .fd-btn.ui-buttonc .ui-buttonc__label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .approval-actions .fd-btn.ui-buttonc .fd-kbd.ui-kbdc {
-  --ui-kbdc-h: 20px;
-  --ui-kbdc-fs: 11px;
   border-radius: 6px;
+  font-size: 11px;
 }
 
 .approval-actions .fd-btn.ui-buttonc[data-variant='primary'] .fd-kbd.ui-kbdc {

@@ -103,7 +103,10 @@ export function DoneCard({
           { key: 'newSession', icon: <IconPlus size={16} aria-hidden="true" />, run: onNewSession },
           { key: 'viewInInspector', icon: <IconLayoutSidebarRight size={16} aria-hidden="true" />, run: onOpenInspector },
           { key: 'sendNextInstruction', icon: <IconArrowUpRight size={16} aria-hidden="true" />, run: onFocusComposer }
-        ].map(({ key, icon, run }, index) => (
+        ]
+          // A chip with nothing to do (the details panel is already open) is left out.
+          .filter(({ run }) => run)
+          .map(({ key, icon, run }, index) => (
           <button key={key} type="button" className={cx('done-chip', index === 0 && 'is-primary')} onClick={() => run?.()}>
             {icon}
             <span>{t(key)}</span>

@@ -88,11 +88,6 @@
   gap: 2px;
 }
 
-.readiness-keys .fd-kbd.ui-kbdc {
-  --ui-kbdc-h: 18px;
-  --ui-kbdc-fs: 10.5px;
-}
-
 .readiness-fix {
   display: flex;
   flex-wrap: wrap;

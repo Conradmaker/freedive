@@ -45,6 +45,21 @@ function correctionsBySummary(entries: TimelineEntry[]): Map<string, string> {
   return result
 }
 
+/** Replies the done card repeats word for word: with no summary of its own, a task's summary is its last reply. */
+function repeatedBySummary(entries: TimelineEntry[]): Set<string> {
+  const repeated = new Set<string>()
+  let lastReply: { id: string; text: string } | undefined
+  for (const entry of entries) {
+    if (entry.kind === 'user') lastReply = undefined
+    if (entry.kind === 'assistant') lastReply = entry
+    if (entry.kind === 'note' && entry.id.startsWith('summary-')) {
+      if (lastReply && lastReply.text.trim() === entry.text.trim()) repeated.add(lastReply.id)
+      lastReply = undefined
+    }
+  }
+  return repeated
+}
+
 function Entry({
   entry,
   isLast,
@@ -118,7 +133,8 @@ export function Timeline({
 }: TimelineProps): React.JSX.Element {
   const t = useOptionalT()
   const reduced = useReducedMotion()
-  const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation'))
+  const repeated = repeatedBySummary(entries)
+  const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation' && !repeated.has(entry.id)))
   const corrections = correctionsBySummary(entries)
   return (
     <div className="timeline" role="log" aria-live="polite" aria-label={t('common', 'timelineLabel')}>

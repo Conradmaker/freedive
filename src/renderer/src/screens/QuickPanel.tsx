@@ -1,5 +1,5 @@
 import { effectiveMode } from '@shared/settings-v2'
-import { IconArrowUp, IconCheck, IconHandStop, IconMicrophone, IconMicrophoneOff, IconPlayerPlay, IconPlayerStop, IconX } from '@tabler/icons-react'
+import { IconArrowUp, IconCheck, IconHandStop, IconInfoCircle, IconMicrophone, IconMicrophoneOff, IconPlayerPlay, IconPlayerStop, IconX } from '@tabler/icons-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
@@ -21,7 +21,8 @@ const SHADOW_PAD = 24
 const RING = 2 * Math.PI * 6
 
 /** Agent Island's state mark: a ring that fills with the steps done, a check when done, a cross when it failed. */
-function IslandState({ phase, share }: { phase: string; share: number }): React.JSX.Element {
+function IslandState({ phase, share, confirmed }: { phase: string; share: number; confirmed: boolean }): React.JSX.Element {
+  if (phase === 'done' && !confirmed) return <IconInfoCircle className="isl-state" size={16} aria-hidden="true" />
   if (phase === 'done') return <IconCheck className="isl-state is-done" size={16} aria-hidden="true" />
   if (phase === 'error') return <IconX className="isl-state is-error" size={16} aria-hidden="true" />
   return (
@@ -71,6 +72,7 @@ export function QuickPanel(): React.JSX.Element {
   const pendingApproval = useAppStore((s) => s.pendingApproval)
   const partialTranscript = useAppStore((s) => s.partialTranscript)
   const lastSummary = useAppStore((s) => s.lastSummary)
+  const lastVerification = useAppStore((s) => s.lastVerification)
   const micLevel = useAppStore((s) => s.micLevel)
   const micOn = useAppStore((s) => s.micOn)
   const micBlocked = useAppStore((s) => s.micBlocked)
@@ -206,7 +208,13 @@ export function QuickPanel(): React.JSX.Element {
   const lastError = phase === 'error' ? [...timeline].reverse().find((e) => e.kind === 'error') : undefined
   const errorKeyName = lastError?.kind === 'error' ? errorKey(lastError.text, lastError.code) : undefined
   const errorText = errorKeyName ? t('errors', errorKeyName as never) : lastError?.kind === 'error' ? lastError.text : ''
-  const summary = localizeSessionText(lastSummary, (key) => t('session', key as never)) || errorText
+  // Same verdict as the main window: a rehearsal's summary says what would have happened, so lead with what did;
+  // only a checked result gets the check mark.
+  const rehearsed = lastVerification === 'rehearsed'
+  const confirmed = lastVerification !== 'rehearsed' && lastVerification !== 'unverified'
+  const summary =
+    (rehearsed ? t('session', 'doneSummaryRehearsed') : localizeSessionText(lastSummary, (key) => t('session', key as never))) ||
+    errorText
   const elapsed = startedAt.current && now - startedAt.current >= 1000 ? formatElapsed(now - startedAt.current) : ''
   const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
   // "Just start talking" only while the mic is open; otherwise ask for typing (⌘D voice sits below).
@@ -308,7 +316,9 @@ export function QuickPanel(): React.JSX.Element {
                   {finished ? summary : wellText}
                 </span>
                 {elapsed && <span className="isl-time">{elapsed}</span>}
-                {!listening && <IslandState phase={phase} share={steps.length > 0 ? done.length / steps.length : 0} />}
+                {!listening && (
+                  <IslandState phase={phase} share={steps.length > 0 ? done.length / steps.length : 0} confirmed={confirmed} />
+                )}
               </div>
               {steps.length > 0 && (
                 <ol className="isl-steps">

@@ -57,6 +57,7 @@ beforeEach(() => {
     pendingApproval: undefined,
     partialTranscript: undefined,
     lastSummary: undefined,
+    lastVerification: undefined,
     budget: undefined,
     micOn: false,
     micBlocked: false,
@@ -283,6 +284,14 @@ describe('Skydive panel', () => {
     const { container } = renderPanel()
     expect(container.querySelector('.isl-arc')).toBeNull()
     expect(container.querySelector('.isl-state.is-done')).not.toBeNull()
+  })
+
+  it('says a rehearsal did nothing on screen and keeps the check mark for checked results', () => {
+    useAppStore.setState({ phase: 'done', lastSummary: 'Reply drafted and sent.', lastVerification: 'rehearsed' } as never)
+    const { container } = renderPanel()
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('Rehearsed. Nothing was done on screen.')
+    expect(screen.getByTestId('panel-result')).not.toHaveTextContent('sent')
+    expect(container.querySelector('.isl-state.is-done')).toBeNull()
   })
 
   it('brings back the last request with the up arrow', async () => {

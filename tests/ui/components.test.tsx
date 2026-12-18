@@ -163,6 +163,30 @@ describe('Timeline', () => {
     expect(screen.getByRole('button', { name: 'Saved to custom instructions' })).toBeDisabled()
   })
 
+  it('shows a reply once when the done card repeats it as the summary', () => {
+    render(
+      <Timeline
+        entries={[
+          { kind: 'user', id: 'u1', text: 'Archive it', at: 1 },
+          { kind: 'assistant', id: 'a1', text: 'Archived the thread.', at: 2 },
+          { kind: 'note', id: 'summary-3', text: 'Archived the thread.', at: 3 },
+          { kind: 'user', id: 'u2', text: 'Star it', at: 4 },
+          { kind: 'assistant', id: 'a2', text: 'Starring it now.', at: 5 },
+          { kind: 'note', id: 'summary-6', text: 'Starred the thread.', at: 6 }
+        ]}
+      />
+    )
+    expect(screen.getAllByText('Archived the thread.')).toHaveLength(1)
+    expect(screen.getByText('Starring it now.')).toBeInTheDocument()
+    expect(screen.getByText('Starred the thread.')).toBeInTheDocument()
+  })
+
+  it('leaves out done chips that have nothing to do', () => {
+    render(<Timeline entries={[{ kind: 'note', id: 'summary-1', text: 'Done.', at: 1 }]} onNewSession={() => {}} />)
+    expect(screen.getByRole('button', { name: 'New session' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /details/i })).toBeNull()
+  })
+
   it('renders an empty log without crashing', () => {
     render(<Timeline entries={[]} />)
     expect(screen.getByRole('log')).toBeEmptyDOMElement()
