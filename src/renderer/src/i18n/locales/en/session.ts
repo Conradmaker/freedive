@@ -193,6 +193,7 @@ export const session = {
     stoppedNoChange: 'Three steps in a row changed nothing on screen.',
     stoppedNoAnswer: 'No answer in time, so nothing was done.',
     stoppedStepLimit: 'It reached the {count}-step limit for one request.',
+    dictating: 'Dictating',
     detailTeachOnly: 'You asked where or how, so Freedive points instead of doing it.',
     detailOwnUi: 'Freedive won’t click its own window.',
     detailAppNotFound: 'That app isn’t installed.',

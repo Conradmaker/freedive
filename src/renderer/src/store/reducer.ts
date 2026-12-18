@@ -127,6 +127,8 @@ export interface SessionViewState {
   resolvedApprovalId?: string
   /** Live Drive-mode pointer beacon for Overlay HUD feedback. */
   pointer?: PointerBeacon
+  /** Dictation mode: what is said is typed, not run. */
+  dictating?: boolean
 }
 
 export const initialSessionState: SessionViewState = {
@@ -273,6 +275,8 @@ export function applyBridgeEvent(
           at: event.at
         })
       }
+    case 'dictation':
+      return { ...state, dictating: event.on }
     case 'annotation': {
       if (event.clear) return { ...state, annotations: [] }
       return {
@@ -427,6 +431,8 @@ export function resetForNewSession(state: SessionViewState): SessionViewState {
     ...initialSessionState,
     phase: state.phase,
     sessionId: state.sessionId,
-    egress: state.egress
+    egress: state.egress,
+    // Dictation lives in the main process; clearing the timeline does not end it.
+    dictating: state.dictating
   }
 }

@@ -860,6 +860,31 @@ describe('Orchestrator verification guards', () => {
     expect(editing.requests).toHaveLength(1)
   })
 
+  it('dictation mode types every sentence as said, spaced, with spoken punctuation, until "stop dictation" (Skydive failure case)', async () => {
+    const h = makeHarness({ localCommands: true })
+    await h.orchestrator.sendText('받아쓰기 시작')
+    await h.orchestrator.sendText('Dear Anna, remember that the meeting moved.')
+    await h.orchestrator.sendText('콜론 넣어 줘')
+    await h.orchestrator.sendText('new line')
+    await h.orchestrator.sendText('받아쓰기 끝')
+    expect(h.requests).toHaveLength(0)
+    const switches = (): boolean[] => h.events.flatMap((e) => (e.type === 'dictation' ? [e.on] : []))
+    expect(switches()).toEqual([true, false])
+    // Stop also ends it, and says so.
+    await h.orchestrator.sendText('start dictation')
+    await h.orchestrator.stop()
+    expect(switches()).toEqual([true, false, true, false])
+    // After it, a sentence is a request again.
+    h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
+    await h.orchestrator.sendText('hello there')
+    expect(h.requests).toHaveLength(1)
+    expect(h.driver.executed.filter((a) => a.type !== 'done')).toEqual([
+      { type: 'type', text: 'Dear Anna, remember that the meeting moved.' },
+      { type: 'type', text: ':' },
+      { type: 'key', keys: ['enter'] }
+    ])
+  })
+
   it('reports not-found open-app candidates and does not execute', async () => {
     const h = makeHarness({ promptInjectionGuard: false })
     h.resolveApp = () => ({ ok: false, reason: 'not-found', candidates: ['Slack'] })

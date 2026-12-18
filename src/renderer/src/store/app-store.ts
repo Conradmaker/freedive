@@ -644,7 +644,8 @@ function sessionPatch(state: SessionViewState): SessionViewState {
     decision: state.decision,
     streamingFrame: state.streamingFrame,
     ttsStatus: state.ttsStatus,
-    resolvedApprovalId: state.resolvedApprovalId
+    resolvedApprovalId: state.resolvedApprovalId,
+    dictating: state.dictating
   }
 }
 
@@ -666,7 +667,8 @@ function sessionStateFrom(store: AppStore): SessionViewState {
     decision: store.decision,
     streamingFrame: store.streamingFrame,
     ttsStatus: store.ttsStatus,
-    resolvedApprovalId: store.resolvedApprovalId
+    resolvedApprovalId: store.resolvedApprovalId,
+    dictating: store.dictating
   }
 }
 

@@ -641,7 +641,9 @@ export class MacOsDriver implements PlatformDriver {
             const role = String(el.role() || '');
             if (role === 'AXSecureTextField') continue;
             if (/Button|TextField|TextArea|Link|MenuItem|CheckBox|RadioButton|Tab|PopUpButton/.test(role)) {
-              const title = String(el.title() || el.description() || el.name() || el.help() || '').trim();
+              let title = String(el.title() || el.description() || el.name() || el.help() || '').trim();
+              // A search box often has only its grey hint text ("Search"): name it by that.
+              if (!title && /Text/.test(role)) { try { title = String(el.attributes.byName('AXPlaceholderValue').value() || '').trim(); } catch {} }
               const pos = el.position();
               const sz = el.size();
               if (title && pos && sz && sz[0] > 4 && sz[1] > 4) {

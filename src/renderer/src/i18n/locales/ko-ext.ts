@@ -154,6 +154,7 @@ export const hudExt = {
     quickHintError: '보내지 못했습니다 — 다시 시도하세요',
     quickPanelTitle: '빠른 패널',
     panelPlaceholder: '말하거나 입력하세요',
+    dictatingPlaceholder: '받아쓰는 중: 말한 대로 입력돼요. 끝내려면 “받아쓰기 끝”',
     muteMic: '마이크 끄기',
     unmuteMic: '마이크 켜기',
     micBlocked: '마이크 차단됨 · 시스템 설정 열기',

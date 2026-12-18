@@ -59,6 +59,7 @@ export function SessionScreen(): React.JSX.Element {
   const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const lastVerification = useAppStore((state) => state.lastVerification)
+  const dictating = useAppStore((state) => state.dictating)
   const egress = useAppStore((state) => state.egress)
   const budget = useAppStore((state) => state.budget)
   const thinking = useAppStore((state) => state.thinking)
@@ -229,11 +230,12 @@ export function SessionScreen(): React.JSX.Element {
     if (phase === 'thinking' || phase === 'acting' || phase === 'transcribing' || phase === 'speaking') {
       return t('session', 'running')
     }
+    if (dictating) return t('session', 'dictating')
     if (phase === 'listening') return t('session', 'listening')
     if (phase === 'paused') return t('session', 'paused')
     return t('session', 'phaseIdle')
   })()
-  const showPill = phase !== 'idle' || stopped || Boolean(pendingApproval)
+  const showPill = phase !== 'idle' || stopped || Boolean(pendingApproval) || Boolean(dictating)
   const statusTone =
     phase === 'awaiting_approval' || pendingApproval
       ? 'warning'

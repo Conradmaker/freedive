@@ -158,6 +158,7 @@ export const hudExt = {
     quickHintError: 'Could not send — try again',
     quickPanelTitle: 'Quick panel',
     panelPlaceholder: 'Ask, or just start talking',
+    dictatingPlaceholder: 'Dictating: what you say is typed. Say “stop dictation” to end',
     muteMic: 'Mute mic',
     unmuteMic: 'Turn on mic',
     micBlocked: 'Microphone blocked. Open system settings',

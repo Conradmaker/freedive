@@ -245,6 +245,7 @@ export const ko = {
     'stoppedNoChange': '세 단계 연속 화면이 바뀌지 않았습니다.',
     'stoppedNoAnswer': '시간 안에 답이 없어 아무것도 하지 않았습니다.',
     'stoppedStepLimit': '요청당 단계 한도({count})에 닿았습니다.',
+    'dictating': '받아쓰는 중',
     'detailTeachOnly': '어디인지·어떻게인지 물어서, 직접 하지 않고 가리킵니다.',
     'detailOwnUi': 'Freedive는 자기 창을 누르지 않습니다.',
     'detailAppNotFound': '설치되지 않은 앱입니다.',

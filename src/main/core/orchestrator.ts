@@ -39,7 +39,7 @@ import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../plat
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
@@ -1111,6 +1111,9 @@ export class Orchestrator {
     await this.dispatchUserText(text)
   }
 
+  /** Dictation mode: on until "stop dictation"; 'first' types its first sentence with no space before it. */
+  private dictating: 'first' | 'next' | undefined
+
   /** When Freedive last drew on screen, for "clear that". */
   private lastMarkAt = -Infinity
 
@@ -1134,6 +1137,20 @@ export class Orchestrator {
       final: true,
       at: this.now()
     })
+    // Dictation mode: every sentence is typed as said, until "stop dictation".
+    const dictation = this.deps.settings().localCommands ? dictationSwitch(trimmed) : null
+    if (dictation) {
+      this.dictating = dictation.on ? 'first' : undefined
+      this.emit({ type: 'dictation', sessionId, on: dictation.on, at: this.now() })
+      this.emit({ type: 'transcript', sessionId, role: 'assistant', text: dictation.reply, final: true, at: this.now() })
+      return
+    }
+    if (this.dictating) {
+      const typed = dictationRequest(trimmed, this.dictating === 'first')
+      this.dictating = 'next'
+      await (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn ? this.enqueueSteer(typed) : this.submitTurn(typed, []))
+      return
+    }
     // "Clear that" right after Freedive drew something: the new sentence already cleared it, so nothing is sent.
     if (this.deps.settings().localCommands && this.now() - this.lastMarkAt < MARKS_CLEAR_MS && asksToClearMarks(trimmed)) {
       this.lastMarkAt = -Infinity
@@ -1270,6 +1287,8 @@ export class Orchestrator {
 
   async stop(reason = 'user'): Promise<void> {
     const sessionId = this.sessionId
+    if (this.dictating && sessionId) this.emit({ type: 'dictation', sessionId, on: false, at: this.now() })
+    this.dictating = undefined
     this.epoch += 1
     this.discardEarlyStartSilent()
     this.clearPendingTurn()

@@ -192,6 +192,8 @@ export type EngineEvent =
       clear?: boolean
       at: number
     }
+  /** Dictation mode turned on or off: every sentence is typed until it ends. */
+  | { type: 'dictation'; sessionId: string; on: boolean; at: number }
   | { type: 'approval.request'; request: ApprovalRequest; at: number }
   | {
       type: 'approval.resolved'

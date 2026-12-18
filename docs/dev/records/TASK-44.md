@@ -53,6 +53,16 @@
 
 **Loop 333 이름으로 바로 입력하기** — `type cats in Search`·`Search에 cats 입력해줘`: 그 이름의 칸이 하나면 클릭 후 입력, 확인은 첫 단계에서 한 번만(전엔 `confirm`이 단계마다 물을 구조). 전엔 ‘in’이 든 `type`은 모델로 갔음. 331–333의 이름 찾기를 `byName` 하나로 합침. 확인 문구를 ‘번호나 이름은 잘못 들릴 수 있어요’로(5개 언어). 검증: typecheck·lint, vitest 953, 새 테스트는 옛 코드에서 실패.
 
+**Loop 334 이름 없는 검색칸은 안내 문구로** — macOS 접근성 탐침은 title·description·name·help만 읽어, 제목 없는 검색칸(회색 ‘Search’만 있는 칸)은 목록에서 빠짐 → 333의 `type cats in Search`가 정작 검색칸을 못 찾음. 텍스트 칸은 `AXPlaceholderValue`로 이름을 대신함(없으면 예외를 삼킴). Windows·Linux는 탐침 자체가 없음. 실제 데스크톱에서 돌리지 않고 `osacompile`로 스크립트 문법만 확인. 검증: typecheck·lint, vitest 953.
+
+**Loop 335 받아쓰기 모드** — Windows UI Automation 컨트롤 목록은 PowerShell 새 코드에 좌표 변환까지 실기기 없이 검증 못 해 미룸. 커뮤니티 실패 사례(받아쓰던 ‘콜론 넣어 줘’가 명령으로 실행됨, community-feedback §9.3)가 받아쓰기 모드의 근거 — 328에서 버린 판단을 뒤집음. ‘start dictation/받아쓰기 시작’(한·일·중)부터 ‘stop dictation/받아쓰기 끝’까지 모든 문장을 `dictate:` 경로로 그대로 입력(승인 그대로), 문장 사이 띄어쓰기(`dictate:` 뒤 두 칸이면 한 칸 유지), ‘new line/줄바꿈’은 Return, ‘remember that…’도 입력. 멈추면 꺼짐. 검증: typecheck·lint, vitest 955, 새 테스트는 옛 코드에서 실패.
+
+**Loop 336 받아쓰기 중 말로 문장 부호** — Mac 받아쓰기처럼 comma·period·question mark·exclamation mark·colon·semicolon, 쉼표·마침표·물음표·느낌표·콜론(‘넣어 줘/찍어 줘’ 포함)을 기호로 — 실패 사례의 ‘콜론 넣어 줘’는 이제 `:` 입력. Whisper가 붙이는 앞뒤 쉼표·마침표(“Hello, comma, how”)도 흡수. 기호만 있는 말은 앞 문장에 붙여 씀(띄어쓰기 없음). 일·중은 아직(근거 표현 미확인). 검증: typecheck·lint, vitest 955.
+
+**Loop 337 받아쓰기 중 “방금 문장 지워”** — Mac 받아쓰기의 ‘scratch that’처럼 받아쓰기 모드에서 scratch that·방금 문장 지워줘·今のを消して·删掉刚才的는 실행 취소(⌘Z/Ctrl+Z). 한 문장이 한 번에 입력돼 보통 한 번의 취소로 되돌아감; 글자 수만큼 백스페이스는 앱마다 입력 방식이 달라 버림. 테스트의 플랫폼을 고정(CI Linux에선 Ctrl). 검증: typecheck·lint, vitest 955.
+
+**Loop 338 받아쓰기 표시** — 켜졌다는 표시가 대화 한 줄뿐이라 잊고 명령을 말하면 글자로 입력됨. `dictation` 이벤트(켬·끔, 멈춤 때도 끔)를 내보내고 세션 머리글 배지에 ‘받아쓰는 중’, Quick Panel 입력 안내에 끝내는 말을 표시(5개 언어). 타임라인 비우기는 메인 프로세스 상태라 표시를 유지. 검증: typecheck·lint, vitest 956(새 테스트 2개는 옛 코드에서 실패), e2e 21. 화면 모습은 직접 보지 않음.
+
 **검증 기준** — 매 루프 typecheck·lint·vitest(현재 950)·UI 변경 시 e2e 21/21, 새 테스트는 이전 코드에서 실패 확인.
 
 ## 남은 일

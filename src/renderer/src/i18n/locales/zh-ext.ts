@@ -154,6 +154,7 @@ export const hudExt = {
     quickHintError: '发送失败 — 请重试',
     quickPanelTitle: '快捷面板',
     panelPlaceholder: '直接说，或输入',
+    dictatingPlaceholder: '听写中：说的话会直接输入。说“结束听写”结束',
     muteMic: '关闭麦克风',
     unmuteMic: '打开麦克风',
     micBlocked: '麦克风被阻止 · 打开系统设置',

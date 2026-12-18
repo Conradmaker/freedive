@@ -57,6 +57,7 @@ Closing a tab is not instant: it can lose work, so it goes to the model and asks
 | Say or type | What happens |
 | --- | --- |
 | `type hello` · `type "Hi, Anna"` · `dictate: …` | Types the text exactly. Quote it if it has punctuation, or say "dictate:" first. |
+| `start dictation` · `받아쓰기 시작` | Types every sentence you say, exactly, until `stop dictation` (`받아쓰기 끝`). `new line` presses Return; `comma`, `period`, `question mark`, `colon` (`쉼표`, `마침표`, `물음표`, `콜론`) type the mark; `scratch that` (`방금 문장 지워줘`) takes the last sentence back. |
 | `select all` · `copy` · `cut` · `paste` · `undo` · `redo` · `save` | Editing. |
 | `start of line` · `end of line` | Move the cursor. |
 | `select previous word` · `select to the end of the line` | Extend the selection. |

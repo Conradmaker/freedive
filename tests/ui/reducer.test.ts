@@ -384,4 +384,11 @@ describe('resetForNewSession', () => {
     const next = applyBridgeEvent(state, { type: 'session.state', sessionId: 's2', state: 'thinking', at: 3 } as BridgeEvent)
     expect(next.budget).toBeUndefined()
   })
+
+  it('tracks dictation mode, and keeps it when the timeline is cleared', () => {
+    const on = reduce(initialSessionState, [{ type: 'dictation', sessionId: 's1', on: true, at: 1 }])
+    expect(on.dictating).toBe(true)
+    expect(resetForNewSession(on).dictating).toBe(true)
+    expect(reduce(on, [{ type: 'dictation', sessionId: 's1', on: false, at: 2 }]).dictating).toBe(false)
+  })
 })

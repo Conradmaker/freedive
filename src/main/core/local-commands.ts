@@ -72,6 +72,56 @@ const CONTINUE = /^(?:ok(?:ay)?|alright|all right|now)?[,\s]*(?:(?:please\s+)?(?
 // Skydive clears its drawings when asked; Freedive only treats these as that while something it drew may still be up.
 const CLEAR_MARKS = /^(?:clear|erase|remove|hide)(?:\s+(?:that|it|this|those|them|the\s+screen|the\s+(?:marks?|drawings?|annotations?|circles?|arrows?|numbers)))?[.!]?$|^(?:그거|이거|표시(?:를|한\s*거)?)?\s*(?:지워|없애|치워)\s*(?:줘요?|주세요)?[.!]?$|^(?:それ|これ)?を?\s*(?:消して|消去して)(?:ください)?[。!]?$|^(?:把)?(?:它|这个|這個)?\s*(?:擦掉|清除|删掉|刪掉)[。!]?$|^(?:इसे\s+)?(?:हटाओ|मिटाओ)$/i
 
+/**
+ * Dictation mode (a Skydive failure: "put a colon" said while dictating ran as a command):
+ * between start and stop, every sentence is typed as said. Each entry is the start and stop
+ * phrases and the replies, in one language.
+ */
+const DICTATION = [
+  { start: /^(?:start|begin)\s+dictat(?:ion|ing)$/i, stop: /^(?:stop|end|finish)\s+dictat(?:ion|ing)$/i, on: 'Dictating. Say “stop dictation” when you are done.', off: 'Dictation off.' },
+  { start: /^받아\s?쓰기\s*(?:시작|모드)(?:해\s*(?:줘|주세요)?)?$/, stop: /^받아\s?쓰기\s*(?:끝|종료|그만)(?:내?\s*(?:줘|주세요)?)?$/, on: '받아쓰는 중이에요. 끝나면 “받아쓰기 끝”이라고 하세요.', off: '받아쓰기를 껐어요.' },
+  { start: /^音声入力を?開始(?:して)?$/, stop: /^音声入力を?(?:終了|停止)(?:して)?$/, on: '音声入力中です。終わったら「音声入力終了」と言ってください。', off: '音声入力を終了しました。' },
+  { start: /^开始听写$/, stop: /^(?:停止|结束)听写$/, on: '正在听写。说完后请说“结束听写”。', off: '已结束听写。' }
+]
+const NEW_LINE = /^(?:new\s+(?:line|paragraph)|줄\s?바꿈|改行|换行|नई\s+लाइन)$/i
+// "scratch that", as Mac dictation has: undo takes back the last sentence typed.
+const SCRATCH = /^(?:scratch|delete|undo|remove)\s+(?:that|the\s+last\s+sentence)$|^(?:방금\s*(?:거|것|문장|말)\s*(?:을|를)?\s*)?(?:지워|취소(?:해)?)\s*(?:줘|주세요)?$|^(?:今の|さっきの)を?\s*消して(?:ください)?$|^(?:删掉|刪掉|撤销|撤銷)(?:刚才的|剛才的)?$/i
+
+/** "start dictation" / "stop dictation" and the reply, or null. */
+export function dictationSwitch(text: string): { on: boolean; reply: string } | null {
+  const said = text.trim().replace(/[.!。！]+$/u, '')
+  for (const { start, stop, on, off } of DICTATION) {
+    if (start.test(said)) return { on: true, reply: on }
+    if (stop.test(said)) return { on: false, reply: off }
+  }
+  return null
+}
+
+// Spoken punctuation, as dictation on a Mac does: "comma" is ",", "콜론 넣어 줘" is ":".
+const PUNCTUATION: ReadonlyArray<[RegExp, string]> = [
+  [/,?\s*\b(?:comma)\b[,.]?/gi, ','],
+  [/,?\s*\b(?:period|full stop)\b[,.]?/gi, '.'],
+  [/,?\s*\bquestion mark\b[,.?]?/gi, '?'],
+  [/,?\s*\bexclamation (?:mark|point)\b[,.!]?/gi, '!'],
+  [/,?\s*\bsemicolon\b[,.]?/gi, ';'],
+  [/,?\s*\bcolon\b[,.]?/gi, ':'],
+  [/\s*쉼표(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.]?/g, ','],
+  [/\s*마침표(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.]?/g, '.'],
+  [/\s*물음표(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.?]?/g, '?'],
+  [/\s*느낌표(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.!]?/g, '!'],
+  [/\s*콜론(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.]?/g, ':']
+]
+
+/** What dictation sends for a sentence: Enter for "new line", otherwise the words with spoken punctuation as symbols. */
+export function dictationRequest(text: string, first: boolean): string {
+  const said = text.trim().replace(/[.!。！]+$/u, '')
+  if (NEW_LINE.test(said)) return 'press enter'
+  if (SCRATCH.test(said)) return 'undo'
+  const words = PUNCTUATION.reduce((out, [pattern, mark]) => out.replace(pattern, mark), text.trim()).trim()
+  // A mark on its own joins the sentence before it: no space.
+  return `dictate:${first || /^[,.?!;:]/.test(words) ? ' ' : '  '}${words}`
+}
+
 export function asksToClearMarks(text: string): boolean {
   return CLEAR_MARKS.test(text.trim())
 }
@@ -228,7 +278,7 @@ const SHORTCUT_ALIASES: Record<string, string> = {
 
 // Dictation: "verb: text" types the text exactly, punctuation included, in
 // every UI language. The colon is what separates words to type from a task.
-const DICTATE = /^(?:dictate|type|받아\s?써(?:\s?줘)?|입력(?:해)?(?:\s?줘)?|入力|输入|लिखो)\s*[:：]\s*([\s\S]+)$/i
+const DICTATE = /^(?:dictate|type|받아\s?써(?:\s?줘)?|입력(?:해)?(?:\s?줘)?|入力|输入|लिखो)\s*[:：]([\s\S]+)$/i
 
 const REPEAT = /^(?:(again|once\s+more|one\s+more\s+time|keep\s+going|keep\s+scrolling|scroll\s+more|more)|((?:a\s+)?(?:little|tiny|bit|wee)(?:\s+bit)?\s+more))$/i
 
@@ -417,7 +467,8 @@ export function parseLocalCommand(
   context?: LocalCommandContext
 ): LocalCommand | null {
   if (!input || input.length > MAX_TYPE_CHARS + 64) return null
-  const dictated = DICTATE.exec(input.trim())?.[1]?.trim()
+  // "dictate:  text" (two spaces) keeps one: how dictation mode puts a space between sentences.
+  const dictated = DICTATE.exec(input.trim())?.[1]?.trimEnd().replace(/^\s(\s)?\s*/, '$1')
   if (dictated && dictated.length <= MAX_TYPE_CHARS) {
     return { actions: [{ type: 'type', text: dictated }], description: 'Type text (local command)' }
   }

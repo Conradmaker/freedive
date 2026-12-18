@@ -81,6 +81,7 @@ export function QuickPanel(): React.JSX.Element {
   const partialTranscript = useAppStore((s) => s.partialTranscript)
   const lastSummary = useAppStore((s) => s.lastSummary)
   const lastVerification = useAppStore((s) => s.lastVerification)
+  const dictating = useAppStore((s) => s.dictating)
   const micOn = useAppStore((s) => s.micOn)
   const sttDownload = useAppStore((s) => s.sttDownload)
   const micBlocked = useAppStore((s) => s.micBlocked)
@@ -245,7 +246,9 @@ export function QuickPanel(): React.JSX.Element {
   const elapsed = turnMs >= 1000 ? formatElapsed(turnMs) : ''
   const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
   // "Just start talking" only while the mic is open; otherwise ask for typing (⌘D voice sits below).
-  const placeholder = running
+  const placeholder = dictating
+    ? t('hud', 'dictatingPlaceholder')
+    : running
     ? t('session', 'steerPlaceholder')
     : finished && lastVerification === 'asked'
       ? t('session', 'composerAnswerPlaceholder')

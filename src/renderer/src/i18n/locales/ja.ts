@@ -236,6 +236,7 @@ export const ja = {
         'stoppedNoChange': '3 ステップ続けて画面が変わりませんでした。',
         'stoppedNoAnswer': '時間内に返答がなかったため、何もしていません。',
         'stoppedStepLimit': '依頼ごとのステップ上限（{count}）に達しました。',
+        'dictating': '音声入力中',
         'detailTeachOnly': '場所ややり方の質問なので、操作せずに指し示します。',
         'detailOwnUi': 'Freedive は自分のウィンドウを操作しません。',
         'detailAppNotFound': 'そのアプリはインストールされていません。',

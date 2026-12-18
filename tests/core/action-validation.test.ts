@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
-import { asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
 import { parseRemember, parseRoutine, parseSaveLast } from '../../src/main/core/memory'
 import { extractJsonPayload } from '../../src/main/core/plan-json'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
@@ -139,7 +139,7 @@ describe('local commands', () => {
       // "more" follows a scroll and "3" follows "show numbers", as the page says.
       const target = { x: 10, y: 10, label: 'Save' }
       const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target, { x: 20, y: 20, label: 'Search' }], numbered: { at: 1000, targets: [target, target, target] } }
-      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
+      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || dictationSwitch(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
       expect(instant, example).toBeTruthy()
     }
   })
@@ -300,6 +300,28 @@ describe('local commands', () => {
     // Two "Save" controls, or none called that: the model looks at the screen.
     expect(point('where is the save button')).toBeUndefined()
     expect(point('where is the export button')).toBeUndefined()
+  })
+
+  it('switches dictation on and off in each language, and spaces the sentences', () => {
+    for (const text of ['start dictation', 'Begin dictating.', '받아쓰기 시작', '받아쓰기 모드', '音声入力開始', '开始听写'])
+      expect(dictationSwitch(text)?.on, text).toBe(true)
+    for (const text of ['stop dictation', '받아쓰기 끝', '음성 입력 끝', '音声入力終了', '结束听写'])
+      expect(dictationSwitch(text)?.on, text).toBe(text === '음성 입력 끝' ? undefined : false)
+    const typed = (text: string, first: boolean): unknown => parseLocalCommand(dictationRequest(text, first), { platform: 'darwin' })?.actions[0]
+    expect(typed('Hello, world.', true)).toEqual({ type: 'type', text: 'Hello, world.' })
+    expect(typed('How are you?', false)).toEqual({ type: 'type', text: ' How are you?' })
+    expect(typed('New line.', false)).toEqual({ type: 'key', keys: ['enter'] })
+    // Spoken punctuation becomes the mark; a mark alone joins the sentence before it.
+    expect(typed('Hello comma how are you question mark', false)).toEqual({ type: 'type', text: ' Hello, how are you?' })
+    expect(typed('Dear Anna colon', true)).toEqual({ type: 'type', text: 'Dear Anna:' })
+    expect(typed('콜론 넣어 줘', false)).toEqual({ type: 'type', text: ':' })
+    expect(typed('안녕하세요 쉼표 반가워요 마침표', false)).toEqual({ type: 'type', text: ' 안녕하세요, 반가워요.' })
+    expect(typed('Period.', false)).toEqual({ type: 'type', text: '.' })
+    // "Scratch that" takes the last sentence back.
+    for (const text of ['Scratch that.', '방금 문장 지워줘', '지워', '今のを消して', '删掉刚才的'])
+      expect(typed(text, false), text).toEqual({ type: 'key', keys: ['cmd', 'z'] })
+    // A typed "dictate:" with one space still types no space.
+    expect(parseLocalCommand('dictate: Hi, Anna')?.actions[0]).toEqual({ type: 'type', text: 'Hi, Anna' })
   })
 
   it('leaves conversational requests to the model', () => {

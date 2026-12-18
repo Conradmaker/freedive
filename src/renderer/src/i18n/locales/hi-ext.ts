@@ -154,6 +154,7 @@ export const hudExt = {
     quickHintError: 'भेजा नहीं जा सका — फिर कोशिश करें',
     quickPanelTitle: 'क्विक पैनल',
     panelPlaceholder: 'बोलें या लिखें',
+    dictatingPlaceholder: 'डिक्टेशन चालू: जो बोलेंगे वही लिखा जाएगा। बंद करने के लिए “stop dictation” कहें',
     muteMic: 'माइक बंद करें',
     unmuteMic: 'माइक चालू करें',
     micBlocked: 'माइक अवरुद्ध है · सिस्टम सेटिंग्स खोलें',

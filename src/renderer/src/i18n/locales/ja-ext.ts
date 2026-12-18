@@ -154,6 +154,7 @@ export const hudExt = {
     quickHintError: '送信できませんでした — 再試行してください',
     quickPanelTitle: 'クイックパネル',
     panelPlaceholder: '話すか、入力してください',
+    dictatingPlaceholder: '音声入力中: 話した通りに入力します。終わるには「音声入力終了」',
     muteMic: 'マイクをオフ',
     unmuteMic: 'マイクをオン',
     micBlocked: 'マイクがブロックされています · システム設定を開く',
