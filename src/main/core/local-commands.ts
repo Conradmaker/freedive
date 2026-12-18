@@ -267,6 +267,40 @@ function byName(name: string | undefined, elements: readonly NumberedTarget[] | 
 const nameIn = (patterns: readonly RegExp[], text: string): string | undefined =>
   patterns.map((pattern) => pattern.exec(text)?.[1]).find(Boolean)
 
+// "화면에서 마이크 버튼": where it is said is not part of the name.
+const WHERE_PREFIX = /^(?:(?:화면|여기|위|아래|오른쪽|왼쪽|상단|하단)\s*(?:에서|에|의)?\s+|(?:이|저|그)\s+)+/
+
+/**
+ * The control a "click X" request names, when no control on screen has that exact label
+ * ("마이크 버튼 눌러줘" → "마이크"). Freedive asks the on-device model what an app would call it.
+ */
+export function clickTargetName(text: string, context?: LocalCommandContext): string | undefined {
+  const said = namedControl(cleanInput(text))
+  if (!said || said.length > 40 || /\d/.test(said)) return undefined
+  // Several words of a sentence are a request, not a name ("send the email to Mina").
+  if (said.split(/\s+/).length > 3) return undefined
+  return byName(said, context?.elements) ? undefined : said
+}
+
+function namedControl(text: string): string | undefined {
+  return nameIn(CLICK_NAMED, text)?.trim().replace(WHERE_PREFIX, '').trim() || undefined
+}
+
+/** The one control whose label is one of `names` (the first name that fits wins), as a click. */
+export function clickByLabels(names: readonly string[], context?: LocalCommandContext): LocalCommand | null {
+  for (const name of names) {
+    const target = byName(name, context?.elements)
+    if (target) {
+      return {
+        actions: [{ type: 'click', x: target.x, y: target.y, label: target.label }],
+        description: `Click “${target.label}” (local command)`,
+        confirm: true
+      }
+    }
+  }
+  return null
+}
+
 const DEFAULT_NOTCHES = 3
 const MAX_AMOUNT = 50
 const PAGE_AMOUNT = 30
@@ -674,7 +708,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
       description: `Point at “${target.label}” (local command)`
     }
   }
-  const button = byName(nameIn(CLICK_NAMED, text), context?.elements)
+  const button = byName(namedControl(text), context?.elements)
   if (button) {
     return {
       actions: [{ type: 'click', x: button.x, y: button.y, label: button.label }],

@@ -40,11 +40,11 @@ import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../plat
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
-import { isSensitiveWindowTitle, parseKeyCombo } from './risk'
+import { assessAction, isSensitiveWindowTitle, parseKeyCombo } from './risk'
 import { evaluateAction, extractDomains, scopeFromRequest, type PolicyContext, type PolicyDecision } from './safety-policy'
 
 /**
@@ -212,6 +212,11 @@ export interface OrchestratorDeps {
    * (fail-closed) unless `earlyStart` is provided directly.
    */
   earlyStart?: boolean | (() => boolean)
+  /**
+   * English labels an app would show for a spoken control name ("마이크" → Microphone), from the
+   * on-device model; [] when unknown. Without it, "click X" matches exact labels only.
+   */
+  controlNames?: (name: string) => Promise<readonly string[]>
   /**
    * Maximum observe -> plan -> act iterations per user goal in Drive mode.
    * Defaults to 1 when omitted so unit-test harnesses stay single-turn;
@@ -1661,6 +1666,7 @@ export class Orchestrator {
     const sessionId = this.sessionId
     if (!sessionId) return
     this.emit({ type: 'transcript.partial', sessionId, text: trimmed, at: this.now() })
+    this.askControlName(trimmed)
 
     // A newer partial that no longer extends the provisional plan aborts it.
     const pendingEarly = this.earlyStartState
@@ -1952,6 +1958,7 @@ export class Orchestrator {
    */
   async prefetchPlan(text: string): Promise<void> {
     const trimmed = text.trim()
+    this.askControlName(trimmed)
     // Already planning this very sentence (from the words heard while speaking): keep that one.
     if (this.prefetch && this.prefetch.text === normalizeSaid(trimmed) && this.prefetch.epoch === this.epoch) return
     this.cancelPrefetch()
@@ -2005,6 +2012,13 @@ export class Orchestrator {
     this.egress?.recordText(settings.providerId, text)
     if (frame) this.egress?.recordFrame(settings.providerId)
     return entry
+  }
+
+  /** "마이크 눌러" heard while speaking: ask the on-device model now, so the turn finds the answer ready. */
+  private askControlName(text: string): void {
+    if (!this.deps.controlNames || !this.deps.settings().localCommands) return
+    const name = clickTargetName(text, this.screenContext())
+    if (name) void this.deps.controlNames(name).catch(() => [])
   }
 
   /** The user went on speaking: drop the speculative plan. */
@@ -2135,6 +2149,17 @@ export class Orchestrator {
           ...this.screenContext()
         })
       : null
+    // "마이크 눌러줘" with "Microphone" on screen: the on-device model names it, Freedive matches the label.
+    if (!local && settings.localCommands && this.deps.controlNames) {
+      const context = this.screenContext()
+      const name = clickTargetName(text, context)
+      if (name && context.elements) {
+        local = clickByLabels(await this.deps.controlNames(name).catch(() => []), context)
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        // The plan started while speaking is not needed now.
+        if (local) this.cancelPrefetch()
+      }
+    }
     // "switch to dark mode" is no app: let the model read the screen instead of failing at once.
     for (const action of local?.actions ?? []) {
       if (action.type === 'open-app' && !(await this.checkInstalledApp(action.app)).ok) local = null
@@ -2489,7 +2514,11 @@ export class Orchestrator {
         }
         const evaluated = evaluateAction(action, policyCtx)
         const policyDecision: PolicyDecision =
-          local?.confirm && index === 0 && evaluated.effect === 'allow'
+          // One click on a control the user named: full access asks only when the click could matter
+          // (send, pay, delete), as for the model's clicks. A number (easily misheard) or typing still asks.
+          local?.confirm && index === 0 && evaluated.effect === 'allow' &&
+          !(settings.approvalMode === 'full-access' && !local.numbered && local.actions.length === 1 &&
+            action.type === 'click' && assessAction(action).risk === 'safe')
             ? {
                 ...evaluated,
                 effect: 'ask',

@@ -733,8 +733,18 @@ describe('Orchestrator verification guards', () => {
     expect(h.driver.executed.some((a) => a.type === 'click')).toBe(false)
   })
 
-  it('"click Archive" clicks the one control with that name after asking, with no model call (Opensky)', async () => {
-    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+  it('"click Archive" clicks the one control with that name, with no model call: at once with full access, after asking otherwise', async () => {
+    const quick = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+    quick.diff = () => ({ score: 10, changedRatio: 0.2 })
+    quick.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
+    quick.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
+    await quick.orchestrator.sendText('hello')
+    await quick.orchestrator.sendText('Archive 눌러줘')
+    expect(quick.events.some((event) => event.type === 'approval.request')).toBe(false)
+    expect(quick.requests).toHaveLength(1)
+    expect(quick.driver.executed.filter((a) => a.type === 'click')).toEqual([{ type: 'click', x: 300, y: 200, label: 'Archive' }])
+
+    const h = makeHarness({ localCommands: true, approvalMode: 'risky-only' })
     h.diff = () => ({ score: 10, changedRatio: 0.2 })
     h.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
     h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])

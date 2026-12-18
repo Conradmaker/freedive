@@ -1,3 +1,4 @@
+import { ControlNames, controlNamesBinary } from '../platform/control-names'
 import {
   app,
   BrowserWindow,
@@ -414,9 +415,11 @@ export async function launchElectronApp(): Promise<void> {
     ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
   }
 
+  const namesBinary = controlNamesBinary()
   controller = new AppController({
     version,
     store,
+    ...(namesBinary ? { controlNames: new ControlNames(namesBinary) } : {}),
     driver: guardedDriver,
     frames,
     capture: capture

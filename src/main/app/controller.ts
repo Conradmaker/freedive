@@ -65,6 +65,7 @@ import { prewarmClaudeCli } from '../providers/cli/claude'
 import { drainCliPool } from '../providers/cli/cli-pool'
 import { prewarmAntigravity } from '../providers/cli/antigravity'
 import { drainAntigravityAcp } from '../providers/cli/antigravity-acp'
+import type { ControlNames } from '../platform/control-names'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
@@ -97,6 +98,8 @@ export interface AppControllerDeps {
   frames: FrameSource
   capture?: CaptureControl
   stt?: LocalStt
+  /** Apple's on-device model naming controls ("마이크" → Microphone); macOS 26 with the helper built. */
+  controlNames?: ControlNames
   /** Current download-consent policy for LocalStt (saved opt-in or native prompt hook). */
   getSttConsent?: () => SttConsent
   /** OS locale provider (BCP-47) for 'auto' STT language resolution; Electron supplies app.getLocale(). */
@@ -563,6 +566,7 @@ export class AppController {
       decider: new LocalDecider({ now: () => this.now() }),
       // Streaming early-start follows the v2 streamingIntent toggle lazily.
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
+      ...(deps.controlNames ? { controlNames: (name: string) => deps.controlNames!.english(name) } : {}),
       maxSteps: () => this.store.settings.maxStepsPerTurn ?? 10,
       remember: (note) => {
         const memory = this.store.settings.memory ?? []
@@ -673,6 +677,7 @@ export class AppController {
   private setMic(listening: boolean, blocked = false, discard = false, idle = false): void {
     if (listening) {
       this.audio.startListening()
+      this.deps.controlNames?.warm()
       // The speech model loads while the user starts to talk, not after.
       ;(this.stt as Partial<LocalStt>).warm?.()
     } else this.audio.stopListening(discard)
@@ -980,6 +985,7 @@ export class AppController {
     this.residentSessionId = undefined
     drainCliPool()
     drainAntigravityAcp()
+    this.deps.controlNames?.close()
   }
 
   /** Start a warm Claude CLI spare, or the resident Antigravity connection, for the active provider. */

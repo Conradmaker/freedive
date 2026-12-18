@@ -95,6 +95,7 @@ interface HarnessOptions {
   refocusTarget?: () => Promise<boolean>
   elements?: Array<{ role: string; label: string; x: number; y: number }>
   platform?: Partial<PlatformAdapter>
+  controlNames?: (name: string) => Promise<readonly string[]>
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -138,6 +139,7 @@ function makeHarness(options: HarnessOptions = {}) {
     emit: (event) => events.push(event),
     speak: options.speak,
     stopSpeaking: options.stopSpeaking,
+    ...(options.controlNames ? { controlNames: options.controlNames } : {}),
     now: () => nowValue,
     sleep:
       options.sleep ??
@@ -552,6 +554,42 @@ describe('Orchestrator', () => {
         { type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' }
       ])
     }
+  })
+
+  it('clicks a control named in another language with no model call (마이크 버튼 눌러줘 → Microphone)', async () => {
+    const elements = [
+      { role: 'Button', label: 'Microphone', x: 812, y: 40 },
+      { role: 'Button', label: 'Send', x: 900, y: 950 }
+    ]
+    const english: Record<string, string[]> = { 마이크: ['Microphone'], 보내기: ['Send'], 프린트: ['Print'] }
+    const asked: string[] = []
+    const controlNames = async (name: string) => {
+      asked.push(name)
+      return english[name] ?? []
+    }
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+    const h = makeHarness({ provider, elements, controlNames, settings: { approvalMode: 'full-access', localCommands: true } })
+    // The screen is known once a frame was taken.
+    await h.orchestrator.sendText('hello')
+    const before = provider.planCalls
+    await h.orchestrator.sendText('화면에서 마이크 버튼 눌러줘')
+    expect(asked).toContain('마이크')
+    expect(provider.planCalls).toBe(before)
+    expect(approvals(h.events)).toHaveLength(0)
+    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Microphone' })
+
+    // A click that sends still asks first, even with full access.
+    void h.orchestrator.sendText('보내기 눌러줘')
+    await waitFor(() => approvals(h.events).length === 1)
+    await h.orchestrator.stop('user')
+
+    // No control with that name on screen: nothing is clicked, the model decides.
+    const h2 = makeHarness({ provider, elements, controlNames, settings: { approvalMode: 'full-access', localCommands: true } })
+    await h2.orchestrator.sendText('hello')
+    const calls = provider.planCalls
+    await h2.orchestrator.sendText('프린트 버튼 눌러줘')
+    expect(provider.planCalls).toBe(calls + 1)
+    expect(h2.driver.executed.some((e) => e.action.type === 'click')).toBe(false)
   })
 
   it('opens an app the user named without a scope question (계산기 열어줘)', async () => {
