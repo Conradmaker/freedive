@@ -133,6 +133,43 @@ describe('local commands', () => {
     for (const example of examples) expect(parseLocalCommand(example, { platform: 'darwin' }), example).not.toBeNull()
   })
 
+  it('reopens a closed tab, jumps to a tab or the address bar, redoes and switches apps (Opensky commands.md)', () => {
+    const mac = { platform: 'darwin' }
+    const win = { platform: 'win32' }
+    const key = (input: string, platform = mac): unknown => parseLocalCommand(input, platform)?.actions[0]
+    expect(key('reopen closed tab')).toEqual({ type: 'key', keys: ['cmd', 'shift', 't'] })
+    expect(key('닫은 탭 다시 열어줘')).toEqual({ type: 'key', keys: ['cmd', 'shift', 't'] })
+    expect(key('go to the address bar', win)).toEqual({ type: 'key', keys: ['ctrl', 'l'] })
+    expect(key('switch to tab 3')).toEqual({ type: 'key', keys: ['cmd', '3'] })
+    expect(key('tab 2', win)).toEqual({ type: 'key', keys: ['ctrl', '2'] })
+    expect(key('last tab')).toEqual({ type: 'key', keys: ['cmd', '9'] })
+    expect(key('redo')).toEqual({ type: 'key', keys: ['cmd', 'shift', 'z'] })
+    expect(key('redo', win)).toEqual({ type: 'key', keys: ['ctrl', 'y'] })
+    expect(key('switch apps', win)).toEqual({ type: 'key', keys: ['alt', 'tab'] })
+    expect(key('앱 전환해줘')).toEqual({ type: 'key', keys: ['cmd', 'tab'] })
+    // Tab 9 is "last tab"; anything else is not a tab number.
+    expect(parseLocalCommand('tab 9', mac)).toBeNull()
+  })
+
+  it('moves the caret, selects, formats and presses arrows instantly (Opensky commands.md)', () => {
+    const mac = { platform: 'darwin' }
+    const win = { platform: 'win32' }
+    const key = (input: string, platform = mac): unknown => parseLocalCommand(input, platform)?.actions[0]
+    expect(key('end of line')).toEqual({ type: 'key', keys: ['cmd', 'right'] })
+    expect(key('go to the start of the line', win)).toEqual({ type: 'key', keys: ['home'] })
+    expect(key('select previous word')).toEqual({ type: 'key', keys: ['alt', 'shift', 'left'] })
+    expect(key('select next word', win)).toEqual({ type: 'key', keys: ['ctrl', 'shift', 'right'] })
+    expect(key('select to the end of the line', win)).toEqual({ type: 'key', keys: ['shift', 'end'] })
+    expect(key('bold the selection')).toEqual({ type: 'key', keys: ['cmd', 'b'] })
+    expect(key('make it italic', win)).toEqual({ type: 'key', keys: ['ctrl', 'i'] })
+    expect(key('밑줄 그어줘')).toEqual({ type: 'key', keys: ['cmd', 'u'] })
+    expect(key('굵게 해줘')).toEqual({ type: 'key', keys: ['cmd', 'b'] })
+    expect(key('press the left arrow key')).toEqual({ type: 'key', keys: ['left'] })
+    expect(key('down arrow')).toEqual({ type: 'key', keys: ['down'] })
+    expect(parseLocalCommand('open my pictures folder', mac)?.actions[0]).toMatchObject({ type: 'open-app' })
+    expect(parseLocalCommand('open downloads', mac)?.actions[0]).toMatchObject({ type: 'open-app' })
+  })
+
   it('maps browser shortcuts per platform without a model call', () => {
     const mac = { platform: 'darwin' }
     const win = { platform: 'win32' }

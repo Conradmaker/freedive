@@ -11,8 +11,20 @@ import {
   parseDesktopExec,
   resolveApp,
   runningIn,
+  standardFolder,
   type InstalledApp
 } from '../../src/main/platform/apps'
+
+describe('standardFolder', () => {
+  it('opens the five standard folders, Videos as Movies on macOS (Opensky commands.md)', () => {
+    expect(standardFolder('downloads', 'darwin', '/Users/a')).toBe(join('/Users/a', 'Downloads'))
+    expect(standardFolder('my pictures folder', 'win32', '/home/a')).toBe(join('/home/a', 'Pictures'))
+    expect(standardFolder('Videos', 'darwin', '/Users/a')).toBe(join('/Users/a', 'Movies'))
+    expect(standardFolder('the desktop', 'linux', '/home/a')).toBe(join('/home/a', 'Desktop'))
+    expect(standardFolder('Safari', 'darwin', '/Users/a')).toBeUndefined()
+    expect(standardFolder('music', 'darwin', '/Users/a')).toBeUndefined()
+  })
+})
 
 const tempDirs: string[] = []
 

@@ -423,6 +423,16 @@ function candidateLabels(apps: InstalledApp[]): string[] {
   ]
 }
 
+const FOLDERS: Record<string, string> = { downloads: 'Downloads', desktop: 'Desktop', documents: 'Documents', pictures: 'Pictures', videos: 'Videos', movies: 'Videos' }
+
+/** "open downloads" opens the folder itself, not an app (Opensky's five standard folders). */
+export function standardFolder(query: string, platform: string = process.platform, home = homedir()): string | undefined {
+  const word = /^(?:my\s+|the\s+)?(\w+)(?:\s+folder)?$/i.exec(query.trim())?.[1]?.toLowerCase()
+  const name = word ? FOLDERS[word] : undefined
+  if (!name) return undefined
+  return join(home, platform === 'darwin' && name === 'Videos' ? 'Movies' : name)
+}
+
 /**
  * Resolve a query against an inventory. Ties are reported as ambiguous unless exactly one
  * of them is running: "open Notes" means the Notes on screen, not a second copy.

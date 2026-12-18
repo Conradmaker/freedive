@@ -6,6 +6,7 @@ import { parseKeyCombo } from '../core/risk'
 import {
   AppInventory,
   appResolutionFailureDetail,
+  standardFolder,
   type AppResolution
 } from './apps'
 import type { PlatformDriver } from './types'
@@ -369,6 +370,13 @@ export class WindowsDriver implements PlatformDriver {
         }
         case 'open-app': {
           const trimmed = action.app.trim()
+          const folder = standardFolder(trimmed, 'win32')
+          if (folder) {
+            const child = spawn('explorer.exe', [folder], { detached: true, stdio: 'ignore', windowsHide: true })
+            child.on('error', () => undefined)
+            child.unref()
+            return { ok: true, detail: `Open requested: ${folder}` }
+          }
           if (/^https?:\/\//i.test(trimmed)) {
             const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', trimmed], {
               detached: true,

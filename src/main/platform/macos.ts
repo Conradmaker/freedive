@@ -6,6 +6,7 @@ import { parseKeyCombo } from '../core/risk'
 import {
   AppInventory,
   appResolutionFailureDetail,
+  standardFolder,
   runningIn,
   type AppResolution
 } from './apps'
@@ -402,9 +403,10 @@ export class MacOsDriver implements PlatformDriver {
         case 'open-app': {
           const trimmed = action.app.trim()
           const isUrl = /^https?:\/\//i.test(trimmed)
+          const folder = standardFolder(trimmed, 'darwin')
           let args: string[]
-          if (isUrl) {
-            args = [trimmed]
+          if (isUrl || folder) {
+            args = [folder ?? trimmed]
           } else {
             const resolution = await this.resolveApp(action.app)
             if (!resolution.ok) {

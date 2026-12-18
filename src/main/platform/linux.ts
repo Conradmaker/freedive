@@ -6,6 +6,7 @@ import { parseKeyCombo } from '../core/risk'
 import {
   AppInventory,
   appResolutionFailureDetail,
+  standardFolder,
   type AppResolution
 } from './apps'
 import type { PlatformDriver } from './types'
@@ -285,8 +286,9 @@ export class LinuxDriver implements PlatformDriver {
         }
         case 'open-app': {
           const trimmed = action.app.trim()
-          if (/^https?:\/\//i.test(trimmed)) {
-            const child = spawn('xdg-open', [trimmed], { detached: true, stdio: 'ignore' })
+          const target = standardFolder(trimmed, 'linux') ?? (/^https?:\/\//i.test(trimmed) ? trimmed : undefined)
+          if (target) {
+            const child = spawn('xdg-open', [target], { detached: true, stdio: 'ignore' })
             child.on('error', () => undefined)
             child.unref()
             return { ok: true, detail: `Open requested: ${trimmed}` }

@@ -76,6 +76,8 @@ const PAGE_KEY = /^page\s+(up|down)$/i
 const ANOTHER_PAGE = /^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$/i
 const TAB = /^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$/i
 const ZOOM = /^zoom\s+(in|out)$/i
+const ARROW = /^(?:press\s+)?(?:the\s+)?(up|down|left|right)\s+arrow(?:\s+key)?$/i
+const TAB_NUMBER = /^(?:(?:go|switch)\s+to\s+)?tab\s+([1-8])$/i
 const CLICK = /^(click|double[\s-]?click|right[\s-]?click)(?:\s+at)?\s+(\d{1,4})[,\s]+(\d{1,4})$/i
 // Browser-style shortcuts (opensky docs/commands.md): one key, no screenshot.
 // `mod` is cmd on macOS and ctrl elsewhere; back/forward differ by platform.
@@ -91,7 +93,22 @@ const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
   'select all': (mac) => [mac ? 'cmd' : 'ctrl', 'a'],
   copy: (mac) => [mac ? 'cmd' : 'ctrl', 'c'],
   paste: (mac) => [mac ? 'cmd' : 'ctrl', 'v'],
-  undo: (mac) => [mac ? 'cmd' : 'ctrl', 'z']
+  undo: (mac) => [mac ? 'cmd' : 'ctrl', 'z'],
+  redo: (mac) => (mac ? ['cmd', 'shift', 'z'] : ['ctrl', 'y']),
+  'reopen closed tab': (mac) => [mac ? 'cmd' : 'ctrl', 'shift', 't'],
+  'address bar': (mac) => [mac ? 'cmd' : 'ctrl', 'l'],
+  'last tab': (mac) => [mac ? 'cmd' : 'ctrl', '9'],
+  'switch apps': (mac) => (mac ? ['cmd', 'tab'] : ['alt', 'tab']),
+  // Text editing: the caret and selection keys every editor shares.
+  'start of line': (mac) => (mac ? ['cmd', 'left'] : ['home']),
+  'end of line': (mac) => (mac ? ['cmd', 'right'] : ['end']),
+  'select previous word': (mac) => [mac ? 'alt' : 'ctrl', 'shift', 'left'],
+  'select next word': (mac) => [mac ? 'alt' : 'ctrl', 'shift', 'right'],
+  'select to the start of the line': (mac) => (mac ? ['cmd', 'shift', 'left'] : ['shift', 'home']),
+  'select to the end of the line': (mac) => (mac ? ['cmd', 'shift', 'right'] : ['shift', 'end']),
+  'bold the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'b'],
+  'italicize the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'i'],
+  'underline the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'u']
 }
 const SHORTCUT_ALIASES: Record<string, string> = {
   'open a new tab': 'new tab',
@@ -112,7 +129,23 @@ const SHORTCUT_ALIASES: Record<string, string> = {
   'copy the selection': 'copy',
   'paste it': 'paste',
   'paste that': 'paste',
-  'undo that': 'undo'
+  'undo that': 'undo',
+  'redo that': 'redo',
+  'reopen the closed tab': 'reopen closed tab',
+  'reopen the last closed tab': 'reopen closed tab',
+  'go to the address bar': 'address bar',
+  'focus the address bar': 'address bar',
+  'go to the last tab': 'last tab',
+  'switch to the last tab': 'last tab',
+  'switch app': 'switch apps',
+  'go to the start of the line': 'start of line',
+  'beginning of line': 'start of line',
+  'go to the end of the line': 'end of line',
+  'bold that': 'bold the selection',
+  'make it bold': 'bold the selection',
+  'italicize that': 'italicize the selection',
+  'make it italic': 'italicize the selection',
+  'underline that': 'underline the selection'
 }
 
 // Dictation: "verb: text" types the text exactly, punctuation included, in
@@ -198,7 +231,16 @@ const LOCALIZED: Record<string, readonly string[]> = {
   // Only right after a scroll, the same way (Opensky CMD-5); otherwise it goes to the AI.
   'a little more': ['조금더', '좀더', '조금만더', 'もう少し', 'もうちょっと', '再多一点', '多一点', '再多一點', 'थोड़ाऔर'],
   'scroll down a little': ['조금더내려', '좀더내려', '조금내려', '少し下', '少し下に', '往下一点', '往下一點', 'थोड़ानीचे'],
-  'scroll up a little': ['조금더올려', '좀더올려', '조금올려', '少し上', '少し上に', '往上一点', '往上一點', 'थोड़ाऊपर']
+  'scroll up a little': ['조금더올려', '좀더올려', '조금올려', '少し上', '少し上に', '往上一点', '往上一點', 'थोड़ाऊपर'],
+  'reopen closed tab': ['닫은탭열기', '닫은탭다시열기', '닫은탭다시열어', '閉じたタブを開く', '閉じたタブを再度開く', '恢复关闭的标签页', '重新打开关闭的标签页', '重新開啟已關閉的分頁'],
+  'address bar': ['주소창', '주소창으로', 'アドレスバー', '地址栏', '網址列'],
+  'last tab': ['마지막탭', '最後のタブ', '最后一个标签页', '最後一個分頁', 'आख़िरीटैब'],
+  'switch apps': ['앱전환', 'アプリ切り替え', '切换应用', '切換應用程式'],
+  'start of line': ['줄처음으로', '줄맨앞으로', '行頭へ', '行首'],
+  'end of line': ['줄끝으로', '줄맨뒤로', '行末へ', '行尾'],
+  'bold the selection': ['굵게', '太字に', '加粗'],
+  'italicize the selection': ['기울임꼴로', '斜体に', '设为斜体'],
+  'underline the selection': ['밑줄', '밑줄그어', '下線を引いて', '加下划线']
 }
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
@@ -468,6 +510,16 @@ export function parseLocalCommand(
       actions: [{ type: 'key', keys }],
       description: `${next ? 'Next' : 'Previous'} tab (local command)`
     }
+  }
+
+  const arrow = ARROW.exec(text)?.[1]?.toLowerCase()
+  if (arrow) return { actions: [{ type: 'key', keys: [arrow] }], description: `Press ${arrow} (local command)` }
+
+  // Browsers pick tabs 1–8 by position with the modifier and a digit (Opensky commands.md).
+  const tabNumber = TAB_NUMBER.exec(text)?.[1]
+  if (tabNumber) {
+    const keys = [(context?.platform ?? process.platform) === 'darwin' ? 'cmd' : 'ctrl', tabNumber]
+    return { actions: [{ type: 'key', keys }], description: `Tab ${tabNumber} (local command)` }
   }
 
   const zoom = ZOOM.exec(text)

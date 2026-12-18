@@ -35,7 +35,7 @@ import {
   transcriptMatchesPartial
 } from './early-start'
 import { resolveActionPoint, type Bounds } from './coordinates'
-import { isLikelyUrlOrDomain, type AppResolution } from '../platform/apps'
+import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../platform/apps'
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
@@ -847,7 +847,7 @@ export class Orchestrator {
     query: string
   ): Promise<{ ok: true } | OpenAppCheckFailure> {
     const trimmed = query.trim()
-    if (!trimmed || isLikelyUrlOrDomain(trimmed)) return { ok: true }
+    if (!trimmed || isLikelyUrlOrDomain(trimmed) || standardFolder(trimmed)) return { ok: true }
     const driver = this.deps.platform.driver as InputDriver & {
       resolveApp?: (value: string) => Promise<AppResolution> | AppResolution
     }

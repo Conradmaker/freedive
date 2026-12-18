@@ -750,6 +750,14 @@ describe('Orchestrator verification guards', () => {
     )
   })
 
+  it('opens a standard folder without looking for an app of that name', async () => {
+    const h = makeHarness({ promptInjectionGuard: false })
+    h.resolveApp = () => ({ ok: false, reason: 'not-found', candidates: [] })
+    h.queue([() => plan([{ type: 'open-app', app: 'Downloads' }, { type: 'done' }])])
+    await h.orchestrator.sendText('open my downloads')
+    expect(h.driver.executed.some((action) => action.type === 'open-app')).toBe(true)
+  })
+
   it('skips ambiguous open-app in dry-run without executing', async () => {
     const h = makeHarness({ promptInjectionGuard: false, mode: 'dry-run' })
     h.resolveApp = () => ({ ok: false, reason: 'ambiguous', candidates: ['Notes', 'Notes Beta'] })
