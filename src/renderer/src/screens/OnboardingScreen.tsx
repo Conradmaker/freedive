@@ -146,7 +146,11 @@ export function OnboardingScreen(): React.JSX.Element {
           </div>
           <ol className="ob-rows">
             {rows.map((row) => (
-              <li key={row.id} className={cx('ob-row', row.done && 'is-done')} data-testid={row.testId}>
+              <li
+                key={row.id}
+                className={cx('ob-row', row.done && 'is-done', row === rows.find((r) => !r.done) && 'is-current')}
+                data-testid={row.testId}
+              >
                 <span className="ob-check" aria-hidden="true">
                   {row.done && <IconCheck size={12} stroke={2.4} />}
                 </span>

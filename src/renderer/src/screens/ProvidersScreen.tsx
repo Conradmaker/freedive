@@ -22,7 +22,7 @@ import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TextField } from '../affectui/TextField'
 import { ProviderConnectCard } from '../components/ProviderConnectCard'
-import { Badge, Button, Card, EmptyState, Field, IconButton, Select, cx } from '../components/ui'
+import { Badge, Button, Card, EmptyState, Field, IconButton, Segmented, Select, cx } from '../components/ui'
 import {
   authLayerLabel,
   healthLabel,
@@ -38,6 +38,14 @@ import { useSetupStore } from '../store/setup-store'
 type GroupId = 'demo' | 'api' | 'realtime' | 'cli'
 
 const GROUP_ORDER: GroupId[] = ['cli', 'api', 'realtime', 'demo']
+type ProviderCategory = 'all' | GroupId
+const FILTER_KEY = {
+  all: 'filterAll',
+  cli: 'groupClis',
+  api: 'groupApiKeys',
+  realtime: 'groupRealtime',
+  demo: 'groupDemo'
+} as const satisfies Record<ProviderCategory, string>
 
 function groupOf(provider: ProviderDescriptor): GroupId {
   if (provider.kind === 'demo') return 'demo'
@@ -127,7 +135,7 @@ export function ProvidersScreen(): React.JSX.Element {
   const [fieldWarnings, setFieldWarnings] = useState<Array<string | SettingsWarning>>([])
   const [modelsRefreshing, setModelsRefreshing] = useState(false)
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState<'all' | GroupId>('all')
+  const [category, setCategory] = useState<ProviderCategory>('all')
   const [detailOpen, setDetailOpen] = useState(false)
   const [checkError, setCheckError] = useState(false)
   const [failedCheckId, setFailedCheckId] = useState<string | undefined>(undefined)
@@ -548,7 +556,20 @@ export function ProvidersScreen(): React.JSX.Element {
                 </Button>
               </section>
             )}
+            {/* affectUI Settings / Models bar: a small tray filter on the left, a 220px search on the right. */}
             <div className="providers-toolbar">
+              <Segmented<ProviderCategory>
+                value={category}
+                onChange={setCategory}
+                ariaLabel={t('providers', 'filterLabel')}
+                size="sm"
+                variant="tray"
+                className="provider-filters"
+                options={(['all', ...GROUP_ORDER] satisfies ProviderCategory[]).map((id) => ({
+                  value: id,
+                  label: t('providers', FILTER_KEY[id])
+                }))}
+              />
               <div className="provider-search">
                 <IconSearch size={14} aria-hidden="true" />
                 <TextField
@@ -560,32 +581,6 @@ export function ProvidersScreen(): React.JSX.Element {
                   spellCheck={false}
                   data-testid="provider-search-input"
                 />
-              </div>
-              <div className="provider-filters" role="group" aria-label={t('providers', 'filterLabel')}>
-                {(['all', ...GROUP_ORDER] as const).map((id) => {
-                  const label =
-                    id === 'all'
-                      ? t('providers', 'filterAll')
-                      : id === 'demo'
-                        ? t('providers', 'groupDemo')
-                        : id === 'api'
-                          ? t('providers', 'groupApiKeys')
-                          : id === 'realtime'
-                            ? t('providers', 'groupRealtime')
-                            : t('providers', 'groupClis')
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className={cx('provider-filter', category === id && 'is-active')}
-                      aria-pressed={category === id}
-                      onClick={() => setCategory(id)}
-                      data-testid={`provider-filter-${id}`}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
               </div>
             </div>
 

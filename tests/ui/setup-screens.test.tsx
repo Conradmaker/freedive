@@ -323,7 +323,7 @@ describe('ProvidersScreen', () => {
     const checkProviderV2 = vi.fn(async (id: string) => statusV2(id))
     render(wrap(<ProvidersScreen />))
     expect(screen.getAllByText('Demo').length).toBeGreaterThan(0)
-    expect(screen.getByTestId('provider-filter-api')).toHaveTextContent('API keys')
+    expect(screen.getByRole('radio', { name: 'API keys' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'API keys' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('provider-openai').querySelector('.provider-select')!)
@@ -417,12 +417,12 @@ describe('ProvidersScreen search and drawer', () => {
     expect(screen.getByTestId('provider-cli-codex')).toBeInTheDocument()
     expect(screen.queryByTestId('provider-demo')).toBeNull()
 
-    fireEvent.click(screen.getByTestId('provider-filter-api'))
+    fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
     expect(screen.getByTestId('providers-empty')).toHaveTextContent('No providers match')
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
     expect(screen.getByTestId('provider-demo')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByTestId('provider-filter-api'))
+    fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
     expect(screen.getByTestId('provider-openai')).toBeInTheDocument()
     expect(screen.getByTestId('provider-openai-compatible')).toBeInTheDocument()
     expect(screen.queryByTestId('provider-demo')).toBeNull()
@@ -944,5 +944,17 @@ describe('Loop 11 setup UX', () => {
     fireEvent.click(screen.getByTestId('settings-nav-safety'))
     fireEvent.click(screen.getByRole('radio', { name: 'Always ask' }))
     expect(setApprovalMode).toHaveBeenCalledWith('ask')
+  })
+
+  it('moves when to ask with the arrow keys, like a radio group (affectUI autonomy tiles)', () => {
+    const setApprovalMode = vi.fn(async () => undefined)
+    useAppStore.setState({ setApprovalMode })
+    render(wrap(<SettingsScreen />))
+    fireEvent.click(screen.getByTestId('settings-nav-safety'))
+    const group = screen.getByRole('radiogroup', { name: 'When to ask' })
+    fireEvent.keyDown(group, { key: 'ArrowRight' })
+    expect(setApprovalMode).toHaveBeenLastCalledWith('full-access')
+    fireEvent.keyDown(group, { key: 'ArrowLeft' })
+    expect(setApprovalMode).toHaveBeenLastCalledWith('ask')
   })
 })

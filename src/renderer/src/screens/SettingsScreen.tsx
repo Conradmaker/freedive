@@ -19,8 +19,11 @@ import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
 import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextInput } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
 import { APPROVAL_MODE_HINT_KEY, APPROVAL_MODE_KEY, formatDuration, isMac } from '../lib/format'
+import { APPROVAL_ICON } from '../components/session/ChatComposer'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
+
+const APPROVAL_MODES = ['ask', 'risky-only', 'full-access'] as const
 
 const SECTIONS = ['general', 'language', 'voice', 'safety', 'privacy', 'shortcuts', 'advanced'] as const
 type SectionId = (typeof SECTIONS)[number]
@@ -603,20 +606,48 @@ export function SettingsScreen(): React.JSX.Element {
                   disabled={settings.providerId === 'demo'}
                   onChange={(on) => void syncV2({ mode: on ? 'dry-run' : 'drive' }, { mode: on ? 'dry-run' : 'drive' })}
                 />
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('settings', 'askWhenLabel')}</span>
-                    <span className="setting-desc">{t('session', APPROVAL_MODE_HINT_KEY[settings.approvalMode] as never)}</span>
+                {/* affectUI Agent / Permissions: "how much it does on its own" as three tiles on a grey tray. */}
+                <div className="setting-row autonomy">
+                  <span className="setting-label" id="ask-when-label">
+                    {t('settings', 'askWhenLabel')}
+                  </span>
+                  <div
+                    className="autonomy-tiles"
+                    role="radiogroup"
+                    aria-labelledby="ask-when-label"
+                    style={{ '--at': APPROVAL_MODES.indexOf(settings.approvalMode) } as React.CSSProperties}
+                    onKeyDown={(event) => {
+                      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+                      if (!step) return
+                      event.preventDefault()
+                      const next = (APPROVAL_MODES.indexOf(settings.approvalMode) + step + 3) % 3
+                      void setApprovalMode(APPROVAL_MODES[next] ?? settings.approvalMode)
+                      event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
+                    }}
+                  >
+                    <span className="autonomy-thumb" aria-hidden="true" />
+                    {APPROVAL_MODES.map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        className="autonomy-tile"
+                        aria-checked={settings.approvalMode === mode}
+                        aria-label={t('session', APPROVAL_MODE_KEY[mode] as never)}
+                        aria-describedby={`ask-when-${mode}`}
+                        tabIndex={settings.approvalMode === mode ? 0 : -1}
+                        onClick={() => void setApprovalMode(mode)}
+                      >
+                        <span className="autonomy-tile-head" aria-hidden="true">
+                          {APPROVAL_ICON[mode]}
+                          {t('session', APPROVAL_MODE_KEY[mode] as never)}
+                        </span>
+                        <span className="autonomy-tile-text" id={`ask-when-${mode}`}>
+                          {t('session', APPROVAL_MODE_HINT_KEY[mode] as never)}
+                        </span>
+                      </button>
+                    ))}
                   </div>
-                  <Segmented
-                    ariaLabel={t('settings', 'askWhenLabel')}
-                    value={settings.approvalMode}
-                    onChange={(mode) => void setApprovalMode(mode)}
-                    options={(['ask', 'risky-only', 'full-access'] as const).map((mode) => ({
-                      value: mode,
-                      label: t('session', APPROVAL_MODE_KEY[mode] as never)
-                    }))}
-                  />
                 </div>
                 <Switch
                   label={t('settings', 'promptGuardLabel')}

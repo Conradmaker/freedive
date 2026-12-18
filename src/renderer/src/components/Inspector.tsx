@@ -1,7 +1,6 @@
 import { effectiveMode } from '@shared/settings-v2'
 import {
   IconAlertTriangle,
-  IconCheck,
   IconHistory,
   IconInfoCircle,
   IconListCheck,
@@ -17,6 +16,7 @@ import { useSetupStore } from '../store/setup-store'
 import type { TimelineAction } from '../store/reducer'
 import { Button, CloseButton, cx, EmptyState, Segmented } from './ui'
 import { ActivityLog } from './session/ActivityLog'
+import { ActionIcon } from './session/ThinkingSteps'
 
 const CLOCK_ROWS: Array<{ key: keyof LatencyClocks; labelKey: string }> = [
   { key: 'observeMs', labelKey: 'latencyObserve' },
@@ -260,7 +260,7 @@ function StepsPanel(): React.JSX.Element {
   return (
     <div role="tabpanel" id="inspector-panel" aria-label={t('session', 'tabSteps')}>
       <ol className="inspector-steps" aria-label={t('session', 'stepsLabel')}>
-        {actions.map((entry, index) => {
+        {actions.map((entry) => {
           const active = selected?.id === entry.id
           const failed = entry.status === 'error' || entry.status === 'blocked'
           const detail = localizeDetail(entry)
@@ -280,7 +280,7 @@ function StepsPanel(): React.JSX.Element {
                 onClick={() => setSelectedId(entry.id)}
               >
                 <span className={cx('inspector-trail-node', `is-${entry.status}`)} aria-hidden="true">
-                  {entry.status === 'done' ? <IconCheck size={10} stroke={2.5} /> : index + 1}
+                  <ActionIcon action={entry.action} />
                 </span>
                 <span className="inspector-step-text">
                   <span className="inspector-step-name">{describeAction(entry.action, t as never)}</span>
@@ -350,6 +350,7 @@ function StepsPanel(): React.JSX.Element {
   )
 }
 
+/** The session's side panel, after affectUI AI Chat / Agents' brief panel: segmented tabs, labelled cards. */
 export function Inspector({ onClose }: { onClose?: () => void }): React.JSX.Element {
   const t = useT()
   const [tab, setTab] = useState<InspectorTab>('overview')
@@ -373,7 +374,7 @@ export function Inspector({ onClose }: { onClose?: () => void }): React.JSX.Elem
           onChange={setTab}
           ariaLabel={t('session', 'inspector')}
           size="sm"
-          variant="underline"
+          variant="tray"
           fullWidth
           kind="tabs"
           className="session-inspector-tabs"

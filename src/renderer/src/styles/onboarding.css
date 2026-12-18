@@ -1,5 +1,5 @@
-/* First run — one column, one card. Card values from affectUI Clean
- * Progress Tracker (radius 10, padding 14/6/6, 4px bar, 16px ring checks). */
+/* First run — one column, one card, after affectUI Onboarding (.ui-onb):
+ * 22/30 step title, a 3px ink progress bar, 16px ring checks and 56px rows. */
 
 .ob {
   display: grid;
@@ -16,24 +16,24 @@
 }
 
 .ob .onboarding-title {
-  margin: 24px 0 8px;
+  margin: 20px 0 4px;
   color: var(--aui-ink);
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.15;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 30px;
   letter-spacing: -0.02em;
 }
 
 .ob-lead {
-  margin: 0 0 28px;
+  margin: 0 0 20px;
   color: var(--aui-muted);
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .ob-card {
-  padding: 14px 6px 6px;
-  border-radius: 10px;
+  padding: 12px 0 4px;
+  border-radius: 12px;
   background: var(--aui-surface);
   box-shadow:
     0 0 0 0.5px rgb(0 0 0 / 0.06),
@@ -49,14 +49,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 10px;
+  padding: 0 14px;
 }
 
 .ob-card-head h2 {
   margin: 0;
   color: var(--aui-ink);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 18px;
 }
 
 .ob-count {
@@ -66,19 +67,19 @@
 }
 
 .ob-bar {
-  height: 4px;
-  margin: 10px 10px 8px;
-  border-radius: 2px;
-  background: var(--aui-border);
+  height: 3px;
+  margin: 8px 14px 6px;
+  border-radius: 999px;
+  background: var(--fd-user-bubble);
   overflow: hidden;
 }
 
 .ob-bar span {
   display: block;
   height: 100%;
-  border-radius: 2px;
-  background: var(--aui-info);
-  transition: width var(--fd-dur-calm) var(--aui-ease);
+  border-radius: inherit;
+  background: var(--aui-ink);
+  transition: width 620ms var(--aui-ease);
 }
 
 .ob-rows {
@@ -91,29 +92,33 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 60px;
-  padding: 10px;
-  border-radius: 6px;
+  min-height: 56px;
+  padding: 8px 14px;
 }
 
 .ob-row + .ob-row {
-  border-top: 1px solid var(--fd-hairline);
+  box-shadow: inset 0 1px 0 var(--fd-hairline);
 }
 
+/* affectUI checklist mark: a 1.5px ring, ink on the current step, a 9% ink wash with an ink check when done. */
 .ob-check {
   display: grid;
   place-items: center;
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--aui-border-strong);
-  color: #fff;
-  transition: background var(--fd-dur-standard) var(--aui-ease);
+  box-shadow: inset 0 0 0 1.5px var(--fd-border-strong);
+  color: var(--aui-ink);
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.ob-row.is-current .ob-check {
+  box-shadow: inset 0 0 0 1.5px var(--aui-ink);
 }
 
 .ob-row.is-done .ob-check {
-  background: var(--aui-info);
+  background: color-mix(in srgb, var(--aui-ink) 9%, transparent);
   box-shadow: none;
 }
 
@@ -127,8 +132,9 @@
 
 .ob-title {
   color: var(--aui-ink);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 18px;
 }
 
 .ob-row.is-done .ob-title {
@@ -138,7 +144,7 @@
 .ob-body {
   color: var(--aui-muted);
   font-size: 12.5px;
-  line-height: 1.45;
+  line-height: 18px;
 }
 
 .ob-row .fd-kbd {
@@ -149,14 +155,14 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  margin-top: 20px;
+  margin-top: 24px;
 }
 
 .ob-privacy {
   margin: 0;
   color: var(--aui-muted);
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 18px;
 }
 
 .ob-actions {

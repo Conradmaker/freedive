@@ -13,7 +13,7 @@ import { recallKey, rememberRequest } from '../../lib/recall'
 const BUSY_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
 // affectUI Chat Composer: when to ask sits on the left of the toolbar.
-const APPROVAL_ICON: Record<ApprovalMode, React.JSX.Element> = {
+export const APPROVAL_ICON: Record<ApprovalMode, React.JSX.Element> = {
   ask: <IconHandStop size={16} />,
   'risky-only': <IconShieldExclamation size={16} />,
   'full-access': <IconPlayerPlay size={16} />
