@@ -238,6 +238,14 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - 설치 가이드의 문제 해결 첫 줄: 창을 설명은 하는데 바꾸지 못하면 제어 권한, 입력은 되는데 말이 안 되면 마이크 권한(VoiceOS 가이드, 검색 요약). Freedive는 제어 권한은 사이드바 준비 상태와 드라이브 전환 사전 점검으로 이미 알렸지만, 마이크 거부는 숨은 본 창의 토스트로만 떠서 패널에선 이유가 안 보였음 → 패널 마이크 버튼이 '마이크 차단됨 · 시스템 설정 열기'로 바뀌고 입력을 청함(TASK-43 Loop 157).
 - 말이 없어도 백그라운드 청취가 사용량에 포함된다(OpenAI 문서, 검색 요약). Freedive의 '계속 듣기'는 작업이 끝나면 마이크를 닫아 범위가 정해져 있고, 음성 송신 초는 egress에 남는다.
 
+### 9.2 출시 나흘 뒤 나온 경쟁 프로젝트 (2026-12-18 확인)
+
+`competitors.md`는 읽기 전용으로 보존돼 있어 추가분은 여기에 둔다.
+
+- **OpenSkydive** (`caoxing9/openskydive`, Swift, MIT, macOS 14+, 1.0.0·12-15, 별 1개): Gemini Live·OpenAI Realtime 키 또는 Ollama·LM Studio·llama.cpp·mlx-lm 로컬(로컬은 Apple 기기 내 음성 인식). 접근성 트리 우선, 자체 포인터가 목표로 미끄러짐. 전송·결제·삭제 전 확인, 비밀번호 칸은 읽지 않음. ⌃⌥Space·Esc, 단계 이름을 보여 주는 캡슐 HUD, `openskydive doctor`. MCP로 observe·act·click·type·key·scroll·drag·open·arrange·find·permissions를 외부 에이전트에 노출. 로드맵(미구현): 사용자 입력 시 자동 일시 정지, 서명 배포, Windows·Linux.
+- voice-computer-use-agent(PyPI), Open Computer Use(`LLmHub-dev`)는 음성 중심이 아니거나 범위가 달라 비교 제외.
+- Freedive와의 차이: 자동 일시 정지(넘겨받기)·Windows·Linux는 이미 있음. Freedive MCP는 의도적으로 읽기 전용(입력 주입 없음). 외부 에이전트의 직접 클릭·입력은 승인 흐름과 넘겨받기를 우회하므로 따르지 않음. 필요해지면 실행 중인 앱의 세션에 요청 하나를 넘겨 같은 승인 경로를 타게 하는 도구가 맞는 형태(앱과의 IPC 필요).
+
 ---
 
 ## 10. 출처
@@ -250,5 +258,6 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - Opensky: https://github.com/saadkamal/opensky (README, SECURITY.md, 이슈 #2 #3 #4 #6, PR #5, 프로젝트 사이트 지연·포인팅·비용 측정)
 - Freefall: https://github.com/walidboulanouar/freefall (README, 이슈 #17 #18 #35~#43 #44 #47 #48 #49 #51 #52 #53, 제작자 X 게시물)
 - 본 저장소의 `docs/research/skydive.md`, `docs/research/competitors.md`
+- 경쟁(2026-12-18 검색, README·검색 요약): https://github.com/caoxing9/openskydive, https://lobehub.com/mcp/caoxing9-openskydive, https://openapps.pro/alternatives/openai-skydive
 - 가이드·리뷰 묶음(2026-12-18 검색): https://www.voiceos.com/blog/how-to-use-chatgpt-skydive-on-mac, https://www.macstories.net/stories/openais-skydive-redefines-computer-use-again/, https://ibl.ai/blog/openai-skydive-computer-use-speed-vs-reliability (모두 검색 요약)
 - 핸즈온: https://www.mindstudio.ai/blog/skydive-hands-on-first-impressions (2026-12-16), https://www.axios.com/2026/12/15/openai-skydive-review-future-computing, https://www.rdworldonline.com/openai-skydive-computer-use-arc-agi-captcha/ (뒤 둘은 검색 요약만)

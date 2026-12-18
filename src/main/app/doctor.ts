@@ -432,6 +432,19 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
   }
 }
 
+/** Readable names for the terminal report (the app shows translated ones). */
+const CLI_LABEL: Record<string, string> = {
+  'input-driver': 'Input driver',
+  'screen-capture': 'Screen capture',
+  'permission-screen': 'Screen Recording permission',
+  'permission-accessibility': 'Accessibility permission',
+  'permission-microphone': 'Microphone permission',
+  'settings-directory': 'Settings folder',
+  'secure-storage': 'Secure key storage',
+  tts: 'Text-to-speech',
+  stt: 'Local speech-to-text'
+}
+
 /**
  * Environment diagnostics: input driver, screen capture, permissions, config
  * permissions, secure storage, speech backends and provider readiness.
@@ -444,9 +457,7 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorReport> {
     id: check.id,
     label: check.id.startsWith('provider-')
       ? `Provider: ${check.id.slice('provider-'.length)}`
-      : check.id.startsWith('permission-')
-        ? `Permission: ${check.id.slice('permission-'.length)}`
-        : check.labelKey.replace(/^doctor\./, ''),
+      : (CLI_LABEL[check.id] ?? check.id),
     status: check.status,
     detail: check.detail ?? check.labelKey
   }))

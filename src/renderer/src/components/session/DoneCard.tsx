@@ -20,14 +20,16 @@ const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
   verified: 'doneVerified',
   unverified: 'doneUnverified',
   asked: 'doneAsked',
-  stopped: 'doneStopped'
+  stopped: 'doneStopped',
+  rehearsed: 'doneRehearsed'
 }
 
 const VERDICT_ICON: Record<SessionDoneVerification, React.JSX.Element> = {
   verified: <IconCircleCheck size={16} aria-hidden="true" />,
   unverified: <IconInfoCircle size={16} aria-hidden="true" />,
   asked: <IconMessageCircle size={16} aria-hidden="true" />,
-  stopped: <IconPlayerStop size={16} aria-hidden="true" />
+  stopped: <IconPlayerStop size={16} aria-hidden="true" />,
+  rehearsed: <IconInfoCircle size={16} aria-hidden="true" />
 }
 
 // The verdict answers "Did it work?" first; what the agent did comes second
@@ -36,7 +38,8 @@ const VERDICT_KEY: Record<SessionDoneVerification, string> = {
   verified: 'doneSummaryVerified',
   unverified: 'doneSummaryUnverified',
   asked: 'doneSummaryAsked',
-  stopped: 'doneSummaryStopped'
+  stopped: 'doneSummaryStopped',
+  rehearsed: 'doneSummaryRehearsed'
 }
 
 export function DoneCard({

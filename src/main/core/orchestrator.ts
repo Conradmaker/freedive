@@ -1748,7 +1748,7 @@ export class Orchestrator {
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
     let lastSummary: string | undefined
-    let lastVerification: 'verified' | 'unverified' | 'asked' = 'unverified'
+    let lastVerification: 'verified' | 'unverified' | 'asked' | 'rehearsed' = 'unverified'
     let reachedStepLimit = false
     const local = settings.localCommands
       ? parseLocalCommand(text, {
@@ -2737,7 +2737,9 @@ export class Orchestrator {
         ? postCheckVerifiedCount > 0 && postCheckUnverifiedCount === 0
         : true
       lastVerification = mutating
-        ? hasDone && !hadFailure && verifiedEffects
+        ? executionMode === 'dry-run'
+          ? 'rehearsed'
+          : hasDone && !hadFailure && verifiedEffects
           ? 'verified'
           : 'unverified'
         : hasDone && !hasAsk

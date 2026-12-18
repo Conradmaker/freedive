@@ -204,6 +204,14 @@ function doneEvents(events: EngineEvent[]) {
 }
 
 describe('Orchestrator verification guards', () => {
+  it('calls a dry run that planned changes rehearsed, never verified or unconfirmed', async () => {
+    const h = makeHarness({ mode: 'dry-run' })
+    h.diff = () => ({ score: 0, changedRatio: 0 })
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done', summary: 'Clicked' }])])
+    await h.orchestrator.sendText('click the button')
+    expect(doneEvents(h.events).at(-1)?.verification).toBe('rehearsed')
+  })
+
   it('marks a mutating action verified when the screen changes after it', async () => {
     const h = makeHarness()
     h.diff = () => ({ score: 5, changedRatio: 0.1 })

@@ -27,7 +27,8 @@ export function demoPlanFor(userText: string): { say?: string; actions: Action[]
     return {
       say: 'Drafting a short reply and submitting it.',
       actions: [
-        { type: 'click', x: 420, y: 610 },
+        // Named like a real target would be, so the step reads 'Click “Message”', not coordinates.
+        { type: 'click', x: 420, y: 610, label: 'Message' },
         { type: 'type', text: 'Thanks, I will take a look today.' },
         { type: 'key', keys: ['cmd', 'enter'] }
       ]

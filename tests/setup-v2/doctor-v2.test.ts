@@ -208,5 +208,8 @@ describe('runDoctorV2', () => {
       expect(['ok', 'warn', 'error']).toContain(check.status)
     }
     expect(report.checks.find((c) => c.id === 'provider-openai')?.label).toBe('Provider: openai')
+    // The terminal report names checks in words, not internal keys.
+    expect(report.checks.find((c) => c.id === 'input-driver')?.label).toBe('Input driver')
+    expect(report.checks.find((c) => c.id === 'permission-screen')?.label).toBe('Screen Recording permission')
   })
 })

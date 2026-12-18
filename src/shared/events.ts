@@ -22,7 +22,8 @@ export type RiskLevel = 'safe' | 'risky' | 'destructive'
 export type ApprovalScope = 'once' | 'session' | 'always'
 
 /** Completion verification derived from the executed plan (TASK-26 P0-1). */
-export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'stopped'
+/** `rehearsed`: a dry run planned changes but sent nothing to the screen, so there is nothing to check. */
+export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'stopped' | 'rehearsed'
 
 /**
  * Action reason codes carried in `action.detail` / activity summaries

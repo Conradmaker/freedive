@@ -356,7 +356,8 @@ export class StudioBridge {
       'done-verified',
       'done-unverified',
       'done-asked',
-      'done-stopped'
+      'done-stopped',
+      'done-rehearsed'
     ])
     if (this.scenario && sessionScenarios.has(this.scenario)) {
       setTimeout(() => this.scriptScenario(this.scenario!), 500)
@@ -436,7 +437,7 @@ export class StudioBridge {
       }, 1800)
       return
     }
-    if (scenario === 'done-verified' || scenario === 'done-unverified' || scenario === 'done-asked' || scenario === 'done-stopped') {
+    if (scenario.startsWith('done-')) {
       const verification = scenario.slice('done-'.length) as SessionDoneVerification
       this.emitEngine({
         type: 'transcript',
