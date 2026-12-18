@@ -638,7 +638,9 @@ export async function launchElectronApp(): Promise<void> {
         backgroundThrottling: false
       }
     })
-    win.setAlwaysOnTop(true, 'floating')
+    // Windows keeps 'floating' right behind the taskbar, which a full-screen app pushes down,
+    // and an approval question could end up behind the browser (Opensky 0.9.2).
+    win.setAlwaysOnTop(true, process.platform === 'win32' ? 'pop-up-menu' : 'floating')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     // Unlike the click-through overlay, the panel stays visible in captures:
     // it takes clicks, so the model must see it to avoid aiming underneath.

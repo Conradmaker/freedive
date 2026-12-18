@@ -1,6 +1,7 @@
 // Instant-command grammar adapted from Freefall `instant.py` (MIT) — see
 // THIRD_PARTY_NOTICES.md.
 import type { Action, ScrollDirection } from '@shared/actions'
+import type { ActionSpeed } from '@shared/events'
 import { normalizeKeyName } from './risk'
 
 export interface NumberedTarget {
@@ -177,6 +178,27 @@ export function markColorRequest(text: string): string | undefined {
   if (!word) return undefined
   const name = MARK_COLORS[word] ? word : COLOR_WORDS.find(([pattern]) => pattern.test(word))?.[1]
   return name ? MARK_COLORS[name] : undefined
+}
+
+// "Go faster" / "천천히 해": Skydive's mouse speed setting, said instead of opened. One step each time.
+const PACES: ActionSpeed[] = ['deliberate', 'balanced', 'fast']
+const PACE = [
+  { faster: /^(?:(?:go|move|be)\s+)?(?:faster|quicker)(?:\s+please)?$|^speed\s+up$/i, slower: /^(?:(?:go|move|be)\s+)?slower(?:\s+please)?$|^slow\s+down$/i, up: 'Going faster.', down: 'Going slower.' },
+  { faster: /^(?:더\s*)?빨리\s*(?:해|움직여)?\s*(?:줘요?|주세요)?$|^속도\s*(?:올려|높여)\s*(?:줘요?|주세요)?$/, slower: /^(?:더\s*)?천천히\s*(?:해|움직여)?\s*(?:줘요?|주세요)?$|^속도\s*(?:내려|줄여)\s*(?:줘요?|주세요)?$/, up: '더 빠르게 할게요.', down: '더 천천히 할게요.' },
+  { faster: /^もっと速く(?:して)?(?:ください)?$|^速くして(?:ください)?$/, slower: /^もっとゆっくり(?:して)?(?:ください)?$|^ゆっくりして(?:ください)?$/, up: 'もっと速くします。', down: 'もっとゆっくりにします。' },
+  { faster: /^(?:请)?快一?点(?:儿)?$/, slower: /^(?:请)?慢一?点(?:儿)?$/, up: '我会快一点。', down: '我会慢一点。' },
+  { faster: /^(?:और\s+)?तेज़?\s+करो$/, slower: /^(?:और\s+)?धीरे\s+करो$/, up: 'और तेज़ करता हूँ।', down: 'और धीरे करता हूँ।' }
+]
+
+/** The pacing after "go faster" or "slow down" from `current`, and what to say; null for anything else. */
+export function paceRequest(text: string, current: ActionSpeed): { speed: ActionSpeed; reply: string } | null {
+  const said = text.trim().replace(/[.!。！]+$/u, '')
+  const index = PACES.indexOf(current)
+  for (const { faster, slower, up, down } of PACE) {
+    if (faster.test(said)) return { speed: PACES[Math.min(index + 1, 2)]!, reply: up }
+    if (slower.test(said)) return { speed: PACES[Math.max(index - 1, 0)]!, reply: down }
+  }
+  return null
 }
 
 // "hide numbers" (Opensky): the numbers from "show numbers" go, whenever they were shown.

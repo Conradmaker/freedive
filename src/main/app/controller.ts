@@ -564,7 +564,8 @@ export class AppController {
         if (next === null) return false
         if (next !== memory) void this.updateSettingsV2({ memory: next })
         return true
-      }
+      },
+      setActionSpeed: (actionSpeed) => void this.updateSettingsV2({ actionSpeed })
     })
     this.inputMonitor = new InputMonitor(
       deps.driver,

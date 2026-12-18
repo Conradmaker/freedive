@@ -3,6 +3,7 @@
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
+  ActionSpeed,
   ActionStatus,
   ApprovalDecision,
   ApprovalRequest,
@@ -39,7 +40,7 @@ import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../plat
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
@@ -183,6 +184,8 @@ export interface OrchestratorDeps {
   frames: FrameSource
   /** Save a spoken "remember that …" line (memory.ts); false when it does not fit. */
   remember?(note: string): boolean
+  /** Save the pacing a spoken "go faster" / "slow down" asked for. */
+  setActionSpeed?(speed: ActionSpeed): void
   getProvider(providerId: string): Provider
   settings(): FreediveSettings
   emit(event: EngineEvent): void
@@ -1202,6 +1205,13 @@ export class Orchestrator {
     if (remember && memory) {
       const text = remember(memory.note) ? memory.saved : memory.full
       this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
+      return
+    }
+    // "Go faster" / "slow down" changes the pacing at once, mid-task included.
+    const pace = local && this.deps.setActionSpeed ? paceRequest(trimmed, this.deps.settings().actionSpeed) : null
+    if (pace) {
+      this.deps.setActionSpeed?.(pace.speed)
+      this.emit({ type: 'transcript', sessionId, role: 'assistant', text: pace.reply, final: true, at: this.now() })
       return
     }
     // "What did you say?" gets the last reply again, at once; a task in progress carries on.

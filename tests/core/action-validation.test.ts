@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
-import { dictationRequest, dictationSwitch, endsEarly, markColorRequest, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
+import { dictationRequest, dictationSwitch, endsEarly, markColorRequest, paceRequest, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
 import { parseRemember, parseRoutine, parseSaveLast } from '../../src/main/core/memory'
 import { extractJsonPayload } from '../../src/main/core/plan-json'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
@@ -97,6 +97,20 @@ describe('validateActionPlan', () => {
     expect(validateActionPlan({ actions: [{ type: 'annotate', annotation: { kind: 'path', points: [{ x: 1, y: 2 }] } }] }).ok).toBe(false)
   })
 
+  it('steps the pacing one level per "go faster" / "slow down", in five languages', () => {
+    for (const text of ['go faster', 'Speed up.', '더 빨리 해줘', '속도 올려', 'もっと速くして', '快一点', 'तेज़ करो']) {
+      expect(paceRequest(text, 'balanced')?.speed, text).toBe('fast')
+    }
+    for (const text of ['slow down', 'slower please', '천천히 해', '속도 줄여 주세요', 'ゆっくりして', '慢点', 'धीरे करो']) {
+      expect(paceRequest(text, 'balanced')?.speed, text).toBe('deliberate')
+    }
+    expect(paceRequest('faster', 'fast')?.speed).toBe('fast')
+    expect(paceRequest('천천히 해', 'deliberate')).toEqual({ speed: 'deliberate', reply: '더 천천히 할게요.' })
+    for (const text of ['빨리 메일 보내줘', 'slow down the video', 'faster horse']) {
+      expect(paceRequest(text, 'balanced'), text).toBeNull()
+    }
+  })
+
   it('reads a color for the marks in five languages, and nothing else', () => {
     for (const text of ['make it red', 'Red.', 'in red', '빨간색으로 해줘', '빨강으로', '표시를 빨간색으로 바꿔줘', '赤にして', '把它改成红色', 'लाल करो']) {
       expect(markColorRequest(text), text).toBe('#e5484d')
@@ -158,6 +172,23 @@ describe('local commands', () => {
     expect(parseLocalCommand('카카오톡 열어줘', mac)).toBeNull()
   })
 
+  it("answers Freefall's everyday requests bench on the first try (freefall tests/bench/everyday_requests)", () => {
+    const run = (text: string, frontApp: string) => parseLocalCommand(text, { platform: 'darwin', frontApp })?.actions
+    // Instant: never reaches a model.
+    expect(run('press 7', 'Calculator')).toEqual([{ type: 'key', keys: ['7'] }])
+    expect(run('scroll down', 'Safari')).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+    expect(run('next tab', 'Safari')).toEqual([{ type: 'key', keys: ['ctrl', 'tab'] }])
+    expect(run('zoom in', 'Safari')).toEqual([{ type: 'key', keys: ['cmd', '='] }])
+    expect(run('type hello world', 'TextEdit')).toEqual([{ type: 'type', text: 'hello world' }])
+    expect(run('open downloads', 'Finder')).toEqual([{ type: 'open-app', app: 'downloads' }])
+    // Each app opens once.
+    expect(run('open safari and mail', 'Finder')).toEqual([{ type: 'open-app', app: 'safari' }, { type: 'open-app', app: 'mail' }])
+    expect(run('switch to safari', 'Finder')).toEqual([{ type: 'open-app', app: 'safari' }])
+    // A browser key in a text editor is never pressed blindly; a task with steps goes to the model.
+    expect(run('reload', 'TextEdit')).toBeUndefined()
+    expect(run('open calculator and add 2 and 2', 'Finder')).toBeUndefined()
+  })
+
   it('every command in docs/commands.md runs instantly', () => {
     const doc = readFileSync('docs/commands.md', 'utf8')
     const rows = doc.split('\n').filter((line) => line.startsWith('| `'))
@@ -169,7 +200,7 @@ describe('local commands', () => {
       // "more" follows a scroll and "3" follows "show numbers", as the page says.
       const target = { x: 10, y: 10, label: 'Save' }
       const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target, { x: 20, y: 20, label: 'Search' }], numbered: { at: 1000, targets: [target, target, target] } }
-      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || markColorRequest(text) !== undefined || asksToHideNumbers(text) || dictationSwitch(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
+      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || markColorRequest(text) !== undefined || paceRequest(text, 'balanced') !== null || asksToHideNumbers(text) || dictationSwitch(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
       expect(instant, example).toBeTruthy()
     }
   })

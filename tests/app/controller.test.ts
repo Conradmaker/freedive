@@ -609,6 +609,18 @@ describe('AppController bridge', () => {
     })
   })
 
+  it('"slow down" saves a slower pacing at once, with no model call (Skydive mouse speed, by voice)', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('settings.update', [{ localCommands: true }])
+    const submit = vi.spyOn(h.controller.orchestrator as unknown as { submitTurn: () => Promise<void> }, 'submitTurn')
+    await h.controller.invoke('session.sendText', [{ text: '천천히 해' }])
+    await vi.waitFor(async () => {
+      const view = (await h.controller.invoke('settings.getV2', [])) as { actionSpeed?: string }
+      expect(view.actionSpeed).toBe('deliberate')
+    })
+    expect(submit).not.toHaveBeenCalled()
+  })
+
   it('toggles audio listening commands without throwing', async () => {
     const h = makeHarness()
     await h.controller.invoke('audio.startListening', [])
