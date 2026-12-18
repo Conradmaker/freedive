@@ -132,7 +132,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
-  await expect(page.getByTestId('completion-summary')).toBeVisible()
+  await expect(page.getByTestId('done-card')).toBeVisible()
   // D2.7: Inspector defaults to Overview; select Activity in the docked
   // panel, or open the narrow drawer first so this stays width-independent.
   await revealActivityFeed(page)
@@ -163,7 +163,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await expect(page.getByRole('alertdialog')).toBeVisible()
   await page.getByTestId('stop-button').click()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  await expect(page.getByTestId('completion-summary').last()).toBeVisible()
+  await expect(page.getByTestId('done-card').last()).toBeVisible()
 
   // 4. Locale switch to Korean applies immediately (html lang + UI strings).
   await page.getByTestId('nav-settings').click()
@@ -308,7 +308,7 @@ test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, appro
   await expect(dialog.locator('.approval-reason')).toContainText(/전송|Enter/)
   await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
-  await expect(page.getByTestId('completion-summary').last()).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('done-card').last()).toBeVisible({ timeout: 10_000 })
 
   const layout = await page.evaluate(() => {
     const input = document.querySelector('[data-testid="composer-input"]')

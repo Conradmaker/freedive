@@ -722,6 +722,8 @@ export class StudioBridge {
 
   private emitEgress(sessionId: string, frames: number, textTurns: number, audioSeconds = 0): void {
     const providerId = this.settings.providerId
+    // Like the real ledger: the offline Demo sends nothing anywhere.
+    if (providerId === 'demo') return
     const previous = this.egress
     const summary: EgressSummary = {
       sessionId,
@@ -1276,7 +1278,8 @@ export class StudioBridge {
       maxStepsPerTurn,
       customInstructions,
       memory,
-      keepFocus
+      keepFocus,
+      updateCheckDaily
     } = input
     if (theme !== undefined) next.theme = theme
     if (locale !== undefined) next.locale = locale
@@ -1304,6 +1307,7 @@ export class StudioBridge {
     if (customInstructions !== undefined) next.customInstructions = customInstructions
     if (memory !== undefined) next.memory = [...memory]
     if (keepFocus !== undefined) next.keepFocus = keepFocus
+    if (updateCheckDaily !== undefined) next.updateCheckDaily = updateCheckDaily
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider
       const current = next.providers[pid] ?? {}

@@ -76,7 +76,8 @@ export function DoneCard({
 }): React.JSX.Element {
   const tr = useOptionalT()
   const t = (key: string, params?: Record<string, string | number>): string => tr('session', key, params)
-  const summary = localizeSessionText(text, t)
+  // After a rehearsal the model's "Sent the reply" never happened: the verdict alone says what did (as the panel does).
+  const summary = verification === 'rehearsed' ? '' : localizeSessionText(text, t)
   const label = verification ? t(VERIFICATION_KEY[verification]) : t('headerDone')
   const verdict = verification ? t(VERDICT_KEY[verification]) : t('doneSummaryDone')
   // An instant command has no words of its own: the verdict says it all, so Copy and Read aloud use it.

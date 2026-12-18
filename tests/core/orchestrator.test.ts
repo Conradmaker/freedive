@@ -269,7 +269,8 @@ describe('Orchestrator', () => {
       dispatchMs: 0
     })
     const egress = h.events.find((e) => e.type === 'egress')
-    expect(egress && egress.type === 'egress' && egress.summary.totalFrames).toBe(1)
+    // The offline Demo runs inside Freedive: nothing it saw left the device.
+    expect(egress && egress.type === 'egress' && egress.summary.totalFrames).toBe(0)
     const done = h.events.find((e) => e.type === 'session.done')
     expect(done && done.type === 'session.done' && done.summary).toBe('Finished the demo task.')
     expect(h.orchestrator.currentPhase).toBe('done')

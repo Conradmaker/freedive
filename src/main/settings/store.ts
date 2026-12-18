@@ -335,6 +335,7 @@ export class SettingsStore {
     assign('customInstructions', input.customInstructions)
     assign('memory', input.memory)
     assign('keepFocus', input.keepFocus)
+    assign('updateCheckDaily', input.updateCheckDaily)
     if (input.stt !== undefined) {
       assign('sttModel', input.stt.model)
       assign('sttLanguage', input.stt.language)

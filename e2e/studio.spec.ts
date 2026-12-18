@@ -78,7 +78,7 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
   await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 })
   await page.getByRole('alertdialog').getByRole('button', { name: /^Allow/ }).click()
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
-  await expect(page.getByTestId('completion-summary')).toBeVisible()
+  await expect(page.getByTestId('done-card')).toBeVisible()
   // D2.7: Inspector defaults to Overview; Activity is a real tab inside
   // the docked panel (or the 360px drawer at 960-1199).
   const activityTab = page.getByRole('tab', { name: /Activity|활동|活动|履歴|गतिविधि/ })
@@ -108,7 +108,7 @@ test('dark theme and compact window (1120x760), deny via N key', async ({ page }
 
   await page.keyboard.press('n')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  await expect(page.getByTestId('completion-summary')).toBeVisible()
+  await expect(page.getByTestId('done-card')).toBeVisible()
   expect(errors).toEqual([])
 })
 

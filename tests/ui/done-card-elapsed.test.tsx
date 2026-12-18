@@ -85,6 +85,18 @@ describe('an instant command (no words of its own)', () => {
   })
 })
 
+describe('a rehearsal', () => {
+  it("doesn't repeat the model's claim of what it did, which never happened on screen", () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <DoneCard text="Reply drafted and sent." verification="rehearsed" />
+      </I18nProvider>
+    )
+    expect(screen.getByText('Rehearsed. Nothing was done on screen.')).toBeInTheDocument()
+    expect(screen.queryByText('Reply drafted and sent.')).toBeNull()
+  })
+})
+
 describe('a run that ends on a question', () => {
   it('offers no Run again: the question wants an answer, not the same request', () => {
     render(

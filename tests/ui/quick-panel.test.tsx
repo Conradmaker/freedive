@@ -167,6 +167,15 @@ describe('Skydive panel', () => {
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or just start talking')
   })
 
+  it('names the step running now, not the last one queued', () => {
+    useAppStore.setState({
+      phase: 'acting',
+      timeline: [step('a', 'done', 'One'), step('b', 'executing', 'Two'), step('c', 'planned', 'Three')] as never
+    })
+    renderPanel()
+    expect(document.querySelector('.isl-now')).toHaveTextContent('Two')
+  })
+
   it('while you have the controls, says so instead of showing the step as still running', () => {
     useAppStore.setState({
       phase: 'paused',

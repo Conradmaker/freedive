@@ -147,7 +147,8 @@ export function QuickPanel(): React.JSX.Element {
   }, [])
 
   const steps = timeline.filter((e): e is TimelineAction => e.kind === 'action')
-  const current = [...steps].reverse().find((s) => s.status === 'executing' || s.status === 'planned')
+  // A plan can queue several steps: the one running now, else the next one up (never the last one queued).
+  const current = steps.find((s) => s.status === 'executing') ?? steps.find((s) => s.status === 'planned')
   const done = steps.filter((s) => s.status !== 'executing' && s.status !== 'planned' && s.status !== 'awaiting-approval')
   const stepResult = (s: (typeof steps)[number]): string | undefined => {
     const key = s.postCheck === 'verified' ? 'postCheckVerified' : s.postCheck === 'unverified' ? 'postCheckUnverified' : cutState(s)

@@ -1,6 +1,9 @@
 import type { EgressSummary } from '@shared/events'
 import { extractDomains } from './safety-policy'
 
+/** The offline Demo brain runs inside Freedive: nothing it sees leaves the device. */
+const OFFLINE = 'demo'
+
 /**
  * Tracks what left this device during a session so the UI can show an
  * "egress ledger": frame counts, audio seconds, text turns and domains per
@@ -19,15 +22,17 @@ export class EgressTracker {
   }
 
   recordFrame(providerId: string): void {
+    if (providerId === OFFLINE) return
     this.frames.set(providerId, (this.frames.get(providerId) ?? 0) + 1)
   }
 
   recordAudio(providerId: string, seconds: number): void {
-    if (seconds <= 0) return
+    if (seconds <= 0 || providerId === OFFLINE) return
     this.audioSeconds.set(providerId, (this.audioSeconds.get(providerId) ?? 0) + seconds)
   }
 
   recordText(providerId: string, text: string): void {
+    if (providerId === OFFLINE) return
     this.textTurns.set(providerId, (this.textTurns.get(providerId) ?? 0) + 1)
     for (const domain of extractDomains(text)) this.domains.add(domain)
   }

@@ -147,6 +147,8 @@ export interface SettingsViewV2 {
   customInstructions?: string
   memory?: string[]
   keepFocus?: boolean
+  /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
+  updateCheckDaily?: boolean
 }
 
 /**
@@ -187,6 +189,8 @@ export interface SettingsUpdateInputV2 {
   customInstructions?: string
   memory?: string[]
   keepFocus?: boolean
+  /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
+  updateCheckDaily?: boolean
 }
 
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
@@ -221,7 +225,8 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   maxStepsPerTurn: 10,
   customInstructions: '',
   memory: [],
-  keepFocus: true
+  keepFocus: true,
+  updateCheckDaily: false
 }
 
 /**

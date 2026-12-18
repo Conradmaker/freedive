@@ -1378,6 +1378,10 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   margin-top: 14px;
 }
 
+.settings-panel + .settings-card {
+  margin-top: 12px;
+}
+
 .settings-error-strip {
   display: flex;
   align-items: center;

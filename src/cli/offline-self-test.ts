@@ -200,8 +200,8 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     const latency = h.events.find((e) => e.type === 'latency')
     assert(latency && latency.type === 'latency', 'no latency event')
     const egress = h.events.find((e) => e.type === 'egress')
-    assert(egress && egress.type === 'egress' && egress.summary.totalFrames === 1, 'egress frame count mismatch')
-    return 'DemoProvider → orchestrator → policy → DryRunDriver → done, with latency and egress events'
+    assert(egress && egress.type === 'egress' && egress.summary.totalFrames === 0, 'the offline demo counted frames as sent')
+    return 'DemoProvider → orchestrator → policy → DryRunDriver → done, with latency and egress events (nothing sent)'
   })
 
   await scenario('approval-session-scope', async () => {
@@ -356,7 +356,8 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
   })
 
   await scenario('egress-ledger-content-free', async () => {
-    const h = makeHarness()
+    // Counted as a cloud brain would be; the offline Demo itself sends nothing.
+    const h = makeHarness({ settings: { providerId: 'openai' } })
     await h.orchestrator.sendText('summarize this private page title SECRET')
     const egress = h.events.filter((e) => e.type === 'egress').pop()
     assert(egress && egress.type === 'egress', 'missing egress summary')

@@ -12,6 +12,7 @@ import { BrandTile, BrandWordmark } from './components/brand/BrandMark'
 import { CloseButton, cx } from './components/shell'
 import { useT } from './i18n'
 import { useMotion, useTheme } from './lib/theme'
+import { useDailyUpdateCheck } from './lib/update-check'
 import {
   STUDIO_SCENARIOS,
   navigateStudioScenario,
@@ -204,6 +205,8 @@ export function App(): React.JSX.Element {
   }, [])
 
   useTheme(settings?.theme)
+
+  useDailyUpdateCheck(settingsV2?.updateCheckDaily === true)
 
   // Reduced motion: the v2 view answers first in this window; the v1 mirror is what the panel and overlay see.
   useMotion(settingsV2?.reducedMotion ?? settings?.reducedMotion)

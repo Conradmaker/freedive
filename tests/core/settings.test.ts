@@ -114,6 +114,9 @@ describe('egress ledger', () => {
     const egress = new EgressTracker(1000)
     egress.recordFrame('openai')
     egress.recordFrame('openai')
+    // The offline Demo runs inside Freedive, so nothing it sees counts as sent.
+    egress.recordFrame('demo')
+    egress.recordText('demo', 'https://demo.example')
     egress.recordAudio('openai-realtime', 1.25)
     egress.recordText('openai', 'please open https://Example.com/x')
     egress.recordTokens({ inputTokens: 900, outputTokens: 40 })

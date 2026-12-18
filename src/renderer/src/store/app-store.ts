@@ -7,7 +7,8 @@ import type {
   PermissionStatus,
   SettingsUpdateInput,
   SettingsView,
-  ThemeMode
+  ThemeMode,
+  UpdateCheck
 } from '@shared/bridge'
 import type { Annotation } from '@shared/actions'
 import type { ApprovalDecision, SessionPhase } from '@shared/events'
@@ -92,6 +93,9 @@ export interface AppStore extends SessionViewState {
   dismissToast(id: string): void
   dismissAnnotation(annotation: Annotation): void
   pushToast(message: string, tone?: Toast['tone']): void
+  /** The last update check, shared by Settings › Advanced and the daily check. */
+  update?: UpdateCheck | 'checking'
+  checkUpdate(): Promise<UpdateCheck>
   dismissOnboarding(): Promise<void>
   /** v0.2: steer the running session with a mid-flight instruction (barge-in). */
   steer(text: string): Promise<void>
@@ -580,6 +584,15 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
     dismissAnnotation(annotation) {
       set((state) => ({ annotations: state.annotations.filter((shown) => shown !== annotation) }))
+    },
+
+    async checkUpdate() {
+      set({ update: 'checking' })
+      const update = await getBridge()
+        .invoke('updates.check')
+        .catch((): UpdateCheck => ({ status: 'failed' }))
+      set({ update })
+      return update
     },
 
     pushToast(message, tone = 'info') {

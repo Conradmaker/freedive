@@ -11,7 +11,7 @@ import {
   IconSun,
   IconVolume
 } from '@tabler/icons-react'
-import type { BargeInMode, LoginItem, SettingsView, ThemeMode, UpdateCheck } from '@shared/bridge'
+import type { BargeInMode, LoginItem, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
 import { CLOUD_VOICES, cloudVoice, DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
@@ -206,7 +206,8 @@ export function SettingsScreen(): React.JSX.Element {
   const sttDownload = useAppStore((state) => state.sttDownload)
   const [historyCleared, setHistoryCleared] = useState(false)
   const [login, setLogin] = useState<LoginItem>()
-  const [update, setUpdate] = useState<UpdateCheck | 'checking'>()
+  const update = useAppStore((state) => state.update)
+  const checkUpdate = useAppStore((state) => state.checkUpdate)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryRef = useRef<(() => void) | null>(null)
@@ -939,34 +940,39 @@ export function SettingsScreen(): React.JSX.Element {
                   </div>
                 </div>
               </div>
-              <div className="settings-panel settings-panel-row">
-                <div className="settings-panel-text">
-                  <span className="setting-label">{t('settings', 'updatesLabel')}</span>
-                  <span className="setting-desc" aria-live="polite" data-testid="update-result">
-                    {update === undefined || update === 'checking' ? (
-                      t('settings', 'updatesDesc')
-                    ) : update.status === 'available' ? (
-                      <>
-                        {t('settings', 'updatesAvailable', { version: update.version })}{' '}
-                        <a href={update.url} target="_blank" rel="noreferrer">
-                          {t('settings', 'updatesDownload')}
-                        </a>
-                      </>
-                    ) : (
-                      t('settings', update.status === 'current' ? 'updatesCurrent' : 'updatesFailed')
-                    )}
-                  </span>
+              <div className="settings-card">
+                <div className="setting-row">
+                  <div className="setting-text">
+                    <span className="setting-label">{t('settings', 'updatesLabel')}</span>
+                    <span className="setting-desc" aria-live="polite" data-testid="update-result">
+                      {update === undefined || update === 'checking' ? (
+                        t('settings', 'updatesDesc')
+                      ) : update.status === 'available' ? (
+                        <>
+                          {t('settings', 'updatesAvailable', { version: update.version })}{' '}
+                          <a href={update.url} target="_blank" rel="noreferrer">
+                            {t('settings', 'updatesDownload')}
+                          </a>
+                        </>
+                      ) : (
+                        t('settings', update.status === 'current' ? 'updatesCurrent' : 'updatesFailed')
+                      )}
+                    </span>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    disabled={update === 'checking'}
+                    onClick={() => void checkUpdate()}
+                  >
+                    {t('settings', update === 'checking' ? 'updatesChecking' : 'updatesCheck')}
+                  </Button>
                 </div>
-                <Button
-                  variant="secondary"
-                  disabled={update === 'checking'}
-                  onClick={() => {
-                    setUpdate('checking')
-                    void getBridge().invoke('updates.check').then(setUpdate)
-                  }}
-                >
-                  {t('settings', update === 'checking' ? 'updatesChecking' : 'updatesCheck')}
-                </Button>
+                <Switch
+                  label={t('settings', 'updatesDailyLabel')}
+                  description={t('settings', 'updatesDailyDesc')}
+                  checked={settingsV2?.updateCheckDaily ?? false}
+                  onChange={(updateCheckDaily) => void runV2({ updateCheckDaily })}
+                />
               </div>
               <div className="settings-panel settings-panel-row">
                 <div className="settings-panel-text">

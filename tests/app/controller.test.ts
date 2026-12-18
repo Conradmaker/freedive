@@ -451,6 +451,13 @@ describe('AppController bridge', () => {
     expect(returnFocus).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the daily update check off until you turn it on (Opensky UPD-1)', async () => {
+    const h = makeHarness()
+    expect(await h.controller.invoke('settings.getV2', [])).toMatchObject({ updateCheckDaily: false })
+    await h.controller.invoke('settings.updateV2', [{ updateCheckDaily: true }])
+    expect(await h.controller.invoke('settings.getV2', [])).toMatchObject({ updateCheckDaily: true })
+  })
+
   it('runs a demo session end to end and records activity', async () => {
     const h = makeHarness()
     const started = (await h.controller.invoke('session.start', [{ text: 'summarize this page' }])) as {
