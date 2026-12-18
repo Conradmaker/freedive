@@ -1,10 +1,10 @@
 /**
  * TASK-9 (R6): cloud TTS (tier 2, billed BYOK) may run ONLY when the user
  * explicitly picked cloud mode AND an OpenAI key exists. Without either,
- * speak() must stay on the platform tier and never call /audio/speech.
+ * speak() must stay on the platform tier and never open the Realtime voice.
  *
  * Driven through the real AppController wiring (no deps.tts / speakHook, so
- * the production buildCloudTts path runs) with a counting fake fetch.
+ * the production buildCloudTts path runs) with a counting fake WebSocket.
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -80,21 +80,33 @@ function makeHarness(): Harness {
       capturedAt: 1000
     })
   }
-  const fetchImpl = vi.fn(async (url: string | URL) => {
-    const href = String(url)
-    if (href.includes('/audio/speech')) {
-      speechCalls.push(href)
-      // Minimal streaming PCM body: one tiny chunk then done.
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(new Uint8Array(48))
-          controller.close()
-        }
-      })
-      return new Response(stream, { status: 200, headers: { 'content-type': 'audio/pcm' } })
+  const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))
+  // The cloud voice opens a Realtime socket: count it, answer with one chunk, then done.
+  vi.stubGlobal(
+    'WebSocket',
+    class {
+      private readonly listeners = new Map<string, Array<(event: { data?: unknown }) => void>>()
+      constructor(url: string) {
+        speechCalls.push(url)
+        queueMicrotask(() => this.emit('open'))
+      }
+      send(data: string): void {
+        if (!data.includes('response.create')) return
+        queueMicrotask(() => {
+          const delta = Buffer.from(new Uint8Array(48)).toString('base64')
+          this.emit('message', { data: JSON.stringify({ type: 'response.output_audio.delta', delta }) })
+          this.emit('message', { data: JSON.stringify({ type: 'response.done' }) })
+        })
+      }
+      close(): void {}
+      addEventListener(type: string, listener: (event: { data?: unknown }) => void): void {
+        this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
+      }
+      private emit(type: string, event: { data?: unknown } = {}): void {
+        for (const listener of this.listeners.get(type) ?? []) listener(event)
+      }
     }
-    return new Response(JSON.stringify({ data: [] }), { status: 200 })
-  })
+  )
   const deps: AppControllerDeps = {
     version: '9.9.9-test',
     store,
@@ -129,6 +141,7 @@ afterEach(() => {
     rmSync(h.dir, { recursive: true, force: true })
   }
   delete process.env['OPENAI_API_KEY']
+  vi.unstubAllGlobals()
 })
 
 /**
@@ -173,6 +186,6 @@ describe('cloud TTS opt-in gating (R6)', () => {
     await h.controller.invoke('settings.update', [{ ttsMode: 'cloud' }])
     await speakOneReply(h)
     expect(h.speechCalls.length).toBeGreaterThanOrEqual(1)
-    expect(h.speechCalls[0]).toContain('/audio/speech')
+    expect(h.speechCalls[0]).toBe('wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini')
   })
 })

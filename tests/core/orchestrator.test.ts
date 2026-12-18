@@ -285,7 +285,7 @@ describe('Orchestrator', () => {
     await waitFor(() => approvals(h.events).length === 1)
     const first = approvals(h.events)[0]!
     expect(first.request.action.type).toBe('type')
-    expect(first.request.scopes).toEqual(['once', 'session', 'always'])
+    expect(first.request.scopes).toEqual(['once', 'session'])
     h.orchestrator.respondToApproval({
       requestId: first.request.id,
       allow: true,
@@ -479,14 +479,14 @@ describe('Orchestrator', () => {
     }
   })
 
-  it('pins destructive actions and rejects an always scope', async () => {
+  it('pins destructive actions and rejects a session scope', async () => {
     const h = makeHarness({ settings: { approvalMode: 'full-access' } })
     const turn = h.orchestrator.sendText('delete the selected text')
     await waitFor(() => approvals(h.events).length === 1)
     const request = approvals(h.events)[0]!
     expect(request.request.risk).toBe('destructive')
     expect(request.request.scopes).toEqual(['once'])
-    h.orchestrator.respondToApproval({ requestId: request.request.id, allow: true, scope: 'always' })
+    h.orchestrator.respondToApproval({ requestId: request.request.id, allow: true, scope: 'session' })
     await turn
     const resolved = h.events.find((e) => e.type === 'approval.resolved')
     expect(resolved && resolved.type === 'approval.resolved' && resolved.decision).toBe('deny')

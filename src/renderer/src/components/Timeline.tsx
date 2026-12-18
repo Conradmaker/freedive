@@ -133,14 +133,19 @@ export function Timeline({
   const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation' && !repeated.has(entry.id)))
   const corrections = correctionsBySummary(entries)
   // Each answer's own request, for its Run again, and how long that turn took (not the whole session's clock).
+  // A turn with steps already shows its time on the steps line, so its answer doesn't repeat it.
   const instructions = new Map<string, string>()
   const took = new Map<string, number>()
   let asked: { text: string; at: number } | undefined
+  let stepped = false
   for (const entry of entries) {
-    if (entry.kind === 'user') asked = entry
+    if (entry.kind === 'user') {
+      asked = entry
+      stepped = false
+    } else if (entry.kind === 'action') stepped = true
     else if (entry.kind === 'note' && asked) {
       instructions.set(entry.id, asked.text)
-      took.set(entry.id, entry.at - asked.at)
+      if (!stepped) took.set(entry.id, entry.at - asked.at)
     }
   }
   return (

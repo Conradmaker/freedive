@@ -234,12 +234,12 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     const request = approvalRequests(h.events)[0]!
     assert(request.request.risk === 'destructive', 'risk was not destructive')
     assert(JSON.stringify(request.request.scopes) === JSON.stringify(['once']), 'destructive action exposed extra scopes')
-    h.orchestrator.respondToApproval({ requestId: request.request.id, allow: true, scope: 'always' })
+    h.orchestrator.respondToApproval({ requestId: request.request.id, allow: true, scope: 'session' })
     await turn
     const resolved = h.events.find((e) => e.type === 'approval.resolved')
-    assert(resolved && resolved.type === 'approval.resolved' && resolved.decision === 'deny', 'always scope was not rejected')
+    assert(resolved && resolved.type === 'approval.resolved' && resolved.decision === 'deny', 'session scope was not rejected')
     assert((h.driver as DryRunDriver).executed.length === 0, 'denied destructive action executed')
-    return 'destructive action is pinned: asks every time and refuses an always scope'
+    return 'destructive action is pinned: asks every time and refuses a session scope'
   })
 
   await scenario('secure-field-block', async () => {

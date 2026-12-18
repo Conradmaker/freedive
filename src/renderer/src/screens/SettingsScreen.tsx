@@ -13,7 +13,7 @@ import {
 } from '@tabler/icons-react'
 import type { BargeInMode, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
-import { DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { CLOUD_VOICES, cloudVoice, DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { TagInput } from '../affectui/TagInput'
@@ -599,9 +599,9 @@ export function SettingsScreen(): React.JSX.Element {
                     <Select
                       data-testid="settings-tts-cloud-voice"
                       label={t('settings', 'ttsCloudVoiceLabel')}
-                      value={tts.cloudVoice ?? 'alloy'}
+                      value={cloudVoice(tts.cloudVoice)}
                       onChange={(value) => void runV2({ tts: { cloudVoice: value } })}
-                      options={['alloy', 'nova', 'shimmer'].map((voice) => ({ value: voice, label: voice }))}
+                      options={CLOUD_VOICES.map((voice) => ({ value: voice, label: voice }))}
                     />
                   )}
                   <Select
@@ -872,12 +872,11 @@ export function SettingsScreen(): React.JSX.Element {
                 </div>
                 <div className="setting-row">
                   <div className="setting-text">
-                    <span className="setting-label">{t('hud', 'allowSession')} / {t('hud', 'allowAlways')}</span>
-                    <span className="setting-desc">{t('hud', 'deny')}</span>
+                    <span className="setting-label">{t('hud', 'allowSession')} / {t('hud', 'deny')}</span>
+                    <span className="setting-desc">{t('hud', 'approvalTitle')}</span>
                   </div>
                   <span className="shortcut-keys">
                     <Kbd>2</Kbd>
-                    <Kbd>3</Kbd>
                     <Kbd>N</Kbd>
                   </span>
                 </div>

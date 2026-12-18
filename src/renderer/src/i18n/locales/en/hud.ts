@@ -20,7 +20,6 @@ export const hud = {
     approvalTitle: 'Approval needed',
     allowOnce: 'Allow once',
     allowSession: 'Allow for session',
-    allowAlways: 'Always allow',
     destructivePinned: 'This asks every time.',
     riskSafe: 'Safe',
     riskRisky: 'Risky',

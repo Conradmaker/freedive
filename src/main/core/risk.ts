@@ -47,18 +47,37 @@ const WINDOWS_DESTRUCTIVE_TEXT_PATTERN = new RegExp(
   'i'
 )
 
-/** Undo shell obfuscation for the deny check only; the typed text is unchanged. */
+// Quotes inside or around a bare word vanish in the shell: r""m, 'sudo' and d"e"l run rm, sudo and del.
+const QUOTED_WORD = /(['"])([\w./-]*)\1/g
+
+/** Undo shell obfuscation for the deny check only; the typed text is unchanged (Freefall `normalize_for_deny`). */
 export function normalizeForDeny(text: string): string {
   return text
     .replace(/\$\{IFS\}|\$IFS/g, ' ')
-    .replace(/\\(?=[A-Za-z0-9])/g, '')
+    .replace(/\\\r?\n/g, '')
+    .replace(QUOTED_WORD, '$2')
+    .replace(/\\(?=[A-Za-z0-9./-])/g, '')
+}
+
+/**
+ * The same for cmd and PowerShell, whose paths keep their backslashes: a caret or backtick before a
+ * letter is dropped (d^el, Re`move-Item), but not a caret after a quote or slash, a pattern's anchor
+ * (grep "^del"). A caret at a line end joins the next line; a backtick there continues it.
+ */
+function normalizeWindowsForDeny(text: string): string {
+  return text
+    .replace(/\^\r?\n/g, '')
+    .replace(/`\r?\n/g, ' ')
+    .replace(QUOTED_WORD, '$2')
+    .replace(/(?<!["'/])\^(?=[\w.-])|`(?=[\w.-])/g, '')
 }
 
 /** True when typed text would run a destructive shell command if Enter follows. */
 export function isDestructiveTypedText(text: string): boolean {
   return (
     DESTRUCTIVE_TEXT_PATTERN.test(normalizeForDeny(text)) ||
-    WINDOWS_DESTRUCTIVE_TEXT_PATTERN.test(text)
+    WINDOWS_DESTRUCTIVE_TEXT_PATTERN.test(text) ||
+    WINDOWS_DESTRUCTIVE_TEXT_PATTERN.test(normalizeWindowsForDeny(text))
   )
 }
 
@@ -374,7 +393,8 @@ export function actionSignature(action: Action): string {
     case 'click':
     case 'double-click':
     case 'right-click':
-      return `${action.type}:${Math.round(action.x / 50)}:${Math.round(action.y / 50)}`
+      // The button's name too: "Send" allowed for the session must not allow "Pay" in the same spot.
+      return `${action.type}:${Math.round(action.x / 50)}:${Math.round(action.y / 50)}:${(action.label ?? '').trim().toLowerCase()}`
     case 'drag':
       return `drag:${Math.round(action.from.x / 50)}:${Math.round(action.from.y / 50)}:${Math.round(action.to.x / 50)}:${Math.round(action.to.y / 50)}`
     case 'scroll':

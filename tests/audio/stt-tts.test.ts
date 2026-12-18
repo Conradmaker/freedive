@@ -25,6 +25,40 @@ import {
 } from '../../src/main/audio/tts'
 import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
 
+/** A Realtime socket that answers response.create with the given audio chunks, then response.done. */
+class FakeVoiceSocket {
+  static last: FakeVoiceSocket | undefined
+  static chunks: number[][] = [[1, 2, 3, 4], [5, 6]]
+  static reply = true
+  sent: Array<Record<string, unknown>> = []
+  private readonly listeners = new Map<string, Array<(event: { data?: unknown }) => void>>()
+  constructor(readonly url: string, readonly protocols?: string | string[]) {
+    FakeVoiceSocket.last = this
+    queueMicrotask(() => this.emit('open'))
+  }
+  send(data: string): void {
+    const message = JSON.parse(data) as Record<string, unknown>
+    this.sent.push(message)
+    if (message['type'] !== 'response.create' || !FakeVoiceSocket.reply) return
+    queueMicrotask(() => {
+      for (const chunk of FakeVoiceSocket.chunks) {
+        const delta = Buffer.from(chunk).toString('base64')
+        this.emit('message', { data: JSON.stringify({ type: 'response.output_audio.delta', delta }) })
+      }
+      this.emit('message', { data: JSON.stringify({ type: 'response.done' }) })
+    })
+  }
+  close(): void {
+    this.emit('close')
+  }
+  addEventListener(type: string, listener: (event: { data?: unknown }) => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
+  }
+  private emit(type: string, event: { data?: unknown } = {}): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(event)
+  }
+}
+
 function pcmBase64(samples: Int16Array): string {
   return Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength).toString('base64')
 }
@@ -232,14 +266,7 @@ describe('TTS tiers and barge-in', () => {
     const chunks: ArrayBuffer[] = []
     const cloud = new CloudTts({
       apiKey: 'sk-test',
-      fetchImpl: (async () =>
-        new Response(new ReadableStream({
-          start(controller) {
-            controller.enqueue(new Uint8Array([1, 2, 3, 4]))
-            controller.enqueue(new Uint8Array([5, 6]))
-            controller.close()
-          }
-        }))) as unknown as typeof fetch,
+      webSocketImpl: FakeVoiceSocket,
       onAudioChunk: (pcm) => chunks.push(pcm)
     })
     // Without an explicit cloud selection the tier is unavailable.
@@ -253,26 +280,42 @@ describe('TTS tiers and barge-in', () => {
     expect(platform.spoken).toEqual(['hi']) // platform not used for the cloud utterance
   })
 
-  it('cloud speak posts to /audio/speech with the configured voice/model and never leaks the key into state', async () => {
-    let seenUrl = ''
-    let seenBody = ''
+  it('cloud speak reads the text through a Realtime socket; the key stays in the handshake', async () => {
+    const chunks: number[] = []
     const cloud = new CloudTts({
       apiKey: 'sk-secret-key',
-      voice: 'nova',
-      model: 'gpt-4o-mini-tts',
-      fetchImpl: (async (url: unknown, init?: { body?: string }) => {
-        seenUrl = String(url)
-        seenBody = init?.body ?? ''
-        return new Response(new ReadableStream({ start(c) { c.close() } }))
-      }) as unknown as typeof fetch
+      voice: 'cedar',
+      webSocketImpl: FakeVoiceSocket,
+      onAudioChunk: (pcm) => chunks.push(...new Uint8Array(pcm))
     })
-    await cloud.speak('testing')
-    expect(seenUrl).toBe('https://api.openai.com/v1/audio/speech')
-    expect(JSON.parse(seenBody)).toMatchObject({ model: 'gpt-4o-mini-tts', voice: 'nova', input: 'testing' })
-    // The key must never appear in anything derived from the instance for
-    // display/logging (it lives only in the private options for the header).
-    expect(seenBody).not.toContain('sk-secret-key')
+    expect(await cloud.speak('testing')).toBe(true)
+    const socket = FakeVoiceSocket.last!
+    expect(socket.url).toBe('wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini')
+    expect(socket.sent[0]).toMatchObject({
+      type: 'session.update',
+      session: { output_modalities: ['audio'], audio: { output: { format: { type: 'audio/pcm', rate: 24000 }, voice: 'cedar' } } }
+    })
+    expect(socket.sent[1]).toMatchObject({
+      type: 'response.create',
+      response: { conversation: 'none', input: [{ role: 'user', content: [{ type: 'input_text', text: 'testing' }] }] }
+    })
+    expect(chunks).toEqual([1, 2, 3, 4, 5, 6])
+    // The key goes only in the handshake, never in a message or the backend name.
+    expect(JSON.stringify(socket.sent)).not.toContain('sk-secret-key')
     expect(cloud.backend).not.toContain('sk-secret-key')
+  })
+
+  it('cloud stop() ends an utterance that is still waiting for audio', async () => {
+    FakeVoiceSocket.reply = false
+    try {
+      const cloud = new CloudTts({ apiKey: 'sk-test', webSocketImpl: FakeVoiceSocket })
+      const speaking = cloud.speak('a long sentence')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await cloud.stop()
+      expect(await speaking).toBe(false)
+    } finally {
+      FakeVoiceSocket.reply = true
+    }
   })
 
   it('barge-in discards the generation in under 200ms (platform)', async () => {
@@ -288,10 +331,7 @@ describe('TTS tiers and barge-in', () => {
 
   it('tiered stop() bumps generation and stops every tier immediately', async () => {
     const platform = new FakeTts()
-    const cloud = new CloudTts({
-      apiKey: 'sk-test',
-      fetchImpl: (async () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); } }))) as unknown as typeof fetch
-    })
+    const cloud = new CloudTts({ apiKey: 'sk-test', webSocketImpl: FakeVoiceSocket })
     const tts = new TieredTts({ platform, cloud })
     await tts.bargeIn()
     expect(platform.stops).toBe(1)

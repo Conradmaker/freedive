@@ -70,6 +70,14 @@ export interface SttSettings {
   language: string
 }
 
+/** OpenAI Realtime voices for the cloud voice; fable, nova and onyx are not served there. */
+export const CLOUD_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'] as const
+
+/** The saved cloud voice, or marin (OpenAI's pick) when it is unset or no longer offered. */
+export function cloudVoice(saved: string | undefined): string {
+  return saved && (CLOUD_VOICES as readonly string[]).includes(saved) ? saved : 'marin'
+}
+
 export interface TtsSettings {
   enabled: boolean
   /** BCP-47 language tag or 'auto' (UI locale). */

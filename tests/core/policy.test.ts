@@ -80,7 +80,16 @@ describe('risk classification', () => {
       'del /f /s C:\\Users',
       'format C: /q',
       'powershell -enc SQBFAFgA',
-      'cmd /c rd /s /q C:\\temp'
+      'cmd /c rd /s /q C:\\temp',
+      // Quotes, escapes and line breaks the shell takes out (Freefall #607, #460).
+      'r""m -rf ~',
+      "'sudo' reboot",
+      'rm \\-rf /',
+      'su\\\ndo ls',
+      'd^el /s /q C:\\Users',
+      'cmd /c d"e"l C:\\x',
+      'Re`move-Item -Recurse C:\\x',
+      'r^\nd /s /q C:\\x'
     ]) {
       expect(isDestructiveTypedText(text), text).toBe(true)
     }
@@ -88,7 +97,8 @@ describe('risk classification', () => {
       'remove the last sentence',
       'format the document nicely',
       'please delete this paragraph',
-      'the rm command is mentioned in this note'
+      'the rm command is mentioned in this note',
+      'grep "^del" notes.txt'
     ]) {
       expect(isDestructiveTypedText(text), text).toBe(false)
     }
@@ -184,16 +194,19 @@ describe('safety policy', () => {
     }
   })
 
+  it('a click allowed for the session covers that button, not another one in the same spot', () => {
+    const send = { type: 'click', x: 900, y: 940, label: 'Send' } as const
+    const approved = new Set([evaluateAction(send, ctx()).signature])
+    expect(evaluateAction(send, ctx({ approved })).effect).toBe('allow')
+    expect(evaluateAction({ ...send, label: 'Pay now' }, ctx({ approved })).effect).toBe('ask')
+  })
+
   it('asks for risky actions in ask and risky-only, allows in full access', () => {
     const action = { type: 'type', text: 'hello' } as const
     expect(evaluateAction(action, ctx({ approvalMode: 'ask' })).effect).toBe('ask')
     expect(evaluateAction(action, ctx({ approvalMode: 'ask' })).scopes).toEqual(['once'])
     expect(evaluateAction(action, ctx({ approvalMode: 'risky-only' })).effect).toBe('ask')
-    expect(evaluateAction(action, ctx({ approvalMode: 'risky-only' })).scopes).toEqual([
-      'once',
-      'session',
-      'always'
-    ])
+    expect(evaluateAction(action, ctx({ approvalMode: 'risky-only' })).scopes).toEqual(['once', 'session'])
     expect(evaluateAction(action, ctx({ approvalMode: 'full-access' })).effect).toBe('allow')
   })
 

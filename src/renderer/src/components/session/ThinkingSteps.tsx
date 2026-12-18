@@ -78,7 +78,7 @@ const CUT_STATE: Record<string, string> = { 'cut-short': 'statusNotRun', interru
 export const cutState = (item: TimelineAction): string | undefined =>
   item.status === 'skipped' && item.detail ? CUT_STATE[item.detail] : undefined
 export const cutShort = (item: TimelineAction): boolean => Boolean(cutState(item))
-const SCOPE_KEY = { once: 'approvalScopeOnce', session: 'approvalScopeSession', always: 'approvalScopeAlways' } as const
+const SCOPE_KEY = { once: 'approvalScopeOnce', session: 'approvalScopeSession' } as const
 
 // While a long turn runs, keep the latest steps in view (affectUI Progress).
 const RECENT = 3

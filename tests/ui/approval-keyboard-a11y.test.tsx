@@ -28,7 +28,7 @@ function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest 
     risk: 'risky',
     reason: 'Typing outside session',
     preview: ['Types 5 characters'],
-    scopes: ['once', 'session', 'always'],
+    scopes: ['once', 'session'],
     createdAt: now,
     expiresAt: now + 20_000,
     countdownMs: 20_000,

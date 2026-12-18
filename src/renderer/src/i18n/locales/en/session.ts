@@ -203,7 +203,6 @@ export const session = {
     approvalResolvedDenied: 'Denied',
     approvalScopeOnce: 'Once',
     approvalScopeSession: 'This session',
-    approvalScopeAlways: 'Always',
     composerWaitingPlaceholder: 'Waiting for your approval…',
     composerDonePlaceholder: 'Continue this session…',
     composerAnswerPlaceholder: 'Answer Freedive…',

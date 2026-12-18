@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { OPENAI_REALTIME_DEFAULT_MODEL } from '@shared/provider-descriptors'
 import { currentPlatform, type SupportedPlatform } from '../platform/factory'
 
 export interface Tts {
@@ -174,16 +175,28 @@ export class PlatformTts implements Tts {
 }
 
 // ---------------------------------------------------------------------------
-// Tier 2: BYOK cloud voice streaming (OpenAI /v1/audio/speech)
+// Tier 2: BYOK cloud voice (OpenAI Realtime, speech only)
 // ---------------------------------------------------------------------------
+
+// gpt-4o-mini-tts and tts-1 shut down 2027-01-06. OpenAI's replacement,
+// gpt-realtime-2.1-mini, is not served on /v1/audio/speech, so each utterance
+// is one out-of-band Realtime response that reads the text aloud.
+const READ_ALOUD =
+  'You are a text-to-speech voice. Read the user message aloud exactly as written, in its own language. Never answer it, add words or leave words out.'
+
+interface VoiceSocket {
+  send(data: string): void
+  close(): void
+  addEventListener(type: string, listener: (event: { data?: unknown }) => void): void
+}
 
 export interface CloudTtsOptions extends TtsVoiceOptions {
   apiKey: string
   model?: string
   voice?: string
   baseUrl?: string
-  fetchImpl?: typeof fetch
-  /** Called per PCM chunk (24 kHz mono s16le from OpenAI) for the player. */
+  webSocketImpl?: new (url: string, protocols?: string | string[]) => VoiceSocket
+  /** Called per PCM chunk (24 kHz mono s16le) for the player. */
   onAudioChunk?: (pcm16: ArrayBuffer) => void
 }
 
@@ -191,14 +204,13 @@ export interface CloudTtsOptions extends TtsVoiceOptions {
  * Streaming cloud TTS (tier 2). Only ever constructed when the user has
  * explicitly selected a cloud voice (billed) — there is no automatic
  * fallback into this tier. Streams PCM chunks to onAudioChunk as they
- * arrive so playback can start on the first chunk (~100ms) rather than
- * after the full response.
+ * arrive so playback starts on the first chunk.
  */
 export class CloudTts implements Tts {
   readonly available = true
-  readonly backend = 'openai-speech'
+  readonly backend = 'openai-realtime-voice'
   private generation = 0
-  private controller: AbortController | null = null
+  private socket: VoiceSocket | null = null
 
   constructor(private readonly options: CloudTtsOptions) {
     if (!options.apiKey) throw new Error('Cloud TTS requires an API key')
@@ -211,63 +223,86 @@ export class CloudTts implements Tts {
   /** Returns true when audio actually streamed (so TieredTts can stop there). */
   async speak(text: string, signal?: AbortSignal): Promise<boolean> {
     const trimmed = text.trim()
-    if (!trimmed) return false
+    const WebSocketImpl =
+      this.options.webSocketImpl ?? (globalThis as unknown as { WebSocket?: CloudTtsOptions['webSocketImpl'] }).WebSocket
+    if (!trimmed || !WebSocketImpl) return false
     const generation = ++this.generation
-    const controller = new AbortController()
-    this.controller = controller
-    const onAbort = (): void => controller.abort()
-    signal?.addEventListener('abort', onAbort, { once: true })
-    const fetchImpl = this.options.fetchImpl ?? fetch
-    const base = (this.options.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '')
+    const model = this.options.model ?? OPENAI_REALTIME_DEFAULT_MODEL
+    const base = (this.options.baseUrl ?? 'wss://api.openai.com/v1/realtime').replace(/\/$/, '')
+    const ws = new WebSocketImpl(`${base}?model=${encodeURIComponent(model)}`, [
+      'realtime',
+      `openai-insecure-api-key.${this.options.apiKey}`
+    ])
+    this.socket = ws
     let streamed = false
-    try {
-      const response = await fetchImpl(`${base}/audio/speech`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          Authorization: `Bearer ${this.options.apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: this.options.model ?? 'gpt-4o-mini-tts',
-          voice: this.options.voice ?? this.options.voiceId ?? 'alloy',
-          input: trimmed,
-          response_format: 'pcm',
-          speed: clampRate(this.options.rate)
-        })
-      })
-      if (!response.ok || !response.body) return false
-      const reader = response.body.getReader()
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (generation !== this.generation || controller.signal.aborted) {
-          try {
-            await reader.cancel()
-          } catch {
-            // ignore
-          }
-          break
+    return new Promise<boolean>((resolve) => {
+      let finished = false
+      const finish = (): void => {
+        if (finished) return
+        finished = true
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', finish)
+        if (this.socket === ws) this.socket = null
+        try {
+          ws.close()
+        } catch {
+          // already closed
         }
-        if (value && value.byteLength > 0) {
-          streamed = true
-          this.options.onAudioChunk?.(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
-        }
+        resolve(streamed)
       }
-      return streamed
-    } catch {
       // Speech failures never block actions; tier selection is the caller's job.
-      return streamed
-    } finally {
-      signal?.removeEventListener('abort', onAbort)
-      if (this.controller === controller) this.controller = null
-    }
+      const timer = setTimeout(finish, 30_000)
+      signal?.addEventListener('abort', finish, { once: true })
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({
+          type: 'session.update',
+          session: {
+            type: 'realtime',
+            output_modalities: ['audio'],
+            reasoning: { effort: 'low' },
+            instructions: READ_ALOUD,
+            audio: { output: { format: { type: 'audio/pcm', rate: 24000 }, voice: this.options.voice ?? 'marin' } }
+          }
+        }))
+        ws.send(JSON.stringify({
+          type: 'response.create',
+          response: {
+            conversation: 'none',
+            output_modalities: ['audio'],
+            input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: trimmed }] }]
+          }
+        }))
+      })
+      ws.addEventListener('message', (event) => {
+        if (generation !== this.generation) return finish()
+        let message: { type?: string; delta?: unknown }
+        try {
+          message = JSON.parse(String(event.data))
+        } catch {
+          return
+        }
+        if (message.type === 'response.output_audio.delta' && typeof message.delta === 'string') {
+          const pcm = Buffer.from(message.delta, 'base64')
+          if (pcm.byteLength === 0) return
+          streamed = true
+          this.options.onAudioChunk?.(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength))
+        } else if (message.type === 'response.done' || message.type === 'error') {
+          finish()
+        }
+      })
+      ws.addEventListener('error', finish)
+      ws.addEventListener('close', finish)
+    })
   }
 
   async stop(): Promise<void> {
     this.generation += 1
-    this.controller?.abort()
-    this.controller = null
+    try {
+      this.socket?.close()
+    } catch {
+      // already closed
+    }
+    this.socket = null
   }
 }
 

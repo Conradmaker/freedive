@@ -236,7 +236,7 @@ export async function runCliMain(argv: string[]): Promise<number> {
         getPolicyContext: () => ({
           approvalMode: store.settings.approvalMode,
           executionMode: store.settings.mode,
-          approved: new Set<string>(store.settings.alwaysAllowed),
+          approved: new Set<string>(),
           sessionApps: new Set<string>(),
           sessionDomains: new Set<string>(),
           secureFieldFocused: false,

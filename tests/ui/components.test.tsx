@@ -21,7 +21,7 @@ function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest 
     risk: 'risky',
     reason: 'Typing in an app outside this session',
     preview: ['Click the message field', 'Types 11 characters'],
-    scopes: ['once', 'session', 'always'],
+    scopes: ['once', 'session'],
     createdAt: now,
     expiresAt: now + 20_000,
     countdownMs: 20_000,
@@ -57,14 +57,6 @@ describe('ApprovalCard', () => {
       { requestId: 'req-1', allow: true, scope: 'once' },
       { requestId: 'req-1', allow: true, scope: 'session' }
     ])
-  })
-
-  it('remembers always when that is the only wider scope', () => {
-    const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
-    render(<ApprovalCard request={makeRequest({ scopes: ['once', 'always'] })} onRespond={onRespond} />)
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Always allow' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
-    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow: true, scope: 'always' })
   })
 
   it('pins destructive actions to once and hides remembered scopes', () => {
@@ -193,6 +185,31 @@ describe('Timeline', () => {
       />
     )
     expect([...container.querySelectorAll('.done-elapsed')].map((el) => el.textContent)).toEqual(['0:07', '0:02'])
+  })
+
+  it('gives a turn with steps its time once, on the steps line', () => {
+    const { container } = render(
+      <Timeline
+        entries={[
+          { kind: 'user', id: 'u1', text: 'Archive it', at: 1_000 },
+          {
+            kind: 'action',
+            id: 'action-1',
+            actionId: 'action-1',
+            action: { type: 'click', x: 400, y: 300 },
+            status: 'done',
+            risk: 'safe',
+            mode: 'drive',
+            at: 7_000
+          },
+          { kind: 'note', id: 'summary-8000', text: 'Archived the thread.', at: 8_000 },
+          { kind: 'user', id: 'u2', text: 'What is open?', at: 20_000 },
+          { kind: 'note', id: 'summary-22000', text: 'Mail is open.', at: 22_000 }
+        ]}
+      />
+    )
+    expect(container.querySelectorAll('.think-time')).toHaveLength(1)
+    expect([...container.querySelectorAll('.done-elapsed')].map((el) => el.textContent)).toEqual(['0:02'])
   })
 
   it('gives each answer Copy and Run again, and leaves out details already open', () => {

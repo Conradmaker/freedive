@@ -26,12 +26,7 @@ export function ApprovalResolvedRow({
   className?: string
 }): React.JSX.Element {
   const t = useOptionalT()
-  const scopeKey =
-    scope === 'session'
-      ? 'approvalScopeSession'
-      : scope === 'always'
-        ? 'approvalScopeAlways'
-        : 'approvalScopeOnce'
+  const scopeKey = scope === 'session' ? 'approvalScopeSession' : 'approvalScopeOnce'
   const verdict = allow ? t('session', 'approvalResolvedApproved') : t('session', 'approvalResolvedDenied')
   const scopeLabel = t('session', scopeKey)
   return (
@@ -113,9 +108,7 @@ export function ApprovalCard({
   const low = seconds <= 10 && !paused
   const tone = request.risk === 'destructive' ? 'danger' : request.risk === 'risky' ? 'warning' : 'info'
   const canSession = request.scopes.includes('session') && request.risk !== 'destructive'
-  const canAlways = request.scopes.includes('always') && request.risk !== 'destructive'
-  // affectUI Approval Card: one "remember" checkbox instead of a button per scope.
-  const rememberScope = canSession ? 'session' : canAlways ? 'always' : undefined
+  // affectUI Approval Card: one "remember for the session" checkbox.
 
   const translateRef = (
     ref: { key: string; params?: Record<string, string | number> },
@@ -186,9 +179,6 @@ export function ApprovalCard({
       } else if (key === '2' && canSession) {
         event.preventDefault()
         respond(true, 'session')
-      } else if (key === '3' && canAlways) {
-        event.preventDefault()
-        respond(true, 'always')
       } else if (key === 'enter') {
         const active = document.activeElement
         const inCard = cardRef.current?.contains(active)
@@ -200,7 +190,7 @@ export function ApprovalCard({
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [respond, canSession, canAlways, request.id])
+  }, [respond, canSession, request.id])
 
   const pauseCountdown = (): void => {
     remainingRef.current = Math.max(0, deadlineRef.current - Date.now())
@@ -343,12 +333,12 @@ export function ApprovalCard({
       )}
 
       <footer className="approval-actions">
-        {rememberScope ? (
+        {canSession ? (
           <Checkbox
             className="approval-remember"
             checked={remember}
             onChange={(event) => setRemember(event.target.checked)}
-            label={t('hud', rememberScope === 'session' ? 'allowSession' : 'allowAlways')}
+            label={t('hud', 'allowSession')}
           />
         ) : (
           <span className="approval-remember is-pinned">
@@ -363,7 +353,7 @@ export function ApprovalCard({
           variant="primary"
           size="sm"
           className="approval-btn allow"
-          onClick={() => respond(true, remember && rememberScope ? rememberScope : 'once')}
+          onClick={() => respond(true, remember && canSession ? 'session' : 'once')}
           aria-keyshortcuts="y 1 Control+Shift+Enter Meta+Shift+Enter"
         >
           <span>{t('hud', 'approve')}</span>

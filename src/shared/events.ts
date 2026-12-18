@@ -19,7 +19,7 @@ export type ApprovalMode = 'ask' | 'risky-only' | 'full-access'
 
 export type RiskLevel = 'safe' | 'risky' | 'destructive'
 
-export type ApprovalScope = 'once' | 'session' | 'always'
+export type ApprovalScope = 'once' | 'session'
 
 /** Completion verification derived from the executed plan (TASK-26 P0-1). */
 /** `rehearsed`: a dry run planned changes but sent nothing to the screen, so there is nothing to check. */
@@ -95,7 +95,7 @@ export interface ApprovalRequest {
   reason: string
   /** Human-readable preview rows ("Click Allow", "Types 42 characters", ...). */
   preview: string[]
-  /** Always-ask actions and destructive actions exclude 'always'. */
+  /** Always-ask actions and destructive actions offer only 'once'. */
   scopes: ApprovalScope[]
   /** i18n-coded reason (TASK-27 D-07); `reason` stays the English fallback. */
   reasonKey?: string

@@ -142,16 +142,11 @@ export function localizeActivitySummary(
   tError: (key: string) => string = (key) => key
 ): string {
   const trimmed = summary.trim()
-  const approval = /^Approval (allow|deny)(?: \((once|session|always)\))?$/.exec(trimmed)
+  const approval = /^Approval (allow|deny)(?: \((once|session)\))?$/.exec(trimmed)
   if (approval) {
     const base = t(approval[1] === 'allow' ? 'activityApprovalAllowed' : 'activityApprovalDenied')
     if (!approval[2]) return base
-    const scopeKey =
-      approval[2] === 'session'
-        ? 'approvalScopeSession'
-        : approval[2] === 'always'
-          ? 'approvalScopeAlways'
-          : 'approvalScopeOnce'
+    const scopeKey = approval[2] === 'session' ? 'approvalScopeSession' : 'approvalScopeOnce'
     return `${base} · ${t(scopeKey)}`
   }
   const timeReached = /^Session time budget reached \((\d+) min\)$/.exec(trimmed)

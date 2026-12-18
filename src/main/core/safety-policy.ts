@@ -61,9 +61,9 @@ const HARMLESS = new Set(['move', 'wait', 'say', 'annotate', 'ask', 'done'])
 /**
  * Decide what must happen before an action runs. Safety invariants:
  * - typing into a secure password field is always blocked;
- * - destructive actions are pinned: always asked, never granted "always";
+ * - destructive actions are pinned: asked every time, never remembered;
  * - crossing the session's app/domain scope always asks while the guard is on;
- * - non-safe actions follow the approval mode, with session/always memory for risky actions.
+ * - non-safe actions follow the approval mode, with session memory for risky actions.
  * - "Always ask" also asks before every step that touches the screen.
  */
 export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecision {
@@ -254,7 +254,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       : { reasonKey: 'hud.reasonRiskyGeneric' }),
     preview,
     previewKeys,
-    scopes: ctx.approvalMode === 'ask' ? ['once'] : ['once', 'session', 'always'],
+    scopes: ctx.approvalMode === 'ask' ? ['once'] : ['once', 'session'],
     pinned: false,
     scopeChange: false,
     signature

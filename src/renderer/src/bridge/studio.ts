@@ -849,13 +849,9 @@ export class StudioBridge {
     this.pendingApproval = undefined
     const allowed = decision.allow === true
     const scope: ApprovalScope | undefined = allowed ? decision.scope ?? 'once' : undefined
-    // Destructive actions can never be remembered for the session or always.
+    // Destructive actions are never remembered for the session.
     const safeScope = request.risk === 'destructive' ? 'once' : scope
-    if (
-      allowed &&
-      request.risk !== 'destructive' &&
-      (safeScope === 'session' || safeScope === 'always')
-    ) {
+    if (allowed && safeScope === 'session') {
       this.sessionApproved.add(request.action.type)
     }
     this.emitEngine({
@@ -1048,7 +1044,7 @@ export class StudioBridge {
             item.risk,
             item.reason ?? 'This action needs your approval',
             item.preview ?? [],
-            item.risk === 'destructive' ? ['once'] : ['once', 'session', 'always'],
+            item.risk === 'destructive' ? ['once'] : ['once', 'session'],
             item.reasonKey,
             item.previewKeys
           )

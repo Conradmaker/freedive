@@ -188,7 +188,6 @@ export interface OrchestratorDeps {
   now?: () => number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   newId?: (prefix: string) => string
-  onAlwaysAllow?: (signature: string) => void
   onProviderStatus?: (providerId: string, status: 'ready' | 'error', detail?: string) => void
   /**
    * Decision layer (TASK-8). Optional: when absent, the orchestrator uses a
@@ -524,7 +523,6 @@ export class Orchestrator {
   private abort = new AbortController()
   private pendingApproval: PendingApproval | undefined
   private sessionApproved = new Set<string>()
-  private alwaysApproved = new Set<string>()
   private sessionApps = new Set<string>()
   private sessionDomains = new Set<string>()
   private egress: EgressTracker | undefined
@@ -1022,7 +1020,7 @@ export class Orchestrator {
   }
 
   get approvedSignatures(): string[] {
-    return [...new Set([...this.alwaysApproved, ...this.sessionApproved])]
+    return [...this.sessionApproved]
   }
 
   get egressSummary(): ReturnType<EgressTracker['summary']> | undefined {
@@ -1049,7 +1047,6 @@ export class Orchestrator {
     const sessionId = this.newId('session')
     this.sessionId = sessionId
     this.sessionApproved = new Set()
-    this.alwaysApproved = new Set(this.deps.settings().alwaysAllowed)
     this.sessionApps = new Set()
     this.sessionDomains = new Set()
     this.history = []
@@ -1660,7 +1657,7 @@ export class Orchestrator {
       const policyCtx: PolicyContext = {
         approvalMode: settings.approvalMode,
         executionMode: settings.mode,
-        approved: new Set([...this.alwaysApproved, ...this.sessionApproved]),
+        approved: new Set(this.sessionApproved),
         sessionApps: new Set(this.sessionApps),
         sessionDomains: new Set(this.sessionDomains),
         secureFieldFocused: secure,
@@ -2197,7 +2194,7 @@ export class Orchestrator {
         const policyCtx: PolicyContext = {
           approvalMode: settings.approvalMode,
           executionMode: settings.mode,
-          approved: new Set([...this.alwaysApproved, ...this.sessionApproved]),
+          approved: new Set(this.sessionApproved),
           sessionApps: new Set(this.sessionApps),
           sessionDomains: new Set(this.sessionDomains),
           secureFieldFocused: secure,
@@ -2374,10 +2371,6 @@ export class Orchestrator {
           }
           approvedNow = true
           if (outcome.scope === 'session') this.sessionApproved.add(decision.signature)
-          if (outcome.scope === 'always' && decision.scopes.includes('always')) {
-            this.alwaysApproved.add(decision.signature)
-            this.deps.onAlwaysAllow?.(decision.signature)
-          }
         }
 
         const approvalPatchCheck =

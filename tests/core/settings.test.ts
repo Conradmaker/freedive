@@ -48,11 +48,10 @@ describe('settings schema robustness', () => {
     expect(settings.pushToTalk).toBe(true)
   })
 
-  it('exposes a view without internal alwaysAllowed signatures', () => {
-    const view = toSettingsView({ ...DEFAULT_SETTINGS, alwaysAllowed: ['type:5:hello'] }, true)
+  it('exposes a view with the key state and action speed', () => {
+    const view = toSettingsView(DEFAULT_SETTINGS, true)
     expect(view.hasApiKey).toBe(true)
     expect(view.actionSpeed).toBe('balanced')
-    expect('alwaysAllowed' in view).toBe(false)
   })
 
   it('defaults bargeInMode to auto, validates all modes and keeps saved STT consent', () => {

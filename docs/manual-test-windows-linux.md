@@ -32,7 +32,7 @@ Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also
 3. **Live self-test** — `pnpm cli -- self-test --live`. Expected: the Freedive-owned test window opens; `input-driver-available` passes; screen capture and real click/typing pass when the OS allows injection and capture (Windows has no TCC equivalent; capture goes through `desktopCapturer`).
 4. **Real input** — connect a real brain and turn off **Settings › Safety › Rehearse only**. Click "Allow once" on approvals. Expected: the test window or focused app actually clicks/types/closes; press **Esc twice** during an action and confirm the action stops mid-flight and no keys remain held.
 5. **Takeover** — while an action sequence is running, move the physical mouse more than 3 px. Expected: the session pauses, phase shows paused, and resuming re-observes the screen.
-6. **Approval safety** — send "Delete the selected text". Expected: destructive approval card shows only **Deny** and **Allow once** (no session/always), and the countdown auto-denies.
+6. **Approval safety** — send "Delete the selected text". Expected: destructive approval card shows only **Deny** and **Allow once** (no "Allow for session"), and the countdown auto-denies.
 7. **Overlay HUD** — during an approval, the transparent overlay window should stay above other windows; clicking buttons works while the card is visible; clicking elsewhere passes through to the app underneath.
 8. **Tray and hotkey** — tray icon shows the Freedive orb; `Control+Space` toggles listening; the tray menu Stop works.
 9. **Packaging** — `pnpm package` produces an NSIS installer in `dist/`; install it and repeat steps 2–7 with the installed app.

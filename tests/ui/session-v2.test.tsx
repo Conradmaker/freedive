@@ -26,7 +26,7 @@ function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest 
     risk: 'risky',
     reason: 'Typing outside session',
     preview: ['Types 5 characters'],
-    scopes: ['once', 'session', 'always'],
+    scopes: ['once', 'session'],
     createdAt: now,
     expiresAt: now + 20_000,
     countdownMs: 20_000,
@@ -56,12 +56,13 @@ describe('ApprovalCard keyboard + scopes', () => {
     fireEvent.keyDown(window, { key: '2' })
     expect(onRespond).toHaveBeenLastCalledWith({ requestId: 'req-kb-3', allow: true, scope: 'session' })
 
+    // Nothing is approved for good: 3 does nothing.
     rerender(wrap(<ApprovalCard request={makeRequest({ id: 'req-kb-4' })} onRespond={onRespond} />))
     fireEvent.keyDown(window, { key: '3' })
-    expect(onRespond).toHaveBeenLastCalledWith({ requestId: 'req-kb-4', allow: true, scope: 'always' })
+    expect(onRespond).toHaveBeenCalledTimes(3)
   })
 
-  it('destructive: 2/3 do nothing, always/session buttons hidden', () => {
+  it('destructive: 2 does nothing, the session checkbox is hidden', () => {
     // Each press comes well after its card appeared (APPROVE_ARM_MS).
     let clock = Date.now()
     vi.spyOn(Date, 'now').mockImplementation(() => (clock += 600))
@@ -75,9 +76,8 @@ describe('ApprovalCard keyboard + scopes', () => {
       )
     )
     fireEvent.keyDown(window, { key: '2' })
-    fireEvent.keyDown(window, { key: '3' })
     expect(onRespond).not.toHaveBeenCalled()
-    expect(screen.queryByRole('checkbox', { name: /Always allow/ })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
     fireEvent.keyDown(window, { key: 'y' })
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-kb', allow: true, scope: 'once' })
   })

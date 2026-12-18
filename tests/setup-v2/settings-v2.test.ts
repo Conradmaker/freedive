@@ -74,8 +74,10 @@ describe('settings v1 → v2 migration', () => {
   })
 
   it('drops settings retired from older files', () => {
-    const old = { ...DEFAULT_SETTINGS, sttEnabled: false, streamingIntentFps: 3, streamingIntentMaxEdge: 960 }
+    // alwaysAllowed held screen-cell and typed-text signatures approved forever, in any app.
+    const old = { ...DEFAULT_SETTINGS, sttEnabled: false, streamingIntentFps: 3, streamingIntentMaxEdge: 960, alwaysAllowed: ['click:18:19', 'type:5:hello'] }
     const { settings } = normalizeSettings(old)
+    expect(settings).not.toHaveProperty('alwaysAllowed')
     expect(settings).not.toHaveProperty('sttEnabled')
     expect(settings).not.toHaveProperty('streamingIntentFps')
     expect(settings).not.toHaveProperty('streamingIntentMaxEdge')

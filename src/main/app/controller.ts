@@ -14,7 +14,7 @@ import type {
   ThemeMode
 } from '@shared/bridge'
 import { UNKNOWN_LAYERS, type ProviderStatusV2 } from '@shared/provider-status'
-import type { SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { cloudVoice, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import type {
   ApprovalDecision,
   BudgetStats,
@@ -551,11 +551,6 @@ export class AppController {
         if (next === null) return false
         if (next !== memory) void this.updateSettingsV2({ memory: next })
         return true
-      },
-      onAlwaysAllow: (signature) => {
-        const current = this.store.settings
-        const alwaysAllowed = [...new Set([...current.alwaysAllowed, signature])].slice(0, 100)
-        this.store.save({ ...current, alwaysAllowed })
       }
     })
     this.inputMonitor = new InputMonitor(
@@ -763,9 +758,7 @@ export class AppController {
     try {
       return new CloudTts({
         apiKey,
-        voice: settings.ttsCloudVoice ?? 'alloy',
-        rate: settings.ttsRate,
-        fetchImpl: this.deps.fetchImpl,
+        voice: cloudVoice(settings.ttsCloudVoice),
         onAudioChunk: (pcm16) => {
           this.deps.broadcast({
             type: 'tts.audio',

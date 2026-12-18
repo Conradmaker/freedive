@@ -74,7 +74,6 @@ export const FreediveSettingsSchema = Type.Object({
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
   sttConsent: Type.Optional(Type.Boolean()),
-  alwaysAllowed: Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 }),
   // v2 (TASK-13): per-provider map + locale + voice prefs. Optional so a v1
   // file still validates; normalizeSettings always fills them in.
   providers: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), ProviderEntrySchema)),
@@ -119,7 +118,6 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   sessionBudgetMinutes: 30,
   warnAtPercent: 80,
   sttModel: 'Xenova/whisper-base',
-  alwaysAllowed: [],
   providers: {},
   locale: 'auto',
   sttLanguage: 'auto',
@@ -162,7 +160,6 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttModel: FreediveSettingsSchema.properties.sttModel,
   sttConsent: FreediveSettingsSchema.properties.sttConsent,
-  alwaysAllowed: FreediveSettingsSchema.properties.alwaysAllowed,
   providers: FreediveSettingsSchema.properties.providers,
   locale: FreediveSettingsSchema.properties.locale,
   sttLanguage: FreediveSettingsSchema.properties.sttLanguage,
