@@ -16,7 +16,7 @@ export const onboarding = {
     rowShortcutTitle: 'Press {key} anywhere',
     rowShortcutBody: 'Opens the panel at the top of your screen. Press it again to stop.',
     tryIt: 'Try it',
-    privacyLine: 'Nothing is stored. Your screen and voice stay on this computer until you connect a cloud brain.',
+    privacyLine: 'Screenshots and voice are never saved, and stay on this computer until you connect a cloud brain.',
     start: 'Start',
     screenRecording: 'Screen Recording',
     accessibility: 'Accessibility',

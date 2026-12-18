@@ -9,17 +9,18 @@ import {
   IconMessageCircle,
   IconRectangle,
   IconCircleDot,
-  IconShield,
+  IconCircleCheck,
+  IconAlertCircle,
   IconTypography,
   IconArrowBackUp,
   IconChevronDown
 } from '@tabler/icons-react'
 import type { Action } from '@shared/actions'
-import type { ActionStatus, RiskLevel } from '@shared/events'
+import type { ActionStatus } from '@shared/events'
 import { useState } from 'react'
 import { translate, useI18n } from '../../i18n'
-import { describeAction, previewAction, RISK_KEY, STATUS_KEY } from '../../lib/format'
-import { Badge, cx } from '../ui'
+import { describeAction, previewAction, STATUS_KEY } from '../../lib/format'
+import { Spinner, cx } from '../ui'
 
 export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
   const size = 16
@@ -57,14 +58,23 @@ export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
   }
 }
 
-const STATUS_TONE: Record<ActionStatus, 'neutral' | 'azure' | 'success' | 'warning' | 'danger'> = {
-  planned: 'neutral',
-  'awaiting-approval': 'warning',
-  executing: 'azure',
-  done: 'success',
-  skipped: 'neutral',
-  blocked: 'danger',
-  error: 'danger'
+/** affectUI Tool Call Card: one quiet mark per row, no badges. */
+function StatusMark({ status, label }: { status: ActionStatus; label: string }): React.JSX.Element {
+  const icon =
+    status === 'done' ? (
+      <IconCircleCheck size={14} aria-hidden="true" />
+    ) : status === 'executing' ? (
+      <Spinner size={12} />
+    ) : status === 'error' || status === 'blocked' ? (
+      <IconAlertCircle size={14} aria-hidden="true" />
+    ) : null
+  // Done shows only the check; every other state also says its name.
+  return (
+    <span className={cx('tool-call-status', `is-${status}`)}>
+      {icon}
+      <span className={status === 'done' ? 'sr-only' : undefined}>{label}</span>
+    </span>
+  )
 }
 
 function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers' | 'errors', key: string, params?: Record<string, string | number>) => string {
@@ -88,7 +98,6 @@ const DETAIL_REASON_KEY: Record<string, string> = {
 export function ToolCallCard({
   action,
   status,
-  risk,
   mode,
   detail,
   detailKey,
@@ -96,7 +105,6 @@ export function ToolCallCard({
 }: {
   action: Action
   status: ActionStatus
-  risk?: RiskLevel
   mode: 'dry-run' | 'drive'
   detail?: string
   detailKey?: string
@@ -104,8 +112,6 @@ export function ToolCallCard({
 }): React.JSX.Element {
   const t = useOptionalT()
   const [open, setOpen] = useState(false)
-  const active = status === 'executing' || status === 'awaiting-approval'
-  const tone = risk === 'destructive' ? 'danger' : risk === 'risky' ? 'warning' : 'neutral'
   const rows = previewAction(action, t as never)
   const localizedDetail = (() => {
     if (detailKey) {
@@ -145,20 +151,10 @@ export function ToolCallCard({
           <ActionIcon action={action} />
         </span>
         <span className="tool-call-title">{describeAction(action, t as never)}</span>
-        <span className="tool-call-badges">
-          {risk && risk !== 'safe' && (
-            <Badge tone={tone} icon={<IconShield size={11} aria-hidden="true" />}>
-              {t('hud', RISK_KEY[risk] as never)}
-            </Badge>
-          )}
-          {mode === 'dry-run' && status === 'done' ? (
-            <Badge tone="neutral">{t('session', 'dryRun')}</Badge>
-          ) : (
-            <Badge tone={STATUS_TONE[status]} dot={active}>
-              {t('session', STATUS_KEY[status] as never)}
-            </Badge>
-          )}
-        </span>
+        {/* A rehearsed step says so in its detail line below. */}
+        {!(mode === 'dry-run' && status === 'done') && (
+          <StatusMark status={status} label={t('session', STATUS_KEY[status] as never)} />
+        )}
         <IconChevronDown size={14} className={cx('tool-call-chev', open && 'is-open')} aria-hidden="true" />
       </button>
       {(localizedDetail || postCheckText || open) && (

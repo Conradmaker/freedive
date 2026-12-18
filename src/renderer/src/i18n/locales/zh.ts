@@ -726,7 +726,7 @@ export const zh = {
     rowShortcutTitle: '随处按 {key}',
     rowShortcutBody: '在屏幕顶部打开面板。再按一次即停止。',
     tryIt: '试一试',
-    privacyLine: '不会保存任何内容。在连接云端大脑之前，屏幕和语音只留在这台电脑上。',
+    privacyLine: '屏幕和语音从不保存，在连接云端大脑之前不会离开这台电脑。',
     start: '开始',
     screenRecording: '屏幕录制',
     accessibility: '辅助功能',

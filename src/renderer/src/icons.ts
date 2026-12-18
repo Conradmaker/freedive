@@ -3,6 +3,7 @@
  * Avoids importing the 7,060-icon `@tabler/icons-react` barrel during Vite builds.
  */
 export { default as IconAdjustments } from '@tabler/icons-react/icons/IconAdjustments'
+export { default as IconAlertCircle } from '@tabler/icons-react/icons/IconAlertCircle'
 export { default as IconAdjustmentsHorizontal } from '@tabler/icons-react/icons/IconAdjustmentsHorizontal'
 export { default as IconAlertTriangle } from '@tabler/icons-react/icons/IconAlertTriangle'
 export { default as IconApps } from '@tabler/icons-react/icons/IconApps'

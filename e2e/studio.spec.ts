@@ -65,7 +65,7 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
   await expect(approval).toBeVisible()
   await expect(approval).toContainText('Approval needed')
   await expect(approval).toContainText('Risky')
-  await expect(approval.getByRole('button', { name: /Allow once/ })).toBeVisible()
+  await expect(approval.getByRole('button', { name: /^Allow/ })).toBeVisible()
   await expect(page.locator('[data-testid="action-card"]')).toHaveCount(3)
   await page.waitForTimeout(400)
   await expectNoSeriousAxeViolations(page, 'session approval card')
@@ -76,7 +76,7 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
   await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 })
-  await page.getByRole('alertdialog').getByRole('button', { name: /Allow once/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Allow/ }).click()
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('completion-summary')).toBeVisible()
   // D2.7: Inspector defaults to Overview; Activity is a real tab inside
@@ -343,10 +343,12 @@ test('overlay preview: panel on top carries the approval, overlay draws annotati
   const actions = panel.locator('.approval-actions')
   const rowBox = await actions.boundingBox()
   expect(rowBox).not.toBeNull()
-  expect(rowBox!.height).toBeLessThan(40)
-  for (const name of [/Allow once/, /Allow for session/, /Deny/]) {
+  // One row: the 34px buttons plus the hairline and padding above them.
+  expect(rowBox!.height).toBeLessThan(60)
+  for (const name of [/^Allow/, /Deny/]) {
     await expect(actions.getByRole('button', { name })).toBeVisible()
   }
+  await expect(actions.getByRole('checkbox', { name: /Allow for session/ })).toBeVisible()
   await page.waitForTimeout(500)
   await expectNoSeriousAxeViolations(page, 'overlay preview approval')
   await page.screenshot({ path: resolve(SHOTS, 'hud-approval-studio.png') })

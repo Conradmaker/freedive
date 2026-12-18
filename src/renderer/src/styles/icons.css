@@ -10,10 +10,6 @@ svg.tabler-icon {
 }
 
 /* Settings section nav uses the same icon+label rhythm as the main sidebar nav. */
-.settings-nav-item {
-  gap: 8px;
-}
-
 .settings-nav-item svg.tabler-icon {
   color: var(--aui-muted);
 }

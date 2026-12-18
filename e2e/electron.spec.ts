@@ -143,8 +143,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await composer.fill('Delete the selected text')
   await composer.press('Enter')
   await expect(page.getByRole('alertdialog').locator('.badge, [class*=risk]')).toBeVisible()
-  await expect(page.getByRole('alertdialog').getByRole('button', { name: /Always allow/ })).toHaveCount(0)
-  await expect(page.getByRole('alertdialog').getByRole('button', { name: /Allow for session/ })).toHaveCount(0)
+  await expect(page.getByRole('alertdialog').getByRole('checkbox')).toHaveCount(0)
 
   // HUD approval surface is covered by the studio HUD test (the packaged
   // overlay is a separate BrowserWindow; setting location.hash in the main

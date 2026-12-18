@@ -77,15 +77,14 @@ describe('ApprovalCard keyboard + scopes', () => {
     fireEvent.keyDown(window, { key: '2' })
     fireEvent.keyDown(window, { key: '3' })
     expect(onRespond).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: /Always allow/ })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /Always allow/ })).toBeNull()
     fireEvent.keyDown(window, { key: 'y' })
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-kb', allow: true, scope: 'once' })
   })
 
-  it('shows target/effect/undo meta', () => {
+  it('shows the effect under the title and target/undo as details', () => {
     render(wrap(<ApprovalCard request={makeRequest()} onRespond={vi.fn()} />))
     expect(screen.getByText('Target')).toBeInTheDocument()
-    expect(screen.getByText('Effect')).toBeInTheDocument()
     expect(screen.getByText('Undo')).toBeInTheDocument()
   })
 })

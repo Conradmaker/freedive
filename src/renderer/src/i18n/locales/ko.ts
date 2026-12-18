@@ -732,7 +732,7 @@ export const ko = {
     rowShortcutTitle: '어디서든 {key}',
     rowShortcutBody: '화면 상단에 패널이 열립니다. 다시 누르면 멈춥니다.',
     tryIt: '열어 보기',
-    privacyLine: '아무것도 저장하지 않습니다. 클라우드 두뇌를 연결하기 전까지 화면과 음성은 이 컴퓨터에만 있습니다.',
+    privacyLine: '화면과 음성은 저장하지 않고, 클라우드 두뇌를 연결하기 전까지 이 컴퓨터 밖으로 나가지 않습니다.',
     start: '시작',
     screenRecording: '화면 녹화',
     accessibility: '손쉬운 사용',

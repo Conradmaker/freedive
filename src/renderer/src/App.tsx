@@ -3,11 +3,12 @@ import {
   IconAlertTriangle,
   IconCheck,
   IconInfoCircle,
+  IconMessageCircle,
   IconPlugConnected,
   IconStethoscope
 } from '@tabler/icons-react'
 import { useEffect, useRef } from 'react'
-import { BrandLockup, BrandMark, BrandTile, BrandWordmark } from './components/brand/BrandMark'
+import { BrandTile, BrandWordmark } from './components/brand/BrandMark'
 import { CloseButton, cx } from './components/shell'
 import { useT } from './i18n'
 import { useTheme } from './lib/theme'
@@ -28,7 +29,7 @@ import { useAppStore, type ScreenName } from './store/app-store'
 import { useSetupStore } from './store/setup-store'
 
 const NAV: Array<{ id: ScreenName; labelKey: 'session' | 'providers' | 'settings' | 'doctor'; icon: React.JSX.Element }> = [
-  { id: 'session', labelKey: 'session', icon: <BrandMark size={16} /> },
+  { id: 'session', labelKey: 'session', icon: <IconMessageCircle size={16} aria-hidden="true" /> },
   { id: 'providers', labelKey: 'providers', icon: <IconPlugConnected size={16} aria-hidden="true" /> },
   { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={16} aria-hidden="true" /> },
   { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={16} aria-hidden="true" /> }
@@ -41,15 +42,15 @@ function Sidebar(): React.JSX.Element {
   const screen = useAppStore((state) => state.screen)
   const setScreen = useAppStore((state) => state.setScreen)
   const phase = useAppStore((state) => state.phase)
-  const version = useAppStore((state) => state.version)
   const active = ACTIVE_PHASES.has(phase)
 
   return (
     <aside className="sidebar">
       <div className="sidebar-drag" />
+      {/* affectUI app shell: an 18px tile and the name as plain text. The version lives in Settings › About. */}
       <div className="brand">
-        <BrandLockup tileSize={26} wordmarkHeight={16} />
-        <span className="brand-version">v{version}</span>
+        <BrandTile size={18} />
+        <span className="brand-name">Freedive</span>
       </div>
       <nav className="nav" aria-label={t('common', 'primaryNav')}>
         {NAV.map((item) => (

@@ -717,7 +717,7 @@ export const ja = {
         rowShortcutTitle: 'どこでも {key}',
         rowShortcutBody: '画面上部にパネルが開きます。もう一度押すと停止します。',
         tryIt: '試す',
-        privacyLine: '何も保存しません。クラウドの頭脳を接続するまで、画面と音声はこのコンピューターから出ません。',
+        privacyLine: '画面と音声は保存しません。クラウドの頭脳を接続するまで、このコンピューターから出ません。',
         start: '開始',
         screenRecording: '画面収録',
         accessibility: 'アクセシビリティ',

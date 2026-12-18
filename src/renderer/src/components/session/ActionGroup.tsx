@@ -54,7 +54,6 @@ export function ActionGroup({ items }: { items: TimelineAction[] }): React.JSX.E
                 key={item.id}
                 action={item.action}
                 status={item.status}
-                risk={item.risk}
                 mode={item.mode}
                 detail={item.detail}
                 detailKey={item.detailKey}

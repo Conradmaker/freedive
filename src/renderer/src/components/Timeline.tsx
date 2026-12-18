@@ -79,7 +79,6 @@ function Entry({
         <ToolCallCard
           action={entry.action}
           status={entry.status}
-          risk={entry.risk}
           mode={entry.mode}
           detail={entry.detail}
           detailKey={entry.detailKey}

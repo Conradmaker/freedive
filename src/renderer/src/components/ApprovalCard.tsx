@@ -1,16 +1,10 @@
-import {
-  IconAlertTriangle,
-  IconCheck,
-  IconClock,
-  IconShieldCheck,
-  IconShieldExclamation,
-  IconX
-} from '@tabler/icons-react'
+import { IconCheck, IconX } from '@tabler/icons-react'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { translate, useI18n } from '../i18n'
 import { describeAction, formatClock, isMac } from '../lib/format'
+import { ActionIcon } from './session/ToolCallCard'
 import { Badge, Button, Kbd, cx } from './ui'
 
 // Freefall: keys typed ahead never answer a card. Approving needs a fresh
@@ -85,6 +79,7 @@ export function ApprovalCard({
   const [now, setNow] = useState(() => Date.now())
   const [paused, setPaused] = useState(false)
   const [resolved, setResolved] = useState<{ allow: boolean; scope?: string } | null>(null)
+  const [remember, setRemember] = useState(false)
   const cardRef = useRef<HTMLDivElement | null>(null)
   const deadlineRef = useRef(request.expiresAt)
   const remainingRef = useRef(request.expiresAt - Date.now())
@@ -98,6 +93,7 @@ export function ApprovalCard({
     remainingRef.current = request.expiresAt - Date.now()
     escapeLockRef.current = null
     setResolved(null)
+    setRemember(false)
     setPaused(false)
     if (resolvedTimerRef.current) {
       clearTimeout(resolvedTimerRef.current)
@@ -126,14 +122,13 @@ export function ApprovalCard({
 
   const effectiveNow = paused ? deadlineRef.current - remainingRef.current : now
   const remaining = Math.max(0, paused ? remainingRef.current : deadlineRef.current - effectiveNow)
-  const total = Math.max(1, request.countdownMs)
-  const ratio = Math.max(0, Math.min(1, remaining / total))
   const seconds = Math.ceil(remaining / 1000)
   const low = seconds <= 10 && !paused
   const tone = request.risk === 'destructive' ? 'danger' : request.risk === 'risky' ? 'warning' : 'info'
-  const Icon = request.risk === 'safe' ? IconShieldCheck : IconShieldExclamation
   const canSession = request.scopes.includes('session') && request.risk !== 'destructive'
   const canAlways = request.scopes.includes('always') && request.risk !== 'destructive'
+  // affectUI Approval Card: one "remember" checkbox instead of a button per scope.
+  const rememberScope = canSession ? 'session' : canAlways ? 'always' : undefined
 
   const translateRef = (
     ref: { key: string; params?: Record<string, string | number> },
@@ -298,140 +293,88 @@ export function ApprovalCard({
       }}
     >
       <header className="approval-header">
-        <span className={cx('approval-icon', `tone-${tone}`)} aria-hidden="true">
-          <Icon size={16} />
+        <span className="approval-icon" aria-hidden="true">
+          <ActionIcon action={request.action} />
         </span>
         <div className="approval-heading">
-          <div className="approval-title-row">
-            {/* affectUI Approval Card: the action is the title; "Approval needed" stays for screen readers. */}
-            <h2 id={`approval-title-${request.id}`} className="approval-title">
-              <span className="sr-only">{t('hud', 'approvalTitle')}: </span>
-              {describeAction(request.action, t as never)}
-            </h2>
-            <Badge tone={tone} className="approval-risk">
-              {riskLabel}
-            </Badge>
-          </div>
-          {compact && (
-            <p id={`approval-reason-${request.id}`} className="approval-reason">
-              {reasonText}
-            </p>
-          )}
+          {/* The action is the title; "Approval needed" stays for screen readers. */}
+          <h2 id={`approval-title-${request.id}`} className="approval-title">
+            <span className="sr-only">{t('hud', 'approvalTitle')}: </span>
+            {describeAction(request.action, t as never)}
+          </h2>
+          <p id={`approval-reason-${request.id}`} className="approval-reason">
+            {reasonText}
+          </p>
         </div>
-        <div
-          className={cx('approval-countdown', paused && 'is-paused', low && 'is-low')}
-          title={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
-          aria-label={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
-        >
-          <IconClock size={14} aria-hidden="true" />
-          <span>
-            {paused ? '❚❚ ' : ''}
+        <div className="approval-side">
+          <Badge tone={tone} className="approval-risk">
+            {riskLabel}
+          </Badge>
+          <span
+            className={cx('approval-countdown', paused && 'is-paused', low && 'is-low')}
+            title={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
+            aria-label={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
+          >
             {seconds}s
           </span>
         </div>
       </header>
 
       <div className="approval-body">
-        <dl className="approval-meta">
-          <div>
-            <dt>{t('hud', 'targetLabel')}</dt>
-            <dd>{targetBrief}</dd>
-          </div>
-          <div>
-            <dt>{t('hud', 'effectLabel')}</dt>
-            <dd
-              id={!compact ? `approval-reason-${request.id}` : undefined}
-              className={!compact ? 'approval-reason' : undefined}
-            >
-              {reasonText}
-            </dd>
-          </div>
-          <div>
-            <dt>{t('hud', 'undoLabel')}</dt>
-            <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
-          </div>
-        </dl>
-        {request.targetCrop && (
-          <figure className="approval-crop" data-testid="approval-crop">
-            <img
-              src={request.targetCrop.dataUrl}
-              alt={t('hud', 'targetCropAlt')}
-              width={request.targetCrop.width}
-              height={request.targetCrop.height}
-            />
-          </figure>
-        )}
-        {preview.length > 0 && (
-          <ul className="approval-preview">
-            {preview.map((row, index) => (
-              <li key={index}>{row}</li>
-            ))}
-          </ul>
-        )}
-        {request.risk === 'destructive' && (
-          <p className="approval-pinned">
-            <IconAlertTriangle size={14} aria-hidden="true" />
-            {t('hud', 'destructivePinned')}
-          </p>
-        )}
-      </div>
-
-      <div className="approval-progress" aria-hidden="true">
-        <span
-          className={cx('approval-progress-fill', ratio < 0.25 && 'is-low')}
-          style={{ transform: `scaleX(${ratio})` }}
-        />
-      </div>
+          <dl className="approval-meta">
+            <div>
+              <dt>{t('hud', 'targetLabel')}</dt>
+              <dd>{targetBrief}</dd>
+            </div>
+            <div>
+              <dt>{t('hud', 'undoLabel')}</dt>
+              <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
+            </div>
+          </dl>
+          {request.targetCrop && (
+            <figure className="approval-crop" data-testid="approval-crop">
+              <img
+                src={request.targetCrop.dataUrl}
+                alt={t('hud', 'targetCropAlt')}
+                width={request.targetCrop.width}
+                height={request.targetCrop.height}
+              />
+            </figure>
+          )}
+          {preview.length > 0 && (
+            <ul className="approval-preview">
+              {preview.map((row, index) => (
+                <li key={index}>{row}</li>
+              ))}
+            </ul>
+          )}
+        </div>
 
       <footer className="approval-actions">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="hud-quick-btn deny"
-          icon={<IconX size={14} aria-hidden="true" />}
-          onClick={() => respond(false)}
-          aria-keyshortcuts="n Escape"
-        >
+        {rememberScope ? (
+          <label className="approval-remember">
+            <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+            <span>{t('hud', rememberScope === 'session' ? 'allowSession' : 'allowAlways')}</span>
+          </label>
+        ) : (
+          <span className="approval-remember is-pinned">
+            {request.risk === 'destructive' ? t('hud', 'destructivePinned') : ''}
+          </span>
+        )}
+        <Button variant="ghost" size="sm" className="approval-btn" onClick={() => respond(false)} aria-keyshortcuts="n Escape">
           <span>{t('hud', 'deny')}</span>
           <Kbd aria-hidden="true">Esc</Kbd>
         </Button>
-        <div className="approval-allow-group">
-          {canSession && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="hud-quick-btn"
-              onClick={() => respond(true, 'session')}
-              aria-keyshortcuts="2"
-            >
-              <span>{t('hud', 'allowSession')}</span>
-              <Kbd aria-hidden="true">2</Kbd>
-            </Button>
-          )}
-          {canAlways && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="hud-quick-btn"
-              onClick={() => respond(true, 'always')}
-              aria-keyshortcuts="3"
-            >
-              <span>{t('hud', 'allowAlways')}</span>
-              <Kbd aria-hidden="true">3</Kbd>
-            </Button>
-          )}
-          <Button
-            variant="primary"
-            size="sm"
-            className="hud-quick-btn allow"
-            icon={<IconCheck size={14} aria-hidden="true" />}
-            onClick={() => respond(true, 'once')}
-            aria-keyshortcuts="y 1 Control+Shift+Enter Meta+Shift+Enter"
-          >
-            <span>{t('hud', 'allowOnce')}</span>
-            <Kbd aria-hidden="true">{modEnter}</Kbd>
-          </Button>
-        </div>
+        <Button
+          variant="primary"
+          size="sm"
+          className="approval-btn allow"
+          onClick={() => respond(true, remember && rememberScope ? rememberScope : 'once')}
+          aria-keyshortcuts="y 1 Control+Shift+Enter Meta+Shift+Enter"
+        >
+          <span>{t('hud', 'approve')}</span>
+          <Kbd aria-hidden="true">{modEnter}</Kbd>
+        </Button>
       </footer>
     </motion.div>
   )

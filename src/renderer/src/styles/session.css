@@ -11,7 +11,6 @@
   max-width: none;
   margin-inline: 0;
   padding: 2px 2px 0;
-  gap: 8px;
   background: transparent;
   box-shadow: none;
 }
@@ -25,20 +24,10 @@
   display: none;
 }
 
-.approval-compact .approval-preview {
-  max-height: 80px;
-  padding: 8px 10px;
-}
-
+.approval-compact .approval-body,
 .approval-compact .approval-actions {
-  gap: 6px;
-  padding-top: 2px;
-}
-
-.approval-compact .approval-actions .fd-btn.ui-buttonc {
-  --h: 30px;
-  padding: 0 8px 0 12px;
-  --radius: var(--fd-radius-control);
+  margin-top: 10px;
+  padding-top: 10px;
 }
 
 /* HUD annotation fade + capsule state kept compatible with TASK-17/18 axe fixes. */
@@ -200,12 +189,10 @@
 @media (prefers-reduced-motion: reduce) {
   .tool-call-chev,
   .hud-annotation-fade,
-  .session-new-badge,
-  .approval-progress-fill {
+  .session-new-badge {
     transition: none;
   }
 
-  .nav-live,
   .composer .mic-btn.ui-icbc[aria-pressed='true'],
   .hud-pointer-ring,
   .spin {
@@ -214,24 +201,13 @@
 }
 
 [data-motion='reduced'] .tool-call-chev,
-[data-motion='reduced'] .session-new-badge,
-[data-motion='reduced'] .approval-progress-fill {
+[data-motion='reduced'] .session-new-badge {
   transition: none;
 }
 
-[data-motion='reduced'] .nav-live,
 [data-motion='reduced'] .composer .mic-btn.ui-icbc[aria-pressed='true'],
 [data-motion='reduced'] .hud-pointer-ring,
 [data-motion='reduced'] .spin {
   animation: none;
 }
 
-/* The panel window is ~480px wide: keep one action row, drop secondary kbd hints. */
-.approval-compact .approval-actions,
-.approval-compact .approval-allow-group {
-  flex-wrap: nowrap;
-}
-
-.approval-compact .approval-allow-group .fd-btn.ui-buttonc:not([data-variant='primary']) .fd-kbd.ui-kbdc {
-  display: none;
-}

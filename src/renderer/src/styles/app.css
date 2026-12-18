@@ -46,37 +46,27 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 4px 8px 12px;
+  gap: 7px;
+  height: 30px;
+  padding: 0 6px;
 }
 
-.brand-mark {
+.brand svg {
   flex: none;
 }
 
 .brand-name {
-  font-size: 15px;
+  color: var(--aui-ink);
+  font-size: 14px;
   font-weight: var(--fd-weight-medium);
-  line-height: 20px;
-  letter-spacing: -0.3px;
-}
-
-.brand-version {
-  margin-left: auto;
-  padding: 1px 5px;
-  border-radius: var(--fd-radius-chip);
-  background: var(--fd-code-bg);
-  color: var(--fd-text-secondary);
-  font-family: var(--aui-font-mono);
-  font-size: 11px;
-  line-height: 16px;
+  line-height: 18px;
 }
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  margin-top: 12px;
 }
 
 .nav-item {
@@ -128,26 +118,13 @@
 }
 
 .nav-live {
+  /* A run in progress: one quiet static dot, like affectUI's side counts. */
   margin-left: auto;
   width: 6px;
   height: 6px;
   flex: none;
   border-radius: 50%;
   background: var(--fd-accent);
-  box-shadow: 0 0 0 3px var(--fd-accent-soft);
-  animation: pulse-dot 2s ease-in-out infinite;
-}
-
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(0.82);
-  }
 }
 
 .sidebar-spacer {
@@ -538,8 +515,9 @@
   justify-content: space-between;
   gap: 12px;
   flex: none;
-  height: 54px;
-  padding: 0 24px;
+  /* affectUI app-shell bar: 48px, 13/500 title, 18px in from the left. */
+  height: 48px;
+  padding: 0 12px 0 18px;
   border-bottom: 1px solid var(--fd-hairline);
   background: var(--fd-glass);
   -webkit-backdrop-filter: blur(12px);
@@ -565,10 +543,9 @@
   flex: none;
   margin: 0;
   color: var(--aui-ink);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: var(--fd-weight-medium);
-  line-height: 24px;
-  letter-spacing: -0.3px;
+  line-height: 20px;
   white-space: nowrap;
 }
 
@@ -920,7 +897,7 @@
 }
 
 .composer-surface {
-  padding: 13px 12px 9px;
+  padding: 14px 10px 10px;
   border-radius: var(--fd-radius-composer);
   background: var(--fd-surface);
   box-shadow: 0 0 0 0.5px var(--fd-border), 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -934,9 +911,9 @@
 .composer-input {
   display: block;
   width: 100%;
-  min-height: 26px;
+  min-height: 40px;
   max-height: 160px;
-  padding: 0 2px;
+  padding: 0 4px;
   border: 0;
   outline: none;
   resize: none;
@@ -993,6 +970,26 @@
   align-items: center;
   gap: 6px;
   flex: none;
+}
+
+/* affectUI Chat Composer: the approval picker is a quiet text button, not a field. */
+.composer .composer-approval .ui-selc__trigger {
+  width: auto;
+  background: transparent;
+  box-shadow: none;
+  color: var(--aui-muted);
+  font-size: 13px;
+}
+
+.composer .composer-approval .ui-selc__trigger:hover:not(:disabled) {
+  background: var(--fd-hover);
+  color: var(--aui-ink);
+}
+
+/* On the right, the model list opens toward the left edge. */
+.composer .composer-right .model-picker-pop {
+  left: auto;
+  right: 0;
 }
 
 .composer .model-picker-trigger {
@@ -1664,8 +1661,9 @@
 }
 
 .tool-call-card {
+  /* affectUI Tool Call Card (Clean): 44px head, bare 16px icon, one status mark. */
   overflow: hidden;
-  border-radius: var(--fd-radius-card);
+  border-radius: 10px;
   background: var(--fd-surface);
   box-shadow: 0 0 0 0.5px var(--fd-border), var(--aui-shadow-card);
 }
@@ -1675,52 +1673,28 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 0 14px;
   border: 0;
+  border-radius: 10px;
   background: transparent;
   color: var(--aui-ink);
   font-family: var(--aui-font);
+  font-size: 13px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
   transition: background var(--fd-dur-hover) var(--fd-ease);
 }
 
 .tool-call-head:hover {
-  background: var(--fd-subtle);
+  background: var(--fd-hover);
 }
 
 .tool-call-icon {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
   flex: none;
-  border-radius: var(--fd-radius-control);
-  background: var(--fd-code-bg);
   color: var(--aui-muted);
-}
-
-.tool-call-card.status-executing .tool-call-icon {
-  background: var(--fd-accent-soft);
-  color: var(--aui-info);
-}
-
-.tool-call-card.status-done .tool-call-icon {
-  background: var(--aui-success-soft);
-  color: var(--aui-success);
-}
-
-.tool-call-card.status-blocked .tool-call-icon,
-.tool-call-card.status-error .tool-call-icon {
-  background: var(--aui-danger-soft);
-  color: var(--aui-danger);
-}
-
-.tool-call-card.status-awaiting-approval .tool-call-icon {
-  background: var(--aui-warning-soft);
-  color: var(--aui-warning);
 }
 
 .tool-call-title {
@@ -1728,37 +1702,28 @@
   min-width: 0;
   overflow: hidden;
   color: var(--aui-ink);
-  font-size: 13px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tool-call-badges {
+.tool-call-status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: none;
-  white-space: nowrap;
-}
-
-.tool-call-badges .ui-bdgc {
-  --h: 20px;
-  --pad: 7px;
-  border-radius: var(--fd-radius-chip);
-  font-size: var(--fd-fs-micro);
-  font-weight: var(--fd-weight-medium);
+  color: var(--aui-muted);
+  font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
-  flex-shrink: 0;
 }
 
-.tool-call-badges .ui-bdgc__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
+.tool-call-status.is-awaiting-approval {
+  color: var(--aui-warning);
+}
+
+.tool-call-status.is-error,
+.tool-call-status.is-blocked {
+  color: var(--aui-danger);
 }
 
 .tool-call-chev {
@@ -1772,7 +1737,7 @@
 }
 
 .tool-call-body {
-  padding: 0 12px 10px 50px;
+  padding: 0 14px 12px 40px;
 }
 
 .tool-call-detail {
@@ -1953,74 +1918,59 @@
 }
 
 .approval-card {
+  /* affectUI Approval Card (Clean): 16px padding, 16px radius, a 1px inset
+     ring, hairlines between head, details and actions. */
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   width: 100%;
-  max-width: 580px;
-  padding: 16px 18px;
+  max-width: 520px;
+  padding: 16px;
   border: 0;
-  border-radius: var(--fd-radius-composer);
+  border-radius: 16px;
   background: var(--fd-surface);
-  box-shadow: 0 0 0 1px var(--fd-border), var(--aui-shadow-popover);
-  color: var(--aui-ink);
+  box-shadow: inset 0 0 0 1px var(--fd-border);
+  color: var(--fd-text-secondary);
+  font-size: 13px;
+  line-height: 19px;
   outline: none;
 }
 
 .approval-header {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
 .approval-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   width: 32px;
   height: 32px;
   flex: none;
-  border-radius: var(--fd-radius-control);
-  background: var(--fd-subtle);
-  color: var(--aui-muted);
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--fd-border);
+  color: var(--aui-ink);
 }
 
-.approval-icon.tone-warning {
-  background: var(--aui-warning-soft);
-  color: var(--aui-warning);
-}
-
-.approval-icon.tone-danger {
-  background: var(--aui-danger-soft);
-  color: var(--aui-danger);
-}
-
-.approval-icon.tone-info {
-  background: var(--aui-info-soft);
-  color: var(--aui-info);
+.approval-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .approval-heading {
   flex: 1;
   min-width: 0;
-}
-
-.approval-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  padding-top: 1px;
 }
 
 .approval-title {
   /* What is being approved: never truncated. */
-  min-width: 0;
   margin: 0;
   color: var(--aui-ink);
   font-size: 14px;
-  font-weight: var(--fd-weight-medium);
+  font-weight: 550;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
@@ -2034,30 +1984,31 @@
   white-space: nowrap;
 }
 
-.approval-risk.ui-bdgc {
-  --h: 22px;
-  --pad: 8px;
-  border-radius: var(--fd-radius-chip);
-  font-size: 12px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-}
-
 .approval-reason {
-  margin: 2px 0 0;
+  margin: 0;
   color: var(--fd-text-secondary);
   font-size: 13px;
   line-height: 18px;
   overflow-wrap: anywhere;
 }
 
-.approval-countdown {
-  display: inline-flex;
+.approval-side {
+  display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex: none;
-  height: 22px;
-  padding: 0 4px;
+}
+
+.approval-risk.ui-bdgc {
+  --h: 22px;
+  --pad: 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 12px;
+}
+
+.approval-countdown {
   color: var(--aui-muted);
   font-size: 12px;
   line-height: 16px;
@@ -2069,46 +2020,34 @@
   color: var(--aui-warning);
 }
 
-.approval-countdown.is-paused {
-  color: var(--aui-muted);
-}
-
 .approval-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
   min-width: 0;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--fd-border);
 }
 
 .approval-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
   margin: 0;
 }
 
 .approval-meta > div {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  min-width: 0;
+  display: contents;
 }
 
 .approval-meta dt {
-  flex: none;
-  width: 64px;
   color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
 }
 
 .approval-meta dd {
-  flex: 1;
-  min-width: 0;
   margin: 0;
   color: var(--aui-ink);
-  font-size: 13px;
-  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
@@ -2117,9 +2056,8 @@
   max-width: 100%;
   margin: 0;
   overflow: hidden;
-  border-radius: var(--fd-radius-control);
-  border: 1px solid var(--fd-hairline);
-  background: var(--fd-subtle);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--fd-border);
 }
 
 .approval-crop img {
@@ -2132,94 +2070,68 @@
 .approval-preview {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 160px;
+  gap: 2px;
   margin: 0;
-  padding: 10px 12px;
-  overflow-y: auto;
-  border-radius: var(--fd-radius-control);
-  background: var(--fd-subtle);
+  padding: 0;
   list-style: none;
-}
-
-.approval-preview li {
-  color: var(--aui-ink);
-  font-size: 13px;
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.approval-pinned {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  color: var(--aui-danger);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.approval-pinned svg {
-  flex: none;
-  margin-top: 1px;
-}
-
-.approval-progress {
-  height: 2px;
-  overflow: hidden;
-  border-radius: var(--fd-radius-pill);
-  background: var(--fd-hairline);
-}
-
-.approval-progress-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--fd-accent);
-  transform-origin: left center;
-  transition: transform 140ms linear, background var(--fd-dur-enter) linear;
-}
-
-.approval-progress-fill.is-low {
-  background: var(--aui-warning);
+  color: var(--fd-text-secondary);
 }
 
 .approval-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--fd-border);
 }
 
-.approval-allow-group {
-  display: flex;
+.approval-remember {
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  flex-wrap: nowrap;
-  margin-left: auto;
+  gap: 8px;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--fd-text-secondary);
+  cursor: pointer;
+}
+
+.approval-remember.is-pinned {
+  color: var(--aui-danger);
+  cursor: default;
+}
+
+.approval-remember input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--aui-ink);
+}
+
+:root.dark .approval-remember input {
+  color-scheme: dark;
 }
 
 .approval-actions .fd-btn.ui-buttonc {
-  height: 30px;
-  padding: 0 7px 0 10px;
-  border-radius: var(--fd-radius-control);
-  font-size: var(--fd-fs-meta);
+  height: 34px;
+  padding: 0 8px 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
   font-weight: var(--fd-weight-medium);
-  line-height: 16px;
   white-space: nowrap;
 }
 
 .approval-actions .fd-btn.ui-buttonc .fd-kbd.ui-kbdc {
   --ui-kbdc-h: 20px;
   --ui-kbdc-fs: 11px;
-  border-radius: var(--fd-radius-chip);
+  border-radius: 6px;
 }
 
 .approval-actions .fd-btn.ui-buttonc[data-variant='primary'] .fd-kbd.ui-kbdc {
-  --ui-kbdc-bg: rgba(255, 255, 255, 0.16);
-  --ui-kbdc-edge: rgba(255, 255, 255, 0.08);
+  /* Follows the button's own text so it reads in light and dark. */
+  --ui-kbdc-bg: color-mix(in srgb, currentColor 14%, transparent);
+  --ui-kbdc-edge: transparent;
+  color: color-mix(in srgb, currentColor 72%, transparent);
 }
 
 .approval-resolved {
@@ -3070,7 +2982,6 @@
 
 @media (max-width: 1199px) and (min-width: 960px) {
   .session-header {
-    padding: 0 16px;
     gap: 8px;
   }
 
@@ -3097,7 +3008,7 @@
 @media (max-width: 960px) {
   .session-header {
     height: auto;
-    min-height: 54px;
+    min-height: 48px;
     flex-wrap: wrap;
     row-gap: 6px;
     padding: 8px 12px;
@@ -3475,46 +3386,6 @@ body.is-overlay #root {
   gap: 8px;
 }
 
-/* Approval card footer buttons: compact 30px single row, r8, label + keyboard hint. */
-.approval-actions .fd-btn.ui-buttonc[data-size='sm'] {
-  --h: 30px;
-  --px: 10px;
-  --radius: var(--fd-radius-control);
-  --gap: 5px;
-  white-space: nowrap;
-}
-
-.approval-actions .fd-btn.ui-buttonc[data-size='sm']:has(.ui-kbdc) {
-  padding-inline-end: 6px;
-}
-
-.approval-actions .ui-buttonc__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.approval-actions .fd-kbd.ui-kbdc {
-  --h: 18px;
-  --pad: 4px;
-  border-radius: var(--fd-radius-chip);
-  font-size: 11px;
-  font-weight: var(--fd-weight-medium);
-}
-
-@media (max-width: 600px) {
-  .approval-actions,
-  .approval-allow-group {
-    flex-wrap: wrap;
-  }
-}
-
-.approval-actions .fd-btn.ui-buttonc[data-variant='primary'] .fd-kbd.ui-kbdc {
-  --ui-kbdc-bg: rgba(255, 255, 255, 0.16);
-  --ui-kbdc-edge: rgba(255, 255, 255, 0.14);
-}
-
 .hud-quick-btn:active {
   transform: scale(0.97);
 }
@@ -3586,11 +3457,12 @@ body.is-overlay #root {
 }
 .studio-tools > summary {
   cursor: pointer;
-  padding: 5px 8px;
+  height: 30px;
+  padding: 0 6px;
   border-radius: var(--fd-radius-control);
-  border: 1px solid var(--fd-border);
-  background: var(--fd-surface);
-  color: var(--aui-muted);
+  color: var(--fd-text-secondary);
+  font-size: 13px;
+  line-height: 30px;
   list-style: none;
   transition: background var(--fd-dur-hover) var(--fd-ease), color var(--fd-dur-hover) var(--fd-ease);
 }

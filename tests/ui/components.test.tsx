@@ -30,7 +30,7 @@ function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest 
 }
 
 describe('ApprovalCard', () => {
-  it('renders the risk, reason, preview rows and all allowed scopes', () => {
+  it('renders the risk, reason, preview rows and a remember checkbox', () => {
     const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
     render(<ApprovalCard request={makeRequest()} onRespond={onRespond} />)
     const dialog = screen.getByRole('alertdialog')
@@ -40,24 +40,31 @@ describe('ApprovalCard', () => {
     expect(dialog).toHaveTextContent('Click the message field')
     expect(dialog).toHaveTextContent('Types 11 characters')
     expect(screen.getByRole('button', { name: 'Deny' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Allow for session' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Always allow' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Allow once' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument()
+    // affectUI Approval Card: one checkbox remembers the choice instead of a button per scope.
+    expect(screen.getByRole('checkbox', { name: 'Allow for session' })).not.toBeChecked()
   })
 
   it('reports the chosen decision and scope', () => {
     const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
     render(<ApprovalCard request={makeRequest()} onRespond={onRespond} />)
     fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Allow for session' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Always allow' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow for session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
     expect(onRespond.mock.calls.map(([decision]) => decision)).toEqual([
       { requestId: 'req-1', allow: false, scope: undefined },
-      { requestId: 'req-1', allow: true, scope: 'session' },
-      { requestId: 'req-1', allow: true, scope: 'always' },
-      { requestId: 'req-1', allow: true, scope: 'once' }
+      { requestId: 'req-1', allow: true, scope: 'once' },
+      { requestId: 'req-1', allow: true, scope: 'session' }
     ])
+  })
+
+  it('remembers always when that is the only wider scope', () => {
+    const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
+    render(<ApprovalCard request={makeRequest({ scopes: ['once', 'always'] })} onRespond={onRespond} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Always allow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+    expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow: true, scope: 'always' })
   })
 
   it('pins destructive actions to once and hides remembered scopes', () => {
@@ -69,10 +76,9 @@ describe('ApprovalCard', () => {
       />
     )
     expect(screen.getByText('Can’t undo')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Allow for session' })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.getByText('This asks every time.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow: true, scope: 'once' })
   })
 
@@ -81,7 +87,7 @@ describe('ApprovalCard', () => {
       <ApprovalCard request={makeRequest({ scopes: ['once', 'session'] })} onRespond={vi.fn()} compact />
     )
     expect(container.querySelector('.approval-card.approval-compact')).not.toBeNull()
-    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
+    expect(screen.getByRole('checkbox', { name: 'Allow for session' })).toBeInTheDocument()
   })
 })
 
@@ -131,7 +137,9 @@ describe('Timeline', () => {
     expect(cards[0]).toHaveTextContent('Rehearsal: no input sent')
     expect(cards[0]).not.toHaveTextContent('Done')
     expect(cards[1]).toHaveAttribute('data-status', 'awaiting-approval')
-    expect(cards[1]).toHaveTextContent('Risky')
+    // affectUI Tool Call Card: the row names its state; the risk lives on the approval card.
+    expect(cards[1]).toHaveTextContent('Awaiting approval')
+    expect(cards[1]).not.toHaveTextContent('Risky')
     expect(screen.getByTestId('timeline-error')).toHaveTextContent('Model timed out')
     expect(screen.getByText('Task finished.')).toBeInTheDocument()
     expect(screen.queryByText('hidden')).toBeNull()

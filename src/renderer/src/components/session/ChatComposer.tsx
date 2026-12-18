@@ -1,15 +1,23 @@
-import { IconArrowUp, IconMicrophone } from '@tabler/icons-react'
+import { IconArrowUp, IconHandStop, IconMicrophone, IconPlayerPlay, IconShieldExclamation } from '@tabler/icons-react'
+import type { ApprovalMode } from '@shared/events'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
-import { hotkeyParts, isMac } from '../../lib/format'
+import { APPROVAL_MODE_KEY, hotkeyParts, isMac } from '../../lib/format'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
-import { cx, IconButton, Kbd } from '../ui'
+import { cx, IconButton, Kbd, Select } from '../ui'
 import { buildModelGroups, ModelPicker } from './ModelPicker'
 import { recallKey, rememberRequest } from '../../lib/recall'
 
 const BUSY_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
+
+// affectUI Chat Composer: when to ask sits on the left of the toolbar.
+const APPROVAL_ICON: Record<ApprovalMode, React.JSX.Element> = {
+  ask: <IconHandStop size={16} />,
+  'risky-only': <IconShieldExclamation size={16} />,
+  'full-access': <IconPlayerPlay size={16} />
+}
 
 export function ChatComposer(): React.JSX.Element {
   const t = useT()
@@ -22,6 +30,7 @@ export function ChatComposer(): React.JSX.Element {
   const partialTranscript = useAppStore((state) => state.partialTranscript)
   const sendText = useAppStore((state) => state.sendText)
   const setScreen = useAppStore((state) => state.setScreen)
+  const setApprovalMode = useAppStore((state) => state.setApprovalMode)
   const statusesV2 = useSetupStore((state) => state.statusesV2)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
   const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
@@ -206,6 +215,21 @@ export function ChatComposer(): React.JSX.Element {
           />
           <div className="composer-bar">
             <div className="composer-left">
+              <Select
+                className="composer-approval"
+                size="sm"
+                aria-label={t('settings', 'askWhenLabel')}
+                value={settings.approvalMode}
+                disabled={controlsDisabled}
+                options={(Object.keys(APPROVAL_ICON) as ApprovalMode[]).map((mode) => ({
+                  value: mode,
+                  label: t('session', APPROVAL_MODE_KEY[mode] as never),
+                  icon: APPROVAL_ICON[mode]
+                }))}
+                onChange={(mode) => void setApprovalMode(mode as ApprovalMode)}
+              />
+            </div>
+            <div className="composer-right">
               <ModelPicker
                 value={modelValue}
                 groups={groups}
@@ -221,8 +245,6 @@ export function ChatComposer(): React.JSX.Element {
                   })
                 }}
               />
-            </div>
-            <div className="composer-right">
               <IconButton
                 label={
                   pushToTalk
@@ -270,12 +292,14 @@ export function ChatComposer(): React.JSX.Element {
                 </span>
               )}
             </div>
-            <div className="composer-status-right" aria-hidden="true">
-              {draft.length > 0 && <span className="composer-char-count">{draft.length}</span>}
-              <span className="composer-mode-hint">
-                <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {awaitingApproval ? t('session', 'sendHint') : t('session', 'steerHint')}
-              </span>
-            </div>
+            {/* The field is locked while a card waits, so Enter only means something while it runs. */}
+            {!awaitingApproval && (
+              <div className="composer-status-right" aria-hidden="true">
+                <span className="composer-mode-hint">
+                  <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'steerHint')}
+                </span>
+              </div>
+            )}
           </div>
         )}
       </div>
