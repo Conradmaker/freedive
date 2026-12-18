@@ -87,7 +87,7 @@ export const ja = {
         stop: '停止',
         heroEyebrow: 'クロスプラットフォーム対応のコンピュータ操作コパイロット',
         heroTitle: '画面で実行させたいことを Freedive に伝えてください。',
-        heroSubtitle: '危険な操作の前には止まって確認します。パネルはどこからでも開けます。',
+        heroSubtitle: '危険な操作の前には止まって確認します。どのアプリからでも {hotkey} で呼び出せます。',
         heroHintDryRun: 'がデフォルトです。Drive に切り替えるまで何もクリックされません。',
         heroHintPushToTalk: 'がデフォルトです。Freedive は待機中には聞き取りを行いません。',
         exampleRequests: 'リクエスト例',

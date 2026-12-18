@@ -96,7 +96,7 @@ export const ko = {
     heroEyebrow: '크로스 플랫폼 컴퓨터 사용 코파일럿',
     heroTitle: '화면에서 할 일을 Freedive에게 말해 주세요.',
     heroSubtitle:
-      '위험한 동작 전에는 멈춰서 확인합니다. 패널은 어디서든 열 수 있습니다.',
+      '위험한 동작 전에는 멈춰서 확인합니다. 어느 앱에서든 {hotkey}로 부르세요.',
     heroHintDryRun: '기본값입니다. 드라이브로 전환하기 전까지는 아무것도 클릭되지 않습니다.',
     heroHintPushToTalk: '기본값입니다. Freedive는 대기 중에는 듣지 않습니다.',
     exampleRequests: '예시 요청',

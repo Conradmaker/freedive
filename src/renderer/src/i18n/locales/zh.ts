@@ -96,7 +96,7 @@ export const zh = {
     stop: '停止',
     heroEyebrow: '跨平台电脑操作助手',
     heroTitle: '告诉 Freedive 在你的屏幕上做什么。',
-    heroSubtitle: '遇到有风险的操作会先停下来确认。面板在任何地方都能打开。',
+    heroSubtitle: '遇到有风险的操作会先停下来确认。在任何应用中按 {hotkey} 即可唤出。',
     heroHintDryRun: '为默认方式。在切换到驱动模式之前不会真正点击任何内容。',
     heroHintPushToTalk: '为默认方式。Freedive 空闲时不会监听。',
     exampleRequests: '示例请求',

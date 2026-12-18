@@ -199,7 +199,12 @@ export function QuickPanel(): React.JSX.Element {
   const summary = localizeSessionText(lastSummary, (key) => t('session', key as never)) || errorText
   const elapsed = startedAt.current && now - startedAt.current >= 1000 ? formatElapsed(now - startedAt.current) : ''
   const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
-  const placeholder = running ? t('session', 'steerPlaceholder') : t('hud', 'panelPlaceholder')
+  // "Just start talking" only while the mic is open; otherwise ask for typing (⌘D voice sits below).
+  const placeholder = running
+    ? t('session', 'steerPlaceholder')
+    : micOpen
+      ? t('hud', 'panelPlaceholder')
+      : t('session', 'typePlaceholder')
   const mod = keyLabel(['cmd'])
   // What left this computer, then which brain got it (Skydive's top privacy question).
   const sent = framesSent > 0 ? t('session', 'headerScreens', { frames: framesSent }) : ''
@@ -333,7 +338,7 @@ export function QuickPanel(): React.JSX.Element {
           <button type="button" className="sp-act is-stop" onClick={() => void stopSession()}>
             <IconPlayerStop size={12} aria-hidden="true" />
             {t('session', 'stop')}
-            <Kbd>esc esc</Kbd>
+            <Kbd>Esc Esc</Kbd>
           </button>
         ) : (
           <span className="sp-hint">

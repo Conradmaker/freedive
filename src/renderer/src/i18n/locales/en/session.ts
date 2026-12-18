@@ -21,8 +21,7 @@ export const session = {
     stop: 'Stop',
     heroEyebrow: 'Cross-platform computer-use copilot',
     heroTitle: 'Tell Freedive what to do on your screen.',
-    heroSubtitle:
-        'It pauses before anything risky. The panel opens from anywhere.',
+    heroSubtitle: 'It pauses before anything risky. Press {hotkey} in any app to call it.',
     heroHintDryRun: 'is the default. Nothing is clicked until you switch to Drive.',
     heroHintPushToTalk: 'is the default. Freedive never listens while idle.',
     exampleRequests: 'Example requests',

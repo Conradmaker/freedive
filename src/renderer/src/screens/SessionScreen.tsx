@@ -17,11 +17,11 @@ import { ApprovalCard, ApprovalResolvedRow } from '../components/ApprovalCard'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { Timeline } from '../components/Timeline'
-import { Badge, Button, cx, IconButton, InlineNotice } from '../components/ui'
+import { Badge, Button, cx, IconButton, InlineNotice, Kbd } from '../components/ui'
 import { WorkMark } from '../components/session/ThinkingSteps'
 import { useT } from '../i18n'
 import { useElapsedMs } from '../hooks/useElapsedMs'
-import { formatCount, formatElapsed } from '../lib/format'
+import { formatCount, formatElapsed, hotkeyParts } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import '../styles/session.css'
@@ -53,6 +53,7 @@ export function SessionScreen(): React.JSX.Element {
   const reduced = useReducedMotion()
   const narrow = useIsNarrow()
   const phase = useAppStore((state) => state.phase)
+  const hotkey = useAppStore((state) => state.settings?.hotkey)
   const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const lastVerification = useAppStore((state) => state.lastVerification)
@@ -388,7 +389,17 @@ export function SessionScreen(): React.JSX.Element {
             // affectUI AI Chat / Overview: a title, the composer, and the numbers card under it.
             <div className="hero session-content">
               <h2 className="hero-title">{t('session', 'heroTitle')}</h2>
-              <p className="hero-subtitle">{t('session', 'heroSubtitle')}</p>
+              {/* The hotkey sits in the sentence as key caps: calling it from any app is the main way in. */}
+              <p className="hero-subtitle">
+                {t('session', 'heroSubtitle')
+                  .split('{hotkey}')
+                  .map((text, index) => (
+                    <span key={index}>
+                      {index > 0 && hotkeyParts(hotkey ?? 'Control+Space').map((part) => <Kbd key={part}>{part}</Kbd>)}
+                      {text}
+                    </span>
+                  ))}
+              </p>
               <div className="hero-composer">
                 <Composer />
               </div>

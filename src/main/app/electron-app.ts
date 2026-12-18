@@ -229,7 +229,7 @@ export async function launchElectronApp(): Promise<void> {
   let escapeSuppressed = false
 
   const registerEscapeShortcut = (): void => {
-    if (e2e || process.platform !== 'darwin' || escapeRegistered || escapeSuppressed) return
+    if (e2e || escapeRegistered || escapeSuppressed) return
     try {
       escapeRegistered = globalShortcut.register('Escape', () => {
         const now = Date.now()
@@ -272,10 +272,9 @@ export async function launchElectronApp(): Promise<void> {
   const updateSessionShortcuts = (active: boolean, wantEscape = active): void => {
     if (e2e) return
     escapeDesired = wantEscape
-    if (process.platform === 'darwin') {
-      if (wantEscape) registerEscapeShortcut()
-      else unregisterEscapeShortcut()
-    }
+    // Esc twice stops a run on every platform (the panel says so). The agent's own Esc presses are let through below.
+    if (wantEscape) registerEscapeShortcut()
+    else unregisterEscapeShortcut()
     // OS-global approve-once shortcut (Opensky review panel): works while
     // Freedive is not focused; the renderer keydown handler covers the card.
     if (active && !approvalShortcutRegistered) {

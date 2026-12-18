@@ -228,6 +228,14 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - Wayland·Windows 실기기 동작은 CI 빌드·단위 테스트 외에 추가 확인이 필요하다(수동 체크리스트 문서화).
 - 화면 지시 주입 방어는 프롬프트·정책 수준이며, 모델 자체의 취약성을 완전히 제거하지는 못한다. 승인 지점을 최종 방어선으로 둔다.
 
+### 9.1 출시 2~4일 뒤 핸즈온 추가 (2026-12-18 확인)
+
+- 대화 중 끼어들기: 두 테스터 모두 작업 도중 말을 걸면 느려지고 지시를 잘못 읽는 일이 있었다고 함. 지시를 주고 맡겨 두는 편이 결과가 좋았다(MindStudio, 12-16). Freedive는 새 지시가 오면 진행 중 단계를 끊고 이전 요청을 정정 맥락으로 넘겨 다시 계획하므로(`orchestrator.enqueueSteer`) 이 지점을 유지·강조한다.
+- 받아쓰기·명령·옆 사람 대화 구분이 매우 정확하다는 평(Axios, 12-15, 검색 요약으로만 확인. 본문은 403). Freedive는 결정 단계의 `addressed_to_agent`와 `type:` 받아쓰기 로컬 명령으로 대응한다.
+- 빠르지만 넘겨짚는 경향(overreach), 패러디 CAPTCHA 같은 그림 퍼즐에서 반복 코칭 필요(R&D World 요약, 본문 403).
+- 시각·반응형 작업에서 속도 이득이 크고, 구조화된 데이터 작업에서는 CLI 스크립트보다 빠르지 않음. 장점은 작업이 눈앞에서 진행된다는 점(MindStudio).
+- 사용량: $100 요금제로 Skydive만 쓰면 주당 약 5시간, 상시 음성·영상 스트리밍이 한도를 빠르게 소모(MindStudio가 인용한 OpenAI 문서).
+
 ---
 
 ## 10. 출처
@@ -240,3 +248,4 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - Opensky: https://github.com/saadkamal/opensky (README, SECURITY.md, 이슈 #2 #3 #4 #6, PR #5, 프로젝트 사이트 지연·포인팅·비용 측정)
 - Freefall: https://github.com/walidboulanouar/freefall (README, 이슈 #17 #18 #35~#43 #44 #47 #48 #49 #51 #52 #53, 제작자 X 게시물)
 - 본 저장소의 `docs/research/skydive.md`, `docs/research/competitors.md`
+- 핸즈온: https://www.mindstudio.ai/blog/skydive-hands-on-first-impressions (2026-12-16), https://www.axios.com/2026/12/15/openai-skydive-review-future-computing, https://www.rdworldonline.com/openai-skydive-computer-use-arc-agi-captcha/ (뒤 둘은 검색 요약만)

@@ -124,6 +124,15 @@ describe('Skydive panel', () => {
     expect(stopListening).toHaveBeenCalled()
   })
 
+  it('invites talking only while the mic is open', () => {
+    const { unmount } = renderPanel()
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask Freedive to do something…')
+    unmount()
+    useAppStore.setState({ phase: 'listening' })
+    renderPanel()
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or just start talking')
+  })
+
   it('idle: names the brain and model, and says when it only rehearses', () => {
     useAppStore.setState({
       settings: { mode: 'dry-run', providerId: 'cli-codex', model: 'gpt-5.4-codex' } as never,

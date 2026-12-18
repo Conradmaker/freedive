@@ -473,6 +473,7 @@ export function SettingsScreen(): React.JSX.Element {
                 <h1 id="settings-section-voice">{t('settings', 'sectionVoice')}</h1>
                 <p>{t('settings', 'sectionVoiceDesc')}</p>
               </header>
+              {/* Three groups, like affectUI Settings: how it listens, how speech becomes text, how it talks back. */}
               <div className="settings-card">
                 <Switch
                   label={t('settings', 'pushToTalkLabel')}
@@ -485,18 +486,6 @@ export function SettingsScreen(): React.JSX.Element {
                   description={t('settings', 'autoListenDesc')}
                   checked={settings.autoListen}
                   onChange={(autoListen) => setListening(autoListen ? { autoListen, pushToTalk: false } : { autoListen })}
-                />
-                <Switch
-                  label={t('settings', 'sttEnabledLabel')}
-                  description={t('settings', 'sttEnabledDesc')}
-                  checked={stt.enabled}
-                  onChange={(enabled) => void runV2({ stt: { enabled } })}
-                />
-                <Switch
-                  label={t('settings', 'sttConsentLabel')}
-                  description={t('settings', 'sttConsentDesc')}
-                  checked={sttConsent}
-                  onChange={(next) => void syncV2({ sttConsent: next }, { sttConsent: next })}
                 />
                 <div className="setting-row setting-row-column" data-testid="settings-barge-in">
                   <div className="setting-text">
@@ -523,6 +512,24 @@ export function SettingsScreen(): React.JSX.Element {
                   checked={streamingIntent.enabled}
                   onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
                 />
+              </div>
+              <header className="settings-group-head">
+                <h2>{t('settings', 'recognitionTitle')}</h2>
+                <p>{t('settings', 'recognitionDesc')}</p>
+              </header>
+              <div className="settings-card">
+                <Switch
+                  label={t('settings', 'sttEnabledLabel')}
+                  description={t('settings', 'sttEnabledDesc')}
+                  checked={stt.enabled}
+                  onChange={(enabled) => void runV2({ stt: { enabled } })}
+                />
+                <Switch
+                  label={t('settings', 'sttConsentLabel')}
+                  description={t('settings', 'sttConsentDesc')}
+                  checked={sttConsent}
+                  onChange={(next) => void syncV2({ sttConsent: next }, { sttConsent: next })}
+                />
                 <div className="setting-fields-grid">
                   <Select
                     label={t('settings', 'sttModelLabel')}
@@ -542,6 +549,12 @@ export function SettingsScreen(): React.JSX.Element {
                     }))}
                   />
                 </div>
+              </div>
+              <header className="settings-group-head">
+                <h2>{t('settings', 'spokenRepliesTitle')}</h2>
+                <p>{t('settings', 'spokenRepliesDesc')}</p>
+              </header>
+              <div className="settings-card">
                 <Switch
                   label={t('settings', 'ttsEnabledLabel')}
                   description={t('settings', 'ttsEnabledDesc')}
@@ -661,6 +674,13 @@ export function SettingsScreen(): React.JSX.Element {
                   checked={settings.localCommands}
                   onChange={(localCommands) => void syncV2({ localCommands }, { localCommands })}
                 />
+              </div>
+              {/* affectUI Settings group head: the numbers that make a session wait, warn or stop get their own card. */}
+              <header className="settings-group-head">
+                <h2>{t('settings', 'limitsTitle')}</h2>
+                <p>{t('settings', 'limitsDesc')}</p>
+              </header>
+              <div className="settings-card">
                 <div className="setting-fields-grid">
                   <NumberSetting
                     label={t('settings', 'approvalCountdownLabel')}

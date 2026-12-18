@@ -1563,6 +1563,26 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   margin-top: 8px;
 }
 
+/* affectUI Settings group head (.ui-sg-head): a 14/500 title and a 13 muted line, 36px above, 12px to its card. */
+.settings-group-head {
+  margin: 36px 0 12px;
+}
+
+.settings-group-head h2 {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 14px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.settings-group-head p {
+  margin: 2px 0 0;
+  color: var(--aui-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
 /* When to ask: affectUI Agent / Permissions autonomy tiles — a 3px grey tray, a raised card that slides under the
  * choice, a 16px icon (blue when chosen), the 13/500 name and its one line. */
 .settings-main .setting-row.autonomy {
