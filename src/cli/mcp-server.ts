@@ -11,6 +11,8 @@ export interface McpToolHandlers {
   listProviders: () => Promise<unknown>
   runDoctor: () => Promise<unknown>
   getPolicyContext: () => PolicyContext
+  /** Reach the running app (Freefall Bridge); absent when there is none to reach. */
+  control?: (op: 'run' | 'status' | 'stop', text?: string) => Promise<unknown>
 }
 
 interface JsonRpcRequest {
@@ -54,8 +56,36 @@ const MCP_TOOLS = [
       required: ['action'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'freedive_run',
+    description:
+      'Ask the running Freedive app to do something on screen, in plain words, as if the user typed it. Returns at once; poll freedive_task_status. Risky steps still wait for the user to approve, and the user can take over or stop at any time. Needs Settings › Advanced › Let other apps start tasks.',
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'The request, e.g. "open Calendar and go to next week".' } },
+      required: ['text'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'freedive_task_status',
+    description:
+      "The running app's phase (idle, thinking, acting, awaiting_approval, paused, done, …) and the last finished task: summary, verification (verified, unverified, asked, stopped, rehearsed) and time.",
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'freedive_stop',
+    description: 'Stop the task Freedive is running now.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ] as const
+
+const CONTROL_TOOLS: Record<string, 'run' | 'status' | 'stop'> = {
+  freedive_run: 'run',
+  freedive_task_status: 'status',
+  freedive_stop: 'stop'
+}
 
 function okText(payload: unknown): { content: Array<{ type: 'text'; text: string }> } {
   return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] }
@@ -109,6 +139,20 @@ export async function handleMcpMessage(
         }
         if (name === 'freedive_doctor') {
           return { jsonrpc: '2.0', id, result: okText(await handlers.runDoctor()) }
+        }
+        const op = CONTROL_TOOLS[name]
+        if (op) {
+          const text = typeof args['text'] === 'string' ? args['text'] : undefined
+          try {
+            if (!handlers.control) throw new Error('Freedive is not running.')
+            return { jsonrpc: '2.0', id, result: okText(await handlers.control(op, text)) }
+          } catch (error) {
+            return {
+              jsonrpc: '2.0',
+              id,
+              result: { isError: true, ...okText({ error: error instanceof Error ? error.message : String(error) }) }
+            }
+          }
         }
         if (name === 'freedive_evaluate_action') {
           const candidate = args['action']

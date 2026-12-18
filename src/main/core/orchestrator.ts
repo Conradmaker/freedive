@@ -2807,6 +2807,14 @@ export class Orchestrator {
       const hasDone =
         planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure)
       const hasAsk = planActions.some((action) => action.type === 'ask')
+      // Honest completion: mutating plans need an explicit done plus visible
+      // post-check evidence when frame comparison is available.
+      const verifiedEffects = canVerify
+        ? postCheckVerifiedCount > 0 && postCheckUnverifiedCount === 0
+        : true
+      // Opendive `aefc06e` finish_on_success: a done sent with the last action ends the task
+      // without another model call, but only once the screen confirms it; otherwise look again.
+      const confirmedDone = hasDone && (!mutating || (!hadFailure && verifiedEffects))
       const hasSay = planActions.some((action) => action.type === 'say') || Boolean(assistantSay)
 
       // Track concise per-step progress for subsequent steps and trip a clean
@@ -2815,7 +2823,7 @@ export class Orchestrator {
       stepLedger.push(`- Step ${stepIndex + 1}: ${stepBrief}${turnMoved ? ' (screen changed)' : ''}`)
       if (canVerify && mutatingPlanned > 0) {
         noChangeStreak = turnMoved ? 0 : noChangeStreak + 1
-        if (noChangeStreak >= 3 && !stuckTriggered && !hasDone && !hasAsk) {
+        if (noChangeStreak >= 3 && !stuckTriggered && !confirmedDone && !hasAsk) {
           stuckTriggered = true
           hadFailure = true
           const stuckMsg = 'Stopped after 3 consecutive steps with no visible screen change.'
@@ -2837,11 +2845,6 @@ export class Orchestrator {
         lastSummary = 'Stopped after 3 failed steps in a row.'
         this.emit({ type: 'error', sessionId, code: 'stuck', message: lastSummary, recoverable: true, at: this.now() })
       }
-      // Honest completion: mutating plans need an explicit done plus visible
-      // post-check evidence when frame comparison is available.
-      const verifiedEffects = canVerify
-        ? postCheckVerifiedCount > 0 && postCheckUnverifiedCount === 0
-        : true
       lastVerification = userDenied || stuckTriggered
         ? 'stopped'
         : mutating
@@ -2863,7 +2866,7 @@ export class Orchestrator {
         !local &&
         executionMode === 'drive' &&
         currentSettings.providerId !== 'demo' &&
-        !hasDone &&
+        !confirmedDone &&
         !hasAsk &&
         !userDenied &&
         !stuckTriggered &&

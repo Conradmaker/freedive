@@ -495,6 +495,7 @@ export async function launchElectronApp(): Promise<void> {
       nativeTheme.themeSource = theme === 'system' ? 'system' : theme
     },
     onSettingsChanged: () => refreshTrayMenu(),
+    ...(e2e ? {} : { controlFile: join(homeDir, 'control.json') }),
     registerHotkey: (hotkey) => registerHotkeyNow(hotkey),
     loginItem: login,
     setOverlayInteractive: (interactive) => {

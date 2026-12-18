@@ -25,6 +25,7 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 - **Point and talk.** Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control. Simple requests like "reopen closed tab" run instantly, with no model call: [all commands](docs/commands.md).
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over and hand back to carry on; press `Esc` twice to stop.
+- **Other agents can hand it work.** Turn on *Let other apps start tasks* and Claude Code, Codex or any MCP client can ask Freedive to do something on screen (`freedive_run`), with the same approvals and the same Esc. Add `electron . --cli mcp` (from a clone) as an MCP server.
 - **Bring any brain.** Your ChatGPT, Claude or Google subscription through their official CLIs, an API key, or a local model on your own machine.
 - **Private by default.** Frames and audio are never stored, and the little it keeps (recent requests, a masked session log) clears in one click. On macOS you can send only the window in front, with the rest blacked out. With a local model, nothing leaves your computer.
 

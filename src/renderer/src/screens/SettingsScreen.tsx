@@ -982,6 +982,14 @@ export function SettingsScreen(): React.JSX.Element {
                   onChange={(updateCheckDaily) => void runV2({ updateCheckDaily })}
                 />
               </div>
+              <div className="settings-card">
+                <Switch
+                  label={t('settings', 'allowControlLabel')}
+                  description={t('settings', 'allowControlDesc')}
+                  checked={settingsV2?.allowControl ?? false}
+                  onChange={(allowControl) => void runV2({ allowControl })}
+                />
+              </div>
               <div className="settings-panel settings-panel-row">
                 <div className="settings-panel-text">
                   <span className="setting-label">{t('onboarding', 'title')}</span>

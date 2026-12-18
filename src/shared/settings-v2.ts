@@ -149,6 +149,8 @@ export interface SettingsViewV2 {
   keepFocus?: boolean
   /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
   updateCheckDaily?: boolean
+  /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
+  allowControl?: boolean
 }
 
 /**
@@ -191,6 +193,8 @@ export interface SettingsUpdateInputV2 {
   keepFocus?: boolean
   /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
   updateCheckDaily?: boolean
+  /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
+  allowControl?: boolean
 }
 
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
@@ -226,7 +230,8 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   customInstructions: '',
   memory: [],
   keepFocus: true,
-  updateCheckDaily: false
+  updateCheckDaily: false,
+  allowControl: false
 }
 
 /**

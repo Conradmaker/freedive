@@ -41,7 +41,7 @@ describe('realtime session instructions', () => {
     expect(instructions).toContain("Freedive's own controls")
     expect(instructions).toContain('use ask instead of guessing')
     expect(instructions).toContain('Stop immediately when the user interrupts')
-    expect(instructions).toContain('never invent results')
+    expect(instructions).toContain('Never invent results')
     expect(instructions).not.toContain('USER REQUEST:\n')
   })
 

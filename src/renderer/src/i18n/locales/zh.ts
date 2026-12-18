@@ -562,6 +562,8 @@ export const zh = {
     updatesLabel: '更新',
     updatesDesc: '向 GitHub 询问最新版本，不发送任何关于你的信息。',
     updatesDailyLabel: '每天检查',
+    allowControlLabel: '允许其他应用发起任务',
+    allowControlDesc: '本机的 AI 工具（如 Claude Code）可通过 MCP 请 Freedive 执行任务。有风险的步骤仍需你确认。',
     updatesDailyDesc: '每天一次，在 Freedive 启动后检查。有新版本时提醒你，不会自动安装。',
     updatesToast: 'Freedive {version} 已发布。前往设置 › 高级获取。',
     updatesCheck: '检查更新',

@@ -71,6 +71,8 @@ export const FreediveSettingsSchema = Type.Object({
   /** Skydive's Keep focus: hand the keyboard back to the panel when a run ends (default on). */
   keepFocus: Type.Optional(Type.Boolean()),
   updateCheckDaily: Type.Optional(Type.Boolean()),
+  /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
+  allowControl: Type.Optional(Type.Boolean()),
   maxFramesPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 5000 })),
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
@@ -158,6 +160,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   memory: FreediveSettingsSchema.properties.memory,
   keepFocus: FreediveSettingsSchema.properties.keepFocus,
   updateCheckDaily: FreediveSettingsSchema.properties.updateCheckDaily,
+  allowControl: FreediveSettingsSchema.properties.allowControl,
   maxFramesPerSession: FreediveSettingsSchema.properties.maxFramesPerSession,
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttModel: FreediveSettingsSchema.properties.sttModel,
@@ -444,7 +447,8 @@ export function toSettingsViewV2(
     customInstructions: settings.customInstructions ?? '',
     memory: [...(settings.memory ?? [])],
     keepFocus: settings.keepFocus ?? true,
-    updateCheckDaily: settings.updateCheckDaily ?? false
+    updateCheckDaily: settings.updateCheckDaily ?? false,
+    allowControl: settings.allowControl ?? false
   }
 }
 

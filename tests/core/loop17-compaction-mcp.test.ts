@@ -74,7 +74,10 @@ describe('Loop 17: multi-step ledger compaction & safe CLI MCP server', () => {
       'freedive_status',
       'freedive_list_providers',
       'freedive_doctor',
-      'freedive_evaluate_action'
+      'freedive_evaluate_action',
+      'freedive_run',
+      'freedive_task_status',
+      'freedive_stop'
     ])
 
     const evalSafe = await handleMcpMessage(

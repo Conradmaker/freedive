@@ -553,6 +553,8 @@ export const ja = {
         updatesLabel: 'アップデート',
         updatesDesc: 'GitHub に最新版を問い合わせます。あなたの情報は送りません。',
         updatesDailyLabel: '毎日確認',
+        allowControlLabel: 'ほかのアプリからの作業を許可',
+        allowControlDesc: 'Claude Code など、このコンピュータの AI ツールが MCP で Freedive に作業を頼めます。危険な操作は引き続き確認します。',
         updatesDailyDesc: '1日1回、Freedive の起動後に確認します。新しい版があればお知らせし、勝手にインストールはしません。',
         updatesToast: 'Freedive {version} が出ました。設定 › 詳細設定から入手できます。',
         updatesCheck: 'アップデートを確認',

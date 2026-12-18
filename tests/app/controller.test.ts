@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +10,7 @@ import { AppController, IDLE_CAPTURE_STOP_MS, TTS_ECHO_TAIL_MS, type AppControll
 import type { FrameSource } from '../../src/main/core/orchestrator'
 import type { PlatformDriver } from '../../src/main/platform/types'
 import { SettingsStore } from '../../src/main/settings/store'
+import { callControl } from '../../src/main/app/control-server'
 
 const display: DisplaySnapshot = {
   id: 1,
@@ -241,6 +242,20 @@ describe('AppController bridge', () => {
     expect(harness.controller.getState().settings.hotkeyTaken).toBe(true)
     const view = (await harness.controller.invoke('settings.update', [{ hotkey: 'Alt+Space' }])) as { hotkeyTaken?: boolean }
     expect(view.hotkeyTaken).toBeUndefined()
+  })
+
+  it('opens the endpoint for other apps only while the setting is on', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'fd-ctl-')), 'control.json')
+    const h = makeHarness(undefined, { controlFile: file })
+    h.controller.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(existsSync(file)).toBe(false)
+    await h.controller.invoke('settings.updateV2', [{ allowControl: true }])
+    await vi.waitFor(() => expect(existsSync(file)).toBe(true))
+    await expect(callControl(file, 'status')).resolves.toMatchObject({ last: null })
+    await h.controller.invoke('settings.updateV2', [{ allowControl: false }])
+    await vi.waitFor(() => expect(existsSync(file)).toBe(false))
+    h.controller.dispose()
   })
 
   it('throws on unknown bridge commands', async () => {

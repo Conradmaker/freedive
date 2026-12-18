@@ -561,6 +561,8 @@ export const hi = {
         updatesLabel: 'अपडेट',
         updatesDesc: 'GitHub से नया वर्शन पूछता है। आपके बारे में कुछ नहीं भेजा जाता।',
         updatesDailyLabel: 'रोज़ जाँचें',
+        allowControlLabel: 'दूसरे ऐप्स को काम शुरू करने दें',
+        allowControlDesc: 'इस कंप्यूटर के AI टूल, जैसे Claude Code, MCP से Freedive को काम दे सकते हैं। जोखिम वाले कदमों पर अब भी आपकी मंज़ूरी चाहिए।',
         updatesDailyDesc: 'दिन में एक बार, Freedive शुरू होने के बाद। नया वर्शन होने पर बताता है, अपने-आप इंस्टॉल नहीं करता।',
         updatesToast: 'Freedive {version} आ गया है। सेटिंग्स › उन्नत में पाएँ।',
         updatesCheck: 'अपडेट जाँचें',

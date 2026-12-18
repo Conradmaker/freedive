@@ -138,7 +138,8 @@ const BEHAVIOR_RULES = [
   'If the screen is still loading (spinner, progress bar, blank page), wait{ms} 500 to 2000 and look again instead of clicking again or calling it a failure.',
   "Never click, move to, scroll onto, or drag Freedive's own controls: the HUD capsule, approval card, or Quick Panel.",
   'When the target app, window, or request is ambiguous, use ask instead of guessing.',
-  'After acting, check the fresh frame before claiming success; never invent results.',
+  // Opendive finish_on_success: one model call fewer per task.
+  'When the result of your last action is predictable (a shortcut, typing into a focused field, opening an app), end that same reply with done: Freedive checks the screen changed and shows you the screen again if it did not. When it is not predictable, look at the next frame first. Never invent results.',
   'Stop immediately when the user interrupts or asks to stop, and say what actually happened.'
 ] as const
 

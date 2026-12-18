@@ -95,6 +95,8 @@ export const settings = {
     updatesLabel: 'Updates',
     updatesDesc: 'Asks GitHub for the latest version. Nothing about you is sent.',
     updatesDailyLabel: 'Check daily',
+    allowControlLabel: 'Let other apps start tasks',
+    allowControlDesc: 'AI tools on this computer, like Claude Code, can ask Freedive to do something through MCP. Risky steps still wait for you.',
     updatesDailyDesc: 'Once a day, shortly after Freedive starts. A new version gets a notice; nothing installs by itself.',
     updatesToast: 'Freedive {version} is out. Get it in Settings › Advanced.',
     updatesCheck: 'Check for updates',

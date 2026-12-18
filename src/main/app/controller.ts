@@ -68,6 +68,7 @@ import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
 import { addNote, withMemory } from '../core/memory'
 import { parseLocalCommand } from '../core/local-commands'
+import { startControlServer, type ControlServer } from './control-server'
 
 const PROVIDER_STATUS_TTL_MS = 30_000
 const PROVIDER_CHECK_ALL_CONCURRENCY = 4
@@ -118,6 +119,8 @@ export interface AppControllerDeps {
   cliLoginProbe?: (providerId: string, cliPath: string) => Promise<CliAuthStatus>
   /** Fired after any successful settings update (e.g. tray locale rebuild). */
   onSettingsChanged?: () => void
+  /** Where the control endpoint is written while other apps may start tasks; absent in tests. */
+  controlFile?: string
   fetchImpl?: FetchLike
   realtimeFactory?: (config: ProviderConfig, apiKey?: string) => RealtimeProvider
   /** Current Freedive own-UI bounds (HUD capsule/approval slot, panel, main) in display DIP. */
@@ -894,9 +897,31 @@ export class AppController {
     }
     this.inputMonitor.start()
     this.syncIdleCaptureTimer()
+    void this.syncControl()
+  }
+
+  private control: Promise<ControlServer | undefined> = Promise.resolve(undefined)
+  private lastDone?: { summary?: string; verification?: string; at: number }
+
+  /** Open or close the endpoint for other apps (MCP `freedive_run`) to follow the setting. */
+  private syncControl(): Promise<void> {
+    const file = this.deps.controlFile
+    const wanted = Boolean(file && this.store.settings.allowControl)
+    this.control = this.control.then(async (open) => {
+      if (Boolean(open) === wanted) return open
+      open?.close()
+      if (!wanted) return undefined
+      return startControlServer(file!, {
+        run: (text) => void this.invoke('session.sendText', [{ text }]),
+        status: () => ({ phase: this.orchestrator.currentPhase, last: this.lastDone ?? null }),
+        stop: () => this.invoke('session.stop', [{ reason: 'user' }]).then(() => undefined)
+      }).catch(() => undefined)
+    })
+    return this.control.then(() => undefined)
   }
 
   dispose(): void {
+    this.closeControl()
     this.clearIdleCaptureTimer()
     this.inputMonitor.stop()
     this.deps.capture?.stop?.()
@@ -1134,6 +1159,7 @@ export class AppController {
         }
         break
       case 'session.done':
+        this.lastDone = { summary: event.summary, verification: event.verification, at: event.at }
         if (this.store.settings.keepFocus !== false) this.deps.returnFocus?.()
         if (this.store.settings.autoListen) this.setMic(false)
         this.pushActivity({
@@ -1500,7 +1526,13 @@ export class AppController {
   }
 
   /** Tell the tray and every window (the panel and overlay keep their own copy of the settings). */
+  private closeControl(): void {
+    void this.control.then((open) => open?.close())
+    this.control = Promise.resolve(undefined)
+  }
+
   private settingsChanged(): void {
+    void this.syncControl()
     this.deps.onSettingsChanged?.()
     this.deps.broadcast({ type: 'settings.changed', settings: this.store.view(), at: this.now() })
   }

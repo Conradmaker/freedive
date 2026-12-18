@@ -309,6 +309,7 @@ describe('Orchestrator verification guards', () => {
 
   it('marks an unchanged action unverified and skips the next coordinate action', async () => {
     const h = makeHarness()
+    h.maxSteps = 3
     h.diff = () => ({ score: 0, changedRatio: 0 })
     h.queue([
       () =>
@@ -316,7 +317,8 @@ describe('Orchestrator verification guards', () => {
           { type: 'click', x: 100, y: 200 },
           { type: 'click', x: 300, y: 300 },
           { type: 'done' }
-        ])
+        ]),
+      () => plan([{ type: 'done', summary: 'Nothing changed' }])
     ])
     await h.orchestrator.sendText('click twice')
 
@@ -328,7 +330,21 @@ describe('Orchestrator verification guards', () => {
     expect(clicks.some((e) => e.action.type === 'click' && e.action.x === 300 && e.status === 'done')).toBe(false)
     expect(h.sleeps.filter((ms) => ms === 120)).toHaveLength(1)
     expect(h.driver.executed.filter((a) => a.type === 'click')).toHaveLength(1)
-    expect(doneEvents(h.events).at(-1)?.verification).toBe('unverified')
+    // The done sent with the clicks is not taken on trust: the model looks again.
+    expect(h.requests).toHaveLength(2)
+  })
+
+  it('finishes with the last action, without another model call, once the screen confirms it (Opendive finish_on_success)', async () => {
+    const h = makeHarness()
+    h.maxSteps = 3
+    h.diff = () => ({ score: 5, changedRatio: 0.1 })
+    h.driver.onExecute = (action) => {
+      if (action.type === 'key') h.setData('AFTER')
+    }
+    h.queue([() => plan([{ type: 'key', keys: ['cmd', 't'] }, { type: 'done', summary: 'Opened a tab' }])])
+    await h.orchestrator.sendText('open a new tab and stop')
+    expect(h.requests).toHaveLength(1)
+    expect(doneEvents(h.events).at(-1)?.verification).toBe('verified')
   })
 
   it('keeps typing out of the app in front when the app it opened shows no change', async () => {

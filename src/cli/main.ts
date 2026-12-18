@@ -2,6 +2,7 @@ import { nativeImage } from 'electron'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { callControl } from '../main/app/control-server'
 import {
   appVersion,
   getPermissions,
@@ -205,6 +206,7 @@ export async function runCliMain(argv: string[]): Promise<number> {
       const driver = createPlatformDriver()
       return runMcpStdioServer({
         version: appVersion(),
+        control: (op, text) => callControl(join(resolveHome(), 'control.json'), op, text),
         getStatus: async () => ({
           version: appVersion(),
           providerId: store.settings.providerId,
