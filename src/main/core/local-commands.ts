@@ -137,6 +137,13 @@ export function asksToClearMarks(text: string): boolean {
   return CLEAR_MARKS.test(text.trim())
 }
 
+// "hide numbers" (Opensky): the numbers from "show numbers" go, whenever they were shown.
+const HIDE_NUMBERS = /^(?:hide\s+(?:the\s+)?numbers|번호\s?(?:숨겨|지워|없애)\s?(?:줘|주세요)?|番号を?(?:隠して|消して)(?:ください)?|隐藏编号|隱藏編號|नंबर\s+छिपाओ)$/i
+
+export function asksToHideNumbers(text: string): boolean {
+  return HIDE_NUMBERS.test(text.trim().replace(/[.!。！]+$/u, ''))
+}
+
 export function asksToContinue(text: string): boolean {
   return CONTINUE.test(text.trim())
 }
@@ -152,7 +159,7 @@ const REPEAT_WINDOW_MS = 15_000
 const NUMBERS_WINDOW_MS = 20_000
 const NUMBERS_MAX = 24
 const SHOW_NUMBERS = /^(?:show\s+numbers|number\s+(?:them|the\s+buttons)|번호\s?(?:보여\s?(?:줘|주세요)?|표시(?:해\s?줘)?)|番号を?(?:表示|見せて)|显示编号|顯示編號|नंबर\s+दिखाओ)$/i
-const PICK_NUMBER = /^(?:(?:click|press|tap|pick)\s+(?:number\s+)?(\d{1,2})|(\d{1,2})\s?번?(?:\s?(?:클릭|눌러\s?(?:줘)?))?|(\d{1,2})\s?番?を?クリック|(?:点击|點擊)\s?(\d{1,2})\s?号?)$/i
+const PICK_NUMBER = /^(?:(?:click|press|tap|pick)\s+(?:number\s+)?(\d{1,2})|(\d{1,2})\s?번?(?:\s?(?:클릭|눌러\s?(?:줘)?))?|(\d{1,2})\s?番?を?クリック|(?:点击|點擊)\s?(?:编号|編號)?\s?(\d{1,2}|[一二两三四五六七八九十]{1,3})\s?号?)$/i
 // Opensky "point to the Search button": one control with that name on screen is marked at once, no model.
 const POINT_AT = [
   /^(?:point\s+(?:to|at)|where(?:'s|\s+is)|show\s+me)\s+(?:the\s+)?(.+?)(?:\s+(?:button|link|field|tab|menu))?\s*\??$/i,
@@ -388,9 +395,26 @@ const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, ph
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
 const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
 
+// "탭 눌러", "엔터 쳐줘", "Tabキーを押して", "按回车": a key said by name.
+const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$/i
+const KEY_WORDS: Record<string, string> = {
+  tab: 'tab', 탭: 'tab', タブ: 'tab',
+  enter: 'enter', return: 'enter', 엔터: 'enter', エンター: 'enter', 回车: 'enter', 回車: 'enter',
+  space: 'space', 스페이스: 'space', 스페이스바: 'space', スペース: 'space', 空格: 'space',
+  esc: 'escape', escape: 'escape', 이에스시: 'escape', 이스케이프: 'escape', エスケープ: 'escape',
+  backspace: 'backspace', 백스페이스: 'backspace', バックスペース: 'backspace', 退格: 'backspace',
+  위화살표: 'up', 위쪽화살표: 'up', 上矢印: 'up', 上箭头: 'up', 上箭頭: 'up',
+  아래화살표: 'down', 아래쪽화살표: 'down', 下矢印: 'down', 下箭头: 'down', 下箭頭: 'down',
+  왼쪽화살표: 'left', 左矢印: 'left', 左箭头: 'left', 左箭頭: 'left',
+  오른쪽화살표: 'right', 右矢印: 'right', 右箭头: 'right', 右箭頭: 'right',
+  向上: 'up', 向下: 'down', 向左: 'left', 向右: 'right'
+}
+
 function fromLocalized(text: string): string {
   const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
   if (english) return english
+  const key = KEY_WORDS[LOCALIZED_PRESS.exec(text)?.slice(1).find(Boolean)?.toLowerCase().replace(/\s+/g, '') ?? '']
+  if (key) return `press ${key}`
   const open = LOCALIZED_OPEN.exec(text)?.slice(1).find(Boolean)
   return open ? `open ${open.trim()}` : text
 }
@@ -414,8 +438,20 @@ function quoted(text: string): string | null {
 const OPEN_RESERVED = new Set(['app', 'application', 'folder', 'browser', 'tab', 'window', 'it', 'this', 'that', 'up', 'a new tab', 'new tab'])
 
 /** An app or folder name to open, or null when the words look like a task. */
+const CHINESE_DIGITS = '一二三四五六七八九'
+
+/** "7", or a Chinese numeral up to 二十九 ("點擊編號二", Opensky): the number said. */
+function pickedNumber(said: string): number {
+  if (/^\d+$/.test(said)) return Number(said)
+  const digit = (c: string | undefined): number => (c ? CHINESE_DIGITS.indexOf(c === '两' ? '二' : c) + 1 : 0)
+  const [tens, ones] = said.split('十')
+  return said.includes('十') ? (tens ? digit(tens) : 1) * 10 + digit(ones) : digit(said)
+}
+
 function appName(raw: string): string | null {
+  // "open up the calculator app" (Opensky commands.md) is Calculator.
   const name = raw
+    .replace(/^up\s+/i, '')
     .replace(/^(the|my)\s+/i, '')
     .replace(/\s+(app|application|folder)$/i, '')
     .trim()
@@ -473,10 +509,28 @@ function lastScrollWithin(
  * Fixed commands that never need a model. They keep common navigation instant
  * and free, and bypass inference, transport and provider cost entirely.
  */
-export function parseLocalCommand(
-  input: string,
-  context?: LocalCommandContext
-): LocalCommand | null {
+// "press tab twice", "go back 3 times", "탭 두 번 눌러", "3回", "两次": a count anywhere in the sentence.
+const COUNT = /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|\s*(\d+|한|두|세|네|다섯)\s*번|\s*を?\s*(\d+|二|三|四|五)\s*回|\s*(\d+|两|二|三|四|五)\s*次/i
+const COUNT_WORDS: Record<string, number> = { two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 }
+const MAX_REPEAT = 10
+
+/**
+ * A local command, or null to leave it to the model. A sentence that is not a command as it stands
+ * may be one said with a count: keys and scrolls repeat (never clicks, typing, or anything that asks).
+ */
+export function parseLocalCommand(input: string, context?: LocalCommandContext): LocalCommand | null {
+  const once = parseOnce(input, context)
+  const count = once ? null : COUNT.exec(input)
+  if (!count) return once
+  const said = count.slice(1).find(Boolean)!.toLowerCase()
+  const times = COUNT_WORDS[said] ?? Number(said)
+  const base = parseOnce(input.replace(count[0], ' ').replace(/\s+/g, ' '), context)
+  const repeatable = base && !base.confirm && !base.numbered && base.actions.every((a) => a.type === 'key' || a.type === 'scroll')
+  if (!repeatable || times < 2 || times > MAX_REPEAT) return null
+  return { actions: Array.from({ length: times }, () => base.actions).flat(), description: `${base.description} ×${times}` }
+}
+
+function parseOnce(input: string, context?: LocalCommandContext): LocalCommand | null {
   if (!input || input.length > MAX_TYPE_CHARS + 64) return null
   // "dictate:  text" (two spaces) keeps one: how dictation mode puts a space between sentences.
   const dictated = DICTATE.exec(input.trim())?.[1]?.trimEnd().replace(/^\s(\s)?\s*/, '$1')
@@ -533,7 +587,7 @@ export function parseLocalCommand(
   if (pick) {
     const numbered = context?.numbered
     const age = (context?.now ?? Date.now()) - (numbered?.at ?? -Infinity)
-    const target = age >= 0 && age <= NUMBERS_WINDOW_MS ? numbered?.targets[Number(pick.slice(1).find(Boolean)) - 1] : undefined
+    const target = age >= 0 && age <= NUMBERS_WINDOW_MS ? numbered?.targets[pickedNumber(pick.slice(1).find(Boolean)!) - 1] : undefined
     // With no numbers on screen, "press 7" is the 7 key (Freefall everyday bench).
     if (!target && /^press\s+\d$/i.test(text)) return { actions: [{ type: 'key', keys: [text.slice(-1)] }], description: `Press ${text.slice(-1)} (local command)` }
     if (!target) return null

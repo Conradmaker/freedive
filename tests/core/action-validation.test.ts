@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
-import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
 import { parseRemember, parseRoutine, parseSaveLast } from '../../src/main/core/memory'
 import { extractJsonPayload } from '../../src/main/core/plan-json'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
@@ -139,7 +139,7 @@ describe('local commands', () => {
       // "more" follows a scroll and "3" follows "show numbers", as the page says.
       const target = { x: 10, y: 10, label: 'Save' }
       const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target, { x: 20, y: 20, label: 'Search' }], numbered: { at: 1000, targets: [target, target, target] } }
-      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || dictationSwitch(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
+      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || asksToHideNumbers(text) || dictationSwitch(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
       expect(instant, example).toBeTruthy()
     }
   })
@@ -329,6 +329,45 @@ describe('local commands', () => {
       expect(typed(text, false), text).toEqual({ type: 'key', keys: ['cmd', 'z'] })
     // A typed "dictate:" with one space still types no space.
     expect(parseLocalCommand('dictate: Hi, Anna')?.actions[0]).toEqual({ type: 'type', text: 'Hi, Anna' })
+  })
+
+  it('takes the Opensky examples: open up the … app, Chinese arrows and numerals, hide numbers', () => {
+    expect(parseLocalCommand('open up the calculator app')?.actions).toEqual([{ type: 'open-app', app: 'calculator' }])
+    expect(parseLocalCommand('按下向右鍵')?.actions).toEqual([{ type: 'key', keys: ['right'] }])
+    expect(parseLocalCommand('按向左键')?.actions).toEqual([{ type: 'key', keys: ['left'] }])
+    const numbered = { at: Date.now(), targets: Array.from({ length: 12 }, (_, i) => ({ x: i, y: i, label: `t${i + 1}` })) }
+    for (const [text, label] of [['點擊編號二', 't2'], ['点击编号 2', 't2'], ['點擊十二', 't12'], ['点击十', 't10']])
+      expect(parseLocalCommand(text!, { numbered })?.actions[0], text).toMatchObject({ type: 'click', label })
+    for (const text of ['hide numbers', '隐藏编号', '隱藏編號', '번호 숨겨줘', '番号を消して']) expect(asksToHideNumbers(text), text).toBe(true)
+    expect(asksToHideNumbers('hide the sidebar')).toBe(false)
+  })
+
+  it('presses a key named in Korean, Japanese or Chinese', () => {
+    const parse = (text: string): unknown => parseLocalCommand(text, { platform: 'darwin' })?.actions
+    const cases: Array<[string, string]> = [['탭 눌러', 'tab'], ['엔터 쳐줘', 'enter'], ['esc 눌러 주세요', 'escape'], ['Tabキーを押して', 'tab'], ['エンターを押してください', 'enter'], ['按回车', 'enter'], ['按一下空格键', 'space']]
+    for (const [text, key] of cases) expect(parse(text), text).toEqual([{ type: 'key', keys: [key] }])
+    expect(parse('탭 두 번 눌러')).toEqual([{ type: 'key', keys: ['tab'] }, { type: 'key', keys: ['tab'] }])
+    const arrows: Array<[string, string]> = [['아래 화살표 눌러', 'down'], ['왼쪽 화살표 키 눌러줘', 'left'], ['上矢印を押して', 'up'], ['按右箭头', 'right']]
+    for (const [text, key] of arrows)
+      expect(parse(text), text).toEqual([{ type: 'key', keys: [key] }])
+    expect(parse('아래 화살표 세 번 눌러')).toHaveLength(3)
+    // A control's name is not a key.
+    expect(parse('저장 버튼 눌러')).toBeUndefined()
+  })
+
+  it('repeats a key or a scroll said with a count, and nothing else', () => {
+    const parse = (text: string): unknown => parseLocalCommand(text, { platform: 'darwin' })?.actions
+    const tab = { type: 'key', keys: ['tab'] }
+    expect(parse('press tab twice')).toEqual([tab, tab])
+    expect(parse('Press tab 3 times.')).toEqual([tab, tab, tab])
+    const undo = { type: 'key', keys: ['cmd', 'z'] }
+    for (const text of ['undo twice', '실행 취소 두 번', '元に戻すを2回', '撤销两次']) expect(parse(text), text).toEqual([undo, undo])
+    const down = { type: 'scroll', direction: 'down', amount: 3 }
+    for (const text of ['scroll down twice', '아래로 두 번 스크롤', '下に2回スクロールして', '向下滚动两次']) expect(parse(text), text).toEqual([down, down])
+    // Too many: the model decides.
+    expect(parse('press tab 20 times')).toBeUndefined()
+    // A count inside typed text is the text.
+    expect(parse('type hello twice')).toEqual([{ type: 'type', text: 'hello twice' }])
   })
 
   it('leaves conversational requests to the model', () => {

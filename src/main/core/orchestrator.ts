@@ -39,7 +39,7 @@ import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../plat
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
@@ -273,6 +273,11 @@ const SETTLE_LOOKS = 4
 const MAX_GUARD_FEEDBACK = 4
 /** Wait until user pointer/key input has been quiet this long before injecting. */
 export const TAKEOVER_QUIET_MS = 200
+/**
+ * After Freedive's own keys, Windows can still report them down for a moment (GetAsyncKeyState sees
+ * injected keys): not you taking over (Opensky 0.9.2 "You took control" right after Enter).
+ */
+const OWN_KEYS_SETTLE_MS = 150
 
 /** Held by the person, these would join our input: Ctrl + Return sends, a click mid-drag drops. */
 const HANDS_ON_INPUTS = new Set(['cmd', 'ctrl', 'alt', 'shift', 'mouse-left', 'mouse-right'])
@@ -567,6 +572,8 @@ export class Orchestrator {
   private inputActivitySeq = 0
   private suppressPointerInput = false
   private suppressKeyInput = false
+  /** Until then, keys seen are Freedive's own, still settling. */
+  private ownKeysUntil = 0
   private lastOwnAnchor: { x: number; y: number } | null = null
   private pendingTurn: PendingTurnRequest | undefined
   private turnLoop: Promise<void> | undefined
@@ -761,6 +768,7 @@ export class Orchestrator {
       const glideMs = CLICK_GLIDE_MS[this.deps.settings().actionSpeed] ?? 0
       return await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
     } finally {
+      if (this.suppressKeyInput) this.ownKeysUntil = this.now() + OWN_KEYS_SETTLE_MS
       this.suppressPointerInput = previousPointer
       this.suppressKeyInput = previousKey
       // Own synthetic movement/keys are not user takeover; measure the next
@@ -1151,9 +1159,12 @@ export class Orchestrator {
       await (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn ? this.enqueueSteer(typed) : this.submitTurn(typed, []))
       return
     }
-    // "Clear that" right after Freedive drew something: the new sentence already cleared it, so nothing is sent.
-    if (this.deps.settings().localCommands && this.now() - this.lastMarkAt < MARKS_CLEAR_MS && asksToClearMarks(trimmed)) {
+    // "Clear that" right after Freedive drew something, or "hide numbers": the new sentence already
+    // cleared the screen, so nothing is sent, and "click 3" no longer points at a number that is gone.
+    const recentMarks = this.now() - this.lastMarkAt < MARKS_CLEAR_MS
+    if (this.deps.settings().localCommands && (asksToHideNumbers(trimmed) || (recentMarks && asksToClearMarks(trimmed)))) {
       this.lastMarkAt = -Infinity
+      this.numbered = null
       return
     }
     // Paused because you took over: "keep going" hands back, as the button does.
@@ -1461,8 +1472,12 @@ export class Orchestrator {
     }
   }
 
-  notifyKeys(pressed: readonly string[]): void {
-    if (this.suppressKeyInput) return
+  notifyKeys(inputs: readonly string[]): void {
+    // Drop only the kind of input Freedive is making right now: a click while it types is yours,
+    // and the rest of the sentence must not go where you clicked (Opensky 0.9.2).
+    const ownKeys = this.suppressKeyInput || this.now() < this.ownKeysUntil
+    const pressed = inputs.filter((input) => (input.startsWith('mouse-') ? !this.suppressPointerInput : !ownKeys))
+    if (pressed.length === 0 && inputs.length > 0) return
     if (pressed.length > 0) {
       this.lastUserInputAt = this.now()
       this.inputActivitySeq += 1

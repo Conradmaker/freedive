@@ -952,6 +952,55 @@ describe('Orchestrator', () => {
     expect(secondStarted).toBe(false)
   })
 
+  it('pauses on a click while it types, but not on its own keys (Opensky 0.9.2)', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'type', text: 'Dear Anna' }, { type: 'key', keys: ['tab'] }]
+    }))
+    const driver = new FakeDriver()
+    const h = makeHarness({ driver, provider, settings: { approvalMode: 'full-access', localCommands: false } })
+    let abortedWhileTyping: boolean | undefined
+    driver.onExecute = (action, ctx) => {
+      if (action.type !== 'type') return
+      // Keys seen while it types may be its own (Windows reports injected keys).
+      h.orchestrator.notifyKeys(['shift'])
+      expect(ctx.signal?.aborted).toBe(false)
+      h.orchestrator.notifyKeys(['shift', 'mouse-left'])
+      abortedWhileTyping = ctx.signal?.aborted
+    }
+    await h.orchestrator.sendText('write the greeting')
+    await waitFor(() => h.orchestrator.currentPhase === 'paused')
+    expect(abortedWhileTyping).toBe(true)
+    expect(driver.executed.some((e) => e.action.type === 'key')).toBe(false)
+  })
+
+  it('lets its own keys settle before counting keys as yours (Windows, Opensky 0.9.2)', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'key', keys: ['ctrl', 'z'] }, { type: 'key', keys: ['ctrl', 'z'] }, { type: 'key', keys: ['tab'] }]
+    }))
+    const driver = new FakeDriver()
+    let between = 0
+    const h = makeHarness({
+      driver,
+      provider,
+      settings: { approvalMode: 'full-access', localCommands: false },
+      sleep: async () => {
+        between += 1
+        // Right after its own Ctrl+Z, Ctrl still reads as down: not a takeover.
+        if (between === 1) h.orchestrator.notifyKeys(['ctrl'])
+        // Later, a key is yours.
+        if (between === 2) {
+          h.advance(500)
+          h.orchestrator.notifyKeys(['shift'])
+        }
+      }
+    })
+    await h.orchestrator.sendText('undo twice then tab')
+    await waitFor(() => h.orchestrator.currentPhase === 'paused')
+    expect(driver.executed.map((e) => e.action.type)).toEqual(['key', 'key'])
+  })
+
   it('waits for quiet user input before injecting a mutating action', async () => {
     const sleepCalls: number[] = []
     let releaseQuiet!: () => void

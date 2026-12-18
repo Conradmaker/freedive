@@ -699,6 +699,21 @@ describe('Orchestrator verification guards', () => {
     expect(h.driver.executed.filter((a) => a.type === 'click')).toHaveLength(1)
   })
 
+  it('"hide numbers" sends nothing, and the numbers it hid are not clicked by number (Opensky)', async () => {
+    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
+    h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
+    await h.orchestrator.sendText('hello')
+    await h.orchestrator.sendText('show numbers')
+    await h.orchestrator.sendText('隐藏编号')
+    expect(h.requests).toHaveLength(1)
+    h.queue([() => plan([{ type: 'done', summary: 'No numbers on screen' }])])
+    await h.orchestrator.sendText('click 1')
+    expect(h.requests).toHaveLength(2)
+    expect(h.driver.executed.some((a) => a.type === 'click')).toBe(false)
+  })
+
   it('"click Archive" clicks the one control with that name after asking, with no model call (Opensky)', async () => {
     const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
     h.diff = () => ({ score: 10, changedRatio: 0.2 })

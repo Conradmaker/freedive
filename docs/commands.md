@@ -27,6 +27,7 @@ These run the moment you say or type them: no screenshot, no model call. Anythin
 | `click Save` · `Save 버튼 눌러줘` | Clicks the one control with that name, after you confirm. |
 | `type cats in Search` · `Search에 cats 입력해줘` | Clicks the one field with that name and types, after you confirm once. |
 | `show numbers` | Numbers the buttons in the window in front. |
+| `hide numbers` · `隐藏编号` | Removes them; `click 3` then goes to the AI. |
 | `click 3` · `3` | Clicks number 3, after you confirm. Numbers last a short while and work once. |
 
 ## Open things
@@ -59,6 +60,8 @@ Closing a tab is not instant: it can lose work, so it goes to the model and asks
 | `type hello` · `type "Hi, Anna"` · `dictate: …` | Types the text exactly. Quote it if it has punctuation, or say "dictate:" first. |
 | `start dictation` · `받아쓰기 시작` | Types every sentence you say, exactly, until `stop dictation` (`받아쓰기 끝`). `new line` presses Return; `comma`, `period`, `question mark`, `colon` (`쉼표`, `마침표`, `물음표`, `콜론`; `句点`, `読点`, `疑問符`; `逗号`, `句号`, `问号`) type the mark; `scratch that` (`방금 문장 지워줘`) takes the last sentence back. |
 | `select all` · `copy` · `cut` · `paste` · `undo` · `redo` · `save` | Editing. |
+| `탭 눌러` · `엔터 쳐줘` · `Tabキーを押して` · `按回车` | Presses Tab, Enter, Space, Esc, Backspace or an arrow (`아래 화살표 눌러`), named in Korean, Japanese or Chinese. |
+| `press tab twice` · `undo 3 times` · `뒤로 두 번 가줘` | Says a key or scroll command with a count (up to 10): it repeats. |
 | `start of line` · `end of line` | Move the cursor. |
 | `select previous word` · `select to the end of the line` | Extend the selection. |
 | `bold the selection` · `make it italic` · `underline that` | Format, in editors that support it. |
