@@ -153,6 +153,13 @@ export const useAppStore = create<AppStore>()((set, get) => {
           if (mic !== capture) return
           stopMic()
           void startMic()
+        },
+        // Still plugged in but silent to the last bit: stop and say so, never guess (Opensky VOICE-7, VOICE-8).
+        () => {
+          if (mic !== capture) return
+          stopMic()
+          get().pushToast(translate(activeLocale(), 'common', 'toastMicNoSound'), 'error')
+          void getBridge().invoke('audio.stopListening').catch(() => undefined)
         }
       )
       set({ micActive: true })

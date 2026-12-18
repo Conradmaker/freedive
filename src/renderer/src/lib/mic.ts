@@ -25,6 +25,9 @@ function int16ToBase64(pcm: Int16Array): string {
   return btoa(binary)
 }
 
+/** A quiet room still hisses; this long of exact zeros is a muted or stalled input (Opensky VOICE-8). */
+export const DEAD_MIC_MS = 5000
+
 export class MicCapture {
   private context: AudioContext | undefined
   private stream: MediaStream | undefined
@@ -35,13 +38,17 @@ export class MicCapture {
   private lastLevel = 0
   private lastLevelAt = 0
   private startSeq = 0
+  private silentSince: number | undefined
 
   get active(): boolean {
     return this.context !== undefined
   }
 
-  /** `onEnded`: the input went away mid-capture (a headset unplugged), not stopped by us. */
-  async start(onChunk: ChunkHandler, onLevel: LevelHandler, onEnded?: () => void): Promise<void> {
+  /**
+   * `onEnded`: the input went away mid-capture (a headset unplugged), not stopped by us.
+   * `onDead`: the input is still there but sends nothing at all (a mute switch, a stalled headset).
+   */
+  async start(onChunk: ChunkHandler, onLevel: LevelHandler, onEnded?: () => void, onDead?: () => void): Promise<void> {
     if (this.context) return
     const seq = ++this.startSeq
     this.chunkHandler = onChunk
@@ -79,6 +86,13 @@ export class MicCapture {
       const pcm = floatToInt16(input)
       const peak = computePeak(input)
       const now = performance.now()
+      if (peak > 0) this.silentSince = undefined
+      else this.silentSince ??= now
+      if (this.silentSince !== undefined && now - this.silentSince >= DEAD_MIC_MS) {
+        this.silentSince = undefined
+        onDead?.()
+        return
+      }
       const smoothed = Math.max(peak, this.lastLevel * 0.72)
       this.lastLevel = smoothed
       if (now - this.lastLevelAt > 60) {
@@ -117,6 +131,7 @@ export class MicCapture {
     }
     this.context = undefined
     this.lastLevel = 0
+    this.silentSince = undefined
     this.levelHandler?.(0, 0)
   }
 }

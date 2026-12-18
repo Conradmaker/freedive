@@ -6,6 +6,7 @@ import { useT } from '../i18n'
 import { hotkeyParts } from '../lib/format'
 import { summarizePermissions } from '../lib/permissions'
 import { providerLabel } from '../lib/provider-ui'
+import { openSettings } from '../screens/SettingsScreen'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import { Button, Kbd, StatusDot, cx } from './ui'
@@ -78,7 +79,10 @@ export function ReadinessBar(): React.JSX.Element {
           <span>{providerState} ·</span> <span>{mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
         </span>
         {settings?.hotkeyTaken ? (
-          <span className="readiness-keys is-taken">{t('session', 'hotkeyTaken')}</span>
+          // The way out comes first (Opensky FIX-1): one click to the shortcut field.
+          <button type="button" className="readiness-keys is-taken" onClick={() => openSettings('shortcuts')}>
+            {t('session', 'hotkeyTaken')}
+          </button>
         ) : settings && (
           <span className="readiness-keys">
             {hotkeyParts(settings.hotkey).map((part, index) => (

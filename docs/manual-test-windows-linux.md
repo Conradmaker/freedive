@@ -25,6 +25,17 @@ Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also
 7. **Narrow window** — at ~960px the Inspector is reachable (drawer/tab) and the session hero is not clipped; in the 981–1100px band the session header wraps inside the main column (header actions must not cover the Inspector tab).
 8. **Provider “not checked yet”** — a provider you have not run Check on shows “Not checked yet”, not “Not set up”.
 
+## Since v0.3 (unit-tested, never run on a real desktop)
+
+1. **Tray menu** — idle: Open, Start listening, Quit. While a task runs: Stop first, and no Start listening.
+2. **Closed window** — close the main window, then use tray › Open, and also launch Freedive again. Both bring the window back.
+3. **Open at login** — Settings › General. Windows: the entry appears in Task Manager › Startup, and turning it off there shows off in Freedive. Linux: `~/.config/autostart/freedive.desktop` appears and goes away; an AppImage starts from the file you keep. After signing in again: no window and no microphone, only the tray.
+4. **Shortcut taken** — let another app hold `Control+Space`, then start Freedive. The sidebar card says the shortcut is taken; clicking it opens Settings › Shortcuts.
+5. **Held keys** — hold `Ctrl` (or a mouse button) when a step is about to type or click. Freedive waits up to 3 s, then pauses instead of sending Ctrl+Return. Linux can't read held keys, so it doesn't wait there.
+6. **Screen change** — plug in or unplug a monitor, or change scaling, mid-task. The task stops with “screen changed”; the taskbar moving does not stop it.
+7. **Muted microphone** — mute the mic in hardware or with a privacy switch while listening. After 5 s listening stops and says to check the mute; a quiet room keeps listening.
+8. **Links and updates** — a provider's docs link opens in your browser, not inside Freedive. Settings › Advanced › Check for updates answers in a second or two.
+
 ## Windows 11 (alpha)
 
 1. **Doctor** — `pnpm cli -- doctor`. Expected: input driver `windows-sendinput` (Koffi loads `user32.dll`), settings directory `%USERPROFILE%\.freedive` mode is reported as best-effort on NTFS, secure storage (DPAPI) OK, TTS/STT info present, demo/CLI providers as installed.

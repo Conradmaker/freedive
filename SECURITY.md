@@ -8,7 +8,7 @@ Please open a private security advisory on GitHub (`Conradmaker/freedive`) or em
 
 ## Supported versions
 
-Security fixes are applied to the latest released version (currently `0.1.x`).
+Security fixes are applied to the latest released version (currently `0.3.x`).
 
 ## Design commitments
 

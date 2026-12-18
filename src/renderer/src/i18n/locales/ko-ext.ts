@@ -190,6 +190,7 @@ export const commonExt = {
     toastApprovalFailed: '승인을 보내지 못했습니다: {error}',
     toastListeningFailed: '듣기를 시작하지 못했습니다: {error}',
     toastMicUnavailable: '마이크를 사용할 수 없습니다: {error}',
+    toastMicNoSound: '마이크에서 소리가 들어오지 않아요. 음소거가 아닌지 확인하고 다시 해 주세요.',
     toastCheckFailed: '확인하지 못했습니다: {error}',
     toastDoctorFailed: '진단하지 못했습니다: {error}',
 } as const

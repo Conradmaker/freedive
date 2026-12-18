@@ -190,6 +190,7 @@ export const commonExt = {
     toastApprovalFailed: 'स्वीकृति भेजी नहीं जा सकी: {error}',
     toastListeningFailed: 'सुनना शुरू नहीं हो सका: {error}',
     toastMicUnavailable: 'माइक्रोफ़ोन उपलब्ध नहीं: {error}',
+    toastMicNoSound: 'माइक्रोफ़ोन से कोई आवाज़ नहीं आ रही। देखें कि यह म्यूट तो नहीं, फिर दोबारा कोशिश करें।',
     toastCheckFailed: 'जाँच विफल: {error}',
     toastDoctorFailed: 'निदान विफल: {error}',
 } as const

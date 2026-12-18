@@ -386,6 +386,16 @@ describe('ProvidersScreen', () => {
     expect(screen.getAllByText('Not checked yet').length).toBeGreaterThan(0)
   })
 
+  it('a shortcut another app holds is one click from the shortcut field (Opensky HOME-3, FIX-1)', () => {
+    const settings = useAppStore.getState().settings
+    useAppStore.setState({ screen: 'session', settings: { ...settings!, hotkeyTaken: true } })
+    render(wrap(<ReadinessBar />))
+    expect(screen.getByTestId('readiness-bar')).not.toHaveTextContent('Ctrl')
+    fireEvent.click(screen.getByRole('button', { name: 'Shortcut used by another app. Change it in Settings.' }))
+    expect(useAppStore.getState().screen).toBe('settings')
+    useAppStore.setState({ settings })
+  })
+
   it('summary counts real problems, not providers that are simply not set up', () => {
     useSetupStore.setState({
       statusesV2: {

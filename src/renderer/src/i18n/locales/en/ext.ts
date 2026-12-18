@@ -194,6 +194,7 @@ export const commonExt = {
     toastApprovalFailed: 'Could not send approval: {error}',
     toastListeningFailed: 'Could not start listening: {error}',
     toastMicUnavailable: 'Microphone unavailable: {error}',
+    toastMicNoSound: 'The microphone sends no sound. Check that it isn’t muted, then try again.',
     toastCheckFailed: 'Check failed: {error}',
     toastDoctorFailed: 'Doctor failed: {error}',
 } as const

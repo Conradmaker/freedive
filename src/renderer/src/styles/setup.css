@@ -99,7 +99,17 @@
 
 .readiness-keys.is-taken {
   flex: 1 1 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
   color: var(--aui-warning);
+  cursor: pointer;
+}
+
+.readiness-keys.is-taken:hover {
+  text-decoration: underline;
 }
 
 .readiness-fix {

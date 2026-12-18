@@ -190,6 +190,7 @@ export const commonExt = {
     toastApprovalFailed: '无法提交审批：{error}',
     toastListeningFailed: '无法开始聆听：{error}',
     toastMicUnavailable: '麦克风不可用：{error}',
+    toastMicNoSound: '麦克风没有声音。请确认没有静音，然后再试一次。',
     toastCheckFailed: '检查失败：{error}',
     toastDoctorFailed: '诊断失败：{error}',
 } as const
