@@ -52,6 +52,27 @@ describe('settings v1 → v2 migration', () => {
     expect(settings.reducedMotion).toBe('system')
   })
 
+  it('moves saved models off shut-down API models', () => {
+    const { settings } = normalizeSettings({
+      ...DEFAULT_SETTINGS,
+      providerId: 'openai',
+      providers: {
+        openai: { model: 'gpt-5-mini' },
+        anthropic: { model: 'claude-sonnet-4-5' },
+        gemini: { model: 'gemini-2.5-flash' },
+        'openai-compatible': { model: 'llama3.2-vision' }
+      }
+    })
+    expect(settings.providers?.['openai']?.model).toBe('gpt-6.1-terra')
+    expect(settings.providers?.['anthropic']?.model).toBe('claude-sonnet-5-5')
+    expect(settings.providers?.['gemini']?.model).toBe('gemini-3.5-flash-lite')
+    expect(settings.providers?.['openai-compatible']?.model).toBe('llama3.2-vision')
+    expect(settings.model).toBe('gpt-6.1-terra')
+    // A version-1 file kept the model at the top level.
+    const v1 = normalizeSettings({ ...DEFAULT_SETTINGS, version: 1, providerId: 'openai', model: 'gpt-5', providers: {} })
+    expect(v1.settings.providers?.['openai']?.model).toBe('gpt-6.2-sol')
+  })
+
   it('drops settings retired from older files', () => {
     const old = { ...DEFAULT_SETTINGS, sttEnabled: false, streamingIntentFps: 3, streamingIntentMaxEdge: 960 }
     const { settings } = normalizeSettings(old)

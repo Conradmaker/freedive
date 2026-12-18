@@ -34,9 +34,13 @@ export function buildAnthropicRequest(input: {
   content.push({ type: 'text', text: input.prompt })
   return {
     model: input.model,
-    max_tokens: input.maxOutputTokens ?? 1200,
+    // Thinking shares this cap on the 5-series models, so leave room for the plan.
+    max_tokens: input.maxOutputTokens ?? 2400,
     system: ANTHROPIC_SYSTEM,
-    messages: [{ role: 'user', content }]
+    messages: [{ role: 'user', content }],
+    // Short steps, like OpenAI's reasoning 'low' and Gemini's thinkingLevel 'low'.
+    // 5-series only: effort is an error on Haiku 4.5.
+    ...(/^claude-(\w+-5|fable|mythos)/.test(input.model) ? { output_config: { effort: 'low' } } : {})
   }
 }
 
@@ -68,7 +72,7 @@ export class AnthropicProvider implements Provider {
 
   constructor(private readonly config: AnthropicConfig) {
     if (!config.apiKey) throw new Error('Anthropic provider requires an API key')
-    this.model = config.model ?? ANTHROPIC_DESCRIPTOR.defaultModel ?? 'claude-sonnet-4-5'
+    this.model = config.model ?? ANTHROPIC_DESCRIPTOR.defaultModel ?? 'claude-sonnet-5-5'
     this.baseUrl = (config.baseUrl ?? 'https://api.anthropic.com/v1').replace(/\/$/, '')
   }
 

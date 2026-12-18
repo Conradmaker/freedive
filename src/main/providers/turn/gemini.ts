@@ -18,8 +18,6 @@ export interface GeminiConfig {
 function thinkingConfigFor(model?: string): Record<string, unknown> | undefined {
   if (!model) return undefined
   const lower = model.trim().toLowerCase()
-  if (lower.startsWith('gemini-2.5-flash')) return { thinkingBudget: 0 }
-  if (lower.startsWith('gemini-2.5-pro')) return { thinkingBudget: 1024 }
   if (lower.startsWith('gemini-3') || lower.startsWith('gemini-4')) return { thinkingLevel: 'low' }
   return undefined
 }
@@ -84,7 +82,7 @@ export class GeminiProvider implements Provider {
 
   constructor(private readonly config: GeminiConfig) {
     if (!config.apiKey) throw new Error('Gemini provider requires an API key')
-    this.model = config.model ?? GEMINI_DESCRIPTOR.defaultModel ?? 'gemini-2.5-flash'
+    this.model = config.model ?? GEMINI_DESCRIPTOR.defaultModel ?? 'gemini-3.5-flash-lite'
     this.baseUrl = (config.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')
   }
 

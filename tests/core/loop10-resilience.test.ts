@@ -71,6 +71,34 @@ describe('Loop 10: multi-step step ledger & 3-no-change circuit breaker', () => 
     expect(events.some((e) => e.type === 'session.done' && e.summary === 'All set')).toBe(true)
   })
 
+  it('says the step limit stopped it, not the last step narration', async () => {
+    const provider: Provider = {
+      descriptor: DESC,
+      plan: async () => ({ providerId: 'openai', say: 'Scrolling down', actions: [{ type: 'scroll', direction: 'down', amount: 3 }] })
+    }
+    const events: EngineEvent[] = []
+    let snap = 0
+    const orchestrator = new Orchestrator({
+      platform: { driver: { id: 'test', execute: async () => ({ ok: true }), releaseKeys: async () => undefined } },
+      frames: {
+        snapshot: async () => makeFrame(`frame-${++snap}`),
+        diffFrames: async () => ({ changed: true, score: 0.25, changedRatio: 0.25 })
+      },
+      getProvider: () => provider,
+      settings: () => ({ ...DEFAULT_SETTINGS, providerId: 'openai', mode: 'drive', approvalMode: 'full-access' }),
+      emit: (event) => events.push(event),
+      sleep: async () => undefined,
+      maxSteps: () => 2
+    })
+    await orchestrator.startSession({ mode: 'drive' })
+    await orchestrator.sendText('Find the pricing table')
+    const done = events.find((e) => e.type === 'session.done')
+    expect(done && done.type === 'session.done' && [done.summary, done.verification]).toEqual([
+      'Stopped after reaching the 2-step limit.',
+      'stopped'
+    ])
+  })
+
   it('trips circuit breaker after 3 consecutive mutating steps with no visible screen change', async () => {
     let step = 0
     const planSpy = vi.fn(async () => {

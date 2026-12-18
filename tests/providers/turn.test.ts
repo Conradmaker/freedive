@@ -53,10 +53,15 @@ describe('request builders', () => {
   })
 
   it('builds an Anthropic request with base64 image block', () => {
-    const body = buildAnthropicRequest({ model: 'claude-sonnet-4-5', prompt: 'hi', frame })
+    const body = buildAnthropicRequest({ model: 'claude-sonnet-5-5', prompt: 'hi', frame })
     const content = (body['messages'] as Array<{ content: Array<Record<string, unknown>> }>)[0]!.content
     expect(content[0]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } })
     expect(content[1]).toEqual({ type: 'text', text: 'hi' })
+    // 5-series models think by default: keep steps short and leave room in the cap.
+    expect(body['output_config']).toEqual({ effort: 'low' })
+    expect(body['max_tokens']).toBe(2400)
+    // Haiku 4.5 rejects effort.
+    expect(buildAnthropicRequest({ model: 'claude-haiku-4-5', prompt: 'hi' })).not.toHaveProperty('output_config')
   })
 
   it('builds a Gemini request with inline data and JSON mime type', () => {

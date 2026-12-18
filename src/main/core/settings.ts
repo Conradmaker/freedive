@@ -4,6 +4,7 @@ import { withScheme } from '@shared/base-url'
 import type { SettingsView } from '@shared/bridge'
 import { isCliProviderId, normalizeCliModel } from '@shared/cli-providers'
 import { isLocalePreference, type LocalePreference } from '@shared/locale'
+import { RETIRED_MODELS } from '@shared/provider-descriptors'
 import type {
   BargeInMode,
   ProviderKeySource,
@@ -236,9 +237,7 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
   settings.bargeInMode ??= 'auto'
   if (typeof settings.sttConsent !== 'boolean') delete settings.sttConsent
   const activeEntry = settings.providers[settings.providerId] ?? {}
-  const legacyModel = isCliProviderId(settings.providerId)
-    ? normalizeCliModel(settings.model)
-    : settings.model
+  const legacyModel = currentModel(settings.providerId, settings.model)
   if (legacyModel !== undefined && activeEntry.model === undefined) {
     activeEntry.model = legacyModel
   }
@@ -325,7 +324,7 @@ export function normalizeProviderMap(
     const record = raw as Record<string, unknown>
     const entry: { model?: string; baseUrl?: string; cliPath?: string } = {}
     const rawModel = cleanEntryField(record['model'])
-    const model = isCliProviderId(providerId) ? normalizeCliModel(rawModel) : rawModel
+    const model = currentModel(providerId, rawModel)
     const baseUrl = cleanEntryField(record['baseUrl'])
     const cliPath = cleanEntryField(record['cliPath'])
     if (model) entry.model = model
@@ -334,6 +333,12 @@ export function normalizeProviderMap(
     if (Object.keys(entry).length > 0) out[providerId] = entry
   }
   return out
+}
+
+/** A saved model id that still works: CLI aliases cleaned, shut-down API models moved to their replacement. */
+function currentModel(providerId: string, model: string | undefined): string | undefined {
+  if (isCliProviderId(providerId)) return normalizeCliModel(model)
+  return model && (RETIRED_MODELS[model] ?? model)
 }
 
 /** Apply one per-provider patch (null clears a field) without touching others. */

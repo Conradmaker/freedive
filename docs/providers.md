@@ -7,9 +7,9 @@ Provider descriptors live in `src/shared/provider-descriptors.ts` and are shared
 | Provider id | Kind | Transport | Auth | Default model |
 | --- | --- | --- | --- | --- |
 | `demo` | demo | in-process | none | `scripted-v1` |
-| `openai` | turn | HTTPS | `OPENAI_API_KEY` or saved key | `gpt-5-mini` (`gpt-5`, `gpt-6-luna`, `gpt-4.1-mini`) |
-| `anthropic` | turn | HTTPS | `ANTHROPIC_API_KEY` or saved key | `claude-sonnet-5-5` (`claude-haiku-5-5`, `claude-opus-5-5`, `claude-sonnet-4-5`, `claude-haiku-4-5`) |
-| `gemini` | turn | HTTPS | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-2.5-flash` (`gemini-3.5-flash-lite`, `gemini-4-neon`, `gemini-2.5-pro`) |
+| `openai` | turn | HTTPS | `OPENAI_API_KEY` or saved key | `gpt-6.1-terra` — Skydive's model (`gpt-6-luna`, `gpt-6.2-sol`; `gpt-5`/`gpt-5-mini` shut down 2026-12-11) |
+| `anthropic` | turn | HTTPS | `ANTHROPIC_API_KEY` or saved key | `claude-sonnet-5-5` (`claude-haiku-5-5`, `claude-opus-5-5`, `claude-haiku-4-5`; effort `low` on the 5-series) |
+| `gemini` | turn | HTTPS | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-3.5-flash-lite` (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-3.8-flash`; `gemini-2.5-*` shut down 2026-12-01) |
 | `openai-compatible` | turn | HTTPS / loopback HTTP | optional key (`FREEDIVE_COMPAT_API_KEY` / `OPENAI_API_KEY`) | auto-detected local server or probed `/models` (vision-filtered on OpenRouter) |
 | `openai-realtime` | realtime | WebSocket | `OPENAI_API_KEY` or saved key | `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`; transcription `gpt-realtime-whisper`) |
 | `cli-codex` | cli | subprocess | existing `codex` sign-in | CLI default + custom |

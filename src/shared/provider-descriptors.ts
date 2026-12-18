@@ -31,14 +31,29 @@ export const DEMO_DESCRIPTOR: ProviderDescriptor = {
   }
 }
 
+/**
+ * Shut-down API models and the replacement each vendor names
+ * (OpenAI and Gemini deprecation pages, Anthropic model list; checked 2026-12-18).
+ * Saved settings move to the replacement so an old file keeps working.
+ */
+export const RETIRED_MODELS: Readonly<Record<string, string>> = {
+  'gpt-5-mini': 'gpt-6.1-terra', // shut down 2026-12-11
+  'gpt-5': 'gpt-6.2-sol', // shut down 2026-12-11
+  'gpt-4.1-mini': 'gpt-6-luna', // shuts down 2027-01-14
+  'claude-sonnet-4-5': 'claude-sonnet-5-5', // retired 2026-11-30
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite', // shut down 2026-12-01
+  'gemini-2.5-pro': 'gemini-3.8-flash' // shut down 2026-12-01
+}
+
 export const OPENAI_DESCRIPTOR: ProviderDescriptor = {
   id: 'openai',
   label: 'OpenAI (API key)',
   kind: 'turn',
   transport: 'http',
   description: 'OpenAI Responses API with structured JSON action plans. Bring your own API key.',
-  defaultModel: 'gpt-5-mini',
-  models: ['gpt-5-mini', 'gpt-5', 'gpt-6-luna', 'gpt-4.1-mini'],
+  // gpt-6.1-terra is Skydive's model and OpenAI's replacement for gpt-5-mini.
+  defaultModel: 'gpt-6.1-terra',
+  models: ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-sol'],
   capabilities: {
     vision: true,
     streaming: false,
@@ -59,7 +74,8 @@ export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
   transport: 'http',
   description: 'Anthropic Messages API with a JSON action plan response.',
   defaultModel: 'claude-sonnet-5-5',
-  models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-4-5', 'claude-haiku-4-5'],
+  // claude-sonnet-4-5 retired 2026-11-30.
+  models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
   capabilities: {
     vision: true,
     streaming: false,
@@ -79,8 +95,9 @@ export const GEMINI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'turn',
   transport: 'http',
   description: 'Gemini generateContent with JSON response mode. Uses a Google AI Studio API key; Antigravity subscription sign-in is separate.',
-  defaultModel: 'gemini-2.5-flash',
-  models: ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-4-neon', 'gemini-2.5-pro'],
+  // gemini-2.5-flash/-pro shut down 2026-12-01 (2.5-flash now routes to 3.5 Flash-Lite).
+  defaultModel: 'gemini-3.5-flash-lite',
+  models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'],
   capabilities: {
     vision: true,
     streaming: false,

@@ -97,7 +97,7 @@ export class OpenAiProvider implements Provider {
 
   constructor(private readonly config: OpenAiConfig) {
     if (!config.apiKey) throw new Error('OpenAI provider requires an API key')
-    this.model = config.model ?? OPENAI_DESCRIPTOR.defaultModel ?? 'gpt-5-mini'
+    this.model = config.model ?? OPENAI_DESCRIPTOR.defaultModel ?? 'gpt-6.1-terra'
     this.baseUrl = (config.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '')
   }
 

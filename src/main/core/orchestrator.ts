@@ -2838,9 +2838,8 @@ export class Orchestrator {
       }
 
       if (this.epoch !== epochAtStart || signal.aborted) return
-      const finalSummary =
-        lastSummary ??
-        (reachedStepLimit ? `Stopped after reaching the ${maxSteps}-step limit.` : undefined)
+      // Out of steps: say so, not the last step's narration ("Scrolling down").
+      const finalSummary = reachedStepLimit ? `Stopped after reaching the ${maxSteps}-step limit.` : lastSummary
       this.setPhase('done', sessionId)
       this.emit({
         type: 'session.done',

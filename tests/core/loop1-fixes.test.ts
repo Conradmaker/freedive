@@ -12,6 +12,7 @@ import {
 import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
 import {
   buildGeminiRequest,
+  GEMINI_DESCRIPTOR,
   parseGeminiResponse
 } from '../../src/main/providers/turn/gemini'
 import {
@@ -166,12 +167,13 @@ describe('Loop 1 runtime & provider fixes', () => {
   })
 
   it('filters Gemini thought parts and attaches thinkingConfig', () => {
-    const req25 = buildGeminiRequest({ model: 'gemini-2.5-flash', prompt: 'hi' })
-    expect((req25['generationConfig'] as Record<string, unknown>)['thinkingConfig']).toEqual({
-      thinkingBudget: 0
-    })
     const req4 = buildGeminiRequest({ model: 'gemini-4-neon', prompt: 'hi' })
     expect((req4['generationConfig'] as Record<string, unknown>)['thinkingConfig']).toEqual({
+      thinkingLevel: 'low'
+    })
+    // The default is a live model (2.5 Flash shut down on 2026-12-01) and gets the Gemini 3+ setting.
+    const reqDefault = buildGeminiRequest({ model: GEMINI_DESCRIPTOR.defaultModel, prompt: 'hi' })
+    expect((reqDefault['generationConfig'] as Record<string, unknown>)['thinkingConfig']).toEqual({
       thinkingLevel: 'low'
     })
     const parsed = parseGeminiResponse({
