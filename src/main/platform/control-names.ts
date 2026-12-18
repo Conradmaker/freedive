@@ -38,9 +38,16 @@ export class ControlNames {
     private readonly spawn: SpawnNames = (path) => nodeSpawn(path, [], { stdio: 'pipe' })
   ) {}
 
-  /** Start the helper now, so the first name does not wait for the model to load. */
+  private warmed = false
+
+  /**
+   * Start the helper and load the model now: the first question after launch takes about 2 s, a
+   * question after that about 0.35 s. Answered once per helper run; costs nothing on the screen.
+   */
   warm(): void {
-    void this.start()
+    if (this.warmed) return
+    this.warmed = true
+    void this.ask('ok', 15_000)
   }
 
   /** English labels for a spoken control name, most likely first; [] when unknown or too slow. */
@@ -67,6 +74,7 @@ export class ControlNames {
     this.child?.kill()
     this.child = undefined
     this.ready = undefined
+    this.warmed = false
   }
 
   private async ask(name: string, timeoutMs: number): Promise<string[]> {

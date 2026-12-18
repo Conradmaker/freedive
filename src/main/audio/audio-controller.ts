@@ -1,3 +1,4 @@
+import { soundsFinished } from './sentence-end'
 import { int16ToFloat32, resamplePcm, rmsEnergy, VadDetector } from './vad'
 import type { LocalStt } from './stt'
 import type { FreediveSettings } from '../core/settings'
@@ -290,7 +291,9 @@ export class AudioController {
       const heard = cleanTranscript(raw)
       // Still quiet since the pause began, and nothing a model needs: end the utterance once the pause is long enough.
       if (this.early !== text) return
-      if (!(isStopPhrase(heard) || this.deps.isInstant?.(heard))) {
+      // A request that closes its sentence ("…눌러줘") ends at the short pause too, unless the user speaks slowly.
+      const finished = !this.deps.getSettings().slowSpeech && soundsFinished(heard)
+      if (!(isStopPhrase(heard) || this.deps.isInstant?.(heard) || finished)) {
         if (heard && !this.deps.shouldIgnoreTranscript?.(heard)) this.deps.onPausedTranscript?.(heard)
         return
       }

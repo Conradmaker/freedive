@@ -144,6 +144,26 @@ describe('AudioController', () => {
     expect(long.transcribe).not.toHaveBeenCalled()
   })
 
+  it('ends a request that closes its sentence ("…눌러줘") at the short pause, unless the user speaks slowly', async () => {
+    const h = makeAudio({ transcript: '마이크 버튼 눌러줘' })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(600), 16000)
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(h.transcribe).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['마이크 버튼 눌러줘']))
+    expect(h.speechEnds).toBe(1)
+
+    const slow = makeAudio({ settings: { slowSpeech: true }, transcript: '마이크 버튼 눌러줘' })
+    slow.audio.startListening()
+    await slow.audio.handleChunk(speechChunk(600), 16000)
+    await slow.audio.handleChunk(silenceChunk(300), 16000)
+    await vi.waitFor(() => expect(slow.transcribe).toHaveBeenCalledTimes(1))
+    await slow.audio.handleChunk(silenceChunk(300), 16000)
+    expect(slow.speechEnds).toBe(0)
+  })
+
   it('hands the words at the first pause to planning, and says so when speech goes on', async () => {
     const paused: string[] = []
     let resumed = 0

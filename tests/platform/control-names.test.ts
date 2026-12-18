@@ -41,10 +41,13 @@ afterEach(() => {
 describe('control names from the on-device model', () => {
   it('gives the English label for a spoken name, asking once per name', async () => {
     const helper = names(ANSWERS)
+    // Warming asks one question to load the model; only once.
+    helper.warm()
+    helper.warm()
     expect(await helper.english('마이크')).toEqual(['Microphone'])
-    expect(await helper.english('count')).toEqual(['2'])
+    expect(await helper.english('count')).toEqual(['3'])
     // Same name again: answered from memory, the helper is not asked.
-    expect(await helper.english('Count')).toEqual(['2'])
+    expect(await helper.english('Count')).toEqual(['3'])
     expect(await helper.english('없는 이름')).toEqual([])
   })
 
