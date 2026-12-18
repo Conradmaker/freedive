@@ -91,6 +91,7 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'permissions.openSettings',
   'permissions.changed',
   'cli.browse',
+  'history.clear',
   'panel.show',
   'panel.hide',
   'panel.resize',

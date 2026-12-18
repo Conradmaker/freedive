@@ -1,5 +1,5 @@
 // Secret-scrubbing extension adapted from Freefall (MIT) — see THIRD_PARTY_NOTICES.md.
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Action } from '@shared/actions'
 import type { EngineEvent } from '@shared/events'
@@ -182,25 +182,39 @@ export function parseJsonl(content: string): ParsedJsonl {
   return { records, corruptLines }
 }
 
+/** Past this size the log moves to `<file>.1` (replacing the older one), so it stays under about twice this. */
+export const EVENT_LOG_MAX_BYTES = 5 * 1024 * 1024
+
 export class EventLog {
-  private ensured = false
+  private appends = 0
 
-  constructor(readonly filePath: string) {}
+  constructor(
+    readonly filePath: string,
+    private readonly maxBytes = EVENT_LOG_MAX_BYTES
+  ) {}
 
-  private ensureDir(): void {
-    if (this.ensured) return
+  /** Runs on the first append and every 100th after it: makes the folder and rolls a full log over. */
+  private prepare(): void {
     mkdirSync(dirname(this.filePath), { recursive: true, mode: 0o700 })
-    this.ensured = true
+    if (existsSync(this.filePath) && statSync(this.filePath).size >= this.maxBytes) {
+      renameSync(this.filePath, `${this.filePath}.1`)
+    }
   }
 
   append(event: EngineEvent): void {
     try {
-      this.ensureDir()
+      if (this.appends++ % 100 === 0) this.prepare()
       const line = `${JSON.stringify({ v: 1, ...sanitizeEventForLog(event), recordedAt: Date.now() })}\n`
       appendFileSync(this.filePath, line, { encoding: 'utf8', mode: 0o600 })
     } catch {
       // Logging must never break the engine.
     }
+  }
+
+  /** Settings › Privacy › Clear history. */
+  clear(): void {
+    rmSync(this.filePath, { force: true })
+    rmSync(`${this.filePath}.1`, { force: true })
   }
 
   readAll(): ParsedJsonl {

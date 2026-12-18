@@ -22,6 +22,8 @@ import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextI
 import { detectLocale, useI18n, useT } from '../i18n'
 import { APPROVAL_MODE_HINT_KEY, APPROVAL_MODE_KEY, formatDuration, isMac } from '../lib/format'
 import { APPROVAL_ICON } from '../components/session/ChatComposer'
+import { getBridge } from '../bridge'
+import { forgetRequests } from '../lib/recall'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
 
@@ -189,6 +191,7 @@ export function SettingsScreen(): React.JSX.Element {
   const section = useSection((state) => state.section)
   const [hotkeyDraft, setHotkeyDraft] = useState('')
   const [instructionsDraft, setInstructionsDraft] = useState('')
+  const [historyCleared, setHistoryCleared] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryRef = useRef<(() => void) | null>(null)
@@ -776,6 +779,23 @@ export function SettingsScreen(): React.JSX.Element {
                   </Field>
                 </div>
               </div>
+              <div className="settings-panel settings-panel-row">
+                <div className="settings-panel-text">
+                  <span className="setting-label">{t('settings', 'historyLabel')}</span>
+                  <span className="setting-desc">{t('settings', 'historyDesc')}</span>
+                </div>
+                <Button
+                  variant="secondary"
+                  disabled={historyCleared}
+                  data-testid="settings-clear-history"
+                  onClick={() => {
+                    forgetRequests()
+                    void getBridge().invoke('history.clear').then(() => setHistoryCleared(true))
+                  }}
+                >
+                  {t('settings', historyCleared ? 'historyCleared' : 'historyClear')}
+                </Button>
+              </div>
             </section>
           )}
 
@@ -908,7 +928,7 @@ export function SettingsScreen(): React.JSX.Element {
                   </div>
                 </div>
               </div>
-              <div className="settings-panel settings-panel-onboarding">
+              <div className="settings-panel settings-panel-row">
                 <div className="settings-panel-text">
                   <span className="setting-label">{t('onboarding', 'title')}</span>
                   <span className="setting-desc">{t('onboarding', 'reviewSubtitle')}</span>

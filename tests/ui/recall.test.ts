@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { recallKey, recentRequests, rememberRequest } from '../../src/renderer/src/lib/recall'
+import { forgetRequests, recallKey, recentRequests, rememberRequest } from '../../src/renderer/src/lib/recall'
 
 const press = (key: string, draft: string) => {
   const set = vi.fn()
@@ -19,6 +19,12 @@ describe('request recall', () => {
     expect(recentRequests()).toEqual(['a', 'b'])
     for (let i = 0; i < 30; i += 1) rememberRequest(`r${i}`)
     expect(recentRequests()).toHaveLength(20)
+  })
+
+  it('forgets them all when history is cleared', () => {
+    rememberRequest('open Mail')
+    forgetRequests()
+    expect(recentRequests()).toEqual([])
   })
 
   it('steps back with up and forward with down, but leaves typed text alone', () => {

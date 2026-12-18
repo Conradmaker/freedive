@@ -253,6 +253,8 @@ export interface BridgeCommandsV2 {
   'permissions.openSettings': { args: [kind: PermissionKind]; result: PermissionStatus }
   'permissions.changed': { args: []; result: PermissionStatus[] }
   'cli.browse': { args: [providerId?: string]; result: string | null }
+  /** Delete the event log (and its rolled-over copy). */
+  'history.clear': { args: []; result: void }
   'locale': { args: []; result: LocalePreference }
   'doctor.runV2': { args: []; result: DoctorReportV2 }
 }

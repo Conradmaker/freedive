@@ -1841,7 +1841,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
 }
 
-.settings-panel-onboarding {
+.settings-panel-row {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;

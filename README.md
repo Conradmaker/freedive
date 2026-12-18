@@ -26,7 +26,7 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over, press `Esc` twice to stop.
 - **Bring any brain.** Your ChatGPT, Claude or Google subscription through their official CLIs, an API key, or a local model on your own machine.
-- **Private by default.** Frames and audio are never stored. On macOS you can send only the window in front, with the rest blacked out. With a local model, nothing leaves your computer.
+- **Private by default.** Frames and audio are never stored, and the little it keeps (recent requests, a masked session log) clears in one click. On macOS you can send only the window in front, with the rest blacked out. With a local model, nothing leaves your computer.
 
 <img src="docs/screenshots/quickpanel-light.png" width="480" alt="The idle panel: one field, a mic and nothing else" />
 
@@ -108,7 +108,7 @@ pnpm cli -- doctor
 
 ## 한국어
 
-**⌃Space를 누르고 말하면, 컴퓨터가 그대로 해냅니다.** Freedive는 OpenAI Skydive의 오픈소스 대안입니다. 화면 상단의 작은 패널 하나로 말하거나 입력하고, 작업 중에도 방향을 바꿀 수 있습니다. "저장 버튼 어디 있어?"처럼 물으면 누르지 않고 표시만 해 줍니다. 보내기·삭제 같은 위험한 동작 전에는 멈춰서 확인을 받고, 마우스를 움직이면 바로 제어권이 돌아옵니다. ChatGPT·Claude·Google 구독(공식 CLI), API 키, 로컬 모델 중 무엇이든 연결할 수 있고, 세션마다 쓴 시간·보낸 화면·토큰을 보여 줍니다. 화면과 음성은 저장하지 않습니다.
+**⌃Space를 누르고 말하면, 컴퓨터가 그대로 해냅니다.** Freedive는 OpenAI Skydive의 오픈소스 대안입니다. 화면 상단의 작은 패널 하나로 말하거나 입력하고, 작업 중에도 방향을 바꿀 수 있습니다. "저장 버튼 어디 있어?"처럼 물으면 누르지 않고 표시만 해 줍니다. 보내기·삭제 같은 위험한 동작 전에는 멈춰서 확인을 받고, 마우스를 움직이면 바로 제어권이 돌아옵니다. ChatGPT·Claude·Google 구독(공식 CLI), API 키, 로컬 모델 중 무엇이든 연결할 수 있고, 세션마다 쓴 시간·보낸 화면·토큰을 보여 줍니다. 화면과 음성은 저장하지 않고, 남는 기록(최근 입력, 비밀을 가린 세션 로그)도 설정에서 한 번에 지울 수 있습니다.
 
 ## License
 

@@ -1614,6 +1614,9 @@ export class AppController {
         return this.deps.requestPermission(args[0] as PermissionKind)
       case 'activity.list':
         return [...this.activity].reverse()
+      case 'history.clear':
+        this.logger.clear()
+        return undefined
       case 'overlay.setInteractive':
         this.deps.setOverlayInteractive?.(Boolean(args[0]))
         return undefined

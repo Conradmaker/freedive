@@ -23,6 +23,15 @@ export function rememberRequest(text: string): void {
   }
 }
 
+/** Settings › Privacy › Clear history. */
+export function forgetRequests(): void {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    // Nothing to clear when storage is blocked.
+  }
+}
+
 /** ↑/↓ step through recent requests while the box is empty or shows one. */
 export function recallKey(event: KeyboardEvent, draft: string, setDraft: (text: string) => void): void {
   if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return

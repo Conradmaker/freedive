@@ -104,7 +104,7 @@ Freedive is one Electron application with three processes and a small, strictly 
 
 - `settings.json` — normalized `FreediveSettings` (v0.2: per-provider map, locale, STT/TTS, motion, hotkey).
 - `secrets.json` — `{ [providerId]: base64(safeStorage.encrypt(key)) }`.
-- `events.jsonl` — sanitized engine events (masked secrets, redacted type text).
+- `events.jsonl` — sanitized engine events (masked secrets, redacted type text). Past 5 MB it rolls over to `events.jsonl.1`, so it stays under about 10 MB; Settings › Privacy › Clear history deletes both, along with the renderer's last 20 typed requests (`localStorage`).
 - `benchmarks.jsonl` — append-only bench reports.
 
 Settings updates are validated per-field against TypeBox schemas; invalid fields fall back to defaults and produce warnings instead of errors. On load, a corrupt `settings.json` falls back to safe defaults with a warning.

@@ -446,8 +446,9 @@ const css = /* css */ `
 .ui-tagc__foot { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .ui-tagc__message { flex: 1; min-width: 0; margin: 0; font-size: 12px; line-height: 16px; color: var(--ui-tagc-subtle); overflow-wrap: anywhere; animation: ui-tagc-message 260ms var(--ui-tagc-ease); }
 .ui-tagc[data-invalid] .ui-tagc__message { color: var(--ui-tagc-danger); }
-.ui-tagc__count { flex: none; margin-left: auto; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--ui-tagc-faint); }
-.ui-tagc__count[data-full] { color: var(--ui-tagc-muted); }
+/* Muted, not placeholder-faint: the count is text and must stay readable (4.5:1); full turns ink. */
+.ui-tagc__count { flex: none; margin-left: auto; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--ui-tagc-muted); }
+.ui-tagc__count[data-full] { color: var(--ui-tagc-ink); }
 .ui-tagc__sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Touch screens: taller chips and a bigger × */

@@ -1933,6 +1933,8 @@ export class StudioBridge {
         writePersisted({ permissions: this.permissionOverrides })
         return { ...current, status: 'granted', canRequest: false }
       }
+      case 'history.clear':
+        return undefined
       case 'activity.list':
         return [...this.activity].reverse().map((entry, index) => ({
           ...entry,
