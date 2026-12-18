@@ -79,7 +79,7 @@ Freedive runs the official CLIs as they are and never copies their credentials. 
 
 ## Safety
 
-- Risky actions wait for review; destructive ones ask every time.
+- Risky actions wait for review; destructive ones (deleting, quitting, closing a window or tab) ask every time, by key or by click.
 - Your input always wins: moving the mouse or typing pauses the agent.
 - Password fields are never touched, and Freedive pauses whenever an excluded app (1Password, banking…) is in front. Its pointer and highlights are hidden from screenshots.
 - On-screen text is treated as untrusted data, never as instructions.

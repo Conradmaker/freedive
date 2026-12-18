@@ -117,6 +117,8 @@ export interface AppControllerDeps {
   realtimeFactory?: (config: ProviderConfig, apiKey?: string) => RealtimeProvider
   /** Current Freedive own-UI bounds (HUD capsule/approval slot, panel, main) in display DIP. */
   ownUiRects?: () => Bounds[] | Promise<Bounds[]>
+  /** Moves the panel to a top corner when the DIP point is on it; true when it moved. */
+  movePanelAside?: (point: { x: number; y: number }) => boolean
   /** True while one of Freedive's own windows owns focus (ignore as takeover). */
   isOwnWindowFocused?: () => boolean
   /** Give focus back to the app behind Freedive before keyboard input. */
@@ -497,6 +499,7 @@ export class AppController {
         activeApp: () => deps.driver.activeApp?.() ?? null,
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
         ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {}),
+        ...(deps.movePanelAside ? { movePanelAside: (point) => deps.movePanelAside!(point) } : {}),
         ...(deps.refocusTarget ? { refocusTarget: () => deps.refocusTarget!() } : {})
       },
       frames: deps.frames.invalidate

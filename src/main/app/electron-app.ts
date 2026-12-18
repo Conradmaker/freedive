@@ -43,7 +43,8 @@ import {
 import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { isCliProviderId } from '@shared/cli-providers'
 import { AppController } from './controller'
-import { draggedOffset, panelPosition, type PanelOffset } from './panel-position'
+import { hitsOwnUi } from '../core/own-ui'
+import { asidePosition, draggedOffset, panelPosition, type PanelOffset } from './panel-position'
 import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
 import {
@@ -435,6 +436,13 @@ export async function launchElectronApp(): Promise<void> {
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
     },
     ownUiRects: collectOwnUiRects,
+    movePanelAside: (point) => {
+      const win = panelWindow
+      if (!win || win.isDestroyed() || !win.isVisible() || !hitsOwnUi(point, [win.getBounds()])) return false
+      panelAsideOf = point
+      positionPanelOnTargetDisplay(win)
+      return true
+    },
     isOwnWindowFocused: () =>
       [mainWindow, overlayWindow, panelWindow].some(
         (win) => Boolean(win && !win.isDestroyed() && win.isFocused())
@@ -540,9 +548,14 @@ export async function launchElectronApp(): Promise<void> {
   // Opensky-style: the panel reopens where the user last dragged it.
   let draggedPanelOffset: PanelOffset | undefined
   let placedPanelAt: { x: number; y: number } | undefined
+  // The agent's target the panel stepped away from; kept until it hides or is dragged.
+  let panelAsideOf: { x: number } | undefined
   const panelWorkArea = () => (targetDisplayForWindows() ?? screen.getPrimaryDisplay()).workArea
   const positionPanelOnTargetDisplay = (win: BrowserWindow): void => {
-    const { x, y } = panelPosition(panelWorkArea(), win.getBounds(), draggedPanelOffset)
+    const area = panelWorkArea()
+    const { x, y } = panelAsideOf
+      ? asidePosition(area, win.getBounds(), panelAsideOf)
+      : panelPosition(area, win.getBounds(), draggedPanelOffset)
     placedPanelAt = { x, y }
     win.setPosition(x, y)
   }
@@ -592,7 +605,13 @@ export async function launchElectronApp(): Promise<void> {
       panelWindow = null
     })
     win.on('move', () => {
-      draggedPanelOffset = draggedOffset(panelWorkArea(), win.getBounds(), placedPanelAt) ?? draggedPanelOffset
+      const dragged = draggedOffset(panelWorkArea(), win.getBounds(), placedPanelAt)
+      if (!dragged) return
+      draggedPanelOffset = dragged
+      panelAsideOf = undefined
+    })
+    win.on('hide', () => {
+      panelAsideOf = undefined
     })
     win.on('blur', () => {
       // Idle panel closes on blur; a live session keeps it up (the agent

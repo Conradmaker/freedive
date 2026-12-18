@@ -67,6 +67,7 @@ interface GuardHarness {
   toolResults: Array<{ callId: string; result: ToolResultInput }>
   sleeps: number[]
   ownUiRects: Array<{ x: number; y: number; width: number; height: number }>
+  movePanelAside?: (point: { x: number; y: number }) => boolean
   activeApp: { name: string; title?: string } | null
   resolveApp?: (query: string) => AppResolution | Promise<AppResolution>
   nowValue: number
@@ -145,6 +146,7 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
     driver,
     activeApp: () => harness.activeApp,
     ownUiRects: () => harness.ownUiRects,
+    movePanelAside: (point) => harness.movePanelAside?.(point) ?? false,
     resolveApp: (query) => {
       if (!harness.resolveApp) {
         return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
@@ -392,6 +394,27 @@ describe('Orchestrator verification guards', () => {
 
     await h.orchestrator.sendText('try again')
     expect(h.requests[1]?.prompt).toContain("on Freedive's own controls")
+  })
+
+  it('moves the panel aside when it covers the target, and says to look again', async () => {
+    const h = makeHarness()
+    h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+    const aimed: Array<{ x: number; y: number }> = []
+    h.movePanelAside = (point) => {
+      aimed.push(point)
+      h.ownUiRects = []
+      return true
+    }
+    h.queue([
+      () => plan([{ type: 'click', x: 500, y: 940 }, { type: 'done' }]),
+      () => plan([{ type: 'done', summary: 'Adjusted' }])
+    ])
+    await h.orchestrator.sendText('click the address bar')
+    await h.orchestrator.sendText('try again')
+
+    expect(aimed).toHaveLength(1)
+    expect(h.driver.executed.some((e) => e.type === 'click')).toBe(false)
+    expect(h.requests[1]?.prompt).toContain('moved its panel out of the way')
   })
 
   it('consults freshly reported own-UI rects on each turn', async () => {

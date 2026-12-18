@@ -144,12 +144,29 @@ const DELETE_LABEL = /\b(delete|remove|erase|discard|empty trash)\b|삭제|지�
 const SEND_LABEL =
   /\b(send|publish|post|submit|reply|share|pay|buy|purchase|place order|checkout|confirm|transfer)\b|보내기|전송|게시|발행|제출|결제|구매|송금|送信|公開|投稿|購入|发送|发布|提交|支付|购买|भेजें|प्रकाशित/i
 
+// Quit, or close a window, tab or app: not a plain dialog "Close" (localdive #148).
+const QUIT_CLOSE_LABEL =
+  /\bquit\b|\bclose[ -]?button\b|\bclose (?:(?:the|this|current|all|other) )*(?:windows?|tabs?|documents?|apps?|applications?)\b|종료|끝내기|(?:창|탭|문서|앱) 닫기|닫기 버튼|終了|(?:ウィンドウ|ウインドウ|タブ|ドキュメント|アプリ)を閉じる|閉じるボタン|退出|(?:关闭|關閉)(?:窗口|視窗|标签页|標籤頁|分頁|文档|文件|应用|應用|程序|程式|按钮|按鈕)|(?:विंडो|टैब|दस्तावेज़|ऐप) बंद करें|बंद करें बटन/i
+
+/** Quitting or closing can lose unsaved work, by keys or by a click: always ask. */
+function quitClose(preview: string[], previewKeys: RiskAssessment['previewKeys']): RiskAssessment {
+  return {
+    risk: 'destructive',
+    pinned: true,
+    reasons: ['Quits the app or closes a window or tab'],
+    reasonKey: 'hud.reasonQuitClose',
+    preview: [...preview, 'Unsaved work may be lost'],
+    previewKeys: [...(previewKeys ?? []), { key: 'hud.previewUnsavedLost' }]
+  }
+}
+
 function assessClickLabel(label: string): RiskAssessment {
   const preview = [`Clicks “${label}”`]
   const previewKeys = [{ key: 'hud.previewClicksLabel', params: { label } }]
   if (DELETE_LABEL.test(label)) {
     return { risk: 'destructive', pinned: true, reasons: ['Clicking it may delete data'], reasonKey: 'hud.reasonClickDeletes', preview, previewKeys }
   }
+  if (QUIT_CLOSE_LABEL.test(label)) return quitClose(preview, previewKeys)
   if (SEND_LABEL.test(label)) {
     return { risk: 'risky', pinned: false, reasons: ['Clicking it may send, publish or pay'], reasonKey: 'hud.reasonClickSends', preview, previewKeys }
   }
@@ -196,16 +213,7 @@ export function assessAction(action: Action): RiskAssessment {
     case 'key': {
       // The action line already names the keys; the preview adds only consequences.
       const combo = parseKeyCombo(action.keys)
-      if (isQuitOrClose(combo)) {
-        return {
-          risk: 'destructive',
-          pinned: true,
-          reasons: ['Quits the app or closes a window or tab'],
-          reasonKey: 'hud.reasonQuitClose',
-          preview: ['Unsaved work may be lost'],
-          previewKeys: [{ key: 'hud.previewUnsavedLost' }]
-        }
-      }
+      if (isQuitOrClose(combo)) return quitClose([], [])
       if (combo.hasModifier && DESTRUCTIVE_KEYS.has(combo.key)) {
         return {
           risk: 'destructive',

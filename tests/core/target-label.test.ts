@@ -22,4 +22,15 @@ describe('clicks are checked by the control under them (Freefall gate.py)', () =
   it('a double-click on Delete is as destructive as a click', () => {
     expect(assessAction({ type: 'double-click', x: 1, y: 1, label: 'Delete' }).risk).toBe('destructive')
   })
+
+  it('a click that quits or closes a window asks like ⌘Q, but a dialog’s plain Close does not (localdive #148)', () => {
+    const closeButton = withTargetLabel({ type: 'click', x: 12, y: 8 }, [{ label: 'close button', x: 10, y: 10 }])
+    expect(assessAction(closeButton)).toMatchObject({ risk: 'destructive', pinned: true, reasonKey: 'hud.reasonQuitClose' })
+    for (const label of ['Quit Pages', 'Close Window', 'Close all tabs', '앱 종료', '탭 닫기', 'ウィンドウを閉じる', '关闭窗口', 'टैब बंद करें']) {
+      expect(assessAction({ type: 'click', x: 1, y: 1, label }).risk, label).toBe('destructive')
+    }
+    for (const label of ['Close', '닫기', 'Closed tickets', 'Exit full screen']) {
+      expect(assessAction({ type: 'click', x: 1, y: 1, label }).risk, label).toBe('safe')
+    }
+  })
 })

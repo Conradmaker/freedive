@@ -86,6 +86,31 @@ describe('local commands', () => {
     expect(parseLocalCommand('dictate a reply to Anna')).toBeNull()
   })
 
+  it('runs the commonest commands instantly in every UI language, polite endings and all', () => {
+    const mac = { platform: 'darwin' }
+    const first = (input: string): unknown => parseLocalCommand(input, mac)?.actions[0]
+    expect(first('아래로 스크롤해 줘.')).toEqual({ type: 'scroll', direction: 'down', amount: 3 })
+    expect(first('下にスクロールしてください')).toEqual({ type: 'scroll', direction: 'down', amount: 3 })
+    expect(first('请向下滚动一下')).toEqual({ type: 'scroll', direction: 'down', amount: 3 })
+    expect(first('नीचे स्क्रॉल करो')).toEqual({ type: 'scroll', direction: 'down', amount: 3 })
+    expect(first('새로고침해줘')).toEqual({ type: 'key', keys: ['cmd', 'r'] })
+    expect(first('새 탭 열어줘')).toEqual({ type: 'key', keys: ['cmd', 't'] })
+    expect(first('戻って')).toEqual({ type: 'key', keys: ['cmd', '['] })
+    expect(first('Safari를 열어 줘')).toEqual({ type: 'open-app', app: 'Safari' })
+    expect(first('Visual Studio Code 실행해줘')).toEqual({ type: 'open-app', app: 'Visual Studio Code' })
+    expect(first('打开Safari')).toEqual({ type: 'open-app', app: 'Safari' })
+    // A bare direction, a task, or a name the app list may not know stays with the model.
+    expect(parseLocalCommand('아래로', mac)).toBeNull()
+    expect(parseLocalCommand('아래로 스크롤해서 두번째 링크 클릭해줘', mac)).toBeNull()
+    expect(parseLocalCommand('이 링크 열어줘', mac)).toBeNull()
+    expect(parseLocalCommand('카카오톡 열어줘', mac)).toBeNull()
+  })
+
+  it('every example Settings › Instant commands shows runs instantly', () => {
+    const examples = ['scroll down', 'open Calculator', '아래로 스크롤해 줘', '새로고침', '向下滚动', '刷新', '下にスクロールして', 'リロード', 'नीचे स्क्रॉल करें', 'रीलोड करें']
+    for (const example of examples) expect(parseLocalCommand(example, { platform: 'darwin' }), example).not.toBeNull()
+  })
+
   it('maps browser shortcuts per platform without a model call', () => {
     const mac = { platform: 'darwin' }
     const win = { platform: 'win32' }

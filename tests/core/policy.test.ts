@@ -231,6 +231,8 @@ describe('safety policy', () => {
       expect(decision.effect, keys).toBe('ask')
       expect(decision.scopes, keys).toEqual(['once'])
     }
+    const quitClick = evaluateAction({ type: 'click', x: 1, y: 1, label: 'Quit Pages' }, ctx({ approvalMode: 'full-access' }))
+    expect([quitClick.effect, quitClick.scopes]).toEqual(['ask', ['once']])
     expect(evaluateAction({ type: 'key', keys: 'cmd+t' } as never, ctx({ approvalMode: 'full-access' })).effect).toBe('allow')
     expect(evaluateAction({ type: 'key', keys: 'w' } as never, ctx({ approvalMode: 'full-access' })).effect).not.toBe('ask')
   })

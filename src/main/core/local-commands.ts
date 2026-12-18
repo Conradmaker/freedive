@@ -136,11 +136,38 @@ function clampAmount(value: number): number {
   return Math.min(MAX_AMOUNT, Math.max(1, Math.round(value)))
 }
 
+// The commonest commands in the other UI languages, as their English form, so
+// a spoken "아래로 스크롤해 줘" is as instant as "scroll down". Keys have no spaces;
+// a phrase always names the action (never a bare "아래로" that may begin a task).
+const LOCALIZED: Record<string, readonly string[]> = {
+  'scroll down': ['아래로스크롤', '스크롤다운', '스크롤내려', '下にスクロール', 'スクロールダウン', '向下滚动', '往下滚动', '向下滾動', '往下滾動', 'नीचेस्क्रॉल'],
+  'scroll up': ['위로스크롤', '스크롤업', '스크롤올려', '上にスクロール', 'スクロールアップ', '向上滚动', '往上滚动', '向上滾動', '往上滾動', 'ऊपरस्क्रॉल'],
+  'go back': ['뒤로가기', '뒤로가', '이전페이지', '戻る', '戻って', '前のページ', '返回', '后退', '後退', 'पीछेजाओ'],
+  'go forward': ['앞으로가기', '앞으로가', '進む', '進んで', '前进', '前進', 'आगेजाओ'],
+  'new tab': ['새탭', '새탭열어', '新しいタブ', '新しいタブを開いて', '新标签页', '新建标签页', '新分頁', 'नयाटैब', 'नयाटैबखोलो'],
+  reload: ['새로고침', '再読み込み', 'リロード', '刷新', '重新整理', 'रीलोड'],
+  'next tab': ['다음탭', '次のタブ', '下一个标签页', '下一個分頁', 'अगलाटैब'],
+  'previous tab': ['이전탭', '前のタブ', '上一个标签页', '上一個分頁', 'पिछलाटैब'],
+  'zoom in': ['확대', '拡大', 'ズームイン', '放大', 'ज़ूमइन'],
+  'zoom out': ['축소', '縮小', 'ズームアウト', '缩小', 'ज़ूमआउट'],
+  again: ['다시', '한번더', '계속', 'もう一度', 'もっと', '再来', '再一次', '继续', '繼續', 'फिरसे']
+}
+const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
+const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|一下|करो|करें|कीजिए|करिए)$/g
+const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$/
+
+function fromLocalized(text: string): string {
+  const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
+  if (english) return english
+  const open = LOCALIZED_OPEN.exec(text)?.slice(1).find(Boolean)
+  return open ? `open ${open.trim()}` : text
+}
+
 function cleanInput(input: string): string {
   let text = input.trim().replace(/’/g, "'")
   text = text.replace(POLITE, '')
   text = text.replace(/,?\s+please[.!]*$/i, '')
-  return text.replace(/[.!]+$/g, '').trim()
+  return fromLocalized(text.replace(/[.!。！]+$/g, '').trim())
 }
 
 function quoted(text: string): string | null {

@@ -152,6 +152,8 @@ export interface PlatformAdapter {
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Array<{ role: string; label: string; x: number; y: number }> | null
   /** Freedive's own interactive window/HUD bounds in display DIP. */
   ownUiRects?(): Bounds[] | Promise<Bounds[]>
+  /** Moves the panel to a top corner when the DIP point is on it; true when it moved. */
+  movePanelAside?(point: { x: number; y: number }): boolean | Promise<boolean>
   /** Optional installed-app resolution for open-app (fail-open when absent). */
   resolveApp?(query: string): Promise<AppResolution> | AppResolution
   /**
@@ -831,21 +833,33 @@ export class Orchestrator {
    * Panel, main window) must never be hit by synthetic coordinates. This guard
    * runs before approval so no approval mode or remembered scope can bypass it.
    */
-  private async isOwnUiTarget(action: Action): Promise<boolean> {
+  private async ownUiHit(action: Action): Promise<{ x: number; y: number } | null> {
     const ownUiRects = this.deps.platform.ownUiRects
-    if (!ownUiRects) return false
+    if (!ownUiRects) return null
     const points = coordinateGuardPoints(action)
-    if (points.length === 0) return false
+    if (points.length === 0) return null
     let rects: Bounds[]
     try {
       rects = await ownUiRects()
     } catch {
-      return false
+      return null
     }
-    if (!Array.isArray(rects) || rects.length === 0) return false
+    if (!Array.isArray(rects) || rects.length === 0) return null
     const display = this.lastDisplay ?? DEFAULT_DISPLAY
     const geometry = { bounds: display.bounds, scaleFactor: display.scaleFactor }
-    return points.some((point) => hitsOwnUi(resolveActionPoint(point, geometry, 'dip'), rects))
+    return points.map((point) => resolveActionPoint(point, geometry, 'dip')).find((point) => hitsOwnUi(point, rects)) ?? null
+  }
+
+  /**
+   * After an own-UI skip. Like Skydive's movable session window, the panel
+   * steps aside when it covers the target, so the next look sees what was
+   * under it; nothing is ever clicked blind.
+   */
+  private async ownUiFeedback(hit: { x: number; y: number }): Promise<string> {
+    const moved = await Promise.resolve(this.deps.platform.movePanelAside?.(hit)).catch(() => false)
+    return moved
+      ? "Freedive moved its panel out of the way; look again and aim at what was under it."
+      : "That point is on Freedive's own controls; choose a point in the app window."
   }
 
   private sensitiveTitleActive(): boolean {
@@ -1579,12 +1593,11 @@ export class Orchestrator {
       }
       const decision = evaluateAction(action, policyCtx)
       this.emitAction(sessionId, turnId, actionId, action, 'planned', settings.mode, decision.risk, decision.reason)
-      if (await this.isOwnUiTarget(action)) {
+      const ownUi = await this.ownUiHit(action)
+      if (ownUi) {
         if (this.epoch !== epochAtStart || signal.aborted) return
         this.emitAction(sessionId, turnId, actionId, action, 'skipped', settings.mode, decision.risk, 'own-ui')
-        this.pushFeedback(
-          "That point is on Freedive's own controls; choose a point in the app window."
-        )
+        this.pushFeedback(await this.ownUiFeedback(ownUi))
         continue
       }
       if (decision.effect === 'block') {
@@ -2144,7 +2157,8 @@ export class Orchestrator {
           decision.reason
         )
 
-        if (await this.isOwnUiTarget(action)) {
+        const ownUi = await this.ownUiHit(action)
+        if (ownUi) {
           if (this.epoch !== epochAtStart || signal.aborted) {
             skipAll('Session stopped')
             break
@@ -2161,9 +2175,7 @@ export class Orchestrator {
             'own-ui'
           )
           results.push(`skipped: own-ui (${action.type})`)
-          this.pushFeedback(
-            "That point is on Freedive's own controls; choose a point in the app window."
-          )
+          this.pushFeedback(await this.ownUiFeedback(ownUi))
           continue
         }
 

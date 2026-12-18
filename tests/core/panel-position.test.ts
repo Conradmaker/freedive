@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { draggedOffset, panelOffset, panelPosition } from '../../src/main/app/panel-position'
+import { asidePosition, draggedOffset, panelOffset, panelPosition } from '../../src/main/app/panel-position'
 
 const area = { x: 0, y: 25, width: 1440, height: 875 }
 const size = { width: 480, height: 76 }
@@ -21,5 +21,10 @@ describe('panel position', () => {
     expect(draggedOffset(area, { x: 480, y: 37 }, { x: 480, y: 37 })).toBeUndefined()
     expect(draggedOffset(area, { x: 100, y: 300 }, { x: 480, y: 37 })).toEqual({ dx: 100, dy: 275 })
     expect(draggedOffset(area, { x: 100, y: 300 }, undefined)).toEqual({ dx: 100, dy: 275 })
+  })
+
+  it('steps aside to the top corner on the far side of the target', () => {
+    expect(asidePosition(area, size, { x: 800 })).toEqual({ x: 12, y: 37 })
+    expect(asidePosition(area, size, { x: 600 })).toEqual({ x: 948, y: 37 })
   })
 })

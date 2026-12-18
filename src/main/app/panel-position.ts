@@ -23,6 +23,12 @@ export function panelPosition(area: Area, size: { width: number; height: number 
   }
 }
 
+/** Out of the agent's way: the top corner on the far side of the point it aimed at. */
+export function asidePosition(area: Area, size: { width: number }, point: { x: number }): { x: number; y: number } {
+  const left = point.x > area.x + area.width / 2
+  return { x: left ? area.x + TOP_GAP : area.x + area.width - size.width - TOP_GAP, y: area.y + TOP_GAP }
+}
+
 export function panelOffset(area: Area, bounds: { x: number; y: number }): PanelOffset {
   return { dx: bounds.x - area.x, dy: bounds.y - area.y }
 }
