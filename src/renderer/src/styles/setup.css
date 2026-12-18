@@ -2479,7 +2479,9 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 
 .hud-annotation-circle {
   border-width: 2px;
-  box-shadow: 0 0 0 4px rgba(76, 171, 255, 0.16), 0 0 24px rgba(76, 171, 255, 0.35);
+  /* The glow follows the mark's color ("circle it in red"). */
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--fd-hud-annotation) 16%, transparent),
+    0 0 24px color-mix(in srgb, var(--fd-hud-annotation) 35%, transparent);
 }
 
 /* Small overlays: keep the approval card readable instead of drawing
@@ -2491,7 +2493,8 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   min-height: 24px;
   padding: 4px 8px;
   border-radius: var(--fd-radius-chip);
-  background: rgba(18, 19, 23, 0.9);
+  /* --fd-mark-bg: the background the user asked for ("on yellow"). */
+  background: var(--fd-mark-bg, rgba(18, 19, 23, 0.9));
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #fff;
   font-size: 11px;

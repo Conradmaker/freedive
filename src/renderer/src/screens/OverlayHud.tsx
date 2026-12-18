@@ -76,6 +76,12 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
       <IconX size={10} aria-hidden="true" />
     </button>
   )
+  // The color the user asked for ("make it red") recolors the line and the label behind the text.
+  const paint = (annotation: Annotation): React.CSSProperties =>
+    ({
+      ...(annotation.color ? { '--fd-hud-annotation': annotation.color } : {}),
+      ...(annotation.background ? { '--fd-mark-bg': annotation.background } : {})
+    }) as React.CSSProperties
   return (
     <div className="hud-annotations">
       {annotations.map((annotation, index) => {
@@ -83,20 +89,20 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
         switch (annotation.kind) {
           case 'circle':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: 'clamp(72px, 12vmin, 123px)', height: 'clamp(72px, 12vmin, 123px)' }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ ...paint(annotation), left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: 'clamp(72px, 12vmin, 123px)', height: 'clamp(72px, 12vmin, 123px)' }}>
                 {dismissBtn(annotation, index)}
               </span>
             )
           case 'box':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-box', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: `${annotation.width / 10}%`, height: `${annotation.height / 10}%` }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-box', cls)} style={{ ...paint(annotation), left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: `${annotation.width / 10}%`, height: `${annotation.height / 10}%` }}>
                 {dismissBtn(annotation, index)}
                 {annotation.label && <span className="hud-annotation-label">{annotation.label}</span>}
               </span>
             )
           case 'point':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-point', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-point', cls)} style={{ ...paint(annotation), left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
                 <span className="hud-annotation-dot" aria-hidden="true" />
                 {annotation.label && <span className="hud-annotation-label">{annotation.label}</span>}
                 {dismissBtn(annotation, index)}
@@ -104,7 +110,7 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
             )
           case 'label':
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-label is-standalone', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-label is-standalone', cls)} style={{ ...paint(annotation), left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
                 {annotation.text}
                 {dismissBtn(annotation, index)}
               </span>
@@ -117,9 +123,22 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
             const len = Math.max(2, Math.hypot(dx, dy))
             const angle = (Math.atan2(dy, dx) * 180) / Math.PI
             return (
-              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-arrow', cls)} style={{ left: `${left}%`, top: `${top}%`, width: `${len}%`, transform: `rotate(${angle}deg)` }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-arrow', cls)} style={{ ...paint(annotation), left: `${left}%`, top: `${top}%`, width: `${len}%`, transform: `rotate(${angle}deg)` }}>
                 <span className="hud-annotation-arrow-head" aria-hidden="true" />
                 {dismissBtn(annotation, index)}
+              </span>
+            )
+          }
+          case 'path': {
+            const end = annotation.points[annotation.points.length - 1]!
+            return (
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-path', cls)} style={paint(annotation)}>
+                <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+                  <polyline points={annotation.points.map((p) => `${p.x},${p.y}`).join(' ')} />
+                </svg>
+                <span className="hud-annotation-path-end" style={{ left: `${end.x / 10}%`, top: `${end.y / 10}%` }}>
+                  {dismissBtn(annotation, index)}
+                </span>
               </span>
             )
           }

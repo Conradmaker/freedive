@@ -102,6 +102,18 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', false)
   })
 
+  it('draws a freehand line in the color the user asked for (Skydive drawing, style changes)', () => {
+    __setBridgeForTests(fakeBridge('electron'))
+    const path = { kind: 'path', points: [{ x: 100, y: 500 }, { x: 300, y: 520 }, { x: 500, y: 500 }], color: '#e5484d' }
+    const label = { kind: 'label', x: 600, y: 380, text: 'Done', background: '#1f6f43' }
+    setPhase('acting', { annotations: [path, label] })
+    const { container } = renderHud()
+    const mark = container.querySelector('.hud-annotation-path') as HTMLElement
+    expect(mark.style.getPropertyValue('--fd-hud-annotation')).toBe('#e5484d')
+    expect(mark.querySelector('polyline')?.getAttribute('points')).toBe('100,500 300,520 500,500')
+    expect((container.querySelector('.hud-annotation-label') as HTMLElement).style.getPropertyValue('--fd-mark-bg')).toBe('#1f6f43')
+  })
+
   it('annotations render and show the window', () => {
     __setBridgeForTests(fakeBridge('electron'))
     setPhase('acting', { annotations: [circle] })

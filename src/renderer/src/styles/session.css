@@ -47,6 +47,30 @@
   transform: translateY(-50%);
 }
 
+.hud-annotation-path {
+  position: absolute;
+  inset: 0;
+}
+
+.hud-annotation-path svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hud-annotation-path polyline {
+  fill: none;
+  stroke: var(--fd-hud-annotation);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.hud-annotation-path-end {
+  position: absolute;
+}
+
 .hud-annotation-fade {
   transition: opacity 800ms var(--fd-ease);
 }

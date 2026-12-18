@@ -3385,8 +3385,8 @@ body.is-overlay #root {
   transform: translate(-50%, -50%);
   border: 2.5px solid var(--fd-hud-annotation);
   border-radius: 50%;
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--fd-accent) 16%, transparent),
-    0 0 24px color-mix(in srgb, var(--fd-accent) 35%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--fd-hud-annotation) 16%, transparent),
+    0 0 24px color-mix(in srgb, var(--fd-hud-annotation) 35%, transparent);
   animation: annot-in 260ms var(--fd-ease) both;
 }
 
@@ -3394,7 +3394,7 @@ body.is-overlay #root {
   position: absolute;
   border: 2.5px solid var(--fd-hud-annotation);
   border-radius: var(--fd-radius-control);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--fd-accent) 16%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--fd-hud-annotation) 16%, transparent);
   animation: annot-in 260ms var(--fd-ease) both;
 }
 
@@ -3434,8 +3434,8 @@ body.is-overlay #root {
   height: 14px;
   border-radius: 50%;
   background: var(--fd-hud-annotation);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--fd-accent) 25%, transparent),
-    0 0 20px color-mix(in srgb, var(--fd-accent) 60%, transparent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--fd-hud-annotation) 25%, transparent),
+    0 0 20px color-mix(in srgb, var(--fd-hud-annotation) 60%, transparent);
 }
 
 @keyframes annot-in {

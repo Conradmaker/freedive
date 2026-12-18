@@ -40,6 +40,8 @@ export type Annotation =
       toY: number
     })
   | (AnnotationStyle & { kind: 'point'; x: number; y: number; label?: string })
+  /** A freehand line through the points: an underline, a check mark, a simple drawing (Skydive). */
+  | (AnnotationStyle & { kind: 'path'; points: Point[] })
 
 export type Action =
   /** `label` is the control's visible text ("Send"); it drives the risk check. */

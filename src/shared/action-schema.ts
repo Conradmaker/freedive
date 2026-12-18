@@ -81,6 +81,23 @@ const annotationSchema = {
         background: { type: 'string' },
         ttlMs: { type: 'number', minimum: 0 }
       }
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'points'],
+      properties: {
+        kind: { const: 'path' },
+        points: {
+          type: 'array',
+          minItems: 2,
+          maxItems: 64,
+          items: { type: 'object', additionalProperties: false, required: ['x', 'y'], properties: { x: coordinate, y: coordinate } }
+        },
+        color: { type: 'string' },
+        background: { type: 'string' },
+        ttlMs: { type: 'number', minimum: 0 }
+      }
     }
   ]
 }

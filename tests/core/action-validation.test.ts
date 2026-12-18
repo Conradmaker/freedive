@@ -78,6 +78,25 @@ describe('validateActionPlan', () => {
     expect(result.errors[0]).toContain('annotation')
   })
 
+  it('keeps a freehand path and the colors the user asked for, never CSS that could reach out', () => {
+    const result = validateActionPlan({
+      actions: [
+        {
+          type: 'annotate',
+          annotation: { kind: 'path', points: [{ x: 10, y: 20 }, { x: 30, y: 40 }], color: ' Red ', background: '#112233', ttlMs: 999_999 }
+        },
+        { type: 'annotate', annotation: { kind: 'circle', x: 1, y: 2, radius: 3, color: 'url(https://x.test/a)' } }
+      ]
+    })
+    expect(result.ok).toBe(true)
+    expect(result.actions[0]).toEqual({
+      type: 'annotate',
+      annotation: { kind: 'path', points: [{ x: 10, y: 20 }, { x: 30, y: 40 }], color: 'red', background: '#112233', ttlMs: 60_000 }
+    })
+    expect(result.actions[1]).toEqual({ type: 'annotate', annotation: { kind: 'circle', x: 1, y: 2, radius: 3 } })
+    expect(validateActionPlan({ actions: [{ type: 'annotate', annotation: { kind: 'path', points: [{ x: 1, y: 2 }] } }] }).ok).toBe(false)
+  })
+
   it('extracts say summaries from envelopes', () => {
     expect(extractSay({ say: 'hello' })).toBe('hello')
     expect(extractSay({})).toBeUndefined()

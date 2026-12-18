@@ -1,4 +1,4 @@
-import type { Action } from '@shared/actions'
+import type { Action, Annotation } from '@shared/actions'
 import type {
   ActivityEntry,
   AppState,
@@ -353,7 +353,7 @@ export class StudioBridge {
     if (typeof location !== 'undefined' && location.hash === '#overlay') {
       setTimeout(() => this.scriptOverlayScene(), 700)
     }
-    // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer
+    // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer|mic-idle
     // Provider mock scenarios (C-11): ready, provider-missing, provider-signed-out,
     // provider-auth-unknown, provider-version-old, provider-gui-path,
     // provider-checking, provider-byok-401, provider-byok-keyless.
@@ -368,7 +368,8 @@ export class StudioBridge {
       'done-unverified',
       'done-asked',
       'done-stopped',
-      'done-rehearsed'
+      'done-rehearsed',
+      'mic-idle'
     ])
     if (this.scenario && sessionScenarios.has(this.scenario)) {
       setTimeout(() => this.scriptScenario(this.scenario!), 500)
@@ -377,6 +378,11 @@ export class StudioBridge {
 
   private scriptScenario(scenario: string): void {
     const sessionId = this.ensureSession()
+    if (scenario === 'mic-idle') {
+      // The mic closed itself after 2 quiet minutes (IDLE_MIC_OFF_MS).
+      this.emit({ type: 'mic', listening: false, idle: true, at: now() })
+      return
+    }
     if (scenario === 'stt-download') {
       // The first voice request's speech model, file by file as transformers.js reports it.
       this.setPhase(sessionId, 'listening')
@@ -1147,6 +1153,17 @@ export class StudioBridge {
   private scriptOverlayScene(): void {
     const sessionId = 'session-overlay-demo'
     this.sessionId = sessionId
+    if (this.scenario === 'draw') {
+      // ?scenario=draw#overlay: a freehand check mark in red, an underline, a label on a chosen background.
+      const marks: Annotation[] = [
+        { kind: 'path', points: [{ x: 420, y: 430 }, { x: 460, y: 480 }, { x: 560, y: 360 }], color: '#e5484d' },
+        { kind: 'path', points: [{ x: 380, y: 560 }, { x: 500, y: 566 }, { x: 640, y: 558 }] },
+        { kind: 'label', x: 600, y: 380, text: 'Done', background: '#1f6f43' },
+        { kind: 'circle', x: 300, y: 300, radius: 40, color: '#e5484d' }
+      ]
+      for (const annotation of marks) this.emitEngine({ type: 'annotation', sessionId, annotation, at: now() })
+      return
+    }
     this.emitEngine({
       type: 'annotation',
       sessionId,

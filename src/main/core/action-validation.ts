@@ -3,6 +3,7 @@ import {
   isActionType,
   type Action,
   type Annotation,
+  type AnnotationStyle,
   type Point,
   type ScrollDirection
 } from '@shared/actions'
@@ -55,7 +56,28 @@ function parsePoint(value: unknown, errors: string[], label: string): Point | un
   return point
 }
 
+// "red", "#e5484d": a color word or hex only, never url(…) or other CSS that could reach out.
+const ANNOTATION_COLOR = /^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/i
+const MAX_PATH_POINTS = 64
+
+/** The model's colors and how long it stays (1–60 s): Skydive changes overlay colors on request. */
+function annotationStyle(value: Record<string, unknown>): AnnotationStyle {
+  const style: AnnotationStyle = {}
+  for (const key of ['color', 'background'] as const) {
+    const color = value[key]
+    if (typeof color === 'string' && ANNOTATION_COLOR.test(color.trim())) style[key] = color.trim().toLowerCase()
+  }
+  const ttlMs = clampNumber(value['ttlMs'], 1000, 60_000)
+  if (ttlMs !== undefined) style.ttlMs = ttlMs
+  return style
+}
+
 function parseAnnotation(value: unknown, errors: string[], label: string): Annotation | undefined {
+  const annotation = parseAnnotationShape(value, errors, label)
+  return annotation && isRecord(value) ? { ...annotation, ...annotationStyle(value) } : annotation
+}
+
+function parseAnnotationShape(value: unknown, errors: string[], label: string): Annotation | undefined {
   if (!isRecord(value)) {
     errors.push(`${label}: expected an annotation object`)
     return undefined
@@ -120,6 +142,15 @@ function parseAnnotation(value: unknown, errors: string[], label: string): Annot
       const pointLabel = text(value['label'])
       if (pointLabel !== undefined) point.label = pointLabel
       return point
+    }
+    case 'path': {
+      const raw = Array.isArray(value['points']) ? value['points'].slice(0, MAX_PATH_POINTS) : []
+      const points = raw.map((p) => (isRecord(p) ? gridPoint(p['x'], p['y']) : undefined))
+      if (points.length < 2 || points.some((p) => p === undefined)) {
+        errors.push(`${label}: path needs at least two points with x and y`)
+        return undefined
+      }
+      return { kind: 'path', points: points as Point[] }
     }
     default:
       errors.push(`${label}: unknown annotation kind`)
