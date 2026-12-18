@@ -218,7 +218,8 @@ export class MacOsDriver implements PlatformDriver {
       button
     )
     if (!event) return
-    if (flags) native.CGEventSetFlags(event, flags)
+    // Always set: with none given, the keys held right now would ride along (⌘ turns a click into ⌘-click).
+    native.CGEventSetFlags(event, flags)
     if (clicks > 1) native.CGEventSetIntegerValueField(event, 1, clicks)
     await this.post(event)
   }
@@ -228,7 +229,8 @@ export class MacOsDriver implements PlatformDriver {
     if (!native) return
     const event = native.CGEventCreateKeyboardEvent(native.source, keycode, down)
     if (!event) return
-    if (flags) native.CGEventSetFlags(event, flags)
+    // Always set: with none given, the keys held right now would ride along (⌘ + Return sends).
+    native.CGEventSetFlags(event, flags)
     await this.post(event)
   }
 
@@ -247,15 +249,13 @@ export class MacOsDriver implements PlatformDriver {
         await this.postKey(36, false)
       } else {
         const buffer = Buffer.from(new Uint16Array(chunk.codeUnits).buffer)
-        const down = native.CGEventCreateKeyboardEvent(native.source, 0, true)
-        if (down) {
-          native.CGEventKeyboardSetUnicodeString(down, chunk.codeUnits.length, buffer)
-          await this.post(down)
-        }
-        const up = native.CGEventCreateKeyboardEvent(native.source, 0, false)
-        if (up) {
-          native.CGEventKeyboardSetUnicodeString(up, chunk.codeUnits.length, buffer)
-          await this.post(up)
+        for (const isDown of [true, false]) {
+          const event = native.CGEventCreateKeyboardEvent(native.source, 0, isDown)
+          if (!event) continue
+          // The source carries the keys held right now: a ⌘ still down would make this ⌘A (Opensky).
+          native.CGEventSetFlags(event, 0)
+          native.CGEventKeyboardSetUnicodeString(event, chunk.codeUnits.length, buffer)
+          await this.post(event)
         }
       }
       await delay(4, signal)
@@ -385,6 +385,8 @@ export class MacOsDriver implements PlatformDriver {
             horizontal !== 0
               ? native.CGEventCreateScrollWheelEvent2(native.source, 1, 2, vertical, horizontal, 0)
               : native.CGEventCreateScrollWheelEvent2(native.source, 1, 1, vertical, 0, 0)
+          // ⌘ held now would turn the scroll into a zoom.
+          if (event) native.CGEventSetFlags(event, 0)
           await this.post(event)
           return { ok: true }
         }

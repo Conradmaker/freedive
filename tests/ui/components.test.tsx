@@ -3,14 +3,22 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
-import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
+import { APPROVE_ARM_MS, ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
 import { Timeline } from '../../src/renderer/src/components/Timeline'
 import { Badge, Button, Kbd, Segmented, Switch } from '../../src/renderer/src/components/ui'
 import type { TimelineEntry } from '../../src/renderer/src/store/reducer'
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
+
+/** A clock the test moves past the approval card's arming time. */
+function fakeClock(): { advance: (ms: number) => void } {
+  let now = 1_000_000
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  return { advance: (ms) => (now += ms) }
+}
 
 function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
   const now = Date.now()
@@ -46,9 +54,13 @@ describe('ApprovalCard', () => {
   })
 
   it('reports the chosen decision and scope', () => {
+    const clock = fakeClock()
     const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
     render(<ApprovalCard request={makeRequest()} onRespond={onRespond} />)
+    // A click as the card appears was meant for what was there before (Opensky ASK-9); Deny works at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
     fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+    clock.advance(APPROVE_ARM_MS)
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Allow for session' }))
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
@@ -60,6 +72,7 @@ describe('ApprovalCard', () => {
   })
 
   it('pins destructive actions to once and hides remembered scopes', () => {
+    const clock = fakeClock()
     const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
     render(
       <ApprovalCard
@@ -70,6 +83,7 @@ describe('ApprovalCard', () => {
     expect(screen.getByText('Can’t undo')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.getByText('This asks every time.')).toBeInTheDocument()
+    clock.advance(APPROVE_ARM_MS)
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow: true, scope: 'once' })
   })

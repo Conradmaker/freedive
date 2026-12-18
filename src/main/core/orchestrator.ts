@@ -257,6 +257,8 @@ const POST_CHECK_SETTLE_MS = 120
  * for about a second before telling the model nothing happened.
  */
 const CLICK_CHECK_WAITS_MS = [POST_CHECK_SETTLE_MS, 250, 500]
+/** An app that opens with steps after it gets about five seconds to show its window (Opensky). */
+const OPEN_APP_WAITS_MS = [...CLICK_CHECK_WAITS_MS, 1000, 1500, 1500]
 /**
  * opendive `aefc06e` (adaptive settle): between steps, look again every 150 ms while the
  * screen still changes (a page loading), at most 4 times (about a second, like opendive's
@@ -2514,8 +2516,14 @@ export class Orchestrator {
               let after: ObservedFrame | null = null
               if (preActionFrame) {
                 const slow = action.type === 'click' || action.type === 'double-click' || action.type === 'open-app'
+                const waits =
+                  action.type === 'open-app' && inputFollows(planActions, index + 1)
+                    ? OPEN_APP_WAITS_MS
+                    : slow
+                      ? CLICK_CHECK_WAITS_MS
+                      : [POST_CHECK_SETTLE_MS]
                 let changed = false
-                for (const wait of [0, ...(slow ? CLICK_CHECK_WAITS_MS : [POST_CHECK_SETTLE_MS])]) {
+                for (const wait of [0, ...waits]) {
                   if (wait) await this.sleep(wait, signal)
                   if (this.epoch !== epochAtStart || signal.aborted) break
                   after = await this.safeSnapshot()

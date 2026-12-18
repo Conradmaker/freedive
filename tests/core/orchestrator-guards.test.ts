@@ -329,8 +329,8 @@ describe('Orchestrator verification guards', () => {
     h.queue([() => plan([{ type: 'open-app', app: 'Calculator' }, { type: 'type', text: '2+2=' }, { type: 'done' }])])
     await h.orchestrator.sendText('open calculator and add 2 and 2')
 
-    // Apps launch slowly: it looked for about a second, like after a click.
-    expect(h.sleeps).toEqual(expect.arrayContaining([120, 250, 500]))
+    // Apps launch slowly: with typing after it, it looked for about five seconds (Opensky).
+    expect(h.sleeps).toEqual(expect.arrayContaining([120, 250, 500, 1000, 1500]))
     const typed = actionEvents(h.events).find((e) => e.action.type === 'type' && e.status === 'skipped')
     expect(typed?.detail).toBe('post-check-unverified')
     expect(h.driver.executed.some((a) => a.type === 'type')).toBe(false)

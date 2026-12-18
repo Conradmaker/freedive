@@ -18,4 +18,12 @@ describe('click labels', () => {
     expect(describeAction({ type: 'right-click', x: 1, y: 2, label: 'Inbox' })).toBe('Right-click “Inbox”')
     expect(describeAction({ type: 'right-click', x: 1, y: 2 })).toBe('Right-click at 1, 2')
   })
+
+  it('shows hidden characters in text to type, so the text on screen is the text typed', () => {
+    // A right-to-left override makes "invoice\u202Egpj.exe" look like "invoiceexe.jpg".
+    const line = describeAction({ type: 'type', text: 'invoice\u202Egpj.exe' })
+    expect(line).toContain('invoice⟨U+202E⟩gpj.exe')
+    expect(describeAction({ type: 'type', text: 'pay\u200Bpal.com' })).toContain('pay⟨U+200B⟩pal.com')
+    expect(describeAction({ type: 'type', text: 'Hello there' })).toContain('Hello there')
+  })
 })

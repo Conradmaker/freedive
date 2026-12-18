@@ -54,6 +54,17 @@ export const APPROVAL_MODE_HINT_KEY: Record<ApprovalMode, string> = {
   'full-access': 'approvalHintFull'
 }
 
+/**
+ * Characters that change how text looks without showing (zero-width, direction overrides, controls), written
+ * as ⟨U+202E⟩ so the text on screen is the text typed (Opensky ASK-4). Tabs and line breaks stay.
+ */
+export function showHidden(text: string): string {
+  // eslint-disable-next-line no-control-regex -- control characters are what this makes visible.
+  return text.replace(/[\u0000-\u0008\u000B-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, (char) =>
+    `⟨U+${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`
+  )
+}
+
 function truncate(text: string, max = 48): string {
   if (text.length <= max) return text
   return `${text.slice(0, max - 1)}…`
@@ -100,7 +111,7 @@ export function describeAction(action: Action, t?: TranslateFn): string {
     case 'scroll':
       return fmt('actionScroll', { direction: localizedDirection(action.direction, t), amount: action.amount })
     case 'type':
-      return fmt('actionType', { text: truncate(action.text) })
+      return fmt('actionType', { text: truncate(showHidden(action.text)) })
     case 'key':
       return fmt('actionKey', { keys: keyLabel(action.keys) })
     case 'open-app':

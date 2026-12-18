@@ -7,8 +7,9 @@ import { describeAction, formatClock, isMac } from '../lib/format'
 import { ActionIcon } from './session/ThinkingSteps'
 import { Badge, Button, Checkbox, Kbd, cx } from './ui'
 
-// Freefall: keys typed ahead never answer a card. Approving needs a fresh
-// press after the card has been up this long; denying works at once.
+// Freefall: keys typed ahead never answer a card, and Opensky (ASK-9): nor a
+// click meant for what was there before. Approving needs a fresh press or click
+// after the card has been up this long; denying works at once.
 export const APPROVE_ARM_MS = 500
 
 const RISK_KEY = { safe: 'riskSafe', risky: 'riskRisky', destructive: 'riskDestructive' } as const
@@ -353,7 +354,9 @@ export function ApprovalCard({
           variant="primary"
           size="sm"
           className="approval-btn allow"
-          onClick={() => respond(true, remember && canSession ? 'session' : 'once')}
+          onClick={() => {
+            if (Date.now() - shownAtRef.current.at >= APPROVE_ARM_MS) respond(true, remember && canSession ? 'session' : 'once')
+          }}
           aria-keyshortcuts="y 1 Control+Shift+Enter Meta+Shift+Enter"
         >
           <span>{t('hud', 'approve')}</span>
