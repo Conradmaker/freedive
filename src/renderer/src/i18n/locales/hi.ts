@@ -218,6 +218,7 @@ export const hi = {
         'stopReasonHotkey': 'शॉर्टकट',
         'stopReasonTray': 'मेनू',
         'stopReasonVoice': 'आवाज़',
+        'stopReasonDisplay': 'स्क्रीन बदली',
         'demoDraftReply': 'छोटा जवाब लिखकर भेज रहा है।',
         'demoClearSelected': 'पुष्टि के बाद चुना हुआ टेक्स्ट मिटा दूँगा।',
         'demoControl': 'आपने जिस कंट्रोल के बारे में पूछा वह यह है।',

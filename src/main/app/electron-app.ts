@@ -8,6 +8,8 @@ import {
   nativeImage,
   nativeTheme,
   screen,
+  session,
+  shell,
   Tray,
   type NativeImage
 } from 'electron'
@@ -29,7 +31,7 @@ import { CaptureController } from '../capture/capture-controller'
 import type { Bounds } from '../core/coordinates'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
 import { DryRunDriver } from '../platform/dry-run'
-import { selectTargetDisplay, toDisplaySnapshot } from '../platform/displays'
+import { displayChangeMoves, selectTargetDisplay, toDisplaySnapshot } from '../platform/displays'
 import { createPlatformDriver } from '../platform/factory'
 import type { PlatformDriver } from '../platform/types'
 import { SettingsStore } from '../settings/store'
@@ -47,6 +49,7 @@ import { hitsOwnUi } from '../core/own-ui'
 import { asidePosition, draggedOffset, panelPosition, type PanelOffset } from './panel-position'
 import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
+import { guardPermissions, guardWebContents } from './window-guard'
 import {
   appVersion,
   getPermissions,
@@ -135,6 +138,9 @@ const ACTIVE_STATES = new Set(['thinking', 'acting', 'awaiting_approval', 'speak
 
 export async function launchElectronApp(): Promise<void> {
   const e2e = process.env['FREEDIVE_E2E'] === '1'
+  // Every window, including ones made later: links open in the browser, never inside Freedive.
+  app.on('web-contents-created', (_event, contents) => guardWebContents(contents, (url) => shell.openExternal(url)))
+  void app.whenReady().then(() => guardPermissions(session.defaultSession))
   // C-01: GUI launches inherit a minimal PATH; pick up the user's login-shell
   // environment once before any CLI discovery or provider probing runs.
   if (!e2e) inheritLoginShellEnv()
@@ -528,6 +534,15 @@ export async function launchElectronApp(): Promise<void> {
     }
   })
   controllerRef = controller
+  // Every spot a running task planned is wrong on a screen that changed under it: stop (Opensky ACT-7).
+  const ACTIVE_PHASES = new Set(['thinking', 'acting', 'awaiting_approval'])
+  const stopOnDisplayChange = (_event: unknown, _display: unknown, changedMetrics?: string[]): void => {
+    if (!displayChangeMoves(changedMetrics) || !ACTIVE_PHASES.has(controller.getState().phase)) return
+    void controller.invoke('session.stop', [{ reason: 'display' }])
+  }
+  screen.on('display-metrics-changed', stopOnDisplayChange)
+  screen.on('display-added', stopOnDisplayChange)
+  screen.on('display-removed', stopOnDisplayChange)
 
   const showPanelInactive = (): void => {
     if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()

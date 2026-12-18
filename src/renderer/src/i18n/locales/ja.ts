@@ -216,6 +216,7 @@ export const ja = {
         'stopReasonHotkey': 'ショートカット',
         'stopReasonTray': 'メニュー',
         'stopReasonVoice': '音声',
+        'stopReasonDisplay': '画面の変化',
         'demoDraftReply': '短い返信を下書きして送信します。',
         'demoClearSelected': '確認後に選択テキストを消去します。',
         'demoControl': 'お探しのコントロールはこちらです。',

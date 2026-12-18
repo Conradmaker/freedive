@@ -9,6 +9,7 @@ import type {
   SettingsView,
   ThemeMode
 } from '@shared/bridge'
+import type { Annotation } from '@shared/actions'
 import type { ApprovalDecision, SessionPhase } from '@shared/events'
 import type { SupportedLocale } from '@shared/locale'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
@@ -89,7 +90,7 @@ export interface AppStore extends SessionViewState {
   refreshActivity(): Promise<void>
   runDoctor(): Promise<void>
   dismissToast(id: string): void
-  dismissAnnotation(index: number): void
+  dismissAnnotation(annotation: Annotation): void
   pushToast(message: string, tone?: Toast['tone']): void
   dismissOnboarding(): Promise<void>
   /** v0.2: steer the running session with a mid-flight instruction (barge-in). */
@@ -570,8 +571,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
       setTimeout(() => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })), 180)
     },
 
-    dismissAnnotation(index) {
-      set((state) => ({ annotations: state.annotations.filter((_, i) => i !== index) }))
+    dismissAnnotation(annotation) {
+      set((state) => ({ annotations: state.annotations.filter((shown) => shown !== annotation) }))
     },
 
     pushToast(message, tone = 'info') {

@@ -225,6 +225,7 @@ export const ko = {
     'stopReasonHotkey': '단축키',
     'stopReasonTray': '메뉴',
     'stopReasonVoice': '음성',
+    'stopReasonDisplay': '화면 바뀜',
     'demoDraftReply': '짧은 답장을 작성해 전송합니다.',
     'demoClearSelected': '확인하면 선택한 텍스트를 지웁니다.',
     'demoControl': '요청한 컨트롤은 여기 있습니다.',

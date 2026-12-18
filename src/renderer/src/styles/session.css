@@ -55,11 +55,13 @@
   opacity: 0.15;
 }
 
+/* Clicks go through a mark to what it points at; only its close button takes them (Opensky MARK-1). */
 .hud-annotation-item {
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .hud-annotation-dismiss {
+  pointer-events: auto;
   position: absolute;
   top: -9px;
   left: -9px;

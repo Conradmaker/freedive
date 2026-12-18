@@ -225,6 +225,7 @@ export const zh = {
     'stopReasonHotkey': '快捷键',
     'stopReasonTray': '菜单',
     'stopReasonVoice': '语音',
+    'stopReasonDisplay': '屏幕变化',
     'demoDraftReply': '正在起草简短回复并发送。',
     'demoClearSelected': '确认后我会清除选中的文本。',
     'demoControl': '这就是你询问的控件。',

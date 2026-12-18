@@ -1,3 +1,4 @@
+import type { Annotation } from '@shared/actions'
 import { IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
@@ -32,29 +33,44 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
   const annotations = useAppStore((state) => state.annotations)
   const dismissAnnotation = useAppStore((state) => state.dismissAnnotation)
   const itemRefs = useRef<Array<HTMLElement | null>>([])
-  const [fading, setFading] = useState<Record<number, boolean>>({})
+  const [fading, setFading] = useState<ReadonlySet<Annotation>>(new Set())
+  // When each mark first showed: dismissing one must not restart the others' clocks.
+  const shownAt = useRef(new WeakMap<Annotation, number>())
   useEffect(() => {
     itemRefs.current = itemRefs.current.slice(0, annotations.length)
     onRegisterRects?.(itemRefs.current)
   }, [annotations, onRegisterRects])
   useEffect(() => {
     if (annotations.length === 0) return
-    const timers = annotations.map((annotation, index) => {
+    const now = Date.now()
+    // A mark fades, then goes (Opensky MARK-2); a new request or Stop clears them all (reducer).
+    const timers = annotations.flatMap((annotation) => {
       const ttl = 'ttlMs' in annotation && typeof annotation.ttlMs === 'number' ? annotation.ttlMs : 6000
-      return setTimeout(() => setFading((state) => ({ ...state, [index]: true })), Math.max(0, ttl - 800))
+      const first = shownAt.current.get(annotation) ?? now
+      shownAt.current.set(annotation, first)
+      const left = first + ttl - now
+      return [
+        setTimeout(() => setFading((state) => new Set(state).add(annotation)), Math.max(0, left - 800)),
+        setTimeout(() => dismissAnnotation(annotation), Math.max(0, left))
+      ]
     })
     return () => timers.forEach(clearTimeout)
-  }, [annotations])
+  }, [annotations, dismissAnnotation])
   if (annotations.length === 0) return null
-  const dismissBtn = (index: number): React.JSX.Element => (
+  // The close button is the only hit area: a click anywhere else on a mark goes through to what it
+  // points at (Opensky MARK-1), so "where is Search?" can be followed by clicking Search.
+  const dismissBtn = (annotation: Annotation, index: number): React.JSX.Element => (
     <button
+      ref={(node) => {
+        itemRefs.current[index] = node
+      }}
       type="button"
       className="hud-annotation-dismiss"
       aria-label={t('hud', 'dismissAnnotation')}
       title={t('hud', 'dismissAnnotation')}
       onClick={(event) => {
         event.stopPropagation()
-        dismissAnnotation(index)
+        dismissAnnotation(annotation)
       }}
     >
       <IconX size={10} aria-hidden="true" />
@@ -63,37 +79,34 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
   return (
     <div className="hud-annotations">
       {annotations.map((annotation, index) => {
-        const cls = cx('hud-annotation-item', 'hud-annotation-fade', fading[index] && 'is-fading')
-        const setRef = (node: HTMLElement | null): void => {
-          itemRefs.current[index] = node
-        }
+        const cls = cx('hud-annotation-item', 'hud-annotation-fade', fading.has(annotation) && 'is-fading')
         switch (annotation.kind) {
           case 'circle':
             return (
-              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: 'clamp(72px, 12vmin, 123px)', height: 'clamp(72px, 12vmin, 123px)' }}>
-                {dismissBtn(index)}
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-circle', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: 'clamp(72px, 12vmin, 123px)', height: 'clamp(72px, 12vmin, 123px)' }}>
+                {dismissBtn(annotation, index)}
               </span>
             )
           case 'box':
             return (
-              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-box', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: `${annotation.width / 10}%`, height: `${annotation.height / 10}%` }}>
-                {dismissBtn(index)}
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-box', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%`, width: `${annotation.width / 10}%`, height: `${annotation.height / 10}%` }}>
+                {dismissBtn(annotation, index)}
                 {annotation.label && <span className="hud-annotation-label">{annotation.label}</span>}
               </span>
             )
           case 'point':
             return (
-              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-point', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-point', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
                 <span className="hud-annotation-dot" aria-hidden="true" />
                 {annotation.label && <span className="hud-annotation-label">{annotation.label}</span>}
-                {dismissBtn(index)}
+                {dismissBtn(annotation, index)}
               </span>
             )
           case 'label':
             return (
-              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-label is-standalone', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-label is-standalone', cls)} style={{ left: `${annotation.x / 10}%`, top: `${annotation.y / 10}%` }}>
                 {annotation.text}
-                {dismissBtn(index)}
+                {dismissBtn(annotation, index)}
               </span>
             )
           case 'arrow': {
@@ -104,9 +117,9 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
             const len = Math.max(2, Math.hypot(dx, dy))
             const angle = (Math.atan2(dy, dx) * 180) / Math.PI
             return (
-              <span ref={setRef} key={`${annotation.kind}-${index}`} className={cx('hud-annotation-arrow', cls)} style={{ left: `${left}%`, top: `${top}%`, width: `${len}%`, transform: `rotate(${angle}deg)` }}>
+              <span key={`${annotation.kind}-${index}`} className={cx('hud-annotation-arrow', cls)} style={{ left: `${left}%`, top: `${top}%`, width: `${len}%`, transform: `rotate(${angle}deg)` }}>
                 <span className="hud-annotation-arrow-head" aria-hidden="true" />
-                {dismissBtn(index)}
+                {dismissBtn(annotation, index)}
               </span>
             )
           }

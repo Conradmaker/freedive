@@ -33,7 +33,8 @@ const STOP_REASON_KEYS: Record<string, string> = {
   clear: 'stopReasonClear',
   hotkey: 'stopReasonHotkey',
   tray: 'stopReasonTray',
-  voice: 'stopReasonVoice'
+  voice: 'stopReasonVoice',
+  display: 'stopReasonDisplay'
 }
 
 export function localizeSessionText(

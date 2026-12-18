@@ -282,3 +282,11 @@ export function resolveCaptureSource<T extends CaptureSourceLike>(
 
   return { target, unmatchedSources: [...sources], reason: 'source-unresolved' }
 }
+
+/**
+ * A display change that moves what is on screen: a screen added or removed, or its size, scale or rotation.
+ * The Dock or taskbar making room only changes the work area, and nothing on the display moves (Opensky ACT-7).
+ */
+export function displayChangeMoves(changedMetrics?: readonly string[]): boolean {
+  return !changedMetrics || changedMetrics.some((metric) => metric !== 'workArea')
+}

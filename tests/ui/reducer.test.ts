@@ -135,6 +135,21 @@ describe('applyBridgeEvent', () => {
     expect(state.annotations).toEqual([])
   })
 
+  it('a new request or Stop clears the marks; a finished answer keeps them (Opensky MARK-2)', () => {
+    const mark = { type: 'annotation' as const, sessionId: 's1', annotation: { kind: 'point' as const, x: 1, y: 1 }, at: 1 }
+    let state = applyBridgeEvent(initialSessionState, mark)
+    state = applyBridgeEvent(state, { type: 'session.done', sessionId: 's1', summary: 'Here it is', verification: 'verified', at: 2 })
+    expect(state.annotations).toHaveLength(1)
+    // Its own words streaming in are not a new request yet.
+    state = applyBridgeEvent(state, { type: 'transcript', sessionId: 's1', role: 'user', text: 'and the', final: false, at: 3 })
+    expect(state.annotations).toHaveLength(1)
+    state = applyBridgeEvent(state, { type: 'transcript', sessionId: 's1', role: 'user', text: 'and the other one', final: true, at: 4 })
+    expect(state.annotations).toEqual([])
+
+    state = applyBridgeEvent(applyBridgeEvent(state, mark), { type: 'session.state', sessionId: 's1', state: 'idle', at: 5 })
+    expect(state.annotations).toEqual([])
+  })
+
   it('shows an approval request and clears it only for the matching resolution', () => {
     let state = applyBridgeEvent(initialSessionState, {
       type: 'approval.request',

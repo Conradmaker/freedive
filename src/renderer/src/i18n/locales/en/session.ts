@@ -173,6 +173,7 @@ export const session = {
     stopReasonHotkey: 'shortcut',
     stopReasonTray: 'menu',
     stopReasonVoice: 'voice',
+    stopReasonDisplay: 'screen changed',
     demoDraftReply: 'Drafting a short reply and submitting it.',
     demoClearSelected: 'I will clear the selected text after you confirm.',
     demoControl: 'Here is the control you asked about.',

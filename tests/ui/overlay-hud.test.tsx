@@ -40,10 +40,14 @@ const circle = { kind: 'circle', x: 500, y: 500, radius: 40 }
 
 function mockRects() {
   const target = { left: 400, top: 600, right: 700, bottom: 660 }
+  const close = { left: 391, top: 591, right: 409, bottom: 609 }
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    const r = (this as Element).classList?.contains('hud-annotation-circle')
-      ? target
-      : { left: 0, top: 0, right: 0, bottom: 0 }
+    const classes = (this as Element).classList
+    const r = classes?.contains('hud-annotation-dismiss')
+      ? close
+      : classes?.contains('hud-annotation-circle')
+        ? target
+        : { left: 0, top: 0, right: 0, bottom: 0 }
     return {
       ...r,
       x: r.left,
@@ -106,6 +110,24 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
   })
 
+  it('a mark goes away when its time is up, without restarting the others (Opensky MARK-2)', () => {
+    vi.useFakeTimers()
+    try {
+      __setBridgeForTests(fakeBridge('electron'))
+      const short = { kind: 'point', x: 100, y: 100, label: 'Here', ttlMs: 2000 }
+      const long = { kind: 'point', x: 900, y: 900, label: 'There', ttlMs: 5000 }
+      setPhase('done', { annotations: [short, long] })
+      renderHud()
+      act(() => void vi.advanceTimersByTime(2000))
+      expect(useAppStore.getState().annotations).toEqual([long])
+      // The other mark kept its own clock: 3 s more, not 5.
+      act(() => void vi.advanceTimersByTime(3000))
+      expect(useAppStore.getState().annotations).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a rehearsal pointer shows the window and says it is a rehearsal', () => {
     __setBridgeForTests(fakeBridge('electron'))
     setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, rehearsal: true, at: 1 } })
@@ -161,7 +183,7 @@ describe('TASK-18 mousemove hit-test interactivity', () => {
     expect(isPointerOverHud(500, 630, [null, undefined])).toBe(false)
   })
 
-  it('mousemove over an annotation turns interactive on; leaving turns it off; transitions only', () => {
+  it('only a mark’s close button takes the mouse; the mark itself lets clicks through (Opensky MARK-1)', () => {
     __setBridgeForTests(fakeBridge('electron'))
     mockRects()
     setPhase('acting', { annotations: [circle] })
@@ -171,11 +193,15 @@ describe('TASK-18 mousemove hit-test interactivity', () => {
     fireEvent.mouseMove(window, { clientX: 10, clientY: 10 })
     expect(invoke).not.toHaveBeenCalledWith('overlay.setInteractive', expect.anything())
 
-    fireEvent.mouseMove(window, { clientX: 500, clientY: 630 })
+    // Over the middle of the mark, where the button it points at is: still click-through.
+    fireEvent.mouseMove(window, { clientX: 550, clientY: 630 })
+    expect(invoke).not.toHaveBeenCalledWith('overlay.setInteractive', expect.anything())
+
+    fireEvent.mouseMove(window, { clientX: 400, clientY: 600 })
     expect(invoke).toHaveBeenCalledTimes(1)
     expect(invoke).toHaveBeenCalledWith('overlay.setInteractive', true)
 
-    fireEvent.mouseMove(window, { clientX: 520, clientY: 640 })
+    fireEvent.mouseMove(window, { clientX: 402, clientY: 602 })
     expect(invoke).toHaveBeenCalledTimes(1)
 
     fireEvent.mouseMove(window, { clientX: 10, clientY: 10 })

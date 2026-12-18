@@ -63,6 +63,7 @@ Freedive is one Electron application with three processes and a small, strictly 
 | `providers/registry.ts` | Single registry of provider descriptors, factories, shared HTTP 429/5xx exponential-backoff retry (`providers/http.ts`), loopback local server auto-detection (`providers/local-detect.ts`), and three-layer `checkProviderStatusV2` (configured / connected / authenticated; never billable). |
 | `app/controller.ts` | `AppController` shared by Electron and headless tests: bridge commands, activity feed, audio wiring (including non-blocking `prewarmResidentRealtime()` on `audio.startListening`), settings, provider checks, doctor. |
 | `app/electron-app.ts` | Window creation, transparent overlay window, panel window (top-center always-on-top, 480 px, grows with content, remembers its dragged spot), tray icon (localized), global shortcuts (`Control+Space` opens the panel and starts listening, or stops a running task, `Escape` double-tap emergency stop with self-destruct guard), IPC registration, permission handlers. |
+| `app/window-guard.ts` | Freedive's windows only show Freedive: a link (`target="_blank"` or a plain click) opens http(s) in the default browser, never in an Electron window with the bridge; navigation away from the app's own pages is stopped. Pages get only the microphone (no camera) and clipboard writes; every other permission is denied (Electron grants all by default). |
 | `app/doctor.ts` | Environment checks: input driver, screen capture, permissions, settings dir, safeStorage, TTS, providers. |
 
 ## Turn lifecycle

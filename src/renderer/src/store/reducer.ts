@@ -177,6 +177,8 @@ export function applyBridgeEvent(
       if (event.sessionId !== state.sessionId) delete next.budget
       if (event.state !== 'thinking') next.thinking = undefined
       if (event.state === 'idle' && !state.pendingApproval) delete next.pendingApproval
+      // Stop (and errors) end the session's marks with it (Opensky MARK-2); a finished answer keeps them.
+      if (event.state === 'idle') next.annotations = []
       if (event.state !== 'done' && event.state !== 'idle' && event.state !== 'error') {
         delete next.lastVerification
       }
@@ -239,6 +241,8 @@ export function applyBridgeEvent(
       return {
         ...state,
         ...(event.final ? { partialTranscript: undefined } : {}),
+        // A new request clears the last one's marks.
+        ...(event.final && event.role === 'user' ? { annotations: [] } : {}),
         timeline: appendMessage(withoutInterim, {
           kind: event.role === 'user' ? 'user' : 'assistant',
           id,

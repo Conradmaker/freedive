@@ -34,6 +34,7 @@ describe('localizeSessionText', () => {
     expect(localizeSessionText('Stopped (hotkey)', ko)).toBe('중지됨 (단축키)')
     expect(localizeSessionText('Stopped (tray)', ko)).toBe('중지됨 (메뉴)')
     expect(localizeSessionText('Stopped (voice)', ko)).toBe('중지됨 (음성)')
+    expect(localizeSessionText('Stopped (display)', ko)).toBe('중지됨 (화면 바뀜)')
   })
 
   it('leaves the model’s own words as they are', () => {
