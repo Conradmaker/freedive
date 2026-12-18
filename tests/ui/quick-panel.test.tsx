@@ -57,6 +57,7 @@ beforeEach(() => {
     pendingApproval: undefined,
     partialTranscript: undefined,
     lastSummary: undefined,
+    budget: undefined,
     timeline: [],
     sendText,
     steer,
@@ -131,6 +132,17 @@ describe('Skydive panel', () => {
     useAppStore.setState({ phase: 'listening' })
     renderPanel()
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or just start talking')
+  })
+
+  it('says how much of the time budget is used once past the warn line', () => {
+    useAppStore.setState({
+      phase: 'acting',
+      settings: { mode: 'drive', sessionBudgetMinutes: 30 } as never,
+      budget: { level: 'warn', stats: { elapsedMs: 0, frames: 0, requests: 0 } } as never
+    })
+    renderPanel()
+    expect(screen.getByTestId('panel-brain')).toHaveClass('is-warn')
+    expect(screen.getByTestId('panel-brain')).toHaveTextContent('of 30 min used')
   })
 
   it('idle: names the brain and model, and says when it only rehearses', () => {

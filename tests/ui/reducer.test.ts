@@ -288,7 +288,7 @@ describe('applyBridgeEvent', () => {
 })
 
 describe('resetForNewSession', () => {
-  it('clears the timeline and transcripts but keeps egress and budget', () => {
+  it('clears the timeline, transcripts and budget level but keeps egress', () => {
     const state = reduce(initialSessionState, [
       { type: 'session.state', sessionId: 's1', state: 'done', at: 0 },
       { type: 'transcript', sessionId: 's1', role: 'user', text: 'hello', final: true, at: 1 },
@@ -324,6 +324,18 @@ describe('resetForNewSession', () => {
     expect(reset.phase).toBe('done')
     expect(reset.sessionId).toBe('s1')
     expect(reset.egress?.totalFrames).toBe(3)
-    expect(reset.budget?.level).toBe('ok')
+    // The core starts every session at ok without an event, so an old warning must not carry over.
+    expect(reset.budget).toBeUndefined()
+  })
+
+  it('drops the last session budget when a new session id arrives', () => {
+    const state = reduce(initialSessionState, [
+      { type: 'session.state', sessionId: 's1', state: 'acting', at: 0 },
+      { type: 'budget', sessionId: 's1', level: 'warn', stats: { elapsedMs: 1, frames: 1, requests: 1 }, at: 1 },
+      { type: 'session.state', sessionId: 's1', state: 'thinking', at: 2 }
+    ])
+    expect(state.budget?.level).toBe('warn')
+    const next = applyBridgeEvent(state, { type: 'session.state', sessionId: 's2', state: 'thinking', at: 3 } as BridgeEvent)
+    expect(next.budget).toBeUndefined()
   })
 })

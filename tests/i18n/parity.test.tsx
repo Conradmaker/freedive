@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { en } from '../../src/renderer/src/i18n/locales/en'
+import { hi } from '../../src/renderer/src/i18n/locales/hi'
+import { ja } from '../../src/renderer/src/i18n/locales/ja'
+import { ko } from '../../src/renderer/src/i18n/locales/ko'
+import { zh } from '../../src/renderer/src/i18n/locales/zh'
 import { translate, setLocaleMessages } from '../../src/renderer/src/i18n'
 
 function keysOf(obj: unknown, prefix = ''): string[] {
@@ -8,7 +12,7 @@ function keysOf(obj: unknown, prefix = ''): string[] {
 }
 
 function placeholders(template: string): string[] {
-  return [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort()
+  return [...new Set([...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!))].sort()
 }
 
 function templateAt(dict: unknown, dotted: string): string | undefined {
@@ -59,10 +63,14 @@ describe('i18n dictionary parity', () => {
   })
 
   it('locale dictionaries never introduce placeholder mismatches', () => {
-    // Runtime check: every localized template must use the same {params} as en.
-    const sample: Record<string, string> = { holdToTalk: '말하려면 {hotkey}를 누르세요' }
-    for (const [key, template] of Object.entries(sample)) {
-      expect(placeholders(template)).toEqual(placeholders(templateAt(en, `session.${key}`)!))
+    // Every localized template uses the same {params} as en (keys themselves are checked by the type system).
+    for (const [locale, dict] of Object.entries({ ko, ja, zh, hi })) {
+      const mismatched = keysOf(dict).filter((dotted) => {
+        const base = templateAt(en, dotted)
+        const local = templateAt(dict, dotted)
+        return base !== undefined && local !== undefined && placeholders(base).join() !== placeholders(local).join()
+      })
+      expect(mismatched, locale).toEqual([])
     }
   })
 })

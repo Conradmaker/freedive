@@ -177,3 +177,18 @@ export function errorKey(message: string, code?: string): string | undefined {
   if (code === 'provider-timeout') return message === PROVIDER_TIMEOUT_MESSAGE ? 'providerTimeout' : undefined
   return code === 'stuck' ? 'stuck' : undefined
 }
+
+/**
+ * "80% of 30 min used" once a run passes its warn line (Settings › Safety › Limits); it stops at 100%.
+ * Empty otherwise, so callers can show it only when there is something to say.
+ */
+export function budgetNote(
+  level: string | undefined,
+  elapsedMs: number,
+  minutes: number | undefined,
+  t: (key: string, params: Record<string, string | number>) => string
+): string {
+  if (level !== 'warn' || !minutes) return ''
+  return t('budgetNote', { percent: Math.min(99, Math.round(elapsedMs / (minutes * 600))), minutes })
+}
+

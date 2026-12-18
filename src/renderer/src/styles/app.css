@@ -635,6 +635,17 @@
   white-space: nowrap;
 }
 
+/* Past the warn line (Settings › Safety › Limits) the time left shows in amber beside the clock. */
+.session-budget-note {
+  flex: none;
+  color: var(--aui-warning);
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .session-run-meta {
   min-width: 0;
   overflow: hidden;

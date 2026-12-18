@@ -766,14 +766,17 @@ export function ProvidersScreen(): React.JSX.Element {
                 }
               >
                 <div className="provider-detail-status">
-                  <div className="provider-layers provider-layers-lg">
-                    <LayerPill label={t('providers', 'layerConfigured')} value={status?.layers.configured ?? null} />
-                    <LayerPill label={t('providers', 'layerConnected')} value={status?.layers.connected ?? null} />
-                    <LayerPill
-                      label={authLayerLabel(status, (ns, key) => t(ns, key as never))}
-                      value={status?.layers.authenticated ?? null}
-                    />
-                  </div>
+                  {/* The three checks explain a failure; once it is ready the badge above already says so. */}
+                  {status?.health !== 'ready' && (
+                    <div className="provider-layers provider-layers-lg">
+                      <LayerPill label={t('providers', 'layerConfigured')} value={status?.layers.configured ?? null} />
+                      <LayerPill label={t('providers', 'layerConnected')} value={status?.layers.connected ?? null} />
+                      <LayerPill
+                        label={authLayerLabel(status, (ns, key) => t(ns, key as never))}
+                        value={status?.layers.authenticated ?? null}
+                      />
+                    </div>
+                  )}
                   <span className="provider-checked-at">
                     {status
                       ? t('providers', 'checkedAt', { time: formatTime(status.checkedAt) })

@@ -183,6 +183,7 @@ export const ja = {
         budgetOnTrack: '順調',
         budgetWarning: '警告',
         budgetExceeded: '超過',
+        budgetNote: '{minutes}分のうち {percent}% を使用',
         dropToAttach: 'ここにドロップして添付',
         undoNextInstruction: '対象アプリで元に戻せます (⌘Z / Ctrl+Z)',
         retryLastTask: '前のタスクを再試行してください',

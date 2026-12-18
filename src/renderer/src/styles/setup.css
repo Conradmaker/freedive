@@ -134,26 +134,6 @@
 }
 
 /* Providers */
-.provider-layers {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin: 8px 0 2px;
-}
-/* Off layers stay neutral/subtle: an unconfigured provider is not an error.
-   Only the positive (proven) state is colored, so the 3-layer model reads
-   at a glance without alarm styling. */
-.provider-detail-status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-.provider-checked-at {
-  font-size: 12px;
-  color: var(--aui-muted, rgba(0, 0, 0, 0.5));
-}
 .provider-remove-confirm {
   margin-top: 10px;
   padding: 14px 16px;
@@ -1273,8 +1253,10 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 10px;
 }
 
+/* Off layers stay neutral: an unconfigured provider is not an error. Shown only until the provider is ready. */
 .provider-layers {
   display: flex;
   align-items: center;
@@ -1290,7 +1272,6 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 }
 
 .provider-checked-at {
-  margin-left: auto;
   font-size: 11px;
   line-height: 16px;
   color: var(--aui-muted);

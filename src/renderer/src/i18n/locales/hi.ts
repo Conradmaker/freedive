@@ -187,6 +187,7 @@ export const hi = {
         budgetOnTrack: 'लक्ष्य पर',
         budgetWarning: 'चेतावनी',
         budgetExceeded: 'सीमा पार',
+        budgetNote: '{minutes} मिनट में से {percent}% इस्तेमाल',
         dropToAttach: 'जोड़ने के लिए छोड़ें',
         undoNextInstruction: 'लक्ष्य ऐप में पूर्ववत करें (⌘Z / Ctrl+Z)',
         retryLastTask: 'आख़िरी कार्य फिर प्रयास करें',

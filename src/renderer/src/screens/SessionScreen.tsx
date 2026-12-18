@@ -22,6 +22,7 @@ import { WorkMark } from '../components/session/ThinkingSteps'
 import { useT } from '../i18n'
 import { useElapsedMs } from '../hooks/useElapsedMs'
 import { formatCount, formatElapsed, hotkeyParts } from '../lib/format'
+import { budgetNote } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import '../styles/session.css'
@@ -54,6 +55,7 @@ export function SessionScreen(): React.JSX.Element {
   const narrow = useIsNarrow()
   const phase = useAppStore((state) => state.phase)
   const hotkey = useAppStore((state) => state.settings?.hotkey)
+  const budgetMinutes = useAppStore((state) => state.settings?.sessionBudgetMinutes)
   const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
   const lastVerification = useAppStore((state) => state.lastVerification)
@@ -244,6 +246,9 @@ export function SessionScreen(): React.JSX.Element {
     ...(tokens > 0 ? [t('session', 'headerTokens', { tokens: formatCount(tokens) })] : [])
   ].join(' · ')
   const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'
+  const budgetText = active
+    ? budgetNote(budget?.level, elapsedMs, budgetMinutes, (key, params) => t('session', key as never, params))
+    : ''
   // affectUI AI Chat bar: "Session / the task", the task being the first request.
   const ask = timeline.find((entry) => entry.kind === 'user')
   const task = ask && 'text' in ask ? ask.text : ''
@@ -313,6 +318,11 @@ export function SessionScreen(): React.JSX.Element {
           )}
           {metaVisible && (
             <span className="session-run-meta">{headerStatsText}</span>
+          )}
+          {budgetText && (
+            <span className="session-budget-note" role="status" data-testid="session-budget-note">
+              {budgetText}
+            </span>
           )}
         </div>
         <div className="session-header-actions">

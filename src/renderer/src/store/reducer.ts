@@ -165,6 +165,8 @@ export function applyBridgeEvent(
         phase: event.state,
         sessionId: event.sessionId
       }
+      // The core starts each session's budget at ok without saying so: drop the last session's level and counts.
+      if (event.sessionId !== state.sessionId) delete next.budget
       if (event.state !== 'thinking') next.thinking = undefined
       if (event.state === 'idle' && !state.pendingApproval) delete next.pendingApproval
       if (event.state !== 'done' && event.state !== 'idle' && event.state !== 'error') {
@@ -404,8 +406,7 @@ export function resetForNewSession(state: SessionViewState): SessionViewState {
     ...initialSessionState,
     phase: state.phase,
     sessionId: state.sessionId,
-    egress: state.egress,
-    budget: state.budget
+    egress: state.egress
   }
 }
 

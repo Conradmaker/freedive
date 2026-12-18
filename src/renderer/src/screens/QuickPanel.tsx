@@ -11,7 +11,7 @@ import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
 import { providerLabel } from '../lib/provider-ui'
 import { useTheme } from '../lib/theme'
-import { errorKey, localizeSessionText } from '../lib/session-text'
+import { budgetNote, errorKey, localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import type { TimelineAction } from '../store/reducer'
 import '../styles/panel.css'
@@ -74,6 +74,7 @@ export function QuickPanel(): React.JSX.Element {
   const micLevel = useAppStore((s) => s.micLevel)
   const micOn = useAppStore((s) => s.micOn)
   const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
+  const budgetLevel = useAppStore((s) => s.budget?.level)
   const sendText = useAppStore((s) => s.sendText)
   const steer = useAppStore((s) => s.steer)
   const respondApproval = useAppStore((s) => s.respondApproval)
@@ -208,7 +209,13 @@ export function QuickPanel(): React.JSX.Element {
   const mod = keyLabel(['cmd'])
   // What left this computer, then which brain got it (Skydive's top privacy question).
   const sent = framesSent > 0 ? t('session', 'headerScreens', { frames: framesSent }) : ''
-  const footMeta = active ? sent : [brain, finished && sent].filter(Boolean).join(' · ')
+  // Past the warn line the time left matters more than what was sent.
+  const budgetText = active
+    ? budgetNote(budgetLevel, startedAt.current ? now - startedAt.current : 0, settings?.sessionBudgetMinutes, (key, params) =>
+        t('session', key as never, params)
+      )
+    : ''
+  const footMeta = active ? budgetText || sent : [brain, finished && sent].filter(Boolean).join(' · ')
 
   return (
     <div
@@ -319,7 +326,11 @@ export function QuickPanel(): React.JSX.Element {
           <span className="sp-dot" aria-hidden="true" />
           {status.text}
         </span>
-        {!pendingApproval && footMeta && <span className="sp-mode" data-testid="panel-brain">{footMeta}</span>}
+        {!pendingApproval && footMeta && (
+          <span className={cx('sp-mode', budgetText && 'is-warn')} data-testid="panel-brain">
+            {footMeta}
+          </span>
+        )}
         <span className="sp-spacer" />
         {phase === 'paused' && (
           <button type="button" className="sp-act" onClick={() => invoke('session.resume')}>

@@ -309,6 +309,11 @@ body.is-panel #root {
   white-space: nowrap;
 }
 
+.sp-mode.is-warn {
+  color: var(--aui-warning);
+  font-weight: var(--fd-weight-medium);
+}
+
 .sp-spacer {
   flex: 1;
 }

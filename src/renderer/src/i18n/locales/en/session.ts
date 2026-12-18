@@ -117,6 +117,7 @@ export const session = {
     budgetOnTrack: 'On track',
     budgetWarning: 'Warning',
     budgetExceeded: 'Exceeded',
+    budgetNote: '{percent}% of {minutes} min used',
     dropToAttach: 'Drop to attach',
     undoNextInstruction: 'Undo in target app (⌘Z / Ctrl+Z)',
     retryLastTask: 'Retry the last task',

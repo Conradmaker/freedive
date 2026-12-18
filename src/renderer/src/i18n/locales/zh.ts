@@ -192,6 +192,7 @@ export const zh = {
     budgetOnTrack: '正常',
     budgetWarning: '警告',
     budgetExceeded: '已超限',
+    budgetNote: '已用 {minutes} 分钟中的 {percent}%',
     dropToAttach: '松开以添加附件',
     undoNextInstruction: '可在目标应用中撤销（⌘Z / Ctrl+Z）',
     retryLastTask: '重试上一个任务',

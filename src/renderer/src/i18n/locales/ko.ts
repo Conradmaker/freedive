@@ -192,6 +192,7 @@ export const ko = {
     budgetOnTrack: '정상 범위',
     budgetWarning: '경고',
     budgetExceeded: '초과',
+    budgetNote: '{minutes}분 중 {percent}% 사용',
     dropToAttach: '놓으면 첨부',
     undoNextInstruction: '대상 앱에서 실행 취소 가능 (⌘Z / Ctrl+Z)',
     retryLastTask: '마지막 작업을 다시 시도하세요',
