@@ -93,6 +93,8 @@ export interface BudgetView {
   level: BudgetLevel
   reason?: string
   stats?: BudgetStats
+  /** When the core measured `stats`; the live elapsed time is stats.elapsedMs + (now - at). */
+  at?: number
 }
 
 export interface SessionViewState {
@@ -315,7 +317,7 @@ export function applyBridgeEvent(
     case 'budget':
       return {
         ...state,
-        budget: { level: event.level, reason: event.reason, stats: event.stats }
+        budget: { level: event.level, reason: event.reason, stats: event.stats, at: event.at }
       }
     case 'egress':
       return { ...state, egress: event.summary }
@@ -349,6 +351,8 @@ export function applyBridgeEvent(
       return next
     }
     case 'error': {
+      // A takeover pause comes as an error event, but it is not a failure: the paused notice says it, with Hand back.
+      if (event.code === 'session-paused') return state
       localMessageCounter += 1
       return {
         ...state,

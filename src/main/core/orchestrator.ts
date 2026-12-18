@@ -1018,7 +1018,8 @@ export class Orchestrator {
   private async dispatchUserText(text: string): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return
-    if (!this.sessionId) {
+    // Once the user has been told the budget is spent, their next request (or Continue) starts a fresh session.
+    if (!this.sessionId || this.lastBudgetLevel === 'exceeded') {
       await this.startSession()
     }
     const sessionId = this.sessionId

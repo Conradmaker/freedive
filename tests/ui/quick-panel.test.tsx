@@ -134,15 +134,28 @@ describe('Skydive panel', () => {
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or just start talking')
   })
 
+  it('while you have the controls, says so instead of showing the step as still running', () => {
+    useAppStore.setState({
+      phase: 'paused',
+      timeline: [
+        { kind: 'action', id: 'a1', actionId: 'x1', mode: 'drive', action: { type: 'type', text: 'Thanks!' }, status: 'executing', at: 1 }
+      ] as never
+    })
+    renderPanel()
+    const now = screen.getByText("You have the controls. Hand back when you're done.")
+    expect(now).not.toHaveClass('shimmer')
+    expect(screen.getByRole('button', { name: /Hand back/ })).toBeInTheDocument()
+  })
+
   it('says how much of the time budget is used once past the warn line', () => {
     useAppStore.setState({
       phase: 'acting',
       settings: { mode: 'drive', sessionBudgetMinutes: 30 } as never,
-      budget: { level: 'warn', stats: { elapsedMs: 0, frames: 0, requests: 0 } } as never
+      budget: { level: 'warn', stats: { elapsedMs: 24 * 60_000, frames: 0, requests: 0 }, at: Date.now() } as never
     })
     renderPanel()
     expect(screen.getByTestId('panel-brain')).toHaveClass('is-warn')
-    expect(screen.getByTestId('panel-brain')).toHaveTextContent('of 30 min used')
+    expect(screen.getByTestId('panel-brain')).toHaveTextContent('80% of 30 min used')
   })
 
   it('idle: names the brain and model, and says when it only rehearses', () => {

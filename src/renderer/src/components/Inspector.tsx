@@ -10,7 +10,7 @@ import type { LatencyClocks } from '@shared/events'
 import { useState } from 'react'
 import { useElapsedMs } from '../hooks/useElapsedMs'
 import { useT } from '../i18n'
-import { describeAction, formatElapsed, RISK_KEY, STATUS_KEY } from '../lib/format'
+import { describeAction, formatElapsed, PHASE_LABEL_KEY, RISK_KEY, STATUS_KEY } from '../lib/format'
 import { providerLabel as formatProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -29,18 +29,6 @@ const CLOCK_ROWS: Array<{ key: keyof LatencyClocks; labelKey: string }> = [
 ]
 
 const LATENCY_BUDGET_MS = 800
-
-const PHASE_STATUS_KEY: Record<string, string> = {
-  idle: 'phaseIdle',
-  listening: 'phaseListening',
-  transcribing: 'phaseTranscribing',
-  thinking: 'phaseThinking',
-  acting: 'phaseActing',
-  awaiting_approval: 'phaseApprovalNeeded',
-  speaking: 'phaseSpeaking',
-  done: 'done',
-  error: 'phaseError'
-}
 
 const DETAIL_REASON_KEY: Record<string, string> = {
   'repeat-no-change': 'repeatNoChange',
@@ -84,7 +72,7 @@ function OverviewPanel({
   const statusKey =
     phase === 'done' && lastVerification === 'stopped'
       ? 'doneStopped'
-      : PHASE_STATUS_KEY[phase] ?? 'phaseIdle'
+      : PHASE_LABEL_KEY[phase]
   const hasData = timeline.length > 0 || phase !== 'idle'
 
   if (!hasData) {

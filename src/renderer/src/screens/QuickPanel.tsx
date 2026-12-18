@@ -25,7 +25,7 @@ function IslandState({ phase, share }: { phase: string; share: number }): React.
   if (phase === 'done') return <IconCheck className="isl-state is-done" size={16} aria-hidden="true" />
   if (phase === 'error') return <IconX className="isl-state is-error" size={16} aria-hidden="true" />
   return (
-    <svg className="isl-state" viewBox="0 0 16 16" aria-hidden="true" data-spin={share === 0 || undefined}>
+    <svg className="isl-state" viewBox="0 0 16 16" aria-hidden="true" data-spin={(share === 0 && phase !== 'paused') || undefined}>
       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
       <circle
         className="isl-arc"
@@ -74,7 +74,7 @@ export function QuickPanel(): React.JSX.Element {
   const micLevel = useAppStore((s) => s.micLevel)
   const micOn = useAppStore((s) => s.micOn)
   const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
-  const budgetLevel = useAppStore((s) => s.budget?.level)
+  const budget = useAppStore((s) => s.budget)
   const sendText = useAppStore((s) => s.sendText)
   const steer = useAppStore((s) => s.steer)
   const respondApproval = useAppStore((s) => s.respondApproval)
@@ -190,9 +190,14 @@ export function QuickPanel(): React.JSX.Element {
         ? { tone: 'info', text: t('hud', 'quickHintSending') }
         : { tone: active ? 'info' : phase === 'done' ? 'success' : 'neutral', text: t('session', PHASE_LABEL_KEY[phase] as never) }
 
-  const wellText = current
-    ? describeAction(current.action, t as never)
-    : partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : t('hud', 'thinking'))
+  // A takeover: you have the controls, so nothing may look like it is still working.
+  const paused = phase === 'paused'
+  const working = running && !paused
+  const wellText = paused
+    ? t('hud', 'pausedWell')
+    : current
+      ? describeAction(current.action, t as never)
+      : (partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : t('hud', 'thinking')))
   // A failed run may end without a summary: show the error itself.
   const lastError = phase === 'error' ? [...timeline].reverse().find((e) => e.kind === 'error') : undefined
   const errorKeyName = lastError?.kind === 'error' ? errorKey(lastError.text, lastError.code) : undefined
@@ -211,9 +216,7 @@ export function QuickPanel(): React.JSX.Element {
   const sent = framesSent > 0 ? t('session', 'headerScreens', { frames: framesSent }) : ''
   // Past the warn line the time left matters more than what was sent.
   const budgetText = active
-    ? budgetNote(budgetLevel, startedAt.current ? now - startedAt.current : 0, settings?.sessionBudgetMinutes, (key, params) =>
-        t('session', key as never, params)
-      )
+    ? budgetNote(budget, settings?.sessionBudgetMinutes, now, (key, params) => t('session', key as never, params))
     : ''
   const footMeta = active ? budgetText || sent : [brain, finished && sent].filter(Boolean).join(' · ')
 
@@ -293,8 +296,8 @@ export function QuickPanel(): React.JSX.Element {
             <div className="isl" data-testid={finished ? 'panel-result' : 'panel-partial'} aria-live="polite">
               <div className={cx('isl-head', phase === 'error' && 'is-error')}>
                 {/* While you speak it is listening, not working yet. */}
-                {listening ? <IconMicrophone className="isl-mic" size={16} aria-hidden="true" /> : <WorkMark working={running} />}
-                <span className={cx('isl-now', running && 'shimmer')} data-text={finished ? summary : wellText}>
+                {listening ? <IconMicrophone className="isl-mic" size={16} aria-hidden="true" /> : <WorkMark working={working} />}
+                <span className={cx('isl-now', working && 'shimmer')} data-text={finished ? summary : wellText}>
                   {finished ? summary : wellText}
                 </span>
                 {elapsed && <span className="isl-time">{elapsed}</span>}

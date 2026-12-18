@@ -11,7 +11,8 @@ import { useOptionalT } from '../../i18n'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { cx } from '../ui'
-import { errorKey } from '../../lib/session-text'
+import { errorKey, localizeActivitySummary } from '../../lib/session-text'
+import { openSettings } from '../../screens/SettingsScreen'
 
 export function ErrorCard({
   message,
@@ -33,12 +34,27 @@ export function ErrorCard({
   const [resolved, setResolved] = useState(false)
   const lastUser = [...timeline].reverse().find((entry) => entry.kind === 'user')
   const codeKey = errorKey(message, code)
-  const localizedMessage = codeKey ? t('errors', codeKey) : message
-  const title = !recoverable
-    ? t('session', 'errorFatalTitle')
-    : code === 'provider-timeout'
-      ? t('session', 'errorTimeoutTitle')
-      : t('session', 'errorRecoverableTitle')
+  // A spent budget or an excluded app is a setting at work, not a fault: name it, say what to do next,
+  // and let Settings open the section that changes it.
+  const budget = code === 'budget-exceeded'
+  const excludedApp = code === 'excluded-app' ? /^Paused: "(.+)" is in Excluded apps\./.exec(message)?.[1] : undefined
+  const section = budget ? 'safety' : excludedApp ? 'privacy' : undefined
+  const localizedMessage = budget
+    ? t('session', 'errorBudgetNext')
+    : excludedApp
+      ? t('session', 'errorExcludedNext')
+      : codeKey
+        ? t('errors', codeKey)
+        : message
+  const title = budget
+    ? localizeActivitySummary(message, 'error', (key, params) => t('session', key, params))
+    : excludedApp
+      ? t('session', 'errorExcludedTitle', { app: excludedApp })
+      : !recoverable
+      ? t('session', 'errorFatalTitle')
+      : code === 'provider-timeout'
+        ? t('session', 'errorTimeoutTitle')
+        : t('session', 'errorRecoverableTitle')
 
   if (resolved) {
     return (
@@ -62,9 +78,9 @@ export function ErrorCard({
   }
 
   // Same plain answer as a finished run (affectUI AI Chat / Agents), with a red alert and next steps as chips:
-  // retry, then where to fix it (the provider when it was the provider, else settings), then Doctor.
+  // retry, then where to fix it (the provider when it was the provider, else settings), then Doctor for real faults.
   const chips = [
-    recoverable && { key: 'errorRetry', icon: <IconRotateClockwise size={16} />, run: retry, testId: 'error-retry' },
+    recoverable && { key: budget ? 'errorContinue' : 'errorRetry', icon: <IconRotateClockwise size={16} />, run: retry, testId: 'error-retry' },
     code?.startsWith('provider')
       ? {
           key: 'errorProviderSettings',
@@ -72,8 +88,8 @@ export function ErrorCard({
           run: () => openProvider(activeProviderId ?? fallbackProviderId),
           testId: 'error-open-provider'
         }
-      : { key: 'errorSettings', icon: <IconSettings size={16} />, run: () => setScreen('settings') },
-    {
+      : { key: 'errorSettings', icon: <IconSettings size={16} />, run: () => (section ? openSettings(section) : setScreen('settings')) },
+    !section && {
       key: 'errorDoctor',
       icon: <IconStethoscope size={16} />,
       run: () => {

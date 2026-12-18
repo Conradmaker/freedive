@@ -123,6 +123,35 @@ describe('ErrorCard', () => {
     expect(useAppStore.getState().providerFocusId).toBe('openai')
   })
 
+  it('treats a spent budget as a limit: continue, or open Safety settings', () => {
+    render(
+      wrap(<ErrorCard message="Session time budget reached (30 min)" code="budget-exceeded" recoverable />)
+    )
+    expect(screen.getByText('Session time budget reached (30 min)')).toBeInTheDocument()
+    expect(screen.getByText('Continuing starts a fresh session.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Continue$/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Doctor/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Open settings$/ }))
+    expect(useAppStore.getState().screen).toBe('settings')
+  })
+
+  it('names an excluded app and opens Privacy settings', () => {
+    render(
+      wrap(
+        <ErrorCard
+          message={'Paused: "1Password" is in Excluded apps. Switch windows or update Settings › Privacy.'}
+          code="excluded-app"
+          recoverable
+        />
+      )
+    )
+    expect(screen.getByText('Excluded app: 1Password')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Retry$/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Doctor/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Open settings$/ }))
+    expect(useAppStore.getState().screen).toBe('settings')
+  })
+
   it('hides retry when not recoverable', () => {
     render(wrap(<ErrorCard message="Fatal" recoverable={false} />))
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()

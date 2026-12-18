@@ -638,6 +638,20 @@ describe('Orchestrator', () => {
     expect(h.events.some((e) => e.type === 'error' && e.code === 'budget-exceeded')).toBe(true)
   })
 
+  it('continues in a fresh session with a new budget once the old one is spent', async () => {
+    const h = makeHarness({ settings: { sessionBudgetMinutes: 1, warnAtPercent: 80 } })
+    await h.orchestrator.sendText('summarize this page')
+    h.advance(70_000)
+    await h.orchestrator.sendText('summarize this page')
+    const plansBefore = h.demo.planCalls
+    const sessionIds = () => new Set(h.events.flatMap((e) => ('sessionId' in e ? [e.sessionId] : [])))
+    const before = sessionIds().size
+    // Continue (or any new request) after the limit plans again instead of failing on the spent budget.
+    await h.orchestrator.sendText('summarize this page')
+    expect(h.demo.planCalls).toBe(plansBefore + 1)
+    expect(sessionIds().size).toBe(before + 1)
+  })
+
   it('records pacing between actions according to action speed', async () => {
     const delays: number[] = []
     const provider = new ScriptedProvider(() => ({

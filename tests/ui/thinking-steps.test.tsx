@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ThinkingSteps } from '../../src/renderer/src/components/session/ThinkingSteps'
 import { I18nProvider } from '../../src/renderer/src/i18n'
+import { useAppStore } from '../../src/renderer/src/store/app-store'
 
 const steps = (count: number, lastStatus: string) =>
   Array.from({ length: count }, (_, i) => ({
@@ -22,7 +23,10 @@ const group = (items: never) =>
     </I18nProvider>
   )
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  useAppStore.setState({ phase: 'idle' })
+})
 
 describe('thinking steps while running', () => {
   it('keeps the latest three steps in view and folds the rest', () => {
@@ -30,6 +34,14 @@ describe('thinking steps while running', () => {
     expect(screen.getAllByTestId('action-card')).toHaveLength(3)
     fireEvent.click(screen.getByRole('button', { name: '4 earlier steps' }))
     expect(screen.getAllByTestId('action-card')).toHaveLength(7)
+  })
+
+  it('says paused and stops the motion while you have the controls', () => {
+    useAppStore.setState({ phase: 'paused' })
+    group(steps(2, 'executing'))
+    const title = screen.getByText('Paused')
+    expect(title).not.toHaveClass('shimmer')
+    expect(screen.getByTestId('action-group')).toHaveAttribute('data-running', 'true')
   })
 
   it('shows every step once the turn is over', () => {

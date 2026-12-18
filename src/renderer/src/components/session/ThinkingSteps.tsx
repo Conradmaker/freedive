@@ -18,6 +18,7 @@ import type { Action } from '@shared/actions'
 import { useEffect, useState } from 'react'
 import { type LooseT as T, useOptionalT } from '../../i18n'
 import { describeAction, formatElapsed, STATUS_KEY } from '../../lib/format'
+import { useAppStore } from '../../store/app-store'
 import type { TimelineAction } from '../../store/reducer'
 
 export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
@@ -140,6 +141,9 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
 export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX.Element {
   const t = useOptionalT()
   const running = items.some((item) => RUNNING.has(item.status))
+  // While you have the controls nothing runs: say paused and stop the motion (the clock goes on).
+  const paused = useAppStore((state) => state.phase === 'paused')
+  const working = running && !paused
   const missed = items.filter((item) => MISSED.has(item.status)).length
   const [choice, setChoice] = useState<boolean>()
   const open = choice ?? (running || missed > 0)
@@ -152,14 +156,18 @@ export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX
     return () => clearInterval(id)
   }, [running])
   const ms = (running ? now : items[items.length - 1]!.at) - items[0]!.at
-  const title = running ? t('session', 'stepsRunning') : t('session', 'stepsDone', { count: items.length })
+  const title = !running
+    ? t('session', 'stepsDone', { count: items.length })
+    : paused
+      ? t('session', 'paused')
+      : t('session', 'stepsRunning')
 
   return (
     <div className="think" data-testid="action-group" data-running={running || undefined}>
       <button type="button" className="think-head" aria-expanded={open} onClick={() => setChoice(!open)}>
-        <WorkMark working={running} />
+        <WorkMark working={working} />
         <span className="think-title">
-          <span className={running ? 'shimmer' : undefined} data-text={title}>
+          <span className={working ? 'shimmer' : undefined} data-text={title}>
             {title}
           </span>
           {ms >= 1000 && <span className="think-time">{formatElapsed(ms)}</span>}

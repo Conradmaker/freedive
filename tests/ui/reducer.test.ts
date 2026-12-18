@@ -277,6 +277,15 @@ describe('applyBridgeEvent', () => {
     expect(notes[1]?.kind === 'note' && notes[1].text).toContain('Instruction guard blocked:')
   })
 
+  it('leaves a takeover pause to the paused notice instead of adding an error card', () => {
+    const state = reduce(initialSessionState, [
+      { type: 'session.state', sessionId: 's1', state: 'paused', at: 0 },
+      { type: 'error', sessionId: 's1', code: 'session-paused', message: 'Pointer moved by user', recoverable: true, at: 1 }
+    ])
+    expect(state.phase).toBe('paused')
+    expect(state.timeline).toEqual([])
+  })
+
   it('ignores events that do not change session view state', () => {
     const state = reduce(initialSessionState, [
       { type: 'tts', action: 'play', text: 'hello' },

@@ -49,6 +49,12 @@ const SECTION_META: Record<SectionId, { labelKey: string; icon: React.JSX.Elemen
 /** The open Settings section, shared by the sidebar nav and the page. */
 const useSection = create<{ section: SectionId }>(() => ({ section: 'general' }))
 
+/** Open Settings at one section, e.g. from an error that a setting can fix. */
+export function openSettings(section: SectionId): void {
+  useSection.setState({ section })
+  useAppStore.getState().setScreen('settings')
+}
+
 /**
  * affectUI Settings sidebar: while Settings is open it takes the app nav's place — a back link, then the
  * sections in two groups.
@@ -57,14 +63,17 @@ export function SettingsNav(): React.JSX.Element {
   const t = useT()
   const setScreen = useAppStore((state) => state.setScreen)
   const section = useSection((state) => state.section)
-  useEffect(() => () => useSection.setState({ section: 'general' }), [])
   return (
     <nav className="nav settings-nav" aria-label={t('settings', 'title')}>
       <button
         type="button"
         className="nav-back"
         aria-label={`${t('common', 'back')} · ${t('settings', 'title')}`}
-        onClick={() => setScreen('session')}
+        onClick={() => {
+          // Reset on the way out, not on unmount: StrictMode's dev remount would undo openSettings(section).
+          useSection.setState({ section: 'general' })
+          setScreen('session')
+        }}
         data-testid="settings-back"
       >
         <IconChevronLeft size={16} aria-hidden="true" />

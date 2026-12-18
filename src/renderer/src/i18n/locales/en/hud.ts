@@ -5,6 +5,7 @@ export const hud = {
     capsule: 'Freedive HUD',
     takeOver: 'Take over',
     handBack: 'Hand back',
+    pausedWell: "You have the controls. Hand back when you're done.",
     approve: 'Allow',
     deny: 'Deny',
     approvalNeeded: 'Approval needed',

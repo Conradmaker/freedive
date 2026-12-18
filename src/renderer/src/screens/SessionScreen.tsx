@@ -247,7 +247,7 @@ export function SessionScreen(): React.JSX.Element {
   ].join(' · ')
   const metaVisible = active || frames > 0 || requests > 0 || phase === 'done'
   const budgetText = active
-    ? budgetNote(budget?.level, elapsedMs, budgetMinutes, (key, params) => t('session', key as never, params))
+    ? budgetNote(budget, budgetMinutes, Date.now(), (key, params) => t('session', key as never, params))
     : ''
   // affectUI AI Chat bar: "Session / the task", the task being the first request.
   const ask = timeline.find((entry) => entry.kind === 'user')

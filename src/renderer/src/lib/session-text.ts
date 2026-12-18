@@ -183,12 +183,14 @@ export function errorKey(message: string, code?: string): string | undefined {
  * Empty otherwise, so callers can show it only when there is something to say.
  */
 export function budgetNote(
-  level: string | undefined,
-  elapsedMs: number,
+  budget: { level: string; stats?: { elapsedMs: number }; at?: number } | undefined,
   minutes: number | undefined,
+  now: number,
   t: (key: string, params: Record<string, string | number>) => string
 ): string {
-  if (level !== 'warn' || !minutes) return ''
-  return t('budgetNote', { percent: Math.min(99, Math.round(elapsedMs / (minutes * 600))), minutes })
+  if (budget?.level !== 'warn' || !minutes) return ''
+  // The session's own clock, not the view's: a view can span sessions.
+  const elapsed = (budget.stats?.elapsedMs ?? 0) + Math.max(0, now - (budget.at ?? now))
+  return t('budgetNote', { percent: Math.min(99, Math.round(elapsed / (minutes * 600))), minutes })
 }
 
