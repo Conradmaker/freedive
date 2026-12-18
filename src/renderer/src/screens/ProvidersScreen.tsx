@@ -287,10 +287,10 @@ export function ProvidersScreen(): React.JSX.Element {
   if (!settings || !focused) {
     return (
       <div className="screen">
-        <header className="screen-header">
-          <h1 className="screen-title">{t('providers', 'title')}</h1>
-        </header>
         <div className="screen-body providers-body">
+          <header className="screen-header">
+            <h1 className="screen-title">{t('providers', 'title')}</h1>
+          </header>
           <div
             className="provider-skeleton-grid"
             data-testid="providers-loading"
@@ -481,55 +481,54 @@ export function ProvidersScreen(): React.JSX.Element {
 
   return (
     <div className="screen">
-      <header className="screen-header">
-        <div>
-          <h1 className="screen-title">
-            {t('providers', 'title')}
-            {bridgeKind === 'studio' && (
-              <Badge size="sm" tone="warning" className="studio-mock-badge">
-                {t('providers', 'studioMock')}
-              </Badge>
-            )}
-          </h1>
-          <p className="screen-subtitle">{t('providers', 'subtitle')}</p>
-          {(readyCount > 0 || attentionCount > 0) && (
-            <p className="screen-subtitle" data-testid="providers-summary">
-              {attentionCount > 0
-                ? t('providers', 'connectSummary', { ready: readyCount, attention: attentionCount })
-                : t('providers', 'connectReady', { ready: readyCount })}
-            </p>
-          )}
-        </div>
-        <div className="screen-header-actions">
-          <Button
-            variant="secondary"
-            icon={<IconStethoscope size={14} aria-hidden="true" />}
-            onClick={() => setScreen('doctor')}
-            data-testid="providers-doctor"
-          >
-            {t('common', 'doctor')}
-          </Button>
-          <Button
-            variant="primary"
-            icon={<IconRefresh size={14} aria-hidden="true" />}
-            loading={checkingAll || Boolean(checkingProgress)}
-            disabled={Boolean(checkingProgress)}
-            onClick={() => void runCheckAll()}
-            data-testid="providers-check-all"
-          >
-            {checkingProgress
-              ? t('providers', 'checkingProgress', {
-                  completed: checkingProgress.completed,
-                  total: checkingProgress.total
-                })
-              : checkingAll
-                ? t('providers', 'checkAllRunning')
-                : t('providers', 'checkAll')}
-          </Button>
-        </div>
-      </header>
-
       <div className="screen-body providers-body">
+        <header className="screen-header">
+          <div>
+            <h1 className="screen-title">
+              {t('providers', 'title')}
+              {bridgeKind === 'studio' && (
+                <Badge size="sm" tone="warning" className="studio-mock-badge">
+                  {t('providers', 'studioMock')}
+                </Badge>
+              )}
+            </h1>
+            <p className="screen-subtitle">{t('providers', 'subtitle')}</p>
+            {(readyCount > 0 || attentionCount > 0) && (
+              <p className="screen-subtitle" data-testid="providers-summary">
+                {attentionCount > 0
+                  ? t('providers', 'connectSummary', { ready: readyCount, attention: attentionCount })
+                  : t('providers', 'connectReady', { ready: readyCount })}
+              </p>
+            )}
+          </div>
+          <div className="screen-header-actions">
+            <Button
+              variant="secondary"
+              icon={<IconStethoscope size={14} aria-hidden="true" />}
+              onClick={() => setScreen('doctor')}
+              data-testid="providers-doctor"
+            >
+              {t('common', 'doctor')}
+            </Button>
+            <Button
+              variant="primary"
+              icon={<IconRefresh size={14} aria-hidden="true" />}
+              loading={checkingAll || Boolean(checkingProgress)}
+              disabled={Boolean(checkingProgress)}
+              onClick={() => void runCheckAll()}
+              data-testid="providers-check-all"
+            >
+              {checkingProgress
+                ? t('providers', 'checkingProgress', {
+                    completed: checkingProgress.completed,
+                    total: checkingProgress.total
+                  })
+                : checkingAll
+                  ? t('providers', 'checkAllRunning')
+                  : t('providers', 'checkAll')}
+            </Button>
+          </div>
+        </header>
         <div className="providers-layout">
           <div className="providers-main">
             {activeProvider && (

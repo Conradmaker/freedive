@@ -13,9 +13,19 @@ import { ReadinessBar, drivePreflightIssues } from '../../src/renderer/src/compo
 import { DoctorScreen } from '../../src/renderer/src/screens/DoctorScreen'
 import { OnboardingScreen } from '../../src/renderer/src/screens/OnboardingScreen'
 import { ProvidersScreen } from '../../src/renderer/src/screens/ProvidersScreen'
-import { SettingsScreen } from '../../src/renderer/src/screens/SettingsScreen'
+import { SettingsNav, SettingsScreen } from '../../src/renderer/src/screens/SettingsScreen'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 import { useSetupStore } from '../../src/renderer/src/store/setup-store'
+
+/** Settings as the app shows it: the sidebar nav beside the page. */
+function SettingsPage(): React.JSX.Element {
+  return (
+    <>
+      <SettingsNav />
+      <SettingsScreen />
+    </>
+  )
+}
 
 const settingsV1: SettingsView = {
   theme: 'system',
@@ -249,7 +259,7 @@ describe('OnboardingScreen (Skydive-style first run)', () => {
       settingsV2Hydrated: true
     })
 
-    render(wrap(<SettingsScreen />))
+    render(wrap(<SettingsPage />))
     // The button lives on the Advanced section (default is General).
     fireEvent.click(screen.getByRole('button', { name: /^Advanced$/ }))
     fireEvent.click(screen.getByRole('button', { name: /Show onboarding again/ }))
@@ -687,7 +697,7 @@ describe('SettingsScreen', () => {
     const updateSettings = vi.fn(async () => undefined)
     useAppStore.setState({ updateSettings })
     useSetupStore.setState({ updateSettingsV2 })
-    render(wrap(<SettingsScreen />))
+    render(wrap(<SettingsPage />))
 
     fireEvent.click(screen.getByTestId('settings-nav-voice'))
     fireEvent.click(screen.getByRole('radio', { name: 'Stop at voice start' }))
@@ -703,7 +713,7 @@ describe('SettingsScreen', () => {
       warnings: input.hotkey ? ['hotkey could not be registered; keeping the previous shortcut'] : []
     }))
     useSetupStore.setState({ updateSettingsV2 })
-    render(wrap(<SettingsScreen />))
+    render(wrap(<SettingsPage />))
 
     fireEvent.click(screen.getByTestId('settings-nav-language'))
     const locale = screen.getByTestId('settings-locale')
@@ -723,13 +733,13 @@ describe('SettingsScreen', () => {
   it('localizes excluded-app controls and time units in Korean', () => {
     const refreshSettingsV2 = vi.fn(async () => undefined)
     useSetupStore.setState({ refreshSettingsV2 })
-    render(wrapKo(<SettingsScreen />))
+    render(wrapKo(<SettingsPage />))
     fireEvent.click(screen.getByTestId('settings-nav-privacy'))
     expect(screen.getByRole('button', { name: 'Freedive 제거' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText('더 추가…')).toBeInTheDocument()
 
     cleanup()
-    render(wrapKo(<SettingsScreen />))
+    render(wrapKo(<SettingsPage />))
     fireEvent.click(screen.getByTestId('settings-nav-safety'))
     expect(screen.getByText('초')).toBeInTheDocument()
     expect(screen.getByText('분')).toBeInTheDocument()
@@ -924,7 +934,7 @@ describe('Loop 11 setup UX', () => {
       refreshSettingsV2: vi.fn(async () => undefined),
       refreshStatusesV2: vi.fn(async () => undefined)
     })
-    render(wrap(<SettingsScreen />))
+    render(wrap(<SettingsPage />))
 
     fireEvent.click(screen.getByTestId('settings-nav-safety'))
     useSetupStore.setState({ updateSettingsV2 })
@@ -940,7 +950,7 @@ describe('Loop 11 setup UX', () => {
   it('sets when to ask in Settings > Safety, not in the composer', () => {
     const setApprovalMode = vi.fn(async () => undefined)
     useAppStore.setState({ setApprovalMode })
-    render(wrap(<SettingsScreen />))
+    render(wrap(<SettingsPage />))
     fireEvent.click(screen.getByTestId('settings-nav-safety'))
     fireEvent.click(screen.getByRole('radio', { name: 'Always ask' }))
     expect(setApprovalMode).toHaveBeenCalledWith('ask')
@@ -949,7 +959,7 @@ describe('Loop 11 setup UX', () => {
   it('moves when to ask with the arrow keys, like a radio group (affectUI autonomy tiles)', () => {
     const setApprovalMode = vi.fn(async () => undefined)
     useAppStore.setState({ setApprovalMode })
-    render(wrap(<SettingsScreen />))
+    render(wrap(<SettingsPage />))
     fireEvent.click(screen.getByTestId('settings-nav-safety'))
     const group = screen.getByRole('radiogroup', { name: 'When to ask' })
     fireEvent.keyDown(group, { key: 'ArrowRight' })

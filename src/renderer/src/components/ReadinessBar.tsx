@@ -1,11 +1,4 @@
-import {
-  IconAlertTriangle,
-  IconCircleCheck,
-  IconPlugConnected,
-  IconRefresh,
-  IconSettings,
-  IconShieldCheck
-} from '@tabler/icons-react'
+import { IconAlertTriangle, IconChevronRight, IconCircleCheck, IconRefresh, IconSettings } from '@tabler/icons-react'
 import type { PermissionKind } from '@shared/bridge'
 import { effectiveMode } from '@shared/settings-v2'
 import { useEffect } from 'react'
@@ -17,13 +10,21 @@ import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 import { Button, Kbd, StatusDot, cx } from './ui'
 
+const HEALTH_KEY: Record<string, string> = {
+  ready: 'ready',
+  unauthenticated: 'unauthenticated',
+  unreachable: 'unreachable',
+  unverified: 'unverified',
+  error: 'checkFailed',
+  unknown: 'layerUnknown'
+}
+
 /**
- * Persistent readiness strip for the main shell (ux-gap §5.1-2): permissions,
- * active provider, mode and hotkey are always visible. Denied permissions get
- * Open-settings / recheck actions. Refreshes on window focus and after
- * permission requests; never fails silently.
+ * Always-visible readiness (ux-gap §5.1-2), as affectUI AI Chat's sidebar foot card: the brain and its state on
+ * top (opens Providers), its state, the mode and the hotkey under it, then permissions. Denied permissions get
+ * Open-settings / recheck actions. Refreshes on window focus; never fails silently.
  */
-export function ReadinessBar({ compact = false }: { compact?: boolean }): React.JSX.Element {
+export function ReadinessBar(): React.JSX.Element {
   const t = useT()
   const permissions = useAppStore((state) => state.permissions)
   const refreshPermissions = useAppStore((state) => state.refreshPermissions)
@@ -45,93 +46,73 @@ export function ReadinessBar({ compact = false }: { compact?: boolean }): React.
   const summary = summarizePermissions(permissions)
   const denied = summary.attention
   const notDetermined = summary.notDetermined
+  const needsAttention = denied.length > 0 || notDetermined.length > 0
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId
   const activeProvider = providers.find((provider) => provider.id === activeProviderId)
   const activeStatus = activeProviderId ? statusesV2[activeProviderId] : undefined
   const providerReady = activeStatus?.health === 'ready' || activeProviderId === 'demo'
-  const allGranted = permissions.length > 0 && denied.length === 0 && notDetermined.length === 0
+  const allGranted = permissions.length > 0 && !needsAttention
   const mode = effectiveMode({ providerId: activeProviderId, mode: settingsV2?.mode ?? settings?.mode ?? 'dry-run' })
+  const providerName =
+    activeProviderId === 'demo'
+      ? t('onboarding', 'providerDemo')
+      : activeProvider
+        ? providerLabel(activeProvider, t as never)
+        : (activeProviderId ?? t('providers', 'title'))
+  const providerState = t('providers', (HEALTH_KEY[activeStatus?.health ?? ''] ?? 'notConfigured') as never)
 
   const handleOpenSettings = (kind: PermissionKind): void => {
     void openPermissionSettings(kind).then(() => refreshPermissions())
   }
 
   return (
-    <div className={cx('readiness-bar', allGranted && 'is-ok', (denied.length > 0 || notDetermined.length > 0) && 'is-warn')} role="status" aria-live="polite" data-testid="readiness-bar">
-      <span className="readiness-item">
-        {allGranted ? (
-          <IconCircleCheck size={14} aria-hidden="true" />
-        ) : (
-          <IconAlertTriangle size={14} aria-hidden="true" />
-        )}
-        <strong>
-          {allGranted ? t('onboarding', 'allGranted') : t('onboarding', 'someDenied')}
-        </strong>
-        {(denied.length > 0 || notDetermined.length > 0) && (
-          <>
-            <span className="readiness-summary" data-testid="readiness-permission-summary">
-              {denied.length > 0 && <span>{t('onboarding', 'deniedCount', { count: denied.length })}</span>}
-              {denied.length > 0 && notDetermined.length > 0 && <span> · </span>}
-              {notDetermined.length > 0 && (
-                <span data-testid="readiness-not-asked">{t('onboarding', 'notDeterminedCount', { count: notDetermined.length })}</span>
-              )}
-            </span>
-            {[...denied, ...notDetermined].map((permission) => (
-              <span key={permission.kind} className="sr-only">
-                {permission.kind === 'screen'
-                  ? t('onboarding', 'screenRecording')
-                  : permission.kind === 'accessibility'
-                    ? t('onboarding', 'accessibility')
-                    : t('onboarding', 'microphone')}
-              </span>
+    <div className={cx('readiness', needsAttention && 'is-warn')} role="status" aria-live="polite" data-testid="readiness-bar">
+      <button type="button" className="readiness-head" onClick={() => setScreen('providers')}>
+        <StatusDot tone={providerReady ? 'success' : 'warning'} />
+        <span className="readiness-name">{providerName}</span>
+        <IconChevronRight size={13} aria-hidden="true" />
+      </button>
+      <span className="readiness-sub">
+        <span>
+          {providerState} · {mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}
+        </span>
+        {settings && (
+          <span className="readiness-keys">
+            {hotkeyParts(settings.hotkey).map((part, index) => (
+              <Kbd key={`${part}-${index}`}>{part}</Kbd>
             ))}
-            <span className="readiness-view-perms">
-              {denied.slice(0, 1).map((permission) => (
-                <Button key={permission.kind} size="sm" variant="ghost" icon={<IconSettings size={12} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
-                  {t('onboarding', 'openSettings')}
-                </Button>
-              ))}
-              <Button size="sm" variant="ghost" icon={<IconRefresh size={12} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => void refreshPermissions()} />
-            </span>
-          </>
+          </span>
         )}
       </span>
-      {!compact && (
-        <>
-          <span className="readiness-sep" aria-hidden="true" />
-          <button type="button" className="readiness-provider" onClick={() => setScreen('providers')}>
-            <StatusDot tone={providerReady ? 'success' : 'warning'} />
-            <IconPlugConnected size={14} aria-hidden="true" />
-            <span>{activeProviderId === 'demo' ? t('onboarding', 'providerDemo') : activeProvider ? providerLabel(activeProvider, t as never) : (activeProviderId ?? t('providers', 'title'))}</span>
-            <span className="readiness-provider-state">
-              {activeStatus?.health === 'ready'
-                ? t('providers', 'ready')
-                : activeStatus?.health === 'unauthenticated'
-                  ? t('providers', 'unauthenticated')
-                  : activeStatus?.health === 'unreachable'
-                    ? t('providers', 'unreachable')
-                    : activeStatus?.health === 'unverified'
-                      ? t('providers', 'unverified')
-                      : activeStatus?.health === 'error'
-                        ? t('providers', 'checkFailed')
-                        : activeStatus?.health === 'unknown'
-                          ? t('providers', 'layerUnknown')
-                          : t('providers', 'notConfigured')}
-            </span>
-          </button>
-          <span className="readiness-sep" aria-hidden="true" />
-          <span className="readiness-item">
-            <IconShieldCheck size={14} aria-hidden="true" />
-            <span>{mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
+      <span className="readiness-perms">
+        {allGranted ? <IconCircleCheck size={14} aria-hidden="true" /> : <IconAlertTriangle size={14} aria-hidden="true" />}
+        <span className="readiness-perms-text">{allGranted ? t('onboarding', 'allGranted') : t('onboarding', 'someDenied')}</span>
+      </span>
+      {needsAttention && (
+        <span className="readiness-fix">
+          <span data-testid="readiness-permission-summary">
+            {denied.length > 0 && t('onboarding', 'deniedCount', { count: denied.length })}
+            {denied.length > 0 && notDetermined.length > 0 && ' · '}
+            {notDetermined.length > 0 && (
+              <span data-testid="readiness-not-asked">{t('onboarding', 'notDeterminedCount', { count: notDetermined.length })}</span>
+            )}
           </span>
-          {settings && (
-            <span className="readiness-item">
-              {hotkeyParts(settings.hotkey).map((part, index) => (
-                <Kbd key={`${part}-${index}`}>{part}</Kbd>
-              ))}
+          {[...denied, ...notDetermined].map((permission) => (
+            <span key={permission.kind} className="sr-only">
+              {permission.kind === 'screen'
+                ? t('onboarding', 'screenRecording')
+                : permission.kind === 'accessibility'
+                  ? t('onboarding', 'accessibility')
+                  : t('onboarding', 'microphone')}
             </span>
-          )}
-        </>
+          ))}
+          {denied.slice(0, 1).map((permission) => (
+            <Button key={permission.kind} size="sm" variant="ghost" icon={<IconSettings size={12} aria-hidden="true" />} onClick={() => handleOpenSettings(permission.kind)}>
+              {t('onboarding', 'openSettings')}
+            </Button>
+          ))}
+          <Button size="sm" variant="ghost" icon={<IconRefresh size={12} aria-hidden="true" />} aria-label={t('onboarding', 'recheck')} onClick={() => void refreshPermissions()} />
+        </span>
       )}
     </div>
   )

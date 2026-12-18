@@ -1,6 +1,7 @@
 import {
   IconAdjustments,
   IconAdjustmentsHorizontal,
+  IconChevronLeft,
   IconDeviceDesktop,
   IconEye,
   IconKeyboard,
@@ -14,9 +15,10 @@ import type { BargeInMode, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
 import { effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
 import { TagInput } from '../affectui/TagInput'
 import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
-import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextInput } from '../components/ui'
+import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextInput, cx } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
 import { APPROVAL_MODE_HINT_KEY, APPROVAL_MODE_KEY, formatDuration, isMac } from '../lib/format'
 import { APPROVAL_ICON } from '../components/session/ChatComposer'
@@ -25,8 +27,70 @@ import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
 
 const APPROVAL_MODES = ['ask', 'risky-only', 'full-access'] as const
 
-const SECTIONS = ['general', 'language', 'voice', 'safety', 'privacy', 'shortcuts', 'advanced'] as const
-type SectionId = (typeof SECTIONS)[number]
+type SectionId = 'general' | 'language' | 'voice' | 'safety' | 'privacy' | 'shortcuts' | 'advanced'
+
+const NAV_GROUPS = [
+  { id: 'preferences', labelKey: 'navGroupPreferences', items: ['general', 'language', 'voice'] },
+  { id: 'system', labelKey: 'navGroupSystem', items: ['safety', 'privacy', 'shortcuts', 'advanced'] }
+] as const
+
+const SECTION_META: Record<SectionId, { labelKey: string; icon: React.JSX.Element }> = {
+  general: { labelKey: 'sectionGeneral', icon: <IconAdjustments size={16} aria-hidden="true" /> },
+  language: { labelKey: 'sectionLanguage', icon: <IconLanguage size={16} aria-hidden="true" /> },
+  voice: { labelKey: 'navVoice', icon: <IconVolume size={16} aria-hidden="true" /> },
+  safety: { labelKey: 'sectionSafety', icon: <IconShieldLock size={16} aria-hidden="true" /> },
+  privacy: { labelKey: 'sectionPrivacy', icon: <IconEye size={16} aria-hidden="true" /> },
+  shortcuts: { labelKey: 'sectionShortcuts', icon: <IconKeyboard size={16} aria-hidden="true" /> },
+  advanced: { labelKey: 'sectionAdvanced', icon: <IconAdjustmentsHorizontal size={16} aria-hidden="true" /> }
+}
+
+/** The open Settings section, shared by the sidebar nav and the page. */
+const useSection = create<{ section: SectionId }>(() => ({ section: 'general' }))
+
+/**
+ * affectUI Settings sidebar: while Settings is open it takes the app nav's place — a back link, then the
+ * sections in two groups.
+ */
+export function SettingsNav(): React.JSX.Element {
+  const t = useT()
+  const setScreen = useAppStore((state) => state.setScreen)
+  const section = useSection((state) => state.section)
+  useEffect(() => () => useSection.setState({ section: 'general' }), [])
+  return (
+    <nav className="nav settings-nav" aria-label={t('settings', 'title')}>
+      <button
+        type="button"
+        className="nav-back"
+        aria-label={`${t('common', 'back')} · ${t('settings', 'title')}`}
+        onClick={() => setScreen('session')}
+        data-testid="settings-back"
+      >
+        <IconChevronLeft size={16} aria-hidden="true" />
+        {t('settings', 'title')}
+      </button>
+      {NAV_GROUPS.map((group) => (
+        <div className="nav-group" role="group" aria-labelledby={`settings-nav-group-${group.id}`} key={group.id}>
+          <span className="nav-label" id={`settings-nav-group-${group.id}`}>
+            {t('settings', group.labelKey)}
+          </span>
+          {group.items.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={cx('nav-item', section === item && 'is-active')}
+              aria-current={section === item ? 'page' : undefined}
+              onClick={() => useSection.setState({ section: item })}
+              data-testid={`settings-nav-${item}`}
+            >
+              {SECTION_META[item].icon}
+              <span>{t('settings', SECTION_META[item].labelKey as never)}</span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </nav>
+  )
+}
 
 const STT_MODELS = ['Xenova/whisper-tiny', 'Xenova/whisper-base', 'Xenova/whisper-small']
 const STT_LANGUAGES = ['auto', 'en', 'ko', 'zh', 'ja', 'hi']
@@ -122,7 +186,7 @@ export function SettingsScreen(): React.JSX.Element {
   const settingsV2 = useSetupStore((state) => state.settingsV2)
   const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
   const refreshSettingsV2 = useSetupStore((state) => state.refreshSettingsV2)
-  const [section, setSection] = useState<SectionId>('general')
+  const section = useSection((state) => state.section)
   const [hotkeyDraft, setHotkeyDraft] = useState('')
   const [instructionsDraft, setInstructionsDraft] = useState('')
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -206,15 +270,7 @@ export function SettingsScreen(): React.JSX.Element {
   if (!settings) {
     return (
       <div className="screen">
-        <header className="screen-header">
-          <h1 className="screen-title">{t('settings', 'title')}</h1>
-        </header>
         <div className="screen-body settings-shell">
-          <nav className="settings-nav" aria-hidden="true">
-            {[0, 1, 2, 3].map((index) => (
-              <span key={index} className="settings-skeleton-line" />
-            ))}
-          </nav>
           <div className="settings-main" data-testid="settings-loading" aria-busy="true">
             {[0, 1, 2, 3].map((index) => (
               <div key={index} className="settings-row-skeleton" aria-hidden="true">
@@ -272,75 +328,19 @@ export function SettingsScreen(): React.JSX.Element {
     void runV2({ locale: value })
   }
 
-  const sectionLabel = (id: SectionId): string => {
-    if (id === 'general') return t('settings', 'sectionGeneral')
-    if (id === 'language') return t('settings', 'sectionLanguage')
-    if (id === 'voice') return t('settings', 'navVoice')
-    if (id === 'safety') return t('settings', 'sectionSafety')
-    if (id === 'privacy') return t('settings', 'sectionPrivacy')
-    if (id === 'shortcuts') return t('settings', 'sectionShortcuts')
-    return t('settings', 'sectionAdvanced')
-  }
-
-  const sectionIcon = (id: SectionId): React.JSX.Element => {
-    if (id === 'general') return <IconAdjustments size={16} aria-hidden="true" />
-    if (id === 'language') return <IconLanguage size={16} aria-hidden="true" />
-    if (id === 'voice') return <IconVolume size={16} aria-hidden="true" />
-    if (id === 'safety') return <IconShieldLock size={16} aria-hidden="true" />
-    if (id === 'privacy') return <IconEye size={16} aria-hidden="true" />
-    if (id === 'shortcuts') return <IconKeyboard size={16} aria-hidden="true" />
-    return <IconAdjustmentsHorizontal size={16} aria-hidden="true" />
-  }
-
   return (
     <div className="screen">
-      <header className="screen-header">
-        <div>
-          <h1 className="screen-title">{t('settings', 'title')}</h1>
-          <p className="screen-subtitle">{t('settings', 'subtitle')}</p>
-        </div>
-        <div className="settings-save-status" role="status" aria-live="polite" data-testid="settings-save-status">
-          {saveState === 'saving' && (
-            <>
-              <Spinner size={14} />
-              <span>{t('settings', 'savingLabel')}</span>
-            </>
-          )}
-          {saveState === 'saved' && <span className="settings-saved">{t('settings', 'savedLabel')}</span>}
-        </div>
-      </header>
       <div className="screen-body settings-shell">
-        <nav className="settings-nav" aria-label={t('settings', 'title')}>
-          {[
-            { id: 'preferences', label: t('settings', 'navGroupPreferences'), items: ['general', 'language', 'voice'] },
-            { id: 'system', label: t('settings', 'navGroupSystem'), items: ['safety', 'privacy', 'shortcuts', 'advanced'] }
-          ].map((group) => (
-            <div className="settings-nav-group" role="group" aria-labelledby={`settings-nav-group-${group.id}`} key={group.id}>
-              <span className="settings-nav-label" id={`settings-nav-group-${group.id}`}>
-                {group.label}
-              </span>
-              {group.items.map((id) => {
-                const item = id as SectionId
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    className={section === item ? 'settings-nav-item is-active' : 'settings-nav-item'}
-                    aria-current={section === item ? 'page' : undefined}
-                    onClick={() => setSection(item)}
-                    title={sectionLabel(item)}
-                    data-testid={`settings-nav-${item}`}
-                  >
-                    {sectionIcon(item)}
-                    <span>{sectionLabel(item)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          ))}
-        </nav>
-
         <div className="settings-main">
+          <div className="settings-save-status" role="status" aria-live="polite" data-testid="settings-save-status">
+            {saveState === 'saving' && (
+              <>
+                <Spinner size={14} />
+                <span>{t('settings', 'savingLabel')}</span>
+              </>
+            )}
+            {saveState === 'saved' && <span className="settings-saved">{t('settings', 'savedLabel')}</span>}
+          </div>
           {saveState === 'error' && (
             <div className="settings-error-strip" role="alert" data-testid="settings-save-error">
               <span>{t('settings', 'saveFailed')}</span>
@@ -353,7 +353,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'general' && (
             <section className="settings-section" aria-labelledby="settings-section-general">
               <header className="settings-section-head">
-                <h2 id="settings-section-general">{t('settings', 'sectionGeneral')}</h2>
+                <h1 id="settings-section-general">{t('settings', 'sectionGeneral')}</h1>
                 <p>{t('settings', 'sectionGeneralDesc')}</p>
               </header>
               <div className="settings-card">
@@ -441,7 +441,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'language' && (
             <section className="settings-section" aria-labelledby="settings-section-language">
               <header className="settings-section-head">
-                <h2 id="settings-section-language">{t('settings', 'language')}</h2>
+                <h1 id="settings-section-language">{t('settings', 'language')}</h1>
                 <p>{t('settings', 'sectionLanguageSubtitle')}</p>
               </header>
               <div className="settings-card">
@@ -470,7 +470,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'voice' && (
             <section className="settings-section" aria-labelledby="settings-section-voice">
               <header className="settings-section-head">
-                <h2 id="settings-section-voice">{t('settings', 'sectionVoice')}</h2>
+                <h1 id="settings-section-voice">{t('settings', 'sectionVoice')}</h1>
                 <p>{t('settings', 'sectionVoiceDesc')}</p>
               </header>
               <div className="settings-card">
@@ -595,7 +595,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'safety' && (
             <section className="settings-section" aria-labelledby="settings-section-safety">
               <header className="settings-section-head">
-                <h2 id="settings-section-safety">{t('settings', 'sectionSafety')}</h2>
+                <h1 id="settings-section-safety">{t('settings', 'sectionSafety')}</h1>
                 <p>{t('settings', 'sectionSafetyDesc')}</p>
               </header>
               <div className="settings-card">
@@ -706,7 +706,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'privacy' && (
             <section className="settings-section" aria-labelledby="settings-section-privacy">
               <header className="settings-section-head">
-                <h2 id="settings-section-privacy">{t('settings', 'sectionPrivacy')}</h2>
+                <h1 id="settings-section-privacy">{t('settings', 'sectionPrivacy')}</h1>
                 <p>{t('settings', 'sectionPrivacyDesc')}</p>
               </header>
               <div className="settings-card">
@@ -762,7 +762,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'shortcuts' && (
             <section className="settings-section" aria-labelledby="settings-section-shortcuts">
               <header className="settings-section-head">
-                <h2 id="settings-section-shortcuts">{t('settings', 'sectionShortcuts')}</h2>
+                <h1 id="settings-section-shortcuts">{t('settings', 'sectionShortcuts')}</h1>
                 <p>{t('settings', 'sectionShortcutsDesc')}</p>
               </header>
               <div className="settings-card">
@@ -829,7 +829,7 @@ export function SettingsScreen(): React.JSX.Element {
           {section === 'advanced' && (
             <section className="settings-section" aria-labelledby="settings-section-advanced">
               <header className="settings-section-head">
-                <h2 id="settings-section-advanced">{t('settings', 'sectionAdvanced')}</h2>
+                <h1 id="settings-section-advanced">{t('settings', 'sectionAdvanced')}</h1>
                 <p>{t('settings', 'sectionAdvancedDesc')}</p>
               </header>
               <div className="settings-card">

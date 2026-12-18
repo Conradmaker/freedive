@@ -266,7 +266,8 @@ test('settings voice toggle, theme and locale persist; doctor reports summary', 
   // repeatedly to confirm Settings is never covered.
   await expect(page.getByRole('heading', { name: 'Tell Freedive what to do on your screen.' })).toBeVisible()
   await page.getByTestId('nav-settings').click()
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'General' })).toBeVisible()
+  await expect(page.getByTestId('nav-session')).toHaveCount(0)
 
   await page.getByTestId('settings-nav-voice').click()
   const autoListen = page.getByRole('switch', { name: /Keep listening/ })
@@ -294,6 +295,7 @@ test('settings voice toggle, theme and locale persist; doctor reports summary', 
 
   await chooseLocale(page, 'English')
   await page.waitForTimeout(600)
+  await page.getByTestId('settings-back').click()
   await page.getByTestId('nav-doctor').click()
   await expect(page.getByRole('heading', { name: 'Doctor' })).toBeVisible()
   await expect(page.getByTestId('doctor-summary')).toBeVisible()

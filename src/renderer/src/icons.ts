@@ -16,6 +16,7 @@ export { default as IconArrowsMove } from '@tabler/icons-react/icons/IconArrowsM
 export { default as IconBookmark } from '@tabler/icons-react/icons/IconBookmark'
 export { default as IconCheck } from '@tabler/icons-react/icons/IconCheck'
 export { default as IconChevronDown } from '@tabler/icons-react/icons/IconChevronDown'
+export { default as IconChevronLeft } from '@tabler/icons-react/icons/IconChevronLeft'
 export { default as IconChevronRight } from '@tabler/icons-react/icons/IconChevronRight'
 export { default as IconCircleCheck } from '@tabler/icons-react/icons/IconCircleCheck'
 export { default as IconCircleDashed } from '@tabler/icons-react/icons/IconCircleDashed'

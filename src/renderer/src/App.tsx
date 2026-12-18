@@ -24,7 +24,7 @@ import { DoctorScreen } from './screens/DoctorScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
 import { ProvidersScreen } from './screens/ProvidersScreen'
 import { SessionScreen } from './screens/SessionScreen'
-import { SettingsScreen } from './screens/SettingsScreen'
+import { SettingsNav, SettingsScreen } from './screens/SettingsScreen'
 import { useAppStore, type ScreenName } from './store/app-store'
 import { useSetupStore } from './store/setup-store'
 
@@ -47,28 +47,35 @@ function Sidebar(): React.JSX.Element {
   return (
     <aside className="sidebar">
       <div className="sidebar-drag" />
-      {/* affectUI app shell: an 18px tile and the name as plain text. The version lives in Settings › About. */}
-      <div className="brand">
-        <BrandTile size={18} />
-        <span className="brand-name">Freedive</span>
-      </div>
-      <nav className="nav" aria-label={t('common', 'primaryNav')}>
-        {NAV.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={cx('nav-item', screen === item.id && 'is-active')}
-            aria-current={screen === item.id ? 'page' : undefined}
-            onClick={() => setScreen(item.id)}
-            data-testid={`nav-${item.id}`}
-          >
-            {item.icon}
-            <span>{t('common', item.labelKey)}</span>
-            {item.id === 'session' && active && <span className="nav-live" aria-hidden="true" />}
-          </button>
-        ))}
-      </nav>
+      {screen === 'settings' ? (
+        <SettingsNav />
+      ) : (
+        <>
+          {/* affectUI app shell: an 18px tile and the name as plain text. The version lives in Settings › About. */}
+          <div className="brand">
+            <BrandTile size={18} />
+            <span className="brand-name">Freedive</span>
+          </div>
+          <nav className="nav" aria-label={t('common', 'primaryNav')}>
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={cx('nav-item', screen === item.id && 'is-active')}
+                aria-current={screen === item.id ? 'page' : undefined}
+                onClick={() => setScreen(item.id)}
+                data-testid={`nav-${item.id}`}
+              >
+                {item.icon}
+                <span>{t('common', item.labelKey)}</span>
+                {item.id === 'session' && active && <span className="nav-live" aria-hidden="true" />}
+              </button>
+            ))}
+          </nav>
+        </>
+      )}
       <div className="sidebar-spacer" />
+      <ReadinessBar />
       <StudioControls />
     </aside>
   )
@@ -287,8 +294,7 @@ export function App(): React.JSX.Element {
       {showOnboarding ? (
         <OnboardingScreen />
       ) : (
-        <main className="main main-with-readiness">
-          <ReadinessBar />
+        <main className="main">
           {screen === 'session' && <SessionScreen />}
           {screen === 'providers' && <ProvidersScreen />}
           {screen === 'settings' && <SettingsScreen />}

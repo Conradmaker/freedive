@@ -13,50 +13,38 @@ Freedive adaptations (minimal, documented in the handoff):
 - Global design tokens (`--aui-*`) come from `../styles/tokens.css`; the
   components' own `<style>` blocks fall back to the same measured values.
 
-Vendored 2026-12-15 (36 items):
+Vendored 2026-12-15; unused items were removed later. Kept (19 items):
 
 | File | Registry slug |
 | --- | --- |
-| Button.tsx | button-clean |
 | Badge.tsx | badge-clean |
+| Button.tsx | button-clean |
 | Card.tsx | card-clean |
-| TextField.tsx | text-field-clean |
-| TextArea.tsx | text-area-clean |
-| Switch.tsx | switch-clean |
-| SegmentedControl.tsx | segmented-control-clean |
-| Select.tsx | select-clean |
-| Dialog.tsx | dialog-clean |
-| DropdownMenu.tsx | dropdown-menu-clean |
-| Tooltip.tsx | tooltip-clean |
-| Kbd.tsx | kbd-clean |
-| Spinner.tsx | spinner-clean |
-| Skeleton.tsx | skeleton-clean |
-| ThinkingLoader.tsx | thinking-loader-clean |
-| ToolCallCard.tsx | tool-call-card-clean |
-| EmptyState.tsx | empty-state-clean |
-| ProgressTracker.tsx | progress-tracker-clean |
-| ToggleGroup.tsx | toggle-group-clean |
-| ScrollArea.tsx | scroll-area-clean |
 | Checkbox.tsx | checkbox-clean |
+| EmptyState.tsx | empty-state-clean |
 | FormField.tsx | form-field-clean |
 | IconButton.tsx | icon-button-clean |
-| Separator.tsx | separator-clean |
-| Popover.tsx | popover-clean |
-| Avatar.tsx | avatar-clean |
-| Breadcrumb.tsx | breadcrumb-clean |
-| CodeBlock.tsx | code-block-clean |
-| NotificationStack.tsx | notification-stack-clean |
-| DecisionInbox.tsx | decision-inbox-clean |
-| ContextMenu.tsx | context-menu-clean |
-| HoverCard.tsx | hover-card-clean |
-| Pagination.tsx | pagination-clean |
-| OtpInput.tsx | otp-input-clean |
-| TagInput.tsx | tag-input-clean |
+| Kbd.tsx | kbd-clean |
 | NumberTicker.tsx | number-ticker (single-style item) |
+| ProgressTracker.tsx | progress-tracker-clean |
+| SegmentedControl.tsx | segmented-control-clean |
+| Select.tsx | select-clean |
+| Skeleton.tsx | skeleton-clean |
+| Spinner.tsx | spinner-clean |
+| Switch.tsx | switch-clean |
+| TagInput.tsx | tag-input-clean |
+| TextArea.tsx | text-area-clean |
+| TextField.tsx | text-field-clean |
+| ThinkingLoader.tsx | thinking-loader-clean |
 
 Pro items (chat-composer, approval-card, permission-request, autonomy-dial,
 model-picker, voice-session, computer-use, agent-activity-log, agent-monitor)
-return HTTP 401 without a license key and were NOT copied. Their public
-previews/docs were inspected for reference captures only
-(`/tmp/freedive-v2/captures-foundation/`); Freedive reimplements those
-patterns natively (ApprovalCard, Composer, etc.).
+return HTTP 401 without a license key and were NOT copied.
+
+Screen layouts are references only, not copied code: the public previews of
+AI Chat (Overview, Agents), Thinking State, Agent Island, Settings / Models,
+Onboarding and Agent / Permissions were measured (sizes, spacing, colors) and
+Freedive's own components were written to match them — ThinkingSteps,
+QuickPanel, Inspector, ProvidersScreen, OnboardingScreen, the Safety autonomy
+tiles and the sidebar readiness card. `docs/design-system.md` names the
+reference for each.

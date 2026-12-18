@@ -173,6 +173,8 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await page.waitForTimeout(800)
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko')
   await page.screenshot({ path: resolve(SHOTS, 'electron/settings-ko.png'), scale: 'css' })
+  // Settings swaps the sidebar for its own nav; go back so later tests find the app nav.
+  await page.getByTestId('settings-back').click()
 
   expect(pageErrors).toEqual([])
 })

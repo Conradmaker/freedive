@@ -9,12 +9,3 @@ svg.tabler-icon {
   stroke-width: var(--fd-icon-stroke);
 }
 
-/* Settings section nav uses the same icon+label rhythm as the main sidebar nav. */
-.settings-nav-item svg.tabler-icon {
-  color: var(--aui-muted);
-}
-
-.settings-nav-item:hover svg.tabler-icon,
-.settings-nav-item.is-active svg.tabler-icon {
-  color: var(--aui-ink);
-}

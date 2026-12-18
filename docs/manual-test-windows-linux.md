@@ -16,7 +16,7 @@ pnpm e2e:electron     # real Electron app in demo mode; does not require OS perm
 
 Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also verify:
 
-1. **First run + readiness** — first launch shows one setup card (screen permission → brain → try ⌃Space); denied permissions show “Open System Settings”; the readiness bar stays visible in the main window after Start.
+1. **First run + readiness** — first launch shows one setup card (screen permission → brain → try ⌃Space); denied permissions show “Open System Settings”; the readiness card stays visible at the bottom of the sidebar after Start.
 2. **5-language UI** — Settings → Language switches en/zh/ja/ko/hi instantly (no restart), `<html lang>` follows, tray menu and Doctor labels translate, CJK/Devanagari text renders without boxes on your system fonts.
 3. **Providers detail** — three-layer status (configured/connected/authenticated), CLI path/browse/resolved path+version+sign-in, write-only key save result, Check/Check all with timestamps; a configured-but-not-signed-in CLI must not show “Ready”.
 4. **Panel** — `⌃Space` opens the top-center panel and pressing it again stops a running task; drag it elsewhere, close and reopen — it returns to the dragged spot. The maintainer could not press the global hotkey end-to-end in E2E, so this needs a real desktop check.
