@@ -506,6 +506,17 @@ export class LocalStt {
     await this.getTranscriber()
   }
 
+  /**
+   * Load an already downloaded model in the background, so the first thing said does not wait
+   * for it (about 3 s for whisper-base on an M-series Mac). Never downloads: a missing model
+   * still waits for consent.
+   */
+  warm(): void {
+    if (this.injected || this.loadedTranscriber || this.loadPromise) return
+    if (inspectSttModelCache(this.model, this.cacheDir).state !== 'complete') return
+    this.load().catch(() => undefined)
+  }
+
   private cleanModelCache(
     model: string,
     action: NonNullable<SttCacheStatus['lastCacheAction']>

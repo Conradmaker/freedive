@@ -523,6 +523,26 @@ describe('LocalStt consent and cache integrity', () => {
     })
   })
 
+  it('warms a downloaded model in the background, and never downloads one that is missing', async () => {
+    const cacheDir = makeSttCacheDir()
+    writeCompleteModelCache(cacheDir)
+    const loadPipeline = vi.fn<SttPipelineLoader>(async () => fakeTranscriber('warm'))
+    const stt = new LocalStt({ cacheDir, consent: () => false, loadPipeline })
+    stt.warm()
+    stt.warm()
+    await vi.waitFor(() => expect(stt.cacheStatus().loaded).toBe(true))
+    expect(loadPipeline).toHaveBeenCalledTimes(1)
+    // The first words then need no load.
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('warm')
+    expect(loadPipeline).toHaveBeenCalledTimes(1)
+
+    const empty = makeSttCacheDir()
+    const missing = vi.fn<SttPipelineLoader>(async () => fakeTranscriber('x'))
+    new LocalStt({ cacheDir: empty, consent: () => true, loadPipeline: missing }).warm()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(missing).not.toHaveBeenCalled()
+  })
+
   it('cleans a structurally complete cache that fails offline load and still requires consent', async () => {
     const cacheDir = makeSttCacheDir()
     const modelDir = writeCompleteModelCache(cacheDir)

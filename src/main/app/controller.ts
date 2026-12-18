@@ -671,8 +671,11 @@ export class AppController {
 
   /** Open or close the mic; the renderer captures audio while this says so. */
   private setMic(listening: boolean, blocked = false, discard = false, idle = false): void {
-    if (listening) this.audio.startListening()
-    else this.audio.stopListening(discard)
+    if (listening) {
+      this.audio.startListening()
+      // The speech model loads while the user starts to talk, not after.
+      ;(this.stt as Partial<LocalStt>).warm?.()
+    } else this.audio.stopListening(discard)
     this.armIdleMic(listening)
     this.orchestrator.setListening(listening)
     this.deps.broadcast({ type: 'mic', listening, ...(blocked ? { blocked } : {}), ...(idle ? { idle } : {}), at: this.now() })
