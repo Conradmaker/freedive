@@ -112,4 +112,4 @@ pnpm cli -- doctor
 
 ## License
 
-[MIT](LICENSE). Built on ideas and code from [Paseo](https://github.com/getpaseo/paseo), [Opensky](https://github.com/saadkamal/opensky) and [Freefall](https://github.com/walidboulanouar/freefall); UI components from [affectUI](https://www.affectui.com). Full credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Built on ideas and code from [Paseo](https://github.com/getpaseo/paseo), [Opensky](https://github.com/saadkamal/opensky) and [Freefall](https://github.com/walidboulanouar/freefall), with ideas from [Localdive](https://github.com/EschatiaLabs/localdive) and [Opendive](https://github.com/BOT-HARI-01/opendive); UI components from [affectUI](https://www.affectui.com). Full credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

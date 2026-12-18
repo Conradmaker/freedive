@@ -283,6 +283,29 @@ describe('Skydive panel', () => {
     expect(stopSession).toHaveBeenCalled()
   })
 
+  it('times each turn from its own request, like the main window', () => {
+    useAppStore.setState({
+      phase: 'done',
+      lastSummary: 'Starred the thread.',
+      timeline: [
+        { kind: 'user', id: 'u1', text: 'Archive it', at: 1_000 },
+        { kind: 'note', id: 'summary-8000', text: 'Archived the thread.', at: 8_000 },
+        { kind: 'user', id: 'u2', text: 'Star it', at: 20_000 },
+        { kind: 'note', id: 'summary-22000', text: 'Starred the thread.', at: 22_000 }
+      ]
+    })
+    const view = renderPanel()
+    // The second turn's 2 s, not the 21 s since the first request.
+    expect(view.container.querySelector('.isl-time')).toHaveTextContent('0:02')
+    act(() =>
+      useAppStore.setState({
+        phase: 'acting',
+        timeline: [{ kind: 'user', id: 'u3', text: 'Open it', at: Date.now() - 5_000 }]
+      })
+    )
+    expect(view.container.querySelector('.isl-time')).toHaveTextContent('0:05')
+  })
+
   it('approval morphs the panel into the review card', () => {
     useAppStore.setState({ phase: 'awaiting_approval', pendingApproval })
     renderPanel()

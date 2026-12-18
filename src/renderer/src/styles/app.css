@@ -2790,6 +2790,23 @@
   list-style: none;
 }
 
+/* A request's words over its own card of steps, like the sidebar's group labels. */
+.inspector-steps-ask {
+  margin: 16px 0 6px;
+  padding: 0 6px;
+  overflow: hidden;
+  color: var(--aui-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspector-steps-ask:first-child {
+  margin-top: 0;
+}
+
 .inspector-step-item {
   position: relative;
 }

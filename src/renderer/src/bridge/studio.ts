@@ -900,18 +900,21 @@ export class StudioBridge {
 
     this.currentPlan = []
     const intent = classifyDemoIntent(text)
-    if (intent === 'scroll' && this.settings.localCommands) {
-      // Like the engine's instant command: the words pick the way, and the step says it; no model, no narration.
-      const up = /\bup\b|위로|올려|上に|上へ|向上|往上|ऊपर/i.test(text)
-      const action: Action = { type: 'scroll', direction: up ? 'up' : 'down', amount: 4 }
-      const scrollId = this.planAction(sessionId, action)
-      this.currentPlan.push({ id: scrollId, action })
+    // Like the engine's instant commands: the words pick the action, and the step says it; no model, no narration.
+    const up = /\bup\b|위로|올려|上に|上へ|向上|往上|ऊपर/i.test(text)
+    // An app name of up to four words, as the engine takes it ("open the email and reply" is a task).
+    const app = /^(?:open|launch)\s+(?:the\s+|my\s+)?(\S+(?:\s+\S+){0,3}?)(?:\s+app)?$/i.exec(text.trim())?.[1]
+    const action: Action | undefined =
+      intent === 'scroll' ? { type: 'scroll', direction: up ? 'up' : 'down', amount: 4 } : app ? { type: 'open-app', app } : undefined
+    if (action && this.settings.localCommands) {
+      const id = this.planAction(sessionId, action)
+      this.currentPlan.push({ id, action })
       this.setPhase(sessionId, 'acting')
-      this.emitAction(sessionId, scrollId, action, 'executing')
+      this.emitAction(sessionId, id, action, 'executing')
       await sleep(190)
       if (gen !== this.generation) return
-      this.emitAction(sessionId, scrollId, action, 'done', undefined, this.rehearsalNote())
-      this.currentPlan = this.currentPlan.map((item) => (item.id === scrollId ? { ...item, done: true } : item))
+      this.emitAction(sessionId, id, action, 'done', undefined, this.rehearsalNote())
+      this.currentPlan = this.currentPlan.map((item) => (item.id === id ? { ...item, done: true } : item))
       this.emitEngine({
         type: 'latency',
         sessionId,

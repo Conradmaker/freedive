@@ -95,7 +95,6 @@ export function QuickPanel(): React.JSX.Element {
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState('')
-  const startedAt = useRef<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -128,16 +127,13 @@ export function QuickPanel(): React.JSX.Element {
     .join(' · ')
   const finished = phase === 'done' || phase === 'error'
 
-  // Session clock: starts when work begins, stops when it ends.
+  // Ticks while it works or listens, for the turn's clock and the budget note.
   useEffect(() => {
-    if (!active) {
-      if (!finished) startedAt.current = null
-      return
-    }
-    startedAt.current ??= Date.now()
+    if (!active) return
+    setNow(Date.now())
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
-  }, [active, finished])
+  }, [active])
 
   // Size the window to the card (main process clamps the height).
   useLayoutEffect(() => {
@@ -233,7 +229,10 @@ export function QuickPanel(): React.JSX.Element {
   const summary =
     (rehearsed ? t('session', 'doneSummaryRehearsed') : localizeSessionText(lastSummary, (key) => t('session', key as never))) ||
     errorText
-  const elapsed = startedAt.current && now - startedAt.current >= 1000 ? formatElapsed(now - startedAt.current) : ''
+  // The turn's clock, as in the main window: from what you asked to its answer, or to now while it works.
+  const lastAt = timeline.reduce((at, e) => ('at' in e ? e.at : at), 0)
+  const turnMs = lastAsk?.kind === 'user' && (running || finished) ? (running ? now : lastAt) - lastAsk.at : 0
+  const elapsed = turnMs >= 1000 ? formatElapsed(turnMs) : ''
   const showBody = Boolean(pendingApproval) || running || (listening && Boolean(partialTranscript)) || (finished && Boolean(summary))
   // "Just start talking" only while the mic is open; otherwise ask for typing (⌘D voice sits below).
   const placeholder = running

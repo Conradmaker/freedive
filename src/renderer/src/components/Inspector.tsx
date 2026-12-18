@@ -6,7 +6,7 @@ import {
   IconRotateClockwise
 } from '@tabler/icons-react'
 import type { LatencyClocks } from '@shared/events'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useElapsedMs } from '../hooks/useElapsedMs'
 import { useT } from '../i18n'
 import { describeAction, formatCount, formatElapsed, PHASE_LABEL_KEY, RISK_KEY, STATUS_KEY } from '../lib/format'
@@ -247,7 +247,18 @@ function StepsPanel(): React.JSX.Element {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
   const actions = timeline.filter((entry): entry is TimelineAction => entry.kind === 'action')
   const selected = actions.find((entry) => entry.id === selectedId) ?? actions[actions.length - 1]
-  const lastUser = [...timeline].reverse().find((entry) => entry.kind === 'user')
+  // One card per request, under its own words (affectUI Settings groups) once there is more than one;
+  // a failed step's Retry sends the request it belongs to.
+  const groups: Array<{ id: string; ask?: string; items: TimelineAction[] }> = []
+  let ask: { id: string; text: string } | undefined
+  for (const entry of timeline) {
+    if (entry.kind === 'user') ask = entry
+    else if (entry.kind === 'action') {
+      const last = groups[groups.length - 1]
+      if (last && last.id === (ask?.id ?? '')) last.items.push(entry)
+      else groups.push({ id: ask?.id ?? '', ask: ask?.text, items: [entry] })
+    }
+  }
   const retryDisabled = Boolean(pendingApproval) || phase === 'thinking' || phase === 'acting' || phase === 'awaiting_approval'
 
   if (actions.length === 0) {
@@ -283,93 +294,102 @@ function StepsPanel(): React.JSX.Element {
 
   return (
     <div role="tabpanel" id="inspector-panel" aria-label={t('session', 'tabSteps')}>
-      <ol className="inspector-steps" aria-label={t('session', 'stepsLabel')}>
-        {actions.map((entry) => {
-          const active = selected?.id === entry.id
-          const failed = entry.status === 'error' || entry.status === 'blocked'
-          const detail = localizeDetail(entry)
-          const postCheckText =
-            entry.postCheck === 'verified'
-              ? t('session', 'postCheckVerified')
-              : entry.postCheck === 'unverified'
-                ? t('session', 'postCheckUnverified')
-                : undefined
-          const riskText = entry.risk ? t('hud', RISK_KEY[entry.risk] as never) : undefined
-          return (
-            <li key={entry.id} className={cx('inspector-step-item', `is-${entry.status}`)}>
-              <button
-                type="button"
-                className={cx('inspector-step-row', active && 'is-selected')}
-                aria-expanded={active}
-                onClick={() => setSelectedId(entry.id)}
-              >
-                <span className={cx('inspector-trail-node', `is-${entry.status}`)} aria-hidden="true">
-                  <ActionIcon action={entry.action} />
-                </span>
-                <span className="inspector-step-text">
-                  <span className="inspector-step-name">{describeAction(entry.action, t as never)}</span>
-                  {detail && <span className="inspector-step-desc">{detail}</span>}
-                </span>
-                <span className={cx('inspector-step-status', `is-${entry.status}`)}>{t('session', STATUS_KEY[entry.status] as never)}</span>
-              </button>
-              {active && (
-                <div className="inspector-step-detail">
-                  <div className="inspector-detail-row">
-                    <span className="inspector-detail-label">{t('session', 'stepDetail')}</span>
-                    <p className="inspector-detail-value">{describeAction(entry.action, t as never)}</p>
-                  </div>
-                  <div className="inspector-detail-row">
-                    <span className="inspector-detail-label">{t('session', 'statusLabel')}</span>
-                    <p className="inspector-detail-value">{t('session', STATUS_KEY[entry.status] as never)}</p>
-                  </div>
-                  <div className="inspector-detail-row">
-                    <span className="inspector-detail-label">{t('session', 'statMode')}</span>
-                    <p className="inspector-detail-value">
-                      {entry.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}
-                    </p>
-                  </div>
-                  {riskText && (
-                    <div className="inspector-detail-row">
-                      <span className="inspector-detail-label">{t('session', 'riskLabel')}</span>
-                      <p className="inspector-detail-value">{riskText}</p>
+      {groups.map((group) => (
+        <Fragment key={group.id || 'steps'}>
+          {groups.length > 1 && (
+            <h3 className="inspector-steps-ask" id={`steps-${group.id}`}>
+              {group.ask}
+            </h3>
+          )}
+          <ol
+            className="inspector-steps"
+            {...(groups.length > 1 ? { 'aria-labelledby': `steps-${group.id}` } : { 'aria-label': t('session', 'stepsLabel') })}
+          >
+            {group.items.map((entry) => {
+              const active = selected?.id === entry.id
+              const failed = entry.status === 'error' || entry.status === 'blocked'
+              const detail = localizeDetail(entry)
+              const postCheckText =
+                entry.postCheck === 'verified'
+                  ? t('session', 'postCheckVerified')
+                  : entry.postCheck === 'unverified'
+                    ? t('session', 'postCheckUnverified')
+                    : undefined
+              const riskText = entry.risk ? t('hud', RISK_KEY[entry.risk] as never) : undefined
+              return (
+                <li key={entry.id} className={cx('inspector-step-item', `is-${entry.status}`)}>
+                  <button
+                    type="button"
+                    className={cx('inspector-step-row', active && 'is-selected')}
+                    aria-expanded={active}
+                    onClick={() => setSelectedId(entry.id)}
+                  >
+                    <span className={cx('inspector-trail-node', `is-${entry.status}`)} aria-hidden="true">
+                      <ActionIcon action={entry.action} />
+                    </span>
+                    <span className="inspector-step-text">
+                      <span className="inspector-step-name">{describeAction(entry.action, t as never)}</span>
+                      {detail && <span className="inspector-step-desc">{detail}</span>}
+                    </span>
+                    <span className={cx('inspector-step-status', `is-${entry.status}`)}>{t('session', STATUS_KEY[entry.status] as never)}</span>
+                  </button>
+                  {active && (
+                    <div className="inspector-step-detail">
+                      <div className="inspector-detail-row">
+                        <span className="inspector-detail-label">{t('session', 'stepDetail')}</span>
+                        <p className="inspector-detail-value">{describeAction(entry.action, t as never)}</p>
+                      </div>
+                      <div className="inspector-detail-row">
+                        <span className="inspector-detail-label">{t('session', 'statusLabel')}</span>
+                        <p className="inspector-detail-value">{t('session', STATUS_KEY[entry.status] as never)}</p>
+                      </div>
+                      <div className="inspector-detail-row">
+                        <span className="inspector-detail-label">{t('session', 'statMode')}</span>
+                        <p className="inspector-detail-value">
+                          {entry.mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}
+                        </p>
+                      </div>
+                      {riskText && (
+                        <div className="inspector-detail-row">
+                          <span className="inspector-detail-label">{t('session', 'riskLabel')}</span>
+                          <p className="inspector-detail-value">{riskText}</p>
+                        </div>
+                      )}
+                      {postCheckText && (
+                        <div className="inspector-detail-row">
+                          <span className="inspector-detail-label">{t('session', 'postCheckLabel')}</span>
+                          <p className="inspector-detail-value">{postCheckText}</p>
+                        </div>
+                      )}
+                      {detail && <pre className="inspector-detail-code">{detail}</pre>}
+                      {!detail && !postCheckText && !riskText && (
+                        <p className="inspector-detail-value">{t('session', 'stepNoDetail')}</p>
+                      )}
+                      {failed && (
+                        <div className="inspector-failed-row">
+                          <span>
+                            <IconAlertTriangle size={16} aria-hidden="true" />
+                          </span>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="inspector-retry-btn"
+                            icon={<IconRotateClockwise size={14} aria-hidden="true" />}
+                            disabled={retryDisabled}
+                            onClick={() => void sendText(group.ask ?? t('session', 'retryTaskPrompt'))}
+                          >
+                            {t('session', 'errorRetry')}
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
-                  {postCheckText && (
-                    <div className="inspector-detail-row">
-                      <span className="inspector-detail-label">{t('session', 'postCheckLabel')}</span>
-                      <p className="inspector-detail-value">{postCheckText}</p>
-                    </div>
-                  )}
-                  {detail && <pre className="inspector-detail-code">{detail}</pre>}
-                  {!detail && !postCheckText && !riskText && (
-                    <p className="inspector-detail-value">{t('session', 'stepNoDetail')}</p>
-                  )}
-                  {failed && (
-                    <div className="inspector-failed-row">
-                      <span>
-                        <IconAlertTriangle size={16} aria-hidden="true" />
-                      </span>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="inspector-retry-btn"
-                        icon={<IconRotateClockwise size={14} aria-hidden="true" />}
-                        disabled={retryDisabled}
-                        onClick={() => {
-                          if (lastUser && lastUser.kind === 'user') void sendText(lastUser.text)
-                          else void sendText(t('session', 'retryTaskPrompt'))
-                        }}
-                      >
-                        {t('session', 'errorRetry')}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </li>
-          )
-        })}
-      </ol>
+                </li>
+              )
+            })}
+          </ol>
+        </Fragment>
+      ))}
     </div>
   )
 }
