@@ -66,9 +66,11 @@ function makeHarness(options: HarnessOptions = {}) {
     localCommands: false,
     approvalMode: 'full-access'
   }
+  const calls: { prompt: string; aborted: () => boolean }[] = []
   const provider: Provider = {
     descriptor,
     plan: async (request: ProviderRequest): Promise<ProviderResponse> => {
+      calls.push({ prompt: request.prompt, aborted: () => request.signal.aborted })
       if (options.planDelayMs) {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, options.planDelayMs)
@@ -110,6 +112,7 @@ function makeHarness(options: HarnessOptions = {}) {
     orchestrator,
     driver,
     events,
+    calls,
     setMode(mode: FreediveSettings['mode']) {
       settings = { ...settings, mode }
     }
@@ -251,5 +254,43 @@ describe('early start in the orchestrator', () => {
     await provisional
     // The provider call was aborted mid-flight; nothing may execute afterwards.
     expect(h.driver.executed).toHaveLength(0)
+  })
+})
+
+describe('planning at the pause before speech ends (prefetch)', () => {
+  it('starts the plan at the pause, and the turn for the same sentence takes it: one model call', async () => {
+    const h = makeHarness({ planDelayMs: 30 })
+    await h.orchestrator.startSession()
+    await h.orchestrator.prefetchPlan('scroll down')
+    expect(h.calls).toHaveLength(1)
+    await h.orchestrator.sendText('Scroll down.')
+    expect(h.calls).toHaveLength(1)
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+  })
+
+  it('drops it when the user goes on speaking or says something else', async () => {
+    const h = makeHarness({ planDelayMs: 30 })
+    await h.orchestrator.startSession()
+    await h.orchestrator.prefetchPlan('scroll down')
+    h.orchestrator.cancelPrefetch()
+    expect(h.calls[0]?.aborted()).toBe(true)
+    await h.orchestrator.sendText('scroll down')
+    expect(h.calls).toHaveLength(2)
+
+    await h.orchestrator.prefetchPlan('scroll down')
+    await h.orchestrator.sendText('scroll down to the comments')
+    expect(h.calls[2]?.aborted()).toBe(true)
+    expect(h.calls).toHaveLength(4)
+  })
+
+  it('never prefetches with "start while speaking" off, or outside Drive', async () => {
+    const off = makeHarness({ earlyStart: false })
+    await off.orchestrator.startSession()
+    await off.orchestrator.prefetchPlan('scroll down')
+    expect(off.calls).toHaveLength(0)
+    const dry = makeHarness({ mode: 'dry-run' })
+    await dry.orchestrator.startSession()
+    await dry.orchestrator.prefetchPlan('scroll down')
+    expect(dry.calls).toHaveLength(0)
   })
 })

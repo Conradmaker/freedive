@@ -613,6 +613,11 @@ export class AppController {
         // never send microphone audio off-device.
       },
       shouldIgnoreTranscript: (text) => this.shouldIgnoreVoiceTranscript(text),
+      // At the first pause, planning starts; the turn takes that plan if the sentence ends there.
+      onPausedTranscript: (text) => {
+        void this.orchestrator.prefetchPlan(text).catch(() => undefined)
+      },
+      onPauseResumed: () => this.orchestrator.cancelPrefetch(),
       isInstant: (text) => {
         if (!this.store.settings.localCommands) return false
         const command = parseLocalCommand(text)

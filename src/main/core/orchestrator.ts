@@ -501,6 +501,27 @@ export function providerContext(settings: FreediveSettings): string {
   return [label, entry?.model, host].filter(Boolean).join(' · ')
 }
 
+/** A speculative plan is used only this soon after it started (the end-of-speech wait is 0.9 s). */
+const PREFETCH_FRESH_MS = 4000
+
+interface Prefetch {
+  /** The request, normalized: the turn must say the same thing. */
+  text: string
+  providerId: string
+  frame: ObservedFrame | null
+  epoch: number
+  at: number
+  abort: AbortController
+  promise: Promise<ProviderResponse>
+  deltas: string[]
+  listeners: Set<(delta: string) => void>
+}
+
+/** Same words, ignoring case, spacing and end punctuation ("Open Mail." = "open mail"). */
+function normalizeSaid(text: string): string {
+  return text.toLowerCase().replace(/[\s.,!?。！？、]+/g, ' ').trim()
+}
+
 /** The user's pointer in [0, 1000] on `display`, or nothing when it is elsewhere. */
 export function pointerOn(
   pointer: { x: number; y: number } | null | undefined,
@@ -1082,6 +1103,7 @@ export class Orchestrator {
 
   async startSession(input: { mode?: ExecutionMode } = {}): Promise<string> {
     // Starting a new session cancels anything still running in the old one.
+    this.cancelPrefetch()
     this.epoch += 1
     this.discardEarlyStartSilent()
     this.clearPendingTurn()
@@ -1347,6 +1369,7 @@ export class Orchestrator {
     const sessionId = this.sessionId
     if (this.dictating && sessionId) this.emit({ type: 'dictation', sessionId, on: false, at: this.now() })
     this.dictating = undefined
+    this.cancelPrefetch()
     this.epoch += 1
     this.discardEarlyStartSilent()
     this.clearPendingTurn()
@@ -1903,6 +1926,106 @@ export class Orchestrator {
     }
   }
 
+  /** The planning prompt for one step; the speculative plan builds it the same way. */
+  private stepPrompt(
+    stepGoalText: string,
+    frame: ObservedFrame | null,
+    activeApp: { name: string; title?: string } | null,
+    settings: FreediveSettings,
+    correctionContext: readonly string[],
+    firstStep: boolean
+  ): string {
+    const uiElements = this.sensitiveTitleActive()
+      ? undefined
+      : (this.deps.platform.visibleElements?.(frame?.display.bounds) ?? undefined)
+    return buildTurnPrompt({
+      userText: stepGoalText,
+      activeApp,
+      guard: settings.promptInjectionGuard,
+      excludedApps: settings.excludedApps,
+      mode: settings.mode,
+      approvalMode: settings.approvalMode,
+      feedback: this.turnFeedback,
+      history: this.history,
+      customInstructions: withMemory(settings),
+      ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
+      ...(correctionContext.length > 0 ? { correctionContext } : {}),
+      // Only before Freedive moves the pointer itself: then it is still the user's.
+      ...(firstStep && frame ? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display) : {})
+    })
+  }
+
+  private prefetch: Prefetch | undefined
+
+  /**
+   * Speech paused and its words so far are a whole request: start planning now, while Freedive still
+   * waits to be sure the sentence is over (0.9 s). If the final transcript is the same sentence, the
+   * turn takes this plan instead of starting over; if the user goes on, it is dropped. Only with
+   * "start while speaking" on, for turn-based models, and never for an instant command.
+   */
+  async prefetchPlan(text: string): Promise<void> {
+    const trimmed = text.trim()
+    this.cancelPrefetch()
+    if (!trimmed || !this.sessionId || this.turnRunning || this.pendingApproval || !this.earlyStartEnabled()) return
+    const settings = this.deps.settings()
+    if (settings.mode !== 'drive' || this.dictating) return
+    if (settings.localCommands && parseLocalCommand(trimmed, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll })) return
+    const provider = this.deps.getProvider(settings.providerId)
+    if (provider.descriptor.kind !== 'turn') return
+    const epoch = this.epoch
+    try {
+      const decided = await this.decider.decide({ text: trimmed, partial: true, planRunning: false }, ['addressed_to_agent', 'intent_complete'])
+      if (!canEarlyStart({ enabled: true, mode: settings.mode, answers: decided.answers })) return
+    } catch {
+      return
+    }
+    if (this.epoch !== epoch || this.turnRunning) return
+    const activeApp = this.deps.platform.activeApp?.() ?? null
+    if (matchExcludedApp(activeApp, settings.excludedApps)) return
+    const frame = await this.safeSnapshot()
+    if (this.epoch !== epoch || this.turnRunning) return
+    const abort = new AbortController()
+    const entry: Prefetch = { text: normalizeSaid(trimmed), providerId: settings.providerId, frame, epoch, at: this.now(), abort, deltas: [], listeners: new Set(), promise: Promise.resolve(undefined as never) }
+    const sessionId = this.sessionId
+    entry.promise = provider.plan({
+      sessionId,
+      turnId: this.newId('turn'),
+      prompt: this.stepPrompt(trimmed, frame, activeApp, settings, [], true),
+      frame: frame ? { mimeType: frame.mimeType, dataBase64: frame.dataBase64, width: frame.width, height: frame.height } : undefined,
+      display: frame ? { width: frame.display.bounds.width, height: frame.display.bounds.height, scaleFactor: frame.display.scaleFactor } : undefined,
+      history: [...this.history],
+      signal: abort.signal,
+      onText: (delta) => {
+        entry.deltas.push(delta)
+        for (const listener of entry.listeners) listener(delta)
+      }
+    })
+    entry.promise.catch(() => undefined)
+    // What was sent is counted even if the plan is dropped.
+    this.egress?.recordText(settings.providerId, trimmed)
+    if (frame) this.egress?.recordFrame(settings.providerId)
+    this.prefetch = entry
+  }
+
+  /** The user went on speaking: drop the speculative plan. */
+  cancelPrefetch(): void {
+    const entry = this.prefetch
+    this.prefetch = undefined
+    entry?.abort.abort()
+  }
+
+  /** The speculative plan for exactly this request, still fresh, or undefined. */
+  private takePrefetch(text: string, providerId: string): Prefetch | undefined {
+    const entry = this.prefetch
+    this.prefetch = undefined
+    if (!entry) return undefined
+    if (entry.text === normalizeSaid(text) && entry.providerId === providerId && entry.epoch === this.epoch && this.now() - entry.at < PREFETCH_FRESH_MS) {
+      return entry
+    }
+    entry.abort.abort()
+    return undefined
+  }
+
   /** Sites and apps the user names ("유튜브 다시 열어줘") are theirs to open: no scope question for them. */
   private addRequestScope(text: string): void {
     this.sessionRequestText = `${this.sessionRequestText} ${text.toLowerCase()}`.slice(-4000)
@@ -2086,14 +2209,21 @@ export class Orchestrator {
             this.setPhase('idle', sessionId)
             return
           }
-          const frame: ObservedFrame | null = stepIndex > 0 ? await this.settledSnapshot(lastLook, signal) : await this.safeSnapshot()
-          if (this.epoch !== epochAtStart || signal.aborted) return
+          // Planning may already be under way from the pause before speech ended: same words, same screen.
+          const prefetched = stepIndex === 0 ? this.takePrefetch(text, providerId) : undefined
+          const frame: ObservedFrame | null = prefetched
+            ? prefetched.frame
+            : stepIndex > 0 ? await this.settledSnapshot(lastLook, signal) : await this.safeSnapshot()
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            prefetched?.abort.abort()
+            return
+          }
           if (frame) {
             this.lastDisplay = frame.display
             referenceFrame = frame
             turnBaseline = frame
             clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
-            this.egress?.recordFrame(providerId)
+            if (!prefetched) this.egress?.recordFrame(providerId)
             this.budget?.recordFrame()
           }
           const ledgerTail = compactStepLedger(stepLedger, 8)
@@ -2103,29 +2233,12 @@ export class Orchestrator {
               : ledgerTail
                 ? `Continue working toward the user's goal: ${text}\nSteps completed so far:\n${ledgerTail}`
                 : `Continue working toward the user's goal: ${text}`
-          const uiElements = this.sensitiveTitleActive()
-            ? undefined
-            : (this.deps.platform.visibleElements?.(frame?.display.bounds) ?? undefined)
-          const prompt = buildTurnPrompt({
-            userText: stepGoalText,
-            activeApp,
-            guard: currentSettings.promptInjectionGuard,
-            excludedApps: currentSettings.excludedApps,
-            mode: currentSettings.mode,
-            approvalMode: currentSettings.approvalMode,
-            feedback: this.turnFeedback,
-            history: this.history,
-            customInstructions: withMemory(currentSettings),
-            ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
-            ...(stepIndex === 0 && correctionContext.length > 0 ? { correctionContext } : {}),
-            // Only before Freedive moves the pointer itself: then it is still the user's.
-            ...(stepIndex === 0 && frame ? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display) : {})
-          })
+          const prompt = this.stepPrompt(stepGoalText, frame, activeApp, currentSettings, stepIndex === 0 ? correctionContext : [], stepIndex === 0)
           // Feedback is shown once to the next planning request.
           this.turnFeedback = []
           const provider = this.deps.getProvider(providerId)
           this.budget?.recordRequest()
-          this.egress?.recordText(providerId, stepGoalText)
+          if (!prefetched) this.egress?.recordText(providerId, stepGoalText)
           const callId = this.newId('call')
           const startedAt = this.now()
           this.emit({
@@ -2140,8 +2253,16 @@ export class Orchestrator {
           })
           let response: ProviderResponse
           try {
+            let retried = false
             let live = new LivePlan()
-            const ask = (into: LivePlan): Promise<ProviderResponse> => provider.plan({
+            // The speculative plan: replay what it has written so far, then follow it live.
+            const fromPrefetch = (into: LivePlan, entry: Prefetch): Promise<ProviderResponse> => {
+              for (const delta of entry.deltas) into.push(delta)
+              entry.listeners.add((delta) => into.push(delta))
+              signal.addEventListener('abort', () => entry.abort.abort(), { once: true })
+              return entry.promise
+            }
+            const ask = (into: LivePlan): Promise<ProviderResponse> => prefetched && into === live && !retried ? fromPrefetch(into, prefetched) : provider.plan({
               sessionId,
               turnId: stepTurnId,
               prompt,
@@ -2171,6 +2292,7 @@ export class Orchestrator {
             } catch (error) {
               // A plan that could not be read, before any step ran: ask once more (Freefall 0.3.0).
               if (signal.aborted || !UNREADABLE_PLAN.test(String(error))) throw error
+              retried = true
               live = new LivePlan()
               planning = ask(live)
               first = await Promise.race([planning, live.started.then(() => undefined)])

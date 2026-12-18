@@ -26,6 +26,10 @@ export interface AudioControllerDeps {
   onPartialTranscript?: (text: string) => void | Promise<void>
   /** True when the text runs without a model (an instant command), so it need not wait out the pause. */
   isInstant?: (text: string) => boolean
+  /** Speech paused and this is what was said so far (not an instant command): planning may start now. */
+  onPausedTranscript?: (text: string) => void
+  /** Speech went on after that pause: drop what was started for it. */
+  onPauseResumed?: () => void
   /** Partial transcription cadence in ms of accumulated speech. Default 1000. */
   partialIntervalMs?: number
   /** Minimum accumulated speech (ms) before the first partial. Default 400. */
@@ -270,6 +274,7 @@ export class AudioController {
     const quiet = this.vad.trailingSilenceSamples
     const startAt = this.vad.pendingSamples <= COMMAND_MAX_SAMPLES ? EARLY_COMMAND_PAUSE_SAMPLES : EARLY_PAUSE_SAMPLES
     if (quiet < startAt) {
+      if (this.early) this.deps.onPauseResumed?.()
       this.early = null
       this.instant = false
       return
@@ -284,7 +289,11 @@ export class AudioController {
     void text.then((raw) => {
       const heard = cleanTranscript(raw)
       // Still quiet since the pause began, and nothing a model needs: end the utterance once the pause is long enough.
-      if (this.early !== text || !(isStopPhrase(heard) || this.deps.isInstant?.(heard))) return
+      if (this.early !== text) return
+      if (!(isStopPhrase(heard) || this.deps.isInstant?.(heard))) {
+        if (heard && !this.deps.shouldIgnoreTranscript?.(heard)) this.deps.onPausedTranscript?.(heard)
+        return
+      }
       this.instant = true
       if (this.vad.trailingSilenceSamples >= INSTANT_END_SAMPLES) this.endUtterance()
     }, () => undefined)

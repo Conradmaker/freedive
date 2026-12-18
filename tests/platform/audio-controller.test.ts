@@ -26,6 +26,8 @@ function makeAudio(
     transcript?: string | ((pcm: Int16Array, rate: number) => Promise<string> | string)
     shouldIgnoreTranscript?: (text: string) => boolean
     isInstant?: (text: string) => boolean
+    onPausedTranscript?: (text: string) => void
+    onPauseResumed?: () => void
   } = {}
 ) {
   // Push-to-talk on and keep-listening off unless a test says otherwise.
@@ -47,6 +49,8 @@ function makeAudio(
     getSettings: () => settings,
     shouldIgnoreTranscript: options.shouldIgnoreTranscript,
     isInstant: options.isInstant,
+    onPausedTranscript: options.onPausedTranscript,
+    onPauseResumed: options.onPauseResumed,
     onTranscript: (text) => {
       transcripts.push(text)
     },
@@ -138,6 +142,28 @@ describe('AudioController', () => {
     await long.audio.handleChunk(speechChunk(3500), 16000)
     await long.audio.handleChunk(silenceChunk(150), 16000)
     expect(long.transcribe).not.toHaveBeenCalled()
+  })
+
+  it('hands the words at the first pause to planning, and says so when speech goes on', async () => {
+    const paused: string[] = []
+    let resumed = 0
+    const h = makeAudio({
+      settings: { pushToTalk: false, autoListen: true },
+      transcript: 'open the mail app',
+      onPausedTranscript: (text) => paused.push(text),
+      onPauseResumed: () => {
+        resumed += 1
+      }
+    })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(300), 16000)
+    await vi.waitFor(() => expect(paused).toEqual(['open the mail app']))
+    // The sentence goes on: what was started for the pause is dropped.
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    expect(resumed).toBe(1)
+    await h.audio.handleChunk(silenceChunk(1000), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['open the mail app']))
   })
 
   it('"I speak slowly" keeps a 1.5 s pause inside the sentence (P2-17)', async () => {
