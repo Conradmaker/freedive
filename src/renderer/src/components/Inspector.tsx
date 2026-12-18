@@ -9,7 +9,7 @@ import type { LatencyClocks } from '@shared/events'
 import { useState } from 'react'
 import { useElapsedMs } from '../hooks/useElapsedMs'
 import { useT } from '../i18n'
-import { describeAction, formatElapsed, PHASE_LABEL_KEY, RISK_KEY, STATUS_KEY } from '../lib/format'
+import { describeAction, formatCount, formatElapsed, PHASE_LABEL_KEY, RISK_KEY, STATUS_KEY } from '../lib/format'
 import { providerLabel as formatProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -41,6 +41,60 @@ function clocksTotal(clocks: LatencyClocks): number {
   return CLOCK_ROWS.reduce((sum, row) => sum + (clocks[row.key] ?? 0), 0)
 }
 
+/**
+ * affectUI Usage Meter, for one session: the time used against the session's limit (Settings › Safety),
+ * then what was sent to the model. Skydive keeps this in the plan; here it is on every run.
+ */
+function UsageMeter({
+  elapsedMs,
+  minutes,
+  warn,
+  frames,
+  requests,
+  tokens
+}: {
+  elapsedMs: number
+  minutes?: number
+  warn: boolean
+  frames: number
+  requests: number
+  tokens: number
+}): React.JSX.Element {
+  const t = useT()
+  const percent = minutes ? Math.min(100, Math.round(elapsedMs / (minutes * 600))) : undefined
+  const rows: Array<[string, string]> = [
+    [t('session', 'usageScreens'), String(frames)],
+    [t('session', 'usageRequests'), String(requests)],
+    [t('session', 'usageTokens'), tokens > 0 ? formatCount(tokens) : '—']
+  ]
+  return (
+    <section className="inspector-meter" aria-label={t('session', 'usageTitle')} data-testid="inspector-usage">
+      <div className="inspector-meter-head">
+        <div className="inspector-meter-total">
+          <strong>{formatElapsed(elapsedMs)}</strong>
+          {minutes ? <span>{t('session', 'usageOfMinutes', { minutes })}</span> : null}
+        </div>
+        {percent !== undefined && (
+          <span className={cx('inspector-meter-badge', warn ? 'is-over' : 'is-under')}>{percent}%</span>
+        )}
+      </div>
+      {percent !== undefined && (
+        <div className="inspector-meter-bar" aria-hidden="true">
+          <span className={cx('inspector-meter-seg', warn ? 'is-warn' : 'is-usage')} style={{ width: `${percent}%` }} />
+        </div>
+      )}
+      <dl className="inspector-meter-rows">
+        {rows.map(([label, value]) => (
+          <div key={label} className="inspector-stat">
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
 function OverviewPanel({
   elapsedMs,
   onShowSteps
@@ -56,6 +110,8 @@ function OverviewPanel({
   const settings = useAppStore((state) => state.settings)
   const providers = useAppStore((state) => state.providers)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const budget = useAppStore((state) => state.budget)
+  const egress = useAppStore((state) => state.egress)
   const actions = timeline.filter((entry): entry is TimelineAction => entry.kind === 'action')
   const doneActions = actions.filter((entry) => entry.status === 'done').length
   const providerId = settingsV2?.providerId ?? settings?.providerId
@@ -96,10 +152,6 @@ function OverviewPanel({
           <dd>{t('session', statusKey as never)}</dd>
         </div>
         <div className="inspector-stat">
-          <dt>{t('session', 'elapsed')}</dt>
-          <dd>{typeof elapsedMs === 'number' ? formatElapsed(elapsedMs) : '—'}</dd>
-        </div>
-        <div className="inspector-stat">
           <dt>{t('session', 'tabSteps')}</dt>
           <dd>
             {actions.length > 0 ? (
@@ -125,6 +177,14 @@ function OverviewPanel({
           <dd>{modeLabel}</dd>
         </div>
       </dl>
+      <UsageMeter
+        elapsedMs={elapsedMs ?? 0}
+        minutes={settings?.sessionBudgetMinutes}
+        warn={budget?.level === 'warn' || budget?.level === 'exceeded'}
+        frames={budget?.stats?.frames ?? egress?.totalFrames ?? 0}
+        requests={budget?.stats?.requests ?? egress?.totalTextTurns ?? 0}
+        tokens={egress?.totalTokens ?? 0}
+      />
       {(() => {
         const latest = latencyHistory[latencyHistory.length - 1]
         if (!latest) return null
@@ -138,35 +198,35 @@ function OverviewPanel({
           value: Math.max(0, Math.round(latest.clocks[row.key] ?? 0))
         })).filter((seg) => seg.value > 0)
         return (
-          <section className="inspector-latency" aria-label={t('session', 'latencyTitle')} data-testid="inspector-latency-summary">
-            <div className="inspector-latency-head">
-              <div className="inspector-latency-total">
+          <section className="inspector-meter" aria-label={t('session', 'latencyTitle')} data-testid="inspector-latency">
+            <div className="inspector-meter-head">
+              <div className="inspector-meter-total">
                 <strong>{totalMs}</strong>
                 <small>ms</small>
                 <span>{t('session', 'latencyTitle')}</span>
               </div>
-              <span className={cx('inspector-latency-budget', under ? 'is-under' : 'is-over')}>
+              <span className={cx('inspector-meter-badge', under ? 'is-under' : 'is-over')}>
                 {under
                   ? t('session', 'latencyUnderBudget', { ms: deltaMs })
                   : t('session', 'latencyOverBudget', { ms: Math.abs(deltaMs) })}
               </span>
             </div>
-            <div className="inspector-latency-bar" aria-hidden="true">
+            <div className="inspector-meter-bar" aria-hidden="true">
               {segments.map((seg) => (
                 <span
                   key={seg.key}
-                  className={cx('inspector-latency-seg', `is-${seg.key}`)}
+                  className={cx('inspector-meter-seg', `is-${seg.key}`)}
                   style={{ width: `${Math.max(4, (seg.value / barBase) * 100)}%` }}
                 />
               ))}
             </div>
             {segments.length > 0 && (
-              <div className="inspector-latency-legend">
+              <div className="inspector-meter-legend">
                 {segments.map((seg) => (
-                  <span key={seg.key} className="inspector-latency-item">
-                    <span className={cx('inspector-latency-dot', `is-${seg.key}`)} aria-hidden="true" />
-                    <span className="inspector-latency-item-label">{t('session', seg.labelKey as never)}</span>
-                    <strong className="inspector-latency-item-val">{seg.value} ms</strong>
+                  <span key={seg.key} className="inspector-meter-item">
+                    <span className={cx('inspector-meter-dot', `is-${seg.key}`)} aria-hidden="true" />
+                    <span className="inspector-meter-item-label">{t('session', seg.labelKey as never)}</span>
+                    <strong className="inspector-meter-item-val">{seg.value} ms</strong>
                   </span>
                 ))}
               </div>

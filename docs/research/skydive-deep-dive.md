@@ -417,6 +417,8 @@ https://news.ycombinator.com/item?id=50895017 (확인 시점 스냅샷: 540점·
 | 실시간 도식 | 말하는 동안 다이어그램을 그림(출시 요약) | 상자·라벨·화살표·원·점 주석으로 조합 가능. 전용 도식 동작은 없음 |
 | 사용 한도 | 주당 5~25시간, 듣기만 해도 차감 | 로컬 우선, 클라우드 전송 초를 송신 기록에 표시 |
 | 출시 범위 | Plus는 이달 안, Windows는 '곧'(Bloomberg 인용 X 게시물) | macOS·Windows(알파)·Linux 이미 지원 |
+| 로딩 대기 | 연속 영상이라 스피너가 끝나길 기다릴 수 있다(분석 블로그). 작업 중 말을 걸면 느려지고 지시를 잘못 읽음(두 명 실사용, MindStudio) | 프레임 단위라 일부러 기다려야 함: 행동 규칙에 '로딩 중이면 wait 500–2000ms 뒤 다시 보기'(Loop 216). 클릭 뒤 사후 확인은 최대 약 1초 변화를 기다림 |
+| Fastest 비용 | Fastest는 허용량을 Default보다 약 9배 빨리 씀(Pro 500 기준 주 25시간 → 약 2.7시간) | 해당 없음: 속도 단계가 비용을 바꾸지 않음(동작 간격만) |
 | 데이터 보존 | 원본 화면 영상은 보관 안 함, 안전 검사가 걸리면 텍스트 요약·로그는 남을 수 있음(OpenAI 인용 X 게시물) | 프레임은 디스크·기록에 남기지 않음. 클라우드 제공자를 쓰면 요청마다 전송되고, 제공자별로 몇 장을 보냈는지만 송신 기록에 남음(내용은 저장 안 함) |
 
 Reddit은 검색 도구가 접근을 막아(사용자 에이전트 차단) 직접 확인하지 못했다. 우회하지 않는다.
@@ -443,6 +445,8 @@ Reddit은 검색 도구가 접근을 막아(사용자 에이전트 차단) 직�
 
 **커뮤니티 직접 확인**
 - X 반응 묶음(2026-12-18 검색): https://x.com/danshipper/status/2132552072709206345, https://x.com/RhysSullivan/status/2132561954921423256, https://x.com/MRRydon/status/2133019281545679353, https://x.com/chanikya/status/2133002530724659593 · Every 리뷰(유료, 미리보기만): https://every.to/vibe-check/vibe-check-open-ai-skydive
+- Vanja Petreski, "Faster Than You Can Watch", 확인 2026-12-18 (대부분 공식 자료 인용) — https://vanja.io/chatgpt-skydive/
+- MindStudio, "Skydive hands-on first impressions", 2026-12-16 — https://www.mindstudio.ai/blog/skydive-hands-on-first-impressions
 - Hacker News 스레드 50895017, 확인 2026-12-15 — https://news.ycombinator.com/item?id=50895017
 
 **기존 저장소 조사 (본 보고서가 검증·보강함)**

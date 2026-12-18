@@ -385,6 +385,20 @@ describe('Orchestrator', () => {
     ])
   })
 
+  it('says its last reply again for "what did you say?", without asking the model', async () => {
+    let calls = 0
+    const provider = new ScriptedProvider(async () => {
+      calls += 1
+      return { providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }], say: 'The file is on your desktop.' }
+    })
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access', localCommands: true } })
+    await h.orchestrator.sendText('where did the file go')
+    await h.orchestrator.sendText('what did you say?')
+    const said = h.events.filter((e) => e.type === 'transcript' && e.role === 'assistant').map((e) => e.type === 'transcript' && e.text)
+    expect(said.slice(-2)).toEqual(['The file is on your desktop.', 'The file is on your desktop.'])
+    expect(calls).toBe(1)
+  })
+
   it('voices a say that streams after the actions', async () => {
     const provider = new ScriptedProvider(async (request) => {
       request.onText?.('{"actions":[{"type":"wait","ms":1}],')

@@ -6,7 +6,7 @@ import type { Dictionary, DictionaryShape } from '../index'
  * English namespaces (`./en/*.ts`); parity is enforced by
  * tests/i18n/parity.test.tsx and the locale checker.
  *
- * Terminology: Dry run = 试运行, Drive = 驱动, push-to-talk = 按住说话,
+ * Terminology: Dry run (Rehearse) = 演练, Drive = 驱动, push-to-talk = 按住说话,
  * Doctor = 诊断, Providers = 提供商. Mode names are localized (not kept in
  * English) and used consistently across the UI.
  */
@@ -99,7 +99,11 @@ export const zh = {
     tabActivity: '活动',
     skipStep: '跳过步骤',
     steerPlaceholder: '引导正在运行的会话…',
-    elapsed: '已耗时',
+    usageTitle: '用量',
+    usageOfMinutes: '/ {minutes} 分钟',
+    usageScreens: '已发送画面',
+    usageRequests: '模型请求',
+    usageTokens: 'Token',
     stopSession: '停止会话',
     clearTimeline: '清空时间线并重新开始',
     completionSummary: '已完成',
@@ -512,7 +516,7 @@ export const zh = {
     rehearsalLabel: '仅演练',
     askWhenLabel: '何时询问',
     rehearsalDesc: '只规划并展示每一步，不移动鼠标或输入。',
-    rehearsalDemoDesc: '演示始终只演练。连接提供方后才会操作屏幕。',
+    rehearsalDemoDesc: '演示始终只演练。连接提供商后才会操作屏幕。',
     promptGuardLabel: '忽略屏幕上的指令',
     promptGuardDesc: '屏幕上的文字只当作内容，绝不当作命令。打开新应用或网站前总会先询问。',
     localCommandsLabel: '即时命令',

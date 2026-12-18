@@ -29,6 +29,23 @@ export interface LocalCommandContext {
   numbered?: { at: number; targets: readonly NumberedTarget[] } | null
 }
 
+/**
+ * Opensky `fe03f95`: "what did you just say?" is answered from the conversation, with no screenshot.
+ * Here it is simpler still: Freedive says its last reply again, with no model call.
+ */
+const REPEAT_REPLY = [
+  /^(?:sorry,?\s+)?(?:(?:can|could)\s+you\s+|please\s+)?(?:what\s+did\s+you\s+(?:just\s+)?say|say\s+(?:that|it)\s+again|repeat\s+(?:that|it|yourself)(?:\s+again)?|come\s+again)\s*[?.!]*$/i,
+  /^(?:방금\s*)?(?:뭐라고\s*(?:했어|했지|했어요|하셨어요)?|다시\s*(?:한\s*번\s*)?말해\s*(?:줘|주세요))\s*[?？.!]*$/,
+  /^(?:今\s*)?(?:何て言った|何と言いました|もう一度言って(?:ください)?)\s*[?？。]*$/,
+  /^(?:你)?(?:刚才|剛才)?(?:说了?什么|說了?什麼|再说一遍|再說一遍)\s*[?？。]*$/,
+  /^(?:तुमने\s+)?(?:क्या\s+कहा|फिर\s+से\s+(?:बोलो|कहो))\s*[?？।]*$/
+]
+
+export function asksToRepeat(text: string): boolean {
+  const phrase = text.trim()
+  return REPEAT_REPLY.some((pattern) => pattern.test(phrase))
+}
+
 const REPEAT_WINDOW_MS = 15_000
 // Opensky `controls/numbers.js`: numbers live 20 s, and an expired or unknown
 // number is never guessed: it falls through to the model.

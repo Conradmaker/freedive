@@ -38,7 +38,7 @@ import { isLikelyUrlOrDomain, type AppResolution } from '../platform/apps'
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { parseLocalCommand, type NumberedTarget } from './local-commands'
+import { asksToRepeat, parseLocalCommand, type NumberedTarget } from './local-commands'
 import { parseRemember, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
@@ -518,6 +518,8 @@ export class Orchestrator {
   private budget: SessionBudget | undefined
   private lastBudgetLevel: string = 'ok'
   private history: TurnHistoryEntry[] = []
+  /** The last thing Freedive said, for "what did you say?". */
+  private lastSaid = ''
   /** Last scroll that actually ran in this session (local "again" window). */
   private lastScroll: { at: number; direction: ScrollDirection; amount: number } | null = null
   /** What the last "show numbers" put on screen ("click 3"). */
@@ -731,6 +733,7 @@ export class Orchestrator {
   }
 
   private emit(event: EngineEvent): void {
+    if (event.type === 'transcript' && event.role === 'assistant' && event.final) this.lastSaid = event.text
     this.emitter(event)
   }
 
@@ -1020,6 +1023,7 @@ export class Orchestrator {
     this.sessionApps = new Set()
     this.sessionDomains = new Set()
     this.history = []
+    this.lastSaid = ''
     this.lastScroll = null
     this.numbered = null
     this.guardPrevious = []
@@ -1082,6 +1086,13 @@ export class Orchestrator {
     if (remember && memory) {
       const text = remember(memory.note) ? memory.saved : memory.full
       this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
+      return
+    }
+    // "What did you say?" gets the last reply again, at once; a task in progress carries on.
+    if (this.lastSaid && this.deps.settings().localCommands && asksToRepeat(trimmed)) {
+      const said = this.lastSaid
+      this.emit({ type: 'transcript', sessionId, role: 'assistant', text: said, final: true, at: this.now() })
+      if (this.deps.settings().ttsEnabled) void this.say(said, this.abort.signal)
       return
     }
     if (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn) {

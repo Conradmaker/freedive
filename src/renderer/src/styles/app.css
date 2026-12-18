@@ -2521,7 +2521,7 @@
 
 /* affectUI brief card: r12, a half-pixel strong edge and the card shadow. */
 .inspector-stats,
-.inspector-latency,
+.inspector-meter,
 .inspector-steps,
 .activity-list {
   border-radius: 12px;
@@ -2583,28 +2583,28 @@
   overflow-wrap: anywhere;
 }
 
-.inspector-latency {
+.inspector-meter {
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.inspector-latency-head {
+.inspector-meter-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
 }
 
-.inspector-latency-total {
+.inspector-meter-total {
   display: flex;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
 }
 
-.inspector-latency-total strong {
+.inspector-meter-total strong {
   font-size: 20px;
   line-height: 28px;
   font-weight: var(--fd-weight-medium);
@@ -2613,18 +2613,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.inspector-latency-total small {
+.inspector-meter-total small {
   margin-left: -2px;
   font-size: 12px;
   color: var(--aui-muted);
 }
 
-.inspector-latency-total span {
+.inspector-meter-total span {
   font-size: 11px;
   color: var(--aui-muted);
 }
 
-.inspector-latency-budget {
+.inspector-meter-badge {
   flex: none;
   padding: 2px 7px;
   border-radius: var(--fd-radius-chip);
@@ -2634,17 +2634,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-.inspector-latency-budget.is-under {
+.inspector-meter-badge.is-under {
   background: var(--aui-success-soft);
   color: var(--aui-success);
 }
 
-.inspector-latency-budget.is-over {
+.inspector-meter-badge.is-over {
   background: var(--aui-warning-soft);
   color: var(--aui-warning);
 }
 
-.inspector-latency-bar {
+.inspector-meter-bar {
   display: flex;
   align-items: stretch;
   gap: 2px;
@@ -2654,31 +2654,43 @@
   background: var(--fd-subtle);
 }
 
-.inspector-latency-seg {
+.inspector-meter-seg {
   min-width: 3px;
   border-radius: 2px;
 }
 
-.inspector-latency-seg.is-observeMs,
-.inspector-latency-dot.is-observeMs { background: var(--aui-teal); }
-.inspector-latency-seg.is-transportMs,
-.inspector-latency-dot.is-transportMs { background: var(--aui-purple); }
-.inspector-latency-seg.is-inferenceMs,
-.inspector-latency-dot.is-inferenceMs { background: var(--aui-blue); }
-.inspector-latency-seg.is-dispatchMs,
-.inspector-latency-dot.is-dispatchMs { background: var(--aui-orange); }
-.inspector-latency-seg.is-appResponseMs,
-.inspector-latency-dot.is-appResponseMs { background: var(--aui-pink); }
-.inspector-latency-seg.is-feedbackMs,
-.inspector-latency-dot.is-feedbackMs { background: var(--aui-green); }
+.inspector-meter-seg.is-observeMs,
+.inspector-meter-dot.is-observeMs { background: var(--aui-teal); }
+.inspector-meter-seg.is-transportMs,
+.inspector-meter-dot.is-transportMs { background: var(--aui-purple); }
+.inspector-meter-seg.is-inferenceMs,
+.inspector-meter-dot.is-inferenceMs { background: var(--aui-blue); }
+.inspector-meter-seg.is-dispatchMs,
+.inspector-meter-dot.is-dispatchMs { background: var(--aui-orange); }
+.inspector-meter-seg.is-appResponseMs,
+.inspector-meter-dot.is-appResponseMs { background: var(--aui-pink); }
+.inspector-meter-seg.is-feedbackMs,
+.inspector-meter-dot.is-feedbackMs { background: var(--aui-green); }
 
-.inspector-latency-legend {
+.inspector-meter-seg.is-usage { background: var(--aui-blue); }
+.inspector-meter-seg.is-warn { background: var(--aui-warning); }
+
+/* Usage Meter rows: the breakdown under the bar, on a hairline. */
+.inspector-meter-rows {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--fd-border);
+}
+
+.inspector-meter-legend {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 10px;
 }
 
-.inspector-latency-item {
+.inspector-meter-item {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -2687,21 +2699,21 @@
   line-height: 16px;
 }
 
-.inspector-latency-dot {
+.inspector-meter-dot {
   width: 6px;
   height: 6px;
   flex: none;
   border-radius: 999px;
 }
 
-.inspector-latency-item-label {
+.inspector-meter-item-label {
   color: var(--aui-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.inspector-latency-item-val {
+.inspector-meter-item-val {
   margin-left: auto;
   font-weight: var(--fd-weight-medium);
   color: var(--aui-ink);

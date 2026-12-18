@@ -19,14 +19,14 @@ export const providersExt = {
     'descriptors.cli-claude.description': "साइन-इन किए claude CLI से आपका Claude प्लान।",
     'descriptors.cli-antigravity.label': 'Antigravity CLI (Google सदस्यता)',
     'descriptors.cli-antigravity.description': "साइन-इन किए agy CLI से आपका Google खाता।",
-    searchPlaceholder: 'प्रदाता खोजें',
+    searchPlaceholder: 'प्रोवाइडर खोजें',
     filterAll: 'सभी',
-    filterLabel: 'प्रदाता श्रेणियाँ',
-    emptyTitle: 'कोई प्रदाता नहीं मिला',
+    filterLabel: 'प्रोवाइडर श्रेणियाँ',
+    emptyTitle: 'कोई प्रोवाइडर नहीं मिला',
     emptyBody: 'कोई अन्य नाम या श्रेणी आज़माएँ।',
     clearSearch: 'खोज साफ़ करें',
-    loading: 'प्रदाता लोड हो रहे हैं…',
-    checkError: 'कुछ प्रदाताओं की जाँच विफल रही। फिर प्रयास करें।',
+    loading: 'प्रोवाइडर लोड हो रहे हैं…',
+    checkError: 'कुछ प्रोवाइडरों की जाँच विफल रही। फिर प्रयास करें।',
     settingsAction: 'सेटिंग्स',
     closeDetails: 'विवरण बंद करें',
     retryCheck: 'फिर कोशिश करें',
@@ -121,7 +121,7 @@ export const settingsExt = {
 } as const
 
 export const onboardingExt = {
-    reviewSubtitle: 'शुरू करने से पहले एक नज़र देखें। आप सेटिंग्स और प्रदाता में बाद में बदल सकते हैं।',
+    reviewSubtitle: 'शुरू करने से पहले एक नज़र देखें। आप सेटिंग्स और प्रोवाइडर में बाद में बदल सकते हैं।',
     scenarioDefault: 'डिफ़ॉल्ट',
     scenarioApproval: 'स्वीकृति (ईमेल भेजें)',
     scenarioComplete: 'पूर्ण (नीचे स्क्रॉल करें)',
@@ -160,7 +160,7 @@ export const hudExt = {
 } as const
 
 export const sessionExt = {
-    activityProviderTimeout: 'प्रदाता का समय समाप्त (पुनः प्रयास संभव)',
+    activityProviderTimeout: 'प्रोवाइडर का समय समाप्त (पुनः प्रयास संभव)',
     activityApprovalExpired: 'स्वीकृति की समय-सीमा समाप्त',
     activityPlanningNext: 'अगली क्रियाओं की योजना बन रही है',
     activityActionsPlanned_one: '{count} क्रिया योजनाबद्ध',
@@ -187,5 +187,5 @@ export const commonExt = {
     toastListeningFailed: 'सुनना शुरू नहीं हो सका: {error}',
     toastMicUnavailable: 'माइक्रोफ़ोन उपलब्ध नहीं: {error}',
     toastCheckFailed: 'जाँच विफल: {error}',
-    toastDoctorFailed: 'डॉक्टर जाँच विफल: {error}',
+    toastDoctorFailed: 'निदान विफल: {error}',
 } as const

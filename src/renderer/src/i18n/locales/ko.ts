@@ -5,8 +5,8 @@ import type { Dictionary, DictionaryShape } from '../index'
  * Korean dictionary. Mirrors every key and `{placeholder}` of the English
  * namespaces (`./en/*.ts`); parity is enforced by tests/i18n/parity.test.tsx.
  *
- * Mode terms: committed choice — this file uses the Korean spellings
- * 드라이런 (Dry run) and 드라이브 (Drive) everywhere. Brand names,
+ * Mode terms: committed choice — this file uses 리허설 (Dry run, shown as
+ * Rehearse) and 드라이브 (Drive) everywhere. Brand names,
  * hotkeys, and technical identifiers stay in English.
  */
 export const ko = {
@@ -99,7 +99,11 @@ export const ko = {
     tabActivity: '활동',
     skipStep: '단계 건너뛰기',
     steerPlaceholder: '실행 중인 세션에 지시 추가…',
-    elapsed: '경과 시간',
+    usageTitle: '사용량',
+    usageOfMinutes: '/ {minutes}분',
+    usageScreens: '보낸 화면',
+    usageRequests: '모델 요청',
+    usageTokens: '토큰',
     stopSession: '세션 중지',
     clearTimeline: '타임라인을 지우고 새로 시작',
     completionSummary: '완료됨',

@@ -134,6 +134,8 @@ const BEHAVIOR_RULES = [
   'Do only what was asked: after writing or editing, do not send, publish, submit, or pay unless the user asked for that step.',
   'Confirm the frontmost window and target before clicking or typing.',
   'Never repeat an action that produced no visible change; inspect the screen or explain what is blocking you.',
+  // Skydive watches a live stream and can sit out a spinner; Freedive sees frames, so it waits on purpose.
+  'If the screen is still loading (spinner, progress bar, blank page), wait{ms} 500 to 2000 and look again instead of clicking again or calling it a failure.',
   "Never click, move to, scroll onto, or drag Freedive's own controls: the HUD capsule, approval card, or Quick Panel.",
   'When the target app, window, or request is ambiguous, use ask instead of guessing.',
   'After acting, check the fresh frame before claiming success; never invent results.',
