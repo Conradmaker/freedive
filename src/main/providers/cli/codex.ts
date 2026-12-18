@@ -34,7 +34,10 @@ export function buildCodexArgs(input: {
     '--sandbox',
     'read-only',
     '--ephemeral',
-    '--ignore-user-config'
+    '--ignore-user-config',
+    // Like the OpenAI API path: low effort keeps a step near 8 s instead of 11 s (smoke-cli, 2026-12-18).
+    '-c',
+    'model_reasoning_effort="low"'
   ]
   const model = normalizeCliModel(input.model)
   if (model) args.push('--model', model)

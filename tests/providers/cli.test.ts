@@ -103,6 +103,9 @@ describe('codex bridge', () => {
       'read-only',
       '--ephemeral',
       '--ignore-user-config',
+      // Same low effort the OpenAI API path asks of reasoning models: one screen step needs speed, not depth.
+      '-c',
+      'model_reasoning_effort="low"',
       '-i',
       '/tmp/screen.jpg'
     ])

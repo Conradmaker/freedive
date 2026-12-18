@@ -343,9 +343,10 @@ export type EngineEvent =
   /**
    * Agent pointer beacon emitted immediately before a coordinate action is
    * dispatched in drive mode (TASK-35). Coordinates are normalized integers in
-   * [0, 1000] on the active display; dry-run, blocked, skipped and denied
-   * actions never emit. `click` marks a click-like pulse; `ok` is reserved for
-   * optional follow-up result updates.
+   * [0, 1000] on the active display; blocked, skipped and denied actions never
+   * emit. A rehearsed (dry-run) action emits with `rehearsal: true`: the overlay
+   * shows where it would have acted while the real pointer stays put. `click`
+   * marks a click-like pulse; `ok` is reserved for optional follow-up result updates.
    */
   | {
       type: 'pointer'
@@ -356,6 +357,7 @@ export type EngineEvent =
       y: number
       kind: 'move' | 'click' | 'drag' | 'scroll'
       click?: boolean
+      rehearsal?: boolean
       ok?: boolean
       at: number
     }

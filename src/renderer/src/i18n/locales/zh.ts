@@ -89,7 +89,7 @@ export const zh = {
     suggestionScrollHint: '立即执行',
     cancelHint: '随时按“停止”或 Esc Esc 取消。',
     pausedTitle: '已暂停，等待你输入',
-    pausedBody: '你移动了指针或按下了按键。Freedive 已停止，在你发出下一条指令之前不会恢复。',
+    pausedBody: '你移动了指针或按下了按键，Freedive 已暂停。交还控制即可继续，也可以发出新指令。',
     newItems_other: '{count} 条新内容',
     newItems_one: '{count} 条新内容',
     scrollToLatest: '滚动到最新',

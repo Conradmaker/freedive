@@ -129,12 +129,14 @@ Providers detail shows model source/time hints (“Models from this CLI (version
 
 ```
 codex exec --json --output-schema <schema.json> --skip-git-repo-check \
-  --sandbox read-only --ephemeral --ignore-user-config [-m model] [-i <screen>]
+  --sandbox read-only --ephemeral --ignore-user-config \
+  -c model_reasoning_effort="low" [-m model] [-i <screen>]
 ```
 
 - Prompt is sent on **stdin** because `-i/--image <FILE>...` is variadic and would swallow a trailing positional prompt.
 - The shared schema is converted to the OpenAI strict `response_format` dialect (`toCodexStrictSchema`): `oneOf` → `anyOf`, typed `const` nodes, every property required with optional fields made nullable, `additionalProperties: false`. Null values are stripped before validation (`stripNullValues`).
 - A saved custom model is passed with `-m`; placeholders/empty values pass no model flag.
+- Reasoning effort is **low**, as on the OpenAI API path: a step is one small screen decision, and low effort measured 8.0–9.2 s per step against 10.9 s at the default (`smoke-cli`, codex-cli 0.172.0, 2026-12-18).
 - Safety: read-only sandbox, ephemeral session, user config ignored, runs in a fresh private temp cwd.
 - Privacy: the screenshot (if any) is written to a `0600` file inside a `0700` temp directory removed immediately after the call. This is the only disk-frame exception, and it is required because Codex accepts images by path.
 - Tested live with codex-cli 0.172.0.

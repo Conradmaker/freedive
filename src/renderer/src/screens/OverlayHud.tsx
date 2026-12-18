@@ -5,6 +5,7 @@ import { cx } from '../components/ui'
 import { useT } from '../i18n'
 import { useMotion } from '../lib/theme'
 import { useAppStore } from '../store/app-store'
+import type { PointerBeacon } from '../store/reducer'
 import '../styles/session.css'
 
 export interface HudRect { left: number; top: number; right: number; bottom: number }
@@ -117,30 +118,26 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
   )
 }
 
-function PointerBeaconLayer(): React.JSX.Element | null {
-  const pointer = useAppStore((state) => state.pointer)
-  const [visibleAt, setVisibleAt] = useState<number | null>(null)
-
-  useEffect(() => {
-    if (!pointer) return
-    setVisibleAt(pointer.at)
-    const timer = setTimeout(() => setVisibleAt((current) => (current === pointer.at ? null : current)), 1600)
-    return () => clearTimeout(timer)
-  }, [pointer])
-
-  if (!pointer || visibleAt !== pointer.at) return null
-
+function PointerBeaconLayer({ pointer }: { pointer: PointerBeacon }): React.JSX.Element {
+  const t = useT()
   return (
     <div className="hud-annotations" aria-hidden="true">
       <span
-        className={cx('hud-pointer-beacon', pointer.click && 'is-click')}
+        className={cx('hud-pointer-beacon', pointer.click && 'is-click', pointer.rehearsal && 'is-rehearsal')}
         style={{ left: `${pointer.x / 10}%`, top: `${pointer.y / 10}%` }}
       >
         <span key={pointer.at} className="hud-pointer-ring" />
-        <svg className="hud-pointer-cursor" width="18" height="22" viewBox="0 0 18 22" fill="none">
-          <path d="M2 2L15.5 11.4L9.2 12.6L6.6 18.6L2 2Z" fill="#111112" stroke="#ffffff" strokeWidth="1.6" strokeLinejoin="round" />
+        {/* affectUI Computer Use pointer: a rounded arrow turned 21.37°, its tip on the point. */}
+        <svg className="hud-pointer-cursor" width="18" height="22" viewBox="-2.186 -0.256 18.514 22.277">
+          <path
+            transform="rotate(21.37)"
+            d="M13.92 4.07c1.69.66 3.03 1.18 3.94 1.68.46.25.87.53 1.16.86.31.35.51.79.48 1.29-.03.51-.27.92-.62 1.23-.33.3-.77.53-1.25.74-.96.4-2.36.78-4.12 1.26-.56.15-.98.27-1.26.37-.26.1-.38.18-.47.27-.09.09-.17.21-.27.47-.1.28-.22.7-.37 1.26-.48 1.76-.86 3.16-1.26 4.12-.2.49-.44.93-.74 1.25-.32.35-.72.6-1.23.62-.51.03-.94-.17-1.29-.48-.33-.29-.61-.7-.86-1.16-.5-.91-1.02-2.25-1.68-3.94L1.66 7.76C.96 5.99.41 4.59.16 3.51-.09 2.44-.12 1.39.63.63 1.39-.12 2.44-.09 3.51.16c1.08.25 2.48.8 4.25 1.5l6.16 2.41Z"
+            fill="#111112"
+            stroke="#ffffff"
+            strokeWidth="1.4"
+          />
         </svg>
-        <span className="hud-pointer-pill">Freedive</span>
+        <span className="hud-pointer-pill">{pointer.rehearsal ? t('session', 'dryRun') : 'Freedive'}</span>
       </span>
     </div>
   )
@@ -156,6 +153,8 @@ export function OverlayHud(): React.JSX.Element | null {
   const init = useAppStore((state) => state.init)
   const annotations = useAppStore((state) => state.annotations)
   const pointer = useAppStore((state) => state.pointer)
+  // The pointer shows for 1.6 s after each move; the window hides with it.
+  const [pointerAt, setPointerAt] = useState<number | null>(null)
   useMotion(useAppStore((state) => state.settings?.reducedMotion))
   const annotationNodesRef = useRef<Array<HTMLElement | null>>([])
   const interactiveRef = useRef(false)
@@ -164,8 +163,16 @@ export function OverlayHud(): React.JSX.Element | null {
     if (!initialized) void init()
   }, [initialized, init])
 
+  useEffect(() => {
+    if (!pointer) return
+    setPointerAt(pointer.at)
+    const timer = setTimeout(() => setPointerAt((current) => (current === pointer.at ? null : current)), 1600)
+    return () => clearTimeout(timer)
+  }, [pointer])
+
   const studio = isStudioBridge()
-  const visible = studio || annotations.length > 0 || pointer != null
+  const shownPointer = pointer && pointerAt === pointer.at ? pointer : undefined
+  const visible = studio || annotations.length > 0 || shownPointer != null
 
   useEffect(() => {
     if (studio) return
@@ -200,7 +207,7 @@ export function OverlayHud(): React.JSX.Element | null {
   return (
     <div className={cx('hud-root', studio && 'is-studio')}>
       <AnnotationLayer onRegisterRects={(nodes) => { annotationNodesRef.current = nodes }} />
-      <PointerBeaconLayer />
+      {shownPointer && <PointerBeaconLayer pointer={shownPointer} />}
     </div>
   )
 }

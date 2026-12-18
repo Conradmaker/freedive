@@ -80,7 +80,7 @@ export const ja = {
         suggestionScrollHint: 'すぐに実行',
         cancelHint: 'いつでも「停止」または Esc Esc を押してキャンセルできます。',
         pausedTitle: '入力待ちのため一時停止中',
-        pausedBody: 'ポインタを移動するかキーを押しました。Freedive は停止し、次の指示があるまで再開しません。',
+        pausedBody: 'ポインタを移動するかキーを押したため、Freedive は一時停止しました。引き渡すと続きから再開し、新しい指示も出せます。',
         newItems_other: '{count} 件の新しい項目',
         newItems_one: '{count} 件の新しい項目',
         scrollToLatest: '最新までスクロール',

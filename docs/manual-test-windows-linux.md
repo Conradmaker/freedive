@@ -28,7 +28,7 @@ Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also
 ## Windows 11 (alpha)
 
 1. **Doctor** — `pnpm cli -- doctor`. Expected: input driver `windows-sendinput` (Koffi loads `user32.dll`), settings directory `%USERPROFILE%\.freedive` mode is reported as best-effort on NTFS, secure storage (DPAPI) OK, TTS/STT info present, demo/CLI providers as installed.
-2. **Rehearsal demo** — `pnpm dev`, finish first run with the Demo brain, send "Send the email". Expected: steps show "Rehearsal", approvals appear for typing and `cmd+enter`, a summary appears, and no pointer or keyboard input is sent.
+2. **Rehearsal demo** — `pnpm dev`, finish first run with the Demo brain, send "Send the email". Expected: steps show "Rehearsal", approvals appear for typing and `cmd+enter`, a summary appears, a pointer labeled "Rehearsal" marks each click target on the overlay, and no real pointer or keyboard input is sent.
 3. **Live self-test** — `pnpm cli -- self-test --live`. Expected: the Freedive-owned test window opens; `input-driver-available` passes; screen capture and real click/typing pass when the OS allows injection and capture (Windows has no TCC equivalent; capture goes through `desktopCapturer`).
 4. **Real input** — connect a real brain and turn off **Settings › Safety › Rehearse only**. Click "Allow once" on approvals. Expected: the test window or focused app actually clicks/types/closes; press **Esc twice** during an action and confirm the action stops mid-flight and no keys remain held.
 5. **Takeover** — while an action sequence is running, move the physical mouse more than 3 px. Expected: the session pauses, phase shows paused, and resuming re-observes the screen.

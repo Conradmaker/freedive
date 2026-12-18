@@ -765,7 +765,6 @@ export class Orchestrator {
     action: Action,
     mode: ExecutionMode
   ): void {
-    if (mode !== 'drive') return
     const target = pointerTargetFor(action)
     if (!target) return
     this.emit({
@@ -777,6 +776,8 @@ export class Orchestrator {
       y: target.y,
       kind: target.kind,
       ...(target.click ? { click: true } : {}),
+      // Rehearsal shows where it would act; the real pointer does not move.
+      ...(mode === 'dry-run' ? { rehearsal: true } : {}),
       at: this.now()
     })
   }

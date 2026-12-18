@@ -47,12 +47,13 @@ export interface StreamingFrameView {
   previewBase64?: string
 }
 
-/** Live agent pointer beacon emitted in Drive mode before coordinate input. */
+/** Live agent pointer beacon, emitted before coordinate input; in rehearsal it only shows the target. */
 export interface PointerBeacon {
   x: number
   y: number
   kind: 'move' | 'click' | 'drag' | 'scroll'
   click?: boolean
+  rehearsal?: boolean
   at: number
 }
 
@@ -377,6 +378,7 @@ export function applyBridgeEvent(
           y: event.y,
           kind: event.kind,
           click: event.click,
+          rehearsal: event.rehearsal,
           at: event.at
         }
       }

@@ -7,7 +7,7 @@
  * - Studio bridge always renders (preview/e2e surface).
  */
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { I18nProvider } from '../../src/renderer/src/i18n'
@@ -58,7 +58,7 @@ function mockRects() {
 
 beforeEach(() => {
   invoke.mockClear()
-  useAppStore.setState({ initialized: true, phase: 'idle', pendingApproval: undefined, annotations: [] } as never)
+  useAppStore.setState({ initialized: true, phase: 'idle', pendingApproval: undefined, annotations: [], pointer: undefined } as never)
 })
 
 afterEach(() => {
@@ -104,6 +104,32 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     const { container } = renderHud()
     expect(container.querySelector('.hud-annotation-circle')).not.toBeNull()
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
+  })
+
+  it('a rehearsal pointer shows the window and says it is a rehearsal', () => {
+    __setBridgeForTests(fakeBridge('electron'))
+    setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, rehearsal: true, at: 1 } })
+    const { container } = renderHud()
+    expect(container.querySelector('.hud-pointer-beacon.is-rehearsal')).not.toBeNull()
+    expect(container.querySelector('.hud-pointer-pill')).toHaveTextContent('Rehearsal')
+    expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
+  })
+
+  it('hides the window again once the pointer fades, so an idle overlay is never left shown', () => {
+    vi.useFakeTimers()
+    try {
+      __setBridgeForTests(fakeBridge('electron'))
+      setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, at: 1 } })
+      const { container } = renderHud()
+      expect(invoke).toHaveBeenLastCalledWith('overlay.setVisible', true)
+      act(() => {
+        vi.advanceTimersByTime(1600)
+      })
+      expect(container.querySelector('.hud-pointer-beacon')).toBeNull()
+      expect(invoke).toHaveBeenLastCalledWith('overlay.setVisible', false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('studio bridge always renders even when idle (preview regression guard)', () => {

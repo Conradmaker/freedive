@@ -595,6 +595,7 @@ describe('Orchestrator verification guards', () => {
       kind: 'click',
       click: true
     })
+    expect(pointers[0]).not.toHaveProperty('rehearsal')
     expect(eventsAtExecute.at(-1)?.type).toBe('pointer')
     const pointerIndex = h.events.findIndex((event) => event.type === 'pointer')
     const doneIndex = h.events.findIndex(
@@ -632,14 +633,17 @@ describe('Orchestrator verification guards', () => {
     expect(pointers.some((event) => event.click === true)).toBe(false)
   })
 
-  it('does not emit pointer events for dry-run, own-UI or stale-target skips', async () => {
+  it('marks rehearsal pointers, and emits none for own-UI or stale-target skips', async () => {
+    // A rehearsal shows where it would click (the real pointer stays put), labeled as such.
     const dryRun = makeHarness({ mode: 'dry-run' })
     dryRun.diff = () => ({ score: 5, changedRatio: 0.1 })
     dryRun.queue([
       () => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])
     ])
     await dryRun.orchestrator.sendText('click in dry run')
-    expect(dryRun.events.some((event) => event.type === 'pointer')).toBe(false)
+    expect(dryRun.events.filter((event) => event.type === 'pointer')).toMatchObject([
+      { x: 100, y: 200, kind: 'click', click: true, rehearsal: true }
+    ])
 
     const ownUi = makeHarness()
     ownUi.diff = () => ({ score: 5, changedRatio: 0.1 })

@@ -31,7 +31,7 @@ export const session = {
     suggestionScrollHint: 'Runs instantly',
     cancelHint: 'Press Stop or Esc Esc to cancel at any time.',
     pausedTitle: 'Paused for your input',
-    pausedBody: 'You moved the pointer or typed, so Freedive stopped. It waits for your next instruction.',
+    pausedBody: 'You moved the pointer or typed, so Freedive paused. Hand back to carry on, or give a new instruction.',
     newItems_other: '{count} new items',
     newItems_one: '{count} new item',
     scrollToLatest: 'Scroll to latest',

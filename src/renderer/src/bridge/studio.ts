@@ -665,6 +665,20 @@ export class StudioBridge {
       detail,
       at: now()
     })
+    // Like the engine: show where it acts; a rehearsal labels the pointer and moves nothing.
+    if (status === 'executing' && (action.type === 'click' || action.type === 'move')) {
+      this.emitEngine({
+        type: 'pointer',
+        sessionId,
+        actionId,
+        x: action.x,
+        y: action.y,
+        kind: action.type,
+        ...(action.type === 'click' ? { click: true } : {}),
+        ...(effectiveMode(this.settings) === 'dry-run' ? { rehearsal: true } : {}),
+        at: now()
+      })
+    }
   }
 
   private planAction(sessionId: string, action: Action, risk?: RiskLevel): string {

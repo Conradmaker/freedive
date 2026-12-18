@@ -89,7 +89,7 @@ export const ko = {
     suggestionScrollHint: '바로 실행',
     cancelHint: '언제든 중지 버튼 또는 Esc Esc 키로 취소할 수 있습니다.',
     pausedTitle: '입력을 기다리며 일시 정지됨',
-    pausedBody: '포인터를 움직이거나 입력해서 Freedive가 멈췄습니다. 다음 지시를 기다립니다.',
+    pausedBody: '포인터를 움직이거나 입력해서 Freedive가 멈췄습니다. 다시 맡기면 이어서 하고, 새로 지시해도 됩니다.',
     newItems_one: '새 항목 {count}개',
     newItems_other: '새 항목 {count}개',
     scrollToLatest: '최신 항목으로 이동',
