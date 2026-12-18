@@ -11,7 +11,7 @@ import {
   IconSun,
   IconVolume
 } from '@tabler/icons-react'
-import type { BargeInMode, SettingsView, ThemeMode } from '@shared/bridge'
+import type { BargeInMode, LoginItem, SettingsView, ThemeMode, UpdateCheck } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
 import { CLOUD_VOICES, cloudVoice, DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
@@ -205,12 +205,15 @@ export function SettingsScreen(): React.JSX.Element {
   const memory = settingsV2?.memory ?? []
   const sttDownload = useAppStore((state) => state.sttDownload)
   const [historyCleared, setHistoryCleared] = useState(false)
+  const [login, setLogin] = useState<LoginItem>()
+  const [update, setUpdate] = useState<UpdateCheck | 'checking'>()
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     void refreshSettingsV2()
+    void getBridge().invoke('login.get').then(setLogin)
   }, [refreshSettingsV2])
 
   useEffect(() => {
@@ -415,6 +418,19 @@ export function SettingsScreen(): React.JSX.Element {
                   checked={settingsV2?.keepFocus ?? true}
                   onChange={(keepFocus) => void runV2({ keepFocus })}
                 />
+                {/* Shown only where it works (Opensky SET-3); the system's login item is the record. */}
+                {login?.available && (
+                  <Switch
+                    label={t('settings', 'openAtLoginLabel')}
+                    description={
+                      login.blockedBy
+                        ? t('settings', 'openAtLoginBlocked', { path: login.blockedBy })
+                        : t('settings', 'openAtLoginDesc')
+                    }
+                    checked={login.enabled}
+                    onChange={(enabled) => void getBridge().invoke('login.set', enabled).then(setLogin)}
+                  />
+                )}
                 <div className="setting-row">
                   <div className="setting-text">
                     <span className="setting-label">{t('settings', 'reducedMotionLabel')}</span>
@@ -922,6 +938,35 @@ export function SettingsScreen(): React.JSX.Element {
                     </span>
                   </div>
                 </div>
+              </div>
+              <div className="settings-panel settings-panel-row">
+                <div className="settings-panel-text">
+                  <span className="setting-label">{t('settings', 'updatesLabel')}</span>
+                  <span className="setting-desc" aria-live="polite" data-testid="update-result">
+                    {update === undefined || update === 'checking' ? (
+                      t('settings', 'updatesDesc')
+                    ) : update.status === 'available' ? (
+                      <>
+                        {t('settings', 'updatesAvailable', { version: update.version })}{' '}
+                        <a href={update.url} target="_blank" rel="noreferrer">
+                          {t('settings', 'updatesDownload')}
+                        </a>
+                      </>
+                    ) : (
+                      t('settings', update.status === 'current' ? 'updatesCurrent' : 'updatesFailed')
+                    )}
+                  </span>
+                </div>
+                <Button
+                  variant="secondary"
+                  disabled={update === 'checking'}
+                  onClick={() => {
+                    setUpdate('checking')
+                    void getBridge().invoke('updates.check').then(setUpdate)
+                  }}
+                >
+                  {t('settings', update === 'checking' ? 'updatesChecking' : 'updatesCheck')}
+                </Button>
               </div>
               <div className="settings-panel settings-panel-row">
                 <div className="settings-panel-text">

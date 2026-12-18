@@ -51,6 +51,7 @@ import { asidePosition, draggedOffset, panelPosition, type PanelOffset } from '.
 import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
 import { guardPermissions, guardWebContents } from './window-guard'
+import { loginItem } from './login-item'
 import {
   appVersion,
   getPermissions,
@@ -86,6 +87,9 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'overlay.setInteractive',
   'overlay.setVisible',
   'window.showMain',
+  'login.get',
+  'login.set',
+  'updates.check',
   'doctor.run',
   // v2 surface (TASK-13)
   'settings.getV2',
@@ -157,6 +161,7 @@ export async function launchElectronApp(): Promise<void> {
   let approvalShortcutRegistered = false
   let lastEscapeAt = 0
   let controllerRef: AppController | undefined
+  const login = loginItem(app)
   const busy = (phase: string | undefined): boolean =>
     phase != null && (ACTIVE_STATES.has(phase) || phase === 'paused' || phase === 'transcribing')
   const sessionActive = (): boolean => busy(controllerRef?.getState().phase)
@@ -490,6 +495,7 @@ export async function launchElectronApp(): Promise<void> {
     },
     onSettingsChanged: () => refreshTrayMenu(),
     registerHotkey: (hotkey) => registerHotkeyNow(hotkey),
+    loginItem: login,
     setOverlayInteractive: (interactive) => {
       if (overlayWindow && !overlayWindow.isDestroyed()) {
         overlayWindow.setIgnoreMouseEvents(!interactive, { forward: true })
@@ -661,7 +667,7 @@ export async function launchElectronApp(): Promise<void> {
     return candidates.find((candidate) => existsSync(candidate))
   }
 
-  const createMainWindow = (): BrowserWindow => {
+  const createMainWindow = (show = true): BrowserWindow => {
     const win = new BrowserWindow({
       width: 1240,
       height: 820,
@@ -679,7 +685,7 @@ export async function launchElectronApp(): Promise<void> {
         nodeIntegration: false
       }
     })
-    win.once('ready-to-show', () => win.show())
+    if (show) win.once('ready-to-show', () => win.show())
     win.on('closed', () => {
       mainWindow = null
     })
@@ -892,7 +898,8 @@ export async function launchElectronApp(): Promise<void> {
     })
   }
 
-  mainWindow = createMainWindow()
+  // Opened at login: wait quietly in the menu bar or tray, no window and no microphone (Opensky HOME-4).
+  mainWindow = createMainWindow(!login.launchedAtLogin())
   overlayWindow = createOverlayWindow()
   panelWindow = createPanelWindow()
   controller.start()

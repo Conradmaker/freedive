@@ -91,4 +91,12 @@ export const settings = {
     aboutInputDriver: 'Input driver',
     aboutCapture: 'Capture',
     showOnboardingAgain: 'Show onboarding again',
+    updatesLabel: 'Updates',
+    updatesDesc: 'Asks GitHub for the latest version only when you check. Nothing about you is sent.',
+    updatesCheck: 'Check for updates',
+    updatesChecking: 'Checking…',
+    updatesCurrent: 'You have the latest version.',
+    updatesAvailable: 'Freedive {version} is out.',
+    updatesDownload: 'Download',
+    updatesFailed: 'Couldn’t reach GitHub. Try again later.',
 } as const

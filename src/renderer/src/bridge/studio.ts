@@ -311,6 +311,7 @@ export class StudioBridge {
   private settings!: SettingsView
   private listeners = new Set<(event: BridgeEvent) => void>()
   private phase: SessionPhase = 'idle'
+  private openAtLogin = false
   private sessionId: string | undefined
   private pendingApproval: ApprovalRequest | undefined
   private approvalWaiter:
@@ -2055,6 +2056,13 @@ export class StudioBridge {
       case 'overlay.setVisible':
       case 'window.showMain':
         return undefined
+      case 'updates.check':
+        return { status: 'current' }
+      case 'login.get':
+        return { available: true, enabled: this.openAtLogin }
+      case 'login.set':
+        this.openAtLogin = args[0] === true
+        return { available: true, enabled: this.openAtLogin }
       case 'doctor.run':
         return this.doctor()
       case 'settings.getV2':

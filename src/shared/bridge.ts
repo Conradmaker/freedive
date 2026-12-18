@@ -215,6 +215,17 @@ export interface BridgeCommands {
 
 export type BridgeCommandName = keyof BridgeCommands
 
+/** Opening at login: `available` is false where it can't work (Linux, a development build), and then it isn't shown. */
+export interface LoginItem {
+  available: boolean
+  enabled: boolean
+  /** Linux: a startup file Freedive didn't make is in the way; Freedive leaves it alone and names it. */
+  blockedBy?: string
+}
+
+/** A newer release is a link to its page: Freedive never replaces itself or restarts. */
+export type UpdateCheck = { status: 'current' } | { status: 'failed' } | { status: 'available'; version: string; url: string }
+
 import type { ProviderStatusV2 } from './provider-status'
 import type {
   BargeInMode,
@@ -272,6 +283,9 @@ export interface BridgeCommandsV2 {
   'history.clear': { args: []; result: void }
   'locale': { args: []; result: LocalePreference }
   'doctor.runV2': { args: []; result: DoctorReportV2 }
+  'login.get': { args: []; result: LoginItem }
+  'login.set': { args: [enabled: boolean]; result: LoginItem }
+  'updates.check': { args: []; result: UpdateCheck }
 }
 
 export type BridgeCommandNameV2 = keyof BridgeCommandsV2

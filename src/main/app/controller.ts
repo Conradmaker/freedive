@@ -1,11 +1,13 @@
 import { join } from 'node:path'
 import type { Action } from '@shared/actions'
+import { checkForUpdate } from './updates'
 import type {
   ActivityEntry,
   AppState,
   BridgeEvent,
   DoctorReport,
   DoctorReportV2,
+  LoginItem,
   PermissionKind,
   PermissionStatus,
   PlatformInfo,
@@ -109,6 +111,8 @@ export interface AppControllerDeps {
   setTheme?: (theme: ThemeMode) => void
   /** Immediate hotkey re-registration; throws when the accelerator is unusable. */
   registerHotkey?: (hotkey: string) => void
+  /** Opening at login (macOS, Windows); absent in tests and where it can't work. */
+  loginItem?: { status(): LoginItem; set(enabled: boolean): LoginItem }
   /** Structured official login-status probe (TASK-25); absent => `unverified`. */
   cliLoginProbe?: (providerId: string, cliPath: string) => Promise<CliAuthStatus>
   /** Fired after any successful settings update (e.g. tray locale rebuild). */
@@ -1651,6 +1655,12 @@ export class AppController {
       case 'overlay.setVisible':
         this.deps.setOverlayVisible?.(Boolean(args[0]))
         return undefined
+      case 'updates.check':
+        return checkForUpdate(this.deps.version)
+      case 'login.get':
+        return this.deps.loginItem?.status() ?? { available: false, enabled: false }
+      case 'login.set':
+        return this.deps.loginItem?.set(args[0] === true) ?? { available: false, enabled: false }
       case 'window.showMain':
         this.deps.showMainWindow?.()
         this.wakeCapture(true)

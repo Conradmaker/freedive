@@ -269,6 +269,21 @@ describe('local commands', () => {
     })
   })
 
+  it('understands “a little more” and “further down” in every UI language (Opensky CMD-5)', () => {
+    const lastScroll = { at: 1000, direction: 'up' as const, amount: 10 }
+    for (const phrase of ['조금 더', '좀 더 해줘', 'もう少し', '再多一点', 'थोड़ा और']) {
+      expect(parseLocalCommand(phrase, { now: 2000, lastScroll })?.actions[0], phrase).toEqual({
+        type: 'scroll',
+        direction: 'up',
+        amount: 5
+      })
+      // Long after the scroll, it is left to the model.
+      expect(parseLocalCommand(phrase, { now: 17_000, lastScroll }), phrase).toBeNull()
+    }
+    expect(parseLocalCommand('더 내려')?.actions[0]).toEqual({ type: 'scroll', direction: 'down', amount: 3 })
+    expect(parseLocalCommand('조금 더 내려줘')?.actions[0]).toEqual({ type: 'scroll', direction: 'down', amount: 1 })
+  })
+
   it('handles quoted typing, polite wrappers and rejects task sentences', () => {
     expect(parseLocalCommand('type "hello, world"')?.actions[0]).toEqual({
       type: 'type',
