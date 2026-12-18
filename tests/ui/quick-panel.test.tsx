@@ -234,6 +234,22 @@ describe('Skydive panel', () => {
     expect(screen.getByTestId('panel-brain')).toHaveTextContent('Screens sent: 3')
   })
 
+  it("says on the right what each finished step did to the screen (Agent Island's step result)", () => {
+    useAppStore.setState({
+      phase: 'acting',
+      settings: { mode: 'drive' } as never,
+      timeline: [
+        { ...step('a', 'done', 'one'), postCheck: 'verified' },
+        { ...step('b', 'done', 'two'), postCheck: 'unverified' },
+        { ...step('c', 'skipped', 'three'), detail: 'cut-short' },
+        step('d', 'executing', 'four')
+      ] as never
+    })
+    renderPanel()
+    const results = [...document.querySelectorAll('.isl-step')].map((row) => row.querySelector('.isl-detail')?.textContent)
+    expect(results).toEqual(['Screen changed', 'No change on screen', 'Not run'])
+  })
+
   it('running: shows the current step and finished steps, typing steers, Stop ends', () => {
     useAppStore.setState({
       phase: 'acting',

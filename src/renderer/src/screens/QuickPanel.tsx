@@ -5,7 +5,7 @@ import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
 import { ModelPull } from '../components/ModelPull'
-import { WorkMark, cutShort } from '../components/session/ThinkingSteps'
+import { WorkMark, cutShort, cutState } from '../components/session/ThinkingSteps'
 import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
@@ -148,6 +148,10 @@ export function QuickPanel(): React.JSX.Element {
   const steps = timeline.filter((e): e is TimelineAction => e.kind === 'action')
   const current = [...steps].reverse().find((s) => s.status === 'executing' || s.status === 'planned')
   const done = steps.filter((s) => s.status !== 'executing' && s.status !== 'planned' && s.status !== 'awaiting-approval')
+  const stepResult = (s: (typeof steps)[number]): string | undefined => {
+    const key = s.postCheck === 'verified' ? 'postCheckVerified' : s.postCheck === 'unverified' ? 'postCheckUnverified' : cutState(s)
+    return key ? t('session', key as never) : undefined
+  }
 
   const submit = async (): Promise<void> => {
     const value = draft.trim()
@@ -350,6 +354,8 @@ export function QuickPanel(): React.JSX.Element {
                         <IconX size={16} aria-hidden="true" />
                       )}
                       <span className="isl-label">{describeAction(s.action, t as never)}</span>
+                      {/* affectUI's quiet result on the right: what the screen did after it. */}
+                      {stepResult(s) && <span className="isl-detail">{stepResult(s)}</span>}
                     </li>
                   ))}
                 </ol>

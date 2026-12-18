@@ -144,6 +144,12 @@ export const useAppStore = create<AppStore>()((set, get) => {
         },
         (level) => {
           set({ micLevel: level })
+        },
+        // The mic went away mid-listen (AirPods switched off): keep listening on the new default input.
+        () => {
+          if (mic !== capture) return
+          stopMic()
+          void startMic()
         }
       )
       set({ micActive: true })

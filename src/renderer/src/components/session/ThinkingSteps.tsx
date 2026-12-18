@@ -73,7 +73,10 @@ const ACTIVE = new Set(['executing', 'awaiting-approval'])
 const MISSED = new Set(['skipped', 'blocked', 'error'])
 /** A step you cut off (Stop, a correction, taking over) did not fail: it never ran, or you stopped it while it ran. */
 const CUT_STATE: Record<string, string> = { 'cut-short': 'statusNotRun', interrupted: 'statusStopped' }
-export const cutShort = (item: TimelineAction): boolean => item.status === 'skipped' && Boolean(item.detail && CUT_STATE[item.detail])
+/** The session key that names a cut-off step ("Not run", "Stopped"), or undefined for any other step. */
+export const cutState = (item: TimelineAction): string | undefined =>
+  item.status === 'skipped' && item.detail ? CUT_STATE[item.detail] : undefined
+export const cutShort = (item: TimelineAction): boolean => Boolean(cutState(item))
 const SCOPE_KEY = { once: 'approvalScopeOnce', session: 'approvalScopeSession', always: 'approvalScopeAlways' } as const
 
 // While a long turn runs, keep the latest steps in view (affectUI Progress).
@@ -129,7 +132,7 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
           {label}
         </span>
         {item.status !== 'done' && (
-          <span className="think-state"> · {t('session', cut ? CUT_STATE[item.detail!]! : (STATUS_KEY[item.status] as never))}</span>
+          <span className="think-state"> · {t('session', (cutState(item) ?? STATUS_KEY[item.status]) as never)}</span>
         )}
         {/* A denied step already says so in its detail; an approved one keeps who allowed it and for how long. */}
         {item.approval?.allow && (

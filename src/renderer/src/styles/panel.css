@@ -231,6 +231,14 @@ body.is-panel #root {
   white-space: nowrap;
 }
 
+/* affectUI .ui-islc__detail: 13/20, the faintest ink, figures that line up. */
+.isl-detail {
+  flex: none;
+  color: var(--fd-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 @keyframes isl-spin {
   to {
     rotate: 360deg;

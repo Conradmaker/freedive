@@ -40,7 +40,8 @@ export class MicCapture {
     return this.context !== undefined
   }
 
-  async start(onChunk: ChunkHandler, onLevel: LevelHandler): Promise<void> {
+  /** `onEnded`: the input went away mid-capture (a headset unplugged), not stopped by us. */
+  async start(onChunk: ChunkHandler, onLevel: LevelHandler, onEnded?: () => void): Promise<void> {
     if (this.context) return
     const seq = ++this.startSeq
     this.chunkHandler = onChunk
@@ -61,6 +62,10 @@ export class MicCapture {
       return
     }
     this.stream = stream
+    // track.stop() fires no 'ended', so this is only ever the device leaving.
+    stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (seq === this.startSeq) onEnded?.()
+    })
     const context = new AudioContext()
     this.context = context
     const source = context.createMediaStreamSource(stream)

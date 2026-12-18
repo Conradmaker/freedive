@@ -226,6 +226,8 @@ function seedStudioSettingsV2(persisted: PersistedStudioState | undefined): Sett
     if (locale === 'en' || locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi') {
       seeded.locale = locale
     }
+    // A real run, not a rehearsal: the demo brain only rehearses, so a CLI brain stands in.
+    if (params.get('mode') === 'drive') Object.assign(seeded, { mode: 'drive', providerId: 'cli-codex' })
     if (params.get('theme') === 'dark') seeded.theme = 'dark'
     if (params.get('theme') === 'light') seeded.theme = 'light'
     const scenario = params.get('scenario')
@@ -277,6 +279,9 @@ function v1SettingsFromV2(v2: SettingsViewV2, base: SettingsView): SettingsView 
     hasApiKey: v2.apiKeyStored[v2.providerId] ?? false
   }
 }
+
+/** Steps that do nothing on screen, so there is nothing to check after them (the engine's list). */
+const NOT_ON_SCREEN = new Set<Action['type']>(['say', 'annotate', 'done', 'ask', 'wait'])
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -686,6 +691,8 @@ export class StudioBridge {
       mode: this.settings.mode,
       risk,
       detail,
+      // Like the engine: a step that really ran is checked on screen after it (here the screen always moves).
+      ...(status === 'done' && effectiveMode(this.settings) === 'drive' && !NOT_ON_SCREEN.has(action.type) ? { postCheck: 'verified' as const } : {}),
       at: now()
     })
     // Like the engine: show where it acts; a rehearsal labels the pointer and moves nothing.
@@ -909,7 +916,7 @@ export class StudioBridge {
       this.emitAction(sessionId, scrollId, action, 'executing')
       await sleep(190)
       if (gen !== this.generation) return
-      this.emitAction(sessionId, scrollId, action, 'done', undefined, 'Dry run: input not injected')
+      this.emitAction(sessionId, scrollId, action, 'done', undefined, this.rehearsalNote())
       this.currentPlan = this.currentPlan.map((item) => (item.id === scrollId ? { ...item, done: true } : item))
       this.emitEngine({
         type: 'latency',
@@ -1049,7 +1056,7 @@ export class StudioBridge {
           item.action,
           'done',
           item.risk,
-          this.settings.mode === 'dry-run' ? 'Dry run: input not injected' : undefined
+          this.rehearsalNote()
         )
         this.currentPlan = this.currentPlan.map((planItem) =>
           planItem.id === item.id ? { ...planItem, done: true } : planItem
@@ -1091,7 +1098,7 @@ export class StudioBridge {
       this.emitAction(sessionId, item.id, item.action, 'executing', 'safe')
       await sleep(260)
       if (gen !== this.generation) return
-      this.emitAction(sessionId, item.id, item.action, 'done', 'safe', 'Dry run: input not injected')
+      this.emitAction(sessionId, item.id, item.action, 'done', 'safe', this.rehearsalNote())
       this.currentPlan = this.currentPlan.map((planItem) =>
         planItem.id === item.id ? { ...planItem, done: true } : planItem
       )
@@ -1099,6 +1106,11 @@ export class StudioBridge {
     this.emitLatency(sessionId)
     this.emitEgress(sessionId, 2, 1)
     this.finishTurn(sessionId, this.text('demoFinished'), this.changeVerdict())
+  }
+
+  /** Like the engine: a rehearsed step says no input was sent; a real one says nothing. */
+  private rehearsalNote(): string | undefined {
+    return effectiveMode(this.settings) === 'dry-run' ? 'Dry run: input not injected' : undefined
   }
 
   /** Like the engine: a run that changed something, in rehearsal, only rehearsed it. */
