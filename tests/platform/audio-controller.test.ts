@@ -28,7 +28,8 @@ function makeAudio(
     isInstant?: (text: string) => boolean
   } = {}
 ) {
-  const settings: FreediveSettings = { ...DEFAULT_SETTINGS, ...options.settings }
+  // Push-to-talk on and keep-listening off unless a test says otherwise.
+  const settings: FreediveSettings = { ...DEFAULT_SETTINGS, pushToTalk: true, autoListen: false, ...options.settings }
   const transcripts: string[] = []
   const levels: number[] = []
   let processedSeconds = 0
@@ -82,7 +83,7 @@ function makeAudio(
 describe('AudioController', () => {
   it('drops audio without processing while push-to-talk is not held', async () => {
     const h = makeAudio()
-    // Defaults: pushToTalk on, autoListen off — nothing is heard until held.
+    // Push-to-talk on, autoListen off: nothing is heard until held.
     expect(h.audio.canCapture()).toBe(false)
     const result = await h.audio.handleChunk(speechChunk(200), 16000)
     expect(result).toEqual({ accepted: false })

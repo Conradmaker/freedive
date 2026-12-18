@@ -111,12 +111,13 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   actionSpeed: 'balanced',
   bargeInMode: 'auto' satisfies BargeInMode,
   hotkey: 'Control+Space',
-  pushToTalk: true,
-  autoListen: false,
+  pushToTalk: false,
+  autoListen: true,
   captureFps: 2,
   captureMaxEdge: 1280,
   approvalCountdownSec: 20,
   ttsEnabled: true,
+  ttsRate: 1.2,
   onboardingComplete: false,
   localCommands: true,
   promptInjectionGuard: true,
@@ -129,7 +130,7 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   sttLanguage: 'auto',
   ttsLanguage: 'auto',
   ttsMode: 'platform',
-  streamingIntentEnabled: false,
+  streamingIntentEnabled: true,
   reducedMotion: 'system'
 }
 

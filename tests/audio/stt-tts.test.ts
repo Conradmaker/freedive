@@ -125,7 +125,7 @@ describe('AudioController early final transcription (Opensky)', () => {
     const transcribe = vi.fn(async () => `call ${(call += 1)}`)
     const audio = new AudioController({
       stt: { transcribe } as unknown as LocalStt,
-      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, pushToTalk: true, autoListen: false }),
       onTranscript: (text) => {
         transcripts.push(text)
       }
@@ -162,7 +162,7 @@ describe('AudioController early final transcription (Opensky)', () => {
 
 describe('AudioController partial transcription (~1s)', () => {
   function makeAudio(withPartial: boolean) {
-    const settings: FreediveSettings = { ...DEFAULT_SETTINGS }
+    const settings: FreediveSettings = { ...DEFAULT_SETTINGS, pushToTalk: true, autoListen: false }
     const transcripts: string[] = []
     const partials: string[] = []
     let call = 0

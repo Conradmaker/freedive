@@ -56,7 +56,7 @@ describe('SettingsViewV2 defaults', () => {
     expect(DEFAULT_SETTINGS_V2.providers.demo).toBeDefined()
     expect(DEFAULT_SETTINGS_V2.stt.language).toBe('auto')
     expect(DEFAULT_SETTINGS_V2.tts.language).toBe('auto')
-    expect(DEFAULT_SETTINGS_V2.streamingIntent.enabled).toBe(false)
+    expect(DEFAULT_SETTINGS_V2.streamingIntent.enabled).toBe(true)
     expect(DEFAULT_SETTINGS_V2.reducedMotion).toBe('system')
   })
 })

@@ -653,6 +653,7 @@ describe('AppController bridge', () => {
       transcribe: vi.fn(async () => 'scroll the page down')
     } as unknown as LocalStt
     const h = makeHarness(undefined, { stt })
+    await h.controller.invoke('settings.update', [{ autoListen: false }])
     const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
     await h.controller.invoke('session.start', [{}])
     h.controller.audio.startListening()
@@ -970,6 +971,7 @@ describe('AppController bridge', () => {
     vi.useFakeTimers()
     try {
       const h = makeHarness()
+      await h.controller.invoke('settings.update', [{ autoListen: false }])
       h.controller.start()
       expect(h.captureStart).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(IDLE_CAPTURE_STOP_MS - 1)

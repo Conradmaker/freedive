@@ -58,7 +58,7 @@ export function ChatComposer(): React.JSX.Element {
   // becomes ✓ next to ✕ (not while the mic button itself is held down).
   const heard = listening && !draft && partialTranscript?.role === 'user' ? partialTranscript.text : undefined
   const dictating = listening && !holding
-  const pushToTalk = settings?.pushToTalk ?? true
+  const pushToTalk = settings?.pushToTalk ?? false
   const canSend = draft.trim().length > 0 && !awaitingApproval
   const controlsDisabled = busy || awaitingApproval
   const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'

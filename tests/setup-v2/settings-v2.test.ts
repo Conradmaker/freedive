@@ -47,7 +47,7 @@ describe('settings v1 → v2 migration', () => {
     expect(settings.providers?.['openai']).toEqual({ model: 'gpt-test', baseUrl: 'https://proxy.example/v1' })
     expect(settings.model).toBe('gpt-test')
     expect(settings.locale).toBe('auto')
-    expect(settings.streamingIntentEnabled).toBe(false)
+    expect(settings.streamingIntentEnabled).toBe(true)
     expect(settings.sttLanguage).toBe('auto')
     expect(settings.reducedMotion).toBe('system')
   })
