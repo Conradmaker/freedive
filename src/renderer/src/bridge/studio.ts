@@ -1031,7 +1031,7 @@ export class StudioBridge {
           if (!decision.allow) {
             this.emitAction(sessionId, item.id, item.action, 'skipped', item.risk, 'Denied by user')
             for (const rest of actions.slice(index + 1)) {
-              this.emitAction(sessionId, rest.id, rest.action, 'skipped', rest.risk, 'Cancelled')
+              this.emitAction(sessionId, rest.id, rest.action, 'skipped', rest.risk, 'cut-short')
             }
             this.emitLatency(sessionId)
             this.finishTurn(sessionId, this.text('demoStoppedDenied'), 'stopped')

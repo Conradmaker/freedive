@@ -44,7 +44,7 @@ const SHOTS = resolve(process.cwd(), 'docs/screenshots')
  * opens as a 360px right drawer from the header Inspector button.
  */
 async function revealActivityFeed(page: Page): Promise<void> {
-  const activityTab = page.getByRole('tab', { name: /Activity|활동|活动|アクティビティ|गतिविधि/ })
+  const activityTab = page.getByRole('tab', { name: /Activity|활동|活动|履歴|गतिविधि/ })
   let openedDrawer = false
   if (!(await activityTab.isVisible().catch(() => false))) {
     await page.locator('.session-inspector-toggle').click()
@@ -270,7 +270,7 @@ test('TASK-19 narrow window: header stays in main, Inspector opens as a 360px dr
   }
 
   // The Activity tab is clickable inside the drawer and shows real rows.
-  await page.getByRole('tab', { name: /Activity|활동|活动|アクティビティ|गतिविधि/ }).click()
+  await page.getByRole('tab', { name: /Activity|활동|活动|履歴|गतिविधि/ }).click()
   await expect(page.getByTestId('activity-feed')).toBeVisible()
 
   // Esc closes the drawer and returns focus to the header Inspector button.

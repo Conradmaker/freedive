@@ -302,7 +302,7 @@ export function ApprovalCard({
             title={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
             aria-label={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
           >
-            {seconds}s
+            {t('common', 'durationSeconds', { count: seconds })}
           </span>
         </div>
       </header>

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
 import { I18nProvider } from '../../src/renderer/src/i18n'
+import '../../src/renderer/src/i18n/locales'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -115,6 +116,17 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     // Countdown exposes an aria-label so it is announced without a live region.
     const countdown = container.querySelector('[class*="approval-countdown"]')
     expect(countdown?.getAttribute('aria-label')).toBeTruthy()
+  })
+
+  it('counts down in the reader\'s language (18초, not 18s)', () => {
+    const start = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(start)
+    const { container } = render(
+      <I18nProvider initialLocale="ko">
+        <ApprovalCard request={makeRequest({ expiresAt: start + 18_000 })} onRespond={() => undefined} />
+      </I18nProvider>
+    )
+    expect(container.querySelector('[class*="approval-countdown"]')).toHaveTextContent(/^18초$/)
   })
 
   it('ignores keys typed ahead of the card and held-down repeats, but denies at once', () => {

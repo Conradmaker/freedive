@@ -10,6 +10,7 @@ import type {
   EngineEvent,
   ExecutionMode,
   LatencyClocks,
+  SessionDoneVerification,
   SessionPhase
 } from '@shared/events'
 import type {
@@ -1697,7 +1698,8 @@ export class Orchestrator {
           'skipped',
           settings.mode,
           decision.risk,
-          'Deferred until final transcript'
+          // It waits for your whole sentence: the final turn asks for it again.
+          'cut-short'
         )
         continue
       }
@@ -1838,7 +1840,7 @@ export class Orchestrator {
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
     let lastSummary: string | undefined
-    let lastVerification: 'verified' | 'unverified' | 'asked' | 'rehearsed' = 'unverified'
+    let lastVerification: SessionDoneVerification = 'unverified'
     let reachedStepLimit = false
     const local = settings.localCommands
       ? parseLocalCommand(text, {
@@ -2135,23 +2137,23 @@ export class Orchestrator {
           // Named after the control under it, so the card and the safety check both see "Send".
           const action = withTargetLabel(planned, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
           const actionId = this.newId('action')
-          const skipAll = (detail: string): void => {
+          const skipAll = (detail: string, from = index): void => {
             hadFailure = true
-          for (let rest = index; rest < planActions.length; rest += 1) {
-            const pendingAction = planActions[rest]
-            if (!pendingAction) continue
-            this.emitAction(
-              sessionId,
-              turnId,
-              rest === index ? actionId : this.newId('action'),
-              pendingAction,
-              'skipped',
-              executionMode,
-              undefined,
-              detail
-            )
+            for (let rest = from; rest < planActions.length; rest += 1) {
+              const pendingAction = planActions[rest]
+              if (!pendingAction) continue
+              this.emitAction(
+                sessionId,
+                turnId,
+                rest === index ? actionId : this.newId('action'),
+                pendingAction,
+                'skipped',
+                executionMode,
+                undefined,
+                detail
+              )
+            }
           }
-        }
 
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')
@@ -2169,7 +2171,7 @@ export class Orchestrator {
             recoverable: true,
             at: this.now()
           })
-          skipAll('Session budget exceeded')
+          skipAll('cut-short')
           break
         }
         if (budgetStatus && budgetStatus.level === 'warn') this.emitBudget(budgetStatus, sessionId)
@@ -2353,36 +2355,12 @@ export class Orchestrator {
           markFeedback()
           const outcome = await this.awaitApproval({ sessionId, turnId: stepTurnId, action, decision, settings: currentSettings })
           if (!outcome.allowed) {
-            hadFailure = true
             userDenied = true
-            this.emitAction(
-              sessionId,
-              turnId,
-              actionId,
-              action,
-              'skipped',
-              executionMode,
-              decision.risk,
-              outcome.reason
-            )
+            this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, outcome.reason)
             results.push(`denied: ${action.type}`)
-            if (this.epoch !== epochAtStart || signal.aborted) {
-              const rest = planActions.slice(index + 1)
-              for (const pendingAction of rest) {
-                this.emitAction(
-                  sessionId,
-                  turnId,
-                  this.newId('action'),
-                  pendingAction,
-                  'skipped',
-                  executionMode,
-                  undefined,
-                  'cut-short'
-                )
-              }
-              break
-            }
-            continue
+            // The rest was planned on top of this step: without it, none of it runs.
+            skipAll('cut-short', index + 1)
+            break
           }
           approvedNow = true
           if (outcome.scope === 'session') this.sessionApproved.add(decision.signature)
@@ -2513,10 +2491,11 @@ export class Orchestrator {
               'skipped',
               executionMode,
               decision.risk,
-              'Cancelled mid-action'
+              // It may have run in part (half the text typed): not "not run".
+              'interrupted'
             )
             results.push(`cancelled: ${action.type}`)
-            skipAll('cut-short')
+            skipAll('cut-short', index + 1)
             break
           }
           if (result.ok) {
@@ -2537,18 +2516,10 @@ export class Orchestrator {
                   if (changed) break
                 }
                 if (this.epoch !== epochAtStart || signal.aborted) {
-                  this.emitAction(
-                    sessionId,
-                    turnId,
-                    actionId,
-                    action,
-                    'skipped',
-                    executionMode,
-                    decision.risk,
-                    'Cancelled mid-action'
-                  )
-                  results.push(`cancelled: ${action.type}`)
-                  skipAll('cut-short')
+                  // It ran; only its check was cut off.
+                  this.emitAction(sessionId, turnId, actionId, action, 'done', executionMode, decision.risk)
+                  results.push(`ok: ${action.type}`)
+                  skipAll('cut-short', index + 1)
                   break
                 }
                 postCheck = changed ? 'verified' : 'unverified'
@@ -2770,7 +2741,7 @@ export class Orchestrator {
       const askAction = planActions.find((action) => action.type === 'ask')
       const fallbackSummary =
         askAction && askAction.type === 'ask' ? askAction.question : assistantSay
-      lastSummary = doneSummary ?? fallbackSummary
+      lastSummary = userDenied ? 'Stopped after approval was denied.' : (doneSummary ?? fallbackSummary)
       const hasDone =
         planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure)
       const hasAsk = planActions.some((action) => action.type === 'ask')
@@ -2809,7 +2780,9 @@ export class Orchestrator {
       const verifiedEffects = canVerify
         ? postCheckVerifiedCount > 0 && postCheckUnverifiedCount === 0
         : true
-      lastVerification = mutating
+      lastVerification = userDenied
+        ? 'stopped'
+        : mutating
         ? executionMode === 'dry-run'
           ? 'rehearsed'
           : hasDone && !hadFailure && verifiedEffects

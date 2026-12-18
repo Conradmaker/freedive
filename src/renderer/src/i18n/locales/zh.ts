@@ -164,6 +164,7 @@ export const zh = {
     statusDone: '完成',
     statusSkipped: '已跳过',
     statusNotRun: '未执行',
+    statusStopped: '已停止',
     statusBlocked: '已阻塞',
     statusError: '失败',
     approvalModeAsk: '总是询问',

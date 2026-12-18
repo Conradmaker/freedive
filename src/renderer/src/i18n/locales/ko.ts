@@ -164,6 +164,7 @@ export const ko = {
     statusDone: '완료',
     statusSkipped: '건너뜀',
     statusNotRun: '실행 안 함',
+    statusStopped: '중지됨',
     statusBlocked: '차단됨',
     statusError: '실패',
     approvalModeAsk: '항상 확인',

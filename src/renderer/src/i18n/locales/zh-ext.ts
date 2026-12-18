@@ -19,14 +19,14 @@ export const providersExt = {
     'descriptors.cli-claude.description': "通过已登录的 claude CLI 使用你的 Claude 套餐。",
     'descriptors.cli-antigravity.label': 'Antigravity CLI（Google 订阅）',
     'descriptors.cli-antigravity.description': "通过已登录的 agy CLI 使用你的 Google 账号。",
-    searchPlaceholder: '搜索提供程序',
+    searchPlaceholder: '搜索提供商',
     filterAll: '全部',
-    filterLabel: '提供程序分类',
-    emptyTitle: '没有匹配的提供程序',
+    filterLabel: '提供商分类',
+    emptyTitle: '没有匹配的提供商',
     emptyBody: '请尝试其他名称或分类。',
     clearSearch: '清除搜索',
-    loading: '正在加载提供程序…',
-    checkError: '部分提供程序检查失败，请重试。',
+    loading: '正在加载提供商…',
+    checkError: '部分提供商检查失败，请重试。',
     settingsAction: '设置',
     closeDetails: '关闭详情',
     retryCheck: '重试',
@@ -121,7 +121,7 @@ export const settingsExt = {
 } as const
 
 export const onboardingExt = {
-    reviewSubtitle: '开始前快速核对，之后随时可在“设置”和“提供程序”中调整。',
+    reviewSubtitle: '开始前快速核对，之后随时可在“设置”和“提供商”中调整。',
     scenarioDefault: '默认',
     scenarioApproval: '审批（发送邮件）',
     scenarioComplete: '完成（向下滚动）',
@@ -160,7 +160,7 @@ export const hudExt = {
 } as const
 
 export const sessionExt = {
-    activityProviderTimeout: '提供程序响应超时（可重试）',
+    activityProviderTimeout: '提供商响应超时（可重试）',
     activityApprovalExpired: '审批已超时',
     activityPlanningNext: '正在规划下一步操作',
     activityActionsPlanned_one: '已规划 {count} 项操作',

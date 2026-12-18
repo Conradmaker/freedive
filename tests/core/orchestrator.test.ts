@@ -560,7 +560,11 @@ describe('Orchestrator', () => {
     expect(h.orchestrator.currentPhase).toBe('idle')
     const skipped = actionEvents(h.events).filter((e) => e.status === 'skipped')
     expect(skipped.length).toBeGreaterThanOrEqual(3)
-    expect(skipped.some((e) => e.detail === 'Cancelled mid-action')).toBe(true)
+    // The step that was running says it was stopped (it may have run in part); the rest never ran.
+    expect(skipped.some((e) => e.detail === 'interrupted')).toBe(true)
+    expect(skipped.filter((e) => e.detail === 'cut-short').length).toBeGreaterThanOrEqual(2)
+    const lastByStep = new Map(actionEvents(h.events).map((e) => [e.actionId, e]))
+    expect([...lastByStep.values()].some((e) => e.detail === 'interrupted')).toBe(true)
     expect(h.events.some((e) => e.type === 'session.done' && e.summary?.includes('Stopped'))).toBe(true)
   })
 

@@ -71,33 +71,37 @@ export function WorkMark({ working }: { working: boolean }): React.JSX.Element {
 const RUNNING = new Set(['planned', 'executing', 'awaiting-approval'])
 const ACTIVE = new Set(['executing', 'awaiting-approval'])
 const MISSED = new Set(['skipped', 'blocked', 'error'])
-/** A step you cut off (Stop, a correction, taking over) did not fail: it just never ran. */
-export const cutShort = (item: TimelineAction): boolean => item.status === 'skipped' && item.detail === 'cut-short'
+/** A step you cut off (Stop, a correction, taking over) did not fail: it never ran, or you stopped it while it ran. */
+const CUT_STATE: Record<string, string> = { 'cut-short': 'statusNotRun', interrupted: 'statusStopped' }
+export const cutShort = (item: TimelineAction): boolean => item.status === 'skipped' && Boolean(item.detail && CUT_STATE[item.detail])
 const SCOPE_KEY = { once: 'approvalScopeOnce', session: 'approvalScopeSession', always: 'approvalScopeAlways' } as const
 
 // While a long turn runs, keep the latest steps in view (affectUI Progress).
 const RECENT = 3
 
-const DETAIL_REASON_KEY: Record<string, string> = {
-  'repeat-no-change': 'repeatNoChange',
-  'stale-target': 'staleTarget',
-  'post-check-unverified': 'postCheckUnverified'
+/** What the engine writes in a step's detail, as the words each language says it with. */
+const DETAIL_KEY: Record<string, string> = {
+  'repeat-no-change': 'errors.repeatNoChange',
+  'stale-target': 'errors.staleTarget',
+  'post-check-unverified': 'errors.postCheckUnverified',
+  'Dry run: input not injected': 'session.dryRunNotInjected',
+  'Recorded by dry-run driver': 'session.dryRunRecorded',
+  'Denied by user': 'session.approvalResolvedDenied',
+  'Approval expired': 'session.activityApprovalExpired'
 }
+const NAMESPACES = new Set(['session', 'common', 'hud', 'errors'])
 
 function stepDetail(item: TimelineAction, t: T): string | undefined {
   if (cutShort(item)) return undefined
-  if (item.detailKey) {
-    const [ns, ...rest] = item.detailKey.split('.')
+  const dotted = item.detailKey ?? (item.detail ? DETAIL_KEY[item.detail] : undefined)
+  if (dotted) {
+    const [ns, ...rest] = dotted.split('.')
     const key = rest.join('.')
-    if (ns === 'session' || ns === 'common' || ns === 'hud' || ns === 'errors') {
-      const out = t(ns, key)
-      if (out && out !== `${ns}.${key}`) return out
-    }
+    const out = ns && NAMESPACES.has(ns) ? t(ns as never, key) : undefined
+    if (out && out !== dotted) return out
   }
-  if (item.detail === 'Dry run: input not injected') return t('session', 'dryRunNotInjected')
-  if (item.detail === 'Recorded by dry-run driver') return t('session', 'dryRunRecorded')
-  if (item.detail && DETAIL_REASON_KEY[item.detail]) return t('errors', DETAIL_REASON_KEY[item.detail]!)
-  return item.detail
+  // Untranslated engine and driver text ("Opened: Safari", "Safe action") only explains a failure.
+  return MISSED.has(item.status) ? item.detail : undefined
 }
 
 /** One step on the rail: a dot, what it does, and a quiet line when there is more to say. */
@@ -125,7 +129,7 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
           {label}
         </span>
         {item.status !== 'done' && (
-          <span className="think-state"> · {t('session', cut ? 'statusNotRun' : (STATUS_KEY[item.status] as never))}</span>
+          <span className="think-state"> · {t('session', cut ? CUT_STATE[item.detail!]! : (STATUS_KEY[item.status] as never))}</span>
         )}
         {/* A denied step already says so in its detail; an approved one keeps who allowed it and for how long. */}
         {item.approval?.allow && (

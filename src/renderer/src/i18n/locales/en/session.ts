@@ -106,6 +106,7 @@ export const session = {
     statusDone: 'Done',
     statusSkipped: 'Skipped',
     statusNotRun: 'Not run',
+    statusStopped: 'Stopped',
     statusBlocked: 'Blocked',
     statusError: 'Failed',
     approvalModeAsk: 'Always ask',

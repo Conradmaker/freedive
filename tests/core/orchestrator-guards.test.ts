@@ -573,6 +573,22 @@ describe('Orchestrator verification guards', () => {
     expect(deniedHarness.driver.executed.some((action) => action.type === 'type')).toBe(false)
   })
 
+  it('a denied step stops the plan: what was planned on top of it never runs', async () => {
+    const h = makeHarness({ approvalMode: 'ask' })
+    h.queue([() => plan([{ type: 'type', text: 'draft' }, { type: 'key', keys: ['Enter'] }, { type: 'done', summary: 'Sent the draft' }])])
+    const turn = h.orchestrator.sendText('send a draft')
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
+    const request = h.events.find((event) => event.type === 'approval.request')
+    h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: false })
+    await turn
+
+    expect(h.driver.executed).toHaveLength(0)
+    const skipped = h.events.filter((event) => event.type === 'action' && event.status === 'skipped')
+    expect(skipped.map((event) => (event.type === 'action' ? event.detail : ''))).toEqual(['Denied by user', 'cut-short', 'cut-short'])
+    const done = h.events.find((event) => event.type === 'session.done')
+    expect(done).toMatchObject({ verification: 'stopped', summary: 'Stopped after approval was denied.' })
+  })
+
   it('blocks typing when the active window title looks like a password form', async () => {
     const h = makeHarness()
     h.activeApp = { name: 'Safari', title: 'Enter your password' }

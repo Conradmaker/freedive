@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ThinkingSteps } from '../../src/renderer/src/components/session/ThinkingSteps'
 import { I18nProvider } from '../../src/renderer/src/i18n'
+import '../../src/renderer/src/i18n/locales'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 
 const steps = (count: number, lastStatus: string) =>
@@ -16,9 +17,9 @@ const steps = (count: number, lastStatus: string) =>
     at: i
   })) as never
 
-const group = (items: never) =>
+const group = (items: never, locale = 'en') =>
   render(
-    <I18nProvider initialLocale="en">
+    <I18nProvider initialLocale={locale as never}>
       <ThinkingSteps items={items} />
     </I18nProvider>
   )
@@ -91,5 +92,32 @@ describe('thinking steps once the turn is over (affectUI Thinking State)', () =>
     expect(step).toHaveAttribute('data-cut', 'true')
     expect(step).toHaveTextContent('Not run')
     expect(step).not.toHaveTextContent('cut-short')
+  })
+
+  it('says engine notes in your language and keeps untranslated ones to failures', () => {
+    const items = [
+      { kind: 'action', id: 'a', actionId: 'a', action: { type: 'click', x: 1, y: 1 }, status: 'planned', detail: 'Safe action', at: 0 },
+      { kind: 'action', id: 'b', actionId: 'b', action: { type: 'type', text: 'hi' }, status: 'skipped', detail: 'Denied by user', at: 10 },
+      { kind: 'action', id: 'c', actionId: 'c', action: { type: 'scroll', direction: 'down', amount: 3 }, status: 'error', detail: 'xdotool exited with 1', at: 20 }
+    ] as never
+    group(items, 'ko') // a run with a failure opens on its own
+    const [planned, denied, failed] = screen.getAllByTestId('action-card')
+    expect(planned).not.toHaveTextContent('Safe action')
+    expect(denied).toHaveTextContent('거부됨')
+    expect(denied).not.toHaveTextContent('Denied by user')
+    expect(failed).toHaveTextContent('xdotool exited with 1')
+  })
+
+  it('says a step you stopped mid-way was stopped, and keeps driver notes off finished steps', () => {
+    const items = [
+      { kind: 'action', id: 'a', actionId: 'a', action: { type: 'open-app', app: 'Safari' }, status: 'done', detail: 'Opened: Safari', at: 0 },
+      { kind: 'action', id: 'b', actionId: 'b', action: { type: 'type', text: 'hello' }, status: 'skipped', detail: 'interrupted', at: 10 }
+    ] as never
+    group(items)
+    fireEvent.click(screen.getByRole('button', { name: /2 steps/ }))
+    const [opened, typed] = screen.getAllByTestId('action-card')
+    expect(opened).not.toHaveTextContent('Opened: Safari')
+    expect(typed).toHaveTextContent('Stopped')
+    expect(screen.getByRole('button', { name: /2 steps/ })).not.toHaveTextContent('not done')
   })
 })
