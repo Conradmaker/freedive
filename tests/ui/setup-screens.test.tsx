@@ -758,12 +758,16 @@ describe('SettingsScreen', () => {
     fireEvent.change(panel.getByRole('textbox'), { target: { value: 'Reply in Korean' } })
     fireEvent.click(panel.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Use Apple Mail', 'Reply in Korean'] }))
+    // Each change removes the control in focus; the keyboard lands where the next move is.
+    expect(panel.getByRole('button', { name: 'Edit “Reply in Korean”' })).toHaveFocus()
 
     fireEvent.click(panel.getByRole('button', { name: 'Forget “Use Apple Mail”' }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Reply in Korean'] }))
     expect(panel.getByText('Use Apple Mail', { selector: 'b' })).toBeInTheDocument()
+    expect(panel.getByRole('button', { name: 'Undo' })).toHaveFocus()
     fireEvent.click(panel.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Use Apple Mail', 'Reply in Korean'] }))
+    expect(panel.getByRole('button', { name: 'Reset memory' })).toHaveFocus()
 
     fireEvent.click(panel.getByRole('button', { name: 'New memory' }))
     fireEvent.change(panel.getByRole('textbox'), { target: { value: 'Open links in Safari' } })
@@ -771,10 +775,12 @@ describe('SettingsScreen', () => {
     await waitFor(() =>
       expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Use Apple Mail', 'Reply in Korean', 'Open links in Safari'] })
     )
+    expect(panel.getByRole('button', { name: 'New memory' })).toHaveFocus()
 
     fireEvent.click(panel.getByRole('button', { name: 'Reset memory' }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: [] }))
     expect(panel.getByText('Forgot 3 notes')).toBeInTheDocument()
+    expect(panel.getByRole('button', { name: 'Undo' })).toHaveFocus()
   })
 
   it('persists barge-in mode and local speech model consent through settings v2', async () => {

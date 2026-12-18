@@ -33,6 +33,7 @@ export const errors = {
     providerAuth: 'The provider didn’t accept the key or sign-in. Check it in Providers.',
     providerRate: 'You’ve hit a rate or usage limit. Wait a moment, or check your plan.',
     providerModel: 'This model isn’t available. Pick another one in Providers.',
+    providerVision: 'This model can’t read screenshots. Pick one that can in Providers.',
     providerTimeout: 'The model didn’t answer in time. Try again, or pick a faster model.',
     providerOffline: 'Couldn’t reach the provider. Check your connection or its address.',
     providerBusy: 'The provider is having trouble right now. Try again in a moment.',

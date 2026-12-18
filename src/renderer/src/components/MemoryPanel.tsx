@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IconInfoCircle } from '@tabler/icons-react'
 import { useT } from '../i18n'
 
@@ -28,6 +28,22 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
   const [draft, setDraft] = useState<Draft | null>(null)
   // What a forget replaced: one note (shown in the caption) or all of them.
   const [undo, setUndo] = useState<{ notes: string[]; note?: string } | null>(null)
+  // Each change removes the control in focus; the keyboard goes where the next move is.
+  const root = useRef<HTMLElement>(null)
+  const focusNext = useRef<string | undefined>(undefined)
+  // The saved notes come back a render later, so the target is kept until it is there.
+  useEffect(() => {
+    const target = focusNext.current && root.current?.querySelector<HTMLElement>(focusNext.current)
+    if (!target) return
+    target.focus()
+    focusNext.current = undefined
+  })
+  // Out of the editor: back to that note's Edit, or to New memory for another.
+  const back = (from: Draft | null): string => (from && from.index >= 0 ? `.mem-item:nth-child(${from.index + 1}) .mem-icon` : '.mem-add')
+  const close = (): void => {
+    focusNext.current = back(draft)
+    setDraft(null)
+  }
 
   // Undo stays on the tray for a while, like a toast.
   useEffect(() => {
@@ -37,6 +53,8 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
   }, [undo])
 
   const change = (next: string[], forgot?: { note?: string }): void => {
+    // A forget offers Undo; an undo puts Reset back.
+    focusNext.current = forgot ? '.mem-action-undo' : draft ? back(draft) : '.mem-action'
     setUndo(forgot ? { notes, ...forgot } : null)
     setDraft(null)
     onChange([...new Set(next)])
@@ -61,7 +79,7 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
         aria-label={t('settings', 'memoryNew')}
         onChange={(event) => setDraft((current) => current && { ...current, text: event.target.value })}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') setDraft(null)
+          if (event.key === 'Escape') close()
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault()
             save()
@@ -69,7 +87,7 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
         }}
       />
       <div className="mem-edit-acts">
-        <button type="button" className="mem-text-btn" onClick={() => setDraft(null)}>
+        <button type="button" className="mem-text-btn" onClick={close}>
           {t('common', 'cancel')}
         </button>
         <button type="button" className="mem-text-btn mem-text-btn-main" disabled={!draft?.text.trim()} onClick={save}>
@@ -83,7 +101,7 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
   const [before, after] = t('settings', 'memoryForgot', { note: '\u0000' }).split('\u0000')
 
   return (
-    <section className="mem" data-testid="settings-memory" aria-labelledby="mem-title">
+    <section ref={root} className="mem" data-testid="settings-memory" aria-labelledby="mem-title">
       <div className="mem-head">
         <h3 id="mem-title" className="mem-title">
           {t('settings', 'memoryLabel')}
@@ -97,7 +115,8 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
 
       <ul className="mem-list">
         {notes.map((note, index) => (
-          <li key={note} className="mem-item" data-editing={draft?.index === index || undefined}>
+          // By place, not text: a saved edit keeps its row, and its Edit button keeps focus.
+          <li key={index} className="mem-item" data-editing={draft?.index === index || undefined}>
             {draft?.index === index ? (
               editor
             ) : (

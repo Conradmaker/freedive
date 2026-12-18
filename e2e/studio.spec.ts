@@ -365,7 +365,10 @@ test('overlay preview: panel on top carries the approval, overlay draws annotati
   await expect(actions.getByRole('checkbox', { name: /Allow for session/ })).toBeVisible()
   await page.waitForTimeout(500)
   await expectNoSeriousAxeViolations(page, 'overlay preview approval')
-  await page.screenshot({ path: resolve(SHOTS, 'hud-approval-studio.png') })
+  // The README hero: the panel and what it points at, at 16:10, without the empty desktop around them.
+  const box = (await panel.boundingBox())!
+  const width = box.width + 280
+  await page.screenshot({ path: resolve(SHOTS, 'hud-approval-studio.png'), clip: { x: box.x - 140, y: 0, width, height: width / 1.6 } })
 
   // Keyboard Y approves; the panel returns to its running state.
   await panel.hover()

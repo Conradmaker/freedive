@@ -329,6 +329,8 @@ export class StudioBridge {
   private egress: EgressSummary | undefined
   private approvalCount = 0
   private sessionApproved = new Set<string>()
+  /** Apps this session has opened: like the engine's app scope, a new one asks once. */
+  private sessionApps = new Set<string>()
   private latencyAverage = 0
   private scenario: string | undefined
   private checkedProviders = new Set<string>()
@@ -659,6 +661,7 @@ export class StudioBridge {
       this.sessionId = `session-${now()}`
       this.egress = undefined
       this.sessionApproved = new Set()
+      this.sessionApps = new Set()
       this.emitEngine({
         type: 'session.state',
         sessionId: this.sessionId,
@@ -781,7 +784,8 @@ export class StudioBridge {
     preview: string[],
     scopes: ApprovalScope[],
     reasonKey?: string,
-    previewKeys?: LocalizedTextRef[]
+    previewKeys?: LocalizedTextRef[],
+    reasonParams?: Record<string, string>
   ): Promise<ApprovalDecision> {
     this.approvalCount += 1
     const requestId = `approval-${this.approvalCount}`
@@ -806,6 +810,7 @@ export class StudioBridge {
       risk,
       reason,
       ...(reasonKey ? { reasonKey } : {}),
+      ...(reasonParams ? { reasonParams } : {}),
       preview,
       ...(previewKeys ? { previewKeys } : {}),
       ...(targetCrop ? { targetCrop } : {}),
@@ -902,13 +907,30 @@ export class StudioBridge {
     const intent = classifyDemoIntent(text)
     // Like the engine's instant commands: the words pick the action, and the step says it; no model, no narration.
     const up = /\bup\b|위로|올려|上に|上へ|向上|往上|ऊपर/i.test(text)
-    // An app name of up to four words, as the engine takes it ("open the email and reply" is a task).
-    const app = /^(?:open|launch)\s+(?:the\s+|my\s+)?(\S+(?:\s+\S+){0,3}?)(?:\s+app)?$/i.exec(text.trim())?.[1]
+    // Any "open" in any language, as the Demo brain plans it: the named app (up to four words, as the
+    // engine takes it), else Calculator.
+    const app =
+      intent === 'open'
+        ? (/^(?:open|launch)\s+(?:the\s+|my\s+)?(\S+(?:\s+\S+){0,3}?)(?:\s+app)?$/i.exec(text.trim())?.[1] ?? 'Calculator')
+        : undefined
     const action: Action | undefined =
       intent === 'scroll' ? { type: 'scroll', direction: up ? 'up' : 'down', amount: 4 } : app ? { type: 'open-app', app } : undefined
     if (action && this.settings.localCommands) {
       const id = this.planAction(sessionId, action)
       this.currentPlan.push({ id, action })
+      // The engine's app scope: an app this session has not opened asks once, whatever the approval mode.
+      if (action.type === 'open-app' && !this.sessionApps.has(action.app.toLowerCase())) {
+        this.emitAction(sessionId, id, action, 'awaiting-approval', 'safe')
+        const reason = `Opening ${action.app} is outside this session's app scope`
+        const decision = await this.requestApproval(sessionId, action, 'safe', reason, [], ['once', 'session'], 'hud.reasonScopeOpenApp', undefined, { app: action.app })
+        if (gen !== this.generation) return
+        if (!decision.allow) {
+          this.emitAction(sessionId, id, action, 'skipped', 'safe', 'Denied by user')
+          this.finishTurn(sessionId, this.text('demoStoppedDenied'), 'stopped')
+          return
+        }
+        this.sessionApps.add(action.app.toLowerCase())
+      }
       this.setPhase(sessionId, 'acting')
       this.emitAction(sessionId, id, action, 'executing')
       await sleep(190)
@@ -1117,11 +1139,12 @@ export class StudioBridge {
 
   private finishTurn(sessionId: string, summary: string, verification: SessionDoneVerification = 'verified'): void {
     this.phase = 'done'
-    this.recordActivity({ sessionId, type: 'session', summary })
+    // As the engine logs it: a turn with no words of its own (an instant command) still ends a line.
+    this.recordActivity({ sessionId, type: 'session', summary: summary || 'Session ended' })
     // Always emit the done state before session.done so the reducer/renderer
     // transitions out of Acting (TASK-27 D-02).
     this.setPhase(sessionId, 'done')
-    this.emitEngine({ type: 'session.done', sessionId, summary, verification, at: now() })
+    this.emitEngine({ type: 'session.done', sessionId, ...(summary ? { summary } : {}), verification, at: now() })
   }
 
   private scriptOverlayScene(): void {

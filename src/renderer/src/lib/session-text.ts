@@ -173,6 +173,7 @@ const ERROR_KEYS: Record<string, string> = {
   'provider-auth': 'providerAuth',
   'provider-rate': 'providerRate',
   'provider-model': 'providerModel',
+  'provider-vision': 'providerVision',
   'provider-timeout': 'providerTimeout',
   'provider-offline': 'providerOffline',
   'provider-busy': 'providerBusy'

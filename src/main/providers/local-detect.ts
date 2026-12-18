@@ -19,9 +19,10 @@ const LOCAL_PROBES: ReadonlyArray<{
   { id: 'vllm', label: 'vLLM', baseUrl: 'http://127.0.0.1:8000/v1', modelsUrl: 'http://127.0.0.1:8000/v1/models' }
 ]
 
-// Names of local models that read screenshots (opensky docs/local.md). Only used
-// to list them first so the default pick can see the screen; nothing is hidden.
-const VISION_NAME = /vl\b|vl[:-]|vision|llava|minicpm-v|pixtral|moondream|gemma-?[34]|qwen3\.5|qwen4|internvl/i
+// Names of local models that read screenshots (opensky docs/local.md, localdive docs/models.md by RAM).
+// Only used to list them first so the default pick can see the screen; nothing is hidden.
+const VISION_NAME =
+  /vl\b|vl[:-]|vision|llava|minicpm-v|pixtral|moondream|gemma-?[34]|qwen3\.[5-9]|qwen4|internvl|ministral-3|mistral-small3|molmo|holo-|deixis|bonsai|mimo-v|glimmer/i
 
 export function visionFirst<T extends string | { id: string }>(models: T[]): T[] {
   const sees = (model: T): boolean => VISION_NAME.test(typeof model === 'string' ? model : model.id)

@@ -784,6 +784,7 @@ export const zh = {
     'providerAuth': '提供商未接受密钥或登录。请在“提供商”中检查。',
     'providerRate': '已达到速率或用量上限。请稍候，或检查你的套餐。',
     'providerModel': '此模型不可用。请在“提供商”中换一个模型。',
+    'providerVision': '此模型无法读取屏幕。请在“提供商”中选择能读图的模型。',
     'providerTimeout': '模型未及时响应。请重试，或换一个更快的模型。',
     'providerOffline': '无法连接提供商。请检查网络或地址。',
     'providerBusy': '提供商暂时出现问题。请稍后重试。',

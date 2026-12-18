@@ -129,6 +129,11 @@ describe('Loop 2 provider & realtime upgrades', () => {
     expect(status.models?.[0]?.vision).toBe(true)
   })
 
+  it('knows the vision models localdive tested by RAM, and leaves text models after them', () => {
+    const seen = ['qwen3.5:0.8b', 'lfm3-vl:2b', 'ministral-3:8b', 'mistral-small3.2:24b', 'qwen3.6:27b', 'molmoweb2:4b', 'ahmadwaqar/holo-3.1:0.8b-q4', 'bonsai-2:4b', 'mimo-v2.6:9b', 'muse-glimmer:30b', 'mertkayacs/deixis-0.8b:q4_k_m']
+    expect(visionFirst(['qwen3:8b', 'gpt-oss:20b', ...seen])).toEqual([...seen, 'qwen3:8b', 'gpt-oss:20b'])
+  })
+
   it('lists local vision models first so the default pick can see the screen', () => {
     expect(visionFirst(['llama3.1:8b', 'qwen3-vl:2b-instruct', 'mistral', 'llava:7b', 'gemma3:4b'])).toEqual([
       'qwen3-vl:2b-instruct',

@@ -111,6 +111,12 @@ describe('ErrorCard', () => {
     expect(screen.getByRole('button', { name: /Run Doctor/ })).toBeInTheDocument()
   })
 
+  it('says plainly when the model cannot read screenshots, and points at Providers', () => {
+    render(wrap(<ErrorCard message="HTTP 400: Model does not support images. Please use a model that does. (LM Studio · gemma-3-1b)" code="provider-vision" recoverable />))
+    expect(screen.getByTestId('error-card')).toHaveTextContent('This model can’t read screenshots. Pick one that can in Providers.')
+    expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()
+  })
+
   it('points other errors at Settings', () => {
     render(wrap(<ErrorCard message="Capture failed" code="capture-failed" recoverable />))
     expect(screen.getByRole('button', { name: /^Open settings$/ })).toBeInTheDocument()

@@ -444,6 +444,9 @@ const UNREADABLE_PLAN = /did not contain a JSON action plan|invalid action plan/
 export function providerErrorCode(message: string): string {
   if (/\bHTTP 40[13]\b|api key|unauthori[sz]ed|authenticat|not (logged|signed) in/i.test(message)) return 'provider-auth'
   if (/\bHTTP 429\b|rate.?limit|quota|usage limit|too many requests/i.test(message)) return 'provider-rate'
+  // A model that cannot take the screenshot (OpenRouter answers 404, so before provider-model): LM Studio
+  // "does not support images", Ollama "missing data required for image input", llama.cpp "image input is not supported".
+  if (/image input|support images|image_url is only supported/i.test(message)) return 'provider-vision'
   if (/\bHTTP 404\b|no such model|model\b.*\b(not found|does not exist|not available)/i.test(message)) return 'provider-model'
   if (/timed out|timeout|aborted/i.test(message)) return 'provider-timeout'
   if (/fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|network|socket hang up/i.test(message)) return 'provider-offline'
