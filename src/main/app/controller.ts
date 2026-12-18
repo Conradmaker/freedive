@@ -612,7 +612,7 @@ export class AppController {
       // Whole-utterance stop word ("stop", "정지", "やめて", ...) only stops
       // the running task; it never reaches a provider as a new request.
       onStopPhrase: () => {
-        this.setMic(false)
+        this.setMic(false, false, true)
         void this.stopSpeaking()
         void this.orchestrator.stop('voice')
       },
@@ -629,9 +629,9 @@ export class AppController {
   }
 
   /** Open or close the mic; the renderer captures audio while this says so. */
-  private setMic(listening: boolean, blocked = false): void {
+  private setMic(listening: boolean, blocked = false, discard = false): void {
     if (listening) this.audio.startListening()
-    else this.audio.stopListening()
+    else this.audio.stopListening(discard)
     this.orchestrator.setListening(listening)
     this.deps.broadcast({ type: 'mic', listening, ...(blocked ? { blocked } : {}), at: this.now() })
   }
@@ -1517,7 +1517,8 @@ export class AppController {
       }
       case 'session.stop': {
         const input = (args[0] ?? {}) as { reason?: string }
-        this.setMic(false)
+        // Stop means stop: what was being said is dropped, not run as the next task.
+        this.setMic(false, false, true)
         await this.stopSpeaking()
         try {
           this.residentRealtime?.invalidate('session stopped')
@@ -1565,10 +1566,12 @@ export class AppController {
         this.prewarmResidentRealtime()
         this.wakeCapture(true)
         return undefined
-      case 'audio.stopListening':
-        this.setMic(false, (args[0] as { blocked?: boolean } | undefined)?.blocked === true)
+      case 'audio.stopListening': {
+        const input = args[0] as { blocked?: boolean; discard?: boolean } | undefined
+        this.setMic(false, input?.blocked === true, input?.discard === true)
         this.syncIdleCaptureTimer()
         return undefined
+      }
       case 'audio.chunk': {
         const chunk = (args[0] ?? {}) as { pcm16Base64: string; sampleRate: number }
         const result = await this.audio.handleChunk(chunk.pcm16Base64, chunk.sampleRate)

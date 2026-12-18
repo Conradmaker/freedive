@@ -1,4 +1,4 @@
-import { IconArrowUp, IconHandStop, IconMicrophone, IconPlayerPlay, IconShieldExclamation } from '@tabler/icons-react'
+import { IconArrowUp, IconCheck, IconHandStop, IconMicrophone, IconPlayerPlay, IconShieldExclamation, IconX } from '@tabler/icons-react'
 import type { ApprovalMode } from '@shared/events'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -9,6 +9,7 @@ import { useSetupStore } from '../../store/setup-store'
 import { cx, IconButton, Kbd, Select } from '../ui'
 import { buildModelGroups, ModelPicker } from './ModelPicker'
 import { recallKey, rememberRequest } from '../../lib/recall'
+import { VoiceTrace } from './VoiceTrace'
 
 const BUSY_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
@@ -49,7 +50,12 @@ export function ChatComposer(): React.JSX.Element {
   const busy = BUSY_PHASES.has(phase)
   const done = !busy && !awaitingApproval && timeline.some((entry) => entry.kind === 'note' && entry.id.startsWith('summary-'))
   const micOn = useAppStore((state) => state.micOn)
+  const micLevel = useAppStore((state) => state.micLevel)
   const listening = phase === 'listening' || micOn
+  // affectUI dictation: what was heard fills the empty field in grey, and the mic
+  // becomes ✓ next to ✕ (not while the mic button itself is held down).
+  const heard = listening && !draft && partialTranscript?.role === 'user' ? partialTranscript.text : undefined
+  const dictating = listening && !holding
   const pushToTalk = settings?.pushToTalk ?? true
   const canSend = draft.trim().length > 0 && !awaitingApproval
   const controlsDisabled = busy || awaitingApproval
@@ -91,11 +97,14 @@ export function ChatComposer(): React.JSX.Element {
       } else if (event.key === '/' && !typing) {
         event.preventDefault()
         textareaRef.current?.focus()
+      } else if (event.key === 'Escape' && dictating) {
+        event.preventDefault()
+        void stopListening(true)
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [controlsDisabled, listening, startListening, stopListening])
+  }, [controlsDisabled, dictating, listening, startListening, stopListening])
 
   useEffect(() => {
     if (!holding) return
@@ -148,7 +157,8 @@ export function ChatComposer(): React.JSX.Element {
   }
 
   const onMicPointerDown = (event: PointerEvent<HTMLButtonElement>): void => {
-    if (!pushToTalk || controlsDisabled) return
+    // Already listening: this press is ✓, and restarting would drop what was heard.
+    if (!pushToTalk || controlsDisabled || listening) return
     if (event.button !== 0) return
     setHolding(true)
     void startListening()
@@ -193,15 +203,14 @@ export function ChatComposer(): React.JSX.Element {
         )}
       >
         <div className="composer-surface">
-          {partialTranscript && (
-            <div className="composer-partial" data-testid="composer-partial" aria-live="polite">
-              <span className="composer-partial-label">{t('session', 'partialHeard')}</span>
-              <span className="composer-partial-text">{partialTranscript.text}</span>
+          {heard && (
+            <div className="composer-heard" data-testid="composer-partial" aria-live="polite">
+              {heard}
             </div>
           )}
           <textarea
             ref={textareaRef}
-            className="composer-input"
+            className={cx('composer-input', heard && 'is-covered')}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
@@ -230,52 +239,69 @@ export function ChatComposer(): React.JSX.Element {
               />
             </div>
             <div className="composer-right">
-              <ModelPicker
-                value={modelValue}
-                groups={groups}
-                activeProviderId={activeProviderId}
-                disabled={controlsDisabled}
-                onOpenProviders={() => setScreen('providers')}
-                onChange={(model) => {
-                  void updateSettingsV2({
-                    provider: {
-                      providerId: activeProviderId,
-                      model: model.length > 0 ? model : null
-                    }
-                  })
-                }}
-              />
+              {listening ? (
+                <VoiceTrace level={micLevel} />
+              ) : (
+                <ModelPicker
+                  value={modelValue}
+                  groups={groups}
+                  activeProviderId={activeProviderId}
+                  disabled={controlsDisabled}
+                  onOpenProviders={() => setScreen('providers')}
+                  onChange={(model) => {
+                    void updateSettingsV2({
+                      provider: {
+                        providerId: activeProviderId,
+                        model: model.length > 0 ? model : null
+                      }
+                    })
+                  }}
+                />
+              )}
+              {dictating && (
+                <IconButton
+                  label={`${t('session', 'discard')} (Esc)`}
+                  size="md"
+                  className="discard-btn"
+                  onClick={() => void stopListening(true)}
+                  data-testid="discard-button"
+                >
+                  <IconX size={16} aria-hidden="true" />
+                </IconButton>
+              )}
               <IconButton
                 label={
-                  pushToTalk
-                    ? t('session', 'holdToTalkHotkey', { hotkey: settings.hotkey })
-                    : listening
-                      ? t('session', 'stopListening')
+                  dictating
+                    ? t('session', 'doneTalking')
+                    : pushToTalk
+                      ? t('session', 'holdToTalkHotkey', { hotkey: settings.hotkey })
                       : t('session', 'startListeningHotkey', { hotkey: settings.hotkey })
                 }
-                variant="ghost"
+                variant={dictating ? 'solid' : 'ghost'}
                 size="md"
-                active={listening}
-                className={cx('mic-btn', listening && 'is-listening', holding && 'is-holding')}
+                active={holding}
+                className={cx('mic-btn', holding && 'is-holding')}
                 onPointerDown={onMicPointerDown}
                 onClick={onMicClick}
                 disabled={controlsDisabled}
-                aria-pressed={listening}
+                aria-pressed={dictating ? undefined : listening}
                 data-testid="mic-button"
               >
-                <IconMicrophone size={16} aria-hidden="true" />
+                {dictating ? <IconCheck size={16} aria-hidden="true" /> : <IconMicrophone size={16} aria-hidden="true" />}
               </IconButton>
-              <IconButton
-                label={t('session', 'send')}
-                variant="solid"
-                size="md"
-                className="send-btn"
-                disabled={!canSend}
-                onClick={submit}
-                data-testid="send-button"
-              >
-                <IconArrowUp size={16} aria-hidden="true" />
-              </IconButton>
+              {!listening && (
+                <IconButton
+                  label={t('session', 'send')}
+                  variant="solid"
+                  size="md"
+                  className="send-btn"
+                  disabled={!canSend}
+                  onClick={submit}
+                  data-testid="send-button"
+                >
+                  <IconArrowUp size={16} aria-hidden="true" />
+                </IconButton>
+              )}
             </div>
           </div>
         </div>

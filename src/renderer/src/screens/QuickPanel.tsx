@@ -9,7 +9,7 @@ import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
-import { providerLabel } from '../lib/provider-ui'
+import { shortProviderLabel } from '../lib/provider-ui'
 import { useMotion, useTheme } from '../lib/theme'
 import { budgetNote, errorKey, localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
@@ -111,7 +111,7 @@ export function QuickPanel(): React.JSX.Element {
   const active = running || listening
   // Which brain answers, Opensky-style: "Codex CLI · gpt-5.4 · Rehearsal".
   const brain = [
-    providerLabel(providers.find((p) => p.id === settings?.providerId), t as never).replace(/\s*\(.*\)$/, ''),
+    shortProviderLabel(providers.find((p) => p.id === settings?.providerId), t as never),
     settings?.model,
     settings && effectiveMode(settings) !== 'drive' ? t('session', 'dryRun') : undefined
   ]
@@ -178,6 +178,9 @@ export function QuickPanel(): React.JSX.Element {
       if (event.key === 'Escape' && !active) {
         event.preventDefault()
         invoke('panel.hide')
+      } else if (event.key === 'Escape' && listening && !running) {
+        event.preventDefault()
+        void stopListening(true)
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !pendingApproval) {
         event.preventDefault()
@@ -365,11 +368,18 @@ export function QuickPanel(): React.JSX.Element {
             {t('hud', 'takeOver')}
           </button>
         )}
-        {active ? (
+        {running ? (
           <button type="button" className="sp-act is-stop" onClick={() => void stopSession()}>
             <IconPlayerStop size={12} aria-hidden="true" />
             {t('session', 'stop')}
             <Kbd>Esc Esc</Kbd>
+          </button>
+        ) : listening ? (
+          // Only talking so far: nothing runs yet, so this drops what was heard.
+          <button type="button" className="sp-act" onClick={() => void stopListening(true)} data-testid="panel-discard">
+            <IconX size={12} aria-hidden="true" />
+            {t('session', 'discard')}
+            <Kbd>Esc</Kbd>
           </button>
         ) : (
           <span className="sp-hint">

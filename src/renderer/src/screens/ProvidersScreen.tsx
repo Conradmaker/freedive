@@ -29,6 +29,7 @@ import {
   healthTone,
   providerDescription,
   providerLabel,
+  shortProviderLabel,
   warningMessageFor
 } from '../lib/provider-ui'
 import { useFormat, useT } from '../i18n'
@@ -603,7 +604,7 @@ export function ProvidersScreen(): React.JSX.Element {
                         <span className="provider-goal-title">{t('providers', `goal${goal.key}Title`)}</span>
                         <span className="provider-goal-body">{t('providers', `goal${goal.key}Body`)}</span>
                         <span className="provider-goal-pick">
-                          {target ? providerLabel(target, t as never).replace(/\s*\(.*\)$/, '') : id}
+                          {target ? shortProviderLabel(target, t as never) : id}
                           <IconChevronRight size={14} aria-hidden="true" />
                         </span>
                       </button>

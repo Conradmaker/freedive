@@ -128,6 +128,17 @@ describe('Skydive panel', () => {
     expect(stopListening).toHaveBeenCalled()
   })
 
+  it('while only talking, offers Discard (and Esc) instead of Stop', () => {
+    useAppStore.setState({ phase: 'listening', partialTranscript: { role: 'user', text: 'open the', at: 1 } })
+    renderPanel()
+    expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull()
+    fireEvent.click(screen.getByTestId('panel-discard'))
+    expect(stopListening).toHaveBeenLastCalledWith(true)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(stopListening).toHaveBeenCalledTimes(2)
+    expect(invoke).not.toHaveBeenCalledWith('panel.hide')
+  })
+
   it('invites talking only while the mic is open', () => {
     const { unmount } = renderPanel()
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask Freedive to do something…')

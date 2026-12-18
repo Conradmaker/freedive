@@ -18,6 +18,11 @@ export function providerLabel(
   return provider.label ?? provider.id
 }
 
+/** The label without its "(ChatGPT subscription)" note, for tight spots; CJK labels use full-width brackets. */
+export function shortProviderLabel(provider: { id: string; label?: string } | undefined, t: ProviderT): string {
+  return providerLabel(provider, t).replace(/\s*[(（][^(（]*[)）]$/, '')
+}
+
 export function providerDescription(
   provider: { id: string; description?: string } | undefined,
   t: ProviderT

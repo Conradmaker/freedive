@@ -51,6 +51,10 @@
   gap: 6px;
 }
 
+.readiness-state > span {
+  white-space: nowrap;
+}
+
 .readiness-name {
   flex: 1;
   min-width: 0;

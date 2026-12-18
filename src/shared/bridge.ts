@@ -189,7 +189,7 @@ export interface BridgeCommands {
   'session.setApprovalMode': { args: [input: { mode: ApprovalMode }]; result: void }
   'approval.respond': { args: [decision: ApprovalDecision]; result: void }
   'audio.startListening': { args: [input?: { sessionId?: string }]; result: void }
-  'audio.stopListening': { args: [input?: { blocked?: boolean }]; result: void }
+  'audio.stopListening': { args: [input?: { blocked?: boolean; discard?: boolean }]; result: void }
   'audio.chunk': {
     args: [chunk: { sessionId?: string; pcm16Base64: string; sampleRate: number }]
     result: void

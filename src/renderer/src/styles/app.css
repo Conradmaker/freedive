@@ -918,6 +918,7 @@
 }
 
 .composer-surface {
+  position: relative;
   padding: 14px 10px 10px;
   border-radius: var(--fd-radius-composer);
   background: var(--fd-surface);
@@ -954,19 +955,57 @@
   cursor: default;
 }
 
-.composer-partial {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0 2px 6px;
-  color: var(--aui-muted);
-  font-size: var(--fd-fs-meta);
-  line-height: 16px;
+/* affectUI dictation: what was heard sits in the empty field in placeholder grey. */
+.composer-heard {
+  min-height: 40px;
+  padding: 0 4px;
+  color: var(--aui-placeholder);
+  font-size: var(--fd-fs-body);
+  line-height: var(--fd-lh-body);
+  white-space: pre-wrap;
 }
 
-.composer-partial-text {
-  color: var(--aui-muted);
-  font-style: italic;
+/* Kept mounted so focus and typing still work while the heard text shows. */
+.composer-input.is-covered {
+  position: absolute;
+  width: 1px;
+  min-height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* affectUI Chat Composer trace: 16 bars, 2.4px wide on a 6px pitch, in a 24px lane. */
+.voice-trace {
+  display: flex;
+  align-items: center;
+  gap: 3.6px;
+  height: 24px;
+  margin-right: 6px;
+}
+
+.voice-trace > span {
+  width: 2.4px;
+  border-radius: 1px;
+  background: var(--aui-focus);
+  transition: height 0.11s ease-out;
+}
+
+[data-motion='reduced'] .voice-trace > span {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-trace > span {
+    transition: none;
+  }
+}
+
+.composer .discard-btn.ui-icbc {
+  border-radius: var(--fd-radius-pill);
+  background: var(--aui-subtle);
+  box-shadow:
+    0 0 0 1px var(--aui-border),
+    0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
 .composer-bar {
@@ -1049,11 +1088,13 @@
   --size: 28px;
 }
 
-.composer .send-btn.ui-icbc {
+.composer .send-btn.ui-icbc,
+.composer .mic-btn.ui-icbc[data-variant='primary'] {
   border-radius: var(--fd-radius-pill);
 }
 
-.composer .send-btn.ui-icbc[data-variant='primary'] {
+.composer .send-btn.ui-icbc[data-variant='primary'],
+.composer .mic-btn.ui-icbc[data-variant='primary'] {
   background: var(--aui-primary);
   color: var(--aui-on-primary);
 }

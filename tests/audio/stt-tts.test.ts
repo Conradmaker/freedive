@@ -84,6 +84,49 @@ describe('STT language resolution', () => {
   })
 })
 
+describe('AudioController early final transcription (Opensky)', () => {
+  const quiet = (ms: number) => pcmBase64(new Int16Array(Math.round((ms / 1000) * 16000)))
+  function makeAudio() {
+    const transcripts: string[] = []
+    let call = 0
+    const transcribe = vi.fn(async () => `call ${(call += 1)}`)
+    const audio = new AudioController({
+      stt: { transcribe } as unknown as LocalStt,
+      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      onTranscript: (text) => {
+        transcripts.push(text)
+      }
+    })
+    audio.startListening()
+    return { audio, transcribe, transcripts }
+  }
+  const feed = async (audio: AudioController, chunk: () => string, ms: number) => {
+    for (let t = 0; t < ms; t += 100) await audio.handleChunk(chunk(), 16000)
+  }
+
+  it('starts transcribing when the pause begins and uses it once the end is confirmed', async () => {
+    const h = makeAudio()
+    await feed(h.audio, () => speech(220, 100), 600)
+    await feed(h.audio, () => quiet(100), 300)
+    // Still inside the 500 ms end-of-speech wait, yet the transcription is already running.
+    expect(h.transcribe).toHaveBeenCalledTimes(1)
+    expect(h.transcripts).toEqual([])
+    await feed(h.audio, () => quiet(100), 300)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['call 1']))
+    expect(h.transcribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the early transcription when you keep talking after a pause', async () => {
+    const h = makeAudio()
+    await feed(h.audio, () => speech(220, 100), 400)
+    await feed(h.audio, () => quiet(100), 300)
+    await feed(h.audio, () => speech(220, 100), 400)
+    await feed(h.audio, () => quiet(100), 600)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['call 2']))
+    expect(h.transcribe).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('AudioController partial transcription (~1s)', () => {
   function makeAudio(withPartial: boolean) {
     const settings: FreediveSettings = { ...DEFAULT_SETTINGS }
@@ -121,6 +164,27 @@ describe('AudioController partial transcription (~1s)', () => {
     h.audio.holdEnd()
     await vi.waitFor(() => expect(h.transcripts).toEqual(['scroll down']))
     void h.calls
+  })
+
+  it('discarding drops what was heard instead of transcribing it', async () => {
+    const h = makeAudio(false)
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(220, 1500), 16000)
+    h.audio.stopListening(true)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(h.transcribe).not.toHaveBeenCalled()
+    expect(h.transcripts).toEqual([])
+  })
+
+  it('a discard also drops a transcription that is already running', async () => {
+    const h = makeAudio(false)
+    h.audio.holdStart()
+    await h.audio.handleChunk(speech(220, 1500), 16000)
+    h.audio.holdEnd()
+    h.audio.stopListening(true)
+    await vi.waitFor(() => expect(h.transcribe).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(h.transcripts).toEqual([])
   })
 
   it('costs nothing extra when no partial callback is wired', async () => {

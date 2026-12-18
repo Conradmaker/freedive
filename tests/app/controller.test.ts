@@ -512,6 +512,18 @@ describe('AppController bridge', () => {
     expect(h.controller.getState().pendingApproval).toBeUndefined()
   })
 
+  it('Stop drops what was being said instead of running it as the next task', async () => {
+    const transcribe = vi.fn(async () => 'open Safari')
+    const h = makeHarness(undefined, { stt: { transcribe } as unknown as LocalStt })
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer')
+    await h.controller.invoke('audio.startListening', [])
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.invoke('session.stop', [{ reason: 'user' }])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(steer).not.toHaveBeenCalled()
+    expect(userTranscripts(h.events)).toEqual([])
+  })
+
   it('toggles audio listening commands without throwing', async () => {
     const h = makeHarness()
     await h.controller.invoke('audio.startListening', [])

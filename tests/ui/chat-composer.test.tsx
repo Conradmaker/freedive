@@ -38,6 +38,28 @@ describe('ChatComposer (affectUI Chat Composer)', () => {
     expect(setApprovalMode).toHaveBeenCalledWith('ask')
   })
 
+  it('while listening, shows what was heard in grey with ✕ discard and ✓ done (affectUI dictation)', () => {
+    const stopListening = vi.fn(async () => undefined)
+    useAppStore.setState({
+      phase: 'listening',
+      micOn: true,
+      micLevel: 0.4,
+      partialTranscript: { role: 'user', text: 'scroll down to the', at: 1 },
+      stopListening
+    })
+    renderComposer()
+    expect(screen.getByTestId('composer-partial')).toHaveTextContent('scroll down to the')
+    expect(screen.getByTestId('voice-trace').children).toHaveLength(16)
+    expect(screen.queryByTestId('send-button')).toBeNull()
+    expect(screen.getByTestId('mic-button')).toHaveAccessibleName('Done talking')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard (Esc)' }))
+    expect(stopListening).toHaveBeenLastCalledWith(true)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(stopListening).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByTestId('mic-button'))
+    expect(stopListening).toHaveBeenLastCalledWith()
+  })
+
   it('does not offer Enter while a card holds the field', () => {
     useAppStore.setState({ phase: 'awaiting_approval' })
     const { container } = renderComposer()

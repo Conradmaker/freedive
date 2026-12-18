@@ -73,8 +73,9 @@ export function ReadinessBar(): React.JSX.Element {
         <IconChevronRight size={13} aria-hidden="true" />
       </button>
       <span className="readiness-sub">
-        <span>
-          {providerState} · {mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}
+        {/* Wraps only between the two parts, never inside a word. */}
+        <span className="readiness-state">
+          <span>{providerState} ·</span> <span>{mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
         </span>
         {settings && (
           <span className="readiness-keys">

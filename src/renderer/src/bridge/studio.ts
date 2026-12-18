@@ -313,6 +313,8 @@ export class StudioBridge {
     | { id: string; resolve: (decision: ApprovalDecision) => void; timer: ReturnType<typeof setTimeout> }
     | undefined
   private generation = 0
+  private heard = ''
+  private heardTimer: ReturnType<typeof setInterval> | undefined
   private timers = new Set<ReturnType<typeof setTimeout>>()
   private activity: StudioActivitySeed[] = []
   private statuses = new Map<string, ProviderStatusInfo>()
@@ -1914,14 +1916,31 @@ export class StudioBridge {
         const sessionId = this.ensureSession()
         if (['idle', 'done', 'error'].includes(this.phase)) this.setPhase(sessionId, 'listening')
         this.emit({ type: 'mic', listening: true, at: now() })
+        // No speech-to-text here: "hear" a sample request word by word.
+        const words = 'scroll down to the revenue chart'.split(' ')
+        let count = 0
+        clearInterval(this.heardTimer)
+        this.heardTimer = setInterval(() => {
+          count += 1
+          this.heard = words.slice(0, count).join(' ')
+          this.emit({ type: 'transcript.partial', sessionId, text: this.heard, at: now() })
+          if (count === words.length) clearInterval(this.heardTimer)
+        }, 280)
         return undefined
       }
       case 'audio.stopListening': {
         if (this.phase === 'listening' && this.sessionId) {
           this.setPhase(this.sessionId, 'idle')
         }
-        const blocked = (args[0] as { blocked?: boolean } | undefined)?.blocked === true
-        this.emit({ type: 'mic', listening: false, ...(blocked ? { blocked } : {}), at: now() })
+        const input = args[0] as { blocked?: boolean; discard?: boolean } | undefined
+        this.emit({ type: 'mic', listening: false, ...(input?.blocked ? { blocked: true } : {}), at: now() })
+        clearInterval(this.heardTimer)
+        const heard = this.heard
+        this.heard = ''
+        if (heard && !input?.discard && !input?.blocked) {
+          this.generation += 1
+          void this.scriptTurn(this.ensureSession(), heard, this.generation)
+        }
         return undefined
       }
       case 'audio.chunk':

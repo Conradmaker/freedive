@@ -127,6 +127,11 @@ export class VadDetector {
     return this.state
   }
 
+  /** How long the open utterance has been quiet, in samples (0 outside speech). */
+  get trailingSilenceSamples(): number {
+    return this.state === 'speech' ? this.silenceSamples : 0
+  }
+
   reset(): void {
     this.state = 'silence'
     this.carry = new Int16Array(0)

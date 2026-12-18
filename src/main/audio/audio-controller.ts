@@ -58,11 +58,18 @@ interface PartialState {
  * Partials are throttled to one in-flight request at a time and are fully
  * suppressed when the callback is not wired (zero extra STT cost).
  */
+/** A pause this long starts the final transcription early (the end-of-speech wait is 500 ms). */
+const EARLY_PAUSE_SAMPLES = 16000 * 0.2
+
 export class AudioController {
   private readonly vad = new VadDetector(16000)
   private listening = false
   private transcribing = false
-  private readonly transcriptionQueue: Int16Array[] = []
+  private readonly transcriptionQueue: Array<() => Promise<string>> = []
+  /** The transcription started when the current pause began (see maybeEarly). */
+  private early: Promise<string> | null = null
+  /** Bumped by each discard, so a transcription that finishes afterwards is dropped. */
+  private discards = 0
   private partial: PartialState | null = null
 
   constructor(private readonly deps: AudioControllerDeps) {}
@@ -90,18 +97,26 @@ export class AudioController {
   startListening(): void {
     this.listening = true
     this.vad.reset()
+    this.early = null
     this.partial = { sentSamples: 0, lastPending: 0, inFlight: false, dirty: false }
   }
 
-  stopListening(): void {
+  stopListening(discard = false): void {
     this.listening = false
+    if (discard) {
+      // Anything heard but not yet acted on is dropped, including transcriptions in flight.
+      this.transcriptionQueue.length = 0
+      this.discards += 1
+      this.early = null
+    }
     // Push-to-talk release: finish the utterance that is still open so its
     // transcription does not wait for a silence hangover that will never arrive.
+    // Discard drops it instead.
     if (this.vad.pendingSamples > 0) {
       const utterance = this.vad.takeUtterance()
       this.vad.reset()
       this.partial = null
-      if (utterance.length > 0) {
+      if (utterance.length > 0 && !discard) {
         this.deps.onSpeechEnd?.()
         void this.transcribe(utterance)
       }
@@ -223,17 +238,40 @@ export class AudioController {
         }
       }
     }
-    if (!ended) this.maybePartial(this.vad.currentState === 'speech')
+    if (!ended) {
+      this.maybePartial(this.vad.currentState === 'speech')
+      this.maybeEarly()
+    }
     return { accepted: true, level }
   }
 
+  /**
+   * Opensky: start the final transcription as soon as a pause begins, so the
+   * end-of-speech wait and the transcription overlap. Speaking again drops it.
+   */
+  private maybeEarly(): void {
+    if (this.vad.trailingSilenceSamples < EARLY_PAUSE_SAMPLES) {
+      this.early = null
+      return
+    }
+    if (this.early) return
+    const snapshot = this.vad.peekUtterance()
+    if (!heardSpeech(snapshot, 16000)) return
+    const text = this.deps.stt.transcribe(snapshot, 16000)
+    text.catch(() => undefined) // a dropped one must not surface as unhandled
+    this.early = text
+  }
+
   private transcribe(utterance: Int16Array): void {
+    // Reuse the transcription started at the pause: it already covers every voiced sample.
+    const early = this.early
+    this.early = null
     // Silence gate: nothing quieter than -55 dBFS in every 30 ms window is
     // transcribed or forwarded to a cloud speech service.
     if (!heardSpeech(utterance, 16000)) return
     // Preserve every utterance: a transcription already in flight must not
     // make the next finished utterance disappear.
-    this.transcriptionQueue.push(utterance)
+    this.transcriptionQueue.push(early ? () => early : () => this.deps.stt.transcribe(utterance, 16000))
     if (this.transcriptionQueue.length > 8) this.transcriptionQueue.shift()
     void this.drainTranscriptions()
   }
@@ -243,11 +281,12 @@ export class AudioController {
     this.transcribing = true
     try {
       while (this.transcriptionQueue.length > 0) {
-        const utterance = this.transcriptionQueue.shift()!
+        const job = this.transcriptionQueue.shift()!
+        const discards = this.discards
         try {
-          const raw = await this.deps.stt.transcribe(utterance, 16000)
+          const raw = await job()
           const text = cleanTranscript(raw)
-          if (!text) continue
+          if (!text || discards !== this.discards) continue
           if (this.deps.shouldIgnoreTranscript?.(text)) continue
           if (isStopPhrase(text)) {
             this.deps.onStopPhrase?.()

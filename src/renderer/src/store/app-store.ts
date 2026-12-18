@@ -72,7 +72,8 @@ export interface AppStore extends SessionViewState {
   setApprovalMode(mode: 'risky-only' | 'ask' | 'full-access'): Promise<void>
   respondApproval(decision: ApprovalDecision): Promise<void>
   startListening(): Promise<void>
-  stopListening(): Promise<void>
+  /** Stop the mic and run what was heard; `discard` drops it instead. */
+  stopListening(discard?: boolean): Promise<void>
   refreshProviders(): Promise<void>
   checkProvider(providerId: string): Promise<void>
   refreshPermissions(): Promise<void>
@@ -466,10 +467,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
       }
     },
 
-    async stopListening() {
+    async stopListening(discard = false) {
       stopMic()
+      if (discard) set({ partialTranscript: undefined })
       try {
-        await getBridge().invoke('audio.stopListening')
+        await getBridge().invoke('audio.stopListening', discard ? { discard } : undefined)
       } catch {
         // ignore
       }
