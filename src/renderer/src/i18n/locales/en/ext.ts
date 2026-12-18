@@ -164,6 +164,8 @@ export const hudExt = {
     panelPlaceholder: 'Ask, or just start talking',
     muteMic: 'Mute mic',
     unmuteMic: 'Turn on mic',
+    micBlocked: 'Microphone blocked. Open system settings',
+    micBlockedPlaceholder: 'Mic is blocked. Type here, or click the mic to allow it…',
     voiceHint: 'voice',
     focusedField: 'Focused field',
     dismissAnnotation: 'Dismiss annotation',

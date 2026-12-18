@@ -263,6 +263,19 @@ describe('AppController bridge', () => {
   })
 
 
+  it('passes on that the OS blocked the mic, so the panel can say why', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('audio.stopListening', [{ blocked: true }])
+    expect(h.events.filter((event) => event.type === 'mic').at(-1)).toMatchObject({ listening: false, blocked: true })
+  })
+
+  it('tells every window when settings change, so the panel and overlay follow motion and language', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('settings.updateV2', [{ reducedMotion: 'full', locale: 'ja' }])
+    const changed = h.events.filter((event) => event.type === 'settings.changed')
+    expect(changed.at(-1)).toMatchObject({ settings: { reducedMotion: 'full', locale: 'ja' } })
+  })
+
   it('caches provider status for 30s and re-checks after the TTL', async () => {
     let clock = 10_000
     let calls = 0

@@ -235,6 +235,8 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - 빠르지만 넘겨짚는 경향(overreach), 패러디 CAPTCHA 같은 그림 퍼즐에서 반복 코칭 필요(R&D World 요약, 본문 403).
 - 시각·반응형 작업에서 속도 이득이 크고, 구조화된 데이터 작업에서는 CLI 스크립트보다 빠르지 않음. 장점은 작업이 눈앞에서 진행된다는 점(MindStudio).
 - 사용량: $100 요금제로 Skydive만 쓰면 주당 약 5시간, 상시 음성·영상 스트리밍이 한도를 빠르게 소모(MindStudio가 인용한 OpenAI 문서).
+- 설치 가이드의 문제 해결 첫 줄: 창을 설명은 하는데 바꾸지 못하면 제어 권한, 입력은 되는데 말이 안 되면 마이크 권한(VoiceOS 가이드, 검색 요약). Freedive는 제어 권한은 사이드바 준비 상태와 드라이브 전환 사전 점검으로 이미 알렸지만, 마이크 거부는 숨은 본 창의 토스트로만 떠서 패널에선 이유가 안 보였음 → 패널 마이크 버튼이 '마이크 차단됨 · 시스템 설정 열기'로 바뀌고 입력을 청함(TASK-43 Loop 157).
+- 말이 없어도 백그라운드 청취가 사용량에 포함된다(OpenAI 문서, 검색 요약). Freedive의 '계속 듣기'는 작업이 끝나면 마이크를 닫아 범위가 정해져 있고, 음성 송신 초는 egress에 남는다.
 
 ---
 
@@ -248,4 +250,5 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - Opensky: https://github.com/saadkamal/opensky (README, SECURITY.md, 이슈 #2 #3 #4 #6, PR #5, 프로젝트 사이트 지연·포인팅·비용 측정)
 - Freefall: https://github.com/walidboulanouar/freefall (README, 이슈 #17 #18 #35~#43 #44 #47 #48 #49 #51 #52 #53, 제작자 X 게시물)
 - 본 저장소의 `docs/research/skydive.md`, `docs/research/competitors.md`
+- 가이드·리뷰 묶음(2026-12-18 검색): https://www.voiceos.com/blog/how-to-use-chatgpt-skydive-on-mac, https://www.macstories.net/stories/openais-skydive-redefines-computer-use-again/, https://ibl.ai/blog/openai-skydive-computer-use-speed-vs-reliability (모두 검색 요약)
 - 핸즈온: https://www.mindstudio.ai/blog/skydive-hands-on-first-impressions (2026-12-16), https://www.axios.com/2026/12/15/openai-skydive-review-future-computing, https://www.rdworldonline.com/openai-skydive-computer-use-arc-agi-captcha/ (뒤 둘은 검색 요약만)

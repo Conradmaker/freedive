@@ -49,7 +49,6 @@ export const hi = {
         notConfigured: 'कॉन्फ़िगर नहीं',
         primaryNav: 'मुख्य',
         driveMode: 'Drive मोड',
-        newLabel: 'नया',
         timelineLabel: 'सेशन टाइमलाइन',
         inspectorLabel: 'सेशन विवरण',
         skipTitle: 'मौजूदा चरण छोड़ें',

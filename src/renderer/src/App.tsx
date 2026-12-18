@@ -11,7 +11,7 @@ import { useEffect, useRef } from 'react'
 import { BrandTile, BrandWordmark } from './components/brand/BrandMark'
 import { CloseButton, cx } from './components/shell'
 import { useT } from './i18n'
-import { useTheme } from './lib/theme'
+import { useMotion, useTheme } from './lib/theme'
 import {
   STUDIO_SCENARIOS,
   navigateStudioScenario,
@@ -199,35 +199,8 @@ export function App(): React.JSX.Element {
 
   useTheme(settings?.theme)
 
-  // Reduced motion: settings override ('full') wins over the OS media query.
-  // Read the v2 view (canonical) with the v1 mirror as fallback so TASK-12's
-  // shell and session CSS both see data-motion="reduced".
-  useEffect(() => {
-    const mode =
-      settingsV2?.reducedMotion ??
-      (settings as unknown as { reducedMotion?: string } | undefined)?.reducedMotion
-    if (typeof document === 'undefined') return
-    const html = document.documentElement
-    const body = document.body
-    const apply = (reduced: boolean): void => {
-      html.dataset['motion'] = reduced ? 'reduced' : 'full'
-      if (body) body.dataset['motion'] = reduced ? 'reduced' : 'full'
-    }
-    if (mode === 'full') {
-      apply(true)
-      return
-    }
-    if (mode === 'on') {
-      apply(false)
-      return
-    }
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
-    apply(media.matches)
-    const listener = (event: MediaQueryListEvent): void => apply(event.matches)
-    media.addEventListener('change', listener)
-    return () => media.removeEventListener('change', listener)
-  }, [settings, settingsV2])
+  // Reduced motion: the v2 view answers first in this window; the v1 mirror is what the panel and overlay see.
+  useMotion(settingsV2?.reducedMotion ?? settings?.reducedMotion)
 
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {

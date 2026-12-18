@@ -365,10 +365,11 @@ export function SessionScreen(): React.JSX.Element {
             <IconLayoutSidebarRight size={16} aria-hidden="true" />
           </IconButton>
           <IconButton
-            label={t('common', 'newLabel')}
+            label={t('session', 'newSession')}
             variant="ghost"
             size="md"
             className="session-new-btn"
+            data-testid="session-new"
             onClick={startFresh}
             title={t('session', 'clearTimeline')}
           >

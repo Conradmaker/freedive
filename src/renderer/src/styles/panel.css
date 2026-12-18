@@ -114,6 +114,11 @@ body.is-panel #root {
   color: var(--aui-info);
 }
 
+/* The OS refused the mic: amber, and a click opens the pane that allows it. */
+.sp-icon.is-blocked {
+  color: var(--aui-warning);
+}
+
 .sp-icon.is-send {
   background: var(--aui-primary);
   color: var(--aui-on-primary);

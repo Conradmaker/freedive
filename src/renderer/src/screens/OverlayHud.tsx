@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
 import { cx } from '../components/ui'
 import { useT } from '../i18n'
+import { useMotion } from '../lib/theme'
 import { useAppStore } from '../store/app-store'
 import '../styles/session.css'
 
@@ -155,6 +156,7 @@ export function OverlayHud(): React.JSX.Element | null {
   const init = useAppStore((state) => state.init)
   const annotations = useAppStore((state) => state.annotations)
   const pointer = useAppStore((state) => state.pointer)
+  useMotion(useAppStore((state) => state.settings?.reducedMotion))
   const annotationNodesRef = useRef<Array<HTMLElement | null>>([])
   const interactiveRef = useRef(false)
 

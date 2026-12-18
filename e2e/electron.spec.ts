@@ -291,7 +291,7 @@ test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, appro
   await page.getByTestId('nav-session').click()
   await expect(page.locator('.session-header')).toBeVisible()
   // Locale was switched to ko above; start a clean session.
-  await page.getByRole('button', { name: '새로', exact: true }).click()
+  await page.getByTestId('session-new').click()
   await expect(page.locator('.hero-title')).toBeVisible()
   const composer = page.getByTestId('composer-input')
   await composer.fill('Send the email')

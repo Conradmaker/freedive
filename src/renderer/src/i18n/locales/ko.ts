@@ -57,7 +57,6 @@ export const ko = {
     notConfigured: '구성되지 않음',
     primaryNav: '주요 항목',
     driveMode: '드라이브 모드',
-    newLabel: '새로',
     timelineLabel: '세션 타임라인',
     inspectorLabel: '세션 세부 정보',
     skipTitle: '현재 단계 건너뛰기',

@@ -155,6 +155,8 @@ export const hudExt = {
     panelPlaceholder: '直接说，或输入',
     muteMic: '关闭麦克风',
     unmuteMic: '打开麦克风',
+    micBlocked: '麦克风被阻止 · 打开系统设置',
+    micBlockedPlaceholder: '麦克风被阻止。可直接输入，或点麦克风去允许…',
     voiceHint: '语音',
     focusedField: '当前聚焦输入框',
     dismissAnnotation: '关闭标注',

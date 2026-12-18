@@ -64,6 +64,9 @@ export interface PlatformInfo {
 
 export interface SettingsView {
   theme: ThemeMode
+  /** 'full' reduces all motion, 'on' keeps it, 'system' follows the OS. */
+  reducedMotion: 'system' | 'full' | 'on'
+  locale: LocalePreference
   providerId: string
   model?: string
   baseUrl?: string
@@ -161,7 +164,14 @@ export interface TtsBridgeEvent {
   text?: string
 }
 
-export type BridgeEvent = EngineEvent | RealtimeAudioBridgeEvent | TtsBridgeEvent
+/** Settings changed in any window: the panel and overlay windows keep their copy (theme, motion, budget) current. */
+export interface SettingsChangedBridgeEvent {
+  type: 'settings.changed'
+  settings: SettingsView
+  at: number
+}
+
+export type BridgeEvent = EngineEvent | RealtimeAudioBridgeEvent | TtsBridgeEvent | SettingsChangedBridgeEvent
 
 export interface BridgeCommands {
   'app.getState': { args: []; result: AppState }
@@ -179,7 +189,7 @@ export interface BridgeCommands {
   'session.setApprovalMode': { args: [input: { mode: ApprovalMode }]; result: void }
   'approval.respond': { args: [decision: ApprovalDecision]; result: void }
   'audio.startListening': { args: [input?: { sessionId?: string }]; result: void }
-  'audio.stopListening': { args: []; result: void }
+  'audio.stopListening': { args: [input?: { blocked?: boolean }]; result: void }
   'audio.chunk': {
     args: [chunk: { sessionId?: string; pcm16Base64: string; sampleRate: number }]
     result: void

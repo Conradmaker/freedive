@@ -29,6 +29,8 @@ function SettingsPage(): React.JSX.Element {
 
 const settingsV1: SettingsView = {
   theme: 'system',
+  reducedMotion: 'system',
+  locale: 'auto',
   providerId: 'demo',
   mode: 'dry-run',
   approvalMode: 'risky-only',

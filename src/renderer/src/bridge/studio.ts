@@ -113,6 +113,8 @@ function defaultStudioSettings(): SettingsView {
       : 'light'
   return {
     theme,
+    reducedMotion: 'system',
+    locale: 'auto',
     providerId: 'demo',
     model: 'scripted-v1',
     baseUrl: undefined,
@@ -250,6 +252,8 @@ function v1SettingsFromV2(v2: SettingsViewV2, base: SettingsView): SettingsView 
   return {
     ...base,
     theme: v2.theme === 'dark' ? 'dark' : v2.theme === 'light' ? 'light' : base.theme,
+    reducedMotion: v2.reducedMotion,
+    locale: v2.locale,
     providerId: v2.providerId,
     model: active?.model ?? v2.model,
     baseUrl: active?.baseUrl ?? v2.baseUrl,
@@ -1266,6 +1270,8 @@ export class StudioBridge {
     this.settings = {
       ...this.settings,
       theme: next.theme,
+      reducedMotion: next.reducedMotion,
+      locale: next.locale,
       providerId: next.providerId,
       model: next.model,
       baseUrl: next.baseUrl,
@@ -1893,7 +1899,8 @@ export class StudioBridge {
         if (this.phase === 'listening' && this.sessionId) {
           this.setPhase(this.sessionId, 'idle')
         }
-        this.emit({ type: 'mic', listening: false, at: now() })
+        const blocked = (args[0] as { blocked?: boolean } | undefined)?.blocked === true
+        this.emit({ type: 'mic', listening: false, ...(blocked ? { blocked } : {}), at: now() })
         return undefined
       }
       case 'audio.chunk':

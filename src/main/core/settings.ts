@@ -452,6 +452,8 @@ export function toSettingsViewV2(
 export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): SettingsView {
   return {
     theme: settings.theme,
+    reducedMotion: settings.reducedMotion ?? 'system',
+    locale: settings.locale ?? 'auto',
     providerId: settings.providerId,
     model: settings.model,
     baseUrl: settings.baseUrl,

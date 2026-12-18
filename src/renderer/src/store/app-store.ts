@@ -55,6 +55,8 @@ export interface AppStore extends SessionViewState {
   micActive: boolean
   /** The engine wants audio (it can listen while a task runs, to take corrections). */
   micOn: boolean
+  /** The OS refused the microphone (the main window owns it; the panel shows why). */
+  micBlocked: boolean
   init(): Promise<void>
   setScreen(screen: ScreenName): void
   openProvider(providerId?: string): void
@@ -146,7 +148,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
         translate(activeLocale(), 'common', 'toastMicUnavailable', { error: errorMessage(error) }),
         'error'
       )
-      void getBridge().invoke('audio.stopListening').catch(() => undefined)
+      void getBridge().invoke('audio.stopListening', { blocked: true }).catch(() => undefined)
     }
   }
 
@@ -201,13 +203,17 @@ export const useAppStore = create<AppStore>()((set, get) => {
       if (event.state !== 'playing' && ownsLocalAudio()) stopPcm16Playback()
     }
     if (event.type === 'mic') {
-      set({ micOn: event.listening })
+      set({ micOn: event.listening, micBlocked: event.blocked === true })
       syncMic()
       return
     }
     // v0.2: engine-pushed mic level (preferred over local polling)
     if (event.type === 'audio.level') {
       set({ micLevel: event.level })
+      return
+    }
+    if (event.type === 'settings.changed') {
+      set({ settings: event.settings })
       return
     }
     // v0.2: permission readiness changed — re-read for the status banner
@@ -278,6 +284,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     micLevel: 0,
     micActive: false,
     micOn: false,
+    micBlocked: false,
 
     async init() {
       if (get().initialized) return

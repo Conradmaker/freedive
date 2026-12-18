@@ -155,6 +155,8 @@ export const hudExt = {
     panelPlaceholder: '話すか、入力してください',
     muteMic: 'マイクをオフ',
     unmuteMic: 'マイクをオン',
+    micBlocked: 'マイクがブロックされています · システム設定を開く',
+    micBlockedPlaceholder: 'マイクがブロックされています。入力するか、マイクを押して許可してください…',
     voiceHint: '音声',
     focusedField: 'フォーカス中の入力欄',
     dismissAnnotation: '注釈を閉じる',

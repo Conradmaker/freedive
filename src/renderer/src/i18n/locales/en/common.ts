@@ -47,7 +47,6 @@ export const common = {
     notConfigured: 'Not configured',
     primaryNav: 'Primary',
     driveMode: 'Drive mode',
-    newLabel: 'New',
     timelineLabel: 'Session timeline',
     inspectorLabel: 'Session details',
     skipTitle: 'Skip current step',

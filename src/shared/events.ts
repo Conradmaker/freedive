@@ -259,7 +259,8 @@ export type EngineEvent =
       previewBase64?: string
     }
   /** The engine opened or closed the microphone (renderer capture follows this). */
-  | { type: 'mic'; listening: boolean; at: number }
+  /** `blocked`: the OS refused the microphone, so the panel can say why and where to allow it. */
+  | { type: 'mic'; listening: boolean; blocked?: boolean; at: number }
   /** Live mic level stream (replaces 110ms polling of the full audio state). */
   | { type: 'audio.level'; sessionId: string; level: number; at: number }
   /** Incremental transcript tokens (partial ASR / realtime deltas). */

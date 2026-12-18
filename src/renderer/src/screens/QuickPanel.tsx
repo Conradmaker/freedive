@@ -10,7 +10,7 @@ import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
 import { providerLabel } from '../lib/provider-ui'
-import { useTheme } from '../lib/theme'
+import { useMotion, useTheme } from '../lib/theme'
 import { budgetNote, errorKey, localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import type { TimelineAction } from '../store/reducer'
@@ -73,6 +73,7 @@ export function QuickPanel(): React.JSX.Element {
   const lastSummary = useAppStore((s) => s.lastSummary)
   const micLevel = useAppStore((s) => s.micLevel)
   const micOn = useAppStore((s) => s.micOn)
+  const micBlocked = useAppStore((s) => s.micBlocked)
   const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
   const budget = useAppStore((s) => s.budget)
   const sendText = useAppStore((s) => s.sendText)
@@ -99,6 +100,7 @@ export function QuickPanel(): React.JSX.Element {
 
   // The panel window has no AppShell: mirror the theme on the root.
   useTheme(settings?.theme)
+  useMotion(settings?.reducedMotion)
 
   const listening = phase === 'listening'
   // The mic can stay open while a task runs, to take spoken corrections.
@@ -162,8 +164,10 @@ export function QuickPanel(): React.JSX.Element {
     inputRef.current?.focus()
   }
 
+  // A blocked mic cannot be turned on here: the button opens the OS pane that allows it.
   const toggleMic = (): void => {
     if (micOpen) void stopListening()
+    else if (micBlocked) invoke('permissions.openSettings', 'microphone')
     else void startListening()
   }
 
@@ -210,7 +214,10 @@ export function QuickPanel(): React.JSX.Element {
     ? t('session', 'steerPlaceholder')
     : micOpen
       ? t('hud', 'panelPlaceholder')
-      : t('session', 'typePlaceholder')
+      : micBlocked
+        ? t('hud', 'micBlockedPlaceholder')
+        : t('session', 'typePlaceholder')
+  const micLabel = micOpen ? t('hud', 'muteMic') : micBlocked ? t('hud', 'micBlocked') : t('hud', 'unmuteMic')
   const mod = keyLabel(['cmd'])
   // What left this computer, then which brain got it (Skydive's top privacy question).
   const sent = framesSent > 0 ? t('session', 'headerScreens', { frames: framesSent }) : ''
@@ -256,10 +263,10 @@ export function QuickPanel(): React.JSX.Element {
         ) : (
           <button
             type="button"
-            className={cx('sp-icon', micOpen && 'is-on')}
-            aria-label={micOpen ? t('hud', 'muteMic') : t('hud', 'unmuteMic')}
+            className={cx('sp-icon', micOpen && 'is-on', micBlocked && !micOpen && 'is-blocked')}
+            aria-label={micLabel}
             aria-pressed={micOpen}
-            title={`${micOpen ? t('hud', 'muteMic') : t('hud', 'unmuteMic')} (${mod}D)`}
+            title={micBlocked && !micOpen ? micLabel : `${micLabel} (${mod}D)`}
             disabled={Boolean(pendingApproval)}
             onClick={toggleMic}
           >

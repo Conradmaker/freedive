@@ -58,7 +58,6 @@ export const zh = {
     notConfigured: '未配置',
     primaryNav: '主导航',
     driveMode: '驱动模式',
-    newLabel: '新建',
     timelineLabel: '会话时间线',
     inspectorLabel: '会话详情',
     skipTitle: '跳过当前步骤',

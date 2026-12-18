@@ -49,7 +49,6 @@ export const ja = {
         notConfigured: '未設定',
         primaryNav: 'メイン',
         driveMode: 'Drive モード',
-        newLabel: '新規',
         timelineLabel: 'セッションのタイムライン',
         inspectorLabel: 'セッションの詳細',
         skipTitle: '現在のステップをスキップ',

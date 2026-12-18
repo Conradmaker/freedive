@@ -626,11 +626,11 @@ export class AppController {
   }
 
   /** Open or close the mic; the renderer captures audio while this says so. */
-  private setMic(listening: boolean): void {
+  private setMic(listening: boolean, blocked = false): void {
     if (listening) this.audio.startListening()
     else this.audio.stopListening()
     this.orchestrator.setListening(listening)
-    this.deps.broadcast({ type: 'mic', listening, at: this.now() })
+    this.deps.broadcast({ type: 'mic', listening, ...(blocked ? { blocked } : {}), at: this.now() })
   }
 
   private now(): number {
@@ -1397,7 +1397,7 @@ export class AppController {
       input.apiKey !== undefined,
       input.model !== undefined || input.baseUrl !== undefined || input.cliPath !== undefined
     )
-    this.deps.onSettingsChanged?.()
+    this.settingsChanged()
     this.applyAudioSettings()
     this.deps.capture?.configure(captureConfig(settings))
     this.syncCaptureForState(false)
@@ -1454,7 +1454,7 @@ export class AppController {
         input.provider?.baseUrl !== undefined ||
         input.provider?.cliPath !== undefined
     )
-    this.deps.onSettingsChanged?.()
+    this.settingsChanged()
     this.applyAudioSettings()
     this.deps.capture?.configure(captureConfig(settings))
     this.syncCaptureForState(false)
@@ -1478,6 +1478,12 @@ export class AppController {
     }
     if (input.theme !== undefined) this.deps.setTheme?.(input.theme)
     return { view, warnings, ...(apiKey ? { apiKey } : {}) }
+  }
+
+  /** Tell the tray and every window (the panel and overlay keep their own copy of the settings). */
+  private settingsChanged(): void {
+    this.deps.onSettingsChanged?.()
+    this.deps.broadcast({ type: 'settings.changed', settings: this.store.view(), at: this.now() })
   }
 
   async invoke(channel: string, args: unknown[]): Promise<unknown> {
@@ -1557,7 +1563,7 @@ export class AppController {
         this.wakeCapture(true)
         return undefined
       case 'audio.stopListening':
-        this.setMic(false)
+        this.setMic(false, (args[0] as { blocked?: boolean } | undefined)?.blocked === true)
         this.syncIdleCaptureTimer()
         return undefined
       case 'audio.chunk': {

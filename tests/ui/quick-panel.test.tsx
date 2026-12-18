@@ -58,6 +58,8 @@ beforeEach(() => {
     partialTranscript: undefined,
     lastSummary: undefined,
     budget: undefined,
+    micOn: false,
+    micBlocked: false,
     timeline: [],
     sendText,
     steer,
@@ -145,6 +147,21 @@ describe('Skydive panel', () => {
     const now = screen.getByText("You have the controls. Hand back when you're done.")
     expect(now).not.toHaveClass('shimmer')
     expect(screen.getByRole('button', { name: /Hand back/ })).toBeInTheDocument()
+  })
+
+  it('says when the OS blocked the mic and opens the pane that allows it', () => {
+    useAppStore.setState({ micBlocked: true })
+    renderPanel()
+    expect(screen.getByPlaceholderText('Mic is blocked. Type here, or click the mic to allow it…')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Microphone blocked. Open system settings' }))
+    expect(invoke).toHaveBeenCalledWith('permissions.openSettings', 'microphone')
+    expect(startListening).not.toHaveBeenCalled()
+  })
+
+  it('follows the reduced-motion setting like the main window', () => {
+    useAppStore.setState({ settings: { mode: 'dry-run', reducedMotion: 'full' } as never })
+    renderPanel()
+    expect(document.documentElement.dataset['motion']).toBe('reduced')
   })
 
   it('says how much of the time budget is used once past the warn line', () => {
