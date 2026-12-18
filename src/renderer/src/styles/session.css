@@ -163,25 +163,6 @@
   }
 }
 
-.hud-btn.is-active {
-  background: var(--aui-warning-soft);
-  color: var(--aui-warning);
-}
-
-.hud-approval-meta {
-  align-self: center;
-  background: var(--fd-hud-bg);
-  border: 1px solid var(--fd-hud-border);
-  border-radius: var(--fd-radius-control);
-  padding: 3px 10px 3px 4px;
-  color: var(--fd-hud-ink);
-  box-shadow: var(--fd-hud-shadow);
-}
-
-.hud-btn {
-  color: var(--fd-hud-ink);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hud-annotation-fade,
   .session-new-badge {
@@ -189,8 +170,7 @@
   }
 
   .composer .mic-btn.ui-icbc[aria-pressed='true'],
-  .hud-pointer-ring,
-  .spin {
+  .hud-pointer-ring {
     animation: none;
   }
 }
@@ -200,8 +180,7 @@
 }
 
 [data-motion='reduced'] .composer .mic-btn.ui-icbc[aria-pressed='true'],
-[data-motion='reduced'] .hud-pointer-ring,
-[data-motion='reduced'] .spin {
+[data-motion='reduced'] .hud-pointer-ring {
   animation: none;
 }
 

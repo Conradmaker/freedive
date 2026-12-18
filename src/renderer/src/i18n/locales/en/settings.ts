@@ -11,7 +11,6 @@ export const settings = {
     tts: 'Voice output',
     reducedMotion: 'Reduced motion',
     reducedMotionSystem: 'System setting',
-    reducedMotionOn: 'Reduce motion',
     hotkey: 'Push-to-talk hotkey',
     excludedApps: 'Excluded apps',
     subtitle: 'Changes save right away and stay on this device.',
@@ -48,8 +47,6 @@ export const settings = {
     ttsEnabledLabel: 'Speak responses',
     ttsEnabledDesc: 'Reads short status updates aloud.',
     ttsLanguageLabel: 'Voice language',
-    ttsVoiceLabel: 'Voice',
-    ttsVoiceDefault: 'Platform default',
     ttsModeLabel: 'Voice engine',
     ttsModeDesc: 'Cloud voices are billed by OpenAI and need your OpenAI key. Freedive never switches to cloud on its own.',
     ttsModePlatform: 'Platform default voice',
@@ -100,6 +97,4 @@ export const settings = {
     aboutInputDriver: 'Input driver',
     aboutCapture: 'Capture',
     showOnboardingAgain: 'Show onboarding again',
-    savedToast: 'Settings saved',
-    clampedNote: 'Value adjusted to the supported range ({value})'
 } as const

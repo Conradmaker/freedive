@@ -3,16 +3,6 @@
 @import './tokens.css';
 @import './base.css';
 
-.spin {
-  animation: spin 900ms linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* ---------- app shell ---------- */
 
 .app-shell {
@@ -181,10 +171,6 @@
 
 .sidebar-spacer {
   flex: 1;
-}
-
-.sidebar-divider {
-  display: none;
 }
 
 .main {
@@ -751,55 +737,6 @@
   max-width: 800px;
   margin: 0 auto;
   padding: 12px 20px 0;
-}
-
-.run-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-}
-
-.run-header-text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.run-title {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--aui-ink);
-  font-size: 22px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 30px;
-  letter-spacing: -0.44px;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.run-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.run-header-pill.ui-bdgc {
-  --h: 22px;
-  --pad: 8px;
-  flex: none;
-  border-radius: var(--fd-radius-pill);
-  font-size: 12px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-  white-space: nowrap;
 }
 
 /* D2.1 hero: affectUI AI Chat / Overview (.ui-as-start + .ui-ov) */
@@ -1453,85 +1390,6 @@
   color: var(--fd-accent);
 }
 
-/* Voice strip */
-
-.voice-strip {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 16px;
-  border-radius: var(--fd-radius-card);
-  background: var(--fd-surface);
-  box-shadow: 0 0 0 0.5px var(--fd-border), var(--aui-shadow-card);
-}
-
-.voice-strip-orb {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  transition: width var(--fd-dur-panel) var(--fd-ease), height var(--fd-dur-panel) var(--fd-ease);
-}
-
-.voice-strip-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.voice-strip-title {
-  color: var(--aui-ink);
-  font-size: 13px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 20px;
-}
-
-.voice-strip-sub {
-  color: var(--fd-text-secondary);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-
-.voice-level {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 20px;
-  margin-top: 4px;
-}
-
-.voice-level span {
-  width: 3px;
-  height: 18px;
-  border-radius: var(--fd-radius-pill);
-  background: var(--fd-accent);
-  transform-origin: center;
-  transition: transform 80ms linear;
-}
-
-.voice-strip-partial {
-  margin: 4px 0 0;
-  color: var(--fd-text-secondary);
-  font-size: 13px;
-  line-height: 20px;
-  font-style: italic;
-}
-
-.voice-strip-decision {
-  margin: 2px 0 0;
-  color: var(--aui-muted);
-  font-size: 11px;
-  line-height: 16px;
-}
-
-.voice-strip-tts {
-  color: var(--aui-muted);
-  font-size: 11px;
-  line-height: 16px;
-}
-
 /* D2.3 timeline + tool call cards */
 
 .timeline {
@@ -1557,10 +1415,6 @@
   border-radius: 12px;
   background: var(--fd-user-bubble);
   color: var(--aui-ink);
-}
-
-.tl-user-label {
-  display: none;
 }
 
 .tl-user p {
@@ -1872,23 +1726,6 @@
   }
 }
 
-.tl-error {
-  display: flex;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--fd-radius-card);
-  background: var(--aui-danger-soft);
-  color: var(--aui-ink);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.tl-error svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--aui-danger);
-}
-
 .tl-note {
   display: flex;
   align-items: center;
@@ -1913,109 +1750,6 @@
   line-height: 16px;
   text-decoration: underline;
   cursor: pointer;
-}
-
-/* D2.3 plan card */
-
-.plan-card {
-  overflow: hidden;
-  border-radius: var(--fd-radius-card);
-  background: var(--fd-surface);
-  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
-}
-
-.plan-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 36px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--fd-hairline);
-  color: var(--aui-ink);
-  font-size: 13px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 20px;
-}
-
-.plan-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.plan-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--fd-hairline);
-}
-
-.plan-row:last-child {
-  border-bottom: 0;
-}
-
-.plan-row.is-current {
-  background: var(--fd-subtle);
-}
-
-.plan-index {
-  width: 16px;
-  flex: none;
-  color: var(--aui-muted);
-  font-size: 11px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-}
-
-.plan-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
-.plan-name {
-  color: var(--aui-ink);
-  font-size: 13px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.plan-desc {
-  color: var(--fd-text-secondary);
-  font-size: 12.5px;
-  line-height: 18px;
-  overflow-wrap: anywhere;
-}
-
-.plan-tool-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  max-width: 140px;
-  padding: 0 6px;
-  border-radius: var(--fd-radius-chip);
-  background: var(--fd-code-bg);
-  color: var(--fd-text-secondary);
-  font-size: 11px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.plan-status {
-  flex: none;
-  color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
 }
 
 /* D2.4 approval card */
@@ -2554,8 +2288,7 @@
   line-height: 20px;
 }
 
-.inspector-empty .ui-estc__text,
-.inspector-empty .ui-estc__desc {
+.inspector-empty .ui-estc__text {
   color: var(--aui-muted);
   font-size: 12.5px;
   line-height: 18px;
@@ -2590,14 +2323,6 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
   overflow-wrap: anywhere;
-}
-
-.inspector-section-label {
-  margin: 0;
-  color: var(--aui-muted);
-  font-size: 12px;
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
 }
 
 .inspector-latency {
@@ -2921,15 +2646,6 @@
   align-self: flex-start;
 }
 
-.inspector-activity-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  color: var(--aui-muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 /* Activity log (compact, localized) */
 
 .activity-list {
@@ -3189,24 +2905,6 @@
   margin-bottom: 4px;
 }
 
-.onboarding-provider {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.onboarding-provider strong {
-  font-size: 13px;
-  font-weight: var(--fd-weight-medium);
-}
-
-.onboarding-provider p {
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--aui-muted);
-}
-
 /* toasts */
 
 .toast-stack {
@@ -3388,57 +3086,6 @@ body.is-overlay #root {
   to {
     opacity: 1;
   }
-}
-
-.hud-approval-meta {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--fd-hud-muted);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-}
-
-.hud-root .fd-badge.hud-risk {
-  --ui-bdgc-neutral-bg: var(--fd-hud-hover);
-  --ui-bdgc-neutral-fg: #ffffff;
-  --ui-bdgc-warning-bg: var(--fd-hud-risk-bg);
-  --ui-bdgc-warning-fg: var(--fd-hud-risk-ink);
-  --ui-bdgc-danger-bg: var(--fd-hud-danger-bg);
-  --ui-bdgc-danger-fg: var(--fd-hud-danger-ink);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  font-weight: var(--fd-weight-medium);
-}
-
-.hud-approval-quick {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-}
-
-.hud-quick-btn:active {
-  transform: scale(0.97);
-}
-
-.hud-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: var(--fd-radius-control);
-  background: transparent;
-  color: var(--fd-hud-muted);
-  cursor: pointer;
-  transition: background 140ms var(--fd-ease), color 140ms var(--fd-ease);
-}
-
-.hud-btn:hover {
-  background: var(--fd-hud-hover);
-  color: #fff;
 }
 
 /* Dark-glass overrides for affectUI controls placed on the HUD */

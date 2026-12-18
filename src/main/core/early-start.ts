@@ -111,10 +111,6 @@ export function classifyEarlyAction(action: Action): EarlyActionClassification {
   }
 }
 
-export function isReversibleAction(action: Action): boolean {
-  return classifyEarlyAction(action).reversible
-}
-
 export interface DeferredEarlyAction {
   action: Action
   reason: string
@@ -183,33 +179,4 @@ export function isProvisionalPrefix(earlierPartial: string, newerPartial: string
   if (!newer) return false
   if (newer.startsWith(earlier)) return true
   return transcriptMatchesPartial(earlier, newer)
-}
-
-/**
- * Crude frame-change estimate (fraction of differing payload bytes) used by
- * the decision layer's step_done/needs_replan heuristics. JPEG re-encoding
- * noise inflates the ratio, so callers must treat it as a coarse signal.
- * Returns null when either frame is missing.
- */
-export function estimateFrameChangeRatio(
-  previousBase64: string | null | undefined,
-  nextBase64: string | null | undefined
-): number | null {
-  if (!previousBase64 || !nextBase64) return null
-  let a: Buffer
-  let b: Buffer
-  try {
-    a = Buffer.from(previousBase64, 'base64')
-    b = Buffer.from(nextBase64, 'base64')
-  } catch {
-    return null
-  }
-  if (a.length === 0 || b.length === 0) return null
-  const common = Math.min(a.length, b.length)
-  let differing = 0
-  for (let i = 0; i < common; i += 1) {
-    if (a[i] !== b[i]) differing += 1
-  }
-  const ratio = (differing + Math.abs(a.length - b.length)) / Math.max(a.length, b.length)
-  return Math.min(1, Math.max(0, ratio))
 }

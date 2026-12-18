@@ -1,4 +1,4 @@
-import { COORDINATE_SPACE, type Action, type Point } from '@shared/actions'
+import { COORDINATE_SPACE, type Point } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 
 export interface PixelPoint {
@@ -97,26 +97,6 @@ export function resolveActionPoint(
   return unit === 'physical'
     ? normalizedToPhysical(point.x, point.y, display)
     : normalizedToDip(point.x, point.y, display)
-}
-
-export function translatePoint(
-  point: Point,
-  display: DisplayGeometry,
-  unit: 'dip' | 'physical' = 'dip'
-): PixelPoint {
-  return resolveActionPoint(point, display, unit)
-}
-
-/** Move an action's points by an offset (used to test drag mapping). */
-export function resolveDrag(
-  action: Extract<Action, { type: 'drag' }>,
-  display: DisplayGeometry,
-  unit: 'dip' | 'physical' = 'dip'
-): { from: PixelPoint; to: PixelPoint } {
-  return {
-    from: resolveActionPoint(action.from, display, unit),
-    to: resolveActionPoint(action.to, display, unit)
-  }
 }
 
 export function boundsOf(display: DisplayGeometry): Bounds {

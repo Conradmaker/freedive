@@ -187,12 +187,6 @@ export async function openPermissionSettings(
   )
 }
 
-/** Whether this permission needs an app restart after being granted (macOS TCC). */
-export function permissionRequiresRestart(kind: PermissionKind, platform: SupportedPlatform = currentPlatform()): boolean {
-  if (platform !== 'macos') return false
-  return kind === 'screen' || kind === 'accessibility'
-}
-
 export function getPlatformInfo(driver: PlatformDriver): PlatformInfo {
   const platform = currentPlatform()
   let displays: DisplaySnapshot[] = []

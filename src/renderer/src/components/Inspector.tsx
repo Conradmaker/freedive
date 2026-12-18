@@ -1,7 +1,6 @@
 import { effectiveMode } from '@shared/settings-v2'
 import {
   IconAlertTriangle,
-  IconHistory,
   IconInfoCircle,
   IconListCheck,
   IconRotateClockwise
@@ -356,8 +355,4 @@ export function Inspector({ onClose }: { onClose?: () => void }): React.JSX.Elem
       </div>
     </aside>
   )
-}
-
-export function InspectorHistoryIcon(): React.JSX.Element {
-  return <IconHistory size={18} aria-hidden="true" />
 }

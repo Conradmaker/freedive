@@ -18,9 +18,6 @@ export interface TtsVoiceOptions {
   rate?: number
 }
 
-/** Target barge-in latency: stop() resolves after the generation bump (sync work), well under 200ms. */
-export const TTS_BARGE_IN_TARGET_MS = 200
-
 interface Command {
   binary: string
   args: string[]

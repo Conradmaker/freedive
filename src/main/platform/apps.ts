@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 
 export const APP_CACHE_TTL_MS = 5 * 60_000
 export const MAX_INSTALLED_APPS = 300
@@ -515,10 +515,6 @@ export class AppInventory {
     if (apps.length === 0) return { ok: true, app: passthrough }
     return resolveApp(trimmed, apps)
   }
-}
-
-export function desktopFileId(path: string): string {
-  return basename(path).slice(0, -'.desktop'.length)
 }
 
 export function appResolutionFailureDetail(

@@ -61,12 +61,6 @@ export const CLI_PROVIDER_META: Record<CliProviderId, CliProviderMeta> = {
   }
 }
 
-export const CLI_PROVIDER_IDS: readonly CliProviderId[] = [
-  'cli-codex',
-  'cli-claude',
-  'cli-antigravity'
-]
-
 export function isCliProviderId(id: string): id is CliProviderId {
   return id === 'cli-codex' || id === 'cli-claude' || id === 'cli-antigravity'
 }

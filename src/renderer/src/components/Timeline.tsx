@@ -1,7 +1,6 @@
 import { IconShield } from '@tabler/icons-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { localizeSessionText } from '../lib/session-text'
-import { formatClock } from '../lib/format'
 import { useOptionalT } from '../i18n'
 import type { TimelineAction, TimelineEntry } from '../store/reducer'
 import { cx } from './ui'
@@ -149,8 +148,4 @@ export function Timeline({
       ))}
     </div>
   )
-}
-
-export function TimelineClock({ at }: { at: number }): React.JSX.Element {
-  return <span className="tl-clock">{formatClock(at)}</span>
 }

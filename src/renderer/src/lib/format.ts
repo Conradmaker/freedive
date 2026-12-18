@@ -26,19 +26,6 @@ export const PHASE_LABEL_KEY: Record<SessionPhase, string> = {
   error: 'phaseError'
 }
 
-export const PHASE_HUD_KEY: Record<SessionPhase, string> = {
-  idle: 'phaseIdle',
-  listening: 'phaseListening',
-  transcribing: 'phaseTranscribing',
-  thinking: 'phaseThinking',
-  acting: 'phaseActing',
-  awaiting_approval: 'phaseApprovalNeeded',
-  paused: 'phasePaused',
-  speaking: 'phaseSpeaking',
-  done: 'phaseDone',
-  error: 'phaseError'
-}
-
 export const RISK_KEY: Record<RiskLevel, string> = {
   safe: 'riskSafe',
   risky: 'riskRisky',

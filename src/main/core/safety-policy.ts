@@ -260,7 +260,3 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     signature
   }
 }
-
-export function scopesForDecision(decision: PolicyDecision): ApprovalScope[] {
-  return decision.scopes
-}

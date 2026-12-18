@@ -74,11 +74,6 @@ export function authLayerLabel(
   return t('providers', 'layerAuthenticated')
 }
 
-export function layerStateText(value: boolean | null, t: (ns: 'providers', key: string) => string): string {
-  if (value === null) return t('providers', 'layerUnknown')
-  return value ? t('providers', 'layerOn') : t('providers', 'layerOff')
-}
-
 export function warningMessageFor(
   warning: string | { code?: string; messageKey?: string },
   t: (ns: 'providers' | 'errors', key: string) => string
