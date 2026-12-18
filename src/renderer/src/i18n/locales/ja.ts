@@ -112,6 +112,7 @@ export const ja = {
         hold: '長押し',
         press: '押す',
         toTalk: 'して話す',
+        hotkeyTaken: 'ほかのアプリが使っているショートカットです。設定で変更してください。',
         sendHint: '送信',
         newlineHint: '改行',
         escStop: '停止',

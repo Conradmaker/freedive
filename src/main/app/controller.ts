@@ -1398,7 +1398,7 @@ export class AppController {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
     const previousPromptKey = this.realtimePromptKey(this.store.settings)
-    const { view, warnings } = await this.store.update(input)
+    const { warnings } = await this.store.update(input)
     const settings = this.store.settings
     this.refreshResidentForSettings(previousPromptKey, previousActive)
     this.refreshCliPrewarm(previousActive)
@@ -1428,7 +1428,8 @@ export class AppController {
         return { view: rolled.view, warnings: [...warnings, ...rolled.warnings] }
       }
     }
-    return { view, warnings }
+    // Fresh: a new shortcut that registered clears "taken".
+    return { view: this.store.view(), warnings }
   }
 
   private invalidateStatusesForSettingsChange(

@@ -78,6 +78,8 @@ export interface SettingsView {
   /** Persistent consent for downloading local speech models. */
   sttConsent?: boolean
   hotkey: string
+  /** Another app holds the shortcut, so pressing it does nothing. Never saved: checked at launch. */
+  hotkeyTaken?: boolean
   /** Push-to-talk is the default: listen only while the hotkey is held. */
   pushToTalk: boolean
   /** Explicit opt-in for continuous listening. Off by default. */

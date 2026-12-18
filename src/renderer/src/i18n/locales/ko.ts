@@ -121,6 +121,7 @@ export const ko = {
     hold: '길게 누르기',
     press: '누르기',
     toTalk: '말하기',
+    hotkeyTaken: '다른 앱이 쓰는 단축키예요. 설정에서 바꿔 주세요.',
     sendHint: '전송',
     newlineHint: '줄바꿈',
     escStop: '중지',

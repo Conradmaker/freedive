@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   resolveTrayLocale,
+  trayMenuItems,
   trayStrings,
   TRAY_STRINGS
 } from '../../src/shared/i18n/tray'
@@ -30,11 +31,23 @@ describe('tray strings', () => {
       const strings = trayStrings(locale)
       expect(strings).toBe(TRAY_STRINGS[locale])
       expect(strings.openApp.length).toBeGreaterThan(0)
-      expect(strings.toggleListening.length).toBeGreaterThan(0)
+      expect(strings.startListening.length).toBeGreaterThan(0)
       expect(strings.stopSession.length).toBeGreaterThan(0)
       expect(strings.quit.length).toBeGreaterThan(0)
     }
     expect(TRAY_STRINGS.ko.openApp).not.toBe(TRAY_STRINGS.en.openApp)
     expect(TRAY_STRINGS.ja.quit).not.toBe(TRAY_STRINGS.en.quit)
+  })
+})
+
+describe('trayMenuItems (Opensky HOME-1)', () => {
+  it('puts Stop first while Freedive is busy, and offers nothing that starts', () => {
+    expect(trayMenuItems(true)[0]).toBe('stop')
+    expect(trayMenuItems(true)).not.toContain('listen')
+  })
+
+  it('shows no Stop when there is nothing to stop', () => {
+    expect(trayMenuItems(false)).not.toContain('stop')
+    expect(trayMenuItems(false)[0]).toBe('open')
   })
 })

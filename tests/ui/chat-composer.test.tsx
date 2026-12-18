@@ -68,4 +68,11 @@ describe('ChatComposer (affectUI Chat Composer)', () => {
     // The placeholder says why; no second note under the field.
     expect(container.querySelector('.composer-status')).toBeNull()
   })
+
+  it('says the shortcut is taken instead of showing keys that do nothing (Opensky HOME-3)', () => {
+    useAppStore.setState({ settings: { approvalMode: 'risky-only', hotkey: 'Control+Space', providerId: 'demo', hotkeyTaken: true } as never })
+    const { container } = renderComposer()
+    expect(screen.getByText('Shortcut used by another app. Change it in Settings.')).toBeInTheDocument()
+    expect(container.querySelector('.composer-hints kbd, .composer-hints .kbd')?.textContent).not.toMatch(/Space|⌃/)
+  })
 })

@@ -69,6 +69,7 @@ export const session = {
     hold: 'Hold',
     press: 'Press',
     toTalk: 'to talk',
+    hotkeyTaken: 'Shortcut used by another app. Change it in Settings.',
     sendHint: 'send',
     newlineHint: 'newline',
     escStop: 'stop',

@@ -15,7 +15,7 @@ import {
 export interface TrayStrings {
   tooltip: string
   openApp: string
-  toggleListening: string
+  startListening: string
   stopSession: string
   quit: string
 }
@@ -24,36 +24,36 @@ export const TRAY_STRINGS: Record<SupportedLocale, TrayStrings> = {
   en: {
     tooltip: 'Freedive',
     openApp: 'Open Freedive',
-    toggleListening: 'Toggle listening',
-    stopSession: 'Stop session',
+    startListening: 'Start listening',
+    stopSession: 'Stop',
     quit: 'Quit Freedive'
   },
   ko: {
     tooltip: 'Freedive',
     openApp: 'Freedive 열기',
-    toggleListening: '듣기 켜기/끄기',
-    stopSession: '세션 중지',
+    startListening: '듣기 시작',
+    stopSession: '중지',
     quit: 'Freedive 종료'
   },
   zh: {
     tooltip: 'Freedive',
     openApp: '打开 Freedive',
-    toggleListening: '切换收听',
-    stopSession: '停止会话',
+    startListening: '开始收听',
+    stopSession: '停止',
     quit: '退出 Freedive'
   },
   ja: {
     tooltip: 'Freedive',
     openApp: 'Freedive を開く',
-    toggleListening: 'リスニングを切り替え',
-    stopSession: 'セッションを停止',
+    startListening: '聞き取りを開始',
+    stopSession: '停止',
     quit: 'Freedive を終了'
   },
   hi: {
     tooltip: 'Freedive',
     openApp: 'Freedive खोलें',
-    toggleListening: 'सुनना चालू/बंद करें',
-    stopSession: 'सेशन रोकें',
+    startListening: 'सुनना शुरू करें',
+    stopSession: 'रोकें',
     quit: 'Freedive बंद करें'
   }
 }
@@ -68,6 +68,13 @@ export function resolveTrayLocale(input: {
 }): SupportedLocale {
   if (isSupportedLocale(input.saved)) return input.saved
   return matchSupportedLocale(input.osLocale) ?? 'en'
+}
+
+export type TrayItem = 'stop' | 'open' | 'listen' | 'quit' | '-'
+
+/** Only what works right now: while Freedive is busy, Stop comes first and nothing starts (Opensky HOME-1). */
+export function trayMenuItems(busy: boolean): TrayItem[] {
+  return busy ? ['stop', '-', 'open', '-', 'quit'] : ['open', 'listen', '-', 'quit']
 }
 
 export function trayStrings(locale: SupportedLocale): TrayStrings {

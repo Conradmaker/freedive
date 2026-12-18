@@ -121,6 +121,7 @@ export const zh = {
     hold: '按住',
     press: '按',
     toTalk: '说话',
+    hotkeyTaken: '快捷键已被其他应用占用，请在设置中更改。',
     sendHint: '发送',
     newlineHint: '换行',
     escStop: '停止',

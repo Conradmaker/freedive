@@ -31,6 +31,13 @@ describe('utterance gate', () => {
   it('strips transcription noise tags and rejects tag-only transcripts', () => {
     expect(cleanTranscript('[BLANK_AUDIO]')).toBe('')
     expect(cleanTranscript('(silence) ♪')).toBe('')
+    // Lines Whisper makes up from noise, in any case and punctuation (Opensky): never a request.
+    for (const line of ['Thank you.', 'you', 'Thanks for watching!', '시청해 주셔서 감사합니다.', 'ご視聴ありがとうございました', '谢谢观看。']) {
+      expect(cleanTranscript(line), line).toBe('')
+    }
+    // Only the whole line: a real request that says it stays.
+    expect(cleanTranscript('Thank you, now send it')).toBe('Thank you, now send it')
+    expect(cleanTranscript('reply thank you')).toBe('reply thank you')
     expect(cleanTranscript('♪ hello [noise] world *cough*')).toBe('hello world')
     expect(cleanTranscript('').replace(/\s+/g, ' ').trim()).toBe('')
   })

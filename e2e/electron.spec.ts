@@ -409,3 +409,27 @@ async function overlayPage(): Promise<Page> {
   throw new Error(`overlay page not found; windows=${app.windows().map((w) => w.url()).join(' | ')}`)
 }
 
+
+test('opening Freedive again after closing its window brings the window back (Opensky HOME-6)', async () => {
+  const isMain = (url: string): boolean => !url.includes('overlay') && !url.includes('panel')
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      const url = win.webContents.getURL()
+      if (!url.includes('overlay') && !url.includes('panel')) win.close()
+    }
+  })
+  await expect.poll(() => app.windows().filter((w) => isMain(w.url())).length).toBe(0)
+  await app.evaluate(({ app: electronApp }) => {
+    electronApp.emit('second-instance')
+  })
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some((win) => {
+          const url = win.webContents.getURL()
+          return !url.includes('overlay') && !url.includes('panel') && win.isVisible()
+        })
+      )
+    )
+    .toBe(true)
+})

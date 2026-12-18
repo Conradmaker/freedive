@@ -114,6 +114,7 @@ export const hi = {
         hold: 'दबाए रखें',
         press: 'दबाएँ',
         toTalk: 'बात करें',
+        hotkeyTaken: 'यह शॉर्टकट दूसरा ऐप इस्तेमाल कर रहा है। सेटिंग्स में बदलें।',
         sendHint: 'भेजें',
         newlineHint: 'नई पंक्ति',
         escStop: 'रोकें',

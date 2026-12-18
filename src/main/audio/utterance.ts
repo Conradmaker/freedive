@@ -124,12 +124,31 @@ export function heardSpeech(pcm: ArrayLike<number>, sampleRate: number): boolean
 
 const NOISE_TAGS = /\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+/g
 const HAS_WORD = /[\p{L}\p{N}]/u
+/**
+ * What Whisper writes for noise or silence, learned from video captions: never a request, and heard
+ * mid-task it would steer the task (Opensky `local-services.js`). Only a whole transcript counts.
+ */
+const PHANTOM_LINES = new Set(
+  [
+    'you',
+    'thank you',
+    'thanks for watching',
+    'thank you for watching',
+    'please subscribe',
+    '시청해주셔서 감사합니다',
+    '구독과 좋아요 부탁드립니다',
+    'ご視聴ありがとうございました',
+    '谢谢观看',
+    '谢谢大家'
+  ].map((line) => normalizeForStop(line).replace(/\s/g, ''))
+)
 
-/** Spoken words only; "" when the transcript holds nothing but noise tags. */
+/** Spoken words only; "" for noise tags or a line Whisper makes up from noise. */
 export function cleanTranscript(text: string): string {
   if (!text) return ''
   const words = text.replace(NOISE_TAGS, ' ')
   if (!HAS_WORD.test(words)) return ''
+  if (PHANTOM_LINES.has(normalizeForStop(words).replace(/\s/g, ''))) return ''
   return words.replace(/\s+/g, ' ').trim()
 }
 

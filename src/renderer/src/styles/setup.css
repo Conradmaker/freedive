@@ -92,6 +92,16 @@
   gap: 2px;
 }
 
+/* The shortcut another app holds: a line of its own, in the warning color, never keys that do nothing. */
+.readiness-sub:has(.is-taken) {
+  flex-wrap: wrap;
+}
+
+.readiness-keys.is-taken {
+  flex: 1 1 100%;
+  color: var(--aui-warning);
+}
+
 .readiness-fix {
   display: flex;
   flex-wrap: wrap;

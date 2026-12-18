@@ -228,6 +228,21 @@ describe('AppController bridge', () => {
     expect(await h.controller.invoke('doctor.run', [])).toEqual(doctorReport)
   })
 
+  it('says the shortcut is taken until a new one registers (Opensky HOME-3)', async () => {
+    let store: SettingsStore | undefined
+    const harness = makeHarness(undefined, {
+      // As the app does: a shortcut that registers is no longer taken.
+      registerHotkey: () => {
+        store!.hotkeyTaken = false
+      }
+    })
+    store = (harness.controller as unknown as { store: SettingsStore }).store
+    store.hotkeyTaken = true
+    expect(harness.controller.getState().settings.hotkeyTaken).toBe(true)
+    const view = (await harness.controller.invoke('settings.update', [{ hotkey: 'Alt+Space' }])) as { hotkeyTaken?: boolean }
+    expect(view.hotkeyTaken).toBeUndefined()
+  })
+
   it('throws on unknown bridge commands', async () => {
     const h = makeHarness()
     await expect(h.controller.invoke('nope.command', [])).rejects.toThrow('Unknown bridge command')

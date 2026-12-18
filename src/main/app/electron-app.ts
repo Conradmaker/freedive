@@ -11,6 +11,7 @@ import {
   session,
   shell,
   Tray,
+  type MenuItemConstructorOptions,
   type NativeImage
 } from 'electron'
 import { execFile } from 'node:child_process'
@@ -36,7 +37,7 @@ import { createPlatformDriver } from '../platform/factory'
 import type { PlatformDriver } from '../platform/types'
 import { SettingsStore } from '../settings/store'
 import { electronSecretStore } from '../settings/electron-secret-store'
-import { resolveTrayLocale, trayStrings } from '@shared/i18n/tray'
+import { resolveTrayLocale, trayMenuItems, trayStrings, type TrayItem } from '@shared/i18n/tray'
 import {
   dialogStrings,
   formatDialogString,
@@ -156,10 +157,10 @@ export async function launchElectronApp(): Promise<void> {
   let approvalShortcutRegistered = false
   let lastEscapeAt = 0
   let controllerRef: AppController | undefined
-  const sessionActive = (): boolean => {
-    const phase = controllerRef?.getState().phase
-    return phase != null && (ACTIVE_STATES.has(phase) || phase === 'paused' || phase === 'transcribing')
-  }
+  const busy = (phase: string | undefined): boolean =>
+    phase != null && (ACTIVE_STATES.has(phase) || phase === 'paused' || phase === 'transcribing')
+  const sessionActive = (): boolean => busy(controllerRef?.getState().phase)
+  let trayBusy = false
 
   // Freedive own-UI bounds for the coordinate action guard (TASK-35): the
   // visible main and panel windows. The overlay is click-through.
@@ -276,6 +277,10 @@ export async function launchElectronApp(): Promise<void> {
       // The panel is the session's control surface: keep it up while a
       // session runs, even one started from the main window.
       if (ACTIVE_STATES.has(event.state) && !e2e) showPanelInactive()
+      if (busy(event.state) !== trayBusy) {
+        trayBusy = busy(event.state)
+        refreshTrayMenu()
+      }
     }
   }
 
@@ -509,12 +514,7 @@ export async function launchElectronApp(): Promise<void> {
         overlayWindow.hide()
       }
     },
-    showMainWindow: () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.show()
-        mainWindow.focus()
-      }
-    },
+    showMainWindow: () => openMainWindow(),
     showPanel: () => {
       if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()
       if (panelWindow && !panelWindow.isDestroyed()) {
@@ -689,6 +689,13 @@ export async function launchElectronApp(): Promise<void> {
     return win
   }
 
+  /** The tray, the Dock and opening Freedive again all land here: a closed window is made again (Opensky HOME-6). */
+  const openMainWindow = (): void => {
+    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow()
+    else mainWindow.show()
+    mainWindow.focus()
+  }
+
   const createOverlayWindow = (): BrowserWindow | null => {
     // TASK-18 E2E: only the dedicated overlay regression run opts in.
     if (e2e && process.env['FREEDIVE_E2E_OVERLAY'] !== '1') return null
@@ -802,11 +809,11 @@ export async function launchElectronApp(): Promise<void> {
   }
 
   const registerShortcuts = (): void => {
-    const hotkey = store.settings.hotkey
+    // Another app may hold the keys: say so instead of showing keys that do nothing (Opensky HOME-3).
     try {
-      globalShortcut.register(hotkey, toggleListening)
+      store.hotkeyTaken = !globalShortcut.register(store.settings.hotkey, toggleListening)
     } catch {
-      // invalid accelerator in settings; user can still use the in-app controls
+      store.hotkeyTaken = true
     }
   }
 
@@ -823,6 +830,7 @@ export async function launchElectronApp(): Promise<void> {
     }
     const ok = globalShortcut.register(hotkey, toggleListening)
     if (!ok) throw new Error(`Hotkey already in use or invalid: ${hotkey}`)
+    store.hotkeyTaken = false
   }
 
   const resourcePath = (...parts: string[]): string | undefined => {
@@ -864,20 +872,18 @@ export async function launchElectronApp(): Promise<void> {
       resolveTrayLocale({ saved: store.settings.locale, osLocale: app.getLocale() })
     )
     tray.setToolTip(strings.tooltip)
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: strings.openApp, ...trayMenuIcon('open'), click: () => controller.invoke('window.showMain', []) },
-        { label: strings.toggleListening, ...trayMenuIcon('listen'), click: toggleListening },
-        { type: 'separator' },
-        {
-          label: strings.stopSession,
-          ...trayMenuIcon('stop'),
-          click: () => void controller.invoke('session.stop', [{ reason: 'tray' }])
-        },
-        { type: 'separator' },
-        { label: strings.quit, role: 'quit', ...trayMenuIcon('quit') }
-      ])
-    )
+    const items: Record<TrayItem, MenuItemConstructorOptions> = {
+      open: { label: strings.openApp, ...trayMenuIcon('open'), click: () => controller.invoke('window.showMain', []) },
+      listen: { label: strings.startListening, ...trayMenuIcon('listen'), click: toggleListening },
+      stop: {
+        label: strings.stopSession,
+        ...trayMenuIcon('stop'),
+        click: () => void controller.invoke('session.stop', [{ reason: 'tray' }])
+      },
+      quit: { label: strings.quit, role: 'quit', ...trayMenuIcon('quit') },
+      '-': { type: 'separator' }
+    }
+    tray.setContextMenu(Menu.buildFromTemplate(trayMenuItems(trayBusy).map((item) => items[item])))
   }
 
   for (const name of COMMAND_NAMES) {
@@ -896,10 +902,8 @@ export async function launchElectronApp(): Promise<void> {
     createTray()
   }
 
-  app.on('activate', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow()
-    else mainWindow.show()
-  })
+  app.on('activate', openMainWindow)
+  app.on('second-instance', openMainWindow)
 
   app.on('before-quit', () => {
     controllerRef?.dispose()

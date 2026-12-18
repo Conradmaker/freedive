@@ -77,7 +77,9 @@ export function ReadinessBar(): React.JSX.Element {
         <span className="readiness-state">
           <span>{providerState} ·</span> <span>{mode === 'drive' ? t('session', 'drive') : t('session', 'dryRun')}</span>
         </span>
-        {settings && (
+        {settings?.hotkeyTaken ? (
+          <span className="readiness-keys is-taken">{t('session', 'hotkeyTaken')}</span>
+        ) : settings && (
           <span className="readiness-keys">
             {hotkeyParts(settings.hotkey).map((part, index) => (
               <Kbd key={`${part}-${index}`}>{part}</Kbd>

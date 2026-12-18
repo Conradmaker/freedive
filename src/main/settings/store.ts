@@ -101,6 +101,8 @@ export class SettingsStore {
   /** Saved keys, decrypted once by `open()`: the OS calls are async, reads here are not. */
   private keys: Record<string, string> = {}
   private secure = false
+  /** Set by the app when the shortcut can't be registered; shown, never saved (Opensky HOME-3). */
+  hotkeyTaken = false
 
   constructor(dir: string, secretStore: SecretStore = new MemorySecretStore()) {
     this.dir = dir
@@ -219,7 +221,8 @@ export class SettingsStore {
   }
 
   view(): SettingsView {
-    return toSettingsView(this.loaded, this.hasApiKey(this.loaded.providerId))
+    const view = toSettingsView(this.loaded, this.hasApiKey(this.loaded.providerId))
+    return this.hotkeyTaken ? { ...view, hotkeyTaken: true } : view
   }
 
   viewV2(): SettingsViewV2 {
