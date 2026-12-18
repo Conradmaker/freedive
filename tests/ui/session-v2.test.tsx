@@ -117,6 +117,13 @@ describe('ErrorCard', () => {
     expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()
   })
 
+  it('says plainly when the model’s answer was not a plan it can run, and keeps the details', () => {
+    render(wrap(<ErrorCard message="Model returned an invalid plan: actions[0].type is not allowed" code="invalid-plan" recoverable />))
+    expect(screen.getByTestId('error-card')).toHaveTextContent('The model’s answer wasn’t a plan Freedive can run.')
+    expect(screen.getByTestId('error-card-raw')).toHaveTextContent('actions[0].type is not allowed')
+    expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()
+  })
+
   it('points other errors at Settings', () => {
     render(wrap(<ErrorCard message="Capture failed" code="capture-failed" recoverable />))
     expect(screen.getByRole('button', { name: /^Open settings$/ })).toBeInTheDocument()

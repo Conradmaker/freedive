@@ -18,6 +18,7 @@ import type { Action } from '@shared/actions'
 import { useEffect, useState } from 'react'
 import { type LooseT as T, useOptionalT } from '../../i18n'
 import { describeAction, formatElapsed, STATUS_KEY } from '../../lib/format'
+import { DETAIL_KEY } from '../../lib/session-text'
 import { useAppStore } from '../../store/app-store'
 import type { TimelineAction } from '../../store/reducer'
 
@@ -82,16 +83,6 @@ const SCOPE_KEY = { once: 'approvalScopeOnce', session: 'approvalScopeSession', 
 // While a long turn runs, keep the latest steps in view (affectUI Progress).
 const RECENT = 3
 
-/** What the engine writes in a step's detail, as the words each language says it with. */
-const DETAIL_KEY: Record<string, string> = {
-  'repeat-no-change': 'errors.repeatNoChange',
-  'stale-target': 'errors.staleTarget',
-  'post-check-unverified': 'errors.postCheckUnverified',
-  'Dry run: input not injected': 'session.dryRunNotInjected',
-  'Recorded by dry-run driver': 'session.dryRunRecorded',
-  'Denied by user': 'session.approvalResolvedDenied',
-  'Approval expired': 'session.activityApprovalExpired'
-}
 const NAMESPACES = new Set(['session', 'common', 'hud', 'errors'])
 
 function stepDetail(item: TimelineAction, t: T): string | undefined {

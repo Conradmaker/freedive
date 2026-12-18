@@ -32,7 +32,9 @@ describe('provider errors name the brain that failed (Freefall 0.3.0)', () => {
       ['fetch failed', 'provider-offline'],
       ['connect ECONNREFUSED 127.0.0.1:11434', 'provider-offline'],
       ['HTTP 529: Overloaded', 'provider-busy'],
-      ['Provider returned an invalid action plan: actions[0].type', 'provider-error']
+      ['Provider returned an invalid action plan: actions[0].type', 'invalid-plan'],
+      ['Claude CLI did not contain a JSON action plan', 'invalid-plan'],
+      ['Something unexpected', 'provider-error']
     ]
     for (const [message, code] of cases) expect([message, providerErrorCode(message)]).toEqual([message, code])
   })

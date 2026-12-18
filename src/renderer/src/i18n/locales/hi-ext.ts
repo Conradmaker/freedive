@@ -100,7 +100,7 @@ export const settingsExt = {
     unitSecondsShort: 'से',
     unitMinutesShort: 'मि',
     maxStepsLabel: 'प्रति अनुरोध कदम',
-    maxStepsDesc: 'आपसे पूछने से पहले यह कितने कदम चल सकता है (1–25)।',
+    maxStepsDesc: 'एक अनुरोध अधिकतम कितने कदम ले सकता है (1–25)। सीमा पर यह रुककर बताता है।',
     customInstructionsLabel: 'कस्टम निर्देश',
     customInstructionsDesc: 'हर सत्र इसे पढ़ता है। “Mail में:” से शुरू पंक्ति सिर्फ़ उसी ऐप में। सुरक्षा नियम हमेशा ऊपर।',
     keepFocusLabel: 'Freedive पर फ़ोकस रखें',

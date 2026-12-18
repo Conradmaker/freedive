@@ -53,8 +53,10 @@ export function ErrorCard({
       : !recoverable
         ? t('session', 'errorFatalTitle')
         : t('session', 'errorRecoverableTitle')
+  // The provider or its model went wrong: the fix is in Providers.
+  const aboutModel = code?.startsWith('provider') || code === 'invalid-plan'
   // The plain cause replaces the provider's own words; keep those, quietly, for whoever needs to dig in.
-  const raw = codeKey && code?.startsWith('provider') ? message : undefined
+  const raw = codeKey && aboutModel ? message : undefined
 
   if (resolved) {
     return (
@@ -81,7 +83,7 @@ export function ErrorCard({
   // retry, then where to fix it (the provider when it was the provider, else settings), then Doctor for real faults.
   const chips = [
     recoverable && { key: budget ? 'errorContinue' : 'errorRetry', icon: <IconRotateClockwise size={16} />, run: retry, testId: 'error-retry' },
-    code?.startsWith('provider')
+    aboutModel
       ? {
           key: 'errorProviderSettings',
           icon: <IconTool size={16} />,

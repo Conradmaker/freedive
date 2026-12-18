@@ -100,7 +100,7 @@ export const settingsExt = {
     unitSecondsShort: '초',
     unitMinutesShort: '분',
     maxStepsLabel: '요청당 단계',
-    maxStepsDesc: '확인을 받기 전까지 진행할 수 있는 단계 수(1–25).',
+    maxStepsDesc: '요청 하나가 쓸 수 있는 최대 단계(1–25). 닿으면 멈추고 알려 줍니다.',
     customInstructionsLabel: '사용자 지정 지침',
     customInstructionsDesc: '모든 세션이 읽습니다. “Mail에서:”로 시작하는 줄은 그 앱에서만 씁니다. 안전 규칙이 항상 우선합니다.',
     keepFocusLabel: 'Freedive에 포커스 유지',

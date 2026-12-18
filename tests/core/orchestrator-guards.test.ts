@@ -339,7 +339,8 @@ describe('Orchestrator verification guards', () => {
     expect(skipped?.detail).toBe('stale-target')
     expect(actionEvents(h.events).some((e) => e.action.type === 'click' && e.status === 'executing')).toBe(false)
     expect(h.driver.executed).toHaveLength(0)
-    expect(doneEvents(h.events).at(-1)?.verification).toBe('unverified')
+    // Its one step ran out before the retry: stopped, not finished.
+    expect(doneEvents(h.events).at(-1)?.verification).toBe('stopped')
 
     await h.orchestrator.sendText('try again')
     const nextPrompt = h.requests[1]?.prompt ?? ''
@@ -388,7 +389,8 @@ describe('Orchestrator verification guards', () => {
     expect(skipped).toBeDefined()
     expect(h.events.some((e) => e.type === 'error' && e.code === 'stuck')).toBe(true)
     expect(h.driver.executed.filter((a) => a.type === 'click')).toHaveLength(2)
-    expect(doneEvents(h.events).at(-1)?.verification).toBe('unverified')
+    // Stuck is a stop, not a finish.
+    expect(doneEvents(h.events).at(-1)?.verification).toBe('stopped')
   })
 
   it('skips coordinate actions that land on Freedive controls', async () => {

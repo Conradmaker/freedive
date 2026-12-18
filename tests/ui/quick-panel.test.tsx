@@ -356,7 +356,7 @@ describe('Skydive panel', () => {
       timeline: [{ kind: 'error', id: 'e1', text: 'Stopped after 3 failed steps in a row.', at: 1, code: 'stuck', recoverable: true }] as never
     })
     renderPanel()
-    expect(screen.getByTestId('panel-result')).toHaveTextContent('the same step kept repeating')
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('Its steps weren’t getting anywhere, so it stopped.')
   })
 
   it('shows a microphone, not a spinner, while it hears you', () => {
@@ -382,6 +382,16 @@ describe('Skydive panel', () => {
     const { container } = renderPanel()
     expect(screen.getByTestId('panel-result')).toHaveTextContent('Rehearsed. Nothing was done on screen.')
     expect(screen.getByTestId('panel-result')).not.toHaveTextContent('sent')
+    expect(container.querySelector('.isl-state.is-done')).toBeNull()
+  })
+
+  it('marks a run that stopped before finishing as stopped, not done', () => {
+    useAppStore.setState({ phase: 'done', lastSummary: 'Stopped after 3 failed steps in a row.', lastVerification: 'stopped' } as never)
+    const { container } = renderPanel()
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('Three steps in a row failed.')
+    expect(screen.getByTestId('quick-panel-status')).toBeVisible()
+    expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Stopped')
+    expect(screen.queryByText('Done')).toBeNull()
     expect(container.querySelector('.isl-state.is-done')).toBeNull()
   })
 

@@ -17,7 +17,10 @@ const DEMO_SUMMARY_KEYS: Record<string, string> = {
   'Reply drafted and sent.': 'demoReplySent',
   'Cleared the selected text.': 'demoClearedSelected',
   'Stopped after approval was denied.': 'demoStoppedDenied',
-  'Held the draft after your steer.': 'demoHeldDraft'
+  'Held the draft after your steer.': 'demoHeldDraft',
+  // The engine's own stops: the verdict already says "Stopped", so these name the cause.
+  'Stopped after 3 failed steps in a row.': 'stoppedFailures',
+  'Stopped after 3 consecutive steps with no visible screen change.': 'stoppedNoChange'
 }
 
 const STOP_REASON_KEYS: Record<string, string> = {
@@ -37,6 +40,8 @@ export function localizeSessionText(
   const trimmed = text.trim()
   const demoKey = DEMO_SUMMARY_KEYS[trimmed]
   if (demoKey) return t(demoKey)
+  const limit = /^Stopped after reaching the (\d+)-step limit\.$/.exec(trimmed)
+  if (limit) return t('stoppedStepLimit', { count: Number(limit[1]) })
   const stopMatch = /^Stopped \((.+)\)$/.exec(trimmed)
   if (stopMatch) {
     const rawReason = stopMatch[1] ?? ''
@@ -89,13 +94,25 @@ function localizeActionDescription(desc: string, t: ActivityT): string {
   return desc
 }
 
+/** What the engine writes in a step's detail, as `namespace.key`: the step list and the Activity log say it the same way. */
+export const DETAIL_KEY: Record<string, string> = {
+  'repeat-no-change': 'errors.repeatNoChange',
+  'stale-target': 'errors.staleTarget',
+  'post-check-unverified': 'errors.postCheckUnverified',
+  'Dry run: input not injected': 'session.dryRunNotInjected',
+  'Recorded by dry-run driver': 'session.dryRunRecorded',
+  'Denied by user': 'session.approvalResolvedDenied',
+  'Approval expired': 'session.activityApprovalExpired',
+  'own-ui': 'session.detailOwnUi',
+  'app-not-found': 'session.detailAppNotFound',
+  'app-ambiguous': 'session.detailAppAmbiguous',
+  'Action failed': 'session.detailActionFailed'
+}
+
 function localizeActionDetail(detail: string, t: ActivityT, tError: (key: string) => string): string {
-  if (detail === 'Dry run: input not injected') return t('dryRunNotInjected')
-  if (detail === 'Recorded by dry-run driver') return t('dryRunRecorded')
-  if (detail === 'repeat-no-change') return tError('repeatNoChange')
-  if (detail === 'stale-target') return tError('staleTarget')
-  if (detail === 'post-check-unverified') return tError('postCheckUnverified')
-  return detail
+  const [ns, key] = DETAIL_KEY[detail]?.split('.') ?? []
+  if (!key) return detail
+  return ns === 'errors' ? tError(key) : t(key)
 }
 
 /**
@@ -161,7 +178,8 @@ export function localizeActivitySummary(
     return detail ? `${desc} · ${status} · ${detail}` : `${desc} · ${status}`
   }
 
-  if (type === 'transcript' || type === 'error') return summary
+  // What the user said stays as said; an error may be one of the engine's own lines.
+  if (type === 'transcript') return summary
   const localized = localizeSessionText(trimmed, t)
   if (localized && localized !== trimmed) return localized
   return summary
@@ -176,7 +194,8 @@ const ERROR_KEYS: Record<string, string> = {
   'provider-vision': 'providerVision',
   'provider-timeout': 'providerTimeout',
   'provider-offline': 'providerOffline',
-  'provider-busy': 'providerBusy'
+  'provider-busy': 'providerBusy',
+  'invalid-plan': 'invalidPlan'
 }
 
 /** The `errors` key for an engine error code, or nothing when its text is shown as it is. */

@@ -100,7 +100,7 @@ export const settingsExt = {
     unitSecondsShort: '秒',
     unitMinutesShort: '分',
     maxStepsLabel: '依頼ごとのステップ',
-    maxStepsDesc: '確認を求めるまでに進めるステップ数（1–25）。',
+    maxStepsDesc: '1 回の依頼で進める最大ステップ数（1–25）。達すると止まってお知らせします。',
     customInstructionsLabel: 'カスタム指示',
     customInstructionsDesc: '毎回のセッションで使います。「Mailでは:」で始まる行はそのアプリだけ。安全ポリシーが常に優先されます。',
     keepFocusLabel: 'Freedive にフォーカスを戻す',

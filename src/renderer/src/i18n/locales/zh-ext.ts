@@ -100,7 +100,7 @@ export const settingsExt = {
     unitSecondsShort: '秒',
     unitMinutesShort: '分',
     maxStepsLabel: '每次请求的步数',
-    maxStepsDesc: '在向你确认之前最多可执行的步数（1–25）。',
+    maxStepsDesc: '每次请求最多可执行的步数（1–25）。达到后会停下并告诉你。',
     customInstructionsLabel: '自定义指令',
     customInstructionsDesc: '每次会话都会读取。以“Mail中：”开头的行只在该应用中使用。安全策略始终优先。',
     keepFocusLabel: '焦点回到 Freedive',

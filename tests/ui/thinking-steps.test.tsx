@@ -119,6 +119,20 @@ describe('thinking steps once the turn is over (affectUI Thinking State)', () =>
     expect(failed).toHaveTextContent('xdotool exited with 1')
   })
 
+  it('says why a step was skipped in plain words, not the engine’s code', () => {
+    const items = [
+      { kind: 'action', id: 'a', actionId: 'a', action: { type: 'click', x: 1, y: 1 }, status: 'skipped', detail: 'own-ui', at: 0 },
+      { kind: 'action', id: 'b', actionId: 'b', action: { type: 'open-app', app: 'Figma' }, status: 'skipped', detail: 'app-not-found', at: 10 },
+      { kind: 'action', id: 'c', actionId: 'c', action: { type: 'key', keys: ['enter'] }, status: 'error', detail: 'Action failed', at: 20 }
+    ] as never
+    group(items, 'ko')
+    const [own, app, failed] = screen.getAllByTestId('action-card')
+    expect(own).toHaveTextContent('Freedive는 자기 창을 누르지 않습니다.')
+    expect(own).not.toHaveTextContent('own-ui')
+    expect(app).toHaveTextContent('설치되지 않은 앱입니다.')
+    expect(failed).toHaveTextContent('이 단계가 실패했습니다.')
+  })
+
   it('says a step you stopped mid-way was stopped, and keeps driver notes off finished steps', () => {
     const items = [
       { kind: 'action', id: 'a', actionId: 'a', action: { type: 'open-app', app: 'Safari' }, status: 'done', detail: 'Opened: Safari', at: 0 },

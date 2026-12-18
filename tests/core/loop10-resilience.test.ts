@@ -104,7 +104,8 @@ describe('Loop 10: multi-step step ledger & 3-no-change circuit breaker', () => 
     await orchestrator.sendText('Click the dead button')
     expect(planSpy).toHaveBeenCalledTimes(3)
     expect(events.some((e) => e.type === 'error' && e.code === 'stuck')).toBe(true)
-    expect(events.some((e) => e.type === 'session.done' && e.verification === 'unverified')).toBe(true)
+    // It stopped before finishing, so the verdict says so rather than "done but unchecked".
+    expect(events.some((e) => e.type === 'session.done' && e.verification === 'stopped')).toBe(true)
   })
 
   it('stops after 3 failed steps in a row', async () => {
@@ -133,5 +134,6 @@ describe('Loop 10: multi-step step ledger & 3-no-change circuit breaker', () => 
     await orchestrator.sendText('Click the missing button')
     expect(planSpy).toHaveBeenCalledTimes(3)
     expect(events.some((e) => e.type === 'error' && e.code === 'stuck')).toBe(true)
+    expect(events.find((e) => e.type === 'session.done')).toMatchObject({ summary: 'Stopped after 3 failed steps in a row.', verification: 'stopped' })
   })
 })

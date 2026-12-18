@@ -104,7 +104,7 @@ export const settingsExt = {
     unitSecondsShort: 's',
     unitMinutesShort: 'min',
     maxStepsLabel: 'Steps per request',
-    maxStepsDesc: 'How many steps it can take before checking in with you (1–25).',
+    maxStepsDesc: 'The most steps one request can take (1–25). It stops there and tells you.',
     customInstructionsLabel: 'Custom instructions',
     customInstructionsDesc: 'Read every session. A line starting “In Mail:” applies only there. Safety rules always win.',
     keepFocusLabel: 'Keep focus in Freedive',

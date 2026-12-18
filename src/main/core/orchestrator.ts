@@ -442,6 +442,8 @@ const UNREADABLE_PLAN = /did not contain a JSON action plan|invalid action plan/
  * labels like "OpenAI (API key)" would match): the UI turns the code into a plain cause and next step.
  */
 export function providerErrorCode(message: string): string {
+  // An answer that is not a plan, even when asked twice: the same plain cause as one that fails validation.
+  if (UNREADABLE_PLAN.test(message)) return 'invalid-plan'
   if (/\bHTTP 40[13]\b|api key|unauthori[sz]ed|authenticat|not (logged|signed) in/i.test(message)) return 'provider-auth'
   if (/\bHTTP 429\b|rate.?limit|quota|usage limit|too many requests/i.test(message)) return 'provider-rate'
   // A model that cannot take the screenshot (OpenRouter answers 404, so before provider-model): LM Studio
@@ -1675,7 +1677,7 @@ export class Orchestrator {
         continue
       }
       if (decision.effect === 'block') {
-        this.emitAction(sessionId, turnId, actionId, action, 'blocked', settings.mode, decision.risk, decision.reason)
+        this.emitAction(sessionId, turnId, actionId, action, 'blocked', settings.mode, decision.risk, decision.reason, undefined, decision.reasonKey)
         continue
       }
       if (action.type === 'open-app') {
@@ -2788,7 +2790,7 @@ export class Orchestrator {
       const verifiedEffects = canVerify
         ? postCheckVerifiedCount > 0 && postCheckUnverifiedCount === 0
         : true
-      lastVerification = userDenied
+      lastVerification = userDenied || stuckTriggered
         ? 'stopped'
         : mutating
         ? executionMode === 'dry-run'
@@ -2844,7 +2846,8 @@ export class Orchestrator {
         type: 'session.done',
         sessionId,
         ...(finalSummary !== undefined ? { summary: finalSummary } : {}),
-        verification: lastVerification,
+        // Out of steps is not done: it stopped before finishing.
+        verification: reachedStepLimit ? 'stopped' : lastVerification,
         at: this.now()
       })
     } finally {

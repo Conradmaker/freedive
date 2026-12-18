@@ -26,6 +26,8 @@ const RING = 2 * Math.PI * 6
  */
 function IslandState({ phase, share, verification }: { phase: string; share: number; verification?: string }): React.JSX.Element {
   if (phase === 'done' && verification === 'asked') return <IconMessageCircle className="isl-state" size={16} aria-hidden="true" />
+  // Stopped before finishing (Stop, or it gave up): the main window's stop mark, never a check.
+  if (phase === 'done' && verification === 'stopped') return <IconPlayerStop className="isl-state" size={16} aria-hidden="true" />
   if (phase === 'done' && (verification === 'rehearsed' || verification === 'unverified')) {
     return <IconInfoCircle className="isl-state" size={16} aria-hidden="true" />
   }
@@ -206,7 +208,10 @@ export function QuickPanel(): React.JSX.Element {
       ? { tone: 'danger', text: t('session', PHASE_LABEL_KEY.error as never) }
       : sending
         ? { tone: 'info', text: t('hud', 'quickHintSending') }
-        : { tone: active ? 'info' : phase === 'done' && lastVerification !== 'asked' ? 'success' : 'neutral', text: t('session', PHASE_LABEL_KEY[phase] as never) }
+        : phase === 'done' && lastVerification === 'stopped'
+          ? // Gray, like the main window's pill: said, but not hidden as idle is.
+            { tone: 'muted', text: t('session', 'headerStopped') }
+          : { tone: active ? 'info' : phase === 'done' && lastVerification !== 'asked' ? 'success' : 'neutral', text: t('session', PHASE_LABEL_KEY[phase] as never) }
 
   // A takeover: you have the controls, so nothing may look like it is still working.
   const paused = phase === 'paused'
