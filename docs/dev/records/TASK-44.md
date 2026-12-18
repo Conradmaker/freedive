@@ -51,6 +51,20 @@
 
 **Loop 323 다른 에이전트가 MCP로 일을 맡기기** — 부분 전사 조기 시작은 기본 꺼짐이고, 최종이 같아도 임시 계획을 버리고 모델을 다시 부름 → 재사용은 부분과 최종이 정확히 같을 때만 이득이라 미룸. 결정 층은 로컬 규칙(0ms)이라 속도엔 맞음. 대신 레퍼런스 대비 빠진 기능: 우리 MCP는 읽기 전용이라 Claude Code·Codex가 화면 일을 맡길 수 없었음(OpenSkydive·Freefall은 가능). Freefall Bridge처럼 실행 중인 앱에 루프백 포트 + 256비트 토큰(`control.json` 0600, 끄거나 종료하면 삭제)을 열고, MCP에 `freedive_run`(입력한 글과 같은 경로 — 승인·넘겨받기·Esc·한도 그대로, MCP 프로세스는 입력을 직접 보내지 않음)·`freedive_task_status`(단계와 마지막 결과·검증)·`freedive_stop`. 설정 › 고급 ‘다른 앱이 작업을 시작하도록 허용’(기본 끔, 5개 언어). 버린 선택: OpenSkydive식 click·type 직접 도구(승인·넘겨받기 우회), 작업 끝까지 기다리는 run(승인 대기 중 MCP 시간 초과). 설명의 백틱이 그대로 보여 명령 이름을 뺌. SECURITY·architecture·README 갱신. 검증: typecheck·lint, vitest 939, e2e 21/21, 스튜디오 1000×660.
 
+**Loop 324 Freefall 일상 요청 벤치 대조** — Freefall `67d3757`의 일상 요청 10개(공개 비교가 짚은 실패 5개 포함)를 Freedive 즉시 명령에 대 봄. `scroll down`·`next tab`·`zoom in`·`type hello world`·`open downloads`·멈춘 페이지 스크롤(미확인)은 이미 됨. 빠졌던 셋을 즉시로: `switch to Safari`(한·일·중 포함, 열면 앞으로 옴), `open Safari and Mail`(최대 3개, 숫자가 있으면 `open calculator and add 2 and 2`처럼 작업으로 보고 모델로), `press 7`(번호가 없을 때는 7 키). 즉시 `open`은 설치된 앱과 안 맞으면 바로 실패하지 않고 모델로 넘김(`switch to dark mode`, `open the report`). 미룬 것: 텍스트 편집기 앞에서 `reload`를 거절하기(앞 앱이 브라우저인지 알아야 함). 검증: typecheck·lint, vitest 940, 새 테스트 2개는 옛 코드에서 실패.
+
+**Loop 325 브라우저 단축키는 브라우저에서만** — 같은 벤치의 남은 하나: 텍스트 편집기 앞의 `reload`는 거절이 맞는데 Freedive는 ⌘R을 누름(Word에선 오른쪽 정렬). macOS `appBehindFreedive`(Freedive 뒤 앱)를 즉시 명령 문맥 `frontApp`으로 넘기고, `reload`·`new tab`·`reopen closed tab`·`address bar`·`tab N`은 브라우저가 아닐 때 모델로. `undo`·`copy`·`go back` 같은 공용 키는 그대로. 앱을 모르면(Windows·Linux) 예전처럼 즉시. 검증: typecheck·lint, vitest 941, 새 테스트 2개는 옛 코드에서 실패.
+
+**Loop 326 말로 만드는 루틴** — Opensky의 저장 워크플로(`save workflow name ["…"]`, JSON 배열·최대 8개)를 말에 맞게 줄임. “when I say morning, open Mail and Calendar”(한·일·중: “아침이라고 하면 …”, 「朝」と言ったら…, 当我说…)는 메모리 노트 하나로 고정 형식(`When I say “morning”, …`) 저장 → 설정 › 메모리가 목록·편집·삭제를 그대로 해 주고 새 설정·UI가 필요 없음. 그 말만 하면 저장된 요청이 실행되고, 즉시 명령이면 모델 없이. 버린 선택: 별도 `routines` 설정과 편집 화면(코드가 커짐), Opensky식 `{{입력}}` 템플릿과 wait for/expect(말로 쓰기엔 어렵고 접근성 데이터가 필요). 메모리 10개 한도를 공유함. 검증: typecheck·lint, vitest 943, 새 컨트롤러 테스트는 옛 코드에서 실패.
+
+**Loop 327 방금 한 요청을 루틴으로** — 레퍼런스 새 커밋 없음(Opensky `1f1365b`는 Windows 전용, Opendive `0d8489f`는 자체 오버레이). Skydive 딥다이브 P2-16 “잘 된 음성 시퀀스를 재사용 가능하게 저장”을 Loop 326 루틴에 붙임: `save that as a routine called morning`(한: 방금 거 아침 루틴으로 저장해줘, 일·중 포함)은 마지막 요청을 같은 노트 형식으로 저장. ‘routine’/‘루틴’을 꼭 요구함 — 없으면 `save it as PDF`, `이거 PDF로 저장해줘`가 앱 대신 루틴으로 먹힘. 직전 요청이 없으면 모델로. 검증: typecheck·lint, vitest 944.
+
+**Loop 328 가이드 모드를 강제** — 받아쓰기 모드는 레퍼런스·Skydive 어디에도 근거가 없어 버림. 대신 Skydive Help 첫 문장 “guide you … or carry it out”: “다크 모드 어디서 켜?”는 가리키고 “켜줘”는 직접. Freedive는 프롬프트 규칙(TEACH_RULE)뿐이라 모델이 클릭하면 그대로 실행됐음. `asksToBeShown`(where/how, 5개 언어; ‘show me my calendar’는 열기라서 제외)이면 click·type·key·drag·open-app을 `teach-only`로 건너뛰고 “annotate로 가리키라”는 피드백. 스크롤·이동·주석은 허용. 조기 시작도 이런 요청엔 안 함. 5개 언어 단계 설명. 검증: typecheck·lint, vitest 946, 가이드 테스트는 옛 코드에서 실패.
+
+**Loop 329 “계속해”로 넘겨주기** — Skydive 중단 3종(Stop·Esc 두 번·단축키 다시)은 이미 다 됨. Skydive는 마우스를 멈추면 포인터를 다시 잡는데, Freedive는 ‘넘겨주기’ 버튼만 있었고 말로 “keep going”을 하면 새 요청이 되어 마지막 스크롤을 반복할 수 있었음. 넘겨받아 멈춘 상태에서 계속하라는 말(5개 언어, `asksToContinue`)은 resume으로 → 멈춘 요청을 화면을 새로 보고 다시 실행. ‘continue the email’, ‘계속 스크롤해’는 그대로 요청. 버린 선택: 마우스가 멈추면 자동 재개(읽는 중에 다시 잡을 위험; Skydive도 “may”). 검증: typecheck·lint, vitest 948, 새 테스트는 옛 코드에서 실패.
+
+**Loop 330 그림을 말로 지우기** — Skydive는 그린 것을 말로 지우거나 호버 X로 지움. Freedive는 X와 시간 만료가 있고 새 문장이 그림을 지우지만, “지워줘”가 모델로도 가서 편집기에선 글자를 지울 수 있었음. 그린 지 1분 안이면 지우라는 말(5개 언어, `asksToClearMarks`; ‘메일 지워줘’·‘clear the search field’는 제외)은 아무것도 보내지 않음. 1분 뒤엔 보통 요청. 검증: typecheck·lint, vitest 950, 새 테스트는 옛 코드에서 실패.
+
 **검증 기준** — 매 루프 typecheck·lint·vitest(현재 934)·UI 변경 시 e2e 21/21, 새 테스트는 이전 코드에서 실패 확인.
 
 ## 남은 일

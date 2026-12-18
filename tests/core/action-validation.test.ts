@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
-import { asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
-import { parseRemember } from '../../src/main/core/memory'
+import { asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
+import { parseRemember, parseRoutine, parseSaveLast } from '../../src/main/core/memory'
 import { extractJsonPayload } from '../../src/main/core/plan-json'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
 
@@ -139,7 +139,7 @@ describe('local commands', () => {
       // "more" follows a scroll and "3" follows "show numbers", as the page says.
       const target = { x: 10, y: 10, label: 'Save' }
       const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target], numbered: { at: 1000, targets: [target, target, target] } }
-      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || parseRemember(text))
+      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
       expect(instant, example).toBeTruthy()
     }
   })
@@ -167,6 +167,23 @@ describe('local commands', () => {
     expect(key('앱 전환해줘')).toEqual({ type: 'key', keys: ['cmd', 'tab'] })
     // Tab 9 is "last tab"; anything else is not a tab number.
     expect(parseLocalCommand('tab 9', mac)).toBeNull()
+    // Switching to an app opens it, which brings it to the front (Freefall everyday bench).
+    for (const input of ['switch to Safari', 'Safari로 전환해줘', 'Safari に切り替えて', '切换到 Safari'])
+      expect(key(input), input).toEqual({ type: 'open-app', app: 'Safari' })
+    // "press 7" with no numbers on screen is the 7 key; with numbers shown it clicks number 7.
+    expect(key('press 7')).toEqual({ type: 'key', keys: ['7'] })
+    expect(parseLocalCommand('click 7', mac)).toBeNull()
+    // Two or three apps open at once; a task after "and" stays with the model.
+    expect(parseLocalCommand('open safari and mail', mac)?.actions).toEqual([
+      { type: 'open-app', app: 'safari' },
+      { type: 'open-app', app: 'mail' }
+    ])
+    expect(parseLocalCommand('open calculator and add 2 and 2', mac)).toBeNull()
+    // Browser-only keys wait for a browser in front; shared keys do not.
+    const textEdit = { platform: 'darwin', frontApp: 'TextEdit' }
+    for (const input of ['reload', 'new tab', 'tab 3', 'address bar']) expect(parseLocalCommand(input, textEdit), input).toBeNull()
+    expect(key('reload', { platform: 'darwin', frontApp: 'Google Chrome' } as never)).toEqual({ type: 'key', keys: ['cmd', 'r'] })
+    expect(key('undo', textEdit as never)).toEqual({ type: 'key', keys: ['cmd', 'z'] })
   })
 
   it('moves the caret, selects, formats and presses arrows instantly (Opensky commands.md)', () => {
@@ -236,6 +253,27 @@ describe('local commands', () => {
       type: 'type',
       text: 'hello world'
     })
+  })
+
+  it('tells a where/how question from a request to do it, in each language', () => {
+    for (const text of ['Where do I turn on dark mode?', 'how do I add a signature', 'Can you show me where the export button is', '다크 모드 어디서 켜?', '서명은 어떻게 바꿔?', 'ダークモードはどこで変える?', '深色模式在哪里打开', 'डार्क मोड कहाँ है'])
+      expect(asksToBeShown(text), text).toBe(true)
+    for (const text of ['turn on dark mode', 'show me my calendar', '다크 모드 켜줘', 'open Safari', 'where2go'])
+      expect(asksToBeShown(text), text).toBe(false)
+  })
+
+  it('hears "keep going" in each language, and not a new task', () => {
+    for (const text of ['keep going', 'OK, continue.', 'go ahead', 'your turn', '계속해', '이어서 해줘', '続けて', '继续', 'जारी रखो'])
+      expect(asksToContinue(text), text).toBe(true)
+    for (const text of ['continue the email', 'keep going down the list', '계속 스크롤해', 'go to settings'])
+      expect(asksToContinue(text), text).toBe(false)
+  })
+
+  it('hears "clear that" in each language, and not other deletes', () => {
+    for (const text of ['clear that', 'erase the circles', 'hide the numbers', '지워줘', '표시 지워', 'それを消して', '擦掉', 'इसे हटाओ'])
+      expect(asksToClearMarks(text), text).toBe(true)
+    for (const text of ['clear the search field', 'delete that email', '메일 지워줘', 'remove the attachment'])
+      expect(asksToClearMarks(text), text).toBe(false)
   })
 
   it('leaves conversational requests to the model', () => {

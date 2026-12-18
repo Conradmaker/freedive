@@ -32,6 +32,7 @@ export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'sto
  * - `stale-target`: the observed target patch changed before dispatch
  * - `post-check-unverified`: the action ran but no visible change was confirmed
  * - `own-ui`: the point is on Freedive's own interactive controls and is never dispatched
+ * - `teach-only`: the user asked where or how, so clicks, typing, keys and opening apps are not run
  * - `cut-short`: not run because the run was cut short (not a failure): you stopped, corrected or
  *   took over, the session limit was reached, or it waits for your whole sentence (early start)
  * - `interrupted`: you stopped it while it ran, so it may have run in part
@@ -41,6 +42,7 @@ export type ActionReasonCode =
   | 'stale-target'
   | 'post-check-unverified'
   | 'own-ui'
+  | 'teach-only'
   | 'cut-short'
   | 'interrupted'
 

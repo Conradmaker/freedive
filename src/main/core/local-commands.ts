@@ -29,7 +29,14 @@ export interface LocalCommandContext {
   elements?: readonly NumberedTarget[] | null
   /** What the last "show numbers" put on screen. */
   numbered?: { at: number; targets: readonly NumberedTarget[] } | null
+  /** The app keys go to; browser-only shortcuts go to the model when it is no browser. */
+  frontApp?: string | null
 }
+
+// Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
+const BROWSER_ONLY = new Set(['new tab', 'reload', 'reopen closed tab', 'address bar', 'last tab'])
+const BROWSER = /safari|chrome|chromium|firefox|edge|arc|brave|opera|vivaldi|orion|zen|duckduckgo|whale|browser/i
+const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context?.frontApp && !BROWSER.test(context.frontApp))
 
 /**
  * Opensky `fe03f95`: "what did you just say?" is answered from the conversation, with no screenshot.
@@ -42,6 +49,36 @@ const REPEAT_REPLY = [
   /^(?:你)?(?:刚才|剛才)?(?:说了?什么|說了?什麼|再说一遍|再說一遍)\s*[?？。]*$/,
   /^(?:तुमने\s+)?(?:क्या\s+कहा|फिर\s+से\s+(?:बोलो|कहो))\s*[?？।]*$/
 ]
+
+/**
+ * Skydive guides or carries out: "where do I turn on dark mode?" gets the switch pointed at,
+ * "turn on dark mode" gets it done. "Show me my calendar" means open it, so only where/how count.
+ */
+const TEACH = [
+  /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:show|teach|tell) me (?:how|where)\b|^where(?:'s|\s+(?:is|are|do|can|would|should))\b|^how (?:do|can|would|should) i\b/i,
+  /어디(?:서|에서|에)?\s*(?:있|해|하|켜|찾|바꾸|바꿔)|어떻게\s*(?:해|하|켜|찾|바꾸|바꿔)/,
+  /どこ(?:で|に|から)|どうやって|どうすれば/,
+  /在哪|哪里|哪裡|怎么|怎麼|如何/,
+  /कहाँ|कैसे/
+]
+
+export function asksToBeShown(text: string): boolean {
+  return TEACH.some((pattern) => pattern.test(text.trim()))
+}
+
+// After you take over, "keep going" hands the pointer back, as the Hand back button does (Skydive retakes it).
+const CONTINUE = /^(?:ok(?:ay)?|alright|all right|now)?[,\s]*(?:(?:please\s+)?(?:continue|carry on|go on|keep going|resume|go ahead|your turn|take it from here|hand(?:ing)? (?:it )?back)|(?:이제\s*)?(?:계속|이어서|다시)\s*(?:해|하세요|해요|진행해)?\s*(?:줘요?|주세요)?|続けて(?:ください)?|再開して(?:ください)?|(?:请|請)?(?:继续|繼續)(?:吧)?|जारी\s+रखो|आगे\s+बढ़ो)[.!。！]*$/i
+
+// Skydive clears its drawings when asked; Freedive only treats these as that while something it drew may still be up.
+const CLEAR_MARKS = /^(?:clear|erase|remove|hide)(?:\s+(?:that|it|this|those|them|the\s+screen|the\s+(?:marks?|drawings?|annotations?|circles?|arrows?|numbers)))?[.!]?$|^(?:그거|이거|표시(?:를|한\s*거)?)?\s*(?:지워|없애|치워)\s*(?:줘요?|주세요)?[.!]?$|^(?:それ|これ)?を?\s*(?:消して|消去して)(?:ください)?[。!]?$|^(?:把)?(?:它|这个|這個)?\s*(?:擦掉|清除|删掉|刪掉)[。!]?$|^(?:इसे\s+)?(?:हटाओ|मिटाओ)$/i
+
+export function asksToClearMarks(text: string): boolean {
+  return CLEAR_MARKS.test(text.trim())
+}
+
+export function asksToContinue(text: string): boolean {
+  return CONTINUE.test(text.trim())
+}
 
 export function asksToRepeat(text: string): boolean {
   const phrase = text.trim()
@@ -256,7 +293,7 @@ const LOCALIZED: Record<string, readonly string[]> = {
 }
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
-const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$/
+const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
 
 function fromLocalized(text: string): string {
   const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
@@ -279,6 +316,25 @@ function quoted(text: string): string | null {
   }
   if (s.length >= 2 && s[0] === '“' && s[s.length - 1] === '”') return s.slice(1, -1)
   return null
+}
+
+const OPEN_RESERVED = new Set(['app', 'application', 'folder', 'browser', 'tab', 'window', 'it', 'this', 'that', 'up', 'a new tab', 'new tab'])
+
+/** An app or folder name to open, or null when the words look like a task. */
+function appName(raw: string): string | null {
+  const name = raw
+    .replace(/^(the|my)\s+/i, '')
+    .replace(/\s+(app|application|folder)$/i, '')
+    .trim()
+  const plain =
+    name.length <= MAX_OPEN_CHARS &&
+    name.split(/\s+/).length <= 4 &&
+    OPEN_NAME.test(name) &&
+    !ARTICLE.test(name) &&
+    !TASKY.test(name) &&
+    !/\b(it|this|that|them)\b/i.test(name) &&
+    !OPEN_RESERVED.has(name.toLowerCase())
+  return name && plain ? name : null
 }
 
 function parseChord(text: string): string[] | null {
@@ -353,6 +409,8 @@ export function parseLocalCommand(
     const numbered = context?.numbered
     const age = (context?.now ?? Date.now()) - (numbered?.at ?? -Infinity)
     const target = age >= 0 && age <= NUMBERS_WINDOW_MS ? numbered?.targets[Number(pick.slice(1).find(Boolean)) - 1] : undefined
+    // With no numbers on screen, "press 7" is the 7 key (Freefall everyday bench).
+    if (!target && /^press\s+\d$/i.test(text)) return { actions: [{ type: 'key', keys: [text.slice(-1)] }], description: `Press ${text.slice(-1)} (local command)` }
     if (!target) return null
     return {
       actions: [{ type: 'click', x: target.x, y: target.y, label: target.label }],
@@ -367,6 +425,7 @@ export function parseLocalCommand(
   const phrase = Object.hasOwn(SHORTCUT_ALIASES, lower) ? SHORTCUT_ALIASES[lower]! : lower
   const shortcut = Object.hasOwn(SHORTCUTS, phrase) ? SHORTCUTS[phrase] : undefined
   if (shortcut) {
+    if (BROWSER_ONLY.has(phrase) && notInBrowser(context)) return null
     const keys = shortcut((context?.platform ?? process.platform) === 'darwin')
     return { actions: [{ type: 'key', keys }], description: `Press ${keys.join('+')} (local command)` }
   }
@@ -392,38 +451,16 @@ export function parseLocalCommand(
     }
   }
 
-  if (verb === 'open' && rest) {
-    let name = rest.replace(/^(the|my)\s+/i, '').trim()
-    name = name.replace(/\s+(app|application)$/i, '').trim()
-    name = name.replace(/\s+folder$/i, '').trim()
-    const reserved = new Set([
-      'app',
-      'application',
-      'folder',
-      'browser',
-      'tab',
-      'window',
-      'it',
-      'this',
-      'that',
-      'up',
-      'a new tab',
-      'new tab'
-    ])
-    if (
-      !name ||
-      name.length > MAX_OPEN_CHARS ||
-      name.split(/\s+/).length > 4 ||
-      !OPEN_NAME.test(name) ||
-      ARTICLE.test(name) ||
-      TASKY.test(name) ||
-      reserved.has(name.toLowerCase())
-    ) {
-      return null
-    }
+  // "switch to Safari" opens it, which brings it to the front when it is already running.
+  const opening = verb === 'open' ? rest : /^switch\s+to\s+(?!.*\btab\b)(.+)$/i.exec(text)?.[1]
+  if (opening) {
+    // "open Safari and Mail" opens both; "open Calculator and add 2 and 2" is a task for the model.
+    const parts = opening.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)
+    const names = parts.map(appName)
+    if (names.some((name) => !name) || (parts.length > 1 && (parts.length > 3 || /\b\d+\b/.test(opening)))) return null
     return {
-      actions: [{ type: 'open-app', app: name }],
-      description: `Open ${name} (local command)`
+      actions: names.map((app) => ({ type: 'open-app', app: app! })),
+      description: `Open ${names.join(', ')} (local command)`
     }
   }
 
@@ -530,6 +567,7 @@ export function parseLocalCommand(
   // Browsers pick tabs 1–8 by position with the modifier and a digit (Opensky commands.md).
   const tabNumber = TAB_NUMBER.exec(text)?.[1]
   if (tabNumber) {
+    if (notInBrowser(context)) return null
     const keys = [(context?.platform ?? process.platform) === 'darwin' ? 'cmd' : 'ctrl', tabNumber]
     return { actions: [{ type: 'key', keys }], description: `Tab ${tabNumber} (local command)` }
   }

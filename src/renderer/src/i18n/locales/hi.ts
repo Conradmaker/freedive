@@ -238,6 +238,7 @@ export const hi = {
         'stoppedNoChange': 'लगातार तीन कदमों में स्क्रीन नहीं बदली।',
         'stoppedNoAnswer': 'समय पर जवाब नहीं मिला, इसलिए कुछ नहीं किया।',
         'stoppedStepLimit': 'प्रति अनुरोध {count} कदमों की सीमा पूरी हुई।',
+        'detailTeachOnly': 'आपने कहाँ या कैसे पूछा, इसलिए Freedive करने के बजाय दिखाता है।',
         'detailOwnUi': 'Freedive अपनी विंडो पर क्लिक नहीं करता।',
         'detailAppNotFound': 'यह ऐप इंस्टॉल नहीं है।',
         'detailAppAmbiguous': 'इस नाम के एक से ज़्यादा ऐप हैं।',

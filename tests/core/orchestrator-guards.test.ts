@@ -157,6 +157,7 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
   const platform: PlatformAdapter = {
     driver,
     activeApp: () => harness.activeApp,
+    appBehindFreedive: () => harness.activeApp?.name ?? null,
     ownUiRects: () => harness.ownUiRects,
     movePanelAside: (point) => harness.movePanelAside?.(point) ?? false,
     visibleElements: () => harness.elements ?? null,
@@ -389,6 +390,22 @@ describe('Orchestrator verification guards', () => {
     h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
     await h.orchestrator.sendText('click the button')
     expect(h.driver.executed.map((a) => a.type).filter((type) => type !== 'done')).toEqual(['click'])
+  })
+
+  it('"keep going" after a takeover hands back and reruns the paused request, not a scroll', async () => {
+    const h = makeHarness({ localCommands: true })
+    h.diff = () => ({ score: 10, changedRatio: 0.2 })
+    h.driver.held = ['mouse-left']
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
+    await h.orchestrator.sendText('click the button')
+    expect(h.orchestrator.currentPhase).toBe('paused')
+
+    h.driver.held = []
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
+    await h.orchestrator.sendText('계속해')
+    await vi.waitFor(() => expect(h.driver.executed.map((a) => a.type)).toContain('click'))
+    expect(h.requests.at(-1)?.prompt).toContain('resumed after the user took over')
+    expect(h.driver.executed.some((a) => a.type === 'scroll')).toBe(false)
   })
 
   it('skips a stale coordinate target and feeds the reason back into the next prompt', async () => {
@@ -744,6 +761,69 @@ describe('Orchestrator verification guards', () => {
     expect(h.requests[1]?.prompt).toContain(
       'Multiple installed apps match "Chrome": Google Chrome, Google Chrome Beta. Choose one or ask the user.'
     )
+  })
+
+  it('switches to a running app at once, and hands a name that is no app to the model (Freefall everyday bench)', async () => {
+    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+    h.resolveApp = (query) =>
+      query === 'Safari' ? ({ ok: true, app: { name: 'Safari' } } as never) : { ok: false, reason: 'not-found', candidates: [] }
+    h.queue([() => plan([{ type: 'key', keys: ['cmd', 'shift', 'd'] }, { type: 'done', summary: 'Dark mode on' }])])
+    const sent = h.orchestrator.sendText('switch to Safari')
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
+    const request = h.events.find((event) => event.type === 'approval.request')
+    h.orchestrator.respondToApproval({ requestId: request?.type === 'approval.request' ? request.request.id : '', allow: true })
+    await sent
+    expect(h.requests).toHaveLength(0)
+    expect(h.driver.executed).toEqual([{ type: 'open-app', app: 'Safari' }])
+
+    await h.orchestrator.sendText('switch to dark mode')
+    expect(h.requests).toHaveLength(1)
+    expect(h.driver.executed.some((action) => action.type === 'open-app' && action.app === 'dark mode')).toBe(false)
+  })
+
+  it('reloads at once in a browser, and asks the model when a text editor is in front (Freefall everyday bench)', async () => {
+    const h = makeHarness({ localCommands: true })
+    h.activeApp = { name: 'Safari' }
+    await h.orchestrator.sendText('reload')
+    expect(h.requests).toHaveLength(0)
+    expect(h.driver.executed).toEqual([{ type: 'key', keys: [process.platform === 'darwin' ? 'cmd' : 'ctrl', 'r'] }])
+
+    h.activeApp = { name: 'TextEdit' }
+    h.queue([() => plan([{ type: 'done', summary: 'TextEdit has nothing to reload.' }])])
+    await h.orchestrator.sendText('reload')
+    expect(h.requests).toHaveLength(1)
+    expect(h.driver.executed.filter((action) => action.type === 'key')).toHaveLength(1)
+  })
+
+  it('points instead of clicking when the user asks where or how (Skydive guide mode)', async () => {
+    const h = makeHarness()
+    h.maxSteps = 3
+    h.queue([
+      () => plan([{ type: 'click', x: 500, y: 500, label: 'Dark' }, { type: 'done', summary: 'Dark mode on' }]),
+      () => plan([{ type: 'annotate', annotation: { kind: 'point', x: 500, y: 500, label: 'Dark' } }, { type: 'done', summary: 'It is here' }])
+    ])
+    await h.orchestrator.sendText('Where do I turn on dark mode?')
+    expect(h.driver.executed.some((action) => action.type === 'click')).toBe(false)
+    expect(actionEvents(h.events).find((e) => e.action.type === 'click' && e.status === 'skipped')?.detail).toBe('teach-only')
+    expect(h.requests[1]?.prompt).toContain('The user asked where or how')
+
+    const doing = makeHarness()
+    doing.queue([() => plan([{ type: 'click', x: 500, y: 500, label: 'Dark' }, { type: 'done' }])])
+    await doing.orchestrator.sendText('turn on dark mode')
+    expect(doing.driver.executed.some((action) => action.type === 'click')).toBe(true)
+  })
+
+  it('"clear that" right after a drawing removes it with no model call; otherwise it is a request', async () => {
+    const h = makeHarness({ localCommands: true })
+    h.queue([() => plan([{ type: 'annotate', annotation: { kind: 'circle', x: 500, y: 500, radius: 40 } }, { type: 'done' }])])
+    await h.orchestrator.sendText('where is the save button?')
+    await h.orchestrator.sendText('지워줘')
+    expect(h.requests).toHaveLength(1)
+
+    const editing = makeHarness({ localCommands: true })
+    editing.queue([() => plan([{ type: 'key', keys: ['backspace'] }, { type: 'done' }])])
+    await editing.orchestrator.sendText('지워줘')
+    expect(editing.requests).toHaveLength(1)
   })
 
   it('reports not-found open-app candidates and does not execute', async () => {

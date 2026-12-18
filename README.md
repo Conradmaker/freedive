@@ -22,7 +22,7 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 
 - **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel. Say "dictate:" and the rest is typed exactly as you said it. Press `↑` to bring back your last request.
 - **It learns your habits.** Keep a correction for next time with one click, or write instructions like "In Mail: sign as Sam" that apply only in that app.
-- **Point and talk.** Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control. Simple requests like "reopen closed tab" run instantly, with no model call: [all commands](docs/commands.md).
+- **Point and talk.** Ask "where do I turn on dark mode?" and Freedive points at the switch instead of flipping it; say "turn it on" and it does. Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control. Simple requests like "reopen closed tab" run instantly, with no model call: [all commands](docs/commands.md).
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over and hand back to carry on; press `Esc` twice to stop.
 - **Other agents can hand it work.** Turn on *Let other apps start tasks* and Claude Code, Codex or any MCP client can ask Freedive to do something on screen (`freedive_run`), with the same approvals and the same Esc. Add `electron . --cli mcp` (from a clone) as an MCP server.

@@ -590,6 +590,25 @@ describe('AppController bridge', () => {
     expect(replies.map((e) => (e.type === 'transcript' ? e.text : ''))).toEqual(['Got it. I’ll remember that.'])
   })
 
+  it('"when I say …" saves a routine, and the phrase alone then runs it with no model call (Opensky workflows)', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('session.sendText', [{ text: 'When I say "page down", scroll down' }])
+    await vi.waitFor(async () => {
+      const view = (await h.controller.invoke('settings.getV2', [])) as { memory?: string[] }
+      expect(view.memory).toEqual(['When I say “page down”, scroll down'])
+    })
+    expect(h.executed).toEqual([])
+    await h.controller.invoke('session.sendText', [{ text: 'Page down.' }])
+    await vi.waitFor(() => expect(h.executed).toEqual(['scroll']))
+
+    // The request just made can be kept the same way.
+    await h.controller.invoke('session.sendText', [{ text: 'save that as a routine called more' }])
+    await vi.waitFor(async () => {
+      const view = (await h.controller.invoke('settings.getV2', [])) as { memory?: string[] }
+      expect(view.memory).toContain('When I say “more”, scroll down')
+    })
+  })
+
   it('toggles audio listening commands without throwing', async () => {
     const h = makeHarness()
     await h.controller.invoke('audio.startListening', [])

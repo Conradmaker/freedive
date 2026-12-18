@@ -39,8 +39,8 @@ import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../plat
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { asksToRepeat, parseLocalCommand, type NumberedTarget } from './local-commands'
-import { parseRemember, withMemory } from './memory'
+import { asksToBeShown, asksToClearMarks, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
 import { isSensitiveWindowTitle } from './risk'
@@ -154,6 +154,8 @@ export interface PlatformAdapter {
   isSecureFieldFocused?(): Promise<boolean> | boolean
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
+  /** The last app in front other than Freedive, where keys go (macOS). */
+  appBehindFreedive?(): string | null
   /** Optional AX element grounding hints for the frontmost window. */
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Array<{ role: string; label: string; x: number; y: number }> | null
   /** Freedive's own interactive window/HUD bounds in display DIP. */
@@ -276,6 +278,12 @@ export const TAKEOVER_QUIET_MS = 200
 const HANDS_ON_INPUTS = new Set(['cmd', 'ctrl', 'alt', 'shift', 'mouse-left', 'mouse-right'])
 /** How long to wait for them to let go before pausing (Opensky ACT-5 waits 5 s for a mouse button). */
 const HANDS_ON_WAIT_MS = 3000
+
+/** How long after a drawing "clear that" means the drawing, not something in the app. */
+const MARKS_CLEAR_MS = 60_000
+
+/** What a "where is / how do I" request never does for the user: it points instead (Skydive's guide mode). */
+const TEACH_SKIPS = new Set<Action['type']>(['click', 'double-click', 'right-click', 'drag', 'type', 'key', 'open-app'])
 
 function isMutatingAction(action: Action): boolean {
   return (
@@ -1103,6 +1111,12 @@ export class Orchestrator {
     await this.dispatchUserText(text)
   }
 
+  /** When Freedive last drew on screen, for "clear that". */
+  private lastMarkAt = -Infinity
+
+  /** The last request sent to a turn, for "save that as routine …". */
+  private lastRequest: string | undefined
+
   private async dispatchUserText(text: string): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return
@@ -1120,9 +1134,20 @@ export class Orchestrator {
       final: true,
       at: this.now()
     })
-    // Skydive's Memory: "remember that …" is saved, not run; a task in progress carries on.
+    // "Clear that" right after Freedive drew something: the new sentence already cleared it, so nothing is sent.
+    if (this.deps.settings().localCommands && this.now() - this.lastMarkAt < MARKS_CLEAR_MS && asksToClearMarks(trimmed)) {
+      this.lastMarkAt = -Infinity
+      return
+    }
+    // Paused because you took over: "keep going" hands back, as the button does.
+    if (this.phase === 'paused' && this.interrupted && asksToContinue(trimmed)) {
+      await this.resume()
+      return
+    }
+    // Skydive's Memory: "remember that …" (or a routine, "when I say …") is saved, not run; a task in progress carries on.
     const remember = this.deps.remember
-    const memory = remember && this.deps.settings().localCommands ? parseRemember(trimmed) : null
+    const local = this.deps.settings().localCommands
+    const memory = remember && local ? (parseSaveLast(trimmed, this.lastRequest) ?? parseRoutine(trimmed) ?? parseRemember(trimmed)) : null
     if (remember && memory) {
       const text = remember(memory.note) ? memory.saved : memory.full
       this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
@@ -1135,11 +1160,14 @@ export class Orchestrator {
       if (this.deps.settings().ttsEnabled) void this.say(said, this.abort.signal)
       return
     }
+    // A routine's phrase runs what was saved with it.
+    const request = (local && routineFor(this.deps.settings().memory ?? [], trimmed)) || trimmed
+    this.lastRequest = request
     if (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn) {
-      await this.enqueueSteer(trimmed)
+      await this.enqueueSteer(request)
       return
     }
-    await this.submitTurn(trimmed, [])
+    await this.submitTurn(request, [])
   }
 
   private submitTurn(text: string, correctionContext: string[]): Promise<void> {
@@ -1367,9 +1395,14 @@ export class Orchestrator {
   }
 
   /** Controls for "show numbers" and the list "click 3" refers to. */
-  private numbersContext(): { elements: NumberedTarget[] | null; numbered: { at: number; targets: NumberedTarget[] } | null } {
+  /** What instant commands need from the screen: controls, the numbers shown and the app keys go to. */
+  private screenContext(): Pick<LocalCommandContext, 'elements' | 'numbered' | 'frontApp'> {
     const bounds = this.lastDisplay?.bounds
-    return { elements: bounds ? (this.deps.platform.visibleElements?.(bounds) ?? null) : null, numbered: this.numbered }
+    return {
+      elements: bounds ? (this.deps.platform.visibleElements?.(bounds) ?? null) : null,
+      numbered: this.numbered,
+      frontApp: this.deps.platform.appBehindFreedive?.() ?? null
+    }
   }
 
   /** Waits while the person holds a modifier or mouse button; false when they still do after HANDS_ON_WAIT_MS. */
@@ -1612,11 +1645,11 @@ export class Orchestrator {
           now: this.now(),
           platform: process.platform,
           lastScroll: this.lastScroll,
-          ...this.numbersContext()
+          ...this.screenContext()
         })
       : null
     // A number pick asks first, and a partial transcript never asks: the final turn does it.
-    if (local?.confirm) return
+    if (local?.confirm || asksToBeShown(partialText)) return
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
     let actions: Action[] = []
     if (local) {
@@ -1876,15 +1909,20 @@ export class Orchestrator {
     let lastSummary: string | undefined
     let lastVerification: SessionDoneVerification = 'unverified'
     let reachedStepLimit = false
-    const local = settings.localCommands
+    let local = settings.localCommands
       ? parseLocalCommand(text, {
           now: this.now(),
           platform: process.platform,
           lastScroll: this.lastScroll,
-          ...this.numbersContext()
+          ...this.screenContext()
         })
       : null
+    // "switch to dark mode" is no app: let the model read the screen instead of failing at once.
+    for (const action of local?.actions ?? []) {
+      if (action.type === 'open-app' && !(await this.checkInstalledApp(action.app)).ok) local = null
+    }
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
+    const teaching = !local && asksToBeShown(text)
     const maxSteps = local ? 1 : this.resolveMaxSteps()
     const stepLedger: string[] = []
     let noChangeStreak = 0
@@ -2285,6 +2323,13 @@ export class Orchestrator {
           continue
         }
 
+        if (teaching && TEACH_SKIPS.has(action.type)) {
+          this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'teach-only')
+          results.push(`skipped: ${action.type} (the user asked where or how, not for it to be done)`)
+          this.pushFeedback('The user asked where or how: point at the control with annotate and say the next step. Do not click, type, press keys or open apps for them.')
+          continue
+        }
+
         if (decision.effect === 'block') {
           hadFailure = true
           this.emitAction(
@@ -2657,6 +2702,7 @@ export class Orchestrator {
           for (const domain of extractDomains(action.text)) this.sessionDomains.add(domain)
         }
         if (action.type === 'annotate') {
+          this.lastMarkAt = this.now()
           this.emit({
             type: 'annotation',
             sessionId,

@@ -245,6 +245,7 @@ export const zh = {
     'stoppedNoChange': '连续三步屏幕都没有变化。',
     'stoppedNoAnswer': '未及时回答，所以没有执行任何操作。',
     'stoppedStepLimit': '已达到每次请求的步数上限（{count}）。',
+    'detailTeachOnly': '你问的是在哪里或怎么做，所以 Freedive 只指出位置，不代你操作。',
     'detailOwnUi': 'Freedive 不会操作自己的窗口。',
     'detailAppNotFound': '没有安装这个应用。',
     'detailAppAmbiguous': '有多个同名应用。',

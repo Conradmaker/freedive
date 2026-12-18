@@ -406,6 +406,7 @@ export async function launchElectronApp(): Promise<void> {
       : {}),
     ...(driver.activeApp ? { activeApp: () => driver.activeApp!() } : {}),
     ...(driver.visibleElements ? { visibleElements: (b) => driver.visibleElements!(b) } : {}),
+    ...(driver.appBehindFreedive ? { appBehindFreedive: () => driver.appBehindFreedive!() } : {}),
     ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
   }
 

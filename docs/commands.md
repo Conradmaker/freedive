@@ -14,7 +14,7 @@ These run the moment you say or type them: no screenshot, no model call. Anythin
 | `page down` · `scroll down two pages` · `another page` | Scroll by a screen. |
 | `more` · `again` · `a little more` | Scroll again, within 15 seconds of the last scroll. |
 | `scroll to the top` · `scroll to the bottom` | Jump to the start or end. |
-| `left arrow` · `press enter` · `press cmd+shift+4` | Press a key or a shortcut. |
+| `left arrow` · `press enter` · `press 7` · `press cmd+shift+4` | Press a key or a shortcut. `press 7` clicks number 7 while numbers are shown. |
 | `switch apps` | ⌘Tab on Mac, Alt+Tab elsewhere. |
 | `click 500,300` · `double click 40 80` | Click a point on the screen. |
 | `wait 2s` | Pause. |
@@ -30,10 +30,13 @@ These run the moment you say or type them: no screenshot, no model call. Anythin
 
 | Say or type | What happens |
 | --- | --- |
-| `open Calculator` · `open the Notes app` | Opens an installed app. |
+| `open Calculator` · `open the Notes app` | Opens an installed app. A name that is no app (`open the report`) goes to the model. |
+| `switch to Safari` · `open Safari and Mail` | Brings an app to the front, or opens up to three at once. |
 | `open downloads` · `open my pictures folder` | Opens Downloads, Desktop, Documents, Pictures or Videos. |
 
 ## In a browser
+
+On a Mac, `reload`, `new tab`, `reopen closed tab`, `address bar` and `tab 3` work instantly only while a browser is in front. In other apps the same keys do something else (⌘R aligns right in Word), so the model looks first.
 
 | Say or type | What happens |
 | --- | --- |
@@ -61,7 +64,11 @@ Closing a tab is not instant: it can lose work, so it goes to the model and asks
 | Say or type | What happens |
 | --- | --- |
 | `what did you say?` | Says the last reply again. |
+| `clear that` · `지워줘` | Within a minute of Freedive drawing on screen, removes the drawings. Otherwise it is a normal request. |
+| `keep going` · `계속해` | After you took over the mouse, hands control back and carries on, like **Hand back**. |
 | `remember that I sign as Sam` | Keeps a note for every task. Forget it in Settings. |
+| `when I say morning, open Mail and Calendar` | Saves a routine. Saying `morning` alone then does it, instantly when it is an instant command. It is kept with your notes in Settings › Memory. |
+| `save that as a routine called morning` | Saves the request you just made as a routine. |
 
 ## Other languages
 
