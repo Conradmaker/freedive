@@ -2,7 +2,6 @@
 export const errors = {
     generic: 'Something went wrong. Please try again.',
     providerUnreachable: 'Could not reach {provider}.',
-    providerUnauthenticated: 'Sign-in failed for {provider}. Check your key or login.',
     keyStorageUnavailable: 'Secure storage is unavailable. Set the key via environment variable instead.',
     permissionDenied: '{permission} is denied. Open System Settings to grant it.',
     providerUnknown: 'Unknown provider: {provider}',
@@ -15,7 +14,6 @@ export const errors = {
     compatibleModelMissing: '{model} isn’t on this server. Pick a model from the list, or download it first.',
     cliMissing: '{provider} CLI not found. Install it or browse to the executable. Docs: {docsUrl}',
     cliError: '{provider} CLI failed to run. Open details for diagnostics.',
-    cliNotLoggedIn: '{provider} is installed but not signed in. Run its login command first.',
     cliLoggedInChatgpt: '{provider} signed in with {method}',
     cliLoggedInApiKey: '{provider} signed in with an API key',
     cliSignedOut: '{provider} {version} is installed but not signed in. Run `{loginCommand}` in Terminal, then check again.',

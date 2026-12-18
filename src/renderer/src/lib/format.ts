@@ -77,7 +77,7 @@ function localizedDirection(
 /** Short human description of an action, used in cards and announcements. */
 export function describeAction(action: Action, t?: TranslateFn): string {
   const fmt = (key: string, params?: Record<string, string | number>): string =>
-    t ? t('session', key, params) : defaultDescribe(action, key, params)
+    t ? t('session', key, params) : defaultDescribe(key, params)
   switch (action.type) {
     case 'click':
       if (action.label) return fmt('actionClickLabel', { label: action.label })
@@ -125,7 +125,7 @@ export function describeAction(action: Action, t?: TranslateFn): string {
   }
 }
 
-function defaultDescribe(action: Action, key: string, params?: Record<string, string | number>): string {
+function defaultDescribe(key: string, params?: Record<string, string | number>): string {
   const p = params ?? {}
   switch (key) {
     case 'actionClick':

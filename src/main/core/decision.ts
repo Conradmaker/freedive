@@ -9,14 +9,9 @@ import type { PolicyDecision } from './safety-policy'
  * answer is `null`, which is deliberately distinct from a negative answer.
  * Consumers must treat `null` as "not proven", never as "no".
  *
- * Backends:
- * - `local`: deterministic regex heuristics, no network, ~0ms. Default.
- * - `structured`: optional BYOK structured-output call with strict
- *   validation and a short timeout. Only ever invoked through the injected
- *   `ask` function, and only when the caller explicitly configured it;
- *   Freedive itself never falls back to a paid call on its own.
- * - `hybrid`: structured answers merged over local answers for the
- *   questions structured output did not answer.
+ * Backend: `local` deterministic regex heuristics, no network, ~0ms. A model
+ * call here would add latency to every utterance, so there is none (an unused
+ * structured-output backend was removed in TASK-44 Loop 263).
  *
  * The decision layer sits *behind* SafetyPolicy: `applyDecisionRisk` can
  * only upgrade an `allow` to an `ask`. It can never turn a `block` or a
@@ -24,7 +19,7 @@ import type { PolicyDecision } from './safety-policy'
  * rule-based policy.
  *
  * Log entries are content-free (question, verdict, confidence, backend,
- * latency). Transcript text is used locally/by the structured backend but
+ * latency). Transcript text is used locally but
  * is never put into a log entry or an event.
  */
 
@@ -39,7 +34,7 @@ export const DECISION_QUESTIONS = [
 
 export type DecisionQuestionId = (typeof DECISION_QUESTIONS)[number]
 
-export type DecisionBackendId = 'local' | 'structured' | 'hybrid'
+export type DecisionBackendId = 'local'
 
 export interface DecisionAnswers {
   /** 0..1 probability the speech was directed at the agent. */
@@ -323,201 +318,6 @@ export class LocalDecider implements Decider {
       }
     }
     return { answers, backend: 'local', latencyMs, unanswered }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Structured (BYOK) backend
-// ---------------------------------------------------------------------------
-
-export interface StructuredDecisionRequest {
-  prompt: string
-  questions: readonly DecisionQuestionId[]
-  signal: AbortSignal
-}
-
-export type StructuredDecisionFn = (request: StructuredDecisionRequest) => Promise<unknown>
-
-export interface StructuredDeciderOptions {
-  /** Injected BYOK structured-output call. Never invoked unless configured. */
-  ask: StructuredDecisionFn
-  /** Hard timeout per decide() call. Default 2500ms (plan §6). */
-  timeoutMs?: number
-  /** Fallback used for questions the structured answer did not cover. */
-  local?: Decider
-  now?: () => number
-  onDecision?: (entry: DecisionLogEntry) => void
-}
-
-export const DECISION_STRUCTURED_SCHEMA_HINT =
-  '{"answers":{"addressed_to_agent":0..1,"intent_complete":0..1,"target":string|null,"step_done":0..1,"risk":0..4,"needs_replan":boolean|null}}'
-
-export function buildDecisionPrompt(
-  input: DecisionInput,
-  questions: readonly DecisionQuestionId[]
-): string {
-  const lines = [
-    'You are the decision checker for Freedive, a computer-use copilot.',
-    'Answer ONLY with JSON matching this shape (no prose, no markdown):',
-    DECISION_STRUCTURED_SCHEMA_HINT,
-    `Questions to answer: ${questions.join(', ')}`,
-    'Probabilities are 0..1. risk is a 0..4 score. Use null when a question cannot be answered from the evidence.',
-    `Transcript (partial=${input.partial === true}): ${JSON.stringify(input.text)}`
-  ]
-  if (input.planRunning !== undefined) lines.push(`A plan is currently running: ${input.planRunning}`)
-  if (input.screenChangeRatio !== undefined) {
-    lines.push(`Screen change ratio after last step: ${input.screenChangeRatio}`)
-  }
-  if (input.lastActionSummary) lines.push(`Last step: ${input.lastActionSummary}`)
-  if (input.targetOptions && input.targetOptions.length > 0) {
-    lines.push(`target must be one of: ${input.targetOptions.join(' | ')} (or null)`)
-  }
-  return lines.join('\n')
-}
-
-function probabilityInRange(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
-    ? value
-    : null
-}
-
-/**
- * Strictly validate a structured-decoder payload. Anything malformed,
- * out of range, or (for target) outside the supplied options becomes null
- * (unanswered) instead of being clamped or guessed.
- */
-export function parseStructuredAnswers(
-  raw: unknown,
-  options: { targetOptions?: readonly string[] } = {}
-): Partial<DecisionAnswers> {
-  const out: Partial<DecisionAnswers> = {}
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out
-  const record = raw as Record<string, unknown>
-  const source =
-    typeof record['answers'] === 'object' && record['answers'] !== null && !Array.isArray(record['answers'])
-      ? (record['answers'] as Record<string, unknown>)
-      : record
-
-  if ('addressed_to_agent' in source) {
-    out.addressed_to_agent = probabilityInRange(source['addressed_to_agent'])
-  }
-  if ('intent_complete' in source) {
-    out.intent_complete = probabilityInRange(source['intent_complete'])
-  }
-  if ('step_done' in source) {
-    out.step_done = probabilityInRange(source['step_done'])
-  }
-  if ('risk' in source) {
-    const value = source['risk']
-    out.risk =
-      typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 4 ? value : null
-  }
-  if ('needs_replan' in source) {
-    const value = source['needs_replan']
-    out.needs_replan = typeof value === 'boolean' ? value : null
-  }
-  if ('target' in source) {
-    const value = source['target']
-    if (typeof value === 'string') {
-      const allowed = options.targetOptions
-      out.target = allowed === undefined || allowed.includes(value) ? value : null
-    } else {
-      out.target = null
-    }
-  }
-  return out
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () => void): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      onTimeout()
-      reject(new Error('decision structured call timed out'))
-    }, timeoutMs)
-    ;(timer as { unref?: () => void }).unref?.()
-    promise.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error: unknown) => {
-        clearTimeout(timer)
-        reject(error instanceof Error ? error : new Error(String(error)))
-      }
-    )
-  })
-}
-
-/**
- * BYOK structured-output decider with a strict timeout and local fallback.
- * Fail-closed: timeouts, transport errors and invalid payloads degrade to
- * local answers (and then to null), never to fabricated answers.
- */
-export class StructuredDecider implements Decider {
-  private readonly ask: StructuredDecisionFn
-  private readonly timeoutMs: number
-  private readonly local: Decider
-  private readonly now: () => number
-  private readonly onDecision?: (entry: DecisionLogEntry) => void
-
-  constructor(options: StructuredDeciderOptions) {
-    this.ask = options.ask
-    this.timeoutMs = options.timeoutMs ?? 2500
-    this.local = options.local ?? new LocalDecider()
-    this.now = options.now ?? (() => Date.now())
-    this.onDecision = options.onDecision
-  }
-
-  async decide(
-    input: DecisionInput,
-    questions: readonly DecisionQuestionId[] = DECISION_QUESTIONS
-  ): Promise<DecisionResult> {
-    const startedAt = this.now()
-    let structured: Partial<DecisionAnswers> = {}
-    let structuredOk = false
-    try {
-      const controller = new AbortController()
-      const prompt = buildDecisionPrompt(input, questions)
-      const raw = await withTimeout(
-        this.ask({ prompt, questions, signal: controller.signal }),
-        this.timeoutMs,
-        () => controller.abort()
-      )
-      structured = parseStructuredAnswers(raw, { targetOptions: input.targetOptions })
-      structuredOk = Object.keys(structured).length > 0
-    } catch {
-      structured = {}
-      structuredOk = false
-    }
-
-    const localResult = await this.local.decide(input, questions)
-    const answers: DecisionAnswers = { ...EMPTY_DECISION_ANSWERS }
-    let structuredAnswered = 0
-    let localFilled = 0
-    for (const question of questions) {
-      const fromStructured = structured[question]
-      if (fromStructured !== undefined && fromStructured !== null) {
-        answers[question] = fromStructured as never
-        structuredAnswered += 1
-      } else if (localResult.answers[question] !== null) {
-        answers[question] = localResult.answers[question] as never
-        localFilled += 1
-      }
-    }
-    const backend: DecisionBackendId = !structuredOk || structuredAnswered === 0
-      ? 'local'
-      : localFilled > 0
-        ? 'hybrid'
-        : 'structured'
-    const latencyMs = Math.max(0, this.now() - startedAt)
-    const unanswered = questions.filter((q) => answers[q] === null)
-    if (this.onDecision) {
-      for (const question of questions) {
-        const { verdict, value, confidence } = verdictFor(question, answers)
-        this.onDecision({ question, verdict, value, confidence, backend, latencyMs, at: startedAt })
-      }
-    }
-    return { answers, backend, latencyMs, unanswered }
   }
 }
 

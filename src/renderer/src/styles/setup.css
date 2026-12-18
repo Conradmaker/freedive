@@ -2073,34 +2073,6 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   }
 }
 
-.memory-note .fd-icon-btn {
-  color: var(--aui-muted);
-}
-
-.about-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.about-brand-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.about-brand-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.about-brand-meta {
-  color: var(--aui-muted);
-  font-size: 11px;
-  line-height: 16px;
-}
-
 .about-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

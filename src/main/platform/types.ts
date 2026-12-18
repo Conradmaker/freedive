@@ -39,8 +39,3 @@ export interface InputMonitorLike {
   stop(): void
   readonly running: boolean
 }
-
-export interface PollSample {
-  pointer: { x: number; y: number } | null
-  keys: string[]
-}

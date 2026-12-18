@@ -91,7 +91,7 @@ export const settingsExt = {
     historyClear: '清除记录',
     historyCleared: '已清除',
     sectionShortcutsDesc: '随时唤醒 Freedive 的全局快捷键。',
-    sectionAdvancedDesc: '说话时的屏幕查看、关于 Freedive 与引导设置。',
+    sectionAdvancedDesc: '关于 Freedive 与引导设置。',
     sectionGeneralDesc: '主题、操作节奏、焦点、动态效果、自定义指令和记忆。',
     sectionLanguageSubtitle: '切换后立即在所有界面生效。',
     excludedAppsRemove: '移除 {app}',

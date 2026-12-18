@@ -396,7 +396,6 @@ describe('checkProviderStatusV2 — CLI truthfulness', () => {
     expect(unknown.layers).toEqual({ configured: true, connected: true, authenticated: null })
     expect(unknown.detailKey).toBe('errors.cliAuthUnverified')
     expect(unknown.auth?.state).toBe('unknown')
-    await expect(unknown.detailKey).not.toBe('errors.cliNotLoggedIn')
 
     const noProbe = await checkProviderStatusV2('cli-codex', {
       probeTimeoutMs: 15_000,

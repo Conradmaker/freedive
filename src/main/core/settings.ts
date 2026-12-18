@@ -71,7 +71,6 @@ export const FreediveSettingsSchema = Type.Object({
   keepFocus: Type.Optional(Type.Boolean()),
   maxFramesPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 5000 })),
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
-  sttEnabled: Type.Boolean(),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
   sttConsent: Type.Optional(Type.Boolean()),
   alwaysAllowed: Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 }),
@@ -86,8 +85,6 @@ export const FreediveSettingsSchema = Type.Object({
   ttsMode: Type.Optional(Type.Union([Type.Literal('platform'), Type.Literal('cloud')])),
   ttsCloudVoice: Type.Optional(Type.String({ maxLength: 64 })),
   streamingIntentEnabled: Type.Optional(Type.Boolean()),
-  streamingIntentFps: Type.Optional(Type.Number({ minimum: 0.5, maximum: 5 })),
-  streamingIntentMaxEdge: Type.Optional(Type.Number({ minimum: 320, maximum: 2560 })),
   reducedMotion: Type.Optional(
     Type.Union([Type.Literal('system'), Type.Literal('full'), Type.Literal('on')])
   )
@@ -120,7 +117,6 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   excludedApps: ['Freedive'],
   sessionBudgetMinutes: 30,
   warnAtPercent: 80,
-  sttEnabled: true,
   sttModel: 'Xenova/whisper-base',
   alwaysAllowed: [],
   providers: {},
@@ -129,8 +125,6 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   ttsLanguage: 'auto',
   ttsMode: 'platform',
   streamingIntentEnabled: false,
-  streamingIntentFps: 2,
-  streamingIntentMaxEdge: 1280,
   reducedMotion: 'system'
 }
 
@@ -165,7 +159,6 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   keepFocus: FreediveSettingsSchema.properties.keepFocus,
   maxFramesPerSession: FreediveSettingsSchema.properties.maxFramesPerSession,
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
-  sttEnabled: FreediveSettingsSchema.properties.sttEnabled,
   sttModel: FreediveSettingsSchema.properties.sttModel,
   sttConsent: FreediveSettingsSchema.properties.sttConsent,
   alwaysAllowed: FreediveSettingsSchema.properties.alwaysAllowed,
@@ -178,8 +171,6 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   ttsMode: FreediveSettingsSchema.properties.ttsMode,
   ttsCloudVoice: FreediveSettingsSchema.properties.ttsCloudVoice,
   streamingIntentEnabled: FreediveSettingsSchema.properties.streamingIntentEnabled,
-  streamingIntentFps: FreediveSettingsSchema.properties.streamingIntentFps,
-  streamingIntentMaxEdge: FreediveSettingsSchema.properties.streamingIntentMaxEdge,
   reducedMotion: FreediveSettingsSchema.properties.reducedMotion
 }
 
@@ -241,8 +232,6 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
   settings.sttLanguage ??= 'auto'
   settings.ttsLanguage ??= 'auto'
   settings.streamingIntentEnabled ??= false
-  settings.streamingIntentFps ??= DEFAULT_SETTINGS.streamingIntentFps
-  settings.streamingIntentMaxEdge ??= DEFAULT_SETTINGS.streamingIntentMaxEdge
   settings.reducedMotion ??= 'system'
   settings.bargeInMode ??= 'auto'
   if (typeof settings.sttConsent !== 'boolean') delete settings.sttConsent
@@ -425,12 +414,9 @@ export function toSettingsViewV2(
     pushToTalk: settings.pushToTalk,
     autoListen: settings.autoListen,
     streamingIntent: {
-      enabled: settings.streamingIntentEnabled ?? false,
-      fps: settings.streamingIntentFps ?? DEFAULT_SETTINGS.streamingIntentFps!,
-      maxEdge: settings.streamingIntentMaxEdge ?? DEFAULT_SETTINGS.streamingIntentMaxEdge!
+      enabled: settings.streamingIntentEnabled ?? false
     },
     stt: {
-      enabled: settings.sttEnabled,
       model: settings.sttModel,
       language: settings.sttLanguage ?? 'auto'
     },

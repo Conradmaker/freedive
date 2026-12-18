@@ -15,22 +15,9 @@
   filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.18)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
 }
 
-.fd-brand-lockup {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--aui-ink);
-}
-
 .fd-brand-wordmark {
   flex: none;
   color: inherit;
-}
-
-/* Sidebar header lockup */
-.brand .fd-brand-lockup {
-  gap: 8px;
 }
 
 /* Boot screen */
@@ -48,11 +35,6 @@
 
 :where(.dark, [data-theme='dark']) .fd-boot-brand .fd-brand-tile {
   filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.2)) drop-shadow(0 8px 20px rgba(0, 0, 0, 0.55));
-}
-
-/* Hero / onboarding eyebrow mark inherits the eyebrow's accent tint */
-.hero-eyebrow .fd-brand-mark {
-  color: var(--fd-accent);
 }
 
 /* Settings › Advanced about block */
@@ -84,18 +66,10 @@
   color: var(--aui-muted);
   font-family: var(--fd-font-mono);
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 16px;
 }
 
 .about-brand + .about-grid {
   margin-top: 14px;
 }
 
-/* Quick panel footer link */
-.quick-panel-open {
-  gap: 5px;
-}
-
-.quick-panel-open .fd-brand-mark {
-  opacity: 0.85;
-}

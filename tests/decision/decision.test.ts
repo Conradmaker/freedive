@@ -1,12 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   LocalDecider,
-  StructuredDecider,
   applyDecisionRisk,
   localAddressed,
   localIntentComplete,
   localRisk,
-  parseStructuredAnswers,
   type DecisionAnswers
 } from '../../src/main/core/decision'
 import { evaluateAction, type PolicyContext } from '../../src/main/core/safety-policy'
@@ -66,62 +64,6 @@ describe('local decision heuristics', () => {
     const serialized = JSON.stringify(entries)
     expect(serialized).not.toContain('pay the secret')
     expect(serialized).not.toContain('mail app')
-  })
-})
-
-describe('structured decider', () => {
-  it('strictly validates payloads: ranges, types, target membership', () => {
-    const parsed = parseStructuredAnswers(
-      {
-        answers: {
-          addressed_to_agent: 0.9,
-          intent_complete: 1.4,
-          risk: 9,
-          needs_replan: 'yes',
-          target: 'not-an-option',
-          step_done: -0.2
-        }
-      },
-      { targetOptions: ['this button'] }
-    )
-    expect(parsed.addressed_to_agent).toBe(0.9)
-    expect(parsed.intent_complete).toBeNull()
-    expect(parsed.risk).toBeNull()
-    expect(parsed.needs_replan).toBeNull()
-    expect(parsed.target).toBeNull()
-    expect(parsed.step_done).toBeNull()
-    expect(parseStructuredAnswers('garbage')).toEqual({})
-    expect(parseStructuredAnswers(null)).toEqual({})
-    expect(parseStructuredAnswers({ risk: 2 })).toEqual({ risk: 2 })
-  })
-
-  it('prefers structured answers and fills gaps from local (hybrid)', async () => {
-    const ask = vi.fn(async () => ({ answers: { addressed_to_agent: 0.99, intent_complete: 0.88 } }))
-    const decider = new StructuredDecider({ ask, now: () => 1000 })
-    const result = await decider.decide({ text: 'open the mail app', partial: true })
-    expect(ask).toHaveBeenCalledTimes(1)
-    expect(result.answers.addressed_to_agent).toBe(0.99)
-    expect(result.answers.intent_complete).toBe(0.88)
-    expect(result.backend).toBe('hybrid')
-  })
-
-  it('times out fail-closed to local answers without inventing', async () => {
-    const ask = vi.fn(() => new Promise<unknown>(() => undefined))
-    const decider = new StructuredDecider({ ask, timeoutMs: 30, now: () => 1000 })
-    const result = await decider.decide({ text: 'scroll down' })
-    expect(result.backend).toBe('local')
-    expect(result.answers.addressed_to_agent).toBe(0.85)
-    expect(result.answers.risk).toBe(0)
-  })
-
-  it('degrades to local when the structured call throws', async () => {
-    const ask = vi.fn(async () => {
-      throw new Error('provider down')
-    })
-    const decider = new StructuredDecider({ ask, timeoutMs: 1000 })
-    const result = await decider.decide({ text: 'delete this draft' })
-    expect(result.backend).toBe('local')
-    expect(result.answers.risk).toBe(3)
   })
 })
 

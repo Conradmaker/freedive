@@ -6,8 +6,6 @@ import {
   isEchoTranscript,
   isStopPhrase,
   normalizeForStop,
-  rmsDbfs,
-  SILENCE_DBFS,
   speechOverlapRatio
 } from '../../src/main/audio/utterance'
 
@@ -20,15 +18,12 @@ function sine(amplitude: number, samples: number, sampleRate = 16000): Int16Arra
 }
 
 describe('utterance gate', () => {
-  it('measures RMS dBFS and rejects silence below -55 dBFS', () => {
+  it('rejects silence below -55 dBFS', () => {
     const silence = new Int16Array(1600)
-    expect(rmsDbfs(silence)).toBe(-120)
     expect(heardSpeech(silence, 16000)).toBe(false)
     const veryQuiet = sine(20, 1600)
-    expect(rmsDbfs(veryQuiet)).toBeLessThan(SILENCE_DBFS)
     expect(heardSpeech(veryQuiet, 16000)).toBe(false)
     const speech = sine(12000, 1600)
-    expect(rmsDbfs(speech)).toBeGreaterThan(SILENCE_DBFS)
     expect(heardSpeech(speech, 16000)).toBe(true)
     expect(heardSpeech(new Int16Array(0), 16000)).toBe(false)
   })

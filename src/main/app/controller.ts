@@ -3,7 +3,6 @@ import type { Action } from '@shared/actions'
 import type {
   ActivityEntry,
   AppState,
-  BridgeCommands,
   BridgeEvent,
   DoctorReport,
   DoctorReportV2,
@@ -1711,10 +1710,5 @@ export class AppController {
     }
   }
 }
-
-export type BridgeInvoke = <K extends keyof BridgeCommands>(
-  channel: K,
-  ...args: BridgeCommands[K]['args']
-) => Promise<BridgeCommands[K]['result']>
 
 export type Settings = FreediveSettings

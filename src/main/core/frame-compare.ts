@@ -108,37 +108,3 @@ export function hasVisiblePatchChange(result: FrameDiffResult | null | undefined
   if (!result) return false
   return result.score >= POST_CHECK_PATCH_THRESHOLD || result.changedRatio >= POST_CHECK_PATCH_RATIO
 }
-
-/**
- * Perceptual change gate (Freefall `ChangeGate`): keep a frame when the gray
- * thumbnail differs by at least `threshold`, or when `heartbeatMs` elapsed so
- * the model never works from a view it has not verified recently.
- */
-export class PerceptualChangeGate {
-  private lastThumb: GrayThumb | null = null
-  private lastKeptAt: number | null = null
-  private readonly threshold: number
-  private readonly heartbeatMs: number
-
-  constructor(options: { threshold?: number; heartbeatMs?: number } = {}) {
-    this.threshold = options.threshold ?? FRAME_CHANGE_THRESHOLD
-    this.heartbeatMs = options.heartbeatMs ?? 2000
-  }
-
-  check(thumb: GrayThumb, now: number): { keep: boolean; changed: boolean; score: number } {
-    const score = this.lastThumb ? meanAbsDiff(this.lastThumb, thumb) : 255
-    const changed = score >= this.threshold
-    const heartbeat = this.lastKeptAt === null || now - this.lastKeptAt >= this.heartbeatMs
-    const keep = changed || heartbeat
-    if (keep) {
-      this.lastThumb = thumb
-      this.lastKeptAt = now
-    }
-    return { keep, changed, score }
-  }
-
-  reset(): void {
-    this.lastThumb = null
-    this.lastKeptAt = null
-  }
-}

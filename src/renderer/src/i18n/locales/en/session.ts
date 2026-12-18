@@ -14,7 +14,6 @@ export const session = {
     error: 'Something went wrong',
     newSession: 'New session',
     typePlaceholder: 'Ask Freedive to do something…',
-    holdToTalk: 'Hold {hotkey} to talk',
     dryRun: 'Rehearsal',
     drive: 'Drive',
     stop: 'Stop',

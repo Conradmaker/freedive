@@ -64,7 +64,6 @@ export interface SettingsUpdateResultV2 {
 
 /** STT (local Whisper) preferences. `language: 'auto'` defers to the UI locale. */
 export interface SttSettings {
-  enabled: boolean
   /** Local Whisper model id, e.g. 'Xenova/whisper-tiny'. */
   model: string
   /** BCP-47 language tag, supported locale, or 'auto'. Replaces the v0.1 hard-coded 'en'. */
@@ -88,14 +87,9 @@ export interface TtsSettings {
   cloudVoice?: string
 }
 
-/** Streaming-intent capture cadence (Skydive-style early observation, ux-gap §5.6). */
+/** Early start: plan while the user is still talking (Skydive-style, ux-gap §5.6). */
 export interface StreamingIntentSettings {
-  /** Intentionally streaming frames while the user is speaking/thinking. */
   enabled: boolean
-  /** Frames per second of early observation (0.5–5). */
-  fps: number
-  /** Maximum frame edge in px (320–2560). */
-  maxEdge: number
 }
 
 export interface SettingsViewV2 {
@@ -205,8 +199,8 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   hotkey: 'Control+Space',
   pushToTalk: true,
   autoListen: false,
-  streamingIntent: { enabled: false, fps: 2, maxEdge: 1280 },
-  stt: { enabled: true, model: 'Xenova/whisper-base', language: 'auto' },
+  streamingIntent: { enabled: false },
+  stt: { model: 'Xenova/whisper-base', language: 'auto' },
   tts: { enabled: true, language: 'auto', mode: 'platform' },
   reducedMotion: 'system',
   approvalCountdownSec: 20,

@@ -91,7 +91,7 @@ export const settingsExt = {
     historyClear: '履歴を消去',
     historyCleared: '消去しました',
     sectionShortcutsDesc: 'Freedive を呼び出すグローバルショートカット。',
-    sectionAdvancedDesc: '話している間の画面確認、バージョン情報、オンボーディング。',
+    sectionAdvancedDesc: 'バージョン情報とオンボーディング。',
     sectionGeneralDesc: 'テーマ、操作ペース、フォーカス、モーション、カスタム指示とメモリ。',
     sectionLanguageSubtitle: '切り替えると全画面に即座に反映されます。',
     excludedAppsRemove: '{app} を削除',

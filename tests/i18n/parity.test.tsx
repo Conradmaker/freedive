@@ -43,8 +43,8 @@ describe('i18n dictionary parity', () => {
   })
 
   it('placeholder interpolation works', () => {
-    expect(translate('en', 'session', 'holdToTalk', { hotkey: 'Ctrl+Space' })).toBe(
-      'Hold Ctrl+Space to talk'
+    expect(translate('en', 'session', 'holdToTalkHotkey', { hotkey: 'Ctrl+Space' })).toBe(
+      'Hold to talk (Ctrl+Space)'
     )
     expect(translate('en', 'errors', 'providerUnreachable', { provider: 'OpenAI' })).toBe(
       'Could not reach OpenAI.'
@@ -52,9 +52,8 @@ describe('i18n dictionary parity', () => {
   })
 
   it('plural rules pick the right category', () => {
-    expect(translate('en', 'common', 'minutesAgo', { count: 1 })).toBe('1 minute ago')
-    expect(translate('en', 'common', 'minutesAgo', { count: 5 })).toBe('5 minutes ago')
     expect(translate('en', 'session', 'stepsDone', { count: 1 })).toBe('1 step')
+    expect(translate('en', 'session', 'stepsDone', { count: 5 })).toBe('5 steps')
   })
 
   it('a plural form the locale lacks falls back to its own other form, not to English', () => {

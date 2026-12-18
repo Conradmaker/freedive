@@ -37,8 +37,6 @@ export const settings = {
     autoListenLabel: 'Keep listening',
     autoListenDesc:
         'After you speak, the mic stays open so you can keep correcting. It closes when the task ends.',
-    sttEnabledLabel: 'Local speech recognition',
-    sttEnabledDesc: 'Whisper runs on this device. Audio is never stored or sent anywhere else.',
     sttModelLabel: 'Whisper model',
     sttModelDesc: 'Larger models are slower but more accurate. Downloads once on first use.',
     sttLanguageLabel: 'Recognition language',
@@ -55,9 +53,6 @@ export const settings = {
     ttsRateLabel: 'Speaking rate',
     streamingIntentLabel: 'Start while you talk',
     streamingIntentDesc: 'Starts looking at the screen before you finish speaking, so replies come sooner.',
-    streamingIntentFpsLabel: 'Screen checks while you talk',
-    streamingIntentEdgeLabel: 'Screenshot size while you talk',
-    streamingIntentFramesDesc: 'Used only when “Start while you talk” is on. Lower is lighter.',
     rehearsalLabel: 'Rehearse only',
     askWhenLabel: 'When to ask',
     rehearsalDesc: 'Plan and show each step without moving your mouse or typing.',

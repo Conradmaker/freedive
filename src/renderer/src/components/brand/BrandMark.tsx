@@ -112,24 +112,3 @@ export function BrandWordmark({
     </svg>
   )
 }
-
-/** Tile + wordmark lockup, with optional trailing content (e.g. version badge). */
-export function BrandLockup({
-  tileSize = 26,
-  wordmarkHeight = 16,
-  className,
-  children
-}: {
-  tileSize?: number
-  wordmarkHeight?: number
-  className?: string
-  children?: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <span className={brandClass('fd-brand-lockup', className)}>
-      <BrandTile size={tileSize} />
-      <BrandWordmark height={wordmarkHeight} />
-      {children}
-    </span>
-  )
-}

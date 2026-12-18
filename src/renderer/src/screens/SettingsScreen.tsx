@@ -13,7 +13,7 @@ import {
 } from '@tabler/icons-react'
 import type { BargeInMode, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
-import { effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { TagInput } from '../affectui/TagInput'
@@ -302,13 +302,13 @@ export function SettingsScreen(): React.JSX.Element {
   }
 
   const localePref: LocalePreference = settingsV2?.locale ?? 'auto'
-  const stt = settingsV2?.stt ?? { enabled: true, model: 'Xenova/whisper-tiny', language: 'auto' }
+  const stt = settingsV2?.stt ?? DEFAULT_SETTINGS_V2.stt
   const tts = settingsV2?.tts ?? {
     enabled: settings.ttsEnabled,
     language: 'auto',
     mode: 'platform' as const
   }
-  const streamingIntent = settingsV2?.streamingIntent ?? { enabled: false, fps: 2, maxEdge: 1280 }
+  const streamingIntent = settingsV2?.streamingIntent ?? { enabled: false }
   const bargeInMode: BargeInMode = settingsV2?.bargeInMode ?? settings.bargeInMode ?? 'auto'
   const sttConsent = settingsV2?.sttConsent ?? settings.sttConsent ?? false
   // Cloud TTS is an explicit opt-in that bills the user's OpenAI key, so the
@@ -541,12 +541,6 @@ export function SettingsScreen(): React.JSX.Element {
                 <p>{t('settings', 'recognitionDesc')}</p>
               </header>
               <div className="settings-card">
-                <Switch
-                  label={t('settings', 'sttEnabledLabel')}
-                  description={t('settings', 'sttEnabledDesc')}
-                  checked={stt.enabled}
-                  onChange={(enabled) => void runV2({ stt: { enabled } })}
-                />
                 <Switch
                   label={t('settings', 'sttConsentLabel')}
                   description={t('settings', 'sttConsentDesc')}
@@ -897,29 +891,6 @@ export function SettingsScreen(): React.JSX.Element {
                 <h1 id="settings-section-advanced">{t('settings', 'sectionAdvanced')}</h1>
                 <p>{t('settings', 'sectionAdvancedDesc')}</p>
               </header>
-              <div className="settings-card">
-                <div className="setting-fields-grid">
-                  <NumberSetting
-                    label={t('settings', 'streamingIntentFpsLabel')}
-                    hint={t('settings', 'streamingIntentFramesDesc')}
-                    value={streamingIntent.fps}
-                    min={0.5}
-                    max={5}
-                    step={0.5}
-                    suffix="fps"
-                    onCommit={(fps) => void runV2({ streamingIntent: { fps } })}
-                  />
-                  <NumberSetting
-                    label={t('settings', 'streamingIntentEdgeLabel')}
-                    value={streamingIntent.maxEdge}
-                    min={320}
-                    max={2560}
-                    step={160}
-                    suffix="px"
-                    onCommit={(maxEdge) => void runV2({ streamingIntent: { maxEdge } })}
-                  />
-                </div>
-              </div>
               <div className="settings-panel">
                 <div className="about-brand">
                   <BrandTile size={40} />

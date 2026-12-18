@@ -121,7 +121,7 @@ describe('runDoctorV2', () => {
                 providerId,
                 health: 'unauthenticated',
                 layers: { configured: true, connected: true, authenticated: false },
-                detailKey: 'errors.providerUnauthenticated',
+                detailKey: 'errors.keyRejected',
                 checkedAt: 1
               }
         }
@@ -143,7 +143,7 @@ describe('runDoctorV2', () => {
               providerId,
               health: 'unauthenticated',
               layers: { configured: true, connected: true, authenticated: false },
-              detailKey: 'errors.providerUnauthenticated',
+              detailKey: 'errors.keyRejected',
               checkedAt: 1
             }
     })

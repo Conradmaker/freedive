@@ -83,8 +83,6 @@ export const STT_MODEL_OPTIONS = [
   'Xenova/whisper-small'
 ] as const
 
-export type SttModelOption = (typeof STT_MODEL_OPTIONS)[number]
-
 export type SttCacheState = 'missing' | 'incomplete' | 'corrupt' | 'complete'
 
 export interface SttCacheInspection {
@@ -143,15 +141,6 @@ export class SttConsentRequiredError extends Error {
     super(`Download consent is required before loading speech model "${model}".`)
     this.name = 'SttConsentRequiredError'
   }
-}
-
-export function isSttConsentRequiredError(error: unknown): error is SttConsentRequiredError {
-  if (error instanceof SttConsentRequiredError) return true
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 'stt-consent-required'
-  )
 }
 
 /** Default cache root: under FREEDIVE_HOME (tests/e2e) or ~/.freedive. */

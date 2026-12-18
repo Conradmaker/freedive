@@ -38,12 +38,6 @@ export function setLocaleMessages(locale: SupportedLocale, dict: DeepPartial<Dic
   messages[locale] = { ...messages[locale], ...dict }
 }
 
-export function getMessages(locale: SupportedLocale, namespace: Namespace): Dictionary[Namespace] {
-  const localized = messages[locale]?.[namespace] as Record<string, string> | undefined
-  if (localized) return { ...en[namespace], ...(localized as object) }
-  return en[namespace]
-}
-
 function own(locale: SupportedLocale, namespace: string, key: string): string | undefined {
   const value = (messages[locale]?.[namespace as Namespace] as Record<string, string> | undefined)?.[key]
   return typeof value === 'string' ? value : undefined
@@ -58,10 +52,6 @@ function lookup(locale: SupportedLocale, namespace: string, keys: string[]): str
     }
   }
   return undefined
-}
-
-export interface TranslateOptions {
-  count?: number
 }
 
 export function translate(

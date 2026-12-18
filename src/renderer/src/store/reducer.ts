@@ -426,6 +426,3 @@ export function resetForNewSession(state: SessionViewState): SessionViewState {
     egress: state.egress
   }
 }
-
-/** v0.2 `tts` bridge events are not part of EngineEvent; route them through a narrow shape. */
-export type TtsBridgeLike = { type: 'tts'; action: 'play' | 'stop' }

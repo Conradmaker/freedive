@@ -11,7 +11,6 @@ import {
   clearSttModelCache,
   defaultSttCacheDir,
   inspectSttModelCache,
-  isSttConsentRequiredError,
   modelCachePath,
   resolveSttLanguage,
   type SttPipelineLoader,
@@ -388,7 +387,7 @@ describe('LocalStt consent and cache integrity', () => {
     const stt = new LocalStt({ cacheDir, consent: hook, loadPipeline })
 
     await expect(stt.transcribe(samplePcm(), 16000)).rejects.toSatisfy((error: unknown) =>
-      isSttConsentRequiredError(error)
+      error instanceof SttConsentRequiredError
     )
     expect(hook).toHaveBeenCalledTimes(1)
     expect(hook).toHaveBeenCalledWith({
@@ -495,7 +494,7 @@ describe('LocalStt consent and cache integrity', () => {
 
     await expect(stt.transcribe(samplePcm(), 16000)).rejects.toSatisfy((error: unknown) => {
       return (
-        isSttConsentRequiredError(error) &&
+        error instanceof SttConsentRequiredError &&
         error.model === DEFAULT_STT_MODEL &&
         error.reason === 'recover'
       )

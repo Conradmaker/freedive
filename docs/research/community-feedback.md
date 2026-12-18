@@ -278,6 +278,15 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 | Paseo `d598edf` Claude 모델 조회를 홈 대신 임시 폴더에서 | Claude Code 시작 시 작업 폴더에 빈 `package.json` 같은 파일이 생길 수 있음 | Freedive는 `--setting-sources ''`·`--strict-mcp-config`로 이미 격리: 작업 폴더의 CLAUDE.md를 무시하고 파일도 안 만듦(실측). 대신 실측 중 CLI가 '로그인이 며칠 뒤 끝남'을 알림 → 제공자 카드가 일주일 전부터 날짜와 로그인 명령을 보여 줌(Loop 192) |
 | opendive 0.3.x | 설정 한 창에 권한·환경 점검, 저장된 키를 점으로 가림, 비라이브 계획 루프 가속 | 설정·점검 통합과 키 가림은 이미 있음 |
 
+### 9.5 출시 나흘 뒤 리뷰 두 편 (2026-12-18 확인)
+
+새 업데이트 소식은 없음(검색 결과는 출시 주간 기사뿐). 두 리뷰 모두 직접 써 본 기록이 아니라 OpenAI 자료 정리이고, 둘 다 자사 경쟁 제품을 함께 홍보함.
+
+| 리뷰 | 내용 | Freedive |
+| --- | --- | --- |
+| Kompozy 3.3/5 | 속도 4.5·제어 4.4·쉬움 4.2, 신뢰성 3.0·제공 범위 2.6. 중지는 버튼 또는 Esc 두 번, 사용자 마우스가 우선. 화면·소리는 저장 안 하나 안전 검사에 걸리면 받아쓰기·요약·동작 기록은 남김 | Esc 두 번 중지, 마우스 움직이면 일시 정지 이미 있음. 기록은 기기 안에만 |
+| MyClaw (12-15) | 듣는 동안은 말이 없어도 사용량이 줄어 음소거 권장. 권한 둘(화면 기록·앱 제어), 마이크는 선택. 아이콘이 없으면 업데이트 확인 후 재시작 | 기본 받아쓰기는 기기 안 Whisper라 조용한 시간은 비용 없음. 권한 안내는 온보딩에 있음 |
+
 ---
 
 ## 10. 출처
@@ -293,4 +302,5 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - 경쟁(2026-12-18 검색, README·검색 요약): https://github.com/caoxing9/openskydive, https://lobehub.com/mcp/caoxing9-openskydive, https://openapps.pro/alternatives/openai-skydive
 - 가이드·리뷰 묶음(2026-12-18 검색): https://www.voiceos.com/blog/how-to-use-chatgpt-skydive-on-mac, https://www.macstories.net/stories/openais-skydive-redefines-computer-use-again/, https://ibl.ai/blog/openai-skydive-computer-use-speed-vs-reliability (모두 검색 요약)
 - 실패 사례(§9.3): https://axali.substack.com/p/a-misfire-by-openai (2026-12-15), https://www.ayautomate.com/blog/openai-skydive, https://openagents.org/blog/posts/2026-12-15-openai-skydive-explained (뒤 둘은 검색 요약)
+- 리뷰(§9.5, 2026-12-18 확인): https://kompozy.io/reviews/skydive, https://myclaw.ai/blog/chatgpt-skydive-review
 - 핸즈온: https://www.mindstudio.ai/blog/skydive-hands-on-first-impressions (2026-12-16), https://www.axios.com/2026/12/15/openai-skydive-review-future-computing, https://www.rdworldonline.com/openai-skydive-computer-use-arc-agi-captcha/ (뒤 둘은 검색 요약만)

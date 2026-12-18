@@ -91,7 +91,7 @@ export const settingsExt = {
     historyClear: '기록 지우기',
     historyCleared: '지웠습니다',
     sectionShortcutsDesc: 'Freedive와 대화하는 전역 단축키입니다.',
-    sectionAdvancedDesc: '말하는 동안의 화면 확인, Freedive 정보, 온보딩입니다.',
+    sectionAdvancedDesc: 'Freedive 정보와 온보딩입니다.',
     sectionGeneralDesc: '테마, 동작 속도, 포커스, 모션, 사용자 지정 지침과 기억입니다.',
     sectionLanguageSubtitle: '전환은 모든 화면에 즉시 적용됩니다.',
     excludedAppsRemove: '{app} 제거',

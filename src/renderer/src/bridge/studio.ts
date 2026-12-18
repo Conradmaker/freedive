@@ -266,8 +266,6 @@ function v1SettingsFromV2(v2: SettingsViewV2, base: SettingsView): SettingsView 
     hotkey: v2.hotkey,
     pushToTalk: v2.pushToTalk,
     autoListen: v2.autoListen,
-    captureFps: v2.streamingIntent.fps,
-    captureMaxEdge: v2.streamingIntent.maxEdge,
     approvalCountdownSec: v2.approvalCountdownSec,
     ttsEnabled: v2.tts.enabled,
     onboardingComplete: v2.onboardingComplete,
@@ -404,7 +402,7 @@ export class StudioBridge {
     if (scenario === 'partial') {
       this.setPhase(sessionId, 'listening')
       const words = ['Send', 'the', 'email', 'to', 'Mia']
-      words.forEach((word, index) => {
+      words.forEach((_, index) => {
         setTimeout(() => {
           this.emitEngine({
             type: 'transcript.delta',
@@ -2217,6 +2215,3 @@ export class StudioBridge {
 export function createStudioBridge(): StudioBridge {
   return new StudioBridge()
 }
-
-// Keep the unused import used for the bridge command map typing.
-export type StudioCommandName = keyof BridgeCommands

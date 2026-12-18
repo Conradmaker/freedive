@@ -38,8 +38,6 @@ describe('settings v1 → v2 migration', () => {
       sttLanguage: undefined,
       ttsLanguage: undefined,
       streamingIntentEnabled: undefined,
-      streamingIntentFps: undefined,
-      streamingIntentMaxEdge: undefined,
       reducedMotion: undefined,
       providers: {}
     }
@@ -52,6 +50,14 @@ describe('settings v1 → v2 migration', () => {
     expect(settings.streamingIntentEnabled).toBe(false)
     expect(settings.sttLanguage).toBe('auto')
     expect(settings.reducedMotion).toBe('system')
+  })
+
+  it('drops settings retired from older files', () => {
+    const old = { ...DEFAULT_SETTINGS, sttEnabled: false, streamingIntentFps: 3, streamingIntentMaxEdge: 960 }
+    const { settings } = normalizeSettings(old)
+    expect(settings).not.toHaveProperty('sttEnabled')
+    expect(settings).not.toHaveProperty('streamingIntentFps')
+    expect(settings).not.toHaveProperty('streamingIntentMaxEdge')
   })
 
   it('does not materialize an empty active entry or undefined mirrors', () => {
@@ -157,13 +163,13 @@ describe('SettingsStore v2', () => {
     const { view, warnings } = await store.updateV2({
       stt: { model: 'Xenova/whisper-small', language: 'ko' },
       tts: { voiceId: 'VoiceX', rate: 1.5, language: 'ja' },
-      streamingIntent: { enabled: true, fps: 3, maxEdge: 1920 },
+      streamingIntent: { enabled: true },
       locale: 'hi'
     })
     expect(warnings).toEqual([])
-    expect(view.stt).toEqual({ enabled: true, model: 'Xenova/whisper-small', language: 'ko' })
+    expect(view.stt).toEqual({ model: 'Xenova/whisper-small', language: 'ko' })
     expect(view.tts).toEqual({ enabled: true, language: 'ja', voiceId: 'VoiceX', rate: 1.5, mode: 'platform' })
-    expect(view.streamingIntent).toEqual({ enabled: true, fps: 3, maxEdge: 1920 })
+    expect(view.streamingIntent).toEqual({ enabled: true })
     expect(view.locale).toBe('hi')
     expect(store.settings.streamingIntentEnabled).toBe(true)
   })

@@ -44,7 +44,3 @@ export function currentRoute(): ParsedLocation {
   if (typeof location === 'undefined') return { route: 'session', params: new URLSearchParams() }
   return parseLocation(location.search, location.hash, location.pathname)
 }
-
-export function isPanelRoute(): boolean {
-  return currentRoute().route === 'panel'
-}

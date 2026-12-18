@@ -333,7 +333,6 @@ export class SettingsStore {
     assign('memory', input.memory)
     assign('keepFocus', input.keepFocus)
     if (input.stt !== undefined) {
-      assign('sttEnabled', input.stt.enabled)
       assign('sttModel', input.stt.model)
       assign('sttLanguage', input.stt.language)
     }
@@ -347,8 +346,6 @@ export class SettingsStore {
     }
     if (input.streamingIntent !== undefined) {
       assign('streamingIntentEnabled', input.streamingIntent.enabled)
-      assign('streamingIntentFps', input.streamingIntent.fps)
-      assign('streamingIntentMaxEdge', input.streamingIntent.maxEdge)
     }
 
     const { settings, warnings: applyWarnings } = applySettingsUpdate(this.loaded, patch)

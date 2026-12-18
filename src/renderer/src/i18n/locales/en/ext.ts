@@ -95,7 +95,7 @@ export const settingsExt = {
     historyClear: 'Clear history',
     historyCleared: 'Cleared',
     sectionShortcutsDesc: 'Global shortcuts for talking to Freedive.',
-    sectionAdvancedDesc: 'Screen checks while you talk, about Freedive and setup.',
+    sectionAdvancedDesc: 'About Freedive and setup.',
     sectionGeneralDesc: 'Theme, pace, focus, motion, custom instructions and memory.',
     sectionLanguageSubtitle: 'Switching applies instantly everywhere.',
     excludedAppsRemove: 'Remove {app}',

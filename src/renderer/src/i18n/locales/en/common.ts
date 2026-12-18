@@ -27,8 +27,6 @@ export const common = {
     dismissNamed: 'Dismiss: {name}',
     copy: 'Copy',
     copied: 'Copied',
-    minutesAgo_one: '{count} minute ago',
-    minutesAgo_other: '{count} minutes ago',
     themeLight: 'Light',
     themeDark: 'Dark',
     themeSystem: 'System',
@@ -42,9 +40,4 @@ export const common = {
     primaryNav: 'Primary',
     timelineLabel: 'Session timeline',
     inspectorLabel: 'Session details',
-    drivePreflightScreen: 'Screen Recording is not granted — Drive cannot see your screen.',
-    drivePreflightAccessibility: 'Accessibility is not granted — Drive cannot click or type.',
-    drivePreflightProvider: 'Provider “{provider}” is {health} — check it in Providers before driving.',
-    drivePreflightScreenNotAsked: 'Screen Recording has not been asked yet — Drive cannot see your screen until you allow it.',
-    drivePreflightAccessibilityNotAsked: 'Accessibility has not been asked yet — Drive cannot click or type until you allow it.',
 } as const

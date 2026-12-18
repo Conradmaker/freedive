@@ -99,21 +99,6 @@ export function isEchoTranscript(
   return speechOverlapRatio(cleaned, spoken) >= threshold
 }
 
-/** RMS level in dBFS (0..32768 full scale) for a PCM16 slice. */
-export function rmsDbfs(pcm: ArrayLike<number>, start = 0, end = pcm.length): number {
-  const from = Math.max(0, start)
-  const to = Math.min(pcm.length, end)
-  if (to <= from) return -120
-  let sum = 0
-  for (let i = from; i < to; i += 1) {
-    const sample = pcm[i] ?? 0
-    sum += sample * sample
-  }
-  const rms = Math.sqrt(sum / (to - from)) / 32768
-  if (rms <= 0) return -120
-  return 20 * Math.log10(rms)
-}
-
 /**
  * True when at least one 30 ms window is louder than -55 dBFS. Quieter
  * recordings (digital or near silence) are not transcribed or sent anywhere;

@@ -8,7 +8,6 @@ import {
   isFrameChanged,
   isStalePatch,
   meanAbsDiff,
-  PerceptualChangeGate,
   type GrayThumb
 } from '../../src/main/core/frame-compare'
 
@@ -66,30 +65,5 @@ describe('frame comparison', () => {
     const smallChange = diffGrayThumbs(thumb(16, 16, 100), thumb(16, 16, 104))
     expect(isStalePatch(smallChange)).toBe(false)
     expect(hasVisiblePatchChange(smallChange)).toBe(true)
-  })
-})
-
-describe('PerceptualChangeGate', () => {
-  it('keeps the first frame and applies threshold plus heartbeat', () => {
-    const gate = new PerceptualChangeGate({ threshold: 1.5, heartbeatMs: 2000 })
-    const base = thumb(32, 32, 100)
-    expect(gate.check(base, 1000)).toEqual({ keep: true, changed: true, score: 255 })
-    // Tiny noise is dropped before the heartbeat.
-    expect(gate.check(thumb(32, 32, 101), 1500)).toMatchObject({ keep: false, changed: false })
-    // A visible change is kept immediately.
-    expect(gate.check(thumb(32, 32, 140), 1600)).toMatchObject({ keep: true, changed: true })
-    // Unchanged frame is dropped before the heartbeat...
-    expect(gate.check(thumb(32, 32, 140), 3000)).toMatchObject({ keep: false, changed: false })
-    // ...and emitted at the heartbeat so the view never goes stale.
-    expect(gate.check(thumb(32, 32, 140), 3600)).toMatchObject({ keep: true, changed: false })
-  })
-
-  it('reset() forces the next frame to be kept', () => {
-    const gate = new PerceptualChangeGate()
-    const base = thumb(32, 32, 100)
-    expect(gate.check(base, 1000).keep).toBe(true)
-    expect(gate.check(base, 1100).keep).toBe(false)
-    gate.reset()
-    expect(gate.check(base, 1200)).toMatchObject({ keep: true, score: 255 })
   })
 })

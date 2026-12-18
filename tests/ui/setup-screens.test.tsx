@@ -10,7 +10,7 @@ import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { parseLocalCommand } from '../../src/main/core/local-commands'
 import { I18nProvider, translate } from '../../src/renderer/src/i18n'
 import '../../src/renderer/src/i18n/locales'
-import { ReadinessBar, drivePreflightIssues } from '../../src/renderer/src/components/ReadinessBar'
+import { ReadinessBar } from '../../src/renderer/src/components/ReadinessBar'
 import { DoctorScreen } from '../../src/renderer/src/screens/DoctorScreen'
 import { OnboardingScreen } from '../../src/renderer/src/screens/OnboardingScreen'
 import { ProvidersScreen } from '../../src/renderer/src/screens/ProvidersScreen'
@@ -328,29 +328,6 @@ describe('ReadinessBar + drive preflight', () => {
     expect(screen.getAllByRole('button', { name: /Open System Settings/ }).length).toBeGreaterThan(0)
     expect(bar).toHaveTextContent('Rehearsal')
     expect(bar).toHaveTextContent('Ctrl')
-  })
-
-  it('drivePreflightIssues names blockers instead of failing silently', () => {
-    expect(
-      drivePreflightIssues({
-        permissions: [
-          { kind: 'screen', status: 'denied' },
-          { kind: 'accessibility', status: 'granted' },
-          { kind: 'microphone', status: 'granted' }
-        ],
-        providerId: 'openai',
-        providerHealth: 'unauthenticated'
-      })
-    ).toEqual([
-      'Screen Recording is not granted — Drive cannot see your screen.',
-      'Provider “openai” is Sign-in needed — check it in Providers before driving.'
-    ])
-    expect(
-      drivePreflightIssues({
-        permissions: granted,
-        providerId: 'demo'
-      })
-    ).toEqual([])
   })
 })
 
@@ -855,8 +832,8 @@ describe('DoctorScreen', () => {
         group: 'provider',
         labelKey: 'doctor.providerCheck',
         status: 'warn',
-        detailKey: 'errors.providerUnauthenticated',
-        detailParams: { provider: 'OpenAI' },
+        detailKey: 'errors.keyRejected',
+        detailParams: { provider: 'OpenAI', status: 401 },
         detail: '401'
       },
       {
@@ -957,7 +934,7 @@ describe('DoctorScreen', () => {
 
     const provider = screen.getByTestId('doctor-check-provider-openai')
     expect(provider).toHaveTextContent('OpenAI (API key)')
-    expect(provider).toHaveTextContent('Sign-in failed for OpenAI (API key).')
+    expect(provider).toHaveTextContent('API key rejected (HTTP 401) — replace key.')
     expect(screen.getByTestId('doctor-check-stt')).toHaveTextContent(
       'Speech model Xenova/whisper-base needs your OK to download.'
     )

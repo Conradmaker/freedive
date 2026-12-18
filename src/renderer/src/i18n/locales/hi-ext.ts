@@ -91,7 +91,7 @@ export const settingsExt = {
     historyClear: 'इतिहास मिटाएँ',
     historyCleared: 'मिटा दिया',
     sectionShortcutsDesc: 'Freedive से बात करने के लिए ग्लोबल शॉर्टकट।',
-    sectionAdvancedDesc: 'बोलते समय स्क्रीन जाँच, Freedive के बारे में और ऑनबोर्डिंग।',
+    sectionAdvancedDesc: 'Freedive के बारे में और ऑनबोर्डिंग।',
     sectionGeneralDesc: 'थीम, क्रिया गति, फ़ोकस, मोशन, कस्टम निर्देश और मेमोरी।',
     sectionLanguageSubtitle: 'बदलाव तुरंत हर स्क्रीन पर लागू होता है।',
     excludedAppsRemove: '{app} हटाएँ',

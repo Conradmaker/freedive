@@ -96,14 +96,6 @@ export interface ProviderConfig {
   maxOutputTokens?: number
 }
 
-export interface ProviderFactoryContext {
-  config: ProviderConfig
-  env?: Record<string, string | undefined>
-  platform?: string
-}
-
-export type ProviderFactory = (ctx: ProviderFactoryContext) => Provider
-
 /** Realtime (audio + frame streaming) provider contract. */
 export interface RealtimeConnectOptions {
   sessionId: string

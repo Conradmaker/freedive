@@ -2,7 +2,7 @@ import { IconAlertTriangle, IconChevronRight, IconCircleCheck, IconRefresh, Icon
 import type { PermissionKind } from '@shared/bridge'
 import { effectiveMode } from '@shared/settings-v2'
 import { useEffect } from 'react'
-import { translate, useT } from '../i18n'
+import { useT } from '../i18n'
 import { hotkeyParts } from '../lib/format'
 import { summarizePermissions } from '../lib/permissions'
 import { providerLabel } from '../lib/provider-ui'
@@ -117,52 +117,4 @@ export function ReadinessBar(): React.JSX.Element {
       )}
     </div>
   )
-}
-
-/**
- * Drive-switch preflight: returns the human reasons a Drive session would
- * fail right now (denied screen/accessibility, no ready provider) so callers
- * can show them in a modal instead of failing silently.
- */
-export function drivePreflightIssues(
-  input: {
-    permissions: Array<{ kind: PermissionKind; status: string }>
-    providerHealth?: string
-    providerId?: string
-  },
-  tr?: (key: string, params?: Record<string, string | number>) => string
-): string[] {
-  const t = tr ?? ((key: string, params?: Record<string, string | number>) => translate('en', 'common', key, params ?? {}))
-  const issues: string[] = []
-  for (const permission of input.permissions) {
-    const notAsked = permission.status === 'not-determined'
-    if (permission.kind === 'screen' && permission.status !== 'granted') {
-      issues.push(t(notAsked ? 'drivePreflightScreenNotAsked' : 'drivePreflightScreen'))
-    }
-    if (permission.kind === 'accessibility' && permission.status !== 'granted') {
-      issues.push(t(notAsked ? 'drivePreflightAccessibilityNotAsked' : 'drivePreflightAccessibility'))
-    }
-  }
-  if (input.providerId && input.providerId !== 'demo' && input.providerHealth && input.providerHealth !== 'ready') {
-    const healthKey =
-      input.providerHealth === 'unauthenticated'
-        ? 'unauthenticated'
-        : input.providerHealth === 'unreachable'
-          ? 'unreachable'
-          : input.providerHealth === 'unverified'
-            ? 'unverified'
-            : input.providerHealth === 'error'
-              ? 'checkFailed'
-              : input.providerHealth === 'unknown'
-                ? 'layerUnknown'
-                : 'notConfigured'
-    const locale = typeof document !== 'undefined' ? document.documentElement.lang : 'en'
-    const localizedHealth = translate(
-      locale === 'ko' || locale === 'zh' || locale === 'ja' || locale === 'hi' ? locale : 'en',
-      'providers',
-      healthKey
-    )
-    issues.push(t('drivePreflightProvider', { provider: input.providerId, health: localizedHealth }))
-  }
-  return issues
 }
