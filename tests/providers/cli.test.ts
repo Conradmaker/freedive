@@ -437,7 +437,7 @@ describe('antigravity bridge', () => {
          process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', structured_output: { actions: [{ type: 'done', summary: 'ok' }] } } }) + '\\n');
        });`
     )
-    const provider = new AntigravityCliProvider({ cliPath: script })
+    const provider = new AntigravityCliProvider({ cliPath: script, acp: false })
     const response = await provider.plan({
       sessionId: 's',
       turnId: 't',
@@ -466,7 +466,7 @@ describe('antigravity bridge', () => {
     ]
     const script = makeScript('fake-agy-stream', `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(lines.join('\n') + '\n')}));`)
     const seen: string[] = []
-    const response = await new AntigravityCliProvider({ cliPath: script }).plan({
+    const response = await new AntigravityCliProvider({ cliPath: script, acp: false }).plan({
       sessionId: 's',
       turnId: 't',
       prompt: 'wait',
@@ -499,7 +499,7 @@ describe('antigravity bridge', () => {
 
   it('runs the CLI and returns validated actions', async () => {
     const script = makeScript('fake-agy', `process.stdout.write(JSON.stringify({ response: ${JSON.stringify(plan)} }));`)
-    const provider = new AntigravityCliProvider({ cliPath: script })
+    const provider = new AntigravityCliProvider({ cliPath: script, acp: false })
     const response = await provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
     expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
   })

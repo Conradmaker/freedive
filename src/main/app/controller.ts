@@ -63,6 +63,8 @@ import {
 import type { FetchLike } from '../providers/http'
 import { prewarmClaudeCli } from '../providers/cli/claude'
 import { drainCliPool } from '../providers/cli/cli-pool'
+import { prewarmAntigravity } from '../providers/cli/antigravity'
+import { drainAntigravityAcp } from '../providers/cli/antigravity-acp'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
@@ -969,14 +971,15 @@ export class AppController {
     this.residentRealtime = undefined
     this.residentSessionId = undefined
     drainCliPool()
+    drainAntigravityAcp()
   }
 
-  /** Start a warm Claude CLI spare only when that provider is active. */
+  /** Start a warm Claude CLI spare, or the resident Antigravity connection, for the active provider. */
   private prewarmActiveCli(): void {
     const settings = this.store.settings
-    if (settings.providerId !== 'cli-claude') return
     try {
-      prewarmClaudeCli({ cliPath: settings.cliPath, model: settings.model })
+      if (settings.providerId === 'cli-claude') prewarmClaudeCli({ cliPath: settings.cliPath, model: settings.model })
+      else if (settings.providerId === 'cli-antigravity') prewarmAntigravity({ cliPath: settings.cliPath, model: settings.model })
     } catch {
       // Missing or misconfigured CLI must never break settings or session start.
     }
@@ -984,10 +987,8 @@ export class AppController {
 
   private refreshCliPrewarm(previousProvider: string): void {
     const settings = this.store.settings
-    if (settings.providerId !== 'cli-claude') {
-      if (previousProvider === 'cli-claude') drainCliPool()
-      return
-    }
+    if (previousProvider === 'cli-claude' && settings.providerId !== 'cli-claude') drainCliPool()
+    if (previousProvider === 'cli-antigravity' && settings.providerId !== 'cli-antigravity') drainAntigravityAcp()
     this.prewarmActiveCli()
   }
 

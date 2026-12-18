@@ -1,0 +1,385 @@
+// Resident Antigravity connection over the Agent Client Protocol (`agy acp`).
+// One `agy acp` process stays up while Antigravity is the active provider, so a
+// step no longer pays the ~4 s CLI start, and the screenshot goes inline as an
+// image block instead of a file the model has to open with an extra tool call.
+// Measured on agy 1.6.0, Gemini Helium (Low): ~2 s per step vs ~11 s one-shot.
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ChildProcess } from 'node:child_process'
+import type { FramePayload } from '@shared/provider'
+import { spawnCliChild } from './cli-runner'
+import { sanitizeCliError } from './common'
+
+/** A resident process stays this long after its last step, then exits. */
+export const ACP_IDLE_TIMEOUT_MS = 10 * 60_000
+/** An agy that does not answer `initialize` in time is treated as having no ACP. */
+export const ACP_INIT_TIMEOUT_MS = 15_000
+
+/** One line-oriented JSON-RPC channel to the agent process. */
+export interface AcpChild {
+  write(line: string): void
+  onLine(listener: (line: string) => void): void
+  onExit(listener: (reason: string) => void): void
+  kill(): void
+}
+
+/** Thrown when `agy acp` cannot start or answer `initialize` (older agy, missing binary). */
+export class AcpUnavailableError extends Error {}
+
+export interface AcpPromptInput {
+  text: string
+  frame?: FramePayload
+  signal: AbortSignal
+  timeoutMs: number
+  onText?: (delta: string) => void
+}
+
+export interface AcpPromptResult {
+  text: string
+  usage?: { inputTokens?: number; outputTokens?: number }
+}
+
+export interface AntigravityAcpOptions {
+  spawn: () => AcpChild
+  cwd: string
+  model?: string
+  idleTimeoutMs?: number
+  initTimeoutMs?: number
+}
+
+interface Pending {
+  resolve: (value: unknown) => void
+  reject: (error: Error) => void
+}
+
+type SessionListener = (update: Record<string, unknown>) => void
+
+/**
+ * Speaks ACP to one `agy acp` process. Each step runs in a fresh ACP session so
+ * no screenshot history piles up; the next session is opened while the current
+ * step runs, so its ~2.5 s setup stays off the critical path.
+ */
+export class AntigravityAcpClient {
+  private child: AcpChild | undefined
+  private ready: Promise<void> | undefined
+  private spare: Promise<string> | undefined
+  private readonly pending = new Map<number, Pending>()
+  private readonly sessions = new Map<string, SessionListener>()
+  private nextId = 1
+  private idleTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly idleTimeoutMs: number
+
+  constructor(private readonly options: AntigravityAcpOptions) {
+    this.idleTimeoutMs = options.idleTimeoutMs ?? ACP_IDLE_TIMEOUT_MS
+  }
+
+  /** Start the process and open a session ahead of the first step. */
+  warm(): void {
+    if (this.spare) return
+    this.spare = this.openSession()
+    this.spare.catch(() => undefined)
+    this.touch()
+  }
+
+  async prompt(input: AcpPromptInput): Promise<AcpPromptResult> {
+    if (input.signal.aborted) throw new Error('Antigravity request was cancelled')
+    const sessionId = await this.takeSession()
+    // The next step's session opens now, in parallel with this one.
+    this.warm()
+    let text = ''
+    let usage: AcpPromptResult['usage']
+    this.sessions.set(sessionId, (update) => {
+      const kind = update['sessionUpdate']
+      if (kind === 'agent_message_chunk') {
+        const content = update['content'] as { type?: string; text?: unknown } | undefined
+        if (content?.type === 'text' && typeof content.text === 'string') {
+          text += content.text
+          input.onText?.(content.text)
+        }
+      } else if (kind === 'usage_update') {
+        usage = readUsage(update) ?? usage
+      }
+    })
+    const blocks: unknown[] = []
+    if (input.frame) blocks.push({ type: 'image', mimeType: input.frame.mimeType, data: input.frame.dataBase64 })
+    blocks.push({ type: 'text', text: input.text })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let onAbort: (() => void) | undefined
+    try {
+      const stopped = new Promise<never>((_, reject) => {
+        onAbort = () => {
+          this.notify('session/cancel', { sessionId })
+          reject(new Error('Antigravity request was cancelled'))
+        }
+        input.signal.addEventListener('abort', onAbort, { once: true })
+        timer = setTimeout(() => {
+          this.notify('session/cancel', { sessionId })
+          reject(new Error('Antigravity timed out'))
+        }, input.timeoutMs)
+      })
+      const result = (await Promise.race([
+        this.request('session/prompt', { sessionId, prompt: blocks }),
+        stopped
+      ])) as { stopReason?: string } | undefined
+      if (result?.stopReason === 'refusal') throw new Error('Antigravity declined this request')
+      if (result?.stopReason === 'cancelled') throw new Error('Antigravity request was cancelled')
+      return { text, usage }
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (onAbort) input.signal.removeEventListener('abort', onAbort)
+      this.sessions.delete(sessionId)
+      this.request('session/close', { sessionId }).catch(() => undefined)
+      this.touch()
+    }
+  }
+
+  close(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = undefined
+    const child = this.child
+    this.reset('Antigravity connection closed')
+    child?.kill()
+  }
+
+  get isRunning(): boolean {
+    return this.child !== undefined
+  }
+
+  private async takeSession(): Promise<string> {
+    const spare = this.spare
+    this.spare = undefined
+    if (spare) {
+      try {
+        return await spare
+      } catch (error) {
+        if (error instanceof AcpUnavailableError) throw error
+        // A failed spare (process restarted, session error): open a new one below.
+      }
+    }
+    return this.openSession()
+  }
+
+  private async openSession(): Promise<string> {
+    await this.start()
+    const result = (await this.request('session/new', { cwd: this.options.cwd, mcpServers: [] })) as {
+      sessionId?: unknown
+    }
+    const sessionId = typeof result?.sessionId === 'string' ? result.sessionId : undefined
+    if (!sessionId) throw new Error('Antigravity did not open a session')
+    if (this.options.model) {
+      await this.request('session/set_model', { sessionId, modelId: this.options.model })
+    }
+    return sessionId
+  }
+
+  private start(): Promise<void> {
+    if (this.ready) return this.ready
+    let child: AcpChild
+    try {
+      child = this.options.spawn()
+    } catch (error) {
+      return Promise.reject(new AcpUnavailableError(errorText(error)))
+    }
+    this.child = child
+    child.onLine((line) => this.receive(line))
+    child.onExit((reason) => {
+      if (this.child === child) this.reset(`Antigravity stopped: ${reason}`)
+    })
+    let initTimer: ReturnType<typeof setTimeout> | undefined
+    const initTimeout = new Promise<never>((_, reject) => {
+      initTimer = setTimeout(() => {
+        reject(new Error('no answer to initialize'))
+        this.close()
+      }, this.options.initTimeoutMs ?? ACP_INIT_TIMEOUT_MS)
+    })
+    const ready = Promise.race([
+      this.request('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }
+      }),
+      initTimeout
+    ]).then(
+      () => {
+        clearTimeout(initTimer)
+      },
+      (error: unknown) => {
+        clearTimeout(initTimer)
+        throw new AcpUnavailableError(errorText(error))
+      }
+    )
+    this.ready = ready
+    return ready
+  }
+
+  private reset(reason: string): void {
+    this.child = undefined
+    this.ready = undefined
+    this.spare = undefined
+    const error = new Error(reason)
+    for (const entry of this.pending.values()) entry.reject(error)
+    this.pending.clear()
+    this.sessions.clear()
+  }
+
+  private touch(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => this.close(), this.idleTimeoutMs)
+    ;(this.idleTimer as { unref?: () => void }).unref?.()
+  }
+
+  private request(method: string, params: unknown): Promise<unknown> {
+    const child = this.child
+    if (!child) return Promise.reject(new Error('Antigravity is not running'))
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      try {
+        child.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+      } catch (error) {
+        this.pending.delete(id)
+        reject(new Error(errorText(error)))
+      }
+    })
+  }
+
+  private notify(method: string, params: unknown): void {
+    try {
+      this.child?.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`)
+    } catch {
+      // the process is gone; its exit handler rejects what was waiting
+    }
+  }
+
+  private reply(id: unknown, payload: { result: unknown } | { error: { code: number; message: string } }): void {
+    try {
+      this.child?.write(`${JSON.stringify({ jsonrpc: '2.0', id, ...payload })}\n`)
+    } catch {
+      // ignore
+    }
+  }
+
+  private receive(line: string): void {
+    let message: Record<string, unknown>
+    try {
+      message = JSON.parse(line) as Record<string, unknown>
+    } catch {
+      return
+    }
+    const method = typeof message['method'] === 'string' ? message['method'] : undefined
+    if (method === undefined) {
+      const id = message['id']
+      const entry = typeof id === 'number' ? this.pending.get(id) : undefined
+      if (!entry || typeof id !== 'number') return
+      this.pending.delete(id)
+      const error = message['error'] as { message?: unknown } | undefined
+      if (error) entry.reject(new Error(sanitizeCliError(typeof error.message === 'string' ? error.message : 'request failed')))
+      else entry.resolve(message['result'])
+      return
+    }
+    if (method === 'session/update') {
+      const params = message['params'] as { sessionId?: unknown; update?: unknown } | undefined
+      const listener = typeof params?.sessionId === 'string' ? this.sessions.get(params.sessionId) : undefined
+      if (listener && params?.update && typeof params.update === 'object') listener(params.update as Record<string, unknown>)
+      return
+    }
+    if (message['id'] === undefined) return
+    // Freedive only plans: every tool permission is declined and no client method is offered.
+    if (method === 'session/request_permission') {
+      this.reply(message['id'], { result: { outcome: { outcome: 'cancelled' } } })
+    } else {
+      this.reply(message['id'], { error: { code: -32601, message: 'Not supported by Freedive' } })
+    }
+  }
+}
+
+function readUsage(update: Record<string, unknown>): AcpPromptResult['usage'] | undefined {
+  const source = (update['usage'] ?? update) as Record<string, unknown>
+  const input = source['inputTokens'] ?? source['input_tokens']
+  const output = source['outputTokens'] ?? source['output_tokens']
+  if (typeof input !== 'number' && typeof output !== 'number') return undefined
+  return {
+    ...(typeof input === 'number' ? { inputTokens: input } : {}),
+    ...(typeof output === 'number' ? { outputTokens: output } : {})
+  }
+}
+
+function errorText(error: unknown): string {
+  return sanitizeCliError(error instanceof Error ? error.message : String(error))
+}
+
+/** Wrap a spawned `agy acp` child as a line channel. */
+export function childAsAcp(child: ChildProcess): AcpChild {
+  let buffered = ''
+  const lineListeners: Array<(line: string) => void> = []
+  const exitListeners: Array<(reason: string) => void> = []
+  let exited = false
+  const exit = (reason: string): void => {
+    if (exited) return
+    exited = true
+    for (const listener of exitListeners) listener(reason)
+  }
+  child.stdout?.on('data', (chunk: Buffer) => {
+    const lines = (buffered + chunk.toString('utf8')).split('\n')
+    buffered = lines.pop() ?? ''
+    for (const line of lines) if (line.trim()) for (const listener of lineListeners) listener(line)
+  })
+  // stderr is drained and dropped: agy logs there, and logs may hold account details.
+  child.stderr?.on('data', () => undefined)
+  child.stdin?.on('error', () => undefined)
+  child.on('error', (error) => exit(error.message))
+  child.on('close', (code) => exit(`exit ${code ?? 'signal'}`))
+  return {
+    write: (line) => {
+      if (exited || !child.stdin?.writable) throw new Error('Antigravity is not running')
+      child.stdin.write(line)
+    },
+    onLine: (listener) => lineListeners.push(listener),
+    onExit: (listener) => exitListeners.push(listener),
+    kill: () => {
+      try {
+        child.kill('SIGTERM')
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+let shared: { key: string; client: AntigravityAcpClient; dir: string } | undefined
+
+/** The resident client for this CLI path and model; a different pair replaces it. */
+export function antigravityAcp(config: { cliPath?: string; model?: string }): AntigravityAcpClient {
+  const key = JSON.stringify([config.cliPath ?? 'agy', config.model ?? ''])
+  if (shared?.key === key) return shared.client
+  drainAntigravityAcp()
+  // A private, empty workspace: the agent has nothing to read or change.
+  const dir = mkdtempSync(join(tmpdir(), 'freedive-agy-'))
+  const client = new AntigravityAcpClient({
+    cwd: dir,
+    model: config.model,
+    spawn: () =>
+      childAsAcp(
+        spawnCliChild({
+          binary: config.cliPath ?? 'agy',
+          args: ['acp', '--sandbox', '--disable-telemetry'],
+          cwd: dir
+        })
+      )
+  })
+  shared = { key, client, dir }
+  return client
+}
+
+/** Stop the resident process (provider switch, app stop). */
+export function drainAntigravityAcp(): void {
+  const current = shared
+  shared = undefined
+  if (!current) return
+  current.client.close()
+  try {
+    rmSync(current.dir, { recursive: true, force: true })
+  } catch {
+    // ignore
+  }
+}

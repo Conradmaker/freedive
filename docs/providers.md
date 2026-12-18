@@ -176,7 +176,9 @@ claude -p --verbose --setting-sources '' --no-session-persistence --disable-slas
 
 ### Antigravity CLI — `cli-antigravity`
 
-Text turn without a frame:
+**Default: one resident `agy acp` process** (`providers/cli/antigravity-acp.ts`). While Antigravity is the active provider, Freedive keeps `agy acp --sandbox --disable-telemetry` running and speaks the Agent Client Protocol over stdio: `initialize` once, then each step gets a fresh `session/new` (cwd: an empty private temp dir, then `session/set_model`) and one `session/prompt` with the screenshot as an inline `image` block followed by the text. The next step's session opens while the current one runs, and the process starts when the provider is selected or a session starts, so neither the ~4 s CLI start nor the ~2.5 s session setup is on the critical path. `agent_message_chunk` text streams into `onText`. Tool permission requests are declined and no client file/terminal methods are offered; the process exits after 10 minutes without a step, on provider switch and on quit. Measured with agy 1.6.0, Gemini Helium (Low), Freedive's real prompt and screenshot (`FREEDIVE_LIVE_AGY=1 pnpm vitest run tests/live/antigravity-live.test.ts`): **~3 s per step vs ~11.4 s** with the one-shot path below. ACP has no `--json-schema`, so the prompt adds one example of the action shape. If `agy acp` does not answer `initialize` (older builds), Freedive falls back to the one-shot path for the rest of the app run.
+
+One-shot fallback — text turn without a frame:
 
 ```
 agy --print=<prompt> --output-format json --json-schema <schema> \

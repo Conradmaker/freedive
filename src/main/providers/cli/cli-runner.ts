@@ -781,6 +781,23 @@ function resolveCliLaunch(options: CliProcessOptions): ResolvedCliLaunch {
 }
 
 /**
+ * Spawn a long-lived CLI child (stdin/stdout stay open) with the same binary
+ * resolution and sanitized env as one-shot runs. Used by resident protocols such
+ * as Antigravity's ACP server.
+ */
+export function spawnCliChild(options: CliProcessOptions): ChildProcess {
+  const { invocation, env } = resolveCliLaunch(options)
+  return spawn(invocation.command, invocation.args, {
+    cwd: options.cwd,
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    shell: false,
+    windowsHide: true,
+    windowsVerbatimArguments: invocation.verbatim
+  })
+}
+
+/**
  * Launch key for a warm CLI spare: executable, args, cwd and sanitized env.
  * A different key must never reuse an existing process.
  */
