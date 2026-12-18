@@ -45,3 +45,15 @@ describe('done answer (affectUI AI Chat / Agents)', () => {
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   })
 })
+
+describe('a run that ends on a question', () => {
+  it('offers no Run again: the question wants an answer, not the same request', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <DoneCard text="Which account should I send it from?" verification="asked" instruction="send the email" />
+      </I18nProvider>
+    )
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull()
+  })
+})

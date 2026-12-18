@@ -1,11 +1,11 @@
 import { effectiveMode } from '@shared/settings-v2'
-import { IconArrowUp, IconCheck, IconHandStop, IconInfoCircle, IconMicrophone, IconMicrophoneOff, IconPlayerPlay, IconPlayerStop, IconX } from '@tabler/icons-react'
+import { IconArrowUp, IconCheck, IconHandStop, IconInfoCircle, IconMessageCircle, IconMicrophone, IconMinus, IconMicrophoneOff, IconPlayerPlay, IconPlayerStop, IconX } from '@tabler/icons-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
 import { ModelPull } from '../components/ModelPull'
-import { WorkMark } from '../components/session/ThinkingSteps'
+import { WorkMark, cutShort } from '../components/session/ThinkingSteps'
 import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
@@ -20,9 +20,15 @@ import { recallKey, rememberRequest } from '../lib/recall'
 const SHADOW_PAD = 24
 const RING = 2 * Math.PI * 6
 
-/** Agent Island's state mark: a ring that fills with the steps done, a check when done, a cross when it failed. */
-function IslandState({ phase, share, confirmed }: { phase: string; share: number; confirmed: boolean }): React.JSX.Element {
-  if (phase === 'done' && !confirmed) return <IconInfoCircle className="isl-state" size={16} aria-hidden="true" />
+/**
+ * Agent Island's state mark: a ring that fills with the steps done, a check when done, a cross when it failed.
+ * A run that ended on a question gets the main window's speech bubble; one not checked on screen, an info mark.
+ */
+function IslandState({ phase, share, verification }: { phase: string; share: number; verification?: string }): React.JSX.Element {
+  if (phase === 'done' && verification === 'asked') return <IconMessageCircle className="isl-state" size={16} aria-hidden="true" />
+  if (phase === 'done' && (verification === 'rehearsed' || verification === 'unverified')) {
+    return <IconInfoCircle className="isl-state" size={16} aria-hidden="true" />
+  }
   if (phase === 'done') return <IconCheck className="isl-state is-done" size={16} aria-hidden="true" />
   if (phase === 'error') return <IconX className="isl-state is-error" size={16} aria-hidden="true" />
   return (
@@ -197,7 +203,7 @@ export function QuickPanel(): React.JSX.Element {
       ? { tone: 'danger', text: t('session', PHASE_LABEL_KEY.error as never) }
       : sending
         ? { tone: 'info', text: t('hud', 'quickHintSending') }
-        : { tone: active ? 'info' : phase === 'done' ? 'success' : 'neutral', text: t('session', PHASE_LABEL_KEY[phase] as never) }
+        : { tone: active ? 'info' : phase === 'done' && lastVerification !== 'asked' ? 'success' : 'neutral', text: t('session', PHASE_LABEL_KEY[phase] as never) }
 
   // A takeover: you have the controls, so nothing may look like it is still working.
   const paused = phase === 'paused'
@@ -214,7 +220,6 @@ export function QuickPanel(): React.JSX.Element {
   // Same verdict as the main window: a rehearsal's summary says what would have happened, so lead with what did;
   // only a checked result gets the check mark.
   const rehearsed = lastVerification === 'rehearsed'
-  const confirmed = lastVerification !== 'rehearsed' && lastVerification !== 'unverified'
   const summary =
     (rehearsed ? t('session', 'doneSummaryRehearsed') : localizeSessionText(lastSummary, (key) => t('session', key as never))) ||
     errorText
@@ -223,7 +228,9 @@ export function QuickPanel(): React.JSX.Element {
   // "Just start talking" only while the mic is open; otherwise ask for typing (⌘D voice sits below).
   const placeholder = running
     ? t('session', 'steerPlaceholder')
-    : micOpen
+    : finished && lastVerification === 'asked'
+      ? t('session', 'composerAnswerPlaceholder')
+      : micOpen
       ? t('hud', 'panelPlaceholder')
       : micBlocked
         ? t('hud', 'micBlockedPlaceholder')
@@ -328,14 +335,20 @@ export function QuickPanel(): React.JSX.Element {
                 </span>
                 {elapsed && <span className="isl-time">{elapsed}</span>}
                 {!listening && (
-                  <IslandState phase={phase} share={steps.length > 0 ? done.length / steps.length : 0} confirmed={confirmed} />
+                  <IslandState phase={phase} share={steps.length > 0 ? done.length / steps.length : 0} verification={lastVerification} />
                 )}
               </div>
               {steps.length > 0 && (
                 <ol className="isl-steps">
                   {done.slice(-3).map((s) => (
                     <li key={s.id} className={cx('isl-step', `is-${s.status}`)}>
-                      {s.status === 'done' ? <IconCheck size={16} aria-hidden="true" /> : <IconX size={16} aria-hidden="true" />}
+                      {s.status === 'done' ? (
+                        <IconCheck size={16} aria-hidden="true" />
+                      ) : cutShort(s) ? (
+                        <IconMinus size={16} aria-hidden="true" />
+                      ) : (
+                        <IconX size={16} aria-hidden="true" />
+                      )}
                       <span className="isl-label">{describeAction(s.action, t as never)}</span>
                     </li>
                   ))}

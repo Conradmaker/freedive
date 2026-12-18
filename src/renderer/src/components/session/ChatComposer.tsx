@@ -28,6 +28,7 @@ export function ChatComposer(): React.JSX.Element {
   const sessionId = useAppStore((state) => state.sessionId)
   const timeline = useAppStore((state) => state.timeline)
   const pendingApproval = useAppStore((state) => state.pendingApproval)
+  const asked = useAppStore((state) => state.lastVerification === 'asked')
   const partialTranscript = useAppStore((state) => state.partialTranscript)
   const sendText = useAppStore((state) => state.sendText)
   const setScreen = useAppStore((state) => state.setScreen)
@@ -188,7 +189,7 @@ export function ChatComposer(): React.JSX.Element {
       : busy
         ? t('session', 'busyPlaceholder')
         : done
-          ? t('session', 'composerDonePlaceholder')
+          ? t('session', asked ? 'composerAnswerPlaceholder' : 'composerDonePlaceholder')
           : t('session', 'typePlaceholder')
 
   return (

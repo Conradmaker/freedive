@@ -257,6 +257,13 @@ const POST_CHECK_SETTLE_MS = 120
  * for about a second before telling the model nothing happened.
  */
 const CLICK_CHECK_WAITS_MS = [POST_CHECK_SETTLE_MS, 250, 500]
+/**
+ * opendive `aefc06e` (adaptive settle): between steps, look again every 150 ms while the
+ * screen still changes (a page loading), at most 4 times (about a second, like opendive's
+ * 900 ms), instead of always waiting 150 ms. A still screen goes on at once.
+ */
+const SETTLE_LOOK_MS = 150
+const SETTLE_LOOKS = 4
 const MAX_GUARD_FEEDBACK = 4
 /** Wait until user pointer/key input has been quiet this long before injecting. */
 export const TAKEOVER_QUIET_MS = 200
@@ -915,6 +922,18 @@ export class Orchestrator {
     } catch {
       return null
     }
+  }
+
+  /** The screen for the next step: once it differs from the last look, looked at again until it stops changing. */
+  private async settledSnapshot(previous: ObservedFrame | null, signal: AbortSignal): Promise<ObservedFrame | null> {
+    let frame = await this.safeSnapshot()
+    for (let look = 0; look < SETTLE_LOOKS && previous && frame && !signal.aborted; look += 1) {
+      if (!(await this.frameChanged(previous, frame, null))) break
+      await this.sleep(SETTLE_LOOK_MS, signal)
+      previous = frame
+      frame = await this.safeSnapshot()
+    }
+    return frame
   }
 
   private async safeSnapshot(): Promise<ObservedFrame | null> {
@@ -1844,6 +1863,8 @@ export class Orchestrator {
         planActions = []
         livePlan = undefined
         streaming = undefined
+        // The last look at the screen, for the settle check before this step's screenshot.
+        const lastLook: ObservedFrame | null = referenceFrame
         referenceFrame = null
         turnBaseline = null
         turnSignatures = []
@@ -1872,11 +1893,7 @@ export class Orchestrator {
         }
         if (preBudget && preBudget.level === 'warn') this.emitBudget(preBudget, sessionId)
 
-        if (stepIndex > 0) {
-          await this.sleep(150, signal)
-          if (this.epoch !== epochAtStart || signal.aborted) return
-          this.deps.frames.invalidate?.()
-        }
+        if (stepIndex > 0) this.deps.frames.invalidate?.()
 
         this.setPhase('thinking', sessionId)
 
@@ -1902,12 +1919,7 @@ export class Orchestrator {
             this.setPhase('idle', sessionId)
             return
           }
-          let frame: ObservedFrame | null = null
-          try {
-            frame = await this.deps.frames.snapshot()
-          } catch {
-            frame = null
-          }
+          const frame: ObservedFrame | null = stepIndex > 0 ? await this.settledSnapshot(lastLook, signal) : await this.safeSnapshot()
           if (this.epoch !== epochAtStart || signal.aborted) return
           if (frame) {
             this.lastDisplay = frame.display
@@ -2142,7 +2154,7 @@ export class Orchestrator {
         }
 
         if (this.epoch !== epochAtStart || signal.aborted) {
-          skipAll('Session stopped')
+          skipAll('cut-short')
           break
         }
 
@@ -2206,7 +2218,7 @@ export class Orchestrator {
         const ownUi = await this.ownUiHit(action)
         if (ownUi) {
           if (this.epoch !== epochAtStart || signal.aborted) {
-            skipAll('Session stopped')
+            skipAll('cut-short')
             break
           }
           hadFailure = true
@@ -2246,7 +2258,7 @@ export class Orchestrator {
         if (action.type === 'open-app') {
           const appCheck = await this.checkInstalledApp(action.app)
           if (this.epoch !== epochAtStart || signal.aborted) {
-            skipAll('Session stopped')
+            skipAll('cut-short')
             break
           }
           if (!appCheck.ok) {
@@ -2365,7 +2377,7 @@ export class Orchestrator {
                   'skipped',
                   executionMode,
                   undefined,
-                  'Session stopped'
+                  'cut-short'
                 )
               }
               break
@@ -2388,7 +2400,7 @@ export class Orchestrator {
           await this.sleep(APPROVAL_SETTLE_MS, signal)
         }
         if (this.epoch !== epochAtStart || signal.aborted) {
-          skipAll('Session stopped')
+          skipAll('cut-short')
           break
         }
 
@@ -2396,7 +2408,7 @@ export class Orchestrator {
           await this.sleep(ACTION_SPEED_DELAYS[settings.actionSpeed], signal)
         }
         if (this.epoch !== epochAtStart || signal.aborted) {
-          skipAll('Session stopped')
+          skipAll('cut-short')
           break
         }
 
@@ -2413,7 +2425,7 @@ export class Orchestrator {
           ) {
             const latest = await this.safeSnapshot()
             if (this.epoch !== epochAtStart || signal.aborted) {
-              skipAll('Session stopped')
+              skipAll('cut-short')
               break
             }
             if (latest) {
@@ -2443,7 +2455,7 @@ export class Orchestrator {
           if (!preActionFrame) {
             preActionFrame = await this.safeSnapshot()
             if (this.epoch !== epochAtStart || signal.aborted) {
-              skipAll('Session stopped')
+              skipAll('cut-short')
               break
             }
             referenceFrame = preActionFrame
@@ -2455,11 +2467,11 @@ export class Orchestrator {
         if (executionMode === 'drive' && isMutatingAction(action)) {
           const quiet = await this.waitForQuietInput(signal)
           if (this.epoch !== epochAtStart || signal.aborted) {
-            skipAll('Session stopped')
+            skipAll('cut-short')
             break
           }
           if (!quiet) {
-            skipAll('Session stopped')
+            skipAll('cut-short')
             break
           }
         }
@@ -2504,7 +2516,7 @@ export class Orchestrator {
               'Cancelled mid-action'
             )
             results.push(`cancelled: ${action.type}`)
-            skipAll('Session stopped')
+            skipAll('cut-short')
             break
           }
           if (result.ok) {
@@ -2536,7 +2548,7 @@ export class Orchestrator {
                     'Cancelled mid-action'
                   )
                   results.push(`cancelled: ${action.type}`)
-                  skipAll('Session stopped')
+                  skipAll('cut-short')
                   break
                 }
                 postCheck = changed ? 'verified' : 'unverified'
@@ -2687,13 +2699,17 @@ export class Orchestrator {
         const observeStart = this.now()
         const after = await this.safeSnapshot()
         if (after) {
+          referenceFrame = after
           if (turnBaseline && (await this.frameChanged(turnBaseline, after, null))) turnMoved = true
           if (toolCallId) toolResultFrame = toFramePayload(after)
         }
         clocks.appResponseMs = Math.max(0, this.now() - observeStart)
       } else if (toolCallId && executionMode === 'drive') {
         const after = await this.safeSnapshot()
-        if (after) toolResultFrame = toFramePayload(after)
+        if (after) {
+          referenceFrame = after
+          toolResultFrame = toFramePayload(after)
+        }
       }
 
       // Repeat/stuck bookkeeping (Freefall `_after_repeat`): only turns that

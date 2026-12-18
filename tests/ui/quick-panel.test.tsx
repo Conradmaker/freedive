@@ -280,6 +280,12 @@ describe('Skydive panel', () => {
     expect(invoke).toHaveBeenCalledWith('session.resume')
   })
 
+  it('asks for an answer when the run ended on a question', () => {
+    useAppStore.setState({ phase: 'done', lastSummary: 'Which account?', lastVerification: 'asked' })
+    renderPanel()
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Answer Freedive…')
+  })
+
   it('shows why a run failed when it ended without a summary', () => {
     useAppStore.setState({
       phase: 'error',

@@ -466,16 +466,11 @@ export class StudioBridge {
     }
     if (scenario.startsWith('done-')) {
       const verification = scenario.slice('done-'.length) as SessionDoneVerification
-      this.emitEngine({
-        type: 'transcript',
-        sessionId,
-        role: 'assistant',
-        text: this.text('demoFinished'),
-        final: true,
-        at: now()
-      })
-      this.recordActivity({ sessionId, type: 'transcript', summary: this.text('demoFinished') })
-      this.finishTurn(sessionId, this.text('demoFinished'), verification)
+      // A run that asks ends on its question, as the engine does.
+      const text = this.text(verification === 'asked' ? 'demoQuestion' : 'demoFinished')
+      this.emitEngine({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: now() })
+      this.recordActivity({ sessionId, type: 'transcript', summary: text })
+      this.finishTurn(sessionId, text, verification)
       return
     }
   }
@@ -500,7 +495,7 @@ export class StudioBridge {
     this.generation += 1
     for (const item of this.currentPlan) {
       if (!item.done) {
-        this.emitAction(sessionId, item.id, item.action, 'skipped', item.risk, 'stale-target')
+        this.emitAction(sessionId, item.id, item.action, 'skipped', item.risk, 'cut-short')
       }
     }
     this.currentPlan = []

@@ -76,6 +76,8 @@ interface GuardHarness {
   dataBase64: string
   diff: (before: ObservedFrame, after: ObservedFrame, point?: { x: number; y: number }) => FrameDiff | null
   beforeSnapshot?: (count: number) => void
+  /** Autonomous steps per request (1 unless a test needs more). */
+  maxSteps: number
   advance(ms: number): void
   setData(dataBase64: string): void
   queue(plans: Array<() => ProviderResponse | Promise<ProviderResponse>>): void
@@ -164,6 +166,7 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
     settings: () => settings,
     emit: (event) => events.push(event),
     now: () => nowValue,
+    maxSteps: () => harness.maxSteps,
     sleep: async (ms, signal) => {
       if (signal.aborted) return
       sleeps.push(ms)
@@ -186,6 +189,7 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
       return dataBase64
     },
     diff: () => ({ score: 0, changedRatio: 0 }),
+    maxSteps: 1,
     advance(ms) {
       nowValue += ms
     },
@@ -488,6 +492,48 @@ describe('Orchestrator verification guards', () => {
     expect(h.toolResults[0]?.result.summary).toContain('ok: type')
     expect(h.toolResults[0]?.result.summary).not.toContain('secret-password')
     expect(h.toolResults[0]?.result.frame?.dataBase64).toBe(h.dataBase64)
+  })
+
+  it('goes on to the next step at once when the screen is still (opendive adaptive settle)', async () => {
+    const h = makeHarness()
+    h.maxSteps = 3
+    h.queue([
+      () => plan([{ type: 'key', keys: ['tab'] }]),
+      () => plan([{ type: 'done', summary: 'Done' }], 'Done')
+    ])
+    await h.orchestrator.sendText('go to the next field')
+    expect(h.requests).toHaveLength(2)
+    expect(h.sleeps).not.toContain(150)
+  })
+
+  it('looks again while the screen still changes, so the next step sees where it landed', async () => {
+    const h = makeHarness()
+    h.maxSteps = 3
+    // Step 1, the click's check and the look after the step; then the page still paints for two looks.
+    const screens = ['start', 'clicked', 'loading', 'painting', 'loaded', 'loaded']
+    h.beforeSnapshot = (count) => h.setData(screens[count - 1] ?? 'loaded')
+    h.diff = (before, after) => (before.dataBase64 === after.dataBase64 ? { score: 0, changedRatio: 0 } : { score: 20, changedRatio: 0.5 })
+    h.queue([
+      () => plan([{ type: 'click', x: 500, y: 500 }]),
+      () => plan([{ type: 'done', summary: 'Opened' }], 'Opened')
+    ])
+    await h.orchestrator.sendText('open the page')
+    expect(h.requests[1]?.frame?.dataBase64).toBe('loaded')
+    expect(h.sleeps.filter((ms) => ms === 150)).toHaveLength(2)
+  })
+
+  it('stops looking after four looks when the screen never stops moving (a video)', async () => {
+    const h = makeHarness()
+    h.maxSteps = 3
+    h.beforeSnapshot = (count) => h.setData(`frame-${count}`)
+    h.diff = () => ({ score: 20, changedRatio: 0.5 })
+    h.queue([
+      () => plan([{ type: 'click', x: 500, y: 500 }]),
+      () => plan([{ type: 'done', summary: 'Done' }], 'Done')
+    ])
+    await h.orchestrator.sendText('pause the video')
+    expect(h.requests).toHaveLength(2)
+    expect(h.sleeps.filter((ms) => ms === 150)).toHaveLength(4)
   })
 
   it('submits a tool result after an own-UI skip and an approval denial', async () => {

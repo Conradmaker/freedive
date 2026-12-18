@@ -76,4 +76,20 @@ describe('thinking steps once the turn is over (affectUI Thinking State)', () =>
     expect(screen.getByRole('button', { name: /2 not done/ })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getAllByTestId('action-card')[0]).toHaveTextContent('Failed')
   })
+
+  it('folds steps you cut off: they did not fail, they never ran', () => {
+    const cut = [
+      { kind: 'action', id: 'a', actionId: 'a', action: { type: 'key', keys: ['F1'] }, status: 'done', at: 0 },
+      { kind: 'action', id: 'b', actionId: 'b', action: { type: 'key', keys: ['F2'] }, status: 'skipped', detail: 'cut-short', at: 10 }
+    ] as never
+    group(cut)
+    const head = screen.getByRole('button', { name: /2 steps/ })
+    expect(head).toHaveAttribute('aria-expanded', 'false')
+    expect(head).not.toHaveTextContent('not done')
+    fireEvent.click(head)
+    const step = screen.getAllByTestId('action-card')[1]!
+    expect(step).toHaveAttribute('data-cut', 'true')
+    expect(step).toHaveTextContent('Not run')
+    expect(step).not.toHaveTextContent('cut-short')
+  })
 })

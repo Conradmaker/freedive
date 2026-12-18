@@ -32,12 +32,14 @@ export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'sto
  * - `stale-target`: the observed target patch changed before dispatch
  * - `post-check-unverified`: the action ran but no visible change was confirmed
  * - `own-ui`: the point is on Freedive's own interactive controls and is never dispatched
+ * - `cut-short`: not run because you stopped, corrected or took over (not a failure)
  */
 export type ActionReasonCode =
   | 'repeat-no-change'
   | 'stale-target'
   | 'post-check-unverified'
   | 'own-ui'
+  | 'cut-short'
 
 /** Completion/error codes that renderers must handle safely even when unknown. */
 export type ErrorCode = 'stuck' | 'invalid-plan' | 'budget-exceeded' | (string & {})

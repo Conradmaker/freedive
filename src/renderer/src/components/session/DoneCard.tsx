@@ -136,7 +136,8 @@ export function DoneCard({
             {copied ? t('doneCopied') : t('doneCopy')}
           </span>
         </span>
-        {instruction && (
+        {/* A question gets an answer, not the same request again. */}
+        {instruction && verification !== 'asked' && (
           <span className="mac-item">
             <button
               type="button"

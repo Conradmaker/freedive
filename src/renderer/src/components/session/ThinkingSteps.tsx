@@ -71,6 +71,8 @@ export function WorkMark({ working }: { working: boolean }): React.JSX.Element {
 const RUNNING = new Set(['planned', 'executing', 'awaiting-approval'])
 const ACTIVE = new Set(['executing', 'awaiting-approval'])
 const MISSED = new Set(['skipped', 'blocked', 'error'])
+/** A step you cut off (Stop, a correction, taking over) did not fail: it just never ran. */
+export const cutShort = (item: TimelineAction): boolean => item.status === 'skipped' && item.detail === 'cut-short'
 const SCOPE_KEY = { once: 'approvalScopeOnce', session: 'approvalScopeSession', always: 'approvalScopeAlways' } as const
 
 // While a long turn runs, keep the latest steps in view (affectUI Progress).
@@ -83,6 +85,7 @@ const DETAIL_REASON_KEY: Record<string, string> = {
 }
 
 function stepDetail(item: TimelineAction, t: T): string | undefined {
+  if (cutShort(item)) return undefined
   if (item.detailKey) {
     const [ns, ...rest] = item.detailKey.split('.')
     const key = rest.join('.')
@@ -104,6 +107,7 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
   const check =
     item.postCheck === 'verified' ? t('session', 'postCheckVerified') : item.postCheck === 'unverified' ? t('session', 'postCheckUnverified') : undefined
   const active = ACTIVE.has(item.status)
+  const cut = cutShort(item)
   return (
     <li
       className="think-item"
@@ -111,15 +115,18 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
       data-action-type={item.action.type}
       data-status={item.status}
       data-active={active || undefined}
+      data-cut={cut || undefined}
     >
       <span className="think-node" aria-hidden="true">
-        {MISSED.has(item.status) ? <IconAlertCircle size={14} /> : <span className="think-dot" />}
+        {MISSED.has(item.status) && !cut ? <IconAlertCircle size={14} /> : <span className="think-dot" />}
       </span>
       <div className="think-content">
         <span className="think-label" data-text={label}>
           {label}
         </span>
-        {item.status !== 'done' && <span className="think-state"> · {t('session', STATUS_KEY[item.status] as never)}</span>}
+        {item.status !== 'done' && (
+          <span className="think-state"> · {t('session', cut ? 'statusNotRun' : (STATUS_KEY[item.status] as never))}</span>
+        )}
         {/* A denied step already says so in its detail; an approved one keeps who allowed it and for how long. */}
         {item.approval?.allow && (
           <p className="think-detail" data-testid="action-approval">
@@ -154,7 +161,7 @@ export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX
   const paused = useAppStore((state) => state.phase === 'paused')
   const asking = items.some((item) => item.status === 'awaiting-approval')
   const working = running && !paused && !asking
-  const missed = items.filter((item) => MISSED.has(item.status)).length
+  const missed = items.filter((item) => MISSED.has(item.status) && !cutShort(item)).length
   const [choice, setChoice] = useState<boolean>()
   const open = choice ?? (running || missed > 0)
   const [all, setAll] = useState(false)

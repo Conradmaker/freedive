@@ -1746,7 +1746,14 @@
   color: var(--fd-text-secondary);
 }
 
+/* A step you cut off never ran: a hollow dot and a quiet label, not a failure. */
+.think-item[data-cut] .think-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--aui-placeholder);
+}
+
 .think-item[data-status='planned'] .think-label,
+.think-item[data-cut] .think-label,
 .think-item[data-active] .think-label {
   color: var(--aui-muted);
 }
