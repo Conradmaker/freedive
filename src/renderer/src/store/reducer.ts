@@ -170,8 +170,11 @@ export function applyBridgeEvent(
 ): SessionViewState {
   switch (event.type) {
     case 'session.state': {
+      // A new session id: every window (main and the island) drops the last session's steps,
+      // summary and budget, not only the one whose "new session" was pressed.
+      const base = state.sessionId && event.sessionId !== state.sessionId ? resetForNewSession(state) : state
       const next: SessionViewState = {
-        ...state,
+        ...base,
         phase: event.state,
         sessionId: event.sessionId
       }
