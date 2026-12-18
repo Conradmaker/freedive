@@ -322,6 +322,20 @@ describe('Orchestrator verification guards', () => {
     expect(doneEvents(h.events).at(-1)?.verification).toBe('unverified')
   })
 
+  it('keeps typing out of the app in front when the app it opened shows no change', async () => {
+    // Opening an app the task has not used asks first; that is not what this checks.
+    const h = makeHarness({ promptInjectionGuard: false })
+    h.diff = () => ({ score: 0, changedRatio: 0 })
+    h.queue([() => plan([{ type: 'open-app', app: 'Calculator' }, { type: 'type', text: '2+2=' }, { type: 'done' }])])
+    await h.orchestrator.sendText('open calculator and add 2 and 2')
+
+    // Apps launch slowly: it looked for about a second, like after a click.
+    expect(h.sleeps).toEqual(expect.arrayContaining([120, 250, 500]))
+    const typed = actionEvents(h.events).find((e) => e.action.type === 'type' && e.status === 'skipped')
+    expect(typed?.detail).toBe('post-check-unverified')
+    expect(h.driver.executed.some((a) => a.type === 'type')).toBe(false)
+  })
+
   it('skips a stale coordinate target and feeds the reason back into the next prompt', async () => {
     const h = makeHarness()
     h.diff = () => ({ score: 10, changedRatio: 0.2 })

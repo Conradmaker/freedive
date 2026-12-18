@@ -252,7 +252,7 @@ const inputFollows = (actions: readonly Action[], from: number): boolean =>
 const APPROVAL_SETTLE_MS = 85
 const POST_CHECK_SETTLE_MS = 120
 /**
- * A click that loads a page or opens a slow app often paints nothing for a few
+ * A click that loads a page, or an app that launches, often paints nothing for a few
  * hundred ms; like Freefall (up to 1.5 s for the first change), keep looking
  * for about a second before telling the model nothing happened.
  */
@@ -1835,7 +1835,8 @@ export class Orchestrator {
     let turnBaseline: ObservedFrame | null = null
     let turnSignatures: string[] = []
     let repeatBlockedCount = 0
-    let postCheckUnverifiedPending = false
+    // The last mutating action with no visible result this step, if any.
+    let unverified: Action['type'] | undefined
     let postCheckVerifiedCount = 0
     let postCheckUnverifiedCount = 0
     let turnMoved = false
@@ -1878,7 +1879,7 @@ export class Orchestrator {
         turnBaseline = null
         turnSignatures = []
         repeatBlockedCount = 0
-        postCheckUnverifiedPending = false
+        unverified = undefined
         postCheckVerifiedCount = 0
         postCheckUnverifiedCount = 0
         turnMoved = false
@@ -2317,8 +2318,11 @@ export class Orchestrator {
         }
 
         // A previous mutating action with no visible result blocks dependent
-        // coordinate actions until the turn ends (Opensky Guard.after).
-        if (canVerify && postCheckUnverifiedPending && isCoordinateAction(action)) {
+        // coordinate actions until the turn ends (Opensky Guard.after). After an
+        // app that did not visibly open, keys and typing too: they would go to the
+        // app in front before it (Freefall 7b05b12, "add 2 and 2" typed into Finder).
+        const keyInput = action.type === 'type' || action.type === 'key'
+        if (canVerify && unverified && (isCoordinateAction(action) || (unverified === 'open-app' && keyInput))) {
           hadFailure = true
           this.emitAction(
             sessionId,
@@ -2509,9 +2513,9 @@ export class Orchestrator {
               const point = guardTargetPoint(action)
               let after: ObservedFrame | null = null
               if (preActionFrame) {
-                const click = action.type === 'click' || action.type === 'double-click'
+                const slow = action.type === 'click' || action.type === 'double-click' || action.type === 'open-app'
                 let changed = false
-                for (const wait of [0, ...(click ? CLICK_CHECK_WAITS_MS : [POST_CHECK_SETTLE_MS])]) {
+                for (const wait of [0, ...(slow ? CLICK_CHECK_WAITS_MS : [POST_CHECK_SETTLE_MS])]) {
                   if (wait) await this.sleep(wait, signal)
                   if (this.epoch !== epochAtStart || signal.aborted) break
                   after = await this.safeSnapshot()
@@ -2535,7 +2539,7 @@ export class Orchestrator {
                 postCheckVerifiedCount += 1
               } else {
                 postCheckUnverifiedCount += 1
-                postCheckUnverifiedPending = true
+                unverified = action.type
                 hadFailure = true
                 this.pushFeedback(
                   'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'

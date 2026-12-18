@@ -192,17 +192,17 @@ describe('cli warm pool', () => {
   it('drains the idle spare after idleTimeoutMs', async () => {
     const log = join(tmp, 'idle.log')
     const script = makeScript('warm-idle', WARM_SCRIPT)
-    // Long enough for the spare to boot even under a loaded test runner, then
-    // short enough to drain in-test.
-    const pool = new CliPool({ idleTimeoutMs: 2500 })
+    const pool = new CliPool({ idleTimeoutMs: 1000 })
     try {
-      const first = await pool.run({ binary: script, args: ['--log', log], stdin: 'x', timeoutMs: 10_000 })
-      const firstPid = (JSON.parse(first.stdout) as WarmResult).pid
-      await waitFor(() => pidsWithPrefix(log, 'start').some((pid) => pid !== firstPid), 8000)
-      const sparePid = pidsWithPrefix(log, 'start').find((pid) => pid !== firstPid)
-      expect(sparePid).toBeDefined()
-      await waitForDead(sparePid ?? -1, 8000)
+      // The spare starts with the request. Watched through the pool, not its log:
+      // under a loaded runner it can be drained before it boots far enough to write one.
+      const started = Date.now()
+      const first = pool.run({ binary: script, args: ['--log', log], stdin: 'x', timeoutMs: 10_000 })
+      expect(pool.size).toBe(1)
+      await first
+      // size counts a spare until its process has exited.
       await waitFor(() => pool.size === 0, 8000)
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1000)
     } finally {
       pool.drain()
     }
