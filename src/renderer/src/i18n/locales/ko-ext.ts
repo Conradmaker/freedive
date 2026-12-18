@@ -159,6 +159,7 @@ export const hudExt = {
     unmuteMic: '마이크 켜기',
     micBlocked: '마이크 차단됨 · 시스템 설정 열기',
     micBlockedPlaceholder: '마이크가 막혀 있습니다. 입력하거나 마이크를 눌러 허용하세요…',
+    micIdlePlaceholder: '2분 동안 조용해서 마이크를 껐어요. 입력하거나 다시 켜세요…',
     voiceHint: '음성',
     focusedField: '포커스된 입력란',
     dismissAnnotation: '주석 닫기',

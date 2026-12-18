@@ -76,6 +76,10 @@ const PROVIDER_CHECK_ALL_CONCURRENCY = 4
 export const TTS_ECHO_TAIL_MS = 1500
 /** Stop idle screen capture/JPEG encoding after this much no user activity. */
 export const IDLE_CAPTURE_STOP_MS = 30_000
+/** "Keep listening" closes the mic after this long with no speech and no task: idle listening still costs (Skydive). */
+export const IDLE_MIC_OFF_MS = 120_000
+/** A task is running: the mic may be quiet while it works. */
+const TASK_PHASES = new Set(['transcribing', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
 
 export interface CaptureControl {
   configure(options: { fps?: number; maxEdge?: number; frontOnly?: boolean }): void
@@ -476,6 +480,7 @@ export class AppController {
   private readonly platformTts: PlatformTts | undefined
   private readonly inputMonitor: InputMonitor
   private idleCaptureTimer: ReturnType<typeof setTimeout> | undefined
+  private idleMicTimer: ReturnType<typeof setTimeout> | undefined
   private captureRunning = false
   /** Long-lived realtime session (promise R6); lazily connected per session. */
   private residentRealtime: RealtimeResidentSession | undefined
@@ -614,6 +619,7 @@ export class AppController {
       // only "always" mode barges in immediately; auto waits for the echo
       // filter on transcripts.
       onSpeechStart: () => {
+        this.armIdleMic(true)
         if ((this.store.settings.bargeInMode ?? 'auto') === 'always') {
           void this.stopSpeaking()
         }
@@ -646,11 +652,24 @@ export class AppController {
   }
 
   /** Open or close the mic; the renderer captures audio while this says so. */
-  private setMic(listening: boolean, blocked = false, discard = false): void {
+  private setMic(listening: boolean, blocked = false, discard = false, idle = false): void {
     if (listening) this.audio.startListening()
     else this.audio.stopListening(discard)
+    this.armIdleMic(listening)
     this.orchestrator.setListening(listening)
-    this.deps.broadcast({ type: 'mic', listening, ...(blocked ? { blocked } : {}), at: this.now() })
+    this.deps.broadcast({ type: 'mic', listening, ...(blocked ? { blocked } : {}), ...(idle ? { idle } : {}), at: this.now() })
+  }
+
+  /** Restart the quiet-mic countdown while the mic is open; at its end, close it unless a task is running. */
+  private armIdleMic(open: boolean): void {
+    clearTimeout(this.idleMicTimer)
+    this.idleMicTimer = undefined
+    if (!open) return
+    this.idleMicTimer = setTimeout(() => {
+      if (TASK_PHASES.has(this.orchestrator.currentPhase)) this.armIdleMic(true)
+      else this.setMic(false, false, false, true)
+    }, IDLE_MIC_OFF_MS)
+    ;(this.idleMicTimer as { unref?: () => void }).unref?.()
   }
 
   private now(): number {
@@ -924,6 +943,7 @@ export class AppController {
   }
 
   dispose(): void {
+    clearTimeout(this.idleMicTimer)
     this.closeControl()
     this.clearIdleCaptureTimer()
     this.inputMonitor.stop()

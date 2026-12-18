@@ -14,6 +14,7 @@ beforeEach(() => {
     phase: 'idle',
     timeline: [],
     pendingApproval: undefined,
+    micIdle: false,
     settings: { approvalMode: 'risky-only', hotkey: 'Control+Space', providerId: 'demo' } as never,
     setApprovalMode
   })
@@ -29,6 +30,12 @@ const renderComposer = () =>
   )
 
 describe('ChatComposer (affectUI Chat Composer)', () => {
+  it('says the mic closed itself after a quiet while', () => {
+    useAppStore.setState({ micIdle: true })
+    renderComposer()
+    expect(screen.getByPlaceholderText('Mic off after 2 quiet minutes. Type here, or turn it back on…')).toBeInTheDocument()
+  })
+
   it('picks when to ask from the toolbar', () => {
     renderComposer()
     const picker = screen.getByRole('combobox', { name: 'When to ask' })

@@ -159,6 +159,7 @@ export const hudExt = {
     unmuteMic: 'माइक चालू करें',
     micBlocked: 'माइक अवरुद्ध है · सिस्टम सेटिंग्स खोलें',
     micBlockedPlaceholder: 'माइक अवरुद्ध है। यहाँ लिखें, या अनुमति देने के लिए माइक दबाएँ…',
+    micIdlePlaceholder: '2 मिनट तक कुछ नहीं सुना, इसलिए माइक बंद कर दिया। यहाँ लिखें, या फिर से चालू करें…',
     voiceHint: 'आवाज़',
     focusedField: 'फ़ोकस किया गया फ़ील्ड',
     dismissAnnotation: 'एनोटेशन हटाएं',

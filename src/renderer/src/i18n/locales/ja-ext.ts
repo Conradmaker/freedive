@@ -159,6 +159,7 @@ export const hudExt = {
     unmuteMic: 'マイクをオン',
     micBlocked: 'マイクがブロックされています · システム設定を開く',
     micBlockedPlaceholder: 'マイクがブロックされています。入力するか、マイクを押して許可してください…',
+    micIdlePlaceholder: '2分間静かだったのでマイクを切りました。入力するか、もう一度オンにしてください…',
     voiceHint: '音声',
     focusedField: 'フォーカス中の入力欄',
     dismissAnnotation: '注釈を閉じる',

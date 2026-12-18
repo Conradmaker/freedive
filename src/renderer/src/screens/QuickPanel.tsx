@@ -85,6 +85,7 @@ export function QuickPanel(): React.JSX.Element {
   const micOn = useAppStore((s) => s.micOn)
   const sttDownload = useAppStore((s) => s.sttDownload)
   const micBlocked = useAppStore((s) => s.micBlocked)
+  const micIdle = useAppStore((s) => s.micIdle)
   const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
   const budget = useAppStore((s) => s.budget)
   const sendText = useAppStore((s) => s.sendText)
@@ -256,7 +257,9 @@ export function QuickPanel(): React.JSX.Element {
       ? t('hud', 'panelPlaceholder')
       : micBlocked
         ? t('hud', 'micBlockedPlaceholder')
-        : t('session', 'typePlaceholder')
+        : micIdle
+          ? t('hud', 'micIdlePlaceholder')
+          : t('session', 'typePlaceholder')
   const micLabel = micOpen ? t('hud', 'muteMic') : micBlocked ? t('hud', 'micBlocked') : t('hud', 'unmuteMic')
   const mod = keyLabel(['cmd'])
   // What left this computer, then which brain got it (Skydive's top privacy question).

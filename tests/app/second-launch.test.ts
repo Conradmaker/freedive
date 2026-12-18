@@ -6,5 +6,6 @@ describe('another launch of Freedive (Opensky linux.md)', () => {
     expect(secondLaunchAction(['/usr/bin/freedive', '--stop'])).toBe('stop')
     expect(secondLaunchAction(['/usr/bin/freedive', '--listen'])).toBe('listen')
     expect(secondLaunchAction(['/usr/bin/freedive'])).toBe('open')
+    expect(secondLaunchAction(undefined)).toBe('open')
   })
 })

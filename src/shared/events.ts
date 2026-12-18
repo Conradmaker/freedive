@@ -270,7 +270,8 @@ export type EngineEvent =
     }
   /** The engine opened or closed the microphone (renderer capture follows this). */
   /** `blocked`: the OS refused the microphone, so the panel can say why and where to allow it. */
-  | { type: 'mic'; listening: boolean; blocked?: boolean; at: number }
+  /** `idle`: closed after a long quiet with no task, not by you. */
+  | { type: 'mic'; listening: boolean; blocked?: boolean; idle?: boolean; at: number }
   /** Live mic level stream (replaces 110ms polling of the full audio state). */
   | { type: 'audio.level'; sessionId: string; level: number; at: number }
   /** The local speech model's first download, file by file in bytes; null once it ends. */

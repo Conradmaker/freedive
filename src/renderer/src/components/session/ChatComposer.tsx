@@ -51,6 +51,7 @@ export function ChatComposer(): React.JSX.Element {
   const busy = BUSY_PHASES.has(phase)
   const done = !busy && !awaitingApproval && timeline.some((entry) => entry.kind === 'note' && entry.id.startsWith('summary-'))
   const micOn = useAppStore((state) => state.micOn)
+  const micIdle = useAppStore((state) => state.micIdle)
   const micLevel = useAppStore((state) => state.micLevel)
   const listening = phase === 'listening' || micOn
   // affectUI dictation: what was heard fills the empty field in grey, and the mic
@@ -188,7 +189,9 @@ export function ChatComposer(): React.JSX.Element {
       ? t('session', 'listeningPlaceholder')
       : busy
         ? t('session', 'busyPlaceholder')
-        : done
+        : micIdle
+          ? t('hud', 'micIdlePlaceholder')
+          : done
           ? t('session', asked ? 'composerAnswerPlaceholder' : 'composerDonePlaceholder')
           : t('session', 'typePlaceholder')
 

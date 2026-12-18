@@ -63,6 +63,8 @@ export interface AppStore extends SessionViewState {
   micOn: boolean
   /** The OS refused the microphone (the main window owns it; the panel shows why). */
   micBlocked: boolean
+  /** The mic closed itself after a long quiet. */
+  micIdle: boolean
   init(): Promise<void>
   setScreen(screen: ScreenName): void
   openProvider(providerId?: string): void
@@ -230,7 +232,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
       if (event.state !== 'playing' && ownsLocalAudio()) stopPcm16Playback()
     }
     if (event.type === 'mic') {
-      set({ micOn: event.listening, micBlocked: event.blocked === true })
+      set({ micOn: event.listening, micBlocked: event.blocked === true, micIdle: event.idle === true })
       syncMic()
       return
     }
@@ -318,6 +320,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     micActive: false,
     micOn: false,
     micBlocked: false,
+    micIdle: false,
 
     async init() {
       if (get().initialized) return

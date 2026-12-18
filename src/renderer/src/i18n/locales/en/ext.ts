@@ -163,6 +163,7 @@ export const hudExt = {
     unmuteMic: 'Turn on mic',
     micBlocked: 'Microphone blocked. Open system settings',
     micBlockedPlaceholder: 'Mic is blocked. Type here, or click the mic to allow it…',
+    micIdlePlaceholder: 'Mic off after 2 quiet minutes. Type here, or turn it back on…',
     voiceHint: 'voice',
     focusedField: 'Focused field',
     dismissAnnotation: 'Dismiss annotation',

@@ -60,6 +60,7 @@ beforeEach(() => {
     budget: undefined,
     micOn: false,
     micBlocked: false,
+    micIdle: false,
     timeline: [],
     sendText,
     steer,
@@ -196,6 +197,12 @@ describe('Skydive panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Microphone blocked. Open system settings' }))
     expect(invoke).toHaveBeenCalledWith('permissions.openSettings', 'microphone')
     expect(startListening).not.toHaveBeenCalled()
+  })
+
+  it('says the mic closed itself after a quiet while, so it does not look broken', () => {
+    useAppStore.setState({ micIdle: true })
+    renderPanel()
+    expect(screen.getByPlaceholderText('Mic off after 2 quiet minutes. Type here, or turn it back on…')).toBeInTheDocument()
   })
 
   it('follows the reduced-motion setting like the main window', () => {

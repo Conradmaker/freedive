@@ -642,6 +642,23 @@ describe('AppController bridge', () => {
     expect(mic.map((event) => event.type === 'mic' && event.listening)).toEqual([true, false])
   })
 
+  it('closes a quiet mic after 2 minutes with no task, and speech restarts the count (idle listening costs)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const h = makeHarness()
+      await h.controller.invoke('audio.startListening', [])
+      await vi.advanceTimersByTimeAsync(100_000)
+      await h.controller.audio.handleChunk(speechChunk(), 16000)
+      await vi.advanceTimersByTimeAsync(100_000)
+      expect(h.controller.audio.isListening).toBe(true)
+      await vi.advanceTimersByTimeAsync(21_000)
+      expect(h.controller.audio.isListening).toBe(false)
+      expect(engineEvents(h.events).filter((event) => event.type === 'mic').at(-1)).toMatchObject({ listening: false, idle: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps listening after a correction when "keep listening" is on', async () => {
     const stt = { transcribe: vi.fn(async () => 'use the other account') } as unknown as LocalStt
     const h = makeHarness(undefined, { stt })
