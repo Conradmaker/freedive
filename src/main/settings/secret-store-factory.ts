@@ -1,10 +1,10 @@
 import type { SecretStore } from './store'
 
 export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean
+  isAsyncEncryptionAvailable(): Promise<boolean>
   getSelectedStorageBackend?: () => string
-  encryptString(plain: string): Buffer
-  decryptString(data: Buffer): string
+  encryptStringAsync(plain: string): Promise<Buffer>
+  decryptStringAsync(data: Buffer): Promise<{ result: string }>
 }
 
 /**
@@ -21,8 +21,8 @@ export function createSafeStorageSecretStore(
   platform: NodeJS.Platform = process.platform
 ): SecretStore {
   return {
-    isAvailable: () => {
-      if (!safe.isEncryptionAvailable()) return false
+    isAvailable: async () => {
+      if (!(await safe.isAsyncEncryptionAvailable())) return false
       if (platform === 'linux' && typeof safe.getSelectedStorageBackend === 'function') {
         try {
           if (isUnsafeStorageBackend(safe.getSelectedStorageBackend())) return false
@@ -32,7 +32,9 @@ export function createSafeStorageSecretStore(
       }
       return true
     },
-    encrypt: (plain) => safe.encryptString(plain),
-    decrypt: (data) => safe.decryptString(data)
+    encrypt: (plain) => safe.encryptStringAsync(plain),
+    // Keys saved with the old sync API decrypt here too. `shouldReEncrypt` is left alone: the old
+    // ciphertext keeps working, and the next save writes a fresh one.
+    decrypt: async (data) => (await safe.decryptStringAsync(data)).result
   }
 }

@@ -167,7 +167,7 @@ export async function launchElectronApp(): Promise<void> {
     ? process.env['FREEDIVE_HOME'] ?? mkdtempSync(join(tmpdir(), 'freedive-e2e-'))
     : process.env['FREEDIVE_HOME'] ?? join(homedir(), '.freedive')
 
-  const store = new SettingsStore(homeDir, e2e ? undefined : electronSecretStore())
+  const store = e2e ? new SettingsStore(homeDir) : await SettingsStore.open(homeDir, electronSecretStore())
   const driver: PlatformDriver = e2e
     ? new DryRunDriver()
     : createPlatformDriver(undefined, undefined, (point) => screen.dipToScreenPoint(point))
@@ -307,7 +307,7 @@ export async function launchElectronApp(): Promise<void> {
       driver,
       store,
       permissions: () => getPermissions(),
-      secretStorageAvailable: e2e ? false : electronSecretStore().isAvailable(),
+      secretStorageAvailable: store.secureStorageAvailable,
       platformInfo: platformInfo(),
       checkProvider: (id) => controller.checkProvider(id),
       checkProviderV2: (id) => controller.checkProviderV2Cached(id),
@@ -323,7 +323,7 @@ export async function launchElectronApp(): Promise<void> {
       driver,
       store,
       permissions: () => getPermissions(),
-      secretStorageAvailable: e2e ? false : electronSecretStore().isAvailable(),
+      secretStorageAvailable: store.secureStorageAvailable,
       platformInfo: platformInfo(),
       checkProvider: (id) => controller.checkProvider(id),
       checkProviderV2: (id) => controller.checkProviderV2Cached(id),

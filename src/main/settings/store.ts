@@ -20,9 +20,9 @@ import {
 } from '../core/settings'
 
 export interface SecretStore {
-  isAvailable(): boolean
-  encrypt(plain: string): Buffer
-  decrypt(data: Buffer): string
+  isAvailable(): Promise<boolean>
+  encrypt(plain: string): Promise<Buffer>
+  decrypt(data: Buffer): Promise<string>
 }
 
 import { ENV_KEY_NAMES } from '@shared/env-keys'
@@ -74,13 +74,13 @@ function effectiveHost(
 }
 
 class MemorySecretStore implements SecretStore {
-  isAvailable(): boolean {
+  async isAvailable(): Promise<boolean> {
     return false
   }
-  encrypt(): Buffer {
+  async encrypt(): Promise<Buffer> {
     throw new Error('No secure storage available')
   }
-  decrypt(): string {
+  async decrypt(): Promise<string> {
     throw new Error('No secure storage available')
   }
 }
@@ -98,6 +98,9 @@ export class SettingsStore {
   private readonly secretStore: SecretStore
   private warnings: string[] = []
   private loaded: FreediveSettings
+  /** Saved keys, decrypted once by `open()`: the OS calls are async, reads here are not. */
+  private keys: Record<string, string> = {}
+  private secure = false
 
   constructor(dir: string, secretStore: SecretStore = new MemorySecretStore()) {
     this.dir = dir
@@ -147,6 +150,23 @@ export class SettingsStore {
   get settings(): FreediveSettings {
     return this.loaded
   }
+  /** Open the store and decrypt saved API keys (a store made with `new` sees none). */
+  static async open(dir: string, secretStore: SecretStore): Promise<SettingsStore> {
+    const store = new SettingsStore(dir, secretStore)
+    store.secure = await secretStore.isAvailable().catch(() => false)
+    if (!store.secure) return store
+    for (const [providerId, encrypted] of Object.entries(store.readSecrets())) {
+      // A key that no longer decrypts counts as missing; saving a new one replaces it.
+      const key = await secretStore.decrypt(Buffer.from(encrypted, 'base64')).catch(() => undefined)
+      if (key) store.keys[providerId] = key
+    }
+    return store
+  }
+
+  /** Whether keys can be saved encrypted (checked when the store opened). */
+  get secureStorageAvailable(): boolean {
+    return this.secure
+  }
 
   get loadWarnings(): string[] {
     return [...this.warnings]
@@ -172,18 +192,11 @@ export class SettingsStore {
   }
 
   getApiKey(providerId: string): string | undefined {
-    const encrypted = this.readSecrets()[providerId]
-    if (!encrypted) return undefined
-    if (!this.secretStore.isAvailable()) return undefined
-    try {
-      return this.secretStore.decrypt(Buffer.from(encrypted, 'base64'))
-    } catch {
-      return undefined
-    }
+    return this.keys[providerId]
   }
 
   hasApiKey(providerId: string): boolean {
-    if (Boolean(this.readSecrets()[providerId]) && this.secretStore.isAvailable()) return true
+    if (this.keys[providerId]) return true
     const envNames = ENV_KEY_NAMES[providerId] ?? []
     return envNames.some((name) => Boolean(process.env[name]))
   }
@@ -234,15 +247,28 @@ export class SettingsStore {
     return this.providerKeySource(providerId).active
   }
 
+  /** Encrypt a key before an update reads the settings, so the rest of the update runs without a pause. */
+  private async seal(value: string | null | undefined): Promise<Buffer | undefined> {
+    const key = value?.trim()
+    if (!key || !this.secure) return undefined
+    return this.secretStore.encrypt(key).catch(() => undefined)
+  }
+
+  private removeApiKey(providerId: string): void {
+    const secrets = this.readSecrets()
+    delete secrets[providerId]
+    delete this.keys[providerId]
+    this.writeSecrets(secrets)
+  }
+
   private saveApiKey(
     providerId: string,
     value: string | null,
+    sealed: Buffer | undefined,
     warnings: Array<string | SettingsWarning>
   ): ApiKeySaveResult {
-    const secrets = this.readSecrets()
     if (value === null || value.trim() === '') {
-      delete secrets[providerId]
-      this.writeSecrets(secrets)
+      this.removeApiKey(providerId)
       return { saved: true }
     }
     const key = value.trim()
@@ -254,24 +280,17 @@ export class SettingsStore {
         providerId
       })
     }
-    if (!this.secretStore.isAvailable()) {
+    if (!sealed) {
       warnings.push({
         code: 'key-storage-unsafe',
         messageKey: 'providers.keyStorageUnsafe',
         providerId
       })
-      return { saved: false, reason: 'secure-storage-unavailable' }
+      return { saved: false, reason: this.secure ? 'encryption-failed' : 'secure-storage-unavailable' }
     }
-    try {
-      secrets[providerId] = this.secretStore.encrypt(key).toString('base64')
-    } catch {
-      warnings.push({
-        code: 'key-storage-unsafe',
-        messageKey: 'providers.keyStorageUnsafe',
-        providerId
-      })
-      return { saved: false, reason: 'encryption-failed' }
-    }
+    const secrets = this.readSecrets()
+    secrets[providerId] = sealed.toString('base64')
+    this.keys[providerId] = key
     this.writeSecrets(secrets)
     return { saved: true }
   }
@@ -282,7 +301,9 @@ export class SettingsStore {
    * (ux-gap defect #7). The active provider's legacy mirrors stay in sync
    * so the v1 view and the orchestrator keep working.
    */
-  updateV2(input: SettingsUpdateInputV2): SettingsUpdateResultV2 {
+  async updateV2(input: SettingsUpdateInputV2): Promise<SettingsUpdateResultV2> {
+    // The only await: after it the update runs in one go, so overlapping updates cannot undo each other.
+    const sealed = await this.seal(input.apiKey)
     const warnings: Array<string | SettingsWarning> = []
     const patch: Record<string, unknown> = {}
     const assign = (key: string, value: unknown): void => {
@@ -340,17 +361,13 @@ export class SettingsStore {
         const hostChanged =
           effectiveHost(providerId, previousBaseUrl, process.env) !==
           effectiveHost(providerId, nextBaseUrl, process.env)
-        if (hostChanged && this.getApiKey(providerId)) {
-          const secrets = this.readSecrets()
-          if (providerId in secrets) {
-            delete secrets[providerId]
-            this.writeSecrets(secrets)
-            warnings.push({
-              code: 'base-url-changed-key-cleared',
-              messageKey: 'providers.baseUrlChangedKeyCleared',
-              providerId
-            })
-          }
+        if (hostChanged && this.keys[providerId]) {
+          this.removeApiKey(providerId)
+          warnings.push({
+            code: 'base-url-changed-key-cleared',
+            messageKey: 'providers.baseUrlChangedKeyCleared',
+            providerId
+          })
         }
       }
       settings.providers = applyProviderPatch(settings.providers ?? {}, providerId, {
@@ -372,7 +389,7 @@ export class SettingsStore {
     let apiKey: ApiKeySaveResult | undefined
     if (input.apiKey !== undefined) {
       const targetId = input.provider?.providerId ?? settings.providerId
-      apiKey = this.saveApiKey(targetId, input.apiKey, warnings)
+      apiKey = this.saveApiKey(targetId, input.apiKey, sealed, warnings)
     }
 
     this.save(settings)
@@ -380,7 +397,8 @@ export class SettingsStore {
     return { view: this.viewV2(), warnings, ...(apiKey ? { apiKey } : {}) }
   }
 
-  update(input: SettingsUpdateInput): { view: SettingsView; warnings: string[] } {
+  async update(input: SettingsUpdateInput): Promise<{ view: SettingsView; warnings: string[] }> {
+    const sealed = await this.seal(input.apiKey)
     const patch: Record<string, unknown> = { ...input }
     delete patch['apiKey']
     delete patch['cliPath']
@@ -405,7 +423,7 @@ export class SettingsStore {
 
     if (input.apiKey !== undefined) {
       // v1 callers only understand plain string warnings; keep its wording.
-      const result = this.saveApiKey(settings.providerId, input.apiKey, [])
+      const result = this.saveApiKey(settings.providerId, input.apiKey, sealed, [])
       if (!result.saved) {
         warnings.push('Secure storage is unavailable; the API key was not saved')
       }

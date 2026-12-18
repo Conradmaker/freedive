@@ -366,7 +366,7 @@ describe('Orchestrator verification guards', () => {
     expect(h.driver.executed.some((a) => a.type === 'drag')).toBe(false)
     expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 100)).toBe(true)
     expect(h.driver.executed.some((a) => a.type === 'scroll' && a.x === undefined)).toBe(true)
-    expect(h.requests[0]?.prompt).not.toContain('own controls')
+    expect(h.requests[0]?.prompt).not.toContain('That point is on Freedive')
   })
 
   it('blocks own-UI targets without an approval prompt and feeds the reason back', async () => {

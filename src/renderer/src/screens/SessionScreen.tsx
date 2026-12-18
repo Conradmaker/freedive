@@ -136,14 +136,34 @@ export function SessionScreen(): React.JSX.Element {
   useEffect(() => {
     const node = scrollRef.current
     if (!node) return
+    let lastTop = node.scrollTop
+    let lastHeight = node.scrollHeight
     const onScroll = (): void => {
       const gap = node.scrollHeight - node.scrollTop - node.clientHeight
-      stickRef.current = gap < 80
+      // Only the user scrolling up lets go of the bottom: a smooth scroll on its way down,
+      // or content shrinking and growing, also fires scroll events away from it.
+      if (gap < 80) stickRef.current = true
+      else if (node.scrollTop < lastTop && node.scrollHeight === lastHeight) stickRef.current = false
+      lastTop = node.scrollTop
+      lastHeight = node.scrollHeight
       if (stickRef.current) setUnread(0)
     }
     node.addEventListener('scroll', onScroll, { passive: true })
     return () => node.removeEventListener('scroll', onScroll)
   }, [])
+
+  // Entries keep growing after they arrive (the approval card animates in and loads its preview):
+  // stay at the bottom while they do, unless the user scrolled up.
+  useEffect(() => {
+    const node = scrollRef.current
+    const content = node?.firstElementChild
+    if (!node || !content || empty || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) node.scrollTo({ top: node.scrollHeight, behavior: 'instant' })
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [empty])
 
   useEffect(() => {
     const added = timeline.length - prevCountRef.current

@@ -586,6 +586,7 @@ export const hi = {
         captureOk: '{count} स्क्रीन स्रोत सफलतापूर्वक कैप्चर हुए।',
         captureEmpty: 'कोई उपयोग योग्य स्क्रीन फ़्रेम नहीं मिला। स्क्रीन रिकॉर्डिंग अनुमति जाँचें।',
         captureFailed: 'कैप्चर जाँच विफल: {message}',
+        captureNeedsPermission: 'पहले स्क्रीन रिकॉर्डिंग की अनुमति दें; इसके बिना Freedive स्क्रीन नहीं देख सकता।',
         permissionScreen: 'स्क्रीन रिकॉर्डिंग अनुमति',
         permissionAccessibility: 'एक्सेसिबिलिटी अनुमति',
         permissionMicrophone: 'माइक्रोफ़ोन अनुमति',

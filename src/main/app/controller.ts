@@ -1382,11 +1382,11 @@ export class AppController {
     return this.runProviderChecksWithConcurrency(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id))
   }
 
-  private updateSettings(input: SettingsUpdateInput) {
+  private async updateSettings(input: SettingsUpdateInput) {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
     const previousPromptKey = this.realtimePromptKey(this.store.settings)
-    const { view, warnings } = this.store.update(input)
+    const { view, warnings } = await this.store.update(input)
     const settings = this.store.settings
     this.refreshResidentForSettings(previousPromptKey, previousActive)
     this.refreshCliPrewarm(previousActive)
@@ -1411,7 +1411,7 @@ export class AppController {
         } catch {
           // ignore — the previous registration is still the best effort
         }
-        const rolled = this.store.update({ hotkey: previousHotkey })
+        const rolled = await this.store.update({ hotkey: previousHotkey })
         warnings.push('hotkey could not be registered; keeping the previous shortcut')
         return { view: rolled.view, warnings: [...warnings, ...rolled.warnings] }
       }
@@ -1437,11 +1437,11 @@ export class AppController {
     if (touchedActiveFields) this.invalidateProviderStatusV2(previousActive)
   }
 
-  private updateSettingsV2(input: SettingsUpdateInputV2) {
+  private async updateSettingsV2(input: SettingsUpdateInputV2) {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
     const previousPromptKey = this.realtimePromptKey(this.store.settings)
-    const { view, warnings, apiKey } = this.store.updateV2(input)
+    const { view, warnings, apiKey } = await this.store.updateV2(input)
     const settings = this.store.settings
     this.refreshResidentForSettings(previousPromptKey, previousActive)
     this.refreshCliPrewarm(previousActive)
@@ -1467,7 +1467,7 @@ export class AppController {
         } catch {
           // ignore
         }
-        const rolled = this.store.updateV2({ hotkey: previousHotkey })
+        const rolled = await this.store.updateV2({ hotkey: previousHotkey })
         warnings.push('hotkey could not be registered; keeping the previous shortcut')
         return {
           view: rolled.view,
@@ -1493,7 +1493,7 @@ export class AppController {
       case 'settings.get':
         return this.store.view()
       case 'settings.update': {
-        const { view } = this.updateSettings((args[0] ?? {}) as SettingsUpdateInput)
+        const { view } = await this.updateSettings((args[0] ?? {}) as SettingsUpdateInput)
         return view
       }
       case 'session.start': {
@@ -1501,7 +1501,7 @@ export class AppController {
         const patch: SettingsUpdateInput = {}
         if (input.mode) patch.mode = input.mode
         if (input.providerId) patch.providerId = input.providerId
-        if (Object.keys(patch).length > 0) this.updateSettings(patch)
+        if (Object.keys(patch).length > 0) await this.updateSettings(patch)
         const sessionId = await this.startSessionWithPrewarm({ mode: input.mode })
         this.wakeCapture(true)
         if (input.voice) {
@@ -1545,12 +1545,12 @@ export class AppController {
       }
       case 'session.setMode': {
         const input = (args[0] ?? {}) as { mode: 'dry-run' | 'drive' }
-        this.updateSettings({ mode: input.mode })
+        await this.updateSettings({ mode: input.mode })
         return undefined
       }
       case 'session.setApprovalMode': {
         const input = (args[0] ?? {}) as { mode: 'ask' | 'risky-only' | 'full-access' }
-        this.updateSettings({ approvalMode: input.mode })
+        await this.updateSettings({ approvalMode: input.mode })
         return undefined
       }
       case 'approval.respond':

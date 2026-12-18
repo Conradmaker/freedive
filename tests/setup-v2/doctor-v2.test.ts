@@ -185,6 +185,24 @@ describe('runDoctorV2', () => {
     expect(report.summary.blocking).toBeGreaterThanOrEqual(1)
   })
 
+  it('points capture at the Screen Recording permission instead of a second raw error', async () => {
+    const report = await runDoctorV2(
+      baseContext({
+        permissions: () => [
+          { kind: 'screen', status: 'denied', canRequest: false },
+          { kind: 'accessibility', status: 'granted', canRequest: false },
+          { kind: 'microphone', status: 'granted', canRequest: false }
+        ]
+      })
+    )
+    expect(report.checks.find((c) => c.id === 'screen-capture')).toMatchObject({
+      status: 'warn',
+      detailKey: 'doctor.captureNeedsPermission'
+    })
+    expect(report.checks.find((c) => c.id === 'screen-capture')?.blocking).toBeFalsy()
+    expect(report.checks.find((c) => c.id === 'permission-screen')).toMatchObject({ status: 'error', blocking: true })
+  })
+
   it('provider check throwing degrades to warn instead of crashing the report', async () => {
     const report = await runDoctorV2(
       baseContext({

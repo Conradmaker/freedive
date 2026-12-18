@@ -272,7 +272,7 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
         status: 'error',
         detailKey: 'doctor.captureFailed',
         detailParams: { message },
-        detail: `Capture probe failed: ${message}`,
+        detail: `Screen capture check failed: ${message}`,
         blocking: true
       }
       return check
@@ -418,7 +418,21 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
     })
   )
 
-  const [captureCheck, providerChecks] = await Promise.all([captureCheckPromise, providerChecksPromise])
+  const [probed, providerChecks] = await Promise.all([captureCheckPromise, providerChecksPromise])
+  // Without Screen Recording the probe can only fail: point at the permission (reported just below) instead of
+  // repeating its cause as a second blocking error with the raw OS message.
+  const screenAllowed = !permissions.some((permission) => permission.kind === 'screen' && permission.status !== 'granted')
+  const captureCheck: DoctorReportV2['checks'][number] =
+    screenAllowed || probed.status === 'ok'
+      ? probed
+      : {
+          id: 'screen-capture',
+          group: 'capture',
+          labelKey: 'doctor.screenCapture',
+          status: 'warn',
+          detailKey: 'doctor.captureNeedsPermission',
+          detail: 'Allow Screen Recording first; Freedive cannot see the screen without it.'
+        }
   const checks = [inputCheck, captureCheck, ...permissionChecks, storageCheck, secureCheck, ttsCheck, sttCheck, ...providerChecks]
   return {
     summary: {

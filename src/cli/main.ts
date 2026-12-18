@@ -52,14 +52,14 @@ function formatDoctor(report: Awaited<ReturnType<typeof runDoctor>>): string {
 }
 
 async function runDoctorCommand(json: boolean): Promise<number> {
-  const store = new SettingsStore(resolveHome(), electronSecretStore())
+  const store = await SettingsStore.open(resolveHome(), electronSecretStore())
   const driver = createPlatformDriver()
   const settings = store.settings
   const report = await runDoctor({
     driver,
     store,
     permissions: () => getPermissions(),
-    secretStorageAvailable: electronSecretStore().isAvailable(),
+    secretStorageAvailable: store.secureStorageAvailable,
     platformInfo: getPlatformInfo(driver),
     checkProvider: (providerId) =>
       checkProviderStatus(providerId, {
@@ -201,7 +201,7 @@ export async function runCliMain(argv: string[]): Promise<number> {
       return runSmokeCliCommand(parsed.json, parsed.provider, cliPath)
     }
     case 'mcp': {
-      const store = new SettingsStore(resolveHome(), electronSecretStore())
+      const store = await SettingsStore.open(resolveHome(), electronSecretStore())
       const driver = createPlatformDriver()
       return runMcpStdioServer({
         version: appVersion(),
@@ -221,7 +221,7 @@ export async function runCliMain(argv: string[]): Promise<number> {
             driver,
             store,
             permissions: () => getPermissions(),
-            secretStorageAvailable: electronSecretStore().isAvailable(),
+            secretStorageAvailable: store.secureStorageAvailable,
             platformInfo: getPlatformInfo(driver),
             checkProvider: (providerId) =>
               checkProviderStatus(providerId, {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildRealtimeInstructions, sanitizePromptValue } from '../../src/main/core/prompt'
+import { buildRealtimeInstructions, buildTurnPrompt, sanitizePromptValue } from '../../src/main/core/prompt'
 
 const base = {
   activeApp: null,
@@ -10,6 +10,14 @@ const base = {
 }
 
 describe('realtime session instructions', () => {
+  it('gives turn-based providers the same behavior rules as the realtime session', () => {
+    const rules = (prompt: string): string[] => prompt.split('\n').filter((line) => line.startsWith('- '))
+    const turn = buildTurnPrompt({ ...base, userText: 'fix the typo' })
+    expect(rules(turn)).toEqual(rules(buildRealtimeInstructions(base)))
+    expect(turn).toContain('Prefer reusing apps and windows that are already open')
+    expect(turn).toContain('do not send, publish, submit, or pay unless the user asked for that step')
+  })
+
   it('reuses the provenance guard, action guide and behavior rules', () => {
     const instructions = buildRealtimeInstructions({
       ...base,

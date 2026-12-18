@@ -246,6 +246,20 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - voice-computer-use-agent(PyPI), Open Computer Use(`LLmHub-dev`)는 음성 중심이 아니거나 범위가 달라 비교 제외.
 - Freedive와의 차이: 자동 일시 정지(넘겨받기)·Windows·Linux는 이미 있음. Freedive MCP는 의도적으로 읽기 전용(입력 주입 없음). 외부 에이전트의 직접 클릭·입력은 승인 흐름과 넘겨받기를 우회하므로 따르지 않음. 필요해지면 실행 중인 앱의 세션에 요청 하나를 넘겨 같은 승인 경로를 타게 하는 도구가 맞는 형태(앱과의 IPC 필요).
 
+### 9.3 실패 사례 대조 (2026-12-18 확인)
+
+출시 1~4일 핸즈온에서 나온 구체적 실패를 Freedive 동작과 맞대 봤다.
+
+| Skydive에서 나온 일 | 출처 | Freedive |
+| --- | --- | --- |
+| 기사 수정을 맡겼더니 검토 없이 바로 게시 | ZDNET(검색 요약) | 보내기·게시·결제 라벨 클릭, Enter, 수정자 단축키는 승인 대상(`risk.ts`). 이번에 모든 제공자 프롬프트에 '요청받지 않은 보내기·게시·제출·결제는 하지 않는다' 규칙 추가 |
+| 이미 열린 앱 대신 Spotlight로 옛 버전을 실행 | 검색 요약(테스터 X 게시물) | '열린 앱·창 재사용' 규칙이 실시간 프롬프트에만 있었음 → 턴 방식 제공자(OpenAI·Anthropic·Gemini·CLI)에도 같은 규칙. 같은 이름 앱이 둘이면 추측하지 않고 '모호함'으로 실패해 모델이 묻게 함. 남은 갭: 실행 중인 쪽을 우선하는 선택은 아직 없음 |
+| 작업 중 말을 걸면 느려지고 지시를 잘못 읽음 | MindStudio(12-16) | 새 지시는 진행 중 단계를 끊고 정정 맥락으로 재계획(§9.1) |
+| 받아쓰던 문장 속 "콜론 넣어 줘"를 명령으로 처리해 버림 | 검색 요약(댓글) | `type:` 로컬 명령은 문장 부호까지 그대로 입력. 대화 중 자연스러운 받아쓰기 전환은 아직 없음 |
+| 말로 대답하지 않고 화면 글로만 답함, 진행 상황을 한눈에 볼 표시가 없음 | Ax Ali(12-15) | 선택형 TTS와 패널·HUD의 단계 목록(ThinkingSteps)이 이미 있음. 차별점으로 유지 |
+| 여러 단계 작업 중엔 사용자가 같이 일할 수 없음 | Ax Ali(12-15) | 같은 한계(커서·키보드 공유). 손을 대면 즉시 일시 정지하고 넘겨받기 |
+| 레드팀 31건 중 수정 뒤 재시험 24건에서 6건 여전히 성공 | 검색 요약 | 화면 내용은 신뢰하지 않는 데이터로 다루는 프롬프트 가드 + 위험 동작 결정론 승인 |
+
 ---
 
 ## 10. 출처
@@ -260,4 +274,5 @@ Skydive 도움말 "Using Skydive on your Mac"과 제3자 체크리스트(Jamil D
 - 본 저장소의 `docs/research/skydive.md`, `docs/research/competitors.md`
 - 경쟁(2026-12-18 검색, README·검색 요약): https://github.com/caoxing9/openskydive, https://lobehub.com/mcp/caoxing9-openskydive, https://openapps.pro/alternatives/openai-skydive
 - 가이드·리뷰 묶음(2026-12-18 검색): https://www.voiceos.com/blog/how-to-use-chatgpt-skydive-on-mac, https://www.macstories.net/stories/openais-skydive-redefines-computer-use-again/, https://ibl.ai/blog/openai-skydive-computer-use-speed-vs-reliability (모두 검색 요약)
+- 실패 사례(§9.3): https://axali.substack.com/p/a-misfire-by-openai (2026-12-15), https://www.ayautomate.com/blog/openai-skydive, https://openagents.org/blog/posts/2026-12-15-openai-skydive-explained (뒤 둘은 검색 요약)
 - 핸즈온: https://www.mindstudio.ai/blog/skydive-hands-on-first-impressions (2026-12-16), https://www.axios.com/2026/12/15/openai-skydive-review-future-computing, https://www.rdworldonline.com/openai-skydive-computer-use-arc-agi-captcha/ (뒤 둘은 검색 요약만)

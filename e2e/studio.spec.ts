@@ -112,6 +112,18 @@ test('dark theme and compact window (1120x760), deny via N key', async ({ page }
   expect(errors).toEqual([])
 })
 
+test('short window (1024x680): the approval card scrolls fully into view', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 680 })
+  await page.goto('/studio.html?scenario=approval')
+  const allow = page.getByRole('alertdialog').getByRole('button', { name: /Allow/ })
+  await expect(allow).toBeVisible()
+  await page.waitForTimeout(800)
+  // The card grows after it arrives (enter animation, preview); the list must follow it down.
+  const body = await page.locator('.session-body').boundingBox()
+  const button = await allow.boundingBox()
+  expect(button!.y + button!.height).toBeLessThanOrEqual(body!.y + body!.height)
+})
+
 test('providers ready scenario: explicit activation and field saves do not switch provider', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/studio.html?scenario=ready')

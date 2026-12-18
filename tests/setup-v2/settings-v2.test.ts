@@ -14,10 +14,10 @@ import { createSafeStorageSecretStore } from '../../src/main/settings/secret-sto
 
 const dirs: string[] = []
 
-function makeStore(secretStore?: SecretStore): { store: SettingsStore; dir: string } {
+async function makeStore(secretStore?: SecretStore): Promise<{ store: SettingsStore; dir: string }> {
   const dir = mkdtempSync(join(tmpdir(), 'freedive-settings-v2-'))
   dirs.push(dir)
-  const store = new SettingsStore(dir, secretStore)
+  const store = secretStore ? await SettingsStore.open(dir, secretStore) : new SettingsStore(dir)
   return { store, dir }
 }
 
@@ -110,35 +110,35 @@ describe('applyProviderPatch', () => {
 })
 
 describe('SettingsStore v2', () => {
-  it('per-provider patches preserve other providers and keep legacy mirrors synced', () => {
-    const { store } = makeStore()
-    store.updateV2({ provider: { providerId: 'openai', model: 'gpt-1' } })
-    store.updateV2({ provider: { providerId: 'anthropic', model: 'claude-1' } })
+  it('per-provider patches preserve other providers and keep legacy mirrors synced', async () => {
+    const { store } = await makeStore()
+    await store.updateV2({ provider: { providerId: 'openai', model: 'gpt-1' } })
+    await store.updateV2({ provider: { providerId: 'anthropic', model: 'claude-1' } })
     expect(store.viewV2().providers['openai']).toEqual({ model: 'gpt-1' })
     expect(store.viewV2().providers['anthropic']).toEqual({ model: 'claude-1' })
 
     // Switching the active provider mirrors its entry onto the legacy fields.
-    store.updateV2({ providerId: 'openai' })
+    await store.updateV2({ providerId: 'openai' })
     expect(store.settings.model).toBe('gpt-1')
-    store.updateV2({ providerId: 'anthropic' })
+    await store.updateV2({ providerId: 'anthropic' })
     expect(store.settings.model).toBe('claude-1')
     // Demo entry was never materialized.
     expect(store.settings.providers?.['demo']).toBeUndefined()
   })
 
-  it('v1 writes patch the active provider entry only', () => {
-    const { store } = makeStore()
-    store.updateV2({ provider: { providerId: 'openai', model: 'gpt-1' } })
-    store.updateV2({ providerId: 'openai' })
-    store.update({ model: 'gpt-2' })
+  it('v1 writes patch the active provider entry only', async () => {
+    const { store } = await makeStore()
+    await store.updateV2({ provider: { providerId: 'openai', model: 'gpt-1' } })
+    await store.updateV2({ providerId: 'openai' })
+    await store.update({ model: 'gpt-2' })
     expect(store.viewV2().providers['openai']).toEqual({ model: 'gpt-2' })
     expect(store.settings.model).toBe('gpt-2')
   })
 
-  it('persists bargeInMode and STT consent through v2 updates', () => {
-    const { store } = makeStore()
+  it('persists bargeInMode and STT consent through v2 updates', async () => {
+    const { store } = await makeStore()
     expect(store.viewV2().bargeInMode).toBe('auto')
-    const { view, warnings } = store.updateV2({
+    const { view, warnings } = await store.updateV2({
       bargeInMode: 'always',
       sttConsent: true
     })
@@ -147,14 +147,14 @@ describe('SettingsStore v2', () => {
     expect(view.sttConsent).toBe(true)
     expect(store.settings.bargeInMode).toBe('always')
     expect(store.settings.sttConsent).toBe(true)
-    const invalid = store.updateV2({ bargeInMode: 'loud' as never })
+    const invalid = await store.updateV2({ bargeInMode: 'loud' as never })
     expect(invalid.view.bargeInMode).toBe('always')
     expect(invalid.warnings.some((warning) => JSON.stringify(warning).includes('bargeInMode'))).toBe(true)
   })
 
-  it('maps nested stt/tts/streamingIntent patches onto flat fields', () => {
-    const { store } = makeStore()
-    const { view, warnings } = store.updateV2({
+  it('maps nested stt/tts/streamingIntent patches onto flat fields', async () => {
+    const { store } = await makeStore()
+    const { view, warnings } = await store.updateV2({
       stt: { model: 'Xenova/whisper-small', language: 'ko' },
       tts: { voiceId: 'VoiceX', rate: 1.5, language: 'ja' },
       streamingIntent: { enabled: true, fps: 3, maxEdge: 1920 },
@@ -168,16 +168,16 @@ describe('SettingsStore v2', () => {
     expect(store.settings.streamingIntentEnabled).toBe(true)
   })
 
-  it('returns structured storage failure, never plaintext, when the secret store is unavailable', () => {
+  it('returns structured storage failure, never plaintext, when the secret store is unavailable', async () => {
     const unavailable: SecretStore = {
-      isAvailable: () => false,
-      encrypt: () => {
+      isAvailable: async () => false,
+      encrypt: async () => {
         throw new Error('no keychain')
       },
-      decrypt: () => ''
+      decrypt: async () => ''
     }
-    const { store, dir } = makeStore(unavailable)
-    const result = store.updateV2({
+    const { store, dir } = await makeStore(unavailable)
+    const result = await store.updateV2({
       provider: { providerId: 'openai' },
       apiKey: 'sk-should-not-persist'
     })
@@ -192,16 +192,16 @@ describe('SettingsStore v2', () => {
     expect(readFileSync(join(dir, 'settings.json'), 'utf8')).not.toContain('sk-should-not-persist')
   })
 
-  it('reports encryption failure distinctly and stores nothing', () => {
+  it('reports encryption failure distinctly and stores nothing', async () => {
     const failing: SecretStore = {
-      isAvailable: () => true,
-      encrypt: () => {
+      isAvailable: async () => true,
+      encrypt: async () => {
         throw new Error('keychain locked')
       },
-      decrypt: () => ''
+      decrypt: async () => ''
     }
-    const { store, dir } = makeStore(failing)
-    const result = store.updateV2({
+    const { store, dir } = await makeStore(failing)
+    const result = await store.updateV2({
       provider: { providerId: 'openai' },
       apiKey: 'sk-should-not-persist'
     })
@@ -214,14 +214,14 @@ describe('SettingsStore v2', () => {
     expect(existsSync(join(dir, 'secrets.json'))).toBe(false)
   })
 
-  it('warns on unexpected key prefixes without blocking the save', () => {
+  it('warns on unexpected key prefixes without blocking the save', async () => {
     const fake: SecretStore = {
-      isAvailable: () => true,
-      encrypt: (plain) => Buffer.from(`enc:${plain}`),
-      decrypt: (buf) => buf.toString().replace(/^enc:/, '')
+      isAvailable: async () => true,
+      encrypt: async (plain) => Buffer.from(`enc:${plain}`),
+      decrypt: async (buf) => buf.toString().replace(/^enc:/, '')
     }
-    const { store } = makeStore(fake)
-    const wrong = store.updateV2({
+    const { store } = await makeStore(fake)
+    const wrong = await store.updateV2({
       provider: { providerId: 'openai' },
       apiKey: 'not-an-openai-key-123'
     })
@@ -240,34 +240,34 @@ describe('SettingsStore v2', () => {
       ['vercel', 'vck_abcdefghijklmnop']
     ]
     for (const [providerId, key] of goodCases) {
-      const result = store.updateV2({ provider: { providerId }, apiKey: key })
+      const result = await store.updateV2({ provider: { providerId }, apiKey: key })
       expect(result.warnings).toEqual([])
       expect(result.apiKey).toEqual({ saved: true })
     }
     // openai-compatible accepts arbitrary server keys with no advisory.
-    const compatible = store.updateV2({
+    const compatible = await store.updateV2({
       provider: { providerId: 'openai-compatible' },
       apiKey: 'local-ollama-key-whatever'
     })
     expect(compatible.warnings).toEqual([])
   })
 
-  it('Linux basic_text secret backend is treated as unavailable (never plaintext)', () => {
+  it('Linux basic_text secret backend is treated as unavailable (never plaintext)', async () => {
     const calls: string[] = []
     const safe = {
-      isEncryptionAvailable: () => true,
+      isAsyncEncryptionAvailable: async () => true,
       getSelectedStorageBackend: () => 'basic_text',
-      encryptString: (plain: string) => {
+      encryptStringAsync: async (plain: string) => {
         calls.push(plain)
         return Buffer.from(plain)
       },
-      decryptString: (data: Buffer) => data.toString()
+      decryptStringAsync: async (data: Buffer) => ({ result: data.toString() })
     }
     const linuxStore = createSafeStorageSecretStore(safe, 'linux')
-    expect(linuxStore.isAvailable()).toBe(false)
+    expect(await linuxStore.isAvailable()).toBe(false)
 
-    const { store, dir } = makeStore(linuxStore)
-    const result = store.updateV2({
+    const { store, dir } = await makeStore(linuxStore)
+    const result = await store.updateV2({
       provider: { providerId: 'openai' },
       apiKey: 'sk-abcdefghijklmnop'
     })
@@ -282,35 +282,35 @@ describe('SettingsStore v2', () => {
 
     // The same backend on macOS/Windows is not subject to the Linux basic_text rule.
     const macStore = createSafeStorageSecretStore({ ...safe, getSelectedStorageBackend: () => 'basic_text' }, 'darwin')
-    expect(macStore.isAvailable()).toBe(true)
+    expect(await macStore.isAvailable()).toBe(true)
     // Safe Linux backends stay available.
     const keyring = createSafeStorageSecretStore(
       { ...safe, getSelectedStorageBackend: () => 'gnome_libsecret' },
       'linux'
     )
-    expect(keyring.isAvailable()).toBe(true)
+    expect(await keyring.isAvailable()).toBe(true)
   })
 
-  it('clears the stored key when the baseUrl host changes, but keeps it for same-host path changes', () => {
+  it('clears the stored key when the baseUrl host changes, but keeps it for same-host path changes', async () => {
     const fake: SecretStore = {
-      isAvailable: () => true,
-      encrypt: (plain) => Buffer.from(`enc:${plain}`),
-      decrypt: (buf) => buf.toString().replace(/^enc:/, '')
+      isAvailable: async () => true,
+      encrypt: async (plain) => Buffer.from(`enc:${plain}`),
+      decrypt: async (buf) => buf.toString().replace(/^enc:/, '')
     }
-    const { store } = makeStore(fake)
-    store.updateV2({
+    const { store } = await makeStore(fake)
+    await store.updateV2({
       provider: { providerId: 'openai', baseUrl: 'https://proxy-a.example/v1' },
       apiKey: 'sk-abcdefghijklmno'
     })
     expect(store.hasStoredApiKey('openai')).toBe(true)
 
-    const sameHost = store.updateV2({
+    const sameHost = await store.updateV2({
       provider: { providerId: 'openai', baseUrl: 'https://proxy-a.example/v2' }
     })
     expect(store.hasStoredApiKey('openai')).toBe(true)
     expect(sameHost.warnings).toEqual([])
 
-    const moved = store.updateV2({
+    const moved = await store.updateV2({
       provider: { providerId: 'openai', baseUrl: 'https://proxy-b.example/v1' }
     })
     expect(store.hasStoredApiKey('openai')).toBe(false)
@@ -322,17 +322,17 @@ describe('SettingsStore v2', () => {
     expect(moved.view.apiKeyStored['openai']).toBe(false)
   })
 
-  it('reports per-provider key source (stored wins over env) without mixing apiKeyStored', () => {
+  it('reports per-provider key source (stored wins over env) without mixing apiKeyStored', async () => {
     const fake: SecretStore = {
-      isAvailable: () => true,
-      encrypt: (plain) => Buffer.from(`enc:${plain}`),
-      decrypt: (buf) => buf.toString().replace(/^enc:/, '')
+      isAvailable: async () => true,
+      encrypt: async (plain) => Buffer.from(`enc:${plain}`),
+      decrypt: async (buf) => buf.toString().replace(/^enc:/, '')
     }
-    const { store } = makeStore(fake)
+    const { store } = await makeStore(fake)
     const previous = process.env.OPENAI_API_KEY
     process.env.OPENAI_API_KEY = 'sk-env-abcdefghijkl'
     try {
-      store.updateV2({ providerId: 'openai' })
+      await store.updateV2({ providerId: 'openai' })
       expect(store.providerKeySource('openai')).toEqual({
         stored: false,
         envVar: 'OPENAI_API_KEY',
@@ -347,7 +347,7 @@ describe('SettingsStore v2', () => {
       })
       expect(view.hasApiKey).toBe(true)
 
-      store.updateV2({ provider: { providerId: 'openai' }, apiKey: 'sk-stored-abcdefghij' })
+      await store.updateV2({ provider: { providerId: 'openai' }, apiKey: 'sk-stored-abcdefghij' })
       view = store.viewV2()
       expect(view.providerKeySource['openai']).toEqual({ stored: true, active: 'stored' })
       expect(view.apiKeyStored['openai']).toBe(true)
@@ -357,27 +357,59 @@ describe('SettingsStore v2', () => {
     }
   })
 
-  it('stores keys write-only and reports per-provider flags without leaking the secret', () => {
+  it('stores keys write-only and reports per-provider flags without leaking the secret', async () => {
     const fake: SecretStore = {
-      isAvailable: () => true,
-      encrypt: (plain) => Buffer.from(`enc:${plain}`),
-      decrypt: (buf) => buf.toString().replace(/^enc:/, '')
+      isAvailable: async () => true,
+      encrypt: async (plain) => Buffer.from(`enc:${plain}`),
+      decrypt: async (buf) => buf.toString().replace(/^enc:/, '')
     }
-    const { store } = makeStore(fake)
-    store.updateV2({ provider: { providerId: 'openai', model: 'gpt-x' }, apiKey: 'sk-secret-123' })
+    const { store } = await makeStore(fake)
+    await store.updateV2({ provider: { providerId: 'openai', model: 'gpt-x' }, apiKey: 'sk-secret-123' })
     const view = store.viewV2()
     expect(view.apiKeyStored['openai']).toBe(true)
     expect(JSON.stringify(view)).not.toContain('sk-secret-123')
     expect(store.getApiKey('openai')).toBe('sk-secret-123')
 
     // Removing clears only that provider's secret.
-    store.updateV2({ provider: { providerId: 'openai' }, apiKey: null })
+    await store.updateV2({ provider: { providerId: 'openai' }, apiKey: null })
     expect(store.viewV2().apiKeyStored['openai']).toBe(false)
   })
 
-  it('keeps 0700 directory and 0600 file permissions', () => {
-    const { store, dir } = makeStore()
-    store.updateV2({ locale: 'ko' })
+  it('reads a saved key back after reopening, through the async safeStorage calls', async () => {
+    const safe = {
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (plain: string) => Buffer.from(`enc:${plain}`),
+      decryptStringAsync: async (data: Buffer) => ({ result: data.toString().replace(/^enc:/, '') })
+    }
+    const { store, dir } = await makeStore(createSafeStorageSecretStore(safe, 'darwin'))
+    await store.updateV2({ provider: { providerId: 'openai' }, apiKey: 'sk-saved-abcdefghij' })
+    expect(readFileSync(join(dir, 'secrets.json'), 'utf8')).not.toContain('sk-saved-abcdefghij')
+
+    const reopened = await SettingsStore.open(dir, createSafeStorageSecretStore(safe, 'darwin'))
+    expect(reopened.getApiKey('openai')).toBe('sk-saved-abcdefghij')
+    expect(reopened.secureStorageAvailable).toBe(true)
+    // A plain `new` store never decrypts anything.
+    expect(new SettingsStore(dir).getApiKey('openai')).toBeUndefined()
+  })
+
+  it('keeps both changes when a key save overlaps another update', async () => {
+    const slow: SecretStore = {
+      isAvailable: async () => true,
+      encrypt: (plain) => new Promise((resolve) => setTimeout(() => resolve(Buffer.from(`enc:${plain}`)), 5)),
+      decrypt: async (buf) => buf.toString().replace(/^enc:/, '')
+    }
+    const { store } = await makeStore(slow)
+    await Promise.all([
+      store.updateV2({ provider: { providerId: 'openai' }, apiKey: 'sk-slow-abcdefghij' }),
+      store.updateV2({ locale: 'ko' })
+    ])
+    expect(store.settings.locale).toBe('ko')
+    expect(store.getApiKey('openai')).toBe('sk-slow-abcdefghij')
+  })
+
+  it('keeps 0700 directory and 0600 file permissions', async () => {
+    const { store, dir } = await makeStore()
+    await store.updateV2({ locale: 'ko' })
     if (process.platform === 'win32') {
       // Windows statSync().mode does not carry POSIX permission bits
       // (0o700/0o600 are meaningless there); the store chmod is best-effort.
