@@ -283,6 +283,22 @@ describe('planning at the pause before speech ends (prefetch)', () => {
     expect(h.calls).toHaveLength(4)
   })
 
+  it('the turn takes the plan started from the words heard while speaking, if the sentence ends there', async () => {
+    const h = makeHarness({ planDelayMs: 300, actions: [{ type: 'scroll', direction: 'down', amount: 3 }] })
+    await h.orchestrator.startSession()
+    // The plan is still on its way when the final transcript arrives.
+    const provisional = h.orchestrator.handlePartialTranscript('scroll down')
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1), { interval: 5 })
+    // The pause after it asks for the same words: no second request.
+    await h.orchestrator.prefetchPlan('scroll down.')
+    await h.orchestrator.sendText('Scroll down')
+    await provisional
+    expect(h.calls).toHaveLength(1)
+    expect(h.calls[0]?.aborted()).toBe(false)
+    // Done once, by the turn: not again by the provisional plan.
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+  })
+
   it('never prefetches with "start while speaking" off, or outside Drive', async () => {
     const off = makeHarness({ earlyStart: false })
     await off.orchestrator.startSession()

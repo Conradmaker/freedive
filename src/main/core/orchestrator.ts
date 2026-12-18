@@ -515,6 +515,8 @@ interface Prefetch {
   promise: Promise<ProviderResponse>
   deltas: string[]
   listeners: Set<(delta: string) => void>
+  /** The turn took this plan: whoever started it must not act on it too. */
+  handedOff?: boolean
 }
 
 /** Same words, ignoring case, spacing and end punctuation ("Open Mail." = "open mail"). */
@@ -1770,37 +1772,22 @@ export class Orchestrator {
       if (frame) {
         this.lastDisplay = frame.display
       }
-      const prompt = buildTurnPrompt({
-        userText: partialText,
-        activeApp: this.deps.platform.activeApp?.() ?? null,
-        guard: settings.promptInjectionGuard,
-        excludedApps: settings.excludedApps,
-        mode: settings.mode,
-        approvalMode: settings.approvalMode,
-        feedback: this.turnFeedback,
-        history: this.history
-      })
+      // The same request the final turn would send: if the sentence ends here, the turn takes it.
+      const activeApp = this.deps.platform.activeApp?.() ?? null
+      const entry = this.startPrefetch(partialText, frame, activeApp, settings, epochAtStart)
+      this.prefetch?.abort.abort()
+      this.prefetch = entry
+      signal.addEventListener('abort', () => {
+        if (!entry.handedOff) entry.abort.abort()
+      }, { once: true })
       try {
-        const provider = this.deps.getProvider(settings.providerId)
-        const response = await provider.plan({
-          sessionId,
-          turnId,
-          prompt,
-          frame: frame
-            ? { mimeType: frame.mimeType, dataBase64: frame.dataBase64, width: frame.width, height: frame.height }
-            : undefined,
-          display: frame
-            ? { width: frame.display.bounds.width, height: frame.display.bounds.height, scaleFactor: frame.display.scaleFactor }
-            : undefined,
-          history: [...this.history],
-          signal
-        })
-        if (this.epoch !== epochAtStart || signal.aborted) return
+        const response = await entry.promise
+        if (entry.handedOff || this.epoch !== epochAtStart || signal.aborted) return
+        // It came back before the sentence ended: act on its safe part now, and plan again at the end.
+        if (this.prefetch === entry) this.prefetch = undefined
         const validation = validateActionPlan({ actions: response.actions, say: response.say })
         if (!validation.ok) return
         actions = validation.actions
-        this.egress?.recordText(settings.providerId, partialText)
-        if (frame) this.egress?.recordFrame(settings.providerId)
       } catch {
         return
       }
@@ -1965,13 +1952,15 @@ export class Orchestrator {
    */
   async prefetchPlan(text: string): Promise<void> {
     const trimmed = text.trim()
+    // Already planning this very sentence (from the words heard while speaking): keep that one.
+    if (this.prefetch && this.prefetch.text === normalizeSaid(trimmed) && this.prefetch.epoch === this.epoch) return
     this.cancelPrefetch()
     if (!trimmed || !this.sessionId || this.turnRunning || this.pendingApproval || !this.earlyStartEnabled()) return
     const settings = this.deps.settings()
     if (settings.mode !== 'drive' || this.dictating) return
     if (settings.localCommands && parseLocalCommand(trimmed, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll })) return
-    const provider = this.deps.getProvider(settings.providerId)
-    if (provider.descriptor.kind !== 'turn') return
+    // A realtime model hears the speech itself.
+    if (this.deps.getProvider(settings.providerId).descriptor.kind === 'realtime') return
     const epoch = this.epoch
     try {
       const decided = await this.decider.decide({ text: trimmed, partial: true, planRunning: false }, ['addressed_to_agent', 'intent_complete'])
@@ -1984,13 +1973,24 @@ export class Orchestrator {
     if (matchExcludedApp(activeApp, settings.excludedApps)) return
     const frame = await this.safeSnapshot()
     if (this.epoch !== epoch || this.turnRunning) return
+    this.prefetch = this.startPrefetch(trimmed, frame, activeApp, settings, epoch)
+  }
+
+  /** Send the planning request for `text` on `frame` now, and keep it for the turn that says the same. */
+  private startPrefetch(
+    text: string,
+    frame: ObservedFrame | null,
+    activeApp: { name: string; title?: string } | null,
+    settings: FreediveSettings,
+    epoch: number
+  ): Prefetch {
+    const provider = this.deps.getProvider(settings.providerId)
     const abort = new AbortController()
-    const entry: Prefetch = { text: normalizeSaid(trimmed), providerId: settings.providerId, frame, epoch, at: this.now(), abort, deltas: [], listeners: new Set(), promise: Promise.resolve(undefined as never) }
-    const sessionId = this.sessionId
+    const entry: Prefetch = { text: normalizeSaid(text), providerId: settings.providerId, frame, epoch, at: this.now(), abort, deltas: [], listeners: new Set(), promise: Promise.resolve(undefined as never) }
     entry.promise = provider.plan({
-      sessionId,
+      sessionId: this.sessionId ?? 'session',
       turnId: this.newId('turn'),
-      prompt: this.stepPrompt(trimmed, frame, activeApp, settings, [], true),
+      prompt: this.stepPrompt(text, frame, activeApp, settings, [], true),
       frame: frame ? { mimeType: frame.mimeType, dataBase64: frame.dataBase64, width: frame.width, height: frame.height } : undefined,
       display: frame ? { width: frame.display.bounds.width, height: frame.display.bounds.height, scaleFactor: frame.display.scaleFactor } : undefined,
       history: [...this.history],
@@ -2002,9 +2002,9 @@ export class Orchestrator {
     })
     entry.promise.catch(() => undefined)
     // What was sent is counted even if the plan is dropped.
-    this.egress?.recordText(settings.providerId, trimmed)
+    this.egress?.recordText(settings.providerId, text)
     if (frame) this.egress?.recordFrame(settings.providerId)
-    this.prefetch = entry
+    return entry
   }
 
   /** The user went on speaking: drop the speculative plan. */
@@ -2049,6 +2049,8 @@ export class Orchestrator {
       const provisional = this.earlyStartState
       if (transcriptMatchesPartial(provisional.partialText, text)) {
         this.earlyStartState = undefined
+        // Its plan is still on the way for these very words: the turn takes it instead of asking again.
+        if (this.prefetch && this.prefetch.text === normalizeSaid(text)) this.prefetch.handedOff = true
         try {
           provisional.abort.abort()
         } catch {
