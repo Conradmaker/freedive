@@ -408,7 +408,7 @@ describe('Orchestrator', () => {
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
     await h.orchestrator.sendText('wait')
     expect(calls).toBe(2)
-    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error')).toBe(false)
+    expect(h.events.some((e) => e.type === 'error' && e.code?.startsWith('provider'))).toBe(false)
   })
 
   it('does not ask again for other provider errors', async () => {

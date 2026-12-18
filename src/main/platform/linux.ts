@@ -127,6 +127,25 @@ const LINUX_MODIFIERS: Record<string, string> = {
   shift: 'shift'
 }
 
+/**
+ * xdotool arguments that glide the pointer from → to over glideMs in one call
+ * (`mousemove … sleep … mousemove …`): one process per glide instead of one per
+ * step, and Stop kills it mid-way. Same path as macOS: ≤24 even steps. With no
+ * start point (ydotool, or no glide) it is a single jump.
+ */
+export function glideArgs(from: { x: number; y: number } | null, to: { x: number; y: number }, glideMs: number): string[] {
+  const steps = from && glideMs > 0 ? Math.max(1, Math.min(24, Math.round(glideMs / 12))) : 1
+  const args: string[] = []
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps
+    const x = from ? Math.round(from.x + (to.x - from.x) * t) : to.x
+    const y = from ? Math.round(from.y + (to.y - from.y) * t) : to.y
+    args.push('mousemove', `${x}`, `${y}`)
+    if (i < steps) args.push('sleep', (glideMs / steps / 1000).toFixed(3))
+  }
+  return args
+}
+
 export class LinuxDriver implements PlatformDriver {
   readonly id: string
   readonly label: string
@@ -176,6 +195,13 @@ export class LinuxDriver implements PlatformDriver {
     return { ok: false, stdout: '', detail: this.unavailableReason }
   }
 
+  /** Move to a click target, gliding like macOS and Windows; false when Stop came first. */
+  private async glideTo(to: { x: number; y: number }, ctx: DispatchContext): Promise<boolean> {
+    const from = ctx.glideMs && this.xdotool ? this.pointerPosition() : null
+    await this.xdo(glideArgs(from, to, ctx.glideMs ?? 0), ctx.signal)
+    return !ctx.signal.aborted
+  }
+
   async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
     if (!this.available) return { ok: false, detail: this.unavailableReason }
     if (ctx.dryRun) return { ok: true, detail: 'Dry run: input not injected' }
@@ -193,7 +219,7 @@ export class LinuxDriver implements PlatformDriver {
         case 'double-click':
         case 'right-click': {
           const to = point(action.x, action.y)
-          await this.xdo(['mousemove', `${to.x}`, `${to.y}`], ctx.signal)
+          if (!(await this.glideTo(to, ctx))) return { ok: false, detail: 'Stopped' }
           const button = action.type === 'right-click' ? '3' : '1'
           const args =
             action.type === 'double-click'

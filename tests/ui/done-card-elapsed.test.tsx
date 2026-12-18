@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DoneCard } from '../../src/renderer/src/components/session/DoneCard'
 import { I18nProvider } from '../../src/renderer/src/i18n'
+import { useAppStore } from '../../src/renderer/src/store/app-store'
 
 const card = (elapsedMs: number) =>
   render(
@@ -25,16 +26,22 @@ describe('done card run time', () => {
 })
 
 describe('done answer (affectUI AI Chat / Agents)', () => {
-  it('answers in the thread and offers the next steps as chips', () => {
-    const onNewSession = vi.fn()
+  it('answers in the thread with a quiet bar: copy, run again (affectUI Message Actions)', async () => {
+    const sendText = vi.fn(async () => true)
+    useAppStore.setState({ sendText } as never)
+    const writeText = vi.fn(async () => undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
     render(
       <I18nProvider initialLocale="en">
-        <DoneCard text="Scrolled down." verification="verified" onNewSession={onNewSession} />
+        <DoneCard text="Scrolled down." verification="verified" instruction="scroll down" />
       </I18nProvider>
     )
     expect(screen.getByTestId('done-card')).toHaveAttribute('data-verification', 'verified')
     expect(screen.getByTestId('completion-summary')).toHaveTextContent('Scrolled down.')
-    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-    expect(onNewSession).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Run again' }))
+    expect(sendText).toHaveBeenCalledWith('scroll down')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('Scrolled down.')
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   })
 })

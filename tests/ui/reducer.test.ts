@@ -166,6 +166,28 @@ describe('applyBridgeEvent', () => {
     expect(state.phase).toBe('acting')
   })
 
+  it('keeps your approval on the step that asked, through its later updates', () => {
+    const step = (status: 'awaiting-approval' | 'done', at: number): BridgeEvent => ({
+      type: 'action',
+      sessionId: 's1',
+      turnId: 't1',
+      actionId: 'a1',
+      action: { type: 'key', keys: ['enter'] },
+      status,
+      mode: 'drive',
+      at
+    })
+    let state = applyBridgeEvent(initialSessionState, step('awaiting-approval', 1))
+    state = applyBridgeEvent(state, { type: 'approval.request', request: approval('req-1'), at: 2 })
+    // Answering clears the card before the core confirms.
+    state = { ...state, pendingApproval: undefined }
+    state = applyBridgeEvent(state, { type: 'approval.resolved', requestId: 'req-1', decision: 'allow', scope: 'session', at: 3 })
+    state = applyBridgeEvent(state, step('done', 4))
+    const action = state.timeline.find((entry) => entry.kind === 'action')
+    expect(action?.kind === 'action' && action.status).toBe('done')
+    expect(action?.kind === 'action' && action.approval).toEqual({ allow: true, scope: 'session' })
+  })
+
   it('keeps at most 50 latency records and stores budget and egress summaries', () => {
     let state = initialSessionState
     for (let i = 0; i < 60; i += 1) {

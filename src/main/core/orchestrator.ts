@@ -429,6 +429,20 @@ export function withTargetLabel(
 const UNREADABLE_PLAN = /did not contain a JSON action plan|invalid action plan/
 
 /** "Ollama · llama3.2 · localhost:11434": which brain failed (Freefall 0.3.0). */
+/**
+ * What went wrong with the provider, from its own message (before the provider label is added, since
+ * labels like "OpenAI (API key)" would match): the UI turns the code into a plain cause and next step.
+ */
+export function providerErrorCode(message: string): string {
+  if (/\bHTTP 40[13]\b|api key|unauthori[sz]ed|authenticat|not (logged|signed) in/i.test(message)) return 'provider-auth'
+  if (/\bHTTP 429\b|rate.?limit|quota|usage limit|too many requests/i.test(message)) return 'provider-rate'
+  if (/\bHTTP 404\b|no such model|model\b.*\b(not found|does not exist|not available)/i.test(message)) return 'provider-model'
+  if (/timed out|timeout|aborted/i.test(message)) return 'provider-timeout'
+  if (/fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|network|socket hang up/i.test(message)) return 'provider-offline'
+  if (/\bHTTP 5\d\d\b|overloaded/i.test(message)) return 'provider-busy'
+  return 'provider-error'
+}
+
 export function providerContext(settings: FreediveSettings): string {
   const entry = settings.providers?.[settings.providerId]
   let host = ''
@@ -2022,7 +2036,7 @@ export class Orchestrator {
             this.emit({
               type: 'error',
               sessionId,
-              code: 'provider-error',
+              code: providerErrorCode(message),
               message: `${message} (${providerContext(currentSettings)})`,
               recoverable: true,
               at: this.now()
@@ -2648,7 +2662,7 @@ export class Orchestrator {
         } catch (error) {
           if (this.epoch !== epochAtStart || signal.aborted) return
           const message = error instanceof Error ? error.message : String(error)
-          this.emit({ type: 'error', sessionId, code: 'provider-error', message: `${message} (${providerContext(currentSettings)})`, recoverable: true, at: this.now() })
+          this.emit({ type: 'error', sessionId, code: providerErrorCode(message), message: `${message} (${providerContext(currentSettings)})`, recoverable: true, at: this.now() })
           this.setPhase('idle', sessionId)
           return
         }

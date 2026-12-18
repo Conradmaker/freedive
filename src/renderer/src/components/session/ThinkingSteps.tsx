@@ -71,6 +71,8 @@ export function WorkMark({ working }: { working: boolean }): React.JSX.Element {
 const RUNNING = new Set(['planned', 'executing', 'awaiting-approval'])
 const ACTIVE = new Set(['executing', 'awaiting-approval'])
 const MISSED = new Set(['skipped', 'blocked', 'error'])
+const SCOPE_KEY = { once: 'approvalScopeOnce', session: 'approvalScopeSession', always: 'approvalScopeAlways' } as const
+
 // While a long turn runs, keep the latest steps in view (affectUI Progress).
 const RECENT = 3
 
@@ -118,6 +120,12 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
           {label}
         </span>
         {item.status !== 'done' && <span className="think-state"> · {t('session', STATUS_KEY[item.status] as never)}</span>}
+        {/* A denied step already says so in its detail; an approved one keeps who allowed it and for how long. */}
+        {item.approval?.allow && (
+          <p className="think-detail" data-testid="action-approval">
+            {t('session', 'approvalResolvedApproved')} · {t('session', SCOPE_KEY[item.approval.scope ?? 'once'])}
+          </p>
+        )}
         {detail && (
           <p className="think-detail" data-testid="action-detail">
             {detail}

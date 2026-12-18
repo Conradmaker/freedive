@@ -84,7 +84,7 @@ Freedive is one Electron application with three processes and a small, strictly 
 
 - Model space is `[0, 1000]` relative to the active display; `core/coordinates.ts` converts to and from display DIP × `scaleFactor` for multi-monitor, HiDPI layouts, with clamping.
 - On macOS, `type` uses `CGEventKeyboardSetUnicodeString` so text is independent of the active keyboard layout (including Korean/ISO layouts). Other drivers type Unicode through platform APIs (`SendInput` with `KEYEVENTF_UNICODE` on Windows; `xdotool type --clearmodifiers`/`ydotool` on Linux).
-- Clicks glide the real pointer to the target first (Skydive's "Mouse speed"): `CLICK_GLIDE_MS` by Action pacing — Deliberate 320 ms, Balanced 100 ms, Fast 0 (jump) — on macOS and Windows, and the overlay pointer uses the same duration so both arrive together. Stop during the glide sends no click. Linux jumps (each `xdotool` move is a process).
+- Clicks glide the real pointer to the target first (Skydive's "Mouse speed"): `CLICK_GLIDE_MS` by Action pacing — Deliberate 320 ms, Balanced 100 ms, Fast 0 (jump) — on macOS, Windows and Linux (one chained `xdotool mousemove … sleep …` call per glide, so it costs one process; ydotool still jumps), and the overlay pointer uses the same duration so both arrive together. Stop during the glide sends no click.
 - Keys are parsed to canonical chords (`cmd+enter`, `ctrl+l`, `shift+tab`, …) and translated per platform.
 
 ## Latency clocks

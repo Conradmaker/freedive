@@ -209,7 +209,7 @@ export function QuickPanel(): React.JSX.Element {
       : (partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : t('hud', 'thinking')))
   // A failed run may end without a summary: show the error itself.
   const lastError = phase === 'error' ? [...timeline].reverse().find((e) => e.kind === 'error') : undefined
-  const errorKeyName = lastError?.kind === 'error' ? errorKey(lastError.text, lastError.code) : undefined
+  const errorKeyName = lastError?.kind === 'error' ? errorKey(lastError.code) : undefined
   const errorText = errorKeyName ? t('errors', errorKeyName as never) : lastError?.kind === 'error' ? lastError.text : ''
   // Same verdict as the main window: a rehearsal's summary says what would have happened, so lead with what did;
   // only a checked result gets the check mark.

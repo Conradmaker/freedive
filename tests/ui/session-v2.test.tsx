@@ -100,8 +100,10 @@ describe('ErrorCard', () => {
     useAppStore.setState({
       timeline: [{ kind: 'user', id: 'u1', text: 'Send the email', at: 1 }]
     })
-    render(wrap(<ErrorCard message="Provider timed out" code="provider-timeout" recoverable />))
-    expect(screen.getByTestId('error-card')).toHaveTextContent('Provider timed out')
+    render(wrap(<ErrorCard message="Claude CLI timed out (Claude Code CLI)" code="provider-timeout" recoverable />))
+    // The plain cause and next step, with the provider's own words kept quietly below.
+    expect(screen.getByTestId('error-card')).toHaveTextContent('The model didn’t answer in time. Try again, or pick a faster model.')
+    expect(screen.getByTestId('error-card-raw')).toHaveTextContent('Claude CLI timed out (Claude Code CLI)')
     expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument()
     // A provider error points at the provider, not at Settings as well.
     expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()

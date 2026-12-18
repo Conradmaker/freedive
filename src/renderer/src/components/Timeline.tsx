@@ -11,9 +11,7 @@ import { ThinkingSteps } from './session/ThinkingSteps'
 interface TimelineProps {
   entries: TimelineEntry[]
   elapsedMs?: number
-  onNewSession?: () => void
   onOpenInspector?: () => void
-  onFocusComposer?: () => void
   onRemember?: (text: string) => void
 }
 
@@ -64,12 +62,11 @@ function Entry({
   entry,
   isLast,
   elapsedMs,
-  onNewSession,
   onOpenInspector,
-  onFocusComposer,
   onRemember,
-  correction
-}: { entry: TimelineEntry; isLast: boolean; correction?: string } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
+  correction,
+  instruction
+}: { entry: TimelineEntry; isLast: boolean; correction?: string; instruction?: string } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
   const tr = useOptionalT()
   const t = (key: string): string => tr('session', key)
   switch (entry.kind) {
@@ -103,9 +100,9 @@ function Entry({
             text={entry.text}
             verification={entry.verification}
             elapsedMs={elapsedMs}
-            onNewSession={onNewSession}
+            instruction={instruction}
+            quiet={!isLast}
             onOpenInspector={onOpenInspector}
-            onFocusComposer={onFocusComposer}
             correction={correction}
             onRemember={onRemember}
           />
@@ -126,9 +123,7 @@ function Entry({
 export function Timeline({
   entries,
   elapsedMs,
-  onNewSession,
   onOpenInspector,
-  onFocusComposer,
   onRemember
 }: TimelineProps): React.JSX.Element {
   const t = useOptionalT()
@@ -136,6 +131,13 @@ export function Timeline({
   const repeated = repeatedBySummary(entries)
   const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation' && !repeated.has(entry.id)))
   const corrections = correctionsBySummary(entries)
+  // Each answer's own request, for its Run again.
+  const instructions = new Map<string, string>()
+  let asked: string | undefined
+  for (const entry of entries) {
+    if (entry.kind === 'user') asked = entry.text
+    else if (entry.kind === 'note' && asked) instructions.set(entry.id, asked)
+  }
   return (
     <div className="timeline" role="log" aria-live="polite" aria-label={t('common', 'timelineLabel')}>
       {visible.map((entry, index) => (
@@ -154,11 +156,10 @@ export function Timeline({
             entry={entry}
             isLast={index === visible.length - 1}
             elapsedMs={elapsedMs}
-            onNewSession={onNewSession}
             onOpenInspector={onOpenInspector}
-            onFocusComposer={onFocusComposer}
             onRemember={onRemember}
             correction={corrections.get(entry.id)}
+            instruction={instructions.get(entry.id)}
           />}
         </motion.div>
       ))}

@@ -13,7 +13,7 @@ import {
 import type { ApprovalDecision } from '@shared/events'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApprovalCard, ApprovalResolvedRow } from '../components/ApprovalCard'
+import { ApprovalCard } from '../components/ApprovalCard'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { Timeline } from '../components/Timeline'
@@ -72,16 +72,10 @@ export function SessionScreen(): React.JSX.Element {
   const drawerRef = useRef<HTMLElement | null>(null)
   const stickRef = useRef(true)
   const prevCountRef = useRef(timeline.length)
-  const resolvedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [unread, setUnread] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dockVisible, setDockVisible] = useState(false)
   const userToggledDockRef = useRef(false)
-  const [resolvedInfo, setResolvedInfo] = useState<{
-    allow: boolean
-    scope?: ApprovalDecision['scope']
-    at: number
-  } | null>(null)
 
   const empty = timeline.length === 0 && !pendingApproval
   const active = ACTIVE_PHASES.has(phase) || phase === 'listening' || Boolean(pendingApproval)
@@ -109,17 +103,6 @@ export function SessionScreen(): React.JSX.Element {
     if (userToggledDockRef.current) return
     setDockVisible(!empty)
   }, [empty])
-
-  useEffect(() => {
-    if (pendingApproval) setResolvedInfo(null)
-  }, [pendingApproval?.id])
-
-  useEffect(
-    () => () => {
-      if (resolvedTimerRef.current) clearTimeout(resolvedTimerRef.current)
-    },
-    []
-  )
 
   const scrollToBottom = useCallback(() => {
     const node = scrollRef.current
@@ -281,10 +264,8 @@ export function SessionScreen(): React.JSX.Element {
     })
   }
 
+  // The decision then shows on its step in the thread (Thinking State), not as a row of its own.
   const handleApprovalRespond = (decision: ApprovalDecision): void => {
-    setResolvedInfo({ allow: decision.allow, scope: decision.scope, at: Date.now() })
-    if (resolvedTimerRef.current) clearTimeout(resolvedTimerRef.current)
-    resolvedTimerRef.current = setTimeout(() => setResolvedInfo(null), 1200)
     void respondApproval(decision)
   }
 
@@ -299,9 +280,6 @@ export function SessionScreen(): React.JSX.Element {
     const memory = settingsV2?.memory ?? []
     if (memory.includes(text) || memory.length >= 10) return
     void updateSettingsV2({ memory: [...memory, text.slice(0, 200)] })
-  }
-  const focusComposer = (): void => {
-    document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })
   }
   const toggleInspector = (): void => {
     if (narrow) {
@@ -459,9 +437,7 @@ export function SessionScreen(): React.JSX.Element {
               <Timeline
                 entries={timeline}
                 elapsedMs={elapsedMs}
-                onNewSession={startFresh}
                 onOpenInspector={inspectorExpanded ? undefined : openInspectorFromDone}
-                onFocusComposer={focusComposer}
                 onRemember={rememberCorrection}
               />
               {(phase === 'thinking' || phase === 'transcribing') && (
@@ -482,32 +458,9 @@ export function SessionScreen(): React.JSX.Element {
                   {t('session', 'pausedBody')}
                 </InlineNotice>
               )}
-              {(pendingApproval || resolvedInfo) && (
+              {pendingApproval && (
                 <div className="approval-slot">
-                  {pendingApproval ? (
-                    <ApprovalCard
-                      key={pendingApproval.id}
-                      request={pendingApproval}
-                      onRespond={handleApprovalRespond}
-                    />
-                  ) : resolvedInfo ? (
-                    <motion.div
-                      className="approval-resolved-wrap"
-                      initial={
-                        reduced
-                          ? { opacity: 0 }
-                          : { opacity: 0, y: 8, scaleY: 0.96 }
-                      }
-                      animate={{ opacity: 1, y: 0, scaleY: 1 }}
-                      transition={{ duration: reduced ? 0.01 : 0.3, ease: [0.22, 1, 0.36, 1] }}
-                    >
-                      <ApprovalResolvedRow
-                        allow={resolvedInfo.allow}
-                        scope={resolvedInfo.scope}
-                        at={resolvedInfo.at}
-                      />
-                    </motion.div>
-                  ) : null}
+                  <ApprovalCard key={pendingApproval.id} request={pendingApproval} onRespond={handleApprovalRespond} />
                 </div>
               )}
             </div>

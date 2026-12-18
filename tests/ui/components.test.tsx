@@ -160,7 +160,7 @@ describe('Timeline', () => {
     expect(rows[0]).toHaveTextContent('Use my work account')
     fireEvent.click(screen.getByRole('button', { name: 'Remember for next time' }))
     expect(onRemember).toHaveBeenCalledWith('Use my work account')
-    expect(screen.getByRole('button', { name: 'Saved to custom instructions' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Saved to memory' })).toBeDisabled()
   })
 
   it('shows a reply once when the done card repeats it as the summary', () => {
@@ -181,9 +181,17 @@ describe('Timeline', () => {
     expect(screen.getByText('Starred the thread.')).toBeInTheDocument()
   })
 
-  it('leaves out done chips that have nothing to do', () => {
-    render(<Timeline entries={[{ kind: 'note', id: 'summary-1', text: 'Done.', at: 1 }]} onNewSession={() => {}} />)
-    expect(screen.getByRole('button', { name: 'New session' })).toBeInTheDocument()
+  it('gives each answer Copy and Run again, and leaves out details already open', () => {
+    render(
+      <Timeline
+        entries={[
+          { kind: 'user', id: 'u1', text: 'scroll down', at: 1 },
+          { kind: 'note', id: 'summary-2', text: 'Done.', at: 2 }
+        ]}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run again' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /details/i })).toBeNull()
   })
 

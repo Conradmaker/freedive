@@ -136,6 +136,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   // D2.7: Inspector defaults to Overview; select Activity in the docked
   // panel, or open the narrow drawer first so this stays width-independent.
   await revealActivityFeed(page)
+  await page.waitForTimeout(500) // let the answer fade in and the tab indicator settle before the shot
   await page.screenshot({ path: resolve(SHOTS, 'electron/done.png'), scale: 'css' })
 
   // 2. Destructive action: pinned to once (no session/always), visible in HUD.

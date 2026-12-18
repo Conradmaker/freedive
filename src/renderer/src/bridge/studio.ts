@@ -436,7 +436,7 @@ export class StudioBridge {
         type: 'error',
         sessionId,
         code: 'provider-timeout',
-        message: 'The provider did not respond within 30 seconds. Your screen was not captured again.',
+        message: 'Claude CLI timed out (Claude Code CLI (Claude subscription) · sonnet)',
         recoverable: true,
         at: now()
       })

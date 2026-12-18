@@ -283,10 +283,11 @@ describe('Skydive panel', () => {
   it('shows why a run failed when it ended without a summary', () => {
     useAppStore.setState({
       phase: 'error',
-      timeline: [{ kind: 'error', id: 'e1', text: 'The provider did not respond.', at: 1, code: 'provider-timeout', recoverable: true }] as never
+      timeline: [{ kind: 'error', id: 'e1', text: 'HTTP 429: Rate limit reached (OpenAI (API key))', at: 1, code: 'provider-rate', recoverable: true }] as never
     })
     renderPanel()
-    expect(screen.getByTestId('panel-result')).toHaveTextContent('The provider did not respond.')
+    // The plain cause and what to do, not the provider's own words.
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('You’ve hit a rate or usage limit. Wait a moment, or check your plan.')
   })
 
   it('shows engine errors in the interface language, like the session screen', () => {

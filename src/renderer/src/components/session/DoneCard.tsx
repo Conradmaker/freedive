@@ -1,20 +1,24 @@
-import {
-  IconArrowUpRight,
-  IconBookmark,
-  IconCheck,
-  IconCircleCheck,
-  IconInfoCircle,
-  IconLayoutSidebarRight,
-  IconMessageCircle,
-  IconPlayerStop,
-  IconPlus
-} from '@tabler/icons-react'
+import { IconBookmark, IconCheck, IconCircleCheck, IconInfoCircle, IconMessageCircle, IconPlayerStop } from '@tabler/icons-react'
 import { useState } from 'react'
 import type { SessionDoneVerification } from '@shared/events'
 import { useOptionalT } from '../../i18n'
 import { formatElapsed } from '../../lib/format'
 import { localizeSessionText } from '../../lib/session-text'
-import { Button, cx } from '../ui'
+import { useAppStore } from '../../store/app-store'
+import { Button } from '../ui'
+
+// affectUI Message Actions' 16px glyphs (copy and copied are solid, the rest are lines).
+const Glyph = ({ d, solid }: { d: string; solid?: boolean }): React.JSX.Element => (
+  <svg viewBox="0 0 16 16" className="mac-glyph" data-solid={solid || undefined} aria-hidden="true">
+    <path d={d} />
+  </svg>
+)
+const COPY =
+  'M5.5 2A1.5 1.5 0 0 0 4 3.5V4h5A3 3 0 0 1 12 7v5h.5a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 12.5 2h-7ZM3.5 5A1.5 1.5 0 0 0 2 6.5v6A1.5 1.5 0 0 0 3.5 14H9a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 9 5H3.5Z'
+const COPIED =
+  'M1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Zm8.9-1.2a.5.5 0 0 0-.8-.6L7.44 9.23 6.35 8.15a.5.5 0 1 0-.7.7l1.5 1.5a.5.5 0 0 0 .76-.06l2.5-3.5Z'
+const AGAIN = 'M13 8a5 5 0 1 1-1.46-3.54M13 2.5v2.5h-2.5'
+const DETAILS = 'M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5ZM9.5 2.5v11'
 
 const VERIFICATION_KEY: Record<SessionDoneVerification, string> = {
   verified: 'doneVerified',
@@ -46,18 +50,20 @@ export function DoneCard({
   text,
   verification,
   elapsedMs,
-  onNewSession,
+  instruction,
+  quiet,
   onOpenInspector,
-  onFocusComposer,
   correction,
   onRemember
 }: {
   text: string
   verification?: SessionDoneVerification
   elapsedMs?: number
-  onNewSession?: () => void
+  /** What the user asked for this run: Run again sends it once more. */
+  instruction?: string
+  /** An older answer: its bar stays dim until pointed at. */
+  quiet?: boolean
   onOpenInspector?: () => void
-  onFocusComposer?: () => void
   correction?: string
   onRemember?: (text: string) => void
 }): React.JSX.Element {
@@ -67,6 +73,9 @@ export function DoneCard({
   const label = verification ? t(VERIFICATION_KEY[verification]) : t('headerDone')
   const verdict = verification ? t(VERDICT_KEY[verification]) : t('doneSummaryDone')
   const [remembered, setRemembered] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [spins, setSpins] = useState(0)
+  const sendText = useAppStore((state) => state.sendText)
 
   // affectUI AI Chat / Agents: the answer is plain text in the thread, its next steps quiet pill chips.
   return (
@@ -98,20 +107,66 @@ export function DoneCard({
           </Button>
         </div>
       )}
-      <div className="done-actions">
-        {[
-          { key: 'newSession', icon: <IconPlus size={16} aria-hidden="true" />, run: onNewSession },
-          { key: 'viewInInspector', icon: <IconLayoutSidebarRight size={16} aria-hidden="true" />, run: onOpenInspector },
-          { key: 'sendNextInstruction', icon: <IconArrowUpRight size={16} aria-hidden="true" />, run: onFocusComposer }
-        ]
-          // A chip with nothing to do (the details panel is already open) is left out.
-          .filter(({ run }) => run)
-          .map(({ key, icon, run }, index) => (
-          <button key={key} type="button" className={cx('done-chip', index === 0 && 'is-primary')} onClick={() => run?.()}>
-            {icon}
-            <span>{t(key)}</span>
+      {/* affectUI Message Actions: the quiet bar under an answer. New session and the next
+          instruction already live in the header and the composer, so they are not repeated here. */}
+      <div className="mac" data-quiet={quiet || undefined} data-testid="done-actions">
+        <span className="mac-item" data-flash={copied || undefined}>
+          <button
+            type="button"
+            className="mac-btn"
+            data-done={copied || undefined}
+            aria-label={copied ? t('doneCopied') : t('doneCopy')}
+            onClick={() =>
+              void navigator.clipboard?.writeText(detail).then(() => {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1600)
+              })
+            }
+          >
+            <span className="mac-morph">
+              <span className="mac-layer" data-on={!copied || undefined}>
+                <Glyph d={COPY} solid />
+              </span>
+              <span className="mac-layer" data-on={copied || undefined}>
+                <Glyph d={COPIED} solid />
+              </span>
+            </span>
           </button>
-        ))}
+          <span className="mac-tip" aria-hidden="true">
+            {copied ? t('doneCopied') : t('doneCopy')}
+          </span>
+        </span>
+        {instruction && (
+          <span className="mac-item">
+            <button
+              type="button"
+              className="mac-btn"
+              aria-label={t('doneRunAgain')}
+              onClick={() => {
+                setSpins((count) => count + 1)
+                void sendText(instruction)
+              }}
+            >
+              <span key={spins} className="mac-spin" data-spin={spins > 0 || undefined}>
+                <Glyph d={AGAIN} />
+              </span>
+            </button>
+            <span className="mac-tip" aria-hidden="true">
+              {t('doneRunAgain')}
+            </span>
+          </span>
+        )}
+        {/* Left out while the details panel is already open. */}
+        {onOpenInspector && (
+          <span className="mac-item">
+            <button type="button" className="mac-btn" aria-label={t('viewInInspector')} onClick={onOpenInspector}>
+              <Glyph d={DETAILS} />
+            </button>
+            <span className="mac-tip" aria-hidden="true">
+              {t('viewInInspector')}
+            </span>
+          </span>
+        )}
       </div>
     </section>
   )

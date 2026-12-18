@@ -2181,6 +2181,171 @@
   margin-top: 2px;
 }
 
+/* affectUI Message Actions (Clean): the quiet bar under an answer, measured from `.ui-mac*`. */
+.mac {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  margin: -2px 0 0 -6px;
+  transition: opacity 240ms;
+}
+
+.mac[data-quiet] {
+  opacity: 0.6;
+}
+
+.mac[data-quiet]:is(:hover, :focus-within) {
+  opacity: 1;
+}
+
+:where(.mac) button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mac-item {
+  position: relative;
+  display: inline-flex;
+}
+
+.mac-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: calc(var(--aui-radius-sm) + 1px);
+  color: var(--aui-muted);
+  transition:
+    background-color 160ms,
+    color 160ms;
+}
+
+.mac-btn:hover {
+  background: var(--aui-subtle);
+  color: var(--aui-ink);
+}
+
+.mac-btn:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 2px;
+}
+
+.mac-btn:active svg {
+  transform: scale(0.9);
+}
+
+.mac-btn[data-done] {
+  color: var(--aui-success, #1e8a4f);
+}
+
+.mac-glyph {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms var(--fd-ease);
+}
+
+.mac-glyph[data-solid] {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* Copy turns into a check: two layers swap with a scale and a blur. */
+.mac-morph {
+  display: grid;
+}
+
+.mac-layer {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  opacity: 0;
+  filter: blur(2px);
+  transform: scale(0.6);
+  transition:
+    opacity 200ms ease,
+    transform 300ms var(--fd-ease),
+    filter 200ms ease;
+}
+
+.mac-layer[data-on] {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+
+.mac-spin {
+  display: grid;
+}
+
+.mac-spin[data-spin] {
+  animation: mac-spin 640ms var(--fd-ease);
+}
+
+/* Each button's name above it after a beat; Copied flashes at once. */
+.mac-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-popover);
+  color: var(--aui-ink);
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 3px);
+  transition:
+    opacity 140ms ease,
+    transform 200ms var(--fd-ease);
+}
+
+.mac-btn:focus-visible + .mac-tip,
+.mac-item[data-flash] .mac-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (hover: hover) {
+  .mac-item:hover .mac-tip {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 380ms;
+  }
+}
+
+@keyframes mac-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mac *,
+  .mac {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 /* affectUI .ui-as-chat__agent */
 .done-chip {
   display: inline-flex;
@@ -2235,6 +2400,14 @@
 
 .done.is-error .done-verdict svg {
   color: var(--aui-danger);
+}
+
+.done-raw {
+  margin: -2px 0 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
 .done-code {

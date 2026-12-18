@@ -3,6 +3,7 @@ import type { BridgeEvent } from '@shared/bridge'
 import type {
   ActionStatus,
   ApprovalRequest,
+  ApprovalScope,
   BudgetLevel,
   BudgetStats,
   EgressSummary,
@@ -71,6 +72,8 @@ export interface TimelineAction {
   detail?: string
   detailKey?: string
   postCheck?: 'verified' | 'unverified'
+  /** What you decided when this step asked first; it stays on the step in the thread. */
+  approval?: { allow: boolean; scope?: ApprovalScope }
   at: number
 }
 
@@ -148,7 +151,8 @@ function upsertAction(timeline: TimelineEntry[], action: TimelineAction): Timeli
   )
   if (index === -1) return [...timeline, action]
   const next = [...timeline]
-  next[index] = action
+  // Later events update the step but keep the approval it was given.
+  next[index] = { ...action, approval: (timeline[index] as TimelineAction).approval }
   return next
 }
 
@@ -287,10 +291,15 @@ export function applyBridgeEvent(
         phase: 'awaiting_approval'
       }
     case 'approval.resolved': {
-      if (state.pendingApproval?.id !== event.requestId) return state
+      // Another request is waiting: this one is not ours. (Answering clears pendingApproval at once.)
+      if (state.pendingApproval && state.pendingApproval.id !== event.requestId) return state
       // The run goes on with its actions; the core sends the next phase when it gets there.
       const phase = state.phase === 'awaiting_approval' ? 'acting' : state.phase
-      const next: SessionViewState = { ...state, phase, resolvedApprovalId: event.requestId }
+      const approval = { allow: event.decision === 'allow', ...(event.scope ? { scope: event.scope } : {}) }
+      const timeline = state.timeline.map((entry) =>
+        entry.kind === 'action' && entry.status === 'awaiting-approval' ? { ...entry, approval } : entry
+      )
+      const next: SessionViewState = { ...state, phase, timeline, resolvedApprovalId: event.requestId }
       delete next.pendingApproval
       return next
     }

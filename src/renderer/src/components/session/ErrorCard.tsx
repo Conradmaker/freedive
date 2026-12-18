@@ -33,7 +33,7 @@ export function ErrorCard({
   const timeline = useAppStore((state) => state.timeline)
   const [resolved, setResolved] = useState(false)
   const lastUser = [...timeline].reverse().find((entry) => entry.kind === 'user')
-  const codeKey = errorKey(message, code)
+  const codeKey = errorKey(code)
   // A spent budget or an excluded app is a setting at work, not a fault: name it, say what to do next,
   // and let Settings open the section that changes it.
   const budget = code === 'budget-exceeded'
@@ -51,10 +51,10 @@ export function ErrorCard({
     : excludedApp
       ? t('session', 'errorExcludedTitle', { app: excludedApp })
       : !recoverable
-      ? t('session', 'errorFatalTitle')
-      : code === 'provider-timeout'
-        ? t('session', 'errorTimeoutTitle')
+        ? t('session', 'errorFatalTitle')
         : t('session', 'errorRecoverableTitle')
+  // The plain cause replaces the provider's own words; keep those, quietly, for whoever needs to dig in.
+  const raw = codeKey && code?.startsWith('provider') ? message : undefined
 
   if (resolved) {
     return (
@@ -111,6 +111,11 @@ export function ErrorCard({
         )}
       </p>
       <p className="done-summary">{localizedMessage}</p>
+      {raw && (
+        <p className="done-raw" data-testid="error-card-raw">
+          {raw}
+        </p>
+      )}
       <div className="done-actions">
         {chips.map(({ key, icon, run, testId }, index) => (
           <button key={key} type="button" className={cx('done-chip', index === 0 && 'is-primary')} onClick={run} data-testid={testId}>
