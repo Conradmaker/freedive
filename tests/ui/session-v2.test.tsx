@@ -87,6 +87,12 @@ describe('ApprovalCard keyboard + scopes', () => {
     expect(screen.getByText('Target')).toBeInTheDocument()
     expect(screen.getByText('Undo')).toBeInTheDocument()
   })
+
+  it('leaves the details out of the compact panel card instead of an empty strip', () => {
+    const { container } = render(wrap(<ApprovalCard compact request={makeRequest({ preview: [] })} onRespond={vi.fn()} />))
+    expect(screen.queryByText('Target')).toBeNull()
+    expect(container.querySelector('.approval-body')).toBeNull()
+  })
 })
 
 describe('ErrorCard', () => {
@@ -97,8 +103,16 @@ describe('ErrorCard', () => {
     render(wrap(<ErrorCard message="Provider timed out" code="provider-timeout" recoverable />))
     expect(screen.getByTestId('error-card')).toHaveTextContent('Provider timed out')
     expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Open settings/ })).toBeInTheDocument()
+    // A provider error points at the provider, not at Settings as well.
+    expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Open settings$/ })).toBeNull()
     expect(screen.getByRole('button', { name: /Run Doctor/ })).toBeInTheDocument()
+  })
+
+  it('points other errors at Settings', () => {
+    render(wrap(<ErrorCard message="Capture failed" code="capture-failed" recoverable />))
+    expect(screen.getByRole('button', { name: /^Open settings$/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('error-open-provider')).toBeNull()
   })
 
   it('provider errors deep-link to provider settings with the active provider focused', () => {

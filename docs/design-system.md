@@ -122,7 +122,7 @@ Direct subpath imports from `@tabler/icons-react/dist/esm/icons/*` mapped in `sr
 
 ## Screenshots
 
-Reference captures live in [docs/screenshots/](screenshots/): session hero (light/dark, 960/1440), partial transcript, approval, completion, quick panel, HUD, providers (including detail and Korean), settings (including Korean/Hindi language sections), onboarding, and doctor. **All captures were refreshed at v0.3.0 (2026-12-16)** and show the `v0.3.0` sidebar badge where the sidebar is visible. The 26 files are:
+Reference captures live in [docs/screenshots/](screenshots/): session hero (light/dark, 960/1440), partial transcript, approval, completion, quick panel, HUD, providers (including detail and Korean), settings (including Korean/Hindi language sections), onboarding, and doctor. **All captures were refreshed at v0.3.0 (2026-12-16)**; the 15 E2E-generated ones were retaken on 2026-12-18 after the affectUI redesign (the version now lives in Settings › Advanced, not the sidebar), and the manual ones still show the earlier UI. The 26 files are:
 
 - **11 studio E2E shots** (Playwright 2×): 8 at 1440×900 → 2880×1800 (`doctor-light-1440`, `onboarding-light-1440`, `providers-light-1440`, `session-approval-light-1440`, `session-done-light-1440`, `session-error-light-1440`, `session-hero-light-1440`, `settings-dark-1440`), 2 at 1120×760 → 2240×1520 (`session-approval-dark-1120`, `session-hero-dark-1120`) and `hud-approval-studio` at 1280×800 → 2560×1600.
 - **3 Electron E2E shots** (Playwright `scale: 'css'`, 1240×820 at 1×): `electron/approval`, `electron/done`, `electron/settings-ko`.

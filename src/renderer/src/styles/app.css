@@ -1140,46 +1140,12 @@
 
 .composer-status {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
   min-height: 30px;
   padding: 5px 14px 7px;
-  border-top: 0;
-}
-
-.composer-status-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  color: var(--aui-muted);
-  font-size: var(--fd-fs-meta);
-  line-height: 16px;
-}
-
-.composer-approval-note,
-.composer-awaiting {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--aui-warning);
-  font-size: var(--fd-fs-meta);
-  font-weight: var(--fd-weight-medium);
-  line-height: 16px;
-}
-
-.composer-awaiting {
-  color: var(--aui-muted);
-}
-
-.composer-status-right {
-  flex: none;
   color: var(--aui-muted);
   font-size: 11px;
   line-height: 16px;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -2231,6 +2197,12 @@
   font-size: 13px;
   font-weight: var(--fd-weight-medium);
   white-space: nowrap;
+}
+
+.approval-actions .fd-btn.ui-buttonc .ui-buttonc__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .approval-actions .fd-btn.ui-buttonc .fd-kbd.ui-kbdc {

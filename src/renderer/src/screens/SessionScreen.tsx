@@ -20,6 +20,7 @@ import { Timeline } from '../components/Timeline'
 import { Badge, Button, cx, IconButton, InlineNotice } from '../components/ui'
 import { WorkMark } from '../components/session/ThinkingSteps'
 import { useT } from '../i18n'
+import { useElapsedMs } from '../hooks/useElapsedMs'
 import { formatCount, formatElapsed } from '../lib/format'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -73,7 +74,6 @@ export function SessionScreen(): React.JSX.Element {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dockVisible, setDockVisible] = useState(false)
   const userToggledDockRef = useRef(false)
-  const [now, setNow] = useState(() => Date.now())
   const [resolvedInfo, setResolvedInfo] = useState<{
     allow: boolean
     scope?: ApprovalDecision['scope']
@@ -91,14 +91,7 @@ export function SessionScreen(): React.JSX.Element {
     { text: t('session', 'suggestionCalculator'), hint: t('session', 'suggestionCalculatorHint'), icon: <IconApps size={12} /> }
   ]
 
-  useEffect(() => {
-    if (phase === 'idle' || phase === 'done' || phase === 'error') return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [phase])
-  const firstAt = timeline.find((entry) => entry.kind !== 'annotation')
-  const startedAt = egress?.startedAt ?? (firstAt && 'at' in firstAt ? firstAt.at : undefined)
-  const elapsedMs = startedAt ? Math.max(0, (phase === 'idle' || phase === 'done' || phase === 'error' ? (timeline[timeline.length - 1] && 'at' in timeline[timeline.length - 1]! ? (timeline[timeline.length - 1] as { at: number }).at : now) : now) - startedAt) : 0
+  const elapsedMs = useElapsedMs() ?? 0
   const frames = budget?.stats?.frames ?? egress?.totalFrames ?? 0
   const requests = budget?.stats?.requests ?? egress?.totalTextTurns ?? 0
   const tokens = egress?.totalTokens ?? 0

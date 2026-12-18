@@ -2,7 +2,7 @@ import { IconShield } from '@tabler/icons-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { localizeSessionText } from '../lib/session-text'
 import { formatClock } from '../lib/format'
-import { translate, useI18n } from '../i18n'
+import { useOptionalT } from '../i18n'
 import type { TimelineAction, TimelineEntry } from '../store/reducer'
 import { cx } from './ui'
 import { DoneCard } from './session/DoneCard'
@@ -56,8 +56,8 @@ function Entry({
   onRemember,
   correction
 }: { entry: TimelineEntry; isLast: boolean; correction?: string } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
-  const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
-  const t = (key: string): string => (i18n ? i18n.t('session' as never, key as never) : translate('en', 'session', key))
+  const tr = useOptionalT()
+  const t = (key: string): string => tr('session', key)
   switch (entry.kind) {
     case 'user':
       return (
@@ -117,12 +117,12 @@ export function Timeline({
   onFocusComposer,
   onRemember
 }: TimelineProps): React.JSX.Element {
-  const i18n = ((): ReturnType<typeof useI18n> | null => { try { return useI18n() } catch { return null } })()
+  const t = useOptionalT()
   const reduced = useReducedMotion()
   const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation'))
   const corrections = correctionsBySummary(entries)
   return (
-    <div className="timeline" role="log" aria-live="polite" aria-label={i18n ? i18n.t('common', 'timelineLabel') : translate('en', 'common', 'timelineLabel')}>
+    <div className="timeline" role="log" aria-live="polite" aria-label={t('common', 'timelineLabel')}>
       {visible.map((entry, index) => (
         <motion.div
           key={entry.id}

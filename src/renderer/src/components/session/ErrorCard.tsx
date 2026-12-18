@@ -7,7 +7,7 @@ import {
   IconTool
 } from '@tabler/icons-react'
 import { useState } from 'react'
-import { translate, useI18n } from '../../i18n'
+import { useOptionalT } from '../../i18n'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { cx } from '../ui'
@@ -22,15 +22,7 @@ export function ErrorCard({
   code?: string
   recoverable?: boolean
 }): React.JSX.Element {
-  const i18n = ((): ReturnType<typeof useI18n> | null => {
-    try {
-      return useI18n()
-    } catch {
-      return null
-    }
-  })()
-  const t = (ns: 'session' | 'common' | 'errors', key: string, params?: Record<string, string | number>): string =>
-    i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {})
+  const t = useOptionalT()
   const setScreen = useAppStore((state) => state.setScreen)
   const openProvider = useAppStore((state) => state.openProvider)
   const activeProviderId = useSetupStore((state) => state.settingsV2?.providerId)
@@ -69,16 +61,18 @@ export function ErrorCard({
     void sendText(prompt)
   }
 
-  // Same plain answer as a finished run (affectUI AI Chat / Agents), with a red alert and next steps as chips.
+  // Same plain answer as a finished run (affectUI AI Chat / Agents), with a red alert and next steps as chips:
+  // retry, then where to fix it (the provider when it was the provider, else settings), then Doctor.
   const chips = [
     recoverable && { key: 'errorRetry', icon: <IconRotateClockwise size={16} />, run: retry, testId: 'error-retry' },
-    code?.startsWith('provider') && {
-      key: 'errorProviderSettings',
-      icon: <IconTool size={16} />,
-      run: () => openProvider(activeProviderId ?? fallbackProviderId),
-      testId: 'error-open-provider'
-    },
-    { key: 'errorSettings', icon: <IconSettings size={16} />, run: () => setScreen('settings') },
+    code?.startsWith('provider')
+      ? {
+          key: 'errorProviderSettings',
+          icon: <IconTool size={16} />,
+          run: () => openProvider(activeProviderId ?? fallbackProviderId),
+          testId: 'error-open-provider'
+        }
+      : { key: 'errorSettings', icon: <IconSettings size={16} />, run: () => setScreen('settings') },
     {
       key: 'errorDoctor',
       icon: <IconStethoscope size={16} />,

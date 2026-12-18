@@ -42,7 +42,8 @@ describe('ChatComposer (affectUI Chat Composer)', () => {
     useAppStore.setState({ phase: 'awaiting_approval' })
     const { container } = renderComposer()
     expect(screen.getByTestId('composer-input')).toBeDisabled()
-    expect(container.querySelector('.composer-status')).toHaveTextContent('Waiting for your approval')
-    expect(container.querySelector('.composer-mode-hint')).toBeNull()
+    expect(screen.getByTestId('composer-input')).toHaveAttribute('placeholder', 'Waiting for your approval…')
+    // The placeholder says why; no second note under the field.
+    expect(container.querySelector('.composer-status')).toBeNull()
   })
 })

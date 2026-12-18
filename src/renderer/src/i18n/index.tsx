@@ -181,6 +181,14 @@ export function useI18n(): I18nContextValue {
   return ctx
 }
 
+export type LooseT = (namespace: Namespace, key: string, params?: Record<string, string | number>) => string
+
+/** For parts that also render without <I18nProvider> (unit tests, the panel window): English there. */
+export function useOptionalT(): LooseT {
+  const ctx = useContext(Ctx)
+  return (namespace, key, params) => (ctx ? ctx.t(namespace, key as never, params) : translate('en', namespace, key, params))
+}
+
 /** Convenience: `const t = useT()` then `t('common', 'save')`. */
 export function useT(): I18nContextValue['t'] {
   return useI18n().t

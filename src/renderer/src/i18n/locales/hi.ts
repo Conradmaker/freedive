@@ -309,7 +309,6 @@ export const hi = {
         approvalScopeSession: 'इस सत्र',
         approvalScopeAlways: 'हमेशा',
         composerWaitingPlaceholder: 'आपकी स्वीकृति की प्रतीक्षा है…',
-        composerWaitingNote: 'जारी रखने के लिए ऊपर के अनुरोध को स्वीकृत या अस्वीकृत करें।',
         composerDonePlaceholder: 'यह सत्र जारी रखें…',
         headerScreens: '{frames} स्क्रीन भेजी',
         headerTokens: '{tokens} टोकन',

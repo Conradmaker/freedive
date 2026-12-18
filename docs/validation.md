@@ -67,7 +67,7 @@ Note: in earlier v0.3.0 runs `login-shell-env` wrote `[login-shell-env]` to `std
 
 ### Reference screenshots (v0.3.0)
 
-`docs/screenshots/` holds **26** PNGs, all refreshed from the v0.3.0 build on 2026-12-16:
+`docs/screenshots/` holds **26** PNGs, all refreshed from the v0.3.0 build on 2026-12-16. On 2026-12-18 the 15 E2E-generated ones (the 11 studio shots, `quickpanel-light` and the 3 Electron shots) were retaken after the affectUI redesign; the other 11 are manual captures that still show the earlier UI:
 
 - **11 studio E2E shots** (Playwright 2×): 8 at 1440×900 → 2880×1800 (`doctor-light-1440`, `onboarding-light-1440`, `providers-light-1440`, `session-approval-light-1440`, `session-done-light-1440`, `session-error-light-1440`, `session-hero-light-1440`, `settings-dark-1440`), 2 at 1120×760 → 2240×1520 (`session-approval-dark-1120`, `session-hero-dark-1120`) and `hud-approval-studio` at 1280×800 → 2560×1600.
 - **3 Electron E2E shots** (`scale: 'css'`, 1240×820 at 1×): `electron/approval`, `electron/done`, `electron/settings-ko`.

@@ -397,6 +397,8 @@ export class StudioBridge {
       return
     }
     if (scenario === 'error') {
+      // An error follows an instruction, so Retry has something to send again.
+      this.emitEngine({ type: 'transcript', sessionId, role: 'user', text: 'Send the email', final: true, at: now() })
       this.setPhase(sessionId, 'error')
       this.emitEngine({
         type: 'error',

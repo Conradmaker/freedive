@@ -240,7 +240,6 @@ export const session = {
     approvalScopeSession: 'This session',
     approvalScopeAlways: 'Always',
     composerWaitingPlaceholder: 'Waiting for your approval…',
-    composerWaitingNote: 'Approve or deny the request above to continue.',
     composerDonePlaceholder: 'Continue this session…',
     headerScreens: 'Screens sent: {frames}',
     headerTokens: '{tokens} tokens',

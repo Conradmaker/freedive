@@ -2,7 +2,7 @@ import { IconCheck, IconChevronDown, IconPlus, IconSparkles } from '@tabler/icon
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { useEffect, useRef, useState } from 'react'
-import { translate, useI18n } from '../../i18n'
+import { useOptionalT } from '../../i18n'
 import { providerLabel } from '../../lib/provider-ui'
 import { cx } from '../ui'
 
@@ -85,18 +85,6 @@ export function buildModelGroups(
       }
     })
     .filter((group): group is ModelProviderGroup => group !== null)
-}
-
-function useOptionalT(): (ns: 'session' | 'hud' | 'common' | 'providers', key: string, params?: Record<string, string | number>) => string {
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- single unconditional try/catch hook call, same pattern as ApprovalCard
-  const i18n = ((): ReturnType<typeof useI18n> | null => {
-    try {
-      return useI18n()
-    } catch {
-      return null
-    }
-  })()
-  return (ns, key, params) => (i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {}))
 }
 
 export function ModelPicker({

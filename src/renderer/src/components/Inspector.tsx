@@ -7,7 +7,8 @@ import {
   IconRotateClockwise
 } from '@tabler/icons-react'
 import type { LatencyClocks } from '@shared/events'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useElapsedMs } from '../hooks/useElapsedMs'
 import { useT } from '../i18n'
 import { describeAction, formatElapsed, RISK_KEY, STATUS_KEY } from '../lib/format'
 import { providerLabel as formatProviderLabel } from '../lib/provider-ui'
@@ -51,30 +52,6 @@ type InspectorTab = 'overview' | 'steps' | 'activity'
 
 function clocksTotal(clocks: LatencyClocks): number {
   return CLOCK_ROWS.reduce((sum, row) => sum + (clocks[row.key] ?? 0), 0)
-}
-
-function useElapsedMs(): number | undefined {
-  const phase = useAppStore((state) => state.phase)
-  const timeline = useAppStore((state) => state.timeline)
-  const egress = useAppStore((state) => state.egress)
-  const [now, setNow] = useState(() => Date.now())
-  const active = phase !== 'idle' && phase !== 'done' && phase !== 'error'
-
-  useEffect(() => {
-    if (!active) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [active])
-
-  const first = timeline.find((entry) => entry.kind !== 'annotation')
-  const startAt = egress?.startedAt ?? first?.at
-  if (!startAt) return undefined
-  if (!active) {
-    const last = timeline[timeline.length - 1]
-    const endAt = last && 'at' in last ? last.at : now
-    return Math.max(0, endAt - startAt)
-  }
-  return Math.max(0, now - startAt)
 }
 
 function OverviewPanel({

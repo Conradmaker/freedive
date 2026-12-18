@@ -305,7 +305,6 @@ export const ja = {
         approvalScopeSession: 'このセッション',
         approvalScopeAlways: '常に',
         composerWaitingPlaceholder: '承認を待っています…',
-        composerWaitingNote: '続けるには上のリクエストを承認または拒否してください。',
         composerDonePlaceholder: 'このセッションを続ける…',
         headerScreens: '画面 {frames} 枚を送信',
         headerTokens: '{tokens} トークン',

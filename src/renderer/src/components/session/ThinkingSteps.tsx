@@ -16,7 +16,7 @@ import {
 } from '@tabler/icons-react'
 import type { Action } from '@shared/actions'
 import { useEffect, useState } from 'react'
-import { translate, useI18n } from '../../i18n'
+import { type LooseT as T, useOptionalT } from '../../i18n'
 import { describeAction, formatElapsed, STATUS_KEY } from '../../lib/format'
 import type { TimelineAction } from '../../store/reducer'
 
@@ -77,19 +77,6 @@ const DETAIL_REASON_KEY: Record<string, string> = {
   'repeat-no-change': 'repeatNoChange',
   'stale-target': 'staleTarget',
   'post-check-unverified': 'postCheckUnverified'
-}
-
-type T = (ns: 'session' | 'common' | 'hud' | 'errors', key: string, params?: Record<string, string | number>) => string
-
-function useOptionalT(): T {
-  const i18n = ((): ReturnType<typeof useI18n> | null => {
-    try {
-      return useI18n()
-    } catch {
-      return null
-    }
-  })()
-  return (ns, key, params) => (i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {}))
 }
 
 function stepDetail(item: TimelineAction, t: T): string | undefined {

@@ -282,7 +282,9 @@ export function applyBridgeEvent(
       }
     case 'approval.resolved': {
       if (state.pendingApproval?.id !== event.requestId) return state
-      const next: SessionViewState = { ...state, resolvedApprovalId: event.requestId }
+      // The run goes on with its actions; the core sends the next phase when it gets there.
+      const phase = state.phase === 'awaiting_approval' ? 'acting' : state.phase
+      const next: SessionViewState = { ...state, phase, resolvedApprovalId: event.requestId }
       delete next.pendingApproval
       return next
     }

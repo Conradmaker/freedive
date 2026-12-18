@@ -314,7 +314,6 @@ export const ko = {
     approvalScopeSession: '이 세션',
     approvalScopeAlways: '항상',
     composerWaitingPlaceholder: '승인을 기다리는 중…',
-    composerWaitingNote: '계속하려면 위 요청을 승인하거나 거부하세요.',
     composerDonePlaceholder: '이 세션을 이어서 지시하세요…',
     headerScreens: '화면 {frames}장 보냄',
     headerTokens: '토큰 {tokens}',

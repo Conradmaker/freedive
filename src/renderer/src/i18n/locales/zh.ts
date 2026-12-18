@@ -314,7 +314,6 @@ export const zh = {
     approvalScopeSession: '本次会话',
     approvalScopeAlways: '始终',
     composerWaitingPlaceholder: '等待您的批准…',
-    composerWaitingNote: '请批准或拒绝上方请求以继续。',
     composerDonePlaceholder: '继续此会话…',
     headerScreens: '已发送 {frames} 张画面',
     headerTokens: '{tokens} token',

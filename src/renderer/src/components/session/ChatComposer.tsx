@@ -279,27 +279,12 @@ export function ChatComposer(): React.JSX.Element {
             </div>
           </div>
         </div>
-        {(busy || awaitingApproval) && (
-          <div className="composer-status">
-            <div className="composer-status-left">
-              {awaitingApproval && (
-                <span
-                  className="composer-approval-note"
-                  role="status"
-                  title={t('session', 'composerWaitingNote')}
-                >
-                  {t('session', 'awaitingApproval')}
-                </span>
-              )}
-            </div>
-            {/* The field is locked while a card waits, so Enter only means something while it runs. */}
-            {!awaitingApproval && (
-              <div className="composer-status-right" aria-hidden="true">
-                <span className="composer-mode-hint">
-                  <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'steerHint')}
-                </span>
-              </div>
-            )}
+        {/* While it runs, Enter steers. A waiting card locks the field and its placeholder already says why. */}
+        {busy && !awaitingApproval && (
+          <div className="composer-status" aria-hidden="true">
+            <span className="composer-mode-hint">
+              <Kbd>{mac ? '↵' : 'Enter'}</Kbd> {t('session', 'steerHint')}
+            </span>
           </div>
         )}
       </div>

@@ -20,10 +20,6 @@
   height: 28px;
 }
 
-.approval-compact .approval-meta {
-  display: none;
-}
-
 .approval-compact .approval-body,
 .approval-compact .approval-actions {
   margin-top: 10px;

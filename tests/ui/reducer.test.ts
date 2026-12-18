@@ -162,6 +162,8 @@ describe('applyBridgeEvent', () => {
       at: 30
     })
     expect(state.pendingApproval).toBeUndefined()
+    // No longer waiting: the run is back to its actions until the core says otherwise.
+    expect(state.phase).toBe('acting')
   })
 
   it('keeps at most 50 latency records and stores budget and egress summaries', () => {

@@ -11,7 +11,7 @@ import {
 } from '@tabler/icons-react'
 import { useState } from 'react'
 import type { SessionDoneVerification } from '@shared/events'
-import { translate, useI18n } from '../../i18n'
+import { useOptionalT } from '../../i18n'
 import { formatElapsed } from '../../lib/format'
 import { localizeSessionText } from '../../lib/session-text'
 import { Button, cx } from '../ui'
@@ -39,18 +39,6 @@ const VERDICT_KEY: Record<SessionDoneVerification, string> = {
   stopped: 'doneSummaryStopped'
 }
 
-function useOptionalSessionT(): (key: string, params?: Record<string, string | number>) => string {
-  const i18n = ((): ReturnType<typeof useI18n> | null => {
-    try {
-      return useI18n()
-    } catch {
-      return null
-    }
-  })()
-  return (key, params) =>
-    i18n ? i18n.t('session' as never, key as never, params) : translate('en', 'session', key, params ?? {})
-}
-
 export function DoneCard({
   text,
   verification,
@@ -70,7 +58,8 @@ export function DoneCard({
   correction?: string
   onRemember?: (text: string) => void
 }): React.JSX.Element {
-  const t = useOptionalSessionT()
+  const tr = useOptionalT()
+  const t = (key: string, params?: Record<string, string | number>): string => tr('session', key, params)
   const detail = localizeSessionText(text, t) || t('completionSummary')
   const label = verification ? t(VERIFICATION_KEY[verification]) : t('headerDone')
   const verdict = verification ? t(VERDICT_KEY[verification]) : t('doneSummaryDone')

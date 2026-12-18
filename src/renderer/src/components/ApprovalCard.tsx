@@ -2,7 +2,7 @@ import { IconCheck, IconX } from '@tabler/icons-react'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { translate, useI18n } from '../i18n'
+import { useOptionalT } from '../i18n'
 import { describeAction, formatClock, isMac } from '../lib/format'
 import { ActionIcon } from './session/ThinkingSteps'
 import { Badge, Button, Checkbox, Kbd, cx } from './ui'
@@ -12,19 +12,6 @@ import { Badge, Button, Checkbox, Kbd, cx } from './ui'
 export const APPROVE_ARM_MS = 500
 
 const RISK_KEY = { safe: 'riskSafe', risky: 'riskRisky', destructive: 'riskDestructive' } as const
-
-function useApprovalT(): (ns: 'hud' | 'session' | 'common' | 'errors', key: string, params?: Record<string, string | number>) => string {
-  const i18n = (() => {
-    try {
-      // Always called exactly once per render.
-      return useI18n()
-    } catch {
-      return null
-    }
-  })()
-  return (ns, key, params) =>
-    i18n ? i18n.t(ns as never, key as never, params) : translate('en', ns, key, params ?? {})
-}
 
 /** 40h resolved row used by the 300ms morph in SessionScreen and standalone cards. */
 export function ApprovalResolvedRow({
@@ -38,7 +25,7 @@ export function ApprovalResolvedRow({
   at?: number
   className?: string
 }): React.JSX.Element {
-  const t = useApprovalT()
+  const t = useOptionalT()
   const scopeKey =
     scope === 'session'
       ? 'approvalScopeSession'
@@ -74,7 +61,7 @@ export function ApprovalCard({
   onRespond: (decision: ApprovalDecision) => void
   compact?: boolean
 }): React.JSX.Element {
-  const t = useApprovalT()
+  const t = useOptionalT()
   const reduced = useReducedMotion()
   const [now, setNow] = useState(() => Date.now())
   const [paused, setPaused] = useState(false)
@@ -320,17 +307,21 @@ export function ApprovalCard({
         </div>
       </header>
 
-      <div className="approval-body">
-          <dl className="approval-meta">
-            <div>
-              <dt>{t('hud', 'targetLabel')}</dt>
-              <dd>{targetBrief}</dd>
-            </div>
-            <div>
-              <dt>{t('hud', 'undoLabel')}</dt>
-              <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
-            </div>
-          </dl>
+      {/* The panel's compact card skips the target/undo list; the body shows only when it has something. */}
+      {(!compact || request.targetCrop || preview.length > 0) && (
+        <div className="approval-body">
+          {!compact && (
+            <dl className="approval-meta">
+              <div>
+                <dt>{t('hud', 'targetLabel')}</dt>
+                <dd>{targetBrief}</dd>
+              </div>
+              <div>
+                <dt>{t('hud', 'undoLabel')}</dt>
+                <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
+              </div>
+            </dl>
+          )}
           {request.targetCrop && (
             <figure className="approval-crop" data-testid="approval-crop">
               <img
@@ -349,6 +340,7 @@ export function ApprovalCard({
             </ul>
           )}
         </div>
+      )}
 
       <footer className="approval-actions">
         {rememberScope ? (
