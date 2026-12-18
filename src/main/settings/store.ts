@@ -330,6 +330,8 @@ export class SettingsStore {
     assign('warnAtPercent', input.warnAtPercent)
     assign('maxStepsPerTurn', input.maxStepsPerTurn)
     assign('customInstructions', input.customInstructions)
+    assign('memory', input.memory)
+    assign('keepFocus', input.keepFocus)
     if (input.stt !== undefined) {
       assign('sttEnabled', input.stt.enabled)
       assign('sttModel', input.stt.model)

@@ -451,8 +451,10 @@ export async function launchElectronApp(): Promise<void> {
       const ownFocused = (): boolean =>
         [mainWindow, overlayWindow, panelWindow].some((win) => Boolean(win && !win.isDestroyed() && win.isFocused()))
       if (!ownFocused()) return true
-      BrowserWindow.getFocusedWindow()?.blur()
+      const from = BrowserWindow.getFocusedWindow()
       const behind = driver.appBehindFreedive?.()
+      focusReturn = from && from !== overlayWindow ? { win: from, app: behind ?? null } : null
+      from?.blur()
       if (behind && process.platform === 'darwin') {
         await new Promise((resolve) => execFile('/usr/bin/open', ['-a', behind], { timeout: 1000 }, () => resolve(null)))
       }
@@ -460,6 +462,14 @@ export async function launchElectronApp(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       return !ownFocused()
+    },
+    returnFocus: () => {
+      const back = focusReturn
+      focusReturn = null
+      if (!back || back.win.isDestroyed() || !back.win.isVisible()) return
+      // The user went on to another app themselves: leave the keyboard there.
+      if (back.app && driver.activeApp?.()?.name !== back.app) return
+      back.win.focus()
     },
     setTheme: (theme) => {
       applyThemeBackground(theme)
@@ -550,6 +560,8 @@ export async function launchElectronApp(): Promise<void> {
   let placedPanelAt: { x: number; y: number } | undefined
   // The agent's target the panel stepped away from; kept until it hides or is dragged.
   let panelAsideOf: { x: number } | undefined
+  // Skydive's Keep focus: the Freedive window that keys were typed away from, and the app they went to.
+  let focusReturn: { win: BrowserWindow; app: string | null } | null = null
   const panelWorkArea = () => (targetDisplayForWindows() ?? screen.getPrimaryDisplay()).workArea
   const positionPanelOnTargetDisplay = (win: BrowserWindow): void => {
     const area = panelWorkArea()

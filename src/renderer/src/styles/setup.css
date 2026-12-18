@@ -1706,6 +1706,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 }
 
 .settings-panel-row {
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -1718,6 +1719,362 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+}
+
+/* The speech model coming in, between the voice cards. */
+.settings-pull {
+  margin-top: 12px;
+}
+
+/* Memory — affectUI Memory Panel (Clean), values measured from its stylesheet. */
+.mem {
+  --mem-fill: rgba(0, 0, 0, 0.06);
+  --mem-red-ink: var(--aui-red);
+  --mem-red-soft: color-mix(in srgb, var(--aui-red) 8%, transparent);
+  margin-top: 12px;
+  border-radius: var(--aui-radius-lg);
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--aui-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+[data-theme='dark'] .mem {
+  --mem-fill: rgba(255, 255, 255, 0.08);
+  --mem-red-ink: #ff8a7a;
+  --mem-red-soft: color-mix(in srgb, #ff6b5f 14%, transparent);
+}
+
+:where(.mem) button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mem button:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 2px;
+}
+
+.mem-glyph {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mem-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px 0 16px;
+}
+
+/* The settings label size, not affectUI's 15px: Memory sits among peer cards. */
+.mem-title {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 24px;
+}
+
+.mem-count {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--aui-radius-sm);
+  background: var(--mem-fill);
+  color: var(--aui-muted);
+  font-size: 11px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.mem-note {
+  display: flex;
+  gap: 8px;
+  margin: 10px 12px 12px 16px;
+  padding: 8px 10px;
+  border-radius: calc(var(--aui-radius-lg) - 2px);
+  background: var(--aui-subtle);
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.mem-note > svg {
+  flex: none;
+}
+
+.mem-list {
+  margin: 0;
+  padding: 2px 6px 6px;
+  border-top: 0.5px solid var(--aui-border);
+  list-style: none;
+}
+
+.mem-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px 7px;
+  border-radius: calc(var(--aui-radius-sm) + 3px);
+  transition: background-color 90ms ease-out;
+}
+
+.mem-item:hover,
+.mem-item[data-editing] {
+  background: var(--aui-subtle);
+}
+
+.mem-item[data-editing] {
+  display: block;
+  padding-bottom: 8px;
+}
+
+.mem-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* Edit and Forget show on hover or keyboard focus. */
+.mem-acts {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin: -4px -6px -4px auto;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.mem-item:is(:hover, :focus-within) .mem-acts {
+  opacity: 1;
+}
+
+.mem-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: calc(var(--aui-radius-sm) + 1px);
+  color: var(--aui-muted);
+  transition:
+    background-color 90ms,
+    color 90ms;
+}
+
+.mem-icon:hover {
+  background: var(--mem-fill);
+  color: var(--aui-ink);
+}
+
+.mem-icon-forget:hover {
+  background: var(--mem-red-soft);
+  color: var(--mem-red-ink);
+}
+
+.mem-edit {
+  display: block;
+  width: 100%;
+  min-height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--aui-ink);
+  caret-color: var(--aui-blue);
+  font: inherit;
+  field-sizing: content;
+  outline: none;
+  resize: none;
+}
+
+.mem-edit::placeholder {
+  color: var(--aui-placeholder);
+}
+
+.mem-edit-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 4px -2px 0 0;
+}
+
+.mem-text-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: calc(var(--aui-radius-sm) + 1px);
+  color: var(--aui-muted);
+  font-weight: var(--fd-weight-medium);
+  white-space: nowrap;
+  transition:
+    background-color 90ms,
+    opacity 160ms;
+}
+
+.mem-text-btn:hover {
+  background: var(--mem-fill);
+  color: var(--aui-ink);
+}
+
+.mem-text-btn-main,
+.mem-text-btn-main:hover {
+  background: var(--aui-primary);
+  color: var(--aui-on-primary);
+}
+
+.mem-text-btn-main:hover {
+  opacity: 0.88;
+}
+
+.mem-text-btn:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.mem-empty {
+  padding: 20px 8px 14px;
+  color: var(--aui-muted);
+  text-align: center;
+}
+
+.mem-bottom {
+  padding: 6px;
+  border-top: 0.5px solid var(--aui-border);
+}
+
+.mem-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: calc(var(--aui-radius-sm) + 1px);
+  color: var(--aui-muted);
+  transition:
+    background-color 90ms,
+    color 90ms;
+}
+
+.mem-add:hover {
+  background: var(--aui-subtle);
+  color: var(--aui-ink);
+}
+
+.mem-new {
+  padding: 6px 4px 2px 10px;
+}
+
+.mem-new .mem-edit-acts {
+  margin-top: 10px;
+}
+
+.mem-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px 0 16px;
+  border-top: 0.5px solid var(--aui-border);
+}
+
+.mem-caption {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mem-swap {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: mem-swap-in 320ms ease both;
+}
+
+.mem-forgot {
+  display: flex;
+}
+
+.mem-flat {
+  flex: none;
+  white-space: pre;
+}
+
+.mem-quote {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--aui-ink);
+  font-weight: var(--fd-weight-medium);
+  text-overflow: ellipsis;
+}
+
+.mem-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: calc(var(--aui-radius-sm) + 1px);
+  color: var(--aui-muted);
+  font-weight: var(--fd-weight-medium);
+  white-space: nowrap;
+  animation: mem-swap-in 300ms ease both;
+  transition:
+    background-color 90ms,
+    color 90ms;
+}
+
+.mem-action:hover {
+  background: var(--aui-subtle);
+  color: var(--aui-ink);
+}
+
+.mem-action-undo {
+  padding: 0 10px 0 8px;
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--aui-ink);
+}
+
+@keyframes mem-swap-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mem * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.memory-note .fd-icon-btn {
+  color: var(--aui-muted);
 }
 
 .about-brand {

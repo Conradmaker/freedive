@@ -293,12 +293,12 @@ export function SessionScreen(): React.JSX.Element {
     else setDockVisible(true)
   }
   // Skydive users' top memory complaint: a correction is forgotten next time.
-  // Saving it appends one line to the custom instructions every session reads.
+  // Saving it adds a note to memory, which every session reads (Settings lists it).
   const rememberCorrection = (text: string): void => {
     const { settingsV2, updateSettingsV2 } = useSetupStore.getState()
-    const current = settingsV2?.customInstructions ?? ''
-    if (current.split('\n').includes(text)) return
-    void updateSettingsV2({ customInstructions: (current ? `${current}\n${text}` : text).slice(0, 1000) })
+    const memory = settingsV2?.memory ?? []
+    if (memory.includes(text) || memory.length >= 10) return
+    void updateSettingsV2({ memory: [...memory, text.slice(0, 200)] })
   }
   const focusComposer = (): void => {
     document.querySelector<HTMLElement>('[data-testid="composer-input"]')?.focus({ preventScroll: true })

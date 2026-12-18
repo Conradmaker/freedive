@@ -143,6 +143,8 @@ export interface SettingsViewV2 {
   warnAtPercent: number
   maxStepsPerTurn?: number
   customInstructions?: string
+  memory?: string[]
+  keepFocus?: boolean
 }
 
 /**
@@ -181,6 +183,8 @@ export interface SettingsUpdateInputV2 {
   warnAtPercent?: number
   maxStepsPerTurn?: number
   customInstructions?: string
+  memory?: string[]
+  keepFocus?: boolean
 }
 
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
@@ -213,7 +217,9 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   sessionBudgetMinutes: 30,
   warnAtPercent: 80,
   maxStepsPerTurn: 10,
-  customInstructions: ''
+  customInstructions: '',
+  memory: [],
+  keepFocus: true
 }
 
 /**

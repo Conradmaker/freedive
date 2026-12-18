@@ -713,6 +713,45 @@ describe('ProvidersScreen connection state', () => {
 })
 
 describe('SettingsScreen', () => {
+  it('edits, forgets with Undo, adds and resets what Freedive remembers (Memory Panel)', async () => {
+    // Saves land in the store, as the real bridge's would.
+    const updateSettingsV2 = vi.fn(async (patch: { memory?: string[] }) => {
+      useSetupStore.setState((state) => ({ settingsV2: { ...state.settingsV2!, ...patch } }))
+      return { warnings: [] as string[] }
+    })
+    useSetupStore.setState({
+      updateSettingsV2: updateSettingsV2 as never,
+      refreshSettingsV2: vi.fn(async () => undefined),
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined, memory: ['Use Apple Mail', 'Reply in English'] }
+    })
+    render(wrap(<SettingsPage />))
+    fireEvent.click(screen.getByTestId('settings-nav-general'))
+    const panel = within(screen.getByTestId('settings-memory'))
+    expect(panel.getByText('2 of 10')).toBeInTheDocument()
+
+    fireEvent.click(panel.getByRole('button', { name: 'Edit “Reply in English”' }))
+    fireEvent.change(panel.getByRole('textbox'), { target: { value: 'Reply in Korean' } })
+    fireEvent.click(panel.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Use Apple Mail', 'Reply in Korean'] }))
+
+    fireEvent.click(panel.getByRole('button', { name: 'Forget “Use Apple Mail”' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Reply in Korean'] }))
+    expect(panel.getByText('Use Apple Mail', { selector: 'b' })).toBeInTheDocument()
+    fireEvent.click(panel.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Use Apple Mail', 'Reply in Korean'] }))
+
+    fireEvent.click(panel.getByRole('button', { name: 'New memory' }))
+    fireEvent.change(panel.getByRole('textbox'), { target: { value: 'Open links in Safari' } })
+    fireEvent.keyDown(panel.getByRole('textbox'), { key: 'Enter' })
+    await waitFor(() =>
+      expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Use Apple Mail', 'Reply in Korean', 'Open links in Safari'] })
+    )
+
+    fireEvent.click(panel.getByRole('button', { name: 'Reset memory' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: [] }))
+    expect(panel.getByText('Forgot 3 notes')).toBeInTheDocument()
+  })
+
   it('persists barge-in mode and local speech model consent through settings v2', async () => {
     const updateSettingsV2 = vi.fn(async () => ({ warnings: [] as string[] }))
     const updateSettings = vi.fn(async () => undefined)

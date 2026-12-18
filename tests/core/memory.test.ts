@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_INSTRUCTIONS, parseRemember, withNote } from '../../src/main/core/memory'
+import { MAX_NOTES, addNote, parseRemember, withMemory } from '../../src/main/core/memory'
 
 describe('spoken memory (Skydive Memory)', () => {
   it('keeps what follows "remember that" or "from now on" in each language', () => {
@@ -18,10 +18,16 @@ describe('spoken memory (Skydive Memory)', () => {
     }
   })
 
-  it('adds a line once, and refuses one that does not fit', () => {
-    expect(withNote('', 'Use Apple Mail')).toBe('Use Apple Mail')
-    expect(withNote('Be brief', 'Use Apple Mail')).toBe('Be brief\nUse Apple Mail')
-    expect(withNote('Be brief\nUse Apple Mail', 'Use Apple Mail')).toBe('Be brief\nUse Apple Mail')
-    expect(withNote('x'.repeat(MAX_INSTRUCTIONS - 3), 'Use Apple Mail')).toBeNull()
+  it('adds a note once, and refuses one when memory is full', () => {
+    expect(addNote([], 'Use Apple Mail')).toEqual(['Use Apple Mail'])
+    const notes = ['Use Apple Mail']
+    expect(addNote(notes, 'Use Apple Mail')).toBe(notes)
+    expect(addNote(Array.from({ length: MAX_NOTES }, (_, i) => `note ${i}`), 'one more')).toBeNull()
+  })
+
+  it('the model reads the instructions, then the notes', () => {
+    expect(withMemory({ customInstructions: 'Be brief', memory: ['Use Apple Mail'] })).toBe('Be brief\nUse Apple Mail')
+    expect(withMemory({ memory: ['Use Apple Mail'] })).toBe('Use Apple Mail')
+    expect(withMemory({})).toBe('')
   })
 })

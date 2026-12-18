@@ -213,7 +213,8 @@ function seedStudioSettingsV2(persisted: PersistedStudioState | undefined): Sett
   if (persisted?.settingsV2) {
     seeded = { ...structuredClone(DEFAULT_SETTINGS_V2), ...structuredClone(persisted.settingsV2) }
   } else {
-    seeded = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: !fresh }
+    // Two notes so the Memory panel has something to show.
+    seeded = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: !fresh, memory: ['I use Apple Mail for email', 'Open links in Safari'] }
   }
   if (fresh) {
     seeded.onboardingComplete = false
@@ -350,6 +351,7 @@ export class StudioBridge {
     // provider-auth-unknown, provider-version-old, provider-gui-path,
     // provider-checking, provider-byok-401, provider-byok-keyless.
     const sessionScenarios = new Set([
+      'stt-download',
       'partial',
       'error',
       'approval',
@@ -368,6 +370,29 @@ export class StudioBridge {
 
   private scriptScenario(scenario: string): void {
     const sessionId = this.ensureSession()
+    if (scenario === 'stt-download') {
+      // The first voice request's speech model, file by file as transformers.js reports it.
+      this.setPhase(sessionId, 'listening')
+      const sizes: Array<[string, number]> = [
+        ['config.json', 2_100],
+        ['tokenizer.json', 2_480_000],
+        ['preprocessor_config.json', 340],
+        ['onnx/encoder_model.onnx', 82_600_000],
+        ['onnx/decoder_model_merged.onnx', 96_200_000]
+      ]
+      const ticks = 24
+      for (let tick = 1; tick <= ticks + 6; tick += 1) {
+        setTimeout(() => {
+          const done = tick > ticks
+          const files = sizes.map(([name, total], index) => {
+            const share = Math.min(1, (tick / ticks) * (1.6 - index * 0.15))
+            return { name, total, loaded: Math.round(total * share), done: done || share >= 1 }
+          })
+          this.emit({ type: 'stt.download', files: tick === ticks + 6 ? null : files, at: now() })
+        }, 300 * tick)
+      }
+      return
+    }
     if (scenario === 'partial') {
       this.setPhase(sessionId, 'listening')
       const words = ['Send', 'the', 'email', 'to', 'Mia']
@@ -1226,7 +1251,9 @@ export class StudioBridge {
       sessionBudgetMinutes,
       warnAtPercent,
       maxStepsPerTurn,
-      customInstructions
+      customInstructions,
+      memory,
+      keepFocus
     } = input
     if (theme !== undefined) next.theme = theme
     if (locale !== undefined) next.locale = locale
@@ -1252,6 +1279,8 @@ export class StudioBridge {
     if (warnAtPercent !== undefined) next.warnAtPercent = warnAtPercent
     if (maxStepsPerTurn !== undefined) next.maxStepsPerTurn = maxStepsPerTurn
     if (customInstructions !== undefined) next.customInstructions = customInstructions
+    if (memory !== undefined) next.memory = [...memory]
+    if (keepFocus !== undefined) next.keepFocus = keepFocus
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider
       const current = next.providers[pid] ?? {}

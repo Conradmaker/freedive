@@ -44,7 +44,6 @@ beforeEach(() => {
   stopListening.mockClear()
   stopSession.mockClear()
   steer.mockClear()
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   __setBridgeForTests({
     kind: 'electron',
     invoke,
@@ -116,6 +115,26 @@ describe('Skydive panel', () => {
     useAppStore.setState({ settings: { mode: 'dry-run', theme: 'dark' } as never })
     renderPanel()
     expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('shows the speech model coming in, file by file, then the load step (Model Pull)', () => {
+    const file = (name: string, loaded: number, total: number, done = false) => ({ name, loaded, total, done })
+    useAppStore.setState({
+      phase: 'listening',
+      sttDownload: { startedAt: Date.now() - 2000, files: [file('config.json', 2000, 2000, true), file('onnx/encoder_model.onnx', 20_000_000, 80_000_000)] }
+    })
+    renderPanel()
+    const pull = screen.getByTestId('model-pull')
+    expect(pull).toHaveTextContent('Downloading 25%')
+    expect(pull).toHaveTextContent('20 MB / 80 MB')
+    expect(pull).toHaveTextContent(/left/)
+    act(() => {
+      useAppStore.setState({ sttDownload: { startedAt: Date.now(), files: [file('config.json', 2000, 2000, true), file('onnx/encoder_model.onnx', 80_000_000, 80_000_000, true)] } })
+    })
+    expect(pull).toHaveTextContent('Loading')
+    expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Load')
+    act(() => useAppStore.setState({ sttDownload: null }))
+    expect(screen.queryByTestId('model-pull')).toBeNull()
   })
 
   it('mic toggles listening; the island shows it is listening', () => {

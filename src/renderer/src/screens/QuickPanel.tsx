@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
+import { ModelPull } from '../components/ModelPull'
 import { WorkMark } from '../components/session/ThinkingSteps'
 import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { useT } from '../i18n'
@@ -73,6 +74,7 @@ export function QuickPanel(): React.JSX.Element {
   const lastSummary = useAppStore((s) => s.lastSummary)
   const lastVerification = useAppStore((s) => s.lastVerification)
   const micOn = useAppStore((s) => s.micOn)
+  const sttDownload = useAppStore((s) => s.sttDownload)
   const micBlocked = useAppStore((s) => s.micBlocked)
   const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
   const budget = useAppStore((s) => s.budget)
@@ -301,6 +303,13 @@ export function QuickPanel(): React.JSX.Element {
           <Button size="sm" variant="ghost" onClick={retry}>
             {t('common', 'retry')}
           </Button>
+        </div>
+      )}
+
+      {/* The first voice request waits on the speech model: show it coming in, not a silent wait. */}
+      {sttDownload && (
+        <div className="sp-body">
+          <ModelPull files={sttDownload.files} startedAt={sttDownload.startedAt} />
         </div>
       )}
 

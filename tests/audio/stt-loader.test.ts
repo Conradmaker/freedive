@@ -111,7 +111,7 @@ describe('default transformers loader', () => {
     expect(await stt.transcribe(new Int16Array([1, 2, 3]), 16000)).toBe('mocked transcript')
     expect(mockState.calls).toHaveLength(1)
     const call = mockState.calls[0]!
-    expect(call.options).toEqual({ cache_dir: cacheDir, local_files_only: false })
+    expect(call.options).toEqual({ cache_dir: cacheDir, local_files_only: false, progress_callback: expect.any(Function) })
     expect(call.env).toEqual({
       cacheDir,
       useFSCache: true,

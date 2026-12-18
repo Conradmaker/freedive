@@ -65,7 +65,7 @@ import { drainCliPool } from '../providers/cli/cli-pool'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
-import { withNote } from '../core/memory'
+import { addNote, withMemory } from '../core/memory'
 
 const PROVIDER_STATUS_TTL_MS = 30_000
 const PROVIDER_CHECK_ALL_CONCURRENCY = 4
@@ -124,6 +124,8 @@ export interface AppControllerDeps {
   isOwnWindowFocused?: () => boolean
   /** Give focus back to the app behind Freedive before keyboard input. */
   refocusTarget?: () => Promise<boolean>
+  /** Skydive's Keep focus: when a run ends, hand the keyboard back to the window refocusTarget took it from. */
+  returnFocus?: () => void
   now?: () => number
   speakHook?: (text: string, signal: AbortSignal) => Promise<void> | void
 }
@@ -545,9 +547,10 @@ export class AppController {
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
       maxSteps: () => this.store.settings.maxStepsPerTurn ?? 10,
       remember: (note) => {
-        const next = withNote(this.store.settings.customInstructions ?? '', note)
+        const memory = this.store.settings.memory ?? []
+        const next = addNote(memory, note)
         if (next === null) return false
-        if (next !== this.store.settings.customInstructions) void this.updateSettingsV2({ customInstructions: next })
+        if (next !== memory) void this.updateSettingsV2({ memory: next })
         return true
       },
       onAlwaysAllow: (signature) => {
@@ -586,6 +589,7 @@ export class AppController {
         consent: this.resolveSttConsent()
       })
     this.stt = stt
+    stt.onDownload = (files) => this.deps.broadcast({ type: 'stt.download', files, at: this.now() })
     this.audio = new AudioController({
       stt,
       getSettings: () => this.store.settings,
@@ -962,7 +966,7 @@ export class AppController {
       excludedApps: settings.excludedApps,
       mode: settings.mode,
       approvalMode: settings.approvalMode,
-      ...(settings.customInstructions ? { customInstructions: settings.customInstructions } : {})
+      customInstructions: withMemory(settings)
     })
   }
 
@@ -1128,6 +1132,7 @@ export class AppController {
         }
         break
       case 'session.done':
+        if (this.store.settings.keepFocus !== false) this.deps.returnFocus?.()
         if (this.store.settings.autoListen) this.setMic(false)
         this.pushActivity({
           sessionId: event.sessionId,
@@ -1136,6 +1141,7 @@ export class AppController {
         })
         break
       case 'error': {
+        if (this.store.settings.keepFocus !== false) this.deps.returnFocus?.()
         const message = maskSecrets(event.message)
         this.pushActivity({
           sessionId: event.sessionId ?? sessionId,

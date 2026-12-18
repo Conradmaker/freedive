@@ -51,7 +51,8 @@ const CUSTOM_INSTR_END = '<<<END_USER_CUSTOM_INSTRUCTIONS>>>'
 const HISTORY_ENTRY_MAX = 500
 const HISTORY_TURNS_MAX = 6
 const STEERING_ENTRY_MAX = 8
-const CUSTOM_INSTR_MAX = 1000
+// The user's 1000 characters plus ten remembered notes of up to 200 (memory.ts).
+const CUSTOM_INSTR_MAX = 3100
 
 function stripFenceMarkers(text: string): string {
   return text

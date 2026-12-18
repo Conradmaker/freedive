@@ -65,6 +65,10 @@ export const FreediveSettingsSchema = Type.Object({
   warnAtPercent: Type.Number({ minimum: 10, maximum: 95 }),
   maxStepsPerTurn: Type.Optional(Type.Number({ minimum: 1, maximum: 25 })),
   customInstructions: Type.Optional(Type.String({ maxLength: 1000 })),
+  /** Skydive's Memory: lines saved by "remember that …", kept apart from what the user wrote. */
+  memory: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 10 })),
+  /** Skydive's Keep focus: hand the keyboard back to the panel when a run ends (default on). */
+  keepFocus: Type.Optional(Type.Boolean()),
   maxFramesPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 5000 })),
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttEnabled: Type.Boolean(),
@@ -157,6 +161,8 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   warnAtPercent: FreediveSettingsSchema.properties.warnAtPercent,
   maxStepsPerTurn: FreediveSettingsSchema.properties.maxStepsPerTurn,
   customInstructions: FreediveSettingsSchema.properties.customInstructions,
+  memory: FreediveSettingsSchema.properties.memory,
+  keepFocus: FreediveSettingsSchema.properties.keepFocus,
   maxFramesPerSession: FreediveSettingsSchema.properties.maxFramesPerSession,
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttEnabled: FreediveSettingsSchema.properties.sttEnabled,
@@ -445,7 +451,9 @@ export function toSettingsViewV2(
     sessionBudgetMinutes: settings.sessionBudgetMinutes,
     warnAtPercent: settings.warnAtPercent,
     maxStepsPerTurn: settings.maxStepsPerTurn ?? 10,
-    customInstructions: settings.customInstructions ?? ''
+    customInstructions: settings.customInstructions ?? '',
+    memory: [...(settings.memory ?? [])],
+    keepFocus: settings.keepFocus ?? true
   }
 }
 

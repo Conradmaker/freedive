@@ -21,6 +21,8 @@ import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
 import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextInput, cx } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
 import { APPROVAL_MODE_HINT_KEY, APPROVAL_MODE_KEY, formatDuration, isMac } from '../lib/format'
+import { MemoryPanel } from '../components/MemoryPanel'
+import { ModelPull } from '../components/ModelPull'
 import { APPROVAL_ICON } from '../components/session/ChatComposer'
 import { getBridge } from '../bridge'
 import { forgetRequests } from '../lib/recall'
@@ -200,6 +202,8 @@ export function SettingsScreen(): React.JSX.Element {
   const section = useSection((state) => state.section)
   const [hotkeyDraft, setHotkeyDraft] = useState('')
   const [instructionsDraft, setInstructionsDraft] = useState('')
+  const memory = settingsV2?.memory ?? []
+  const sttDownload = useAppStore((state) => state.sttDownload)
   const [historyCleared, setHistoryCleared] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -405,6 +409,12 @@ export function SettingsScreen(): React.JSX.Element {
                     ]}
                   />
                 </div>
+                <Switch
+                  label={t('settings', 'keepFocusLabel')}
+                  description={t('settings', 'keepFocusDesc')}
+                  checked={settingsV2?.keepFocus ?? true}
+                  onChange={(keepFocus) => void runV2({ keepFocus })}
+                />
                 <div className="setting-row">
                   <div className="setting-text">
                     <span className="setting-label">{t('settings', 'reducedMotionLabel')}</span>
@@ -447,6 +457,8 @@ export function SettingsScreen(): React.JSX.Element {
                   </Field>
                 </div>
               </div>
+              {/* Skydive's Memory, as affectUI Memory Panel: each note edits or is forgotten in place, with Undo. */}
+              <MemoryPanel notes={memory} onChange={(next) => void runV2({ memory: next })} />
             </section>
           )}
 
@@ -561,6 +573,11 @@ export function SettingsScreen(): React.JSX.Element {
                   />
                 </div>
               </div>
+              {sttDownload && (
+                <div className="settings-pull">
+                  <ModelPull files={sttDownload.files} startedAt={sttDownload.startedAt} />
+                </div>
+              )}
               <header className="settings-group-head">
                 <h2>{t('settings', 'spokenRepliesTitle')}</h2>
                 <p>{t('settings', 'spokenRepliesDesc')}</p>

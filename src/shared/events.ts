@@ -264,6 +264,8 @@ export type EngineEvent =
   | { type: 'mic'; listening: boolean; blocked?: boolean; at: number }
   /** Live mic level stream (replaces 110ms polling of the full audio state). */
   | { type: 'audio.level'; sessionId: string; level: number; at: number }
+  /** The local speech model's first download, file by file in bytes; null once it ends. */
+  | { type: 'stt.download'; files: Array<{ name: string; loaded: number; total: number; done: boolean }> | null; at: number }
   /** Incremental transcript tokens (partial ASR / realtime deltas). */
   | {
       type: 'transcript.delta'

@@ -32,10 +32,26 @@ export type SttConsentHook = (request: SttConsentRequest) => boolean | Promise<b
  */
 export type SttConsent = boolean | SttConsentHook
 
+/** One transformers.js progress event: a file starts, grows, or is done. */
+export interface SttProgressEvent {
+  status: string
+  file?: string
+  loaded?: number
+  total?: number
+}
+
 export type SttPipelineLoader = (
   model: string,
-  options: { cacheDir: string; localOnly: boolean }
+  options: { cacheDir: string; localOnly: boolean; onProgress?: (event: SttProgressEvent) => void }
 ) => Promise<Transcriber>
+
+/** A model file on its way down, in bytes (affectUI Model Pull's layer). */
+export interface SttDownloadFile {
+  name: string
+  loaded: number
+  total: number
+  done: boolean
+}
 
 export interface SttOptions {
   model?: string
@@ -342,7 +358,7 @@ export function resolveSttLanguage(
 
 async function defaultLoadPipeline(
   model: string,
-  options: { cacheDir: string; localOnly: boolean }
+  options: { cacheDir: string; localOnly: boolean; onProgress?: (event: SttProgressEvent) => void }
 ): Promise<Transcriber> {
   const transformers = await import('@huggingface/transformers')
   // transformers.js metadata probes (tokenizer/processor detection) ignore
@@ -358,7 +374,8 @@ async function defaultLoadPipeline(
   try {
     const pipe = await transformers.pipeline('automatic-speech-recognition', model, {
       cache_dir: options.cacheDir,
-      local_files_only: options.localOnly
+      local_files_only: options.localOnly,
+      ...(options.onProgress ? { progress_callback: options.onProgress as never } : {})
     })
     return async (
       pcm: Float32Array,
@@ -391,6 +408,8 @@ export class LocalStt {
   private loadPromise: Promise<Transcriber> | null = null
   private loadedTranscriber: Transcriber | null = null
   private loading = false
+  /** The first model download as it comes in (affectUI Model Pull); null when it ends. */
+  onDownload?: (files: SttDownloadFile[] | null) => void
   private model: string
   private languageSetting: string | undefined
   private readonly osLocale: SttOptions['osLocale']
@@ -573,6 +592,21 @@ export class LocalStt {
     }
     this.downloadBlockedByConsent = false
 
+    // Every file's progress, sent at most every 200ms, then null once the download ends.
+    const files = new Map<string, SttDownloadFile>()
+    let sentAt = 0
+    const onProgress = (event: SttProgressEvent): void => {
+      if (!event.file) return
+      const file = files.get(event.file) ?? { name: event.file, loaded: 0, total: 0, done: false }
+      if (event.total) file.total = event.total
+      file.loaded = event.status === 'done' ? Math.max(file.loaded, file.total) : (event.loaded ?? file.loaded)
+      file.done ||= event.status === 'done'
+      files.set(event.file, file)
+      if (event.status === 'progress' && Date.now() - sentAt < 200) return
+      sentAt = Date.now()
+      this.onDownload?.([...files.values()].map((entry) => ({ ...entry })))
+    }
+
     let lastError: unknown
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -581,9 +615,11 @@ export class LocalStt {
         }
         const transcriber = await this.loadPipeline(model, {
           cacheDir: this.cacheDir,
-          localOnly: false
+          localOnly: false,
+          onProgress
         })
         this.loadedOffline = false
+        this.onDownload?.(null)
         return transcriber
       } catch (error) {
         lastError = error
@@ -596,6 +632,7 @@ export class LocalStt {
         }
       }
     }
+    this.onDownload?.(null)
     const message = lastError instanceof Error ? lastError.message : String(lastError)
     throw lastError instanceof Error ? lastError : new Error(message)
   }

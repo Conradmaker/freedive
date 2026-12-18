@@ -422,6 +422,20 @@ describe('AppController bridge', () => {
     }
   })
 
+  it('hands the keyboard back when a run ends, unless Keep focus is off (Skydive)', async () => {
+    const returnFocus = vi.fn()
+    const h = makeHarness(undefined, { returnFocus })
+    await h.controller.invoke('session.start', [{ text: 'summarize this page' }])
+    await vi.waitFor(() => expect(returnFocus).toHaveBeenCalledTimes(1), { timeout: 5000 })
+
+    await h.controller.invoke('settings.updateV2', [{ keepFocus: false }])
+    await h.controller.invoke('session.start', [{ text: 'summarize this page' }])
+    await vi.waitFor(() => expect(engineEvents(h.events).filter((event) => event.type === 'session.done')).toHaveLength(2), {
+      timeout: 5000
+    })
+    expect(returnFocus).toHaveBeenCalledTimes(1)
+  })
+
   it('runs a demo session end to end and records activity', async () => {
     const h = makeHarness()
     const started = (await h.controller.invoke('session.start', [{ text: 'summarize this page' }])) as {
@@ -524,13 +538,14 @@ describe('AppController bridge', () => {
     expect(userTranscripts(h.events)).toEqual([])
   })
 
-  it('"remember that …" is saved to custom instructions, not run as a task', async () => {
+  it('"remember that …" is saved to memory, apart from the instructions, not run as a task', async () => {
     const h = makeHarness()
     const steer = vi.spyOn(h.controller.orchestrator, 'steer')
     await h.controller.invoke('session.sendText', [{ text: 'Remember that I use Apple Mail for email' }])
     await vi.waitFor(async () => {
-      const view = (await h.controller.invoke('settings.getV2', [])) as { customInstructions?: string }
-      expect(view.customInstructions).toBe('I use Apple Mail for email')
+      const view = (await h.controller.invoke('settings.getV2', [])) as { customInstructions?: string; memory?: string[] }
+      expect(view.memory).toEqual(['I use Apple Mail for email'])
+      expect(view.customInstructions).toBe('')
     })
     expect(steer).not.toHaveBeenCalled()
     expect(h.executed).toEqual([])

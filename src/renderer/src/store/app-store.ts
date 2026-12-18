@@ -52,6 +52,8 @@ export interface AppStore extends SessionViewState {
   /** Provider selected via an error deep link; ProvidersScreen focuses it once. */
   providerFocusId?: string
   micLevel: number
+  /** The speech model's first download (affectUI Model Pull); `startedAt` gives speed and time left. */
+  sttDownload: { files: Array<{ name: string; loaded: number; total: number; done: boolean }>; startedAt: number } | null
   micActive: boolean
   /** The engine wants audio (it can listen while a task runs, to take corrections). */
   micOn: boolean
@@ -213,6 +215,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
       set({ micLevel: event.level })
       return
     }
+    if (event.type === 'stt.download') {
+      const startedAt = get().sttDownload?.startedAt ?? event.at
+      set({ sttDownload: event.files ? { files: event.files, startedAt } : null })
+      return
+    }
     if (event.type === 'settings.changed') {
       set({ settings: event.settings })
       return
@@ -283,6 +290,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     screen: 'session',
     providerFocusId: undefined,
     micLevel: 0,
+    sttDownload: null,
     micActive: false,
     micOn: false,
     micBlocked: false,

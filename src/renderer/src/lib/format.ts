@@ -219,6 +219,18 @@ export function formatDuration(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
+/** 650_000_000 → "650 MB", 1_600_000_000 → "1.6 GB", as affectUI Model Pull writes sizes. */
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = Math.max(0, bytes)
+  let unit = 0
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000
+    unit += 1
+  }
+  return `${Number(value.toFixed(value >= 100 || unit === 0 ? 0 : 1))} ${units[unit]}`
+}
+
 export function formatClock(at: number): string {
   try {
     return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

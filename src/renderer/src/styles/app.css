@@ -3279,3 +3279,311 @@ body.is-overlay #root {
 .studio-tools-reset {
   align-self: flex-start;
 }
+
+/* Speech model download — affectUI Model Pull (Clean), values measured from its stylesheet. */
+.mpl {
+  --mpl-track: rgba(0, 0, 0, 0.035);
+  --mpl-well: rgba(0, 0, 0, 0.04);
+  --mpl-faint: rgba(0, 0, 0, 0.27);
+  --mpl-green-ink: #1e8a4f;
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--fd-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme='dark'] .mpl {
+  --mpl-track: rgba(255, 255, 255, 0.05);
+  --mpl-well: rgba(255, 255, 255, 0.06);
+  --mpl-faint: rgba(255, 255, 255, 0.28);
+  --mpl-green-ink: #7dcf9f;
+}
+
+.mpl svg {
+  display: block;
+  flex: none;
+}
+
+.mpl-spin {
+  animation: mpl-spin 900ms linear infinite;
+}
+
+.mpl-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mpl-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--aui-muted);
+}
+
+.mpl-who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.mpl-name {
+  overflow: hidden;
+  color: var(--aui-ink);
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpl-role {
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.mpl-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px 0 8px;
+  border-radius: 7px;
+  background: var(--mpl-well);
+  color: var(--aui-ink);
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  white-space: nowrap;
+}
+
+.mpl-state > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--aui-blue);
+}
+
+.mpl-layers {
+  display: grid;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mpl-layer {
+  --k: var(--aui-green);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1.15fr) minmax(80px, 1fr) minmax(120px, auto) 14px;
+  align-items: center;
+  column-gap: 10px;
+  height: 32px;
+  animation: mpl-in 420ms var(--fd-ease) calc(var(--i, 0) * 50ms) both;
+}
+
+.mpl-layer[data-kind='weights'] {
+  --k: var(--aui-blue);
+}
+
+.mpl-kind {
+  display: grid;
+  place-items: center;
+  color: var(--aui-muted);
+}
+
+.mpl-kind > svg {
+  width: 15px;
+  height: 15px;
+}
+
+.mpl-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mpl-lname {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--aui-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpl-layer[data-status='queued'] .mpl-lname {
+  color: var(--aui-muted);
+}
+
+.mpl-part {
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--mpl-well);
+  font-size: 11.5px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.mpl-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--mpl-track);
+}
+
+.mpl-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--w);
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--k);
+  transition: width 260ms linear;
+}
+
+/* A sheen runs along a bar while its file comes in. */
+.mpl-layer[data-status='pulling'] .mpl-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent) -60px 0 / 60px 100% no-repeat;
+  animation: mpl-sweep 1500ms linear infinite;
+}
+
+.mpl-size {
+  color: var(--aui-muted);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mpl-layer[data-status='pulling'] .mpl-size {
+  color: var(--aui-ink);
+}
+
+.mpl-mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--mpl-green-ink);
+}
+
+.mpl-mark > svg {
+  width: 13px;
+  height: 13px;
+  animation: mpl-pop 320ms var(--fd-ease);
+}
+
+.mpl-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--mpl-well);
+}
+
+.mpl-steps {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mpl-step {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mpl-faint);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.mpl-step > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.mpl-step[data-state='done'] {
+  color: var(--aui-muted);
+}
+
+.mpl-step[data-state='done'] > svg {
+  color: var(--mpl-green-ink);
+}
+
+.mpl-step[data-state='now'] {
+  color: var(--aui-ink);
+  font-weight: var(--fd-weight-medium);
+}
+
+.mpl-step[data-state='now'] > svg {
+  color: var(--aui-blue);
+}
+
+.mpl-info {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--aui-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes mpl-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes mpl-sweep {
+  to {
+    background-position: calc(100% + 80px) 0;
+  }
+}
+
+@keyframes mpl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mpl-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+}
+
+[data-motion='reduced'] :is(.mpl-layer, .mpl-mark > svg, .mpl-bar::before) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.mpl-layer, .mpl-mark > svg, .mpl-bar::before) {
+    animation: none;
+  }
+
+  .mpl-spin {
+    animation-duration: 2.4s;
+  }
+}

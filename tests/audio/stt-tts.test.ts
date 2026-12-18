@@ -400,11 +400,30 @@ describe('LocalStt consent and cache integrity', () => {
     expect(stt.cacheStatus().downloadBlockedByConsent).toBe(true)
   })
 
+  it('reports the download file by file, then null once it ends (Model Pull)', async () => {
+    const loadPipeline: SttPipelineLoader = async (_model, options) => {
+      options.onProgress?.({ status: 'initiate', file: 'config.json' })
+      options.onProgress?.({ status: 'done', file: 'config.json' })
+      options.onProgress?.({ status: 'progress', file: 'onnx/encoder_model.onnx', loaded: 0, total: 80 })
+      options.onProgress?.({ status: 'done', file: 'onnx/encoder_model.onnx' })
+      return fakeTranscriber('hello')
+    }
+    const stt = new LocalStt({ cacheDir: makeSttCacheDir(), consent: true, loadPipeline })
+    const seen: unknown[] = []
+    stt.onDownload = (files) => seen.push(files)
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('hello')
+    expect(seen.at(-2)).toEqual([
+      { name: 'config.json', loaded: 0, total: 0, done: true },
+      { name: 'onnx/encoder_model.onnx', loaded: 80, total: 80, done: true }
+    ])
+    expect(seen.at(-1)).toBeNull()
+  })
+
   it('downloads once when consent is granted by flag or hook, then reuses the pipeline', async () => {
     const cacheDir = makeSttCacheDir()
     const calls: Array<{ model: string; cacheDir: string; localOnly: boolean }> = []
     const loadPipeline: SttPipelineLoader = async (model, options) => {
-      calls.push({ model, ...options })
+      calls.push({ model, cacheDir: options.cacheDir, localOnly: options.localOnly })
       return fakeTranscriber('hello')
     }
     const stt = new LocalStt({ cacheDir, consent: true, loadPipeline })
@@ -433,7 +452,7 @@ describe('LocalStt consent and cache integrity', () => {
       reason: 'download'
     })
     expect(hookLoader).toHaveBeenCalledTimes(1)
-    expect(hookLoader.mock.calls[0]?.[1]).toEqual({ cacheDir: hookCacheDir, localOnly: false })
+    expect(hookLoader.mock.calls[0]?.[1]).toMatchObject({ cacheDir: hookCacheDir, localOnly: false })
   })
 
   it('loads a complete local cache offline without consent or network', async () => {

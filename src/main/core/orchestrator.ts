@@ -39,7 +39,7 @@ import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
 import { parseLocalCommand, type NumberedTarget } from './local-commands'
-import { parseRemember } from './memory'
+import { parseRemember, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
 import { isSensitiveWindowTitle } from './risk'
@@ -1911,7 +1911,7 @@ export class Orchestrator {
             approvalMode: currentSettings.approvalMode,
             feedback: this.turnFeedback,
             history: this.history,
-            ...(currentSettings.customInstructions ? { customInstructions: currentSettings.customInstructions } : {}),
+            customInstructions: withMemory(currentSettings),
             ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
             ...(stepIndex === 0 && correctionContext.length > 0 ? { correctionContext } : {}),
             // Only before Freedive moves the pointer itself: then it is still the user's.
