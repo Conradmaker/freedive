@@ -169,7 +169,28 @@ describe('local commands', () => {
     expect(parseLocalCommand('아래로', mac)).toBeNull()
     expect(parseLocalCommand('아래로 스크롤해서 두번째 링크 클릭해줘', mac)).toBeNull()
     expect(parseLocalCommand('이 링크 열어줘', mac)).toBeNull()
-    expect(parseLocalCommand('카카오톡 열어줘', mac)).toBeNull()
+    // Everyday names map to the app; one that is not installed is still handed to the model at run time.
+    expect(first('카카오톡 열어줘')).toEqual({ type: 'open-app', app: 'KakaoTalk' })
+    expect(parseLocalCommand('그거 열어줘', mac)).toBeNull()
+    expect(parseLocalCommand('메일 보내는 창 열어줘', mac)).toBeNull()
+  })
+
+  it('opens sites and web searches the user names at once, with no model call ("유튜브 다시 열어줘")', () => {
+    const mac = { platform: 'darwin' as const }
+    const first = (input: string): unknown => parseLocalCommand(input, mac)?.actions[0]
+    expect(first('유튜브 다시 열어줘')).toEqual({ type: 'open-app', app: 'https://www.youtube.com' })
+    expect(first('open YouTube')).toEqual({ type: 'open-app', app: 'https://www.youtube.com' })
+    expect(first('네이버 열어')).toEqual({ type: 'open-app', app: 'https://www.naver.com' })
+    expect(first('go to github.com')).toEqual({ type: 'open-app', app: 'https://github.com' })
+    expect(first('계산기 열어줘')).toEqual({ type: 'open-app', app: 'Calculator' })
+    expect(first('구글에서 날씨 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' })
+    expect(first('날씨를 구글에 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' })
+    expect(first('search cats on youtube')).toEqual({ type: 'open-app', app: 'https://www.youtube.com/results?search_query=cats' })
+    expect(first('YouTubeで猫を検索して')).toEqual({ type: 'open-app', app: 'https://www.youtube.com/results?search_query=%E7%8C%AB' })
+    expect(first('엔터')).toEqual({ type: 'key', keys: ['enter'] })
+    // A site with no known search page, or a search inside the current page, stays with the model.
+    expect(parseLocalCommand('넷플릭스에서 오징어게임 검색해줘', mac)).toBeNull()
+    expect(parseLocalCommand('이 페이지에서 가격 찾아줘', mac)).toBeNull()
   })
 
   it("answers Freefall's everyday requests bench on the first try (freefall tests/bench/everyday_requests)", () => {

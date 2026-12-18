@@ -47,8 +47,8 @@ const URL_PATTERN = /\bhttps?:\/\/([a-z0-9.-]+)(?:[/:?#]|$)/gi
 // so the guard must not treat them as a jump the screen talked the model into. Only names that
 // are not ordinary words (Daum's "다음" means "next", so it is left out).
 const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
-  ['youtube.com', /youtube|유튜브|ユーチューブ|油管|यूट्यूब/i],
-  ['google.com', /google|구글|グーグル|谷歌|गूगल/i],
+  ['youtube.com', /youtube|유튜브|유투브|ユーチューブ|油管|यूट्यूब/i],
+  ['google.com', /google|구글|グーグル|谷歌|गूगल|gmail|지메일/i],
   ['naver.com', /naver|네이버/i],
   ['github.com', /github|깃허브|깃헙/i],
   ['netflix.com', /netflix|넷플릭스|ネットフリックス/i],
@@ -211,7 +211,18 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   }
 
   if (ctx.promptInjectionGuard) {
-    if (action.type === 'open-app') {
+    // An address opened as an "app" (instant "유튜브 열어줘") is a site: the domain scope applies.
+    const openedDomains = action.type === 'open-app' ? extractDomains(action.app.trim()) : []
+    for (const domain of openedDomains) {
+      if (!domainInScope(domain, ctx.sessionDomains)) {
+        scopeReasons.push({
+          text: `Opening ${domain} is outside this session's domain scope`,
+          key: 'hud.reasonScopeDomain',
+          params: { domain }
+        })
+      }
+    }
+    if (action.type === 'open-app' && openedDomains.length === 0) {
       const app = action.app.trim().toLowerCase()
       if (!appInScope(app, ctx)) {
         scopeReasons.push({

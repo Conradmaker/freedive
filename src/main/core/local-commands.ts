@@ -2,6 +2,7 @@
 // THIRD_PARTY_NOTICES.md.
 import type { Action, ScrollDirection } from '@shared/actions'
 import type { ActionSpeed } from '@shared/events'
+import { knownTarget, searchUrl } from './known-names'
 import { normalizeKeyName } from './risk'
 
 export interface NumberedTarget {
@@ -484,9 +485,36 @@ const KEY_WORDS: Record<string, string> = {
   向上: 'up', 向下: 'down', 向左: 'left', 向右: 'right'
 }
 
+// A key name said on its own ("엔터"): only words that mean nothing else (not "탭", also a browser tab).
+const KEY_ALONE = new Set(['엔터', 'エンター', '回车', '回車', '스페이스바', '백스페이스', '이스케이프'])
+
+// "구글에서 날씨 검색해줘", "search google for weather", "YouTubeで猫を検索して", "在谷歌搜索天气".
+const SEARCH = [
+  /^(.+?)(?:에서|으로|로)\s*(.+?)\s*(?:을|를)?\s*(?:검색|찾아)(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요|줄래)?$/,
+  /^(.+?)\s*(?:을|를)\s*(\S+?)(?:에|에서)\s*검색(?:해)?\s*(?:줘요?|주세요)?$/,
+  /^search\s+(?:on\s+)?(\S+)\s+for\s+(.+)$/i,
+  /^(?:search|look\s+up)\s+(.+?)\s+on\s+(\S+)$/i,
+  /^(.+?)で\s*(.+?)\s*を?\s*検索(?:して)?(?:ください)?$/,
+  /^(?:在|用)\s*(.+?)\s*(?:上)?\s*(?:搜索|搜)\s*(.+)$/
+]
+
+function parseSearch(text: string): LocalCommand | null {
+  for (const [index, pattern] of SEARCH.entries()) {
+    const match = pattern.exec(text)
+    if (!match?.[1] || !match[2]) continue
+    // Two patterns say the query first ("날씨를 구글에 검색", "search weather on google").
+    const [site, query] = index === 1 || index === 3 ? [match[2], match[1]] : [match[1], match[2]]
+    const url = searchUrl(site, query)
+    if (url) return { actions: [{ type: 'open-app', app: url }], description: `Search ${site} (local command)` }
+  }
+  return null
+}
+
 function fromLocalized(text: string): string {
   const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
   if (english) return english
+  const alone = text.replace(/\s+/g, '').replace(LOCALIZED_POLITE, '')
+  if (KEY_ALONE.has(alone)) return `press ${KEY_WORDS[alone] ?? KEY_WORDS[alone.replace(/바$/, '')]}`
   const key = KEY_WORDS[LOCALIZED_PRESS.exec(text)?.slice(1).find(Boolean)?.toLowerCase().replace(/\s+/g, '') ?? '']
   if (key) return `press ${key}`
   const open = LOCALIZED_OPEN.exec(text)?.slice(1).find(Boolean)
@@ -540,7 +568,14 @@ function appName(raw: string): string | null {
     .replace(/^up\s+/i, '')
     .replace(/^(the|my)\s+/i, '')
     .replace(/\s+(app|application|folder)$/i, '')
+    // "유튜브 다시 열어줘", "open YouTube again": again is not part of the name.
+    .replace(/\s*(?:다시|좀|again|もう一度|再)$/i, '')
+    .replace(/^(?:다시|좀)\s*/, '')
+    .replace(/\s*(?:앱|어플)$/, '')
     .trim()
+  // A site or app by its everyday name opens at once: "유튜브" is youtube.com, "계산기" is Calculator.
+  const known = knownTarget(name)
+  if (known) return known
   const plain =
     name.length <= MAX_OPEN_CHARS &&
     name.split(/\s+/).length <= 4 &&
@@ -625,6 +660,12 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   }
   const text = cleanInput(input)
   if (!text) return null
+  const search = parseSearch(text)
+  if (search) return search
+  // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
+  const site = /^(?:go\s+to|visit|open)\s+(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]
+  const siteUrl = site ? knownTarget(site) : undefined
+  if (siteUrl?.startsWith('https://')) return { actions: [{ type: 'open-app', app: siteUrl }], description: `Open ${site} (local command)` }
 
   const target = byName(nameIn(POINT_AT, text), context?.elements)
   if (target) {

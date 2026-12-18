@@ -539,6 +539,21 @@ describe('Orchestrator', () => {
     expect(h.driver.executed.filter((e) => e.action.type === 'open-app')).toHaveLength(2)
   })
 
+  it('opens a site or a web search the user names instantly: no model call, no question (유튜브 다시 열어줘)', async () => {
+    for (const approvalMode of ['risky-only', 'full-access'] as const) {
+      const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+      const h = makeHarness({ provider, settings: { approvalMode, localCommands: true } })
+      await h.orchestrator.sendText('유튜브 다시 열어줘')
+      await h.orchestrator.sendText('구글에서 날씨 검색해줘')
+      expect(provider.planCalls).toBe(0)
+      expect(approvals(h.events)).toHaveLength(0)
+      expect(h.driver.executed.map((e) => e.action)).toEqual([
+        { type: 'open-app', app: 'https://www.youtube.com' },
+        { type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' }
+      ])
+    }
+  })
+
   it('opens an app the user named without a scope question (계산기 열어줘)', async () => {
     const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Calculator' }] }))
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })

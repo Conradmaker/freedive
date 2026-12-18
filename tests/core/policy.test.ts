@@ -39,6 +39,9 @@ describe('scope from the user\'s own words', () => {
     expect(evaluateAction({ type: 'open-app', app: 'Terminal' }, asked('open slack')).effect).toBe('ask')
     // A name inside another word is not a mention ("notes" in "footnotes").
     expect(evaluateAction({ type: 'open-app', app: 'Notes' }, asked('fix the footnotes')).effect).toBe('ask')
+    // An address opened as an app is checked as a site.
+    expect(evaluateAction({ type: 'open-app', app: 'https://www.youtube.com/results?search_query=cats' }, asked('유튜브에서 고양이 검색해줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'https://evil.example' }, asked('유튜브 열어줘')).effect).toBe('ask')
     // "다음" (next) is an ordinary word, not Daum.
     expect(scopeFromRequest('다음 페이지').domains).toEqual([])
   })
