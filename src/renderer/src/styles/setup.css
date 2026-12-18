@@ -1155,6 +1155,13 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   font-weight: var(--fd-weight-medium);
 }
 
+.provider-recipient {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--aui-muted);
+}
+
 .provider-checked-at {
   font-size: 11px;
   line-height: 16px;

@@ -94,3 +94,31 @@ export function warningMessageFor(
   return ''
 }
 
+
+const COMPANY: Record<string, string> = {
+  openai: 'OpenAI',
+  'openai-realtime': 'OpenAI',
+  'cli-codex': 'OpenAI',
+  anthropic: 'Anthropic',
+  'cli-claude': 'Anthropic',
+  gemini: 'Google',
+  'cli-antigravity': 'Google'
+}
+
+/**
+ * Who gets your screen and words with this brain, named on the page where you pick it (Opensky SET-4; Freefall names
+ * every hosted service before the first frame). A set Base URL decides; null when no address is known yet.
+ */
+export type ScreenRecipient = { kind: 'none' | 'local' } | { kind: 'company'; name: string }
+
+export function screenRecipient(providerId: string, baseUrl?: string): ScreenRecipient | null {
+  if (providerId === 'demo') return { kind: 'none' }
+  let host = ''
+  try {
+    host = baseUrl ? new URL(baseUrl).hostname : ''
+  } catch {
+    // an address still being typed
+  }
+  if (!host) return COMPANY[providerId] ? { kind: 'company', name: COMPANY[providerId] } : null
+  return /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(host) ? { kind: 'local' } : { kind: 'company', name: host }
+}

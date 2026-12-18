@@ -32,7 +32,7 @@ Beyond the platform steps below, on Windows (alpha) and Linux (beta) please also
 3. **Open at login** — Settings › General. Windows: the entry appears in Task Manager › Startup, and turning it off there shows off in Freedive. Linux: `~/.config/autostart/freedive.desktop` appears and goes away; an AppImage starts from the file you keep. After signing in again: no window and no microphone, only the tray.
 4. **Shortcut taken** — let another app hold `Control+Space`, then start Freedive. The sidebar card says the shortcut is taken; clicking it opens Settings › Shortcuts.
 5. **Held keys** — hold `Ctrl` (or a mouse button) when a step is about to type or click. Freedive waits up to 3 s, then pauses instead of sending Ctrl+Return. Linux can't read held keys, so it doesn't wait there.
-6. **Screen change** — plug in or unplug a monitor, or change scaling, mid-task. The task stops with “screen changed”; the taskbar moving does not stop it.
+6. **Screen change** — plug in or unplug a monitor, or change scaling, mid-task. The task stops with “screen changed”; the taskbar moving does not stop it. Locking the screen or sleeping mid-task, or while listening, stops with “screen locked” and the microphone turns off.
 7. **Muted microphone** — mute the mic in hardware or with a privacy switch while listening. After 5 s listening stops and says to check the mute; a quiet room keeps listening.
 8. **Links and updates** — a provider's docs link opens in your browser, not inside Freedive. Settings › Advanced › Check for updates answers in a second or two.
 

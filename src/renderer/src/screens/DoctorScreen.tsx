@@ -30,6 +30,9 @@ const STATE_ICON = {
   error: <IconX size={12} strokeWidth={2.4} />
 }
 
+const SEVERITY = { ok: 0, warn: 1, error: 2 } as const
+const worst = (checks: DoctorCheckV2[]): number => Math.max(0, ...checks.map((check) => SEVERITY[check.status]))
+
 function translateKey(key: string, t: ReturnType<typeof useT>, params?: Record<string, string | number>): string {
   const [ns, ...rest] = key.split('.')
   const leaf = rest.join('.')
@@ -158,7 +161,10 @@ export function DoctorScreen(): React.JSX.Element {
                   ? t('doctor', 'groupCapture')
                   : t('doctor', 'groupInput')
     return { id: group, label, checks, idle }
-  }).filter((group) => group.checks.length + group.idle.length > 0)
+  })
+    .filter((group) => group.checks.length + group.idle.length > 0)
+    // What needs fixing comes first, errors before warnings, so it shows without scrolling past the passes.
+    .sort((a, b) => worst(b.checks) - worst(a.checks))
 
   const summary = doctor?.summary
   const blocked = (summary?.blocking ?? 0) > 0 || (summary?.error ?? 0) > 0

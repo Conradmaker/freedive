@@ -920,6 +920,13 @@ describe('DoctorScreen', () => {
     await waitFor(() => expect(runDoctorV2).toHaveBeenCalled())
   })
 
+  it('lists the groups that need fixing first, errors before warnings', () => {
+    useSetupStore.setState({ doctorV2: report })
+    render(wrap(<DoctorScreen />))
+    const ids = screen.getAllByTestId(/^doctor-check-/).map((row) => row.dataset.testid)
+    expect(ids).toEqual(['doctor-check-permission-screen', 'doctor-check-provider-openai', 'doctor-check-input-driver'])
+  })
+
   it('localizes provider labels and STT detail keys, and copies the metadata row', async () => {
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

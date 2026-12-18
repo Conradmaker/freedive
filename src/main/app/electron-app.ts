@@ -7,6 +7,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -549,6 +550,13 @@ export async function launchElectronApp(): Promise<void> {
   screen.on('display-metrics-changed', stopOnDisplayChange)
   screen.on('display-added', stopOnDisplayChange)
   screen.on('display-removed', stopOnDisplayChange)
+  // A locked or sleeping computer: nothing to click and no one to hear, so a task or listening stops (Skydive
+  // doesn't run on a locked Mac). Stop also turns the microphone off.
+  const stopWhenLocked = (): void => {
+    if (sessionActive()) void controller.invoke('session.stop', [{ reason: 'locked' }])
+  }
+  powerMonitor.on('lock-screen', stopWhenLocked)
+  powerMonitor.on('suspend', stopWhenLocked)
 
   const showPanelInactive = (): void => {
     if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()

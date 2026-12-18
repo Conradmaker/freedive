@@ -29,6 +29,7 @@ import {
   healthTone,
   providerDescription,
   providerLabel,
+  screenRecipient,
   shortProviderLabel,
   warningMessageFor
 } from '../lib/provider-ui'
@@ -479,6 +480,7 @@ export function ProvidersScreen(): React.JSX.Element {
     description: providerDescription(provider, t as never)
   })
   const focusedLabels = labels(focused)
+  const recipient = screenRecipient(focused.id, baseUrlDraft || entry.baseUrl)
 
   return (
     <div className="screen">
@@ -790,6 +792,13 @@ export function ProvidersScreen(): React.JSX.Element {
                   </span>
                   {isActive && <Badge tone="neutral">{t('providers', 'selected')}</Badge>}
                 </div>
+                {recipient && (
+                  <p className="provider-recipient" data-testid="provider-recipient">
+                    {recipient.kind === 'company'
+                      ? t('providers', 'recipientCompany', { name: recipient.name })
+                      : t('providers', recipient.kind === 'local' ? 'recipientLocal' : 'recipientNone')}
+                  </p>
+                )}
 
                 <ProviderConnectCard provider={focused} variant="detail" />
 
