@@ -1066,6 +1066,12 @@ export class AppController {
         return action.label ? `${action.type} “${action.label}”` : `${action.type} at ${Math.round(action.x)},${Math.round(action.y)}`
       case 'scroll':
         return `Scroll ${action.direction}`
+      case 'move':
+        return `move at ${Math.round(action.x)},${Math.round(action.y)}`
+      case 'drag':
+        return `Drag ${Math.round(action.from.x)},${Math.round(action.from.y)} to ${Math.round(action.to.x)},${Math.round(action.to.y)}`
+      case 'wait':
+        return `Wait ${action.ms} ms`
       case 'say':
         return `Say “${action.text.slice(0, 60)}”`
       case 'annotate':
@@ -1074,8 +1080,6 @@ export class AppController {
         return `Ask: ${action.question.slice(0, 80)}`
       case 'done':
         return action.summary ? `Done: ${action.summary.slice(0, 100)}` : 'Done'
-      default:
-        return action.type
     }
   }
 

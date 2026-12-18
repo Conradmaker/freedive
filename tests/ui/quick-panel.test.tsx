@@ -375,6 +375,7 @@ describe('Skydive panel', () => {
     const { container } = renderPanel()
     expect(container.querySelector('.isl-arc')).toBeNull()
     expect(container.querySelector('.isl-state.is-done')).not.toBeNull()
+    expect(screen.getByTestId('quick-panel-status')).toHaveClass('is-success')
   })
 
   it('says a rehearsal did nothing on screen and keeps the check mark for checked results', () => {
@@ -383,6 +384,9 @@ describe('Skydive panel', () => {
     expect(screen.getByTestId('panel-result')).toHaveTextContent('Rehearsed. Nothing was done on screen.')
     expect(screen.getByTestId('panel-result')).not.toHaveTextContent('sent')
     expect(container.querySelector('.isl-state.is-done')).toBeNull()
+    // Done, but not in the green a checked result gets.
+    expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Done')
+    expect(screen.getByTestId('quick-panel-status')).not.toHaveClass('is-success')
   })
 
   it('marks a run that stopped before finishing as stopped, not done', () => {

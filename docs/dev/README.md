@@ -8,7 +8,8 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
-| [TASK-43](records/TASK-43.md) | 진행 중 | 2026-12-17 | Skydive 사용자 반응(X·HN·리뷰)을 기능으로 답하는 루프: 받아쓰기 등 |
+| [TASK-44](records/TASK-44.md) | 진행 중 | 2026-12-18 | TASK-43 이후 개선 루프(Loop 262~): 기록 정리부터 |
+| [TASK-43](records/TASK-43.md) | 완료 | 2026-12-18 | Loop 51–261: 음성·속도·승인·정직한 결과·제공자·기억·affectUI 클론·언어별 문구, 주제별 요약과 버린 선택 |
 | [TASK-42](records/TASK-42.md) | 완료 | 2026-12-17 | 레퍼런스 교차 점검(opensky 목표 카드·즉시 명령·로컬 비전 모델)과 Skydive 가르치기·affectUI 설정 카드, Demo 리허설 가드·self-test CI 편입 |
 | [TASK-41](records/TASK-41.md) | 완료 | 2026-12-17 | Skydive 재조사 후 상단 패널을 유일한 조작면으로 재구성(⌃Space 세션 토글·affectUI Agent Monitor 패널·오버레이는 커서/주석만) |
 | [TASK-40](records/TASK-40.md) | 완료 | 2026-12-16 | Freedive 디자인(heyrico·acedesign·affectUI Clean)·기술(Skydive/로컬 차단/컴팩션/MCP/AX/드라이버)·문서·커밋 규격 18루프 전면 개편 |

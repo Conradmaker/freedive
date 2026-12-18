@@ -23,6 +23,19 @@ describe('localizeSessionText', () => {
     expect(localizeActivitySummary('Open Figma · skipped — app-not-found', 'action.skipped', ko)).toContain('설치되지 않은 앱입니다.')
   })
 
+  it('says every kind of step in the Activity log in your language', () => {
+    expect(localizeActivitySummary('click “보내기” · done', 'action.done', ko)).toMatch(/^“보내기” 클릭/)
+    expect(localizeActivitySummary('move at 10,20 · done', 'action.done', ko)).not.toContain('move')
+    expect(localizeActivitySummary('Drag 1,2 to 3,4 · done', 'action.done', ko)).not.toContain('Drag')
+    expect(localizeActivitySummary('Wait 400 ms · done', 'action.done', ko)).not.toContain('Wait')
+  })
+
+  it('names every way you can stop a session in your language', () => {
+    expect(localizeSessionText('Stopped (hotkey)', ko)).toBe('중지됨 (단축키)')
+    expect(localizeSessionText('Stopped (tray)', ko)).toBe('중지됨 (메뉴)')
+    expect(localizeSessionText('Stopped (voice)', ko)).toBe('중지됨 (음성)')
+  })
+
   it('leaves the model’s own words as they are', () => {
     expect(localizeSessionText('Sent the reply to Dana.', ko)).toBe('Sent the reply to Dana.')
   })

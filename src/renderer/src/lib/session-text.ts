@@ -29,7 +29,10 @@ const STOP_REASON_KEYS: Record<string, string> = {
   skipped: 'stopReasonSkipped',
   interrupted: 'stopReasonInterrupted',
   restart: 'stopReasonRestart',
-  clear: 'stopReasonClear'
+  clear: 'stopReasonClear',
+  hotkey: 'stopReasonHotkey',
+  tray: 'stopReasonTray',
+  voice: 'stopReasonVoice'
 }
 
 export function localizeSessionText(
@@ -60,16 +63,28 @@ function localizeActionDescription(desc: string, t: ActivityT): string {
   if (key) return t('activityKey', { keys: key[1] ?? '' })
   const open = /^Open (.+)$/.exec(desc)
   if (open) return t('actionOpenApp', { app: open[1] ?? '' })
-  const pointer = /^(click|double-click|right-click) at (-?\d+),(-?\d+)$/.exec(desc)
+  const pointer = /^(click|double-click|right-click|move) at (-?\d+),(-?\d+)$/.exec(desc)
   if (pointer) {
     const keyName =
       pointer[1] === 'double-click'
         ? 'actionDoubleClick'
         : pointer[1] === 'right-click'
           ? 'actionRightClick'
-          : 'actionClick'
+          : pointer[1] === 'move'
+            ? 'actionMove'
+            : 'actionClick'
     return t(keyName, { x: pointer[2] ?? '', y: pointer[3] ?? '' })
   }
+  // Most clicks carry the control's name ("click “Send”"), as the step list shows them.
+  const labeled = /^(click|double-click|right-click) “(.*)”$/.exec(desc)
+  if (labeled) {
+    const keyName = labeled[1] === 'double-click' ? 'actionDoubleClickLabel' : labeled[1] === 'right-click' ? 'actionRightClickLabel' : 'actionClickLabel'
+    return t(keyName, { label: labeled[2] ?? '' })
+  }
+  const drag = /^Drag (-?\d+),(-?\d+) to (-?\d+),(-?\d+)$/.exec(desc)
+  if (drag) return t('actionDrag', { x1: drag[1] ?? '', y1: drag[2] ?? '', x2: drag[3] ?? '', y2: drag[4] ?? '' })
+  const wait = /^Wait (\d+) ms$/.exec(desc)
+  if (wait) return t('actionWait', { ms: wait[1] ?? '' })
   const scroll = /^Scroll (down|up|left|right)$/.exec(desc)
   if (scroll) {
     const dirKey =

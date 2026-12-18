@@ -211,7 +211,11 @@ export function QuickPanel(): React.JSX.Element {
         : phase === 'done' && lastVerification === 'stopped'
           ? // Gray, like the main window's pill: said, but not hidden as idle is.
             { tone: 'muted', text: t('session', 'headerStopped') }
-          : { tone: active ? 'info' : phase === 'done' && lastVerification !== 'asked' ? 'success' : 'neutral', text: t('session', PHASE_LABEL_KEY[phase] as never) }
+          : {
+              // Green only for a result checked on screen, as the island's check mark; a rehearsal or an unchecked one stays gray.
+              tone: active ? 'info' : phase !== 'done' || lastVerification === 'asked' ? 'neutral' : !lastVerification || lastVerification === 'verified' ? 'success' : 'muted',
+              text: t('session', PHASE_LABEL_KEY[phase] as never)
+            }
 
   // A takeover: you have the controls, so nothing may look like it is still working.
   const paused = phase === 'paused'
