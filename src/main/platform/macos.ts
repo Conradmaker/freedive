@@ -6,6 +6,7 @@ import { parseKeyCombo } from '../core/risk'
 import {
   AppInventory,
   appResolutionFailureDetail,
+  runningIn,
   type AppResolution
 } from './apps'
 import type { PlatformDriver, UiElementHint } from './types'
@@ -152,6 +153,15 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
         resolve()
       },
       { once: true }
+    )
+  })
+}
+
+/** Executable paths of every running process; empty if ps fails. */
+function processPaths(): Promise<string[]> {
+  return new Promise((resolve) => {
+    execFile('/bin/ps', ['-axo', 'comm='], { timeout: 1000, encoding: 'utf8', maxBuffer: 4 << 20 }, (error, stdout) =>
+      resolve(error ? [] : stdout.split('\n'))
     )
   })
 }
@@ -447,7 +457,10 @@ export class MacOsDriver implements PlatformDriver {
 
   async resolveApp(query: string): Promise<AppResolution> {
     try {
-      return this.appInventory.resolve(query)
+      const resolution = this.appInventory.resolve(query)
+      if (resolution.ok || resolution.reason !== 'ambiguous') return resolution
+      // Two copies share the name: take the one already open, if only one is.
+      return this.appInventory.resolve(query, runningIn(await processPaths()))
     } catch {
       return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
     }

@@ -331,9 +331,8 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     await new Promise((resolve) => setTimeout(resolve, 30))
     assert(driver.executed.length === executed, 'actions continued while paused')
     await h.orchestrator.resume()
-    const phaseAfterResume: string = h.orchestrator.currentPhase
-    assert(phaseAfterResume === 'idle', 'resume did not return to idle')
-    return 'pointer movement beyond tolerance pauses the session and never auto-resumes'
+    assert(await waitFor(() => driver.executed.length > executed), 'hand back did not carry on with the request')
+    return 'pointer movement beyond tolerance pauses the session; it waits for hand back, then replans from a fresh look'
   })
 
   await scenario('local-command-fast-path', async () => {

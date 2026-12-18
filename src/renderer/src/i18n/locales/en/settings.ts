@@ -31,7 +31,6 @@ export const settings = {
     actionSpeedDeliberate: 'Deliberate',
     actionSpeedBalanced: 'Balanced',
     actionSpeedFast: 'Fast',
-    languageDesc: 'Applies instantly, everywhere.',
     languageAuto: 'Automatic (system)',
     pushToTalkLabel: 'Push to talk',
     pushToTalkDesc: 'Listen only while the hotkey or microphone button is held. Recommended.',

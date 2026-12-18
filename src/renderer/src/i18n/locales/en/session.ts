@@ -86,6 +86,7 @@ export const session = {
     latencyModel: 'Model',
     latencyDispatch: 'Input',
     stepsRunning: 'Working…',
+    stepsDone_one: '{count} step',
     stepsDone: '{count} steps',
     stepsEarlier: '{count} earlier steps',
     stepsMissed: '{count} not done',

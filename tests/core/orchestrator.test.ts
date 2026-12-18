@@ -589,6 +589,15 @@ describe('Orchestrator', () => {
     await sleep(20)
     expect(driver.executed.length).toBe(executedBeforeResume)
 
+    // Hand back carries on with the paused request instead of sitting idle.
+    await h.orchestrator.resume()
+    await waitFor(() => h.orchestrator.currentPhase === 'done')
+    expect(driver.executed.slice(executedBeforeResume).map((e) => e.action.type)).toContain('open-app')
+  })
+
+  it('hand back with nothing paused mid-request just returns to idle', async () => {
+    const h = makeHarness()
+    await h.orchestrator.startSession()
     await h.orchestrator.resume()
     expect(h.orchestrator.currentPhase).toBe('idle')
   })
@@ -859,8 +868,11 @@ describe('Orchestrator', () => {
       code: 'session-paused'
     })
 
+    // Hand back replans the typing, and the earlier OK does not carry over: it asks again.
     await h.orchestrator.resume()
-    expect(h.orchestrator.currentPhase).toBe('idle')
+    await waitFor(() => approvals(h.events).length === 2)
+    expect(h.orchestrator.currentPhase).toBe('awaiting_approval')
+    expect(provider.lastRequest?.prompt).toMatch(/took over: the screen may have changed, look again/)
   })
 
   it('ignores own synthetic input, re-anchors after actions, and ignores drift within tolerance', async () => {

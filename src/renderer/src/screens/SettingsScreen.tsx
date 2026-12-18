@@ -461,7 +461,6 @@ export function SettingsScreen(): React.JSX.Element {
                   <div data-testid="settings-locale">
                     <Select
                       label={t('settings', 'language')}
-                      hint={t('settings', 'languageDesc')}
                       value={localePref}
                       onChange={(value) => changeLocale(value as LocalePreference)}
                       options={[

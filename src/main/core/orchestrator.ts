@@ -510,6 +510,8 @@ export class Orchestrator {
   private pendingTurn: PendingTurnRequest | undefined
   private turnLoop: Promise<void> | undefined
   private activeTurn: { text: string; correctionContext: string[] } | undefined
+  /** The request a takeover paused; "Hand back" runs it again. */
+  private interrupted: { text: string; correctionContext: string[] } | undefined
   private lastDisplay: DisplaySnapshot | undefined
   private idCounter = 0
   private readonly detector: TakeoverDetector
@@ -1204,6 +1206,8 @@ export class Orchestrator {
     this.pausing = true
     try {
       const sessionId = this.sessionId
+      const cut = this.pendingTurn ?? this.activeTurn
+      this.interrupted = cut && { text: cut.text, correctionContext: cut.correctionContext }
       this.epoch += 1
       this.discardEarlyStartSilent()
       this.clearPendingTurn()
@@ -1252,6 +1256,13 @@ export class Orchestrator {
     this.inputActivitySeq = 0
     this.turnRunning = false
     this.setPhase('idle', this.sessionId)
+    // Handing back means carry on, as Skydive retakes the pointer: rerun the paused request, looking afresh.
+    const interrupted = this.interrupted
+    this.interrupted = undefined
+    if (interrupted) {
+      const note = 'resumed after the user took over: the screen may have changed, look again before acting'
+      void this.submitTurn(interrupted.text, [...interrupted.correctionContext, note].slice(-8))
+    }
   }
 
   /** Controls for "show numbers" and the list "click 3" refers to. */

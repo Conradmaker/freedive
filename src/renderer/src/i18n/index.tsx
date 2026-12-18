@@ -44,12 +44,20 @@ export function getMessages(locale: SupportedLocale, namespace: Namespace): Dict
   return en[namespace]
 }
 
-function lookup(locale: SupportedLocale, namespace: string, key: string): string | undefined {
-  const dict = messages[locale]?.[namespace as Namespace] as Record<string, string> | undefined
-  const value = dict?.[key]
-  if (typeof value === 'string') return value
-  const fallback = (en[namespace as Namespace] as Record<string, string> | undefined)?.[key]
-  return typeof fallback === 'string' ? fallback : undefined
+function own(locale: SupportedLocale, namespace: string, key: string): string | undefined {
+  const value = (messages[locale]?.[namespace as Namespace] as Record<string, string> | undefined)?.[key]
+  return typeof value === 'string' ? value : undefined
+}
+
+/** The first of `keys` this locale has, else the first English has: a missing plural form must not pull in English. */
+function lookup(locale: SupportedLocale, namespace: string, keys: string[]): string | undefined {
+  for (const tongue of [locale, 'en'] as const) {
+    for (const key of keys) {
+      const value = own(tongue, namespace, key)
+      if (value !== undefined) return value
+    }
+  }
+  return undefined
 }
 
 export interface TranslateOptions {
@@ -62,16 +70,8 @@ export function translate(
   key: string,
   params: Record<string, string | number> = {}
 ): string {
-  let template: string | undefined
-  if (typeof params.count === 'number') {
-    const category = new Intl.PluralRules(locale).select(params.count)
-    template =
-      lookup(locale, namespace, `${key}_${category}`) ??
-      lookup(locale, namespace, `${key}_other`) ??
-      lookup(locale, namespace, key)
-  } else {
-    template = lookup(locale, namespace, key)
-  }
+  const category = typeof params.count === 'number' ? new Intl.PluralRules(locale).select(params.count) : undefined
+  const template = lookup(locale, namespace, category ? [`${key}_${category}`, `${key}_other`, key] : [key])
   if (template === undefined) {
     if (import.meta.env?.DEV) console.warn(`[i18n] missing key ${namespace}.${key} (${locale})`)
     return `${namespace}.${key}`

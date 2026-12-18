@@ -376,6 +376,32 @@ test('overlay preview: panel on top carries the approval, overlay draws annotati
   expect(errors).toEqual([])
 })
 
+// Shots the docs cite as evidence (other locales, dark, narrow, mid-run). They were once taken by hand
+// and fell behind the design; taking them here keeps them current. Locale and theme persist between
+// loads, so every URL names both.
+const DOC_SHOTS: Array<[name: string, url: string, width: number, height: number, open?: string]> = [
+  ['session-partial-light-1440', '?scenario=partial&locale=en&theme=light', 1440, 900],
+  ['session-complete-light-1440', '?scenario=complete&locale=en&theme=light', 1440, 900],
+  ['session-hero-dark-1440', '?locale=en&theme=dark', 1440, 900],
+  ['session-hero-light-960', '?locale=en&theme=light', 960, 760],
+  ['providers-detail-dark-1440', '?screen=providers&locale=en&theme=dark', 1440, 900],
+  ['providers-ko-light', '?screen=providers&locale=ko&theme=light', 1440, 900],
+  ['settings-language-ko-light', '?screen=settings&locale=ko&theme=light', 1440, 900, 'settings-nav-language'],
+  ['settings-language-hi-light', '?screen=settings&locale=hi&theme=light', 1440, 900, 'settings-nav-language']
+]
+
+test('doc evidence shots render without errors', async ({ page }) => {
+  const errors = trackErrors(page)
+  for (const [name, query, width, height, open] of DOC_SHOTS) {
+    await page.setViewportSize({ width, height })
+    await page.goto(`/studio.html${query}`)
+    if (open) await page.getByTestId(open).click()
+    await page.waitForTimeout(2500) // scripted scenarios finish in about 2 s
+    await page.screenshot({ path: resolve(SHOTS, `${name}.png`) })
+  }
+  expect(errors).toEqual([])
+})
+
 test('axe smoke: quick panel and session hero (dark)', async ({ page }) => {
   const errors = trackErrors(page)
   // Quick panel surface (panel.html entry).

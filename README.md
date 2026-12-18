@@ -24,7 +24,7 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 - **It learns your habits.** Keep a correction for next time with one click, or write instructions like "In Mail: sign as Sam" that apply only in that app.
 - **Point and talk.** Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control, with no model call.
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
-- **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over, press `Esc` twice to stop.
+- **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over and hand back to carry on; press `Esc` twice to stop.
 - **Bring any brain.** Your ChatGPT, Claude or Google subscription through their official CLIs, an API key, or a local model on your own machine.
 - **Private by default.** Frames and audio are never stored, and the little it keeps (recent requests, a masked session log) clears in one click. On macOS you can send only the window in front, with the rest blacked out. With a local model, nothing leaves your computer.
 
@@ -48,7 +48,7 @@ That loop repeats until the task is done or you say stop. More in [docs/architec
 | Offline | No | Yes, with a local model |
 | Usage | Hidden in your plan | Time, screens sent and tokens on every session |
 | Listening | Counts against your plan | Free: speech is recognized on your computer |
-| Taking over | Moving the mouse pauses; some actions may continue | Moving the mouse or typing stops it, even mid-word |
+| Taking over | Moving the mouse pauses; some actions may continue | Moving the mouse or typing pauses it at once, even mid-word; nothing keeps running |
 
 ## Quick start
 

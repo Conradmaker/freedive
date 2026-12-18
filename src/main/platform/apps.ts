@@ -423,8 +423,15 @@ function candidateLabels(apps: InstalledApp[]): string[] {
   ]
 }
 
-/** Resolve a query against an inventory; ties are reported as ambiguous. */
-export function resolveApp(query: string, apps: readonly InstalledApp[]): AppResolution {
+/**
+ * Resolve a query against an inventory. Ties are reported as ambiguous unless exactly one
+ * of them is running: "open Notes" means the Notes on screen, not a second copy.
+ */
+export function resolveApp(
+  query: string,
+  apps: readonly InstalledApp[],
+  isRunning?: (app: InstalledApp) => boolean
+): AppResolution {
   const trimmed = String(query ?? '').trim()
   const queryNorm = normalizeAppQuery(trimmed)
   if (!queryNorm) return { ok: false, reason: 'not-found', candidates: [] }
@@ -448,6 +455,8 @@ export function resolveApp(query: string, apps: readonly InstalledApp[]): AppRes
   )
   const bestScore = scored[0]!.score
   const best = scored.filter((entry) => entry.score === bestScore).map((entry) => entry.app)
+  const live = best.length > 1 && isRunning ? best.filter(isRunning) : []
+  if (live.length === 1) return { ok: true, app: live[0]! }
   if (best.length > 1) {
     return {
       ok: false,
@@ -502,7 +511,7 @@ export class AppInventory {
     this.loadedAt = 0
   }
 
-  resolve(query: string): AppResolution {
+  resolve(query: string, isRunning?: (app: InstalledApp) => boolean): AppResolution {
     const trimmed = query.trim()
     const passthrough: InstalledApp = {
       id: trimmed,
@@ -513,8 +522,13 @@ export class AppInventory {
     if (!trimmed || isLikelyUrlOrDomain(trimmed)) return { ok: true, app: passthrough }
     const apps = this.list()
     if (apps.length === 0) return { ok: true, app: passthrough }
-    return resolveApp(trimmed, apps)
+    return resolveApp(trimmed, apps, isRunning)
   }
+}
+
+/** A running app's executable sits inside its bundle: /Applications/Notes.app/Contents/MacOS/Notes. */
+export function runningIn(processPaths: readonly string[]): (app: InstalledApp) => boolean {
+  return (app) => Boolean(app.path) && processPaths.some((path) => path.startsWith(`${app.path}/`))
 }
 
 export function appResolutionFailureDetail(

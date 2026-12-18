@@ -880,7 +880,7 @@ export class StudioBridge {
         clocks: { observeMs: 6, transportMs: 0, inferenceMs: 0, dispatchMs: 2, appResponseMs: 18, feedbackMs: 2 },
         at: now()
       })
-      this.finishTurn(sessionId, this.text('demoScrolledDown'))
+      this.finishTurn(sessionId, this.text('demoScrolledDown'), this.changeVerdict())
       return
     }
 

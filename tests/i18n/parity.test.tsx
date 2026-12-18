@@ -54,6 +54,13 @@ describe('i18n dictionary parity', () => {
   it('plural rules pick the right category', () => {
     expect(translate('en', 'common', 'minutesAgo', { count: 1 })).toBe('1 minute ago')
     expect(translate('en', 'common', 'minutesAgo', { count: 5 })).toBe('5 minutes ago')
+    expect(translate('en', 'session', 'stepsDone', { count: 1 })).toBe('1 step')
+  })
+
+  it('a plural form the locale lacks falls back to its own other form, not to English', () => {
+    // Hindi has no `_one` here; English does. Before, count 1 printed "1 display" inside Hindi.
+    setLocaleMessages('hi', { doctor: { displayCount_other: '{count} डिस्प्ले', displayCount: '{count} डिस्प्ले' } })
+    expect(translate('hi', 'doctor', 'displayCount', { count: 1 })).toBe('1 डिस्प्ले')
   })
 
   it('unknown locales fall back to English', () => {

@@ -10,6 +10,7 @@ import {
   parseDesktopEntry,
   parseDesktopExec,
   resolveApp,
+  runningIn,
   type InstalledApp
 } from '../../src/main/platform/apps'
 
@@ -183,6 +184,20 @@ Hidden=false`)
       reason: 'ambiguous',
       candidates: ['Notes (/a/Notes.app)', 'Notes (/b/Notes.app)']
     })
+  })
+
+  it('breaks a same-name tie with the copy that is running, and only when exactly one is', () => {
+    const duplicates: InstalledApp[] = [
+      { id: '/Applications/Notes.app', name: 'Notes', path: '/Applications/Notes.app', aliases: [] },
+      { id: '/Volumes/Old/Notes.app', name: 'Notes', path: '/Volumes/Old/Notes.app', aliases: [] }
+    ]
+    const one = runningIn(['/sbin/launchd', '/Volumes/Old/Notes.app/Contents/MacOS/Notes'])
+    expect(resolveApp('Notes', duplicates, one)).toEqual({ ok: true, app: duplicates[1] })
+    // A bundle whose path only starts the same way is not running.
+    const prefix = runningIn(['/Applications/Notes.app.bak/Contents/MacOS/Notes'])
+    expect(resolveApp('Notes', duplicates, prefix)).toMatchObject({ ok: false, reason: 'ambiguous' })
+    const both = runningIn(duplicates.map((app) => `${app.path}/Contents/MacOS/Notes`))
+    expect(resolveApp('Notes', duplicates, both)).toMatchObject({ ok: false, reason: 'ambiguous' })
   })
 
   it('detects URLs and domains so they bypass app lookup', () => {

@@ -67,13 +67,12 @@ Note: in earlier v0.3.0 runs `login-shell-env` wrote `[login-shell-env]` to `std
 
 ### Reference screenshots (v0.3.0)
 
-`docs/screenshots/` holds **26** PNGs, all refreshed from the v0.3.0 build on 2026-12-16. On 2026-12-18 the 15 E2E-generated ones (the 11 studio shots, `quickpanel-light` and the 3 Electron shots) were retaken after the affectUI redesign; the other 11 are manual captures that still show the earlier UI:
+`docs/screenshots/` holds **25** PNGs. The 23 E2E ones are retaken by every `pnpm e2e` run; until 2026-12-18 nine of the studio ones were hand captures that had fallen behind the affectUI redesign (one still said a rehearsal was "verified"), so the suite now takes them too. Only the two Electron hardware captures below are still manual:
 
-- **11 studio E2E shots** (Playwright 2×): 8 at 1440×900 → 2880×1800 (`doctor-light-1440`, `onboarding-light-1440`, `providers-light-1440`, `session-approval-light-1440`, `session-done-light-1440`, `session-error-light-1440`, `session-hero-light-1440`, `settings-dark-1440`), 2 at 1120×760 → 2240×1520 (`session-approval-dark-1120`, `session-hero-dark-1120`) and `hud-approval-studio` at 1280×800 → 2560×1600.
+- **20 studio E2E shots** (Playwright 2×, retaken on every `pnpm e2e`): 15 at 1440×900 → 2880×1800 (`doctor-light-1440`, `onboarding-light-1440`, `providers-light-1440`, `providers-detail-dark-1440`, `providers-ko-light`, `session-approval-light-1440`, `session-complete-light-1440`, `session-done-light-1440`, `session-error-light-1440`, `session-hero-light-1440`, `session-hero-dark-1440`, `session-partial-light-1440`, `settings-dark-1440`, `settings-language-ko-light`, `settings-language-hi-light`), 2 at 1120×760 → 2240×1520 (`session-approval-dark-1120`, `session-hero-dark-1120`), `session-hero-light-960` (960×760), `hud-approval-studio` (1280×800) and `quickpanel-light` (480×120).
 - **3 Electron E2E shots** (`scale: 'css'`, 1240×820 at 1×): `electron/approval`, `electron/done`, `electron/settings-ko`.
 - **1 Electron HUD check capture**: `electron/hud-approval.png` (3600×2338, 2× overlay capture from the physical-display HUD check).
 - **1 packaged GUI capture**: `electron/packaged-onboarding.png` (1240×820, 1×).
-- **10 static studio-bridge shots** (1×): 7 at 1440×900 (`providers-detail-dark-1440`, `providers-ko-light`, `session-complete-light-1440`, `session-hero-dark-1440`, `session-partial-light-1440`, `settings-language-hi-light`, `settings-language-ko-light`), plus `hud-approval-light` (1280×800), `quickpanel-light` (520×360) and `session-hero-light-960` (960×760).
 
 ### 5v3. v0.3 benchmarks (2026-12-16)
 

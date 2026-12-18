@@ -767,7 +767,7 @@ describe('AppController bridge', () => {
     })
   })
 
-  it('pauses active work via session.pause and resumes to idle without replay', async () => {
+  it('pauses active work via session.pause and waits for hand back before planning again', async () => {
     let startSpeak!: () => void
     const speakStarted = new Promise<void>((resolve) => {
       startSpeak = resolve
@@ -796,10 +796,11 @@ describe('AppController bridge', () => {
     await turn
     // Speech no longer holds actions back, so some may run before the pause.
     const ranBeforePause = h.executed.length
-    await h.controller.invoke('session.resume', [])
-    expect(h.controller.orchestrator.currentPhase).toBe('idle')
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(h.executed).toHaveLength(ranBeforePause)
+    // Hand back plans the request again from a fresh look; nothing from the old plan is replayed.
+    await h.controller.invoke('session.resume', [])
+    expect(h.controller.orchestrator.currentPhase).not.toBe('paused')
   })
 
   it('stops idle capture after 30s and resumes with invalidation on session or panel activity', async () => {
