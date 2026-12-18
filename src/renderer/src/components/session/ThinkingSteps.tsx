@@ -141,9 +141,11 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
 export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX.Element {
   const t = useOptionalT()
   const running = items.some((item) => RUNNING.has(item.status))
-  // While you have the controls nothing runs: say paused and stop the motion (the clock goes on).
+  // While it waits for you (you have the controls, or a step needs your OK) nothing runs: say so and stop
+  // the motion (the clock goes on).
   const paused = useAppStore((state) => state.phase === 'paused')
-  const working = running && !paused
+  const asking = items.some((item) => item.status === 'awaiting-approval')
+  const working = running && !paused && !asking
   const missed = items.filter((item) => MISSED.has(item.status)).length
   const [choice, setChoice] = useState<boolean>()
   const open = choice ?? (running || missed > 0)
@@ -160,7 +162,9 @@ export function ThinkingSteps({ items }: { items: TimelineAction[] }): React.JSX
     ? t('session', 'stepsDone', { count: items.length })
     : paused
       ? t('session', 'paused')
-      : t('session', 'stepsRunning')
+      : asking
+        ? t('session', 'statusAwaitingApproval')
+        : t('session', 'stepsRunning')
 
   return (
     <div className="think" data-testid="action-group" data-running={running || undefined}>

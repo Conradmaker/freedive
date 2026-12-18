@@ -20,6 +20,7 @@ import { useT } from '../i18n'
 import { providerLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
+import { openSettings } from './SettingsScreen'
 
 const GROUP_ORDER = ['platform', 'input', 'capture', 'permission', 'provider', 'audio', 'storage'] as const
 
@@ -84,7 +85,7 @@ function checkDetail(check: DoctorCheckV2, t: ReturnType<typeof useT>): string {
 
 function actionForCheck(
   check: DoctorCheckV2
-): { kind: 'settings' | 'providers' | 'openSettings'; permissionKind?: PermissionKind } | undefined {
+): { kind: 'voice' | 'providers' | 'openSettings'; permissionKind?: PermissionKind } | undefined {
   if (check.id.startsWith('permission-')) {
     const kind = check.id.slice('permission-'.length) as PermissionKind
     if (kind === 'screen' || kind === 'accessibility' || kind === 'microphone') {
@@ -92,7 +93,8 @@ function actionForCheck(
     }
   }
   if (check.group === 'provider' && check.status !== 'ok') return { kind: 'providers' }
-  if (check.group === 'storage' || check.group === 'audio') return { kind: 'settings' }
+  // Voice and speech problems are fixed in Settings › Voice; storage ones have nothing in Settings to change.
+  if (check.group === 'audio') return { kind: 'voice' }
   return undefined
 }
 
@@ -294,7 +296,7 @@ export function DoctorScreen(): React.JSX.Element {
                         {STATE_ICON[check.status]}
                       </span>
                       <span className="doctor-check-text">
-                        <b>{checkLabel(check, t)}</b>
+                        <b id={`doctor-${check.id}-label`}>{checkLabel(check, t)}</b>
                         {detail && <small title={detail}>{detail}</small>}
                         {check.status !== 'ok' && (
                           <span className="sr-only">
@@ -308,6 +310,7 @@ export function DoctorScreen(): React.JSX.Element {
                           size="sm"
                           variant="secondary"
                           icon={<IconExternalLink size={14} aria-hidden="true" />}
+                          aria-describedby={`doctor-${check.id}-label`}
                           onClick={() =>
                             void openPermissionSettings(action.permissionKind!).then(() => refreshPermissions())
                           }
@@ -316,16 +319,22 @@ export function DoctorScreen(): React.JSX.Element {
                         </Button>
                       )}
                       {action?.kind === 'providers' && (
-                        <Button size="sm" variant="secondary" onClick={() => setScreen('providers')}>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-describedby={`doctor-${check.id}-label`}
+                          onClick={() => setScreen('providers')}
+                        >
                           {t('doctor', 'reviewProvidersAction')}
                         </Button>
                       )}
-                      {action?.kind === 'settings' && (
+                      {action?.kind === 'voice' && (
                         <Button
                           size="sm"
                           variant="ghost"
                           icon={<IconSettings size={14} aria-hidden="true" />}
-                          onClick={() => setScreen('settings')}
+                          aria-describedby={`doctor-${check.id}-label`}
+                          onClick={() => openSettings('voice')}
                         >
                           {t('doctor', 'fix')}
                         </Button>

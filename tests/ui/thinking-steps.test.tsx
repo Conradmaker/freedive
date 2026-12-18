@@ -44,6 +44,13 @@ describe('thinking steps while running', () => {
     expect(screen.getByTestId('action-group')).toHaveAttribute('data-running', 'true')
   })
 
+  it('says it is waiting for you, without the working motion, while a step needs your OK', () => {
+    group(steps(2, 'awaiting-approval'))
+    const title = screen.getByText('Awaiting approval', { selector: '.think-title span' })
+    expect(title).not.toHaveClass('shimmer')
+    expect(document.querySelector('.work-mark')).not.toHaveAttribute('data-working')
+  })
+
   it('shows every step once the turn is over', () => {
     group(steps(7, 'done'))
     expect(screen.queryByText(/earlier steps/)).toBeNull()

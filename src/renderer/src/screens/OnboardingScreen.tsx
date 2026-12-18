@@ -121,7 +121,8 @@ export function OnboardingScreen(): React.JSX.Element {
       body: t('onboarding', 'rowShortcutBody'),
       action: (
         <Button size="sm" variant="secondary" data-testid="onboarding-try" onClick={tryPanel}>
-          <Kbd>{hotkeyText}</Kbd>
+          {/* The row title already names the key; read the button as its action alone. */}
+          <Kbd aria-hidden="true">{hotkeyText}</Kbd>
           {t('onboarding', 'tryIt')}
         </Button>
       ),

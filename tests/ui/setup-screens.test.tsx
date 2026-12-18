@@ -875,6 +875,27 @@ describe('DoctorScreen', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('macos · arm64 · test')))
     await waitFor(() => expect(screen.getByTestId('doctor-meta-copy')).toHaveAttribute('aria-label', 'Copied'))
   })
+
+  it('opens Settings at Voice for a speech problem, and offers no fix where Settings has none', () => {
+    useSetupStore.setState({
+      doctorV2: {
+        ...report,
+        checks: [
+          { id: 'stt', group: 'audio', labelKey: 'doctor.stt', status: 'warn', detailKey: 'doctor.sttConsentRequired', detailParams: { model: 'm' } },
+          { id: 'secure-storage', group: 'storage', labelKey: 'doctor.secureStorage', status: 'warn', detailKey: 'doctor.secureStorageUnavailable' }
+        ]
+      }
+    })
+    render(wrap(<DoctorScreen />))
+    expect(within(screen.getByTestId('doctor-check-secure-storage')).queryByRole('button')).toBeNull()
+    const fix = within(screen.getByTestId('doctor-check-stt')).getByRole('button')
+    expect(fix).toHaveAccessibleDescription(screen.getByTestId('doctor-check-stt').querySelector('b')!.textContent!)
+    fireEvent.click(fix)
+    expect(useAppStore.getState().screen).toBe('settings')
+    cleanup()
+    render(wrap(<SettingsNav />))
+    expect(screen.getByTestId('settings-nav-voice')).toHaveAttribute('aria-current', 'page')
+  })
 })
 
 describe('setup-store unwrap', () => {

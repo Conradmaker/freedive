@@ -705,9 +705,13 @@ export function ProvidersScreen(): React.JSX.Element {
                                 )}
                               </div>
                               <p className="provider-desc">{copy.description}</p>
+                              {/* The same action as the name button above, for the pointer: keyboard and screen readers
+                                  meet each card once. */}
                               <div className="provider-footer">
                                 <Button
                                   size="sm"
+                                  tabIndex={-1}
+                                  aria-hidden="true"
                                   variant={active ? 'ghost' : 'secondary'}
                                   icon={active ? <IconCheck size={14} aria-hidden="true" /> : <IconSettings size={14} aria-hidden="true" />}
                                   className="provider-card-select"
