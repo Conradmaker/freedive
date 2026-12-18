@@ -76,9 +76,11 @@ export function DoneCard({
 }): React.JSX.Element {
   const tr = useOptionalT()
   const t = (key: string, params?: Record<string, string | number>): string => tr('session', key, params)
-  const detail = localizeSessionText(text, t) || t('completionSummary')
+  const summary = localizeSessionText(text, t)
   const label = verification ? t(VERIFICATION_KEY[verification]) : t('headerDone')
   const verdict = verification ? t(VERDICT_KEY[verification]) : t('doneSummaryDone')
+  // An instant command has no words of its own: the verdict says it all, so Copy and Read aloud use it.
+  const detail = summary || verdict
   const [remembered, setRemembered] = useState(false)
   const [copied, setCopied] = useState(false)
   const [spins, setSpins] = useState(0)
@@ -95,9 +97,11 @@ export function DoneCard({
         <span>{verdict}</span>
         {typeof elapsedMs === 'number' && elapsedMs >= 1000 && <span className="done-elapsed">{formatElapsed(elapsedMs)}</span>}
       </p>
-      <p className="done-summary" data-testid="completion-summary">
-        {detail}
-      </p>
+      {summary && (
+        <p className="done-summary" data-testid="completion-summary">
+          {summary}
+        </p>
+      )}
       {correction && onRemember && (
         <div className="done-remember" data-testid="done-remember">
           <span className="done-remember-text">

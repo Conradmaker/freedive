@@ -10,7 +10,6 @@ import { ThinkingSteps } from './session/ThinkingSteps'
 
 interface TimelineProps {
   entries: TimelineEntry[]
-  elapsedMs?: number
   onOpenInspector?: () => void
   onRemember?: (text: string) => void
 }
@@ -69,7 +68,7 @@ function Entry({
   onRemember,
   correction,
   instruction
-}: { entry: TimelineEntry; isLast: boolean; correction?: string; instruction?: string } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
+}: { entry: TimelineEntry; isLast: boolean; correction?: string; instruction?: string; elapsedMs?: number } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
   const tr = useOptionalT()
   const t = (key: string): string => tr('session', key)
   switch (entry.kind) {
@@ -125,7 +124,6 @@ function Entry({
 
 export function Timeline({
   entries,
-  elapsedMs,
   onOpenInspector,
   onRemember
 }: TimelineProps): React.JSX.Element {
@@ -134,12 +132,16 @@ export function Timeline({
   const repeated = repeatedBySummary(entries)
   const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation' && !repeated.has(entry.id)))
   const corrections = correctionsBySummary(entries)
-  // Each answer's own request, for its Run again.
+  // Each answer's own request, for its Run again, and how long that turn took (not the whole session's clock).
   const instructions = new Map<string, string>()
-  let asked: string | undefined
+  const took = new Map<string, number>()
+  let asked: { text: string; at: number } | undefined
   for (const entry of entries) {
-    if (entry.kind === 'user') asked = entry.text
-    else if (entry.kind === 'note' && asked) instructions.set(entry.id, asked)
+    if (entry.kind === 'user') asked = entry
+    else if (entry.kind === 'note' && asked) {
+      instructions.set(entry.id, asked.text)
+      took.set(entry.id, entry.at - asked.at)
+    }
   }
   return (
     <div className="timeline" role="log" aria-live="polite" aria-label={t('common', 'timelineLabel')}>
@@ -158,7 +160,7 @@ export function Timeline({
           {entry.kind === 'actions' ? <ThinkingSteps items={entry.items} since={entry.since} /> : <Entry
             entry={entry}
             isLast={index === visible.length - 1}
-            elapsedMs={elapsedMs}
+            elapsedMs={took.get(entry.id)}
             onOpenInspector={onOpenInspector}
             onRemember={onRemember}
             correction={corrections.get(entry.id)}

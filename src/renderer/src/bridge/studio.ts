@@ -901,15 +901,9 @@ export class StudioBridge {
     this.currentPlan = []
     const intent = classifyDemoIntent(text)
     if (intent === 'scroll' && this.settings.localCommands) {
-      const action: Action = { type: 'scroll', direction: 'down', amount: 4 }
-      this.emitEngine({
-        type: 'transcript',
-        sessionId,
-        role: 'assistant',
-        text: this.text('demoLocalScroll'),
-        final: true,
-        at: now()
-      })
+      // Like the engine's instant command: the words pick the way, and the step says it; no model, no narration.
+      const up = /\bup\b|위로|올려|上に|上へ|向上|往上|ऊपर/i.test(text)
+      const action: Action = { type: 'scroll', direction: up ? 'up' : 'down', amount: 4 }
       const scrollId = this.planAction(sessionId, action)
       this.currentPlan.push({ id: scrollId, action })
       this.setPhase(sessionId, 'acting')
@@ -924,7 +918,7 @@ export class StudioBridge {
         clocks: { observeMs: 6, transportMs: 0, inferenceMs: 0, dispatchMs: 2, appResponseMs: 18, feedbackMs: 2 },
         at: now()
       })
-      this.finishTurn(sessionId, this.text('demoScrolledDown'), this.changeVerdict())
+      this.finishTurn(sessionId, '', this.changeVerdict())
       return
     }
 

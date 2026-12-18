@@ -436,7 +436,6 @@ export function SessionScreen(): React.JSX.Element {
             <div className="session-canvas session-content">
               <Timeline
                 entries={timeline}
-                elapsedMs={elapsedMs}
                 onOpenInspector={inspectorExpanded ? undefined : openInspectorFromDone}
                 onRemember={rememberCorrection}
               />

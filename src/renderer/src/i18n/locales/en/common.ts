@@ -24,6 +24,7 @@ export const common = {
     yes: 'Yes',
     no: 'No',
     dismiss: 'Dismiss notification',
+    dismissNamed: 'Dismiss: {name}',
     copy: 'Copy',
     copied: 'Copied',
     minutesAgo_one: '{count} minute ago',

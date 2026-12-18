@@ -181,6 +181,20 @@ describe('Timeline', () => {
     expect(screen.getByText('Starred the thread.')).toBeInTheDocument()
   })
 
+  it('times each answer from its own request, not by the session clock', () => {
+    const { container } = render(
+      <Timeline
+        entries={[
+          { kind: 'user', id: 'u1', text: 'Archive it', at: 1_000 },
+          { kind: 'note', id: 'summary-8000', text: 'Archived the thread.', at: 8_000 },
+          { kind: 'user', id: 'u2', text: 'Star it', at: 20_000 },
+          { kind: 'note', id: 'summary-22000', text: 'Starred the thread.', at: 22_000 }
+        ]}
+      />
+    )
+    expect([...container.querySelectorAll('.done-elapsed')].map((el) => el.textContent)).toEqual(['0:07', '0:02'])
+  })
+
   it('gives each answer Copy and Run again, and leaves out details already open', () => {
     render(
       <Timeline

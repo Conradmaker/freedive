@@ -355,11 +355,12 @@ export function EmptyState({
   )
 }
 
-export function CloseButton({ onClick, label }: { onClick: () => void; label: string }): React.JSX.Element {
+export function CloseButton({ onClick, label, title }: { onClick: () => void; label: string; title?: string }): React.JSX.Element {
   return (
     <AuiIconButton
       icon={<IconX size={14} aria-hidden="true" />}
       label={label}
+      title={title}
       variant="ghost"
       size="sm"
       className="fd-close-btn"

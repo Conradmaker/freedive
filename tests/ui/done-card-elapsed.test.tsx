@@ -69,6 +69,22 @@ describe('read aloud (affectUI Message Actions)', () => {
   })
 })
 
+describe('an instant command (no words of its own)', () => {
+  it('shows only the verdict, not a "Completed" that a rehearsal would contradict, and reads that verdict', () => {
+    const readAloud = vi.fn()
+    useAppStore.setState({ readAloud, speaking: undefined } as never)
+    render(
+      <I18nProvider initialLocale="en">
+        <DoneCard text="" verification="rehearsed" />
+      </I18nProvider>
+    )
+    expect(screen.queryByTestId('completion-summary')).toBeNull()
+    expect(screen.queryByText('Completed')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }))
+    expect(readAloud).toHaveBeenCalledWith('Rehearsed. Nothing was done on screen.')
+  })
+})
+
 describe('a run that ends on a question', () => {
   it('offers no Run again: the question wants an answer, not the same request', () => {
     render(

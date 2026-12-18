@@ -139,14 +139,15 @@ function StudioControls(): React.JSX.Element | null {
   )
 }
 
-function Toasts(): React.JSX.Element {
+export function Toasts(): React.JSX.Element {
   const t = useT()
   const toasts = useAppStore((state) => state.toasts)
   const dismissToast = useAppStore((state) => state.dismissToast)
   return (
     <div className="toast-stack" aria-live="polite">
       {toasts.map((toast) => (
-        <div key={toast.id} className={cx('toast', `toast-${toast.tone}`)} role="status">
+        // An error interrupts; anything else waits its turn.
+        <div key={toast.id} className={cx('toast', `toast-${toast.tone}`, toast.leaving && 'is-leaving')} role={toast.tone === 'error' ? 'alert' : 'status'}>
           {toast.tone === 'error' ? (
             <IconAlertTriangle size={16} aria-hidden="true" />
           ) : toast.tone === 'success' ? (
@@ -155,7 +156,12 @@ function Toasts(): React.JSX.Element {
             <IconInfoCircle size={16} aria-hidden="true" />
           )}
           <span className="toast-text">{toast.message}</span>
-          <CloseButton onClick={() => dismissToast(toast.id)} label={t('common', 'dismiss')} />
+          {/* Named after its own message, so two close buttons never sound the same. */}
+          <CloseButton
+            onClick={() => dismissToast(toast.id)}
+            label={t('common', 'dismissNamed', { name: toast.message })}
+            title={t('common', 'dismiss')}
+          />
         </div>
       ))}
     </div>

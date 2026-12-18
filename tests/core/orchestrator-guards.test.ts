@@ -220,6 +220,21 @@ describe('Orchestrator verification guards', () => {
     expect(doneEvents(h.events).at(-1)?.verification).toBe('rehearsed')
   })
 
+  // Freefall 7b05b12: an instant scroll counts as done only when the screen moves (the end of a page does not).
+  it('checks an instant command on screen too: a scroll that moves nothing is not verified', async () => {
+    const still = makeHarness({ localCommands: true })
+    await still.orchestrator.sendText('scroll down')
+    expect(still.requests).toHaveLength(0)
+    expect(actionEvents(still.events).find((e) => e.status === 'done')?.postCheck).toBe('unverified')
+    expect(doneEvents(still.events).at(-1)?.verification).toBe('unverified')
+
+    const moved = makeHarness({ localCommands: true })
+    moved.diff = () => ({ score: 5, changedRatio: 0.1 })
+    moved.driver.onExecute = () => moved.setData('AFTER')
+    await moved.orchestrator.sendText('scroll down')
+    expect(doneEvents(moved.events).at(-1)?.verification).toBe('verified')
+  })
+
   it('marks a mutating action verified when the screen changes after it', async () => {
     const h = makeHarness()
     h.diff = () => ({ score: 5, changedRatio: 0.1 })

@@ -32,6 +32,8 @@ export interface Toast {
   id: string
   message: string
   tone: 'info' | 'success' | 'error'
+  /** On its way out: it fades for a moment before it is removed. */
+  leaving?: boolean
 }
 
 export interface AppStore extends SessionViewState {
@@ -564,7 +566,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
     },
 
     dismissToast(id) {
-      set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }))
+      set((state) => ({ toasts: state.toasts.map((toast) => (toast.id === id ? { ...toast, leaving: true } : toast)) }))
+      setTimeout(() => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })), 180)
     },
 
     dismissAnnotation(index) {
