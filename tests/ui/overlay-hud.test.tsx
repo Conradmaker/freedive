@@ -115,6 +115,13 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
   })
 
+  it('the overlay pointer glides to a click as long as the real pointer does', () => {
+    __setBridgeForTests(fakeBridge('electron'))
+    setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, glideMs: 320, at: 1 } })
+    const { container } = renderHud()
+    expect(container.querySelector<HTMLElement>('.hud-pointer-beacon')?.style.transitionDuration).toBe('320ms')
+  })
+
   it('hides the window again once the pointer fades, so an idle overlay is never left shown', () => {
     vi.useFakeTimers()
     try {

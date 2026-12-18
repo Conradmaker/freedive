@@ -232,6 +232,20 @@ export class WindowsDriver implements PlatformDriver {
     }
   }
 
+  /** Move to a click target (gliding when asked); false when Stop came first. */
+  private async glideTo(point: { x: number; y: number }, ctx: DispatchContext): Promise<boolean> {
+    const glide = ctx.glideMs ?? 0
+    const from = glide > 0 ? this.pointerPosition() : null
+    const steps = from ? Math.max(1, Math.min(24, Math.round(glide / 12))) : 1
+    for (let i = 1; i <= steps && !ctx.signal.aborted; i += 1) {
+      const t = i / steps
+      this.moveTo(from ? { x: from.x + (point.x - from.x) * t, y: from.y + (point.y - from.y) * t } : point)
+      if (from) await delay(glide / steps, ctx.signal)
+    }
+    await delay(10, ctx.signal)
+    return !ctx.signal.aborted
+  }
+
   private moveTo(point: { x: number; y: number }): void {
     const abs = this.absolutePoint(point)
     this.sendMouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, abs.dx, abs.dy)
@@ -262,8 +276,7 @@ export class WindowsDriver implements PlatformDriver {
         case 'click':
         case 'double-click': {
           const point = this.screenPoint(action.x, action.y, ctx.display)
-          this.moveTo(point)
-          await delay(10, ctx.signal)
+          if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
           const repeats = action.type === 'double-click' ? 2 : 1
           for (let i = 0; i < repeats; i += 1) {
             this.sendMouse(MOUSEEVENTF_LEFTDOWN)
@@ -276,8 +289,7 @@ export class WindowsDriver implements PlatformDriver {
         }
         case 'right-click': {
           const point = this.screenPoint(action.x, action.y, ctx.display)
-          this.moveTo(point)
-          await delay(10, ctx.signal)
+          if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
           this.sendMouse(MOUSEEVENTF_RIGHTDOWN)
           await delay(20, ctx.signal)
           this.sendMouse(MOUSEEVENTF_RIGHTUP)

@@ -986,3 +986,10 @@ GitHub `flohoeller/affectui`는 MIT이고, 공개 트리에 `.tsx` 128개 파일
 ---
 
 *조사: ego-browser 공개 페이지 실측 2026-12-15. Pro 소스 미사용. 토큰·스펙은 공개 문서와 computed style 기준.*
+
+## 2026-12-18 illustrations follow-up (Loop 205)
+
+- Read **Voice Orb** in full: a sphere of dots (idle breathes, listening pushes dots out with level, thinking collapses to a spinning ring, speaking ripples). Its own rule: not beside text and not below ~96px — use Thinking State / Thinking Loader there. Freedive's 26px glossy panel orb broke both, so the panel now leads with the Thinking State pixel mark (Agent Island's agent mark) and the orb component is gone.
+- Relevant for later: **Voice Capture** (already the composer, Loop 196), **Model Menu** / **Model Wheel** (provider and model pickers), **Integration Beam** (providers screen hero). The rest are marketing scenes (folders, maps, CRM).
+- **Model Picker** (Loop 206): opened the live preview and read its stylesheet (`.ui-mdpc*`): pop 320px r10 with popover shadow and a fade + 0.96 scale from the trigger corner, card padding 4px, head 28px 10/16 uppercase +0.5px, option ≥44px 6/8 padding r6 gap 10, 20px white glyph tile r5 with a 0.5px ring, title 13/500, desc 12/16, accent check, `[data-pointing]` dims other rows to 0.55, settings rows 32px with a 26×16 r5 switch, foot 36px with 12px caption and 20px kbd hints. Cloned all of it except the bars, thinking/effort and web-search rows (Freedive has no such per-message settings or real metrics).
+

@@ -65,6 +65,7 @@ import { drainCliPool } from '../providers/cli/cli-pool'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
+import { withNote } from '../core/memory'
 
 const PROVIDER_STATUS_TTL_MS = 30_000
 const PROVIDER_CHECK_ALL_CONCURRENCY = 4
@@ -543,6 +544,12 @@ export class AppController {
       // Streaming early-start follows the v2 streamingIntent toggle lazily.
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
       maxSteps: () => this.store.settings.maxStepsPerTurn ?? 10,
+      remember: (note) => {
+        const next = withNote(this.store.settings.customInstructions ?? '', note)
+        if (next === null) return false
+        if (next !== this.store.settings.customInstructions) void this.updateSettingsV2({ customInstructions: next })
+        return true
+      },
       onAlwaysAllow: (signature) => {
         const current = this.store.settings
         const alwaysAllowed = [...new Set([...current.alwaysAllowed, signature])].slice(0, 100)

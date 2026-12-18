@@ -102,7 +102,7 @@ export const settingsExt = {
     maxStepsLabel: '요청당 단계',
     maxStepsDesc: '확인을 받기 전까지 진행할 수 있는 단계 수(1–25).',
     customInstructionsLabel: '사용자 지정 지침',
-    customInstructionsDesc: '모든 세션에 적용할 선호. 줄을 “Mail에서:”로 시작하면 그 앱에서만 씁니다. 안전 규칙이 항상 우선합니다.',
+    customInstructionsDesc: '모든 세션이 읽습니다. “기억해: …”라고 말하면 한 줄이 추가되고, “Mail에서:”로 시작하는 줄은 그 앱에서만 씁니다. 안전 규칙이 항상 우선합니다.',
     customInstructionsPlaceholder: '예: 이메일은 Apple Mail을 사용하고, 드래그보다 단축키를 우선해 주세요.',
 } as const
 

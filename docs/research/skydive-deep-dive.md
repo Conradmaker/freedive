@@ -109,9 +109,10 @@ Learn 페이지 설정 스크린샷 텍스트 기준 (공식 1차) https://learn
 
 - **Custom instructions** (Edit…): 예 "Use Apple Mail for email."
 - **Model speed**: Default / Fastest. "Applies next time you stop Skydive" — 다음 세션부터 적용. Fastest는 Pro 500 전용.
-- **Mouse speed**: Slow/Automatic/Fast 등으로 커서 이동 속도 조절.
+- **Mouse speed**: Slow/Automatic/Fast 등으로 커서 이동 속도 조절. 공식 문서(2026-12-18 재확인): 느릴수록 따라 보며 방향을 바꿀 시간이 생긴다 → Freedive는 작업 속도(Action pacing)가 클릭 전 포인터 글라이드(320/100/0 ms)를 정함(Loop 203).
+- **Keep focus in Skydive**: "Type to Skydive while it controls your apps"(기본 Automatic). Freedive는 키 입력 전에 뒤 앱으로 포커스를 넘기고 되돌리지 않음 — 패널을 다시 클릭해야 후속 입력 가능. 되돌리려면 패널을 활성화하지 않는 macOS 패널로 바꿔야 해 실제 데스크톱 검증이 필요한 남은 갭.
 - **Keep focus in Skydive**: Automatic 등.
-- **Memory**: Reset Skydive's memory. ChatGPT 메모리 엔진 공유(보도 이차, MacStories).
+- **Memory**: Reset Skydive's memory. ChatGPT 메모리 엔진 공유(보도 이차, MacStories). 공식 문서는 무엇을 저장하는지 밝히지 않음(2026-12-18 재확인) → Freedive는 말로 하는 명시적 기억: “remember that …”/“from now on, …”(5개 언어)이 사용자 지침에 한 줄을 더하고, 지우기는 설정의 지침 편집으로(Loop 204). 앱별 범위는 Freefall 앱 노트처럼 “In Mail:”로 시작하는 줄이 이미 담당.
 
 Help가 따로 구분하는 개념: **Action speed**(Deliberate/Balanced/Fast)는 클릭·타이핑 속도를 바꾸고 **Model speed와 무관**하다. Pro 500에서 Model speed=Fastest를 유지한 채 클릭만 Deliberate로 늦출 수 있다. (공식 1차)
 

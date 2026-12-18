@@ -243,7 +243,7 @@ describe('ModelPicker real data', () => {
     expect(groups).toEqual([])
   })
 
-  it('disables other-provider rows and exposes a setup link when activeProviderId is set', () => {
+  it('lists only the active provider and leaves switching to the setup link', () => {
     const onOpenProviders = vi.fn()
     render(
       wrap(
@@ -271,7 +271,8 @@ describe('ModelPicker real data', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
     expect(screen.queryByRole('menuitemradio', { name: /gpt-5\.4/ })).toBeNull()
-    expect(screen.getByText(/Use this provider in Providers first/i)).toBeInTheDocument()
+    expect(screen.queryByText('OpenAI')).toBeNull()
+    expect(screen.getByRole('menuitemradio', { name: /CLI default/ })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: /Set up or switch provider/ }))
     expect(onOpenProviders).toHaveBeenCalledOnce()
   })
@@ -301,6 +302,30 @@ describe('ModelPicker real data', () => {
     expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Show all 3 models' }))
     expect(screen.getAllByRole('menuitemradio')).toHaveLength(3)
+  })
+
+  it('opens on the picked model and moves with the arrow keys', () => {
+    render(
+      wrap(
+        <ModelPicker
+          value="b"
+          groups={[{ providerId: 'openai', label: 'OpenAI', kind: 'turn', models: ['a', 'b', 'c'].map((id) => ({ id, label: id, tested: true })) }]}
+          onChange={vi.fn()}
+        />
+      )
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
+    const [a, b, c] = screen.getAllByRole('menuitemradio')
+    expect(b).toHaveFocus()
+    fireEvent.keyDown(b!, { key: 'ArrowDown' })
+    expect(c).toHaveFocus()
+    fireEvent.keyDown(c!, { key: 'ArrowDown' })
+    expect(a).toHaveFocus()
+    fireEvent.keyDown(a!, { key: 'End' })
+    expect(c).toHaveFocus()
+    fireEvent.keyDown(c!, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('button', { name: /Model:/ })).toHaveFocus()
   })
 
   it('custom model can be submitted', () => {

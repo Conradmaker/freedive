@@ -191,6 +191,7 @@ const css = /* css */ `
   line-height: 16px;
   color: var(--ui-fldc-subtle);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .ui-fldc[data-invalid] .ui-fldc__message {
   color: var(--ui-fldc-danger);

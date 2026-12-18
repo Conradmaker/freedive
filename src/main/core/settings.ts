@@ -480,6 +480,16 @@ export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): 
   }
 }
 
+/**
+ * How long the pointer glides to a click for each pacing mode (ms). Like
+ * Skydive's "Mouse speed": slower gives you time to follow along and steer.
+ */
+export const CLICK_GLIDE_MS: Record<FreediveSettings['actionSpeed'], number> = {
+  deliberate: 320,
+  balanced: 100,
+  fast: 0
+}
+
 /** Delay inserted between actions for each pacing mode (ms). */
 export const ACTION_SPEED_DELAYS: Record<FreediveSettings['actionSpeed'], number> = {
   deliberate: 700,

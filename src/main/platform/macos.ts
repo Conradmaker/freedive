@@ -303,6 +303,14 @@ export class MacOsDriver implements PlatformDriver {
     }
   }
 
+  /** Move to a click target (gliding when asked); false when Stop came first. */
+  private async glideTo(point: { x: number; y: number }, ctx: DispatchContext): Promise<boolean> {
+    if (ctx.glideMs) await this.moveSmooth(this.pointerPosition(), point, ctx.glideMs, ctx.signal)
+    else await this.postMouse(EVENT_TYPES.mouseMoved, point)
+    await delay(10, ctx.signal)
+    return !ctx.signal.aborted
+  }
+
   async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
     const native = this.native
     if (!native) return { ok: false, detail: this.unavailableReason ?? 'Native APIs unavailable' }
@@ -326,8 +334,7 @@ export class MacOsDriver implements PlatformDriver {
         case 'click':
         case 'double-click': {
           const point = normalizedToDip(action.x, action.y, display)
-          await this.postMouse(EVENT_TYPES.mouseMoved, point)
-          await delay(10, ctx.signal)
+          if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
           if (action.type === 'double-click') {
             await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, 0, 1)
             await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, 0, 1)
@@ -344,8 +351,7 @@ export class MacOsDriver implements PlatformDriver {
         }
         case 'right-click': {
           const point = normalizedToDip(action.x, action.y, display)
-          await this.postMouse(EVENT_TYPES.mouseMoved, point)
-          await delay(10, ctx.signal)
+          if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
           await this.postMouse(EVENT_TYPES.rightMouseDown, point, 1)
           await delay(20, ctx.signal)
           await this.postMouse(EVENT_TYPES.rightMouseUp, point, 1)

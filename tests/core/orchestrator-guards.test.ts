@@ -47,10 +47,12 @@ function plan(actions: Action[], say?: string, callId?: string): ProviderRespons
 class RecordingDriver implements InputDriver {
   readonly id = 'fake'
   executed: Action[] = []
+  glides: Array<number | undefined> = []
   onExecute?: (action: Action) => void
 
   async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
     this.onExecute?.(action)
+    this.glides.push(ctx.glideMs)
     ctx.onAnchor({ x: 10, y: 10 })
     this.executed.push(action)
     return { ok: true, detail: 'executed' }
@@ -244,6 +246,17 @@ describe('Orchestrator verification guards', () => {
     expect(doneClick?.postCheck).toBe('verified')
     expect(h.sleeps).toContain(120)
     expect(doneEvents(h.events).at(-1)?.verification).toBe('verified')
+  })
+
+  it('glides the pointer to a click as slowly as the action speed asks, with the overlay pointer in step', async () => {
+    for (const [actionSpeed, glide] of [['balanced', 100], ['deliberate', 320], ['fast', 0]] as const) {
+      const h = makeHarness({ actionSpeed })
+      h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
+      await h.orchestrator.sendText('click it')
+      expect(h.driver.glides[0], actionSpeed).toBe(glide)
+      const pointer = h.events.find((e) => e.type === 'pointer')
+      expect(pointer && 'glideMs' in pointer ? pointer.glideMs : undefined, actionSpeed).toBe(glide)
+    }
   })
 
   it('keeps looking for about a second after a click before calling it unchanged (Freefall)', async () => {

@@ -118,12 +118,12 @@ describe('Skydive panel', () => {
     expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
-  it('mic toggles listening; the orb reflects it', () => {
+  it('mic toggles listening; the island shows it is listening', () => {
     useAppStore.setState({ phase: 'listening' })
     renderPanel()
     const mic = screen.getByRole('button', { name: 'Mute mic' })
     expect(mic).toHaveAttribute('aria-pressed', 'true')
-    expect(document.querySelector('.sp-orb')).toHaveClass('is-listening')
+    expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Listening')
     fireEvent.click(mic)
     expect(stopListening).toHaveBeenCalled()
   })

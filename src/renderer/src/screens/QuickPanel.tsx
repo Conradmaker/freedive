@@ -6,7 +6,6 @@ import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
 import { WorkMark } from '../components/session/ThinkingSteps'
 import { Button, Kbd, Spinner, cx } from '../components/ui'
-import { VoiceOrb } from '../components/VoiceOrb'
 import { useT } from '../i18n'
 import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
 import { shortProviderLabel } from '../lib/provider-ui'
@@ -73,7 +72,6 @@ export function QuickPanel(): React.JSX.Element {
   const partialTranscript = useAppStore((s) => s.partialTranscript)
   const lastSummary = useAppStore((s) => s.lastSummary)
   const lastVerification = useAppStore((s) => s.lastVerification)
-  const micLevel = useAppStore((s) => s.micLevel)
   const micOn = useAppStore((s) => s.micOn)
   const micBlocked = useAppStore((s) => s.micBlocked)
   const framesSent = useAppStore((s) => (s.egress && s.egress.sessionId === s.sessionId ? s.egress.totalFrames : 0))
@@ -247,8 +245,9 @@ export function QuickPanel(): React.JSX.Element {
       aria-label={t('hud', 'quickPanelTitle')}
     >
       <div className="sp-bar">
-        <span className={cx('sp-orb', listening && 'is-listening')} aria-hidden="true">
-          <VoiceOrb state={phase} level={listening ? micLevel : 0} size={26} />
+        {/* Agent Island: the agent's pixel mark leads; the live state is in the island below. */}
+        <span className="sp-mark">
+          <WorkMark working={false} />
         </span>
         <input
           ref={inputRef}

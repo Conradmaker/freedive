@@ -124,7 +124,11 @@ function PointerBeaconLayer({ pointer }: { pointer: PointerBeacon }): React.JSX.
     <div className="hud-annotations" aria-hidden="true">
       <span
         className={cx('hud-pointer-beacon', pointer.click && 'is-click', pointer.rehearsal && 'is-rehearsal')}
-        style={{ left: `${pointer.x / 10}%`, top: `${pointer.y / 10}%` }}
+        style={{
+          left: `${pointer.x / 10}%`,
+          top: `${pointer.y / 10}%`,
+          ...(pointer.glideMs !== undefined ? { transitionDuration: `${pointer.glideMs}ms` } : {})
+        }}
       >
         <span key={pointer.at} className="hud-pointer-ring" />
         {/* affectUI Computer Use pointer: a rounded arrow turned 21.37°, its tip on the point. */}

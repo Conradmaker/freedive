@@ -27,7 +27,7 @@ export const settings = {
     themeLabel: 'Theme',
     themeDesc: 'Follow the system or pin light or dark.',
     actionSpeedLabel: 'Action pacing',
-    actionSpeedDesc: 'How quickly it moves between steps. Risky actions still wait for you.',
+    actionSpeedDesc: 'Pointer and step speed. Slower is easier to follow; risky actions always wait for you.',
     actionSpeedDeliberate: 'Deliberate',
     actionSpeedBalanced: 'Balanced',
     actionSpeedFast: 'Fast',

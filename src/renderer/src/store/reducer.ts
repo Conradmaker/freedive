@@ -53,6 +53,7 @@ export interface PointerBeacon {
   y: number
   kind: 'move' | 'click' | 'drag' | 'scroll'
   click?: boolean
+  glideMs?: number
   rehearsal?: boolean
   at: number
 }
@@ -378,6 +379,7 @@ export function applyBridgeEvent(
           y: event.y,
           kind: event.kind,
           click: event.click,
+          glideMs: event.glideMs,
           rehearsal: event.rehearsal,
           at: event.at
         }

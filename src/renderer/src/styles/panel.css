@@ -54,7 +54,7 @@ body.is-panel #root {
   height: 40px;
 }
 
-.sp-orb {
+.sp-mark {
   display: grid;
   place-items: center;
   width: 28px;

@@ -102,7 +102,7 @@ export const settingsExt = {
     maxStepsLabel: '每次请求的步数',
     maxStepsDesc: '在向你确认之前最多可执行的步数（1–25）。',
     customInstructionsLabel: '自定义指令',
-    customInstructionsDesc: '每次会话的偏好。以“Mail中：”开头的行只在该应用中使用。安全策略始终优先。',
+    customInstructionsDesc: '每次会话都会读取。说“记住：…”即可添加一行；以“Mail中：”开头的行只在该应用中使用。安全策略始终优先。',
     customInstructionsPlaceholder: '例如：发邮件使用 Apple Mail，优先使用快捷键而非鼠标拖拽。',
 } as const
 

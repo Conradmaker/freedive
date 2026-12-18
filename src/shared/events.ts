@@ -357,6 +357,8 @@ export type EngineEvent =
       y: number
       kind: 'move' | 'click' | 'drag' | 'scroll'
       click?: boolean
+      /** How long the pointer glides to this click (ms). */
+      glideMs?: number
       rehearsal?: boolean
       ok?: boolean
       at: number

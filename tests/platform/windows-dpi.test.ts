@@ -20,3 +20,29 @@ describe('Windows clicks on monitors with different scaling', () => {
     expect(driver.screenPoint(500, 500, right)).toEqual({ x: 2240, y: 540 })
   })
 })
+
+type GlideProbe = {
+  moveTo(p: { x: number; y: number }): void
+  pointerPosition(): { x: number; y: number } | null
+  glideTo(p: { x: number; y: number }, ctx: { glideMs?: number; signal: AbortSignal }): Promise<boolean>
+}
+
+describe('Windows pointer glide (Skydive "Mouse speed")', () => {
+  it('glides to the click target, and clicks nothing when Stop comes mid-glide', async () => {
+    const driver = new WindowsDriver() as unknown as GlideProbe
+    const moves: Array<{ x: number; y: number }> = []
+    driver.moveTo = (p) => moves.push(p)
+    driver.pointerPosition = () => ({ x: 0, y: 0 })
+
+    expect(await driver.glideTo({ x: 100, y: 50 }, { glideMs: 120, signal: new AbortController().signal })).toBe(true)
+    expect(moves).toHaveLength(10)
+    expect(moves[4]).toEqual({ x: 50, y: 25 })
+    expect(moves.at(-1)).toEqual({ x: 100, y: 50 })
+
+    moves.length = 0
+    const stop = new AbortController()
+    setTimeout(() => stop.abort(), 30)
+    expect(await driver.glideTo({ x: 100, y: 50 }, { glideMs: 120, signal: stop.signal })).toBe(false)
+    expect(moves.length).toBeLessThan(10)
+  })
+})

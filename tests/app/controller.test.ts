@@ -524,6 +524,20 @@ describe('AppController bridge', () => {
     expect(userTranscripts(h.events)).toEqual([])
   })
 
+  it('"remember that …" is saved to custom instructions, not run as a task', async () => {
+    const h = makeHarness()
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer')
+    await h.controller.invoke('session.sendText', [{ text: 'Remember that I use Apple Mail for email' }])
+    await vi.waitFor(async () => {
+      const view = (await h.controller.invoke('settings.getV2', [])) as { customInstructions?: string }
+      expect(view.customInstructions).toBe('I use Apple Mail for email')
+    })
+    expect(steer).not.toHaveBeenCalled()
+    expect(h.executed).toEqual([])
+    const replies = engineEvents(h.events).filter((e) => e.type === 'transcript' && e.role === 'assistant')
+    expect(replies.map((e) => (e.type === 'transcript' ? e.text : ''))).toEqual(['Got it. I’ll remember that.'])
+  })
+
   it('toggles audio listening commands without throwing', async () => {
     const h = makeHarness()
     await h.controller.invoke('audio.startListening', [])

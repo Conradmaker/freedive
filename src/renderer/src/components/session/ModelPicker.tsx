@@ -1,9 +1,9 @@
-import { IconCheck, IconChevronDown, IconPlus, IconSparkles } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconCursorText } from '@tabler/icons-react'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { useEffect, useRef, useState } from 'react'
 import { useOptionalT } from '../../i18n'
-import { providerLabel } from '../../lib/provider-ui'
+import { providerLabel, shortProviderLabel } from '../../lib/provider-ui'
 import { cx } from '../ui'
 
 export interface ModelOption {
@@ -87,6 +87,15 @@ export function buildModelGroups(
     .filter((group): group is ModelProviderGroup => group !== null)
 }
 
+/** The letter on a model's tile, as affectUI Model Picker draws one; CSS draws it so it stays out of the button's name. */
+const glyph = (label: string): string => label.slice(0, 1).toUpperCase()
+
+/**
+ * affectUI Model Picker (Clean): a 320px menu with a quiet uppercase head, rows
+ * with a letter tile and a short line under the name, arrow keys, and a foot.
+ * Switching provider is the Providers screen's job, so only the active one's
+ * models are listed here.
+ */
 export function ModelPicker({
   value,
   groups,
@@ -107,11 +116,10 @@ export function ModelPicker({
   const [custom, setCustom] = useState('')
   const [showAll, setShowAll] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const activeGroups = activeProviderId
-    ? groups.filter((group) => group.providerId === activeProviderId)
-    : groups
-  const current = (activeGroups.length > 0 ? activeGroups : groups)
-    .flatMap((group) => group.models.map((model) => ({ ...model, providerId: group.providerId, providerLabel: providerLabel({ id: group.providerId, label: group.label }, t as never) })))
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const shown = activeProviderId ? groups.filter((group) => group.providerId === activeProviderId) : groups
+  const current = (shown.length > 0 ? shown : groups)
+    .flatMap((group) => group.models.map((model) => ({ ...model, providerLabel: providerLabel({ id: group.providerId, label: group.label }, t as never) })))
     .find((model) => model.id === value)
   const optionLabel = (model: ModelOption): string =>
     model.id === CLI_DEFAULT_MODEL_ID ? t('session', 'cliDefaultModel') : model.label || model.id
@@ -119,11 +127,16 @@ export function ModelPicker({
 
   useEffect(() => {
     if (!open) return
+    // Open on the picked model so the arrows start from it.
+    const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
+    ;(rows.find((row) => row.getAttribute('aria-checked') === 'true') ?? rows[0])?.focus()
     const onDoc = (event: MouseEvent): void => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false)
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      triggerRef.current?.focus()
     }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
@@ -132,6 +145,15 @@ export function ModelPicker({
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
+
+  const onListKey = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    const at = rows.indexOf(document.activeElement as HTMLElement)
+    const next = ({ ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 } as Record<string, number>)[event.key]
+    if (next === undefined || rows.length === 0) return
+    event.preventDefault()
+    rows[(next + rows.length) % rows.length]?.focus()
+  }
 
   const submitCustom = (): void => {
     const model = custom.trim()
@@ -142,8 +164,9 @@ export function ModelPicker({
   }
 
   return (
-    <div ref={rootRef} className="model-picker" data-testid="model-picker">
+    <div ref={rootRef} className={cx('model-picker', open && 'is-open')} data-testid="model-picker">
       <button
+        ref={triggerRef}
         type="button"
         className="model-picker-trigger"
         aria-haspopup="menu"
@@ -153,67 +176,53 @@ export function ModelPicker({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       >
-        <IconSparkles size={14} aria-hidden="true" />
+        <span className="model-picker-glyph" data-glyph={glyph(triggerLabel)} aria-hidden="true" />
         <span className="model-picker-value">{triggerLabel}</span>
-        <IconChevronDown size={14} aria-hidden="true" />
+        <IconChevronDown className="model-picker-chevron" size={14} aria-hidden="true" />
       </button>
       {open && (
         <div className="model-picker-pop" role="menu" aria-label={t('session', 'modelsLabel')}>
-          <div className="model-picker-head">
-            <span>{t('providers', 'model')}</span>
-          </div>
-          <div className="model-picker-list">
-            {groups.map((group) => {
-              const isOtherProvider = Boolean(activeProviderId && group.providerId !== activeProviderId)
-              return (
-                <div key={group.providerId} className="model-picker-group">
-                  <div className="model-picker-group-label">{providerLabel({ id: group.providerId, label: group.label }, t as never)}</div>
-                  {(isOtherProvider ? [] : shownModels(group.models, value, showAll)).map((model) => {
-                    const selected = model.id === value
-                    return (
-                      <button
-                        key={`${group.providerId}:${model.id || '__default__'}`}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={selected}
-                        className={cx('model-picker-row', selected && 'is-selected')}
-                        onClick={() => {
-                          onChange(model.id, group.providerId)
-                          setOpen(false)
-                        }}
-                      >
-                        <span className="model-picker-initial" aria-hidden="true">
-                          {optionLabel(model).slice(0, 1).toUpperCase()}
+          <div className="model-picker-list" onKeyDown={onListKey}>
+            {shown.map((group) => (
+              <div key={group.providerId} className="model-picker-group">
+                <div className="model-picker-head">{shortProviderLabel({ id: group.providerId, label: group.label }, t as never)}</div>
+                {shownModels(group.models, value, showAll).map((model) => {
+                  const selected = model.id === value
+                  const desc = model.hint ?? (model.tested ? t('session', 'testedModel') : undefined)
+                  return (
+                    <button
+                      key={`${group.providerId}:${model.id || '__default__'}`}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      className="model-picker-row"
+                      onClick={() => {
+                        onChange(model.id, group.providerId)
+                        setOpen(false)
+                      }}
+                    >
+                      <span className="model-picker-glyph" data-glyph={glyph(optionLabel(model))} aria-hidden="true" />
+                      <span className="model-picker-meta">
+                        <span className="model-picker-name">
+                          <span className="model-picker-name-text">{optionLabel(model)}</span>
+                          {selected && <IconCheck className="model-picker-check" size={16} aria-hidden="true" />}
                         </span>
-                        <span className="model-picker-meta">
-                          <span className="model-picker-name">
-                            {optionLabel(model)}
-                            {selected && <IconCheck size={14} aria-hidden="true" />}
-                            {model.tested && (
-                              <span className="model-picker-tag">{t('session', 'testedModel')}</span>
-                            )}
-                          </span>
-                          {model.hint && <span className="model-picker-hint">{model.hint}</span>}
-                        </span>
-                      </button>
-                    )
-                  })}
-                  {!isOtherProvider && !showAll && shownModels(group.models, value, false).length < group.models.length && (
-                    <button type="button" className="model-picker-more" onClick={() => setShowAll(true)}>
-                      {t('session', 'showAllModels', { count: group.models.length })}
+                        {desc && <span className="model-picker-hint">{desc}</span>}
+                      </span>
                     </button>
-                  )}
-                  {isOtherProvider && (
-                    <div className="model-picker-other-hint">{t('session', 'useProviderFirstHint')}</div>
-                  )}
-                </div>
-              )
-            })}
-            {groups.length === 0 && (
-              <div className="model-picker-empty">{t('session', 'noReadyModels')}</div>
-            )}
+                  )
+                })}
+                {!showAll && shownModels(group.models, value, false).length < group.models.length && (
+                  <button type="button" className="model-picker-more" onClick={() => setShowAll(true)}>
+                    {t('session', 'showAllModels', { count: group.models.length })}
+                  </button>
+                )}
+              </div>
+            ))}
+            {shown.length === 0 && <div className="model-picker-empty">{t('session', 'noReadyModels')}</div>}
           </div>
           <div className="model-picker-custom">
+            <IconCursorText size={16} aria-hidden="true" />
             <input
               className="model-picker-custom-input"
               value={custom}
@@ -224,23 +233,30 @@ export function ModelPicker({
               placeholder={t('session', 'customModelPlaceholder')}
               aria-label={t('session', 'customModel')}
             />
-            <button type="button" className="model-picker-custom-btn" onClick={submitCustom} disabled={!custom.trim()}>
-              {t('session', 'useModel')}
+            <button type="button" className="model-picker-enter" aria-label={t('session', 'useModel')} onClick={submitCustom} disabled={!custom.trim()}>
+              ↵
             </button>
           </div>
-          {onOpenProviders && (
-            <button
-              type="button"
-              className="model-picker-footer-link"
-              onClick={() => {
-                setOpen(false)
-                onOpenProviders()
-              }}
-            >
-              <IconPlus size={14} aria-hidden="true" />
-              {t('session', 'setupProviderLink')}
-            </button>
-          )}
+          <div className="model-picker-foot">
+            {onOpenProviders ? (
+              <button
+                type="button"
+                className="model-picker-link"
+                onClick={() => {
+                  setOpen(false)
+                  onOpenProviders()
+                }}
+              >
+                {t('session', 'setupProviderLink')}
+              </button>
+            ) : (
+              <span className="model-picker-spacer" />
+            )}
+            <span className="model-picker-keys" aria-hidden="true">
+              <kbd>↑↓</kbd>
+              <kbd>↵</kbd>
+            </span>
+          </div>
         </div>
       )}
     </div>

@@ -39,6 +39,7 @@ import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
 import { parseLocalCommand, type NumberedTarget } from './local-commands'
+import { parseRemember } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
 import { isSensitiveWindowTitle } from './risk'
@@ -82,7 +83,7 @@ export function matchExcludedApp(
   }
   return null
 }
-import { ACTION_SPEED_DELAYS, effectiveMode, type FreediveSettings } from './settings'
+import { ACTION_SPEED_DELAYS, CLICK_GLIDE_MS, effectiveMode, type FreediveSettings } from './settings'
 import { getProviderDescriptor } from '@shared/provider-descriptors'
 import { withScheme } from '@shared/base-url'
 import { TakeoverDetector } from './takeover'
@@ -98,6 +99,8 @@ export interface DispatchContext {
   display: DisplaySnapshot
   signal: AbortSignal
   onAnchor: (point: { x: number; y: number } | null) => void
+  /** Glide the pointer to a click over this long (0 or absent: jump). */
+  glideMs?: number
 }
 
 export interface InputDriver {
@@ -173,6 +176,8 @@ interface OpenAppCheckFailure {
 export interface OrchestratorDeps {
   platform: PlatformAdapter
   frames: FrameSource
+  /** Save a spoken "remember that …" line (memory.ts); false when it does not fit. */
+  remember?(note: string): boolean
   getProvider(providerId: string): Provider
   settings(): FreediveSettings
   emit(event: EngineEvent): void
@@ -700,7 +705,8 @@ export class Orchestrator {
       }
       // Stop pressed while the app came back to the front: send nothing (Freefall 0.3.0).
       if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
-      return await this.deps.platform.driver.execute(action, ctx)
+      const glideMs = CLICK_GLIDE_MS[this.deps.settings().actionSpeed] ?? 0
+      return await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
     } finally {
       this.suppressPointerInput = previousPointer
       this.suppressKeyInput = previousKey
@@ -783,7 +789,8 @@ export class Orchestrator {
       x: target.x,
       y: target.y,
       kind: target.kind,
-      ...(target.click ? { click: true } : {}),
+      // The overlay pointer arrives with the real one (Skydive "Mouse speed").
+      ...(target.click ? { click: true, glideMs: CLICK_GLIDE_MS[this.deps.settings().actionSpeed] ?? 0 } : {}),
       // Rehearsal shows where it would act; the real pointer does not move.
       ...(mode === 'dry-run' ? { rehearsal: true } : {}),
       at: this.now()
@@ -1055,6 +1062,14 @@ export class Orchestrator {
       final: true,
       at: this.now()
     })
+    // Skydive's Memory: "remember that …" is saved, not run; a task in progress carries on.
+    const remember = this.deps.remember
+    const memory = remember && this.deps.settings().localCommands ? parseRemember(trimmed) : null
+    if (remember && memory) {
+      const text = remember(memory.note) ? memory.saved : memory.full
+      this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
+      return
+    }
     if (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn) {
       await this.enqueueSteer(trimmed)
       return
