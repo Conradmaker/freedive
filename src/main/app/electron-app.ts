@@ -16,6 +16,7 @@ import {
   type NativeImage
 } from 'electron'
 import { execFile } from 'node:child_process'
+import { secondLaunchAction } from './second-launch'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -920,7 +921,17 @@ export async function launchElectronApp(): Promise<void> {
   }
 
   app.on('activate', openMainWindow)
-  app.on('second-instance', openMainWindow)
+  app.on('second-instance', (_event, argv) => {
+    const action = secondLaunchAction(argv)
+    if (action === 'stop') {
+      void controller.invoke('session.stop', [{ reason: 'hotkey' }])
+      void controller.invoke('panel.hide', [])
+    } else if (action === 'listen') toggleListening()
+    else {
+      app.focus({ steal: true })
+      openMainWindow()
+    }
+  })
 
   app.on('before-quit', () => {
     controllerRef?.dispose()

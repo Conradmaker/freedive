@@ -98,7 +98,14 @@ describe('risk classification', () => {
       'd^el /s /q C:\\Users',
       'cmd /c d"e"l C:\\x',
       'Re`move-Item -Recurse C:\\x',
-      'r^\nd /s /q C:\\x'
+      'r^\nd /s /q C:\\x',
+      // %COMSPEC%, cmd variables, -ec and built names (Freefall #607, 2026-12-18).
+      '%COMSPEC% /c del /s /q C:\\Users',
+      'set x=del& call %x% /q C:\\a',
+      'cmd /v:on /c "set d=rd&& !d! /s /q C:\\"',
+      'cmd /c %x% /q C:\\a',
+      'pwsh -ec ZABl',
+      '& ("re"+"move-item") C:\\x -recurse'
     ]) {
       expect(isDestructiveTypedText(text), text).toBe(true)
     }
@@ -107,7 +114,10 @@ describe('risk classification', () => {
       'format the document nicely',
       'please delete this paragraph',
       'the rm command is mentioned in this note',
-      'grep "^del" notes.txt'
+      'grep "^del" notes.txt',
+      '%USERPROFILE%\\Desktop\\notes.txt',
+      'echo 50% off and 20% more',
+      'powershell -ExecutionPolicy Bypass -File build.ps1'
     ]) {
       expect(isDestructiveTypedText(text), text).toBe(false)
     }

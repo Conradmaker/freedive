@@ -28,7 +28,7 @@ These run the moment you say or type them: no screenshot, no model call. Anythin
 | `type cats in Search` · `Search에 cats 입력해줘` | Clicks the one field with that name and types, after you confirm once. |
 | `show numbers` | Numbers the buttons in the window in front. |
 | `hide numbers` · `隐藏编号` | Removes them; `click 3` then goes to the AI. |
-| `click 3` · `3` | Clicks number 3, after you confirm. Numbers last a short while and work once. |
+| `click 3` · `3` · `click number three` · `세 번째 눌러줘` · `三番をクリック` | Clicks number 3, after you confirm. Numbers said as words count too. Numbers last a short while and work once. |
 
 ## Open things
 

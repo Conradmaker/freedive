@@ -170,7 +170,17 @@ const REPEAT_WINDOW_MS = 15_000
 const NUMBERS_WINDOW_MS = 20_000
 const NUMBERS_MAX = 24
 const SHOW_NUMBERS = /^(?:show\s+numbers|number\s+(?:them|the\s+buttons)|번호\s?(?:보여\s?(?:줘|주세요)?|표시(?:해\s?줘)?)|番号を?(?:表示|見せて)|显示编号|顯示編號|नंबर\s+दिखाओ)$/i
-const PICK_NUMBER = /^(?:(?:click|press|tap|pick)\s+(?:number\s+)?(\d{1,2})|(\d{1,2})\s?번?(?:\s?(?:클릭|눌러\s?(?:줘)?))?|(\d{1,2})\s?番?を?クリック|(?:点击|點擊)\s?(?:编号|編號)?\s?(\d{1,2}|[一二两三四五六七八九十]{1,3})\s?号?)$/i
+// Numbers as said, not only digits: speech often writes "삼번", "三番" or "number three". Korean native
+// numbers count only with 번째 ("두 번 클릭" is "click twice").
+const PICK_VERB_KO = String.raw`(?:\s?(?:거|것))?(?:을|를)?(?:\s?(?:클릭|눌러\s?(?:줘)?))?`
+const PICK_NUMBER = new RegExp('^(?:' + [
+  String.raw`(?:click|press|tap|pick)\s+(?:number\s+)?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)`,
+  String.raw`(\d{1,2})\s?(?:번\s?째?)?` + PICK_VERB_KO,
+  String.raw`([일이삼사오육칠팔구십]{1,3})\s?번\s?째?` + PICK_VERB_KO,
+  String.raw`(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s?번\s?째` + PICK_VERB_KO,
+  String.raw`(\d{1,2}|[一二三四五六七八九十]{1,3})\s?番?(?:目)?を?クリック(?:して)?`,
+  String.raw`(?:点击|點擊)\s?(?:编号|編號)?\s?(\d{1,2}|[一二两三四五六七八九十]{1,3})\s?号?`
+].join('|') + ')$', 'i')
 // Opensky "point to the Search button": one control with that name on screen is marked at once, no model.
 const POINT_AT = [
   /^(?:point\s+(?:to|at)|where(?:'s|\s+is)|show\s+me)\s+(?:the\s+)?(.+?)(?:\s+(?:button|link|field|tab|menu))?\s*\??$/i,
@@ -452,8 +462,20 @@ const OPEN_RESERVED = new Set(['app', 'application', 'folder', 'browser', 'tab',
 const CHINESE_DIGITS = '一二三四五六七八九'
 
 /** "7", or a Chinese numeral up to 二十九 ("點擊編號二", Opensky): the number said. */
-function pickedNumber(said: string): number {
-  if (/^\d+$/.test(said)) return Number(said)
+const NUMBER_WORDS = [
+  ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
+  ['첫', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열']
+]
+const KOREAN_DIGITS = '일이삼사오육칠팔구십'
+
+function pickedNumber(raw: string): number {
+  if (/^\d+$/.test(raw)) return Number(raw)
+  for (const words of NUMBER_WORDS) {
+    const index = words.indexOf(raw.toLowerCase())
+    if (index >= 0) return index + 1
+  }
+  // 삼십이 → 三十二: Korean Sino numbers read like the Chinese ones.
+  const said = [...raw].map((c) => (KOREAN_DIGITS.includes(c) ? `${CHINESE_DIGITS}十`[KOREAN_DIGITS.indexOf(c)] : c)).join('')
   const digit = (c: string | undefined): number => (c ? CHINESE_DIGITS.indexOf(c === '两' ? '二' : c) + 1 : 0)
   const [tens, ones] = said.split('十')
   return said.includes('十') ? (tens ? digit(tens) : 1) * 10 + digit(ones) : digit(said)

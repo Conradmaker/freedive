@@ -19,6 +19,7 @@ import { runLiveSelfTest } from './live-self-test'
 import { defaultProviderSummaryList, runMcpStdioServer } from './mcp-server'
 import { runOfflineSelfTest, type SelfTestScenario } from './offline-self-test'
 import { runCliSmoke } from './smoke-cli'
+import { runRequest } from './run'
 
 function out(text: string): void {
   process.stdout.write(`${text}\n`)
@@ -200,6 +201,21 @@ export async function runCliMain(argv: string[]): Promise<number> {
     case 'smoke-cli': {
       const cliPath = process.env['FREEDIVE_CLI_PATH'] || undefined
       return runSmokeCliCommand(parsed.json, parsed.provider, cliPath)
+    }
+    case 'run': {
+      if (!parsed.text.trim()) {
+        err('Usage: freedive --cli run "open the downloads folder"')
+        return 2
+      }
+      const stop = new AbortController()
+      process.once('SIGINT', () => stop.abort())
+      const outcome = await runRequest((op, text) => callControl(join(resolveHome(), 'control.json'), op, text), parsed.text, {
+        signal: stop.signal
+      })
+      if (parsed.json) out(JSON.stringify(outcome))
+      else if (outcome.code === 0) out(outcome.summary)
+      else err(outcome.summary)
+      return stop.signal.aborted ? 130 : outcome.code
     }
     case 'mcp': {
       const store = await SettingsStore.open(resolveHome(), electronSecretStore())

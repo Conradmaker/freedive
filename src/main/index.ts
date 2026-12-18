@@ -29,12 +29,10 @@ if (cliIndex !== -1) {
   })
 } else {
   const gotLock = process.env['FREEDIVE_E2E'] === '1' ? true : app.requestSingleInstanceLock()
-  if (!gotLock) {
+  // `freedive --stop` with nothing running has nothing to stop: do not open the app for it.
+  if (!gotLock || process.argv.includes('--stop')) {
     app.quit()
   } else {
-    app.on('second-instance', () => {
-      app.focus({ steal: true })
-    })
     app.whenReady().then(() => launchElectronApp())
   }
 }

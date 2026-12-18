@@ -25,6 +25,21 @@ describe('show numbers, then click N (no model call)', () => {
     }
   })
 
+  it('takes numbers said as words, as speech writes them', () => {
+    const targets = Array.from({ length: 12 }, (_, i) => ({ x: i, y: i, label: `t${i + 1}` }))
+    const numbered = { at: 1000, targets }
+    const cases: Array<[string, string]> = [
+      ['click number three', 't3'], ['pick two', 't2'],
+      ['삼번 클릭', 't3'], ['삼 번', 't3'], ['십이번 눌러줘', 't12'], ['세 번째 눌러줘', 't3'], ['첫 번째 거 클릭', 't1'],
+      ['열 번째', 't10'], ['3번째 클릭', 't3'], ['三番をクリック', 't3'], ['3番目をクリックして', 't3']
+    ]
+    for (const [phrase, label] of cases) {
+      expect(parseLocalCommand(phrase, { now: 5000, numbered })?.actions[0], phrase).toMatchObject({ type: 'click', label })
+    }
+    // "두 번 클릭" is "click twice", not number 2.
+    expect(parseLocalCommand('두 번 클릭', { now: 5000, numbered })?.actions[0]).not.toMatchObject({ label: 't2' })
+  })
+
   it('marks a pick to ask first and uses its number up', () => {
     const numbered = { at: 1000, targets: [elements[0]!] }
     expect(parseLocalCommand('click 1', { now: 2000, numbered })).toMatchObject({ confirm: true, numbered: [] })

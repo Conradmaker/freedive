@@ -43,7 +43,7 @@ const DESTRUCTIVE_TEXT_PATTERN =
   /(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|(curl|wget)\b[^|]*\|\s*(sudo\s+)?((ba|z|da|fi)?sh|python[\d.]*|perl|ruby|node)\b|sh\s+(<\(|-c\s+['\x22]?\$\()\s*(curl|wget)\b|\bdiskutil\s+erase|csrutil\s+disable)/i
 
 const WINDOWS_DESTRUCTIVE_TEXT_PATTERN = new RegExp(
-  String.raw`(?:^|[;&|({'\r\n"]|\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:[/-]\w+\s+)*)\s*@?(?:(?:[a-z]:)?[\\/\w.-]*[\\/])?(?:(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)(?:\.exe)?(?=[\s/;"']|$)|format(?:\.com|\.exe)?\s+(?:[a-z]:|/)|sc(?:\.exe)?\s+delete\b|reg(?:\.exe)?\s+(?:delete|import|restore)\b|vssadmin(?:\.exe)?\s+delete\b|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-e(?:nc(?:odedcommand)?)?\s)`,
+  String.raw`(?:^|[;&|({'\r\n"]|\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:[/-]\w+\s+)*)\s*@?(?:(?:[a-z]:)?[\\/\w.-]*[\\/])?(?:(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)(?:\.exe)?(?=[\s/;"')]|$)|format(?:\.com|\.exe)?\s+(?:[a-z]:|/)|sc(?:\.exe)?\s+delete\b|reg(?:\.exe)?\s+(?:delete|import|restore)\b|vssadmin(?:\.exe)?\s+delete\b|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-(?:e|ec|en\w*)\s)`,
   'i'
 )
 
@@ -66,15 +66,23 @@ export function normalizeForDeny(text: string): string {
  */
 function normalizeWindowsForDeny(text: string): string {
   return text
+    .replace(/%comspec%/gi, 'cmd')
+    // "re"+"move-item" is one word to PowerShell.
+    .replace(/(['"])\s*\+\s*\1/g, '')
     .replace(/\^\r?\n/g, '')
     .replace(/`\r?\n/g, ' ')
     .replace(QUOTED_WORD, '$2')
     .replace(/(?<!["'/])\^(?=[\w.-])|`(?=[\w.-])/g, '')
 }
 
+// A cmd variable run as the command (set x=del & %x% …, or !x! with delayed expansion) hides what runs
+// (Freefall #607): ask, as for a command we cannot read.
+const WINDOWS_VARIABLE_COMMAND = /(?:^|[&|(]|\b(?:call|cmd(?:\.exe)?\s+(?:\/\w+(?::\w+)?\s+)*\/[ck]))\s*[%!][\w-]+[%!](?=\s|$)/i
+
 /** True when typed text would run a destructive shell command if Enter follows. */
 export function isDestructiveTypedText(text: string): boolean {
   return (
+    WINDOWS_VARIABLE_COMMAND.test(text) ||
     DESTRUCTIVE_TEXT_PATTERN.test(normalizeForDeny(text)) ||
     WINDOWS_DESTRUCTIVE_TEXT_PATTERN.test(text) ||
     WINDOWS_DESTRUCTIVE_TEXT_PATTERN.test(normalizeWindowsForDeny(text))

@@ -1,4 +1,4 @@
-export type CliCommandName = 'help' | 'doctor' | 'self-test' | 'bench' | 'smoke-cli' | 'mcp' | 'version'
+export type CliCommandName = 'help' | 'doctor' | 'self-test' | 'bench' | 'smoke-cli' | 'mcp' | 'run' | 'version'
 
 export interface ParsedCliArgs {
   command: CliCommandName
@@ -8,6 +8,8 @@ export interface ParsedCliArgs {
   provider: string
   write: boolean
   verbose: boolean
+  /** `run`: the request, from the words after the command. */
+  text: string
   unknown: string[]
   warnings: string[]
 }
@@ -19,6 +21,7 @@ const COMMANDS: readonly CliCommandName[] = [
   'bench',
   'smoke-cli',
   'mcp',
+  'run',
   'version'
 ]
 
@@ -37,6 +40,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     provider: 'all',
     write: true,
     verbose: false,
+    text: '',
     unknown: [],
     warnings: []
   }
@@ -81,6 +85,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         parsed.unknown.push(arg)
       }
       commandSet = true
+    } else if (parsed.command === 'run') {
+      parsed.text = parsed.text ? `${parsed.text} ${arg}` : arg
     } else {
       parsed.unknown.push(arg)
     }
@@ -101,6 +107,9 @@ Commands:
   bench             Measure frame, policy, local-command, VAD and orchestrator latency
   smoke-cli         Run one synthetic-image smoke request per installed subscription CLI
   mcp               Start the read-only / policy-audit MCP server over stdio (JSON-RPC 2.0)
+  run "<request>"   Ask the running app to do it, wait, print the result (exit 0 done, 1 stopped
+                    or failed, 2 app not reachable). Approvals stay in the app; Ctrl+C stops it.
+                    Needs Settings › Advanced › Let other apps start tasks.
   version           Print the Freedive version
   help              Show this help
 
