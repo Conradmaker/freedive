@@ -569,6 +569,8 @@ export const ko = {
     updatesLabel: '업데이트',
     updatesDesc: 'GitHub에 최신 버전을 물어봅니다. 내 정보는 보내지 않습니다.',
     updatesDailyLabel: '매일 확인',
+    slowSpeechLabel: '천천히 말해요',
+    slowSpeechDesc: '말이 끝났다고 보기 전에 0.9초 대신 1.8초 기다립니다. 단어를 고르느라 쉬어도 끊기지 않습니다.',
     allowControlLabel: '다른 앱이 작업을 시작하도록 허용',
     allowControlDesc: 'Claude Code 같은 이 컴퓨터의 AI 도구가 MCP로 Freedive에 일을 맡길 수 있습니다. 위험한 단계는 여전히 확인을 받습니다.',
     updatesDailyDesc: '하루 한 번, Freedive가 켜진 뒤 확인합니다. 새 버전이 있으면 알리고, 저절로 설치하지 않습니다.',

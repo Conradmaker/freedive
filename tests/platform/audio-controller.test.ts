@@ -126,6 +126,18 @@ describe('AudioController', () => {
     expect(instant.speechEnds).toBe(1)
   })
 
+  it('"I speak slowly" keeps a 1.5 s pause inside the sentence (P2-17)', async () => {
+    const h = makeAudio({ settings: { slowSpeech: true }, transcript: 'open the mail app' })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(1500), 16000)
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    expect(h.speechEnds).toBe(0)
+    await h.audio.handleChunk(silenceChunk(1900), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['open the mail app']))
+    expect(h.speechEnds).toBe(1)
+  })
+
   it('flushes the open utterance when push-to-talk is released', async () => {
     const h = makeAudio({ transcript: 'scroll down' })
     h.audio.holdStart()

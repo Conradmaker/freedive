@@ -563,6 +563,8 @@ export const hi = {
         updatesLabel: 'अपडेट',
         updatesDesc: 'GitHub से नया वर्शन पूछता है। आपके बारे में कुछ नहीं भेजा जाता।',
         updatesDailyLabel: 'रोज़ जाँचें',
+        slowSpeechLabel: 'धीरे बोलने के लिए',
+        slowSpeechDesc: 'वाक्य पूरा मानने से पहले 0.9 की जगह 1.8 सेकंड चुप्पी का इंतज़ार करता है। शब्द सोचने के लिए रुकने पर भी नहीं कटता।',
         allowControlLabel: 'दूसरे ऐप्स को काम शुरू करने दें',
         allowControlDesc: 'इस कंप्यूटर के AI टूल, जैसे Claude Code, MCP से Freedive को काम दे सकते हैं। जोखिम वाले कदमों पर अब भी आपकी मंज़ूरी चाहिए।',
         updatesDailyDesc: 'दिन में एक बार, Freedive शुरू होने के बाद। नया वर्शन होने पर बताता है, अपने-आप इंस्टॉल नहीं करता।',

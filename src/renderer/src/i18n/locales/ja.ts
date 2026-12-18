@@ -555,6 +555,8 @@ export const ja = {
         updatesLabel: 'アップデート',
         updatesDesc: 'GitHub に最新版を問い合わせます。あなたの情報は送りません。',
         updatesDailyLabel: '毎日確認',
+        slowSpeechLabel: 'ゆっくり話す',
+        slowSpeechDesc: '話し終わりと判断するまで 0.9 秒ではなく 1.8 秒待ちます。言葉を探して間があっても切れません。',
         allowControlLabel: 'ほかのアプリからの作業を許可',
         allowControlDesc: 'Claude Code など、このコンピュータの AI ツールが MCP で Freedive に作業を頼めます。危険な操作は引き続き確認します。',
         updatesDailyDesc: '1日1回、Freedive の起動後に確認します。新しい版があればお知らせし、勝手にインストールはしません。',

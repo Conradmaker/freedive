@@ -317,6 +317,13 @@ describe('local commands', () => {
     expect(typed('콜론 넣어 줘', false)).toEqual({ type: 'type', text: ':' })
     expect(typed('안녕하세요 쉼표 반가워요 마침표', false)).toEqual({ type: 'type', text: ' 안녕하세요, 반가워요.' })
     expect(typed('Period.', false)).toEqual({ type: 'type', text: '.' })
+    // Japanese and Chinese: full-width marks, and no space between sentences.
+    expect(typed('明日は休みです句点', false)).toEqual({ type: 'type', text: '明日は休みです。' })
+    expect(typed('そうですか、疑問符', false)).toEqual({ type: 'type', text: 'そうですか？' })
+    expect(typed('今天下雨逗号我不去了句号', false)).toEqual({ type: 'type', text: '今天下雨，我不去了。' })
+    expect(typed('加个问号', false)).toEqual({ type: 'type', text: '？' })
+    // An everyday word with 点 is left alone.
+    expect(typed('三時点で終わり', false)).toEqual({ type: 'type', text: '三時点で終わり' })
     // "Scratch that" takes the last sentence back.
     for (const text of ['Scratch that.', '방금 문장 지워줘', '지워', '今のを消して', '删掉刚才的'])
       expect(typed(text, false), text).toEqual({ type: 'key', keys: ['cmd', 'z'] })

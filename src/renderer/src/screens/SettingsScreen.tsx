@@ -528,6 +528,12 @@ export function SettingsScreen(): React.JSX.Element {
                   checked={settings.autoListen}
                   onChange={(autoListen) => setListening(autoListen ? { autoListen, pushToTalk: false } : { autoListen })}
                 />
+                <Switch
+                  label={t('settings', 'slowSpeechLabel')}
+                  description={t('settings', 'slowSpeechDesc')}
+                  checked={settingsV2?.slowSpeech ?? false}
+                  onChange={(slowSpeech) => void runV2({ slowSpeech })}
+                />
                 <div className="setting-row setting-row-column" data-testid="settings-barge-in">
                   <div className="setting-text">
                     <span className="setting-label">{t('settings', 'bargeInLabel')}</span>

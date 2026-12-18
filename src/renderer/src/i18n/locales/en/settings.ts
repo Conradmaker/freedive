@@ -95,6 +95,8 @@ export const settings = {
     updatesLabel: 'Updates',
     updatesDesc: 'Asks GitHub for the latest version. Nothing about you is sent.',
     updatesDailyLabel: 'Check daily',
+    slowSpeechLabel: 'I speak slowly',
+    slowSpeechDesc: 'Waits 1.8 seconds of quiet, not 0.9, before your sentence is over. For pauses to find a word.',
     allowControlLabel: 'Let other apps start tasks',
     allowControlDesc: 'AI tools on this computer, like Claude Code, can ask Freedive to do something through MCP. Risky steps still wait for you.',
     updatesDailyDesc: 'Once a day, shortly after Freedive starts. A new version gets a notice; nothing installs by itself.',

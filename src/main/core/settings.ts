@@ -73,6 +73,8 @@ export const FreediveSettingsSchema = Type.Object({
   updateCheckDaily: Type.Optional(Type.Boolean()),
   /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
   allowControl: Type.Optional(Type.Boolean()),
+  /** Wait longer before a sentence is over, for people who speak slowly or pause to find words. */
+  slowSpeech: Type.Optional(Type.Boolean()),
   maxFramesPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 5000 })),
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
@@ -161,6 +163,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   keepFocus: FreediveSettingsSchema.properties.keepFocus,
   updateCheckDaily: FreediveSettingsSchema.properties.updateCheckDaily,
   allowControl: FreediveSettingsSchema.properties.allowControl,
+  slowSpeech: FreediveSettingsSchema.properties.slowSpeech,
   maxFramesPerSession: FreediveSettingsSchema.properties.maxFramesPerSession,
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttModel: FreediveSettingsSchema.properties.sttModel,
@@ -448,7 +451,8 @@ export function toSettingsViewV2(
     memory: [...(settings.memory ?? [])],
     keepFocus: settings.keepFocus ?? true,
     updateCheckDaily: settings.updateCheckDaily ?? false,
-    allowControl: settings.allowControl ?? false
+    allowControl: settings.allowControl ?? false,
+    slowSpeech: settings.slowSpeech ?? false
   }
 }
 

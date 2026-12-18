@@ -109,8 +109,20 @@ const PUNCTUATION: ReadonlyArray<[RegExp, string]> = [
   [/\s*마침표(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.]?/g, '.'],
   [/\s*물음표(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.?]?/g, '?'],
   [/\s*느낌표(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.!]?/g, '!'],
-  [/\s*콜론(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.]?/g, ':']
+  [/\s*콜론(?:\s*(?:넣어|찍어)\s*(?:줘|주세요)?)?[,.]?/g, ':'],
+  // Japanese and Chinese: only the names of the marks, never "てん"/"点", which are everyday words.
+  [/[、，]?\s*読点(?:を?(?:入れて|打って)(?:ください)?)?[、。]?/g, '、'],
+  [/[、，]?\s*句点(?:を?(?:入れて|打って)(?:ください)?)?[、。]?/g, '。'],
+  [/[、，]?\s*(?:疑問符|クエスチョンマーク)(?:を?(?:入れて|打って)(?:ください)?)?[、。？]?/g, '？'],
+  [/[、，]?\s*(?:感嘆符|ビックリマーク)(?:を?(?:入れて|打って)(?:ください)?)?[、。！]?/g, '！'],
+  [/[，、]?\s*(?:加个|打个)?逗号[，。]?/g, '，'],
+  [/[，、]?\s*(?:加个|打个)?句号[，。]?/g, '。'],
+  [/[，、]?\s*(?:加个|打个)?问号[，。？]?/g, '？'],
+  [/[，、]?\s*(?:加个|打个)?感叹号[，。！]?/g, '！'],
+  [/[，、]?\s*(?:加个|打个)?冒号[，。]?/g, '：']
 ]
+// Japanese and Chinese run on without spaces, and a mark joins the sentence before it.
+const NO_SPACE_BEFORE = /^[,.?!;:、。，？！：；\u3040-\u30ff\u3400-\u9fff]/u
 
 /** What dictation sends for a sentence: Enter for "new line", otherwise the words with spoken punctuation as symbols. */
 export function dictationRequest(text: string, first: boolean): string {
@@ -118,8 +130,7 @@ export function dictationRequest(text: string, first: boolean): string {
   if (NEW_LINE.test(said)) return 'press enter'
   if (SCRATCH.test(said)) return 'undo'
   const words = PUNCTUATION.reduce((out, [pattern, mark]) => out.replace(pattern, mark), text.trim()).trim()
-  // A mark on its own joins the sentence before it: no space.
-  return `dictate:${first || /^[,.?!;:]/.test(words) ? ' ' : '  '}${words}`
+  return `dictate:${first || NO_SPACE_BEFORE.test(words) ? ' ' : '  '}${words}`
 }
 
 export function asksToClearMarks(text: string): boolean {

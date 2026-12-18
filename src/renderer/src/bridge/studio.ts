@@ -1280,7 +1280,8 @@ export class StudioBridge {
       memory,
       keepFocus,
       updateCheckDaily,
-      allowControl
+      allowControl,
+      slowSpeech
     } = input
     if (theme !== undefined) next.theme = theme
     if (locale !== undefined) next.locale = locale
@@ -1310,6 +1311,7 @@ export class StudioBridge {
     if (keepFocus !== undefined) next.keepFocus = keepFocus
     if (updateCheckDaily !== undefined) next.updateCheckDaily = updateCheckDaily
     if (allowControl !== undefined) next.allowControl = allowControl
+    if (slowSpeech !== undefined) next.slowSpeech = slowSpeech
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider
       const current = next.providers[pid] ?? {}

@@ -67,6 +67,8 @@ const EARLY_PAUSE_SAMPLES = 16000 * 0.2
  * ends after 0.9 s of quiet; an instant command or "stop" heard at the early pause ends at once.
  */
 const END_OF_SPEECH_MS = 900
+/** "I speak slowly" (accessibility, P2-17): twice the pause before a sentence ends. */
+const SLOW_END_OF_SPEECH_MS = 1800
 
 export class AudioController {
   private readonly vad = new VadDetector(16000, { silenceHangoverMs: END_OF_SPEECH_MS })
@@ -231,6 +233,7 @@ export class AudioController {
     this.deps.onProcessed?.(sampleCount / sampleRate)
 
     const pcm16k = sampleRate === 16000 ? int16 : resamplePcm(int16, sampleRate, 16000)
+    this.vad.silenceHangoverMs = this.deps.getSettings().slowSpeech ? SLOW_END_OF_SPEECH_MS : END_OF_SPEECH_MS
     const events = this.vad.push(pcm16k)
     let ended = false
     for (const event of events) {

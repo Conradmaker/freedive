@@ -337,6 +337,7 @@ export class SettingsStore {
     assign('keepFocus', input.keepFocus)
     assign('updateCheckDaily', input.updateCheckDaily)
     assign('allowControl', input.allowControl)
+    assign('slowSpeech', input.slowSpeech)
     if (input.stt !== undefined) {
       assign('sttModel', input.stt.model)
       assign('sttLanguage', input.stt.language)

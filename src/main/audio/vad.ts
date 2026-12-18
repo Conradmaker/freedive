@@ -96,7 +96,8 @@ const NOISE_STEADY_DB = 6
 export class VadDetector {
   private readonly frameMs: number
   private readonly energyThreshold: number
-  private readonly silenceHangoverMs: number
+  /** How long a pause ends the sentence; the audio controller sets it from settings. */
+  silenceHangoverMs: number
   private readonly speechOnsetMs: number
   private readonly maxUtteranceMs: number
 

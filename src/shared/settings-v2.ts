@@ -151,6 +151,8 @@ export interface SettingsViewV2 {
   updateCheckDaily?: boolean
   /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
   allowControl?: boolean
+  /** Wait longer before a sentence is over, for people who speak slowly. */
+  slowSpeech?: boolean
 }
 
 /**
@@ -195,6 +197,8 @@ export interface SettingsUpdateInputV2 {
   updateCheckDaily?: boolean
   /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
   allowControl?: boolean
+  /** Wait longer before a sentence is over, for people who speak slowly. */
+  slowSpeech?: boolean
 }
 
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
@@ -231,7 +235,8 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   memory: [],
   keepFocus: true,
   updateCheckDaily: false,
-  allowControl: false
+  allowControl: false,
+  slowSpeech: false
 }
 
 /**
