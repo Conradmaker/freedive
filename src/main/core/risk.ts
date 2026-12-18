@@ -126,8 +126,10 @@ export function parseKeyCombo(keys: string | readonly string[]): ParsedKeyCombo 
 }
 
 function describeType(text: string): { preview: string[]; previewKeys: LocalizedTextRef[] } {
-  // The action line already quotes the text; the preview adds only its size.
+  // The action line already quotes the text; the preview adds only its size,
+  // and only when the line cuts it short (48 characters) or it spans lines.
   const lines = text.split('\n')
+  if (lines.length === 1 && text.length <= 48) return { preview: [], previewKeys: [] }
   const rows = [`Types ${text.length} character${text.length === 1 ? '' : 's'}`]
   const keys: LocalizedTextRef[] = [{ key: 'hud.previewTypePlain', params: { count: text.length } }]
   if (lines.length > 1) {

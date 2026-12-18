@@ -298,7 +298,8 @@ test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, appro
   const dialog = page.getByRole('alertdialog')
   await expect(dialog).toBeVisible({ timeout: 10_000 })
   await expect(dialog.locator('.approval-reason')).toContainText(/입력하면/)
-  await expect(dialog.locator('.approval-preview')).toContainText(/입력/)
+  // Short typing is quoted in full on the action line, so no size row.
+  await expect(dialog.locator('.approval-preview')).toHaveCount(0)
   await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears
   await page.keyboard.press('y')
   await expect(dialog).toBeVisible({ timeout: 10_000 })

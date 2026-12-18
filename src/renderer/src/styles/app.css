@@ -3143,14 +3143,6 @@
   letter-spacing: -0.44px;
 }
 
-.screen-subtitle {
-  max-width: 640px;
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--fd-text-secondary);
-}
-
 .screen-body {
   flex: 1;
   min-height: 0;

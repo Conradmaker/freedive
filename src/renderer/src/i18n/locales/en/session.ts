@@ -233,7 +233,7 @@ export const session = {
     demoReplySent: 'Reply drafted and sent.',
     demoClearedSelected: 'Cleared the selected text.',
     demoStoppedDenied: 'Stopped after approval was denied.',
-    demoLocalScroll: 'Scrolling down (local command, zero provider cost).',
+    demoLocalScroll: 'Scrolling down. Simple commands run right away, without the model.',
     headerDone: 'Done',
     headerStopped: 'Stopped',
     headerError: 'Error',

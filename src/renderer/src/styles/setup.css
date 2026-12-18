@@ -768,6 +768,7 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   font-size: 13px;
   line-height: 20px;
   color: var(--fd-text-secondary);
+  text-wrap: pretty;
 }
 
 .screen-header-actions {
@@ -2443,7 +2444,8 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
 
 .provider-goals-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  /* Three goals: one row when they fit, never two plus an orphan. */
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
   gap: 12px;
 }
 

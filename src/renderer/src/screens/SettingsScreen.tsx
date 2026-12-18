@@ -805,6 +805,7 @@ export function SettingsScreen(): React.JSX.Element {
                 <div className="setting-fields-grid">
                   <NumberSetting
                     label={t('settings', 'streamingIntentFpsLabel')}
+                    hint={t('settings', 'streamingIntentFramesDesc')}
                     value={streamingIntent.fps}
                     min={0.5}
                     max={5}

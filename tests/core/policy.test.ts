@@ -104,6 +104,8 @@ describe('risk classification', () => {
     const assessment = assessAction({ type: 'type', text: 'Hello\nthere' })
     expect(assessment.preview).toEqual(['Types 11 characters', '2 lines'])
     expect(JSON.stringify(assessment.previewKeys)).not.toContain('Hello')
+    // Short single-line text is already quoted in full on the action line.
+    expect(assessAction({ type: 'type', text: 'Thanks, I will take a look today.' }).preview).toEqual([])
     // Keys are already on the action line: only consequences remain.
     expect(assessAction({ type: 'key', keys: ['enter'] }).preview).toEqual([])
     expect(assessAction({ type: 'key', keys: ['cmd', 'backspace'] }).preview).toEqual(['May delete data'])

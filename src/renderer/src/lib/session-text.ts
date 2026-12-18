@@ -17,7 +17,7 @@ const DEMO_SUMMARY_KEYS: Record<string, string> = {
   'Reply drafted and sent.': 'demoReplySent',
   'Cleared the selected text.': 'demoClearedSelected',
   'Stopped after approval was denied.': 'demoStoppedDenied',
-  'Scrolling down (local command, zero provider cost).': 'demoLocalScroll',
+  'Scrolling down. Simple commands run right away, without the model.': 'demoLocalScroll',
   'Held the draft after your steer.': 'demoHeldDraft'
 }
 
