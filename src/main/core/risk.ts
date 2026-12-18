@@ -91,11 +91,11 @@ export function normalizeKeyName(key: string): string {
   return lowered
 }
 
-// Shortcuts that only change the view (zoom, open or switch tabs). Like Skydive,
+// Shortcuts that only change the view (zoom, tabs, top/bottom, find). Like Skydive,
 // these run without a pause; back/reload stay risky because they can drop input.
 const VIEW_ONLY_SHORTCUTS = new Set([
-  'cmd:=', 'cmd:-', 'cmd:0', 'cmd:t',
-  'ctrl:=', 'ctrl:-', 'ctrl:0', 'ctrl:t', 'ctrl:tab', 'ctrl+shift:tab'
+  'cmd:=', 'cmd:-', 'cmd:0', 'cmd:t', 'cmd:up', 'cmd:down', 'cmd:f',
+  'ctrl:=', 'ctrl:-', 'ctrl:0', 'ctrl:t', 'ctrl:tab', 'ctrl+shift:tab', 'ctrl:home', 'ctrl:end', 'ctrl:f'
 ])
 
 function isViewOnlyShortcut(combo: { modifiers: string[]; key: string }): boolean {

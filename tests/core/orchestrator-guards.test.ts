@@ -246,6 +246,26 @@ describe('Orchestrator verification guards', () => {
     expect(doneEvents(h.events).at(-1)?.verification).toBe('verified')
   })
 
+  it('keeps looking for about a second after a click before calling it unchanged (Freefall)', async () => {
+    const h = makeHarness()
+    let clicked = false
+    let checks = 0
+    h.driver.onExecute = (action) => {
+      if (action.type !== 'click') return
+      clicked = true
+      h.setData('LOADING')
+    }
+    // A page that loads: the screen changes only on the third look after the click.
+    h.diff = () => (clicked && ++checks >= 3 ? { score: 0.5, changedRatio: 0.5 } : { score: 0, changedRatio: 0 })
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
+    await h.orchestrator.sendText('open the link')
+
+    const click = actionEvents(h.events).find((e) => e.action.type === 'click' && e.status === 'done')
+    expect(click?.postCheck).toBe('verified')
+    expect(h.sleeps).toEqual(expect.arrayContaining([120, 250]))
+    expect(h.sleeps).not.toContain(500)
+  })
+
   it('marks an unchanged action unverified and skips the next coordinate action', async () => {
     const h = makeHarness()
     h.diff = () => ({ score: 0, changedRatio: 0 })

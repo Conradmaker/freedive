@@ -65,7 +65,14 @@ const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
   'reset zoom': (mac) => [mac ? 'cmd' : 'ctrl', '0'],
   reload: (mac) => [mac ? 'cmd' : 'ctrl', 'r'],
   'go back': (mac) => (mac ? ['cmd', '['] : ['alt', 'left']),
-  'go forward': (mac) => (mac ? ['cmd', ']'] : ['alt', 'right'])
+  'go forward': (mac) => (mac ? ['cmd', ']'] : ['alt', 'right']),
+  'scroll to the top': (mac) => (mac ? ['cmd', 'up'] : ['ctrl', 'home']),
+  'scroll to the bottom': (mac) => (mac ? ['cmd', 'down'] : ['ctrl', 'end']),
+  'find on page': (mac) => [mac ? 'cmd' : 'ctrl', 'f'],
+  'select all': (mac) => [mac ? 'cmd' : 'ctrl', 'a'],
+  copy: (mac) => [mac ? 'cmd' : 'ctrl', 'c'],
+  paste: (mac) => [mac ? 'cmd' : 'ctrl', 'v'],
+  undo: (mac) => [mac ? 'cmd' : 'ctrl', 'z']
 }
 const SHORTCUT_ALIASES: Record<string, string> = {
   'open a new tab': 'new tab',
@@ -75,7 +82,18 @@ const SHORTCUT_ALIASES: Record<string, string> = {
   'reload the page': 'reload',
   'refresh the page': 'reload',
   back: 'go back',
-  forward: 'go forward'
+  forward: 'go forward',
+  'scroll to top': 'scroll to the top',
+  'go to the top': 'scroll to the top',
+  'back to top': 'scroll to the top',
+  'scroll to bottom': 'scroll to the bottom',
+  'go to the bottom': 'scroll to the bottom',
+  'find in page': 'find on page',
+  'copy that': 'copy',
+  'copy the selection': 'copy',
+  'paste it': 'paste',
+  'paste that': 'paste',
+  'undo that': 'undo'
 }
 
 // Dictation: "verb: text" types the text exactly, punctuation included, in
@@ -150,6 +168,13 @@ const LOCALIZED: Record<string, readonly string[]> = {
   'previous tab': ['이전탭', '前のタブ', '上一个标签页', '上一個分頁', 'पिछलाटैब'],
   'zoom in': ['확대', '拡大', 'ズームイン', '放大', 'ज़ूमइन'],
   'zoom out': ['축소', '縮小', 'ズームアウト', '缩小', 'ज़ूमआउट'],
+  'scroll to the top': ['맨위로', '맨위로가', '맨위로스크롤', '一番上へ', '一番上までスクロール', '回到顶部', '滚动到顶部', '回到頂部', 'सबसेऊपर'],
+  'scroll to the bottom': ['맨아래로', '맨아래로가', '맨아래로스크롤', '一番下へ', '一番下までスクロール', '滚动到底部', '到底部', 'सबसेनीचे'],
+  'find on page': ['페이지에서찾기', 'ページ内検索', '页面查找', '在页面中查找'],
+  'select all': ['전체선택', '모두선택', 'すべて選択', '全部選択', '全选', '全選'],
+  copy: ['복사', 'コピー', '复制', '複製', 'कॉपी'],
+  paste: ['붙여넣기', '붙여넣어', '貼り付け', 'ペースト', '粘贴', '貼上', 'पेस्ट'],
+  undo: ['실행취소', '되돌려', '되돌리기', '元に戻す', '撤销', '復原', 'अनडू'],
   again: ['다시', '한번더', '계속', 'もう一度', 'もっと', '再来', '再一次', '继续', '繼續', 'फिरसे']
 }
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))

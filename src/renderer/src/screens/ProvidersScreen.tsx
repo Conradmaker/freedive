@@ -678,7 +678,8 @@ export function ProvidersScreen(): React.JSX.Element {
                               >
                                 <span className="provider-icon">{providerIcon(provider)}</span>
                                 <span className="provider-heading">
-                                  <span className="provider-name">{copy.label}</span>
+                                  {/* The group heading already names the kind, as affectUI Settings / Models does. */}
+                                  <span className="provider-name">{shortProviderLabel(provider, t as never)}</span>
                                 </span>
                                 {active && (
                                   <span className="provider-check" aria-label={t('providers', 'selected')}>
@@ -713,12 +714,12 @@ export function ProvidersScreen(): React.JSX.Element {
                                   size="sm"
                                   tabIndex={-1}
                                   aria-hidden="true"
-                                  variant={active ? 'ghost' : 'secondary'}
-                                  icon={active ? <IconCheck size={14} aria-hidden="true" /> : <IconSettings size={14} aria-hidden="true" />}
+                                  variant="secondary"
+                                  icon={<IconSettings size={14} aria-hidden="true" />}
                                   className="provider-card-select"
                                   onClick={(event) => openDetail(provider.id, event.currentTarget)}
                                 >
-                                  {active ? t('providers', 'selected') : t('providers', 'settingsAction')}
+                                  {t('providers', 'settingsAction')}
                                 </Button>
                               </div>
                             </div>

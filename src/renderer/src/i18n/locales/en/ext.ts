@@ -6,30 +6,23 @@
 
 export const providersExt = {
     'descriptors.demo.label': 'Demo (offline)',
-    'descriptors.demo.description':
-        "Try everything with no key. It rehearses only and never touches your screen.",
+    'descriptors.demo.description': "Rehearses with no key and never touches your screen.",
     'descriptors.openai.label': 'OpenAI (API key)',
-    'descriptors.openai.description':
-        "GPT models with your own OpenAI API key, billed per use.",
+    'descriptors.openai.description': "GPT models on your own key, billed per use.",
     'descriptors.anthropic.label': 'Anthropic (API key)',
-    'descriptors.anthropic.description': "Claude models with your own Anthropic API key, billed per use.",
+    'descriptors.anthropic.description': "Claude models on your own key, billed per use.",
     'descriptors.gemini.label': 'Google Gemini (API key)',
-    'descriptors.gemini.description':
-        "Gemini models with a Google AI Studio key. Separate from your Google subscription.",
+    'descriptors.gemini.description': "Gemini on an AI Studio key, not your Google plan.",
     'descriptors.openai-compatible.label': 'OpenAI-compatible (Base URL)',
-    'descriptors.openai-compatible.description':
-        "Any OpenAI-style server: Ollama, LM Studio, vLLM or OpenRouter. Local servers keep everything on your machine.",
+    'descriptors.openai-compatible.description': "Ollama, LM Studio, vLLM, OpenRouter or similar.",
     'descriptors.openai-realtime.label': 'OpenAI Realtime (WebSocket)',
-    'descriptors.openai-realtime.description':
-        "Talk naturally. Streams your voice and screen live over one connection.",
+    'descriptors.openai-realtime.description': "Voice and screen stream live over one connection.",
     'descriptors.cli-codex.label': 'Codex CLI (ChatGPT subscription)',
-    'descriptors.cli-codex.description':
-        "Uses your ChatGPT plan through the codex CLI you're signed in to. No API billing.",
+    'descriptors.cli-codex.description': "Your ChatGPT plan, through the signed-in codex CLI.",
     'descriptors.cli-claude.label': 'Claude Code CLI (Claude subscription)',
-    'descriptors.cli-claude.description':
-        "Uses your Claude plan through the claude CLI you're signed in to. No API billing.",
+    'descriptors.cli-claude.description': "Your Claude plan, through the signed-in claude CLI.",
     'descriptors.cli-antigravity.label': 'Antigravity CLI (Google subscription)',
-    'descriptors.cli-antigravity.description': "Uses your Google account through the agy CLI you're signed in to. No API billing.",
+    'descriptors.cli-antigravity.description': "Your Google account, through the signed-in agy CLI.",
     searchPlaceholder: 'Search providers',
     filterAll: 'All',
     filterLabel: 'Provider categories',

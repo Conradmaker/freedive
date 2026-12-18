@@ -28,18 +28,31 @@ function clampNumber(value: unknown, min: number, max: number): number | undefin
   return Math.min(max, Math.max(min, value))
 }
 
+/**
+ * x and y on the 0–1000 grid. Local models on plain JSON mode sometimes send
+ * "512" or a 0–1 fraction; like OpenDive, both are read rather than rejected
+ * (or clicked at the top-left corner).
+ */
+function gridPoint(rawX: unknown, rawY: unknown): Point | undefined {
+  const read = (v: unknown): unknown => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v)
+  let x = clampNumber(read(rawX), 0, Infinity)
+  let y = clampNumber(read(rawY), 0, Infinity)
+  if (x === undefined || y === undefined) return undefined
+  if (x <= 1 && y <= 1 && (x % 1 !== 0 || y % 1 !== 0)) {
+    x *= COORDINATE_SPACE
+    y *= COORDINATE_SPACE
+  }
+  return { x: Math.min(x, COORDINATE_SPACE), y: Math.min(y, COORDINATE_SPACE) }
+}
+
 function parsePoint(value: unknown, errors: string[], label: string): Point | undefined {
   if (!isRecord(value)) {
     errors.push(`${label}: expected an object with x and y`)
     return undefined
   }
-  const x = clampNumber(value['x'], 0, COORDINATE_SPACE)
-  const y = clampNumber(value['y'], 0, COORDINATE_SPACE)
-  if (x === undefined || y === undefined) {
-    errors.push(`${label}: x and y must be numbers`)
-    return undefined
-  }
-  return { x, y }
+  const point = gridPoint(value['x'], value['y'])
+  if (!point) errors.push(`${label}: x and y must be numbers`)
+  return point
 }
 
 function parseAnnotation(value: unknown, errors: string[], label: string): Annotation | undefined {
@@ -130,12 +143,12 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
     case 'double-click':
     case 'right-click':
     case 'move': {
-      const x = clampNumber(value['x'], 0, COORDINATE_SPACE)
-      const y = clampNumber(value['y'], 0, COORDINATE_SPACE)
-      if (x === undefined || y === undefined) {
+      const point = gridPoint(value['x'], value['y'])
+      if (!point) {
         errors.push(`${label}: ${type} needs numeric x and y`)
         return undefined
       }
+      const { x, y } = point
       if (type === 'move') {
         const duration = clampNumber(value['durationMs'], 0, 5000)
         return duration === undefined
@@ -161,11 +174,9 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
         return undefined
       }
       const amount = clampNumber(value['amount'], 1, 50) ?? 3
-      const x = clampNumber(value['x'], 0, COORDINATE_SPACE)
-      const y = clampNumber(value['y'], 0, COORDINATE_SPACE)
       const action: Action = { type: 'scroll', direction: direction as ScrollDirection, amount }
-      if (x !== undefined) action.x = x
-      if (y !== undefined) action.y = y
+      const at = gridPoint(value['x'], value['y'])
+      if (at) Object.assign(action, at)
       return action
     }
     case 'type': {

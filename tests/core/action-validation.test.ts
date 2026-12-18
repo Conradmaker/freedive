@@ -23,6 +23,26 @@ describe('validateActionPlan', () => {
     expect(result.actions[4]).toEqual({ type: 'wait', ms: 60000 })
   })
 
+  it('reads the coordinates small local models send as strings or 0–1 fractions (OpenDive)', () => {
+    const result = validateActionPlan({
+      actions: [
+        { type: 'click', x: '512', y: ' 300 ' },
+        { type: 'click', x: 0.42, y: 0.5 },
+        { type: 'drag', from: { x: 0.1, y: 0.2 }, to: { x: '900', y: 100 } },
+        { type: 'scroll', direction: 'down', x: 0.5, y: 0.75 },
+        { type: 'click', x: 1, y: 0 }
+      ]
+    })
+    expect(result.ok).toBe(true)
+    expect(result.actions).toEqual([
+      { type: 'click', x: 512, y: 300 },
+      { type: 'click', x: 420, y: 500 },
+      { type: 'drag', from: { x: 100, y: 200 }, to: { x: 900, y: 100 } },
+      { type: 'scroll', direction: 'down', amount: 3, x: 500, y: 750 },
+      { type: 'click', x: 1, y: 0 }
+    ])
+  })
+
   it('rejects unknown action types and malformed actions', () => {
     const result = validateActionPlan({
       actions: [{ type: 'teleport' }, { type: 'click', x: 'left', y: 2 }]
@@ -121,6 +141,14 @@ describe('local commands', () => {
     expect(parseLocalCommand('go back', mac)?.actions[0]).toEqual({ type: 'key', keys: ['cmd', '['] })
     expect(parseLocalCommand('go back', win)?.actions[0]).toEqual({ type: 'key', keys: ['alt', 'left'] })
     expect(parseLocalCommand('Refresh the page', win)?.actions[0]).toEqual({ type: 'key', keys: ['ctrl', 'r'] })
+    expect(parseLocalCommand('go to the top', mac)?.actions[0]).toEqual({ type: 'key', keys: ['cmd', 'up'] })
+    expect(parseLocalCommand('scroll to the bottom', win)?.actions[0]).toEqual({ type: 'key', keys: ['ctrl', 'end'] })
+    expect(parseLocalCommand('Copy that.', mac)?.actions[0]).toEqual({ type: 'key', keys: ['cmd', 'c'] })
+    expect(parseLocalCommand('맨 위로 가 줘', mac)?.actions[0]).toEqual({ type: 'key', keys: ['cmd', 'up'] })
+    expect(parseLocalCommand('전체 선택해 줘', win)?.actions[0]).toEqual({ type: 'key', keys: ['ctrl', 'a'] })
+    expect(parseLocalCommand('コピーして', mac)?.actions[0]).toEqual({ type: 'key', keys: ['cmd', 'c'] })
+    expect(parseLocalCommand('撤销', win)?.actions[0]).toEqual({ type: 'key', keys: ['ctrl', 'z'] })
+    expect(parseLocalCommand('copy the file to the desktop', mac)).toBeNull()
     expect(parseLocalCommand('constructor', mac)).toBeNull()
     expect(parseLocalCommand('go back to the inbox', mac)).toBeNull()
   })

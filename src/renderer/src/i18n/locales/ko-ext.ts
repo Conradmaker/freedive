@@ -2,29 +2,23 @@
 
 export const providersExt = {
     'descriptors.demo.label': '데모 (오프라인)',
-    'descriptors.demo.description': "키 없이 모든 흐름을 체험합니다. 리허설만 하고 화면은 건드리지 않습니다.",
+    'descriptors.demo.description': "키 없이 리허설만 하고 화면은 건드리지 않습니다.",
     'descriptors.openai.label': 'OpenAI (API 키)',
-    'descriptors.openai.description':
-        "본인 OpenAI API 키로 GPT 모델을 씁니다. 사용량만큼 과금됩니다.",
+    'descriptors.openai.description': "본인 API 키로 GPT 모델을 씁니다. 쓴 만큼 과금.",
     'descriptors.anthropic.label': 'Anthropic (API 키)',
-    'descriptors.anthropic.description': "본인 Anthropic API 키로 Claude 모델을 씁니다. 사용량만큼 과금됩니다.",
+    'descriptors.anthropic.description': "본인 API 키로 Claude 모델을 씁니다. 쓴 만큼 과금.",
     'descriptors.gemini.label': 'Google Gemini (API 키)',
-    'descriptors.gemini.description':
-        "Google AI Studio 키로 Gemini 모델을 씁니다. Google 구독과는 별개입니다.",
+    'descriptors.gemini.description': "AI Studio 키로 Gemini를 씁니다. Google 요금제와 별개.",
     'descriptors.openai-compatible.label': 'OpenAI 호환 (Base URL)',
-    'descriptors.openai-compatible.description':
-        "Ollama, LM Studio, vLLM, OpenRouter 등 OpenAI 방식 서버. 로컬 서버면 모든 데이터가 기기에 남습니다.",
+    'descriptors.openai-compatible.description': "Ollama, LM Studio, vLLM, OpenRouter 등.",
     'descriptors.openai-realtime.label': 'OpenAI Realtime (WebSocket)',
-    'descriptors.openai-realtime.description':
-        "자연스럽게 대화하세요. 음성과 화면을 하나의 연결로 실시간 전송합니다.",
+    'descriptors.openai-realtime.description': "음성과 화면을 한 연결로 실시간 전송합니다.",
     'descriptors.cli-codex.label': 'Codex CLI (ChatGPT 구독)',
-    'descriptors.cli-codex.description':
-        "로그인된 codex CLI로 ChatGPT 요금제를 그대로 씁니다. API 과금 없음.",
+    'descriptors.cli-codex.description': "로그인된 codex CLI로 ChatGPT 요금제를 씁니다.",
     'descriptors.cli-claude.label': 'Claude Code CLI (Claude 구독)',
-    'descriptors.cli-claude.description':
-        "로그인된 claude CLI로 Claude 요금제를 그대로 씁니다. API 과금 없음.",
+    'descriptors.cli-claude.description': "로그인된 claude CLI로 Claude 요금제를 씁니다.",
     'descriptors.cli-antigravity.label': 'Antigravity CLI (Google 구독)',
-    'descriptors.cli-antigravity.description': "로그인된 agy CLI로 Google 계정을 그대로 씁니다. API 과금 없음.",
+    'descriptors.cli-antigravity.description': "로그인된 agy CLI로 Google 계정을 씁니다.",
     searchPlaceholder: '제공자 검색',
     filterAll: '전체',
     filterLabel: '제공자 분류',

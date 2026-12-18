@@ -246,6 +246,12 @@ const inputFollows = (actions: readonly Action[], from: number): boolean =>
   actions.slice(from).some((action) => INPUT_ACTIONS.has(action.type))
 const APPROVAL_SETTLE_MS = 85
 const POST_CHECK_SETTLE_MS = 120
+/**
+ * A click that loads a page or opens a slow app often paints nothing for a few
+ * hundred ms; like Freefall (up to 1.5 s for the first change), keep looking
+ * for about a second before telling the model nothing happened.
+ */
+const CLICK_CHECK_WAITS_MS = [POST_CHECK_SETTLE_MS, 250, 500]
 const MAX_GUARD_FEEDBACK = 4
 /** Wait until user pointer/key input has been quiet this long before injecting. */
 export const TAKEOVER_QUIET_MS = 200
@@ -2462,14 +2468,22 @@ export class Orchestrator {
             break
           }
           if (result.ok) {
-            // Post-check (Opensky Guard.after): sample after the action, wait
-            // 120 ms if nothing changed yet, then resample before deciding.
+            // Post-check (Opensky Guard.after): sample after the action and, while
+            // nothing changed yet, wait and resample (120 ms; a click up to ~1 s).
             let postCheck: 'verified' | 'unverified' | undefined
             if (canVerify && isMutatingAction(action)) {
               const point = guardTargetPoint(action)
               let after: ObservedFrame | null = null
               if (preActionFrame) {
-                after = await this.safeSnapshot()
+                const click = action.type === 'click' || action.type === 'double-click'
+                let changed = false
+                for (const wait of [0, ...(click ? CLICK_CHECK_WAITS_MS : [POST_CHECK_SETTLE_MS])]) {
+                  if (wait) await this.sleep(wait, signal)
+                  if (this.epoch !== epochAtStart || signal.aborted) break
+                  after = await this.safeSnapshot()
+                  changed = await this.frameChanged(preActionFrame, after, point)
+                  if (changed) break
+                }
                 if (this.epoch !== epochAtStart || signal.aborted) {
                   this.emitAction(
                     sessionId,
@@ -2484,27 +2498,6 @@ export class Orchestrator {
                   results.push(`cancelled: ${action.type}`)
                   skipAll('Session stopped')
                   break
-                }
-                let changed = await this.frameChanged(preActionFrame, after, point)
-                if (!changed) {
-                  await this.sleep(POST_CHECK_SETTLE_MS, signal)
-                  if (this.epoch !== epochAtStart || signal.aborted) {
-                    this.emitAction(
-                      sessionId,
-                      turnId,
-                      actionId,
-                      action,
-                      'skipped',
-                      executionMode,
-                      decision.risk,
-                      'Cancelled mid-action'
-                    )
-                    results.push(`cancelled: ${action.type}`)
-                    skipAll('Session stopped')
-                    break
-                  }
-                  after = await this.safeSnapshot()
-                  changed = await this.frameChanged(preActionFrame, after, point)
                 }
                 postCheck = changed ? 'verified' : 'unverified'
               } else {
