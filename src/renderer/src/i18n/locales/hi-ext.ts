@@ -114,6 +114,7 @@ export const settingsExt = {
     memoryPlaceholder: 'Freedive को क्या याद रखना है…',
     memoryCount: '10 में से {count}',
     memoryForgot: '“{note}” हटाया',
+    memoryForgotAll_one: 'सभी {count} हटाए',
     memoryForgotAll: 'सभी {count} हटाए',
     memoryUndo: 'पूर्ववत करें',
     memoryEmpty: 'अभी कुछ नहीं। “याद रखो: …” कहें या यहाँ जोड़ें।',

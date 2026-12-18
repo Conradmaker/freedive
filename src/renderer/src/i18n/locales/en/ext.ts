@@ -118,6 +118,7 @@ export const settingsExt = {
     memoryPlaceholder: 'Something Freedive should remember…',
     memoryCount: '{count} of 10',
     memoryForgot: 'Forgot “{note}”',
+    memoryForgotAll_one: 'Forgot {count} note',
     memoryForgotAll: 'Forgot {count} notes',
     memoryUndo: 'Undo',
     memoryEmpty: 'Nothing yet. Say “remember that …” or add one.',

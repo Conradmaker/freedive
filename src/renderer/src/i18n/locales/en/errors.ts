@@ -26,6 +26,7 @@ export const errors = {
     providerRateLimited: 'Provider rate-limited the check (HTTP {status}). Try again later.',
     providerModelsUnsupported: 'Endpoint reachable; model list not supported — enter a model name manually.',
     providerProbeFailed: 'Provider check failed (HTTP {status}). Open details for diagnostics.',
+    providerReadyModels_one: '{provider} verified — key accepted · {count} model',
     providerReadyModels: '{provider} verified — key accepted · {count} models',
     baseUrlInvalid: 'Invalid base URL for {provider} ({reason}). Use https, or http only for localhost.',
     stuck: 'Freedive could not make progress — the same step kept repeating.',

@@ -114,6 +114,7 @@ export const settingsExt = {
     memoryPlaceholder: 'Freedive가 기억할 내용…',
     memoryCount: '10개 중 {count}개',
     memoryForgot: '“{note}” 잊음',
+    memoryForgotAll_one: '{count}개 모두 잊음',
     memoryForgotAll: '{count}개 모두 잊음',
     memoryUndo: '되돌리기',
     memoryEmpty: '아직 없어요. “기억해: …”라고 말하거나 직접 추가하세요.',

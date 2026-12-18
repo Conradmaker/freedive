@@ -221,6 +221,7 @@ export const session = {
     activityBudgetRequests: 'Request budget reached',
     activityBudgetWarn: 'Session has used {percent}% of its time budget',
     activityBudgetLevel: 'Budget: {level}',
+    activityTypeCount_one: 'Type {count} character',
     activityTypeCount: 'Type {count} characters',
     activityKey: 'Key {keys}',
     activityScroll: 'Scroll {direction}',

@@ -61,7 +61,7 @@ pnpm install
 pnpm dev
 ```
 
-The first run asks for three things — screen access, a brain, and your shortcut. The built-in Demo works with no keys and only rehearses, so you can try everything safely.
+The first run asks for three things — screen access, a brain, and your shortcut. Press **Try it** and the built-in Demo rehearses a scroll right away: no keys, nothing sent, nothing touched.
 
 ## Brains
 

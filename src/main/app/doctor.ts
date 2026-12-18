@@ -250,7 +250,7 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
           status: 'ok',
           detailKey: 'doctor.captureOk',
           detailParams: { count: usable },
-          detail: `${usable} screen source(s) captured successfully (desktopCapturer).`
+          detail: `${usable} screen source${usable === 1 ? '' : 's'} captured (desktopCapturer).`
         }
         return check
       }

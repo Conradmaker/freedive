@@ -33,6 +33,7 @@ export function OnboardingScreen(): React.JSX.Element {
   const requestPermission = useAppStore((s) => s.requestPermission)
   const dismissOnboarding = useAppStore((s) => s.dismissOnboarding)
   const setScreen = useAppStore((s) => s.setScreen)
+  const startSession = useAppStore((s) => s.startSession)
   const settings = useAppStore((s) => s.settings)
   const providers = useAppStore((s) => s.providers)
   const settingsV2 = useSetupStore((s) => s.settingsV2)
@@ -68,6 +69,9 @@ export function OnboardingScreen(): React.JSX.Element {
   const tryPanel = (): void => {
     setTried(true)
     void getBridge().invoke('panel.show').catch(() => undefined)
+    // See it work first (Freefall 0.3.0): before a brain is connected, the demo brain rehearses
+    // a scroll, so the whole loop shows with nothing at stake. A real brain only opens the panel.
+    if (providerId === 'demo') void startSession({ text: t('onboarding', 'tryRequest') })
   }
 
   const start = async (): Promise<void> => {

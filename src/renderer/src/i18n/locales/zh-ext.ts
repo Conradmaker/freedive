@@ -114,6 +114,7 @@ export const settingsExt = {
     memoryPlaceholder: '想让 Freedive 记住的内容…',
     memoryCount: '{count} / 10 条',
     memoryForgot: '已删除“{note}”',
+    memoryForgotAll_one: '已删除全部 {count} 条',
     memoryForgotAll: '已删除全部 {count} 条',
     memoryUndo: '撤销',
     memoryEmpty: '还没有。说“记住：…”，或在这里添加。',

@@ -114,6 +114,7 @@ export const settingsExt = {
     memoryPlaceholder: 'Freedive に覚えてほしいこと…',
     memoryCount: '{count} / 10 件',
     memoryForgot: '「{note}」を削除しました',
+    memoryForgotAll_one: '{count} 件をすべて削除しました',
     memoryForgotAll: '{count} 件をすべて削除しました',
     memoryUndo: '元に戻す',
     memoryEmpty: 'まだありません。「覚えて: …」と話すか、ここで追加します。',

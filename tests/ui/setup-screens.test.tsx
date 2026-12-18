@@ -7,7 +7,8 @@ import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { DEFAULT_SETTINGS_V2, type SettingsViewV2 } from '@shared/settings-v2'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
-import { I18nProvider } from '../../src/renderer/src/i18n'
+import { parseLocalCommand } from '../../src/main/core/local-commands'
+import { I18nProvider, translate } from '../../src/renderer/src/i18n'
 import '../../src/renderer/src/i18n/locales'
 import { ReadinessBar, drivePreflightIssues } from '../../src/renderer/src/components/ReadinessBar'
 import { DoctorScreen } from '../../src/renderer/src/screens/DoctorScreen'
@@ -203,6 +204,28 @@ describe('OnboardingScreen (Skydive-style first run)', () => {
     fireEvent.click(screen.getByTestId('onboarding-try'))
     expect(invoke).toHaveBeenCalledWith('panel.show')
     expect(screen.getByTestId('onboarding-shortcut')).toHaveClass('is-done')
+    // No brain yet: the demo rehearses a scroll so the loop shows with nothing at stake.
+    expect(invoke).toHaveBeenCalledWith('session.start', { text: 'scroll down' })
+    // In every language it is the instant scroll, with no model to wait for.
+    for (const locale of ['en', 'ko', 'ja', 'zh', 'hi'] as const) {
+      const request = translate(locale, 'onboarding', 'tryRequest')
+      expect(parseLocalCommand(request, { platform: 'darwin' })?.actions[0], request).toMatchObject({ type: 'scroll', direction: 'down' })
+    }
+  })
+
+  it('with a real brain connected, Try it only opens the panel: nothing runs on screen unasked', () => {
+    const invoke = vi.fn(async () => undefined)
+    __setBridgeForTests({ kind: 'electron', invoke, onEvent: () => () => undefined } as never)
+    useAppStore.setState({ refreshPermissions: vi.fn(async () => undefined) })
+    useSetupStore.setState({
+      refreshStatusesV2: vi.fn(async () => undefined),
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined, providerId: 'cli-codex' },
+      statusesV2: { 'cli-codex': statusV2('cli-codex', { health: 'ready' }) }
+    })
+    render(wrap(<OnboardingScreen />))
+    fireEvent.click(screen.getByTestId('onboarding-try'))
+    expect(invoke).toHaveBeenCalledWith('panel.show')
+    expect(invoke).not.toHaveBeenCalledWith('session.start', expect.anything())
   })
 
   it('Settings "Show onboarding again" reopens the wizard, and finishing it closes back to session (TASK-17 regression)', async () => {
@@ -299,6 +322,8 @@ describe('ReadinessBar + drive preflight', () => {
     render(wrap(<ReadinessBar />))
     const bar = screen.getByTestId('readiness-bar')
     expect(screen.getByText('Some permissions still need attention')).toBeInTheDocument()
+    // One denied permission reads in the singular, not "permission(s)".
+    expect(screen.getByTestId('readiness-permission-summary')).toHaveTextContent(/^1 permission needs attention/)
     expect(bar).toHaveTextContent('Screen Recording')
     expect(screen.getAllByRole('button', { name: /Open System Settings/ }).length).toBeGreaterThan(0)
     expect(bar).toHaveTextContent('Rehearsal')
@@ -860,10 +885,15 @@ describe('DoctorScreen', () => {
 
     expect(screen.getByTestId('doctor-summary')).toBeInTheDocument()
     expect(screen.getByTestId('doctor-summary')).toHaveTextContent('Blocking issues found')
+    // One of each reads in the singular, in Hindi too (not "1 warnings").
+    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('3 passed · 1 warning · 1 error')
     expect(screen.getByText('Screen Recording permission')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /Open System Settings/ }).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: /Review providers/ })).toBeInTheDocument()
     expect(screen.getByTestId('doctor-run')).toBeInTheDocument()
+    cleanup()
+    render(<I18nProvider initialLocale="hi"><DoctorScreen /></I18nProvider>)
+    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('3 पास · 1 चेतावनी · 1 त्रुटि')
   })
 
   it('folds optional providers that are not set up into one line', () => {

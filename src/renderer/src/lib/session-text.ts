@@ -51,7 +51,7 @@ type ActivityT = (key: string, params?: Record<string, string | number>) => stri
 
 function localizeActionDescription(desc: string, t: ActivityT): string {
   const typeCount = /^Type (\d+) characters$/.exec(desc)
-  if (typeCount) return t('activityTypeCount', { count: typeCount[1] ?? '' })
+  if (typeCount) return t('activityTypeCount', { count: Number(typeCount[1]) })
   const key = /^Key (.+)$/.exec(desc)
   if (key) return t('activityKey', { keys: key[1] ?? '' })
   const open = /^Open (.+)$/.exec(desc)

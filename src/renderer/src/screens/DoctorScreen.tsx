@@ -206,7 +206,11 @@ export function DoctorScreen(): React.JSX.Element {
                   : t('doctor', 'readyTitle')}
             </h2>
             {summary && (
-              <small>{t('doctor', 'summary', { ok: summary.ok, warn: summary.warn, error: summary.error })}</small>
+              <small>{t('doctor', 'summary', {
+                  ok: summary.ok,
+                  warn: t('doctor', 'summaryWarn', { count: summary.warn }),
+                  error: t('doctor', 'summaryError', { count: summary.error })
+                })}</small>
             )}
           </span>
           <Button
