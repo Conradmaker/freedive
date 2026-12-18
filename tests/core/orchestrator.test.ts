@@ -667,32 +667,27 @@ describe('Orchestrator', () => {
     expect(egress && egress.type === 'egress' && egress.summary.totalFrames).toBe(0)
   })
 
-  it('warns and then blocks turns when the session budget is exhausted', async () => {
+  it('warns as the session budget runs low', async () => {
     const h = makeHarness({ settings: { sessionBudgetMinutes: 1, warnAtPercent: 80 } })
     await h.orchestrator.sendText('summarize this page')
     h.advance(50_000)
     await h.orchestrator.sendText('summarize this page')
     expect(h.events.some((e) => e.type === 'budget' && e.level === 'warn')).toBe(true)
-    h.advance(20_000)
-    const plansBefore = h.demo.planCalls
-    await h.orchestrator.sendText('summarize this page')
-    expect(h.demo.planCalls).toBe(plansBefore)
-    expect(h.events.some((e) => e.type === 'budget' && e.level === 'exceeded')).toBe(true)
-    expect(h.events.some((e) => e.type === 'error' && e.code === 'budget-exceeded')).toBe(true)
   })
 
-  it('continues in a fresh session with a new budget once the old one is spent', async () => {
+  it('runs a request after the time limit at once in a fresh session, keeping the conversation', async () => {
     const h = makeHarness({ settings: { sessionBudgetMinutes: 1, warnAtPercent: 80 } })
     await h.orchestrator.sendText('summarize this page')
     h.advance(70_000)
-    await h.orchestrator.sendText('summarize this page')
     const plansBefore = h.demo.planCalls
     const sessionIds = () => new Set(h.events.flatMap((e) => ('sessionId' in e ? [e.sessionId] : [])))
     const before = sessionIds().size
-    // Continue (or any new request) after the limit plans again instead of failing on the spent budget.
+    // No failed first try that has to be said again.
     await h.orchestrator.sendText('summarize this page')
     expect(h.demo.planCalls).toBe(plansBefore + 1)
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'budget-exceeded')).toBe(false)
     expect(sessionIds().size).toBe(before + 1)
+    expect(h.demo.lastRequest?.history?.some((entry) => entry.role === 'user')).toBe(true)
   })
 
   it('records pacing between actions according to action speed', async () => {

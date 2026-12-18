@@ -142,9 +142,10 @@ export const ko = {
     latencyModel: '모델',
     latencyDispatch: '입력',
     stepsRunning: '작업 중…',
-    stepsDone_one: '{count}단계',
-    stepsDone: '{count}단계',
-    stepsEarlier: '이전 {count}단계',
+    // A count, not a position: "3단계" reads as "step 3", so a list of turns looked out of order.
+    stepsDone_one: '단계 {count}개',
+    stepsDone: '단계 {count}개',
+    stepsEarlier: '이전 단계 {count}개',
     stepsMissed: '{count}개 못 함',
     latencyAppResponse: '앱 응답',
     latencyVoice: '음성',

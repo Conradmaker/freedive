@@ -1159,9 +1159,13 @@ export class Orchestrator {
   private async dispatchUserText(text: string): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return
-    // Once the user has been told the budget is spent, their next request (or Continue) starts a fresh session.
-    if (!this.sessionId || this.lastBudgetLevel === 'exceeded') {
+    // A request after the session's time is spent starts a fresh session at once (Skydive ends a session at
+    // its limit; the next request is a new one) instead of failing first and needing to be said again.
+    // The conversation carries over, so "open it again" still knows what "it" is.
+    if (!this.sessionId || this.lastBudgetLevel === 'exceeded' || this.budget?.evaluate().level === 'exceeded') {
+      const carried = this.sessionId ? this.history : []
       await this.startSession()
+      this.history = carried
     }
     const sessionId = this.sessionId
     if (!sessionId) return
