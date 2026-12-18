@@ -13,6 +13,8 @@ export const providersExt = {
     'descriptors.openai-compatible.description': "Ollama, LM Studio, vLLM, OpenRouter वगैरह।",
     'descriptors.openai-realtime.label': 'OpenAI Realtime (WebSocket)',
     'descriptors.openai-realtime.description': "आवाज़ और स्क्रीन एक कनेक्शन पर लाइव।",
+    'descriptors.gemini-live.label': 'Gemini Live (WebSocket)',
+    'descriptors.gemini-live.description': "आवाज़ और स्क्रीन एक कनेक्शन पर Google को लाइव।",
     'descriptors.cli-codex.label': 'Codex CLI (ChatGPT सदस्यता)',
     'descriptors.cli-codex.description': "साइन-इन किए codex CLI से आपका ChatGPT प्लान।",
     'descriptors.cli-claude.label': 'Claude Code CLI (Claude सदस्यता)',

@@ -28,6 +28,10 @@ export interface PlatformDriver extends InputDriver {
   frontWindowBounds?(): { x: number; y: number; width: number; height: number } | null
   /** The last app in front other than Freedive (macOS). */
   appBehindFreedive?(): string | null
+  /** Background mode (macOS): lock the window in front now, or let it go. */
+  lockTarget?(on: boolean): Promise<void>
+  /** The locked background window, if any. */
+  backgroundTarget?(): { windowId: number; bounds: { x: number; y: number; width: number; height: number } } | null
   /** Compact list of visible interactive AX elements on the frontmost window. */
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null
   /** Resolve an open-app query against installed apps (fail-open if empty). */

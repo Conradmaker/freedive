@@ -536,6 +536,8 @@ export const ja = {
         captureEdgeDesc: '小さいほど速く安価に、大きいほど小さな文字を読みやすくなります。',
         captureFrontOnlyLabel: '前面のウィンドウだけ送信',
         captureFrontOnlyDesc: 'それ以外の画面は黒く塗りつぶしてから送信します。他のアプリは見えず、操作もできません。',
+        backgroundModeLabel: 'バックグラウンドで作業 (実験的)',
+        backgroundModeDesc: '依頼したときに前面にあったウィンドウで作業を続け、その間ほかのアプリを使えます。ポインタは動きません。止めるには Esc を 2 回押します。',
         excludedAppsLabel: '除外するアプリ',
         excludedAppsDesc: 'これらのウィンドウは見ず、送信もしません。Enter で追加。',
         excludedAppsPlaceholder: 'アプリのタイトルを追加…',

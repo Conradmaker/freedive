@@ -13,6 +13,8 @@ export const providersExt = {
     'descriptors.openai-compatible.description': "Ollama、LM Studio、vLLM、OpenRouter 等。",
     'descriptors.openai-realtime.label': 'OpenAI Realtime（WebSocket）',
     'descriptors.openai-realtime.description': "通过一个连接实时传输语音和屏幕。",
+    'descriptors.gemini-live.label': 'Gemini Live (WebSocket)',
+    'descriptors.gemini-live.description': "通过一个连接把语音和屏幕实时发送给 Google。",
     'descriptors.cli-codex.label': 'Codex CLI（ChatGPT 订阅）',
     'descriptors.cli-codex.description': "通过已登录的 codex CLI 使用你的 ChatGPT 套餐。",
     'descriptors.cli-claude.label': 'Claude Code CLI（Claude 订阅）',

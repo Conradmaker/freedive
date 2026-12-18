@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
 import { checkForUpdate } from './updates'
 import type {
@@ -51,7 +52,6 @@ import { effectiveMode, type FreediveSettings } from '../core/settings'
 import { InputMonitor } from '../platform/monitor'
 import type { PlatformDriver } from '../platform/types'
 import { RealtimeResidentSession } from '../providers/realtime/resident-session'
-import { OPENAI_REALTIME_DESCRIPTOR } from '../providers/realtime/openai-realtime'
 import {
   checkProviderStatus,
   checkProviderStatusV2,
@@ -168,7 +168,7 @@ interface ResidentProviderDeps {
  * session exists (e.g. headless tests injecting a factory).
  */
 class RealtimeResidentProviderAdapter implements Provider {
-  readonly descriptor: ProviderDescriptor = { ...OPENAI_REALTIME_DESCRIPTOR }
+  readonly descriptor: ProviderDescriptor
   private lastFrameSentAt = 0
   private lastFrameKey: string | null = null
   private residentToolCall: { callId: string; resident: RealtimeResidentSession } | null = null
@@ -177,7 +177,9 @@ class RealtimeResidentProviderAdapter implements Provider {
   constructor(
     private readonly realtime: RealtimeProvider,
     private readonly deps: ResidentProviderDeps
-  ) {}
+  ) {
+    this.descriptor = { ...realtime.descriptor }
+  }
 
   private async ensureResident(sessionId: string, signal: AbortSignal): Promise<RealtimeResidentSession> {
     const ctx = this.deps.context()
@@ -513,6 +515,8 @@ export class AppController {
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
         activeApp: () => deps.driver.activeApp?.() ?? null,
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
+        lockTarget: async (on) => deps.driver.lockTarget?.(on),
+        inBackground: () => Boolean(deps.driver.backgroundTarget?.()),
         ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {}),
         ...(deps.movePanelAside ? { movePanelAside: (point) => deps.movePanelAside!(point) } : {}),
         ...(deps.refocusTarget ? { refocusTarget: () => deps.refocusTarget!() } : {})
@@ -755,7 +759,7 @@ export class AppController {
 
   /** Forward one accepted mic chunk to the resident session (egress accounted). */
   private forwardResidentAudio(pcm16Base64: string, sampleRate: number): void {
-    if (this.store.settings.providerId !== 'openai-realtime') return
+    if (!isRealtimeProvider(this.store.settings.providerId)) return
     if (!this.residentRealtime?.isConnected) return
     // Push-to-talk / auto-listen gate: only forward while capture is allowed.
     if (!this.audio.canCapture()) return
@@ -765,7 +769,7 @@ export class AppController {
       const sent = this.residentRealtime.sendAudio(pcm16, sampleRate)
       if (sent) {
         const seconds = sampleRate > 0 ? pcm16.byteLength / 2 / sampleRate : 0
-        if (seconds > 0) this.orchestrator.recordAudioEgress('openai-realtime', seconds)
+        if (seconds > 0) this.orchestrator.recordAudioEgress(this.store.settings.providerId, seconds)
       }
     } catch {
       // Dropped chunk; local STT path is unaffected.
@@ -988,13 +992,14 @@ export class AppController {
   }
 
   private prewarmResidentRealtime(): void {
-    if (this.store.settings.providerId !== 'openai-realtime') return
+    if (!isRealtimeProvider(this.store.settings.providerId)) return
     if (this.residentRealtime?.isConnected) return
     const sessionId = this.orchestrator.currentSessionId
     if (!sessionId) return
-    if (!this.deps.realtimeFactory && !this.store.resolveApiKey('openai-realtime')) return
+    const providerId = this.store.settings.providerId
+    if (!this.deps.realtimeFactory && !this.store.resolveApiKey(providerId)) return
     try {
-      const provider = this.resolveProvider('openai-realtime')
+      const provider = this.resolveProvider(providerId)
       if (provider instanceof RealtimeResidentProviderAdapter) {
         void provider.connect(sessionId).catch(() => undefined)
       }
@@ -1048,16 +1053,12 @@ export class AppController {
   /** Reconnect the resident socket when its session instructions become stale. */
   private refreshResidentForSettings(previousPromptKey: string, previousProvider: string): void {
     const settings = this.store.settings
-    if (previousProvider === 'openai-realtime' && settings.providerId !== 'openai-realtime') {
-      this.resetResident('provider changed')
-      return
-    }
-    if (previousProvider !== 'openai-realtime' && settings.providerId === 'openai-realtime') {
+    if (previousProvider !== settings.providerId && (isRealtimeProvider(previousProvider) || isRealtimeProvider(settings.providerId))) {
       this.resetResident('provider changed')
       return
     }
     if (
-      settings.providerId === 'openai-realtime' &&
+      isRealtimeProvider(settings.providerId) &&
       this.realtimePromptKey(settings) !== previousPromptKey
     ) {
       this.resetResident('prompt settings changed')
@@ -1074,7 +1075,7 @@ export class AppController {
       cliPath: settings.cliPath,
       apiKey
     }
-    if (providerId === 'openai-realtime') {
+    if (isRealtimeProvider(providerId)) {
       const realtime = this.deps.realtimeFactory
         ? this.deps.realtimeFactory(config, apiKey)
         : createRealtimeProvider(config, apiKey)
@@ -1087,7 +1088,7 @@ export class AppController {
           broadcast: (event) => this.deps.broadcast(event),
           instructions: () => this.realtimeInstructions(),
           isActive: (sessionId) =>
-            this.store.settings.providerId === 'openai-realtime' &&
+            this.store.settings.providerId === providerId &&
             (!sessionId || sessionId === this.orchestrator.currentSessionId),
           setResident: (session, sessionId) => {
             this.residentRealtime = session
@@ -1463,6 +1464,8 @@ export class AppController {
     const { warnings } = await this.store.update(input)
     const settings = this.store.settings
     this.refreshResidentForSettings(previousPromptKey, previousActive)
+    // Background mode turned off mid-session: stop sending input to the locked window now.
+    if (settings.backgroundMode !== true) void this.deps.driver.lockTarget?.(false)
     this.refreshCliPrewarm(previousActive)
     this.invalidateStatusesForSettingsChange(
       previousActive,
@@ -1519,6 +1522,8 @@ export class AppController {
     const { view, warnings, apiKey } = await this.store.updateV2(input)
     const settings = this.store.settings
     this.refreshResidentForSettings(previousPromptKey, previousActive)
+    // Background mode turned off mid-session: stop sending input to the locked window now.
+    if (settings.backgroundMode !== true) void this.deps.driver.lockTarget?.(false)
     this.refreshCliPrewarm(previousActive)
     this.invalidateStatusesForSettingsChange(
       previousActive,

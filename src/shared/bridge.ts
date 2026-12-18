@@ -88,6 +88,8 @@ export interface SettingsView {
   captureMaxEdge: number
   /** Send only the front window; the rest of the screen is blacked out (macOS). */
   captureFrontOnly?: boolean
+  /** Act in the window that was in front when the task began, while the person works elsewhere (macOS). */
+  backgroundMode?: boolean
   approvalCountdownSec: number
   ttsEnabled: boolean
   onboardingComplete: boolean

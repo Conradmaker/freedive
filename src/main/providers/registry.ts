@@ -2,7 +2,8 @@ import type {
   Provider,
   ProviderConfig,
   ProviderDescriptor,
-  ProviderStatusInfo
+  ProviderStatusInfo,
+  RealtimeProvider
 } from '@shared/provider'
 import {
   deriveProviderHealth,
@@ -28,6 +29,7 @@ import { GeminiProvider } from './turn/gemini'
 import { OpenAiProvider } from './turn/openai'
 import { OpenAICompatibleProvider } from './turn/openai-compatible'
 import { OpenAIRealtimeProvider } from './realtime/openai-realtime'
+import { GeminiLiveProvider } from './realtime/gemini-live'
 import { checkBaseUrl, type FetchLike } from './http'
 
 import { getProviderDescriptor, PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
@@ -94,7 +96,12 @@ export function createProvider(ctx: CreateProviderContext): Provider {
   }
 }
 
-export function createRealtimeProvider(config: ProviderConfig, apiKey?: string): OpenAIRealtimeProvider {
+export function createRealtimeProvider(config: ProviderConfig, apiKey?: string): RealtimeProvider {
+  const model = config.model && config.model !== 'demo' ? config.model : undefined
+  if (config.providerId === 'gemini-live') {
+    if (!apiKey) throw new Error('Gemini Live requires an API key. Add one in Settings or set GEMINI_API_KEY.')
+    return new GeminiLiveProvider({ apiKey, model, baseUrl: config.baseUrl })
+  }
   if (!apiKey) {
     throw new Error('OpenAI Realtime requires an API key. Add one in Settings or set OPENAI_API_KEY.')
   }
@@ -244,6 +251,7 @@ function modelsUrl(providerId: string, baseUrl?: string): string | undefined {
     case 'anthropic':
       return `${root || 'https://api.anthropic.com/v1'}/models`
     case 'gemini':
+    case 'gemini-live':
       return `${root || 'https://generativelanguage.googleapis.com/v1beta'}/models`
     case 'openai-realtime':
       return `${root || 'https://api.openai.com/v1'}/models`
@@ -259,7 +267,7 @@ function authHeaders(providerId: string, apiKey?: string): Record<string, string
   if (providerId === 'anthropic') {
     return { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
   }
-  if (providerId === 'gemini') {
+  if (providerId === 'gemini' || providerId === 'gemini-live') {
     return { 'x-goog-api-key': apiKey }
   }
   return { authorization: `Bearer ${apiKey}` }
@@ -268,22 +276,26 @@ function authHeaders(providerId: string, apiKey?: string): Record<string, string
 function parseModelsPayload(json: unknown): ProviderModelInfo[] {
   if (!json || typeof json !== 'object') return []
   const record = json as Record<string, unknown>
-  const rawList = Array.isArray(record['data'])
-    ? record['data']
-    : Array.isArray(record['models'])
-      ? record['models']
-      : []
+  // Ollama Cloud sends both: bare ids in `data`, and in `models` the same ids with
+  // `input_modalities` and `supported_in_api`. Read the detailed list first.
+  const rawList = [
+    ...(Array.isArray(record['models']) ? record['models'] : []),
+    ...(Array.isArray(record['data']) ? record['data'] : [])
+  ]
   const models: ProviderModelInfo[] = []
   const seen = new Set<string>()
   for (const rawEntry of rawList) {
     let rawId: string | undefined
     let label: string | undefined
     let vision: boolean | undefined
+    let usable = true
     if (typeof rawEntry === 'string') {
       rawId = rawEntry
     } else if (rawEntry && typeof rawEntry === 'object') {
       const entry = rawEntry as Record<string, unknown>
+      if (entry['supported_in_api'] === false) usable = false
       if (typeof entry['id'] === 'string') rawId = entry['id']
+      else if (typeof entry['slug'] === 'string') rawId = entry['slug']
       else if (typeof entry['name'] === 'string') rawId = entry['name']
       if (rawId && rawId.startsWith('models/')) rawId = rawId.slice('models/'.length)
       const rawName = entry['name']
@@ -296,14 +308,15 @@ function parseModelsPayload(json: unknown): ProviderModelInfo[] {
       }
       if (entry['vision'] === true) vision = true
       const arch = entry['architecture'] as Record<string, unknown> | undefined
-      const inputModalities = Array.isArray(arch?.['input_modalities'])
-        ? (arch!['input_modalities'] as unknown[]).filter((m): m is string => typeof m === 'string')
+      const rawModalities = arch?.['input_modalities'] ?? entry['input_modalities']
+      const inputModalities = Array.isArray(rawModalities)
+        ? rawModalities.filter((m): m is string => typeof m === 'string')
         : undefined
       if (inputModalities) {
         const supportsImage = inputModalities.includes('image')
-        // Endpoints like OpenRouter expose explicit input_modalities; skip
+        // OpenRouter and Ollama Cloud expose explicit input_modalities; skip
         // text-only models so screen-grounded computer use only offers vision models.
-        if (!supportsImage) continue
+        if (!supportsImage) usable = false
         vision = true
       }
     }
@@ -311,6 +324,7 @@ function parseModelsPayload(json: unknown): ProviderModelInfo[] {
     const id = rawId.trim()
     if (!id || id.length > 128 || seen.has(id)) continue
     seen.add(id)
+    if (!usable) continue
     const cleanLabel = label?.trim()
     models.push({
       id,

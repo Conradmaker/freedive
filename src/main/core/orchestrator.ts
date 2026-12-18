@@ -157,6 +157,10 @@ export interface PlatformAdapter {
   activeApp?(): { name: string; title?: string } | null
   /** The last app in front other than Freedive, where keys go (macOS). */
   appBehindFreedive?(): string | null
+  /** Background mode: lock the window in front for this session (or let it go). */
+  lockTarget?(on: boolean): Promise<void>
+  /** True while input goes to a locked background window, not the app in front. */
+  inBackground?(): boolean
   /** Optional AX element grounding hints for the frontmost window. */
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Array<{ role: string; label: string; x: number; y: number }> | null
   /** Freedive's own interactive window/HUD bounds in display DIP. */
@@ -764,7 +768,7 @@ export class Orchestrator {
     this.suppressKeyInput = coordinate || action.type === 'type' || action.type === 'key'
     try {
       // Freefall `act/focus.py`: keys go to the app in front, never to Freedive.
-      if ((action.type === 'type' || action.type === 'key') && !ctx.dryRun && this.deps.platform.refocusTarget) {
+      if ((action.type === 'type' || action.type === 'key') && !ctx.dryRun && this.deps.platform.refocusTarget && !this.background()) {
         if (!(await this.deps.platform.refocusTarget())) {
           return { ok: false, detail: 'Freedive was in front, so nothing was typed. Click the app first.' }
         }
@@ -853,7 +857,8 @@ export class Orchestrator {
     mode: ExecutionMode
   ): void {
     const target = pointerTargetFor(action)
-    if (!target) return
+    // In the background the target window may be hidden: a pointer would land on the app in front.
+    if (!target || this.background()) return
     this.emit({
       type: 'pointer',
       sessionId,
@@ -1100,6 +1105,8 @@ export class Orchestrator {
     const startedAt = this.now()
     this.egress = new EgressTracker(startedAt)
     const settings = this.deps.settings()
+    // Background mode: the window in front now is the one this session works in.
+    await this.deps.platform.lockTarget?.(settings.backgroundMode === true)
     this.budget = new SessionBudget(
       {
         maxSessionMs: Math.round(settings.sessionBudgetMinutes * 60000),
@@ -1488,11 +1495,12 @@ export class Orchestrator {
     // Never treat user pointer/key movement during `awaiting_approval` as a
     // takeover: the user must be able to move the cursor to click Approve or
     // press approval shortcuts without cancelling the pending card.
-    return (
-      this.phase === 'thinking' ||
-      this.phase === 'acting' ||
-      this.phase === 'speaking'
-    )
+    // In the background the person keeps working elsewhere; Esc still stops.
+    return !this.background() && (this.phase === 'thinking' || this.phase === 'acting' || this.phase === 'speaking')
+  }
+
+  private background(): boolean {
+    return this.deps.platform.inBackground?.() === true
   }
 
   notifyPointerSample(sample: { x: number; y: number; at: number }): void {
@@ -2550,7 +2558,7 @@ export class Orchestrator {
           break
         }
         // Never act into keys or a mouse button the person is holding (Opensky ACT-5).
-        if (executionMode === 'drive' && isMutatingAction(action) && !(await this.waitForHandsOff(signal))) {
+        if (executionMode === 'drive' && isMutatingAction(action) && !this.background() && !(await this.waitForHandsOff(signal))) {
           skipAll('cut-short')
           this.handleTakeover('Keys or mouse button held by user')
           break

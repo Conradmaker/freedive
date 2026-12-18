@@ -58,7 +58,7 @@ export interface CaptureBackend {
   getPrimaryDisplay(): CaptureDisplay
   getCursorPoint(): { x: number; y: number }
   getSources(options: {
-    types: ['screen']
+    types: ['screen'] | ['window']
     thumbnailSize: { width: number; height: number }
     fetchWindowIcons: boolean
   }): Promise<CaptureSource[]>
@@ -105,6 +105,14 @@ export interface CaptureStats {
   lastThumbnailHeight: number
 }
 
+interface PickedSource {
+  source: CaptureSource
+  display: DisplaySnapshot
+  matchedBy: 'display-id' | 'index'
+  fallback: boolean
+  thumbnailRequest: { width: number; height: number }
+}
+
 export interface CaptureOptions {
   fps?: number
   maxEdge?: number
@@ -114,6 +122,8 @@ export interface CaptureOptions {
   frontOnly?: boolean
   /** Front window bounds in global DIP, when the platform knows them. */
   frontWindow?: () => PixelRect | null
+  /** Background mode: the locked window; when set, only it is captured. */
+  targetWindow?: () => { windowId: number; bounds: PixelRect } | null
   /** Injectable screen/desktopCapturer seam for tests and headless runners. */
   backend?: CaptureBackend
   now?: () => number
@@ -139,6 +149,7 @@ export class CaptureController implements FrameSource {
   private readonly excludedSourceNames: string[]
   private frontOnly: boolean
   private readonly frontWindow: () => PixelRect | null
+  private readonly targetWindow: () => { windowId: number; bounds: PixelRect } | null
   private readonly backend: CaptureBackend
   private readonly now: () => number
   private inFlight: Promise<ObservedFrame | null> | undefined
@@ -165,6 +176,7 @@ export class CaptureController implements FrameSource {
     this.excludedSourceNames = options.excludedSourceNames ?? []
     this.frontOnly = options.frontOnly ?? false
     this.frontWindow = options.frontWindow ?? (() => null)
+    this.targetWindow = options.targetWindow ?? (() => null)
     this.backend = options.backend ?? electronBackend()
     this.now = options.now ?? (() => Date.now())
   }
@@ -272,6 +284,45 @@ export class CaptureController implements FrameSource {
     return this.inFlight
   }
 
+  private async screenSource(snapshots: DisplaySnapshot[], target: DisplaySnapshot, primaryId: number): Promise<PickedSource | null> {
+    const thumbnailRequest = thumbnailSizeForDisplay(target)
+    const rawSources = await this.backend.getSources({
+      types: ['screen'],
+      thumbnailSize: thumbnailRequest,
+      fetchWindowIcons: false
+    })
+    const ownNames = new Set(this.excludedSourceNames.map((name) => name.toLowerCase()))
+    const filtered = rawSources.filter((source) => !ownNames.has(source.name.toLowerCase()))
+    const sources = filtered.length > 0 ? filtered : rawSources
+    const resolution = resolveCaptureSource(snapshots, sources, {
+      targetId: target.id,
+      primaryId: primaryId
+    })
+    if (!resolution.match) {
+      this.recordIssue(resolution.reason === 'no-sources' ? 'no-sources' : 'source-unresolved')
+      return null
+    }
+    return { ...resolution.match, thumbnailRequest }
+  }
+
+  /** Background mode: only the locked window, framed by its own bounds so clicks land in it. */
+  private async windowSource(snapshots: DisplaySnapshot[]): Promise<PickedSource | null> {
+    const locked = this.targetWindow()!
+    const { x, y, width, height } = locked.bounds
+    const host =
+      snapshots.find((d) => x + width / 2 >= d.bounds.x && x + width / 2 < d.bounds.x + d.bounds.width && y + height / 2 >= d.bounds.y && y + height / 2 < d.bounds.y + d.bounds.height) ??
+      snapshots[0]!
+    const thumbnailRequest = { width: Math.round(width * host.scaleFactor), height: Math.round(height * host.scaleFactor) }
+    const windows = await this.backend.getSources({ types: ['window'], thumbnailSize: thumbnailRequest, fetchWindowIcons: false })
+    const source = windows.find((w) => w.id?.startsWith(`window:${locked.windowId}:`))
+    if (!source) {
+      // Fail closed: a closed or minimized target sends nothing rather than the wrong screen.
+      this.recordIssue('no-front-window')
+      return null
+    }
+    return { source, display: { ...host, bounds: { ...locked.bounds } }, matchedBy: 'display-id', fallback: false, thumbnailRequest }
+  }
+
   private async captureOnce(): Promise<ObservedFrame | null> {
     const started = this.now()
     const displays = this.safeDisplays()
@@ -291,24 +342,11 @@ export class CaptureController implements FrameSource {
       return null
     }
     this.stats.lastTargetDisplayId = target.id
-    const thumbnailRequest = thumbnailSizeForDisplay(target)
-    const rawSources = await this.backend.getSources({
-      types: ['screen'],
-      thumbnailSize: thumbnailRequest,
-      fetchWindowIcons: false
-    })
-    const ownNames = new Set(this.excludedSourceNames.map((name) => name.toLowerCase()))
-    const filtered = rawSources.filter((source) => !ownNames.has(source.name.toLowerCase()))
-    const sources = filtered.length > 0 ? filtered : rawSources
-    const resolution = resolveCaptureSource(snapshots, sources, {
-      targetId: target.id,
-      primaryId: primary.id
-    })
-    if (!resolution.match) {
-      this.recordIssue(resolution.reason === 'no-sources' ? 'no-sources' : 'source-unresolved')
-      return null
-    }
-    const { source, display, matchedBy, fallback } = resolution.match
+    const picked = this.targetWindow()
+      ? await this.windowSource(snapshots)
+      : await this.screenSource(snapshots, target, primary.id)
+    if (!picked) return null
+    const { source, display, matchedBy, fallback, thumbnailRequest } = picked
     if (!source.thumbnail || source.thumbnail.isEmpty()) {
       this.recordIssue('empty-thumbnail')
       return null
@@ -335,7 +373,7 @@ export class CaptureController implements FrameSource {
     if (sized.width !== imageSize.width || sized.height !== imageSize.height) {
       image = original.resize({ width: sized.width, height: sized.height, quality: 'good' })
     }
-    if (this.frontOnly) {
+    if (this.frontOnly && !this.targetWindow()) {
       // Fail closed: no known front window on this display means no frame.
       const front = this.frontWindow()
       const keep = front && windowRectInFrame(front, display.bounds, sized)

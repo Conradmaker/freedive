@@ -544,6 +544,8 @@ export const hi = {
         captureEdgeDesc: 'छोटा तेज़ और सस्ता है; बड़ा छोटे अक्षर बेहतर पढ़ता है।',
         captureFrontOnlyLabel: 'सिर्फ़ सामने वाली विंडो भेजें',
         captureFrontOnlyDesc: 'बाकी स्क्रीन भेजने से पहले काली कर दी जाती है। Freedive दूसरे ऐप न देख पाएगा, न चला पाएगा।',
+        backgroundModeLabel: 'पीछे काम करें (प्रायोगिक)',
+        backgroundModeDesc: 'जब आपने कहा तब सामने वाली विंडो में Freedive काम करता रहता है, और आप दूसरे ऐप इस्तेमाल कर सकते हैं। पॉइंटर नहीं हिलता। रोकने के लिए Esc दो बार दबाएँ।',
         excludedAppsLabel: 'छोड़े गए ऐप',
         excludedAppsDesc: 'इन विंडो को कभी देखा या भेजा नहीं जाता। जोड़ने के लिए Enter दबाएँ।',
         excludedAppsPlaceholder: 'ऐप शीर्षक जोड़ें…',

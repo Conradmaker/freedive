@@ -150,6 +150,27 @@ export const OPENAI_REALTIME_DESCRIPTOR: ProviderDescriptor = {
   docsUrl: 'https://platform.openai.com/docs/guides/realtime'
 }
 
+export const GEMINI_LIVE_DESCRIPTOR: ProviderDescriptor = {
+  id: 'gemini-live',
+  label: 'Gemini Live (WebSocket)',
+  kind: 'realtime',
+  transport: 'websocket',
+  description: 'Streams microphone audio and screen frames over the Gemini Live API.',
+  defaultModel: 'gemini-live-1',
+  models: ['gemini-live-1', 'gemini-4-live'],
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: true,
+    voiceOutput: false,
+    structuredOutput: true,
+    tools: true,
+    requiresApiKey: true,
+    requiresCli: false
+  },
+  docsUrl: 'https://ai.google.dev/gemini-api/docs/live'
+}
+
 export const CODEX_CLI_DESCRIPTOR: ProviderDescriptor = {
   id: 'cli-codex',
   label: 'Codex CLI (ChatGPT subscription)',
@@ -211,10 +232,16 @@ export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   GEMINI_DESCRIPTOR,
   OPENAI_COMPATIBLE_DESCRIPTOR,
   OPENAI_REALTIME_DESCRIPTOR,
+  GEMINI_LIVE_DESCRIPTOR,
   CODEX_CLI_DESCRIPTOR,
   CLAUDE_CLI_DESCRIPTOR,
   ANTIGRAVITY_CLI_DESCRIPTOR
 ]
+
+/** Brains that keep one live socket for voice, frames and tool calls. */
+export function isRealtimeProvider(id: string): boolean {
+  return id === 'openai-realtime' || id === 'gemini-live'
+}
 
 export function getProviderDescriptor(id: string): ProviderDescriptor | undefined {
   return PROVIDER_DESCRIPTORS.find((descriptor) => descriptor.id === id)

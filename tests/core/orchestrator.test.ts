@@ -94,6 +94,7 @@ interface HarnessOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   refocusTarget?: () => Promise<boolean>
   elements?: Array<{ role: string; label: string; x: number; y: number }>
+  platform?: Partial<PlatformAdapter>
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -126,7 +127,8 @@ function makeHarness(options: HarnessOptions = {}) {
     activeApp: () => ({ name: 'Mail', title: 'Inbox' }),
     isSecureFieldFocused: () => options.secureField ?? false,
     ...(options.refocusTarget ? { refocusTarget: options.refocusTarget } : {}),
-    ...(options.elements ? { visibleElements: () => options.elements ?? null } : {})
+    ...(options.elements ? { visibleElements: () => options.elements ?? null } : {}),
+    ...options.platform
   }
   const orchestrator = new Orchestrator({
     platform,
@@ -895,6 +897,33 @@ describe('Orchestrator', () => {
     await waitFor(() => approvals(h.events).length === 2)
     expect(h.orchestrator.currentPhase).toBe('awaiting_approval')
     expect(provider.lastRequest?.prompt).toMatch(/took over: the screen may have changed, look again/)
+  })
+
+  it('in background mode locks the front window per session and lets the person keep working', async () => {
+    const driver = new FakeDriver()
+    driver.delayMs = 50
+    const locks: boolean[] = []
+    let refocused = 0
+    const h = makeHarness({
+      driver,
+      provider: new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'click', x: 500, y: 500 }, { type: 'type', text: 'hi' }] })),
+      settings: { approvalMode: 'full-access', backgroundMode: true },
+      refocusTarget: async () => {
+        refocused += 1
+        return true
+      },
+      platform: { lockTarget: async (on) => void locks.push(on), inBackground: () => true }
+    })
+    const turn = h.orchestrator.sendText('click it')
+    await waitFor(() => actionEvents(h.events).some((e) => e.status === 'executing'))
+    h.orchestrator.notifyPointerSample({ x: 100, y: 100, at: 1 })
+    h.orchestrator.notifyPointerSample({ x: 900, y: 900, at: 2 })
+    await turn
+    expect(locks).toEqual([true])
+    expect(h.orchestrator.currentPhase).not.toBe('paused')
+    expect(h.driver.executed.map((e) => e.action.type)).toEqual(['click', 'type'])
+    expect(h.events.some((e) => e.type === 'pointer')).toBe(false)
+    expect(refocused).toBe(0)
   })
 
   it('ignores own synthetic input, re-anchors after actions, and ignores drift within tolerance', async () => {

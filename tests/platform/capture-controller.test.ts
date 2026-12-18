@@ -396,3 +396,28 @@ describe('CaptureController stalls', () => {
     expect(backend.requests.length).toBe(before + 1)
   })
 })
+
+describe('CaptureController background mode', () => {
+  const locked = { windowId: 42, bounds: { x: 1500, y: 100, width: 800, height: 600 } }
+
+  it('captures only the locked window and frames clicks by its bounds', async () => {
+    const backend = makeBackend({
+      sources: [
+        { id: 'window:7:0', name: 'Other', thumbnail: new FakeImage(800, 600, 1) },
+        { id: 'window:42:0', name: 'Mail', thumbnail: new FakeImage(800, 600, 9) }
+      ]
+    })
+    const controller = new CaptureController({ maxEdge: 1280, backend, targetWindow: () => locked })
+    const frame = await controller.snapshot()
+    expect(frame!.display.id).toBe(2)
+    expect(frame!.display.bounds).toEqual(locked.bounds)
+    expect(Buffer.from(frame!.dataBase64, 'base64').toString()).toContain('fill9')
+    expect(backend.requests.at(-1)).toEqual({ width: 800, height: 600 })
+  })
+
+  it('sends nothing when the locked window is gone', async () => {
+    const backend = makeBackend({ sources: [{ id: 'window:7:0', name: 'Other', thumbnail: new FakeImage(800, 600) }] })
+    const controller = new CaptureController({ maxEdge: 1280, backend, targetWindow: () => locked })
+    expect(await controller.snapshot()).toBeNull()
+  })
+})

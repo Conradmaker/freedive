@@ -169,11 +169,11 @@ afterEach(() => {
 })
 
 describe('Realtime resident bridge', () => {
-  it('uses one resident socket across turns and returns tool results with a fresh frame', async () => {
+  it.each(['openai-realtime', 'gemini-live'])('%s uses one resident socket across turns and returns tool results with a fresh frame', async (providerId) => {
     const h = makeHarness()
     await h.controller.invoke('settings.update', [
       {
-        providerId: 'openai-realtime',
+        providerId,
         mode: 'drive',
         approvalMode: 'full-access',
         actionSpeed: 'fast'

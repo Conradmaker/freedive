@@ -550,6 +550,8 @@ export const ko = {
     captureEdgeDesc: '작을수록 빠르고 저렴하며, 클수록 작은 글씨를 잘 읽습니다.',
     captureFrontOnlyLabel: '앞에 있는 창만 보내기',
     captureFrontOnlyDesc: '나머지 화면은 검게 가린 뒤 보냅니다. 다른 앱은 보거나 조작하지 못합니다.',
+    backgroundModeLabel: '뒤에서 작업하기 (실험적)',
+    backgroundModeDesc: '요청할 때 앞에 있던 창에서 계속 작업하고, 그동안 다른 앱을 써도 됩니다. 마우스 포인터는 움직이지 않습니다. 멈추려면 Esc를 두 번 누르세요.',
     excludedAppsLabel: '제외할 앱',
     excludedAppsDesc: '이 창들은 보지도 보내지도 않습니다. Enter로 추가하세요.',
     excludedAppsPlaceholder: '앱 제목 추가…',

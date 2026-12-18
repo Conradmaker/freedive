@@ -102,6 +102,7 @@ const COMPANY: Record<string, string> = {
   anthropic: 'Anthropic',
   'cli-claude': 'Anthropic',
   gemini: 'Google',
+  'gemini-live': 'Google',
   'cli-antigravity': 'Google'
 }
 

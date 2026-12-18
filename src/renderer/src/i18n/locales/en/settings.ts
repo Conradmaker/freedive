@@ -76,6 +76,8 @@ export const settings = {
     captureEdgeDesc: 'Smaller is faster and cheaper; larger reads small text better.',
     captureFrontOnlyLabel: 'Send only the front window',
     captureFrontOnlyDesc: 'Everything else on screen is blacked out before it leaves. Freedive can’t see or use other apps.',
+    backgroundModeLabel: 'Work in the background (experimental)',
+    backgroundModeDesc: 'Freedive keeps working in the window that was in front when you asked, while you use other apps. Your pointer stays put; press Esc twice to stop.',
     excludedAppsLabel: 'Excluded apps',
     excludedAppsDesc: 'Freedive never looks at or sends these windows. Press Enter to add.',
     excludedAppsPlaceholder: 'Add an app title…',

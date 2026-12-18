@@ -276,6 +276,26 @@ describe('checkProviderStatusV2 — 3 layers', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
+  it('reads Ollama Cloud model details and lists only vision models it can call', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(200, {
+        object: 'list',
+        data: [{ id: 'gpt-oss:120b' }, { id: 'gemma4:31b' }, { id: 'clef:27b' }],
+        models: [
+          { slug: 'gpt-oss:120b', display_name: 'gpt-oss:120b', input_modalities: ['text'], supported_in_api: true },
+          { slug: 'gemma4:31b', display_name: 'gemma4:31b', input_modalities: ['text', 'image'], supported_in_api: true },
+          { slug: 'clef:27b', display_name: 'clef:27b', input_modalities: ['text', 'image'], supported_in_api: false }
+        ]
+      })
+    ) as unknown as FetchLike
+    const status = await checkProviderStatusV2('openai-compatible', {
+      config: { providerId: 'openai-compatible', baseUrl: 'https://ollama.com/v1' },
+      fetchImpl,
+      now: fixedNow
+    })
+    expect(status.models).toEqual([{ id: 'gemma4:31b', vision: true }])
+  })
+
   it('openai-compatible falls back to the public catalog on probe failure and reuses stale cache', async () => {
     const catalogDir = mkdtempSync(join(tmpdir(), 'freedive-catalog-'))
     tempDirs.push(catalogDir)

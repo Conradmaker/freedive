@@ -209,6 +209,24 @@ afterEach(() => {
 })
 
 describe('AppController bridge', () => {
+  it('lets go of the background window as soon as background mode is turned off', async () => {
+    const locks: boolean[] = []
+    const h = makeHarness(undefined, {
+      driver: {
+        id: 'fake-driver',
+        label: 'Fake driver',
+        available: true,
+        execute: async () => ({ ok: true }),
+        releaseKeys: async () => undefined,
+        lockTarget: async (on) => void locks.push(on)
+      }
+    })
+    await h.controller.invoke('settings.update', [{ backgroundMode: true }])
+    expect(locks).toEqual([])
+    await h.controller.invoke('settings.update', [{ backgroundMode: false }])
+    expect(locks).toEqual([false])
+  })
+
   it('reports app state and provider descriptors', async () => {
     const h = makeHarness()
     const state = h.controller.getState()

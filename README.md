@@ -20,10 +20,10 @@ An open-source alternative to OpenAI Skydive — for macOS, Windows and Linux, w
 
 Freedive watches your screen, listens when you talk, and operates your apps — clicking, typing, scrolling — while you watch. One small panel at the top of the screen is the whole interface.
 
-- **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel. Say "dictate:" and the rest is typed exactly as you said it. Press `↑` to bring back your last request.
+- **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel. Say "dictate:" and the rest is typed exactly as you said it. Say "slow down" or "go faster" to change its pace. Press `↑` to bring back your last request.
 - **It learns your habits.** Keep a correction for next time with one click, or write instructions like "In Mail: sign as Sam" that apply only in that app.
 - **Point and talk.** Ask "where do I turn on dark mode?" and Freedive points at the switch instead of flipping it; say "turn it on" and it does. Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control. Simple requests like "reopen closed tab" run instantly, with no model call: [all commands](docs/commands.md).
-- **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
+- **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking. "Make it red" or "clear that" restyles or removes its marks at once.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over and hand back to carry on; press `Esc` twice to stop.
 - **Other agents can hand it work.** Turn on *Let other apps start tasks* and Claude Code, Codex or any MCP client can ask Freedive to do something on screen (`freedive_run`), with the same approvals and the same Esc. Add `electron . --cli mcp` (from a clone) as an MCP server, or run one request from a terminal or script with `electron . --cli run "open the downloads folder"`.
 - **Bring any brain.** Your ChatGPT, Claude or Google subscription through their official CLIs, an API key, or a local model on your own machine.
@@ -73,15 +73,15 @@ The first run asks for three things — screen access, a brain, and your shortcu
 | **Antigravity CLI** | Official `agy` CLI | A Google account, signed in |
 | **OpenAI** · **Realtime** | API | `OPENAI_API_KEY` |
 | **Anthropic** | API | `ANTHROPIC_API_KEY` |
-| **Gemini** | API | `GEMINI_API_KEY` |
+| **Gemini** · **Gemini Live** | API | `GEMINI_API_KEY` |
 | **Local / compatible** | Ollama, LM Studio, llama.cpp, vLLM, OpenRouter | Nothing — local servers are found automatically |
 
-Freedive runs the official CLIs as they are and never copies their credentials. Details: [docs/providers.md](docs/providers.md).
+Freedive runs the official CLIs as they are and never copies their credentials. Which is fastest: [picking a model](docs/providers.md#picking-a-model). Details: [docs/providers.md](docs/providers.md).
 
 ## Safety
 
 - Risky actions wait for review; destructive ones (deleting, quitting, closing a window or tab) ask every time, by key or by click.
-- Your input always wins: moving the mouse or typing pauses the agent.
+- Your input always wins: moving the mouse or typing pauses the agent. Or, on macOS, turn on **Work in the background (experimental)**: it keeps working in the window that was in front when you asked while you use other apps, and Esc twice still stops it.
 - Password fields are never touched, and Freedive pauses whenever an excluded app (1Password, banking…) is in front. Its pointer and highlights are hidden from screenshots.
 - On-screen text is treated as untrusted data, never as instructions.
 - Want to watch without acting? Turn on **Settings › Safety › Rehearse only**: a pointer labeled *Rehearsal* shows where it would click, and nothing is pressed.

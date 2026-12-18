@@ -545,6 +545,8 @@ export const zh = {
     captureEdgeDesc: '越小越快越省钱，越大越能看清小字。',
     captureFrontOnlyLabel: '只发送最前面的窗口',
     captureFrontOnlyDesc: '屏幕其余部分会先涂黑再发送。Freedive 无法查看或操作其他应用。',
+    backgroundModeLabel: '在后台工作（实验性）',
+    backgroundModeDesc: '在你提出请求时位于最前面的窗口里继续工作，你可以同时使用其他应用。指针不会移动。按两次 Esc 停止。',
     excludedAppsLabel: '排除的应用',
     excludedAppsDesc: '这些窗口永远不会被查看或发送。按 Enter 添加。',
     excludedAppsPlaceholder: '添加应用标题…',

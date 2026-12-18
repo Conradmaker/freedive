@@ -665,6 +665,14 @@ export function SettingsScreen(): React.JSX.Element {
                   disabled={settings.providerId === 'demo'}
                   onChange={(on) => void syncV2({ mode: on ? 'dry-run' : 'drive' }, { mode: on ? 'dry-run' : 'drive' })}
                 />
+                {isMac() && (
+                  <Switch
+                    label={t('settings', 'backgroundModeLabel')}
+                    description={t('settings', 'backgroundModeDesc')}
+                    checked={settings.backgroundMode === true}
+                    onChange={(backgroundMode) => void updateSettings({ backgroundMode })}
+                  />
+                )}
                 {/* affectUI Agent / Permissions: "how much it does on its own" as three tiles on a grey tray. */}
                 <div className="setting-row autonomy">
                   <span className="setting-label" id="ask-when-label">

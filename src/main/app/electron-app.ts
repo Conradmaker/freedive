@@ -195,6 +195,7 @@ export async function launchElectronApp(): Promise<void> {
         maxEdge: store.settings.captureMaxEdge,
         frontOnly: store.settings.captureFrontOnly === true,
         frontWindow: () => driver.frontWindowBounds?.() ?? null,
+        targetWindow: () => driver.backgroundTarget?.() ?? null,
         excludedSourceNames: store.settings.excludedApps
       })
   const frames: FrameSource = capture ?? stubFrames()
@@ -408,6 +409,8 @@ export async function launchElectronApp(): Promise<void> {
     ...(driver.activeApp ? { activeApp: () => driver.activeApp!() } : {}),
     ...(driver.visibleElements ? { visibleElements: (b) => driver.visibleElements!(b) } : {}),
     ...(driver.appBehindFreedive ? { appBehindFreedive: () => driver.appBehindFreedive!() } : {}),
+    ...(driver.lockTarget ? { lockTarget: (on) => driver.lockTarget!(on) } : {}),
+    ...(driver.backgroundTarget ? { backgroundTarget: () => driver.backgroundTarget!() } : {}),
     ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
   }
 

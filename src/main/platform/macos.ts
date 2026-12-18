@@ -48,6 +48,50 @@ const KEYCODES: Record<string, number> = {
 }
 
 const SECURE_SUBROLE = 'AXSecureTextField'
+/** kCGMouseEventWindowUnderMousePointer(ThatCanHandleThisEvent). */
+const WINDOW_UNDER_POINTER = 91
+const WINDOW_THAT_CAN_HANDLE = 92
+
+export interface BackgroundTarget {
+  pid: number
+  windowId: number
+  name: string
+  title?: string
+  bounds: { x: number; y: number; width: number; height: number }
+}
+
+/** Windows are listed front to back: the first normal one that isn't Freedive is the target. */
+export function pickFrontWindow(windows: Array<Record<string, unknown>>): BackgroundTarget | null {
+  for (const w of windows) {
+    const b = w['kCGWindowBounds'] as Record<string, number> | undefined
+    const name = String(w['kCGWindowOwnerName'] ?? '')
+    if (w['kCGWindowLayer'] !== 0 || !b || b['Width']! < 50 || b['Height']! < 50 || /^(freedive|electron)$/i.test(name)) continue
+    const title = typeof w['kCGWindowName'] === 'string' && w['kCGWindowName'] ? (w['kCGWindowName'] as string) : undefined
+    return {
+      pid: Number(w['kCGWindowOwnerPID']),
+      windowId: Number(w['kCGWindowNumber']),
+      name,
+      ...(title ? { title } : {}),
+      bounds: { x: b['X']!, y: b['Y']!, width: b['Width']!, height: b['Height']! }
+    }
+  }
+  return null
+}
+
+function findFrontWindow(): Promise<BackgroundTarget | null> {
+  const jxa = `ObjC.import('CoreGraphics');
+JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0))))`
+  return new Promise((resolve) =>
+    execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], { timeout: 1500, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+      if (error) return resolve(null)
+      try {
+        resolve(pickFrontWindow(JSON.parse(stdout) as Array<Record<string, unknown>>))
+      } catch {
+        resolve(null)
+      }
+    })
+  )
+}
 const UTF8_ENCODING = 0x08000100
 
 type Native = {
@@ -56,6 +100,8 @@ type Native = {
   CGEventCreateKeyboardEvent: (...args: any[]) => unknown
   CGEventKeyboardSetUnicodeString: (...args: any[]) => void
   CGEventPost: (...args: any[]) => void
+  CGEventPostToPid: (...args: any[]) => void
+  CGEventSetLocation: (...args: any[]) => void
   CGEventSetFlags: (...args: any[]) => void
   CGEventSetIntegerValueField: (...args: any[]) => void
   CGEventCreateScrollWheelEvent2: (...args: any[]) => unknown
@@ -66,6 +112,7 @@ type Native = {
   CGEventSourceKeyState: (...args: any[]) => boolean
   CGEventSourceButtonState: (...args: any[]) => boolean
   AXUIElementCreateSystemWide: (...args: any[]) => unknown
+  AXUIElementCreateApplication: (...args: any[]) => unknown
   AXUIElementCopyAttributeValue: (...args: any[]) => number
   CFStringCreateWithCString: (...args: any[]) => unknown
   CFStringGetCString: (...args: any[]) => boolean
@@ -98,6 +145,8 @@ function getNative(): Native | null {
         'void CGEventKeyboardSetUnicodeString(void *event, unsigned long stringLength, uint16 *unicodeString)'
       ),
       CGEventPost: cg.func('void CGEventPost(uint32 tap, void *event)'),
+      CGEventPostToPid: cg.func('void CGEventPostToPid(int32 pid, void *event)'),
+      CGEventSetLocation: cg.func('void CGEventSetLocation(void *event, CGPoint location)'),
       CGEventSetFlags: cg.func('void CGEventSetFlags(void *event, uint64 flags)'),
       CGEventSetIntegerValueField: cg.func(
         'void CGEventSetIntegerValueField(void *event, uint32 field, int64 value)'
@@ -116,6 +165,7 @@ function getNative(): Native | null {
         'bool CGEventSourceButtonState(int32 stateID, uint32 button)'
       ),
       AXUIElementCreateSystemWide: ax.func('void *AXUIElementCreateSystemWide()'),
+      AXUIElementCreateApplication: ax.func('void *AXUIElementCreateApplication(int32 pid)'),
       AXUIElementCopyAttributeValue: ax.func(
         'int32 AXUIElementCopyAttributeValue(void *element, void *attribute, _Out_ void **value)'
       ),
@@ -186,6 +236,9 @@ export class MacOsDriver implements PlatformDriver {
   private frontBounds: { x: number; y: number; width: number; height: number } | null = null
   private behindApp: string | null = null
   private elementsCache: { value: UiElementHint[]; at: number } | null = null
+  /** Background mode: the window locked at the start of a task, and the last point sent to it. */
+  private target: BackgroundTarget | null = null
+  private targetPoint: { x: number; y: number } | null = null
   private elementsRefreshing = false
 
   constructor() {
@@ -199,8 +252,19 @@ export class MacOsDriver implements PlatformDriver {
 
   private async post(event: unknown): Promise<void> {
     if (!this.native || !event) return
-    this.native.CGEventPost(0, event)
+    if (this.target) this.native.CGEventPostToPid(this.target.pid, event)
+    else this.native.CGEventPost(0, event)
     this.native.CFRelease(event)
+  }
+
+  /** Background mode (Freefall): lock the window in front now; later input goes only to it. */
+  async lockTarget(on: boolean): Promise<void> {
+    this.target = on ? await findFrontWindow() : null
+    this.targetPoint = null
+  }
+
+  backgroundTarget(): BackgroundTarget | null {
+    return this.target
   }
 
   private async postMouse(
@@ -222,6 +286,12 @@ export class MacOsDriver implements PlatformDriver {
     // Always set: with none given, the keys held right now would ride along (⌘ turns a click into ⌘-click).
     native.CGEventSetFlags(event, flags)
     if (clicks > 1) native.CGEventSetIntegerValueField(event, 1, clicks)
+    if (this.target) {
+      // Posted to a process, an event skips the window server's hit test: name the window.
+      native.CGEventSetIntegerValueField(event, WINDOW_UNDER_POINTER, this.target.windowId)
+      native.CGEventSetIntegerValueField(event, WINDOW_THAT_CAN_HANDLE, this.target.windowId)
+      this.targetPoint = point
+    }
     await this.post(event)
   }
 
@@ -306,7 +376,7 @@ export class MacOsDriver implements PlatformDriver {
 
   /** Move to a click target (gliding when asked); false when Stop came first. */
   private async glideTo(point: { x: number; y: number }, ctx: DispatchContext): Promise<boolean> {
-    if (ctx.glideMs) await this.moveSmooth(this.pointerPosition(), point, ctx.glideMs, ctx.signal)
+    if (ctx.glideMs && !this.target) await this.moveSmooth(this.pointerPosition(), point, ctx.glideMs, ctx.signal)
     else await this.postMouse(EVENT_TYPES.mouseMoved, point)
     await delay(10, ctx.signal)
     return !ctx.signal.aborted
@@ -388,6 +458,8 @@ export class MacOsDriver implements PlatformDriver {
               : native.CGEventCreateScrollWheelEvent2(native.source, 1, 1, vertical, 0, 0)
           // ⌘ held now would turn the scroll into a zoom.
           if (event) native.CGEventSetFlags(event, 0)
+          // In the background the real pointer is elsewhere: scroll where Freedive last pointed.
+          if (event && this.target && this.targetPoint) native.CGEventSetLocation(event, this.targetPoint)
           await this.post(event)
           return { ok: true }
         }
@@ -519,7 +591,8 @@ export class MacOsDriver implements PlatformDriver {
     const native = this.native
     if (!native) return false
     try {
-      const systemWide = native.AXUIElementCreateSystemWide()
+      // In the background, ask the target app what it has focused, not the app in front.
+      const systemWide = this.target ? native.AXUIElementCreateApplication(this.target.pid) : native.AXUIElementCreateSystemWide()
       if (!systemWide) return false
       const focusedAttr = native.CFStringCreateWithCString(null, 'AXFocusedUIElement', UTF8_ENCODING)
       const subroleAttr = native.CFStringCreateWithCString(null, 'AXSubrole', UTF8_ENCODING)
@@ -599,16 +672,19 @@ export class MacOsDriver implements PlatformDriver {
 
   /** The last app in front other than Freedive: where keyboard input belongs. */
   appBehindFreedive(): string | null {
+    if (this.target) return this.target.name
     this.activeApp()
     return this.behindApp
   }
 
   frontWindowBounds(): { x: number; y: number; width: number; height: number } | null {
+    if (this.target) return this.target.bounds
     this.activeApp()
     return this.frontBounds
   }
 
   activeApp(): { name: string; title?: string } | null {
+    if (this.target) return this.target.title ? { name: this.target.name, title: this.target.title } : { name: this.target.name }
     const now = Date.now()
     if (!this.activeAppCache || now - this.activeAppCache.at > 1500) {
       this.refreshActiveAppAsync()
@@ -686,7 +762,8 @@ export class MacOsDriver implements PlatformDriver {
   }
 
   visibleElements(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null {
-    if (!displayBounds || displayBounds.width <= 0 || displayBounds.height <= 0) return null
+    // The element probe reads the app in front, which in the background is someone else's.
+    if (this.target || !displayBounds || displayBounds.width <= 0 || displayBounds.height <= 0) return null
     const now = Date.now()
     if (!this.elementsCache || now - this.elementsCache.at > 1500) {
       this.refreshElementsAsync(displayBounds)

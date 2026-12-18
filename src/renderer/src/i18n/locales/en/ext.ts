@@ -17,6 +17,8 @@ export const providersExt = {
     'descriptors.openai-compatible.description': "Ollama, LM Studio, vLLM, OpenRouter or similar.",
     'descriptors.openai-realtime.label': 'OpenAI Realtime (WebSocket)',
     'descriptors.openai-realtime.description': "Voice and screen stream live over one connection.",
+    'descriptors.gemini-live.label': 'Gemini Live (WebSocket)',
+    'descriptors.gemini-live.description': "Voice and screen stream live to Google over one connection.",
     'descriptors.cli-codex.label': 'Codex CLI (ChatGPT subscription)',
     'descriptors.cli-codex.description': "Your ChatGPT plan, through the signed-in codex CLI.",
     'descriptors.cli-claude.label': 'Claude Code CLI (Claude subscription)',

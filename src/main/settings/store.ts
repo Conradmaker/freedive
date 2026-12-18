@@ -33,6 +33,7 @@ const EXPECTED_KEY_PREFIXES: Record<string, string[]> = {
   'openai-realtime': ['sk-'],
   anthropic: ['sk-ant-'],
   gemini: ['AIza'],
+  'gemini-live': ['AIza'],
   openrouter: ['sk-or-'],
   vercel: ['vck_']
 }
@@ -53,7 +54,8 @@ const DEFAULT_BASE_URLS: Record<string, string> = {
   openai: 'https://api.openai.com/v1',
   'openai-realtime': 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com/v1',
-  gemini: 'https://generativelanguage.googleapis.com/v1beta'
+  gemini: 'https://generativelanguage.googleapis.com/v1beta',
+  'gemini-live': 'https://generativelanguage.googleapis.com/v1beta'
 }
 
 function effectiveHost(
