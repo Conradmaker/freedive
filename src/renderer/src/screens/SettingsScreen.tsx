@@ -107,6 +107,7 @@ export function SettingsNav(): React.JSX.Element {
 
 const STT_MODELS = ['Xenova/whisper-tiny', 'Xenova/whisper-base', 'Xenova/whisper-small']
 const STT_LANGUAGES = ['auto', 'en', 'ko', 'zh', 'ja', 'hi']
+const COMMANDS_DOC = 'https://github.com/Conradmaker/freedive/blob/main/docs/commands.md'
 
 function NumberSetting({
   label,
@@ -709,7 +710,14 @@ export function SettingsScreen(): React.JSX.Element {
                 />
                 <Switch
                   label={t('settings', 'localCommandsLabel')}
-                  description={t('settings', 'localCommandsDesc')}
+                  description={
+                    <>
+                      {t('settings', 'localCommandsDesc')}{' '}
+                      <a href={COMMANDS_DOC} target="_blank" rel="noreferrer">
+                        {t('settings', 'localCommandsAll')}
+                      </a>
+                    </>
+                  }
                   checked={settings.localCommands}
                   onChange={(localCommands) => void syncV2({ localCommands }, { localCommands })}
                 />

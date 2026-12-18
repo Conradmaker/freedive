@@ -529,6 +529,7 @@ export const hi = {
         localCommandsLabel: 'तुरंत आदेश',
         localCommandsDesc:
             '“नीचे स्क्रॉल करें” या “रीलोड करें” जैसे सरल अनुरोध बिना मॉडल कॉल के तुरंत चलते हैं।',
+        localCommandsAll: 'सभी देखें',
         approvalCountdownLabel: 'अनुमति काउंटडाउन',
         approvalCountdownDesc: 'जवाब न मिलने पर इतने सेकंड बाद कार्रवाई रद्द हो जाती है।',
         sessionBudgetLabel: 'सेशन बजट',

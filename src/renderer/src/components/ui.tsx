@@ -230,7 +230,7 @@ export function Switch({
   checked: boolean
   onChange: (checked: boolean) => void
   label: string
-  description?: string
+  description?: React.ReactNode
   disabled?: boolean
   className?: string
 }): React.JSX.Element {

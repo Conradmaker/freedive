@@ -535,6 +535,7 @@ export const ko = {
     localCommandsLabel: '즉시 명령',
     localCommandsDesc:
       '“아래로 스크롤해 줘”, “새로고침” 같은 간단한 요청은 모델 호출 없이 바로 실행합니다.',
+    localCommandsAll: '전체 보기',
     approvalCountdownLabel: '승인 카운트다운',
     approvalCountdownDesc: '응답이 없으면 이 시간 뒤에 동작을 거절합니다.',
     sessionBudgetLabel: '세션 예산',

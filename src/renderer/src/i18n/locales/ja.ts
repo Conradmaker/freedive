@@ -521,6 +521,7 @@ export const ja = {
         promptGuardDesc: '画面上の文字はコマンドではなく内容として扱います。新しいアプリやサイトを開くときは必ず先に確認します。',
         localCommandsLabel: '即時コマンド',
         localCommandsDesc: '「下にスクロールして」「リロード」などの簡単な依頼は、モデルを呼ばずにすぐ実行します。',
+        localCommandsAll: 'すべて見る',
         approvalCountdownLabel: '承認カウントダウン',
         approvalCountdownDesc: '応答がなければ、この秒数の後に操作を拒否します。',
         sessionBudgetLabel: 'セッション予算',

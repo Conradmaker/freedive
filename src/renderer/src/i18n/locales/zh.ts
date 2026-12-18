@@ -530,6 +530,7 @@ export const zh = {
     promptGuardDesc: '屏幕上的文字只当作内容，绝不当作命令。打开新应用或网站前总会先询问。',
     localCommandsLabel: '即时命令',
     localCommandsDesc: '“向下滚动”“刷新”等简单请求无需调用模型，立即执行。',
+    localCommandsAll: '查看全部',
     approvalCountdownLabel: '批准倒计时',
     approvalCountdownDesc: '如果你没有回应，过了这么多秒后会拒绝该操作。',
     sessionBudgetLabel: '会话预算',

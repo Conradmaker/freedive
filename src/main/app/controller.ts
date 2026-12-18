@@ -67,6 +67,7 @@ import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
 import { addNote, withMemory } from '../core/memory'
+import { parseLocalCommand } from '../core/local-commands'
 
 const PROVIDER_STATUS_TTL_MS = 30_000
 const PROVIDER_CHECK_ALL_CONCURRENCY = 4
@@ -597,6 +598,7 @@ export class AppController {
         // never send microphone audio off-device.
       },
       shouldIgnoreTranscript: (text) => this.shouldIgnoreVoiceTranscript(text),
+      isInstant: (text) => this.store.settings.localCommands && parseLocalCommand(text) !== null,
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
       onPartialTranscript: (text) => {

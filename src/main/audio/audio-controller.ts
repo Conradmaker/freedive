@@ -24,6 +24,8 @@ export interface AudioControllerDeps {
    * the decision layer and never execute non-reversible actions on it.
    */
   onPartialTranscript?: (text: string) => void | Promise<void>
+  /** True when the text runs without a model (an instant command), so it need not wait out the pause. */
+  isInstant?: (text: string) => boolean
   /** Partial transcription cadence in ms of accumulated speech. Default 1000. */
   partialIntervalMs?: number
   /** Minimum accumulated speech (ms) before the first partial. Default 400. */
@@ -58,11 +60,16 @@ interface PartialState {
  * Partials are throttled to one in-flight request at a time and are fully
  * suppressed when the callback is not wired (zero extra STT cost).
  */
-/** A pause this long starts the final transcription early (the end-of-speech wait is 500 ms). */
+/** A pause this long starts the final transcription early. */
 const EARLY_PAUSE_SAMPLES = 16000 * 0.2
+/**
+ * Opensky #376: a pause for thought must not cut a request in two, so a sentence
+ * ends after 0.9 s of quiet; an instant command or "stop" heard at the early pause ends at once.
+ */
+const END_OF_SPEECH_MS = 900
 
 export class AudioController {
-  private readonly vad = new VadDetector(16000)
+  private readonly vad = new VadDetector(16000, { silenceHangoverMs: END_OF_SPEECH_MS })
   private listening = false
   private transcribing = false
   private readonly transcriptionQueue: Array<() => Promise<string>> = []
@@ -260,6 +267,19 @@ export class AudioController {
     const text = this.deps.stt.transcribe(snapshot, 16000)
     text.catch(() => undefined) // a dropped one must not surface as unhandled
     this.early = text
+    void text.then((raw) => {
+      const heard = cleanTranscript(raw)
+      // Still quiet since the pause began, and nothing a model needs: end the utterance now.
+      if (this.early === text && (isStopPhrase(heard) || this.deps.isInstant?.(heard))) this.endUtterance()
+    }, () => undefined)
+  }
+
+  private endUtterance(): void {
+    const utterance = this.vad.takeUtterance()
+    this.vad.reset()
+    this.partial = null
+    this.deps.onSpeechEnd?.()
+    this.transcribe(utterance)
   }
 
   private transcribe(utterance: Int16Array): void {

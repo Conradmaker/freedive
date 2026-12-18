@@ -141,10 +141,10 @@ describe('AudioController early final transcription (Opensky)', () => {
     const h = makeAudio()
     await feed(h.audio, () => speech(220, 100), 600)
     await feed(h.audio, () => quiet(100), 300)
-    // Still inside the 500 ms end-of-speech wait, yet the transcription is already running.
+    // Still inside the 900 ms end-of-speech wait, yet the transcription is already running.
     expect(h.transcribe).toHaveBeenCalledTimes(1)
     expect(h.transcripts).toEqual([])
-    await feed(h.audio, () => quiet(100), 300)
+    await feed(h.audio, () => quiet(100), 700)
     await vi.waitFor(() => expect(h.transcripts).toEqual(['call 1']))
     expect(h.transcribe).toHaveBeenCalledTimes(1)
   })
@@ -154,7 +154,7 @@ describe('AudioController early final transcription (Opensky)', () => {
     await feed(h.audio, () => speech(220, 100), 400)
     await feed(h.audio, () => quiet(100), 300)
     await feed(h.audio, () => speech(220, 100), 400)
-    await feed(h.audio, () => quiet(100), 600)
+    await feed(h.audio, () => quiet(100), 1000)
     await vi.waitFor(() => expect(h.transcripts).toEqual(['call 2']))
     expect(h.transcribe).toHaveBeenCalledTimes(2)
   })

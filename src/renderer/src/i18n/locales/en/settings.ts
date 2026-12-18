@@ -63,6 +63,7 @@ export const settings = {
     localCommandsLabel: 'Instant commands',
     localCommandsDesc:
         'Simple requests like “scroll down” or “open Calculator” run instantly, without a model call.',
+    localCommandsAll: 'See all',
     approvalCountdownLabel: 'Approval countdown',
     approvalCountdownDesc: 'If you don\'t answer, the action is declined after this many seconds.',
     sessionBudgetLabel: 'Session budget',

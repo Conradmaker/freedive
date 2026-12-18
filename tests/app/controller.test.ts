@@ -52,7 +52,7 @@ function speechChunk(ms = 300, sampleRate = 16000): string {
   return pcmBase64(samples)
 }
 
-function silenceChunk(ms = 700, sampleRate = 16000): string {
+function silenceChunk(ms = 1000, sampleRate = 16000): string {
   return pcmBase64(new Int16Array(Math.round((ms / 1000) * sampleRate)))
 }
 

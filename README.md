@@ -22,7 +22,7 @@ Freedive watches your screen, listens when you talk, and operates your apps — 
 
 - **Speak or type, mid-task.** Change your mind while it works: say "use the other account" or type it into the panel. Say "dictate:" and the rest is typed exactly as you said it. Press `↑` to bring back your last request.
 - **It learns your habits.** Keep a correction for next time with one click, or write instructions like "In Mail: sign as Sam" that apply only in that app.
-- **Point and talk.** Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control, with no model call.
+- **Point and talk.** Say "click this" with the pointer on it, or "show numbers" and then "3" to click the third control. Simple requests like "reopen closed tab" run instantly, with no model call: [all commands](docs/commands.md).
 - **Or just show me.** Ask "where is Save?" and it circles the button and says the next step — without clicking.
 - **It pauses before anything risky.** Sending, deleting and paying wait for your OK. Move your mouse to take over and hand back to carry on; press `Esc` twice to stop.
 - **Bring any brain.** Your ChatGPT, Claude or Google subscription through their official CLIs, an API key, or a local model on your own machine.

@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
-import { parseLocalCommand } from '../../src/main/core/local-commands'
+import { asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
+import { parseRemember } from '../../src/main/core/memory'
 import { extractJsonPayload } from '../../src/main/core/plan-json'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
 
@@ -126,6 +128,22 @@ describe('local commands', () => {
     expect(parseLocalCommand('카카오톡 열어줘', mac)).toBeNull()
   })
 
+  it('every command in docs/commands.md runs instantly', () => {
+    const doc = readFileSync('docs/commands.md', 'utf8')
+    const rows = doc.split('\n').filter((line) => line.startsWith('| `'))
+    const examples = rows.flatMap((row) => [...row.split('|')[1]!.matchAll(/`([^`]+)`/g)].map((m) => m[1]!))
+    examples.push(...[...doc.split('## Other languages')[1]!.matchAll(/`([^`.]+)`/g)].map((m) => m[1]!))
+    expect(examples.length).toBeGreaterThan(50)
+    for (const example of examples) {
+      const text = example.replace('…', 'hello')
+      // "more" follows a scroll and "3" follows "show numbers", as the page says.
+      const target = { x: 10, y: 10, label: 'Save' }
+      const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target], numbered: { at: 1000, targets: [target, target, target] } }
+      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || parseRemember(text))
+      expect(instant, example).toBeTruthy()
+    }
+  })
+
   it('every example promised to run instantly does', () => {
     // Settings › Instant commands, then the session's "Runs instantly" example in each language.
     const examples = ['scroll down', 'open Calculator', '아래로 스크롤해 줘', '새로고침', '向下滚动', '刷新', '下にスクロールして', 'リロード', 'नीचे स्क्रॉल करें', 'रीलोड करें']
@@ -166,6 +184,10 @@ describe('local commands', () => {
     expect(key('굵게 해줘')).toEqual({ type: 'key', keys: ['cmd', 'b'] })
     expect(key('press the left arrow key')).toEqual({ type: 'key', keys: ['left'] })
     expect(key('down arrow')).toEqual({ type: 'key', keys: ['down'] })
+    expect(key('save')).toEqual({ type: 'key', keys: ['cmd', 's'] })
+    expect(key('cut that', win)).toEqual({ type: 'key', keys: ['ctrl', 'x'] })
+    expect(key('full screen')).toEqual({ type: 'key', keys: ['cmd', 'ctrl', 'f'] })
+    expect(key('전체화면', win)).toEqual({ type: 'key', keys: ['f11'] })
     expect(parseLocalCommand('open my pictures folder', mac)?.actions[0]).toMatchObject({ type: 'open-app' })
     expect(parseLocalCommand('open downloads', mac)?.actions[0]).toMatchObject({ type: 'open-app' })
   })

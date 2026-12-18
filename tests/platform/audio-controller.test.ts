@@ -25,6 +25,7 @@ function makeAudio(
     settings?: Partial<FreediveSettings>
     transcript?: string | ((pcm: Int16Array, rate: number) => Promise<string> | string)
     shouldIgnoreTranscript?: (text: string) => boolean
+    isInstant?: (text: string) => boolean
   } = {}
 ) {
   const settings: FreediveSettings = { ...DEFAULT_SETTINGS, ...options.settings }
@@ -44,6 +45,7 @@ function makeAudio(
     stt: { transcribe } as unknown as LocalStt,
     getSettings: () => settings,
     shouldIgnoreTranscript: options.shouldIgnoreTranscript,
+    isInstant: options.isInstant,
     onTranscript: (text) => {
       transcripts.push(text)
     },
@@ -95,16 +97,33 @@ describe('AudioController', () => {
     const speechResult = await h.audio.handleChunk(speechChunk(300), 16000)
     expect(speechResult.accepted).toBe(true)
     expect(h.transcribe).not.toHaveBeenCalled()
-    await h.audio.handleChunk(silenceChunk(700), 16000)
+    await h.audio.handleChunk(silenceChunk(1000), 16000)
     await vi.waitFor(() => {
       expect(h.transcripts).toEqual(['open the mail app'])
     })
     expect(h.transcribe).toHaveBeenCalledTimes(1)
     expect(h.speechEnds).toBe(1)
     expect(h.levels.length).toBeGreaterThan(0)
-    // 300 ms speech + 700 ms silence at 16 kHz = 1.0 s processed.
-    expect(h.processedSeconds).toBeGreaterThan(0.99)
-    expect(h.processedSeconds).toBeCloseTo(1, 2)
+    // 300 ms speech + 1000 ms silence at 16 kHz = 1.3 s processed.
+    expect(h.processedSeconds).toBeCloseTo(1.3, 2)
+  })
+
+  it('keeps a sentence whole through a pause for thought, but ends an instant command at once (Opensky #376)', async () => {
+    const h = makeAudio({ transcript: 'open the mail app' })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(700), 16000)
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(1000), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['open the mail app']))
+    expect(h.speechEnds).toBe(1)
+
+    const instant = makeAudio({ transcript: 'scroll down', isInstant: (text) => text === 'scroll down' })
+    instant.audio.startListening()
+    await instant.audio.handleChunk(speechChunk(300), 16000)
+    await instant.audio.handleChunk(silenceChunk(250), 16000)
+    await vi.waitFor(() => expect(instant.transcripts).toEqual(['scroll down']))
+    expect(instant.speechEnds).toBe(1)
   })
 
   it('flushes the open utterance when push-to-talk is released', async () => {
@@ -183,7 +202,7 @@ describe('AudioController', () => {
     })
     h.audio.startListening()
     await h.audio.handleChunk(speechChunk(300), 16000)
-    await h.audio.handleChunk(silenceChunk(700), 16000)
+    await h.audio.handleChunk(silenceChunk(1000), 16000)
     await vi.waitFor(() => {
       expect(h.transcribe).toHaveBeenCalledTimes(1)
     })
@@ -192,7 +211,7 @@ describe('AudioController', () => {
     // A second utterance ends while the first STT call is still pending;
     // it must be queued, not silently dropped by `if (transcribing) return`.
     await h.audio.handleChunk(speechChunk(300), 16000)
-    await h.audio.handleChunk(silenceChunk(700), 16000)
+    await h.audio.handleChunk(silenceChunk(1000), 16000)
     expect(h.transcribe).toHaveBeenCalledTimes(1)
 
     releaseFirst('first utterance')

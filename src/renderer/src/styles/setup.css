@@ -1602,6 +1602,16 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   line-height: 16px;
   color: var(--aui-muted);
 }
+/* A link in a setting's description: the accent, underlined on hover like the provider docs link. */
+.setting-desc a,
+.settings-card .ui-swc__desc a {
+  color: var(--fd-accent-strong);
+  text-decoration: none;
+}
+.setting-desc a:hover,
+.settings-card .ui-swc__desc a:hover {
+  text-decoration: underline;
+}
 
 .setting-hint {
   margin: 0;
