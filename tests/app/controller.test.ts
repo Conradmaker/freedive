@@ -634,6 +634,25 @@ describe('AppController bridge', () => {
     expect(h.controller.audio.isListening).toBe(false)
   })
 
+  it('ends the utterance early for "hide numbers", and for "clear that" and "make it red" only while marks are on screen', async () => {
+    const h = makeHarness()
+    await h.controller.invoke('settings.update', [{ localCommands: true }])
+    const isInstant = (h.controller.audio as unknown as { deps: { isInstant: (text: string) => boolean } }).deps.isInstant
+    expect(isInstant('지워줘')).toBe(false)
+    expect(isInstant('make it red')).toBe(false)
+    expect(isInstant('번호 숨겨')).toBe(true)
+    expect(isInstant('뭐라고 했어?')).toBe(true)
+    expect(isInstant('받아쓰기 시작')).toBe(true)
+    expect(isInstant('계속해')).toBe(false)
+    vi.spyOn(h.controller.orchestrator, 'marksOnScreen', 'get').mockReturnValue(true)
+    expect(isInstant('지워줘')).toBe(true)
+    expect(isInstant('make it red')).toBe(true)
+    expect(isInstant('make it bigger')).toBe(false)
+    expect(isInstant('scroll down')).toBe(true)
+    vi.spyOn(h.controller.orchestrator, 'currentPhase', 'get').mockReturnValue('paused')
+    expect(isInstant('계속해')).toBe(true)
+  })
+
   it('tells the renderer when the mic opens and closes', async () => {
     const h = makeHarness()
     await h.controller.invoke('audio.startListening', [])

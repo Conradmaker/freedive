@@ -72,6 +72,7 @@ Closing a tab is not instant: it can lose work, so it goes to the model and asks
 | --- | --- |
 | `what did you say?` | Says the last reply again. |
 | `clear that` · `지워줘` | Within a minute of Freedive drawing on screen, removes the drawings. Otherwise it is a normal request. |
+| `make it red` · `빨간색으로` · `赤にして` · `改成红色` | Within a minute of Freedive drawing on screen, draws the same marks again in that color (red, blue, green, yellow, orange, purple, white, black). Otherwise it is a normal request. |
 | `keep going` · `계속해` | After you took over the mouse, hands control back and carries on, like **Hand back**. |
 | `remember that I sign as Sam` | Keeps a note for every task. Forget it in Settings. |
 | `when I say morning, open Mail and Calendar` | Saves a routine. Saying `morning` alone then does it, instantly when it is an instant command. It is kept with your notes in Settings › Memory. |

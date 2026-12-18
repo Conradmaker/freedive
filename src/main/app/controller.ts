@@ -67,7 +67,7 @@ import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
 import { addNote, withMemory } from '../core/memory'
-import { endsEarly, parseLocalCommand } from '../core/local-commands'
+import { asksToClearMarks, asksToContinue, asksToHideNumbers, asksToRepeat, dictationSwitch, endsEarly, markColorRequest, parseLocalCommand } from '../core/local-commands'
 import { startControlServer, type ControlServer } from './control-server'
 
 const PROVIDER_STATUS_TTL_MS = 30_000
@@ -607,8 +607,14 @@ export class AppController {
       },
       shouldIgnoreTranscript: (text) => this.shouldIgnoreVoiceTranscript(text),
       isInstant: (text) => {
-        const command = this.store.settings.localCommands ? parseLocalCommand(text) : null
-        return command !== null && endsEarly(command)
+        if (!this.store.settings.localCommands) return false
+        const command = parseLocalCommand(text)
+        if (command) return endsEarly(command)
+        // Whole-sentence phrases handled here; "다시"/"keep going" only while paused, where it means resume.
+        if (asksToHideNumbers(text) || asksToRepeat(text) || dictationSwitch(text)) return true
+        if (this.orchestrator.currentPhase === 'paused' && asksToContinue(text)) return true
+        // Right after a drawing, "clear that" and "make it red" change only the marks.
+        return this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)
       },
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).

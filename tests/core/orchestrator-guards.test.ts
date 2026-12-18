@@ -894,6 +894,24 @@ describe('Orchestrator verification guards', () => {
     expect(editing.requests).toHaveLength(1)
   })
 
+  it('"make it red" right after a drawing draws the same marks again in red, with no model call (Skydive style changes)', async () => {
+    const h = makeHarness({ localCommands: true })
+    const circle = { kind: 'circle', x: 500, y: 500, radius: 40 } as const
+    const label = { kind: 'label', x: 520, y: 460, text: 'Save' } as const
+    h.queue([() => plan([{ type: 'annotate', annotation: circle }, { type: 'annotate', annotation: label }, { type: 'done' }])])
+    await h.orchestrator.sendText('where is the save button?')
+    await h.orchestrator.sendText('빨간색으로 해줘')
+    expect(h.requests).toHaveLength(1)
+    const marks = h.events.flatMap((e) => (e.type === 'annotation' ? [e.annotation] : []))
+    expect(marks.slice(-2)).toEqual([{ ...circle, color: '#e5484d' }, { ...label, color: '#e5484d' }])
+
+    // With nothing on screen it is an ordinary request.
+    const plain = makeHarness({ localCommands: true })
+    plain.queue([() => plan([{ type: 'done' }])])
+    await plain.orchestrator.sendText('make it red')
+    expect(plain.requests).toHaveLength(1)
+  })
+
   it('dictation mode types every sentence as said, spaced, with spoken punctuation, until "stop dictation" (Skydive failure case)', async () => {
     const h = makeHarness({ localCommands: true })
     await h.orchestrator.sendText('받아쓰기 시작')

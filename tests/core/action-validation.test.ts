@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
-import { dictationRequest, dictationSwitch, endsEarly, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
+import { dictationRequest, dictationSwitch, endsEarly, markColorRequest, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand } from '../../src/main/core/local-commands'
 import { parseRemember, parseRoutine, parseSaveLast } from '../../src/main/core/memory'
 import { extractJsonPayload } from '../../src/main/core/plan-json'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
@@ -97,6 +97,17 @@ describe('validateActionPlan', () => {
     expect(validateActionPlan({ actions: [{ type: 'annotate', annotation: { kind: 'path', points: [{ x: 1, y: 2 }] } }] }).ok).toBe(false)
   })
 
+  it('reads a color for the marks in five languages, and nothing else', () => {
+    for (const text of ['make it red', 'Red.', 'in red', '빨간색으로 해줘', '빨강으로', '표시를 빨간색으로 바꿔줘', '赤にして', '把它改成红色', 'लाल करो']) {
+      expect(markColorRequest(text), text).toBe('#e5484d')
+    }
+    expect(markColorRequest('turn them blue')).toBe('#4cabff')
+    expect(markColorRequest('노란색으로')).toBe('#f5d90a')
+    for (const text of ['red wine', 'open the red folder', '빨간 버튼 눌러', 'make it bigger']) {
+      expect(markColorRequest(text), text).toBeUndefined()
+    }
+  })
+
   it('extracts say summaries from envelopes', () => {
     expect(extractSay({ say: 'hello' })).toBe('hello')
     expect(extractSay({})).toBeUndefined()
@@ -158,7 +169,7 @@ describe('local commands', () => {
       // "more" follows a scroll and "3" follows "show numbers", as the page says.
       const target = { x: 10, y: 10, label: 'Save' }
       const context = { platform: 'darwin', now: 1000, lastScroll: { at: 1000, direction: 'down' as const, amount: 3 }, elements: [target, { x: 20, y: 20, label: 'Search' }], numbered: { at: 1000, targets: [target, target, target] } }
-      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || asksToHideNumbers(text) || dictationSwitch(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
+      const instant = parseLocalCommand(text, context) ?? (asksToRepeat(text) || asksToClearMarks(text) || markColorRequest(text) !== undefined || asksToHideNumbers(text) || dictationSwitch(text) || parseRoutine(text) || parseSaveLast(text, 'scroll down') || parseRemember(text))
       expect(instant, example).toBeTruthy()
     }
   })

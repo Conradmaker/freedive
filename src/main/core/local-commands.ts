@@ -148,6 +148,37 @@ export function asksToClearMarks(text: string): boolean {
   return CLEAR_MARKS.test(text.trim())
 }
 
+// "make it red" right after Freedive drew something: the same marks again, in that color (Skydive style changes).
+const MARK_COLORS: Record<string, string> = {
+  red: '#e5484d', blue: '#4cabff', green: '#30a46c', yellow: '#f5d90a', orange: '#f76b15', purple: '#8e4ec6', white: '#ffffff', black: '#111111'
+}
+const COLOR_WORDS: Array<[RegExp, string]> = [
+  [/^(?:빨간|빨강|赤|红|紅|लाल)/, 'red'],
+  [/^(?:파란|파랑|青|蓝|藍|नीला)/, 'blue'],
+  [/^(?:초록|녹색|緑|绿|綠|हरा)/, 'green'],
+  [/^(?:노란|노랑|黄|पीला)/, 'yellow'],
+  [/^(?:주황|オレンジ|橙)/, 'orange'],
+  [/^(?:보라|紫)/, 'purple'],
+  [/^(?:하얀|흰|白)/, 'white'],
+  [/^(?:검은|검정|黒|黑)/, 'black']
+]
+const MARK_COLOR = new RegExp('^(?:' + [
+  String.raw`(?:(?:make|turn|change|color|colour)\s+(?:it|them|that|those|this)\s+(?:to\s+|in\s+)?|in\s+)?(red|blue|green|yellow|orange|purple|white|black)(?:\s+please)?`,
+  String.raw`(?:그거|이거|표시(?:를|는)?)?\s*(빨간|빨강|파란|파랑|초록|녹색|노란|노랑|주황|보라|하얀|흰|검은|검정)\s?(?:색)?(?:으로|로)?(?:\s*(?:해|바꿔|칠해)\s*(?:줘요?|주세요)?)?`,
+  String.raw`(?:それ|これ)?を?\s*(赤|青|緑|黄色|オレンジ|紫|白|黒)(?:色)?に(?:して|変えて)(?:ください)?`,
+  String.raw`(?:把)?(?:它|这个|這個)?\s*(?:改成|换成|換成|变成|變成)?(红|紅|蓝|藍|绿|綠|黄|橙|紫|白|黑)色`,
+  String.raw`(?:इसे\s+)?(लाल|नीला|हरा|पीला)\s+(?:करो|कर\s+दो)`
+].join('|') + String.raw`)[.!。！]?$`, 'i')
+
+/** "make it red", "빨간색으로", "赤にして": the color of the marks just drawn, or undefined. */
+export function markColorRequest(text: string): string | undefined {
+  const match = MARK_COLOR.exec(text.trim())
+  const word = match?.slice(1).find(Boolean)?.toLowerCase()
+  if (!word) return undefined
+  const name = MARK_COLORS[word] ? word : COLOR_WORDS.find(([pattern]) => pattern.test(word))?.[1]
+  return name ? MARK_COLORS[name] : undefined
+}
+
 // "hide numbers" (Opensky): the numbers from "show numbers" go, whenever they were shown.
 const HIDE_NUMBERS = /^(?:hide\s+(?:the\s+)?numbers|번호\s?(?:숨겨|지워|없애)\s?(?:줘|주세요)?|番号を?(?:隠して|消して)(?:ください)?|隐藏编号|隱藏編號|नंबर\s+छिपाओ)$/i
 

@@ -1,6 +1,6 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
-import type { Action, ScrollDirection } from '@shared/actions'
+import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
   ActionStatus,
@@ -39,7 +39,7 @@ import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../plat
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
-import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, asksToHideNumbers, asksToContinue, asksToRepeat, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
@@ -1132,9 +1132,16 @@ export class Orchestrator {
 
   /** When Freedive last drew on screen, for "clear that". */
   private lastMarkAt = -Infinity
+  /** The marks the last turn drew, so "make it red" can draw them again. */
+  private lastMarks: { turnId: string | undefined; marks: Annotation[] } = { turnId: undefined, marks: [] }
 
   /** The last request sent to a turn, for "save that as routine …". */
   private lastRequest: string | undefined
+
+  /** Freedive drew on screen within the last minute: "clear that" and "make it red" are about those marks. */
+  get marksOnScreen(): boolean {
+    return this.now() - this.lastMarkAt < MARKS_CLEAR_MS
+  }
 
   private async dispatchUserText(text: string): Promise<void> {
     const trimmed = text.trim()
@@ -1169,10 +1176,18 @@ export class Orchestrator {
     }
     // "Clear that" right after Freedive drew something, or "hide numbers": the new sentence already
     // cleared the screen, so nothing is sent, and "click 3" no longer points at a number that is gone.
-    const recentMarks = this.now() - this.lastMarkAt < MARKS_CLEAR_MS
+    const recentMarks = this.marksOnScreen
     if (this.deps.settings().localCommands && (asksToHideNumbers(trimmed) || (recentMarks && asksToClearMarks(trimmed)))) {
       this.lastMarkAt = -Infinity
       this.numbered = null
+      return
+    }
+    // "Make it red" right after a mark: the new sentence cleared it, so it comes back in that color, at once.
+    const color = recentMarks && this.deps.settings().localCommands ? markColorRequest(trimmed) : undefined
+    if (color && this.lastMarks.marks.length > 0) {
+      this.lastMarkAt = this.now()
+      this.lastMarks.marks = this.lastMarks.marks.map((mark) => ({ ...mark, color }))
+      for (const annotation of this.lastMarks.marks) this.emit({ type: 'annotation', sessionId, annotation, at: this.now() })
       return
     }
     // Paused because you took over: "keep going" hands back, as the button does.
@@ -2747,6 +2762,8 @@ export class Orchestrator {
         }
         if (action.type === 'annotate') {
           this.lastMarkAt = this.now()
+          if (this.lastMarks.turnId !== stepTurnId) this.lastMarks = { turnId: stepTurnId, marks: [] }
+          this.lastMarks.marks.push(action.annotation)
           this.emit({
             type: 'annotation',
             sessionId,
