@@ -23,6 +23,8 @@ export interface PolicyContext {
   sensitiveTitle?: boolean
   /** The last step that changed anything was Select All. */
   afterSelectAll?: boolean
+  /** This session's own requests from the user (trusted, never screen text), lowercase. */
+  requestText?: string
 }
 
 export interface PolicyDecision {
@@ -40,6 +42,88 @@ export interface PolicyDecision {
 }
 
 const URL_PATTERN = /\bhttps?:\/\/([a-z0-9.-]+)(?:[/:?#]|$)/gi
+
+// Sites and apps people name by their everyday name ("유튜브 열어줘"): the user asked for them,
+// so the guard must not treat them as a jump the screen talked the model into. Only names that
+// are not ordinary words (Daum's "다음" means "next", so it is left out).
+const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
+  ['youtube.com', /youtube|유튜브|ユーチューブ|油管|यूट्यूब/i],
+  ['google.com', /google|구글|グーグル|谷歌|गूगल/i],
+  ['naver.com', /naver|네이버/i],
+  ['github.com', /github|깃허브|깃헙/i],
+  ['netflix.com', /netflix|넷플릭스|ネットフリックス/i],
+  ['x.com', /twitter|트위터|ツイッター|\bx\.com/i],
+  ['twitter.com', /twitter|트위터|ツイッター/i],
+  ['facebook.com', /facebook|페이스북|フェイスブック/i],
+  ['instagram.com', /instagram|인스타그램|인스타|インスタ/i],
+  ['wikipedia.org', /wikipedia|위키백과|위키피디아|ウィキペディア|维基百科/i],
+  ['amazon.com', /amazon|아마존|アマゾン|亚马逊/i],
+  ['coupang.com', /coupang|쿠팡/i],
+  ['reddit.com', /reddit|레딧/i],
+  ['chatgpt.com', /chatgpt|챗\s?gpt|챗지피티/i],
+  ['notion.so', /notion|노션/i],
+  ['linkedin.com', /linkedin|링크드인/i],
+  ['spotify.com', /spotify|스포티파이/i]
+]
+
+const APP_NAMES: ReadonlyArray<[string, RegExp]> = [
+  ['calculator', /계산기|電卓|计算器|計算機/],
+  ['notes', /메모(?!리)|メモ|备忘录|備忘錄/],
+  ['calendar', /캘린더|달력|カレンダー|日历|日曆/],
+  ['safari', /사파리/],
+  ['google chrome', /크롬|chrome/i],
+  ['chrome', /크롬/],
+  ['mail', /메일|メール|邮件|郵件/],
+  ['finder', /파인더/],
+  ['terminal', /터미널|ターミナル|终端/],
+  ['music', /음악\s?앱|ミュージック/],
+  ['photos', /사진\s?앱|写真アプリ/],
+  ['reminders', /미리\s?알림|リマインダー|提醒事项/],
+  ['system settings', /시스템\s?설정|システム設定|系统设置/],
+  ['maps', /지도\s?앱|マップ/],
+  ['messages', /메시지\s?앱|メッセージ/],
+  ['kakaotalk', /카카오톡|카톡/],
+  ['slack', /슬랙/],
+  ['notion', /노션/],
+  ['microsoft excel', /엑셀|excel/i],
+  ['microsoft word', /워드|\bword\b/i],
+  ['microsoft powerpoint', /파워포인트|ppt|powerpoint/i],
+  ['textedit', /텍스트\s?편집기|テキストエディット/],
+  ['preview', /미리보기\s?앱/],
+  ['app store', /앱\s?스토어|앱스토어/],
+  ['visual studio code', /vs\s?code|비주얼\s?스튜디오\s?코드/i],
+  ['spotify', /스포티파이|spotify/i]
+]
+
+const BARE_DOMAIN = /\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|kr|jp|cn|dev|app|so|me|tv|ai|gov|edu))\b/gi
+
+/** Sites and apps the user's own request names, by address or everyday name. */
+export function scopeFromRequest(text: string): { domains: string[]; apps: string[] } {
+  const domains = new Set(extractDomains(text))
+  for (const match of text.matchAll(BARE_DOMAIN)) if (match[1]) domains.add(match[1].toLowerCase())
+  for (const [domain, name] of SERVICE_NAMES) if (name.test(text)) domains.add(domain)
+  const apps = APP_NAMES.filter(([, name]) => name.test(text)).map(([app]) => app)
+  return { domains: [...domains], apps }
+}
+
+/** `www.youtube.com` and `m.youtube.com` are inside `youtube.com`. */
+function domainInScope(domain: string, scope: ReadonlySet<string>): boolean {
+  const host = domain.replace(/^www\./, '')
+  for (const allowed of scope) {
+    const base = allowed.replace(/^www\./, '')
+    if (host === base || host.endsWith(`.${base}`)) return true
+  }
+  return false
+}
+
+/** An app is in scope once opened, or when the user's own words name it ("open Slack"). */
+function appInScope(app: string, ctx: PolicyContext): boolean {
+  if (ctx.sessionApps.has(app)) return true
+  const text = ctx.requestText ?? ''
+  if (app.length < 3) return false
+  const escaped = app.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'u').test(text)
+}
 
 /** Extract hostnames (lowercase) from free text. */
 export function extractDomains(text: string): string[] {
@@ -129,7 +213,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   if (ctx.promptInjectionGuard) {
     if (action.type === 'open-app') {
       const app = action.app.trim().toLowerCase()
-      if (!ctx.sessionApps.has(app)) {
+      if (!appInScope(app, ctx)) {
         scopeReasons.push({
           text: `Opening ${action.app} is outside this session's app scope`,
           key: 'hud.reasonScopeOpenApp',
@@ -139,7 +223,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     }
     if (action.type === 'type') {
       for (const domain of extractDomains(action.text)) {
-        if (!ctx.sessionDomains.has(domain)) {
+        if (!domainInScope(domain, ctx.sessionDomains)) {
           scopeReasons.push({
             text: `Typing a link to ${domain} is outside this session's domain scope`,
             key: 'hud.reasonScopeDomain',

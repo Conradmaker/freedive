@@ -6,7 +6,7 @@ import {
   normalizeForDeny,
   parseKeyCombo
 } from '../../src/main/core/risk'
-import { evaluateAction, extractDomains, type PolicyContext } from '../../src/main/core/safety-policy'
+import { evaluateAction, extractDomains, scopeFromRequest, type PolicyContext } from '../../src/main/core/safety-policy'
 
 function ctx(overrides: Partial<PolicyContext> = {}): PolicyContext {
   return {
@@ -20,6 +20,29 @@ function ctx(overrides: Partial<PolicyContext> = {}): PolicyContext {
     ...overrides
   }
 }
+
+describe('scope from the user\'s own words', () => {
+  it('a site or app the user names is theirs to open: no scope question ("유튜브 다시 열어줘")', () => {
+    const asked = (text: string) => {
+      const scope = scopeFromRequest(text)
+      return ctx({ approvalMode: 'full-access', sessionDomains: new Set(scope.domains), sessionApps: new Set(scope.apps), requestText: text.toLowerCase() })
+    }
+    const typeYoutube = { type: 'type' as const, text: 'https://www.youtube.com' }
+    expect(evaluateAction(typeYoutube, asked('유튜브 다시 열어줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'type', text: 'https://m.youtube.com/watch?v=1' }, asked('open YouTube')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'type', text: 'https://naver.com' }, asked('go to naver.com')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'Calculator' }, asked('계산기 열어줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'Slack' }, asked('open slack and check messages')).effect).toBe('allow')
+    // Not named by the user: still asked, even with full access.
+    expect(evaluateAction(typeYoutube, asked('메모 열어줘')).effect).toBe('ask')
+    expect(evaluateAction({ type: 'type', text: 'https://youtube.com.evil.example' }, asked('유튜브 열어줘')).effect).toBe('ask')
+    expect(evaluateAction({ type: 'open-app', app: 'Terminal' }, asked('open slack')).effect).toBe('ask')
+    // A name inside another word is not a mention ("notes" in "footnotes").
+    expect(evaluateAction({ type: 'open-app', app: 'Notes' }, asked('fix the footnotes')).effect).toBe('ask')
+    // "다음" (next) is an ordinary word, not Daum.
+    expect(scopeFromRequest('다음 페이지').domains).toEqual([])
+  })
+})
 
 describe('risk classification', () => {
   it('Delete right after Select All asks every time, even with full access (Skydive bulk deletes)', () => {

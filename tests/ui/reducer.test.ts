@@ -323,10 +323,8 @@ describe('applyBridgeEvent', () => {
     const error = state.timeline.find((entry) => entry.kind === 'error')
     expect(error?.kind === 'error' && error.code).toBe('invalid-plan')
     expect(error?.kind === 'error' && error.recoverable).toBe(true)
-    const notes = state.timeline.filter((entry) => entry.kind === 'note')
-    expect(notes).toHaveLength(2)
-    expect(notes[0]?.kind === 'note' && notes[0].text).toContain('Instruction guard:')
-    expect(notes[1]?.kind === 'note' && notes[1].text).toContain('Instruction guard blocked:')
+    // The approval card says why in the user's language; no English 'Instruction guard' line in the steps.
+    expect(state.timeline.filter((entry) => entry.kind === 'note')).toHaveLength(0)
   })
 
   it('leaves a takeover pause to the paused notice instead of adding an error card', () => {

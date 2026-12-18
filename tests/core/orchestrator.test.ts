@@ -520,8 +520,10 @@ describe('Orchestrator', () => {
   })
 
   it('asks when opening an app outside the session scope, then remembers it', async () => {
-    const h = makeHarness({ settings: { approvalMode: 'risky-only' } })
-    const turn1 = h.orchestrator.sendText('open Calculator')
+    // The user does not name the app: the model chose it, so it is a scope change.
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Calculator' }] }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'risky-only' } })
+    const turn1 = h.orchestrator.sendText('add these numbers up')
     await waitFor(() => approvals(h.events).length === 1)
     const first = approvals(h.events)[0]!
     expect(first.request.reason).toContain('outside this session')
@@ -532,9 +534,17 @@ describe('Orchestrator', () => {
     h.orchestrator.respondToApproval({ requestId: first.request.id, allow: true, scope: 'session' })
     await turn1
 
-    await h.orchestrator.sendText('open Calculator')
+    await h.orchestrator.sendText('add these numbers up')
     expect(approvals(h.events)).toHaveLength(1)
     expect(h.driver.executed.filter((e) => e.action.type === 'open-app')).toHaveLength(2)
+  })
+
+  it('opens an app the user named without a scope question (계산기 열어줘)', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Calculator' }] }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
+    await h.orchestrator.sendText('계산기 열어줘')
+    expect(approvals(h.events)).toHaveLength(0)
+    expect(h.driver.executed.filter((e) => e.action.type === 'open-app')).toHaveLength(1)
   })
 
   it('asks when typing a link to a new domain', async () => {

@@ -45,7 +45,7 @@ import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } fr
 import { hitsOwnUi } from './own-ui'
 import { buildTurnPrompt } from './prompt'
 import { isSensitiveWindowTitle, parseKeyCombo } from './risk'
-import { evaluateAction, extractDomains, type PolicyContext, type PolicyDecision } from './safety-policy'
+import { evaluateAction, extractDomains, scopeFromRequest, type PolicyContext, type PolicyDecision } from './safety-policy'
 
 /**
  * Compacts long multi-step execution ledgers so 10–25 step trajectories stay
@@ -559,6 +559,8 @@ export class Orchestrator {
   private sessionApproved = new Set<string>()
   private sessionApps = new Set<string>()
   private sessionDomains = new Set<string>()
+  /** This session's requests in the user's own words, lowercase: the guard's source for what the user asked for. */
+  private sessionRequestText = ''
   private egress: EgressTracker | undefined
   private budget: SessionBudget | undefined
   private lastBudgetLevel: string = 'ok'
@@ -1094,6 +1096,7 @@ export class Orchestrator {
     this.sessionApproved = new Set()
     this.sessionApps = new Set()
     this.sessionDomains = new Set()
+    this.sessionRequestText = ''
     this.history = []
     this.lastSaid = ''
     this.lastScroll = null
@@ -1797,7 +1800,8 @@ export class Orchestrator {
         secureFieldFocused: secure,
         sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
         promptInjectionGuard: settings.promptInjectionGuard,
-        afterSelectAll: this.selectedAll
+        afterSelectAll: this.selectedAll,
+        requestText: this.sessionRequestText
       }
       const decision = evaluateAction(action, policyCtx)
       this.emitAction(sessionId, turnId, actionId, action, 'planned', settings.mode, decision.risk, decision.reason)
@@ -1895,6 +1899,14 @@ export class Orchestrator {
     }
   }
 
+  /** Sites and apps the user names ("유튜브 다시 열어줘") are theirs to open: no scope question for them. */
+  private addRequestScope(text: string): void {
+    this.sessionRequestText = `${this.sessionRequestText} ${text.toLowerCase()}`.slice(-4000)
+    const scope = scopeFromRequest(text)
+    for (const domain of scope.domains) this.sessionDomains.add(domain)
+    for (const app of scope.apps) this.sessionApps.add(app)
+  }
+
   private async runTurn(
     text: string,
     correctionContext: readonly string[] = []
@@ -1931,6 +1943,7 @@ export class Orchestrator {
     }
     this.turnRunning = true
     const sessionId = this.sessionId ?? (await this.startSession())
+    this.addRequestScope(text)
     const settings = this.deps.settings()
     const epochAtStart = this.epoch
     const signal = this.abort.signal
@@ -2343,7 +2356,8 @@ export class Orchestrator {
           secureFieldFocused: secure,
           sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
           promptInjectionGuard: settings.promptInjectionGuard,
-          afterSelectAll: this.selectedAll
+          afterSelectAll: this.selectedAll,
+          requestText: this.sessionRequestText
         }
         const evaluated = evaluateAction(action, policyCtx)
         const policyDecision: PolicyDecision =

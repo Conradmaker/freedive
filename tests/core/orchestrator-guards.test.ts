@@ -836,11 +836,9 @@ describe('Orchestrator verification guards', () => {
     h.resolveApp = (query) =>
       query === 'Safari' ? ({ ok: true, app: { name: 'Safari' } } as never) : { ok: false, reason: 'not-found', candidates: [] }
     h.queue([() => plan([{ type: 'key', keys: ['cmd', 'shift', 'd'] }, { type: 'done', summary: 'Dark mode on' }])])
-    const sent = h.orchestrator.sendText('switch to Safari')
-    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
-    const request = h.events.find((event) => event.type === 'approval.request')
-    h.orchestrator.respondToApproval({ requestId: request?.type === 'approval.request' ? request.request.id : '', allow: true })
-    await sent
+    // The user named Safari, so switching to it needs no scope question.
+    await h.orchestrator.sendText('switch to Safari')
+    expect(h.events.some((event) => event.type === 'approval.request')).toBe(false)
     expect(h.requests).toHaveLength(0)
     expect(h.driver.executed).toEqual([{ type: 'open-app', app: 'Safari' }])
 

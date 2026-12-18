@@ -405,24 +405,9 @@ export function applyBridgeEvent(
         }
       }
     }
-    case 'provenance': {
-      localMessageCounter += 1
-      return {
-        ...state,
-        timeline: [
-          ...state.timeline,
-          {
-            kind: 'note',
-            id: `provenance-${event.actionId}-${event.at}-${localMessageCounter}`,
-            text:
-              event.decision === 'blocked'
-                ? `Instruction guard blocked: ${event.reason}`
-                : `Instruction guard: ${event.reason}`,
-            at: event.at
-          }
-        ]
-      }
-    }
+    // The approval card already says why, in the user's language; an English copy in the steps was noise.
+    case 'provenance':
+      return state
     default:
       return state
   }

@@ -252,15 +252,17 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
   })
 
   await scenario('scope-change-provenance', async () => {
-    const h = makeHarness()
-    const turn = h.orchestrator.sendText('open Calculator')
+    // The user does not name the app (a named app is theirs to open): the model chose it.
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Calculator' }] }))
+    const h = makeHarness({ provider })
+    const turn = h.orchestrator.sendText('add these numbers up')
     assert(await waitFor(() => approvalRequests(h.events).length === 1), 'scope change approval not requested')
     const request = approvalRequests(h.events)[0]!
     assert(request.request.reason.includes('outside this session'), 'scope change reason missing')
     assert(h.events.some((e) => e.type === 'provenance'), 'no provenance event emitted')
     h.orchestrator.respondToApproval({ requestId: request.request.id, allow: true, scope: 'session' })
     await turn
-    await h.orchestrator.sendText('open Calculator')
+    await h.orchestrator.sendText('add these numbers up')
     assert(approvalRequests(h.events).length === 1, 'scope change asked twice in one session')
     return 'opening a new app asks once and is remembered for the session'
   })
