@@ -37,6 +37,26 @@ class FakeSocket {
   }
 }
 
+// Node's own WebSocket (Electron's main process): binary frames arrive as Blobs unless binaryType says otherwise.
+class NodeLikeSocket extends FakeSocket {
+  binaryType = 'blob'
+  constructor(url: string, readonly honoursBinaryType = true) {
+    super(url)
+  }
+  override send(data: string): void {
+    const message = JSON.parse(data) as Record<string, unknown>
+    this.sent.push(message)
+    const bytes = new TextEncoder().encode('{"setupComplete":{}}')
+    const frame = this.honoursBinaryType && this.binaryType === 'arraybuffer' ? bytes.buffer : new Blob([bytes])
+    if (message['setup']) setTimeout(() => this.emit('message', { data: frame }), 0)
+  }
+}
+class BlobOnlySocket extends NodeLikeSocket {
+  constructor(url: string) {
+    super(url, false)
+  }
+}
+
 const PLAN = JSON.stringify({ say: 'Scrolling', actions: [{ type: 'scroll', direction: 'down', amount: 3 }] })
 
 describe('Gemini Live', () => {
@@ -112,6 +132,37 @@ describe('Gemini Live', () => {
     ])
     await session.close()
     expect(ws.closed).toBe(true)
+  })
+
+  it('reads the setup confirmation that Node delivers as a binary frame (Blob), so Live connects at all', async () => {
+    for (const Socket of [NodeLikeSocket, BlobOnlySocket]) {
+      const events: RealtimeEvent[] = []
+      const session = await new GeminiLiveProvider({ apiKey: 'AIza-test', webSocketImpl: Socket }).connect({
+        sessionId: 's',
+        turnId: 't',
+        instructions: 'hi',
+        onEvent: (event) => events.push(event),
+        signal: AbortSignal.timeout(2000)
+      })
+      expect(events.map((event) => (event as { status?: string }).status)).toContain('connected')
+      await session.close()
+    }
+  })
+
+  it('declares the actions as real arguments and reads every shape Live answers with', () => {
+    const setup = buildGeminiSetup('gemini-4-live', 'x')['setup'] as { tools: Array<{ functionDeclarations: Array<{ parameters: { properties: Record<string, { items?: { required?: string[] } }> } }> }> }
+    expect(setup.tools[0]!.functionDeclarations[0]!.parameters.properties['actions']?.items?.required).toEqual(['type'])
+    const act = (args: unknown) => parseGeminiLiveMessage(JSON.stringify({ toolCall: { functionCalls: [{ id: 'c', name: 'act', args }] } }))[0]
+    const light = { type: 'actions', actions: [expect.objectContaining({ type: 'click', x: 676, y: 181, label: 'Light' })] }
+    // Real arguments (the schema above).
+    expect(act({ say: '바꿀게요', actions: [{ type: 'click', x: 676, y: 181, label: 'Light' }] })).toMatchObject({ ...light, say: '바꿀게요' })
+    // Measured from gemini-live-1: a plan string with a bare key.
+    expect(act({ plan: '{"say":"라이트 모드로 변경할게요.","actions":[{"type":"click","x":676,y:181,"label":"Light"}]}' })).toMatchObject(light)
+    // Measured before the example was in the description: the type as the key.
+    expect(act({ plan: '{"actions":[{"scroll":{"direction":"down","amount":5}}]}' })).toMatchObject({
+      type: 'actions',
+      actions: [expect.objectContaining({ type: 'scroll', direction: 'down', amount: 5 })]
+    })
   })
 
   it('is picked for the gemini-live brain', () => {

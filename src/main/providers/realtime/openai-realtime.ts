@@ -29,6 +29,8 @@ export interface RealtimeWebSocketLike {
   close(): void
   addEventListener(type: string, listener: (event: { data?: unknown }) => void): void
   readyState?: number
+  /** Node's WebSocket hands binary frames over as Blobs unless this is 'arraybuffer'. */
+  binaryType?: string
 }
 
 export interface OpenAIRealtimeConfig {

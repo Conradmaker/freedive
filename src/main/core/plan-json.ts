@@ -78,5 +78,38 @@ export function extractJsonPayload(raw: string): unknown {
       break
     }
   }
-  return firstValid
+  if (firstValid !== undefined) return firstValid
+  // A model's half-quoted JSON ({"x":676,y:181}): quote the bare keys outside strings and try once more.
+  const repaired = quoteBareKeys(trimmed)
+  return repaired === trimmed ? undefined : extractJsonPayload(repaired)
+}
+
+/** {a:1,"b":{c:2}} → {"a":1,"b":{"c":2}}, leaving everything inside strings as it is. */
+function quoteBareKeys(text: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!
+    if (inString) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out += ch
+      continue
+    }
+    const bare = /^([{,]\s*)([A-Za-z_][\w-]*)(\s*:)/.exec(text.slice(i))
+    if (bare) {
+      out += `${bare[1]}"${bare[2]}"${bare[3]}`
+      i += bare[0].length - 1
+      continue
+    }
+    out += ch
+  }
+  return out
 }

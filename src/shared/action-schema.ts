@@ -309,3 +309,16 @@ export function stripNullValues(value: unknown): unknown {
   }
   return out
 }
+
+/** {"scroll":{"direction":"down"}} → {"type":"scroll","direction":"down"}: an action named by its only key (Gemini, unschema'd). */
+export function typedActions(payload: unknown): unknown {
+  if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { actions?: unknown }).actions)) return payload
+  const actions = (payload as { actions: unknown[] }).actions.map((action) => {
+    if (!action || typeof action !== 'object' || 'type' in action) return action
+    const keys = Object.keys(action)
+    const only = keys.length === 1 ? keys[0] : undefined
+    const body = only ? (action as Record<string, unknown>)[only] : undefined
+    return only && body && typeof body === 'object' && !Array.isArray(body) ? { type: only, ...(body as Record<string, unknown>) } : action
+  })
+  return { ...(payload as Record<string, unknown>), actions }
+}

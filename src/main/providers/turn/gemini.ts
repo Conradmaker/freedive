@@ -4,6 +4,7 @@ import { GEMINI_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { GEMINI_DESCRIPTOR }
 import { postJson, type FetchLike } from '../http'
+import { GEMINI_PLAN_SCHEMA } from '../gemini-plan-schema'
 import { toProviderResponse } from '../plan'
 
 
@@ -40,6 +41,7 @@ export function buildGeminiRequest(input: {
     contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
+      responseSchema: GEMINI_PLAN_SCHEMA,
       temperature: 0,
       maxOutputTokens: input.maxOutputTokens ?? 2400,
       ...(thinkingConfig ? { thinkingConfig } : {})

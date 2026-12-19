@@ -47,12 +47,20 @@
 - **첫 말이 3.4초 늦던 것**: 음성 모델을 첫 받아쓰기 때 불러왔음. 듣기를 켤 때 이미 받은 모델이면 뒤에서 불러 둠(`LocalStt.warm`, 내려받기는 안 함).
 - 버린 선택: 끝 판정 0.9초 줄이기(Opensky #376: 생각하며 쉬는 문장이 잘림), 이미지 줄이기(효과 없음), 별도 판단 모델(지연 추가).
 
+## Gemini 실측 (사용자 키, 무료 등급, 12-19)
+
+- **Gemini Live가 앱에서 한 번도 연결되지 않았음**: 서버는 `setupComplete`를 이진 프레임으로 보내는데 Node/Electron WebSocket은 이를 Blob으로 넘김. 코드는 문자열·ArrayBuffer·Buffer만 읽어 설정 확인을 버리고 15초 뒤 "setup timed out". 가짜 소켓이 ArrayBuffer를 줘서 테스트는 통과했었음. 고침: `binaryType='arraybuffer'` + Blob도 순서대로 읽기.
+- **계획 모양**: act 도구가 JSON 문자열 하나라 Live가 `{"x":676,y:181}`처럼 따옴표 빠진 키나 `{"scroll":{…}}`로 답해 거절됨. HTTP Gemini(flash-lite)도 스키마 없이 JSON만 요청해 모든 동작에 `type`이 없었음. 고침: 공용 스키마 `providers/gemini-plan-schema.ts`(Live 도구 인자, 턴 모델 `responseSchema`), 모든 제공자 공용으로 `{"scroll":{…}}`→type 변환, 따옴표 빠진 키 복구.
+- 합성 음성(“라이트 모드로 바꿔줘”, “언어 설정 열어줘”, “아래로 스크롤해줘”)+Freedive 설정 화면, 말 끝→첫 동작: **gemini-4-live 3/3 정확, 0.98–1.33초**(Opensky 0.91–1.58초와 같은 수준). gemini-live-1 2/3, gemini-3.1-flash-live 좌표 틀림, gemini-3.8-live 응답 없음 → 기본값을 gemini-4-live로.
+- 턴 방식(화면 한 장, 말 끝 기준 아님): gemini-3.5-flash-lite 1.5–2.7초 정확, gemini-4-helium 4.5–5.1초, gemini-3.8-flash 30초 초과.
+- 키는 세션 임시 폴더에만 두고 헤더·환경 변수로만 씀(코드·기록·URL 로그에 없음).
+
 ## 검증
 
 - 실제 agy, 실제 프롬프트·Freedive 스크린샷 3단계: ACP 6.1(시작 포함)·3.3·3.0초 vs 한 번 실행 11.6·12.0·10.6초.
-- 가짜 ACP 에이전트 테스트 5개(이미지 블록, 다음 세션 미리, 권한 거절, 취소, 옛 agy 대체). typecheck·lint, vitest 1027, e2e 21/21(첫 실행 1개 실패, 다시 돌려 통과).
+- 가짜 ACP 에이전트 테스트 5개(이미지 블록, 다음 세션 미리, 권한 거절, 취소, 옛 agy 대체). typecheck·lint, vitest 1030, e2e 21/21(첫 실행 1개 실패, 다시 돌려 통과).
 
 ## 남은 일
 
 - 사람 목소리·실제 마이크로 다시 재기(합성 음성은 Whisper가 "스크롤해줘"를 잘못 들음). 사용자 설정은 이미 가장 빠른 값(Helium Low·빠른 동작·즉시 명령·말하는 동안 시작)이라 ‘Fastest’ 묶음은 만들지 않음.
-- 1초 이내 응답은 실시간 두뇌(Gemini Live)가 맞음 — 실제 키 시험은 사용자 몫.
+- 앱에서 Gemini Live로 실제 마이크 시험(키는 제공자 화면에 저장).

@@ -20,6 +20,7 @@ import {
   parseChatCompletionsResponse
 } from '../../src/main/providers/turn/openai-compatible'
 import { postJson, ProviderHttpError } from '../../src/main/providers/http'
+import { toProviderResponse } from '../../src/main/providers/plan'
 import { createProvider, PROVIDER_DESCRIPTORS } from '../../src/main/providers/registry'
 
 const frame = {
@@ -69,6 +70,14 @@ describe('request builders', () => {
     const parts = (body['contents'] as Array<{ parts: Array<Record<string, unknown>> }>)[0]!.parts
     expect(parts[0]).toEqual({ inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } })
     expect((body['generationConfig'] as Record<string, unknown>)['responseMimeType']).toBe('application/json')
+    // Without a schema gemini-3.5-flash-lite left out "type" in every action (measured 12-19).
+    const schema = (body['generationConfig'] as { responseSchema?: { properties: { actions: { items: { required: string[] } } } } })['responseSchema']
+    expect(schema?.properties.actions.items.required).toEqual(['type'])
+  })
+
+  it('reads an action named by its only key, as an unschema\'d Gemini writes it', () => {
+    const response = toProviderResponse({ providerId: 'gemini', rawText: '{"actions":[{"scroll":{"direction":"down","amount":5}}]}' })
+    expect(response.actions).toEqual([expect.objectContaining({ type: 'scroll', direction: 'down', amount: 5 })])
   })
 
   it('builds a chat-completions request with data URL image', () => {

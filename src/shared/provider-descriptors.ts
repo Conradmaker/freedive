@@ -156,8 +156,9 @@ export const GEMINI_LIVE_DESCRIPTOR: ProviderDescriptor = {
   kind: 'realtime',
   transport: 'websocket',
   description: 'Streams microphone audio and screen frames over the Gemini Live API.',
-  defaultModel: 'gemini-live-1',
-  models: ['gemini-live-1', 'gemini-4-live'],
+  // Measured 12-19 (Korean speech + screenshot): gemini-4-live 3/3 right in 0.98–1.33 s; gemini-live-1 2/3.
+  defaultModel: 'gemini-4-live',
+  models: ['gemini-4-live', 'gemini-live-1'],
   capabilities: {
     vision: true,
     streaming: true,

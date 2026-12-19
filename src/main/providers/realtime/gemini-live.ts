@@ -1,8 +1,9 @@
 // Gemini Live (BidiGenerateContent) wire shape after Freefall
 // `providers/gemini_live.py` and `live/gemini.py` (MIT) — see THIRD_PARTY_NOTICES.md.
+import { GEMINI_PLAN_SCHEMA } from '../gemini-plan-schema'
 import type { FramePayload, RealtimeConnectOptions, RealtimeEvent, RealtimeProvider, RealtimeSession } from '@shared/provider'
 import { GEMINI_LIVE_DESCRIPTOR } from '@shared/provider-descriptors'
-import { stripNullValues } from '@shared/action-schema'
+import { stripNullValues, typedActions } from '@shared/action-schema'
 import { validateActionPlan } from '../../core/action-validation'
 import { extractJsonPayload } from '../../core/plan-json'
 import { resamplePcmBuffer } from '../../audio/vad'
@@ -23,7 +24,6 @@ export function geminiLiveUrl(apiKey: string, baseUrl = 'https://generativelangu
   return `${scheme}://${url.host}/ws/google.ai.generativelanguage.${version}.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`
 }
 
-// The plan travels as one JSON string: Live function schemas take only an OpenAPI subset.
 export function buildGeminiSetup(model: string, instructions: string): Record<string, unknown> {
   return {
     setup: {
@@ -36,12 +36,8 @@ export function buildGeminiSetup(model: string, instructions: string): Record<st
           functionDeclarations: [
             {
               name: 'act',
-              description: 'Propose 1-8 screen actions in normalized coordinates.',
-              parameters: {
-                type: 'object',
-                properties: { plan: { type: 'string', description: 'The action plan JSON: {"say"?, "actions": [...]}' } },
-                required: ['plan']
-              }
+              description: 'Run 1-8 screen actions, in order, in normalized 0-1000 coordinates. Every action has a "type".',
+              parameters: GEMINI_PLAN_SCHEMA
             }
           ]
         }
@@ -59,7 +55,7 @@ export function buildGeminiSetup(model: string, instructions: string): Record<st
 
 function actEvent(call: Record<string, unknown>): RealtimeEvent {
   const args = (call['args'] ?? {}) as Record<string, unknown>
-  const payload = stripNullValues(typeof args['plan'] === 'string' ? extractJsonPayload(args['plan']) : args)
+  const payload = typedActions(stripNullValues(typeof args['plan'] === 'string' ? extractJsonPayload(args['plan']) : args))
   const validation = validateActionPlan(payload)
   if (!validation.ok) {
     return { type: 'error', message: `Realtime plan invalid: ${validation.errors.join('; ')}`, recoverable: true }
@@ -117,6 +113,8 @@ export class GeminiLiveProvider implements RealtimeProvider {
       this.config.webSocketImpl ?? (globalThis as unknown as { WebSocket: new (url: string) => RealtimeWebSocketLike }).WebSocket
     if (!WebSocketImpl) throw new Error('WebSocket is not available in this runtime')
     const ws = new WebSocketImpl(geminiLiveUrl(this.config.apiKey, this.config.baseUrl))
+    // Gemini sends its JSON in binary frames, which Node (Electron's main process) delivers as Blobs by default.
+    ws.binaryType = 'arraybuffer'
     await new Promise<void>((resolve, reject) => {
       const close = (reason: string): void => {
         clearTimeout(timer)
@@ -151,7 +149,15 @@ export class GeminiLiveProvider implements RealtimeProvider {
     ws.addEventListener('message', (event) => {
       // The server may send JSON in binary frames.
       const data = event.data
-      const raw = typeof data === 'string' ? data : data instanceof ArrayBuffer || Buffer.isBuffer(data) ? Buffer.from(data as ArrayBuffer).toString('utf8') : ''
+      // A Blob still (a WebSocket that ignores binaryType): read it, in order.
+      if (typeof Blob !== 'undefined' && data instanceof Blob) {
+        blobs = blobs.then(async () => handle(await data.text())).catch(() => undefined)
+        return
+      }
+      handle(typeof data === 'string' ? data : data instanceof ArrayBuffer || Buffer.isBuffer(data) ? Buffer.from(data as ArrayBuffer).toString('utf8') : '')
+    })
+    let blobs: Promise<void> = Promise.resolve()
+    const handle = (raw: string): void => {
       if (!raw) return
       for (const realtimeEvent of parseGeminiLiveMessage(raw)) {
         if (realtimeEvent.type === 'status' && realtimeEvent.status === 'session.created') ready()
@@ -161,11 +167,11 @@ export class GeminiLiveProvider implements RealtimeProvider {
         if (realtimeEvent.type === 'status' && realtimeEvent.status === 'idle') replying = false
         options.onEvent(realtimeEvent)
       }
-    })
+    }
     ws.addEventListener('close', () => options.onEvent({ type: 'status', status: 'closed' }))
 
     // Nothing else may go before the server confirms the setup.
-    const model = this.config.model ?? GEMINI_LIVE_DESCRIPTOR.defaultModel ?? 'gemini-live-1'
+    const model = this.config.model ?? GEMINI_LIVE_DESCRIPTOR.defaultModel ?? 'gemini-4-live'
     send(buildGeminiSetup(model, options.instructions ?? 'You are Freedive, a computer-use copilot.'))
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([

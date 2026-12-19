@@ -12,7 +12,7 @@ Provider descriptors live in `src/shared/provider-descriptors.ts` and are shared
 | `gemini` | turn | HTTPS | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-3.5-flash-lite` (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-3.8-flash`; `gemini-2.5-*` shut down 2026-12-01) |
 | `openai-compatible` | turn | HTTPS / loopback HTTP | optional key (`FREEDIVE_COMPAT_API_KEY` / `OPENAI_API_KEY`) | auto-detected local server or probed `/models` (vision-filtered on OpenRouter) |
 | `openai-realtime` | realtime | WebSocket | `OPENAI_API_KEY` or saved key | `gpt-realtime-2.1-mini` (premium `gpt-realtime-2.1`; transcription `gpt-realtime-whisper`) |
-| `gemini-live` | realtime | WebSocket | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-live-1` (also `gemini-4-live`) |
+| `gemini-live` | realtime | WebSocket | `GEMINI_API_KEY` / `GOOGLE_API_KEY` or saved key | `gemini-4-live` (also `gemini-live-1`) |
 | `cli-codex` | cli | subprocess | existing `codex` sign-in | CLI default + custom |
 | `cli-claude` | cli | subprocess | existing `claude` sign-in | CLI default + curated catalog |
 | `cli-antigravity` | cli | subprocess | existing `agy` sign-in | CLI default + live `agy models` catalog |

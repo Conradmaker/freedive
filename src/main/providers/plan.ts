@@ -2,6 +2,7 @@ import type { Action } from '@shared/actions'
 import type { LatencyClocks } from '@shared/events'
 import type { ProviderResponse } from '@shared/provider'
 import { extractSay, validateActionPlan } from '../core/action-validation'
+import { typedActions } from '@shared/action-schema'
 import { extractJsonPayload } from '../core/plan-json'
 
 /**
@@ -16,7 +17,7 @@ export function toProviderResponse(input: {
   latency?: LatencyClocks
   usage?: { inputTokens?: number; outputTokens?: number }
 }): ProviderResponse {
-  const payload = extractJsonPayload(input.rawText)
+  const payload = typedActions(extractJsonPayload(input.rawText))
   if (payload === undefined) {
     throw new Error('Provider returned a response that did not contain a JSON action plan')
   }

@@ -1,0 +1,56 @@
+const NUMBER = { type: 'number' }
+const STRING = { type: 'string' }
+
+// The action plan in the OpenAPI subset Gemini accepts: Live's act-tool arguments and the turn model's
+// responseSchema. Measured 12-19 without it: Live wrote the plan as a half-quoted string ({"x":676,y:181})
+// and gemini-3.5-flash-lite left out "type" in every action; with it, both answer in this shape.
+export const GEMINI_PLAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    say: { type: 'string', description: 'One short sentence to the user, in their language.' },
+    actions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          type: {
+            type: 'string',
+            enum: ['click', 'double-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app', 'wait', 'annotate', 'ask', 'done']
+          },
+          x: NUMBER,
+          y: NUMBER,
+          label: { type: 'string', description: 'The visible text of the control clicked.' },
+          direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
+          amount: NUMBER,
+          text: { type: 'string', description: 'Text to type.' },
+          keys: { type: 'array', items: STRING, description: 'Key combo, e.g. ["cmd","c"].' },
+          app: { type: 'string', description: 'App name or https URL to open.' },
+          ms: NUMBER,
+          from: { type: 'object', properties: { x: NUMBER, y: NUMBER } },
+          to: { type: 'object', properties: { x: NUMBER, y: NUMBER } },
+          question: STRING,
+          summary: STRING,
+          annotation: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['point', 'circle', 'box', 'arrow', 'label'] },
+              x: NUMBER,
+              y: NUMBER,
+              width: NUMBER,
+              height: NUMBER,
+              radius: NUMBER,
+              fromX: NUMBER,
+              fromY: NUMBER,
+              toX: NUMBER,
+              toY: NUMBER,
+              text: STRING,
+              label: STRING
+            }
+          }
+        },
+        required: ['type']
+      }
+    }
+  },
+  required: ['actions']
+}
