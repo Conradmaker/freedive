@@ -589,7 +589,8 @@ describe('Orchestrator', () => {
     await h2.orchestrator.sendText('hello')
     const calls = provider.planCalls
     await h2.orchestrator.sendText('프린트 버튼 눌러줘')
-    expect(provider.planCalls).toBe(calls + 1)
+    // The quick pick and the full plan, both to the model.
+    expect(provider.planCalls).toBe(calls + 2)
     expect(h2.driver.executed.some((e) => e.action.type === 'click')).toBe(false)
   })
 
@@ -635,6 +636,48 @@ describe('Orchestrator', () => {
     await h3.orchestrator.sendText('show me reply')
     const shown = h3.events.findLast((e) => e.type === 'action' && e.action.type === 'annotate')
     expect(shown && shown.type === 'action' ? shown.action : undefined).toEqual({ type: 'annotate', annotation: { kind: 'circle', x: 760, y: 120, radius: 40 } })
+  })
+
+  it('clicks from the quick pick when it answers before the full plan, and calls the plan off (open-skydive pick)', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const prompts: string[] = []
+    let planAborted = false
+    const provider = new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (request.prompt.startsWith('You control a computer for the user. Pick')) {
+        expect(request.frame).toBeUndefined()
+        const number = Number(/#(\d+) \[Link\] "Pull requests"/.exec(request.prompt)?.[1])
+        return { providerId: 'scripted', actions: validateActionPlan({ actions: [{ type: 'click', element: number }] }).actions }
+      }
+      // The full plan is slow; it is called off once the pick has answered.
+      await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+      planAborted = request.signal.aborted
+      throw new Error('Cancelled')
+    })
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(prompts).toHaveLength(2)
+    expect(planAborted).toBe(true)
+    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+
+    // "None of these": the full plan answers.
+    const none = new ScriptedProvider((request) => ({
+      providerId: 'scripted',
+      actions: request.prompt.startsWith('You control a computer for the user. Pick') ? [] : [{ type: 'click', x: 500, y: 500, label: 'Other' }]
+    }))
+    const h2 = makeHarness({ provider: none, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h2.orchestrator.sendText('설정 열어줘')
+    expect(none.planCalls).toBe(2)
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', x: 500, y: 500 })
+
+    // Something to type is never one click: no quick pick at all.
+    const typing = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+    const h3 = makeHarness({ provider: typing, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h3.orchestrator.sendText('검색창에 날씨 입력해줘')
+    expect(typing.planCalls).toBe(1)
   })
 
   it('opens an app the user named without a scope question (계산기 열어줘)', async () => {

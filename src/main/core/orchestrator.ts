@@ -1,6 +1,7 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
-import { ElementTable, type ScreenElement } from './element-table'
+import { ElementTable, type NumberedElement, type ScreenElement } from './element-table'
+import { quickPickAction, quickPickable, quickPickPrompt } from './quick-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
@@ -1952,6 +1953,39 @@ export class Orchestrator {
     }
   }
 
+  /** The controls on screen with their numbers; none while a sensitive window is in front. */
+  private numberedElements(frame: ObservedFrame | null): NumberedElement[] | undefined {
+    if (this.sensitiveTitleActive()) return undefined
+    const visible = this.deps.platform.visibleElements?.(frame?.display.bounds)
+    return visible && visible.length > 0 ? this.elementTable.number(visible) : undefined
+  }
+
+  /**
+   * The quick pick beside the full plan (see `quick-pick.ts`): text only, a few hundred tokens. Resolves
+   * to the one click it chose, or undefined when it chose none, failed, or was called off.
+   */
+  private startQuickPick(
+    provider: Provider,
+    text: string,
+    elements: readonly NumberedElement[],
+    activeApp: { name: string; title?: string } | null,
+    ids: { sessionId: string; turnId: string },
+    signal: AbortSignal
+  ): { promise: Promise<Action | undefined>; abort: AbortController } {
+    const abort = new AbortController()
+    signal.addEventListener('abort', () => abort.abort(), { once: true })
+    this.budget?.recordRequest()
+    this.egress?.recordText(provider.descriptor.id, text)
+    const promise = provider
+      .plan({ sessionId: ids.sessionId, turnId: `${ids.turnId}-pick`, prompt: quickPickPrompt(text, elements, activeApp), signal: abort.signal })
+      .then((response) => {
+        this.egress?.recordTokens(response.usage)
+        return quickPickAction(validateActionPlan({ actions: response.actions }).actions, elements)
+      })
+      .catch(() => undefined)
+    return { promise, abort }
+  }
+
   /** The planning prompt for one step; the speculative plan builds it the same way. */
   private stepPrompt(
     stepGoalText: string,
@@ -1961,10 +1995,7 @@ export class Orchestrator {
     correctionContext: readonly string[],
     firstStep: boolean
   ): string {
-    const visible = this.sensitiveTitleActive()
-      ? undefined
-      : (this.deps.platform.visibleElements?.(frame?.display.bounds) ?? undefined)
-    const uiElements = visible ? this.elementTable.number(visible) : undefined
+    const uiElements = this.numberedElements(frame)
     return buildTurnPrompt({
       userText: stepGoalText,
       activeApp,
@@ -2300,6 +2331,15 @@ export class Orchestrator {
           const provider = this.deps.getProvider(providerId)
           this.budget?.recordRequest()
           if (!prefetched) this.egress?.recordText(providerId, stepGoalText)
+          // One click on a listed control may be the whole request: ask that short question beside the plan.
+          // HTTP models only: Antigravity's subscription CLI took 4.7 s for it (no gain, twice the usage).
+          const pickFrom = stepIndex === 0 && provider.descriptor.kind === 'turn' ? this.numberedElements(frame) : undefined
+          const quick = pickFrom && quickPickable(text, pickFrom)
+            ? this.startQuickPick(provider, text, pickFrom, activeApp, { sessionId, turnId: stepTurnId }, signal)
+            : undefined
+          // The full plan is called off when the quick pick answers first.
+          const planAbort = new AbortController()
+          signal.addEventListener('abort', () => planAbort.abort(), { once: true })
           const callId = this.newId('call')
           const startedAt = this.now()
           this.emit({
@@ -2320,7 +2360,7 @@ export class Orchestrator {
             const fromPrefetch = (into: LivePlan, entry: Prefetch): Promise<ProviderResponse> => {
               for (const delta of entry.deltas) into.push(delta)
               entry.listeners.add((delta) => into.push(delta))
-              signal.addEventListener('abort', () => entry.abort.abort(), { once: true })
+              planAbort.signal.addEventListener('abort', () => entry.abort.abort(), { once: true })
               return entry.promise
             }
             const ask = (into: LivePlan): Promise<ProviderResponse> => prefetched && into === live && !retried ? fromPrefetch(into, prefetched) : provider.plan({
@@ -2343,14 +2383,25 @@ export class Orchestrator {
                   }
                 : undefined,
               history: [...this.history],
-              signal,
+              signal: planAbort.signal,
               onText: (delta) => into.push(delta)
             })
             let planning = ask(live)
             let first: ProviderResponse | undefined
+            const picked: Promise<ProviderResponse> = quick
+              ? quick.promise.then((action) => (action ? { providerId, actions: [action] } : new Promise<never>(() => undefined)))
+              : new Promise<never>(() => undefined)
             try {
-              first = await Promise.race([planning, live.started.then(() => undefined)])
+              first = await Promise.race([planning, live.started.then(() => undefined), picked])
+              const quickWon = first !== undefined && quick !== undefined && first.actions.length === 1 && (await Promise.race([picked, Promise.resolve(undefined)])) === first
+              if (quickWon) {
+                planAbort.abort()
+                planning.catch(() => undefined)
+              } else {
+                quick?.abort.abort()
+              }
             } catch (error) {
+              quick?.abort.abort()
               // A plan that could not be read, before any step ran: ask once more (Freefall 0.3.0).
               if (signal.aborted || !UNREADABLE_PLAN.test(String(error))) throw error
               retried = true
