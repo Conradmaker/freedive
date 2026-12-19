@@ -56,3 +56,15 @@ export const GEMINI_PLAN_SCHEMA = {
   },
   required: ['actions']
 }
+
+/**
+ * Live sees frames, never the numbered list: measured 12-20, gemini-3.1-flash-live made up numbers
+ * ("element": 1782) when the field was offered. Live names controls by label instead.
+ */
+export const GEMINI_LIVE_ACT_SCHEMA = withoutElement(GEMINI_PLAN_SCHEMA)
+
+function withoutElement(schema: typeof GEMINI_PLAN_SCHEMA): typeof GEMINI_PLAN_SCHEMA {
+  const copy = structuredClone(schema)
+  delete (copy.properties.actions.items.properties as Record<string, unknown>)['element']
+  return copy
+}

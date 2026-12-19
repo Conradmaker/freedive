@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { validateActionPlan } from '../../src/main/core/action-validation'
-import { ElementTable } from '../../src/main/core/element-table'
+import { ElementTable, namedControl } from '../../src/main/core/element-table'
 import { buildTurnPrompt } from '../../src/main/core/prompt'
 
 const send = { role: 'Button', label: 'Send', x: 900, y: 950 }
@@ -46,5 +46,23 @@ describe('numbered controls', () => {
       { type: 'annotate', annotation: { kind: 'circle', x: 0, y: 0, radius: 40 }, element: 13 }
     ])
     expect(validateActionPlan({ actions: [{ type: 'annotate', element: 13 }] }).ok).toBe(true)
+  })
+
+  it('finds the one control a label names, and none when it is unclear', () => {
+    const screen = [
+      { role: 'Link', label: 'Issues 352 (352)', x: 120, y: 160 },
+      { role: 'Link', label: 'Language', x: 50, y: 200 },
+      { role: 'Button', label: 'Save', x: 300, y: 300 },
+      { role: 'Button', label: 'Save', x: 600, y: 300 },
+      { role: 'Button', label: 'Save draft', x: 700, y: 300 }
+    ]
+    // Measured from gemini-3.1-flash-live: right name, wrong place.
+    expect(namedControl('Language', screen)).toMatchObject({ x: 50, y: 200 })
+    expect(namedControl('issues', screen)).toMatchObject({ label: 'Issues 352 (352)' })
+    expect(namedControl('Save', screen)).toBeUndefined()
+    expect(namedControl('Save draft', screen)).toMatchObject({ x: 700 })
+    expect(namedControl('Lang', screen)).toBeUndefined()
+    expect(namedControl('', screen)).toBeUndefined()
+    expect(namedControl('Language', null)).toBeUndefined()
   })
 })

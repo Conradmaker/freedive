@@ -638,6 +638,23 @@ describe('Orchestrator', () => {
     expect(shown && shown.type === 'action' ? shown.action : undefined).toEqual({ type: 'annotate', annotation: { kind: 'circle', x: 760, y: 120, radius: 40 } })
   })
 
+  it('moves a named click onto the one control with that name, and a made-up number goes by its name (Opensky, open-skydive)', async () => {
+    const elements = [
+      { role: 'Link', label: 'Language', x: 50, y: 200 },
+      { role: 'Link', label: 'Voice', x: 50, y: 240 }
+    ]
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: validateActionPlan({ actions: [{ type: 'click', x: 258, y: 198, label: 'Language' }, { type: 'click', element: 1782, label: 'Voice' }, { type: 'click', element: 999 }] }).actions
+    }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h.orchestrator.sendText('언어 설정 열고 음성도 열어줘')
+    expect(h.driver.executed.filter((e) => e.action.type === 'click').map((e) => e.action)).toEqual([
+      { type: 'click', x: 50, y: 200, label: 'Language' },
+      { type: 'click', x: 50, y: 240, label: 'Voice' }
+    ])
+  })
+
   it('clicks from the quick pick when it answers before the full plan, and calls the plan off (open-skydive pick)', async () => {
     const elements = [
       { role: 'Link', label: 'Issues', x: 120, y: 200 },

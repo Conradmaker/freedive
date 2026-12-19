@@ -152,6 +152,8 @@ describe('Gemini Live', () => {
   it('declares the actions as real arguments and reads every shape Live answers with', () => {
     const setup = buildGeminiSetup('gemini-4-live', 'x')['setup'] as { tools: Array<{ functionDeclarations: Array<{ parameters: { properties: Record<string, { items?: { required?: string[] } }> } }> }> }
     expect(setup.tools[0]!.functionDeclarations[0]!.parameters.properties['actions']?.items?.required).toEqual(['type'])
+    // Live never sees the numbered list: no number to make up.
+    expect(JSON.stringify(setup.tools)).not.toContain('"element"')
     const act = (args: unknown) => parseGeminiLiveMessage(JSON.stringify({ toolCall: { functionCalls: [{ id: 'c', name: 'act', args }] } }))[0]
     const light = { type: 'actions', actions: [expect.objectContaining({ type: 'click', x: 676, y: 181, label: 'Light' })] }
     // Real arguments (the schema above).

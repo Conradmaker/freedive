@@ -1,6 +1,6 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
-import { ElementTable, type NumberedElement, type ScreenElement } from './element-table'
+import { ElementTable, namedControl, type NumberedElement, type ScreenElement } from './element-table'
 import { quickPickAction, quickPickable, quickPickPrompt } from './quick-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
@@ -803,12 +803,17 @@ export class Orchestrator {
       const annotation = rest.annotation.kind === 'point' ? { ...rest.annotation, label: target.label } : rest.annotation
       return { ...rest, annotation: { ...annotation, x: target.x, y: target.y } as typeof rest.annotation }
     }
-    if ((action.type !== 'click' && action.type !== 'double-click' && action.type !== 'right-click') || action.element === undefined) {
-      return undefined
+    if (action.type !== 'click' && action.type !== 'double-click' && action.type !== 'right-click') return undefined
+    if (action.element === undefined) {
+      // A click the model named: on the one control with that name, when its own place is off.
+      const named = namedControl(action.label, onScreen)
+      if (!named || Math.hypot(named.x - action.x, named.y - action.y) <= 12) return undefined
+      return { ...action, x: named.x, y: named.y, label: named.label }
     }
-    const target = this.elementTable.resolve(action.element, onScreen)
+    const { element, ...rest } = action
+    // A number Freedive never gave (made up) still has its label to go by; without one it is refused.
+    const target = this.elementTable.resolve(element, onScreen) ?? namedControl(action.label, onScreen)
     if (!target) return null
-    const { element: _element, ...rest } = action
     return { ...rest, x: target.x, y: target.y, label: target.label }
   }
 

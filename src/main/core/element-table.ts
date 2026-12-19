@@ -76,3 +76,28 @@ export class ElementTable {
     this.next = 1
   }
 }
+
+const plain = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+
+/**
+ * The one control on screen with the label the model gave (Opensky turns a click near a button into a
+ * press of that button; open-skydive resolves Live's `@"name"` against the accessibility tree). "Issues"
+ * also names "Issues 352", "Star" names "Star 33.3k": a whole-word start, three letters or more. Several
+ * such controls, or none: undefined, and the model's own place stands.
+ * Measured 12-20 on 14 spoken requests: gemini-3.1-flash-live 4/14 by its coordinates, 9/14 by its labels.
+ */
+export function namedControl(label: string | undefined, elements: readonly ScreenElement[] | null): ScreenElement | undefined {
+  const said = plain(label ?? '')
+  if (said.length < 2 || !elements) return undefined
+  const named = elements.filter((element) => {
+    const own = plain(element.label)
+    return own === said || (said.length >= 3 && (own.startsWith(`${said} `) || said.startsWith(`${own} `)))
+  })
+  if (named.length === 1) return named[0]
+  const exact = named.filter((element) => plain(element.label) === said)
+  return exact.length === 1 ? exact[0] : undefined
+}

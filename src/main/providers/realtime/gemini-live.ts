@@ -1,6 +1,6 @@
 // Gemini Live (BidiGenerateContent) wire shape after Freefall
 // `providers/gemini_live.py` and `live/gemini.py` (MIT) — see THIRD_PARTY_NOTICES.md.
-import { GEMINI_PLAN_SCHEMA } from '../gemini-plan-schema'
+import { GEMINI_LIVE_ACT_SCHEMA } from '../gemini-plan-schema'
 import type { FramePayload, RealtimeConnectOptions, RealtimeEvent, RealtimeProvider, RealtimeSession } from '@shared/provider'
 import { GEMINI_LIVE_DESCRIPTOR } from '@shared/provider-descriptors'
 import { stripNullValues, typedActions } from '@shared/action-schema'
@@ -37,7 +37,7 @@ export function buildGeminiSetup(model: string, instructions: string): Record<st
             {
               name: 'act',
               description: 'Run 1-8 screen actions, in order, in normalized 0-1000 coordinates. Every action has a "type".',
-              parameters: GEMINI_PLAN_SCHEMA
+              parameters: GEMINI_LIVE_ACT_SCHEMA
             }
           ]
         }
