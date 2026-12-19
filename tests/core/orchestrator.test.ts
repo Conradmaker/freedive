@@ -3,6 +3,7 @@ import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { EngineEvent } from '@shared/events'
 import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { validateActionPlan } from '../../src/main/core/action-validation'
 import { DemoProvider } from '../../src/main/core/demo-provider'
 import {
   Orchestrator,
@@ -590,6 +591,50 @@ describe('Orchestrator', () => {
     await h2.orchestrator.sendText('프린트 버튼 눌러줘')
     expect(provider.planCalls).toBe(calls + 1)
     expect(h2.driver.executed.some((e) => e.action.type === 'click')).toBe(false)
+  })
+
+  it('clicks a listed control by its number, at its own place and with its own label (Freefall #N)', async () => {
+    const reply = { role: 'Button', label: 'Reply', x: 760, y: 120 }
+    let elements = [{ role: 'Button', label: 'Archive', x: 700, y: 120 }, reply]
+    const numberOf = (prompt: string, label: string) => Number(new RegExp(`#(\\d+) \\[Button\\] "${label}"`).exec(prompt)?.[1])
+    const provider = new ScriptedProvider((request) => ({
+      providerId: 'scripted',
+      // The model names the control by number and gets the place wrong: the number wins.
+      actions: validateActionPlan({ actions: [{ type: 'click', element: numberOf(request.prompt, 'Archive'), x: 5, y: 5 }] }).actions
+    }))
+    const h = makeHarness({
+      provider,
+      settings: { approvalMode: 'full-access' },
+      platform: { visibleElements: () => elements }
+    })
+    await h.orchestrator.sendText('archive this')
+    expect(provider.lastRequest?.prompt).toMatch(/#\d+ \[Button\] "Archive" @ \(700, 120\)/)
+    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 700, y: 120, label: 'Archive' })
+
+    // The same control keeps its number; one that is gone by the time the click runs is never clicked.
+    const clicks = h.driver.executed.length
+    const gone = new ScriptedProvider((request) => {
+      const number = numberOf(request.prompt, 'Archive')
+      elements = [{ role: 'Button', label: 'Reply', x: 760, y: 120 }]
+      return { providerId: 'scripted', actions: validateActionPlan({ actions: [{ type: 'click', element: number }] }).actions }
+    })
+    const h2 = makeHarness({ provider: gone, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    elements = [{ role: 'Button', label: 'Archive', x: 700, y: 120 }]
+    await h2.orchestrator.sendText('archive this')
+    expect(h2.driver.executed.some((e) => e.action.type === 'click')).toBe(false)
+    expect(h2.events.some((e) => e.type === 'action' && e.status === 'skipped' && e.detail === 'stale-target')).toBe(true)
+    expect(clicks).toBe(1)
+
+    // Pointing one out by number puts the circle on it.
+    const point = new ScriptedProvider((request) => ({
+      providerId: 'scripted',
+      actions: validateActionPlan({ actions: [{ type: 'annotate', element: numberOf(request.prompt, 'Reply'), annotation: { kind: 'circle' } }] }).actions
+    }))
+    elements = [reply]
+    const h3 = makeHarness({ provider: point, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h3.orchestrator.sendText('show me reply')
+    const shown = h3.events.findLast((e) => e.type === 'action' && e.action.type === 'annotate')
+    expect(shown && shown.type === 'action' ? shown.action : undefined).toEqual({ type: 'annotate', annotation: { kind: 'circle', x: 760, y: 120, radius: 40 } })
   })
 
   it('opens an app the user named without a scope question (계산기 열어줘)', async () => {

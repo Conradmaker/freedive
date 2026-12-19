@@ -1,5 +1,6 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
+import { ElementTable, type ScreenElement } from './element-table'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
@@ -599,6 +600,8 @@ export class Orchestrator {
   private lastScroll: { at: number; direction: ScrollDirection; amount: number } | null = null
   /** What the last "show numbers" put on screen ("click 3"). */
   private numbered: { at: number; targets: NumberedTarget[] } | null = null
+  /** The numbers the prompt gave to the controls on screen (click{element: N}). */
+  private readonly elementTable = new ElementTable()
   /** Mutating action signatures executed in the previous turn + repeat streak. */
   private guardPrevious: string[] = []
   private guardStreak = 0
@@ -787,10 +790,35 @@ export class Orchestrator {
     return false
   }
 
+  /**
+   * A click on a listed control, at that control's own centre and with its own label. `undefined` when
+   * the action names no control; `null` when the control it names is no longer on screen.
+   */
+  private listedTarget(action: Action, onScreen: readonly ScreenElement[] | null): Action | null | undefined {
+    if (action.type === 'annotate' && action.element !== undefined) {
+      const target = this.elementTable.resolve(action.element, onScreen)
+      if (!target) return null
+      const { element: _element, ...rest } = action
+      const annotation = rest.annotation.kind === 'point' ? { ...rest.annotation, label: target.label } : rest.annotation
+      return { ...rest, annotation: { ...annotation, x: target.x, y: target.y } as typeof rest.annotation }
+    }
+    if ((action.type !== 'click' && action.type !== 'double-click' && action.type !== 'right-click') || action.element === undefined) {
+      return undefined
+    }
+    const target = this.elementTable.resolve(action.element, onScreen)
+    if (!target) return null
+    const { element: _element, ...rest } = action
+    return { ...rest, x: target.x, y: target.y, label: target.label }
+  }
+
   private async executeDriverAction(
     action: Action,
     ctx: DispatchContext
   ): Promise<DispatchResult> {
+    // Every path resolves a listed control first; its placeholder (0, 0) must never be clicked.
+    if ('element' in action && action.element !== undefined) {
+      return { ok: false, detail: `control #${action.element} was not resolved` }
+    }
     const coordinate = isCoordinateAction(action)
     const previousPointer = this.suppressPointerInput
     const previousKey = this.suppressKeyInput
@@ -1130,6 +1158,7 @@ export class Orchestrator {
     this.lastSaid = ''
     this.lastScroll = null
     this.numbered = null
+    this.elementTable.reset()
     this.guardPrevious = []
     this.guardStreak = 0
     this.turnFeedback = []
@@ -1799,8 +1828,12 @@ export class Orchestrator {
       }
     }
     const { executable } = partitionEarlyActions(actions)
-    for (const action of executable) {
+    for (const planned of executable) {
       if (this.epoch !== epochAtStart || signal.aborted) return
+      const listed = this.listedTarget(planned, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
+      // A control that is gone: the final turn plans again from the new list.
+      if (listed === null) continue
+      const action = listed ?? planned
       if (this.earlyStartState && this.earlyStartState.turnId !== turnId) return
       const actionId = this.newId('action')
       let secure = false
@@ -1928,9 +1961,10 @@ export class Orchestrator {
     correctionContext: readonly string[],
     firstStep: boolean
   ): string {
-    const uiElements = this.sensitiveTitleActive()
+    const visible = this.sensitiveTitleActive()
       ? undefined
       : (this.deps.platform.visibleElements?.(frame?.display.bounds) ?? undefined)
+    const uiElements = visible ? this.elementTable.number(visible) : undefined
     return buildTurnPrompt({
       userText: stepGoalText,
       activeApp,
@@ -2451,8 +2485,19 @@ export class Orchestrator {
           const planned = planActions[index]
           if (!planned) continue
           // Named after the control under it, so the card and the safety check both see "Send".
-          const action = withTargetLabel(planned, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
+          const onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
+          const listed = this.listedTarget(planned, onScreen)
+          const action = withTargetLabel(listed ?? planned, onScreen)
           const actionId = this.newId('action')
+          if (listed === null) {
+            hadFailure = true
+            this.emitAction(sessionId, turnId, actionId, planned, 'skipped', executionMode, undefined, 'stale-target')
+            results.push(`skipped: stale-target (${planned.type})`)
+            this.pushFeedback(
+              `Control #${(planned as { element?: number }).element} is no longer on screen. Look at the new list before acting.`
+            )
+            continue
+          }
           const skipAll = (detail: string, from = index): void => {
             hadFailure = true
             for (let rest = from; rest < planActions.length; rest += 1) {

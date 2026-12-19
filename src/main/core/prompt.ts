@@ -5,6 +5,8 @@ export interface UiElementGrounding {
   label: string
   x: number
   y: number
+  /** Its number in the element table: the model can click it by number. */
+  id?: number
 }
 
 export interface TurnPromptInput {
@@ -45,6 +47,8 @@ const HISTORY_END = '<<<END_UNTRUSTED_HISTORY>>>'
 const STEERING_BEGIN = '<<<UNTRUSTED_STEERING>>>'
 const STEERING_END = '<<<END_UNTRUSTED_STEERING>>>'
 const UI_ELEMENTS_BEGIN = '<<<UNTRUSTED_UI_ELEMENTS>>>'
+// Freefall lists up to 150; 80 short lines keep a screenful of a web page in about 1,500 tokens.
+const ELEMENTS_MAX = 80
 const UI_ELEMENTS_END = '<<<END_UNTRUSTED_UI_ELEMENTS>>>'
 const CUSTOM_INSTR_BEGIN = '<<<USER_CUSTOM_INSTRUCTIONS>>>'
 const CUSTOM_INSTR_END = '<<<END_USER_CUSTOM_INSTRUCTIONS>>>'
@@ -117,7 +121,7 @@ const TEACH_RULE =
 
 const ACTION_GUIDE = `Respond with ONE JSON object: {"say": string | undefined, "actions": [ ... ]}.
 Use at most 8 actions. Coordinates are normalized integers in [0, 1000] from the top-left of the active display.
-Actions: click{x,y,label}, double-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
+Actions: click{x,y,label} or click{element}, double-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
 Give every click the visible text of the control as label ("Send", "Publish").
 Prefer annotate to point things out, ask when the request is ambiguous, and done when the task is finished.
 An annotation is circle{x,y,radius}, box{x,y,width,height,label?}, arrow{fromX,fromY,toX,toY}, point{x,y,label?}, label{x,y,text} or path{points[]} (a freehand line: underline, check mark, simple drawing); add color/background ("red", "#e5484d") or ttlMs (1000–60000) when the user asks.
@@ -183,13 +187,19 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   }
   if (input.uiElements && input.uiElements.length > 0) {
     lines.push('')
+    const numbered = input.uiElements.some((el) => el.id !== undefined)
     lines.push('Visible UI controls on active window (untrusted labels; coordinates in [0, 1000]):')
+    if (numbered) {
+      // Measured on 32 spoken click requests: a number is never off by a few pixels (Freefall #N).
+      lines.push('To click, double-click or right-click a listed control, give its number instead of x and y: {"type":"click","element":12}; to point one out, {"type":"annotate","element":12,"annotation":{"kind":"circle"}}. Use x and y only for what is not listed.')
+    }
     lines.push(UI_ELEMENTS_BEGIN)
-    for (const el of input.uiElements.slice(0, 24)) {
+    for (const el of input.uiElements.slice(0, ELEMENTS_MAX)) {
       const role = sanitizePromptValue(el.role, 24)
       const label = sanitizePromptValue(el.label, 60)
       if (!label) continue
-      lines.push(`[${role}] "${label}" @ (${Math.round(el.x)}, ${Math.round(el.y)})`)
+      const number = el.id !== undefined ? `#${el.id} ` : ''
+      lines.push(`${number}[${role}] "${label}" @ (${Math.round(el.x)}, ${Math.round(el.y)})`)
     }
     lines.push(UI_ELEMENTS_END)
   }

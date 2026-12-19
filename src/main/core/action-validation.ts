@@ -34,6 +34,12 @@ function clampNumber(value: unknown, min: number, max: number): number | undefin
  * "512" or a 0–1 fraction; like OpenDive, both are read rather than rejected
  * (or clicked at the top-left corner).
  */
+/** A listed control's number, as the model wrote it ("#12", "12" or 12). */
+function elementNumber(raw: unknown): number | undefined {
+  const value = typeof raw === 'string' ? Number(raw.trim().replace(/^#/, '')) : raw
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 100000 ? value : undefined
+}
+
 function gridPoint(rawX: unknown, rawY: unknown): Point | undefined {
   const read = (v: unknown): unknown => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v)
   let x = clampNumber(read(rawX), 0, Infinity)
@@ -174,7 +180,9 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
     case 'double-click':
     case 'right-click':
     case 'move': {
-      const point = gridPoint(value['x'], value['y'])
+      const element = type === 'move' ? undefined : elementNumber(value['element'])
+      // A listed control needs no coordinates: Freedive fills in its own (0, 0 until then, never clicked).
+      const point = gridPoint(value['x'], value['y']) ?? (element !== undefined ? { x: 0, y: 0 } : undefined)
       if (!point) {
         errors.push(`${label}: ${type} needs numeric x and y`)
         return undefined
@@ -187,7 +195,7 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
           : { type, x, y, durationMs: duration }
       }
       const text = typeof value['label'] === 'string' ? value['label'].trim().slice(0, 60) : ''
-      return text ? { type, x, y, label: text } : { type, x, y }
+      return { type, x, y, ...(text ? { label: text } : {}), ...(element !== undefined ? { element } : {}) }
     }
     case 'drag': {
       const from = parsePoint(value['from'], errors, `${label}.from`)
@@ -255,6 +263,13 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
       return { type: 'say', text: value['text'].slice(0, 400) }
     }
     case 'annotate': {
+      const raw = isRecord(value['annotation']) ? value['annotation'] : undefined
+      const element = elementNumber(value['element'] ?? raw?.['element'])
+      if (element !== undefined) {
+        // "Show me Pull requests": a circle on the listed control, placed where it is when it runs.
+        const shape = raw?.['kind'] === 'point' ? { kind: 'point' as const, x: 0, y: 0 } : { kind: 'circle' as const, x: 0, y: 0, radius: clampNumber(raw?.['radius'], 0, COORDINATE_SPACE) ?? 40 }
+        return { type: 'annotate', annotation: raw ? { ...shape, ...annotationStyle(raw) } : shape, element }
+      }
       const annotation = parseAnnotation(value['annotation'], errors, `${label}.annotation`)
       if (!annotation) return undefined
       return { type: 'annotate', annotation }

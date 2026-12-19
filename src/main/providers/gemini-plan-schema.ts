@@ -19,6 +19,7 @@ export const GEMINI_PLAN_SCHEMA = {
           },
           x: NUMBER,
           y: NUMBER,
+          element: { type: 'integer', description: 'The number of a listed control to click, instead of x and y.' },
           label: { type: 'string', description: 'The visible text of the control clicked.' },
           direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
           amount: NUMBER,
@@ -45,7 +46,8 @@ export const GEMINI_PLAN_SCHEMA = {
               toY: NUMBER,
               text: STRING,
               label: STRING
-            }
+            },
+            required: ['kind']
           }
         },
         required: ['type']
