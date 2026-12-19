@@ -1,7 +1,7 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
 import { ElementTable, namedControl, type NumberedElement, type ScreenElement } from './element-table'
-import { quickPickAction, quickPickable, quickPickPrompt } from './quick-pick'
+import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker } from './quick-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
@@ -219,6 +219,11 @@ export interface OrchestratorDeps {
    * on-device model; [] when unknown. Without it, "click X" matches exact labels only.
    */
   controlNames?: (name: string) => Promise<readonly string[]>
+  /**
+   * A decision model for the quick pick (Gemini Decisions), when the brain's own vendor offers one: asked
+   * in place of the quick-pick prompt while it is available.
+   */
+  controlPicker?: (providerId: string) => ControlPicker | undefined
   /**
    * Maximum observe -> plan -> act iterations per user goal in Drive mode.
    * Defaults to 1 when omitted so unit-test harnesses stay single-turn;
@@ -1981,6 +1986,14 @@ export class Orchestrator {
     signal.addEventListener('abort', () => abort.abort(), { once: true })
     this.budget?.recordRequest()
     this.egress?.recordText(provider.descriptor.id, text)
+    const picker = this.deps.controlPicker?.(provider.descriptor.id)
+    if (picker?.available) {
+      const promise = picker
+        .pick(text, elements, abort.signal)
+        .then((picked) => pickedAction(picked, elements))
+        .catch(() => undefined)
+      return { promise, abort }
+    }
     const promise = provider
       .plan({ sessionId: ids.sessionId, turnId: `${ids.turnId}-pick`, prompt: quickPickPrompt(text, elements, activeApp), signal: abort.signal })
       .then((response) => {

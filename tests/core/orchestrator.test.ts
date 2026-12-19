@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { ControlPicker } from '../../src/main/core/quick-pick'
 import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { EngineEvent } from '@shared/events'
@@ -97,6 +98,7 @@ interface HarnessOptions {
   elements?: Array<{ role: string; label: string; x: number; y: number }>
   platform?: Partial<PlatformAdapter>
   controlNames?: (name: string) => Promise<readonly string[]>
+  controlPicker?: (providerId: string) => ControlPicker | undefined
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -141,6 +143,7 @@ function makeHarness(options: HarnessOptions = {}) {
     speak: options.speak,
     stopSpeaking: options.stopSpeaking,
     ...(options.controlNames ? { controlNames: options.controlNames } : {}),
+    ...(options.controlPicker ? { controlPicker: options.controlPicker } : {}),
     now: () => nowValue,
     sleep:
       options.sleep ??
@@ -653,6 +656,52 @@ describe('Orchestrator', () => {
       { type: 'click', x: 50, y: 200, label: 'Language' },
       { type: 'click', x: 50, y: 240, label: 'Voice' }
     ])
+  })
+
+  it('a decision model answers the quick pick when there is one, and only when it is sure (Freefall Gemini Decisions)', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const asked: string[] = []
+    let answer = { confidence: 0.97, label: 'Pull requests' }
+    let available = true
+    const picker: ControlPicker = {
+      id: 'decisions',
+      get available() {
+        return available
+      },
+      pick: async (text, listed) => {
+        asked.push(text)
+        return { element: listed.find((e) => e.label === answer.label)!.id, confidence: answer.confidence }
+      }
+    }
+    const full = (): ProviderResponse => ({ providerId: 'scripted', actions: [{ type: 'click', x: 500, y: 500, label: 'Other' }] })
+    const sure = new ScriptedProvider(async (request) => {
+      await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+      throw new Error('Cancelled')
+    })
+    const h = makeHarness({ provider: sure, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    // The decision model, not a second plan request.
+    expect(sure.planCalls).toBe(1)
+    expect(asked).toEqual(['풀 리퀘스트 열어줘'])
+    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+
+    // Not sure: the full plan answers.
+    answer = { confidence: 0.89, label: 'Issues' }
+    const unsure = new ScriptedProvider(full)
+    const h2 = makeHarness({ provider: unsure, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h2.orchestrator.sendText('설정 열어줘')
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ x: 500, y: 500 })
+
+    // Not available (no access on this key): the brain's own quick pick again.
+    available = false
+    const own = new ScriptedProvider(full)
+    const h3 = makeHarness({ provider: own, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h3.orchestrator.sendText('설정 열어줘')
+    expect(own.planCalls).toBe(2)
+    expect(asked).toHaveLength(2)
   })
 
   it('clicks from the quick pick when it answers before the full plan, and calls the plan off (open-skydive pick)', async () => {

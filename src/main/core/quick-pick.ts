@@ -61,3 +61,30 @@ export function quickPickAction(actions: readonly Action[], elements: readonly N
   if (!only || only.type !== 'click' || only.element === undefined) return undefined
   return elements.some((element) => element.id === only.element) ? only : undefined
 }
+
+/** A model that answers only "which listed control?" (a decision model), in place of the quick-pick prompt. */
+export interface PickedControl {
+  element: number
+  /** How sure the model is, 0-1. */
+  confidence: number
+}
+
+export interface ControlPicker {
+  readonly id: string
+  readonly available: boolean
+  pick(text: string, elements: readonly NumberedElement[], signal: AbortSignal): Promise<PickedControl | null>
+}
+
+/**
+ * Below this the pick is left to the full plan. Measured 12-20: right picks were 0.94-1.00 but one (0.70);
+ * the one wrong pick on requests no listed control does was 0.89.
+ */
+export const PICK_CONFIDENCE = 0.9
+
+/** The click a decision model's pick stands for, when it is sure and the control is listed. */
+export function pickedAction(picked: PickedControl | null, elements: readonly NumberedElement[]): Action | undefined {
+  if (!picked || picked.confidence < PICK_CONFIDENCE) return undefined
+  return elements.some((element) => element.id === picked.element)
+    ? { type: 'click', x: 0, y: 0, element: picked.element }
+    : undefined
+}

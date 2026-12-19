@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { GeminiControlPicker } from '../providers/turn/gemini-decisions'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
 import { checkForUpdate } from './updates'
@@ -537,6 +538,7 @@ export class AppController {
             invalidate: () => deps.capture?.invalidate?.()
           },
       getProvider: (providerId) => this.resolveProvider(providerId),
+      controlPicker: (providerId) => this.controlPicker(providerId),
       settings: () => this.store.settings,
       emit: (event) => this.handleEvent(event),
       logger: this.logger,
@@ -1078,6 +1080,16 @@ export class AppController {
     ) {
       this.resetResident('prompt settings changed')
     }
+  }
+
+  /** Gemini Decisions for the quick pick, with the Gemini key, on Google's own endpoint only. */
+  private picker: { key: string; picker: GeminiControlPicker } | null = null
+  private controlPicker(providerId: string): GeminiControlPicker | undefined {
+    if (providerId !== 'gemini' || this.store.settings.baseUrl) return undefined
+    const key = this.store.resolveApiKey(providerId)
+    if (!key) return undefined
+    if (this.picker?.key !== key) this.picker = { key, picker: new GeminiControlPicker({ apiKey: key, fetchImpl: this.deps.fetchImpl }) }
+    return this.picker.picker
   }
 
   private resolveProvider(providerId: string): Provider {
