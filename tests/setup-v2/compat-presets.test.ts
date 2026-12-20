@@ -47,5 +47,7 @@ describe('OpenAI-compatible services one click away', () => {
     const { view } = await store.updateV2({ decider: 'gemini' } as never)
     expect(view.decider).toBe('gemini')
     expect(store.settings.decider).toBe('gemini')
+    const { view: local } = await store.updateV2({ decider: 'compat' } as never)
+    expect(local.decider).toBe('compat')
   })
 })

@@ -1,3 +1,5 @@
+import type { ControlPicker } from '../core/quick-pick'
+import { CompatControlPicker } from '../providers/turn/compat-picker'
 import { join } from 'node:path'
 import { ServerSpeech, ServerTts, STT_SERVER_PRESETS, TTS_SERVER_DEFAULTS } from '../audio/server-speech'
 import { GeminiControlPicker } from '../providers/turn/gemini-decisions'
@@ -1142,15 +1144,34 @@ export class AppController {
 
   /** Gemini Decisions for the quick pick, with the Gemini key, on Google's own endpoint only. */
   private picker: { key: string; picker: GeminiControlPicker } | null = null
-  private controlPicker(providerId: string): GeminiControlPicker | undefined {
+  private compatPickerCache: { key: string; picker: CompatControlPicker } | undefined
+  private controlPicker(providerId: string): ControlPicker | undefined {
     const mode = this.store.settings.decider ?? 'auto'
     if (mode === 'off') return undefined
+    if (mode === 'compat') return this.compatPicker()
     // 'auto': only when Gemini is the brain on Google's own endpoint; 'gemini': with the Gemini key, whatever the brain.
     if (mode === 'auto' && (providerId !== 'gemini' || this.store.settings.baseUrl)) return undefined
     const key = this.store.resolveApiKey('gemini')
     if (!key) return undefined
     if (this.picker?.key !== key) this.picker = { key, picker: new GeminiControlPicker({ apiKey: key, fetchImpl: this.deps.fetchImpl }) }
     return this.picker.picker
+  }
+
+  /** The person's OpenAI-compatible model (Ollama, LM Studio, Groq …) as the fast-click decider. */
+  private compatPicker(): ControlPicker | undefined {
+    const entry = this.store.settings.providers?.['openai-compatible'] ?? {}
+    const baseUrl = entry.baseUrl?.trim()
+    const model = entry.model?.trim()
+    if (!baseUrl || !model) return undefined
+    const key = this.store.resolveApiKey('openai-compatible') ?? ''
+    const cacheKey = JSON.stringify([baseUrl, model, key])
+    if (this.compatPickerCache?.key !== cacheKey) {
+      this.compatPickerCache = {
+        key: cacheKey,
+        picker: new CompatControlPicker({ baseUrl, model, ...(key ? { apiKey: key } : {}), fetchImpl: this.deps.fetchImpl })
+      }
+    }
+    return this.compatPickerCache.picker
   }
 
   private resolveProvider(providerId: string): Provider {

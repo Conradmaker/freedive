@@ -50,9 +50,10 @@ export const FreediveSettingsSchema = Type.Object({
   /**
    * Who picks the control to click by name (the 0.3 s path beside the full plan). 'auto': Gemini
    * Decisions when Gemini is the brain; 'gemini': Gemini Decisions with the Gemini key whatever the
-   * brain (what was said and the on-screen control names go to Google); 'off': the brain itself.
+   * brain (what was said and the on-screen control names go to Google); 'compat': the model saved under
+   * OpenAI-compatible (Ollama, LM Studio, Groq …), whatever the brain; 'off': the brain itself.
    */
-  decider: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('gemini'), Type.Literal('off')])),
+  decider: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('gemini'), Type.Literal('compat'), Type.Literal('off')])),
   bargeInMode: Type.Optional(
     Type.Union([Type.Literal('auto'), Type.Literal('always'), Type.Literal('off')])
   ),

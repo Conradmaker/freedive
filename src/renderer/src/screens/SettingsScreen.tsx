@@ -442,6 +442,8 @@ export function SettingsScreen(): React.JSX.Element {
   }
   const streamingIntent = settingsV2?.streamingIntent ?? { enabled: false }
   const decider = settingsV2?.decider ?? 'auto'
+  const compatEntry = settingsV2?.providers?.['openai-compatible']
+  const compatModelReady = Boolean(compatEntry?.baseUrl?.trim() && compatEntry?.model?.trim())
   const geminiKeyAvailable = Boolean(
     settingsV2?.providerKeySource?.['gemini'] && settingsV2.providerKeySource['gemini'].active !== 'none'
   )
@@ -694,12 +696,28 @@ export function SettingsScreen(): React.JSX.Element {
                   <Select
                     data-testid="settings-decider"
                     label={t('settings', 'deciderLabel')}
-                    hint={t('settings', decider === 'gemini' ? (geminiKeyAvailable ? 'deciderGeminiDesc' : 'deciderNoKey') : decider === 'off' ? 'deciderOffDesc' : 'deciderAutoDesc')}
+                    hint={t(
+                      'settings',
+                      decider === 'gemini'
+                        ? geminiKeyAvailable
+                          ? 'deciderGeminiDesc'
+                          : 'deciderNoKey'
+                        : decider === 'compat'
+                          ? compatModelReady
+                            ? 'deciderCompatDesc'
+                            : 'deciderCompatMissing'
+                          : decider === 'off'
+                            ? 'deciderOffDesc'
+                            : 'deciderAutoDesc'
+                    )}
                     value={decider}
-                    onChange={(value) => void runV2({ decider: value === 'gemini' || value === 'off' ? value : 'auto' })}
+                    onChange={(value) =>
+                      void runV2({ decider: value === 'gemini' || value === 'compat' || value === 'off' ? value : 'auto' })
+                    }
                     options={[
                       { value: 'auto', label: t('settings', 'deciderAuto') },
                       { value: 'gemini', label: t('settings', 'deciderGemini') },
+                      { value: 'compat', label: t('settings', 'deciderCompat') },
                       { value: 'off', label: t('settings', 'deciderOff') }
                     ]}
                   />
