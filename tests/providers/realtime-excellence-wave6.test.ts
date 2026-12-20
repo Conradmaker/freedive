@@ -225,7 +225,7 @@ describe('Wave 6: Realtime full-duplex excellence, live usage & voice tool chain
       mode: 'drive',
       approvalMode: 'risky-only'
     })
-    expect(instructions).toContain('Voice-first rules:')
+    expect(instructions).toContain('Voice-first style:')
     expect(instructions).toContain('never read JSON, coordinates, or element IDs aloud')
   })
 })

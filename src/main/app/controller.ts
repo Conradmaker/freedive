@@ -720,10 +720,11 @@ export class AppController {
           void this.stopSpeaking()
         }
       },
-      // Smart auto barge-in: ~180 ms of sustained clear user voice well above the
-      // echo floor cuts off Freedive's TTS immediately instead of waiting for full STT.
+      // Smart barge-in on sustained clear voice (~180 ms above noise floor):
+      // active in `always` mode (auto mode intentionally waits for transcript
+      // echo-overlap filtering so loudspeaker TTS never self-interrupts).
       onSustainedVoice: () => {
-        if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
+        if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') === 'always') {
           void this.stopSpeaking()
         }
       },

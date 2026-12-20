@@ -8,7 +8,7 @@
 
 | 기록 | 상태 | 갱신 | 한 줄 요약 |
 | --- | --- | --- | --- |
-| [TASK-50](records/TASK-50.md) | 진행 중 | 2026-12-20 | 100회 반복 추가 고도화(inspect 줌·변화 bbox·워크플로·크로스플랫폼·프로바이더 복원력·음성/Realtime·프롬프트/안전·UX·E2E 통합) |
+| [TASK-50](records/TASK-50.md) | 완료 | 2026-12-20 | 100회 반복 고도화 완료(inspect 줌·변화 bbox·워크플로·크로스플랫폼·프로바이더 복원력·음성/Realtime·프롬프트/안전·UX·CLI/E2E, 1,231테스트·self-test 20/20·E2E 16/16 통과) |
 | [TASK-49](records/TASK-49.md) | 완료 | 2026-12-20 | Freefall·Open-Skydive·Opensky 정밀 비교 분석 및 56회 반복 전면 개선(속도·네이티브 AX·프로바이더 캐싱/Decisions·Realtime/Duplex·20ms 오디오·안전 정밀도, 1,167테스트·E2E 16/16 통과) |
 | [TASK-48](records/TASK-48.md) | 완료 | 2026-12-20 | 대안 재분석 후 연결 범위 확대: Codex 상주 app-server(단계 7–18→1.8초), ACP 구독 6종(Gemini CLI·Copilot·OpenCode·Cursor·Kimi·Qwen), API 키 서비스 13곳, 음성 인식·합성 서버, 빠른 클릭 판단을 두뇌와 분리(Gemini·내 호환 모델), Copilot 모델 오류 수정, Gemini Live 세션 이어받기, Claude 상주(단계 3.7–4.6→1.3–1.4초), Antigravity 빠른 기본 모델(4.6–5.4→2.7–3.5초) |
 | [TASK-47](records/TASK-47.md) | 완료 | 2026-12-20 | 판단 모델·음성·프로바이더 4회 분석, Apple 기기 내 음성 인식(말 끝→글자 0.26초, 한국어 4→11/14), VAD pre-roll, 사람 손 같은 포인터 이동(최소 저크·피츠), 동작 사이 대기 280→100ms, 말 끝→클릭 실측 중앙값 0.70초(판단 모델 연결 미리 열기, 쉼에서 미리 판단) |

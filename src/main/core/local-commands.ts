@@ -690,12 +690,12 @@ const STANDARD_FOLDER_CMD =
   /^(?:(?:please\s+)?open\s+(?:my\s+)?(downloads|desktop|documents|다운로드|바탕화면|문서)(?:\s*(?:folder|폴더))?|(다운로드|바탕화면|문서)\s*(?:폴더)?\s*(?:을|를)?\s*열어\s*(?:줘요?|주세요)?)$/i
 
 const FOLDER_CANONICAL: Record<string, string> = {
-  downloads: 'Downloads',
-  다운로드: 'Downloads',
-  desktop: 'Desktop',
-  바탕화면: 'Desktop',
-  documents: 'Documents',
-  문서: 'Documents'
+  downloads: 'downloads',
+  다운로드: 'downloads',
+  desktop: 'desktop',
+  바탕화면: 'desktop',
+  documents: 'documents',
+  문서: 'documents'
 }
 
 // Instant "point to <control>" / "highlight <control>" / "<컨트롤> 가리켜줘" (Opensky `controls/map.js`).

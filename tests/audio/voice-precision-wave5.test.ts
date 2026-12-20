@@ -151,8 +151,8 @@ describe('Wave 5: Voice precision, hallucination filters, smart barge-in & local
     expect(parseLocalCommand('창 숨기기', { platform: 'darwin' })?.actions).toEqual([
       { type: 'key', keys: ['cmd', 'h'] }
     ])
-    expect(parseLocalCommand('open downloads')?.actions).toEqual([{ type: 'open-app', app: 'Downloads' }])
-    expect(parseLocalCommand('바탕화면 열어줘')?.actions).toEqual([{ type: 'open-app', app: 'Desktop' }])
+    expect(parseLocalCommand('open downloads')?.actions).toEqual([{ type: 'open-app', app: 'downloads' }])
+    expect(parseLocalCommand('바탕화면 열어줘')?.actions).toEqual([{ type: 'open-app', app: 'desktop' }])
 
     const clickHere = parseLocalCommand('여기 눌러줘', {
       userPointer: { x: 410, y: 220 },

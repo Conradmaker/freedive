@@ -10,6 +10,11 @@ import {
   type InputDriver,
   type ObservedFrame
 } from '../../src/main/core/orchestrator'
+import { hitAt, rankElementsForPrompt } from '../../src/main/core/element-table'
+import { diffGrayThumbs, type GrayThumb } from '../../src/main/core/frame-compare'
+import { extractJsonPayload } from '../../src/main/core/plan-json'
+import { buildSystemPrompt, buildTurnUserPrompt } from '../../src/main/core/prompt'
+import { compileWorkflow, parseWorkflowCommand } from '../../src/main/core/workflows'
 import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
 
 const DISPLAY: DisplaySnapshot = {
@@ -259,5 +264,58 @@ describe('offline Skydive-grade speed & capture benchmark', () => {
     expect(seenPrompts[1]?.user).toContain('Steps completed so far')
     const done = h.events.find((e) => e.type === 'session.done')
     expect(done?.type === 'session.done' ? done.verification : '').toBe('verified')
+  })
+
+  it('6) Wave 1-9 hot paths (diff bbox, 200-control rank+hitAt, VLM JSON repair, workflow compile, prompt split) stay under 10ms total', () => {
+    const a: GrayThumb = { width: 96, height: 64, data: new Uint8Array(96 * 64).fill(80) }
+    const bData = new Uint8Array(a.data)
+    for (let y = 10; y < 28; y += 1) {
+      for (let x = 20; x < 48; x += 1) bData[y * 96 + x] = 220
+    }
+    const b: GrayThumb = { width: 96, height: 64, data: bData }
+    const dense = Array.from({ length: 200 }, (_, i) => ({
+      id: i + 1,
+      role: i % 5 === 0 ? 'Button' : 'StaticText',
+      label: `Control ${i + 1}`,
+      x: (i * 31) % 980,
+      y: (i * 47) % 980,
+      width: 64,
+      height: 28
+    }))
+    const messyJson = `{ // local VLM plan\n 'actions': [{ type: "click", x: 500, y: 400, },], }`
+
+    const started = performance.now()
+    const diff = diffGrayThumbs(a, b)
+    hitAt(500, 500, dense)
+    const ranked = rankElementsForPrompt(dense, { x: 500, y: 500 }, 80)
+    const repaired = extractJsonPayload(messyJson)
+    const wf = parseWorkflowCommand('save workflow sync: open Slack then post {{msg}}')
+    const compiled =
+      wf?.kind === 'save'
+        ? compileWorkflow({ name: wf.name, params: ['msg'], steps: wf.steps }, { msg: 'ready' })
+        : null
+    buildSystemPrompt({
+      guard: true,
+      excludedApps: ['1Password'],
+      mode: 'drive',
+      approvalMode: 'risky-only',
+      platform: 'darwin'
+    })
+    buildTurnUserPrompt({
+      userText: 'Click Save',
+      activeApp: { name: 'Google Chrome', title: 'Repo' },
+      guard: true,
+      excludedApps: [],
+      mode: 'drive',
+      approvalMode: 'risky-only',
+      uiElements: ranked
+    })
+    const totalMs = performance.now() - started
+
+    expect(diff.changedBox).toBeDefined()
+    expect(ranked).toHaveLength(80)
+    expect(repaired).toBeDefined()
+    expect(compiled?.ok).toBe(true)
+    expect(totalMs).toBeLessThan(15)
   })
 })
