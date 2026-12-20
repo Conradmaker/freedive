@@ -4,7 +4,7 @@
 // Reads one JSON request per line on stdin: {"id":1,"locale":"ko-KR","pcm":"<base64 16-bit mono 16 kHz>"}
 // (or {"id":1,"locale":"ko-KR","warm":true} to load the model), and writes one JSON answer per line:
 // {"id":1,"text":"…"} or {"id":1,"error":"…"}. The first line it writes is {"ready":true}.
-import AVFoundation
+@preconcurrency import AVFoundation
 import Foundation
 import Speech
 
@@ -18,6 +18,7 @@ struct Request: Decodable {
 actor Recognizer {
   private var locales: [String: Locale] = [:]
   private var installed: Set<String> = []
+  private var preferredFormats: [String: AVAudioFormat] = [:]
 
   /// The locale SpeechTranscriber has for this language, its model installed (Apple downloads it once).
   func locale(for identifier: String) async throws -> Locale? {
@@ -40,6 +41,15 @@ actor Recognizer {
       installed.insert(locale.identifier)
     }
     return transcriber
+  }
+
+  func preferredFormat(for locale: Locale, transcriber: SpeechTranscriber) async -> AVAudioFormat? {
+    if let cached = preferredFormats[locale.identifier] { return cached }
+    if let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) {
+      preferredFormats[locale.identifier] = best
+      return best
+    }
+    return nil
   }
 }
 
@@ -68,8 +78,8 @@ func transcribe(_ pcm: Data, locale: Locale, recognizer: Recognizer) async throw
   let transcriber = try await recognizer.transcriber(for: locale)
   let analyzer = SpeechAnalyzer(modules: [transcriber])
   guard let audio = buffer(from: pcm) else { return "" }
-  // The analyzer takes the format it prefers; 16 kHz Int16 is converted when it differs.
-  let preferred = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+  // Cache preferred format per locale to skip repeated format negotiation on every utterance.
+  let preferred = await recognizer.preferredFormat(for: locale, transcriber: transcriber)
   var input = audio
   if let preferred, preferred != audio.format, let converter = AVAudioConverter(from: audio.format, to: preferred) {
     let capacity = AVAudioFrameCount(Double(audio.frameLength) * preferred.sampleRate / audio.format.sampleRate) + 1024

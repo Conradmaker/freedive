@@ -1,10 +1,45 @@
 /**
- * Microphone capture for push-to-talk voice input. Audio is converted to
- * 16-bit PCM chunks and sent over the bridge to the local VAD/transcription
- * pipeline. Nothing is written to disk.
+ * Microphone capture for push-to-talk / auto-listen voice input.
+ * Uses a 20 ms AudioWorklet off the UI thread when available (Opensky `app/audio.js`),
+ * falling back to a 1024-sample ScriptProcessorNode (~21 ms) when AudioWorklet is
+ * unavailable (e.g. headless jsdom tests). Nothing is written to disk.
  */
 export type ChunkHandler = (pcm16Base64: string, sampleRate: number) => void
 export type LevelHandler = (level: number, seconds: number) => void
+
+/** Target frame size for AudioWorklet capture (~20 ms at 48 kHz = 960 samples). */
+export const WORKLET_FRAME_MS = 20
+
+const WORKLET_PROCESSOR_NAME = 'freedive-pcm-capture'
+const WORKLET_CODE = `
+class FreedivePcmCapture extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const target = options?.processorOptions?.frameSamples || 960;
+    this.target = Math.max(128, target);
+    this.buf = new Float32Array(this.target);
+    this.offset = 0;
+  }
+  process(inputs) {
+    const channel = inputs[0]?.[0];
+    if (!channel) return true;
+    let i = 0;
+    while (i < channel.length) {
+      const take = Math.min(this.target - this.offset, channel.length - i);
+      this.buf.set(channel.subarray(i, i + take), this.offset);
+      this.offset += take;
+      i += take;
+      if (this.offset >= this.target) {
+        const out = this.buf.slice(0);
+        this.port.postMessage(out, [out.buffer]);
+        this.offset = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('${WORKLET_PROCESSOR_NAME}', FreedivePcmCapture);
+`
 
 function floatToInt16(input: Float32Array): Int16Array {
   const output = new Int16Array(input.length)
@@ -32,7 +67,9 @@ export class MicCapture {
   private context: AudioContext | undefined
   private stream: MediaStream | undefined
   private source: MediaStreamAudioSourceNode | undefined
-  private processor: ScriptProcessorNode | undefined
+  private processor: ScriptProcessorNode | AudioWorkletNode | undefined
+  private silentSink: GainNode | undefined
+  private workletUrl: string | undefined
   private chunkHandler: ChunkHandler | undefined
   private levelHandler: LevelHandler | undefined
   private lastLevel = 0
@@ -77,12 +114,9 @@ export class MicCapture {
     this.context = context
     const source = context.createMediaStreamSource(stream)
     this.source = source
-    // ScriptProcessor is deprecated but available everywhere without extra
-    // worklet assets bundled by electron-vite.
-    const processor = context.createScriptProcessor(4096, 1, 1)
-    this.processor = processor
-    processor.onaudioprocess = (event) => {
-      const input = event.inputBuffer.getChannelData(0)
+
+    const handleFrame = (input: Float32Array): void => {
+      if (seq !== this.startSeq) return
       const pcm = floatToInt16(input)
       const peak = computePeak(input)
       const now = performance.now()
@@ -105,23 +139,92 @@ export class MicCapture {
         // ignore conversion errors
       }
     }
-    source.connect(processor)
-    processor.connect(context.destination)
+
+    const workletAttached = await this.tryAttachWorklet(context, source, seq, handleFrame)
+    if (seq !== this.startSeq) return
+    if (!workletAttached) {
+      // Fallback for runtimes without AudioWorklet (e.g. jsdom unit tests): 1024 samples (~21ms @ 48kHz).
+      const processor = context.createScriptProcessor(1024, 1, 1)
+      this.processor = processor
+      processor.onaudioprocess = (event) => {
+        handleFrame(event.inputBuffer.getChannelData(0))
+      }
+      source.connect(processor)
+      processor.connect(context.destination)
+    }
     if (context.state === 'suspended') {
       await context.resume().catch(() => undefined)
+    }
+  }
+
+  private async tryAttachWorklet(
+    context: AudioContext,
+    source: MediaStreamAudioSourceNode,
+    seq: number,
+    handleFrame: (input: Float32Array) => void
+  ): Promise<boolean> {
+    if (
+      !context.audioWorklet ||
+      typeof AudioWorkletNode === 'undefined' ||
+      typeof Blob === 'undefined' ||
+      typeof URL === 'undefined' ||
+      typeof URL.createObjectURL !== 'function'
+    ) {
+      return false
+    }
+    let blobUrl: string | undefined
+    try {
+      blobUrl = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }))
+      this.workletUrl = blobUrl
+      await context.audioWorklet.addModule(blobUrl)
+      if (seq !== this.startSeq) return true
+      const frameSamples = Math.max(128, Math.round((context.sampleRate * WORKLET_FRAME_MS) / 1000))
+      const node = new AudioWorkletNode(context, WORKLET_PROCESSOR_NAME, {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1,
+        processorOptions: { frameSamples }
+      })
+      node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (event.data instanceof Float32Array) handleFrame(event.data)
+      }
+      // Route through a muted GainNode so Chromium keeps pulling the AudioWorklet graph without feedback.
+      const sink = context.createGain()
+      sink.gain.value = 0
+      this.processor = node
+      this.silentSink = sink
+      source.connect(node)
+      node.connect(sink)
+      sink.connect(context.destination)
+      return true
+    } catch {
+      if (blobUrl && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(blobUrl)
+        if (this.workletUrl === blobUrl) this.workletUrl = undefined
+      }
+      return false
     }
   }
 
   stop(): void {
     this.startSeq += 1
     try {
+      if (this.processor && 'port' in this.processor) {
+        this.processor.port.onmessage = null
+      }
       this.processor?.disconnect()
+      this.silentSink?.disconnect()
       this.source?.disconnect()
     } catch {
       // ignore disconnect errors
     }
     this.processor = undefined
+    this.silentSink = undefined
     this.source = undefined
+    if (this.workletUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(this.workletUrl)
+    }
+    this.workletUrl = undefined
     if (this.stream) {
       for (const track of this.stream.getTracks()) track.stop()
     }

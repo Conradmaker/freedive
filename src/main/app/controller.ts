@@ -45,6 +45,7 @@ import { AudioController } from '../audio/audio-controller'
 import { LocalStt, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type StreamingTts, type TtsVoiceOptions } from '../audio/tts'
 import { isEchoTranscript, isStopPhrase } from '../audio/utterance'
+import { needsHandApproval, parseVoiceApproval, VOICE_APPROVAL_ARM_MS } from '../audio/voice-approval'
 import type { Bounds } from '../core/coordinates'
 import { LocalDecider } from '../core/decision'
 import { EventLog, maskSecrets } from '../core/event-log'
@@ -707,6 +708,23 @@ export class AppController {
         if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
           void this.stopSpeaking()
         }
+        // Safe voice approval/denial while an approval card is open (Opensky `controls/answer.js`):
+        // prevents "yes"/"확인" from steering into a denial, while destructive/unlabeled actions
+        // still require a manual click (`needsHandApproval`).
+        const pending = this.orchestrator.snapshot.pendingApproval
+        if (this.orchestrator.currentPhase === 'awaiting_approval' && pending) {
+          const answer = parseVoiceApproval(text)
+          if (answer === 'deny') {
+            this.orchestrator.respondToApproval({ requestId: pending.id, allow: false })
+            return
+          }
+          if (answer === 'approve') {
+            if (this.now() - pending.createdAt >= VOICE_APPROVAL_ARM_MS && !needsHandApproval(pending)) {
+              this.orchestrator.respondToApproval({ requestId: pending.id, allow: true, scope: 'once' })
+            }
+            return
+          }
+        }
         void this.orchestrator.steer(text)
       },
       // Whole-utterance stop word ("stop", "정지", "やめて", ...) only stops
@@ -793,7 +811,11 @@ export class AppController {
   }
 
   private shouldIgnoreVoiceTranscript(text: string): boolean {
-    if (this.orchestrator.currentPhase === 'paused') return true
+    // While paused after user takeover, allow voice "keep going"/"계속해" (resume)
+    // and stop words through instead of deadlocking voice resume!
+    if (this.orchestrator.currentPhase === 'paused') {
+      return !(asksToContinue(text) || isStopPhrase(text))
+    }
     if (!this.isTtsWindowActive()) return false
     const mode = this.store.settings.bargeInMode ?? 'auto'
     if (mode === 'off') return !isStopPhrase(text)

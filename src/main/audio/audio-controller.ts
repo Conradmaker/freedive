@@ -80,6 +80,9 @@ const END_OF_SPEECH_MS = 900
 /** "I speak slowly" (accessibility, P2-17): twice the pause before a sentence ends. */
 const SLOW_END_OF_SPEECH_MS = 1800
 
+/** Strict-quiet margin (Freefall `audio/early.py`): soft speech 6 dB over noise floor invalidates an early snapshot. */
+const EARLY_QUIET_MARGIN_DB = 6
+
 export class AudioController {
   private readonly vad = new VadDetector(16000, { silenceHangoverMs: END_OF_SPEECH_MS })
   private listening = false
@@ -167,6 +170,9 @@ export class AudioController {
   private maybePartial(isSpeechOngoing: boolean): void {
     const callback = this.deps.onPartialTranscript
     if (!callback) return
+    // Once a pause begins (or early final transcription is already in flight),
+    // do not launch a competing partial STT job on the same CPU/device.
+    if (this.early || this.vad.trailingSilenceSamples >= EARLY_COMMAND_PAUSE_SAMPLES) return
     const pending = this.vad.pendingSamples
     if (!this.partial) {
       this.partial = { sentSamples: 0, lastPending: pending, inFlight: false, dirty: false }
@@ -274,7 +280,11 @@ export class AudioController {
   private maybeEarly(): void {
     const quiet = this.vad.trailingSilenceSamples
     const startAt = this.vad.pendingSamples <= COMMAND_MAX_SAMPLES ? EARLY_COMMAND_PAUSE_SAMPLES : EARLY_PAUSE_SAMPLES
-    if (quiet < startAt) {
+    const softTrailingVoice =
+      this.early !== null &&
+      this.vad.lastFrameDb > this.vad.noiseFloorDb + EARLY_QUIET_MARGIN_DB &&
+      this.vad.lastFrameDb > -48
+    if (quiet < startAt || softTrailingVoice) {
       if (this.early) this.deps.onPauseResumed?.()
       this.early = null
       this.instant = false

@@ -46,12 +46,35 @@ export function msToSamples(ms: number, sampleRate: number): number {
   return Math.round((ms / 1000) * sampleRate)
 }
 
-/** Linear resampling of int16 PCM to a target rate. */
+/**
+ * Resample int16 PCM to a target rate.
+ * When downsampling (e.g. 48 kHz -> 16 kHz), applies a fast triangular anti-aliasing
+ * prefilter across each decimation window so high-frequency energy does not fold back
+ * into speech bands; upsampling/mild ratios use linear interpolation.
+ */
 export function resamplePcm(input: Int16Array, fromRate: number, toRate: number): Int16Array {
   if (fromRate === toRate || input.length === 0) return input
   const ratio = fromRate / toRate
   const length = Math.max(1, Math.round(input.length / ratio))
   const output = new Int16Array(length)
+  if (ratio > 1.5 && input.length >= 8) {
+    const radius = ratio
+    for (let i = 0; i < length; i += 1) {
+      const center = i * ratio
+      const start = Math.max(0, Math.floor(center - radius + 1))
+      const end = Math.min(input.length - 1, Math.ceil(center + radius - 1))
+      let weightedSum = 0
+      let totalWeight = 0
+      for (let j = start; j <= end; j += 1) {
+        const w = 1 - Math.abs(j - center) / radius
+        if (w <= 0) continue
+        weightedSum += (input[j] ?? 0) * w
+        totalWeight += w
+      }
+      output[i] = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : (input[Math.min(input.length - 1, Math.round(center))] ?? 0)
+    }
+    return output
+  }
   for (let i = 0; i < length; i += 1) {
     const position = i * ratio
     const left = Math.floor(position)
@@ -118,6 +141,7 @@ export class VadDetector {
   private silenceSamples = 0
   private noiseDb = -60
   private peakDb = -120
+  private lastDb = -120
   private steadySamples = 0
   private steadyLo = 0
   private steadyHi = 0
@@ -141,6 +165,16 @@ export class VadDetector {
     return this.state === 'speech' ? this.silenceSamples : 0
   }
 
+  /** Learned room noise floor in dBFS (used by strict-quiet early-transcription guard). */
+  get noiseFloorDb(): number {
+    return this.noiseDb
+  }
+
+  /** Energy of the most recently processed frame in dBFS. */
+  get lastFrameDb(): number {
+    return this.lastDb
+  }
+
   reset(): void {
     this.state = 'silence'
     this.carry = new Int16Array(0)
@@ -153,6 +187,7 @@ export class VadDetector {
     this.silenceSamples = 0
     this.noiseDb = -60
     this.peakDb = -120
+    this.lastDb = -120
     this.steadySamples = 0
   }
 
@@ -191,6 +226,7 @@ export class VadDetector {
       const frame = merged.subarray(f * frameSize, (f + 1) * frameSize)
       const energy = rmsEnergy(frame)
       const db = energy > 0 ? 20 * Math.log10(energy) : -120
+      this.lastDb = db
       const voiced = energy >= this.energyThreshold && db > this.noiseDb + NOISE_MARGIN_DB
       if (!voiced && this.state === 'silence') this.noiseDb = 0.95 * this.noiseDb + 0.05 * db
       if (voiced) this.peakDb = Math.max(this.peakDb, db)

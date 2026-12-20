@@ -44,15 +44,19 @@ struct QuickDecide {
       fflush(stdout)
       return
     }
-    LanguageModelSession(model: model, instructions: instructions).prewarm()
+    // Reuse the prewarmed session for the incoming request, then immediately prewarm
+    // a fresh session for the next request so context never grows while keeping hits warm.
+    var warmSession = LanguageModelSession(model: model, instructions: instructions)
+    warmSession.prewarm()
     print("{\"ready\":true}")
     fflush(stdout)
     while let line = readLine() {
       guard let data = line.data(using: .utf8), let req = try? JSONDecoder().decode(Request.self, from: data) else { continue }
       let prompt = "Control name: \(req.name)"
       var out: [String: Any] = ["id": req.id]
+      let session = warmSession
+      warmSession = LanguageModelSession(model: model, instructions: instructions)
       do {
-        let session = LanguageModelSession(model: model, instructions: instructions)
         let answer = try await session.respond(to: prompt, schema: schema, options: GenerationOptions(sampling: .greedy))
         out["english"] = (try? answer.content.value([String].self, forProperty: "english")) ?? []
       } catch {
@@ -63,6 +67,7 @@ struct QuickDecide {
         print(text)
         fflush(stdout)
       }
+      warmSession.prewarm()
     }
   }
 }

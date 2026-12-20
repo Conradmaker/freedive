@@ -23,6 +23,10 @@ const SITES: readonly Site[] = [
   { url: 'https://www.coupang.com', names: ['coupang', '쿠팡'], search: 'https://www.coupang.com/np/search?q=' },
   { url: 'https://www.reddit.com', names: ['reddit', '레딧'], search: 'https://www.reddit.com/search/?q=' },
   { url: 'https://chatgpt.com', names: ['chatgpt', '챗gpt', '챗지피티'] },
+  { url: 'https://claude.ai', names: ['claude', '클로드'] },
+  { url: 'https://www.notion.so', names: ['notionweb', '노션웹'] },
+  { url: 'https://linear.app', names: ['linear', '리니어'] },
+  { url: 'https://www.figma.com', names: ['figma', '피그마'] },
   { url: 'https://www.linkedin.com', names: ['linkedin', '링크드인'] }
 ]
 
@@ -30,12 +34,14 @@ const APPS: Record<string, string> = {
   계산기: 'Calculator', 電卓: 'Calculator', 计算器: 'Calculator', 計算機: 'Calculator',
   메모: 'Notes', 메모장: 'Notes', メモ: 'Notes', 备忘录: 'Notes', 備忘錄: 'Notes',
   캘린더: 'Calendar', 달력: 'Calendar', カレンダー: 'Calendar', 日历: 'Calendar', 日曆: 'Calendar',
-  사파리: 'Safari', 크롬: 'Google Chrome', 파이어폭스: 'Firefox', 엣지: 'Microsoft Edge',
+  사파리: 'Safari', 크롬: 'Google Chrome', 파이어폭스: 'Firefox', 엣지: 'Microsoft Edge', 아크: 'Arc', 브레이브: 'Brave Browser',
   메일: 'Mail', メール: 'Mail', 파인더: 'Finder', 터미널: 'Terminal', ターミナル: 'Terminal', 终端: 'Terminal',
-  음악: 'Music', 사진: 'Photos', 미리알림: 'Reminders', リマインダー: 'Reminders',
+  음악: 'Music', 사진: 'Photos', 미리알림: 'Reminders', 리마인더: 'Reminders', リマインダー: 'Reminders',
   시스템설정: 'System Settings', 설정: 'System Settings', システム設定: 'System Settings', 系统设置: 'System Settings',
   지도: 'Maps', 메시지: 'Messages', 페이스타임: 'FaceTime', 단축어: 'Shortcuts', 시계: 'Clock', 날씨: 'Weather',
   카카오톡: 'KakaoTalk', 카톡: 'KakaoTalk', 슬랙: 'Slack', 노션: 'Notion', 디스코드: 'Discord', 줌: 'zoom.us',
+  옵시디언: 'Obsidian', 커서: 'Cursor', 피그마: 'Figma', 리니어: 'Linear', 키노트: 'Keynote', 페이지스: 'Pages', 넘버스: 'Numbers',
+  활성상태보기: 'Activity Monitor', 액티비티모니터: 'Activity Monitor',
   엑셀: 'Microsoft Excel', 워드: 'Microsoft Word', 파워포인트: 'Microsoft PowerPoint',
   텍스트편집기: 'TextEdit', 미리보기: 'Preview', 앱스토어: 'App Store', 브이에스코드: 'Visual Studio Code', 스포티파이: 'Spotify'
 }

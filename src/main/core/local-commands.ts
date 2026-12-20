@@ -359,7 +359,8 @@ const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
   'select to the end of the line': (mac) => (mac ? ['cmd', 'shift', 'right'] : ['shift', 'end']),
   'bold the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'b'],
   'italicize the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'i'],
-  'underline the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'u']
+  'underline the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'u'],
+  screenshot: (mac) => (mac ? ['cmd', 'shift', '3'] : ['meta', 'shift', 's'])
 }
 const SHORTCUT_ALIASES: Record<string, string> = {
   'open a new tab': 'new tab',
@@ -402,7 +403,10 @@ const SHORTCUT_ALIASES: Record<string, string> = {
   'make it bold': 'bold the selection',
   'italicize that': 'italicize the selection',
   'make it italic': 'italicize the selection',
-  'underline that': 'underline the selection'
+  'underline that': 'underline the selection',
+  'take a screenshot': 'screenshot',
+  'capture screen': 'screenshot',
+  'capture the screen': 'screenshot'
 }
 
 // Dictation: "verb: text" types the text exactly, punctuation included, in
@@ -500,7 +504,8 @@ const LOCALIZED: Record<string, readonly string[]> = {
   'end of line': ['줄끝으로', '줄맨뒤로', '行末へ', '行尾'],
   'bold the selection': ['굵게', '太字に', '加粗'],
   'italicize the selection': ['기울임꼴로', '斜体に', '设为斜体'],
-  'underline the selection': ['밑줄', '밑줄그어', '下線を引いて', '加下划线']
+  'underline the selection': ['밑줄', '밑줄그어', '下線を引いて', '加下划线'],
+  screenshot: ['스크린샷', '스크린샷찍어', '화면캡처', '화면캡쳐', 'スクリーンショット', 'スクショ', '截屏', '截图', '截圖']
 }
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g

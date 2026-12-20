@@ -13,11 +13,13 @@ const KOREAN_END =
 const JAPANESE_END = /(?:(?<!につい|とし|によっ)て|んで|ください|下さい|くれ|なさい)[.!?。！？\s]*$/
 // Endings that join the next part: "열고", "누르고 나서", "그리고", "开…然后".
 const JOINS_NEXT = /(?:고|면|서|는데|니까|그리고|然后|して(?:から)?、)[.,\s]*$/
+// Chinese closing particles / polite command endings ("打开一下", "帮我看看吧").
+const CHINESE_END = /(?:一下|吧|好吗|好嗎|可以吗|可以嗎|谢谢|謝謝)[.!?。！？\s]*$/
 
 /** The words heard so far close the sentence: a short pause after them ends it. */
 export function soundsFinished(text: string): boolean {
   const said = text.trim()
   if (said.length < 3 || said.length > 80) return false
   if (JOINS_NEXT.test(said)) return false
-  return KOREAN_END.test(said) || JAPANESE_END.test(said)
+  return KOREAN_END.test(said) || JAPANESE_END.test(said) || CHINESE_END.test(said)
 }
