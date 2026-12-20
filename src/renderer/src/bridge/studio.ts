@@ -75,6 +75,21 @@ const STUDIO_READY_CLI: Record<
       { id: 'gemini-3-flash', label: 'Gemini 3 Flash', vision: true, tools: true }
     ],
     modelsSource: 'cli'
+  },
+  'cli-gemini': {
+    version: '0.4.0',
+    resolvedPath: '/usr/local/bin/gemini',
+    auth: { account: 'chatgpt', method: 'Google OAuth', detail: 'Google OAuth' }
+  },
+  'cli-copilot': {
+    version: '1.0.112',
+    resolvedPath: '/Users/demo/.local/bin/copilot',
+    auth: { account: 'chatgpt', method: 'GitHub', detail: 'GitHub Copilot' }
+  },
+  'cli-opencode': {
+    version: '2.5.1',
+    resolvedPath: '/Users/demo/.opencode/bin/opencode',
+    auth: { account: 'chatgpt', method: 'opencode', detail: 'Signed in to opencode' }
   }
 }
 

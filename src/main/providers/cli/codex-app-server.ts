@@ -1,0 +1,459 @@
+// Resident Codex connection over `codex app-server` (JSON-RPC, one JSON object per line).
+// `codex exec` starts a process, loads the person's whole Codex setup (MCP servers, hooks)
+// and opens a thread for every step: 7-18 s a step on codex-cli 0.172. Here one process
+// stays up while Codex is the active provider, with hooks and MCP servers off, and a thread
+// serves a few steps before the next one (already opened and primed) takes over.
+// Measured 2026-12-20, ChatGPT plan, 1280 px JPEG: first turn on a fresh thread ~5.8 s,
+// later turns 1.3-1.8 s.
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { FramePayload } from '@shared/provider'
+import { childAsAcp, type AcpChild } from './antigravity-acp'
+import { runCli, spawnCliChild } from './cli-runner'
+import { sanitizeCliError } from './common'
+
+/** A resident process stays this long after its last step, then exits. */
+export const CODEX_IDLE_TIMEOUT_MS = 10 * 60_000
+/** A codex that does not answer `initialize` in time is treated as having no app-server. */
+export const CODEX_INIT_TIMEOUT_MS = 15_000
+/** Steps one thread serves before the next takes over (each step adds a screenshot to its context). */
+export const CODEX_TURNS_PER_THREAD = 6
+
+/**
+ * Codex features that would let a planning turn act or reach out, or that add start-up
+ * work; all off. `hooks` alone cost ~3.7 s a turn with an ordinary user setup.
+ */
+export const CODEX_DISABLED_FEATURES = [
+  'hooks',
+  'shell_tool',
+  'unified_exec',
+  'apps',
+  'plugins',
+  'memories',
+  'browser_use',
+  'computer_use',
+  'image_generation',
+  'multi_agent',
+  'goals'
+] as const
+
+export function buildCodexAppServerArgs(): string[] {
+  return ['app-server', ...CODEX_DISABLED_FEATURES.flatMap((feature) => ['--disable', feature]), '-c', 'web_search="disabled"']
+}
+
+/** Thrown when `codex app-server` cannot start or answer `initialize` (older codex, missing binary). */
+export class CodexAppServerUnavailableError extends Error {}
+
+export interface CodexTurnInput {
+  text: string
+  frame?: FramePayload
+  outputSchema: unknown
+  signal: AbortSignal
+  timeoutMs: number
+  onText?: (delta: string) => void
+}
+
+export interface CodexTurnResult {
+  text: string
+  usage?: { inputTokens?: number; outputTokens?: number }
+}
+
+export interface McpServerEntry {
+  name: string
+  enabled?: boolean
+  transport?: { url?: unknown }
+}
+
+/**
+ * Thread config that turns off each MCP server the person enabled for Codex. Codex merges
+ * this over their config.toml; `{enabled:false}` alone fails its transport check, so each
+ * entry keeps a transport of its own kind.
+ */
+export function mcpServersOff(servers: McpServerEntry[]): Record<string, unknown> {
+  const config: Record<string, unknown> = {}
+  for (const server of servers) {
+    if (!server.enabled || typeof server.name !== 'string') continue
+    const url = server.transport?.url
+    config[`mcp_servers.${server.name}`] =
+      typeof url === 'string' ? { url, enabled: false } : { command: 'false', enabled: false }
+  }
+  return config
+}
+
+export interface CodexAppServerOptions {
+  spawn: () => AcpChild
+  cwd: string
+  model?: string
+  effort?: string
+  /** MCP servers to turn off in every thread (from `codex mcp list --json`). */
+  mcpServers?: () => Promise<McpServerEntry[]>
+  idleTimeoutMs?: number
+  initTimeoutMs?: number
+  turnsPerThread?: number
+}
+
+interface Pending {
+  resolve: (value: unknown) => void
+  reject: (error: Error) => void
+}
+
+interface ThreadSlot {
+  id: string
+  turns: number
+}
+
+type TurnListener = (method: string, params: Record<string, unknown>) => void
+
+const BASE_INSTRUCTIONS =
+  'You plan computer actions for Freedive, a voice assistant that operates this computer for the person. ' +
+  'You never run commands or use tools; you answer each request with the JSON plan its schema asks for, and nothing else.'
+
+const PRIMER_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ok'],
+  properties: { ok: { type: 'boolean' } }
+}
+
+export class CodexAppServerClient {
+  private child: AcpChild | undefined
+  private ready: Promise<void> | undefined
+  private current: ThreadSlot | undefined
+  private spare: Promise<ThreadSlot> | undefined
+  private threadConfig: Promise<Record<string, unknown>> | undefined
+  private readonly pending = new Map<number, Pending>()
+  private readonly turns = new Map<string, TurnListener>()
+  private nextId = 1
+  private idleTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly idleTimeoutMs: number
+  private readonly turnsPerThread: number
+
+  constructor(private readonly options: CodexAppServerOptions) {
+    this.idleTimeoutMs = options.idleTimeoutMs ?? CODEX_IDLE_TIMEOUT_MS
+    this.turnsPerThread = options.turnsPerThread ?? CODEX_TURNS_PER_THREAD
+  }
+
+  /** Start the process and have a primed thread ready before the first step. */
+  warm(): void {
+    if (!this.current && !this.spare) this.prepareSpare()
+    this.touch()
+  }
+
+  get isRunning(): boolean {
+    return this.child !== undefined
+  }
+
+  async turn(input: CodexTurnInput): Promise<CodexTurnResult> {
+    if (input.signal.aborted) throw new Error('Codex request was cancelled')
+    const thread = await this.takeThread()
+    thread.turns += 1
+    // A thread serves a few steps; the next one opens and primes while this step runs.
+    if (thread.turns >= this.turnsPerThread) {
+      if (this.current === thread) this.current = undefined
+      if (!this.spare) this.prepareSpare()
+    } else if (!this.spare && thread.turns === this.turnsPerThread - 1) {
+      this.prepareSpare()
+    }
+    const items: unknown[] = []
+    if (input.frame) items.push({ type: 'image', url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` })
+    items.push({ type: 'text', text: input.text })
+    try {
+      return await this.runTurn(thread.id, items, input.outputSchema, input)
+    } catch (error) {
+      // A thread whose turn failed is not reused.
+      if (this.current === thread) this.current = undefined
+      throw error
+    } finally {
+      this.touch()
+    }
+  }
+
+  close(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = undefined
+    const child = this.child
+    this.reset('Codex connection closed')
+    child?.kill()
+  }
+
+  private async takeThread(): Promise<ThreadSlot> {
+    if (this.current) return this.current
+    const spare = this.spare
+    this.spare = undefined
+    if (spare) {
+      try {
+        this.current = await spare
+        return this.current
+      } catch (error) {
+        if (error instanceof CodexAppServerUnavailableError) throw error
+        // A failed spare (process restarted, thread error): open a new thread below.
+      }
+    }
+    this.current = await this.openThread(false)
+    return this.current
+  }
+
+  private prepareSpare(): void {
+    const spare = this.openThread(true)
+    spare.catch(() => undefined)
+    this.spare = spare
+  }
+
+  /** A new ephemeral, read-only thread; primed with one tiny turn so its first real step is fast. */
+  private async openThread(prime: boolean): Promise<ThreadSlot> {
+    await this.start()
+    const config = await this.mcpConfig()
+    const result = (await this.request('thread/start', {
+      ephemeral: true,
+      sandbox: 'read-only',
+      approvalPolicy: 'never',
+      cwd: this.options.cwd,
+      baseInstructions: BASE_INSTRUCTIONS,
+      ...(this.options.model ? { model: this.options.model } : {}),
+      ...(Object.keys(config).length > 0 ? { config } : {})
+    })) as { thread?: { id?: unknown } } | undefined
+    const id = typeof result?.thread?.id === 'string' ? result.thread.id : undefined
+    if (!id) throw new Error('Codex did not open a thread')
+    const slot: ThreadSlot = { id, turns: 0 }
+    if (prime) {
+      const controller = new AbortController()
+      await this.runTurn(id, [{ type: 'text', text: 'Reply {"ok":true}.' }], PRIMER_SCHEMA, {
+        signal: controller.signal,
+        timeoutMs: 30_000
+      }).catch(() => undefined)
+    }
+    return slot
+  }
+
+  private mcpConfig(): Promise<Record<string, unknown>> {
+    if (!this.threadConfig) {
+      const list = this.options.mcpServers
+      this.threadConfig = list ? list().then(mcpServersOff, () => ({})) : Promise.resolve({})
+    }
+    return this.threadConfig
+  }
+
+  private async runTurn(
+    threadId: string,
+    items: unknown[],
+    outputSchema: unknown,
+    input: { signal: AbortSignal; timeoutMs: number; onText?: (delta: string) => void }
+  ): Promise<CodexTurnResult> {
+    let text = ''
+    let streamed = ''
+    let usage: CodexTurnResult['usage']
+    let turnId: string | undefined
+    let settle: ((value: { status: string; error?: string }) => void) | undefined
+    const completed = new Promise<{ status: string; error?: string }>((resolve) => {
+      settle = resolve
+    })
+    this.turns.set(threadId, (method, params) => {
+      if (method === 'item/agentMessage/delta' && typeof params['delta'] === 'string') {
+        streamed += params['delta']
+        input.onText?.(params['delta'])
+      } else if (method === 'item/completed') {
+        const item = params['item'] as { type?: unknown; text?: unknown } | undefined
+        if (item?.type === 'agentMessage' && typeof item.text === 'string') text = item.text
+      } else if (method === 'thread/tokenUsage/updated') {
+        const last = (params['tokenUsage'] as { last?: Record<string, unknown> } | undefined)?.last
+        if (last) {
+          usage = {
+            ...(typeof last['inputTokens'] === 'number' ? { inputTokens: last['inputTokens'] } : {}),
+            ...(typeof last['outputTokens'] === 'number' ? { outputTokens: last['outputTokens'] } : {})
+          }
+        }
+      } else if (method === 'turn/completed') {
+        const turn = params['turn'] as { status?: unknown; error?: { message?: unknown } | null } | undefined
+        settle?.({
+          status: typeof turn?.status === 'string' ? turn.status : 'completed',
+          ...(typeof turn?.error?.message === 'string' ? { error: turn.error.message } : {})
+        })
+      }
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let onAbort: (() => void) | undefined
+    try {
+      const stopped = new Promise<never>((_, reject) => {
+        const interrupt = (): void => {
+          if (turnId) this.request('turn/interrupt', { threadId, turnId }).catch(() => undefined)
+        }
+        onAbort = () => {
+          interrupt()
+          reject(new Error('Codex request was cancelled'))
+        }
+        input.signal.addEventListener('abort', onAbort, { once: true })
+        timer = setTimeout(() => {
+          interrupt()
+          reject(new Error('Codex timed out'))
+        }, input.timeoutMs)
+      })
+      const started = (await Promise.race([
+        this.request('turn/start', { threadId, input: items, effort: this.options.effort ?? 'low', outputSchema }),
+        stopped
+      ])) as { turn?: { id?: unknown } } | undefined
+      if (typeof started?.turn?.id === 'string') turnId = started.turn.id
+      const outcome = await Promise.race([completed, stopped])
+      if (outcome.status === 'failed') throw new Error(`Codex failed: ${sanitizeCliError(outcome.error ?? 'turn failed')}`)
+      if (outcome.status === 'interrupted') throw new Error('Codex request was cancelled')
+      return { text: text || streamed, usage }
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (onAbort) input.signal.removeEventListener('abort', onAbort)
+      this.turns.delete(threadId)
+    }
+  }
+
+  private start(): Promise<void> {
+    if (this.ready) return this.ready
+    let child: AcpChild
+    try {
+      child = this.options.spawn()
+    } catch (error) {
+      return Promise.reject(new CodexAppServerUnavailableError(errorText(error)))
+    }
+    this.child = child
+    child.onLine((line) => this.receive(line))
+    child.onExit((reason) => {
+      if (this.child === child) this.reset(`Codex stopped: ${reason}`)
+    })
+    let initTimer: ReturnType<typeof setTimeout> | undefined
+    const initTimeout = new Promise<never>((_, reject) => {
+      initTimer = setTimeout(() => {
+        reject(new Error('no answer to initialize'))
+        this.close()
+      }, this.options.initTimeoutMs ?? CODEX_INIT_TIMEOUT_MS)
+    })
+    const ready = Promise.race([
+      this.request('initialize', { clientInfo: { name: 'freedive', version: '1' } }),
+      initTimeout
+    ]).then(
+      () => {
+        clearTimeout(initTimer)
+        this.notify('initialized', {})
+      },
+      (error: unknown) => {
+        clearTimeout(initTimer)
+        throw new CodexAppServerUnavailableError(errorText(error))
+      }
+    )
+    this.ready = ready
+    return ready
+  }
+
+  private reset(reason: string): void {
+    this.child = undefined
+    this.ready = undefined
+    this.current = undefined
+    this.spare = undefined
+    const error = new Error(reason)
+    for (const entry of this.pending.values()) entry.reject(error)
+    this.pending.clear()
+    for (const listener of this.turns.values()) listener('turn/completed', { turn: { status: 'failed', error: { message: reason } } })
+    this.turns.clear()
+  }
+
+  private touch(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => this.close(), this.idleTimeoutMs)
+    ;(this.idleTimer as { unref?: () => void }).unref?.()
+  }
+
+  private request(method: string, params: unknown): Promise<unknown> {
+    const child = this.child
+    if (!child) return Promise.reject(new Error('Codex is not running'))
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      try {
+        child.write(`${JSON.stringify({ id, method, params })}\n`)
+      } catch (error) {
+        this.pending.delete(id)
+        reject(new Error(errorText(error)))
+      }
+    })
+  }
+
+  private notify(method: string, params: unknown): void {
+    try {
+      this.child?.write(`${JSON.stringify({ method, params })}\n`)
+    } catch {
+      // the process is gone; its exit handler rejects what was waiting
+    }
+  }
+
+  private receive(line: string): void {
+    let message: Record<string, unknown>
+    try {
+      message = JSON.parse(line) as Record<string, unknown>
+    } catch {
+      return
+    }
+    const method = typeof message['method'] === 'string' ? message['method'] : undefined
+    if (method === undefined) {
+      const id = message['id']
+      const entry = typeof id === 'number' ? this.pending.get(id) : undefined
+      if (!entry || typeof id !== 'number') return
+      this.pending.delete(id)
+      const error = message['error'] as { message?: unknown } | undefined
+      if (error) entry.reject(new Error(sanitizeCliError(typeof error.message === 'string' ? error.message : 'request failed')))
+      else entry.resolve(message['result'])
+      return
+    }
+    if (message['id'] !== undefined) {
+      // Freedive only plans: every approval or tool request from Codex is declined.
+      try {
+        this.child?.write(`${JSON.stringify({ id: message['id'], result: { decision: 'decline' } })}\n`)
+      } catch {
+        // ignore
+      }
+      return
+    }
+    const params = (message['params'] ?? {}) as Record<string, unknown>
+    const threadId = typeof params['threadId'] === 'string' ? params['threadId'] : undefined
+    const listener = threadId ? this.turns.get(threadId) : undefined
+    listener?.(method, params)
+  }
+}
+
+function errorText(error: unknown): string {
+  return sanitizeCliError(error instanceof Error ? error.message : String(error))
+}
+
+let shared: { key: string; client: CodexAppServerClient; dir: string } | undefined
+
+/** The resident client for this CLI path and model; a different pair replaces it. */
+export function codexAppServer(config: { cliPath?: string; model?: string }): CodexAppServerClient {
+  const key = JSON.stringify([config.cliPath ?? 'codex', config.model ?? ''])
+  if (shared?.key === key) return shared.client
+  drainCodexAppServer()
+  // A private, empty workspace: nothing for the planner to read.
+  const dir = mkdtempSync(join(tmpdir(), 'freedive-codex-'))
+  const binary = config.cliPath ?? 'codex'
+  const client = new CodexAppServerClient({
+    cwd: dir,
+    model: config.model,
+    spawn: () => childAsAcp(spawnCliChild({ binary, args: buildCodexAppServerArgs(), cwd: dir }), 'Codex'),
+    mcpServers: async () => {
+      const result = await runCli({ binary, args: ['mcp', 'list', '--json'], cwd: dir, timeoutMs: 10_000 })
+      if (result.code !== 0) return []
+      const parsed = JSON.parse(result.stdout) as unknown
+      return Array.isArray(parsed) ? (parsed as McpServerEntry[]) : []
+    }
+  })
+  shared = { key, client, dir }
+  return client
+}
+
+/** Stop the resident process (provider switch, app stop). */
+export function drainCodexAppServer(): void {
+  const current = shared
+  shared = undefined
+  if (!current) return
+  current.client.close()
+  try {
+    rmSync(current.dir, { recursive: true, force: true })
+  } catch {
+    // ignore
+  }
+}

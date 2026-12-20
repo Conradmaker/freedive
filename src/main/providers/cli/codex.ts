@@ -12,12 +12,30 @@ import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli, type CliRunResult } from './cli-runner'
 import { cliUsage, collectResponseTexts, findPlanObject, sanitizeCliError, withTempDir, writePrivateFile } from './common'
+import {
+  CodexAppServerUnavailableError,
+  codexAppServer,
+  drainCodexAppServer,
+  type CodexAppServerClient
+} from './codex-app-server'
+
+/** CLI paths whose codex has no working `app-server`: one-shot `codex exec` for them. */
+const appServerUnavailable = new Set<string>()
+
+/** Start the resident app-server and prime a thread at session start. */
+export function prewarmCodex(config: { cliPath?: string; model?: string }): void {
+  const cliPath = config.cliPath ?? 'codex'
+  if (appServerUnavailable.has(cliPath)) return
+  codexAppServer({ cliPath, model: normalizeCliModel(config.model) }).warm()
+}
 
 
 export interface CodexConfig {
   cliPath?: string
   model?: string
   timeoutMs?: number
+  /** The resident app-server client (tests), or false for one-shot `codex exec` only. */
+  appServer?: CodexAppServerClient | false
 }
 
 export function buildCodexArgs(input: {
@@ -118,7 +136,53 @@ export class CodexCliProvider implements Provider {
     return { ...result, providerId: CODEX_CLI_DESCRIPTOR.id }
   }
 
+  /** Start the resident app-server and prime a thread while the person is still talking. */
+  warm(): void {
+    const client = this.appServerClient()
+    client?.warm()
+  }
+
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    const client = this.appServerClient()
+    if (client) {
+      try {
+        return await this.planOverAppServer(request, client)
+      } catch (error) {
+        if (!(error instanceof CodexAppServerUnavailableError)) throw error
+        // A codex without a working `app-server` (older build): one-shot runs from now on.
+        appServerUnavailable.add(this.cliPath)
+        if (!this.config.appServer) drainCodexAppServer()
+      }
+    }
+    return this.planOneShot(request)
+  }
+
+  private appServerClient(): CodexAppServerClient | undefined {
+    if (this.config.appServer === false || appServerUnavailable.has(this.cliPath)) return undefined
+    return this.config.appServer ?? codexAppServer({ cliPath: this.cliPath, model: normalizeCliModel(this.config.model) })
+  }
+
+  private async planOverAppServer(request: ProviderRequest, client: CodexAppServerClient): Promise<ProviderResponse> {
+    const started = Date.now()
+    const result = await client.turn({
+      text: request.prompt,
+      frame: request.frame,
+      outputSchema: toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA),
+      signal: request.signal,
+      timeoutMs: this.timeoutMs,
+      onText: request.onText
+    })
+    if (!result.text.trim()) throw new Error('Codex returned no action plan')
+    return toProviderResponse({
+      providerId: this.descriptor.id,
+      model: normalizeCliModel(this.config.model),
+      rawText: normalizePlanText(result.text),
+      latency: { inferenceMs: Date.now() - started },
+      usage: result.usage
+    })
+  }
+
+  private async planOneShot(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
     const outcome = await withTempDir('freedive-codex-', async (dir) => {
       const schemaPath = writePrivateFile(

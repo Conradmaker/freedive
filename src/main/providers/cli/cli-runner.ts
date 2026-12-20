@@ -72,6 +72,8 @@ export const CLI_ENV_KEEP: ReadonlySet<string> = new Set([
   // Where each CLI keeps its sign-in when you moved it (a second account, say).
   'CODEX_HOME',
   'CLAUDE_CONFIG_DIR',
+  // Gemini CLI on a Workspace account needs its Cloud project (not a secret).
+  'GOOGLE_CLOUD_PROJECT',
   'XDG_CONFIG_HOME',
   'XDG_DATA_HOME',
   'XDG_CACHE_HOME',
@@ -727,6 +729,8 @@ export interface CliProcessOptions {
   args: string[]
   cwd?: string
   env?: NodeJS.ProcessEnv
+  /** Fixed values Freedive sets itself (an agent's lock-down config), added after sanitizing. */
+  extraEnv?: Record<string, string>
 }
 
 export interface CliProcessRunOptions {
@@ -761,7 +765,7 @@ interface ResolvedCliLaunch {
 }
 
 function resolveCliLaunch(options: CliProcessOptions): ResolvedCliLaunch {
-  const baseEnv = sanitizeCliEnv(options.env, { binary: options.binary })
+  const baseEnv = { ...sanitizeCliEnv(options.env, { binary: options.binary }), ...options.extraEnv }
   const invocation = buildSpawnInvocation(options.binary, options.args, {
     cwd: options.cwd,
     env: baseEnv
@@ -1205,10 +1209,12 @@ export interface CliAuthStatus {
  * plan §6.5 rule 1). Detection is keyed by providerId, never by guessing
  * from the executable's filename.
  */
-export const CLI_AUTH_STATUS_COMMANDS: Record<CliProviderId, readonly string[]> = {
+export const CLI_AUTH_STATUS_COMMANDS: Partial<Record<CliProviderId, readonly string[]>> = {
   'cli-codex': ['login', 'status'],
   'cli-claude': ['auth', 'status'],
   'cli-antigravity': ['login', '--status']
+  // Gemini CLI, Copilot CLI and OpenCode have no status command that answers in plain text:
+  // their sign-in is checked by the first step (an ACP session that needs it says so).
 }
 
 export function parseCodexAuthStatus(text: string): CliAuthStatus {

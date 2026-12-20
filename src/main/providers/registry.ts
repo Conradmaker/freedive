@@ -1,3 +1,4 @@
+import { ACP_AGENT_SPECS, AcpCliProvider, isAcpAgentId } from './cli/acp-agents'
 import type {
   Provider,
   ProviderConfig,
@@ -91,6 +92,10 @@ export function createProvider(ctx: CreateProviderContext): Provider {
       return new ClaudeCliProvider({ cliPath: config.cliPath, model: config.model })
     case 'cli-antigravity':
       return new AntigravityCliProvider({ cliPath: config.cliPath, model: config.model })
+    case 'cli-gemini':
+    case 'cli-copilot':
+    case 'cli-opencode':
+      return new AcpCliProvider(config.providerId, { cliPath: config.cliPath, model: config.model })
     default:
       throw new Error(`Unknown provider: ${config.providerId}`)
   }
@@ -140,6 +145,11 @@ export async function checkProviderStatus(
   if (providerId === 'cli-antigravity') {
     const result = await AntigravityCliProvider.check(ctx.config.cliPath)
     return toStatus(providerId, result, 'Antigravity CLI not found. Install the agy CLI and log in with your Google plan.')
+  }
+  if (isAcpAgentId(providerId)) {
+    const result = await AcpCliProvider.check(providerId, ctx.config.cliPath)
+    const name = ACP_AGENT_SPECS[providerId].label
+    return toStatus(providerId, result, `${name} not found. Install it and sign in there first.`)
   }
   if (providerId === 'openai-compatible') {
     if (!ctx.config.baseUrl) {

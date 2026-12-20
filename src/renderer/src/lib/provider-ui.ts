@@ -103,7 +103,9 @@ const COMPANY: Record<string, string> = {
   'cli-claude': 'Anthropic',
   gemini: 'Google',
   'gemini-live': 'Google',
-  'cli-antigravity': 'Google'
+  'cli-antigravity': 'Google',
+  'cli-gemini': 'Google',
+  'cli-copilot': 'GitHub'
 }
 
 /**

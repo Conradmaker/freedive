@@ -9,7 +9,13 @@
  * and Paseo's Antigravity provider (MIN_AGY_VERSION 1.5.1).
  */
 
-export type CliProviderId = 'cli-codex' | 'cli-claude' | 'cli-antigravity'
+export type CliProviderId =
+  | 'cli-codex'
+  | 'cli-claude'
+  | 'cli-antigravity'
+  | 'cli-gemini'
+  | 'cli-copilot'
+  | 'cli-opencode'
 
 export interface CliProviderMeta {
   id: CliProviderId
@@ -58,11 +64,41 @@ export const CLI_PROVIDER_META: Record<CliProviderId, CliProviderMeta> = {
     docsUrl: 'https://antigravity.google/docs/cli',
     minVersion: '1.5.1',
     subscriptionOnly: true
+  },
+  'cli-gemini': {
+    id: 'cli-gemini',
+    binary: 'gemini',
+    cliName: 'Gemini CLI',
+    loginCommand: 'gemini',
+    statusCommand: 'gemini',
+    installCommand: 'npm install -g @google/gemini-cli',
+    docsUrl: 'https://github.com/google-gemini/gemini-cli',
+    subscriptionOnly: true
+  },
+  'cli-copilot': {
+    id: 'cli-copilot',
+    binary: 'copilot',
+    cliName: 'Copilot CLI',
+    loginCommand: 'copilot login',
+    statusCommand: 'copilot login',
+    installCommand: 'npm install -g @github/copilot',
+    docsUrl: 'https://docs.github.com/copilot/how-tos/use-copilot-agents/use-copilot-cli',
+    subscriptionOnly: true
+  },
+  'cli-opencode': {
+    id: 'cli-opencode',
+    binary: 'opencode',
+    cliName: 'OpenCode',
+    loginCommand: 'opencode auth login',
+    statusCommand: 'opencode auth list',
+    installCommand: 'npm install -g opencode-ai',
+    docsUrl: 'https://opencode.ai/docs/acp/',
+    subscriptionOnly: false
   }
 }
 
 export function isCliProviderId(id: string): id is CliProviderId {
-  return id === 'cli-codex' || id === 'cli-claude' || id === 'cli-antigravity'
+  return Object.prototype.hasOwnProperty.call(CLI_PROVIDER_META, id)
 }
 
 export function getCliProviderMeta(id: string): CliProviderMeta | undefined {

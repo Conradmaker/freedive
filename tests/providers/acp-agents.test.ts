@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import { AntigravityAcpClient, type AcpChild } from '../../src/main/providers/cli/antigravity-acp'
+import { ACP_AGENT_SPECS, AcpCliProvider } from '../../src/main/providers/cli/acp-agents'
+import { buildCliProcessKey } from '../../src/main/providers/cli/cli-runner'
+import { createProvider } from '../../src/main/providers/registry'
+import { PROVIDER_DESCRIPTORS } from '../../src/shared/provider-descriptors'
+import { isCliProviderId } from '../../src/shared/cli-providers'
+
+/** An agent that answers ACP like OpenCode 2.5.1 and records what Freedive sent. */
+function fakeAgent(reply: string) {
+  const sent: Array<{ id?: number; method?: string; params?: Record<string, unknown> }> = []
+  let line: (text: string) => void = () => undefined
+  const emit = (message: Record<string, unknown>): void => queueMicrotask(() => line(JSON.stringify({ jsonrpc: '2.0', ...message })))
+  const child: AcpChild = {
+    write(text) {
+      const message = JSON.parse(text) as { id?: number; method?: string; params?: Record<string, unknown> }
+      sent.push(message)
+      const { id, method, params } = message
+      if (method === 'initialize') emit({ id, result: { protocolVersion: 1 } })
+      else if (method === 'session/new') emit({ id, result: { sessionId: `s${sent.length}` } })
+      else if (method === 'session/prompt') {
+        emit({ id: 77, method: 'session/request_permission', params: { sessionId: params?.['sessionId'] } })
+        emit({ method: 'session/update', params: { sessionId: params?.['sessionId'], update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } })
+        emit({ id, result: { stopReason: 'end_turn' } })
+      } else if (id !== undefined) emit({ id, result: {} })
+    },
+    onLine: (listener) => {
+      line = listener
+    },
+    onExit: () => undefined,
+    kill: () => undefined
+  }
+  return { child, sent }
+}
+
+describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () => {
+  it('lists each as a provider of its own', () => {
+    for (const id of ['cli-gemini', 'cli-copilot', 'cli-opencode']) {
+      expect(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id)).toContain(id)
+      expect(isCliProviderId(id)).toBe(true)
+      expect(createProvider({ config: { providerId: id } } as never)).toBeInstanceOf(AcpCliProvider)
+    }
+  })
+
+  it('launches each agent locked down: ACP mode, tools denied', () => {
+    expect(ACP_AGENT_SPECS['cli-gemini'].args()).toEqual(['--experimental-acp'])
+    expect(ACP_AGENT_SPECS['cli-copilot'].args()).toEqual(expect.arrayContaining(['--acp', '--deny-tool', 'shell', 'write']))
+    expect(JSON.parse(ACP_AGENT_SPECS['cli-opencode'].env!()['OPENCODE_CONFIG_CONTENT']!)).toEqual({ permission: { '*': 'deny' } })
+    // The model goes in at launch: OpenCode has no session/set_model.
+    expect(ACP_AGENT_SPECS['cli-gemini'].args('gemini-3-flash')).toEqual(['--experimental-acp', '--model', 'gemini-3-flash'])
+    expect(JSON.parse(ACP_AGENT_SPECS['cli-opencode'].env!('opencode/big-pickle')['OPENCODE_CONFIG_CONTENT']!)).toMatchObject({ model: 'opencode/big-pickle' })
+  })
+
+  it("keeps the agent's fixed lock-down settings through the trimmed environment, and drops the person's keys", () => {
+    const key = buildCliProcessKey({
+      binary: '/usr/bin/true',
+      args: ['acp'],
+      env: { HOME: '/Users/x', OPENAI_API_KEY: 'sk-secret' },
+      extraEnv: { OPENCODE_CONFIG_CONTENT: '{"permission":{"*":"deny"}}' }
+    })
+    expect(key).toContain('OPENCODE_CONFIG_CONTENT')
+    expect(key).not.toContain('sk-secret')
+  })
+
+  it('plans with the screenshot inline, declines every permission, and names the agent', async () => {
+    const fake = fakeAgent('{"actions":[{"type":"click","x":5,"y":6,"label":"Search"}]}')
+    const client = new AntigravityAcpClient({ spawn: () => fake.child, cwd: '/private/empty', label: 'OpenCode' })
+    const provider = new AcpCliProvider('cli-opencode', { client })
+    const response = await provider.plan({
+      prompt: 'Click Search',
+      frame: { mimeType: 'image/png', dataBase64: 'AA==', width: 1, height: 1 },
+      signal: new AbortController().signal
+    } as never)
+    expect(response.providerId).toBe('cli-opencode')
+    expect(response.actions[0]).toMatchObject({ type: 'click', label: 'Search' })
+    const prompt = fake.sent.find((message) => message.method === 'session/prompt')!.params!['prompt'] as Array<{ type: string }>
+    expect(prompt[0]).toMatchObject({ type: 'image', mimeType: 'image/png' })
+    const answer = fake.sent.find((message) => message.id === 77) as { result?: unknown }
+    expect(answer.result).toEqual({ outcome: { outcome: 'cancelled' } })
+    client.close()
+    await expect(
+      new AntigravityAcpClient({ spawn: () => fake.child, cwd: '/x', label: 'OpenCode' }).prompt({ text: 'x', signal: AbortSignal.abort(), timeoutMs: 10 })
+    ).rejects.toThrow('OpenCode request was cancelled')
+  })
+})

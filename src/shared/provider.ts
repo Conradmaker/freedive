@@ -84,6 +84,8 @@ export interface Provider {
    * Turn-based providers omit this (no persistent tool handshake).
    */
   submitToolResult?(callId: string, result: ToolResultInput): Promise<void>
+  /** Get ready for a request that is coming (start a resident process, open a session). Cheap; never throws. */
+  warm?(): void
   dispose?(): Promise<void>
 }
 

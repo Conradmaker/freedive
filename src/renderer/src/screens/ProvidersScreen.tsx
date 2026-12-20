@@ -57,7 +57,7 @@ function groupOf(provider: ProviderDescriptor): GroupId {
 }
 
 // Opensky's "Help me choose": start from what the user wants, not from a catalog.
-const SUBSCRIPTION_CLIS = ['cli-codex', 'cli-claude', 'cli-antigravity']
+const SUBSCRIPTION_CLIS = ['cli-codex', 'cli-claude', 'cli-antigravity', 'cli-gemini', 'cli-copilot', 'cli-opencode']
 const GOALS = [
   {
     key: 'Plan',

@@ -767,6 +767,16 @@ describe('Orchestrator', () => {
     expect(warmed).toBe(1)
   })
 
+  it('gets the planner ready as soon as speech starts (resident Codex starts and primes a thread)', () => {
+    let warmed = 0
+    const provider = new ScriptedProvider(async () => ({ providerId: 'scripted', actions: [] }))
+    ;(provider as { warm?: () => void }).warm = () => {
+      warmed += 1
+    }
+    makeHarness({ provider }).orchestrator.speechStarted()
+    expect(warmed).toBe(1)
+  })
+
   it('clicks from the quick pick when it answers before the full plan, and calls the plan off (open-skydive pick)', async () => {
     const elements = [
       { role: 'Link', label: 'Issues', x: 120, y: 200 },

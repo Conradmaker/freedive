@@ -1,0 +1,186 @@
+// Subscription coding agents that speak the Agent Client Protocol (ACP v1): Gemini CLI,
+// GitHub Copilot CLI and OpenCode. One resident process per agent, the same client as
+// Antigravity's: a fresh session per step, the screenshot inline as an image block, every
+// tool permission declined. Launch lines follow divemakeup's acpAgentSpecs and DeskDive's
+// AcpPreset, checked on this machine 2026-12-20: OpenCode 2.5.1 answered a step in
+// 0.95-1.6 s; Copilot 1.0.112 and Gemini CLI 0.4.0 started and opened sessions (their
+// accounts then needed a model choice or a Cloud project).
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { normalizeCliModel } from '@shared/cli-providers'
+import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import {
+  COPILOT_CLI_DESCRIPTOR,
+  GEMINI_CLI_DESCRIPTOR,
+  OPENCODE_CLI_DESCRIPTOR
+} from '@shared/provider-descriptors'
+import { toProviderResponse } from '../plan'
+import { AcpUnavailableError, AntigravityAcpClient, childAsAcp } from './antigravity-acp'
+import { buildAntigravityAcpPrompt } from './antigravity'
+import { checkCliBinary, spawnCliChild } from './cli-runner'
+
+export type AcpAgentId = 'cli-gemini' | 'cli-copilot' | 'cli-opencode'
+
+export interface AcpAgentSpec {
+  id: AcpAgentId
+  label: string
+  binary: string
+  /** Launch line; the model goes here, since not every agent answers `session/set_model` (OpenCode 2.5 does not). */
+  args: (model?: string) => string[]
+  /** Fixed lock-down settings for the agent (never the person's secrets). */
+  env?: (model?: string) => Record<string, string>
+  descriptor: ProviderDescriptor
+}
+
+export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
+  'cli-gemini': {
+    id: 'cli-gemini',
+    label: 'Gemini CLI',
+    binary: 'gemini',
+    // Default approval mode: every tool asks, and Freedive declines every ask.
+    args: (model) => ['--experimental-acp', ...(model ? ['--model', model] : [])],
+    descriptor: GEMINI_CLI_DESCRIPTOR
+  },
+  'cli-copilot': {
+    id: 'cli-copilot',
+    label: 'Copilot CLI',
+    binary: 'copilot',
+    args: (model) => [
+      '--acp',
+      '--disable-builtin-mcps',
+      '--deny-tool',
+      'shell',
+      '--deny-tool',
+      'write',
+      ...(model ? ['--model', model] : [])
+    ],
+    descriptor: COPILOT_CLI_DESCRIPTOR
+  },
+  'cli-opencode': {
+    id: 'cli-opencode',
+    label: 'OpenCode',
+    binary: 'opencode',
+    args: () => ['acp'],
+    env: (model) => ({
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...(model ? { model } : {}), permission: { '*': 'deny' } })
+    }),
+    descriptor: OPENCODE_CLI_DESCRIPTOR
+  }
+}
+
+export function isAcpAgentId(id: string): id is AcpAgentId {
+  return Object.prototype.hasOwnProperty.call(ACP_AGENT_SPECS, id)
+}
+
+const shared = new Map<AcpAgentId, { key: string; client: AntigravityAcpClient; dir: string }>()
+
+/** The resident client for this agent, CLI path and model; a different pair replaces it. */
+export function acpAgent(id: AcpAgentId, config: { cliPath?: string; model?: string }): AntigravityAcpClient {
+  const spec = ACP_AGENT_SPECS[id]
+  const binary = config.cliPath ?? spec.binary
+  const key = JSON.stringify([binary, config.model ?? ''])
+  const current = shared.get(id)
+  if (current?.key === key) return current.client
+  drainAcpAgent(id)
+  // A private, empty workspace: the agent has nothing to read or change.
+  const dir = mkdtempSync(join(tmpdir(), `freedive-${spec.binary}-`))
+  const client = new AntigravityAcpClient({
+    cwd: dir,
+    label: spec.label,
+    spawn: () =>
+      childAsAcp(
+        spawnCliChild({
+          binary,
+          args: spec.args(config.model),
+          cwd: dir,
+          ...(spec.env ? { extraEnv: spec.env(config.model) } : {})
+        }),
+        spec.label
+      )
+  })
+  shared.set(id, { key, client, dir })
+  return client
+}
+
+/** Stop one agent's resident process, or all of them. */
+export function drainAcpAgent(id?: AcpAgentId): void {
+  for (const agentId of id ? [id] : [...shared.keys()]) {
+    const current = shared.get(agentId)
+    shared.delete(agentId)
+    if (!current) continue
+    current.client.close()
+    try {
+      rmSync(current.dir, { recursive: true, force: true })
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function prewarmAcpAgent(id: AcpAgentId, config: { cliPath?: string; model?: string }): void {
+  acpAgent(id, { ...config, model: normalizeCliModel(config.model) }).warm()
+}
+
+export interface AcpCliConfig {
+  cliPath?: string
+  model?: string
+  timeoutMs?: number
+  /** The resident client (tests). */
+  client?: AntigravityAcpClient
+}
+
+export class AcpCliProvider implements Provider {
+  readonly descriptor: ProviderDescriptor
+  private readonly spec: AcpAgentSpec
+  private readonly timeoutMs: number
+
+  constructor(
+    id: AcpAgentId,
+    private readonly config: AcpCliConfig = {}
+  ) {
+    this.spec = ACP_AGENT_SPECS[id]
+    this.descriptor = this.spec.descriptor
+    this.timeoutMs = config.timeoutMs ?? 90_000
+  }
+
+  static async check(id: AcpAgentId, cliPath?: string) {
+    const result = await checkCliBinary(cliPath ?? ACP_AGENT_SPECS[id].binary, ['--version'])
+    return { ...result, providerId: id }
+  }
+
+  warm(): void {
+    this.client().warm()
+  }
+
+  async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    const started = Date.now()
+    let result
+    try {
+      result = await this.client().prompt({
+        text: buildAntigravityAcpPrompt(request.prompt, Boolean(request.frame)),
+        frame: request.frame,
+        signal: request.signal,
+        timeoutMs: this.timeoutMs,
+        onText: request.onText
+      })
+    } catch (error) {
+      if (error instanceof AcpUnavailableError) {
+        throw new Error(`${this.spec.label} could not start in ACP mode: ${error.message}`)
+      }
+      throw error
+    }
+    if (!result.text.trim()) throw new Error(`${this.spec.label} returned no action plan`)
+    return toProviderResponse({
+      providerId: this.descriptor.id,
+      model: normalizeCliModel(this.config.model),
+      rawText: result.text,
+      latency: { inferenceMs: Date.now() - started },
+      usage: result.usage
+    })
+  }
+
+  private client(): AntigravityAcpClient {
+    return this.config.client ?? acpAgent(this.spec.id, { cliPath: this.config.cliPath, model: normalizeCliModel(this.config.model) })
+  }
+}

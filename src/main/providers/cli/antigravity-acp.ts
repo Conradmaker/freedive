@@ -43,6 +43,8 @@ export interface AcpPromptResult {
 export interface AntigravityAcpOptions {
   spawn: () => AcpChild
   cwd: string
+  /** Agent name for messages (default "Antigravity"); the same client speaks ACP to any agent. */
+  label?: string
   model?: string
   idleTimeoutMs?: number
   initTimeoutMs?: number
@@ -70,8 +72,11 @@ export class AntigravityAcpClient {
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   private readonly idleTimeoutMs: number
 
+  private readonly label: string
+
   constructor(private readonly options: AntigravityAcpOptions) {
     this.idleTimeoutMs = options.idleTimeoutMs ?? ACP_IDLE_TIMEOUT_MS
+    this.label = options.label ?? 'Antigravity'
   }
 
   /** Start the process and open a session ahead of the first step. */
@@ -83,7 +88,7 @@ export class AntigravityAcpClient {
   }
 
   async prompt(input: AcpPromptInput): Promise<AcpPromptResult> {
-    if (input.signal.aborted) throw new Error('Antigravity request was cancelled')
+    if (input.signal.aborted) throw new Error(`${this.label} request was cancelled`)
     const sessionId = await this.takeSession()
     // The next step's session opens now, in parallel with this one.
     this.warm()
@@ -110,20 +115,20 @@ export class AntigravityAcpClient {
       const stopped = new Promise<never>((_, reject) => {
         onAbort = () => {
           this.notify('session/cancel', { sessionId })
-          reject(new Error('Antigravity request was cancelled'))
+          reject(new Error(`${this.label} request was cancelled`))
         }
         input.signal.addEventListener('abort', onAbort, { once: true })
         timer = setTimeout(() => {
           this.notify('session/cancel', { sessionId })
-          reject(new Error('Antigravity timed out'))
+          reject(new Error(`${this.label} timed out`))
         }, input.timeoutMs)
       })
       const result = (await Promise.race([
         this.request('session/prompt', { sessionId, prompt: blocks }),
         stopped
       ])) as { stopReason?: string } | undefined
-      if (result?.stopReason === 'refusal') throw new Error('Antigravity declined this request')
-      if (result?.stopReason === 'cancelled') throw new Error('Antigravity request was cancelled')
+      if (result?.stopReason === 'refusal') throw new Error(`${this.label} declined this request`)
+      if (result?.stopReason === 'cancelled') throw new Error(`${this.label} request was cancelled`)
       return { text, usage }
     } finally {
       if (timer) clearTimeout(timer)
@@ -138,7 +143,7 @@ export class AntigravityAcpClient {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = undefined
     const child = this.child
-    this.reset('Antigravity connection closed')
+    this.reset(`${this.label} connection closed`)
     child?.kill()
   }
 
@@ -166,7 +171,7 @@ export class AntigravityAcpClient {
       sessionId?: unknown
     }
     const sessionId = typeof result?.sessionId === 'string' ? result.sessionId : undefined
-    if (!sessionId) throw new Error('Antigravity did not open a session')
+    if (!sessionId) throw new Error(`${this.label} did not open a session`)
     if (this.options.model) {
       await this.request('session/set_model', { sessionId, modelId: this.options.model })
     }
@@ -184,7 +189,7 @@ export class AntigravityAcpClient {
     this.child = child
     child.onLine((line) => this.receive(line))
     child.onExit((reason) => {
-      if (this.child === child) this.reset(`Antigravity stopped: ${reason}`)
+      if (this.child === child) this.reset(`${this.label} stopped: ${reason}`)
     })
     let initTimer: ReturnType<typeof setTimeout> | undefined
     const initTimeout = new Promise<never>((_, reject) => {
@@ -230,7 +235,7 @@ export class AntigravityAcpClient {
 
   private request(method: string, params: unknown): Promise<unknown> {
     const child = this.child
-    if (!child) return Promise.reject(new Error('Antigravity is not running'))
+    if (!child) return Promise.reject(new Error(`${this.label} is not running`))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
@@ -309,7 +314,7 @@ function errorText(error: unknown): string {
 }
 
 /** Wrap a spawned `agy acp` child as a line channel. */
-export function childAsAcp(child: ChildProcess): AcpChild {
+export function childAsAcp(child: ChildProcess, label = 'Antigravity'): AcpChild {
   let buffered = ''
   const lineListeners: Array<(line: string) => void> = []
   const exitListeners: Array<(reason: string) => void> = []
@@ -331,7 +336,7 @@ export function childAsAcp(child: ChildProcess): AcpChild {
   child.on('close', (code) => exit(`exit ${code ?? 'signal'}`))
   return {
     write: (line) => {
-      if (exited || !child.stdin?.writable) throw new Error('Antigravity is not running')
+      if (exited || !child.stdin?.writable) throw new Error(`${label} is not running`)
       child.stdin.write(line)
     },
     onLine: (listener) => lineListeners.push(listener),

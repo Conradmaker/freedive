@@ -1505,6 +1505,14 @@ export class Orchestrator {
     const settings = this.deps.settings()
     const picker = this.deps.controlPicker?.(settings.providerId)
     if (picker?.available) picker.warm?.()
+    // A resident CLI (Codex app-server) starts and primes a thread while the person talks.
+    if (getProviderDescriptor(settings.providerId)?.kind !== 'realtime') {
+      try {
+        this.deps.getProvider(settings.providerId).warm?.()
+      } catch {
+        // no key or no CLI: the request reports it
+      }
+    }
     // Read the controls on screen now, while the user talks: the macOS probe fills its list in the
     // background, and before the first frame there was no display to read it for, so the first request
     // after launch found no control by name ("설정 열어줘" opened System Settings, measured 12-20).

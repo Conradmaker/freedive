@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest'
+import {
+  CodexAppServerClient,
+  CodexAppServerUnavailableError,
+  buildCodexAppServerArgs,
+  mcpServersOff
+} from '../../src/main/providers/cli/codex-app-server'
+import { CodexCliProvider } from '../../src/main/providers/cli/codex'
+import type { AcpChild } from '../../src/main/providers/cli/antigravity-acp'
+
+interface Sent {
+  id?: number
+  method?: string
+  params?: Record<string, unknown>
+  result?: unknown
+}
+
+/** A stand-in `codex app-server`: answers requests and plays a turn's notifications. */
+function fakeCodex(options: { answer?: (text: string) => string; hang?: boolean; noInit?: boolean } = {}) {
+  const sent: Sent[] = []
+  let lineListener: ((line: string) => void) | undefined
+  let exitListener: ((reason: string) => void) | undefined
+  let threads = 0
+  let turns = 0
+  const push = (message: unknown): void => queueMicrotask(() => lineListener?.(JSON.stringify(message)))
+  const child: AcpChild = {
+    write(line) {
+      const message = JSON.parse(line) as Sent
+      sent.push(message)
+      if (message.method === undefined || message.id === undefined) return
+      const params = message.params ?? {}
+      if (message.method === 'initialize') {
+        if (!options.noInit) push({ id: message.id, result: { userAgent: 'codex' } })
+      } else if (message.method === 'thread/start') {
+        push({ id: message.id, result: { thread: { id: `t${++threads}` } } })
+      } else if (message.method === 'turn/start') {
+        const turnId = `turn${++turns}`
+        const threadId = params['threadId'] as string
+        push({ id: message.id, result: { turn: { id: turnId, status: 'inProgress' } } })
+        if (options.hang) return
+        const input = params['input'] as Array<{ type: string; text?: string }>
+        const text = options.answer?.(input.find((item) => item.type === 'text')?.text ?? '') ?? '{"ok":true}'
+        push({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'm', delta: text } })
+        push({ method: 'item/completed', params: { threadId, turnId, item: { type: 'agentMessage', text } } })
+        push({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage: { last: { inputTokens: 900, outputTokens: 40 } } } })
+        push({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } })
+      } else if (message.method === 'turn/interrupt') {
+        push({ id: message.id, result: {} })
+        push({ method: 'turn/completed', params: { threadId: params['threadId'], turn: { id: params['turnId'], status: 'interrupted' } } })
+      } else {
+        push({ id: message.id, result: {} })
+      }
+    },
+    onLine: (listener) => {
+      lineListener = listener
+    },
+    onExit: (listener) => {
+      exitListener = listener
+    },
+    kill: () => exitListener?.('killed')
+  }
+  return { child, sent, request: (method: string) => sent.filter((message) => message.method === method) }
+}
+
+const PLAN = '{"actions":[{"type":"click","x":10,"y":20}],"say":"Done"}'
+
+describe('resident Codex (codex app-server)', () => {
+  it('starts with hooks, shell, apps and plugins off', () => {
+    const args = buildCodexAppServerArgs()
+    expect(args[0]).toBe('app-server')
+    for (const feature of ['hooks', 'shell_tool', 'apps', 'plugins', 'computer_use']) {
+      expect(args.join(' ')).toContain(`--disable ${feature}`)
+    }
+  })
+
+  it('turns off each enabled MCP server with a transport of its kind', () => {
+    expect(
+      mcpServersOff([
+        { name: 'node_repl', enabled: true, transport: {} },
+        { name: 'docs', enabled: true, transport: { url: 'https://example.test/mcp' } },
+        { name: 'off', enabled: false }
+      ])
+    ).toEqual({
+      'mcp_servers.node_repl': { command: 'false', enabled: false },
+      'mcp_servers.docs': { url: 'https://example.test/mcp', enabled: false }
+    })
+  })
+
+  it('serves steps from one read-only thread with the screenshot inline, then moves to a primed spare', async () => {
+    const fake = fakeCodex({ answer: (text) => (text.startsWith('Reply') ? '{"ok":true}' : PLAN) })
+    const client = new CodexAppServerClient({
+      spawn: () => fake.child,
+      cwd: '/private/empty',
+      turnsPerThread: 2,
+      mcpServers: async () => [{ name: 'node_repl', enabled: true }]
+    })
+    const signal = new AbortController().signal
+    const frame = { mimeType: 'image/jpeg' as const, dataBase64: 'AAAA', width: 2, height: 2 }
+    const first = await client.turn({ text: 'Click Log in', frame, outputSchema: {}, signal, timeoutMs: 1000 })
+    expect(first.text).toBe(PLAN)
+    expect(first.usage).toEqual({ inputTokens: 900, outputTokens: 40 })
+    await client.turn({ text: 'Click Search', outputSchema: {}, signal, timeoutMs: 1000 })
+    await client.turn({ text: 'Open Settings', outputSchema: {}, signal, timeoutMs: 1000 })
+
+    const threads = fake.request('thread/start')
+    expect(threads[0]!.params).toMatchObject({
+      ephemeral: true,
+      sandbox: 'read-only',
+      approvalPolicy: 'never',
+      cwd: '/private/empty',
+      config: { 'mcp_servers.node_repl': { command: 'false', enabled: false } }
+    })
+    const realTurns = fake.request('turn/start').filter((turn) => {
+      const input = turn.params!['input'] as Array<{ text?: string }>
+      return !input.some((item) => item.text?.startsWith('Reply'))
+    })
+    // Two steps on the first thread, the third on the spare that was opened (and primed) meanwhile.
+    expect(realTurns.map((turn) => turn.params!['threadId'])).toEqual(['t1', 't1', 't2'])
+    expect(realTurns[0]!.params!['input']).toEqual([
+      { type: 'image', url: 'data:image/jpeg;base64,AAAA' },
+      { type: 'text', text: 'Click Log in' }
+    ])
+    expect(realTurns[0]!.params!['effort']).toBe('low')
+    // Each new thread is primed once, beside the steps: t2 while t1 served, t3 while t2 serves.
+    expect(fake.request('turn/start').length).toBe(5)
+    expect(threads.length).toBe(3)
+    expect(fake.request('initialize').length).toBe(1)
+    client.close()
+  })
+
+  it('interrupts the turn when the request is cancelled', async () => {
+    const fake = fakeCodex({ hang: true })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
+    const controller = new AbortController()
+    const pending = client.turn({ text: 'Click', outputSchema: {}, signal: controller.signal, timeoutMs: 5000 })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    controller.abort()
+    await expect(pending).rejects.toThrow(/cancelled/)
+    expect(fake.request('turn/interrupt')[0]!.params).toMatchObject({ threadId: 't1', turnId: 'turn1' })
+    client.close()
+  })
+
+  it('reports a codex that never answers initialize as unavailable', async () => {
+    const fake = fakeCodex({ noInit: true })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', initTimeoutMs: 10 })
+    await expect(
+      client.turn({ text: 'Click', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    ).rejects.toBeInstanceOf(CodexAppServerUnavailableError)
+  })
+
+  it('the Codex provider plans over the resident connection', async () => {
+    const fake = fakeCodex({ answer: () => PLAN })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
+    const provider = new CodexCliProvider({ appServer: client })
+    const response = await provider.plan({
+      prompt: 'Click Log in',
+      signal: new AbortController().signal
+    } as never)
+    expect(response.actions[0]).toMatchObject({ type: 'click', x: 10, y: 20 })
+    const schema = fake.request('turn/start')[0]!.params!['outputSchema'] as { required?: string[] }
+    expect(schema.required).toContain('actions')
+    client.close()
+  })
+})

@@ -226,6 +226,60 @@ export const ANTIGRAVITY_CLI_DESCRIPTOR: ProviderDescriptor = {
   }
 }
 
+export const GEMINI_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-gemini',
+  label: 'Gemini CLI (Google account)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in gemini CLI over ACP with every tool declined.',
+  capabilities: {
+    vision: true,
+    streaming: false,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const COPILOT_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-copilot',
+  label: 'Copilot CLI (GitHub Copilot plan)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in copilot CLI over ACP with shell and write tools denied.',
+  capabilities: {
+    vision: true,
+    streaming: false,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const OPENCODE_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-opencode',
+  label: 'OpenCode (its signed-in providers)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs opencode over ACP with every permission denied, using the providers you signed in to there.',
+  capabilities: {
+    vision: true,
+    streaming: false,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
 export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   DEMO_DESCRIPTOR,
   OPENAI_DESCRIPTOR,
@@ -236,7 +290,10 @@ export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   GEMINI_LIVE_DESCRIPTOR,
   CODEX_CLI_DESCRIPTOR,
   CLAUDE_CLI_DESCRIPTOR,
-  ANTIGRAVITY_CLI_DESCRIPTOR
+  ANTIGRAVITY_CLI_DESCRIPTOR,
+  GEMINI_CLI_DESCRIPTOR,
+  COPILOT_CLI_DESCRIPTOR,
+  OPENCODE_CLI_DESCRIPTOR
 ]
 
 /** Brains that keep one live socket for voice, frames and tool calls. */

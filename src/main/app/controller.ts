@@ -67,6 +67,9 @@ import { prewarmClaudeCli } from '../providers/cli/claude'
 import { drainCliPool } from '../providers/cli/cli-pool'
 import { prewarmAntigravity } from '../providers/cli/antigravity'
 import { drainAntigravityAcp } from '../providers/cli/antigravity-acp'
+import { drainCodexAppServer } from '../providers/cli/codex-app-server'
+import { drainAcpAgent, isAcpAgentId, prewarmAcpAgent } from '../providers/cli/acp-agents'
+import { prewarmCodex } from '../providers/cli/codex'
 import type { ControlNames } from '../platform/control-names'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
@@ -1014,6 +1017,8 @@ export class AppController {
     this.residentSessionId = undefined
     drainCliPool()
     drainAntigravityAcp()
+    drainCodexAppServer()
+    drainAcpAgent()
     this.deps.controlNames?.close()
   }
 
@@ -1023,6 +1028,8 @@ export class AppController {
     try {
       if (settings.providerId === 'cli-claude') prewarmClaudeCli({ cliPath: settings.cliPath, model: settings.model })
       else if (settings.providerId === 'cli-antigravity') prewarmAntigravity({ cliPath: settings.cliPath, model: settings.model })
+      else if (settings.providerId === 'cli-codex') prewarmCodex({ cliPath: settings.cliPath, model: settings.model })
+      else if (isAcpAgentId(settings.providerId)) prewarmAcpAgent(settings.providerId, { cliPath: settings.cliPath, model: settings.model })
     } catch {
       // Missing or misconfigured CLI must never break settings or session start.
     }
@@ -1032,6 +1039,8 @@ export class AppController {
     const settings = this.store.settings
     if (previousProvider === 'cli-claude' && settings.providerId !== 'cli-claude') drainCliPool()
     if (previousProvider === 'cli-antigravity' && settings.providerId !== 'cli-antigravity') drainAntigravityAcp()
+    if (previousProvider === 'cli-codex' && settings.providerId !== 'cli-codex') drainCodexAppServer()
+    if (isAcpAgentId(previousProvider) && settings.providerId !== previousProvider) drainAcpAgent(previousProvider)
     this.prewarmActiveCli()
   }
 
