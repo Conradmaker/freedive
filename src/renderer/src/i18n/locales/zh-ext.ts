@@ -51,6 +51,7 @@ export const doctorExt = {
     sttError: '无法加载语音模型 {model}：{error}',
     sttLoading: '正在加载语音模型 {model}…',
     sttCached: '语音模型 {model} 已下载，可离线使用。',
+    sttOnDevice: '正在使用 Apple 设备端语音识别；仅在无法识别时使用 Whisper ({model})。音频不会离开这台 Mac。',
     sttLoaded: '语音模型 {model} 已在本机加载。',
     sttCacheIncomplete: '语音模型（{model}）未下载完成。请在“设置”中允许下载以修复。',
     sttNotDownloadedConsented: '语音模型 {model} 尚未下载，首次使用时将自动下载。',

@@ -4,7 +4,10 @@
 // often goes on ("…and then type hi"), so English keeps the full wait.
 
 // 해줘 · 열어줘 · 눌러 주세요 · 해 줄래? · 보여줘요 · 해봐 · 꺼 · 켜 · 가자 · 할래?
-const KOREAN_END = /(?:줘|줘요|주세요|주실래요|줄래|줄래요|봐|봐요|해|해요|세요|하자|가자|할래|켜|꺼)[.!?。！？\s]*$/
+// Plain commands too: 눌러 · 열어 · 닫아 · 들어가 · (섹션으로) 이동 · 클릭. Measured 12-20: "글 올리기 눌러" and
+// "역사 섹션으로 이동" waited the full 0.9 s.
+const KOREAN_END =
+  /(?:줘|줘요|주세요|주실래요|줄래|줄래요|봐|봐요|해|해요|세요|하자|가자|할래|켜|꺼|눌러|열어|닫아|들어가|이동|클릭)[.!?。！？\s]*$/
 // 開いて · 押してください · 見せて · 止めて · 開けてくれ
 // "について" / "として" / "によって" end in て but mean "about" / "as" / "by": the sentence goes on.
 const JAPANESE_END = /(?:(?<!につい|とし|によっ)て|んで|ください|下さい|くれ|なさい)[.!?。！？\s]*$/

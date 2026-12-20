@@ -51,6 +51,7 @@ export const doctorExt = {
     sttError: '音声モデル {model} を読み込めませんでした：{error}',
     sttLoading: '音声モデル {model} を読み込み中…',
     sttCached: '音声モデル {model} はダウンロード済みでオフライン利用できます。',
+    sttOnDevice: 'Apple のオンデバイス音声認識を使っています。認識できないときだけ Whisper ({model}) を使います。音声はこの Mac から出ません。',
     sttLoaded: '音声モデル {model} はこの端末に読み込み済みです。',
     sttCacheIncomplete: '音声モデル（{model}）のダウンロードが完了していません。設定でダウンロードを許可して修復してください。',
     sttNotDownloadedConsented: '音声モデル {model} は未ダウンロードです。初回使用時に自動で取得されます。',

@@ -51,6 +51,7 @@ export const doctorExt = {
     sttError: 'वॉइस मॉडल {model} लोड नहीं हो सका: {error}',
     sttLoading: 'वॉइस मॉडल {model} लोड हो रहा है…',
     sttCached: 'वॉइस मॉडल {model} डाउनलोड हो चुका है और ऑफ़लाइन तैयार है।',
+    sttOnDevice: 'Apple की ऑन-डिवाइस वाक् पहचान उपयोग में है; जब वह उत्तर न दे सके तभी Whisper ({model})। ऑडियो इसी Mac पर रहता है।',
     sttLoaded: 'वॉइस मॉडल {model} इस डिवाइस पर लोड है।',
     sttCacheIncomplete: 'वॉइस मॉडल ({model}) का डाउनलोड पूरा नहीं हुआ। सुधारने के लिए सेटिंग्स में डाउनलोड की अनुमति दें।',
     sttNotDownloadedConsented: 'वॉइस मॉडल {model} अभी डाउनलोड नहीं हुआ है; पहले उपयोग पर डाउनलोड होगा।',

@@ -71,6 +71,19 @@ export interface SttOptions {
   consent?: SttConsent
   /** Test seam replacing the transformers.js pipeline loader. */
   loadPipeline?: SttPipelineLoader
+  /** Apple's on-device recognizer (apple-speech.ts), asked before Whisper while `engine` is 'auto'. */
+  onDevice?: OnDeviceSpeech
+  /** 'auto': the on-device recognizer when it answers, else Whisper. 'whisper': Whisper only. */
+  engine?: SttEngine
+}
+
+export type SttEngine = 'auto' | 'whisper'
+
+export interface OnDeviceSpeech {
+  readonly available: boolean
+  warm(language: string | undefined): void
+  /** null: cannot answer (no recognizer for the language, an error, too slow): Whisper answers instead. */
+  transcribe(pcm16k: Int16Array, language: string | undefined): Promise<string | null>
 }
 
 /** Default upgraded from whisper-tiny (v0.1) per promise R6. Verified to exist on the Xenova mirror. */
@@ -130,6 +143,8 @@ export interface SttCacheStatus {
   lastCacheAction?: 'cleaned-corrupt-cache' | 'cleaned-failed-download'
   /** Cache root directory currently in use. */
   cacheDir: string
+  /** Apple's on-device recognizer answers first (engine 'auto' and the helper is there). */
+  onDevice?: boolean
 }
 
 export class SttConsentRequiredError extends Error {
@@ -413,6 +428,8 @@ export class LocalStt {
   private consentGranted: boolean
   private corruptCacheCleanups = 0
   private lastCacheAction: SttCacheStatus['lastCacheAction']
+  private readonly onDevice?: OnDeviceSpeech
+  private engine: SttEngine
 
   constructor(options: SttOptions = {}) {
     this.model = options.model ?? DEFAULT_STT_MODEL
@@ -424,6 +441,12 @@ export class LocalStt {
     this.consent = options.consent
     this.consentGranted = options.consent === true
     this.loadPipeline = options.loadPipeline ?? defaultLoadPipeline
+    this.onDevice = options.onDevice
+    this.engine = options.engine ?? 'auto'
+  }
+
+  private useOnDevice(): boolean {
+    return !this.injected && this.engine === 'auto' && Boolean(this.onDevice?.available)
   }
 
   get currentModel(): string {
@@ -458,7 +481,8 @@ export class LocalStt {
   }
 
   /** Update model/language/consent at runtime. Changing the model drops the loaded pipeline. */
-  updateOptions(options: { model?: string; language?: string; consent?: SttConsent }): void {
+  updateOptions(options: { model?: string; language?: string; consent?: SttConsent; engine?: SttEngine }): void {
+    if (options.engine !== undefined) this.engine = options.engine
     if (options.language !== undefined) {
       this.languageSetting = options.language
     }
@@ -498,7 +522,8 @@ export class LocalStt {
       consentGranted: this.consentGranted,
       corruptCacheCleanups: this.corruptCacheCleanups,
       lastCacheAction: this.lastCacheAction,
-      cacheDir: this.cacheDir
+      cacheDir: this.cacheDir,
+      onDevice: this.useOnDevice()
     }
   }
 
@@ -512,6 +537,8 @@ export class LocalStt {
    * still waits for consent.
    */
   warm(): void {
+    // The on-device recognizer needs no Whisper in memory; Whisper still loads when it is first needed.
+    if (this.useOnDevice()) return this.onDevice!.warm(this.resolvedLanguage)
     if (this.injected || this.loadedTranscriber || this.loadPromise) return
     if (inspectSttModelCache(this.model, this.cacheDir).state !== 'complete') return
     this.load().catch(() => undefined)
@@ -671,6 +698,10 @@ export class LocalStt {
     if (pcm16.length === 0) return ''
     const resampled =
       sampleRate === this.targetRate ? pcm16 : resamplePcm(pcm16, sampleRate, this.targetRate)
+    if (this.useOnDevice() && this.targetRate === 16000) {
+      const heard = await this.onDevice!.transcribe(resampled, this.resolvedLanguage)
+      if (heard !== null) return heard
+    }
     const transcriber = await this.getTranscriber()
     const text = await transcriber(int16ToFloat32(resampled), this.targetRate, {
       language: this.resolvedLanguage

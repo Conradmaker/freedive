@@ -81,6 +81,15 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       ? ' A corrupt/partial local cache was cleaned and is re-downloaded only after consent.'
       : ''
   const base = { id: 'stt', group: 'audio' as const, labelKey: 'doctor.stt' }
+  if (status.onDevice) {
+    return {
+      ...base,
+      status: 'ok',
+      detailKey: 'doctor.sttOnDevice',
+      detailParams: { model: effectiveModel },
+      detail: `Apple on-device speech recognition answers first; Whisper (${effectiveModel}) only when it cannot. Audio stays on this Mac.`
+    }
+  }
 
   if (status.downloadBlockedByConsent) {
     return {

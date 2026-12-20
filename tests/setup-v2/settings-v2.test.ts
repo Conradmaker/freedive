@@ -190,8 +190,11 @@ describe('SettingsStore v2', () => {
       locale: 'hi'
     })
     expect(warnings).toEqual([])
-    expect(view.stt).toEqual({ model: 'Xenova/whisper-small', language: 'ko' })
+    // Apple's on-device recognizer first unless the person picks Whisper only.
+    expect(view.stt).toEqual({ model: 'Xenova/whisper-small', language: 'ko', engine: 'auto' })
     expect(view.tts).toEqual({ enabled: true, language: 'ja', voiceId: 'VoiceX', rate: 1.5, mode: 'platform' })
+    const { view: whisperOnly } = await store.updateV2({ stt: { model: 'Xenova/whisper-small', language: 'ko', engine: 'whisper' } })
+    expect(whisperOnly.stt.engine).toBe('whisper')
     expect(view.streamingIntent).toEqual({ enabled: true })
     expect(view.locale).toBe('hi')
     expect(store.settings.streamingIntentEnabled).toBe(true)

@@ -68,6 +68,8 @@ export interface SttSettings {
   model: string
   /** BCP-47 language tag, supported locale, or 'auto'. Replaces the v0.1 hard-coded 'en'. */
   language: string
+  /** 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only. */
+  engine?: 'auto' | 'whisper'
 }
 
 /** OpenAI Realtime voices for the cloud voice; fable, nova and onyx are not served there. */
@@ -220,7 +222,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   pushToTalk: false,
   autoListen: true,
   streamingIntent: { enabled: true },
-  stt: { model: 'Xenova/whisper-base', language: 'auto' },
+  stt: { model: 'Xenova/whisper-base', language: 'auto', engine: 'auto' },
   tts: { enabled: true, language: 'auto', rate: 1.2, mode: 'platform' },
   reducedMotion: 'system',
   approvalCountdownSec: 20,

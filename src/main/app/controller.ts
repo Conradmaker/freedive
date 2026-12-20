@@ -38,7 +38,7 @@ import type {
   ToolResultInput
 } from '@shared/provider'
 import { AudioController } from '../audio/audio-controller'
-import { LocalStt, type SttConsent } from '../audio/stt'
+import { LocalStt, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type TtsVoiceOptions } from '../audio/tts'
 import { isEchoTranscript, isStopPhrase } from '../audio/utterance'
 import type { Bounds } from '../core/coordinates'
@@ -99,6 +99,8 @@ export interface AppControllerDeps {
   frames: FrameSource
   capture?: CaptureControl
   stt?: LocalStt
+  /** Apple's on-device speech recognition (macOS 26, helper built), asked before Whisper. */
+  onDeviceSpeech?: OnDeviceSpeech
   /** Apple's on-device model naming controls ("마이크" → Microphone); macOS 26 with the helper built. */
   controlNames?: ControlNames
   /** Current download-consent policy for LocalStt (saved opt-in or native prompt hook). */
@@ -606,7 +608,9 @@ export class AppController {
         model: this.store.settings.sttModel,
         language: this.store.settings.sttLanguage ?? 'auto',
         osLocale: () => deps.getOsLocale?.(),
-        consent: this.resolveSttConsent()
+        consent: this.resolveSttConsent(),
+        engine: this.store.settings.sttEngine ?? 'auto',
+        ...(deps.onDeviceSpeech ? { onDevice: deps.onDeviceSpeech } : {})
       })
     this.stt = stt
     stt.onDownload = (files) => this.deps.broadcast({ type: 'stt.download', files, at: this.now() })
@@ -850,7 +854,8 @@ export class AppController {
       this.stt.updateOptions({
         model: settings.sttModel,
         language: settings.sttLanguage ?? 'auto',
-        consent: this.resolveSttConsent()
+        consent: this.resolveSttConsent(),
+        engine: settings.sttEngine ?? 'auto'
       })
     } catch {
       // STT option application must never break settings persistence.

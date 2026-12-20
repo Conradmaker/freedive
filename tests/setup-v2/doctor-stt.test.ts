@@ -108,6 +108,15 @@ describe('doctor STT consent and cache state', () => {
     expect(stt.blocking).toBeUndefined()
   })
 
+  it('with Apple on-device recognition answering first, no Whisper download is asked for', async () => {
+    const cacheDir = makeTempDir('freedive-doctor-cache-')
+    const report = await runDoctorV2(makeContext(cacheDir, { sttStatus: fullStatus({ onDevice: true, downloadBlockedByConsent: true }) }))
+    const stt = report.checks.find((check) => check.id === 'stt')!
+    expect(stt.status).toBe('ok')
+    expect(stt.detailKey).toBe('doctor.sttOnDevice')
+    expect(stt.detail).toContain('stays on this Mac')
+  })
+
   it('reports a complete local cache as cached and offline-ready', async () => {
     const cacheDir = makeTempDir('freedive-doctor-cache-')
     const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!

@@ -1,4 +1,5 @@
 import { ControlNames, controlNamesBinary } from '../platform/control-names'
+import { AppleSpeech, appleSpeechBinary } from '../audio/apple-speech'
 import {
   app,
   BrowserWindow,
@@ -416,10 +417,12 @@ export async function launchElectronApp(): Promise<void> {
   }
 
   const namesBinary = controlNamesBinary()
+  const speechBinary = appleSpeechBinary()
   controller = new AppController({
     version,
     store,
     ...(namesBinary ? { controlNames: new ControlNames(namesBinary) } : {}),
+    ...(speechBinary ? { onDeviceSpeech: new AppleSpeech(speechBinary) } : {}),
     driver: guardedDriver,
     frames,
     capture: capture

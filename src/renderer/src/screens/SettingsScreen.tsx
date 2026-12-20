@@ -573,6 +573,16 @@ export function SettingsScreen(): React.JSX.Element {
                 />
                 <div className="setting-fields-grid">
                   <Select
+                    label={t('settings', 'sttEngineLabel')}
+                    hint={t('settings', 'sttEngineDesc')}
+                    value={stt.engine ?? 'auto'}
+                    onChange={(value) => void runV2({ stt: { engine: value === 'whisper' ? 'whisper' : 'auto' } })}
+                    options={[
+                      { value: 'auto', label: t('settings', 'sttEngineAuto') },
+                      { value: 'whisper', label: t('settings', 'sttEngineWhisper') }
+                    ]}
+                  />
+                  <Select
                     label={t('settings', 'sttModelLabel')}
                     hint={t('settings', 'sttModelDesc')}
                     value={stt.model}

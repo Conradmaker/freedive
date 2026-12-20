@@ -80,6 +80,8 @@ export const FreediveSettingsSchema = Type.Object({
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
   sttConsent: Type.Optional(Type.Boolean()),
+  /** 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only. */
+  sttEngine: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('whisper')])),
   // v2 (TASK-13): per-provider map + locale + voice prefs. Optional so a v1
   // file still validates; normalizeSettings always fills them in.
   providers: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), ProviderEntrySchema)),
@@ -171,6 +173,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttModel: FreediveSettingsSchema.properties.sttModel,
   sttConsent: FreediveSettingsSchema.properties.sttConsent,
+  sttEngine: FreediveSettingsSchema.properties.sttEngine,
   providers: FreediveSettingsSchema.properties.providers,
   locale: FreediveSettingsSchema.properties.locale,
   sttLanguage: FreediveSettingsSchema.properties.sttLanguage,
@@ -431,7 +434,8 @@ export function toSettingsViewV2(
     },
     stt: {
       model: settings.sttModel,
-      language: settings.sttLanguage ?? 'auto'
+      language: settings.sttLanguage ?? 'auto',
+      engine: settings.sttEngine ?? 'auto'
     },
     tts: {
       enabled: settings.ttsEnabled,

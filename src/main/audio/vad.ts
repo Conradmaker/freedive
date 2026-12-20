@@ -90,6 +90,8 @@ export function int16ToFloat32(input: Int16Array): Float32Array {
 
 const NOISE_MARGIN_DB = 12
 const NOISE_ESCAPE_MS = 750
+/** Quiet kept before speech so its soft first sound is not cut off. */
+const PREROLL_MS = 200
 const NOISE_ESCAPE_DB = 10
 const NOISE_STEADY_DB = 6
 
@@ -104,6 +106,12 @@ export class VadDetector {
   private state: VadState = 'silence'
   private carry: Int16Array = new Int16Array(0)
   private utterance: Int16Array[] = []
+  /**
+   * The last quiet frames before speech: a soft first sound ("스타", "help", "fine") rises above the
+   * threshold only after it has begun, and without these frames the recognizer hears "타 눌러줘".
+   */
+  private preroll: Int16Array[] = []
+  private prerollSamples = 0
   private completed: Int16Array | null = null
   private utteranceSamples = 0
   private speechOnsetSamples = 0
@@ -137,6 +145,8 @@ export class VadDetector {
     this.state = 'silence'
     this.carry = new Int16Array(0)
     this.utterance = []
+    this.preroll = []
+    this.prerollSamples = 0
     this.completed = null
     this.utteranceSamples = 0
     this.speechOnsetSamples = 0
@@ -187,6 +197,12 @@ export class VadDetector {
 
       if (this.state === 'silence') {
         if (voiced) {
+          if (this.utterance.length === 0 && this.preroll.length > 0) {
+            this.utterance = this.preroll
+            this.utteranceSamples = this.prerollSamples
+            this.preroll = []
+            this.prerollSamples = 0
+          }
           this.utterance.push(frame.slice())
           this.utteranceSamples += frameSize
           this.speechOnsetSamples += frameSize
@@ -200,7 +216,8 @@ export class VadDetector {
             })
           }
         } else {
-          // Keep a short pre-roll so the onset is not clipped, then drop it.
+          // Keep a short pre-roll so the onset is not clipped; older quiet is dropped.
+          this.keepPreroll([...this.utterance, frame.slice()])
           this.utterance = []
           this.utteranceSamples = 0
           this.speechOnsetSamples = 0
@@ -253,6 +270,17 @@ export class VadDetector {
     } else {
       this.steadyLo = this.steadyHi = db
       this.steadySamples = samples
+    }
+  }
+
+  private keepPreroll(frames: Int16Array[]): void {
+    const limit = msToSamples(PREROLL_MS, this.sampleRate)
+    for (const frame of frames) {
+      this.preroll.push(frame)
+      this.prerollSamples += frame.length
+    }
+    while (this.preroll.length > 0 && this.prerollSamples - this.preroll[0]!.length >= limit) {
+      this.prerollSamples -= this.preroll.shift()!.length
     }
   }
 

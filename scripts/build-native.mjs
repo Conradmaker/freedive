@@ -1,5 +1,5 @@
-// Builds the macOS helper that names on-screen controls with Apple's on-device model
-// (native/control-names.swift → resources/bin/freedive-names). Needs macOS 26 and swiftc;
+// Builds the macOS helpers: control names with Apple's on-device model (native/control-names.swift →
+// resources/bin/freedive-names) and on-device speech recognition (native/speech.swift → freedive-speech). Needs macOS 26 and swiftc;
 // anywhere else it does nothing and Freedive matches control names by exact label only.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = join(root, 'resources', 'bin', 'freedive-names')
+// Apple's on-device speech recognition for the mic (native/speech.swift; SpeechAnalyzer, macOS 26).
+const speechOut = join(root, 'resources', 'bin', 'freedive-speech')
 
 if (process.platform !== 'darwin') {
   console.log('build-native: skipped (not macOS)')
@@ -26,4 +28,11 @@ try {
 } catch {
   // An older SDK has no FoundationModels: the app still works without the helper.
   console.log('build-native: skipped (this SDK has no FoundationModels)')
+}
+try {
+  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', join(root, 'native', 'speech.swift'), '-o', speechOut], { stdio: 'inherit' })
+  console.log(`build-native: ${speechOut}`)
+} catch {
+  // An older SDK has no SpeechAnalyzer: the mic uses local Whisper only.
+  console.log('build-native: speech helper skipped (this SDK has no SpeechAnalyzer)')
 }

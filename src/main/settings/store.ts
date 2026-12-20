@@ -343,6 +343,7 @@ export class SettingsStore {
     if (input.stt !== undefined) {
       assign('sttModel', input.stt.model)
       assign('sttLanguage', input.stt.language)
+      assign('sttEngine', input.stt.engine)
     }
     if (input.tts !== undefined) {
       assign('ttsEnabled', input.tts.enabled)
