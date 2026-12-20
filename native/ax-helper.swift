@@ -104,6 +104,28 @@ func isSecureElement(_ el: AXUIElement) -> Bool {
   return subrole == "AXSecureTextField"
 }
 
+func focusedElementInfo(appEl: AXUIElement?) -> [String: Any]? {
+  let target = appEl ?? AXUIElementCreateSystemWide()
+  guard let focusedRef = copyAttr(target, kAXFocusedUIElementAttribute as String),
+        CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
+    return nil
+  }
+  let el = focusedRef as! AXUIElement
+  let rawRole = stringAttr(el, kAXRoleAttribute as String) ?? ""
+  let secure = isSecureElement(el)
+  let cleanRole = rawRole.hasPrefix("AX") ? String(rawRole.dropFirst(2)) : rawRole
+  let editable = !secure && textEntryRoles.contains(rawRole)
+  var info: [String: Any] = [
+    "role": cleanRole.isEmpty ? "Unknown" : cleanRole,
+    "editable": editable,
+    "secure": secure
+  ]
+  if !secure, let label = labelFor(el, role: rawRole) {
+    info["label"] = String(label.prefix(64))
+  }
+  return info
+}
+
 func isSecureFocused(appEl: AXUIElement?) -> Bool {
   let target = appEl ?? AXUIElementCreateSystemWide()
   guard let focusedRef = copyAttr(target, kAXFocusedUIElementAttribute as String),
@@ -135,7 +157,7 @@ func frontWindowOf(_ appEl: AXUIElement) -> AXUIElement? {
   return nil
 }
 
-func appMetadata(targetPid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIElement?, info: [String: Any]?, secure: Bool) {
+func appMetadata(targetPid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIElement?, info: [String: Any]?, secure: Bool, focused: [String: Any]?) {
   let running: NSRunningApplication?
   if let pid = targetPid, pid > 0 {
     running = NSRunningApplication(processIdentifier: pid)
@@ -143,11 +165,13 @@ func appMetadata(targetPid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIE
     running = NSWorkspace.shared.frontmostApplication
   }
   guard let app = running else {
-    return (nil, nil, nil, isSecureFocused(appEl: nil))
+    let focused = focusedElementInfo(appEl: nil)
+    return (nil, nil, nil, isSecureFocused(appEl: nil), focused)
   }
   let pid = app.processIdentifier
   let appEl = AXUIElementCreateApplication(pid)
-  let secure = isSecureFocused(appEl: appEl)
+  let focused = focusedElementInfo(appEl: appEl)
+  let secure = (focused?["secure"] as? Bool) ?? isSecureFocused(appEl: appEl)
   let name = app.localizedName ?? ""
   var info: [String: Any] = [
     "name": name,
@@ -171,7 +195,7 @@ func appMetadata(targetPid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIE
       ]
     }
   }
-  return (app, appEl, info, secure)
+  return (app, appEl, info, secure, focused)
 }
 
 func labelFor(_ el: AXUIElement, role: String) -> String? {
@@ -198,6 +222,9 @@ func queryElements(req: HelperRequest) -> [String: Any] {
   ]
   if let info = meta.info {
     out["app"] = info
+  }
+  if let focused = meta.focused {
+    out["focused"] = focused
   }
   guard !meta.secure, let app = meta.app, let appEl = meta.appEl else {
     return out
@@ -324,6 +351,7 @@ struct FreediveAxHelper {
         let meta = appMetadata(targetPid: req.pid)
         var out: [String: Any] = ["id": req.id, "ok": true, "secure": meta.secure]
         if let info = meta.info { out["app"] = info }
+        if let focused = meta.focused { out["focused"] = focused }
         writeJson(out)
       case "query":
         writeJson(queryElements(req: req))

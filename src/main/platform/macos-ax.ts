@@ -2,7 +2,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanAxLabel } from '../core/element-table'
-import type { UiElementHint } from './types'
+import type { FocusedFieldInfo, UiElementHint } from './types'
 
 export type SpawnAxHelper = (binary: string) => ChildProcessWithoutNullStreams
 
@@ -24,11 +24,13 @@ export interface AxAppInfo {
 export interface AxActiveResult {
   app: AxAppInfo | null
   secure: boolean
+  focused?: FocusedFieldInfo | null
 }
 
 export interface AxQueryResult {
   app: AxAppInfo | null
   secure: boolean
+  focused?: FocusedFieldInfo | null
   elements: UiElementHint[]
 }
 
@@ -43,6 +45,13 @@ interface RawAxElement {
   pressable?: boolean
 }
 
+interface RawFocusedInfo {
+  role?: string
+  label?: string
+  editable?: boolean
+  secure?: boolean
+}
+
 interface RawHelperReply {
   id?: number
   ready?: boolean
@@ -50,8 +59,21 @@ interface RawHelperReply {
   ok?: boolean
   app?: AxAppInfo
   secure?: boolean
+  focused?: RawFocusedInfo
   elements?: RawAxElement[]
   error?: string
+}
+
+export function sanitizeFocusedField(raw: RawFocusedInfo | undefined | null): FocusedFieldInfo | null {
+  if (!raw || typeof raw.role !== 'string' || !raw.role.trim()) return null
+  const secure = Boolean(raw.secure)
+  const label = secure ? '' : cleanAxLabel(raw.label)
+  return {
+    role: raw.role.trim().slice(0, 32),
+    editable: !secure && Boolean(raw.editable),
+    secure,
+    ...(label ? { label } : {})
+  }
 }
 
 const IDLE_MS = 10 * 60_000
@@ -137,9 +159,11 @@ export class MacOsAxClient {
   async active(pid?: number): Promise<AxActiveResult | null> {
     const reply = await this.ask({ cmd: 'active', ...(pid ? { pid } : {}) }, ACTIVE_TIMEOUT_MS)
     if (!reply || !reply.ok) return null
+    const focused = sanitizeFocusedField(reply.focused)
     return {
       app: reply.app ?? null,
-      secure: Boolean(reply.secure)
+      secure: Boolean(reply.secure) || Boolean(focused?.secure),
+      focused
     }
   }
 
@@ -157,7 +181,8 @@ export class MacOsAxClient {
       QUERY_TIMEOUT_MS
     )
     if (!reply || !reply.ok) return null
-    const secure = Boolean(reply.secure)
+    const focused = sanitizeFocusedField(reply.focused)
+    const secure = Boolean(reply.secure) || Boolean(focused?.secure)
     const elements =
       secure || !Array.isArray(reply.elements)
         ? []
@@ -165,6 +190,7 @@ export class MacOsAxClient {
     return {
       app: reply.app ?? null,
       secure,
+      focused,
       elements
     }
   }

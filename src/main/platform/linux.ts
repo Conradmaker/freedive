@@ -153,6 +153,7 @@ export class LinuxDriver implements PlatformDriver {
   private readonly xdotool: string | null
   private readonly ydotool: string | null
   private readonly appInventory = new AppInventory({ list: { platform: 'linux' } })
+  private activeAppCache: { value: { name: string; title?: string } | null; at: number } | null = null
 
   constructor() {
     this.xdotool = which('xdotool')
@@ -220,6 +221,7 @@ export class LinuxDriver implements PlatformDriver {
         case 'right-click': {
           const to = point(action.x, action.y)
           if (!(await this.glideTo(to, ctx))) return { ok: false, detail: 'Stopped' }
+          const mods = (action.modifiers ?? []).map((m) => LINUX_MODIFIERS[m.toLowerCase()] ?? m)
           const button = action.type === 'right-click' ? '3' : '1'
           const args =
             action.type === 'triple-click'
@@ -227,7 +229,17 @@ export class LinuxDriver implements PlatformDriver {
               : action.type === 'double-click'
                 ? ['click', '--repeat', '2', '--delay', '60', button]
                 : ['click', button]
-          const result = await this.xdo(args, ctx.signal)
+          let result: { ok: boolean; stdout: string; detail?: string }
+          if (mods.length > 0 && this.xdotool) {
+            await this.xdo(['keydown', ...mods], ctx.signal)
+            try {
+              result = await this.xdo(args, ctx.signal)
+            } finally {
+              await this.xdo(['keyup', ...mods])
+            }
+          } else {
+            result = await this.xdo(args, ctx.signal)
+          }
           if (result.ok) ctx.onAnchor(to)
           return { ok: result.ok, detail: result.detail }
         }
@@ -336,6 +348,33 @@ export class LinuxDriver implements PlatformDriver {
       return this.appInventory.resolve(query)
     } catch {
       return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
+    }
+  }
+
+  activeApp(): { name: string; title?: string } | null {
+    if (!this.xdotool) return null
+    const now = Date.now()
+    if (this.activeAppCache && now - this.activeAppCache.at < 500) {
+      return this.activeAppCache.value
+    }
+    try {
+      const title = execFileSync(this.xdotool, ['getactivewindow', 'getwindowname'], {
+        encoding: 'utf8',
+        timeout: 400,
+        stdio: ['ignore', 'pipe', 'ignore']
+      }).trim()
+      if (!title) {
+        this.activeAppCache = { value: null, at: now }
+        return null
+      }
+      const segments = title.split(/\s+[-—–]\s+/).filter(Boolean)
+      const name = segments.length > 1 ? segments.at(-1)! : title
+      const value = title !== name ? { name, title } : { name }
+      this.activeAppCache = { value, at: now }
+      return value
+    } catch {
+      this.activeAppCache = { value: null, at: now }
+      return null
     }
   }
 

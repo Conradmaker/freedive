@@ -175,6 +175,8 @@ export interface PlatformAdapter {
   driver: InputDriver
   pointerPosition?(): { x: number; y: number } | null
   isSecureFieldFocused?(): Promise<boolean> | boolean
+  /** Metadata about the currently focused AX element (enables fast_path typing in SearchField/TextField). */
+  focusedField?(): { role: string; label?: string; editable: boolean; secure: boolean } | null
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
   /** The last app in front other than Freedive, where keys go (macOS). */
@@ -3302,10 +3304,15 @@ export class Orchestrator {
           this.now() - this.recentTyped.at <= TYPED_BUFFER_TTL_MS
             ? this.recentTyped.text
             : undefined
+        const focused = action.type === 'type' ? this.deps.platform.focusedField?.() ?? null : null
+        const focusedIsSafeField =
+          focused !== null &&
+          focused.editable &&
+          !focused.secure &&
+          SAFE_TEXT_FIELD_ROLE.test(focused.role)
         const safeTextField =
           action.type === 'type' &&
-          axTarget !== undefined &&
-          SAFE_TEXT_FIELD_ROLE.test(axTarget.role) &&
+          ((axTarget !== undefined && SAFE_TEXT_FIELD_ROLE.test(axTarget.role)) || focusedIsSafeField) &&
           Boolean(activeAppKey) &&
           !TERMINAL_OR_MESSENGER.test(activeAppKey)
         const policyCtx: PolicyContext = {

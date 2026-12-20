@@ -556,6 +556,7 @@ export class AppController {
         driver: deps.driver,
         pointerPosition: () => deps.driver.pointerPosition?.() ?? null,
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
+        focusedField: () => deps.driver.focusedField?.() ?? null,
         activeApp: () => deps.driver.activeApp?.() ?? null,
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
         ...(deps.driver.refreshElements ? { refreshElements: (bounds) => deps.driver.refreshElements!(bounds) } : {}),

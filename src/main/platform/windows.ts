@@ -10,9 +10,14 @@ import {
   standardFolder,
   type AppResolution
 } from './apps'
+import { createClipboardDeps, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
 import type { PlatformDriver } from './types'
+import { planUnicodeTyping } from './unicode-typing'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** Self-event tag (`'FRDV'`) attached to SendInput dwExtraInfo (Opensky self-event marker). */
+export const FREEDIVE_WIN_EXTRA_INFO = 0x46524456
 
 const INPUT_MOUSE = 0
 const INPUT_KEYBOARD = 1
@@ -104,6 +109,9 @@ type Native = {
   GetCursorPos: (...args: any[]) => boolean
   GetSystemMetrics: (...args: any[]) => number
   GetAsyncKeyState: (...args: any[]) => number
+  GetForegroundWindow?: () => unknown
+  GetWindowTextW?: (hwnd: unknown, buf: Buffer, maxCount: number) => number
+  GetWindowRect?: (hwnd: unknown, rect: { left: number; top: number; right: number; bottom: number }) => boolean
   inputSize: number
   pointSize: number
 }
@@ -134,6 +142,12 @@ function getNative(): Native | null {
     })
     const inputUnion = koffi.union('INPUT_UNION', { mi: mouseInput, ki: keybdInput })
     const input = koffi.struct('INPUT', { type: 'uint32', u: inputUnion })
+    const rect = koffi.struct('RECT', {
+      left: 'int32',
+      top: 'int32',
+      right: 'int32',
+      bottom: 'int32'
+    })
     const native: Native = {
       koffi,
       SendInput: user32.func('uint32 SendInput(uint32 cInputs, INPUT *pInputs, int cbSize)'),
@@ -141,9 +155,13 @@ function getNative(): Native | null {
       GetCursorPos: user32.func('bool GetCursorPos(_Out_ POINT *point)'),
       GetSystemMetrics: user32.func('int GetSystemMetrics(int index)'),
       GetAsyncKeyState: user32.func('int16 GetAsyncKeyState(int vKey)'),
+      GetForegroundWindow: user32.func('uintptr GetForegroundWindow()'),
+      GetWindowTextW: user32.func('int GetWindowTextW(uintptr hWnd, _Out_ uint16 *lpString, int nMaxCount)'),
+      GetWindowRect: user32.func('bool GetWindowRect(uintptr hWnd, _Out_ RECT *lpRect)'),
       inputSize: koffi.sizeof(input),
       pointSize: koffi.sizeof(point)
     }
+    void rect
     cachedNative = native
     return native
   } catch {
@@ -177,6 +195,11 @@ export class WindowsDriver implements PlatformDriver {
   readonly unavailableReason?: string
   private native: Native | null
   private readonly appInventory = new AppInventory({ list: { platform: 'win32' } })
+  private activeWindowCache: {
+    app: { name: string; title?: string } | null
+    bounds: { x: number; y: number; width: number; height: number } | null
+    at: number
+  } | null = null
 
   /** `dipToScreen`: Electron's `screen.dipToScreenPoint`, right for monitors with different scaling. */
   constructor(private readonly dipToScreen?: (point: PixelPoint) => PixelPoint) {
@@ -204,7 +227,7 @@ export class WindowsDriver implements PlatformDriver {
     if (!native) return
     native.SendInput(
       1,
-      [{ type: INPUT_MOUSE, u: { mi: { dx, dy, mouseData, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }],
+      [{ type: INPUT_MOUSE, u: { mi: { dx, dy, mouseData, dwFlags: flags, time: 0, dwExtraInfo: FREEDIVE_WIN_EXTRA_INFO } } }],
       native.inputSize
     )
   }
@@ -214,9 +237,30 @@ export class WindowsDriver implements PlatformDriver {
     if (!native) return
     native.SendInput(
       1,
-      [{ type: INPUT_KEYBOARD, u: { ki: { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }],
+      [{ type: INPUT_KEYBOARD, u: { ki: { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: FREEDIVE_WIN_EXTRA_INFO } } }],
       native.inputSize
     )
+  }
+
+  private modifierKeys(modifiers: readonly string[] | undefined): Array<{ code: number; ext: number }> {
+    if (!modifiers || modifiers.length === 0) return []
+    return modifiers
+      .map((name) => {
+        const lower = name.toLowerCase()
+        const code = this.vkFor(lower)
+        return code === undefined ? undefined : { code, ext: EXTENDED_KEYS.has(lower) ? KEYEVENTF_EXTENDEDKEY : 0 }
+      })
+      .filter((entry): entry is { code: number; ext: number } => entry !== undefined)
+  }
+
+  private async withModifiers<T>(modifiers: readonly string[] | undefined, run: () => Promise<T>): Promise<T> {
+    const mods = this.modifierKeys(modifiers)
+    for (const mod of mods) this.sendKey(mod.code, 0, mod.ext)
+    try {
+      return await run()
+    } finally {
+      for (const mod of [...mods].reverse()) this.sendKey(mod.code, 0, mod.ext | KEYEVENTF_KEYUP)
+    }
   }
 
   private absolutePoint(point: { x: number; y: number }): { dx: number; dy: number } {
@@ -281,21 +325,25 @@ export class WindowsDriver implements PlatformDriver {
           const point = this.screenPoint(action.x, action.y, ctx.display)
           if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
           const repeats = action.type === 'triple-click' ? 3 : action.type === 'double-click' ? 2 : 1
-          for (let i = 0; i < repeats; i += 1) {
-            this.sendMouse(MOUSEEVENTF_LEFTDOWN)
-            await delay(20, ctx.signal)
-            this.sendMouse(MOUSEEVENTF_LEFTUP)
-            if (i < repeats - 1) await delay(40, ctx.signal)
-          }
+          await this.withModifiers(action.modifiers, async () => {
+            for (let i = 0; i < repeats; i += 1) {
+              this.sendMouse(MOUSEEVENTF_LEFTDOWN)
+              await delay(20, ctx.signal)
+              this.sendMouse(MOUSEEVENTF_LEFTUP)
+              if (i < repeats - 1) await delay(40, ctx.signal)
+            }
+          })
           ctx.onAnchor(point)
           return { ok: true }
         }
         case 'right-click': {
           const point = this.screenPoint(action.x, action.y, ctx.display)
           if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
-          this.sendMouse(MOUSEEVENTF_RIGHTDOWN)
-          await delay(20, ctx.signal)
-          this.sendMouse(MOUSEEVENTF_RIGHTUP)
+          await this.withModifiers(action.modifiers, async () => {
+            this.sendMouse(MOUSEEVENTF_RIGHTDOWN)
+            await delay(20, ctx.signal)
+            this.sendMouse(MOUSEEVENTF_RIGHTUP)
+          })
           ctx.onAnchor(point)
           return { ok: true }
         }
@@ -336,17 +384,35 @@ export class WindowsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'type': {
-          for (let i = 0; i < action.text.length; i += 1) {
+          // Fast non-destructive clipboard paste for long single-line text (Opensky paste.js).
+          if (shouldUseClipboardPaste(action.text)) {
+            const pasted = await pastePreservingClipboard(
+              action.text,
+              createClipboardDeps(
+                'win32',
+                async () => {
+                  this.sendKey(0x11, 0, 0)
+                  this.sendKey(0x56, 0, 0)
+                  await delay(12, ctx.signal)
+                  this.sendKey(0x56, 0, KEYEVENTF_KEYUP)
+                  this.sendKey(0x11, 0, KEYEVENTF_KEYUP)
+                },
+                delay
+              ),
+              { signal: ctx.signal }
+            )
+            if (pasted) return { ok: true, detail: 'clipboard-paste' }
+          }
+          for (const step of planUnicodeTyping(action.text)) {
             if (ctx.signal.aborted) break
-            const code = action.text.charCodeAt(i)
-            // CRLF collapses to one Enter, matching the macOS Unicode typer.
-            if (code === 13) continue
-            if (code === 10) {
+            if (step.kind === 'enter') {
               this.sendKey(0x0d, 0, 0)
               this.sendKey(0x0d, 0, KEYEVENTF_KEYUP)
             } else {
-              this.sendKey(0, code, KEYEVENTF_UNICODE)
-              this.sendKey(0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)
+              for (const unit of step.codeUnits) {
+                this.sendKey(0, unit, KEYEVENTF_UNICODE)
+                this.sendKey(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)
+              }
             }
             await delay(4, ctx.signal)
           }
@@ -443,6 +509,49 @@ export class WindowsDriver implements PlatformDriver {
     } catch {
       return null
     }
+  }
+
+  private readForegroundWindow(): {
+    app: { name: string; title?: string } | null
+    bounds: { x: number; y: number; width: number; height: number } | null
+  } {
+    const now = Date.now()
+    if (this.activeWindowCache && now - this.activeWindowCache.at < 500) {
+      return { app: this.activeWindowCache.app, bounds: this.activeWindowCache.bounds }
+    }
+    const native = this.native
+    if (!native?.GetForegroundWindow || !native.GetWindowTextW) {
+      return { app: null, bounds: null }
+    }
+    try {
+      const hwnd = native.GetForegroundWindow()
+      if (!hwnd) return { app: null, bounds: null }
+      const buf = Buffer.alloc(512)
+      const len = native.GetWindowTextW(hwnd, buf, 255)
+      const title = len > 0 ? buf.subarray(0, len * 2).toString('utf16le').trim() : ''
+      const segments = title.split(/\s+[-—–]\s+/).filter(Boolean)
+      const name = segments.length > 1 ? segments.at(-1)! : title
+      const app = name ? (title && title !== name ? { name, title } : { name }) : null
+      let bounds: { x: number; y: number; width: number; height: number } | null = null
+      if (native.GetWindowRect) {
+        const r = { left: 0, top: 0, right: 0, bottom: 0 }
+        if (native.GetWindowRect(hwnd, r) && r.right > r.left && r.bottom > r.top) {
+          bounds = { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
+        }
+      }
+      this.activeWindowCache = { app, bounds, at: now }
+      return { app, bounds }
+    } catch {
+      return { app: null, bounds: null }
+    }
+  }
+
+  activeApp(): { name: string; title?: string } | null {
+    return this.readForegroundWindow().app
+  }
+
+  frontWindowBounds(): { x: number; y: number; width: number; height: number } | null {
+    return this.readForegroundWindow().bounds
   }
 
   pressedInputs(): string[] {

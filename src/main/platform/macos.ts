@@ -12,8 +12,9 @@ import {
   type AppResolution
 } from './apps'
 import { axHelperBinary, MacOsAxClient, type AxAppInfo } from './macos-ax'
+import { withBorrowedCursor } from './cursor-borrow'
 import { createMacOsClipboardDeps, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
-import type { PlatformDriver, UiElementHint } from './types'
+import type { FocusedFieldInfo, PlatformDriver, UiElementHint } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -249,11 +250,14 @@ export class MacOsDriver implements PlatformDriver {
   private elementsRefreshing = false
   private elementsRefreshInflight: Promise<UiElementHint[] | null> | null = null
   private lastHidKeyDownCount: number | null = null
+  private lastFocused: FocusedFieldInfo | null = null
   private readonly axClient: MacOsAxClient | null
+  private readonly borrowCursor: boolean
 
-  constructor(axClient?: MacOsAxClient | null) {
+  constructor(axClient?: MacOsAxClient | null, options?: { borrowCursor?: boolean }) {
     this.native = getNative()
     this.available = this.native !== null
+    this.borrowCursor = Boolean(options?.borrowCursor)
     if (axClient !== undefined) {
       this.axClient = axClient
     } else {
@@ -264,6 +268,10 @@ export class MacOsDriver implements PlatformDriver {
       this.unavailableReason =
         'CoreGraphics/ApplicationServices could not be loaded through Koffi; falling back to dry-run input.'
     }
+  }
+
+  focusedField(): FocusedFieldInfo | null {
+    return this.lastFocused
   }
 
   dispose(): void {
@@ -447,36 +455,68 @@ export class MacOsDriver implements PlatformDriver {
         case 'triple-click': {
           const point = normalizedToDip(action.x, action.y, display)
           const modFlags = action.modifiers?.length ? this.flagsFor(action.modifiers) : 0
-          if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
-          if (action.type === 'triple-click') {
-            for (let n = 1; n <= 3; n += 1) {
-              await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, n)
-              await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, n)
-              if (n < 3) await delay(35, ctx.signal)
+          const runClick = async (): Promise<boolean> => {
+            if (!(await this.glideTo(point, ctx))) return false
+            if (action.type === 'triple-click') {
+              for (let n = 1; n <= 3; n += 1) {
+                await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, n)
+                await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, n)
+                if (n < 3) await delay(35, ctx.signal)
+              }
+            } else if (action.type === 'double-click') {
+              await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, 1)
+              await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, 1)
+              await delay(40, ctx.signal)
+              await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, 2)
+              await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, 2)
+            } else {
+              await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags)
+              await delay(20, ctx.signal)
+              await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags)
             }
-          } else if (action.type === 'double-click') {
-            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, 1)
-            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, 1)
-            await delay(40, ctx.signal)
-            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, 2)
-            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, 2)
-          } else {
-            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags)
-            await delay(20, ctx.signal)
-            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags)
+            return true
           }
-          ctx.onAnchor(point)
+          const completed =
+            this.borrowCursor && !ctx.glideMs && !this.target
+              ? await withBorrowedCursor(
+                  point,
+                  display.bounds,
+                  {
+                    readPosition: () => this.pointerPosition(),
+                    moveTo: async (pt) => this.postMouse(EVENT_TYPES.mouseMoved, pt)
+                  },
+                  runClick
+                )
+              : await runClick()
+          if (!completed) return { ok: false, detail: 'Stopped' }
+          ctx.onAnchor(this.borrowCursor && !ctx.glideMs ? (this.pointerPosition() ?? point) : point)
           this.invalidateElements()
           return { ok: true }
         }
         case 'right-click': {
           const point = normalizedToDip(action.x, action.y, display)
           const modFlags = action.modifiers?.length ? this.flagsFor(action.modifiers) : 0
-          if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
-          await this.postMouse(EVENT_TYPES.rightMouseDown, point, 1, modFlags)
-          await delay(20, ctx.signal)
-          await this.postMouse(EVENT_TYPES.rightMouseUp, point, 1, modFlags)
-          ctx.onAnchor(point)
+          const runRightClick = async (): Promise<boolean> => {
+            if (!(await this.glideTo(point, ctx))) return false
+            await this.postMouse(EVENT_TYPES.rightMouseDown, point, 1, modFlags)
+            await delay(20, ctx.signal)
+            await this.postMouse(EVENT_TYPES.rightMouseUp, point, 1, modFlags)
+            return true
+          }
+          const completed =
+            this.borrowCursor && !ctx.glideMs && !this.target
+              ? await withBorrowedCursor(
+                  point,
+                  display.bounds,
+                  {
+                    readPosition: () => this.pointerPosition(),
+                    moveTo: async (pt) => this.postMouse(EVENT_TYPES.mouseMoved, pt)
+                  },
+                  runRightClick
+                )
+              : await runRightClick()
+          if (!completed) return { ok: false, detail: 'Stopped' }
+          ctx.onAnchor(this.borrowCursor && !ctx.glideMs ? (this.pointerPosition() ?? point) : point)
           this.invalidateElements()
           return { ok: true }
         }
@@ -724,6 +764,7 @@ export class MacOsDriver implements PlatformDriver {
         void req.then((res) => {
           if (res) {
             this.updateAppFromAx(res.app)
+            this.lastFocused = res.focused ?? null
             this.activeAppRefreshing = false
             return
           }
@@ -885,6 +926,7 @@ export class MacOsDriver implements PlatformDriver {
           const res = await this.axClient.query(displayBounds, targetPid ? { pid: targetPid } : undefined)
           if (res) {
             if (!targetPid) this.updateAppFromAx(res.app)
+            this.lastFocused = res.focused ?? null
             if (res.secure) {
               this.elementsCache = { value: [], at: Date.now() }
               return null

@@ -1,6 +1,13 @@
 import type { InputDriver } from '../core/orchestrator'
 import type { AppResolution } from './apps'
 
+export interface FocusedFieldInfo {
+  role: string
+  label?: string
+  editable: boolean
+  secure: boolean
+}
+
 export interface UiElementHint {
   role: string
   label: string
@@ -29,6 +36,8 @@ export interface PlatformDriver extends InputDriver {
   pressedInputs?(): string[]
   /** True when the focused element is a secure password field. */
   isSecureFieldFocused?(): boolean
+  /** Metadata about the currently focused UI element (for fast-path typing into SearchField/TextField). */
+  focusedField?(): FocusedFieldInfo | null
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
   /** Bounds (global DIP) of the last front window that is not Freedive's own. */

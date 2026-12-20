@@ -74,21 +74,79 @@ export async function pastePreservingClipboard(
   }
 }
 
-function runPbPaste(): Promise<string | null> {
+function runClipboardRead(cmd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('/usr/bin/pbpaste', [], { timeout: 500, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+    execFile(cmd, args, { timeout: 600, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
       resolve(err ? null : stdout)
     })
   })
 }
 
-function runPbCopy(text: string): Promise<boolean> {
+function runClipboardWrite(cmd: string, args: string[], text: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = execFile('/usr/bin/pbcopy', [], { timeout: 500 }, (err) => {
+    const child = execFile(cmd, args, { timeout: 600 }, (err) => {
       resolve(!err)
     })
     child.stdin?.end(text, 'utf8')
   })
+}
+
+function readElectronClipboard(): { readText(): string; writeText(t: string): void } | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const electron = require('electron') as { clipboard?: { readText(): string; writeText(t: string): void } }
+    return electron?.clipboard ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Cross-platform clipboard adapter: prefers Electron's in-process `clipboard`
+ * (~0.5ms on macOS, Windows, and Linux), with OS CLI fallbacks outside Electron.
+ */
+export function createClipboardDeps(
+  platform: NodeJS.Platform,
+  pressPaste: () => Promise<void>,
+  delayFn: (ms: number, signal?: AbortSignal) => Promise<void>
+): ClipboardPasteDeps {
+  return {
+    readClipboard: async () => {
+      const cb = readElectronClipboard()
+      if (cb) return cb.readText()
+      if (platform === 'darwin') return runClipboardRead('/usr/bin/pbpaste', [])
+      if (platform === 'win32') {
+        return runClipboardRead('powershell.exe', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'])
+      }
+      return (
+        (await runClipboardRead('xclip', ['-selection', 'clipboard', '-o'])) ??
+        (await runClipboardRead('xsel', ['--clipboard', '--output'])) ??
+        (await runClipboardRead('wl-paste', ['--no-newline']))
+      )
+    },
+    writeClipboard: async (text) => {
+      const cb = readElectronClipboard()
+      if (cb) {
+        cb.writeText(text)
+        return true
+      }
+      if (platform === 'darwin') return runClipboardWrite('/usr/bin/pbcopy', [], text)
+      if (platform === 'win32') {
+        return runClipboardWrite(
+          'powershell.exe',
+          ['-NoProfile', '-Command', '$input | Set-Clipboard'],
+          text
+        )
+      }
+      return (
+        (await runClipboardWrite('xclip', ['-selection', 'clipboard', '-i'], text)) ||
+        (await runClipboardWrite('xsel', ['--clipboard', '--input'], text)) ||
+        (await runClipboardWrite('wl-copy', [], text))
+      )
+    },
+    pressPaste,
+    delay: delayFn
+  }
 }
 
 /**
@@ -99,31 +157,5 @@ export function createMacOsClipboardDeps(
   pressPaste: () => Promise<void>,
   delayFn: (ms: number, signal?: AbortSignal) => Promise<void>
 ): ClipboardPasteDeps {
-  const electronClipboard = (): { readText(): string; writeText(t: string): void } | null => {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const electron = require('electron') as { clipboard?: { readText(): string; writeText(t: string): void } }
-      return electron?.clipboard ?? null
-    } catch {
-      return null
-    }
-  }
-
-  return {
-    readClipboard: async () => {
-      const cb = electronClipboard()
-      if (cb) return cb.readText()
-      return runPbPaste()
-    },
-    writeClipboard: async (text) => {
-      const cb = electronClipboard()
-      if (cb) {
-        cb.writeText(text)
-        return true
-      }
-      return runPbCopy(text)
-    },
-    pressPaste,
-    delay: delayFn
-  }
+  return createClipboardDeps('darwin', pressPaste, delayFn)
 }
