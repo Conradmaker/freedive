@@ -25,10 +25,27 @@ export interface PolicyContext {
   afterSelectAll?: boolean
   /** This session's own requests from the user (trusted, never screen text), lowercase. */
   requestText?: string
+  /** Active window belongs to an OS authentication/security dialog (never auto-interact). */
+  systemAuthApp?: boolean
   /** In-memory rolling text typed recently in the same window (detects split shell commands; never logged). */
   recentTypedText?: string
   /** Freefall fast_path: typing plain single-line text into an ordinary SearchField/TextField (non-terminal/messenger). */
   safeTextField?: boolean
+}
+
+/**
+ * OS-level authentication, elevation, and security prompts that Freedive MUST NEVER
+ * type into, press keys in, or click automatically (Opensky `ADOPT_NEVER`).
+ */
+export const SYSTEM_AUTH_APPS =
+  /securityagent|coreservicesuiagent|localauthentication|usernotificationcenter|credentialuibroker|authorizationhost|keychain\s*access|키체인\s*접근|consent\.exe|logonui|lockapp|polkit|gcr-prompter|pinentry/i
+
+export function isSystemAuthApp(
+  activeApp: { name?: string; title?: string; bundleId?: string } | null | undefined
+): boolean {
+  if (!activeApp) return false
+  const haystack = `${activeApp.name ?? ''} ${activeApp.title ?? ''} ${activeApp.bundleId ?? ''}`
+  return SYSTEM_AUTH_APPS.test(haystack)
 }
 
 export interface PolicyDecision {
@@ -185,6 +202,29 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   const previewKeys: LocalizedTextRef[] = [...(assessment.previewKeys ?? [])]
   const reasons = [...assessment.reasons]
   const scopeReasons: ScopeReason[] = []
+
+  if (
+    ctx.systemAuthApp &&
+    (action.type === 'type' ||
+      action.type === 'key' ||
+      action.type === 'click' ||
+      action.type === 'double-click' ||
+      action.type === 'triple-click' ||
+      action.type === 'right-click')
+  ) {
+    return {
+      effect: 'block',
+      risk: 'destructive',
+      reason: 'Interacting with a system authentication or security dialog is blocked',
+      reasonKey: 'hud.reasonSecureFieldBlocked',
+      preview,
+      previewKeys,
+      scopes: ['once'],
+      pinned: true,
+      scopeChange: false,
+      signature
+    }
+  }
 
   if (action.type === 'type' && ctx.secureFieldFocused) {
     return {

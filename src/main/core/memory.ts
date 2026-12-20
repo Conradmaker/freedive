@@ -1,3 +1,5 @@
+import { isWorkflowNote } from './workflows'
+
 /**
  * Spoken memory (Skydive's Memory): "remember that …" or "from now on, …"
  * saves one note every session reads, without a model call. Notes live apart
@@ -58,7 +60,9 @@ export function addNote(notes: string[], note: string): string[] | null {
  * so excluding them keeps the system prompt smaller and cache-friendlier.
  */
 export function withMemory(settings: { customInstructions?: string; memory?: string[] }): string {
-  const nonRoutines = (settings.memory ?? []).filter((note) => !ROUTINE_NOTE.test(note))
+  const nonRoutines = (settings.memory ?? []).filter(
+    (note) => !ROUTINE_NOTE.test(note) && !isWorkflowNote(note)
+  )
   return [settings.customInstructions ?? '', ...nonRoutines].filter(Boolean).join('\n')
 }
 

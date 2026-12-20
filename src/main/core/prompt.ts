@@ -26,9 +26,15 @@ export interface TurnPromptInput {
   uiElements?: ReadonlyArray<UiElementGrounding>
   /** Where the user's own pointer rests, in [0, 1000] on the captured display ("click this"). */
   userPointer?: { x: number; y: number }
+  /** Grounded AX control directly under userPointer when the request uses a deictic pronoun ("this", "이거"). */
+  pointerElement?: UiElementGrounding
   /** Optional user custom instructions (Skydive-style preferences); safety policy always overrides. */
   customInstructions?: string
 }
+
+/** Detects deictic pointer references ("click this", "what's here", "이거 눌러줘"). */
+export const HAS_DEICTIC =
+  /\b(?:this|that|these|those|here|there|it)\b|이거|저거|그거|여기|저기|이것|저것|これ|それ|ここ|そこ|这个|那个|这里|那里/i
 
 export interface RealtimePromptInput {
   activeApp: { name: string; title?: string } | null
@@ -217,6 +223,15 @@ export function buildTurnUserPrompt(input: TurnPromptInput): string {
     const { x, y } = input.userPointer
     lines.push('')
     lines.push(`User's pointer: (${Math.round(x)}, ${Math.round(y)}). "This", "that" or "here" usually means what is under it.`)
+    if (input.pointerElement) {
+      const el = input.pointerElement
+      const role = sanitizePromptValue(el.role, 24)
+      const label = sanitizePromptValue(el.label, 60)
+      if (label) {
+        const number = el.id !== undefined ? `#${el.id} ` : ''
+        lines.push(`Element directly under user's pointer: ${number}[${role}] "${label}" @ (${Math.round(el.x)}, ${Math.round(el.y)})`)
+      }
+    }
   }
   if (input.uiElements && input.uiElements.length > 0) {
     lines.push('')

@@ -47,9 +47,10 @@ import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, mar
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { isScreenFreeFollowUp } from './conversation'
-import { buildSystemPrompt, buildTurnUserPrompt } from './prompt'
+import { buildSystemPrompt, buildTurnUserPrompt, HAS_DEICTIC } from './prompt'
 import { assessAction, isSensitiveWindowTitle, parseKeyCombo } from './risk'
-import { evaluateAction, extractDomains, scopeFromRequest, type PolicyContext, type PolicyDecision } from './safety-policy'
+import { evaluateAction, extractDomains, isSystemAuthApp, scopeFromRequest, type PolicyContext, type PolicyDecision } from './safety-policy'
+import { compileWorkflow, parseWorkflowBindings, parseWorkflowCommand, WorkflowRegistry, workflowToNote } from './workflows'
 
 /**
  * Compacts long multi-step execution ledgers so 10–25 step trajectories stay
@@ -255,6 +256,8 @@ export interface OrchestratorDeps {
    * AppController wires the autonomous multi-step cap (default 10).
    */
   maxSteps?: number | (() => number)
+  /** Optional parameterized voice workflow registry (defaults to an internal registry). */
+  workflows?: WorkflowRegistry
 }
 
 export interface OrchestratorSnapshot {
@@ -317,6 +320,10 @@ const POST_CHECK_SETTLE_MS = 120
  * for about a second before telling the model nothing happened.
  */
 const CLICK_CHECK_WAITS_MS = [POST_CHECK_SETTLE_MS, 250, 500]
+/** Fast keyboard/scroll/typing inputs paint rapidly; check at 60 ms first, then 120 ms. */
+const FAST_CHECK_WAITS_MS = [60, POST_CHECK_SETTLE_MS]
+/** Consecutive steps where every mutating action was blocked/skipped/refused without running. */
+const REFUSED_TURNS_LIMIT = 3
 /** An app that opens with steps after it gets about five seconds to show its window (Opensky). */
 const OPEN_APP_WAITS_MS = [...CLICK_CHECK_WAITS_MS, 1000, 1500, 1500]
 /**
@@ -355,6 +362,26 @@ function isMutatingAction(action: Action): boolean {
     action.type !== 'ask' &&
     action.type !== 'wait'
   )
+}
+
+/** True when an action can change which app or window holds focus (Opensky focus tracking). */
+function movesFocus(action: Action): boolean {
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'triple-click':
+    case 'right-click':
+    case 'drag':
+    case 'open-app':
+      return true
+    case 'key': {
+      const combo = parseKeyCombo(action.keys)
+      if (combo.key === 'escape') return true
+      return combo.hasModifier && /^(?:tab|w|q|h|m|`)$/.test(combo.key)
+    }
+    default:
+      return false
+  }
 }
 
 function isCoordinateAction(action: Action): boolean {
@@ -723,6 +750,8 @@ export class Orchestrator {
   private readonly detector: TakeoverDetector
   private readonly emitter: (event: EngineEvent) => void
   private readonly decider: Decider
+  private readonly workflows: WorkflowRegistry
+  private refocusedThisTurn = false
   /** Provisional early-start plan awaiting reconciliation with the final transcript. */
   private earlyStartState:
     | {
@@ -761,6 +790,7 @@ export class Orchestrator {
         now: () => this.now(),
         onDecision: (entry) => this.emitDecisionDetail(entry)
       })
+    this.workflows = deps.workflows ?? new WorkflowRegistry()
   }
 
   private resolveMaxSteps(): number {
@@ -961,9 +991,14 @@ export class Orchestrator {
     this.suppressKeyInput = coordinate || action.type === 'type' || action.type === 'key'
     try {
       // Freefall `act/focus.py`: keys go to the app in front, never to Freedive.
+      // Skip redundant refocusTarget() round-trips on consecutive key/type actions when
+      // nothing moved focus since our previous verified refocus in this step.
       if ((action.type === 'type' || action.type === 'key') && !ctx.dryRun && this.deps.platform.refocusTarget && !this.background()) {
-        if (!(await this.deps.platform.refocusTarget())) {
-          return { ok: false, detail: 'Freedive was in front, so nothing was typed. Click the app first.' }
+        if (!this.refocusedThisTurn) {
+          if (!(await this.deps.platform.refocusTarget())) {
+            return { ok: false, detail: 'Freedive was in front, so nothing was typed. Click the app first.' }
+          }
+          this.refocusedThisTurn = true
         }
       }
       // Stop pressed while the app came back to the front: send nothing (Freefall 0.3.0).
@@ -1012,6 +1047,7 @@ export class Orchestrator {
       if (isMutatingAction(action)) {
         const combo = action.type === 'key' ? parseKeyCombo(action.keys) : null
         this.selectedAll = combo !== null && combo.hasModifier && combo.key === 'a'
+        if (movesFocus(action)) this.refocusedThisTurn = false
       }
       return result
     } finally {
@@ -1201,7 +1237,8 @@ export class Orchestrator {
 
   private sensitiveTitleActive(): boolean {
     try {
-      return isSensitiveWindowTitle(this.deps.platform.activeApp?.()?.title)
+      const app = this.deps.platform.activeApp?.()
+      return isSensitiveWindowTitle(app?.title) || isSystemAuthApp(app)
     } catch {
       return false
     }
@@ -1233,9 +1270,13 @@ export class Orchestrator {
   }
 
   /** The screen for the next step: once it differs from the last look, looked at again until it stops changing. */
-  private async settledSnapshot(previous: ObservedFrame | null, signal: AbortSignal): Promise<ObservedFrame | null> {
+  private async settledSnapshot(
+    previous: ObservedFrame | null,
+    signal: AbortSignal,
+    maxLooks = SETTLE_LOOKS
+  ): Promise<ObservedFrame | null> {
     let frame = await this.safeSnapshot({ fresh: true })
-    for (let look = 0; look < SETTLE_LOOKS && previous && frame && !signal.aborted; look += 1) {
+    for (let look = 0; look < maxLooks && previous && frame && !signal.aborted; look += 1) {
       if (!(await this.frameChanged(previous, frame, null))) break
       await this.sleep(SETTLE_LOOK_MS, signal)
       previous = frame
@@ -1514,8 +1555,83 @@ export class Orchestrator {
       if (this.deps.settings().ttsEnabled) void this.say(said, this.abort.signal)
       return
     }
+    // Parameterized saved workflows ("save workflow ...", "run workflow ...", "list/delete workflow").
+    let workflowGoal: string | undefined
+    if (local) {
+      this.workflows.loadFromNotes(this.deps.settings().memory)
+      const wfCmd = parseWorkflowCommand(trimmed)
+      if (wfCmd) {
+        if (wfCmd.kind === 'save') {
+          const saved = this.workflows.save(wfCmd.name, wfCmd.steps)
+          if (saved) this.deps.remember?.(workflowToNote(saved))
+          const reply = saved ? wfCmd.replySaved : wfCmd.replyFull
+          this.emit({ type: 'transcript', sessionId, role: 'assistant', text: reply, final: true, at: this.now() })
+          return
+        }
+        if (wfCmd.kind === 'list') {
+          const all = this.workflows.list()
+          const reply =
+            all.length === 0
+              ? wfCmd.lang === 'ko'
+                ? '저장된 워크플로우가 아직 없어요.'
+                : 'No saved workflows yet.'
+              : all
+                  .map((w) =>
+                    w.params.length > 0
+                      ? `${w.name} (${w.params.join(', ')})`
+                      : `${w.name} (${w.steps.length} steps)`
+                  )
+                  .join(', ')
+          this.emit({ type: 'transcript', sessionId, role: 'assistant', text: reply, final: true, at: this.now() })
+          return
+        }
+        if (wfCmd.kind === 'delete') {
+          const deleted = this.workflows.delete(wfCmd.name)
+          const reply = deleted
+            ? wfCmd.lang === 'ko'
+              ? `워크플로우 “${wfCmd.name}”을 삭제했어요.`
+              : `Deleted workflow “${wfCmd.name}”.`
+            : wfCmd.lang === 'ko'
+              ? `워크플로우 “${wfCmd.name}”을 찾지 못했어요.`
+              : `Workflow “${wfCmd.name}” was not found.`
+          this.emit({ type: 'transcript', sessionId, role: 'assistant', text: reply, final: true, at: this.now() })
+          return
+        }
+        if (wfCmd.kind === 'run') {
+          const def = this.workflows.get(wfCmd.name)
+          if (!def) {
+            this.emit({
+              type: 'transcript',
+              sessionId,
+              role: 'assistant',
+              text: `Workflow “${wfCmd.name}” was not found.`,
+              final: true,
+              at: this.now()
+            })
+            return
+          }
+          const bindings =
+            Object.keys(wfCmd.bindings).length > 0
+              ? wfCmd.bindings
+              : parseWorkflowBindings(wfCmd.rawArgs, def.params)
+          const compiled = compileWorkflow(def, bindings)
+          if (!compiled.ok) {
+            this.emit({
+              type: 'transcript',
+              sessionId,
+              role: 'assistant',
+              text: `Workflow “${def.name}” needs: ${compiled.missing.join(', ')}.`,
+              final: true,
+              at: this.now()
+            })
+            return
+          }
+          workflowGoal = compiled.goal
+        }
+      }
+    }
     // A routine's phrase runs what was saved with it.
-    const request = (local && routineFor(this.deps.settings().memory ?? [], trimmed)) || trimmed
+    const request = workflowGoal ?? ((local && routineFor(this.deps.settings().memory ?? [], trimmed)) || trimmed)
     this.lastRequest = request
     if (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn) {
       await this.enqueueSteer(request)
@@ -2136,6 +2252,7 @@ export class Orchestrator {
           secure = false
         }
       }
+      const activeAppEarly = this.deps.platform.activeApp?.() ?? null
       const policyCtx: PolicyContext = {
         approvalMode: settings.approvalMode,
         executionMode: settings.mode,
@@ -2144,6 +2261,7 @@ export class Orchestrator {
         sessionDomains: new Set(this.sessionDomains),
         secureFieldFocused: secure,
         sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
+        systemAuthApp: isSystemAuthApp(activeAppEarly),
         promptInjectionGuard: settings.promptInjectionGuard,
         afterSelectAll: this.selectedAll,
         requestText: this.sessionRequestText
@@ -2346,6 +2464,22 @@ export class Orchestrator {
     precomputedElements?: readonly NumberedElement[]
   ): { prompt: string; systemPrompt: string; userPrompt: string } {
     const uiElements = precomputedElements ?? this.numberedElements(frame)
+    const pointer = firstStep && frame ? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display) : {}
+    let pointerElement: NumberedElement | undefined
+    if (pointer.userPointer && uiElements && uiElements.length > 0 && HAS_DEICTIC.test(stepGoalText)) {
+      const { x, y } = pointer.userPointer
+      pointerElement = hitAt(x, y, uiElements)
+      if (!pointerElement) {
+        let bestDist = 30
+        for (const el of uiElements) {
+          const dist = Math.hypot(el.x - x, el.y - y)
+          if (dist < bestDist) {
+            bestDist = dist
+            pointerElement = el
+          }
+        }
+      }
+    }
     const input = {
       userText: stepGoalText,
       activeApp,
@@ -2359,7 +2493,8 @@ export class Orchestrator {
       ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
       ...(correctionContext.length > 0 ? { correctionContext } : {}),
       // Only before Freedive moves the pointer itself: then it is still the user's.
-      ...(firstStep && frame ? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display) : {})
+      ...pointer,
+      ...(pointerElement ? { pointerElement } : {})
     }
     const systemPrompt = buildSystemPrompt(input)
     const userPrompt = buildTurnUserPrompt(input)
@@ -2692,6 +2827,8 @@ export class Orchestrator {
     const stepLedger: string[] = []
     let noChangeStreak = 0
     let failStreak = 0
+    let refusedStreak = 0
+    let lastStepFastOnly = false
     let pendingInspectFrame: ObservedFrame | null = null
     try {
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
@@ -2708,6 +2845,7 @@ export class Orchestrator {
         const inspectFrame: ObservedFrame | null = pendingInspectFrame
         pendingInspectFrame = null
         this.lastChangedBox = null
+        this.refocusedThisTurn = false
         referenceFrame = null
         turnBaseline = null
         turnSignatures = []
@@ -2823,7 +2961,9 @@ export class Orchestrator {
               : prefetched
                 ? prefetched.frame
                 : await this.observeWithElements(
-                    stepIndex > 0 ? this.settledSnapshot(lastLook, signal) : this.safeSnapshot()
+                    stepIndex > 0
+                      ? this.settledSnapshot(lastLook, signal, lastStepFastOnly ? 2 : SETTLE_LOOKS)
+                      : this.safeSnapshot()
                   )
           if (this.epoch !== epochAtStart || signal.aborted) {
             prefetched?.abort.abort()
@@ -3072,6 +3212,7 @@ export class Orchestrator {
         let doneSummary: string | undefined
         let hadFailure = false
         let userDenied = false
+        let mutatingExecuted = 0
         // The question ran out with no answer: nothing was done, but nobody said no (Opensky ASK-2).
         let noAnswer = false
         let stuckTriggered = false
@@ -3175,6 +3316,7 @@ export class Orchestrator {
           sessionDomains: new Set(this.sessionDomains),
           secureFieldFocused: secure,
           sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
+          systemAuthApp: isSystemAuthApp(activeAppNow),
           promptInjectionGuard: settings.promptInjectionGuard,
           afterSelectAll: this.selectedAll,
           requestText: this.sessionRequestText,
@@ -3340,6 +3482,7 @@ export class Orchestrator {
 
         let approvedNow = false
         if (decision.effect === 'ask') {
+          this.refocusedThisTurn = false
           if (decision.scopeChange) {
             this.emit({
               type: 'provenance',
@@ -3506,6 +3649,7 @@ export class Orchestrator {
         const appBefore = canVerify && isMutatingAction(action) ? this.activeAppSignature() : null
         const display = this.lastDisplay ?? DEFAULT_DISPLAY
         try {
+          if (isMutatingAction(action)) mutatingExecuted += 1
           this.anchorDetectorToCurrentPointer()
           this.emitPointer(sessionId, turnId, actionId, action, executionMode)
           const result = await this.executeDriverAction(action, {
@@ -3554,7 +3698,7 @@ export class Orchestrator {
                     ? OPEN_APP_WAITS_MS
                     : slow
                       ? CLICK_CHECK_WAITS_MS
-                      : [POST_CHECK_SETTLE_MS]
+                      : FAST_CHECK_WAITS_MS
                 let changed = false
                 for (const wait of [0, ...waits]) {
                   if (wait) await this.sleep(wait, signal)
@@ -3606,6 +3750,11 @@ export class Orchestrator {
               `ok: ${action.type}${resultDetail ? ` (${resultDetail})` : ''}${postCheck === 'unverified' ? ' (post-check-unverified)' : ''}`
             )
             this.recordScroll(action, true, executionMode)
+            if (action.type === 'open-app' && this.background()) {
+              this.pushFeedback(
+                `Opened "${action.app}" while in Background mode; it may remain behind the active window, so do not open it again.`
+              )
+            }
           } else {
             this.emitAction(
               sessionId,
@@ -3911,6 +4060,19 @@ export class Orchestrator {
         lastSummary = 'Stopped after 3 failed steps in a row.'
         this.emit({ type: 'error', sessionId, code: 'stuck', message: lastSummary, recoverable: true, at: this.now() })
       }
+      // Opensky REFUSED_TURNS_LIMIT: stop after 3 consecutive steps where every planned
+      // mutating action was blocked or skipped before executing anything.
+      refusedStreak = mutatingPlanned > 0 && mutatingExecuted === 0 && !userDenied ? refusedStreak + 1 : 0
+      if (refusedStreak >= REFUSED_TURNS_LIMIT && !stuckTriggered && !confirmedDone && !hasAsk) {
+        stuckTriggered = true
+        hadFailure = true
+        lastSummary = `Stopped after ${REFUSED_TURNS_LIMIT} consecutive steps where all planned actions were refused or skipped.`
+        this.emit({ type: 'error', sessionId, code: 'stuck', message: lastSummary, recoverable: true, at: this.now() })
+      }
+      lastStepFastOnly =
+        !hadFailure &&
+        mutatingExecuted > 0 &&
+        planActions.filter(isMutatingAction).every((a) => a.type === 'key' || a.type === 'scroll' || a.type === 'type')
       lastVerification = userDenied || stuckTriggered
         ? 'stopped'
         : mutating
