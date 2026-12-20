@@ -2247,6 +2247,14 @@ export class Orchestrator {
     if (this.turnRunning) return
     if (!this.earlyStartEnabled()) return
     const settings = this.deps.settings()
+    // Never fire speculative abortable LLM calls on providers whose abort tears down a resident
+    // process (e.g. Claude stream-json): a mid-sentence change would trigger a ~5s cold restart.
+    try {
+      const desc = this.deps.getProvider(settings.providerId).descriptor
+      if (desc.abortDestructive || desc.kind === 'realtime') return
+    } catch {
+      return
+    }
     const epochBeforeDecide = this.epoch
     let answers: Awaited<ReturnType<Decider['decide']>>['answers']
     try {
@@ -2680,8 +2688,10 @@ export class Orchestrator {
     const settings = this.deps.settings()
     if (settings.mode !== 'drive' || this.dictating) return
     if (settings.localCommands && parseLocalCommand(trimmed, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, frontApp: this.deps.platform.appBehindFreedive?.() ?? null })) return
-    // A realtime model hears the speech itself.
-    if (this.deps.getProvider(settings.providerId).descriptor.kind === 'realtime') return
+    // A realtime model hears the speech itself; abort-destructive resident CLIs (Claude) must not
+    // be torn down by speculative mid-sentence prefetches.
+    const desc = this.deps.getProvider(settings.providerId).descriptor
+    if (desc.kind === 'realtime' || desc.abortDestructive) return
     const epoch = this.epoch
     try {
       const decided = await this.decider.decide({ text: trimmed, partial: true, planRunning: false }, ['addressed_to_agent', 'intent_complete'])

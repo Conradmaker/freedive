@@ -198,6 +198,8 @@ export const CLAUDE_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the installed claude CLI in print mode with tools disabled and a JSON schema response.',
+  textFirst: true,
+  abortDestructive: true,
   capabilities: {
     vision: true,
     streaming: false,
@@ -236,6 +238,7 @@ export const GEMINI_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the signed-in gemini CLI over ACP with every tool declined.',
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,
@@ -254,6 +257,7 @@ export const COPILOT_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the signed-in copilot CLI over ACP with shell and write tools denied.',
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,
@@ -272,6 +276,7 @@ export const OPENCODE_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs opencode over ACP with every permission denied, using the providers you signed in to there.',
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,
@@ -290,6 +295,7 @@ export const CURSOR_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the signed-in Cursor agent over ACP with every permission declined.',
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,
@@ -308,6 +314,7 @@ export const KIMI_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the signed-in Kimi Code CLI over ACP with every permission declined.',
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,
@@ -326,6 +333,7 @@ export const QWEN_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the signed-in Qwen Code CLI over ACP with every permission declined.',
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,

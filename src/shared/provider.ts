@@ -31,6 +31,11 @@ export interface ProviderDescriptor {
    * screen's controls are listed (see `core/blind-step.ts`, where it was measured).
    */
   textFirst?: boolean
+  /**
+   * True when aborting an in-flight request tears down a resident process with expensive cold start
+   * (e.g. Claude stream-json without an interrupt command): skip speculative abortable LLM prefetch.
+   */
+  abortDestructive?: boolean
 }
 
 export interface FramePayload {

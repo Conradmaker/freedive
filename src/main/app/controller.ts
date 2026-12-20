@@ -1162,6 +1162,8 @@ export class AppController {
     drainCodexAppServer()
     drainAcpAgent()
     drainClaudeResident()
+    void this.providerCache?.provider.dispose?.().catch(() => undefined)
+    this.providerCache = null
     this.deps.controlNames?.close()
     ;(this.deps.onDeviceSpeech as { close?: () => void } | undefined)?.close?.()
     this.deps.driver.dispose?.()
@@ -1215,6 +1217,14 @@ export class AppController {
   ): Promise<string> {
     const sessionId = await this.orchestrator.startSession(options)
     this.prewarmActiveCli()
+    const providerId = this.store.settings.providerId
+    if (providerId !== 'demo' && !isRealtimeProvider(providerId)) {
+      try {
+        this.resolveProvider(providerId).warm?.()
+      } catch {
+        // Unconfigured API key or CLI binary must not disrupt session startup.
+      }
+    }
     return sessionId
   }
 
@@ -1311,6 +1321,8 @@ export class AppController {
     return this.compatPickerCache.picker
   }
 
+  private providerCache: { key: string; provider: Provider } | null = null
+
   private resolveProvider(providerId: string): Provider {
     const settings = this.store.settings
     const apiKey = this.store.resolveApiKey(providerId)
@@ -1366,12 +1378,28 @@ export class AppController {
         })
       })
     }
-    return createProvider({
+    // Cache non-realtime provider instances so TLS warm() timestamps and OpenRouter
+    // mandatoryReasoning fallbacks persist across turns instead of resetting every step.
+    const cacheKey = JSON.stringify([
+      providerId,
+      config.model ?? '',
+      config.baseUrl ?? '',
+      config.cliPath ?? '',
+      apiKey ?? '',
+      Boolean(settings.fastReplies)
+    ])
+    if (this.providerCache?.key === cacheKey) return this.providerCache.provider
+    if (this.providerCache) {
+      void this.providerCache.provider.dispose?.().catch(() => undefined)
+    }
+    const provider = createProvider({
       config,
       apiKey,
       fetchImpl: this.deps.fetchImpl,
       env: process.env
     })
+    this.providerCache = { key: cacheKey, provider }
+    return provider
   }
 
   private describeAction(action: Action): string {
