@@ -1,6 +1,6 @@
 # TASK-48 · 대안 재분석과 가장 넓은 프로바이더 연결 + 구독 CLI 속도
 
-**상태:** 완료 · 2026-12-20 · 커밋 `0007297` `7a0bb02` `25b9f8d` `fa3ec84` `578d72f` `c8513d6`
+**상태:** 완료 · 2026-12-20 · 커밋 `0007297` `7a0bb02` `25b9f8d` `fa3ec84` `578d72f` `c8513d6` · 2차 `5ab6515` `c4d6026` `3abfdd8`
 
 ## 요구
 
@@ -19,6 +19,13 @@
 - **API 키 서비스 13곳**: OpenAI 호환 칩(OpenRouter·Vercel·Groq·DeepSeek·xAI·Mistral·Together·Fireworks·Cerebras·Ollama·LM Studio·llama.cpp·vLLM), 서비스별 환경 변수 키(GROQ_API_KEY 등). 호스트로 알아봄.
 - **음성**: 인식 서버(OpenAI·Groq·내 whisper 서버), 합성 서버(Kokoro·speaches·LocalAI PCM 스트림, 4초 안에 소리 없으면 Mac 목소리).
 - **빠른 클릭 판단 분리**: 설정 `decider` auto/gemini/off. gemini면 Codex·Claude 등 어떤 두뇌에서도 Gemini Decisions가 이름 클릭을 0.3초에 정함(보내는 것은 말과 컨트롤 이름뿐).
+
+## 2차 (남은 빈틈 메우기)
+
+- **Copilot**: `~/.copilot/settings.json`의 모델(gpt-5.4, 플랜에 없음)·effort xhigh를 그대로 써서 매 단계 실패. 모델을 안 골랐으면 `--model auto --reasoning-effort none`(auto는 다른 effort 거부), 골랐으면 `--reasoning-effort low`. 실측 "검색 눌러" → Search 클릭, 10.2초→4.7초. 실패가 답 글로 오면 그 이유를 보임.
+- **Gemini CLI**: Workspace 계정은 `GOOGLE_CLOUD_PROJECT` 필요 → 로그를 고정 문구 표와만 맞춰(저장 안 함) "~/.gemini/.env에 추가"로 안내. 개인 Code Assist 계정은 Google이 지원 종료(Antigravity로 안내)라 설명을 고침.
+- **판단기 compat**: 제공자 → OpenAI 호환의 모델(Ollama·LM Studio·Groq…)이 어떤 두뇌에서든 이름 클릭을 정함(2.5초 한도, 확신 0.9). 실제 호환 엔드포인트(Google `/v1beta/openai`, flash-lite)로 3/3 정답·"메일 보내줘"는 none, 0.58–0.78초.
+- **Gemini Live 이어받기**: setup에 `sessionResumption`, 최신 핸들 기억, goAway·무통보 끊김이면 새 소켓으로 바꿔 끼움. 실서버에서 소켓을 끊은 뒤 다음 요청이 새 소켓으로 답함(closed 0회).
 
 ## 버린 선택
 
@@ -42,7 +49,6 @@
 
 ## 남은 일
 
-- Cursor·Kimi Code·Qwen Code는 실제 계정으로 한 번 돌려 볼 것(설치 필요).
-- Copilot은 사용자 설정의 모델(gpt-5.4)이 실패 → 모델 고르기 안내. Gemini CLI는 `GOOGLE_CLOUD_PROJECT` 필요한 계정이 있음.
-- 음성 합성 서버는 24kHz PCM을 가정(Kokoro). 22.05kHz Piper 목소리는 높게 들릴 수 있음.
-- Gemini Live `sessionResumption`, 로컬 판단 모델(Nemotron 등)은 후보로 남김.
+- Cursor·Kimi Code·Qwen Code는 실제 계정으로 한 번 돌려 볼 것(설치·로그인 필요, 이 Mac에 없음).
+- 음성 합성 서버는 진짜 Kokoro로 재지 못함(로컬 가짜 HTTP 서버로만). 24kHz PCM 가정이라 22.05kHz Piper 목소리는 높게 들릴 수 있음.
+- 로컬 Ollama·LM Studio 판단기 속도는 서버가 없어 재지 못함.
