@@ -36,7 +36,8 @@ const MAIL: Screen = {
     { said: 'click get mail', want: 'Get Mail' },
     { said: 'click flag', want: 'Flag' },
     { said: 'open junk', want: null },
-    { said: 'click the search field', want: null },
+    // Puts the cursor in it (Freefall `match_ax`: "search field" is the field).
+    { said: 'click the search field', want: 'Search' },
     { said: 'delete this email', want: null },
     { said: 'show me the sent mailbox', want: null },
     { said: 'click the blue button', want: null },
@@ -103,6 +104,37 @@ const SETTINGS: Screen = {
   ]
 }
 
+// A Korean Mac (the user's): System Settings › Desktop & Dock and Appearance, labels as macOS shows them.
+const SETTINGS_KO: Screen = {
+  name: '시스템 설정',
+  elements: [
+    at('Row', '데스크탑 및 Dock', 0), at('Row', '디스플레이', 1), at('Row', '배경화면', 2), at('Row', '화면 보호기', 3),
+    at('Row', '손쉬운 사용', 4), at('CheckBox', '자동으로 Dock 가리기 및 보기', 5, false), at('Switch', '확대', 6, false),
+    at('Switch', 'Dock에서 최근 사용한 앱 보기', 7, true), at('RadioButton', '라이트', 8, false),
+    at('RadioButton', '다크', 9, true), at('RadioButton', '자동', 10, false), at('Button', '세부사항…', 11),
+    at('Button', '세부사항…', 21)
+  ],
+  cases: [
+    { said: '데스크탑 및 Dock 열어줘', want: '데스크탑 및 Dock' },
+    { said: '데스크탑 Dock 열어줘', want: '데스크탑 및 Dock' },
+    { said: '화면 보호기 열어줘', want: '화면 보호기' },
+    { said: '배경화면 열어줘', want: '배경화면' },
+    { said: '디스플레이 설정 열어줘', want: '디스플레이' },
+    { said: '손쉬운 사용 열어줘', want: '손쉬운 사용' },
+    { said: '확대 켜줘', want: '확대' },
+    { said: '자동으로 Dock 가리기 및 보기 켜줘', want: '자동으로 Dock 가리기 및 보기' },
+    { said: 'Dock에서 최근 사용한 앱 보기 꺼줘', want: 'Dock에서 최근 사용한 앱 보기' },
+    { said: '다크 모드 켜줘', want: '다크', already: true },
+    { said: '라이트 모드로 바꿔줘', want: '라이트' },
+    // "Dock" alone must not reach the auto-hide switch; a shortened label and a tie go to the model.
+    { said: 'Dock 확대 켜줘', want: null },
+    { said: 'Dock 위치 바꿔줘', want: null },
+    { said: '자동으로 Dock 가리기 켜줘', want: null },
+    { said: '세부사항 눌러줘', want: null },
+    { said: '라이트 꺼줘', want: null }
+  ]
+}
+
 // What the on-device model gives for the names (tests/live/control-names-live.test.ts checks the real one).
 const ENGLISH: Record<string, string[]> = {
   답장: ['Reply'],
@@ -122,13 +154,13 @@ function decide(said: string, elements: ScreenElement[]) {
   return name ? wordPick(said, elements, { names: ENGLISH[name] ?? [] }) : undefined
 }
 
-describe('word pick on three everyday screens', () => {
+describe('word pick on four everyday screens', () => {
   it('never clicks the wrong control and answers most single clicks with no model', () => {
     let right = 0
     let passed = 0
     const wrong: string[] = []
     let clickable = 0
-    for (const screen of [MAIL, SAFARI, SETTINGS]) {
+    for (const screen of [MAIL, SAFARI, SETTINGS, SETTINGS_KO]) {
       for (const c of screen.cases) {
         if (c.want) clickable++
         const picked = decide(c.said, screen.elements)
@@ -144,5 +176,42 @@ describe('word pick on three everyday screens', () => {
     console.log(`word pick bench: ${right}/${clickable} answered with no model, ${passed} left to the model, ${wrong.length} wrong`)
     expect(wrong).toEqual([])
     expect(right / clickable).toBeGreaterThanOrEqual(0.9)
+  })
+})
+
+// Freefall's own resolver fixture and cases (tests/test_live.py `test_match_ax_targets_and_ordinals`), as the AX
+// helper would list them: written by another project, so not tuned to this matcher.
+describe("word pick on Freefall's resolver fixture", () => {
+  const fixture: ScreenElement[] = [
+    { role: 'StaticText', label: 'Fixture', x: 605, y: 351 },
+    { role: 'TextField', label: 'Search', x: 605, y: 372 },
+    { role: 'Button', label: 'Search', x: 781, y: 372 },
+    { role: 'StaticText', label: 'Results for Jev', x: 605, y: 393 },
+    { role: 'Button', label: 'Jev result 1', x: 605, y: 408 },
+    { role: 'Button', label: 'Jev result 2', x: 605, y: 421 },
+    { role: 'Button', label: 'Jev result 3', x: 605, y: 435 }
+  ]
+  const pick = (said: string) => {
+    const picked = wordPick(said, fixture)
+    return picked ? `${picked.element.role}:${picked.element.label}` : null
+  }
+
+  it('finds targets by kind and by place, and nothing that is not there', () => {
+    expect(pick('click the search field')).toBe('TextField:Search')
+    expect(pick('click the Search button')).toBe('Button:Search')
+    expect(pick('click the second result')).toBe('Button:Jev result 2')
+    expect(pick('click the second result in the list')).toBe('Button:Jev result 2')
+    expect(pick('click the last result')).toBe('Button:Jev result 3')
+    expect(pick('click the send button')).toBeNull()
+    // Past the end of the list: not on screen.
+    expect(pick('click the fifth result')).toBeNull()
+  })
+
+  it('takes the place from what was said in Korean, Japanese and Chinese, and the name from the on-device model', () => {
+    for (const said of ['두 번째 결과 눌러줘', '二番目の結果を押して', '点击第二个结果']) {
+      expect(wordPick(said, fixture, { names: ['Result'] })?.element.label, said).toBe('Jev result 2')
+    }
+    expect(requestedName('두 번째 결과 눌러줘')).toBe('결과')
+    expect(wordPick('마지막 결과 눌러줘', fixture, { names: ['Result'] })?.element.label).toBe('Jev result 3')
   })
 })

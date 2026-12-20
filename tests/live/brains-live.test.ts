@@ -9,6 +9,7 @@ import type { FramePayload } from '../../src/shared/provider'
 import { LivePlan } from '../../src/main/core/action-stream'
 import { buildSystemPrompt, buildTurnUserPrompt } from '../../src/main/core/prompt'
 import { SETTINGS_ELEMENTS, SETTINGS_REQUESTS, hitsElement } from '../fixtures/settings-screen'
+import type { UiElementGrounding } from '../../src/main/core/prompt'
 import { createProvider } from '../../src/main/providers/registry'
 import { drainAcpAgent } from '../../src/main/providers/cli/acp-agents'
 import { drainAntigravityAcp } from '../../src/main/providers/cli/antigravity-acp'
@@ -23,6 +24,32 @@ const models: Record<string, string | undefined> = {
   'cli-claude': process.env['FREEDIVE_LIVE_CLAUDE_MODEL'],
   'cli-codex': process.env['FREEDIVE_LIVE_CODEX_MODEL']
 }
+
+// FREEDIVE_LIVE_HEAVY=1: a real session's weight, 80 listed controls and 6 earlier turns (the prompt's limits).
+const heavy = process.env['FREEDIVE_LIVE_HEAVY'] === '1'
+const MENU = ['Apple', 'Freedive', 'File', 'Edit', 'View', 'Window', 'Help', 'Wi-Fi', 'Battery', 'Control Center', 'Spotlight', 'Clock']
+const PADDED: UiElementGrounding[] = heavy
+  ? [
+      ...SETTINGS_ELEMENTS,
+      ...Array.from({ length: 80 - SETTINGS_ELEMENTS.length }, (_, i) => ({
+        id: SETTINGS_ELEMENTS.length + 1 + i,
+        role: i < MENU.length ? 'menubaritem' : 'statictext',
+        label: i < MENU.length ? MENU[i]! : `Help text line ${i - MENU.length + 1}`,
+        x: i < MENU.length ? 20 + i * 60 : 600 + (i % 3) * 120,
+        y: i < MENU.length ? 8 : 560 + Math.floor(i / 3) * 14
+      }))
+    ]
+  : SETTINGS_ELEMENTS
+const HISTORY = heavy
+  ? [
+      { role: 'user', text: 'open freedive settings' },
+      { role: 'assistant', text: 'Opened Settings.' },
+      { role: 'user', text: 'what does action pacing do' },
+      { role: 'assistant', text: 'It sets how quickly Freedive moves between actions.' },
+      { role: 'user', text: 'ok show me the voice settings' },
+      { role: 'assistant', text: 'Circled Voice & speech in the sidebar.' }
+    ]
+  : undefined
 
 function frame(): FramePayload {
   const path = process.env['FREEDIVE_LIVE_FRAME']
@@ -61,7 +88,8 @@ describe.skipIf(brains.length === 0)('subscription brains on the same requests (
           mode: 'drive' as const,
           approvalMode: 'full-access' as const,
           platform: process.platform,
-          uiElements: SETTINGS_ELEMENTS
+          uiElements: PADDED,
+          ...(HISTORY ? { history: HISTORY } : {})
         }
         const systemPrompt = buildSystemPrompt(input)
         const userPrompt = buildTurnUserPrompt(input)
@@ -78,7 +106,8 @@ describe.skipIf(brains.length === 0)('subscription brains on the same requests (
           prompt: `${systemPrompt}\n\n${userPrompt}`,
           systemPrompt,
           userPrompt,
-          frame: shot,
+          // FREEDIVE_LIVE_NO_IMAGE=1: the numbered list alone (TASK-46: as accurate for clicks, faster on Gemini).
+          ...(process.env['FREEDIVE_LIVE_NO_IMAGE'] === '1' ? {} : { frame: shot }),
           signal: AbortSignal.timeout(90_000),
           onText: (delta) => {
             firstText ??= Date.now() - started
@@ -97,7 +126,7 @@ describe.skipIf(brains.length === 0)('subscription brains on the same requests (
       }
       warmTimes.sort((a, b) => a - b)
       const median = warmTimes[Math.floor(warmTimes.length / 2)]
-      console.log(`${rows.join('\n')}\n${providerId}: ${hits}/${SETTINGS_REQUESTS.length} hits, warm median ${median} ms`)
+      console.log(`${rows.join('\n')}\n${providerId}${heavy ? ' (heavy)' : ''}: ${hits}/${SETTINGS_REQUESTS.length} hits, warm median ${median} ms`)
       expect(rows.length).toBe(SETTINGS_REQUESTS.length)
     }, 600_000)
   }

@@ -71,10 +71,81 @@ export function nameWords(text: string): string[] {
   return out
 }
 
+// Korean, Japanese and Chinese words: a Korean Mac names its controls "자동으로 Dock 가리기 및 보기".
+const CJK = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
+const CJK_FILLERS = new Set(['및', '와', '과', '또는', 'の', 'と', '和', '与', '與', '及'])
+// What a request says around a name: the verb, its ending, particles, and kinds of thing ("설정", "버튼").
+const CJK_NOT_NAME = new RegExp(
+  [
+    '(?:열어|켜|꺼|눌러|클릭해|바꿔|전환해|선택해|들어가|체크해|해제해|보여)\\s*(?:줘요?|주세요|줄래|봐)?',
+    '(?:해줘|해 줘|해주세요|줘요?|주세요)',
+    '(?:を|に)?(?:開いて|押して|クリックして|オンにして|オフにして|切り替えて|選択して)(?:ください)?',
+    '(?:请|請)?(?:打开|打開|点击|點擊|切换到|切換到|开启|開啟|关闭|關閉|选择|選擇)',
+    '(?<=\\S)(?:을|를|으로|로|에서|에|의|은|는|이|가|도)(?=\\s|$)',
+    '(?:^|\\s)(?:좀|화면에서|여기서|여기|이|저|그|및|와|과)(?=\\s|$)',
+    '설정|버튼|메뉴|탭|항목|스위치|체크박스|設定|ボタン|メニュー|タブ|设置|設置|按钮|按鈕|菜单|選單'
+  ].join('|'),
+  'g'
+)
+
+/** A label's own Korean/Japanese/Chinese words ("자동으로", "가리기", "보기"), without "및". */
+function cjkWords(label: string): string[] {
+  return label
+    .normalize('NFC')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w && CJK.test(w) && !CJK_FILLERS.has(w))
+}
+
+/** What a request names in Korean/Japanese/Chinese, as one run of letters: "다크 모드 켜줘" → "다크모드". */
+function cjkName(text: string): string {
+  return [...text.normalize('NFC').replace(CJK_NOT_NAME, ' ')].filter((c) => CJK.test(c)).join('')
+}
+
 const sameWord = (a: string, b: string): boolean => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)))
 
 // "set action pacing to fast", "switch to the light theme": the value after "to" is the control to press.
 const TO_VALUE = /\b(?:set|switch|change|make|turn|put)\b.*?\b(?:to|into|as)\s+(.+)$/i
+
+// "the second result", "the last link" (Freefall `match_ax` ordinals): counted in reading order. -1 is the last.
+const ORDINAL_WORDS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, last: -1
+}
+const CJK_ORDINAL: ReadonlyArray<[RegExp, number]> = [
+  [/첫\s*번째|첫번째|最初の|一番目|1番目|第一(?:个|個|项|項|条|條)?/, 1],
+  [/두\s*번째|二番目|2番目|第二(?:个|個|项|項|条|條)?/, 2],
+  [/세\s*번째|三番目|3番目|第三(?:个|個|项|項|条|條)?/, 3],
+  [/네\s*번째|四番目|4番目|第四(?:个|個|项|項|条|條)?/, 4],
+  [/다섯\s*번째|五番目|5番目|第五(?:个|個|项|項|条|條)?/, 5],
+  [/마지막|最後の|最后(?:一个|一個)?|最後(?:一个|一個)?/, -1]
+]
+
+/** The place in a list `text` asks for ("the second result", "두 번째 결과"), if any. */
+export function ordinalIn(text: string): number | undefined {
+  for (const word of nameWords(text)) if (word in ORDINAL_WORDS) return ORDINAL_WORDS[word]
+  for (const [pattern, place] of CJK_ORDINAL) if (pattern.test(text)) return place
+  return undefined
+}
+
+// Kinds of control a request can name ("the Search button", "the search field"); roles as the AX helper lists them.
+const ROLE_WORDS: ReadonlyArray<[RegExp, RegExp]> = [
+  [/^(?:button)$/, /^(?:ax)?(?:button|popupbutton|menubutton)$/i],
+  [/^(?:link)$/, /^(?:ax)?link$/i],
+  [/^(?:tab)$/, /^(?:ax)?(?:tab|radiobutton)$/i],
+  [/^(?:checkbox)$/, /^(?:ax)?checkbox$/i],
+  [/^(?:field|box|bar|input|textbox|searchbox)$/, /text\s*field|text\s*area|search\s*field|combo\s*box/i],
+  [/^(?:menu)$/, /menu/i]
+]
+const TEXT_ROLE = /text\s*field|text\s*area|search\s*field|combo\s*box/i
+
+function rolesNamed(words: readonly string[]): RegExp[] {
+  const out: RegExp[] = []
+  for (const w of words) for (const [word, role] of ROLE_WORDS) if (word.test(w)) out.push(role)
+  return out
+}
+
+// Reading order on the [0, 1000] grid: rows a few units apart count as one line.
+const readingOrder = (a: ScreenElement, b: ScreenElement): number => Math.round(a.y / 8) - Math.round(b.y / 8) || a.x - b.x
 
 /**
  * The one listed control `text` names, or undefined. `names` stand in for the request's words when they came
@@ -91,8 +162,10 @@ export function wordPick<T extends ScreenElement>(
   // "turn off X on Y": on and off both said, so the state asked for is unclear; toggles are left alone.
   const unclearState = !intent && (ON.test(text) || OFF.test(text))
   const phrases = options.names && options.names.length > 0 ? options.names : [text]
+  // "두 번째 결과": the place comes from what was said, the name from the on-device model.
+  const place = ordinalIn(text)
   for (const phrase of phrases) {
-    const picked = pickFor(phrase, elements, intent)
+    const picked = place !== undefined && !intent ? pickNth(phrase, elements, ordinalIn(phrase) ?? place) : pickFor(phrase, elements, intent)
     if (picked && !(unclearState && TOGGLE_ROLE.test(picked.element.role))) return picked
   }
   return undefined
@@ -103,26 +176,43 @@ function pickFor<T extends ScreenElement>(phrase: string, elements: readonly T[]
   // Every word heard, verbs too: "Open in New Tab" is named by "click open in new tab".
   const heard = nameWords(valueTail ?? phrase).filter((w) => !FILLERS.has(w))
   const said = heard.filter((w) => !VERBS.has(w))
-  if (said.length === 0) return undefined
+  // The Korean/Japanese/Chinese part: what was said with spaces taken out, and the name in it.
+  const spoken = (valueTail ?? phrase).normalize('NFC').toLowerCase().replace(/\s+/g, '')
+  const named = cjkName(valueTail ?? phrase)
+  if (said.length === 0 && named.length === 0) return undefined
   const core = said.filter((w) => !GENERIC.has(w))
   const wanted = core.length > 0 ? core : said
   const opening = !intent && OPEN_VERB.test(phrase)
+  // "the Search button" next to a Search field: the kind said picks between them, when one of that kind is listed.
+  const kinds = rolesNamed(said)
+  const ofKind = kinds.length > 0 && elements.some((e) => kinds.some((k) => k.test(e.role)))
   type Scored = { element: T; covered: number; size: number }
   const scored: Scored[] = []
   for (const element of elements) {
-    if (NOT_CLICKABLE.test(element.role)) continue
+    // A field is clicked to put the cursor in it only when the request names a field ("click the search field").
+    const namedField = ofKind && TEXT_ROLE.test(element.role) && kinds.some((k) => k.test(element.role))
+    if (NOT_CLICKABLE.test(element.role) && !namedField) continue
+    if (ofKind && !kinds.some((k) => k.test(element.role))) continue
     // "turn off X" means a toggle; a radio cannot be turned off by clicking it; "open X" is not a switch.
     if (intent && !TOGGLE_ROLE.test(element.role)) continue
     if (intent === 'off' && RADIO_ROLE.test(element.role)) continue
     if (opening && ON_OFF_ROLE.test(element.role)) continue
     const label = nameWords(element.label).filter((w) => !FILLERS.has(w))
-    if (label.length === 0 || label.length > 6) continue
-    // Every word of the label was said: "Keep focus in Freedive" for "turn off keep focus in Freedive".
+    const local = cjkWords(element.label)
+    if (label.length + local.length === 0 || label.length + local.length > 6) continue
+    // Every word of the label was said: "Keep focus in Freedive" for "turn off keep focus in Freedive", and
+    // "가리기" too for "자동으로 Dock 가리기 및 보기" ("Dock 확대 켜줘" must not reach it through "Dock" alone).
     if (!label.every((w) => heard.some((s) => sameWord(s, w)))) continue
-    const covered = wanted.filter((w) => label.some((l) => sameWord(l, w))).length / wanted.length
-    // A value after "to" must be the whole label; otherwise most of what was said must be in it.
-    if (valueTail ? covered < 1 : covered < 0.5) continue
-    scored.push({ element, covered, size: label.length })
+    if (!local.every((w) => spoken.includes(w))) continue
+    // Most of what was said must be in the label, in each script that was used.
+    const asciiCovered = wanted.length > 0 ? wanted.filter((w) => label.some((l) => sameWord(l, w))).length / wanted.length : undefined
+    const localCovered = named.length > 0 ? Math.min(1, local.join('').length / named.length) : undefined
+    if (asciiCovered === undefined && localCovered === undefined) continue
+    // A value after "to" must be the whole label.
+    const least = valueTail ? 1 : 0.5
+    if ((asciiCovered !== undefined && asciiCovered < least) || (localCovered !== undefined && localCovered < least)) continue
+    const covered = Math.min(asciiCovered ?? 1, localCovered ?? 1)
+    scored.push({ element, covered, size: label.length + local.length })
   }
   if (scored.length === 0) return undefined
   scored.sort((a, b) => b.covered - a.covered || b.size - a.size)
@@ -138,6 +228,33 @@ function pickFor<T extends ScreenElement>(phrase: string, elements: readonly T[]
   return { element: best.element }
 }
 
+/**
+ * "the second result", "the last link": among the controls the words fit, those of the most common kind, counted
+ * in reading order (Freefall `match_ax`). With only a kind ("the first link") every listed control of it counts.
+ */
+function pickNth<T extends ScreenElement>(phrase: string, elements: readonly T[], place: number): WordPick<T> | undefined {
+  const said = nameWords(phrase).filter((w) => !FILLERS.has(w) && !VERBS.has(w) && !(w in ORDINAL_WORDS))
+  const kinds = rolesNamed(said)
+  const content = said.filter((w) => !GENERIC.has(w) && !ROLE_WORDS.some(([word]) => word.test(w)))
+  if (content.length === 0 && kinds.length === 0) return undefined
+  const fits = elements.filter((element) => {
+    if (NOT_CLICKABLE.test(element.role) && !(TEXT_ROLE.test(element.role) && kinds.some((k) => k.test(element.role)))) return false
+    if (kinds.length > 0 && !kinds.some((k) => k.test(element.role))) return false
+    if (content.length === 0) return true
+    const label = nameWords(element.label)
+    return content.filter((w) => label.some((l) => sameWord(l, w))).length / content.length >= 0.5
+  })
+  if (fits.length === 0) return undefined
+  const counts = new Map<string, number>()
+  for (const element of fits) counts.set(element.role, (counts.get(element.role) ?? 0) + 1)
+  const role = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0]
+  const row = fits.filter((element) => element.role === role).sort(readingOrder)
+  const index = place === -1 ? row.length - 1 : place - 1
+  // "the third result" with two listed: not on screen, the model scrolls or asks.
+  const element = row[index]
+  return element ? { element } : undefined
+}
+
 // "고급 설정 열어줘", "ダークモードをオンにして", "打开高级设置": the name part of a request said in another language.
 const NAMED = [
   /^(.+?)\s*(?:을|를|으로|로)?\s*(?:열어|들어가|선택해|켜|꺼|눌러|클릭해|바꿔|전환해)\s*(?:줘요?|주세요|봐)?[.!]?$/,
@@ -145,13 +262,14 @@ const NAMED = [
   /^(?:请|請)?(?:打开|打開|点击|點擊|切换到|切換到|开启|開啟|关闭|關閉|选择|選擇)\s*(.+?)[。!]?$/
 ]
 const WHERE = /^(?:(?:화면|여기|위|아래|오른쪽|왼쪽|상단|하단)\s*(?:에서|에|의)?\s+|(?:이|저|그)\s+)+/
+const ORDINAL_PREFIX = /^(?:(?:첫|두|세|네|다섯)\s*번째|마지막|最初の|最後の|[一二三四五1-5]番目の?|第[一二三四五](?:个|個|项|項|条|條)?|最后(?:一个|一個)?|最後(?:一个|一個)?)\s*(?:의\s*)?/
 
 /** The control's name in a non-English request, to ask the on-device model for its English label. */
 export function requestedName(text: string): string | undefined {
   const said = text.trim()
   if (/[a-z]/i.test(said) || /\d/.test(said)) return undefined
   for (const pattern of NAMED) {
-    const name = pattern.exec(said)?.[1]?.replace(WHERE, '').trim()
+    const name = pattern.exec(said)?.[1]?.replace(WHERE, '').replace(ORDINAL_PREFIX, '').trim()
     if (name && name.length <= 40 && name.split(/\s+/).length <= 4) return name
   }
   return undefined
