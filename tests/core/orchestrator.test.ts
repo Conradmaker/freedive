@@ -706,6 +706,39 @@ describe('Orchestrator', () => {
     expect(asked).toHaveLength(2)
   })
 
+  it('gives a subscription CLI brain the decider click too, and never asks the CLI a second question', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const asCli = (provider: ScriptedProvider): ScriptedProvider => {
+      Object.defineProperty(provider, 'descriptor', { value: { ...provider.descriptor, id: 'cli-codex', kind: 'cli' } })
+      return provider
+    }
+    const picker: ControlPicker = {
+      id: 'decisions',
+      available: true,
+      pick: async (_text, listed) => ({ element: listed.find((e) => e.label === 'Pull requests')!.id, confidence: 0.97 })
+    }
+    const cli = asCli(
+      new ScriptedProvider(async (request) => {
+        await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+        throw new Error('Cancelled')
+      })
+    )
+    const h = makeHarness({ provider: cli, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+    expect(cli.planCalls).toBe(1)
+
+    // No decider: the CLI gets the one full-plan request only.
+    const plain = asCli(new ScriptedProvider(async () => ({ providerId: 'cli-codex', actions: [{ type: 'click', x: 500, y: 500, label: 'Other' }] })))
+    const h2 = makeHarness({ provider: plain, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h2.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(plain.planCalls).toBe(1)
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ x: 500, y: 500 })
+  })
+
   it('asks the decision model at the pause and clicks from that answer when the final words match', async () => {
     const elements = [
       { role: 'Link', label: 'Issues', x: 120, y: 200 },

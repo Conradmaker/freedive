@@ -331,6 +331,7 @@ export class SettingsStore {
     assign('approvalMode', input.approvalMode)
     assign('actionSpeed', input.actionSpeed)
     assign('bargeInMode', input.bargeInMode)
+    assign('decider', input.decider)
     assign('sttConsent', input.sttConsent)
     assign('hotkey', input.hotkey)
     assign('pushToTalk', input.pushToTalk)

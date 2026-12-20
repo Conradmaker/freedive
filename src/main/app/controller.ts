@@ -1145,8 +1145,11 @@ export class AppController {
   /** Gemini Decisions for the quick pick, with the Gemini key, on Google's own endpoint only. */
   private picker: { key: string; picker: GeminiControlPicker } | null = null
   private controlPicker(providerId: string): GeminiControlPicker | undefined {
-    if (providerId !== 'gemini' || this.store.settings.baseUrl) return undefined
-    const key = this.store.resolveApiKey(providerId)
+    const mode = this.store.settings.decider ?? 'auto'
+    if (mode === 'off') return undefined
+    // 'auto': only when Gemini is the brain on Google's own endpoint; 'gemini': with the Gemini key, whatever the brain.
+    if (mode === 'auto' && (providerId !== 'gemini' || this.store.settings.baseUrl)) return undefined
+    const key = this.store.resolveApiKey('gemini')
     if (!key) return undefined
     if (this.picker?.key !== key) this.picker = { key, picker: new GeminiControlPicker({ apiKey: key, fetchImpl: this.deps.fetchImpl }) }
     return this.picker.picker

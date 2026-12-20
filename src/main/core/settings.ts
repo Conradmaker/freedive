@@ -47,6 +47,12 @@ export const FreediveSettingsSchema = Type.Object({
     Type.Literal('full-access')
   ]),
   actionSpeed: ActionSpeedSchema,
+  /**
+   * Who picks the control to click by name (the 0.3 s path beside the full plan). 'auto': Gemini
+   * Decisions when Gemini is the brain; 'gemini': Gemini Decisions with the Gemini key whatever the
+   * brain (what was said and the on-screen control names go to Google); 'off': the brain itself.
+   */
+  decider: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('gemini'), Type.Literal('off')])),
   bargeInMode: Type.Optional(
     Type.Union([Type.Literal('auto'), Type.Literal('always'), Type.Literal('off')])
   ),
@@ -156,6 +162,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   approvalMode: FreediveSettingsSchema.properties.approvalMode,
   actionSpeed: FreediveSettingsSchema.properties.actionSpeed,
   bargeInMode: FreediveSettingsSchema.properties.bargeInMode,
+  decider: FreediveSettingsSchema.properties.decider,
   hotkey: FreediveSettingsSchema.properties.hotkey,
   pushToTalk: FreediveSettingsSchema.properties.pushToTalk,
   autoListen: FreediveSettingsSchema.properties.autoListen,
@@ -444,6 +451,7 @@ export function toSettingsViewV2(
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,
     bargeInMode: settings.bargeInMode ?? 'auto',
+    decider: settings.decider ?? 'auto',
     ...(settings.sttConsent !== undefined ? { sttConsent: settings.sttConsent } : {}),
     hotkey: settings.hotkey,
     pushToTalk: settings.pushToTalk,

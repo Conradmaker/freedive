@@ -453,6 +453,10 @@ export function SettingsScreen(): React.JSX.Element {
     mode: 'platform' as const
   }
   const streamingIntent = settingsV2?.streamingIntent ?? { enabled: false }
+  const decider = settingsV2?.decider ?? 'auto'
+  const geminiKeyAvailable = Boolean(
+    settingsV2?.providerKeySource?.['gemini'] && settingsV2.providerKeySource['gemini'].active !== 'none'
+  )
   const bargeInMode: BargeInMode = settingsV2?.bargeInMode ?? settings.bargeInMode ?? 'auto'
   const sttConsent = settingsV2?.sttConsent ?? settings.sttConsent ?? false
   // Cloud TTS is an explicit opt-in that bills the user's OpenAI key, so the
@@ -698,6 +702,20 @@ export function SettingsScreen(): React.JSX.Element {
                   checked={streamingIntent.enabled}
                   onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
                 />
+                <div className="setting-fields-grid">
+                  <Select
+                    data-testid="settings-decider"
+                    label={t('settings', 'deciderLabel')}
+                    hint={t('settings', decider === 'gemini' ? (geminiKeyAvailable ? 'deciderGeminiDesc' : 'deciderNoKey') : decider === 'off' ? 'deciderOffDesc' : 'deciderAutoDesc')}
+                    value={decider}
+                    onChange={(value) => void runV2({ decider: value === 'gemini' || value === 'off' ? value : 'auto' })}
+                    options={[
+                      { value: 'auto', label: t('settings', 'deciderAuto') },
+                      { value: 'gemini', label: t('settings', 'deciderGemini') },
+                      { value: 'off', label: t('settings', 'deciderOff') }
+                    ]}
+                  />
+                </div>
               </div>
               <header className="settings-group-head">
                 <h2>{t('settings', 'recognitionTitle')}</h2>

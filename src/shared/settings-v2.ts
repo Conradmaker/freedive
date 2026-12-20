@@ -76,6 +76,8 @@ export interface SttSettings {
   server?: SttServerSettings
 }
 
+export type DeciderMode = 'auto' | 'gemini' | 'off'
+
 export interface SttServerSettings {
   preset: 'openai' | 'groq' | 'custom'
   /** For 'custom' (or to point a preset elsewhere); OpenAI-compatible, ending in /v1. */
@@ -148,6 +150,8 @@ export interface SettingsViewV2 {
   actionSpeed: ActionSpeed
   /** Voice barge-in policy while TTS is playing. */
   bargeInMode?: BargeInMode
+  /** Who picks a control by name for the fast click: see FreediveSettings.decider. */
+  decider?: DeciderMode
   /** Persistent consent for downloading local speech models. */
   sttConsent?: boolean
   hotkey: string
@@ -196,6 +200,7 @@ export interface SettingsUpdateInputV2 {
   approvalMode?: ApprovalMode
   actionSpeed?: ActionSpeed
   bargeInMode?: BargeInMode
+  decider?: DeciderMode
   sttConsent?: boolean
   hotkey?: string
   pushToTalk?: boolean

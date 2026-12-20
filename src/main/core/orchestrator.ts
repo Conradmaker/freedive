@@ -2201,7 +2201,7 @@ export class Orchestrator {
     const settings = this.deps.settings()
     if (settings.mode !== 'drive') return
     const provider = this.deps.getProvider(settings.providerId)
-    if (provider.descriptor.kind !== 'turn') return
+    if (provider.descriptor.kind === 'realtime') return
     const picker = this.deps.controlPicker?.(settings.providerId)
     if (!picker?.available) return
     if (settings.localCommands && parseLocalCommand(text, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, ...this.screenContext() })) return
@@ -2476,8 +2476,12 @@ export class Orchestrator {
           this.budget?.recordRequest()
           if (!prefetched) this.egress?.recordText(providerId, stepGoalText)
           // One click on a listed control may be the whole request: ask that short question beside the plan.
-          // HTTP models only: Antigravity's subscription CLI took 4.7 s for it (no gain, twice the usage).
-          const pickFrom = stepIndex === 0 && provider.descriptor.kind === 'turn' ? this.numberedElements(frame) : undefined
+          // HTTP models, or any brain when a decider answers it (Gemini Decisions, ~0.3 s): asking a
+          // subscription CLI itself took 4.7 s with Antigravity (no gain, twice the usage).
+          const pickFrom =
+            stepIndex === 0 && (provider.descriptor.kind === 'turn' || this.deps.controlPicker?.(providerId)?.available)
+              ? this.numberedElements(frame)
+              : undefined
           const quick = pickFrom && quickPickable(text, pickFrom)
             ? this.startQuickPick(provider, text, pickFrom, activeApp, { sessionId, turnId: stepTurnId }, signal)
             : undefined

@@ -40,4 +40,12 @@ describe('OpenAI-compatible services one click away', () => {
     const { view: back } = await store.updateV2({ tts: { server: { preset: 'openai', voice: '' } } } as never)
     expect(back.tts.server).toEqual({ preset: 'openai' })
   })
+
+  it('keeps the fast-click decider choice (auto by default)', async () => {
+    const store = new SettingsStore(mkdtempSync(join(tmpdir(), 'freedive-decider-')))
+    expect(store.viewV2().decider).toBe('auto')
+    const { view } = await store.updateV2({ decider: 'gemini' } as never)
+    expect(view.decider).toBe('gemini')
+    expect(store.settings.decider).toBe('gemini')
+  })
 })
