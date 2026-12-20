@@ -19,6 +19,7 @@ import {
   prewarmClaudeCli
 } from '../../src/main/providers/cli/claude'
 import { drainCliPool } from '../../src/main/providers/cli/cli-pool'
+import { ClaudeResidentClient, drainClaudeResident } from '../../src/main/providers/cli/claude-resident'
 import { cliUsage } from '../../src/main/providers/cli/common'
 import {
   buildCodexArgs,
@@ -294,7 +295,7 @@ describe('claude bridge', () => {
          process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: JSON.parse(plan) }) + '\\n');
        });`
     )
-    const provider = new ClaudeCliProvider({ cliPath: script })
+    const provider = new ClaudeCliProvider({ cliPath: script, resident: false })
     const response = await provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
     expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
   })
@@ -317,7 +318,72 @@ describe('claude bridge', () => {
     const provider = new ClaudeCliProvider({ cliPath: script })
     await expect(
       provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
-    ).rejects.toThrow(/Claude CLI failed \(exit 1\): You have hit your 5-hour limit/)
+    ).rejects.toThrow(/Claude CLI (failed \(exit 1\)|reported an error): You have hit your 5-hour limit/)
+  })
+
+  it('keeps one Claude process for several steps (each message answered on its own result), then moves to a primed one', async () => {
+    const log = join(tmp, 'resident-claude.log')
+    const script = makeScript(
+      'fake-claude-resident',
+      `const fs = require('node:fs');
+       const log = ${JSON.stringify(log)};
+       fs.appendFileSync(log, 'start ' + process.pid + '\\n');
+       let buffered = '';
+       process.stdin.setEncoding('utf8');
+       process.stdin.on('data', (chunk) => {
+         buffered += chunk;
+         const lines = buffered.split('\\n'); buffered = lines.pop();
+         for (const line of lines) {
+           const text = JSON.parse(line).message.content.at(-1).text;
+           fs.appendFileSync(log, 'msg ' + process.pid + ' ' + (text.includes('warm-up') ? 'primer' : 'step') + '\\n');
+           const payload = { say: 'pid-' + process.pid, actions: [{ type: 'done', summary: 'ok' }] };
+           process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init' }) + '\\n');
+           process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: payload }) + '\\n');
+         }
+       });`
+    )
+    const request = { sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal }
+    const pidOf = (say: string | undefined): number => Number(/pid-(\d+)/.exec(say ?? '')?.[1])
+    try {
+      const pids: number[] = []
+      for (let i = 0; i < 8; i += 1) {
+        const response = await new ClaudeCliProvider({ cliPath: script }).plan(request)
+        expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
+        pids.push(pidOf(response.say))
+      }
+      // Six steps on the first process, the rest on the next one, which was primed before it was needed.
+      expect(new Set(pids.slice(0, 6)).size).toBe(1)
+      expect(pids[6]).not.toBe(pids[0])
+      expect(pids[7]).toBe(pids[6])
+      const lines = readFileSync(log, 'utf8').split('\n')
+      expect(lines.filter((line) => line.startsWith('start '))).toHaveLength(2)
+      expect(lines).toContain(`msg ${pids[6]} primer`)
+      expect(lines.filter((line) => line.startsWith(`msg ${pids[0]} `))).toEqual(Array(6).fill(`msg ${pids[0]} step`))
+    } finally {
+      drainClaudeResident()
+    }
+  })
+
+  it('falls back to the one-shot path when the resident Claude cannot start, and never answers a step twice', async () => {
+    const script = makeScript(
+      'fake-claude-oneshot-only',
+      `process.stdin.resume();
+       process.stdin.on('data', () => {});
+       process.stdin.on('end', () => {
+         process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: { actions: [{ type: 'done', summary: 'ok' }] } }) + '\\n');
+       });`
+    )
+    const resident = new ClaudeResidentClient({
+      primerLine: (text) => text,
+      spawn: () => {
+        throw new Error('spawn ENOENT')
+      }
+    })
+    const response = await new ClaudeCliProvider({ cliPath: script, resident }).plan({
+      sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal
+    })
+    expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
+    resident.close()
   })
 
   it('reuses a warm spare across provider instances and prewarms on demand', async () => {
@@ -348,16 +414,16 @@ describe('claude bridge', () => {
     const pidOf = (say: string | undefined): number => Number(/pid-(\d+)/.exec(say ?? '')?.[1])
 
     try {
-      prewarmClaudeCli({ cliPath: script, model: 'claude-opus-5-5' })
+      prewarmClaudeCli({ cliPath: script, model: 'claude-opus-5-5', resident: false })
       await waitFor(() => readStarts().length >= 1)
 
-      const first = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5' }).plan(request)
+      const first = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5', resident: false }).plan(request)
       const firstPid = pidOf(first.say)
       expect(first.actions).toEqual([{ type: 'done', summary: 'ok' }])
       expect(readStarts()[0]).toBe(`start ${firstPid}`)
 
       await waitFor(() => readStarts().length >= 2)
-      const second = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5' }).plan(request)
+      const second = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5', resident: false }).plan(request)
       const secondPid = pidOf(second.say)
       expect(secondPid).not.toBe(firstPid)
       expect(readStarts()[1]).toBe(`start ${secondPid}`)

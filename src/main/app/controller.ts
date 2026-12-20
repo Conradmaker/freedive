@@ -70,6 +70,7 @@ import { drainCliPool } from '../providers/cli/cli-pool'
 import { prewarmAntigravity } from '../providers/cli/antigravity'
 import { drainAntigravityAcp } from '../providers/cli/antigravity-acp'
 import { drainCodexAppServer } from '../providers/cli/codex-app-server'
+import { drainClaudeResident } from '../providers/cli/claude-resident'
 import { drainAcpAgent, isAcpAgentId, prewarmAcpAgent } from '../providers/cli/acp-agents'
 import { prewarmCodex } from '../providers/cli/codex'
 import type { ControlNames } from '../platform/control-names'
@@ -1043,6 +1044,7 @@ export class AppController {
     drainAntigravityAcp()
     drainCodexAppServer()
     drainAcpAgent()
+    drainClaudeResident()
     this.deps.controlNames?.close()
   }
 
@@ -1061,7 +1063,10 @@ export class AppController {
 
   private refreshCliPrewarm(previousProvider: string): void {
     const settings = this.store.settings
-    if (previousProvider === 'cli-claude' && settings.providerId !== 'cli-claude') drainCliPool()
+    if (previousProvider === 'cli-claude' && settings.providerId !== 'cli-claude') {
+      drainCliPool()
+      drainClaudeResident()
+    }
     if (previousProvider === 'cli-antigravity' && settings.providerId !== 'cli-antigravity') drainAntigravityAcp()
     if (previousProvider === 'cli-codex' && settings.providerId !== 'cli-codex') drainCodexAppServer()
     if (isAcpAgentId(previousProvider) && settings.providerId !== previousProvider) drainAcpAgent(previousProvider)

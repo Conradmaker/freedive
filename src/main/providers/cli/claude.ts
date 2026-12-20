@@ -8,6 +8,7 @@ import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '
 import { toProviderResponse } from '../plan'
 import { prewarmCli, runPooledCli } from './cli-pool'
 import { checkCliBinary } from './cli-runner'
+import { claudeResident, ClaudeResidentUnavailableError, type ClaudeResidentClient } from './claude-resident'
 import { cliUsage, collectResponseTexts, findPlanObject, jsonLineReader, parseJsonLines, sanitizeCliError } from './common'
 
 
@@ -15,6 +16,20 @@ export interface ClaudeCliConfig {
   cliPath?: string
   model?: string
   timeoutMs?: number
+  /** The resident process (claude-resident.ts); false uses only the one-shot spare (tests). */
+  resident?: ClaudeResidentClient | false
+}
+
+/** Argument lists whose resident process could not start: those use the one-shot path for this app run. */
+const residentUnavailable = new Set<string>()
+
+function residentFor(config: ClaudeCliConfig): ClaudeResidentClient | undefined {
+  if (config.resident === false) return undefined
+  if (config.resident) return config.resident
+  const binary = config.cliPath ?? 'claude'
+  const args = buildClaudeArgs({ model: config.model })
+  if (residentUnavailable.has(JSON.stringify([binary, args]))) return undefined
+  return claudeResident({ binary, args, primerLine: (text) => buildClaudeInput(text).trimEnd() })
 }
 
 export function buildClaudeArgs(input: { model?: string } = {}): string[] {
@@ -46,8 +61,16 @@ export function buildClaudeArgs(input: { model?: string } = {}): string[] {
   return args
 }
 
-/** Start a warm Claude CLI spare for the next plan (no prompt is sent). */
+/**
+ * Get Claude ready for the next plan: the resident process (opened and primed with one tiny message), or
+ * the warm one-shot spare when the resident one could not start.
+ */
 export function prewarmClaudeCli(config: ClaudeCliConfig = {}): void {
+  const resident = residentFor(config)
+  if (resident) {
+    resident.warm()
+    return
+  }
   prewarmCli({
     binary: config.cliPath ?? 'claude',
     args: buildClaudeArgs({ model: config.model })
@@ -132,8 +155,30 @@ export class ClaudeCliProvider implements Provider {
     return { ...result, providerId: CLAUDE_CLI_DESCRIPTOR.id }
   }
 
+  warm(): void {
+    residentFor(this.config)?.warm()
+  }
+
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
+    const resident = residentFor(this.config)
+    if (resident) {
+      let stdout: string | undefined
+      try {
+        const onChunk = request.onText ? planDeltas(request.onText) : undefined
+        stdout = await resident.step({
+          line: buildClaudeInput(request.prompt, request.frame).trimEnd(),
+          signal: request.signal,
+          timeoutMs: this.timeoutMs,
+          onLine: onChunk ? (line) => onChunk(`${line}\n`) : undefined
+        })
+      } catch (error) {
+        if (!(error instanceof ClaudeResidentUnavailableError)) throw error
+        // Never answered: nothing was billed. The one-shot path, now and for the rest of this run.
+        residentUnavailable.add(JSON.stringify([this.cliPath, buildClaudeArgs({ model: this.config.model })]))
+      }
+      if (stdout !== undefined) return this.fromOutput(stdout, started)
+    }
     const result = await runPooledCli({
       binary: this.cliPath,
       args: buildClaudeArgs({ model: this.config.model }),
@@ -154,7 +199,11 @@ export class ClaudeCliProvider implements Provider {
         typeof detail === 'string' && detail.trim().length > 0 ? detail : result.stderr || result.stdout
       throw new Error(`Claude CLI failed (exit ${result.code}): ${sanitizeCliError(message)}`)
     }
-    const parsed = parseClaudeOutput(result.stdout)
+    return this.fromOutput(result.stdout, started)
+  }
+
+  private fromOutput(stdout: string, started: number): ProviderResponse {
+    const parsed = parseClaudeOutput(stdout)
     const latency = { inferenceMs: Date.now() - started }
     if (parsed.resultEvent && parsed.resultEvent['is_error'] === true) {
       throw new Error(`Claude CLI reported an error: ${sanitizeCliError(parsed.text)}`)
@@ -165,7 +214,7 @@ export class ClaudeCliProvider implements Provider {
         model: normalizeCliModel(this.config.model),
         rawText: JSON.stringify(parsed.planObject),
         latency,
-        usage: cliUsage(result.stdout)
+        usage: cliUsage(stdout)
       })
     }
     if (!parsed.text) throw new Error('Claude CLI returned no action plan')
@@ -174,7 +223,7 @@ export class ClaudeCliProvider implements Provider {
       model: normalizeCliModel(this.config.model),
       rawText: parsed.text,
       latency,
-      usage: cliUsage(result.stdout)
+      usage: cliUsage(stdout)
     })
   }
 }
