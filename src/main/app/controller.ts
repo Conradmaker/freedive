@@ -3,6 +3,7 @@ import { CompatControlPicker } from '../providers/turn/compat-picker'
 import { join } from 'node:path'
 import { ServerSpeech, ServerTts, STT_SERVER_PRESETS, TTS_SERVER_DEFAULTS } from '../audio/server-speech'
 import { GeminiControlPicker } from '../providers/turn/gemini-decisions'
+import { OpenAiControlPicker } from '../providers/turn/openai-decisions'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
 import { checkForUpdate } from './updates'
@@ -1161,14 +1162,26 @@ export class AppController {
     }
   }
 
-  /** Gemini Decisions for the quick pick, with the Gemini key, on Google's own endpoint only. */
+  /** Gemini / OpenAI Decisions for the quick pick, with the vendor's key on its own endpoint. */
   private picker: { key: string; picker: GeminiControlPicker } | null = null
+  private openaiPickerCache: { key: string; picker: OpenAiControlPicker } | null = null
   private compatPickerCache: { key: string; picker: CompatControlPicker } | undefined
   private controlPicker(providerId: string): ControlPicker | undefined {
     const mode = this.store.settings.decider ?? 'auto'
     if (mode === 'off') return undefined
     if (mode === 'compat') return this.compatPicker()
-    // 'auto': only when Gemini is the brain on Google's own endpoint; 'gemini': with the Gemini key, whatever the brain.
+    if (mode === 'openai' || (mode === 'auto' && providerId === 'openai' && !this.store.settings.baseUrl)) {
+      const key = this.store.resolveApiKey('openai')
+      if (!key) return undefined
+      if (this.openaiPickerCache?.key !== key) {
+        this.openaiPickerCache = {
+          key,
+          picker: new OpenAiControlPicker({ apiKey: key, fetchImpl: this.deps.fetchImpl })
+        }
+      }
+      return this.openaiPickerCache.picker
+    }
+    // 'auto': Gemini Decisions when Gemini is the brain on Google's own endpoint; 'gemini': with the Gemini key, whatever the brain.
     if (mode === 'auto' && (providerId !== 'gemini' || this.store.settings.baseUrl)) return undefined
     const key = this.store.resolveApiKey('gemini')
     if (!key) return undefined

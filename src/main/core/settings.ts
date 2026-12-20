@@ -53,7 +53,7 @@ export const FreediveSettingsSchema = Type.Object({
    * brain (what was said and the on-screen control names go to Google); 'compat': the model saved under
    * OpenAI-compatible (Ollama, LM Studio, Groq …), whatever the brain; 'off': the brain itself.
    */
-  decider: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('gemini'), Type.Literal('compat'), Type.Literal('off')])),
+  decider: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('gemini'), Type.Literal('openai'), Type.Literal('compat'), Type.Literal('off')])),
   bargeInMode: Type.Optional(
     Type.Union([Type.Literal('auto'), Type.Literal('always'), Type.Literal('off')])
   ),

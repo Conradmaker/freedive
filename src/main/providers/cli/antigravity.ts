@@ -49,8 +49,8 @@ export function buildAntigravityAcpPrompt(prompt: string, hasFrame: boolean): st
     ...(hasFrame ? ['The attached image is a screenshot of the current screen.'] : []),
     'Do not use any tools, read files or run commands. Reply with only the JSON object.',
     // No --json-schema on this path: show the shape the schema would have enforced.
-    'Each action is an object whose "type" names it, for example',
-    '{"say":"Scrolling down.","actions":[{"type":"scroll","direction":"down","amount":5},{"type":"click","x":512,"y":300,"label":"Send"},{"type":"done","summary":"Scrolled"}]}',
+    'Put "actions" before "say" for streaming. Prefer numbered #N controls: click{element}, type{element,text,submit}.',
+    'Example: {"actions":[{"type":"click","element":3},{"type":"type","element":4,"text":"hello","submit":true},{"type":"done","summary":"Done"}],"say":"Done."}',
     '',
     prompt
   ].join('\n')
@@ -173,6 +173,11 @@ export class AntigravityCliProvider implements Provider {
   static async check(cliPath = 'agy') {
     const result = await checkCliBinary(cliPath, ['--version'])
     return { ...result, providerId: ANTIGRAVITY_CLI_DESCRIPTOR.id }
+  }
+
+  warm(): void {
+    if (this.config.acp === false) return
+    prewarmAntigravity({ cliPath: this.cliPath, model: this.config.model })
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {

@@ -16,15 +16,33 @@ export interface GeminiConfig {
   fetchImpl?: FetchLike
 }
 
-function thinkingConfigFor(model?: string): Record<string, unknown> | undefined {
+/**
+ * Lowest-latency thinking config per Gemini model family (adapted from Freefall `providers/gemini.py`):
+ * - Gemini 2.x Flash: `thinkingBudget: 0` (disables hidden thinking latency)
+ * - Gemini 3.0–3.7 Flash (incl. `gemini-3.5-flash-lite`): `thinkingLevel: 'minimal'`
+ * - Gemini 3.8+ Flash & Gemini 4.x: `thinkingLevel: 'low'` (minimal rejected on 3.8/4.x)
+ */
+export function thinkingConfigFor(model?: string): Record<string, unknown> | undefined {
   if (!model) return undefined
-  const lower = model.trim().toLowerCase()
-  if (lower.startsWith('gemini-3') || lower.startsWith('gemini-4')) return { thinkingLevel: 'low' }
-  return undefined
+  const lower = model.trim().toLowerCase().replace(/^models\//, '')
+  const match = /gemini-(\d+)(?:\.(\d+))?/.exec(lower)
+  if (!match) return undefined
+  const major = Number(match[1])
+  const minor = match[2] !== undefined ? Number(match[2]) : 0
+  if (major >= 4) {
+    if (/(live|image|tts|embedding|decision)/.test(lower)) return undefined
+    return { thinkingLevel: 'low' }
+  }
+  if (!lower.includes('flash')) return undefined
+  if (major < 3) return { thinkingBudget: 0 }
+  if (major === 3 && minor >= 8) return { thinkingLevel: 'low' }
+  return { thinkingLevel: 'minimal' }
 }
 
 export function buildGeminiRequest(input: {
   prompt: string
+  systemPrompt?: string
+  userPrompt?: string
   frame?: FramePayload
   maxOutputTokens?: number
   model?: string
@@ -34,16 +52,21 @@ export function buildGeminiRequest(input: {
   if (input.frame) {
     parts.push({ inline_data: { mime_type: input.frame.mimeType, data: input.frame.dataBase64 } })
   }
-  parts.push({ text: input.prompt })
+  const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
+  parts.push({ text: promptText })
   const thinkingConfig =
     input.includeThinkingConfig === false ? undefined : thinkingConfigFor(input.model)
+  const isMinimalThinking =
+    thinkingConfig?.['thinkingBudget'] === 0 || thinkingConfig?.['thinkingLevel'] === 'minimal'
+  const baseCap = input.maxOutputTokens ?? (isMinimalThinking ? 1200 : 2400)
   return {
+    ...(input.systemPrompt ? { systemInstruction: { parts: [{ text: input.systemPrompt }] } } : {}),
     contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: GEMINI_PLAN_SCHEMA,
       temperature: 0,
-      maxOutputTokens: input.maxOutputTokens ?? 2400,
+      maxOutputTokens: baseCap,
       ...(thinkingConfig ? { thinkingConfig } : {})
     }
   }
@@ -81,11 +104,29 @@ export class GeminiProvider implements Provider {
   readonly descriptor = GEMINI_DESCRIPTOR
   private readonly model: string
   private readonly baseUrl: string
+  private warmedAt = -Infinity
 
   constructor(private readonly config: GeminiConfig) {
     if (!config.apiKey) throw new Error('Gemini provider requires an API key')
     this.model = config.model ?? GEMINI_DESCRIPTOR.defaultModel ?? 'gemini-3.5-flash-lite'
     this.baseUrl = (config.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '')
+  }
+
+  /** Pre-warm 2 TLS + HTTP/2 connections while the user speaks (one for plan, one for quick pick). */
+  warm(): void {
+    const now = Date.now()
+    if (now - this.warmedAt < 3000) return
+    this.warmedAt = now
+    const fetchImpl = this.config.fetchImpl ?? fetch
+    for (let i = 0; i < 2; i += 1) {
+      void fetchImpl(`${this.baseUrl}/models?pageSize=1`, {
+        headers: { 'x-goog-api-key': this.config.apiKey },
+        redirect: 'error',
+        signal: AbortSignal.timeout(4000)
+      })
+        .then((res) => res.arrayBuffer())
+        .catch(() => undefined)
+    }
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
@@ -112,6 +153,8 @@ export class GeminiProvider implements Provider {
     const headers = { 'x-goog-api-key': this.config.apiKey }
     const body = buildGeminiRequest({
       prompt: request.prompt,
+      systemPrompt: request.systemPrompt,
+      userPrompt: request.userPrompt,
       frame: request.frame,
       maxOutputTokens: this.config.maxOutputTokens,
       model: this.model
@@ -129,6 +172,8 @@ export class GeminiProvider implements Provider {
       if (genConfig?.['thinkingConfig'] && /400|thinking/i.test(msg)) {
         const retryBody = buildGeminiRequest({
           prompt: request.prompt,
+          systemPrompt: request.systemPrompt,
+          userPrompt: request.userPrompt,
           frame: request.frame,
           maxOutputTokens: this.config.maxOutputTokens,
           model: this.model,

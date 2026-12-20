@@ -21,6 +21,8 @@ const ANTHROPIC_SYSTEM =
 export function buildAnthropicRequest(input: {
   model: string
   prompt: string
+  systemPrompt?: string
+  userPrompt?: string
   frame?: FramePayload
   maxOutputTokens?: number
 }): Record<string, unknown> {
@@ -31,16 +33,23 @@ export function buildAnthropicRequest(input: {
       source: { type: 'base64', media_type: input.frame.mimeType, data: input.frame.dataBase64 }
     })
   }
-  content.push({ type: 'text', text: input.prompt })
+  const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
+  content.push({ type: 'text', text: promptText })
+  const system = input.systemPrompt
+    ? [
+        { type: 'text', text: ANTHROPIC_SYSTEM },
+        { type: 'text', text: input.systemPrompt, cache_control: { type: 'ephemeral' } }
+      ]
+    : ANTHROPIC_SYSTEM
   return {
     model: input.model,
-    // Thinking shares this cap on the 5-series models, so leave room for the plan.
+    // Thinking shares this cap on the 4.6/5-series models, so leave room for the plan.
     max_tokens: input.maxOutputTokens ?? 2400,
-    system: ANTHROPIC_SYSTEM,
+    system,
     messages: [{ role: 'user', content }],
-    // Short steps, like OpenAI's reasoning 'low' and Gemini's thinkingLevel 'low'.
-    // 5-series only: effort is an error on Haiku 4.5.
-    ...(/^claude-(\w+-5|fable|mythos)/.test(input.model) ? { output_config: { effort: 'low' } } : {})
+    // Short steps, like OpenAI's reasoning 'low' and Gemini's thinkingLevel 'minimal'/'low'.
+    // 4.6/5-series only: effort is an error on Haiku 4.5.
+    ...(/^claude-(\w+-(?:4-6|5)|fable|mythos)/.test(input.model) ? { output_config: { effort: 'low' } } : {})
   }
 }
 
@@ -69,6 +78,7 @@ export class AnthropicProvider implements Provider {
   readonly descriptor = ANTHROPIC_DESCRIPTOR
   private readonly model: string
   private readonly baseUrl: string
+  private warmedAt = -Infinity
 
   constructor(private readonly config: AnthropicConfig) {
     if (!config.apiKey) throw new Error('Anthropic provider requires an API key')
@@ -76,11 +86,31 @@ export class AnthropicProvider implements Provider {
     this.baseUrl = (config.baseUrl ?? 'https://api.anthropic.com/v1').replace(/\/$/, '')
   }
 
+  /** Pre-warm TLS + HTTP/2 connection while the user is still speaking (debounced to 3s). */
+  warm(): void {
+    const now = Date.now()
+    if (now - this.warmedAt < 3000) return
+    this.warmedAt = now
+    const fetchImpl = this.config.fetchImpl ?? fetch
+    void fetchImpl(`${this.baseUrl}/models?limit=1`, {
+      headers: {
+        'x-api-key': this.config.apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000)
+    })
+      .then((res) => res.arrayBuffer())
+      .catch(() => undefined)
+  }
+
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
     const body = buildAnthropicRequest({
       model: this.model,
       prompt: request.prompt,
+      systemPrompt: request.systemPrompt,
+      userPrompt: request.userPrompt,
       frame: request.frame,
       maxOutputTokens: this.config.maxOutputTokens
     })

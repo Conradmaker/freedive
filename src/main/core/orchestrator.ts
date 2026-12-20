@@ -1620,14 +1620,16 @@ export class Orchestrator {
     // after launch found no control by name ("설정 열어줘" opened System Settings, measured 12-20).
     const bounds = this.lastDisplay?.bounds
     if (bounds) {
-      this.deps.platform.visibleElements?.(bounds)
+      if (this.deps.platform.refreshElements) void this.deps.platform.refreshElements(bounds).catch(() => null)
+      else this.deps.platform.visibleElements?.(bounds)
       return
     }
     void this.safeSnapshot()
       .then((frame) => {
         if (!frame) return
         this.lastDisplay ??= frame.display
-        this.deps.platform.visibleElements?.(frame.display.bounds)
+        if (this.deps.platform.refreshElements) void this.deps.platform.refreshElements(frame.display.bounds).catch(() => null)
+        else this.deps.platform.visibleElements?.(frame.display.bounds)
       })
       .catch(() => undefined)
   }

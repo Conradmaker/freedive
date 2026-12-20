@@ -36,10 +36,14 @@ export interface OpenAiConfig {
 export function buildOpenAIResponsesRequest(input: {
   model: string
   prompt: string
+  systemPrompt?: string
+  userPrompt?: string
+  sessionId?: string
   frame?: FramePayload
   maxOutputTokens?: number
 }): Record<string, unknown> {
-  const content: unknown[] = [{ type: 'input_text', text: input.prompt }]
+  const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
+  const content: unknown[] = [{ type: 'input_text', text: promptText }]
   if (input.frame) {
     content.push({
       type: 'input_image',
@@ -48,7 +52,10 @@ export function buildOpenAIResponsesRequest(input: {
   }
   return {
     model: input.model,
+    ...(input.systemPrompt ? { instructions: input.systemPrompt } : {}),
     input: [{ role: 'user', content }],
+    store: false,
+    ...(input.sessionId ? { prompt_cache_key: `freedive-${input.sessionId}` } : {}),
     ...(isReasoningModel(input.model) ? { reasoning: { effort: 'low' } } : {}),
     text: {
       format: {
@@ -94,6 +101,7 @@ export class OpenAiProvider implements Provider {
   readonly descriptor = OPENAI_DESCRIPTOR
   private readonly model: string
   private readonly baseUrl: string
+  private warmedAt = -Infinity
 
   constructor(private readonly config: OpenAiConfig) {
     if (!config.apiKey) throw new Error('OpenAI provider requires an API key')
@@ -101,11 +109,29 @@ export class OpenAiProvider implements Provider {
     this.baseUrl = (config.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '')
   }
 
+  /** Pre-warm TLS + HTTP/2 connection while the user is still speaking (debounced to 3s). */
+  warm(): void {
+    const now = Date.now()
+    if (now - this.warmedAt < 3000) return
+    this.warmedAt = now
+    const fetchImpl = this.config.fetchImpl ?? fetch
+    void fetchImpl(`${this.baseUrl}/models?limit=1`, {
+      headers: { authorization: `Bearer ${this.config.apiKey}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000)
+    })
+      .then((res) => res.arrayBuffer())
+      .catch(() => undefined)
+  }
+
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
     const body = buildOpenAIResponsesRequest({
       model: this.model,
       prompt: request.prompt,
+      systemPrompt: request.systemPrompt,
+      userPrompt: request.userPrompt,
+      sessionId: request.sessionId,
       frame: request.frame,
       maxOutputTokens: this.config.maxOutputTokens
     })

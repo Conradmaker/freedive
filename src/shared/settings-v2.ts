@@ -76,7 +76,7 @@ export interface SttSettings {
   server?: SttServerSettings
 }
 
-export type DeciderMode = 'auto' | 'gemini' | 'compat' | 'off'
+export type DeciderMode = 'auto' | 'gemini' | 'openai' | 'compat' | 'off'
 
 export interface SttServerSettings {
   preset: 'openai' | 'groq' | 'custom'
