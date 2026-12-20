@@ -20,6 +20,7 @@
 
 - 원인: 단계마다 2–3.5초의 CLI 두뇌 왕복(정확도는 번호 요소로 충분). 레퍼런스는 모두 작은 모델·thinking 끔·AX 단어 맞춤(`match_ax`)을 모델 앞에 둠. 영어 요청은 문장 끝 표지가 없어 늘 0.9초 침묵을 기다렸음. `agy acp`는 "ok"만 답하는 빈 요청도 2.0–2.5초가 바닥.
 - Codex Computer Use 앱(OpenAI)의 앱별 지침 파일은 독점 내용이라 읽지 않고 "앞 앱별 지침" 기법만 참고.
+- 레퍼런스의 2초 미만 수치는 모두 API 키가 있는 스트리밍 모델: Opensky Gemini Live 말 끝 → 첫 액션 1.16–1.31초(`docs/latency.md`), Freefall 클릭 p50 2.0–2.5초는 OpenRouter Flash Lite 첫 토큰 1.2초 + OpenAI Decisions 0.4초 가정, Live 모드는 별도(README). Freedive의 `gemini-live`도 12-19 실측 0.98–1.33초(한국어+사진 3/3)지만 사용자는 구독 CLI만 있어 꺼져 있음. 구독 CLI 바닥: agy 빈 요청 1.5–2.2초, Codex 첫 액션 1.5–1.7초.
 
 ## 반복 기록
 
