@@ -10,18 +10,25 @@ const FOLLOW_UP_PATTERNS: readonly RegExp[] = [
   /^(?:刚才(?:做了什么|为什么|我说了什么)|为什么(?:这样|那样)做)/
 ]
 
+const META_STATUS_PATTERNS: readonly RegExp[] = [
+  /^(?:what\s+mode\s+(?:are\s+(?:we|you)\s+in|is\s+(?:this|freedive)\s+in)|are\s+you\s+in\s+(?:drive|guide|dry[- ]?run)\s+mode|what\s+is\s+your\s+(?:current\s+)?(?:mode|approval\s+mode))\s*[?.!]*$/i,
+  /^(?:지금\s*(?:무슨|어떤)\s*모드(?:야|예요|인가요)|현재\s*모드\s*(?:알려|말해)\s*(?:줘요?|주세요)?)\s*[?？.!]*$/,
+  /^(?:今どのモード|現在のモードは)[?？。]*$/
+]
+
 /**
  * True when the user's message is a pure conversational follow-up about prior
- * session history (Opensky `app/conversation.js`), so the orchestrator can skip
- * screen capture, AX probing, and image upload and answer directly from history.
+ * session history or current session mode (Opensky `app/conversation.js`), so
+ * the orchestrator can skip screen capture, AX probing, and image upload.
  */
 export function isScreenFreeFollowUp(
   text: string,
   history: readonly TurnHistoryEntry[]
 ): boolean {
-  if (history.length === 0) return false
   const trimmed = text.trim()
   if (!trimmed || trimmed.length > 160) return false
   if (SCREEN_REFERENCE.test(trimmed)) return false
+  if (META_STATUS_PATTERNS.some((pattern) => pattern.test(trimmed))) return true
+  if (history.length === 0) return false
   return FOLLOW_UP_PATTERNS.some((pattern) => pattern.test(trimmed))
 }

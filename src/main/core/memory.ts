@@ -140,3 +140,57 @@ export function routineFor(notes: readonly string[], text: string): string | und
   }
   return undefined
 }
+
+const FORGET_PATTERNS: ReadonlyArray<{ pattern: RegExp; lang: 'en' | 'ko' | 'ja' | 'zh' }> = [
+  { pattern: /^(?:please\s+)?forget\s+(?:that\s+|the\s+note\s+(?:about\s+)?|about\s+)?([\s\S]+)$/i, lang: 'en' },
+  { pattern: /^(.+?)\s*(?:에\s*대한\s*)?(?:기억|메모)(?:을|를)?\s*(?:지워|삭제해|잊어)\s*(?:줘요?|주세요)?$|^(.+?)\s*잊어\s*(?:줘요?|주세요)?$/, lang: 'ko' },
+  { pattern: /^(.+?)の?(?:記憶|メモ)を?(?:忘れ|消去|削除)して(?:ください)?$/, lang: 'ja' },
+  { pattern: /^(?:请|請)?(?:忘记|忘記|删除记忆|刪除記憶)\s*[:：]?\s*([\s\S]+)$/, lang: 'zh' }
+]
+
+const MEMORY_LIST_PATTERNS: ReadonlyArray<{ pattern: RegExp; lang: 'en' | 'ko' | 'ja' | 'zh' }> = [
+  { pattern: /^(?:what\s+do\s+you\s+remember|list\s+(?:my\s+)?(?:memory|memories|notes)|show\s+(?:my\s+)?(?:memory|saved\s+notes))\s*[?.!]*$/i, lang: 'en' },
+  { pattern: /^(?:내가\s*기억하라고\s*한\s*(?:거|것)\s*뭐야|기억(?:\s*하고\s*있는\s*거|\s*목록|\s*리스트)\s*(?:보여\s*(?:줘요?|주세요)|알려\s*(?:줘요?|주세요)|뭐야))\s*[?？.!]*$/, lang: 'ko' },
+  { pattern: /^(?:何を覚えてる|何を覚えていますか|メモリ一覧)[?？。]*$/, lang: 'ja' },
+  { pattern: /^(?:你记住了什么|你記住了什麼|查看记忆|列出记忆)[?？。]*$/, lang: 'zh' }
+]
+
+/** Parse a spoken "forget <topic>" request so memory can be managed hands-free. */
+export function parseForget(text: string): { query: string; lang: 'en' | 'ko' | 'ja' | 'zh' } | null {
+  const trimmed = text.trim().replace(/[.。！!]+$/u, '')
+  for (const { pattern, lang } of FORGET_PATTERNS) {
+    const match = pattern.exec(trimmed)
+    const query = match?.slice(1).find(Boolean)?.trim()
+    if (query && query.length >= 2 && query.length <= 120) return { query, lang }
+  }
+  return null
+}
+
+/** Detect "what do you remember?" / "기억 목록 보여줘". */
+export function asksMemoryList(text: string): { lang: 'en' | 'ko' | 'ja' | 'zh' } | null {
+  const trimmed = text.trim()
+  for (const { pattern, lang } of MEMORY_LIST_PATTERNS) {
+    if (pattern.test(trimmed)) return { lang }
+  }
+  return null
+}
+
+/** Remove memory notes matching `query` (case-insensitive substring), leaving routines/workflows intact. */
+export function forgetNotes(
+  notes: readonly string[],
+  query: string
+): { next: string[]; removed: number } {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return { next: [...notes], removed: 0 }
+  const next: string[] = []
+  let removed = 0
+  for (const note of notes) {
+    const isProtected = ROUTINE_NOTE.test(note) || isWorkflowNote(note)
+    if (!isProtected && note.toLowerCase().includes(needle)) {
+      removed += 1
+      continue
+    }
+    next.push(note)
+  }
+  return { next, removed }
+}

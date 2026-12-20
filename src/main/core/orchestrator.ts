@@ -45,7 +45,7 @@ import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch, type NormalizedRect } from './frame-compare'
 import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
-import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
+import { asksMemoryList, parseForget, parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { isScreenFreeFollowUp } from './conversation'
 import { buildSystemPrompt, buildTurnUserPrompt, HAS_DEICTIC } from './prompt'
@@ -219,6 +219,8 @@ export interface OrchestratorDeps {
   frames: FrameSource
   /** Save a spoken "remember that …" line (memory.ts); false when it does not fit. */
   remember?(note: string): boolean
+  /** Forget saved memory notes matching a spoken query; returns number removed. */
+  forget?(query: string): number
   /** Save the pacing a spoken "go faster" / "slow down" asked for. */
   setActionSpeed?(speed: ActionSpeed): void
   getProvider(providerId: string): Provider
@@ -1542,9 +1544,35 @@ export class Orchestrator {
       await this.resume()
       return
     }
-    // Skydive's Memory: "remember that …" (or a routine, "when I say …") is saved, not run; a task in progress carries on.
+    // Skydive's Memory: "remember that …" (or a routine, "when I say …"), plus hands-free list & forget.
     const remember = this.deps.remember
     const local = this.deps.settings().localCommands
+    const memoryList = local ? asksMemoryList(trimmed) : null
+    if (memoryList) {
+      const saved = withMemory({ memory: this.deps.settings().memory }).split('\n').filter(Boolean)
+      const reply =
+        saved.length === 0
+          ? memoryList.lang === 'ko'
+            ? '기억해 둔 메모가 아직 없어요.'
+            : 'I don’t have any saved notes yet.'
+          : saved.join('; ')
+      this.emit({ type: 'transcript', sessionId, role: 'assistant', text: reply, final: true, at: this.now() })
+      return
+    }
+    const forgetReq = local && this.deps.forget ? parseForget(trimmed) : null
+    if (forgetReq && this.deps.forget) {
+      const removed = this.deps.forget(forgetReq.query)
+      const reply =
+        removed > 0
+          ? forgetReq.lang === 'ko'
+            ? `관련 기억 ${removed}개를 잊었어요.`
+            : `Forgot ${removed} note${removed === 1 ? '' : 's'} matching “${forgetReq.query}”.`
+          : forgetReq.lang === 'ko'
+            ? `“${forgetReq.query}”와 일치하는 기억을 찾지 못했어요.`
+            : `No saved note matched “${forgetReq.query}”.`
+      this.emit({ type: 'transcript', sessionId, role: 'assistant', text: reply, final: true, at: this.now() })
+      return
+    }
     const memory = remember && local ? (parseSaveLast(trimmed, this.lastRequest) ?? parseRoutine(trimmed) ?? parseRemember(trimmed)) : null
     if (remember && memory) {
       const text = remember(memory.note) ? memory.saved : memory.full
@@ -2501,6 +2529,7 @@ export class Orchestrator {
       excludedApps: settings.excludedApps,
       mode: settings.mode,
       approvalMode: settings.approvalMode,
+      platform: process.platform,
       feedback: this.turnFeedback,
       history: this.history,
       customInstructions: withMemory(settings),
@@ -3748,7 +3777,9 @@ export class Orchestrator {
                 unverified = action.type
                 hadFailure = true
                 this.pushFeedback(
-                  'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'
+                  action.type === 'click' || action.type === 'double-click' || action.type === 'triple-click'
+                    ? 'No visible change after the previous click. Use inspect{x,y,width,height} to zoom into the target, pick a listed #N control, or try a keyboard shortcut instead of repeating the same point.'
+                    : 'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'
                 )
               }
             }

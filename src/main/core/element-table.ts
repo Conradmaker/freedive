@@ -188,3 +188,40 @@ export function findBySpatialHint(
   if (candidates.length === 0) return undefined
   return [...candidates].sort((a, b) => hint.score(b) - hint.score(a))[0]
 }
+
+const HIGH_PRIORITY_ROLE = /^(?:menuitem|menu|dialog|sheet|popover)$/i
+const INTERACTIVE_PRIMARY_ROLE = /^(?:button|textfield|searchfield|combobox|tab|tabbutton|link)$/i
+const SECONDARY_ROLE = /^(?:checkbox|switch|radiobutton|popupbutton|slider)$/i
+
+/**
+ * Ranks dense AX element lists (> limit) so high-value controls (open menus/dialogs,
+ * primary buttons/fields, and controls near the user's pointer) survive truncation,
+ * while preserving top-to-bottom spatial order in the returned slice.
+ */
+export function rankElementsForPrompt<
+  T extends { role: string; label: string; x: number; y: number }
+>(
+  elements: readonly T[],
+  pointer?: { x: number; y: number } | null,
+  limit = 80
+): T[] {
+  if (elements.length <= limit) return [...elements]
+  const scored = elements.map((el, index) => {
+    let score = 0
+    if (HIGH_PRIORITY_ROLE.test(el.role)) score += 50
+    else if (INTERACTIVE_PRIMARY_ROLE.test(el.role)) score += 30
+    else if (SECONDARY_ROLE.test(el.role)) score += 20
+    if (el.label.trim().length > 0 && el.label.trim().length <= 32) score += 8
+    if (pointer) {
+      const dist = Math.hypot(el.x - pointer.x, el.y - pointer.y)
+      if (dist <= 180) score += Math.round(((180 - dist) / 180) * 40)
+    }
+    if (el.y <= 140) score += 6
+    return { el, index, score }
+  })
+  return scored
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .sort((a, b) => a.index - b.index)
+    .map((entry) => entry.el)
+}

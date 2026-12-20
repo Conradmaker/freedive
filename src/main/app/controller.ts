@@ -81,7 +81,7 @@ import type { ControlNames } from '../platform/control-names'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
-import { addNote, withMemory } from '../core/memory'
+import { addNote, forgetNotes, withMemory } from '../core/memory'
 import { asksToClearMarks, asksToContinue, asksToHideNumbers, asksToRepeat, dictationSwitch, endsEarly, markColorRequest, parseLocalCommand } from '../core/local-commands'
 import { startControlServer, type ControlServer } from './control-server'
 
@@ -628,6 +628,12 @@ export class AppController {
         if (next === null) return false
         if (next !== memory) void this.updateSettingsV2({ memory: next })
         return true
+      },
+      forget: (query) => {
+        const memory = this.store.settings.memory ?? []
+        const { next, removed } = forgetNotes(memory, query)
+        if (removed > 0) void this.updateSettingsV2({ memory: next })
+        return removed
       },
       setActionSpeed: (actionSpeed) => void this.updateSettingsV2({ actionSpeed })
     })
