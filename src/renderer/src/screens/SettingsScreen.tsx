@@ -702,21 +702,31 @@ export function SettingsScreen(): React.JSX.Element {
                         ? geminiKeyAvailable
                           ? 'deciderGeminiDesc'
                           : 'deciderNoKey'
-                        : decider === 'compat'
-                          ? compatModelReady
-                            ? 'deciderCompatDesc'
-                            : 'deciderCompatMissing'
-                          : decider === 'off'
-                            ? 'deciderOffDesc'
-                            : 'deciderAutoDesc'
+                        : decider === 'openai'
+                          ? openAiKeyAvailable
+                            ? 'deciderOpenAiDesc'
+                            : 'deciderOpenAiNoKey'
+                          : decider === 'compat'
+                            ? compatModelReady
+                              ? 'deciderCompatDesc'
+                              : 'deciderCompatMissing'
+                            : decider === 'off'
+                              ? 'deciderOffDesc'
+                              : 'deciderAutoDesc'
                     )}
                     value={decider}
                     onChange={(value) =>
-                      void runV2({ decider: value === 'gemini' || value === 'compat' || value === 'off' ? value : 'auto' })
+                      void runV2({
+                        decider:
+                          value === 'gemini' || value === 'openai' || value === 'compat' || value === 'off'
+                            ? value
+                            : 'auto'
+                      })
                     }
                     options={[
                       { value: 'auto', label: t('settings', 'deciderAuto') },
                       { value: 'gemini', label: t('settings', 'deciderGemini') },
+                      { value: 'openai', label: t('settings', 'deciderOpenAi') },
                       { value: 'compat', label: t('settings', 'deciderCompat') },
                       { value: 'off', label: t('settings', 'deciderOff') }
                     ]}

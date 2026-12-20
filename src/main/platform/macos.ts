@@ -710,15 +710,19 @@ export class MacOsDriver implements PlatformDriver {
     if (this.activeAppRefreshing) return
     this.activeAppRefreshing = true
     if (this.axClient?.available) {
-      void this.axClient.active().then((res) => {
-        if (res) {
-          this.updateAppFromAx(res.app)
-          this.activeAppRefreshing = false
-          return
-        }
-        this.refreshActiveAppViaOsascript()
-      })
-      return
+      const req = this.axClient.active()
+      // If spawning `freedive-ax` failed synchronously, fall straight through to osascript.
+      if (this.axClient.available) {
+        void req.then((res) => {
+          if (res) {
+            this.updateAppFromAx(res.app)
+            this.activeAppRefreshing = false
+            return
+          }
+          this.refreshActiveAppViaOsascript()
+        })
+        return
+      }
     }
     this.refreshActiveAppViaOsascript()
   }

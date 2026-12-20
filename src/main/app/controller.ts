@@ -300,10 +300,10 @@ class RealtimeResidentProviderAdapter implements Provider {
         }
         break
       case 'actions':
-        // Voice-initiated tool calls arrive when no text-based pendingTurn is waiting:
-        // route them directly through Orchestrator.executeExternalPlan (full SafetyPolicy,
-        // approval, own-UI, post-check, and tool-result submission on this socket).
-        if (!resident.hasPendingTurn && ctx.onVoiceActions) {
+        // Voice-initiated tool calls arrive when mic audio was streamed & committed
+        // on this socket (no text pendingTurn). Truly unsolicited server actions
+        // without user speech are refused by `consumeVoiceTurn()`.
+        if (!resident.hasPendingTurn && resident.consumeVoiceTurn() && ctx.onVoiceActions) {
           ctx.onVoiceActions({
             actions: event.actions,
             ...(event.say !== undefined ? { say: event.say } : {}),

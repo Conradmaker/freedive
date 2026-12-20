@@ -95,6 +95,9 @@ export class RealtimeResidentSession {
   } | null = null
   /** Drop assistant/speech/actions from the response cancelled by barge-in. */
   private dropResponse = false
+  /** True only after real mic audio has been streamed on this socket (blocks unsolicited server tool calls). */
+  private streamedAudio = false
+  private voiceTurnPending = false
   private rounds = 0
   private seenCallIds = new Set<string>()
   private audioSeconds = 0
@@ -126,6 +129,16 @@ export class RealtimeResidentSession {
 
   get hasPendingTurn(): boolean {
     return this.pendingTurn !== null
+  }
+
+  /**
+   * Claims a voice-initiated turn when mic audio was streamed and committed on
+   * this socket. Returns false for unsolicited server tool calls with no user speech.
+   */
+  consumeVoiceTurn(): boolean {
+    if (this.pendingTurn !== null || !this.voiceTurnPending) return false
+    this.voiceTurnPending = false
+    return true
   }
 
   get sessionId(): string {
@@ -275,12 +288,14 @@ export class RealtimeResidentSession {
           // Interrupt any response in flight, then start the 350 ms prefetch
           // for the utterance that just began.
           this.bargeIn()
+          if (this.streamedAudio) this.voiceTurnPending = true
           this.startPrefetch()
         } else if (event.status === 'audio_committed') {
           // New utterance committed: stop discarding, flush the latest
           // prefetched frame, reset the tool-round counter, then ask for a
           // response because server VAD runs with create_response:false.
           this.dropResponse = false
+          if (this.streamedAudio) this.voiceTurnPending = true
           this.resetRoundGuards()
           this.flushPrefetch()
           this.session?.requestResponse?.()
@@ -468,6 +483,7 @@ export class RealtimeResidentSession {
         ? resamplePcmBuffer(aligned, sampleRate, targetRate)
         : aligned
     this.session.sendAudio(resampled, validRate ? targetRate : sampleRate)
+    this.streamedAudio = true
     const seconds = validRate ? pcm16.byteLength / 2 / sampleRate : 0
     this.audioSeconds += seconds
     if (seconds > 0) this.options.onEgress?.('audio', seconds)
@@ -513,6 +529,7 @@ export class RealtimeResidentSession {
   bargeIn(): void {
     this.epoch += 1
     this.dropResponse = true
+    this.voiceTurnPending = false
     this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
@@ -526,6 +543,8 @@ export class RealtimeResidentSession {
     this.epoch += 1
     this.invalidated = true
     this.dropResponse = false
+    this.streamedAudio = false
+    this.voiceTurnPending = false
     this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
@@ -536,6 +555,8 @@ export class RealtimeResidentSession {
   async close(): Promise<void> {
     this.closed = true
     this.epoch += 1
+    this.streamedAudio = false
+    this.voiceTurnPending = false
     this.sessionAbort.abort()
     this.rejectPending(new Error('Realtime session closed'))
     this.stopPrefetch()

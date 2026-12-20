@@ -246,6 +246,11 @@ export class MacOsAxClient {
         finish(false)
         return
       }
+      if (!child || !child.stdout || !child.stdin) {
+        this.unavailable = true
+        finish(false)
+        return
+      }
       this.child = child
       child.stdout.setEncoding('utf8')
       child.stdout.on('data', (chunk: string) => {
