@@ -28,8 +28,8 @@ export function buildGeminiSetup(model: string, instructions: string, resumeHand
   return {
     setup: {
       model: model.startsWith('models/') ? model : `models/${model}`,
-      // Live models answer in audio; Freedive shows the transcript and drops the sound.
-      generationConfig: { responseModalities: ['AUDIO'], mediaResolution: 'MEDIA_RESOLUTION_LOW' },
+      // Native audio output + medium media resolution so small UI text/buttons stay readable.
+      generationConfig: { responseModalities: ['AUDIO'], mediaResolution: 'MEDIA_RESOLUTION_MEDIUM' },
       systemInstruction: { parts: [{ text: instructions }] },
       tools: [
         {
@@ -112,6 +112,19 @@ export function parseGeminiLiveMessage(raw: string): RealtimeEvent[] {
   if (typeof heard?.['text'] === 'string' && heard['text']) {
     events.push({ type: 'transcript', role: 'user', text: heard['text'], final: false })
   }
+  // Native Gemini Live PCM audio output (24 kHz PCM16 in serverContent.modelTurn.parts[].inlineData).
+  const modelTurn = content['modelTurn'] as { parts?: Array<Record<string, unknown>> } | undefined
+  if (!content['interrupted'] && Array.isArray(modelTurn?.parts)) {
+    for (const part of modelTurn.parts) {
+      const inline = (part['inlineData'] ?? part['inline_data']) as { mimeType?: unknown; mime_type?: unknown; data?: unknown } | undefined
+      const mime = String(inline?.mimeType ?? inline?.mime_type ?? '')
+      if (mime.toLowerCase().startsWith('audio/pcm') && typeof inline?.data === 'string' && inline.data) {
+        const rateMatch = /rate=(\d+)/i.exec(mime)
+        const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000
+        events.push({ type: 'speech', audioBase64: inline.data, sampleRate: Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 24000 })
+      }
+    }
+  }
   const said = content['outputTranscription'] as Record<string, unknown> | undefined
   if (typeof said?.['text'] === 'string' && said['text'] && !content['interrupted']) {
     events.push({ type: 'transcript', role: 'assistant', text: said['text'], final: false })
@@ -138,6 +151,7 @@ export class GeminiLiveProvider implements RealtimeProvider {
 
     // A reply has no start marker: its first word or tool call opens it.
     let replying = false
+    let spokeInReply = false
     let resumeHandle: string | undefined
     let ws: RealtimeWebSocketLike | undefined
     let closedByUs = false
@@ -155,10 +169,20 @@ export class GeminiLiveProvider implements RealtimeProvider {
       if (upkeep.goingAway) void resume()
       for (const realtimeEvent of parseGeminiLiveMessage(raw)) {
         if (realtimeEvent.type === 'status' && realtimeEvent.status === 'session.created') ready()
-        const opensReply = realtimeEvent.type === 'actions' || (realtimeEvent.type === 'transcript' && realtimeEvent.role === 'assistant')
+        const opensReply =
+          realtimeEvent.type === 'actions' ||
+          realtimeEvent.type === 'speech' ||
+          (realtimeEvent.type === 'transcript' && realtimeEvent.role === 'assistant')
         if (opensReply && !replying) options.onEvent({ type: 'status', status: 'response_started' })
         if (opensReply) replying = true
-        if (realtimeEvent.type === 'status' && realtimeEvent.status === 'idle') replying = false
+        if (realtimeEvent.type === 'speech') spokeInReply = true
+        if (realtimeEvent.type === 'status' && realtimeEvent.status === 'idle') {
+          if (spokeInReply) {
+            spokeInReply = false
+            options.onEvent({ type: 'speech.done' })
+          }
+          replying = false
+        }
         options.onEvent(realtimeEvent)
       }
     }
@@ -281,6 +305,7 @@ export class GeminiLiveProvider implements RealtimeProvider {
     }
 
     return {
+      inputRate: 16000,
       sendAudio(pcm16: ArrayBuffer, sampleRate: number): void {
         // Live listens at 16 kHz.
         const pcm = sampleRate > 0 && sampleRate !== 16000 ? resamplePcmBuffer(pcm16, sampleRate, 16000) : pcm16

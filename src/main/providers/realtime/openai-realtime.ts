@@ -237,6 +237,7 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
       JSON.stringify(
         buildSessionUpdate(options.instructions ?? this.config.instructions, {
           transcriptionModel: this.config.transcriptionModel,
+          modalities: options.outputModalities,
           model
         })
       )
@@ -278,6 +279,7 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
     }
 
     return {
+      inputRate: 24000,
       sendAudio(pcm16: ArrayBuffer, sampleRate: number): void {
         // Defensive resample: the session declares audio/pcm at 24 kHz.
         const aligned = pcm16.byteLength % 2 === 0 ? pcm16 : pcm16.slice(0, pcm16.byteLength - 1)

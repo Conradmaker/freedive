@@ -270,9 +270,21 @@ interface ApprovalOutcome {
   reason: string
 }
 
+export interface ExternalPlanInput {
+  providerId: string
+  actions: Action[]
+  say?: string
+  callId?: string
+  /** Optional user utterance associated with this voice-triggered realtime tool call. */
+  userText?: string
+  /** Submits the post-execution summary + fresh frame back on the same realtime socket. */
+  submitToolResult?: (callId: string, result: import('@shared/provider').ToolResultInput) => Promise<void> | void
+}
+
 interface PendingTurnRequest {
   text: string
   correctionContext: string[]
+  preplanned?: ExternalPlanInput
   resolve: () => void
 }
 
@@ -1460,6 +1472,35 @@ export class Orchestrator {
     await this.submitTurn(request, [])
   }
 
+  /**
+   * Executes a pre-planned action bundle received directly from a live Realtime
+   * voice session (`act` tool call) through the full SafetyPolicy, approval,
+   * own-UI, refocus, post-check, and tool-result pipeline — eliminating the
+   * duplicate local STT -> text -> second-LLM roundtrip.
+   */
+  async executeExternalPlan(plan: ExternalPlanInput): Promise<void> {
+    if (this.phase === 'paused') return
+    if (!this.sessionId) await this.startSession()
+    const label = plan.userText?.trim() || '[realtime voice]'
+    if (this.turnRunning || this.pendingTurn || this.pendingApproval) {
+      // If a turn is already active, do not corrupt it; return a clean busy tool result.
+      if (plan.callId && plan.submitToolResult) {
+        try {
+          await plan.submitToolResult(plan.callId, {
+            summary: 'Busy executing another turn; wait for it to finish.'
+          })
+        } catch {
+          // best effort
+        }
+      }
+      return
+    }
+    await new Promise<void>((resolve) => {
+      this.pendingTurn = { text: label, correctionContext: [], preplanned: plan, resolve }
+      this.ensureTurnLoop()
+    })
+  }
+
   private submitTurn(text: string, correctionContext: string[]): Promise<void> {
     const previous = this.pendingTurn
     if (previous) previous.resolve()
@@ -1526,7 +1567,7 @@ export class Orchestrator {
           this.pendingTurn = undefined
           this.activeTurn = { text: next.text, correctionContext: next.correctionContext }
           try {
-            await this.runTurn(next.text, next.correctionContext)
+            await this.runTurn(next.text, next.correctionContext, next.preplanned)
           } catch {
             // Individual turns emit their own errors; a turn must not stall the queue.
           } finally {
@@ -2434,7 +2475,8 @@ export class Orchestrator {
 
   private async runTurn(
     text: string,
-    correctionContext: readonly string[] = []
+    correctionContext: readonly string[] = [],
+    preplanned?: ExternalPlanInput
   ): Promise<void> {
     // The queue guarantees a single active turn; treat an unexpected nested
     // call as a no-op rather than rejecting a legitimate steering request.
@@ -2555,6 +2597,7 @@ export class Orchestrator {
     let turnMoved = false
     let toolProvider: Provider | undefined
     let toolCallId: string | undefined
+    let externalSubmitToolResult: ExternalPlanInput['submitToolResult']
     // Streaming providers fill livePlan while the loop already runs its first actions.
     let livePlan: LivePlan | undefined
     let streaming: Promise<ProviderResponse> | undefined
@@ -2563,7 +2606,7 @@ export class Orchestrator {
     let lastSummary: string | undefined
     let lastVerification: SessionDoneVerification = 'unverified'
     let reachedStepLimit = false
-    let local = settings.localCommands
+    let local = !preplanned && settings.localCommands
       ? parseLocalCommand(text, {
           now: this.now(),
           platform: process.platform,
@@ -2572,7 +2615,7 @@ export class Orchestrator {
         })
       : null
     // "마이크 눌러줘" with "Microphone" on screen: the on-device model names it, Freedive matches the label.
-    if (!local && settings.localCommands && this.deps.controlNames) {
+    if (!preplanned && !local && settings.localCommands && this.deps.controlNames) {
       const context = this.screenContext()
       const name = clickTargetName(text, context)
       if (name && context.elements) {
@@ -2587,8 +2630,8 @@ export class Orchestrator {
       if (action.type === 'open-app' && !(await this.checkInstalledApp(action.app)).ok) local = null
     }
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
-    const teaching = !local && asksToBeShown(text)
-    const maxSteps = local ? 1 : this.resolveMaxSteps()
+    const teaching = !preplanned && !local && asksToBeShown(text)
+    const maxSteps = local || preplanned ? 1 : this.resolveMaxSteps()
     const stepLedger: string[] = []
     let noChangeStreak = 0
     let failStreak = 0
@@ -2639,6 +2682,55 @@ export class Orchestrator {
         if (local && stepIndex === 0) {
           planActions = validateActionPlan({ actions: local.actions }).actions
           clocks.observeMs = 0
+          clocks.transportMs = 0
+          clocks.inferenceMs = 0
+          responseReadyAt = this.now()
+        } else if (preplanned && stepIndex === 0) {
+          const activeApp = this.deps.platform.activeApp?.() ?? null
+          const blockedExcludedApp = matchExcludedApp(activeApp, currentSettings.excludedApps)
+          if (blockedExcludedApp) {
+            toolCallId = preplanned.callId
+            externalSubmitToolResult = preplanned.submitToolResult
+            toolResultSummary = `Paused: "${blockedExcludedApp}" is in Excluded apps.`
+            this.emit({
+              type: 'error',
+              sessionId,
+              code: 'excluded-app',
+              message: `Paused: "${blockedExcludedApp}" is in Excluded apps. Switch windows or update Settings › Privacy.`,
+              recoverable: true,
+              at: this.now()
+            })
+            this.setPhase('idle', sessionId)
+            return
+          }
+          const frame = await this.observeWithElements(this.safeSnapshot({ reuseWithinMs: 250 }))
+          if (this.epoch !== epochAtStart || signal.aborted) return
+          if (frame) {
+            this.lastDisplay = frame.display
+            referenceFrame = frame
+            turnBaseline = frame
+            clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
+          }
+          const validation = validateActionPlan({ actions: preplanned.actions, say: preplanned.say })
+          if (!validation.ok) {
+            toolCallId = preplanned.callId
+            externalSubmitToolResult = preplanned.submitToolResult
+            toolResultSummary = 'model returned an invalid plan'
+            this.emit({
+              type: 'error',
+              sessionId,
+              code: 'invalid-plan',
+              message: `Model returned an invalid plan: ${validation.errors.join('; ')}`,
+              recoverable: true,
+              at: this.now()
+            })
+            this.setPhase('idle', sessionId)
+            return
+          }
+          planActions = validation.actions
+          assistantSay = preplanned.say ?? extractSay({ say: preplanned.say })
+          toolCallId = preplanned.callId
+          externalSubmitToolResult = preplanned.submitToolResult
           clocks.transportMs = 0
           clocks.inferenceMs = 0
           responseReadyAt = this.now()
@@ -3676,6 +3768,7 @@ export class Orchestrator {
 
       const shouldContinue =
         !local &&
+        !preplanned &&
         executionMode === 'drive' &&
         currentSettings.providerId !== 'demo' &&
         !confirmedDone &&
@@ -3717,9 +3810,10 @@ export class Orchestrator {
         at: this.now()
       })
     } finally {
-      if (toolProvider?.submitToolResult && toolCallId) {
+      const submitFn = externalSubmitToolResult ?? toolProvider?.submitToolResult?.bind(toolProvider)
+      if (submitFn && toolCallId) {
         try {
-          await toolProvider.submitToolResult(toolCallId, {
+          await submitFn(toolCallId, {
             summary: toolResultSummary,
             ...(toolResultFrame ? { frame: toolResultFrame } : {})
           })

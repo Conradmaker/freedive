@@ -107,6 +107,8 @@ export interface RealtimeConnectOptions {
   sessionId: string
   turnId: string
   instructions?: string
+  /** Requested output modalities for Realtime sessions (e.g. ['audio'] when voice reply is enabled). */
+  outputModalities?: Array<'text' | 'audio'>
   onEvent: (event: RealtimeEvent) => void
   signal: AbortSignal
 }
@@ -120,6 +122,8 @@ export type RealtimeEvent =
   | { type: 'error'; message: string; recoverable: boolean }
 
 export interface RealtimeSession {
+  /** Native PCM16 input sample rate expected by this provider (16000 for Gemini, 24000 for OpenAI). */
+  readonly inputRate?: number
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): void
   sendFrame(frame: FramePayload): void
   sendText(text: string): void

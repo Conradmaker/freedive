@@ -165,6 +165,16 @@ interface ResidentContext {
   broadcast: (event: BridgeEvent) => void
   /** Composed realtime instructions (provenance/safety, active app, rules). */
   instructions: () => string
+  /** Optional output modalities for OpenAI Realtime (e.g. ['audio'] when TTS is enabled). */
+  outputModalities?: () => Array<'text' | 'audio'> | undefined
+  /** Invoked when the realtime server produces a voice-triggered `act` tool call directly. */
+  onVoiceActions?: (plan: {
+    actions: Action[]
+    say?: string
+    callId?: string
+    providerId: string
+    resident: RealtimeResidentSession
+  }) => void
   isActive: (sessionId?: string) => boolean
   setResident: (session: RealtimeResidentSession, sessionId: string) => void
   getResident: () => RealtimeResidentSession | undefined
@@ -207,10 +217,12 @@ class RealtimeResidentProviderAdapter implements Provider {
       existing.invalidate('session replaced')
       void existing.close().catch(() => undefined)
     }
+    const outputModalities = ctx.outputModalities?.()
     const resident = new RealtimeResidentSession(this.realtime, {
       sessionId,
       instructions: ctx.instructions(),
-      onEvent: (event) => this.handleResidentEvent(ctx, event, sessionId),
+      ...(outputModalities ? { outputModalities } : {}),
+      onEvent: (event) => this.handleResidentEvent(ctx, resident, event, sessionId),
       onEgress: (kind, amount) => {
         // Egress accounting hook: controller records audio seconds via
         // recordAudioEgress in the audio.chunk path; frames are counted by
@@ -242,7 +254,12 @@ class RealtimeResidentProviderAdapter implements Provider {
     return resident
   }
 
-  private handleResidentEvent(ctx: ResidentContext, event: RealtimeEvent, sessionId: string): void {
+  private handleResidentEvent(
+    ctx: ResidentContext,
+    resident: RealtimeResidentSession,
+    event: RealtimeEvent,
+    sessionId: string
+  ): void {
     if (!ctx.isActive(sessionId)) return
     switch (event.type) {
       case 'transcript': {
@@ -282,9 +299,18 @@ class RealtimeResidentProviderAdapter implements Provider {
         }
         break
       case 'actions':
-        // The waiters live in RealtimeResidentSession.requestActions(); the
-        // event is forwarded for observability only. Unsolicited actions
-        // (no pending orchestrator turn) are never executed.
+        // Voice-initiated tool calls arrive when no text-based pendingTurn is waiting:
+        // route them directly through Orchestrator.executeExternalPlan (full SafetyPolicy,
+        // approval, own-UI, post-check, and tool-result submission on this socket).
+        if (!resident.hasPendingTurn && ctx.onVoiceActions) {
+          ctx.onVoiceActions({
+            actions: event.actions,
+            ...(event.say !== undefined ? { say: event.say } : {}),
+            ...(event.callId ? { callId: event.callId } : {}),
+            providerId: this.descriptor.id,
+            resident
+          })
+        }
         break
       default:
         break
@@ -801,12 +827,12 @@ export class AppController {
     }
   }
 
-  /** Forward one accepted mic chunk to the resident session (egress accounted). */
-  private forwardResidentAudio(pcm16Base64: string, sampleRate: number): void {
-    if (!isRealtimeProvider(this.store.settings.providerId)) return
-    if (!this.residentRealtime?.isConnected) return
+  /** Forward one accepted mic chunk to the resident session (egress accounted). Returns true when sent. */
+  private forwardResidentAudio(pcm16Base64: string, sampleRate: number): boolean {
+    if (!isRealtimeProvider(this.store.settings.providerId)) return false
+    if (!this.residentRealtime?.isConnected) return false
     // Push-to-talk / auto-listen gate: only forward while capture is allowed.
-    if (!this.audio.canCapture()) return
+    if (!this.audio.canCapture()) return false
     try {
       const buffer = Buffer.from(pcm16Base64, 'base64')
       const pcm16 = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
@@ -815,8 +841,10 @@ export class AppController {
         const seconds = sampleRate > 0 ? pcm16.byteLength / 2 / sampleRate : 0
         if (seconds > 0) this.orchestrator.recordAudioEgress(this.store.settings.providerId, seconds)
       }
+      return sent
     } catch {
       // Dropped chunk; local STT path is unaffected.
+      return false
     }
   }
 
@@ -1228,6 +1256,19 @@ export class AppController {
           now: this.now(),
           broadcast: (event) => this.deps.broadcast(event),
           instructions: () => this.realtimeInstructions(),
+          outputModalities: () =>
+            providerId === 'openai-realtime' && this.store.settings.ttsEnabled ? ['audio'] : undefined,
+          onVoiceActions: (plan) => {
+            void this.orchestrator.executeExternalPlan({
+              providerId: plan.providerId,
+              actions: plan.actions,
+              ...(plan.say !== undefined ? { say: plan.say } : {}),
+              ...(plan.callId ? { callId: plan.callId } : {}),
+              submitToolResult: (callId, result) => {
+                plan.resident.submitToolResult(callId, result)
+              }
+            })
+          },
           isActive: (sessionId) =>
             this.store.settings.providerId === providerId &&
             (!sessionId || sessionId === this.orchestrator.currentSessionId),
@@ -1798,6 +1839,22 @@ export class AppController {
       }
       case 'audio.chunk': {
         const chunk = (args[0] ?? {}) as { pcm16Base64: string; sampleRate: number }
+        // Single-path voice routing: when a live Realtime WebSocket is actively connected
+        // (and not awaiting local approval/pause), stream PCM directly to the server and
+        // skip duplicate local Whisper/AppleSpeech transcription (cuts latency & cost in half).
+        const phase = this.orchestrator.currentPhase
+        if (
+          isRealtimeProvider(this.store.settings.providerId) &&
+          this.residentRealtime?.isConnected &&
+          phase !== 'awaiting_approval' &&
+          phase !== 'paused'
+        ) {
+          const sent = this.forwardResidentAudio(chunk.pcm16Base64, chunk.sampleRate)
+          if (sent) {
+            this.wakeCapture(false)
+            return undefined
+          }
+        }
         const result = await this.audio.handleChunk(chunk.pcm16Base64, chunk.sampleRate)
         if (result.accepted) this.wakeCapture(false)
         this.forwardResidentAudio(chunk.pcm16Base64, chunk.sampleRate)

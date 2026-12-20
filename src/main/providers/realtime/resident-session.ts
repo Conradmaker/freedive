@@ -34,6 +34,7 @@ import { RealtimeAudioArbiter, type RealtimeAudioSink } from '../../audio/tts'
 export interface RealtimeResidentOptions {
   sessionId: string
   instructions?: string
+  outputModalities?: Array<'text' | 'audio'>
   onEvent: (event: RealtimeEvent) => void
   /** Audio sink for realtime-model speech (generation-gated). */
   audioSink?: RealtimeAudioSink
@@ -123,6 +124,10 @@ export class RealtimeResidentSession {
     return this.session !== null && !this.closed && !this.invalidated && !this.socketClosed
   }
 
+  get hasPendingTurn(): boolean {
+    return this.pendingTurn !== null
+  }
+
   get sessionId(): string {
     return this.options.sessionId
   }
@@ -158,6 +163,7 @@ export class RealtimeResidentSession {
         sessionId: this.options.sessionId,
         turnId: `resident-${epochAtConnect}`,
         instructions: this.options.instructions,
+        ...(this.options.outputModalities ? { outputModalities: this.options.outputModalities } : {}),
         signal: this.sessionAbort.signal,
         onEvent: (event) => this.handleServerEvent(event)
       } satisfies RealtimeConnectOptions)
@@ -453,15 +459,15 @@ export class RealtimeResidentSession {
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): boolean {
     if (!this.session || this.closed || this.invalidated) return false
     const validRate = Number.isFinite(sampleRate) && sampleRate > 0
-    // The server session declares 24 kHz mono PCM16; renderer AudioContext
-    // chunks arrive at the device rate (usually 44.1/48 kHz), so normalize
-    // here before append instead of letting the server misread playback speed.
+    // Resample once directly to the provider's native rate (16 kHz for Gemini, 24 kHz for OpenAI)
+    // to avoid double-resampling degradation and extra CPU work.
+    const targetRate = this.session.inputRate ?? RESIDENT_AUDIO_RATE
     const aligned = pcm16.byteLength % 2 === 0 ? pcm16 : pcm16.slice(0, pcm16.byteLength - 1)
     const resampled =
-      validRate && sampleRate !== RESIDENT_AUDIO_RATE
-        ? resamplePcmBuffer(aligned, sampleRate, RESIDENT_AUDIO_RATE)
+      validRate && sampleRate !== targetRate
+        ? resamplePcmBuffer(aligned, sampleRate, targetRate)
         : aligned
-    this.session.sendAudio(resampled, validRate ? RESIDENT_AUDIO_RATE : sampleRate)
+    this.session.sendAudio(resampled, validRate ? targetRate : sampleRate)
     const seconds = validRate ? pcm16.byteLength / 2 / sampleRate : 0
     this.audioSeconds += seconds
     if (seconds > 0) this.options.onEgress?.('audio', seconds)

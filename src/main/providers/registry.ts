@@ -31,6 +31,7 @@ import { OpenAiProvider } from './turn/openai'
 import { OpenAICompatibleProvider } from './turn/openai-compatible'
 import { OpenAIRealtimeProvider } from './realtime/openai-realtime'
 import { GeminiLiveProvider } from './realtime/gemini-live'
+import { GeminiDuplexProvider } from './realtime/gemini-duplex'
 import { checkBaseUrl, type FetchLike } from './http'
 
 import { getProviderDescriptor, PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
@@ -108,6 +109,9 @@ export function createRealtimeProvider(config: ProviderConfig, apiKey?: string):
   const model = config.model && config.model !== 'demo' ? config.model : undefined
   if (config.providerId === 'gemini-live') {
     if (!apiKey) throw new Error('Gemini Live requires an API key. Add one in Settings or set GEMINI_API_KEY.')
+    if (model?.startsWith('gemini-live-duplex')) {
+      return new GeminiDuplexProvider({ apiKey, model, baseUrl: config.baseUrl })
+    }
     return new GeminiLiveProvider({ apiKey, model, baseUrl: config.baseUrl })
   }
   if (!apiKey) {
