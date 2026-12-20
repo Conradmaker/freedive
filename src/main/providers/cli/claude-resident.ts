@@ -103,6 +103,9 @@ export class ClaudeResidentClient {
       if (slot.dead || slot.steps >= this.stepsPerProcess) {
         this.retire(slot)
         if (this.current === slot) this.current = undefined
+        // A stopped or failed step ended its process: open and prime the next one now, so the step
+        // after a barge-in does not pay the ~5 s first message.
+        if (!this.spare && !this.closed) this.prepareSpare()
       }
       this.touch()
     }

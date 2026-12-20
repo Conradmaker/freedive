@@ -32,18 +32,19 @@ const step = (client: ClaudeResidentClient, signal = new AbortController().signa
   client.step({ line: '{"type":"user"}', signal, timeoutMs: 1000 })
 
 describe('resident Claude Code process', () => {
-  it('ends a stopped step by ending its process, and the next step gets a fresh one', async () => {
+  it('ends a stopped step by ending its process, and primes the next process right away', async () => {
     const fake = fakeProcesses({ hang: true })
-    const client = new ClaudeResidentClient({ spawn: fake.spawn, primerLine: (text) => text })
+    const client = new ClaudeResidentClient({ spawn: fake.spawn, primerLine: (text) => `primer:${text}` })
     const stop = new AbortController()
     const running = step(client, stop.signal)
     await new Promise((resolve) => setTimeout(resolve, 5))
     stop.abort()
     await expect(running).rejects.toThrow('cancelled')
     expect(fake.made[0]!.killed).toBe(true)
-    void step(client).catch(() => undefined)
+    // The next process is opened and primed at once, before anyone asks for the next step.
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(fake.made).toHaveLength(2)
+    expect(fake.made[1]!.written[0]).toMatch(/^primer:/)
     client.close()
   })
 
