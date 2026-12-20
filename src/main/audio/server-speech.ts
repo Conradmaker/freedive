@@ -97,31 +97,46 @@ export class ServerSpeech implements OnDeviceSpeech {
 
   async transcribe(pcm16k: Int16Array, language: string | undefined): Promise<string | null> {
     if (!this.available || pcm16k.length === 0) return null
-    const form = new FormData()
-    form.append('file', new Blob([wavFile(pcm16k)], { type: 'audio/wav' }), 'speech.wav')
-    form.append('model', this.config.model)
-    form.append('response_format', 'json')
-    form.append('temperature', '0')
     const code = transcriptionLanguage(language)
-    if (code) form.append('language', code)
-    try {
-      const response = await (this.config.fetchImpl ?? fetch)(`${this.base}/audio/transcriptions`, {
-        method: 'POST',
-        headers: this.headers(),
-        body: form,
-        redirect: 'error',
-        signal: AbortSignal.timeout(this.config.timeoutMs ?? ANSWER_MS)
-      })
-      if (!response.ok) {
-        // Refused or unknown: this Mac answers from now on. Busy or down: only this time.
-        if (response.status === 401 || response.status === 403 || response.status === 404) this.refused = true
+    const buildForm = (): FormData => {
+      const form = new FormData()
+      form.append('file', new Blob([wavFile(pcm16k)], { type: 'audio/wav' }), 'speech.wav')
+      form.append('model', this.config.model)
+      form.append('response_format', 'json')
+      form.append('temperature', '0')
+      if (code) form.append('language', code)
+      return form
+    }
+    const fetchImpl = this.config.fetchImpl ?? fetch
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const response = await fetchImpl(`${this.base}/audio/transcriptions`, {
+          method: 'POST',
+          headers: this.headers(),
+          body: buildForm(),
+          redirect: 'error',
+          signal: AbortSignal.timeout(this.config.timeoutMs ?? ANSWER_MS)
+        })
+        if (!response.ok) {
+          // Refused or unknown: this Mac answers from now on.
+          if (response.status === 401 || response.status === 403 || response.status === 404) {
+            this.refused = true
+            return null
+          }
+          // Transient gateway error: one fast retry before falling back locally.
+          if (attempt === 0 && (response.status === 502 || response.status === 503 || response.status === 504)) {
+            await new Promise((resolve) => setTimeout(resolve, 150))
+            continue
+          }
+          return null
+        }
+        const body = (await response.json()) as { text?: unknown }
+        return typeof body.text === 'string' ? body.text.trim() : null
+      } catch {
         return null
       }
-      const body = (await response.json()) as { text?: unknown }
-      return typeof body.text === 'string' ? body.text.trim() : null
-    } catch {
-      return null
     }
+    return null
   }
 }
 
@@ -160,8 +175,24 @@ export class ServerTts {
   readonly backend = 'server-speech'
   private generation = 0
   private request: AbortController | null = null
+  private warmedAt = -Infinity
 
   constructor(private readonly options: ServerTtsOptions) {}
+
+  /** Pre-warm TCP/TLS connection to the local or cloud speech server while planning. */
+  warm(): void {
+    const now = Date.now()
+    if (now - this.warmedAt < WARM_EVERY_MS) return
+    this.warmedAt = now
+    const fetchImpl = this.options.fetchImpl ?? fetch
+    void fetchImpl(`${this.options.baseUrl.trim().replace(/\/+$/, '')}/models`, {
+      headers: this.options.apiKey ? { authorization: `Bearer ${this.options.apiKey}` } : {},
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000)
+    })
+      .then((res) => res.arrayBuffer())
+      .catch(() => undefined)
+  }
 
   async speak(text: string, signal?: AbortSignal): Promise<boolean> {
     const trimmed = text.trim()

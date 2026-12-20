@@ -132,24 +132,56 @@ const PHANTOM_LINES = new Set(
   [
     'you',
     'thank you',
+    'thank you so much',
     'thanks for watching',
     'thank you for watching',
     'please subscribe',
+    'like and subscribe',
+    'subtitles by',
+    'amara.org',
+    'bye bye',
     '시청해주셔서 감사합니다',
+    '시청해 주셔서 감사합니다',
     '구독과 좋아요 부탁드립니다',
+    '구독과 좋아요',
+    '자막 제공',
+    'mbc 뉴스',
+    'kbs 뉴스',
+    'sbs 뉴스',
     'ご視聴ありがとうございました',
+    'チャンネル登録お願いします',
+    '字幕提供',
     '谢谢观看',
-    '谢谢大家'
+    '谢谢大家',
+    '请订阅',
+    '請訂閱',
+    'देखने के लिए धन्यवाद'
   ].map((line) => normalizeForStop(line).replace(/\s/g, ''))
 )
+
+/** Detects Whisper filler/stutter hallucinations ("the the the the", "어 어 어 어", "아아아아아아"). */
+export function isRepeatedSyllableHallucination(text: string): boolean {
+  const cleaned = text.trim().toLowerCase()
+  if (!cleaned) return false
+  // Single non-digit character repeated 6+ times (e.g. "아아아아아아", "aaaaaa").
+  if (/^([^\s\d])\1{5,}$/u.test(cleaned.replace(/\s+/g, ''))) return true
+  const tokens = cleaned.split(/\s+/).filter(Boolean)
+  if (tokens.length >= 4) {
+    const first = tokens[0]!
+    if (first.length <= 4 && tokens.every((t) => t === first)) return true
+  }
+  return false
+}
 
 /** Spoken words only; "" for noise tags or a line Whisper makes up from noise. */
 export function cleanTranscript(text: string): string {
   if (!text) return ''
   const words = text.replace(NOISE_TAGS, ' ')
   if (!HAS_WORD.test(words)) return ''
-  if (PHANTOM_LINES.has(normalizeForStop(words).replace(/\s/g, ''))) return ''
-  return words.replace(/\s+/g, ' ').trim()
+  const collapsed = words.replace(/\s+/g, ' ').trim()
+  if (PHANTOM_LINES.has(normalizeForStop(collapsed).replace(/\s/g, ''))) return ''
+  if (isRepeatedSyllableHallucination(collapsed)) return ''
+  return collapsed
 }
 
 export function normalizeForStop(text: string): string {

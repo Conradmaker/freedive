@@ -150,6 +150,9 @@ export interface SttCacheStatus {
   onDevice?: boolean
   /** A transcription server the person picked answers first. */
   server?: boolean
+  /** Most recent STT engine that produced a transcript and its duration in ms. */
+  lastEngine?: 'server' | 'apple-speech' | 'whisper'
+  lastLatencyMs?: number
 }
 
 export class SttConsentRequiredError extends Error {
@@ -433,6 +436,8 @@ export class LocalStt {
   private consentGranted: boolean
   private corruptCacheCleanups = 0
   private lastCacheAction: SttCacheStatus['lastCacheAction']
+  private lastEngine: SttCacheStatus['lastEngine']
+  private lastLatencyMs: number | undefined
   private onDevice?: OnDeviceSpeech
   private server: OnDeviceSpeech | null
   private engine: SttEngine
@@ -537,7 +542,16 @@ export class LocalStt {
       lastCacheAction: this.lastCacheAction,
       cacheDir: this.cacheDir,
       onDevice: this.useOnDevice(),
-      server: this.useServer()
+      server: this.useServer(),
+      ...(this.lastEngine ? { lastEngine: this.lastEngine } : {}),
+      ...(this.lastLatencyMs !== undefined ? { lastLatencyMs: this.lastLatencyMs } : {})
+    }
+  }
+
+  getDiagnostics(): { lastEngine?: 'server' | 'apple-speech' | 'whisper'; lastLatencyMs?: number } {
+    return {
+      ...(this.lastEngine ? { lastEngine: this.lastEngine } : {}),
+      ...(this.lastLatencyMs !== undefined ? { lastLatencyMs: this.lastLatencyMs } : {})
     }
   }
 
@@ -711,20 +725,31 @@ export class LocalStt {
 
   async transcribe(pcm16: Int16Array, sampleRate: number): Promise<string> {
     if (pcm16.length === 0) return ''
+    const started = Date.now()
     const resampled =
       sampleRate === this.targetRate ? pcm16 : resamplePcm(pcm16, sampleRate, this.targetRate)
     if (this.useServer() && this.targetRate === 16000) {
       const heard = await this.server!.transcribe(resampled, this.resolvedLanguage)
-      if (heard !== null) return heard
+      if (heard !== null) {
+        this.lastEngine = 'server'
+        this.lastLatencyMs = Math.max(0, Date.now() - started)
+        return heard
+      }
     }
     if (this.useOnDevice() && this.targetRate === 16000) {
       const heard = await this.onDevice!.transcribe(resampled, this.resolvedLanguage)
-      if (heard !== null) return heard
+      if (heard !== null) {
+        this.lastEngine = 'apple-speech'
+        this.lastLatencyMs = Math.max(0, Date.now() - started)
+        return heard
+      }
     }
     const transcriber = await this.getTranscriber()
     const text = await transcriber(int16ToFloat32(resampled), this.targetRate, {
       language: this.resolvedLanguage
     })
+    this.lastEngine = 'whisper'
+    this.lastLatencyMs = Math.max(0, Date.now() - started)
     return text.trim()
   }
 }

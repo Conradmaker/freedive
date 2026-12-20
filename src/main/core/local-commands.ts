@@ -34,6 +34,8 @@ export interface LocalCommandContext {
   numbered?: { at: number; targets: readonly NumberedTarget[] } | null
   /** The app keys go to; browser-only shortcuts go to the model when it is no browser. */
   frontApp?: string | null
+  /** User's current pointer in normalized [0, 1000] space for instant "click here" / "여기 눌러". */
+  userPointer?: { x: number; y: number } | null
 }
 
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
@@ -332,6 +334,8 @@ const CLICK = /^(click|double[\s-]?click|right[\s-]?click)(?:\s+at)?\s+(\d{1,4})
 // `mod` is cmd on macOS and ctrl elsewhere; back/forward differ by platform.
 const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
   'new tab': (mac) => [mac ? 'cmd' : 'ctrl', 't'],
+  'minimize window': (mac) => (mac ? ['cmd', 'm'] : ['win', 'down']),
+  'hide window': (mac) => (mac ? ['cmd', 'h'] : ['win', 'down']),
   'reset zoom': (mac) => [mac ? 'cmd' : 'ctrl', '0'],
   reload: (mac) => [mac ? 'cmd' : 'ctrl', 'r'],
   'go back': (mac) => (mac ? ['cmd', '['] : ['alt', 'left']),
@@ -506,7 +510,9 @@ const LOCALIZED: Record<string, readonly string[]> = {
   'bold the selection': ['굵게', '太字に', '加粗'],
   'italicize the selection': ['기울임꼴로', '斜体に', '设为斜体'],
   'underline the selection': ['밑줄', '밑줄그어', '下線を引いて', '加下划线'],
-  screenshot: ['스크린샷', '스크린샷찍어', '화면캡처', '화면캡쳐', 'スクリーンショット', 'スクショ', '截屏', '截图', '截圖']
+  screenshot: ['스크린샷', '스크린샷찍어', '화면캡처', '화면캡쳐', 'スクリーンショット', 'スクショ', '截屏', '截图', '截圖'],
+  'minimize window': ['창최소화', '최소화', 'ウィンドウを最小化', '最小化', '最小化窗口'],
+  'hide window': ['창숨기기', '창숨겨', '숨기기', 'ウィンドウを隠す', '隐藏窗口']
 }
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
@@ -677,6 +683,21 @@ const COUNT = /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|\s*(\d+|한|
 const COUNT_WORDS: Record<string, number> = { two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 }
 const MAX_REPEAT = 10
 
+const CLICK_HERE =
+  /^(?:(?:please\s+)?click\s+(?:right\s+)?here|여기\s*(?:클릭|눌러)(?:해)?\s*(?:줘요?|주세요)?|ここを?(?:クリック|押して)(?:ください)?|点(?:击|擊)?这(?:里|裡))$/i
+
+const STANDARD_FOLDER_CMD =
+  /^(?:(?:please\s+)?open\s+(?:my\s+)?(downloads|desktop|documents|다운로드|바탕화면|문서)(?:\s*(?:folder|폴더))?|(다운로드|바탕화면|문서)\s*(?:폴더)?\s*(?:을|를)?\s*열어\s*(?:줘요?|주세요)?)$/i
+
+const FOLDER_CANONICAL: Record<string, string> = {
+  downloads: 'Downloads',
+  다운로드: 'Downloads',
+  desktop: 'Desktop',
+  바탕화면: 'Desktop',
+  documents: 'Documents',
+  문서: 'Documents'
+}
+
 // Instant "point to <control>" / "highlight <control>" / "<컨트롤> 가리켜줘" (Opensky `controls/map.js`).
 const POINT_TO =
   /^(?:(?:please\s+)?(?:point\s+(?:to|at)|highlight|show\s+where)\s+(?:the\s+)?(.{2,64}?)(?:\s+(?:button|tab|link|field|icon))?$)|^(.{2,48}?)\s*(?:버튼|탭|링크|아이콘)?\s*(?:을|를)?\s*(?:가리켜|표시해|하이라이트해)\s*(?:줘요?|주세요)?$|^[请請]?指出\s*(.{2,48}?)(?:按钮|按鈕)?$/i
@@ -759,6 +780,24 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
         description: `Type into “${field.label}” (local command)`,
         confirm: true
       }
+    }
+  }
+
+  const folderMatch = STANDARD_FOLDER_CMD.exec(text)
+  if (folderMatch) {
+    const rawFolder = (folderMatch[1] ?? folderMatch[2] ?? '').toLowerCase()
+    const canonical = FOLDER_CANONICAL[rawFolder]
+    if (canonical) {
+      return { actions: [{ type: 'open-app', app: canonical }], description: `Open ${canonical} (local command)` }
+    }
+  }
+  if (CLICK_HERE.test(text) && context?.userPointer) {
+    const x = Math.min(1000, Math.max(0, Math.round(context.userPointer.x)))
+    const y = Math.min(1000, Math.max(0, Math.round(context.userPointer.y)))
+    const under = (context.elements ?? []).find((el) => Math.hypot(el.x - x, el.y - y) <= 30)
+    return {
+      actions: [{ type: 'click', x, y, ...(under ? { label: under.label } : {}) }],
+      description: under ? `Click “${under.label}” at pointer (local command)` : `Click at pointer (${x}, ${y}) (local command)`
     }
   }
 

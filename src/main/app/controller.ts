@@ -704,6 +704,13 @@ export class AppController {
           void this.stopSpeaking()
         }
       },
+      // Smart auto barge-in: ~180 ms of sustained clear user voice well above the
+      // echo floor cuts off Freedive's TTS immediately instead of waiting for full STT.
+      onSustainedVoice: () => {
+        if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
+          void this.stopSpeaking()
+        }
+      },
       onTranscript: (text) => {
         // "Keep listening" leaves the mic open for the next correction.
         if (!this.store.settings.autoListen) this.setMic(false)
@@ -720,9 +727,11 @@ export class AppController {
             this.orchestrator.respondToApproval({ requestId: pending.id, allow: false })
             return
           }
-          if (answer === 'approve') {
+          if (answer === 'approve' || answer === 'approve-session') {
             if (this.now() - pending.createdAt >= VOICE_APPROVAL_ARM_MS && !needsHandApproval(pending)) {
-              this.orchestrator.respondToApproval({ requestId: pending.id, allow: true, scope: 'once' })
+              const scope =
+                answer === 'approve-session' && pending.scopes.includes('session') ? 'session' : 'once'
+              this.orchestrator.respondToApproval({ requestId: pending.id, allow: true, scope })
             }
             return
           }

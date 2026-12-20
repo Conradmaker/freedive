@@ -12,6 +12,8 @@ export interface AudioControllerDeps {
   /** Called with accepted audio duration (seconds); used for realtime egress. */
   onProcessed?: (seconds: number) => void
   onSpeechStart?: () => void
+  /** Sustained clear voice above the echo floor (~180 ms): triggers crisp auto barge-in without false positives. */
+  onSustainedVoice?: () => void
   onSpeechEnd?: () => void
   /** Whole-utterance stop word ("stop", "정지", "やめて", ...) arrived. */
   onStopPhrase?: () => void
@@ -82,6 +84,14 @@ const SLOW_END_OF_SPEECH_MS = 1800
 
 /** Strict-quiet margin (Freefall `audio/early.py`): soft speech 6 dB over noise floor invalidates an early snapshot. */
 const EARLY_QUIET_MARGIN_DB = 6
+/** Sustained loud voice needed for smart `auto` barge-in (avoids speaker-echo false stops). */
+const SUSTAINED_BARGE_IN_MS = 180
+const SUSTAINED_BARGE_IN_DB_MARGIN = 12
+const SUSTAINED_BARGE_IN_MIN_RMS = 0.035
+/** Suppress identical back-to-back final transcripts inside this window (except explicit repeat words). */
+const DUPLICATE_TRANSCRIPT_MS = 1500
+const ALLOW_REPEAT_PHRASE =
+  /^(?:again|repeat|more|a\s+little\s+more|one\s+more|다시|한\s*번\s*더|계속|조금\s*더|좀\s*더|더|もう一度|もっと|再来|再一次|继续|繼續|फिर\s*से)[.!。！?\s]*$/i
 
 export class AudioController {
   private readonly vad = new VadDetector(16000, { silenceHangoverMs: END_OF_SPEECH_MS })
@@ -95,6 +105,9 @@ export class AudioController {
   /** Bumped by each discard, so a transcription that finishes afterwards is dropped. */
   private discards = 0
   private partial: PartialState | null = null
+  private sustainedVoiceMs = 0
+  private sustainedVoiceFired = false
+  private lastTranscript: { key: string; at: number } | null = null
 
   constructor(private readonly deps: AudioControllerDeps) {}
 
@@ -122,6 +135,8 @@ export class AudioController {
     this.listening = true
     this.vad.reset()
     this.early = null
+    this.sustainedVoiceMs = 0
+    this.sustainedVoiceFired = false
     this.partial = { sentSamples: 0, lastPending: 0, inFlight: false, dirty: false }
   }
 
@@ -246,24 +261,47 @@ export class AudioController {
     const int16 = new Int16Array(sampleCount)
     for (let i = 0; i < sampleCount; i += 1) int16[i] = raw.readInt16LE(i * 2)
 
-    const level = Math.min(1, rmsEnergy(int16) * 4)
+    const rawRms = rmsEnergy(int16)
+    const level = Math.min(1, rawRms * 4)
     this.deps.onLevel?.(level)
-    this.deps.onProcessed?.(sampleCount / sampleRate)
+    const chunkSeconds = sampleCount / sampleRate
+    this.deps.onProcessed?.(chunkSeconds)
 
     const pcm16k = sampleRate === 16000 ? int16 : resamplePcm(int16, sampleRate, 16000)
     this.vad.silenceHangoverMs = this.deps.getSettings().slowSpeech ? SLOW_END_OF_SPEECH_MS : END_OF_SPEECH_MS
     const events = this.vad.push(pcm16k)
     let ended = false
     for (const event of events) {
-      if (event.type === 'speech-start') this.deps.onSpeechStart?.()
+      if (event.type === 'speech-start') {
+        this.sustainedVoiceMs = 0
+        this.sustainedVoiceFired = false
+        this.deps.onSpeechStart?.()
+      }
       if (event.type === 'speech-end' || event.type === 'forced-end') {
         ended = true
+        this.sustainedVoiceMs = 0
+        this.sustainedVoiceFired = false
         this.deps.onSpeechEnd?.()
         const utterance = this.vad.takeUtterance()
         this.partial = null
         if (utterance.length > 0) {
           void this.transcribe(utterance)
         }
+      }
+    }
+    if (!ended && this.deps.onSustainedVoice && !this.sustainedVoiceFired) {
+      const loudVoice =
+        this.vad.currentState === 'speech' &&
+        rawRms >= SUSTAINED_BARGE_IN_MIN_RMS &&
+        this.vad.lastFrameDb >= this.vad.noiseFloorDb + SUSTAINED_BARGE_IN_DB_MARGIN
+      if (loudVoice) {
+        this.sustainedVoiceMs += chunkSeconds * 1000
+        if (this.sustainedVoiceMs >= SUSTAINED_BARGE_IN_MS) {
+          this.sustainedVoiceFired = true
+          this.deps.onSustainedVoice()
+        }
+      } else {
+        this.sustainedVoiceMs = Math.max(0, this.sustainedVoiceMs - chunkSeconds * 500)
       }
     }
     if (!ended) {
@@ -356,6 +394,17 @@ export class AudioController {
             this.deps.onStopPhrase?.()
             continue
           }
+          const now = Date.now()
+          const dedupeKey = text.toLowerCase().replace(/\s+/g, ' ').trim()
+          if (
+            !ALLOW_REPEAT_PHRASE.test(text) &&
+            this.lastTranscript &&
+            this.lastTranscript.key === dedupeKey &&
+            now - this.lastTranscript.at < DUPLICATE_TRANSCRIPT_MS
+          ) {
+            continue
+          }
+          this.lastTranscript = { key: dedupeKey, at: now }
           await this.deps.onTranscript(text)
         } catch (error) {
           this.deps.onError?.(error instanceof Error ? error.message : String(error))

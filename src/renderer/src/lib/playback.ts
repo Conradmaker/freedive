@@ -1,17 +1,62 @@
 /**
- * Minimal PCM16 playback queue for OpenAI Realtime audio events. Audio arrives
- * only from the provider the user configured; chunks are scheduled back to
- * back on a single AudioContext.
+ * PCM16 playback queue for Realtime & Cloud TTS audio events.
+ * Uses a master GainNode with an 8 ms fade-out on barge-in (eliminating
+ * audible clicks/pops), exposes live playback telemetry, and auto-suspends
+ * the AudioContext after 30 s of silence to save power.
  */
 let context: AudioContext | undefined
+let masterGain: GainNode | undefined
 let nextStartTime = 0
 let activeSources: AudioBufferSourceNode[] = []
+let idleSuspendTimer: ReturnType<typeof setTimeout> | undefined
+
+const BARGE_IN_FADE_SEC = 0.008
+const IDLE_SUSPEND_MS = 30_000
 
 function decodeBase64(base64: string): Uint8Array {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
   return bytes
+}
+
+function clearIdleSuspend(): void {
+  if (idleSuspendTimer !== undefined) {
+    clearTimeout(idleSuspendTimer)
+    idleSuspendTimer = undefined
+  }
+}
+
+function scheduleIdleSuspend(): void {
+  clearIdleSuspend()
+  if (!context || activeSources.length > 0) return
+  const target = context
+  idleSuspendTimer = setTimeout(() => {
+    idleSuspendTimer = undefined
+    if (context === target && activeSources.length === 0 && target.state === 'running') {
+      void target.suspend().catch(() => undefined)
+    }
+  }, IDLE_SUSPEND_MS)
+}
+
+function ensureGain(ctx: AudioContext): GainNode {
+  if (masterGain && masterGain.context === ctx) return masterGain
+  const gain = ctx.createGain()
+  gain.gain.value = 1
+  gain.connect(ctx.destination)
+  masterGain = gain
+  return gain
+}
+
+export function isPcm16Playing(): boolean {
+  if (activeSources.length === 0) return false
+  if (!context) return false
+  return nextStartTime > context.currentTime
+}
+
+export function queuedPcm16Ms(): number {
+  if (!context || activeSources.length === 0) return 0
+  return Math.max(0, Math.round((nextStartTime - context.currentTime) * 1000))
 }
 
 export function playPcm16Base64(base64: string, sampleRate: number): void {
@@ -23,6 +68,7 @@ export function playPcm16Base64(base64: string, sampleRate: number): void {
     const view = new DataView(bytes.buffer)
     if (!context) context = new AudioContext()
     const ctx = context
+    clearIdleSuspend()
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => undefined)
     }
@@ -33,13 +79,12 @@ export function playPcm16Base64(base64: string, sampleRate: number): void {
     }
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.connect(ctx.destination)
+    const dest = typeof ctx.createGain === 'function' ? ensureGain(ctx) : ctx.destination
+    source.connect(dest)
     const startAt = Math.max(ctx.currentTime + 0.02, nextStartTime)
-    // Track every scheduled source so barge-in / stop silences audio that is
-    // already queued (not just future chunks): resetting nextStartTime alone
-    // would let already-scheduled buffers keep playing for up to seconds.
     source.onended = () => {
       activeSources = activeSources.filter((candidate) => candidate !== source)
+      if (activeSources.length === 0) scheduleIdleSuspend()
     }
     activeSources.push(source)
     if (activeSources.length > 64) {
@@ -66,7 +111,51 @@ export function playPcm16Base64(base64: string, sampleRate: number): void {
 
 export function stopPcm16Playback(): void {
   nextStartTime = 0
-  for (const source of activeSources) {
+  const sourcesToStop = activeSources
+  activeSources = []
+  const ctx = context
+  const oldGain = masterGain
+  masterGain = undefined
+
+  if (ctx && oldGain && sourcesToStop.length > 0 && typeof oldGain.gain?.linearRampToValueAtTime === 'function') {
+    const now = ctx.currentTime
+    try {
+      oldGain.gain.cancelScheduledValues(now)
+      oldGain.gain.setValueAtTime(oldGain.gain.value, now)
+      oldGain.gain.linearRampToValueAtTime(0.0001, now + BARGE_IN_FADE_SEC)
+    } catch {
+      // fall through to immediate stop
+    }
+    for (const source of sourcesToStop) {
+      try {
+        source.stop(now + BARGE_IN_FADE_SEC + 0.002)
+      } catch {
+        try {
+          source.stop()
+        } catch {
+          // already stopped
+        }
+      }
+    }
+    setTimeout(() => {
+      for (const source of sourcesToStop) {
+        try {
+          source.disconnect()
+        } catch {
+          // ignore
+        }
+      }
+      try {
+        oldGain.disconnect()
+      } catch {
+        // ignore
+      }
+      scheduleIdleSuspend()
+    }, 16)
+    return
+  }
+
+  for (const source of sourcesToStop) {
     try {
       source.stop()
     } catch {
@@ -78,5 +167,12 @@ export function stopPcm16Playback(): void {
       // already disconnected
     }
   }
-  activeSources = []
+  if (oldGain) {
+    try {
+      oldGain.disconnect()
+    } catch {
+      // ignore
+    }
+  }
+  scheduleIdleSuspend()
 }

@@ -1936,12 +1936,16 @@ export class Orchestrator {
 
   /** Controls for "show numbers" and the list "click 3" refers to. */
   /** What instant commands need from the screen: controls, the numbers shown and the app keys go to. */
-  private screenContext(): Pick<LocalCommandContext, 'elements' | 'numbered' | 'frontApp'> {
+  private screenContext(): Pick<LocalCommandContext, 'elements' | 'numbered' | 'frontApp' | 'userPointer'> {
     const bounds = this.lastDisplay?.bounds
+    const ptr = this.lastDisplay
+      ? pointerOn(this.deps.platform.driver.pointerPosition?.(), this.lastDisplay).userPointer ?? null
+      : null
     return {
       elements: bounds ? (this.deps.platform.visibleElements?.(bounds) ?? null) : null,
       numbered: this.numbered,
-      frontApp: this.deps.platform.appBehindFreedive?.() ?? null
+      frontApp: this.deps.platform.appBehindFreedive?.() ?? null,
+      userPointer: ptr
     }
   }
 
