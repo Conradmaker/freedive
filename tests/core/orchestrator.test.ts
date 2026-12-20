@@ -642,6 +642,34 @@ describe('Orchestrator', () => {
     await h2.orchestrator.sendText('turn on wi-fi')
     expect(h2.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', x: 900, y: 120 })
     expect(provider.planCalls).toBe(calls)
+
+    // A click that grants access still asks first, even with full access.
+    const h3 = makeHarness({ provider, elements: [{ role: 'Button', label: 'Allow', x: 500, y: 500 }], settings: { approvalMode: 'full-access', localCommands: true } })
+    await h3.orchestrator.sendText('hello')
+    void h3.orchestrator.sendText('click allow')
+    await waitFor(() => approvals(h3.events).length === 1)
+    await h3.orchestrator.stop('user')
+  })
+
+  it('calls a request complete when it names one listed control, so speech can end at the short pause', async () => {
+    const elements = [
+      { role: 'Row', label: 'Safety', x: 45, y: 286 },
+      { role: 'Button', label: 'Details…', x: 600, y: 300 },
+      { role: 'Button', label: 'Details…', x: 600, y: 400 }
+    ]
+    const h = makeHarness({ elements, settings: { localCommands: true } })
+    // No screen yet: nothing to match against.
+    expect(h.orchestrator.wordPickReady('open the safety settings')).toBe(false)
+    await h.orchestrator.sendText('hello')
+    expect(h.orchestrator.wordPickReady('open the safety settings')).toBe(true)
+    // Two "Details…", a lesson, something to type, or a sentence still going: wait the full pause.
+    expect(h.orchestrator.wordPickReady('click details')).toBe(false)
+    expect(h.orchestrator.wordPickReady('show me the safety settings')).toBe(false)
+    expect(h.orchestrator.wordPickReady('open the safety')).toBe(true)
+    expect(h.orchestrator.wordPickReady('open the safety settings and then')).toBe(false)
+    const excluded = makeHarness({ elements, settings: { localCommands: true, excludedApps: ['Mail'] } })
+    await excluded.orchestrator.sendText('hello')
+    expect(excluded.orchestrator.wordPickReady('open the safety settings')).toBe(false)
   })
 
   it('clicks a listed control by its number, at its own place and with its own label (Freefall #N)', async () => {

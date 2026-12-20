@@ -753,6 +753,7 @@ export const ja = {
         phaseSpeaking: '話しています',
         'reasonTypingRisky': '入力によって送信・保存・提出される場合があります',
         'reasonClickSends': '押すと送信・公開・支払いが行われる場合があります',
+        'reasonClickCommits': '押すと許可・インストール・登録・予約などが行われる場合があります',
         'reasonNumberPick': '番号や名前は聞き間違えることがあります。ボタンを確認してください。',
         'reasonClickDeletes': '押すとデータが削除される場合があります',
         'reasonDeleteAll': 'すべて選択した直後なので、選択したものをすべて削除します',

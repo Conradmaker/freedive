@@ -41,6 +41,7 @@ export const hud = {
     phaseSpeaking: 'Speaking',
     reasonTypingRisky: 'Typing can send, save or submit content',
     reasonClickSends: 'Clicking it may send, publish or pay',
+    reasonClickCommits: 'Clicking it may grant access, install, sign up or commit you',
     reasonNumberPick: 'Numbers and names can be misheard. Check the button.',
     reasonClickDeletes: 'Clicking it may delete data',
     reasonDeleteAll: 'Right after Select All, this deletes everything selected',

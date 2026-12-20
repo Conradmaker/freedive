@@ -762,6 +762,7 @@ export const zh = {
     phaseSpeaking: '播报',
     'reasonTypingRisky': '输入可能会发送、保存或提交内容',
     'reasonClickSends': '点击后可能会发送、发布或付款',
+    'reasonClickCommits': '点击后可能会授权、安装、注册或预订',
     'reasonNumberPick': '编号或名称可能听错，请确认按钮。',
     'reasonClickDeletes': '点击后可能会删除数据',
     'reasonDeleteAll': '刚全选过，这会删除所有选中的内容',

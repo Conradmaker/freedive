@@ -1502,6 +1502,20 @@ export class Orchestrator {
     return this.now() - this.lastMarkAt < MARKS_CLEAR_MS
   }
 
+  /**
+   * "open the safety settings" names exactly one control listed now: the request is complete, so speech may end
+   * at the short pause instead of 0.9 s (Opensky ends a complete command at 260 ms). Uses the list read while
+   * the user spoke; the turn reads it again before clicking.
+   */
+  wordPickReady(text: string): boolean {
+    const settings = this.deps.settings()
+    if (!settings.localCommands || !wordPickRequest(text) || this.sensitiveTitleActive()) return false
+    if (matchExcludedApp(this.deps.platform.activeApp?.() ?? null, settings.excludedApps)) return false
+    const bounds = this.lastDisplay?.bounds
+    if (!bounds) return false
+    return wordPick(text, this.deps.platform.visibleElements?.(bounds)) !== undefined
+  }
+
   private async dispatchUserText(text: string): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return

@@ -769,6 +769,7 @@ export const ko = {
     phaseSpeaking: '말하는 중',
     'reasonTypingRisky': '입력하면 내용이 전송·저장·제출될 수 있습니다',
     'reasonClickSends': '누르면 보내거나 게시하거나 결제될 수 있습니다',
+    'reasonClickCommits': '누르면 권한 허용·설치·가입·예약처럼 되돌리기 어려운 일이 될 수 있습니다',
     'reasonNumberPick': '번호나 이름은 잘못 들릴 수 있어요. 버튼을 확인하세요.',
     'reasonClickDeletes': '누르면 데이터가 삭제될 수 있습니다',
     'reasonDeleteAll': '전체 선택 직후라 선택한 것을 모두 지웁니다',

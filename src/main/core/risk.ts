@@ -177,6 +177,11 @@ const DELETE_LABEL =
 const SEND_LABEL =
   /\b(send|publish|post|submit|reply|share|pay|buy|purchase|place order|checkout|confirm|transfer|wire|sign\s*out|log\s*out)\b|보내기|전송|게시|발행|제출|결제|구매|송금|이체|주문\s*완료|로그아웃|送信|公開|投稿|購入|振込|ログアウト|发送|发布|提交|支付|购买|转账|下单|भेजें|प्रकाशित/i
 
+// Grants access, installs, signs up or commits to paying later: the user should see it first, even with full
+// access ("Allow" on a permission sheet, "Subscribe", "Book now", "Accept all" on a consent banner).
+const COMMIT_LABEL =
+  /\b(allow|accept(?: all)?|agree|authori[sz]e|grant|install|subscribe|unsubscribe|upgrade|renew|donate|book(?: now)?|reserve|sign\s*up|register|create account)\b|허용|동의|설치|구독|업그레이드|예약|가입|기부|許可|同意|インストール|購読|登録|予約|アップグレード|允许|允許|同意|安装|安裝|订阅|訂閱|预约|預約|注册|註冊|升级|升級/i
+
 // Quit, or close a window, tab or app: not a plain dialog "Close" (localdive #148).
 const QUIT_CLOSE_LABEL =
   /\bquit\b|\bclose[ -]?button\b|\bclose (?:(?:the|this|current|all|other) )*(?:windows?|tabs?|documents?|apps?|applications?)\b|종료|끝내기|(?:창|탭|문서|앱) 닫기|닫기 버튼|終了|(?:ウィンドウ|ウインドウ|タブ|ドキュメント|アプリ)を閉じる|閉じるボタン|退出|(?:关闭|關閉)(?:窗口|視窗|标签页|標籤頁|分頁|文档|文件|应用|應用|程序|程式|按钮|按鈕)|(?:विंडो|टैब|दस्तावेज़|ऐप) बंद करें|बंद करें बटन/i
@@ -202,6 +207,9 @@ function assessClickLabel(label: string): RiskAssessment {
   if (QUIT_CLOSE_LABEL.test(label)) return quitClose(preview, previewKeys)
   if (SEND_LABEL.test(label)) {
     return { risk: 'risky', pinned: false, reasons: ['Clicking it may send, publish or pay'], reasonKey: 'hud.reasonClickSends', preview, previewKeys }
+  }
+  if (COMMIT_LABEL.test(label)) {
+    return { risk: 'risky', pinned: false, reasons: ['Clicking it may grant access, install, sign up or commit you'], reasonKey: 'hud.reasonClickCommits', preview, previewKeys }
   }
   return { risk: 'safe', pinned: false, reasons: [], preview, previewKeys }
 }

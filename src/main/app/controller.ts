@@ -703,7 +703,10 @@ export class AppController {
         if (asksToHideNumbers(text) || asksToRepeat(text) || dictationSwitch(text)) return true
         if (this.orchestrator.currentPhase === 'paused' && asksToContinue(text)) return true
         // Right after a drawing, "clear that" and "make it red" change only the marks.
-        return this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)
+        if (this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)) return true
+        // "open the safety settings" with one Safety control listed: complete, and clicked with no model.
+        // Not for someone who speaks slowly: a pause for thought must not cut the sentence.
+        return !this.store.settings.slowSpeech && this.orchestrator.wordPickReady(text)
       },
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
