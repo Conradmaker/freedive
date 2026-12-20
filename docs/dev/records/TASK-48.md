@@ -40,6 +40,8 @@
 
 - Kimi Code 2.10.1·Qwen Code 0.30.8 (사용자 허락 후 공식 npm을 임시 폴더에, 빈 HOME으로): initialize 0.7/1.1초, 둘 다 이미지 지원, 로그인 전엔 session/new가 "Authentication required". 이제 에이전트별 로그인 방법을 알려줌(`kimi login`, `qwen`→`/auth`). Kimi 로그인 명령 메타도 `kimi login`으로 고침. 로그인한 실제 단계는 계정이 없어 못 돌림.
 
+- 호환 서비스 프리셋 5개 추가: Ollama Cloud(`ollama.com/v1`, 이전 질문), Gemini OpenAI 호환, Moonshot(Kimi), Alibaba DashScope 국제(Qwen), Z.ai(GLM). 주소마다 `/models` 응답 확인, Gemini 프리셋은 실제 계획 2.2초 정답.
+
 ## 버린 선택
 
 - (뒤집힘) Claude 상주 보류: 1차에 "이득이 작다"고 봤으나 3차에서 미리 데운 다음 프로세스로 1.3–1.4초가 되어 채택.

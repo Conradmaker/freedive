@@ -76,7 +76,7 @@ The first run asks for three things — screen access, a brain, and your shortcu
 | **OpenAI** · **Realtime** | API | `OPENAI_API_KEY` |
 | **Anthropic** | API | `ANTHROPIC_API_KEY` |
 | **Gemini** · **Gemini Live** | API | `GEMINI_API_KEY` |
-| **Local / compatible** | Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, Vercel AI Gateway, Groq, DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras | Nothing for local servers (found automatically); the service's key otherwise |
+| **Local / compatible** | Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, Vercel AI Gateway, Groq, DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras, Ollama Cloud, Gemini, Moonshot (Kimi), Alibaba (Qwen), Z.ai (GLM) | Nothing for local servers (found automatically); the service's key otherwise |
 
 Freedive runs the official CLIs as they are and never copies their credentials. Which is fastest: [picking a model](docs/providers.md#picking-a-model). Details: [docs/providers.md](docs/providers.md).
 

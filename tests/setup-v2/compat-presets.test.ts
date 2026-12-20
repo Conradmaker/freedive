@@ -8,7 +8,7 @@ import { SettingsStore } from '../../src/main/settings/store'
 describe('OpenAI-compatible services one click away', () => {
   it('knows the cloud gateways and local servers the other open-source agents ship', () => {
     const ids = COMPAT_PRESETS.map((preset) => preset.id)
-    for (const id of ['openrouter', 'vercel', 'groq', 'deepseek', 'xai', 'mistral', 'ollama', 'lmstudio', 'llamacpp', 'vllm']) {
+    for (const id of ['openrouter', 'vercel', 'groq', 'deepseek', 'xai', 'mistral', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'ollama-cloud', 'gemini-openai', 'moonshot', 'dashscope', 'zai']) {
       expect(ids).toContain(id)
     }
     for (const preset of COMPAT_PRESETS) {
@@ -22,6 +22,10 @@ describe('OpenAI-compatible services one click away', () => {
     expect(compatPresetFor('http://127.0.0.1:11434/v1')?.id).toBe('ollama')
     expect(compatPresetFor('http://localhost:1234/v1')?.id).toBe('lmstudio')
     expect(compatPresetFor('http://localhost:9999/v1')).toBeUndefined()
+    // Ollama's cloud is its own service, apart from the local server.
+    expect(compatPresetFor('https://ollama.com/v1')?.id).toBe('ollama-cloud')
+    expect(compatPresetFor('http://localhost:11434/v1')?.id).toBe('ollama')
+    expect(compatPresetFor('https://api.moonshot.ai/v1')?.keyEnv).toEqual(['MOONSHOT_API_KEY'])
     expect(compatPresetFor('https://api.groq.com.evil.test/v1')).toBeUndefined()
   })
 

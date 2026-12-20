@@ -29,6 +29,24 @@ export const COMPAT_PRESETS: readonly CompatPreset[] = [
   { id: 'together', label: 'Together', baseUrl: 'https://api.together.xyz/v1', keyEnv: ['TOGETHER_API_KEY'] },
   { id: 'fireworks', label: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1', keyEnv: ['FIREWORKS_API_KEY'] },
   { id: 'cerebras', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', keyEnv: ['CEREBRAS_API_KEY'] },
+  // Addresses checked 2026-12-20 (each answered /models: Ollama Cloud with its model list, the rest asking for a key).
+  // Ollama's own cloud models (kimi, qwen, gpt-oss, deepseek …) with an ollama.com key, no local install.
+  { id: 'ollama-cloud', label: 'Ollama Cloud', baseUrl: 'https://ollama.com/v1', keyEnv: ['OLLAMA_API_KEY'] },
+  // Google's OpenAI-compatible Gemini endpoint (the same AI Studio key as the Gemini brain).
+  {
+    id: 'gemini-openai',
+    label: 'Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    keyEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
+  },
+  { id: 'moonshot', label: 'Moonshot (Kimi)', baseUrl: 'https://api.moonshot.ai/v1', keyEnv: ['MOONSHOT_API_KEY'] },
+  {
+    id: 'dashscope',
+    label: 'Alibaba (Qwen)',
+    baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    keyEnv: ['DASHSCOPE_API_KEY']
+  },
+  { id: 'zai', label: 'Z.ai (GLM)', baseUrl: 'https://api.z.ai/api/paas/v4', keyEnv: ['ZAI_API_KEY'] },
   { id: 'ollama', label: 'Ollama', baseUrl: 'http://localhost:11434/v1', keyEnv: [], local: true },
   { id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1', keyEnv: [], local: true },
   { id: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1', keyEnv: [], local: true },
