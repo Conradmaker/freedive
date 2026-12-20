@@ -35,10 +35,10 @@ describe('OpenAI-compatible services one click away', () => {
 
   it('keeps the speech server for reading aloud (Kokoro on this machine)', async () => {
     const store = new SettingsStore(mkdtempSync(join(tmpdir(), 'freedive-tts-')))
-    const { view } = await store.updateV2({ tts: { mode: 'server', server: { preset: 'custom', voice: ' af_bella ' } } } as never)
-    expect(view.tts).toMatchObject({ mode: 'server', server: { preset: 'custom', voice: 'af_bella' } })
-    const { view: back } = await store.updateV2({ tts: { server: { preset: 'openai', voice: '' } } } as never)
-    expect(back.tts.server).toEqual({ preset: 'openai' })
+    const { view } = await store.updateV2({ tts: { mode: 'server', server: { voice: ' af_bella ' } } } as never)
+    expect(view.tts).toMatchObject({ mode: 'server', server: { voice: 'af_bella' } })
+    const { view: back } = await store.updateV2({ tts: { server: { voice: '' } } } as never)
+    expect(back.tts.server).toEqual({})
   })
 
   it('keeps the fast-click decider choice (auto by default)', async () => {

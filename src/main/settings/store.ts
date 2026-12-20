@@ -370,7 +370,6 @@ export class SettingsStore {
       assign('ttsMode', input.tts.mode)
       if (input.tts.cloudVoice !== undefined) patch['ttsCloudVoice'] = input.tts.cloudVoice || undefined
       if (input.tts.server !== undefined) {
-        assign('ttsServerPreset', input.tts.server.preset)
         // '' clears back to the preset's own.
         assign('ttsServerBaseUrl', input.tts.server.baseUrl?.trim())
         assign('ttsServerModel', input.tts.server.model?.trim())

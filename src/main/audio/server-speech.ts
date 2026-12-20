@@ -126,18 +126,15 @@ export class ServerSpeech implements OnDeviceSpeech {
 }
 
 // ---------------------------------------------------------------------------
-// Speaking through a server: OpenAI's /v1/audio/speech, or one of the person's own
-// (Kokoro-FastAPI, speaches, LocalAI). Freefall and open-skydive stream gpt-4o-mini-tts PCM
-// and play from the first chunk; divemakeup adds Kokoro/Piper over the same endpoint.
+// Speaking through the person's own speech server (Kokoro-FastAPI, speaches, LocalAI) over the
+// OpenAI-style /v1/audio/speech. Freefall and open-skydive stream gpt-4o-mini-tts PCM the same way
+// and play from the first chunk; divemakeup adds Kokoro/Piper over the same endpoint. OpenAI's own
+// /audio/speech models (gpt-4o-mini-tts, tts-1) shut down 2027-01-06, so OpenAI stays the cloud
+// voice in tts.ts (a Realtime model) and is not offered here.
 // ---------------------------------------------------------------------------
 
-export type TtsServerPreset = 'openai' | 'custom'
-
-export const TTS_SERVER_PRESETS: Record<TtsServerPreset, { baseUrl: string; model: string; voice: string; keyId: string }> = {
-  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini-tts', voice: 'marin', keyId: 'openai' },
-  // Kokoro-FastAPI listens on 8880 by default; speaches and LocalAI take the same request.
-  custom: { baseUrl: 'http://127.0.0.1:8880/v1', model: 'kokoro', voice: 'af_heart', keyId: 'tts-server' }
-}
+/** Kokoro-FastAPI's defaults (port 8880); speaches and LocalAI take the same request. */
+export const TTS_SERVER_DEFAULTS = { baseUrl: 'http://127.0.0.1:8880/v1', model: 'kokoro', voice: 'af_heart', keyId: 'tts-server' } as const
 
 export interface ServerTtsOptions {
   baseUrl: string

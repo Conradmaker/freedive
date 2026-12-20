@@ -102,8 +102,7 @@ export const FreediveSettingsSchema = Type.Object({
   ttsRate: Type.Optional(Type.Number({ minimum: 0.5, maximum: 2 })),
   ttsMode: Type.Optional(Type.Union([Type.Literal('platform'), Type.Literal('cloud'), Type.Literal('server')])),
   ttsCloudVoice: Type.Optional(Type.String({ maxLength: 64 })),
-  /** The speech server for ttsMode 'server' (server-speech.ts TTS_SERVER_PRESETS). */
-  ttsServerPreset: Type.Optional(Type.Union([Type.Literal('openai'), Type.Literal('custom')])),
+  /** The person's own speech server for ttsMode 'server' (server-speech.ts TTS_SERVER_DEFAULTS). */
   ttsServerBaseUrl: Type.Optional(Type.String({ maxLength: 300 })),
   ttsServerModel: Type.Optional(Type.String({ maxLength: 120 })),
   ttsServerVoice: Type.Optional(Type.String({ maxLength: 64 })),
@@ -201,7 +200,6 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   ttsRate: FreediveSettingsSchema.properties.ttsRate,
   ttsMode: FreediveSettingsSchema.properties.ttsMode,
   ttsCloudVoice: FreediveSettingsSchema.properties.ttsCloudVoice,
-  ttsServerPreset: FreediveSettingsSchema.properties.ttsServerPreset,
   ttsServerBaseUrl: FreediveSettingsSchema.properties.ttsServerBaseUrl,
   ttsServerModel: FreediveSettingsSchema.properties.ttsServerModel,
   ttsServerVoice: FreediveSettingsSchema.properties.ttsServerVoice,
@@ -477,7 +475,6 @@ export function toSettingsViewV2(
       mode: settings.ttsMode ?? 'platform',
       ...(settings.ttsCloudVoice ? { cloudVoice: settings.ttsCloudVoice } : {}),
       server: {
-        preset: settings.ttsServerPreset ?? 'openai',
         ...(settings.ttsServerBaseUrl ? { baseUrl: settings.ttsServerBaseUrl } : {}),
         ...(settings.ttsServerModel ? { model: settings.ttsServerModel } : {}),
         ...(settings.ttsServerVoice ? { voice: settings.ttsServerVoice } : {})

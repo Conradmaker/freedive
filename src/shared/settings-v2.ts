@@ -94,7 +94,6 @@ export function cloudVoice(saved: string | undefined): string {
 }
 
 export interface TtsServerSettings {
-  preset: 'openai' | 'custom'
   baseUrl?: string
   model?: string
   voice?: string
@@ -115,7 +114,7 @@ export interface TtsSettings {
   mode: 'platform' | 'cloud' | 'server'
   /** Cloud voice id (e.g. alloy/nova/shimmer); used only in cloud mode. */
   cloudVoice?: string
-  /** For 'server': OpenAI's /audio/speech or one of the person's own (Kokoro, speaches, LocalAI). */
+  /** For 'server': the person's own /audio/speech server (Kokoro, speaches, LocalAI). */
   server?: TtsServerSettings
 }
 

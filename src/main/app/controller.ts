@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { ServerSpeech, ServerTts, STT_SERVER_PRESETS, TTS_SERVER_PRESETS } from '../audio/server-speech'
+import { ServerSpeech, ServerTts, STT_SERVER_PRESETS, TTS_SERVER_DEFAULTS } from '../audio/server-speech'
 import { GeminiControlPicker } from '../providers/turn/gemini-decisions'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
@@ -843,12 +843,10 @@ export class AppController {
     }
   }
 
-  /** Reading aloud through a speech server the person picked (OpenAI /audio/speech, Kokoro, speaches). */
+  /** Reading aloud through the person's own speech server (Kokoro, speaches, LocalAI). */
   private buildServerTts(settings: FreediveSettings): StreamingTts | null {
-    const preset = TTS_SERVER_PRESETS[settings.ttsServerPreset ?? 'openai']
+    const preset = TTS_SERVER_DEFAULTS
     const apiKey = this.store.resolveApiKey(preset.keyId)
-    // OpenAI's own endpoint bills that key: without one there is nothing to call.
-    if (settings.ttsServerPreset !== 'custom' && !settings.ttsServerBaseUrl && !apiKey) return null
     return new ServerTts({
       baseUrl: settings.ttsServerBaseUrl || preset.baseUrl,
       model: settings.ttsServerModel || preset.model,
