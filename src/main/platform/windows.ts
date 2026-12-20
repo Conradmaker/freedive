@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
 import { normalizedToDip, normalizedToPhysical, type DisplayGeometry, type PixelPoint } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
@@ -237,11 +238,11 @@ export class WindowsDriver implements PlatformDriver {
   private async glideTo(point: { x: number; y: number }, ctx: DispatchContext): Promise<boolean> {
     const glide = ctx.glideMs ?? 0
     const from = glide > 0 ? this.pointerPosition() : null
-    const steps = from ? Math.max(1, Math.min(24, Math.round(glide / 12))) : 1
-    for (let i = 1; i <= steps && !ctx.signal.aborted; i += 1) {
-      const t = i / steps
-      this.moveTo(from ? { x: from.x + (point.x - from.x) * t, y: from.y + (point.y - from.y) * t } : point)
-      if (from) await delay(glide / steps, ctx.signal)
+    // Like a hand: fast out, slowing into the target, on a slight bow (pointer-path.ts).
+    for (const step of from ? pointerPath(from, point, glide) : [{ ...point, waitMs: 0 }]) {
+      if (ctx.signal.aborted) break
+      this.moveTo(step)
+      if (step.waitMs > 0) await delay(step.waitMs, ctx.signal)
     }
     await delay(10, ctx.signal)
     return !ctx.signal.aborted

@@ -35,14 +35,16 @@ describe('Windows pointer glide (Skydive "Mouse speed")', () => {
     driver.pointerPosition = () => ({ x: 0, y: 0 })
 
     expect(await driver.glideTo({ x: 100, y: 50 }, { glideMs: 120, signal: new AbortController().signal })).toBe(true)
-    expect(moves).toHaveLength(10)
-    expect(moves[4]).toEqual({ x: 50, y: 25 })
-    expect(moves.at(-1)).toEqual({ x: 100, y: 50 })
+    expect(moves).toHaveLength(15)
+    // Slow out of the start, fast mid-way, ending exactly on the target.
+    expect(moves[0]!.x).toBeLessThan(2)
+    expect(moves[7]!.x).toBeGreaterThan(40)
+    expect(moves.at(-1)).toMatchObject({ x: 100, y: 50 })
 
     moves.length = 0
     const stop = new AbortController()
     setTimeout(() => stop.abort(), 30)
     expect(await driver.glideTo({ x: 100, y: 50 }, { glideMs: 120, signal: stop.signal })).toBe(false)
-    expect(moves.length).toBeLessThan(10)
+    expect(moves.length).toBeLessThan(15)
   })
 })

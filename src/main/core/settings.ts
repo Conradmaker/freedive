@@ -500,14 +500,17 @@ export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): 
  * Skydive's "Mouse speed": slower gives you time to follow along and steer.
  */
 export const CLICK_GLIDE_MS: Record<FreediveSettings['actionSpeed'], number> = {
-  deliberate: 320,
-  balanced: 100,
+  deliberate: 360,
+  // A quick hand: a short hop in about 40 ms, across the screen in 120 ms (pointer-path.ts).
+  balanced: 120,
   fast: 0
 }
 
 /** Delay inserted between actions for each pacing mode (ms). */
 export const ACTION_SPEED_DELAYS: Record<FreediveSettings['actionSpeed'], number> = {
   deliberate: 700,
-  balanced: 280,
-  fast: 60
+  // The check after each action already waits until the screen changes; this is only a breath between
+  // actions, like a quick person's (was 280 ms).
+  balanced: 100,
+  fast: 30
 }

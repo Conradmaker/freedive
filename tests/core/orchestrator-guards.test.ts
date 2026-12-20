@@ -49,6 +49,11 @@ class RecordingDriver implements InputDriver {
   executed: Action[] = []
   glides: Array<number | undefined> = []
   onExecute?: (action: Action) => void
+  /** Where the real pointer is (display points); null: it cannot be read. */
+  pointer: { x: number; y: number } | null = null
+  pointerPosition(): { x: number; y: number } | null {
+    return this.pointer
+  }
 
   async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
     this.onExecute?.(action)
@@ -278,7 +283,8 @@ describe('Orchestrator verification guards', () => {
   })
 
   it('glides the pointer to a click as slowly as the action speed asks, with the overlay pointer in step', async () => {
-    for (const [actionSpeed, glide] of [['balanced', 100], ['deliberate', 320], ['fast', 0]] as const) {
+    // Where the pointer is cannot be read: the speed's whole budget.
+    for (const [actionSpeed, glide] of [['balanced', 120], ['deliberate', 360], ['fast', 0]] as const) {
       const h = makeHarness({ actionSpeed })
       h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
       await h.orchestrator.sendText('click it')
@@ -286,6 +292,25 @@ describe('Orchestrator verification guards', () => {
       const pointer = h.events.find((e) => e.type === 'pointer')
       expect(pointer && 'glideMs' in pointer ? pointer.glideMs : undefined, actionSpeed).toBe(glide)
     }
+  })
+
+  it('a short hop glides faster than a long way, like a hand (Fitts), with the overlay pointer in step', async () => {
+    const glideTo = async (from: { x: number; y: number }): Promise<number | undefined> => {
+      const h = makeHarness({ actionSpeed: 'balanced' })
+      h.driver.pointer = from
+      h.queue([() => plan([{ type: 'click', x: 500, y: 500 }, { type: 'done' }])])
+      await h.orchestrator.sendText('click it')
+      const pointer = h.events.find((e) => e.type === 'pointer')
+      expect(pointer && 'glideMs' in pointer ? pointer.glideMs : undefined).toBe(h.driver.glides[0])
+      return h.driver.glides[0]
+    }
+    // The test display is 1000 × 1000 points: the grid point (500, 500) is at (500, 500).
+    const centre = { x: 500, y: 500 }
+    const near = await glideTo({ x: centre.x + 30, y: centre.y })
+    const far = await glideTo({ x: 0, y: 0 })
+    expect(near).toBeGreaterThan(0)
+    expect(near!).toBeLessThan(far!)
+    expect(far).toBeLessThanOrEqual(120)
   })
 
   it('keeps looking for about a second after a click before calling it unchanged (Freefall)', async () => {

@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
+import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
 import { normalizedToDip } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
@@ -362,15 +363,11 @@ export class MacOsDriver implements PlatformDriver {
     signal: AbortSignal,
     eventType: number = EVENT_TYPES.mouseMoved
   ): Promise<void> {
-    const start = from ?? to
-    const steps = Math.max(1, Math.min(24, Math.round(durationMs / 12)))
-    for (let i = 1; i <= steps; i += 1) {
+    // Like a hand: fast out, slowing into the target, on a slight bow (pointer-path.ts).
+    for (const step of pointerPath(from ?? to, to, durationMs)) {
       if (signal.aborted) return
-      const t = i / steps
-      const x = start.x + (to.x - start.x) * t
-      const y = start.y + (to.y - start.y) * t
-      await this.postMouse(eventType, { x, y })
-      await delay(Math.max(1, durationMs / steps), signal)
+      await this.postMouse(eventType, step)
+      if (step.waitMs > 0) await delay(step.waitMs, signal)
     }
   }
 

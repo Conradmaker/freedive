@@ -1,5 +1,6 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
+import { glideDuration } from './pointer-path'
 import { ElementTable, namedControl, type NumberedElement, type ScreenElement } from './element-table'
 import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker } from './quick-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
@@ -37,7 +38,7 @@ import {
   partitionEarlyActions,
   transcriptMatchesPartial
 } from './early-start'
-import { resolveActionPoint, type Bounds } from './coordinates'
+import { normalizedToDip, resolveActionPoint, type Bounds } from './coordinates'
 import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../platform/apps'
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
@@ -844,7 +845,7 @@ export class Orchestrator {
       }
       // Stop pressed while the app came back to the front: send nothing (Freefall 0.3.0).
       if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
-      const glideMs = CLICK_GLIDE_MS[this.deps.settings().actionSpeed] ?? 0
+      const glideMs = this.glideFor(action, ctx.display)
       const result = await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
       if (isMutatingAction(action)) {
         const combo = action.type === 'key' ? parseKeyCombo(action.keys) : null
@@ -937,11 +938,25 @@ export class Orchestrator {
       y: target.y,
       kind: target.kind,
       // The overlay pointer arrives with the real one (Skydive "Mouse speed").
-      ...(target.click ? { click: true, glideMs: CLICK_GLIDE_MS[this.deps.settings().actionSpeed] ?? 0 } : {}),
+      ...(target.click ? { click: true, glideMs: this.glideFor(action, this.lastDisplay ?? DEFAULT_DISPLAY) } : {}),
       // Rehearsal shows where it would act; the real pointer does not move.
       ...(mode === 'dry-run' ? { rehearsal: true } : {}),
       at: this.now()
     })
+  }
+
+  /**
+   * How long the pointer glides to this click: like a hand, longer for a longer way (pointer-path.ts),
+   * up to the action speed's budget. Where the pointer is cannot be read: the budget.
+   */
+  private glideFor(action: Action, display: DisplaySnapshot): number {
+    const budget = CLICK_GLIDE_MS[this.deps.settings().actionSpeed] ?? 0
+    const target = pointerTargetFor(action)
+    if (!budget || !target?.click) return budget
+    const from = this.deps.platform.driver.pointerPosition?.() ?? null
+    if (!from) return budget
+    const to = normalizedToDip(target.x, target.y, display)
+    return glideDuration(Math.hypot(to.x - from.x, to.y - from.y), budget)
   }
 
   private async checkInstalledApp(

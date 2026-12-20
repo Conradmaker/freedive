@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
+import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
 import { normalizedToPhysical } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
@@ -131,19 +132,16 @@ const LINUX_MODIFIERS: Record<string, string> = {
 /**
  * xdotool arguments that glide the pointer from → to over glideMs in one call
  * (`mousemove … sleep … mousemove …`): one process per glide instead of one per
- * step, and Stop kills it mid-way. Same path as macOS: ≤24 even steps. With no
- * start point (ydotool, or no glide) it is a single jump.
+ * step, and Stop kills it mid-way. Same path as macOS (pointer-path.ts): fast out,
+ * slowing into the target. With no start point (ydotool, or no glide) it is a single jump.
  */
 export function glideArgs(from: { x: number; y: number } | null, to: { x: number; y: number }, glideMs: number): string[] {
-  const steps = from && glideMs > 0 ? Math.max(1, Math.min(24, Math.round(glideMs / 12))) : 1
+  const path = from && glideMs > 0 ? pointerPath(from, to, glideMs) : [{ ...to, waitMs: 0 }]
   const args: string[] = []
-  for (let i = 1; i <= steps; i += 1) {
-    const t = i / steps
-    const x = from ? Math.round(from.x + (to.x - from.x) * t) : to.x
-    const y = from ? Math.round(from.y + (to.y - from.y) * t) : to.y
-    args.push('mousemove', `${x}`, `${y}`)
-    if (i < steps) args.push('sleep', (glideMs / steps / 1000).toFixed(3))
-  }
+  path.forEach((step, i) => {
+    args.push('mousemove', `${Math.round(step.x)}`, `${Math.round(step.y)}`)
+    if (i < path.length - 1) args.push('sleep', (step.waitMs / 1000).toFixed(3))
+  })
   return args
 }
 
