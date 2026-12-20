@@ -38,6 +38,7 @@ import type { FrameSource, ObservedFrame } from '../core/orchestrator'
 import { DryRunDriver } from '../platform/dry-run'
 import { displayChangeMoves, selectTargetDisplay, toDisplaySnapshot } from '../platform/displays'
 import { createPlatformDriver } from '../platform/factory'
+import { wrapDriverWithEscapeGuard } from '../platform/guarded-driver'
 import type { PlatformDriver } from '../platform/types'
 import { SettingsStore } from '../settings/store'
 import { electronSecretStore } from '../settings/electron-secret-store'
@@ -388,39 +389,16 @@ export async function launchElectronApp(): Promise<void> {
 
   // Temporarily yield global Escape while the agent itself presses Escape so
   // synthetic Escape keys never trigger Freedive's own stop hotkey.
-  const guardedDriver: typeof driver = {
-    id: driver.id,
-    label: driver.label,
-    available: driver.available,
-    unavailableReason: driver.unavailableReason,
-    execute: async (action, ctx) => {
-      const pressesEscape =
-        !ctx.dryRun &&
-        action.type === 'key' &&
-        action.keys.some((k) => k.toLowerCase() === 'escape' || k.toLowerCase() === 'esc')
-      if (!pressesEscape) return driver.execute(action, ctx)
+  const guardedDriver = wrapDriverWithEscapeGuard(driver, {
+    suppress: () => {
       escapeSuppressed = true
       unregisterEscapeShortcut()
-      try {
-        return await driver.execute(action, ctx)
-      } finally {
-        escapeSuppressed = false
-        if (escapeDesired) registerEscapeShortcut()
-      }
     },
-    releaseKeys: (signal) => driver.releaseKeys(signal),
-    ...(driver.pointerPosition ? { pointerPosition: () => driver.pointerPosition!() } : {}),
-    ...(driver.pressedInputs ? { pressedInputs: () => driver.pressedInputs!() } : {}),
-    ...(driver.isSecureFieldFocused
-      ? { isSecureFieldFocused: () => driver.isSecureFieldFocused!() }
-      : {}),
-    ...(driver.activeApp ? { activeApp: () => driver.activeApp!() } : {}),
-    ...(driver.visibleElements ? { visibleElements: (b) => driver.visibleElements!(b) } : {}),
-    ...(driver.appBehindFreedive ? { appBehindFreedive: () => driver.appBehindFreedive!() } : {}),
-    ...(driver.lockTarget ? { lockTarget: (on) => driver.lockTarget!(on) } : {}),
-    ...(driver.backgroundTarget ? { backgroundTarget: () => driver.backgroundTarget!() } : {}),
-    ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
-  }
+    restore: () => {
+      escapeSuppressed = false
+      if (escapeDesired) registerEscapeShortcut()
+    }
+  })
 
   const namesBinary = controlNamesBinary()
   controller = new AppController({
@@ -542,12 +520,16 @@ export async function launchElectronApp(): Promise<void> {
       }
     },
     showMainWindow: () => openMainWindow(),
-    showPanel: () => {
+    showPanel: (focus = true) => {
       if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()
       if (panelWindow && !panelWindow.isDestroyed()) {
         positionPanelOnTargetDisplay(panelWindow)
-        panelWindow.show()
-        panelWindow.focus()
+        if (focus) {
+          panelWindow.show()
+          panelWindow.focus()
+        } else {
+          panelWindow.showInactive()
+        }
       }
     },
     hidePanel: () => {
@@ -697,6 +679,8 @@ export async function launchElectronApp(): Promise<void> {
     return candidates.find((candidate) => existsSync(candidate))
   }
 
+  let isQuitting = false
+
   const createMainWindow = (show = true): BrowserWindow => {
     const win = new BrowserWindow({
       width: 1240,
@@ -712,10 +696,21 @@ export async function launchElectronApp(): Promise<void> {
         preload: join(__dirname, '../preload/index.js'),
         contextIsolation: true,
         sandbox: true,
-        nodeIntegration: false
+        nodeIntegration: false,
+        // Main window owns the AudioWorklet mic capture & PCM playback;
+        // never throttle it when hidden or minimized in the menu bar.
+        backgroundThrottling: false
       }
     })
     if (show) win.once('ready-to-show', () => win.show())
+    // On macOS, hiding instead of destroying the main window on close keeps
+    // menu-bar Ctrl+Space voice capture and Realtime/Cloud audio alive with 0ms startup.
+    win.on('close', (event) => {
+      if (!e2e && !isQuitting && process.platform === 'darwin') {
+        event.preventDefault()
+        win.hide()
+      }
+    })
     win.on('closed', () => {
       mainWindow = null
     })
@@ -834,13 +829,14 @@ export async function launchElectronApp(): Promise<void> {
 
   // Skydive model: the hotkey opens the panel and starts a voice session;
   // pressing it again during a session stops and exits.
+  // Show panel inactive on voice start so macOS keeps focus (and AX/playbooks) on the target app.
   const toggleListening = (): void => {
     if (sessionActive()) {
       void controller.invoke('session.stop', [{ reason: 'hotkey' }])
       void controller.invoke('panel.hide', [])
       return
     }
-    void controller.invoke('panel.show', [])
+    void controller.invoke('panel.show', [{ focus: false }])
     void controller.invoke('session.start', [{ voice: true }])
   }
 
@@ -953,6 +949,7 @@ export async function launchElectronApp(): Promise<void> {
   })
 
   app.on('before-quit', () => {
+    isQuitting = true
     controllerRef?.dispose()
     globalShortcut.unregisterAll()
     tray?.destroy()

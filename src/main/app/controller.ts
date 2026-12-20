@@ -128,7 +128,7 @@ export interface AppControllerDeps {
   setOverlayInteractive?: (interactive: boolean) => void
   setOverlayVisible?: (visible: boolean) => void
   showMainWindow?: () => void
-  showPanel?: () => void
+  showPanel?: (focus?: boolean) => void
   hidePanel?: () => void
   resizePanel?: (height: number) => void
   openPermissionSettings?: (kind: PermissionKind) => Promise<PermissionStatus>
@@ -568,6 +568,7 @@ export class AppController {
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
         focusedField: () => deps.driver.focusedField?.() ?? null,
         activeApp: () => deps.driver.activeApp?.() ?? null,
+        ...(deps.driver.appBehindFreedive ? { appBehindFreedive: () => deps.driver.appBehindFreedive!() } : {}),
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
         ...(deps.driver.refreshElements ? { refreshElements: (bounds) => deps.driver.refreshElements!(bounds) } : {}),
         ...(deps.driver.pressElement ? { pressElement: (handle) => deps.driver.pressElement!(handle) } : {}),
@@ -2030,10 +2031,12 @@ export class AppController {
         return this.deps.permissions()
       case 'cli.browse':
         return this.deps.browseCli ? this.deps.browseCli(args[0] as string | undefined) : null
-      case 'panel.show':
-        this.deps.showPanel?.()
+      case 'panel.show': {
+        const opts = (args[0] ?? {}) as { focus?: boolean }
+        this.deps.showPanel?.(opts.focus !== false)
         this.wakeCapture(true)
         return undefined
+      }
       case 'panel.hide':
         this.deps.hidePanel?.()
         return undefined

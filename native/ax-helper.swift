@@ -11,6 +11,7 @@ struct HelperRequest: Decodable {
   let id: Int
   let cmd: String
   let pid: Int32?
+  let excludePid: Int32?
   let app: String?
   let handle: String?
   let maxControls: Int?
@@ -153,14 +154,58 @@ func isSecureFocused(appEl: AXUIElement?) -> Bool {
   return isSecureElement(focusedRef as! AXUIElement)
 }
 
-func enableManualAccessibility(pid: pid_t, appEl: AXUIElement) {
-  if manualAxEnabledPids.contains(pid) { return }
+@discardableResult
+func enableManualAccessibility(pid: pid_t, appEl: AXUIElement) -> Bool {
+  if manualAxEnabledPids.contains(pid) { return false }
   AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
   AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
   manualAxEnabledPids.insert(pid)
   if manualAxEnabledPids.count > 64 {
     manualAxEnabledPids.removeAll(keepingCapacity: true)
   }
+  return true
+}
+
+let ignoredOverlayOwners: Set<String> = [
+  "freedive",
+  "electron",
+  "window server",
+  "dock",
+  "notification center",
+  "control center",
+  "systemuiserver"
+]
+
+func isExcludedApp(_ app: NSRunningApplication, excludePid: Int32?) -> Bool {
+  if let ex = excludePid, ex > 0, app.processIdentifier == ex { return true }
+  let lower = (app.localizedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  return lower == "freedive" || lower == "electron"
+}
+
+/** Finds the frontmost normal window's application behind Freedive so Ctrl+Space panel focus never hides the target app. */
+func frontmostNonExcludedApp(excludePid: Int32?) -> NSRunningApplication? {
+  guard let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+    return nil
+  }
+  for info in rawList {
+    let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1
+    if layer != 0 { continue }
+    guard let pidNum = info[kCGWindowOwnerPID as String] as? NSNumber else { continue }
+    let pid = pid_t(pidNum.int32Value)
+    if let ex = excludePid, ex > 0, pid == ex { continue }
+    let owner = (info[kCGWindowOwnerName as String] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if ignoredOverlayOwners.contains(owner) { continue }
+    if let bounds = info[kCGWindowBounds as String] as? [String: Any],
+       let w = (bounds["Width"] as? NSNumber)?.doubleValue,
+       let h = (bounds["Height"] as? NSNumber)?.doubleValue,
+       (w < 40 || h < 40) {
+      continue
+    }
+    if let app = NSRunningApplication(processIdentifier: pid), !isExcludedApp(app, excludePid: excludePid) {
+      return app
+    }
+  }
+  return nil
 }
 
 func frontWindowOf(_ appEl: AXUIElement) -> AXUIElement? {
@@ -175,12 +220,17 @@ func frontWindowOf(_ appEl: AXUIElement) -> AXUIElement? {
   return nil
 }
 
-func appMetadata(targetPid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIElement?, info: [String: Any]?, secure: Bool, focused: [String: Any]?) {
-  let running: NSRunningApplication?
+func appMetadata(targetPid: Int32?, excludePid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIElement?, info: [String: Any]?, secure: Bool, focused: [String: Any]?) {
+  var running: NSRunningApplication?
   if let pid = targetPid, pid > 0 {
     running = NSRunningApplication(processIdentifier: pid)
   } else {
-    running = NSWorkspace.shared.frontmostApplication
+    let front = NSWorkspace.shared.frontmostApplication
+    if let front = front, isExcludedApp(front, excludePid: excludePid) {
+      running = frontmostNonExcludedApp(excludePid: excludePid) ?? front
+    } else {
+      running = front
+    }
   }
   guard let app = running else {
     let focused = focusedElementInfo(appEl: nil)
@@ -216,6 +266,16 @@ func appMetadata(targetPid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIE
   return (app, appEl, info, secure, focused)
 }
 
+let childTextRoles: Set<String> = [
+  "AXRow",
+  "AXButton",
+  "AXLink",
+  "AXTab",
+  "AXTabButton",
+  "AXMenuItem",
+  "AXPopUpButton"
+]
+
 func labelFor(_ el: AXUIElement, role: String) -> String? {
   if let title = stringAttr(el, kAXTitleAttribute as String) { return title }
   if let desc = stringAttr(el, kAXDescriptionAttribute as String) { return desc }
@@ -227,8 +287,8 @@ func labelFor(_ el: AXUIElement, role: String) -> String? {
       return value
     }
   }
-  // A list row (a sidebar's "Wi-Fi", a mailbox) is named by the first text inside it.
-  if role == "AXRow" { return firstText(in: el) }
+  // List rows and Chromium/Electron buttons/links/tabs often hold their visible text in a child AXStaticText.
+  if childTextRoles.contains(role), let nested = firstText(in: el) { return nested }
   if let placeholder = stringAttr(el, "AXPlaceholderValue") { return placeholder }
   if let help = stringAttr(el, kAXHelpAttribute as String) { return help }
   // Never read AXValue of text entry fields (avoid leaking user-typed secrets/drafts).
@@ -258,41 +318,35 @@ func frameOf(_ el: AXUIElement) -> CGRect? {
   return CGRect(origin: pos, size: sz)
 }
 
-func queryElements(req: HelperRequest) -> [String: Any] {
-  let maxControls = min(max(req.maxControls ?? 150, 10), 250)
-  let maxNodes = min(max(req.maxNodes ?? 800, 100), 1600)
-  let meta = appMetadata(targetPid: req.pid)
-  var out: [String: Any] = [
-    "id": req.id,
-    "ok": true,
-    "secure": meta.secure,
-    "elements": [[String: Any]]()
-  ]
-  if let info = meta.info {
-    out["app"] = info
-  }
-  if let focused = meta.focused {
-    out["focused"] = focused
-  }
-  guard !meta.secure, let app = meta.app, let appEl = meta.appEl else {
-    return out
-  }
-
-  enableManualAccessibility(pid: app.processIdentifier, appEl: appEl)
-
+func walkElements(appEl: AXUIElement, maxControls: Int, maxNodes: Int) -> [[String: Any]] {
   handleGen += 1
   elementHandles.removeAll(keepingCapacity: true)
   var queue: [AXUIElement] = []
-  queue.reserveCapacity(256)
+  queue.reserveCapacity(512)
   // The part of the enclosing scroll areas that is on screen, per queued element: a row scrolled out of a
   // list still has a place, and a click there would land on whatever is drawn over it.
   var clips: [CGRect?] = []
 
-  // Priority 1: open menus, popovers, sheets, dialogs attached to the app or front window.
+  // Priority 1 (Freefall transientRoots): open menus, popovers, sheets, dialogs, and focused ancestor container.
   for child in childrenAttr(appEl) {
     let role = stringAttr(child, kAXRoleAttribute as String) ?? ""
     if role == "AXMenu" || role == "AXPopover" || role == "AXSheet" || role == "AXDialog" {
       queue.append(child)
+    }
+  }
+  if let focusedRef = copyAttr(appEl, kAXFocusedUIElementAttribute as String),
+     CFGetTypeID(focusedRef) == AXUIElementGetTypeID() {
+    let focusedEl = focusedRef as! AXUIElement
+    if !isSecureElement(focusedEl) {
+      if let parentRef = copyAttr(focusedEl, kAXParentAttribute as String),
+         CFGetTypeID(parentRef) == AXUIElementGetTypeID() {
+        let parentEl = parentRef as! AXUIElement
+        let parentRole = stringAttr(parentEl, kAXRoleAttribute as String) ?? ""
+        if parentRole != "AXWindow" && parentRole != "AXApplication" {
+          queue.append(parentEl)
+        }
+      }
+      queue.append(focusedEl)
     }
   }
   if let win = frontWindowOf(appEl) {
@@ -353,7 +407,7 @@ func queryElements(req: HelperRequest) -> [String: Any] {
     if queue.count < maxNodes {
       let kids = childrenAttr(el)
       if !kids.isEmpty {
-        let cap = min(kids.count, 48)
+        let cap = min(kids.count, 80)
         for i in 0..<cap {
           queue.append(kids[i])
           clips.append(clip)
@@ -361,6 +415,38 @@ func queryElements(req: HelperRequest) -> [String: Any] {
         }
       }
     }
+  }
+  return results
+}
+
+func queryElements(req: HelperRequest) -> [String: Any] {
+  let maxControls = min(max(req.maxControls ?? 150, 10), 250)
+  let maxNodes = min(max(req.maxNodes ?? 1800, 100), 3600)
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  var out: [String: Any] = [
+    "id": req.id,
+    "ok": true,
+    "secure": meta.secure,
+    "elements": [[String: Any]]()
+  ]
+  if let info = meta.info {
+    out["app"] = info
+  }
+  if let focused = meta.focused {
+    out["focused"] = focused
+  }
+  guard !meta.secure, let app = meta.app, let appEl = meta.appEl else {
+    return out
+  }
+
+  let freshlyEnabled = enableManualAccessibility(pid: app.processIdentifier, appEl: appEl)
+  var results = walkElements(appEl: appEl, maxControls: maxControls, maxNodes: maxNodes)
+  // Chromium / Electron apps populate their AX DOM tree asynchronously after AXManualAccessibility is set:
+  // a single 60ms retry prevents Turn 1 from seeing an empty 3-button window shell.
+  if freshlyEnabled && results.count < 6 {
+    Thread.sleep(forTimeInterval: 0.06)
+    let retried = walkElements(appEl: appEl, maxControls: maxControls, maxNodes: maxNodes)
+    if retried.count > results.count { results = retried }
   }
 
   out["elements"] = results
@@ -409,7 +495,7 @@ struct FreediveAxHelper {
       }
       switch req.cmd {
       case "active":
-        let meta = appMetadata(targetPid: req.pid)
+        let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
         var out: [String: Any] = ["id": req.id, "ok": true, "secure": meta.secure]
         if let info = meta.info { out["app"] = info }
         if let focused = meta.focused { out["focused"] = focused }

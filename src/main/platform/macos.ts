@@ -586,17 +586,27 @@ export class MacOsDriver implements PlatformDriver {
           const folder = standardFolder(trimmed, 'darwin')
           let args: string[]
           if (isUrl || folder) {
-            args = [folder ?? trimmed]
+            args = this.target ? ['-g', folder ?? trimmed] : [folder ?? trimmed]
           } else {
             const resolution = await this.resolveApp(action.app)
             if (!resolution.ok) {
               return { ok: false, detail: appResolutionFailureDetail(action.app, resolution) }
             }
+            // Fast path: activating an already-running app via NSRunningApplication (~5ms)
+            // avoids spawning /usr/bin/open and its 100-400ms launch overhead.
+            if (!this.target && this.axClient?.available) {
+              const activated = await this.axClient.activate(resolution.app.name).catch(() => false)
+              if (activated) {
+                this.invalidateElements()
+                return { ok: true, detail: `Activated: ${resolution.app.name}` }
+              }
+            }
             const target = resolution.app.path ?? action.app
-            args =
+            const baseArgs =
               target.endsWith('.app') || /^[a-z][a-z0-9+.-]*:/i.test(target)
                 ? [target]
                 : ['-a', target]
+            args = this.target ? ['-g', ...baseArgs] : baseArgs
           }
           return await new Promise<DispatchResult>((resolve) => {
             let settled = false
@@ -759,7 +769,7 @@ export class MacOsDriver implements PlatformDriver {
     if (this.activeAppRefreshing) return
     this.activeAppRefreshing = true
     if (this.axClient?.available) {
-      const req = this.axClient.active()
+      const req = this.axClient.active(undefined, { excludePid: process.pid })
       // If spawning `freedive-ax` failed synchronously, fall straight through to osascript.
       if (this.axClient.available) {
         void req.then((res) => {
@@ -924,7 +934,10 @@ export class MacOsDriver implements PlatformDriver {
     const task = (async (): Promise<UiElementHint[] | null> => {
       try {
         if (this.axClient?.available) {
-          const res = await this.axClient.query(displayBounds, targetPid ? { pid: targetPid } : undefined)
+          const res = await this.axClient.query(
+            displayBounds,
+            targetPid ? { pid: targetPid } : { excludePid: process.pid }
+          )
           if (res) {
             if (!targetPid) this.updateAppFromAx(res.app)
             this.lastFocused = res.focused ?? null

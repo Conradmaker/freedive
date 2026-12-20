@@ -159,8 +159,15 @@ export class MacOsAxClient {
     return !this.unavailable
   }
 
-  async active(pid?: number): Promise<AxActiveResult | null> {
-    const reply = await this.ask({ cmd: 'active', ...(pid ? { pid } : {}) }, ACTIVE_TIMEOUT_MS)
+  async active(pid?: number, options?: { excludePid?: number }): Promise<AxActiveResult | null> {
+    const reply = await this.ask(
+      {
+        cmd: 'active',
+        ...(pid ? { pid } : {}),
+        ...(options?.excludePid ? { excludePid: options.excludePid } : {})
+      },
+      ACTIVE_TIMEOUT_MS
+    )
     if (!reply || !reply.ok) return null
     const focused = sanitizeFocusedField(reply.focused)
     return {
@@ -172,12 +179,13 @@ export class MacOsAxClient {
 
   async query(
     displayBounds: AxBounds,
-    options?: { pid?: number; maxControls?: number; maxNodes?: number }
+    options?: { pid?: number; excludePid?: number; maxControls?: number; maxNodes?: number }
   ): Promise<AxQueryResult | null> {
     const reply = await this.ask(
       {
         cmd: 'query',
         ...(options?.pid ? { pid: options.pid } : {}),
+        ...(options?.excludePid ? { excludePid: options.excludePid } : {}),
         ...(options?.maxControls ? { maxControls: options.maxControls } : {}),
         ...(options?.maxNodes ? { maxNodes: options.maxNodes } : {})
       },
