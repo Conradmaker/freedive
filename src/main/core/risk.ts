@@ -172,9 +172,10 @@ function describeType(text: string): { preview: string[]; previewKeys: Localized
 }
 
 // Buttons whose click cannot be taken back (opendive/freefall label checks).
-const DELETE_LABEL = /\b(delete|remove|erase|discard|empty trash)\b|삭제|지우기|削除|删除|हटाएं/i
+const DELETE_LABEL =
+  /\b(delete|remove|erase|discard|empty trash|uninstall|factory\s*reset|reset\s+all|deactivate)\b|삭제|지우기|계정\s*삭제|초기화|탈퇴|削除|アンインストール|初期化|退会|删除|卸载|注销|हटाएं/i
 const SEND_LABEL =
-  /\b(send|publish|post|submit|reply|share|pay|buy|purchase|place order|checkout|confirm|transfer)\b|보내기|전송|게시|발행|제출|결제|구매|송금|送信|公開|投稿|購入|发送|发布|提交|支付|购买|भेजें|प्रकाशित/i
+  /\b(send|publish|post|submit|reply|share|pay|buy|purchase|place order|checkout|confirm|transfer|wire|sign\s*out|log\s*out)\b|보내기|전송|게시|발행|제출|결제|구매|송금|이체|주문\s*완료|로그아웃|送信|公開|投稿|購入|振込|ログアウト|发送|发布|提交|支付|购买|转账|下单|भेजें|प्रकाशित/i
 
 // Quit, or close a window, tab or app: not a plain dialog "Close" (localdive #148).
 const QUIT_CLOSE_LABEL =

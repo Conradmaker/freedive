@@ -578,6 +578,19 @@ const UNREADABLE_PLAN = /did not contain a JSON action plan|invalid action plan/
  * What went wrong with the provider, from its own message (before the provider label is added, since
  * labels like "OpenAI (API key)" would match): the UI turns the code into a plain cause and next step.
  */
+export function providerRecoveryHint(code: string): string | undefined {
+  switch (code) {
+    case 'auth':
+      return 'Check your API key or sign-in status in Settings › Providers.'
+    case 'rate-limit':
+      return 'Provider rate limit reached. Wait a moment or switch to a faster model tier.'
+    case 'timeout':
+      return 'Provider timed out. Check your connection or try a lower-latency model.'
+    default:
+      return undefined
+  }
+}
+
 export function providerErrorCode(message: string): string {
   // An answer that is not a plan, even when asked twice: the same plain cause as one that fails validation.
   if (UNREADABLE_PLAN.test(message)) return 'invalid-plan'
@@ -3529,8 +3542,10 @@ export class Orchestrator {
         }
 
         let approvedNow = false
+        let appBeforeApproval: string | null = null
         if (decision.effect === 'ask') {
           this.refocusedThisTurn = false
+          appBeforeApproval = this.activeAppSignature()
           if (decision.scopeChange) {
             this.emit({
               type: 'provenance',
@@ -3579,6 +3594,23 @@ export class Orchestrator {
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')
           break
+        }
+        // Post-approval foreground-app guard (Iter 71): if the active application
+        // switched to a different app while the user was reviewing the approval card,
+        // refuse rather than firing the approved input into the wrong app.
+        if (approvedNow && isMutatingAction(action) && action.type !== 'open-app' && appBeforeApproval) {
+          const appAfterApproval = this.activeAppSignature()
+          const beforeName = appBeforeApproval.split('|')[0]
+          const afterName = appAfterApproval?.split('|')[0]
+          if (beforeName && afterName && beforeName !== afterName) {
+            hadFailure = true
+            this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'stale-target')
+            results.push(`skipped: stale-target (${action.type})`)
+            this.pushFeedback(
+              `The active application changed from "${beforeName}" to "${afterName}" while waiting for approval. Look at the screen again before acting.`
+            )
+            continue
+          }
         }
         // Post-approval AX identity re-verification (Iter 49): if the approved action
         // targeted a numbered control, confirm it is still on screen before clicking.

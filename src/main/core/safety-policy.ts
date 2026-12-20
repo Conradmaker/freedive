@@ -137,6 +137,39 @@ const APP_NAMES: ReadonlyArray<[string, RegExp]> = [
 
 /** Non-http(s) URI schemes (file://, shortcuts://, ssh://, javascript:, etc.) always require pinned confirmation. */
 const NON_HTTP_URI_SCHEME = /^([a-z][a-z0-9+.-]*):/i
+const HTTP_URL_MATCH = /\bhttps?:\/\/[^\s"'<>]+/gi
+const IPV4_HOST = /^(?:\d{1,3}\.){3}\d{1,3}$/
+
+/**
+ * Flags phishing/exfiltration URL patterns that always require pinned confirmation:
+ * - Punycode/IDN homograph labels (`xn--...`)
+ * - Embedded URL credentials (`https://user:pass@host`)
+ * - Non-loopback raw IP literal hosts (`http://45.33.12.1/...`, allowing localhost/127.0.0.1/[::1])
+ */
+export function suspiciousUrlReason(raw: string): string | null {
+  const candidates = /^https?:\/\//i.test(raw.trim())
+    ? [raw.trim()]
+    : [...raw.matchAll(HTTP_URL_MATCH)].map((m) => m[0])
+  for (const candidate of candidates) {
+    try {
+      const parsed = new URL(candidate)
+      if (parsed.username || parsed.password) {
+        return 'URL contains embedded credentials and requires confirmation'
+      }
+      const host = parsed.hostname.toLowerCase()
+      if (host.split('.').some((label) => label.startsWith('xn--'))) {
+        return `Punycode/IDN host "${host}" requires confirmation`
+      }
+      const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+      if (!isLoopback && (IPV4_HOST.test(host) || host.startsWith('['))) {
+        return `Direct IP address URL "${host}" requires confirmation`
+      }
+    } catch {
+      // ignore unparseable fragments
+    }
+  }
+  return null
+}
 
 const BARE_DOMAIN = /\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|kr|jp|cn|dev|app|so|me|tv|ai|gov|edu))\b/gi
 
@@ -276,6 +309,26 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
           scopeChange: true,
           signature
         }
+      }
+    }
+  }
+
+  // Suspicious http(s) URLs (punycode/IDN homographs, embedded credentials, non-loopback IP literals)
+  // always require pinned confirmation whether opened directly or typed.
+  if (action.type === 'open-app' || action.type === 'type') {
+    const suspicious = suspiciousUrlReason(action.type === 'open-app' ? action.app : action.text)
+    if (suspicious) {
+      return {
+        effect: 'ask',
+        risk: 'destructive',
+        reason: suspicious,
+        reasonKey: 'hud.reasonDestructiveGeneric',
+        preview,
+        previewKeys,
+        scopes: ['once'],
+        pinned: true,
+        scopeChange: true,
+        signature
       }
     }
   }

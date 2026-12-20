@@ -79,6 +79,10 @@ export interface EgressSummary {
   totalTextTurns: number
   /** Model tokens in + out, when the provider reports them. */
   totalTokens: number
+  /** Breakdown of prompt input tokens, output tokens, and provider-side cache hits. */
+  totalInputTokens?: number
+  totalOutputTokens?: number
+  cachedInputTokens?: number
   startedAt: number
 }
 

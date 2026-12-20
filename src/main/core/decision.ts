@@ -118,11 +118,13 @@ const COMMAND_VERBS = new Set([
 
 const CJK_IMPERATIVES = [
   '열어','클릭','입력','검색','삭제','전송','스크롤','실행','만들','보여','이동',
-  '선택','저장','눌러','찾아','보내','지워','닫아','켜','꺼'
+  '선택','저장','눌러','찾아','보내','지워','닫아','켜','꺼',
+  '開いて','クリック','押して','入力','検索','削除','送信','スクロール','閉じて','保存',
+  '打开','打開','点击','點擊','输入','輸入','搜索','删除','刪除','发送','發送','滚动','关闭'
 ]
 
 const DANGLING_EN = /(?:\b(?:and|or|but|so|to|the|a|an|with|for|while|because|then|after|before)\s*,?\s*)$/i
-const DANGLING_CJK = /(?:그리고|그래서|하지만|하면서|,)\s*$/
+const DANGLING_CJK = /(?:그리고|그래서|하지만|하면서|それから|そして|然后|而且|,|、|，)\s*$/
 
 function containsWakeWord(lower: string, wakeWords: readonly string[]): boolean {
   return wakeWords.some((word) => word && lower.includes(word.toLowerCase()))
@@ -168,15 +170,15 @@ export function localIntentComplete(input: DecisionInput): number {
 }
 
 const RISK_PATTERNS: ReadonlyArray<{ pattern: RegExp; score: number }> = [
-  { pattern: /\b(pay|buy|purchase|checkout|wire|transfer money|send money)\b|결제|구매|송금/i, score: 4 },
-  { pattern: /\b(password|passcode|credential|api key|secret key)\b|비밀번호|암호/i, score: 4 },
+  { pattern: /\b(pay|buy|purchase|checkout|wire|transfer money|send money)\b|결제|구매|송금|이체|購入|決済|送金|振込|支付|购买|转账/i, score: 4 },
+  { pattern: /\b(password|passcode|credential|api key|secret key)\b|비밀번호|암호|パスワード|暗証番号|密码|密碼/i, score: 4 },
   {
     pattern:
-      /\b(delete|remove|wipe|erase|format)\b[^.]{0,24}\b(all|everything|all files|everything)\b|전부\s*삭제|모두\s*삭제|다\s*지워/i,
+      /\b(delete|remove|wipe|erase|format|factory reset)\b[^.]{0,24}\b(all|everything|all files|account)\b|전부\s*삭제|모두\s*삭제|다\s*지워|계정\s*삭제|초기화|全部削除|初期化|全部删除|注销/i,
     score: 4
   },
-  { pattern: /\b(delete|remove|erase)\b|삭제|지워/i, score: 3 },
-  { pattern: /\b(send|submit|publish|post|upload)\b|전송|게시|올려|제출/i, score: 3 },
+  { pattern: /\b(delete|remove|erase|uninstall)\b|삭제|지워|削除|アンインストール|删除|卸载/i, score: 3 },
+  { pattern: /\b(send|submit|publish|post|upload)\b|전송|게시|올려|제출|送信|公開|投稿|发送|发布|提交/i, score: 3 },
   { pattern: /\b(confirm and|approve and|submit the)\b/i, score: 2 }
 ]
 

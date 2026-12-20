@@ -11,11 +11,15 @@ export const MASK_SECRETS_MAX_BYTES = 64 * 1024
 const SECRET_PATTERNS: RegExp[] = [
   /sk-ant-[A-Za-z0-9_-]{8,}/g,
   /sk-or-[A-Za-z0-9_-]{8,}/g,
+  /(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
   /sk-[A-Za-z0-9_-]{8,}/g,
   /vck_[A-Za-z0-9_-]{16,}/g,
   /AIza[0-9A-Za-z_-]{30,}/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
   /gh[pousr]_[A-Za-z0-9]{20,}/g,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{0,4096}?-----END [A-Z ]*PRIVATE KEY-----/g
 ]
 
 const ENV_SECRET_NAME = /_(API_KEY|KEY|TOKEN|SECRET)$/i
