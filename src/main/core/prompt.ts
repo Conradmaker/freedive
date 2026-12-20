@@ -119,10 +119,10 @@ export function formatUntrustedBlock(
 const TEACH_RULE =
   'When the user asks to be shown or taught (show me, where is, how do I), only annotate: circle the control, label the next step, and say it; do not click, type, or press keys for them.'
 
-const ACTION_GUIDE = `Respond with ONE JSON object: {"say": string | undefined, "actions": [ ... ]}.
+const ACTION_GUIDE = `Respond with ONE JSON object with "actions" FIRST so actions execute while you stream: {"actions": [ ... ], "say": string | undefined}.
 Use at most 8 actions. Coordinates are normalized integers in [0, 1000] from the top-left of the active display.
 Actions: click{x,y,label} or click{element}, double-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
-Give every click the visible text of the control as label ("Send", "Publish").
+Give every click the visible text of the control as label ("Send", "Publish"). Keep "say" brief (one short sentence) or omit it for simple actions.
 Prefer annotate to point things out, ask when the request is ambiguous, and done when the task is finished.
 An annotation is circle{x,y,radius}, box{x,y,width,height,label?}, arrow{fromX,fromY,toX,toY}, point{x,y,label?}, label{x,y,text} or path{points[]} (a freehand line: underline, check mark, simple drawing); add color/background ("red", "#e5484d") or ttlMs (1000–60000) when the user asks.
 ${TEACH_RULE}`
@@ -148,9 +148,21 @@ const BEHAVIOR_RULES = [
   'Stop immediately when the user interrupts or asks to stop, and say what actually happened.'
 ] as const
 
-export function buildTurnPrompt(input: TurnPromptInput): string {
+export interface SystemPromptInput {
+  guard: boolean
+  excludedApps: string[]
+  mode: ExecutionMode
+  approvalMode: ApprovalMode
+}
+
+/**
+ * Static, session-stable system instructions suitable for provider-side prompt caching
+ * (Anthropic ephemeral cache_control, OpenAI instructions/prompt_cache_key, Gemini systemInstruction).
+ * Contains zero per-turn dynamic data (no active app, cursor, UI controls, or user text).
+ */
+export function buildSystemPrompt(input: SystemPromptInput): string {
   const lines: string[] = []
-  lines.push('You are Freedive, a computer-use copilot that observes the screen and proposes actions.')
+  lines.push('You are Freedive, a fast computer-use copilot that observes the screen and proposes actions.')
   lines.push(ACTION_GUIDE)
   if (input.guard) {
     lines.push('')
@@ -159,17 +171,26 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   lines.push('')
   lines.push('Behavior rules:')
   for (const rule of BEHAVIOR_RULES) lines.push(`- ${rule}`)
-  lines.push('')
-  lines.push(`Active application: ${formatActiveApp(input.activeApp)}`)
   if (input.excludedApps.length > 0) {
     const excluded = input.excludedApps.map((app) => sanitizePromptValue(app, 80)).filter(Boolean)
     if (excluded.length > 0) {
+      lines.push('')
       lines.push(
         `Excluded apps (do not read, summarize, or act on their content; screen capture is not redacted): ${excluded.join(', ')}`
       )
     }
   }
   lines.push(`Execution mode: ${input.mode} · Approval mode: ${input.approvalMode}`)
+  return lines.join('\n')
+}
+
+/**
+ * Dynamic per-turn user message paired with `buildSystemPrompt` (or long-lived Realtime instructions).
+ * Keeps the changing turn context compact so static rules stay cached across steps.
+ */
+export function buildTurnUserPrompt(input: TurnPromptInput): string {
+  const lines: string[] = []
+  lines.push(`Active application: ${formatActiveApp(input.activeApp)}`)
   const custom = input.customInstructions
     ? stripFenceMarkers(forApp(input.customInstructions, input.activeApp)).trim().slice(0, CUSTOM_INSTR_MAX)
     : ''
@@ -229,6 +250,10 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   lines.push('USER REQUEST:')
   lines.push(input.userText)
   return lines.join('\n')
+}
+
+export function buildTurnPrompt(input: TurnPromptInput): string {
+  return `${buildSystemPrompt(input)}\n\n${buildTurnUserPrompt(input)}`
 }
 
 /**

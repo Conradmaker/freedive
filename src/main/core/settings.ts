@@ -265,7 +265,7 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
   if (!isLocalePreference(settings.locale)) settings.locale = 'auto'
   settings.sttLanguage ??= 'auto'
   settings.ttsLanguage ??= 'auto'
-  settings.streamingIntentEnabled ??= false
+  settings.streamingIntentEnabled ??= true
   settings.reducedMotion ??= 'system'
   settings.bargeInMode ??= 'auto'
   if (typeof settings.sttConsent !== 'boolean') delete settings.sttConsent
@@ -456,7 +456,7 @@ export function toSettingsViewV2(
     pushToTalk: settings.pushToTalk,
     autoListen: settings.autoListen,
     streamingIntent: {
-      enabled: settings.streamingIntentEnabled ?? false
+      enabled: settings.streamingIntentEnabled ?? true
     },
     stt: {
       model: settings.sttModel,

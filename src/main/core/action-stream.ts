@@ -30,12 +30,51 @@ export class ActionStream {
     }
   }
 
+  /** Find `"actions" : [` outside of JSON string values (so `"say": "running \"actions\": [...]"` cannot fool it). */
+  private findActionsArrayStart(): number {
+    let i = 0
+    let depth = 0
+    let inStr = false
+    let esc = false
+    let strStart = -1
+    const src = this.text
+    while (i < src.length) {
+      const ch = src[i]!
+      if (inStr) {
+        if (esc) esc = false
+        else if (ch === '\\') esc = true
+        else if (ch === '"') {
+          inStr = false
+          // Check if this top-level object key (depth === 1) is `"actions"` followed by `: [`
+          if (depth === 1 && src.slice(strStart + 1, i) === 'actions') {
+            let j = i + 1
+            while (j < src.length && /\s/.test(src[j]!)) j += 1
+            if (src[j] === ':') {
+              j += 1
+              while (j < src.length && /\s/.test(src[j]!)) j += 1
+              if (src[j] === '[') return j + 1
+            }
+          }
+        }
+      } else if (ch === '"') {
+        inStr = true
+        strStart = i
+      } else if (ch === '{') {
+        depth += 1
+      } else if (ch === '}') {
+        depth = Math.max(0, depth - 1)
+      }
+      i += 1
+    }
+    return -1
+  }
+
   push(delta: string): void {
     this.text += delta
     if (this.pos < 0) {
-      const start = /"actions"\s*:\s*\[/.exec(this.text)
-      if (!start) return
-      this.pos = start.index + start[0].length
+      const start = this.findActionsArrayStart()
+      if (start < 0) return
+      this.pos = start
     }
     for (; this.pos < this.text.length && !this.closed; this.pos += 1) {
       const ch = this.text[this.pos]
@@ -95,6 +134,10 @@ export class LivePlan {
 
   get say(): string | undefined {
     return this.parser.say
+  }
+
+  get isEnded(): boolean {
+    return this.ended
   }
 
   push(delta: string): void {

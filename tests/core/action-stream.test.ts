@@ -45,10 +45,27 @@ describe('ActionStream', () => {
     const [seen] = feed(['{"actions":[{"type":"warp"},{"type":"wait","ms":10}],"extra":[{"type":"click","x":1,"y":1}]}'])
     expect(seen).toEqual([{ type: 'wait', ms: 10 }])
   })
+
+  it('ignores "actions":[ embedded inside a say string before the real actions key', () => {
+    const seen: Action[] = []
+    const stream = new ActionStream((action) => seen.push(action))
+    stream.push('{"say":"checking \\"actions\\":[1,2] now","actions":[{"type":"click","x":42,"y":84}]}')
+    expect(stream.say).toBe('checking "actions":[1,2] now')
+    expect(seen).toEqual([{ type: 'click', x: 42, y: 84 }])
+  })
 })
 
 describe('LivePlan', () => {
   const click = (x: number): Action => ({ type: 'click', x, y: 1 })
+
+  it('tracks isEnded from false to true on end()', () => {
+    const live = new LivePlan()
+    expect(live.isEnded).toBe(false)
+    live.push(`{"actions":[${JSON.stringify(click(1))}`)
+    expect(live.isEnded).toBe(false)
+    live.end([click(1)])
+    expect(live.isEnded).toBe(true)
+  })
 
   it('appends what the stream missed at the end of the full plan', () => {
     const live = new LivePlan()

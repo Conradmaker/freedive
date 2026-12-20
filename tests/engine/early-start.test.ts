@@ -206,13 +206,32 @@ describe('early start in the orchestrator', () => {
     expect(h.driver.executed).toHaveLength(0)
   })
 
-  it('commits when the final transcript matches the partial', async () => {
+  it('commits when the final transcript matches the partial without duplicate execution or duplicate model call', async () => {
     const h = makeHarness({ earlyStart: true })
     await h.orchestrator.handlePartialTranscript('scroll down')
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+    expect(h.calls).toHaveLength(1)
     await h.orchestrator.sendText('scroll down')
     const phases = earlyEvents(h.events).map((e) => e.phase)
     expect(phases).toContain('started')
     expect(phases).toContain('committed')
+    // Already completed during early start: zero duplicate scroll and zero duplicate LLM call.
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+    expect(h.calls).toHaveLength(1)
+  })
+
+  it('skips already-executed reversible prefix when a mixed early plan commits', async () => {
+    const h = makeHarness({
+      earlyStart: true,
+      actions: [
+        { type: 'scroll', direction: 'down', amount: 3 },
+        { type: 'type', text: 'hello' }
+      ]
+    })
+    await h.orchestrator.handlePartialTranscript('scroll down and type hello')
+    expect(h.driver.executed.map((a) => a.type)).toEqual(['scroll'])
+    await h.orchestrator.sendText('scroll down and type hello')
+    expect(h.driver.executed.map((a) => a.type)).toEqual(['scroll', 'type'])
   })
 
   it('discards via epoch bump when the final transcript diverges', async () => {

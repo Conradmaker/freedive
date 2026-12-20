@@ -45,8 +45,12 @@ export interface TurnHistoryEntry {
 export interface ProviderRequest {
   sessionId: string
   turnId: string
-  /** User request or follow-up instruction for this planning step. */
+  /** Full combined prompt (backward-compatible default for CLI and simple providers). */
   prompt: string
+  /** Optional static cacheable system instructions (for Anthropic cache_control, OpenAI instructions, Gemini systemInstruction). */
+  systemPrompt?: string
+  /** Optional compact dynamic per-turn user message paired with `systemPrompt`. */
+  userPrompt?: string
   frame?: FramePayload
   /** Normalized display info the frame was captured from. */
   display?: { width: number; height: number; scaleFactor: number }

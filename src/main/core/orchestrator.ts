@@ -46,7 +46,7 @@ import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-com
 import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
-import { buildTurnPrompt } from './prompt'
+import { buildSystemPrompt, buildTurnUserPrompt } from './prompt'
 import { assessAction, isSensitiveWindowTitle, parseKeyCombo } from './risk'
 import { evaluateAction, extractDomains, scopeFromRequest, type PolicyContext, type PolicyDecision } from './safety-policy'
 
@@ -670,6 +670,10 @@ export class Orchestrator {
         partialText: string
         abort: AbortController
         promise: Promise<void>
+        executedSignatures: string[]
+        executedActions: Action[]
+        say?: string
+        allExecuted: boolean
       }
     | undefined
 
@@ -1832,15 +1836,18 @@ export class Orchestrator {
     const abort = new AbortController()
     const turnId = this.newId('turn')
     const epochAtStart = this.epoch
-    const state = {
+    const state: NonNullable<Orchestrator['earlyStartState']> = {
       turnId,
       epoch: epochAtStart,
       partialText: trimmed,
       abort,
-      promise: Promise.resolve()
+      promise: Promise.resolve(),
+      executedSignatures: [],
+      executedActions: [],
+      allExecuted: false
     }
     this.earlyStartState = state
-    state.promise = this.executeEarlyPlan(trimmed, sessionId, turnId, epochAtStart, abort.signal)
+    state.promise = this.executeEarlyPlan(trimmed, sessionId, turnId, epochAtStart, abort.signal, state)
     this.emit({
       type: 'session.earlyStart',
       sessionId,
@@ -1886,7 +1893,8 @@ export class Orchestrator {
     sessionId: string,
     turnId: string,
     epochAtStart: number,
-    signal: AbortSignal
+    signal: AbortSignal,
+    state: NonNullable<Orchestrator['earlyStartState']>
   ): Promise<void> {
     const settings = this.deps.settings()
     const local = settings.localCommands
@@ -1930,11 +1938,13 @@ export class Orchestrator {
         const validation = validateActionPlan({ actions: response.actions, say: response.say })
         if (!validation.ok) return
         actions = validation.actions
+        state.say = response.say ?? extractSay({ say: response.say })
       } catch {
         return
       }
     }
-    const { executable } = partitionEarlyActions(actions)
+    const { executable, deferred } = partitionEarlyActions(actions)
+    let executedCount = 0
     for (const planned of executable) {
       if (this.epoch !== epochAtStart || signal.aborted) return
       const listed = this.listedTarget(planned, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
@@ -2041,6 +2051,11 @@ export class Orchestrator {
           decision.risk,
           result.detail
         )
+        if (result.ok) {
+          state.executedSignatures.push(guardSignature(action))
+          state.executedActions.push(action)
+          executedCount += 1
+        }
         this.recordScroll(action, result.ok, settings.mode)
       } catch (error) {
         if (this.epoch !== epochAtStart || signal.aborted) return
@@ -2056,6 +2071,13 @@ export class Orchestrator {
         )
       }
       if (action.type === 'open-app') this.sessionApps.add(action.app.trim().toLowerCase())
+    }
+    if (this.epoch === epochAtStart && !signal.aborted) {
+      state.allExecuted =
+        actions.length > 0 &&
+        deferred.length === 0 &&
+        executedCount > 0 &&
+        executedCount === executable.length
     }
   }
 
@@ -2106,17 +2128,20 @@ export class Orchestrator {
     return { promise, abort }
   }
 
-  /** The planning prompt for one step; the speculative plan builds it the same way. */
-  private stepPrompt(
+  /**
+   * Builds both the combined prompt and the split static-system / dynamic-user
+   * parts so providers can cache the static rulebook across turns.
+   */
+  private stepPrompts(
     stepGoalText: string,
     frame: ObservedFrame | null,
     activeApp: { name: string; title?: string } | null,
     settings: FreediveSettings,
     correctionContext: readonly string[],
     firstStep: boolean
-  ): string {
+  ): { prompt: string; systemPrompt: string; userPrompt: string } {
     const uiElements = this.numberedElements(frame)
-    return buildTurnPrompt({
+    const input = {
       userText: stepGoalText,
       activeApp,
       guard: settings.promptInjectionGuard,
@@ -2130,7 +2155,14 @@ export class Orchestrator {
       ...(correctionContext.length > 0 ? { correctionContext } : {}),
       // Only before Freedive moves the pointer itself: then it is still the user's.
       ...(firstStep && frame ? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display) : {})
-    })
+    }
+    const systemPrompt = buildSystemPrompt(input)
+    const userPrompt = buildTurnUserPrompt(input)
+    return {
+      prompt: `${systemPrompt}\n\n${userPrompt}`,
+      systemPrompt,
+      userPrompt
+    }
   }
 
   private prefetch: Prefetch | undefined
@@ -2179,11 +2211,14 @@ export class Orchestrator {
   ): Prefetch {
     const provider = this.deps.getProvider(settings.providerId)
     const abort = new AbortController()
+    const prompts = this.stepPrompts(text, frame, activeApp, settings, [], true)
     const entry: Prefetch = { text: normalizeSaid(text), providerId: settings.providerId, frame, epoch, at: this.now(), abort, deltas: [], listeners: new Set(), promise: Promise.resolve(undefined as never) }
     entry.promise = provider.plan({
       sessionId: this.sessionId ?? 'session',
       turnId: this.newId('turn'),
-      prompt: this.stepPrompt(text, frame, activeApp, settings, [], true),
+      prompt: prompts.prompt,
+      systemPrompt: prompts.systemPrompt,
+      userPrompt: prompts.userPrompt,
       frame: frame ? { mimeType: frame.mimeType, dataBase64: frame.dataBase64, width: frame.width, height: frame.height } : undefined,
       display: frame ? { width: frame.display.bounds.width, height: frame.display.bounds.height, scaleFactor: frame.display.scaleFactor } : undefined,
       history: [...this.history],
@@ -2195,6 +2230,8 @@ export class Orchestrator {
     })
     entry.promise.catch(() => undefined)
     // What was sent is counted even if the plan is dropped.
+    this.budget?.recordRequest()
+    if (frame) this.budget?.recordFrame()
     this.egress?.recordText(settings.providerId, text)
     if (frame) this.egress?.recordFrame(settings.providerId)
     return entry
@@ -2296,12 +2333,14 @@ export class Orchestrator {
     // call as a no-op rather than rejecting a legitimate steering request.
     if (this.turnRunning) return
     // Final transcript arrived: reconcile any provisional early-start plan.
-    // A matching final commits it (the final turn still runs through the
-    // normal path so deferred actions get their approvals); a divergent
-    // final bumps the epoch and discards everything provisional.
+    // A matching final commits it (skipping already-executed reversible actions
+    // so nothing runs twice, or finishing immediately if everything already ran);
+    // a divergent final bumps the epoch and discards everything provisional.
+    let committedEarly: NonNullable<Orchestrator['earlyStartState']> | undefined
     if (this.earlyStartState) {
       const provisional = this.earlyStartState
       if (transcriptMatchesPartial(provisional.partialText, text)) {
+        committedEarly = provisional
         this.earlyStartState = undefined
         // Its plan is still on the way for these very words: the turn takes it instead of asking again.
         if (this.prefetch && this.prefetch.text === normalizeSaid(text)) this.prefetch.handedOff = true
@@ -2349,6 +2388,42 @@ export class Orchestrator {
       this.turnRunning = false
       return
     }
+    // If early-start already completed the entire reversible plan for the exact
+    // same request, commit without firing a duplicate model call or action.
+    if (
+      committedEarly?.allExecuted &&
+      normalizeSaid(committedEarly.partialText) === normalizeSaid(text)
+    ) {
+      const now = this.now()
+      this.history.push(
+        { role: 'user', text },
+        {
+          role: 'assistant',
+          text: historyText(committedEarly.say, committedEarly.executedActions),
+          actions: committedEarly.executedActions,
+          results: committedEarly.executedActions.map((a) => `ok: ${a.type} (early-start)`)
+        }
+      )
+      if (this.history.length > 12) this.history = this.history.slice(-12)
+      this.emit({
+        type: 'latency',
+        sessionId,
+        turnId,
+        clocks: { observeMs: 0, transportMs: 0, inferenceMs: 0, dispatchMs: 0, feedbackMs: 0 },
+        at: now
+      })
+      this.setPhase('done', sessionId)
+      this.emit({
+        type: 'session.done',
+        sessionId,
+        ...(committedEarly.say !== undefined ? { summary: committedEarly.say } : {}),
+        verification: 'verified',
+        at: now
+      })
+      this.turnRunning = false
+      return
+    }
+    const skipEarlySignatures = committedEarly ? [...committedEarly.executedSignatures] : []
     // Feedback clock: from the plan being ready to the first thing the user sees or hears,
     // excluding time spent waiting on a human approval decision.
     let responseReadyAt = this.now()
@@ -2490,8 +2565,10 @@ export class Orchestrator {
             referenceFrame = frame
             turnBaseline = frame
             clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
-            if (!prefetched) this.egress?.recordFrame(providerId)
-            this.budget?.recordFrame()
+            if (!prefetched) {
+              this.egress?.recordFrame(providerId)
+              this.budget?.recordFrame()
+            }
           }
           const ledgerTail = compactStepLedger(stepLedger, 8)
           const stepGoalText =
@@ -2500,17 +2577,20 @@ export class Orchestrator {
               : ledgerTail
                 ? `Continue working toward the user's goal: ${text}\nSteps completed so far:\n${ledgerTail}`
                 : `Continue working toward the user's goal: ${text}`
-          const prompt = this.stepPrompt(stepGoalText, frame, activeApp, currentSettings, stepIndex === 0 ? correctionContext : [], stepIndex === 0)
+          const prompts = this.stepPrompts(stepGoalText, frame, activeApp, currentSettings, stepIndex === 0 ? correctionContext : [], stepIndex === 0)
           // Feedback is shown once to the next planning request.
           this.turnFeedback = []
           const provider = this.deps.getProvider(providerId)
-          this.budget?.recordRequest()
-          if (!prefetched) this.egress?.recordText(providerId, stepGoalText)
+          if (!prefetched) {
+            this.budget?.recordRequest()
+            this.egress?.recordText(providerId, stepGoalText)
+          }
           // One click on a listed control may be the whole request: ask that short question beside the plan.
-          // HTTP models, or any brain when a decider answers it (Gemini Decisions, ~0.3 s): asking a
-          // subscription CLI itself took 4.7 s with Antigravity (no gain, twice the usage).
+          // Skip quick pick when a prefetched stream has already started delivering deltas.
           const pickFrom =
-            stepIndex === 0 && (provider.descriptor.kind === 'turn' || this.deps.controlPicker?.(providerId)?.available)
+            stepIndex === 0 &&
+            !(prefetched && prefetched.deltas.length > 0) &&
+            (provider.descriptor.kind === 'turn' || this.deps.controlPicker?.(providerId)?.available)
               ? this.numberedElements(frame)
               : undefined
           const quick = pickFrom && quickPickable(text, pickFrom)
@@ -2545,7 +2625,9 @@ export class Orchestrator {
             const ask = (into: LivePlan): Promise<ProviderResponse> => prefetched && into === live && !retried ? fromPrefetch(into, prefetched) : provider.plan({
               sessionId,
               turnId: stepTurnId,
-              prompt,
+              prompt: provider.descriptor.kind === 'realtime' ? prompts.userPrompt : prompts.prompt,
+              systemPrompt: prompts.systemPrompt,
+              userPrompt: prompts.userPrompt,
               frame: frame
                 ? {
                     mimeType: frame.mimeType,
@@ -2695,9 +2777,9 @@ export class Orchestrator {
           })
           if (currentSettings.ttsEnabled && this.deps.speak) {
             this.setPhase('speaking', sessionId)
-            // Talk while acting, like Skydive: wait only when nothing follows.
+            // Talk while acting, like Skydive: wait only when nothing follows and no streamed actions are still coming.
             const speech = this.say(assistantSay, signal)
-            if (!inputFollows(planActions, 0)) await speech
+            if (!inputFollows(planActions, 0) && (!livePlan || livePlan.isEnded)) await speech
             if (this.epoch !== epochAtStart || signal.aborted) return
           }
         }
@@ -2718,6 +2800,15 @@ export class Orchestrator {
           const onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
           const listed = this.listedTarget(planned, onScreen)
           const action = withTargetLabel(listed ?? planned, onScreen)
+          if (stepIndex === 0 && skipEarlySignatures.length > 0) {
+            const earlyIdx = skipEarlySignatures.indexOf(guardSignature(action))
+            if (earlyIdx !== -1) {
+              skipEarlySignatures.splice(earlyIdx, 1)
+              results.push(`ok: ${action.type} (early-start)`)
+              turnMoved = true
+              continue
+            }
+          }
           const actionId = this.newId('action')
           if (listed === null) {
             hadFailure = true
