@@ -12,6 +12,7 @@ import {
   type AppResolution
 } from './apps'
 import { axHelperBinary, MacOsAxClient, type AxAppInfo } from './macos-ax'
+import { createMacOsClipboardDeps, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
 import type { PlatformDriver, UiElementHint } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
@@ -285,10 +286,10 @@ export class MacOsDriver implements PlatformDriver {
     return this.axClient.activate(appName)
   }
 
-  private async post(event: unknown): Promise<void> {
+  private async post(event: unknown, tap = 0): Promise<void> {
     if (!this.native || !event) return
     if (this.target) this.native.CGEventPostToPid(this.target.pid, event)
-    else this.native.CGEventPost(0, event)
+    else this.native.CGEventPost(tap, event)
     this.native.CFRelease(event)
   }
 
@@ -347,7 +348,10 @@ export class MacOsDriver implements PlatformDriver {
   private async typeUnicode(text: string, signal: AbortSignal): Promise<void> {
     const native = this.native
     if (!native) return
-    // Send in small UTF-16 code unit chunks; layout independent on every keyboard.
+    // Post Unicode key events to kCGSessionEventTap (1) instead of kCGHIDEventTap (0)
+    // so Freedive's own typing never increments the hardware HID key-down counter (Opensky).
+    const SESSION_TAP = 1
+    // Send in grapheme-safe UTF-16 code unit chunks; layout independent on every keyboard.
     for (const chunk of planUnicodeTyping(text)) {
       if (signal.aborted) break
       if (chunk.kind === 'enter') {
@@ -361,7 +365,7 @@ export class MacOsDriver implements PlatformDriver {
           // The source carries the keys held right now: a ⌘ still down would make this ⌘A (Opensky).
           native.CGEventSetFlags(event, 0)
           native.CGEventKeyboardSetUnicodeString(event, chunk.codeUnits.length, buffer)
-          await this.post(event)
+          await this.post(event, SESSION_TAP)
         }
       }
       await delay(4, signal)
@@ -436,17 +440,18 @@ export class MacOsDriver implements PlatformDriver {
         case 'click':
         case 'double-click': {
           const point = normalizedToDip(action.x, action.y, display)
+          const modFlags = action.modifiers?.length ? this.flagsFor(action.modifiers) : 0
           if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
           if (action.type === 'double-click') {
-            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, 0, 1)
-            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, 0, 1)
+            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, 1)
+            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, 1)
             await delay(40, ctx.signal)
-            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, 0, 2)
-            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, 0, 2)
+            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, 2)
+            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, 2)
           } else {
-            await this.postMouse(EVENT_TYPES.leftMouseDown, point)
+            await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags)
             await delay(20, ctx.signal)
-            await this.postMouse(EVENT_TYPES.leftMouseUp, point)
+            await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags)
           }
           ctx.onAnchor(point)
           this.invalidateElements()
@@ -454,10 +459,11 @@ export class MacOsDriver implements PlatformDriver {
         }
         case 'right-click': {
           const point = normalizedToDip(action.x, action.y, display)
+          const modFlags = action.modifiers?.length ? this.flagsFor(action.modifiers) : 0
           if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
-          await this.postMouse(EVENT_TYPES.rightMouseDown, point, 1)
+          await this.postMouse(EVENT_TYPES.rightMouseDown, point, 1, modFlags)
           await delay(20, ctx.signal)
-          await this.postMouse(EVENT_TYPES.rightMouseUp, point, 1)
+          await this.postMouse(EVENT_TYPES.rightMouseUp, point, 1, modFlags)
           ctx.onAnchor(point)
           this.invalidateElements()
           return { ok: true }
@@ -499,7 +505,19 @@ export class MacOsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'type': {
-          await this.typeUnicode(action.text, ctx.signal)
+          // Fast non-destructive clipboard paste for long single-line foreground text (>40 chars),
+          // falling back seamlessly to layout-independent Unicode typing if clipboard is unavailable.
+          let pasted = false
+          if (!this.target && shouldUseClipboardPaste(action.text)) {
+            const deps = createMacOsClipboardDeps(
+              () => this.pressCombo(['cmd', 'v'], ctx.signal),
+              delay
+            )
+            pasted = await pastePreservingClipboard(action.text, deps, { signal: ctx.signal })
+          }
+          if (!pasted) {
+            await this.typeUnicode(action.text, ctx.signal)
+          }
           ctx.onAnchor(this.pointerPosition())
           this.invalidateElements()
           return { ok: true }

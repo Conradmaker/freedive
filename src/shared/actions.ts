@@ -43,18 +43,21 @@ export type Annotation =
   /** A freehand line through the points: an underline, a check mark, a simple drawing (Skydive). */
   | (AnnotationStyle & { kind: 'path'; points: Point[] })
 
+export type ClickModifier = 'cmd' | 'shift' | 'alt' | 'ctrl'
+
 export type Action =
   /**
    * `label` is the control's visible text ("Send"); it drives the risk check. `element` is the number
    * of a listed control: Freedive replaces x, y and label with that control's own before anything runs.
    */
-  | { type: 'click'; x: number; y: number; label?: string; element?: number }
-  | { type: 'double-click'; x: number; y: number; label?: string; element?: number }
-  | { type: 'right-click'; x: number; y: number; label?: string; element?: number }
+  | { type: 'click'; x: number; y: number; label?: string; element?: number; modifiers?: ClickModifier[] }
+  | { type: 'double-click'; x: number; y: number; label?: string; element?: number; modifiers?: ClickModifier[] }
+  | { type: 'right-click'; x: number; y: number; label?: string; element?: number; modifiers?: ClickModifier[] }
   | { type: 'move'; x: number; y: number; durationMs?: number }
   | { type: 'drag'; from: Point; to: Point; durationMs?: number }
   | { type: 'scroll'; direction: ScrollDirection; amount: number; x?: number; y?: number }
-  | { type: 'type'; text: string }
+  /** `element`: focus a listed input before typing; `clear`: select-all + delete first; `submit`: press Enter after. */
+  | { type: 'type'; text: string; element?: number; clear?: boolean; submit?: boolean }
   | { type: 'key'; keys: string[] }
   | { type: 'open-app'; app: string }
   | { type: 'wait'; ms: number }

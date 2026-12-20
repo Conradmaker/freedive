@@ -846,12 +846,33 @@ export class Orchestrator {
       const annotation = rest.annotation.kind === 'point' ? { ...rest.annotation, label: target.label } : rest.annotation
       return { ...rest, annotation: { ...annotation, x: target.x, y: target.y } as typeof rest.annotation }
     }
+    if (action.type === 'type' && action.element !== undefined) {
+      const target = this.elementTable.resolve(action.element, onScreen)
+      if (!target) return null
+      const { element: _element, ...rest } = action
+      return rest
+    }
     if (action.type !== 'click' && action.type !== 'double-click' && action.type !== 'right-click') return undefined
     if (action.element === undefined) {
       // A click the model named: on the one control with that name, when its own place is off.
       const named = namedControl(action.label, onScreen)
-      if (!named || Math.hypot(named.x - action.x, named.y - action.y) <= 12) return undefined
-      return { ...action, x: named.x, y: named.y, label: named.label }
+      if (named) {
+        if (Math.hypot(named.x - action.x, named.y - action.y) <= 12) return undefined
+        return { ...action, x: named.x, y: named.y, label: named.label }
+      }
+      // Opensky proximity snap: when a coordinate click lands near a unique AX control
+      // (5–18 grid units away, slightly off-center), snap to its center & adopt its real label.
+      if (onScreen && onScreen.length > 0) {
+        const nearby = onScreen
+          .map((el) => ({ el, dist: Math.hypot(el.x - action.x, el.y - action.y) }))
+          .filter((entry) => entry.dist > 5 && entry.dist <= 18)
+          .sort((a, b) => a.dist - b.dist)
+        if (nearby.length === 1 && nearby[0]) {
+          const hit = nearby[0].el
+          return { ...action, x: hit.x, y: hit.y, label: action.label || hit.label }
+        }
+      }
+      return undefined
     }
     const { element, ...rest } = action
     // A number Freedive never gave (made up) still has its label to go by; without one it is refused.
@@ -888,6 +909,7 @@ export class Orchestrator {
         action.type === 'click' &&
         !ctx.dryRun &&
         this.background() &&
+        !action.modifiers?.length &&
         axTarget?.axHandle &&
         axTarget.pressable &&
         this.deps.platform.pressElement
@@ -895,8 +917,34 @@ export class Orchestrator {
         const pressed = await this.deps.platform.pressElement(axTarget.axHandle).catch(() => false)
         if (pressed) return { ok: true, detail: 'ax-press' }
       }
+      // Expressive `type{element, clear, submit}` (Freefall): focus target field, optionally clear, type, optionally submit.
+      if (action.type === 'type' && !ctx.dryRun) {
+        if (axTarget) {
+          const focused =
+            axTarget.axHandle && this.deps.platform.focusElement
+              ? await this.deps.platform.focusElement(axTarget.axHandle).catch(() => false)
+              : false
+          if (!focused) {
+            const clickRes = await this.deps.platform.driver.execute(
+              { type: 'click', x: axTarget.x, y: axTarget.y, label: axTarget.label },
+              { glideMs: this.glideFor({ type: 'click', x: axTarget.x, y: axTarget.y }, ctx.display), ...ctx }
+            )
+            if (!clickRes.ok) return clickRes
+          }
+          if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
+        }
+        if (action.clear) {
+          const mod = process.platform === 'darwin' ? 'cmd' : 'ctrl'
+          await this.deps.platform.driver.execute({ type: 'key', keys: [mod, 'a'] }, ctx)
+          await this.deps.platform.driver.execute({ type: 'key', keys: ['backspace'] }, ctx)
+          if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
+        }
+      }
       const glideMs = this.glideFor(action, ctx.display)
       const result = await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
+      if (result.ok && action.type === 'type' && action.submit && !ctx.dryRun && !ctx.signal?.aborted) {
+        await this.deps.platform.driver.execute({ type: 'key', keys: ['enter'] }, ctx)
+      }
       if (isMutatingAction(action)) {
         const combo = action.type === 'key' ? parseKeyCombo(action.keys) : null
         this.selectedAll = combo !== null && combo.hasModifier && combo.key === 'a'
@@ -2859,7 +2907,7 @@ export class Orchestrator {
           const onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
           const listed = this.listedTarget(planned, onScreen)
           const axTarget =
-            planned.type === 'click' && planned.element !== undefined
+            (planned.type === 'click' || planned.type === 'type') && planned.element !== undefined
               ? this.elementTable.resolve(planned.element, onScreen)
               : undefined
           const action = withTargetLabel(listed ?? planned, onScreen)

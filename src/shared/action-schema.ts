@@ -8,6 +8,12 @@ const coordinate = { type: 'number', minimum: 0, maximum: 1000 }
 const element = { type: 'integer', minimum: 1, maximum: 99999 }
 // Visible text of the clicked control ("Send"); risky labels ask first.
 const label = { type: 'string', maxLength: 60 }
+// Optional modifier keys held during a click (e.g. ["cmd"] to open link in new tab).
+const modifiers = {
+  type: 'array',
+  maxItems: 3,
+  items: { enum: ['cmd', 'shift', 'alt', 'ctrl'] }
+}
 
 const annotationSchema = {
   oneOf: [
@@ -126,19 +132,19 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             type: 'object',
             additionalProperties: false,
             required: ['type'],
-            properties: { type: { const: 'click' }, x: coordinate, y: coordinate, element, label }
+            properties: { type: { const: 'click' }, x: coordinate, y: coordinate, element, label, modifiers }
           },
           {
             type: 'object',
             additionalProperties: false,
             required: ['type'],
-            properties: { type: { const: 'double-click' }, x: coordinate, y: coordinate, element, label }
+            properties: { type: { const: 'double-click' }, x: coordinate, y: coordinate, element, label, modifiers }
           },
           {
             type: 'object',
             additionalProperties: false,
             required: ['type'],
-            properties: { type: { const: 'right-click' }, x: coordinate, y: coordinate, element, label }
+            properties: { type: { const: 'right-click' }, x: coordinate, y: coordinate, element, label, modifiers }
           },
           {
             type: 'object',
@@ -180,7 +186,10 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             required: ['type', 'text'],
             properties: {
               type: { const: 'type' },
-              text: { type: 'string', maxLength: 4000 }
+              text: { type: 'string', maxLength: 4000 },
+              element,
+              clear: { type: 'boolean' },
+              submit: { type: 'boolean' }
             }
           },
           {

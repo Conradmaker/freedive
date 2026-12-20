@@ -4,6 +4,7 @@ import {
   type Action,
   type Annotation,
   type AnnotationStyle,
+  type ClickModifier,
   type Point,
   type ScrollDirection
 } from '@shared/actions'
@@ -168,6 +169,28 @@ function parseAnnotationShape(value: unknown, errors: string[], label: string): 
   }
 }
 
+function clickModifiers(raw: unknown): ClickModifier[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: ClickModifier[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const lower = item.trim().toLowerCase()
+    const mapped: ClickModifier | undefined =
+      lower === 'cmd' || lower === 'command' || lower === 'meta' || lower === 'super'
+        ? 'cmd'
+        : lower === 'shift'
+          ? 'shift'
+          : lower === 'alt' || lower === 'option'
+            ? 'alt'
+            : lower === 'ctrl' || lower === 'control'
+              ? 'ctrl'
+              : undefined
+    if (mapped && !out.includes(mapped)) out.push(mapped)
+    if (out.length >= 3) break
+  }
+  return out.length > 0 ? out : undefined
+}
+
 function parseAction(value: unknown, index: number, errors: string[]): Action | undefined {
   const label = `actions[${index}]`
   if (!isRecord(value)) {
@@ -199,7 +222,15 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
           : { type, x, y, durationMs: duration }
       }
       const text = typeof value['label'] === 'string' ? value['label'].trim().slice(0, 60) : ''
-      return { type, x, y, ...(text ? { label: text } : {}), ...(element !== undefined ? { element } : {}) }
+      const modifiers = clickModifiers(value['modifiers'])
+      return {
+        type,
+        x,
+        y,
+        ...(text ? { label: text } : {}),
+        ...(element !== undefined ? { element } : {}),
+        ...(modifiers ? { modifiers } : {})
+      }
     }
     case 'drag': {
       const from = parsePoint(value['from'], errors, `${label}.from`)
@@ -232,7 +263,16 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: text exceeds ${MAX_TEXT_LENGTH} characters`)
         return undefined
       }
-      return { type: 'type', text }
+      const element = elementNumber(value['element'])
+      const clear = value['clear'] === true ? true : undefined
+      const submit = value['submit'] === true ? true : undefined
+      return {
+        type: 'type',
+        text,
+        ...(element !== undefined ? { element } : {}),
+        ...(clear ? { clear: true } : {}),
+        ...(submit ? { submit: true } : {})
+      }
     }
     case 'key': {
       const keys = value['keys']
