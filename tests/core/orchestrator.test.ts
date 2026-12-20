@@ -562,6 +562,17 @@ describe('Orchestrator', () => {
     }
   })
 
+  it('searches the web for "search for …" with a browser in front, and leaves it to the model elsewhere', async () => {
+    for (const [front, local] of [['Safari', true], ['Slack', false]] as const) {
+      const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+      const h = makeHarness({ provider, platform: { appBehindFreedive: () => front }, settings: { approvalMode: 'risky-only', localCommands: true } })
+      await h.orchestrator.sendText('search for weather in seoul')
+      expect(provider.planCalls > 0).toBe(!local)
+      expect(approvals(h.events)).toHaveLength(0)
+      if (local) expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul' }])
+    }
+  })
+
   it('clicks a control named in another language with no model call (마이크 버튼 눌러줘 → Microphone)', async () => {
     const elements = [
       { role: 'Button', label: 'Microphone', x: 812, y: 40 },

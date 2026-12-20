@@ -2610,7 +2610,7 @@ export class Orchestrator {
     if (!trimmed || !this.sessionId || this.turnRunning || this.pendingApproval || !this.earlyStartEnabled()) return
     const settings = this.deps.settings()
     if (settings.mode !== 'drive' || this.dictating) return
-    if (settings.localCommands && parseLocalCommand(trimmed, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll })) return
+    if (settings.localCommands && parseLocalCommand(trimmed, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, frontApp: this.deps.platform.appBehindFreedive?.() ?? null })) return
     // A realtime model hears the speech itself.
     if (this.deps.getProvider(settings.providerId).descriptor.kind === 'realtime') return
     const epoch = this.epoch

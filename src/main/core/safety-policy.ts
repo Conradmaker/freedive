@@ -67,6 +67,8 @@ const URL_PATTERN = /\bhttps?:\/\/([a-z0-9.-]+)(?:[/:?#]|$)/gi
 // Sites and apps people name by their everyday name ("유튜브 열어줘"): the user asked for them,
 // so the guard must not treat them as a jump the screen talked the model into. Only names that
 // are not ordinary words (Daum's "다음" means "next", so it is left out).
+const WEB_SEARCH_WORDS = /\b(?:search(?:\s+the\s+web)?\s+for|look\s+up)\b|검색|検索|搜索|搜一下|查一下/i
+
 const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
   ['youtube.com', /youtube|유튜브|유투브|ユーチューブ|油管|यूट्यूब/i],
   ['google.com', /google|구글|グーグル|谷歌|गूगल|gmail|지메일/i],
@@ -178,6 +180,8 @@ export function scopeFromRequest(text: string): { domains: string[]; apps: strin
   const domains = new Set(extractDomains(text))
   for (const match of text.matchAll(BARE_DOMAIN)) if (match[1]) domains.add(match[1].toLowerCase())
   for (const [domain, name] of SERVICE_NAMES) if (name.test(text)) domains.add(domain)
+  // "search for weather", "날씨 검색해줘": a web search asks for the search page Freedive opens for it.
+  if (WEB_SEARCH_WORDS.test(text)) domains.add('google.com')
   const apps = APP_NAMES.filter(([, name]) => name.test(text)).map(([app]) => app)
   return { domains: [...domains], apps }
 }

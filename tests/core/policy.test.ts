@@ -44,6 +44,11 @@ describe('scope from the user\'s own words', () => {
     expect(evaluateAction({ type: 'open-app', app: 'https://evil.example' }, asked('유튜브 열어줘')).effect).toBe('ask')
     // "다음" (next) is an ordinary word, not Daum.
     expect(scopeFromRequest('다음 페이지').domains).toEqual([])
+    // A web search the user asked for opens the search page without a question; nothing else does.
+    expect(evaluateAction({ type: 'open-app', app: 'https://www.google.com/search?q=weather' }, asked('search for weather')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' }, asked('날씨 검색해줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'https://evil.example' }, asked('search for weather')).effect).toBe('ask')
+    expect(scopeFromRequest('open the weather app').domains).toEqual([])
   })
 })
 

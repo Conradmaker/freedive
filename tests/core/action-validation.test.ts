@@ -200,6 +200,24 @@ describe('local commands', () => {
     expect(parseLocalCommand('이 페이지에서 가격 찾아줘', mac)).toBeNull()
   })
 
+  it('searches the web for a site-less search only with a browser in front', () => {
+    const browser = { platform: 'darwin' as const, frontApp: 'Safari' }
+    const first = (input: string, context: { platform: 'darwin'; frontApp?: string } = browser): unknown => parseLocalCommand(input, context)?.actions[0]
+    expect(first('search for weather in seoul')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul' })
+    expect(first('look up the price of gold')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=the%20price%20of%20gold' })
+    expect(first('날씨 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' })
+    expect(first('天気を検索して')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%97' })
+    expect(first('搜索天气')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%94' })
+    // In Mail or Slack "search for" is the app's own search; with no front app known, nothing is assumed.
+    expect(parseLocalCommand('search for weather in seoul', { platform: 'darwin', frontApp: 'Slack' })).toBeNull()
+    expect(parseLocalCommand('날씨 검색해줘', { platform: 'darwin' })).toBeNull()
+    // The selection, a site's own search or the page: the model looks at the screen.
+    expect(parseLocalCommand('이거 검색해줘', browser)).toBeNull()
+    expect(parseLocalCommand('search for this', browser)).toBeNull()
+    expect(parseLocalCommand('넷플릭스에서 오징어게임 검색해줘', browser)).toBeNull()
+    expect(parseLocalCommand('search for prices on this page', browser)).toBeNull()
+  })
+
   it("answers Freefall's everyday requests bench on the first try (freefall tests/bench/everyday_requests)", () => {
     const run = (text: string, frontApp: string) => parseLocalCommand(text, { platform: 'darwin', frontApp })?.actions
     // Instant: never reaches a model.

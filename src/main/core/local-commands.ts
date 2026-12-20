@@ -546,6 +546,32 @@ const SEARCH = [
   /^(?:在|用)\s*(.+?)\s*(?:上)?\s*(?:搜索|搜)\s*(.+)$/
 ]
 
+// "search for weather in seoul", "날씨 검색해줘", "天気を検索して", "搜索天气": no site named. Only with a browser in
+// front, where it can only mean the web; in Mail or Slack it means the app's own search, so the model decides.
+const WEB_SEARCH = [
+  /^(?:search(?:\s+the\s+web)?\s+for|look\s+up)\s+(.+)$/i,
+  /^(.+?)\s*(?:을|를)?\s*검색(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요|줄래)?$/,
+  /^(.+?)\s*を?\s*検索(?:して)?(?:ください)?$/,
+  /^(?:请|請)?(?:搜索|搜一下|查一下)\s*(.+)$/
+]
+
+const DEICTIC_QUERY = /^(?:(?:the\s+)?(?:this|that|it|these|those|selection|selected(?:\s+text)?)|이거|이것|저거|그거|이\s*단어|선택한\s*(?:거|것|글자)?|これ|それ|この単語|这个|那个|選択した.*)$/i
+
+const IN_PLACE_QUERY = /에서|で|\b(?:on|in)\s+(?:this|the)\s+(?:page|site|tab)\b|이\s*페이지|このページ|这个页面|本页/i
+
+function parseWebSearch(text: string, context?: LocalCommandContext): LocalCommand | null {
+  if (!context?.frontApp || !BROWSER.test(context.frontApp)) return null
+  for (const pattern of WEB_SEARCH) {
+    const query = pattern.exec(text)?.[1]?.trim()
+    // "search for this", "이거 검색해줘": the selection, which only the screen shows.
+    // "넷플릭스에서 … 검색", "search for prices on this page": a search inside a site or the page, for the model.
+    if (!query || query.length > 120 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query)) continue
+    const url = searchUrl('google', query)
+    if (url) return { actions: [{ type: 'open-app', app: url }], description: 'Search the web (local command)' }
+  }
+  return null
+}
+
 function parseSearch(text: string): LocalCommand | null {
   for (const [index, pattern] of SEARCH.entries()) {
     const match = pattern.exec(text)
@@ -745,7 +771,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   }
   const text = cleanInput(input)
   if (!text) return null
-  const search = parseSearch(text)
+  const search = parseSearch(text) ?? parseWebSearch(text, context)
   if (search) return search
   // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
   const site = /^(?:go\s+to|visit|open)\s+(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]

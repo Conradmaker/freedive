@@ -30,6 +30,7 @@
 2. **모델 없는 단어 고르기(word pick)** — Freefall/open-skydive의 `match_ax`처럼 짧은 한 번 클릭 요청을 AX 표의 라벨 단어로 바로 맞춤(`src/main/core/word-pick.ts`). 라벨 단어가 모두 들렸고 하나만 맞을 때만 클릭, 동률·텍스트 필드·"보여줘"는 모델로. 비영어는 온디바이스 이름(실측 5/5·약 0.34초) 후 같은 규칙. AX 헬퍼가 토글 상태(`on`)를 읽어 "이미 꺼져 있음"은 클릭 없이 답함(Opensky AX 상태 확인), 프롬프트에도 `(on)/(off)`와 "바꿀 때만 클릭" 규칙. "switch to …"가 없는 앱이면 단어 고르기로 넘어가도록 앱 확인 순서를 앞당김. 설계 벤치(3화면·50요청) 36/36 클릭·오클릭 0.
 3. **프롬프트 속도 규칙·앞 앱 키 지침** — Freefall/open-skydive 프롬프트를 다시 읽고 빠진 규칙을 시스템 프롬프트에 추가: 가장 쓸모 있는 액션 먼저·확신하는 몇 개만, 앱 열기·전환은 `open-app`(Spotlight·cmd+tab 금지), 메뉴 대신 단축키, 화면이 크게 바뀌는 액션 뒤로는 계획하지 않기. 앞 앱별 키 한 줄(`src/main/core/app-playbooks.ts`, 브라우저·Finder·Mail·메모·메시지·Slack·캘린더·시스템 설정·코드 편집기·Notion·음악·문서 앱, 현지화 이름 포함)은 캐시를 깨지 않게 턴 본문에만. 보내기 키는 "요청했을 때만". 라이브 재측정: Claude haiku 5/5·2.29초, Codex luna+priority 5/5·1.82초(회귀 없음).
 4. **음성 끝점·안전 라벨** — 영어 요청은 문장 끝 표지가 없어(`soundsFinished`는 한·일·중만) 늘 0.9초 침묵을 기다렸음. 지금 화면의 컨트롤 하나로 단어 고르기가 되는 요청이면 완결로 보고 Opensky처럼 260ms에 끝냄(`wordPickReady`, 천천히 말하기·제외 앱·민감 창이면 끔). 단어 고르기로 쉬워진 클릭을 점검하다 `Allow`·`Accept all`·`Install`·`Subscribe`·`Book now`·`Sign up` 등이 안전으로 분류돼 전체 접근에서 묻지 않던 것을 발견 → 새 위험 분류 `reasonClickCommits`(5개 언어)로 묻게 함(모델 클릭에도 적용).
+5. **Antigravity 바닥 확인과 웹 검색 지역 명령** — `agy acp`를 직접 재보니 "ok"만 답하는 빈 요청도 모드·모델과 무관하게 2.0–2.5초(첫 조각=끝, 토큰 스트림 없음). 기본 세션 모델은 `gemini-4-neon-high`라 Freedive의 빠른 모델 지정이 맞음. 이 두뇌는 우리 쪽에서 더 줄일 수 없으니 모델을 건너뛰는 길을 넓힘: 브라우저가 앞에 있을 때만 사이트 없는 "search for …"/"… 검색해줘"/"…を検索して"/"搜索…"를 구글 검색 열기로 바로 처리(Slack·Mail에선 앱 검색이라 모델로, "이거"·"이 페이지에서"·"넷플릭스에서"는 모델로). 웹 검색 요청은 `google.com`을 요청 범위로 넣어 묻지 않음.
 
 ## 결정과 버린 선택
 
@@ -42,6 +43,7 @@
 ## 검증
 
 - 반복 1: `pnpm typecheck`·`pnpm lint` 0, `pnpm test` 148 파일 1,233 통과.
+- 반복 5: typecheck·lint 0, `pnpm test` 152 파일 1,250 통과.
 - 반복 4: typecheck·lint 0, `pnpm test` 151 파일 1,246 통과 후 테스트 추가(끝점 판정·승인 라벨).
 - 반복 3: typecheck·lint 0, `pnpm vitest run tests/core` 41 파일 343 통과, 라이브 위 표.
 - 반복 2: `pnpm build:native`, typecheck·lint 0, `pnpm test` 150 파일 1,242 통과, 온디바이스 이름 라이브 2/2. 실제 토글 창 AX 상태 라이브 확인은 백그라운드 창이 노출되지 않아 미확인.
