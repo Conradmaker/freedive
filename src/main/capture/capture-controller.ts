@@ -547,12 +547,52 @@ export class CaptureController implements FrameSource {
         return {
           ...patchDiff,
           frameScore: full.score,
-          frameChangedRatio: full.changedRatio
+          frameChangedRatio: full.changedRatio,
+          ...(full.changedBox ? { changedBox: full.changedBox } : {})
         }
       }
       const thumbA = grayThumbnail(a, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
       const thumbB = grayThumbnail(b, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
       return diffGrayThumbs(thumbA, thumbB)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Crop a normalized [0, 1000] region from a frame for the `inspect` zoom action
+   * (Freefall `inspect`). Scales the cropped region cleanly up to 960px longest edge
+   * so small text/icons become crisp for the next planning turn.
+   */
+  async cropRegion(
+    frame: ObservedFrame,
+    rect: { x: number; y: number; width: number; height: number }
+  ): Promise<ObservedFrame | null> {
+    try {
+      const cached = this.frameCache.get(frame)
+      const image =
+        cached && typeof cached.image.crop === 'function'
+          ? cached.image
+          : nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64'))
+      if (image.isEmpty() || typeof image.crop !== 'function') return null
+      const size = image.getSize()
+      if (size.width <= 0 || size.height <= 0) return null
+      const x = clamp(Math.round((rect.x / 1000) * size.width), 0, Math.max(0, size.width - 1))
+      const y = clamp(Math.round((rect.y / 1000) * size.height), 0, Math.max(0, size.height - 1))
+      const width = clamp(Math.round((rect.width / 1000) * size.width), 16, size.width - x)
+      const height = clamp(Math.round((rect.height / 1000) * size.height), 16, size.height - y)
+      const cropped = image.crop({ x, y, width, height })
+      if (cropped.isEmpty()) return null
+      const jpeg = cropped.toJPEG(Math.min(90, Math.max(this.jpegQuality, 82)))
+      const outSize = cropped.getSize()
+      return {
+        mimeType: 'image/jpeg',
+        dataBase64: jpeg.toString('base64'),
+        width: outSize.width,
+        height: outSize.height,
+        display: frame.display,
+        capturedAt: this.now()
+      }
     } catch {
       return null
     }
@@ -604,6 +644,7 @@ function actionPoint(action: Action): { x: number; y: number } | null {
   switch (action.type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
     case 'move':
       return { x: action.x, y: action.y }

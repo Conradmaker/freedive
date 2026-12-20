@@ -52,6 +52,7 @@ export type Action =
    */
   | { type: 'click'; x: number; y: number; label?: string; element?: number; modifiers?: ClickModifier[] }
   | { type: 'double-click'; x: number; y: number; label?: string; element?: number; modifiers?: ClickModifier[] }
+  | { type: 'triple-click'; x: number; y: number; label?: string; element?: number; modifiers?: ClickModifier[] }
   | { type: 'right-click'; x: number; y: number; label?: string; element?: number; modifiers?: ClickModifier[] }
   | { type: 'move'; x: number; y: number; durationMs?: number }
   | { type: 'drag'; from: Point; to: Point; durationMs?: number }
@@ -64,6 +65,8 @@ export type Action =
   | { type: 'say'; text: string }
   /** `element`: point at a listed control; Freedive places the annotation on it before it is shown. */
   | { type: 'annotate'; annotation: Annotation; element?: number }
+  /** Zoom into a normalized [0, 1000] screen region on the next step without touching OS input (Freefall `inspect`). */
+  | { type: 'inspect'; x: number; y: number; width: number; height: number }
   | { type: 'ask'; question: string }
   | { type: 'done'; summary?: string }
 
@@ -72,6 +75,7 @@ export type ActionType = Action['type']
 export const ACTION_TYPES: readonly ActionType[] = [
   'click',
   'double-click',
+  'triple-click',
   'right-click',
   'move',
   'drag',
@@ -82,6 +86,7 @@ export const ACTION_TYPES: readonly ActionType[] = [
   'wait',
   'say',
   'annotate',
+  'inspect',
   'ask',
   'done'
 ] as const

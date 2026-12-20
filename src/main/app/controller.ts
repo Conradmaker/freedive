@@ -572,6 +572,7 @@ export class AppController {
         : {
             snapshot: (options) => deps.frames.snapshot(options),
             ...(deps.frames.cropPreview ? { cropPreview: (a) => deps.frames.cropPreview!(a) } : {}),
+            ...(deps.frames.cropRegion ? { cropRegion: (f, r) => deps.frames.cropRegion!(f, r) } : {}),
             ...(deps.frames.diffFrames
               ? { diffFrames: (b, a, p) => deps.frames.diffFrames!(b, a, p) }
               : {}),
@@ -1320,6 +1321,7 @@ export class AppController {
         return `Open ${action.app}`
       case 'click':
       case 'double-click':
+      case 'triple-click':
       case 'right-click':
         return action.label ? `${action.type} “${action.label}”` : `${action.type} at ${Math.round(action.x)},${Math.round(action.y)}`
       case 'scroll':
@@ -1334,6 +1336,8 @@ export class AppController {
         return `Say “${action.text.slice(0, 60)}”`
       case 'annotate':
         return `Annotate (${action.annotation.kind})`
+      case 'inspect':
+        return `Inspect region (${Math.round(action.x)},${Math.round(action.y)} ${Math.round(action.width)}×${Math.round(action.height)})`
       case 'ask':
         return `Ask: ${action.question.slice(0, 80)}`
       case 'done':

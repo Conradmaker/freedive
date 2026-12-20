@@ -133,8 +133,8 @@ const TEACH_RULE =
 
 const ACTION_GUIDE = `Respond with ONE JSON object with "actions" FIRST so actions execute while you stream: {"actions": [ ... ], "say": string | undefined}.
 Use at most 8 actions. Coordinates are normalized integers in [0, 1000] from the top-left of the active display.
-Actions: click{x,y,label,modifiers?} or click{element,modifiers?}, double-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text,element?,clear?,submit?}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
-Give every click the visible text of the control as label ("Send", "Publish"). Prefer click{element} and type{element,text,submit?} on listed #N controls. Keep "say" brief (one short sentence) or omit it for simple actions.
+Actions: click{x,y,label,modifiers?} or click{element,modifiers?}, double-click{x,y,label}, triple-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text,element?,clear?,submit?}, key{keys[]}, open-app{app}, inspect{x,y,width,height}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
+Give every click the visible text of the control as label ("Send", "Publish"). Prefer click{element} and type{element,text,submit?} on listed #N controls. Use inspect{x,y,width,height} to zoom into small text or dense regions before clicking. Keep "say" brief (one short sentence) or omit it for simple actions.
 Prefer annotate to point things out, ask when the request is ambiguous, and done when the task is finished.
 An annotation is circle{x,y,radius}, box{x,y,width,height,label?}, arrow{fromX,fromY,toX,toY}, point{x,y,label?}, label{x,y,text} or path{points[]} (a freehand line: underline, check mark, simple drawing); add color/background ("red", "#e5484d") or ttlMs (1000–60000) when the user asks.
 ${TEACH_RULE}`

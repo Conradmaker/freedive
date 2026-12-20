@@ -33,7 +33,7 @@ export class DryRunDriver implements PlatformDriver {
         })
       }
     }
-    if (action.type === 'click' || action.type === 'move' || action.type === 'double-click' || action.type === 'right-click') {
+    if (action.type === 'click' || action.type === 'move' || action.type === 'double-click' || action.type === 'triple-click' || action.type === 'right-click') {
       this.pointer = {
         x: ctx.display.bounds.x + (action.x / 1000) * ctx.display.bounds.width,
         y: ctx.display.bounds.y + (action.y / 1000) * ctx.display.bounds.height

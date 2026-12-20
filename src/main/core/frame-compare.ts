@@ -10,6 +10,13 @@ export interface GrayThumb {
   data: Uint8Array
 }
 
+export interface NormalizedRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface FrameDiffResult {
   /** Mean absolute grayscale difference, 0..255. */
   score: number
@@ -19,6 +26,8 @@ export interface FrameDiffResult {
   frameScore?: number
   /** Optional whole-frame visibly changed pixel fraction alongside a local target patch diff. */
   frameChangedRatio?: number
+  /** Normalized [0, 1000] bounding box enclosing pixels that changed visibly (Freefall `changed_rect`). */
+  changedBox?: NormalizedRect
 }
 
 /** Mean gray difference above which a frame counts as changed (Freefall 1.5). */
@@ -91,8 +100,57 @@ export function changedPixelRatio(
   return changed / length
 }
 
+/**
+ * Normalized [0, 1000] bounding box enclosing all visibly changed pixels between
+ * two equal-size grayscale thumbnails (adapted from Freefall `changed_rect`).
+ * Returns undefined when no pixels differ by at least `delta`.
+ */
+export function changedBoundingBox(
+  a: GrayThumb,
+  b: GrayThumb,
+  delta: number = VISIBLE_PIXEL_DELTA
+): NormalizedRect | undefined {
+  if (a.width <= 0 || a.height <= 0 || a.width !== b.width || a.height !== b.height) return undefined
+  const { width, height } = a
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x
+      if (Math.abs((a.data[idx] ?? 0) - (b.data[idx] ?? 0)) >= delta) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return undefined
+  const x = Math.round((minX / width) * 1000)
+  const y = Math.round((minY / height) * 1000)
+  const right = Math.round(((maxX + 1) / width) * 1000)
+  const bottom = Math.round(((maxY + 1) / height) * 1000)
+  return {
+    x,
+    y,
+    width: Math.max(1, right - x),
+    height: Math.max(1, bottom - y)
+  }
+}
+
 export function diffGrayThumbs(a: Uint8Array | GrayThumb, b: Uint8Array | GrayThumb): FrameDiffResult {
-  return { score: meanAbsDiff(a, b), changedRatio: changedPixelRatio(a, b) }
+  const changedBox =
+    !(a instanceof Uint8Array) && !(b instanceof Uint8Array)
+      ? changedBoundingBox(a, b)
+      : undefined
+  return {
+    score: meanAbsDiff(a, b),
+    changedRatio: changedPixelRatio(a, b),
+    ...(changedBox ? { changedBox } : {})
+  }
 }
 
 /** Whole-frame visible change (a changed pixel or enough global contrast). */

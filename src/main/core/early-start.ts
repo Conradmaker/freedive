@@ -102,8 +102,11 @@ export function classifyEarlyAction(action: Action): EarlyActionClassification {
       return { reversible: false, reason: 'typing may send, save or submit content' }
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
       return { reversible: false, reason: 'clicks may activate send/delete controls' }
+    case 'inspect':
+      return { reversible: true, reason: 'read-only zoom inspection' }
     case 'drag':
       return { reversible: false, reason: 'drag may move or delete items' }
     default:

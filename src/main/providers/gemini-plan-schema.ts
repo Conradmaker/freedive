@@ -15,10 +15,12 @@ export const GEMINI_PLAN_SCHEMA = {
         properties: {
           type: {
             type: 'string',
-            enum: ['click', 'double-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app', 'wait', 'say', 'annotate', 'ask', 'done']
+            enum: ['click', 'double-click', 'triple-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app', 'wait', 'say', 'annotate', 'inspect', 'ask', 'done']
           },
           x: NUMBER,
           y: NUMBER,
+          width: NUMBER,
+          height: NUMBER,
           element: { type: 'integer', description: 'The number of a listed control to click or type into, instead of x and y.' },
           label: { type: 'string', description: 'The visible text of the control clicked.' },
           modifiers: { type: 'array', items: { type: 'string', enum: ['cmd', 'shift', 'alt', 'ctrl'] }, description: 'Optional modifier keys held during click.' },

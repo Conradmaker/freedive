@@ -15,10 +15,29 @@ export interface ScreenElement {
   /** Centre in the 0–1000 display grid. */
   x: number
   y: number
+  /** Optional normalized bounding box size in [0, 1000]. */
+  width?: number
+  height?: number
   /** Ephemeral native AX handle when grounded via `freedive-ax`. */
   axHandle?: string
   /** True when the native AX element supports direct AXPress. */
   pressable?: boolean
+}
+
+const SECRET_LABEL_PATTERN =
+  /\b(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{12,}|xox[baprs]-[a-z0-9-]{8,}|akia[0-9a-z]{12,}|bearer\s+\S+|otp\b|passcode\b|password\b|api[ _-]?key\b|verification\s+code\b)|(?:\d[ -]?){6,}/i
+
+/**
+ * Privacy-clean AX label filter (adapted from Opensky `controls/map.js` `cleanName`):
+ * strips control/format characters and drops labels that appear to contain API keys,
+ * tokens, OTP/6-digit codes, or passwords before any label can reach a model prompt.
+ */
+export function cleanAxLabel(raw: string | undefined | null): string {
+  if (typeof raw !== 'string') return ''
+  const stripped = raw.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().replace(/\s+/gu, ' ')
+  if (!stripped || stripped.length > 96) return ''
+  if (SECRET_LABEL_PATTERN.test(stripped)) return ''
+  return stripped
 }
 
 export interface NumberedElement extends ScreenElement {
@@ -104,4 +123,68 @@ export function namedControl(label: string | undefined, elements: readonly Scree
   if (named.length === 1) return named[0]
   const exact = named.filter((element) => plain(element.label) === said)
   return exact.length === 1 ? exact[0] : undefined
+}
+
+/**
+ * Exact bounding-box hit test (Opensky `controls/map.js` `hit`): returns the
+ * unique element whose bounding box contains `(x, y)` in [0, 1000] space, or
+ * undefined when zero or multiple overlapping elements contain the point.
+ */
+export function hitAt<T extends { label: string; x: number; y: number; width?: number; height?: number }>(
+  x: number,
+  y: number,
+  elements: readonly T[] | null | undefined
+): T | undefined {
+  if (!elements || elements.length === 0) return undefined
+  const hits: T[] = []
+  for (const el of elements) {
+    if (!el.width || !el.height || el.width <= 0 || el.height <= 0) continue
+    const halfW = el.width / 2
+    const halfH = el.height / 2
+    if (x >= el.x - halfW && x <= el.x + halfW && y >= el.y - halfH && y <= el.y + halfH) {
+      hits.push(el)
+    }
+  }
+  if (hits.length === 1) return hits[0]
+  // When nested controls overlap, prefer the smallest innermost box if uniquely smallest.
+  if (hits.length > 1) {
+    const sorted = [...hits].sort((a, b) => (a.width! * a.height!) - (b.width! * b.height!))
+    if (sorted[0] && sorted[1] && sorted[0].width! * sorted[0].height! < sorted[1].width! * sorted[1].height! * 0.75) {
+      return sorted[0]
+    }
+  }
+  return undefined
+}
+
+const SPATIAL_HINTS: ReadonlyArray<{ pattern: RegExp; score: (el: ScreenElement) => number }> = [
+  { pattern: /\b(?:top[- ]?right|upper[- ]?right)\b|오른쪽\s*위|우측\s*상단|右上/i, score: (e) => e.x - e.y },
+  { pattern: /\b(?:top[- ]?left|upper[- ]?left)\b|왼쪽\s*위|좌측\s*상단|左上/i, score: (e) => -e.x - e.y },
+  { pattern: /\b(?:bottom[- ]?right|lower[- ]?right)\b|오른쪽\s*아래|우측\s*하단|右下/i, score: (e) => e.x + e.y },
+  { pattern: /\b(?:bottom[- ]?left|lower[- ]?left)\b|왼쪽\s*아래|좌측\s*하단|左下/i, score: (e) => -e.x + e.y },
+  { pattern: /\b(?:top|upper)\b|맨\s*위|상단|上/i, score: (e) => -e.y },
+  { pattern: /\b(?:bottom|lower)\b|맨\s*아래|하단|下/i, score: (e) => e.y },
+  { pattern: /\b(?:left)\b|왼쪽|좌측|左/i, score: (e) => -e.x },
+  { pattern: /\b(?:right)\b|오른쪽|우측|右/i, score: (e) => e.x }
+]
+
+/**
+ * Spatial disambiguation for duplicate control labels ("top right Close", "왼쪽 메뉴"):
+ * strips directional hints, matches the remaining label, and selects the candidate
+ * matching the requested corner/edge.
+ */
+export function findBySpatialHint(
+  query: string,
+  elements: readonly ScreenElement[] | null | undefined
+): ScreenElement | undefined {
+  if (!elements || elements.length === 0) return undefined
+  const hint = SPATIAL_HINTS.find((h) => h.pattern.test(query))
+  if (!hint) return undefined
+  const labelPart = plain(query.replace(hint.pattern, ' '))
+  if (labelPart.length < 2) return undefined
+  const candidates = elements.filter((el) => {
+    const own = plain(el.label)
+    return own === labelPart || (labelPart.length >= 3 && (own.startsWith(`${labelPart} `) || own.includes(labelPart)))
+  })
+  if (candidates.length === 0) return undefined
+  return [...candidates].sort((a, b) => hint.score(b) - hint.score(a))[0]
 }

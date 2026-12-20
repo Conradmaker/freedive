@@ -144,6 +144,12 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             type: 'object',
             additionalProperties: false,
             required: ['type'],
+            properties: { type: { const: 'triple-click' }, x: coordinate, y: coordinate, element, label, modifiers }
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['type'],
             properties: { type: { const: 'right-click' }, x: coordinate, y: coordinate, element, label, modifiers }
           },
           {
@@ -241,6 +247,18 @@ export const ACTION_PLAN_JSON_SCHEMA = {
               type: { const: 'annotate' },
               element,
               annotation: annotationSchema
+            }
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['type', 'x', 'y', 'width', 'height'],
+            properties: {
+              type: { const: 'inspect' },
+              x: coordinate,
+              y: coordinate,
+              width: { type: 'number', minimum: 20, maximum: 1000 },
+              height: { type: 'number', minimum: 20, maximum: 1000 }
             }
           },
           {

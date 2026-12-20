@@ -35,7 +35,7 @@ export function needsHandApproval(request: ApprovalRequest): boolean {
   if (request.reasonKey === 'hud.reasonNumberPick') return true
   const action = request.action
   if (
-    (action.type === 'click' || action.type === 'double-click' || action.type === 'right-click') &&
+    (action.type === 'click' || action.type === 'double-click' || action.type === 'triple-click' || action.type === 'right-click') &&
     (!action.label || !action.label.trim())
   ) {
     return true

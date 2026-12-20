@@ -94,6 +94,7 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       if (action.label) return fmt('actionClickLabel', { label: action.label })
       return fmt('actionClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'double-click':
+    case 'triple-click':
       if (action.label) return fmt('actionDoubleClickLabel', { label: action.label })
       return fmt('actionDoubleClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'right-click':
@@ -125,6 +126,8 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       const text = mark.kind === 'label' ? mark.text : 'label' in mark ? mark.label : undefined
       return text ? fmt('actionAnnotate', { text: truncate(text) }) : fmt('actionAnnotatePlain', {})
     }
+    case 'inspect':
+      return `Inspect (${Math.round(action.x)}, ${Math.round(action.y)})`
     case 'ask':
       return fmt('actionAsk', { question: truncate(action.question, 64) })
     case 'done':

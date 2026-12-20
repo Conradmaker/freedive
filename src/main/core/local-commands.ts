@@ -2,6 +2,7 @@
 // THIRD_PARTY_NOTICES.md.
 import type { Action, ScrollDirection } from '@shared/actions'
 import type { ActionSpeed } from '@shared/events'
+import { findBySpatialHint } from './element-table'
 import { knownTarget, searchUrl } from './known-names'
 import { normalizeKeyName } from './risk'
 
@@ -676,6 +677,28 @@ const COUNT = /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|\s*(\d+|한|
 const COUNT_WORDS: Record<string, number> = { two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 }
 const MAX_REPEAT = 10
 
+// Instant "point to <control>" / "highlight <control>" / "<컨트롤> 가리켜줘" (Opensky `controls/map.js`).
+const POINT_TO =
+  /^(?:(?:please\s+)?(?:point\s+(?:to|at)|highlight|show\s+where)\s+(?:the\s+)?(.{2,64}?)(?:\s+(?:button|tab|link|field|icon))?$)|^(.{2,48}?)\s*(?:버튼|탭|링크|아이콘)?\s*(?:을|를)?\s*(?:가리켜|표시해|하이라이트해)\s*(?:줘요?|주세요)?$|^[请請]?指出\s*(.{2,48}?)(?:按钮|按鈕)?$/i
+
+function parsePointCommand(text: string, context?: LocalCommandContext): LocalCommand | null {
+  const elements = context?.elements
+  if (!elements || elements.length === 0) return null
+  const match = POINT_TO.exec(text.trim())
+  const query = match?.slice(1).find(Boolean)?.trim()
+  if (!query || query.length < 2) return null
+  const asScreen = elements.map((el) => ({ role: 'Control', label: el.label, x: el.x, y: el.y }))
+  const target = byName(query, elements) ?? findBySpatialHint(query, asScreen)
+  if (!target) return null
+  return {
+    actions: [
+      { type: 'annotate', annotation: { kind: 'circle', x: target.x, y: target.y, radius: 36 } },
+      { type: 'annotate', annotation: { kind: 'point', x: target.x, y: target.y, label: target.label } }
+    ],
+    description: `Point to “${target.label}” (local command)`
+  }
+}
+
 /**
  * A local command, or null to leave it to the model. A sentence that is not a command as it stands
  * may be one said with a count: keys and scrolls repeat (never clicks, typing, or anything that asks).
@@ -738,6 +761,9 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
       }
     }
   }
+
+  const point = parsePointCommand(text, context)
+  if (point) return point
 
   if (SHOW_NUMBERS.test(text)) {
     const targets = (context?.elements ?? []).filter((el) => el.label.trim()).slice(0, NUMBERS_MAX)

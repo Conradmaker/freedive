@@ -1,6 +1,7 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { cleanAxLabel } from '../core/element-table'
 import type { UiElementHint } from './types'
 
 export type SpawnAxHelper = (binary: string) => ChildProcessWithoutNullStreams
@@ -84,18 +85,24 @@ export function mapRawAxElements(
   const mapped: UiElementHint[] = []
   const seen = new Set<string>()
   for (const item of raw) {
-    if (!item || typeof item.label !== 'string' || !item.label.trim()) continue
+    if (!item || typeof item.label !== 'string') continue
+    const label = cleanAxLabel(item.label)
+    if (!label) continue
     const nx = Math.round(((item.cx - bounds.x) / w) * 1000)
     const ny = Math.round(((item.cy - bounds.y) / h) * 1000)
     if (nx < 0 || nx > 1000 || ny < 0 || ny > 1000) continue
-    const dedupKey = `${item.role}:${item.label}:${Math.round(nx / 8)}:${Math.round(ny / 8)}`
+    const nw = typeof item.width === 'number' && item.width > 0 ? Math.max(1, Math.round((item.width / w) * 1000)) : undefined
+    const nh = typeof item.height === 'number' && item.height > 0 ? Math.max(1, Math.round((item.height / h) * 1000)) : undefined
+    const dedupKey = `${item.role}:${label}:${Math.round(nx / 8)}:${Math.round(ny / 8)}`
     if (seen.has(dedupKey)) continue
     seen.add(dedupKey)
     mapped.push({
       role: item.role,
-      label: item.label,
+      label,
       x: nx,
       y: ny,
+      ...(nw !== undefined ? { width: nw } : {}),
+      ...(nh !== undefined ? { height: nh } : {}),
       ...(item.handle ? { axHandle: item.handle } : {}),
       ...(item.pressable !== undefined ? { pressable: item.pressable } : {})
     })

@@ -216,14 +216,17 @@ export class LinuxDriver implements PlatformDriver {
         }
         case 'click':
         case 'double-click':
+        case 'triple-click':
         case 'right-click': {
           const to = point(action.x, action.y)
           if (!(await this.glideTo(to, ctx))) return { ok: false, detail: 'Stopped' }
           const button = action.type === 'right-click' ? '3' : '1'
           const args =
-            action.type === 'double-click'
-              ? ['click', '--repeat', '2', '--delay', '60', button]
-              : ['click', button]
+            action.type === 'triple-click'
+              ? ['click', '--repeat', '3', '--delay', '50', button]
+              : action.type === 'double-click'
+                ? ['click', '--repeat', '2', '--delay', '60', button]
+                : ['click', button]
           const result = await this.xdo(args, ctx.signal)
           if (result.ok) ctx.onAnchor(to)
           return { ok: result.ok, detail: result.detail }
@@ -310,6 +313,7 @@ export class LinuxDriver implements PlatformDriver {
         }
         case 'say':
         case 'annotate':
+        case 'inspect':
         case 'ask':
         case 'done':
           return { ok: true, detail: 'Handled by the engine' }

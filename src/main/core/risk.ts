@@ -302,6 +302,15 @@ export function assessAction(action: Action): RiskAssessment {
         preview: ['Double-clicks the screen'],
         previewKeys: [{ key: 'hud.previewDoubleClicksScreen' }]
       }
+    case 'triple-click':
+      if (action.label) return assessClickLabel(action.label)
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Triple-clicks the screen'],
+        previewKeys: [{ key: 'hud.previewDoubleClicksScreen' }]
+      }
     case 'right-click':
       if (action.label) return assessClickLabel(action.label)
       return {
@@ -367,6 +376,14 @@ export function assessAction(action: Action): RiskAssessment {
         preview: ['Draws on the screen'],
         previewKeys: [{ key: 'hud.previewDraws' }]
       }
+    case 'inspect':
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Zooms into a screen region'],
+        previewKeys: [{ key: 'hud.previewDraws' }]
+      }
     case 'ask':
       return {
         risk: 'safe',
@@ -406,6 +423,7 @@ export function actionSignature(action: Action): string {
       return `open-app:${action.app.trim().toLowerCase()}`
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
       // The button's name too: "Send" allowed for the session must not allow "Pay" in the same spot.
       return `${action.type}:${Math.round(action.x / 50)}:${Math.round(action.y / 50)}:${(action.label ?? '').trim().toLowerCase()}`
@@ -421,6 +439,8 @@ export function actionSignature(action: Action): string {
       return 'say'
     case 'annotate':
       return `annotate:${action.annotation.kind}`
+    case 'inspect':
+      return `inspect:${Math.round(action.x / 50)}:${Math.round(action.y / 50)}:${Math.round(action.width / 50)}:${Math.round(action.height / 50)}`
     case 'ask':
       return 'ask'
     case 'done':

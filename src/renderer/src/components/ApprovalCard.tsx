@@ -229,6 +229,7 @@ export function ApprovalCard({
     switch (a.type) {
       case 'click':
       case 'double-click':
+      case 'triple-click':
       case 'right-click':
         return a.label ?? `${Math.round(a.x)}, ${Math.round(a.y)}`
       case 'move':

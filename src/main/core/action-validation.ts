@@ -205,6 +205,7 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
   switch (type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
     case 'move': {
       const element = type === 'move' ? undefined : elementNumber(value['element'])
@@ -317,6 +318,18 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
       const annotation = parseAnnotation(value['annotation'], errors, `${label}.annotation`)
       if (!annotation) return undefined
       return { type: 'annotate', annotation }
+    }
+    case 'inspect': {
+      const origin = gridPoint(value['x'], value['y'])
+      const rawW = typeof value['width'] === 'number' && Number.isFinite(value['width']) ? value['width'] : undefined
+      const rawH = typeof value['height'] === 'number' && Number.isFinite(value['height']) ? value['height'] : undefined
+      if (!origin || rawW === undefined || rawH === undefined || rawW < 10 || rawH < 10) {
+        errors.push(`${label}: inspect needs numeric x, y and width/height >= 10`)
+        return undefined
+      }
+      const width = clampNumber(rawW, 20, COORDINATE_SPACE)!
+      const height = clampNumber(rawH, 20, COORDINATE_SPACE)!
+      return { type: 'inspect', x: origin.x, y: origin.y, width, height }
     }
     case 'ask': {
       if (typeof value['question'] !== 'string') {

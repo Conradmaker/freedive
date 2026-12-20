@@ -276,15 +276,16 @@ export class WindowsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'click':
-        case 'double-click': {
+        case 'double-click':
+        case 'triple-click': {
           const point = this.screenPoint(action.x, action.y, ctx.display)
           if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
-          const repeats = action.type === 'double-click' ? 2 : 1
+          const repeats = action.type === 'triple-click' ? 3 : action.type === 'double-click' ? 2 : 1
           for (let i = 0; i < repeats; i += 1) {
             this.sendMouse(MOUSEEVENTF_LEFTDOWN)
             await delay(20, ctx.signal)
             this.sendMouse(MOUSEEVENTF_LEFTUP)
-            if (repeats > 1) await delay(40, ctx.signal)
+            if (i < repeats - 1) await delay(40, ctx.signal)
           }
           ctx.onAnchor(point)
           return { ok: true }
@@ -406,6 +407,7 @@ export class WindowsDriver implements PlatformDriver {
         }
         case 'say':
         case 'annotate':
+        case 'inspect':
         case 'ask':
         case 'done':
           return { ok: true, detail: 'Handled by the engine' }

@@ -1,7 +1,7 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
 import { glideDuration } from './pointer-path'
-import { ElementTable, namedControl, type NumberedElement, type ScreenElement } from './element-table'
+import { ElementTable, hitAt, namedControl, type NumberedElement, type ScreenElement } from './element-table'
 import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker, type PickedControl } from './quick-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
@@ -42,7 +42,7 @@ import { normalizedToDip, resolveActionPoint, type Bounds } from './coordinates'
 import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../platform/apps'
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
-import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-compare'
+import { hasVisiblePatchChange, isFrameChanged, isStalePatch, type NormalizedRect } from './frame-compare'
 import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
@@ -136,6 +136,8 @@ export interface FrameDiff {
   /** Optional whole-frame diff metadata returned alongside a target-patch diff. */
   frameScore?: number
   frameChangedRatio?: number
+  /** Optional normalized 0..1000 bounding box covering pixels that changed (Freefall diff box). */
+  changedBox?: NormalizedRect
 }
 
 export interface SnapshotOptions {
@@ -151,6 +153,11 @@ export interface FrameSource {
   invalidate?(): void
   /** Optional cropped target preview for the approval card (TASK-27 P1-3). */
   cropPreview?(action: Action): Promise<{ dataUrl: string; width: number; height: number } | null>
+  /** Optional high-res region crop for `inspect{x,y,width,height}` (Freefall zoom-in). */
+  cropRegion?(
+    frame: ObservedFrame,
+    rect: { x: number; y: number; width: number; height: number }
+  ): Promise<ObservedFrame | null>
   /**
    * Optional on-device frame comparison (TASK-26 §5.6): patch around a
    * normalized point when given, otherwise the whole frame. Without it the
@@ -298,7 +305,7 @@ const DEFAULT_DISPLAY: DisplaySnapshot = {
 }
 
 const STALE_FRAME_AGE_MS = 1500
-const INPUT_ACTIONS = new Set(['click', 'double-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app'])
+const INPUT_ACTIONS = new Set(['click', 'double-click', 'triple-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app'])
 /** True when an input action comes at or after `from`, so speech should not hold it up. */
 const inputFollows = (actions: readonly Action[], from: number): boolean =>
   actions.slice(from).some((action) => INPUT_ACTIONS.has(action.type))
@@ -337,12 +344,13 @@ const HANDS_ON_WAIT_MS = 3000
 const MARKS_CLEAR_MS = 60_000
 
 /** What a "where is / how do I" request never does for the user: it points instead (Skydive's guide mode). */
-const TEACH_SKIPS = new Set<Action['type']>(['click', 'double-click', 'right-click', 'drag', 'type', 'key', 'open-app'])
+const TEACH_SKIPS = new Set<Action['type']>(['click', 'double-click', 'triple-click', 'right-click', 'drag', 'type', 'key', 'open-app'])
 
 function isMutatingAction(action: Action): boolean {
   return (
     action.type !== 'say' &&
     action.type !== 'annotate' &&
+    action.type !== 'inspect' &&
     action.type !== 'done' &&
     action.type !== 'ask' &&
     action.type !== 'wait'
@@ -353,6 +361,7 @@ function isCoordinateAction(action: Action): boolean {
   switch (action.type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
     case 'move':
     case 'drag':
@@ -369,6 +378,7 @@ function coordinateGuardPoints(action: Action): Array<{ x: number; y: number }> 
   switch (action.type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
     case 'move':
       return [{ x: action.x, y: action.y }]
@@ -409,6 +419,7 @@ function pointerTargetFor(action: Action): PointerTarget | null {
   switch (action.type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click': {
       const point = normalizedPointerPoint(action.x, action.y)
       return point ? { ...point, kind: 'click', click: true } : null
@@ -436,6 +447,7 @@ function guardTargetPoint(action: Action): { x: number; y: number } | null {
   switch (action.type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
       return { x: action.x, y: action.y }
     case 'drag':
@@ -456,8 +468,11 @@ function describeGuardAction(action: Action): string {
       return `type (${action.text.length} chars)`
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
       return `${action.type}${action.label ? ` "${action.label}"` : ''} ${Math.round(action.x)},${Math.round(action.y)}`
+    case 'inspect':
+      return `inspect ${Math.round(action.x)},${Math.round(action.y)} ${Math.round(action.width)}×${Math.round(action.height)}`
     case 'move':
       return `${action.type} ${Math.round(action.x)},${Math.round(action.y)}`
     case 'drag':
@@ -494,17 +509,28 @@ const TYPED_BUFFER_TTL_MS = 5 * 60_000
  */
 export function withTargetLabel(
   action: Action,
-  elements: ReadonlyArray<{ label: string; x: number; y: number }> | null
+  elements: ReadonlyArray<{ label: string; x: number; y: number; width?: number; height?: number }> | null
 ): Action {
-  if (action.type !== 'click' && action.type !== 'double-click' && action.type !== 'right-click') return action
+  if (
+    action.type !== 'click' &&
+    action.type !== 'double-click' &&
+    action.type !== 'triple-click' &&
+    action.type !== 'right-click'
+  ) {
+    return action
+  }
   if (!elements) return action
-  let best: { label: string } | undefined
-  let bestDistance = 30 // in the 0–1000 grid: about 3% of the screen
-  for (const element of elements) {
-    const distance = Math.hypot(element.x - action.x, element.y - action.y)
-    if (distance < bestDistance) {
-      best = element
-      bestDistance = distance
+  // Exact AX bounding-box containment first (handles wide toolbar buttons accurately),
+  // falling back to 30-unit center proximity when bounds are absent.
+  let best: { label: string } | undefined = hitAt(action.x, action.y, elements)
+  if (!best) {
+    let bestDistance = 30 // in the 0–1000 grid: about 3% of the screen
+    for (const element of elements) {
+      const distance = Math.hypot(element.x - action.x, element.y - action.y)
+      if (distance < bestDistance) {
+        best = element
+        bestDistance = distance
+      }
     }
   }
   if (!best) return action
@@ -685,6 +711,7 @@ export class Orchestrator {
   private selectedAll = false
   /** In-memory-only rolling typed text for split shell-command detection (never logged, 5 min TTL). */
   private recentTyped: { app: string; text: string; at: number } | null = null
+  private lastChangedBox: NormalizedRect | null = null
   private lastOwnAnchor: { x: number; y: number } | null = null
   private pendingTurn: PendingTurnRequest | undefined
   private turnLoop: Promise<void> | undefined
@@ -882,7 +909,14 @@ export class Orchestrator {
       const { element: _element, ...rest } = action
       return rest
     }
-    if (action.type !== 'click' && action.type !== 'double-click' && action.type !== 'right-click') return undefined
+    if (
+      action.type !== 'click' &&
+      action.type !== 'double-click' &&
+      action.type !== 'triple-click' &&
+      action.type !== 'right-click'
+    ) {
+      return undefined
+    }
     if (action.element === undefined) {
       // A click the model named: on the one control with that name, when its own place is off.
       const named = namedControl(action.label, onScreen)
@@ -1173,6 +1207,12 @@ export class Orchestrator {
     }
   }
 
+  private consumeChangedBox(): NormalizedRect | null {
+    const box = this.lastChangedBox
+    this.lastChangedBox = null
+    return box
+  }
+
   private async diffFrames(
     before: ObservedFrame,
     after: ObservedFrame,
@@ -1184,7 +1224,9 @@ export class Orchestrator {
     const diff = this.deps.frames.diffFrames
     if (!diff) return null
     try {
-      return await diff.call(this.deps.frames, before, after, point)
+      const result = await diff.call(this.deps.frames, before, after, point)
+      if (result?.changedBox) this.lastChangedBox = result.changedBox
+      return result
     } catch {
       return null
     }
@@ -2650,6 +2692,7 @@ export class Orchestrator {
     const stepLedger: string[] = []
     let noChangeStreak = 0
     let failStreak = 0
+    let pendingInspectFrame: ObservedFrame | null = null
     try {
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         if (this.epoch !== epochAtStart || signal.aborted) return
@@ -2662,6 +2705,9 @@ export class Orchestrator {
         streaming = undefined
         // The last look at the screen, for the settle check before this step's screenshot.
         const lastLook: ObservedFrame | null = referenceFrame
+        const inspectFrame: ObservedFrame | null = pendingInspectFrame
+        pendingInspectFrame = null
+        this.lastChangedBox = null
         referenceFrame = null
         turnBaseline = null
         turnSignatures = []
@@ -2772,19 +2818,23 @@ export class Orchestrator {
           const prefetched = stepIndex === 0 && !screenFree ? this.takePrefetch(text, providerId) : undefined
           const frame: ObservedFrame | null = screenFree
             ? null
-            : prefetched
-              ? prefetched.frame
-              : await this.observeWithElements(
-                  stepIndex > 0 ? this.settledSnapshot(lastLook, signal) : this.safeSnapshot()
-                )
+            : inspectFrame
+              ? inspectFrame
+              : prefetched
+                ? prefetched.frame
+                : await this.observeWithElements(
+                    stepIndex > 0 ? this.settledSnapshot(lastLook, signal) : this.safeSnapshot()
+                  )
           if (this.epoch !== epochAtStart || signal.aborted) {
             prefetched?.abort.abort()
             return
           }
           if (frame) {
             this.lastDisplay = frame.display
-            referenceFrame = frame
-            turnBaseline = frame
+            // Keep the full-screen frame as referenceFrame when sending an inspect zoom crop,
+            // so post-check diffs still compare full-screen frames.
+            referenceFrame = inspectFrame ? (lastLook ?? frame) : frame
+            turnBaseline = referenceFrame
             clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
             if (!prefetched) {
               this.egress?.recordFrame(providerId)
@@ -3494,7 +3544,11 @@ export class Orchestrator {
               const point = guardTargetPoint(action)
               let after: ObservedFrame | null = null
               if (preActionFrame) {
-                const slow = action.type === 'click' || action.type === 'double-click' || action.type === 'open-app'
+                const slow =
+                  action.type === 'click' ||
+                  action.type === 'double-click' ||
+                  action.type === 'triple-click' ||
+                  action.type === 'open-app'
                 const waits =
                   action.type === 'open-app' && inputFollows(planActions, index + 1)
                     ? OPEN_APP_WAITS_MS
@@ -3611,6 +3665,37 @@ export class Orchestrator {
         }
         if (action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)) {
           this.recentTyped = null
+        }
+        if (action.type === 'inspect') {
+          this.emit({
+            type: 'annotation',
+            sessionId,
+            turnId: stepTurnId,
+            annotation: {
+              kind: 'box',
+              x: action.x,
+              y: action.y,
+              width: action.width,
+              height: action.height,
+              ttlMs: 3500
+            },
+            at: this.now()
+          })
+          const sourceFrame: ObservedFrame | null = referenceFrame ?? turnBaseline
+          const cropped: ObservedFrame | null =
+            sourceFrame && this.deps.frames.cropRegion
+              ? await this.deps.frames.cropRegion(sourceFrame, action).catch(() => null)
+              : null
+          if (cropped) {
+            pendingInspectFrame = cropped
+            this.pushFeedback(
+              `Zoomed into region (${action.x},${action.y} ${action.width}×${action.height}). The next image is that magnified region; keep action coordinates on the full 0–1000 screen.`
+            )
+          } else {
+            this.pushFeedback(
+              `Region zoom (${action.x},${action.y} ${action.width}×${action.height}) was unavailable; continue with the full screen.`
+            )
+          }
         }
         if (action.type === 'annotate') {
           this.lastMarkAt = this.now()
@@ -3795,7 +3880,13 @@ export class Orchestrator {
       // Track concise per-step progress for subsequent steps and trip a clean
       // circuit breaker after 3 consecutive mutating steps with no visible change.
       const stepBrief = results.slice(0, 4).join(', ') || 'no actions'
-      stepLedger.push(`- Step ${stepIndex + 1}: ${stepBrief}${turnMoved ? ' (screen changed)' : ''}`)
+      const box = turnMoved ? this.consumeChangedBox() : null
+      const changeSuffix = turnMoved
+        ? box
+          ? ` (screen changed @ ${box.x},${box.y} ${box.width}×${box.height})`
+          : ' (screen changed)'
+        : ''
+      stepLedger.push(`- Step ${stepIndex + 1}: ${stepBrief}${changeSuffix}`)
       if (canVerify && mutatingPlanned > 0) {
         noChangeStreak = turnMoved ? 0 : noChangeStreak + 1
         if (noChangeStreak >= 3 && !stuckTriggered && !confirmedDone && !hasAsk) {

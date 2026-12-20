@@ -7,6 +7,9 @@ export interface UiElementHint {
   /** Normalized display coordinates in [0, 1000]. */
   x: number
   y: number
+  /** Optional normalized element width/height in [0, 1000] for exact hit-testing. */
+  width?: number
+  height?: number
   /** Ephemeral native AX handle from `freedive-ax` for direct AXPress/AXFocus. */
   axHandle?: string
   /** True when the AX element explicitly advertises AXPress. */

@@ -443,11 +443,18 @@ export class MacOsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'click':
-        case 'double-click': {
+        case 'double-click':
+        case 'triple-click': {
           const point = normalizedToDip(action.x, action.y, display)
           const modFlags = action.modifiers?.length ? this.flagsFor(action.modifiers) : 0
           if (!(await this.glideTo(point, ctx))) return { ok: false, detail: 'Stopped' }
-          if (action.type === 'double-click') {
+          if (action.type === 'triple-click') {
+            for (let n = 1; n <= 3; n += 1) {
+              await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, n)
+              await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, n)
+              if (n < 3) await delay(35, ctx.signal)
+            }
+          } else if (action.type === 'double-click') {
             await this.postMouse(EVENT_TYPES.leftMouseDown, point, 0, modFlags, 1)
             await this.postMouse(EVENT_TYPES.leftMouseUp, point, 0, modFlags, 1)
             await delay(40, ctx.signal)
@@ -579,6 +586,7 @@ export class MacOsDriver implements PlatformDriver {
         }
         case 'say':
         case 'annotate':
+        case 'inspect':
         case 'ask':
         case 'done':
           return { ok: true, detail: 'Handled by the engine' }

@@ -27,6 +27,7 @@ export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
   switch (action.type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
       return <IconClick size={size} aria-hidden="true" />
     case 'move':
@@ -53,6 +54,8 @@ export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
       ) : (
         <IconCursorText size={size} aria-hidden="true" />
       )
+    case 'inspect':
+      return <IconRectangle size={size} aria-hidden="true" />
     case 'done':
       return <IconArrowBackUp size={size} aria-hidden="true" />
   }
