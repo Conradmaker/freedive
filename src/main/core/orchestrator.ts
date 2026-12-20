@@ -132,10 +132,20 @@ export interface FrameDiff {
   score: number
   /** Fraction of visibly changed pixels. */
   changedRatio: number
+  /** Optional whole-frame diff metadata returned alongside a target-patch diff. */
+  frameScore?: number
+  frameChangedRatio?: number
+}
+
+export interface SnapshotOptions {
+  /** Never join an in-flight background poll captured before this call. */
+  fresh?: boolean
+  /** Reuse a cached frame captured within this window when nothing invalidated it. */
+  reuseWithinMs?: number
 }
 
 export interface FrameSource {
-  snapshot(): Promise<ObservedFrame | null>
+  snapshot(options?: SnapshotOptions): Promise<ObservedFrame | null>
   /** Force the next snapshot to bypass the change gate (between autonomous steps). */
   invalidate?(): void
   /** Optional cropped target preview for the approval card (TASK-27 P1-3). */
@@ -1081,21 +1091,31 @@ export class Orchestrator {
 
   /** The screen for the next step: once it differs from the last look, looked at again until it stops changing. */
   private async settledSnapshot(previous: ObservedFrame | null, signal: AbortSignal): Promise<ObservedFrame | null> {
-    let frame = await this.safeSnapshot()
+    let frame = await this.safeSnapshot({ fresh: true })
     for (let look = 0; look < SETTLE_LOOKS && previous && frame && !signal.aborted; look += 1) {
       if (!(await this.frameChanged(previous, frame, null))) break
       await this.sleep(SETTLE_LOOK_MS, signal)
       previous = frame
-      frame = await this.safeSnapshot()
+      frame = await this.safeSnapshot({ fresh: true })
     }
     return frame
   }
 
-  private async safeSnapshot(): Promise<ObservedFrame | null> {
+  private async safeSnapshot(options?: SnapshotOptions): Promise<ObservedFrame | null> {
     try {
-      const frame = await this.deps.frames.snapshot()
+      const frame = await this.deps.frames.snapshot(options)
       if (frame) this.lastDisplay = frame.display
       return frame
+    } catch {
+      return null
+    }
+  }
+
+  private activeAppSignature(): string | null {
+    try {
+      const app = this.deps.platform.activeApp?.()
+      if (!app?.name || SELF_EXCLUDED_APPS.has(app.name.trim().toLowerCase())) return null
+      return `${app.name.trim().toLowerCase()}|${(app.title ?? '').trim()}`
     } catch {
       return null
     }
@@ -1125,7 +1145,8 @@ export class Orchestrator {
   private async frameChanged(
     before: ObservedFrame,
     after: ObservedFrame | null,
-    point: { x: number; y: number } | null
+    point: { x: number; y: number } | null,
+    allowWholeFrameFallback = false
   ): Promise<boolean> {
     if (!after) return false
     if (
@@ -1138,7 +1159,17 @@ export class Orchestrator {
     if (before.dataBase64 === after.dataBase64) return false
     const diff = await this.diffFrames(before, after, point ?? undefined)
     if (!diff) return false
-    return point ? hasVisiblePatchChange(diff) : isFrameChanged(diff)
+    if (!point) return isFrameChanged(diff)
+    if (hasVisiblePatchChange(diff)) return true
+    // For post-check after clicks/drags, a visible change elsewhere on screen
+    // (opening a modal, navigating, focusing another pane) also confirms the action.
+    if (allowWholeFrameFallback && (diff.frameScore !== undefined || diff.frameChangedRatio !== undefined)) {
+      return isFrameChanged({
+        score: diff.frameScore ?? 0,
+        changedRatio: diff.frameChangedRatio ?? 0
+      })
+    }
+    return false
   }
 
   private recordScroll(action: Action, ok: boolean, mode: ExecutionMode): void {
@@ -2965,7 +2996,7 @@ export class Orchestrator {
           break
         }
 
-        if (index > 0) {
+        if (index > 0 && isMutatingAction(action)) {
           await this.sleep(ACTION_SPEED_DELAYS[settings.actionSpeed], signal)
         }
         if (this.epoch !== epochAtStart || signal.aborted) {
@@ -2981,16 +3012,19 @@ export class Orchestrator {
 
         // Stale-target guard (Freefall `stale()`): when the reference frame is
         // older than 1.5 s — or right after approval — compare the target patch
-        // on a fresh capture first.
+        // on a fresh capture first. Skip pre-click screenshot check when a live
+        // AX element just confirmed the control's exact position (unless after approval).
+        const resolvedLiveAxElement =
+          'element' in planned && planned.element !== undefined && listed !== undefined && listed !== null && onScreen !== null
         let preActionFrame: ObservedFrame | null = referenceFrame
         if (canVerify && isMutatingAction(action)) {
           const point = guardTargetPoint(action)
           if (
             point &&
             referenceFrame &&
-            (approvedNow || this.now() - referenceFrame.capturedAt > STALE_FRAME_AGE_MS)
+            (approvedNow || (!resolvedLiveAxElement && this.now() - referenceFrame.capturedAt > STALE_FRAME_AGE_MS))
           ) {
-            const latest = await this.safeSnapshot()
+            const latest = await this.safeSnapshot({ fresh: true })
             if (this.epoch !== epochAtStart || signal.aborted) {
               skipAll('cut-short')
               break
@@ -3020,7 +3054,7 @@ export class Orchestrator {
             }
           }
           if (!preActionFrame) {
-            preActionFrame = await this.safeSnapshot()
+            preActionFrame = await this.safeSnapshot({ reuseWithinMs: 180 })
             if (this.epoch !== epochAtStart || signal.aborted) {
               skipAll('cut-short')
               break
@@ -3055,6 +3089,7 @@ export class Orchestrator {
           decision.risk
         )
         const dispatchStart = this.now()
+        const appBefore = canVerify && isMutatingAction(action) ? this.activeAppSignature() : null
         const display = this.lastDisplay ?? DEFAULT_DISPLAY
         try {
           this.anchorDetectorToCurrentPointer()
@@ -3106,8 +3141,10 @@ export class Orchestrator {
                 for (const wait of [0, ...waits]) {
                   if (wait) await this.sleep(wait, signal)
                   if (this.epoch !== epochAtStart || signal.aborted) break
-                  after = await this.safeSnapshot()
-                  changed = await this.frameChanged(preActionFrame, after, point)
+                  after = await this.safeSnapshot({ fresh: true })
+                  const appAfter = this.activeAppSignature()
+                  const appSwitched = appBefore !== null && appAfter !== null && appAfter !== appBefore
+                  changed = appSwitched || (await this.frameChanged(preActionFrame, after, point, true))
                   if (changed) break
                 }
                 if (this.epoch !== epochAtStart || signal.aborted) {
@@ -3264,17 +3301,31 @@ export class Orchestrator {
 
       const mutating = planActions.some(isMutatingAction)
       const mutatingPlanned = planActions.filter(isMutatingAction).length
+      const lastActionType = planActions[planActions.length - 1]?.type
       if (mutating && executionMode === 'drive' && planActions.length > 0) {
         const observeStart = this.now()
-        const after = await this.safeSnapshot()
+        // Reuse the fresh post-check frame when post-check already observed a change
+        // after the last mutating action, eliminating a redundant 0 ms full-screen capture.
+        const canReusePostCheck: boolean =
+          canVerify &&
+          referenceFrame !== null &&
+          referenceFrame !== turnBaseline &&
+          turnMoved &&
+          !toolCallId &&
+          lastActionType !== 'wait'
+        const after: ObservedFrame | null = canReusePostCheck
+          ? referenceFrame
+          : await this.safeSnapshot({ fresh: true })
         if (after) {
           referenceFrame = after
-          if (turnBaseline && (await this.frameChanged(turnBaseline, after, null))) turnMoved = true
+          if (!canReusePostCheck && turnBaseline && (await this.frameChanged(turnBaseline, after, null))) {
+            turnMoved = true
+          }
           if (toolCallId) toolResultFrame = toFramePayload(after)
         }
         clocks.appResponseMs = Math.max(0, this.now() - observeStart)
       } else if (toolCallId && executionMode === 'drive') {
-        const after = await this.safeSnapshot()
+        const after = await this.safeSnapshot({ fresh: true })
         if (after) {
           referenceFrame = after
           toolResultFrame = toFramePayload(after)

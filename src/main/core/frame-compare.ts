@@ -15,6 +15,10 @@ export interface FrameDiffResult {
   score: number
   /** Fraction of pixels whose grayscale delta reaches the visible threshold. */
   changedRatio: number
+  /** Optional whole-frame mean grayscale difference alongside a local target patch diff. */
+  frameScore?: number
+  /** Optional whole-frame visibly changed pixel fraction alongside a local target patch diff. */
+  frameChangedRatio?: number
 }
 
 /** Mean gray difference above which a frame counts as changed (Freefall 1.5). */

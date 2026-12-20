@@ -539,7 +539,7 @@ export class AppController {
       frames: deps.frames.invalidate
         ? deps.frames
         : {
-            snapshot: () => deps.frames.snapshot(),
+            snapshot: (options) => deps.frames.snapshot(options),
             ...(deps.frames.cropPreview ? { cropPreview: (a) => deps.frames.cropPreview!(a) } : {}),
             ...(deps.frames.diffFrames
               ? { diffFrames: (b, a, p) => deps.frames.diffFrames!(b, a, p) }
@@ -960,8 +960,7 @@ export class AppController {
         this.orchestrator.currentSessionId ||
         snapshot.pendingApproval ||
         snapshot.phase === 'awaiting_approval' ||
-        this.audio?.isListening ||
-        this.audio?.canCapture()
+        this.audio?.isListening
     )
   }
 

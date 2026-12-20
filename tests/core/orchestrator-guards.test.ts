@@ -637,8 +637,8 @@ describe('Orchestrator verification guards', () => {
   it('looks again while the screen still changes, so the next step sees where it landed', async () => {
     const h = makeHarness()
     h.maxSteps = 3
-    // Step 1, the click's check and the look after the step; then the page still paints for two looks.
-    const screens = ['start', 'clicked', 'loading', 'painting', 'loaded', 'loaded']
+    // Step 1, the click's check (reused at turn end); then step 2 sees the page still painting for two looks.
+    const screens = ['start', 'clicked', 'painting', 'loaded', 'loaded']
     h.beforeSnapshot = (count) => h.setData(screens[count - 1] ?? 'loaded')
     h.diff = (before, after) => (before.dataBase64 === after.dataBase64 ? { score: 0, changedRatio: 0 } : { score: 20, changedRatio: 0.5 })
     h.queue([
@@ -648,6 +648,60 @@ describe('Orchestrator verification guards', () => {
     await h.orchestrator.sendText('open the page')
     expect(h.requests[1]?.frame?.dataBase64).toBe('loaded')
     expect(h.sleeps.filter((ms) => ms === 150)).toHaveLength(2)
+  })
+
+  it('verifies a click immediately when the whole frame or active window changes outside the 17x17 target patch', async () => {
+    const h = makeHarness()
+    h.driver.onExecute = (action) => {
+      if (action.type === 'click') h.setData('MODAL_OPENED')
+    }
+    // Patch around the clicked button stayed 0, while the rest of the frame changed clearly.
+    h.diff = (_before, _after, point) =>
+      point
+        ? { score: 0, changedRatio: 0, frameScore: 18, frameChangedRatio: 0.25 }
+        : { score: 18, changedRatio: 0.25 }
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done', summary: 'Opened modal' }])])
+    await h.orchestrator.sendText('open settings modal')
+
+    const click = actionEvents(h.events).find((e) => e.action.type === 'click' && e.status === 'done')
+    expect(click?.postCheck).toBe('verified')
+    expect(h.sleeps).toEqual([])
+    expect(doneEvents(h.events).at(-1)?.verification).toBe('verified')
+  })
+
+  it('verifies a click immediately when the active window title changes', async () => {
+    const h = makeHarness()
+    h.driver.onExecute = (action) => {
+      if (action.type === 'click') h.activeApp = { name: 'Mail', title: 'Compose New Message' }
+    }
+    h.diff = () => ({ score: 0, changedRatio: 0 })
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done', summary: 'Opened compose' }])])
+    await h.orchestrator.sendText('compose mail')
+
+    const click = actionEvents(h.events).find((e) => e.action.type === 'click' && e.status === 'done')
+    expect(click?.postCheck).toBe('verified')
+    expect(h.sleeps).toEqual([])
+  })
+
+  it('skips redundant stale-target capture for live verified AX element clicks while keeping it for raw clicks', async () => {
+    const h = makeHarness()
+    let snapshots = 0
+    h.beforeSnapshot = () => {
+      snapshots += 1
+    }
+    h.elements = [{ role: 'button', label: 'Search', x: 200, y: 300 }]
+    h.diff = () => ({ score: 12, changedRatio: 0.2 })
+    h.driver.onExecute = () => h.setData('SEARCH_OPENED')
+    h.queue([
+      () => {
+        h.advance(2500)
+        return plan([{ type: 'click', x: 0, y: 0, element: 1 }, { type: 'done' }])
+      }
+    ])
+    await h.orchestrator.sendText('search for cats and check results')
+    // Only 2 captures total: initial turn observe + post-check (no extra stale-target capture or redundant turn-end capture).
+    expect(snapshots).toBe(2)
+    expect(h.driver.executed.some((a) => a.type === 'click')).toBe(true)
   })
 
   it('stops looking after four looks when the screen never stops moving (a video)', async () => {

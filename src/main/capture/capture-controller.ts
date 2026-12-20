@@ -43,6 +43,7 @@ export interface CaptureImage {
     height: number
     quality?: 'good' | 'better' | 'best'
   }): CaptureImage
+  crop?(rect: { x: number; y: number; width: number; height: number }): CaptureImage
   toJPEG(quality: number): Buffer
 }
 
@@ -153,6 +154,13 @@ export class CaptureController implements FrameSource {
   private readonly backend: CaptureBackend
   private readonly now: () => number
   private inFlight: Promise<ObservedFrame | null> | undefined
+  private inFlightFromPoll = false
+  private invalidated = false
+  /** In-memory decoded image & 64×40 grayscale thumb per frame to avoid JPEG decode in diffFrames. */
+  private readonly frameCache = new WeakMap<
+    ObservedFrame,
+    { image: CaptureImage; thumb64: GrayThumb }
+  >()
   private preferredDisplayId: number | undefined
   private lastCapturedDisplayId: number | undefined
   readonly stats: CaptureStats = {
@@ -200,7 +208,7 @@ export class CaptureController implements FrameSource {
     if (this.timer !== undefined) return
     const interval = Math.round(1000 / this.fps)
     this.timer = setInterval(() => {
-      void this.captureNow().catch(() => undefined)
+      void this.captureNow({ fromPoll: true }).catch(() => undefined)
     }, interval)
     ;(this.timer as { unref?: () => void }).unref?.()
   }
@@ -212,6 +220,7 @@ export class CaptureController implements FrameSource {
 
   /** Force the next snapshot to bypass the change gate (used after actions). */
   invalidate(): void {
+    this.invalidated = true
     this.gate.reset()
   }
 
@@ -269,23 +278,41 @@ export class CaptureController implements FrameSource {
     this.stats.lastFallback = false
   }
 
-  private captureNow(): Promise<ObservedFrame | null> {
-    if (this.inFlight) return this.inFlight
+  private captureNow(options: { fromPoll?: boolean; fresh?: boolean } = {}): Promise<ObservedFrame | null> {
+    if (this.inFlight) {
+      // Never let a fresh post-action snapshot join a stale pre-action background poll.
+      if (options.fresh && this.inFlightFromPoll) {
+        const previous = this.inFlight
+        return previous
+          .catch(() => null)
+          .then(() => this.captureNow({ fresh: false }))
+      }
+      return this.inFlight
+    }
     // desktopCapturer can hang (macOS permission or ScreenCaptureKit stalls). Every capture shares
     // this promise, so one hang would stall every later turn: give up after a few seconds instead.
     let timer: ReturnType<typeof setTimeout> | undefined
     const stalled = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error('Screen capture timed out')), CAPTURE_TIMEOUT_MS)
     })
-    this.inFlight = Promise.race([this.captureOnce(), stalled]).finally(() => {
+    this.inFlightFromPoll = options.fromPoll === true
+    const run = Promise.race([this.captureOnce(), stalled]).finally(() => {
       clearTimeout(timer)
-      this.inFlight = undefined
+      if (this.inFlight === run) {
+        this.inFlight = undefined
+        this.inFlightFromPoll = false
+      }
     })
-    return this.inFlight
+    this.inFlight = run
+    return run
   }
 
   private async screenSource(snapshots: DisplaySnapshot[], target: DisplaySnapshot, primaryId: number): Promise<PickedSource | null> {
-    const thumbnailRequest = thumbnailSizeForDisplay(target)
+    // Request thumbnails already bounded by maxEdge so Retina/4K displays skip 9x oversize bitmaps.
+    const thumbnailRequest = thumbnailSizeForDisplay(target, {
+      maxWidth: this.maxEdge,
+      maxHeight: this.maxEdge
+    })
     const rawSources = await this.backend.getSources({
       types: ['screen'],
       thumbnailSize: thumbnailRequest,
@@ -362,11 +389,6 @@ export class CaptureController implements FrameSource {
     this.lastCapturedDisplayId = display.id
 
     const original = source.thumbnail
-    const raw = original.toBitmap()
-    const hash = hashFrame(raw)
-    const thumb = grayThumbnail(original, PERCEPTUAL_THUMB_WIDTH, PERCEPTUAL_THUMB_HEIGHT)
-    const now = this.now()
-
     const imageSize = original.getSize()
     const sized = targetSize(imageSize.width, imageSize.height, this.maxEdge)
     let image = original
@@ -384,6 +406,12 @@ export class CaptureController implements FrameSource {
       const bitmap = maskOutside(image.toBitmap(), sized.width, keep)
       image = nativeImage.createFromBitmap(bitmap, { width: sized.width, height: sized.height })
     }
+    // Compute lightweight 96×60 and 64×40 thumbnails from the downscaled image instead of
+    // copying & SHA-1 hashing a 33 MB Retina bitmap (perceptual gate only compares thumbnails).
+    const thumb = grayThumbnail(image, PERCEPTUAL_THUMB_WIDTH, PERCEPTUAL_THUMB_HEIGHT)
+    const thumb64 = grayThumbnail(image, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
+    const hash = hashFrame(thumb.data)
+    const now = this.now()
     const jpeg = image.toJPEG(this.jpegQuality)
     this.stats.captures += 1
     this.stats.lastSourceName = source.name
@@ -409,6 +437,8 @@ export class CaptureController implements FrameSource {
       display,
       capturedAt: now
     }
+    this.frameCache.set(frame, { image, thumb64 })
+    this.invalidated = false
     this.pendingFrame = frame
     if (this.gate.consider(hash, now, thumb) || this.lastFrame === null) {
       this.lastFrame = frame
@@ -416,16 +446,32 @@ export class CaptureController implements FrameSource {
     } else {
       // The screen was re-captured and found unchanged (within the perceptual
       // threshold): refresh freshness without replacing the emitted bytes.
-      this.lastFrame = { ...this.lastFrame, capturedAt: now }
+      const refreshed: ObservedFrame = { ...this.lastFrame, capturedAt: now }
+      const cachedLast = this.frameCache.get(this.lastFrame)
+      if (cachedLast) this.frameCache.set(refreshed, cachedLast)
+      this.lastFrame = refreshed
     }
     // On-demand callers (planning, stale-target, post-check) get the fresh
     // capture even when the streaming gate would drop it as near-identical.
     return frame
   }
 
-  async snapshot(): Promise<ObservedFrame | null> {
+  async snapshot(options?: { fresh?: boolean; reuseWithinMs?: number }): Promise<ObservedFrame | null> {
+    if (
+      !options?.fresh &&
+      !this.invalidated &&
+      options?.reuseWithinMs &&
+      options.reuseWithinMs > 0 &&
+      this.pendingFrame
+    ) {
+      const age = this.now() - this.pendingFrame.capturedAt
+      const target = this.currentTargetDisplay()
+      if (age > 0 && age <= options.reuseWithinMs && (!target || target.id === this.pendingFrame.display.id)) {
+        return this.pendingFrame
+      }
+    }
     try {
-      return await this.captureNow()
+      return await this.captureNow({ fresh: options?.fresh })
     } catch {
       return this.pendingFrame ?? this.lastFrame
     }
@@ -433,9 +479,9 @@ export class CaptureController implements FrameSource {
 
   /**
    * Compare two observed frames in grayscale without writing anything to
-   * disk. With a normalized point, compares only a patch around the target
-   * (post-check / stale-target); without one, compares the whole frame.
-   * Returns null when either frame cannot be decoded.
+   * disk. Uses cached in-memory thumbnails/images when available to skip
+   * redundant JPEG decode on the main thread. With a normalized point, returns
+   * both the local 17×17 target patch diff AND whole-frame diff metadata.
    */
   async diffFrames(
     before: ObservedFrame,
@@ -446,14 +492,36 @@ export class CaptureController implements FrameSource {
     // instead of a bogus changed/unchanged verdict.
     if (before.display.id !== after.display.id) return null
     try {
-      const a = nativeImage.createFromBuffer(Buffer.from(before.dataBase64, 'base64'))
-      const b = nativeImage.createFromBuffer(Buffer.from(after.dataBase64, 'base64'))
+      const cachedA = this.frameCache.get(before)
+      const cachedB = this.frameCache.get(after)
+      const wholeDiff =
+        cachedA && cachedB ? diffGrayThumbs(cachedA.thumb64, cachedB.thumb64) : undefined
+
+      if (!point && wholeDiff) {
+        if (before.width !== after.width || before.height !== after.height) {
+          return { score: 255, changedRatio: 1 }
+        }
+        return wholeDiff
+      }
+
+      const canCropCached =
+        point &&
+        cachedA &&
+        cachedB &&
+        typeof cachedA.image.crop === 'function' &&
+        typeof cachedB.image.crop === 'function'
+      const a = canCropCached
+        ? cachedA.image
+        : nativeImage.createFromBuffer(Buffer.from(before.dataBase64, 'base64'))
+      const b = canCropCached
+        ? cachedB.image
+        : nativeImage.createFromBuffer(Buffer.from(after.dataBase64, 'base64'))
       if (a.isEmpty() || b.isEmpty()) return null
       const sizeA = a.getSize()
       const sizeB = b.getSize()
       if (sizeA.width <= 0 || sizeA.height <= 0 || sizeB.width <= 0 || sizeB.height <= 0) return null
       if (sizeA.width !== sizeB.width || sizeA.height !== sizeB.height) {
-        return { score: 255, changedRatio: 1 }
+        return { score: 255, changedRatio: 1, frameScore: 255, frameChangedRatio: 1 }
       }
       if (point) {
         const cropWidth = Math.min(PATCH_SIZE, sizeA.width)
@@ -463,13 +531,24 @@ export class CaptureController implements FrameSource {
         const x = clamp(Math.round(centerX - cropWidth / 2), 0, sizeA.width - cropWidth)
         const y = clamp(Math.round(centerY - cropHeight / 2), 0, sizeA.height - cropHeight)
         const rect = { x, y, width: cropWidth, height: cropHeight }
-        const cropA = a.crop(rect)
-        const cropB = b.crop(rect)
+        const cropA = a.crop!(rect)
+        const cropB = b.crop!(rect)
         if (cropA.isEmpty() || cropB.isEmpty()) return null
         // Compare the raw 17×17 patch at native frame resolution (no resize).
         const patchA = bitmapToGray(cropA.toBitmap(), cropWidth, cropHeight)
         const patchB = bitmapToGray(cropB.toBitmap(), cropWidth, cropHeight)
-        return diffGrayThumbs(patchA, patchB)
+        const patchDiff = diffGrayThumbs(patchA, patchB)
+        const full =
+          wholeDiff ??
+          diffGrayThumbs(
+            grayThumbnail(a, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT),
+            grayThumbnail(b, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
+          )
+        return {
+          ...patchDiff,
+          frameScore: full.score,
+          frameChangedRatio: full.changedRatio
+        }
       }
       const thumbA = grayThumbnail(a, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
       const thumbB = grayThumbnail(b, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
