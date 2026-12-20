@@ -168,6 +168,22 @@ export function parseRealtimeServerEvent(raw: string): RealtimeEvent[] {
     }
     case 'response.done': {
       const response = event['response'] as Record<string, unknown> | undefined
+      const usageRaw = response?.['usage'] as Record<string, unknown> | undefined
+      const inputDetails = usageRaw?.['input_token_details'] as Record<string, unknown> | undefined
+      const cachedInputTokens =
+        typeof inputDetails?.['cached_tokens'] === 'number' ? inputDetails['cached_tokens'] : undefined
+      const usageEvent: RealtimeEvent[] = usageRaw
+        ? [
+            {
+              type: 'usage',
+              usage: {
+                inputTokens: typeof usageRaw['input_tokens'] === 'number' ? usageRaw['input_tokens'] : undefined,
+                outputTokens: typeof usageRaw['output_tokens'] === 'number' ? usageRaw['output_tokens'] : undefined,
+                ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
+              }
+            }
+          ]
+        : []
       const status = typeof response?.['status'] === 'string' ? response['status'] : undefined
       if (status && status !== 'completed' && status !== 'cancelled') {
         const details = response?.['status_details'] as Record<string, unknown> | undefined
@@ -179,11 +195,12 @@ export function parseRealtimeServerEvent(raw: string): RealtimeEvent[] {
               ? 'Realtime response incomplete'
               : 'Realtime response failed'
         return [
+          ...usageEvent,
           { type: 'error', message, recoverable: true },
           { type: 'status', status: 'idle' }
         ]
       }
-      return [{ type: 'status', status: 'idle' }]
+      return [...usageEvent, { type: 'status', status: 'idle' }]
     }
     case 'error': {
       const error = event['error'] as Record<string, unknown> | undefined

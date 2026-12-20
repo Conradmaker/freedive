@@ -106,6 +106,35 @@ export function parseGeminiLiveMessage(raw: string): RealtimeEvent[] {
   for (const call of (toolCall?.['functionCalls'] ?? []) as Array<Record<string, unknown>>) {
     if (call['name'] === 'act') events.push(actEvent(call))
   }
+  const cancellation = msg['toolCallCancellation'] as { ids?: unknown } | undefined
+  if (cancellation && Array.isArray(cancellation.ids) && cancellation.ids.length > 0) {
+    events.push({ type: 'status', status: 'tool_cancelled' })
+  }
+  const usageRaw = msg['usageMetadata'] as Record<string, unknown> | undefined
+  if (usageRaw) {
+    const inputTokens =
+      typeof usageRaw['promptTokenCount'] === 'number' ? usageRaw['promptTokenCount'] : undefined
+    const outputTokens =
+      typeof usageRaw['responseTokenCount'] === 'number'
+        ? usageRaw['responseTokenCount']
+        : typeof usageRaw['candidatesTokenCount'] === 'number'
+          ? usageRaw['candidatesTokenCount']
+          : undefined
+    const cachedInputTokens =
+      typeof usageRaw['cachedContentTokenCount'] === 'number'
+        ? usageRaw['cachedContentTokenCount']
+        : undefined
+    if (inputTokens !== undefined || outputTokens !== undefined || cachedInputTokens !== undefined) {
+      events.push({
+        type: 'usage',
+        usage: {
+          ...(inputTokens !== undefined ? { inputTokens } : {}),
+          ...(outputTokens !== undefined ? { outputTokens } : {}),
+          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
+        }
+      })
+    }
+  }
   const content = msg['serverContent'] as Record<string, unknown> | undefined
   if (!content) return events
   const heard = content['inputTranscription'] as Record<string, unknown> | undefined

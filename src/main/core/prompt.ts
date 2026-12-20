@@ -318,6 +318,11 @@ export function buildRealtimeInstructions(input: RealtimePromptInput): string {
     lines.push(CUSTOM_INSTR_END)
   }
   lines.push('')
+  lines.push('Voice-first rules:')
+  lines.push('- Speak naturally in one short sentence matching the user’s language; never read JSON, coordinates, or element IDs aloud.')
+  lines.push('- When a screen action is needed, call the act tool immediately instead of describing what you might click.')
+  lines.push('- For pure questions about what is on screen or previous steps, answer directly by voice without calling act.')
+  lines.push('')
   lines.push('Behavior rules:')
   for (const rule of BEHAVIOR_RULES) lines.push(`- ${rule}`)
   return lines.join('\n')

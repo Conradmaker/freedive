@@ -37,6 +37,7 @@ import type {
   ProviderRequest,
   ProviderResponse,
   ProviderStatusInfo,
+  ProviderUsage,
   RealtimeEvent,
   RealtimeProvider,
   ToolResultInput
@@ -45,6 +46,7 @@ import { AudioController } from '../audio/audio-controller'
 import { LocalStt, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type StreamingTts, type TtsVoiceOptions } from '../audio/tts'
 import { isEchoTranscript, isStopPhrase } from '../audio/utterance'
+import { rmsEnergy } from '../audio/vad'
 import { needsHandApproval, parseVoiceApproval, VOICE_APPROVAL_ARM_MS } from '../audio/voice-approval'
 import type { Bounds } from '../core/coordinates'
 import { LocalDecider } from '../core/decision'
@@ -173,9 +175,12 @@ interface ResidentContext {
     actions: Action[]
     say?: string
     callId?: string
+    userText?: string
     providerId: string
     resident: RealtimeResidentSession
   }) => void
+  /** Invoked when the realtime server reports token/cache usage. */
+  onUsage?: (usage: ProviderUsage) => void
   isActive: (sessionId?: string) => boolean
   setResident: (session: RealtimeResidentSession, sessionId: string) => void
   getResident: () => RealtimeResidentSession | undefined
@@ -304,14 +309,19 @@ class RealtimeResidentProviderAdapter implements Provider {
         // on this socket (no text pendingTurn). Truly unsolicited server actions
         // without user speech are refused by `consumeVoiceTurn()`.
         if (!resident.hasPendingTurn && resident.consumeVoiceTurn() && ctx.onVoiceActions) {
+          const userText = resident.latestUserTranscript
           ctx.onVoiceActions({
             actions: event.actions,
             ...(event.say !== undefined ? { say: event.say } : {}),
             ...(event.callId ? { callId: event.callId } : {}),
+            ...(userText ? { userText } : {}),
             providerId: this.descriptor.id,
             resident
           })
         }
+        break
+      case 'usage':
+        ctx.onUsage?.(event.usage)
         break
       default:
         break
@@ -871,6 +881,17 @@ export class AppController {
       const pcm16 = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
       const sent = this.residentRealtime.sendAudio(pcm16, sampleRate)
       if (sent) {
+        const sampleCount = Math.floor(buffer.byteLength / 2)
+        if (sampleCount > 0) {
+          const int16 = new Int16Array(pcm16, 0, sampleCount)
+          const level = Math.min(1, rmsEnergy(int16) * 4)
+          this.deps.broadcast({
+            type: 'audio.level',
+            sessionId: this.orchestrator.currentSessionId ?? 'idle',
+            level,
+            at: this.now()
+          })
+        }
         const seconds = sampleRate > 0 ? pcm16.byteLength / 2 / sampleRate : 0
         if (seconds > 0) this.orchestrator.recordAudioEgress(this.store.settings.providerId, seconds)
       }
@@ -1297,10 +1318,14 @@ export class AppController {
               actions: plan.actions,
               ...(plan.say !== undefined ? { say: plan.say } : {}),
               ...(plan.callId ? { callId: plan.callId } : {}),
+              ...(plan.userText ? { userText: plan.userText } : {}),
               submitToolResult: (callId, result) => {
                 plan.resident.submitToolResult(callId, result)
               }
             })
+          },
+          onUsage: (usage) => {
+            this.orchestrator.recordExternalTokens(usage)
           },
           isActive: (sessionId) =>
             this.store.settings.providerId === providerId &&

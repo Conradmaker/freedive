@@ -98,6 +98,10 @@ export class RealtimeResidentSession {
   /** True only after real mic audio has been streamed on this socket (blocks unsolicited server tool calls). */
   private streamedAudio = false
   private voiceTurnPending = false
+  /** True while a voice-initiated multi-step tool chain is actively exchanging tool results. */
+  private voiceChainActive = false
+  private lastUserTranscript: string | undefined
+  private lastServerEventAt = 0
   private rounds = 0
   private seenCallIds = new Set<string>()
   private audioSeconds = 0
@@ -138,19 +142,26 @@ export class RealtimeResidentSession {
   consumeVoiceTurn(): boolean {
     if (this.pendingTurn !== null || !this.voiceTurnPending) return false
     this.voiceTurnPending = false
+    this.voiceChainActive = true
     return true
+  }
+
+  /** Latest finalized user speech transcript heard by the Realtime session (for scope checks). */
+  get latestUserTranscript(): string | undefined {
+    return this.lastUserTranscript
   }
 
   get sessionId(): string {
     return this.options.sessionId
   }
 
-  get stats(): { audioSeconds: number; framesSent: number; epoch: number; rounds: number } {
+  get stats(): { audioSeconds: number; framesSent: number; epoch: number; rounds: number; lastServerEventAt: number } {
     return {
       audioSeconds: this.audioSeconds,
       framesSent: this.framesSent,
       epoch: this.epoch,
-      rounds: this.rounds
+      rounds: this.rounds,
+      lastServerEventAt: this.lastServerEventAt
     }
   }
 
@@ -220,6 +231,7 @@ export class RealtimeResidentSession {
 
   private handleServerEvent(event: RealtimeEvent): void {
     if (this.closed || this.invalidated) return
+    this.lastServerEventAt = this.now()
     if (this.dropResponse) {
       const fromCancelledResponse =
         event.type === 'speech' ||
@@ -275,6 +287,9 @@ export class RealtimeResidentSession {
         return
       }
       case 'transcript': {
+        if (event.role === 'user' && event.final && event.text.trim()) {
+          this.lastUserTranscript = event.text.trim()
+        }
         if (event.role === 'assistant' && this.pendingTurn) {
           this.pendingAssistantText = event.final
             ? event.text
@@ -288,6 +303,7 @@ export class RealtimeResidentSession {
           // Interrupt any response in flight, then start the 350 ms prefetch
           // for the utterance that just began.
           this.bargeIn()
+          this.lastUserTranscript = undefined
           if (this.streamedAudio) this.voiceTurnPending = true
           this.startPrefetch()
         } else if (event.status === 'audio_committed') {
@@ -306,6 +322,9 @@ export class RealtimeResidentSession {
           // guards at response boundaries as well as on turn start.
           this.resetRoundGuards()
           this.stopPrefetch()
+        } else if (event.status === 'tool_cancelled') {
+          this.voiceTurnPending = false
+          this.voiceChainActive = false
         } else if (event.status === 'idle') {
           // Text-only reply finished without calling the `act` tool: settle
           // immediately instead of waiting 30 s for a timeout.
@@ -320,6 +339,8 @@ export class RealtimeResidentSession {
           }
         } else if (event.status === 'closed') {
           this.socketClosed = true
+          this.voiceTurnPending = false
+          this.voiceChainActive = false
           this.rejectPending(new Error('Realtime connection closed'))
         }
         this.options.onEvent(event)
@@ -457,6 +478,11 @@ export class RealtimeResidentSession {
     const send = this.session.sendToolResult
     if (typeof send !== 'function') return false
     send.call(this.session, callId, result.summary, result.frame)
+    // Allow multi-step voice tool continuation up to MAX_RESIDENT_ROUNDS while
+    // still keeping unsolicited calls (no prior user audio) strictly blocked.
+    if (this.voiceChainActive && this.streamedAudio && this.rounds < MAX_RESIDENT_ROUNDS) {
+      this.voiceTurnPending = true
+    }
     if (result.frame) {
       this.lastFrameFingerprint = frameFingerprint(result.frame)
       this.lastFrameAt = this.now()
@@ -530,6 +556,7 @@ export class RealtimeResidentSession {
     this.epoch += 1
     this.dropResponse = true
     this.voiceTurnPending = false
+    this.voiceChainActive = false
     this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
@@ -545,6 +572,8 @@ export class RealtimeResidentSession {
     this.dropResponse = false
     this.streamedAudio = false
     this.voiceTurnPending = false
+    this.voiceChainActive = false
+    this.lastUserTranscript = undefined
     this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
@@ -557,6 +586,8 @@ export class RealtimeResidentSession {
     this.epoch += 1
     this.streamedAudio = false
     this.voiceTurnPending = false
+    this.voiceChainActive = false
+    this.lastUserTranscript = undefined
     this.sessionAbort.abort()
     this.rejectPending(new Error('Realtime session closed'))
     this.stopPrefetch()

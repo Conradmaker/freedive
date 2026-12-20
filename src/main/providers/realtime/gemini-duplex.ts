@@ -200,9 +200,76 @@ export function parseGeminiDuplexMessage(
         break
       case 'interaction.completed':
       case 'interaction.cancelled':
-      case 'interaction.canceled':
+      case 'interaction.canceled': {
+        const usageRaw = (ev['usage'] ?? ev['usage_metadata']) as Record<string, unknown> | undefined
+        if (usageRaw) {
+          const inputTokens =
+            typeof usageRaw['input_tokens'] === 'number'
+              ? usageRaw['input_tokens']
+              : typeof usageRaw['prompt_token_count'] === 'number'
+                ? usageRaw['prompt_token_count']
+                : undefined
+          const outputTokens =
+            typeof usageRaw['output_tokens'] === 'number'
+              ? usageRaw['output_tokens']
+              : typeof usageRaw['response_token_count'] === 'number'
+                ? usageRaw['response_token_count']
+                : undefined
+          const cachedInputTokens =
+            typeof usageRaw['cached_input_tokens'] === 'number'
+              ? usageRaw['cached_input_tokens']
+              : typeof usageRaw['cached_content_token_count'] === 'number'
+                ? usageRaw['cached_content_token_count']
+                : undefined
+          if (inputTokens !== undefined || outputTokens !== undefined || cachedInputTokens !== undefined) {
+            out.push({
+              type: 'usage',
+              usage: {
+                ...(inputTokens !== undefined ? { inputTokens } : {}),
+                ...(outputTokens !== undefined ? { outputTokens } : {}),
+                ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
+              }
+            })
+          }
+        }
         out.push({ type: 'status', status: 'closed' })
         break
+      }
+      case 'interaction.status_update':
+      case 'step.stop': {
+        const usageRaw = (ev['usage'] ?? ev['usage_metadata']) as Record<string, unknown> | undefined
+        if (usageRaw) {
+          const inputTokens =
+            typeof usageRaw['input_tokens'] === 'number'
+              ? usageRaw['input_tokens']
+              : typeof usageRaw['prompt_token_count'] === 'number'
+                ? usageRaw['prompt_token_count']
+                : undefined
+          const outputTokens =
+            typeof usageRaw['output_tokens'] === 'number'
+              ? usageRaw['output_tokens']
+              : typeof usageRaw['response_token_count'] === 'number'
+                ? usageRaw['response_token_count']
+                : undefined
+          const cachedInputTokens =
+            typeof usageRaw['cached_input_tokens'] === 'number'
+              ? usageRaw['cached_input_tokens']
+              : typeof usageRaw['cached_content_token_count'] === 'number'
+                ? usageRaw['cached_content_token_count']
+                : undefined
+          if (inputTokens !== undefined || outputTokens !== undefined || cachedInputTokens !== undefined) {
+            out.push({
+              type: 'usage',
+              usage: {
+                ...(inputTokens !== undefined ? { inputTokens } : {}),
+                ...(outputTokens !== undefined ? { outputTokens } : {}),
+                ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
+              }
+            })
+          }
+        }
+        break
+      }
       case 'error': {
         const err = ev['error'] as Record<string, unknown> | undefined
         const msg = String(err?.['message'] ?? err?.['code'] ?? 'Gemini Duplex error')
@@ -385,6 +452,8 @@ export class GeminiDuplexProvider implements RealtimeProvider {
     keepaliveTimer.unref?.()
 
     let lastFrameAt = 0
+    let pendingFrame: FramePayload | null = null
+    let frameFlushTimer: ReturnType<typeof setTimeout> | undefined
     const sendVideo = (frame: FramePayload): void => {
       sendRaw(ws, {
         event_type: 'input.video.append',
@@ -392,6 +461,13 @@ export class GeminiDuplexProvider implements RealtimeProvider {
         stream_id: 'screen',
         data: frame.dataBase64
       })
+    }
+    const clearPendingFrame = (): void => {
+      pendingFrame = null
+      if (frameFlushTimer !== undefined) {
+        clearTimeout(frameFlushTimer)
+        frameFlushTimer = undefined
+      }
     }
 
     return {
@@ -402,7 +478,24 @@ export class GeminiDuplexProvider implements RealtimeProvider {
         sendRaw(ws, { event_type: 'input.audio.append', data: Buffer.from(pcm).toString('base64') })
       },
       sendFrame(frame: FramePayload): void {
-        if (Date.now() - lastFrameAt < 1000) return
+        const elapsed = Date.now() - lastFrameAt
+        if (elapsed < 1000) {
+          // Coalesce burst frames: hold only the latest frame and flush once cooldown elapses.
+          pendingFrame = frame
+          if (frameFlushTimer === undefined) {
+            frameFlushTimer = setTimeout(() => {
+              frameFlushTimer = undefined
+              if (closedByUs || !pendingFrame) return
+              const next = pendingFrame
+              pendingFrame = null
+              lastFrameAt = Date.now()
+              sendVideo(next)
+            }, Math.max(10, 1000 - elapsed))
+            ;(frameFlushTimer as { unref?: () => void }).unref?.()
+          }
+          return
+        }
+        clearPendingFrame()
         lastFrameAt = Date.now()
         sendVideo(frame)
       },
@@ -415,6 +508,7 @@ export class GeminiDuplexProvider implements RealtimeProvider {
       },
       sendToolResult(callId: string, output: string, frame?: FramePayload): void {
         if (frame) {
+          clearPendingFrame()
           lastFrameAt = Date.now()
           sendVideo(frame)
         }
@@ -431,6 +525,7 @@ export class GeminiDuplexProvider implements RealtimeProvider {
       async close(): Promise<void> {
         closedByUs = true
         clearInterval(keepaliveTimer)
+        clearPendingFrame()
         if (ws) sendRaw(ws, { event_type: 'interaction.complete' })
         try {
           ws?.close()

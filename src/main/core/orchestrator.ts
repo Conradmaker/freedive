@@ -21,6 +21,7 @@ import type {
   FramePayload,
   Provider,
   ProviderResponse,
+  ProviderUsage,
   TurnHistoryEntry
 } from '@shared/provider'
 import { extractSay, validateActionPlan } from './action-validation'
@@ -1394,6 +1395,13 @@ export class Orchestrator {
   /** Record audio seconds sent to a realtime provider (no content is stored). */
   recordAudioEgress(providerId: string, seconds: number): void {
     this.egress?.recordAudio(providerId, seconds)
+  }
+
+  /** Record token & prompt-cache usage from a realtime session into egress & budget. */
+  recordExternalTokens(usage: ProviderUsage | undefined): void {
+    if (!usage) return
+    this.egress?.recordTokens(usage)
+    this.budget?.recordTokens(usage)
   }
 
   async startSession(input: { mode?: ExecutionMode } = {}): Promise<string> {
