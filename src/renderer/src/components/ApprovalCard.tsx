@@ -12,6 +12,23 @@ import { Badge, Button, Checkbox, Kbd, cx } from './ui'
 // after the card has been up this long; denying works at once.
 export const APPROVE_ARM_MS = 500
 
+/** Mirrors main-process `needsHandApproval`: true when saying "Yes" can approve this card. */
+export function canApproveByVoice(request: ApprovalRequest): boolean {
+  if (request.risk === 'destructive') return false
+  if (request.reasonKey === 'hud.reasonNumberPick') return false
+  const action = request.action
+  if (
+    (action.type === 'click' ||
+      action.type === 'double-click' ||
+      action.type === 'triple-click' ||
+      action.type === 'right-click') &&
+    (!action.label || !action.label.trim())
+  ) {
+    return false
+  }
+  return true
+}
+
 const RISK_KEY = { safe: 'riskSafe', risky: 'riskRisky', destructive: 'riskDestructive' } as const
 
 /** 40h resolved row used by the 300ms morph in SessionScreen and standalone cards. */
@@ -311,6 +328,14 @@ export function ApprovalCard({
               <div>
                 <dt>{t('hud', 'undoLabel')}</dt>
                 <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
+              </div>
+              <div data-testid="approval-voice-hint">
+                <dt>{t('hud', 'voiceApprovalLabel') !== 'hud.voiceApprovalLabel' ? t('hud', 'voiceApprovalLabel') : 'Voice'}</dt>
+                <dd>
+                  {canApproveByVoice(request)
+                    ? (t('hud', 'voiceApprovalAllowed') !== 'hud.voiceApprovalAllowed' ? t('hud', 'voiceApprovalAllowed') : 'Say Yes / No')
+                    : (t('hud', 'voiceApprovalClickOnly') !== 'hud.voiceApprovalClickOnly' ? t('hud', 'voiceApprovalClickOnly') : 'Click required')}
+                </dd>
               </div>
             </dl>
           )}

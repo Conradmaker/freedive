@@ -225,7 +225,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     // only when the user explicitly opted into a cloud voice.
     if (event.type === 'tts.audio') {
       if (ownsLocalAudio()) playPcm16Base64(event.pcm16Base64, event.sampleRate)
-      set({ ttsStatus: 'playing' })
+      if (get().ttsStatus !== 'playing') set({ ttsStatus: 'playing' })
       return
     }
     if (event.type === 'tts.state') {
@@ -236,8 +236,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
       syncMic()
       return
     }
-    // v0.2: engine-pushed mic level (preferred over local polling)
+    // v0.2: engine-pushed mic level (shallow delta guard avoids 50 Hz no-op re-renders)
     if (event.type === 'audio.level') {
+      const prev = get().micLevel
+      if (event.level !== 0 && Math.abs(event.level - prev) < 0.015) return
+      if (event.level === 0 && prev === 0) return
       set({ micLevel: event.level })
       return
     }

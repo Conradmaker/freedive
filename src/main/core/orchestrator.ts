@@ -3908,6 +3908,7 @@ export class Orchestrator {
               y: action.y,
               width: action.width,
               height: action.height,
+              label: 'Inspect',
               ttlMs: 3500
             },
             at: this.now()

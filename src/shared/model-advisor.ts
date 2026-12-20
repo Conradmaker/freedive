@@ -85,10 +85,12 @@ export function recommendModelsFor(providerId: string): ModelAdvice | undefined 
 export function classifyModelSpeedTier(modelId: string | undefined): ModelSpeedTier {
   const m = (modelId ?? '').trim().toLowerCase()
   if (!m) return 'balanced'
-  if (/(?:realtime|live|duplex)/.test(m)) return 'realtime'
-  if (/(?:flash-lite|nano|luna|spark|haiku|8b|7b|3b|4b|mini)/.test(m)) return 'ultra-fast'
-  if (/(?:flash|sonnet|terra|fast|turbo|4o)/.test(m)) return 'fast'
-  if (/(?:opus|pro|o1|o3|reasoner|70b|72b|mythos)/.test(m)) return 'deep'
+  if (/(?:^|[-_./:])(?:realtime|live|duplex)(?:$|[-_./:])/.test(m)) return 'realtime'
+  if (/(?:^|[-_./:])(?:flash-lite|nano|luna|spark|haiku|8b|7b|3b|4b|mini)(?:$|[-_./:])/.test(m)) {
+    return 'ultra-fast'
+  }
+  if (/(?:^|[-_./:])(?:flash|sonnet|terra|fast|turbo|4o)(?:$|[-_./:])/.test(m)) return 'fast'
+  if (/(?:^|[-_./:])(?:opus|pro|o1|o3|reasoner|70b|72b|mythos)(?:$|[-_./:])/.test(m)) return 'deep'
   return 'balanced'
 }
 

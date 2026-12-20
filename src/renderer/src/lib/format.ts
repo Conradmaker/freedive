@@ -258,6 +258,13 @@ export function formatCount(value: number): string {
   return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 }
 
+/** Formats prompt-cache hit ratio when provider reports cached input tokens (e.g. "78% cached"). */
+export function formatCacheHitRate(cached?: number, input?: number): string | null {
+  if (!cached || !input || cached <= 0 || input <= 0) return null
+  const pct = Math.min(100, Math.round((cached / input) * 100))
+  return pct > 0 ? `${pct}% cached` : null
+}
+
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
   const minutes = Math.floor(total / 60)

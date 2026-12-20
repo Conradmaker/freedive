@@ -9,7 +9,7 @@ import type { LatencyClocks } from '@shared/events'
 import { Fragment, useState } from 'react'
 import { useElapsedMs } from '../hooks/useElapsedMs'
 import { useT } from '../i18n'
-import { describeAction, formatCount, formatElapsed, PHASE_LABEL_KEY, RISK_KEY, STATUS_KEY } from '../lib/format'
+import { describeAction, formatCacheHitRate, formatCount, formatElapsed, PHASE_LABEL_KEY, RISK_KEY, STATUS_KEY } from '../lib/format'
 import { providerLabel as formatProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -51,7 +51,9 @@ function UsageMeter({
   warn,
   frames,
   requests,
-  tokens
+  tokens,
+  cachedInputTokens,
+  totalInputTokens
 }: {
   elapsedMs: number
   minutes?: number
@@ -59,13 +61,17 @@ function UsageMeter({
   frames: number
   requests: number
   tokens: number
+  cachedInputTokens?: number
+  totalInputTokens?: number
 }): React.JSX.Element {
   const t = useT()
   const percent = minutes ? Math.min(100, Math.round(elapsedMs / (minutes * 600))) : undefined
+  const cacheTag = formatCacheHitRate(cachedInputTokens, totalInputTokens)
+  const tokenDisplay = tokens > 0 ? (cacheTag ? `${formatCount(tokens)} · ${cacheTag}` : formatCount(tokens)) : '—'
   const rows: Array<[string, string]> = [
     [t('session', 'usageScreens'), String(frames)],
     [t('session', 'usageRequests'), String(requests)],
-    [t('session', 'usageTokens'), tokens > 0 ? formatCount(tokens) : '—']
+    [t('session', 'usageTokens'), tokenDisplay]
   ]
   return (
     <section className="inspector-meter" aria-label={t('session', 'usageTitle')} data-testid="inspector-usage">
@@ -184,6 +190,8 @@ function OverviewPanel({
         frames={budget?.stats?.frames ?? egress?.totalFrames ?? 0}
         requests={budget?.stats?.requests ?? egress?.totalTextTurns ?? 0}
         tokens={egress?.totalTokens ?? 0}
+        cachedInputTokens={egress?.cachedInputTokens}
+        totalInputTokens={egress?.totalInputTokens}
       />
       {(() => {
         const latest = latencyHistory[latencyHistory.length - 1]

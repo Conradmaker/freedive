@@ -139,9 +139,17 @@ export const initialSessionState: SessionViewState = {
   ttsStatus: 'idle'
 }
 
+const MAX_TIMELINE_ENTRIES = 300
+
+function capTimeline(timeline: TimelineEntry[]): TimelineEntry[] {
+  return timeline.length > MAX_TIMELINE_ENTRIES
+    ? timeline.slice(timeline.length - MAX_TIMELINE_ENTRIES)
+    : timeline
+}
+
 function appendMessage(timeline: TimelineEntry[], message: TimelineMessage): TimelineEntry[] {
   const index = timeline.findIndex((entry) => entry.id === message.id)
-  if (index === -1) return [...timeline, message]
+  if (index === -1) return capTimeline([...timeline, message])
   const next = [...timeline]
   next[index] = message
   return next
@@ -151,7 +159,7 @@ function upsertAction(timeline: TimelineEntry[], action: TimelineAction): Timeli
   const index = timeline.findIndex(
     (entry) => entry.kind === 'action' && entry.actionId === action.actionId
   )
-  if (index === -1) return [...timeline, action]
+  if (index === -1) return capTimeline([...timeline, action])
   const next = [...timeline]
   // Later events update the step but keep the approval it was given.
   next[index] = { ...action, approval: (timeline[index] as TimelineAction).approval }

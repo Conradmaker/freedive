@@ -1,4 +1,5 @@
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { desktopCapturer } from 'electron'
 import type { DoctorCheck, DoctorReport, DoctorReportV2, PermissionStatus, PlatformInfo } from '@shared/bridge'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
@@ -55,6 +56,32 @@ function resolveSttStatus(ctx: DoctorContext): SttCacheStatus {
     consentGranted: ctx.sttConsent === true,
     corruptCacheCleanups: 0,
     cacheDir
+  }
+}
+
+export function nativeHelpersCheck(ctx: DoctorContext): DoctorReportV2['checks'][number] | null {
+  if (ctx.platformInfo.os !== 'macos') return null
+  const binNames = ['freedive-ax', 'freedive-speech', 'freedive-names'] as const
+  const roots = [
+    join(process.resourcesPath ?? '', 'bin'),
+    join(process.cwd(), 'resources', 'bin')
+  ]
+  const found: string[] = []
+  const missing: string[] = []
+  for (const bin of binNames) {
+    const exists = roots.some((root) => root && existsSync(join(root, bin)))
+    if (exists) found.push(bin)
+    else missing.push(bin)
+  }
+  return {
+    id: 'native-helpers',
+    group: 'input',
+    labelKey: 'doctor.nativeHelpers',
+    status: missing.length === 0 ? 'ok' : 'warn',
+    detail:
+      missing.length === 0
+        ? `All macOS native helpers ready (${found.join(', ')}).`
+        : `Missing macOS native helpers: ${missing.join(', ')} (run pnpm build:native).`
   }
 }
 
@@ -451,7 +478,8 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
           detailKey: 'doctor.captureNeedsPermission',
           detail: 'Allow Screen Recording first; Freedive cannot see the screen without it.'
         }
-  const checks = [inputCheck, captureCheck, ...permissionChecks, storageCheck, secureCheck, ttsCheck, sttCheck, ...providerChecks]
+  const nativeHelpers = nativeHelpersCheck(ctx)
+  const checks = [inputCheck, ...(nativeHelpers ? [nativeHelpers] : []), captureCheck, ...permissionChecks, storageCheck, secureCheck, ttsCheck, sttCheck, ...providerChecks]
   return {
     summary: {
       ok: checks.filter((check) => check.status === 'ok').length,
@@ -467,6 +495,7 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
 /** Readable names for the terminal report (the app shows translated ones). */
 const CLI_LABEL: Record<string, string> = {
   'input-driver': 'Input driver',
+  'native-helpers': 'Native macOS helpers',
   'screen-capture': 'Screen capture',
   'permission-screen': 'Screen Recording permission',
   'permission-accessibility': 'Accessibility permission',

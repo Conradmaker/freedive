@@ -1,4 +1,5 @@
 import { IconCheck, IconChevronDown, IconCursorText } from '@tabler/icons-react'
+import { classifyModelSpeedTier, speedTierLabel } from '@shared/model-advisor'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { useEffect, useRef, useState } from 'react'
@@ -188,7 +189,9 @@ export function ModelPicker({
                 <div className="model-picker-head">{shortProviderLabel({ id: group.providerId, label: group.label }, t as never)}</div>
                 {shownModels(group.models, value, showAll).map((model) => {
                   const selected = model.id === value
-                  const desc = model.hint ?? (model.tested ? t('session', 'testedModel') : undefined)
+                  const tierTag = model.id ? speedTierLabel(classifyModelSpeedTier(model.id)) : undefined
+                  const baseDesc = model.hint ?? (model.tested ? t('session', 'testedModel') : undefined)
+                  const desc = baseDesc && tierTag ? `${tierTag} · ${baseDesc}` : (baseDesc ?? tierTag)
                   return (
                     <button
                       key={`${group.providerId}:${model.id || '__default__'}`}

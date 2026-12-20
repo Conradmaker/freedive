@@ -85,10 +85,10 @@ class ScriptedProvider implements Provider {
     }
   }
   calls = 0
-  constructor(private readonly handler: () => Promise<ProviderResponse> | ProviderResponse) {}
-  async plan(_request: ProviderRequest): Promise<ProviderResponse> {
+  constructor(private readonly handler: (request: ProviderRequest) => Promise<ProviderResponse> | ProviderResponse) {}
+  async plan(request: ProviderRequest): Promise<ProviderResponse> {
     this.calls += 1
-    return this.handler()
+    return this.handler(request)
   }
 }
 
@@ -517,6 +517,90 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     await tts.bargeIn()
     assert(tts.currentGeneration === generation + 1, 'generation must bump on every barge-in')
     return 'tiered TTS barge-in bumps generation and stops the platform tier in <200ms'
+  })
+
+  await scenario('system-auth-dialog-block', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'type', text: '1234' }, { type: 'done' }]
+    }))
+    const events: EngineEvent[] = []
+    const driver = new DryRunDriver()
+    const orchestrator = new Orchestrator({
+      platform: {
+        driver,
+        activeApp: () => ({ name: 'SecurityAgent', title: 'Authentication' })
+      },
+      frames: {
+        snapshot: async () => ({
+          mimeType: 'image/jpeg',
+          dataBase64: 'AAAA',
+          width: 640,
+          height: 400,
+          display,
+          capturedAt: Date.now()
+        })
+      },
+      getProvider: () => provider,
+      settings: () => ({ ...DEFAULT_SETTINGS, providerId: 'scripted', mode: 'drive', approvalMode: 'full-access', ttsEnabled: false }),
+      emit: (ev) => events.push(ev),
+      sleep: async () => undefined
+    })
+    await orchestrator.sendText('enter passcode')
+    assert(events.some((e) => e.type === 'action' && e.status === 'blocked'), 'SecurityAgent typing was not blocked')
+    assert(!driver.executed.some((entry) => entry.action.type === 'type'), 'SecurityAgent typing executed')
+    return 'system authentication dialogs (SecurityAgent) block automated input even in full-access mode'
+  })
+
+  await scenario('inspect-region-zoom', async () => {
+    let step = 0
+    const seenFrames: string[] = []
+    const provider = new ScriptedProvider((req) => {
+      seenFrames.push(req.frame?.dataBase64 ?? '')
+      step += 1
+      if (step === 1) return { providerId: 'scripted', actions: [{ type: 'inspect', x: 200, y: 200, width: 180, height: 120 }] }
+      return { providerId: 'scripted', actions: [{ type: 'done', summary: 'Zoomed and verified' }] }
+    })
+    const events: EngineEvent[] = []
+    const orchestrator = new Orchestrator({
+      platform: {
+        driver: new DryRunDriver(),
+        activeApp: () => ({ name: 'Notes' })
+      },
+      frames: {
+        snapshot: async () => ({
+          mimeType: 'image/jpeg',
+          dataBase64: 'FULL',
+          width: 1280,
+          height: 800,
+          display,
+          capturedAt: Date.now()
+        }),
+        cropRegion: async (frame) => ({ ...frame, dataBase64: 'ZOOMED' })
+      },
+      getProvider: () => provider,
+      settings: () => ({ ...DEFAULT_SETTINGS, providerId: 'scripted', mode: 'drive', approvalMode: 'full-access', ttsEnabled: false, localCommands: false }),
+      emit: (ev) => events.push(ev),
+      sleep: async () => undefined,
+      maxSteps: 3
+    })
+    await orchestrator.sendText('inspect tiny label')
+    assert(seenFrames[0] === 'FULL' && seenFrames[1] === 'ZOOMED', 'inspect zoom did not feed cropped image to Step 2')
+    assert(events.some((e) => e.type === 'annotation' && e.annotation.kind === 'box'), 'inspect did not emit zoom box annotation')
+    return 'inspect{x,y,width,height} emits zoom box annotation and supplies cropped frame on next step'
+  })
+
+  await scenario('parameterized-workflow-safety', async () => {
+    const seenPrompts: string[] = []
+    const provider = new ScriptedProvider((req) => {
+      seenPrompts.push(req.prompt)
+      return { providerId: 'scripted', actions: [{ type: 'done', summary: 'Workflow complete' }] }
+    })
+    const h = makeHarness({ provider, settings: { localCommands: true } })
+    await h.orchestrator.sendText('save workflow morning: open Mail then check {{topic}}')
+    await h.orchestrator.sendText('run workflow morning with topic=invoices')
+    assert(seenPrompts[0]?.includes('1. open Mail 2. check invoices'), 'workflow did not compile and forward parameters')
+    return 'parameterized voice workflow compiles {{params}} and runs through normal Orchestrator pipeline'
   })
 
   return { ok: scenarios.every((s) => s.passed), ranAt: new Date().toISOString(), scenarios }
