@@ -161,6 +161,7 @@ export class AntigravityAcpClient {
       if (onAbort) input.signal.removeEventListener('abort', onAbort)
       this.sessions.delete(sessionId)
       this.request('session/close', { sessionId }).catch(() => undefined)
+      if (!this.spare && this.child) this.warm()
       this.touch()
     }
   }

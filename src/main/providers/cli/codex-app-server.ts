@@ -47,6 +47,10 @@ export class CodexAppServerUnavailableError extends Error {}
 
 export interface CodexTurnInput {
   text: string
+  /** Static rulebook sent once per resident thread; omitted on turns 2..N when unchanged. */
+  systemPrompt?: string
+  /** Dynamic per-step prompt used on turns 2..N of the same thread. */
+  userPrompt?: string
   frame?: FramePayload
   outputSchema: unknown
   signal: AbortSignal
@@ -101,6 +105,7 @@ interface Pending {
 interface ThreadSlot {
   id: string
   turns: number
+  lastSystemPrompt?: string
 }
 
 type TurnListener = (method: string, params: Record<string, unknown>) => void
@@ -155,11 +160,19 @@ export class CodexAppServerClient {
     } else if (!this.spare && thread.turns === this.turnsPerThread - 1) {
       this.prepareSpare()
     }
+    const useCompact =
+      thread.turns > 1 &&
+      Boolean(input.systemPrompt) &&
+      thread.lastSystemPrompt === input.systemPrompt &&
+      Boolean(input.userPrompt)
+    const promptText = useCompact ? input.userPrompt! : input.text
     const items: unknown[] = []
     if (input.frame) items.push({ type: 'image', url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` })
-    items.push({ type: 'text', text: input.text })
+    items.push({ type: 'text', text: promptText })
     try {
-      return await this.runTurn(thread.id, items, input.outputSchema, input)
+      const result = await this.runTurn(thread.id, items, input.outputSchema, input)
+      if (!useCompact && input.systemPrompt) thread.lastSystemPrompt = input.systemPrompt
+      return result
     } catch (error) {
       // A thread whose turn failed is not reused.
       if (this.current === thread) this.current = undefined

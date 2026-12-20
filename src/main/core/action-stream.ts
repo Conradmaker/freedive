@@ -1,6 +1,7 @@
 import type { Action } from '@shared/actions'
 import { MAX_ACTIONS_PER_TURN } from '@shared/action-schema'
 import { validateActionPlan } from './action-validation'
+import { StreamGuard } from './stream-guard'
 
 /**
  * Pull complete actions out of a `{"say": ..., "actions": [...]}` plan while
@@ -120,7 +121,9 @@ export class LivePlan {
   readonly actions: Action[] = []
   /** Resolves when the first streamed action arrives. */
   readonly started: Promise<void>
+  private readonly guard = new StreamGuard()
   private readonly parser = new ActionStream((action) => {
+    if (!this.guard.accept(action)) return
     this.actions.push(action)
     this.wake()
   })
@@ -146,12 +149,12 @@ export class LivePlan {
 
   /**
    * Finish with the provider's full plan; what the stream missed at the end is
-   * appended. If the two disagree, what already ran stands and the next step
-   * replans: an action is never run twice (Freefall 0.2.0).
+   * appended via StreamGuard. If the two disagree, what already ran stands and
+   * the next step replans: an action is never run twice (Freefall 0.2.0).
    */
   end(final: readonly Action[] = []): void {
-    const ranAsPlanned = this.actions.every((action, i) => JSON.stringify(action) === JSON.stringify(final[i]))
-    if (ranAsPlanned) this.actions.push(...final.slice(this.actions.length))
+    const tail = this.guard.reconcile(final)
+    if (tail.length > 0) this.actions.push(...tail)
     this.ended = true
     this.wake()
   }

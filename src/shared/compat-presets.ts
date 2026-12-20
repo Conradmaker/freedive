@@ -17,6 +17,12 @@ export interface CompatPreset {
 export const COMPAT_PRESETS: readonly CompatPreset[] = [
   { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: ['OPENROUTER_API_KEY'] },
   {
+    id: 'trustedrouter',
+    label: 'TrustedRouter',
+    baseUrl: 'https://api.trustedrouter.ai/v1',
+    keyEnv: ['TRUSTEDROUTER_API_KEY']
+  },
+  {
     id: 'vercel',
     label: 'Vercel AI Gateway',
     baseUrl: 'https://ai-gateway.vercel.sh/v1',

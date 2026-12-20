@@ -46,6 +46,7 @@ import { hasVisiblePatchChange, isFrameChanged, isStalePatch } from './frame-com
 import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
+import { isScreenFreeFollowUp } from './conversation'
 import { buildSystemPrompt, buildTurnUserPrompt } from './prompt'
 import { assessAction, isSensitiveWindowTitle, parseKeyCombo } from './risk'
 import { evaluateAction, extractDomains, scopeFromRequest, type PolicyContext, type PolicyDecision } from './safety-policy'
@@ -583,10 +584,18 @@ export function pointerOn(
   return { userPointer: { x: nx, y: ny } }
 }
 
-/** Assistant history line: what it said, then what it did (typed text as a length only). */
-export function historyText(say: string | undefined, actions: readonly Action[]): string {
+/** Assistant history line: what it said, what it did (typed text as length only), and any notable outcomes. */
+export function historyText(
+  say: string | undefined,
+  actions: readonly Action[],
+  results?: readonly string[]
+): string {
   const did = actions.filter((action) => action.type !== 'say').map(describeGuardAction).join('; ')
-  return [say, did && `Did: ${did}`].filter(Boolean).join(' ')
+  const issues = (results ?? [])
+    .filter((entry) => /^(?:error|blocked|skipped|denied|cancelled):|\(post-check-unverified\)/i.test(entry))
+    .slice(0, 4)
+    .join('; ')
+  return [say, did && `Did: ${did}`, issues && `Issues: ${issues}`].filter(Boolean).join(' ')
 }
 
 /** Redacted tool-result summary sent back to a realtime session (no raw text). */
@@ -2649,13 +2658,18 @@ export class Orchestrator {
             this.setPhase('idle', sessionId)
             return
           }
+          // Pure conversational follow-ups ("why did you do that?", "방금 뭐 했어?")
+          // skip screen capture, AX probing, and image upload (Opensky `app/conversation.js`).
+          const screenFree = stepIndex === 0 && isScreenFreeFollowUp(text, this.history)
           // Planning may already be under way from the pause before speech ended: same words, same screen.
-          const prefetched = stepIndex === 0 ? this.takePrefetch(text, providerId) : undefined
-          const frame: ObservedFrame | null = prefetched
-            ? prefetched.frame
-            : await this.observeWithElements(
-                stepIndex > 0 ? this.settledSnapshot(lastLook, signal) : this.safeSnapshot()
-              )
+          const prefetched = stepIndex === 0 && !screenFree ? this.takePrefetch(text, providerId) : undefined
+          const frame: ObservedFrame | null = screenFree
+            ? null
+            : prefetched
+              ? prefetched.frame
+              : await this.observeWithElements(
+                  stepIndex > 0 ? this.settledSnapshot(lastLook, signal) : this.safeSnapshot()
+                )
           if (this.epoch !== epochAtStart || signal.aborted) {
             prefetched?.abort.abort()
             return
@@ -2669,6 +2683,8 @@ export class Orchestrator {
               this.egress?.recordFrame(providerId)
               this.budget?.recordFrame()
             }
+          } else if (screenFree) {
+            clocks.observeMs = 0
           }
           const ledgerTail = compactStepLedger(stepLedger, 8)
           const stepGoalText =
@@ -2677,7 +2693,7 @@ export class Orchestrator {
               : ledgerTail
                 ? `Continue working toward the user's goal: ${text}\nSteps completed so far:\n${ledgerTail}`
                 : `Continue working toward the user's goal: ${text}`
-          const stepElements = this.numberedElements(frame)
+          const stepElements = screenFree ? undefined : this.numberedElements(frame)
           const prompts = this.stepPrompts(
             stepGoalText,
             frame,
@@ -3575,8 +3591,9 @@ export class Orchestrator {
       this.emit({ type: 'latency', sessionId, turnId: stepTurnId, clocks, at: this.now() })
       this.history.push(
         { role: 'user', text: stepIndex === 0 ? text : `Continue: ${text}` },
-        // "Did:" keeps what ran visible to the next turn ("do the same for the next one").
-        { role: 'assistant', text: historyText(assistantSay, planActions), actions: planActions, results }
+        // "Did:" keeps what ran visible to the next turn ("do the same for the next one"),
+        // plus any errors/blocks/skips so the next turn knows what failed.
+        { role: 'assistant', text: historyText(assistantSay, planActions, results), actions: planActions, results }
       )
       if (this.history.length > 12) this.history = this.history.slice(-12)
 

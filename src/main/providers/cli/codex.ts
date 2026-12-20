@@ -166,6 +166,8 @@ export class CodexCliProvider implements Provider {
     const started = Date.now()
     const result = await client.turn({
       text: request.prompt,
+      systemPrompt: request.systemPrompt,
+      userPrompt: request.userPrompt,
       frame: request.frame,
       outputSchema: toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA),
       signal: request.signal,

@@ -52,9 +52,14 @@ export function addNote(notes: string[], note: string): string[] | null {
   return notes.length < MAX_NOTES ? [...notes, note] : null
 }
 
-/** What the model reads: the user's instructions, then what it was asked to remember. */
+/**
+ * What the model reads: the user's instructions, then non-routine memory notes.
+ * Local voice routines (`When I say “...”, ...`) run locally before the LLM,
+ * so excluding them keeps the system prompt smaller and cache-friendlier.
+ */
 export function withMemory(settings: { customInstructions?: string; memory?: string[] }): string {
-  return [settings.customInstructions ?? '', ...(settings.memory ?? [])].filter(Boolean).join('\n')
+  const nonRoutines = (settings.memory ?? []).filter((note) => !ROUTINE_NOTE.test(note))
+  return [settings.customInstructions ?? '', ...nonRoutines].filter(Boolean).join('\n')
 }
 
 /**

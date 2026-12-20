@@ -28,8 +28,12 @@ export interface ClaudeResidentOptions {
 }
 
 export interface ClaudeStepInput {
-  /** The stream-json user message line. */
+  /** The full stream-json user message line (used on the first step of a process). */
   line: string
+  /** Compact user-only stream-json line reused on steps 2..N when systemPrompt is unchanged. */
+  compactLine?: string
+  /** Static system prompt key for resident deduplication. */
+  systemPrompt?: string
   signal: AbortSignal
   timeoutMs: number
   /** Each stdout line of this step, as it arrives. */
@@ -42,6 +46,7 @@ interface Slot {
   /** Any output seen: from then on a failure may have been billed and is never retried. */
   spoke: boolean
   dead: boolean
+  lastSystemPrompt?: string
   listener?: (line: string) => void
   onDeath?: (reason: string) => void
 }
@@ -97,7 +102,14 @@ export class ClaudeResidentClient {
     // The next process opens and primes while this one serves its last steps.
     if (!this.spare && slot.steps >= this.stepsPerProcess - 2) this.prepareSpare()
     try {
-      return await this.send(slot, input.line, input)
+      const useCompact =
+        slot.steps > 0 &&
+        Boolean(input.systemPrompt) &&
+        slot.lastSystemPrompt === input.systemPrompt &&
+        Boolean(input.compactLine)
+      const out = await this.send(slot, useCompact ? input.compactLine! : input.line, input)
+      if (!useCompact && input.systemPrompt) slot.lastSystemPrompt = input.systemPrompt
+      return out
     } finally {
       slot.steps += 1
       if (slot.dead || slot.steps >= this.stepsPerProcess) {

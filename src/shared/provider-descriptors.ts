@@ -56,7 +56,7 @@ export const OPENAI_DESCRIPTOR: ProviderDescriptor = {
   models: ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-sol'],
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -78,7 +78,7 @@ export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
   models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -100,7 +100,7 @@ export const GEMINI_DESCRIPTOR: ProviderDescriptor = {
   models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'],
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -119,7 +119,7 @@ export const OPENAI_COMPATIBLE_DESCRIPTOR: ProviderDescriptor = {
   description: 'Any chat-completions compatible endpoint: OpenRouter, Ollama, vLLM, LM Studio and others. Models are probed from /models.',
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -158,12 +158,12 @@ export const GEMINI_LIVE_DESCRIPTOR: ProviderDescriptor = {
   description: 'Streams microphone audio and screen frames over the Gemini Live API.',
   // Measured 12-19 (Korean speech + screenshot): gemini-4-live 3/3 right in 0.98–1.33 s; gemini-live-1 2/3.
   defaultModel: 'gemini-4-live',
-  models: ['gemini-4-live', 'gemini-live-1'],
+  models: ['gemini-4-live', 'gemini-live-duplex-1', 'gemini-live-1'],
   capabilities: {
     vision: true,
     streaming: true,
     voiceInput: true,
-    voiceOutput: false,
+    voiceOutput: true,
     structuredOutput: true,
     tools: true,
     requiresApiKey: true,

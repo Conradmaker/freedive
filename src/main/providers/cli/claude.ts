@@ -168,6 +168,8 @@ export class ClaudeCliProvider implements Provider {
         const onChunk = request.onText ? planDeltas(request.onText) : undefined
         stdout = await resident.step({
           line: buildClaudeInput(request.prompt, request.frame).trimEnd(),
+          compactLine: request.userPrompt ? buildClaudeInput(request.userPrompt, request.frame).trimEnd() : undefined,
+          systemPrompt: request.systemPrompt,
           signal: request.signal,
           timeoutMs: this.timeoutMs,
           onLine: onChunk ? (line) => onChunk(`${line}\n`) : undefined
