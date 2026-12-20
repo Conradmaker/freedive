@@ -101,6 +101,8 @@ export class RealtimeResidentSession {
   /** True while a voice-initiated multi-step tool chain is actively exchanging tool results. */
   private voiceChainActive = false
   private lastUserTranscript: string | undefined
+  /** Accumulated non-final user transcript deltas (Gemini Live emits inputTranscription with final=false). */
+  private pendingUserTranscript = ''
   private lastServerEventAt = 0
   private rounds = 0
   private seenCallIds = new Set<string>()
@@ -146,9 +148,15 @@ export class RealtimeResidentSession {
     return true
   }
 
-  /** Latest finalized user speech transcript heard by the Realtime session (for scope checks). */
+  /** True while a voice-initiated multi-step tool chain is still awaiting the next server step. */
+  get isVoiceChainActive(): boolean {
+    return this.voiceChainActive
+  }
+
+  /** Latest finalized or accumulated user speech transcript heard by the Realtime session (for scope checks). */
   get latestUserTranscript(): string | undefined {
-    return this.lastUserTranscript
+    const trimmed = this.pendingUserTranscript.trim()
+    return this.lastUserTranscript ?? (trimmed || undefined)
   }
 
   get sessionId(): string {
@@ -287,8 +295,13 @@ export class RealtimeResidentSession {
         return
       }
       case 'transcript': {
-        if (event.role === 'user' && event.final && event.text.trim()) {
-          this.lastUserTranscript = event.text.trim()
+        if (event.role === 'user') {
+          if (event.final && event.text.trim()) {
+            this.lastUserTranscript = event.text.trim()
+            this.pendingUserTranscript = ''
+          } else if (!event.final && event.text) {
+            this.pendingUserTranscript = `${this.pendingUserTranscript}${event.text}`
+          }
         }
         if (event.role === 'assistant' && this.pendingTurn) {
           this.pendingAssistantText = event.final
@@ -304,6 +317,7 @@ export class RealtimeResidentSession {
           // for the utterance that just began.
           this.bargeIn()
           this.lastUserTranscript = undefined
+          this.pendingUserTranscript = ''
           if (this.streamedAudio) this.voiceTurnPending = true
           this.startPrefetch()
         } else if (event.status === 'audio_committed') {
@@ -480,8 +494,16 @@ export class RealtimeResidentSession {
     send.call(this.session, callId, result.summary, result.frame)
     // Allow multi-step voice tool continuation up to MAX_RESIDENT_ROUNDS while
     // still keeping unsolicited calls (no prior user audio) strictly blocked.
-    if (this.voiceChainActive && this.streamedAudio && this.rounds < MAX_RESIDENT_ROUNDS) {
+    if (result.continueResponse === false) {
+      this.voiceChainActive = false
+      this.voiceTurnPending = false
+    } else if (this.voiceChainActive && this.streamedAudio && this.rounds < MAX_RESIDENT_ROUNDS) {
       this.voiceTurnPending = true
+    }
+    if (result.continueResponse && this.voiceChainActive && this.rounds < MAX_RESIDENT_ROUNDS) {
+      // OpenAI Realtime omits automatic response.create inside sendToolResult; trigger it
+      // explicitly when an external voice chain has more steps to execute.
+      this.session.requestResponse?.()
     }
     if (result.frame) {
       this.lastFrameFingerprint = frameFingerprint(result.frame)
@@ -574,6 +596,7 @@ export class RealtimeResidentSession {
     this.voiceTurnPending = false
     this.voiceChainActive = false
     this.lastUserTranscript = undefined
+    this.pendingUserTranscript = ''
     this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
@@ -588,6 +611,7 @@ export class RealtimeResidentSession {
     this.voiceTurnPending = false
     this.voiceChainActive = false
     this.lastUserTranscript = undefined
+    this.pendingUserTranscript = ''
     this.sessionAbort.abort()
     this.rejectPending(new Error('Realtime session closed'))
     this.stopPrefetch()

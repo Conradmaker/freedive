@@ -410,6 +410,9 @@ export function buildRealtimeInstructions(input: RealtimePromptInput): string {
   lines.push(
     'Voice-first style: speak naturally in one short sentence matching the user’s language, never read JSON, coordinates, or element IDs aloud, call the act tool immediately when screen input is needed, and answer pure visual or history questions directly by voice.'
   )
+  lines.push(
+    'Realtime grounding: always include the control’s exact visible text as label on every click (Freedive snaps clicks by label to live Accessibility controls and reports visible controls in tool results); do not invent #N element numbers.'
+  )
   lines.push('')
   lines.push('Behavior rules:')
   for (const rule of BEHAVIOR_RULES) lines.push(`- ${rule}`)

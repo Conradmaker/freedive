@@ -692,7 +692,11 @@ export class AppController {
       },
       shouldIgnoreTranscript: (text) => this.shouldIgnoreVoiceTranscript(text),
       // At the first pause, planning starts; the turn takes that plan if the sentence ends there.
+      // Also trigger crisp non-echo barge-in in `auto` mode instead of waiting out the full 900ms silence.
       onPausedTranscript: (text) => {
+        if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
+          void this.stopSpeaking()
+        }
         void this.orchestrator.prefetchPlan(text).catch(() => undefined)
       },
       onPauseResumed: () => this.orchestrator.cancelPrefetch(),
@@ -711,7 +715,11 @@ export class AppController {
       },
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
+      // Non-echo partial transcripts also cut TTS immediately in `auto` barge-in mode.
       onPartialTranscript: (text) => {
+        if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
+          void this.stopSpeaking()
+        }
         void this.orchestrator.handlePartialTranscript(text)
       },
       // Raw VAD speech-start cannot tell echo from a real interruption, so
@@ -895,7 +903,10 @@ export class AppController {
         const sampleCount = Math.floor(buffer.byteLength / 2)
         if (sampleCount > 0) {
           const int16 = new Int16Array(pcm16, 0, sampleCount)
-          const level = Math.min(1, rmsEnergy(int16) * 4)
+          const rms = rmsEnergy(int16)
+          // Reset the 2-minute idle mic cutoff whenever active voice audio flows on Realtime.
+          if (rms >= 0.015) this.armIdleMic(true)
+          const level = Math.min(1, rms * 4)
           this.deps.broadcast({
             type: 'audio.level',
             sessionId: this.orchestrator.currentSessionId ?? 'idle',
@@ -1326,12 +1337,16 @@ export class AppController {
           outputModalities: () =>
             providerId === 'openai-realtime' && this.store.settings.ttsEnabled ? ['audio'] : undefined,
           onVoiceActions: (plan) => {
+            const nativeAudio =
+              plan.providerId === 'gemini-live' ||
+              (plan.providerId === 'openai-realtime' && this.store.settings.ttsEnabled)
             void this.orchestrator.executeExternalPlan({
               providerId: plan.providerId,
               actions: plan.actions,
               ...(plan.say !== undefined ? { say: plan.say } : {}),
               ...(plan.callId ? { callId: plan.callId } : {}),
               ...(plan.userText ? { userText: plan.userText } : {}),
+              ...(nativeAudio ? { nativeAudio: true } : {}),
               submitToolResult: (callId, result) => {
                 plan.resident.submitToolResult(callId, result)
               }
@@ -1448,7 +1463,20 @@ export class AppController {
       case 'session.done':
         this.lastDone = { summary: event.summary, verification: event.verification, at: event.at }
         if (this.store.settings.keepFocus !== false) this.deps.returnFocus?.()
-        if (this.store.settings.autoListen) this.setMic(false)
+        // Keep the mic open for true hands-free conversation when:
+        // - Keep listening (`autoListen`) is enabled (bounded by the 2-min idle timer & stop/Esc),
+        // - Freedive just asked a question (`verification === 'asked'`),
+        // - Dictation mode is active, or
+        // - A live Realtime voice chain is continuing into its next step.
+        if (this.audio.isListening) {
+          const keepMicOpen =
+            this.store.settings.autoListen ||
+            event.verification === 'asked' ||
+            this.orchestrator.inDictation ||
+            Boolean(this.residentRealtime?.isConnected && this.residentRealtime.isVoiceChainActive)
+          if (keepMicOpen) this.armIdleMic(true)
+          else this.setMic(false)
+        }
         this.pushActivity({
           sessionId: event.sessionId,
           type: 'session',

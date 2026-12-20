@@ -90,6 +90,11 @@ export interface ToolResultInput {
   summary: string
   /** Fresh post-action frame when a new capture was taken. */
   frame?: FramePayload
+  /**
+   * When true on a voice-initiated multi-step Realtime chain, ask the server to
+   * continue generating the next step immediately after ingesting the tool output.
+   */
+  continueResponse?: boolean
 }
 
 export interface Provider {

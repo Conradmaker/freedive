@@ -15,11 +15,14 @@ const JAPANESE_END = /(?:(?<!につい|とし|によっ)て|んで|ください|
 const JOINS_NEXT = /(?:고|면|서|는데|니까|그리고|然后|して(?:から)?、)[.,\s]*$/
 // Chinese closing particles / polite command endings ("打开一下", "帮我看看吧").
 const CHINESE_END = /(?:一下|吧|好吗|好嗎|可以吗|可以嗎|谢谢|謝謝)[.!?。！？\s]*$/
+// Unambiguous closed English endings (polite closers or explicit multi-word questions):
+// plain "open the mail app" / "click Save" still wait the full pause (Opensky #376).
+const ENGLISH_END = /(?:\b(?:please|thanks|thank\s+you|for\s+me|right\s+now)\b[.!?\s]*$)|(?:(?:\S+\s+){2,}\S+\?\s*$)/i
 
 /** The words heard so far close the sentence: a short pause after them ends it. */
 export function soundsFinished(text: string): boolean {
   const said = text.trim()
   if (said.length < 3 || said.length > 80) return false
   if (JOINS_NEXT.test(said)) return false
-  return KOREAN_END.test(said) || JAPANESE_END.test(said) || CHINESE_END.test(said)
+  return KOREAN_END.test(said) || JAPANESE_END.test(said) || CHINESE_END.test(said) || ENGLISH_END.test(said)
 }

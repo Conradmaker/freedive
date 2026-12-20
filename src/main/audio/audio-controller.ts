@@ -185,6 +185,9 @@ export class AudioController {
   private maybePartial(isSpeechOngoing: boolean): void {
     const callback = this.deps.onPartialTranscript
     if (!callback) return
+    // Avoid paid 1 Hz cloud STT uploads when streaming early-start is disabled.
+    const settings = this.deps.getSettings()
+    if (settings.sttEngine === 'server' && !settings.streamingIntentEnabled) return
     // Once a pause begins (or early final transcription is already in flight),
     // do not launch a competing partial STT job on the same CPU/device.
     if (this.early || this.vad.trailingSilenceSamples >= EARLY_COMMAND_PAUSE_SAMPLES) return

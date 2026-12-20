@@ -294,6 +294,8 @@ export interface ExternalPlanInput {
   callId?: string
   /** Optional user utterance associated with this voice-triggered realtime tool call. */
   userText?: string
+  /** True when the Realtime/Live session already streams native voice audio (suppress duplicate local TTS). */
+  nativeAudio?: boolean
   /** Submits the post-execution summary + fresh frame back on the same realtime socket. */
   submitToolResult?: (callId: string, result: import('@shared/provider').ToolResultInput) => Promise<void> | void
 }
@@ -1548,6 +1550,11 @@ export class Orchestrator {
 
   /** Dictation mode: on until "stop dictation"; 'first' types its first sentence with no space before it. */
   private dictating: 'first' | 'next' | undefined
+
+  /** True while spoken dictation mode is active (keeps mic open across sentences). */
+  get inDictation(): boolean {
+    return this.dictating !== undefined
+  }
 
   /** When Freedive last drew on screen, for "clear that". */
   private lastMarkAt = -Infinity
@@ -2968,6 +2975,7 @@ export class Orchestrator {
     let blindStep = false
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
+    let toolContinueResponse: boolean | undefined
     let lastSummary: string | undefined
     let lastVerification: SessionDoneVerification = 'unverified'
     let reachedStepLimit = false
@@ -3420,7 +3428,7 @@ export class Orchestrator {
             final: true,
             at: this.now()
           })
-          if (currentSettings.ttsEnabled && this.deps.speak) {
+          if (currentSettings.ttsEnabled && this.deps.speak && !preplanned?.nativeAudio) {
             this.setPhase('speaking', sessionId)
             // Talk while acting, like Skydive: wait only when nothing follows, no streamed actions are still coming,
             // and the multi-step turn is actually concluding rather than transitioning to Step N+1.
@@ -4146,7 +4154,7 @@ export class Orchestrator {
             final: true,
             at: this.now()
           })
-          if (currentSettings.ttsEnabled && this.deps.speak) {
+          if (currentSettings.ttsEnabled && this.deps.speak && !preplanned?.nativeAudio) {
             this.setPhase('speaking', sessionId)
             const speech = this.say(action.text, signal)
             if (!inputFollows(planActions, index + 1) && !moreStepsLikely) await speech
@@ -4161,7 +4169,7 @@ export class Orchestrator {
             final: true,
             at: this.now()
           })
-          if (currentSettings.ttsEnabled && this.deps.speak) {
+          if (currentSettings.ttsEnabled && this.deps.speak && !preplanned?.nativeAudio) {
             this.setPhase('speaking', sessionId)
             try {
               await this.say(action.question, signal)
@@ -4370,7 +4378,28 @@ export class Orchestrator {
             ? 'asked'
             : 'unverified'
       if (toolCallId) {
-        toolResultSummary = summarizeToolResults(results, lastVerification)
+        let summary = summarizeToolResults(results, lastVerification)
+        if (preplanned) {
+          const refreshedAx = this.deps.platform.refreshElements
+            ? await this.deps.platform.refreshElements(this.lastDisplay?.bounds).catch(() => null)
+            : this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
+          if (refreshedAx && refreshedAx.length > 0) {
+            const labels = refreshedAx
+              .slice(0, 20)
+              .map((el) => `[${el.role}] "${el.label}"`)
+              .join(', ')
+            summary = `${summary}\nVisible controls: ${labels}`
+          }
+          // Continue voice-initiated multi-step chains when the model did not emit a confirmed done/ask
+          // and the user did not deny or stall; single-step done closes quietly (Opensky silent close).
+          toolContinueResponse =
+            !confirmedDone &&
+            !hasAsk &&
+            !userDenied &&
+            !stuckTriggered &&
+            (mutatingPlanned > 0 || hadFailure || this.turnFeedback.length > 0)
+        }
+        toolResultSummary = summary
       }
 
       const shouldContinue =
@@ -4405,6 +4434,22 @@ export class Orchestrator {
       }
 
       if (this.epoch !== epochAtStart || signal.aborted) return
+      // For voice-triggered Realtime tool calls, submit the tool result BEFORE emitting
+      // session.done so multi-step continuation flags are set before listeners react.
+      const preplannedSubmit = externalSubmitToolResult
+      if (preplannedSubmit && toolCallId) {
+        const submitId = toolCallId
+        toolCallId = undefined
+        try {
+          await preplannedSubmit(submitId, {
+            summary: toolResultSummary,
+            ...(toolResultFrame ? { frame: toolResultFrame } : {}),
+            ...(toolContinueResponse !== undefined ? { continueResponse: toolContinueResponse } : {})
+          })
+        } catch {
+          // Tool-result delivery is best effort; the turn outcome stays authoritative.
+        }
+      }
       // Out of steps: say so, not the last step's narration ("Scrolling down").
       const finalSummary = reachedStepLimit ? `Stopped after reaching the ${maxSteps}-step limit.` : lastSummary
       this.setPhase('done', sessionId)
@@ -4422,7 +4467,8 @@ export class Orchestrator {
         try {
           await submitFn(toolCallId, {
             summary: toolResultSummary,
-            ...(toolResultFrame ? { frame: toolResultFrame } : {})
+            ...(toolResultFrame ? { frame: toolResultFrame } : {}),
+            ...(toolContinueResponse !== undefined ? { continueResponse: toolContinueResponse } : {})
           })
         } catch {
           // Tool-result delivery is best effort; the turn outcome stays authoritative.
