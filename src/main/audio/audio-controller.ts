@@ -376,7 +376,20 @@ export class AudioController {
     if (!heardSpeech(utterance, 16000)) return
     // Preserve every utterance: a transcription already in flight must not
     // make the next finished utterance disappear.
-    this.transcriptionQueue.push(early ? () => early : () => this.deps.stt.transcribe(utterance, 16000))
+    // Opensky PR #565 voice-request recovery: if the speculative early transcription threw
+    // or returned empty/noise-only text, transparently retry once on the full final clip.
+    const job = early
+      ? async (): Promise<string> => {
+          try {
+            const text = await early
+            if (cleanTranscript(text)) return text
+          } catch {
+            // Fall through to full-utterance recovery below.
+          }
+          return this.deps.stt.transcribe(utterance, 16000)
+        }
+      : () => this.deps.stt.transcribe(utterance, 16000)
+    this.transcriptionQueue.push(job)
     if (this.transcriptionQueue.length > 8) this.transcriptionQueue.shift()
     void this.drainTranscriptions()
   }

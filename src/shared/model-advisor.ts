@@ -15,66 +15,79 @@ export interface ModelAdvice {
   note: string
 }
 
+const CODEX_CLI_ADVICE: ModelAdvice = {
+  providerId: 'cli-codex',
+  fast: 'gpt-6-luna',
+  balanced: 'gpt-6.3-astra',
+  accurate: 'gpt-6.2-sol',
+  note: 'Resident codex app-server with text-first Step 1 and optional priority Fast tier.'
+}
+
+const CLAUDE_CLI_ADVICE: ModelAdvice = {
+  providerId: 'cli-claude',
+  fast: 'haiku',
+  balanced: 'sonnet',
+  accurate: 'opus',
+  note: 'Persistent stream-json session with primed spare avoids cold CLI spawn overhead.'
+}
+
 const PROVIDER_ADVICE: Record<string, ModelAdvice> = {
   gemini: {
     providerId: 'gemini',
     fast: 'gemini-3.5-flash-lite',
     balanced: 'gemini-3.8-flash',
-    accurate: 'gemini-4.0-pro',
-    realtime: 'gemini-live-duplex-1',
+    accurate: 'gemini-4-neon',
+    realtime: 'gemini-4-live',
     note: 'Flash-Lite with thinkingLevel=minimal gives the fastest turn-based computer use.'
   },
   'gemini-live': {
     providerId: 'gemini-live',
-    fast: 'gemini-live-duplex-1',
-    balanced: 'gemini-live-duplex-1',
-    accurate: 'gemini-live-2.5-flash-preview',
+    fast: 'gemini-4-live',
+    balanced: 'gemini-4-live',
+    accurate: 'gemini-live-duplex-1',
     realtime: 'gemini-live-duplex-1',
-    note: 'Full-duplex native audio + screen streaming with zero STT/TTS hop.'
+    note: 'Native audio + live screen WebSocket with session resumption and zero STT/TTS hop.'
   },
   openai: {
     providerId: 'openai',
     fast: 'gpt-6-luna',
     balanced: 'gpt-6.1-terra',
-    accurate: 'gpt-6.1-terra',
+    accurate: 'gpt-6.2-sol',
     realtime: 'gpt-realtime-2',
-    note: 'Responses API with store=false, prompt_cache_key, and low/minimal reasoning effort.'
+    note: 'Responses API with store=false, prompt_cache_key, and low reasoning effort.'
   },
   'openai-realtime': {
     providerId: 'openai-realtime',
-    fast: 'gpt-realtime-2',
-    balanced: 'gpt-realtime-2',
-    accurate: 'gpt-realtime-2',
-    realtime: 'gpt-realtime-2',
+    fast: 'gpt-realtime-2.1-mini',
+    balanced: 'gpt-realtime-2.1-mini',
+    accurate: 'gpt-realtime-2.1',
+    realtime: 'gpt-realtime-2.1-mini',
     note: 'Native bidirectional audio WebSocket with single-path tool execution.'
   },
   anthropic: {
     providerId: 'anthropic',
-    fast: 'claude-haiku-4-5',
+    fast: 'claude-haiku-5-5',
     balanced: 'claude-sonnet-5-5',
-    accurate: 'claude-opus-4-6',
-    note: 'Ephemeral prompt caching cuts repeated-step latency and input cost dramatically.'
+    accurate: 'claude-opus-5-5',
+    note: 'claude-haiku-5-5 with ephemeral prompt caching leads Freefall accuracy/safety/speed.'
   },
   'openai-compatible': {
     providerId: 'openai-compatible',
-    fast: 'google/gemini-2.5-flash-lite',
-    balanced: 'qwen2.5vl:7b',
-    accurate: 'anthropic/claude-sonnet-4.5',
-    note: 'Supports OpenRouter (reasoning disabled), Ollama (think=false, keep_alive=10m), Groq, vLLM.'
+    fast: 'anthropic/claude-haiku-5.5',
+    balanced: 'qwen3.5:4b',
+    accurate: 'openai/gpt-6.1-terra',
+    note: 'Supports OpenRouter (reasoning off), Ollama (qwen3.5:4b, think=false), Groq, DeepSeek, vLLM.'
   },
-  'codex-cli': {
-    providerId: 'codex-cli',
-    fast: 'gpt-5.3-codex-spark',
-    balanced: 'gpt-5.4-codex',
-    accurate: 'gpt-5.4-codex',
-    note: 'Resident app-server keeps static system rules warm across turns.'
-  },
-  'claude-cli': {
-    providerId: 'claude-cli',
-    fast: 'haiku',
-    balanced: 'sonnet',
-    accurate: 'opus',
-    note: 'Persistent stream-json session avoids cold CLI spawn overhead.'
+  'cli-codex': CODEX_CLI_ADVICE,
+  'codex-cli': CODEX_CLI_ADVICE,
+  'cli-claude': CLAUDE_CLI_ADVICE,
+  'claude-cli': CLAUDE_CLI_ADVICE,
+  'cli-antigravity': {
+    providerId: 'cli-antigravity',
+    fast: 'gemini-4-hydrogen-low',
+    balanced: 'gemini-helium-low',
+    accurate: 'gemini-4-neon-low',
+    note: 'Resident agy acp with text-first Step 1 and pre-opened next session.'
   }
 }
 
@@ -86,10 +99,10 @@ export function classifyModelSpeedTier(modelId: string | undefined): ModelSpeedT
   const m = (modelId ?? '').trim().toLowerCase()
   if (!m) return 'balanced'
   if (/(?:^|[-_./:])(?:realtime|live|duplex)(?:$|[-_./:])/.test(m)) return 'realtime'
-  if (/(?:^|[-_./:])(?:flash-lite|nano|luna|spark|haiku|8b|7b|3b|4b|mini)(?:$|[-_./:])/.test(m)) {
+  if (/(?:^|[-_./:])(?:flash-lite|nano|luna|spark|haiku|hydrogen|helium|8b|7b|3b|4b|mini)(?:$|[-_./:])/.test(m)) {
     return 'ultra-fast'
   }
-  if (/(?:^|[-_./:])(?:flash|sonnet|terra|fast|turbo|4o)(?:$|[-_./:])/.test(m)) return 'fast'
+  if (/(?:^|[-_./:])(?:flash|sonnet|terra|sol|astra|fast|turbo|4o)(?:$|[-_./:])/.test(m)) return 'fast'
   if (/(?:^|[-_./:])(?:opus|pro|o1|o3|reasoner|70b|72b|mythos)(?:$|[-_./:])/.test(m)) return 'deep'
   return 'balanced'
 }
