@@ -99,4 +99,27 @@ describe('Apple on-device speech recognition', () => {
     expect(await stt.transcribe(new Int16Array(160), 16000)).toBe('whisper')
     expect(asked).toEqual(['ko', 'ko'])
   })
+
+  it('LocalStt.updateOptions attaches onDevice speech to a pre-built instance', async () => {
+    const stt = new LocalStt({
+      language: 'ko',
+      loadPipeline: async () => async () => 'whisper-fallback'
+    })
+    expect(stt.cacheStatus().onDevice).toBe(false)
+    let called = 0
+    stt.updateOptions({
+      engine: 'auto',
+      onDevice: {
+        available: true,
+        warm: () => undefined,
+        transcribe: async () => {
+          called += 1
+          return '검색 눌러줘'
+        }
+      }
+    })
+    expect(stt.cacheStatus().onDevice).toBe(true)
+    expect(await stt.transcribe(new Int16Array(160), 16000)).toBe('검색 눌러줘')
+    expect(called).toBe(1)
+  })
 })

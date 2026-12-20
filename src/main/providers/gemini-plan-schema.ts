@@ -15,7 +15,7 @@ export const GEMINI_PLAN_SCHEMA = {
         properties: {
           type: {
             type: 'string',
-            enum: ['click', 'double-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app', 'wait', 'annotate', 'ask', 'done']
+            enum: ['click', 'double-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app', 'wait', 'say', 'annotate', 'ask', 'done']
           },
           x: NUMBER,
           y: NUMBER,
@@ -23,7 +23,8 @@ export const GEMINI_PLAN_SCHEMA = {
           label: { type: 'string', description: 'The visible text of the control clicked.' },
           direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
           amount: NUMBER,
-          text: { type: 'string', description: 'Text to type.' },
+          durationMs: NUMBER,
+          text: { type: 'string', description: 'Text to type or say.' },
           keys: { type: 'array', items: STRING, description: 'Key combo, e.g. ["cmd","c"].' },
           app: { type: 'string', description: 'App name or https URL to open.' },
           ms: NUMBER,
@@ -34,7 +35,7 @@ export const GEMINI_PLAN_SCHEMA = {
           annotation: {
             type: 'object',
             properties: {
-              kind: { type: 'string', enum: ['point', 'circle', 'box', 'arrow', 'label'] },
+              kind: { type: 'string', enum: ['point', 'circle', 'box', 'arrow', 'label', 'path'] },
               x: NUMBER,
               y: NUMBER,
               width: NUMBER,
@@ -44,8 +45,12 @@ export const GEMINI_PLAN_SCHEMA = {
               fromY: NUMBER,
               toX: NUMBER,
               toY: NUMBER,
+              points: { type: 'array', items: { type: 'object', properties: { x: NUMBER, y: NUMBER } } },
               text: STRING,
-              label: STRING
+              label: STRING,
+              color: STRING,
+              background: STRING,
+              ttlMs: NUMBER
             },
             required: ['kind']
           }

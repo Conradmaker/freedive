@@ -620,6 +620,16 @@ export class AppController {
         server: this.sttServer(this.store.settings),
         ...(deps.onDeviceSpeech ? { onDevice: deps.onDeviceSpeech } : {})
       })
+    // When callers pass a pre-built LocalStt (Electron main wires doctorReport to it),
+    // still attach the on-device speech engine, sttEngine and configured STT server so
+    // AppleSpeech (freedive-speech) and server STT are never silently dropped.
+    if (deps.stt && typeof stt.updateOptions === 'function') {
+      stt.updateOptions({
+        engine: this.store.settings.sttEngine ?? 'auto',
+        server: this.sttServer(this.store.settings),
+        ...(deps.onDeviceSpeech ? { onDevice: deps.onDeviceSpeech } : {})
+      })
+    }
     this.stt = stt
     stt.onDownload = (files) => this.deps.broadcast({ type: 'stt.download', files, at: this.now() })
     this.audio = new AudioController({
@@ -1046,6 +1056,7 @@ export class AppController {
     drainAcpAgent()
     drainClaudeResident()
     this.deps.controlNames?.close()
+    ;(this.deps.onDeviceSpeech as { close?: () => void } | undefined)?.close?.()
   }
 
   /** Start a warm Claude CLI spare, or the resident Antigravity connection, for the active provider. */

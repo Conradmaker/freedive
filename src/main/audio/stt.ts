@@ -433,7 +433,7 @@ export class LocalStt {
   private consentGranted: boolean
   private corruptCacheCleanups = 0
   private lastCacheAction: SttCacheStatus['lastCacheAction']
-  private readonly onDevice?: OnDeviceSpeech
+  private onDevice?: OnDeviceSpeech
   private server: OnDeviceSpeech | null
   private engine: SttEngine
 
@@ -492,7 +492,8 @@ export class LocalStt {
   }
 
   /** Update model/language/consent at runtime. Changing the model drops the loaded pipeline. */
-  updateOptions(options: { model?: string; language?: string; consent?: SttConsent; engine?: SttEngine; server?: OnDeviceSpeech | null }): void {
+  updateOptions(options: { model?: string; language?: string; consent?: SttConsent; engine?: SttEngine; server?: OnDeviceSpeech | null; onDevice?: OnDeviceSpeech }): void {
+    if (options.onDevice !== undefined) this.onDevice = options.onDevice
     if (options.engine !== undefined) this.engine = options.engine
     if (options.server !== undefined) this.server = options.server
     if (options.language !== undefined) {

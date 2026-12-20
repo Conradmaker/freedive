@@ -227,13 +227,17 @@ export async function launchElectronApp(): Promise<void> {
   }
   const sttConsentForRuntime = (): SttConsent =>
     store.settings.sttConsent === true ? true : sttConsentHook
+  const speechBinary = e2e ? undefined : appleSpeechBinary()
+  const onDeviceSpeech = speechBinary ? new AppleSpeech(speechBinary) : undefined
   const stt = e2e
     ? new LocalStt({ transcriber: async () => '' })
     : new LocalStt({
         model: store.settings.sttModel,
         language: store.settings.sttLanguage ?? 'auto',
         osLocale: () => app.getLocale(),
-        consent: sttConsentForRuntime()
+        consent: sttConsentForRuntime(),
+        engine: store.settings.sttEngine ?? 'auto',
+        ...(onDeviceSpeech ? { onDevice: onDeviceSpeech } : {})
       })
 
   const targetDisplayForWindows = (): DisplaySnapshot | undefined => {
@@ -417,12 +421,11 @@ export async function launchElectronApp(): Promise<void> {
   }
 
   const namesBinary = controlNamesBinary()
-  const speechBinary = appleSpeechBinary()
   controller = new AppController({
     version,
     store,
     ...(namesBinary ? { controlNames: new ControlNames(namesBinary) } : {}),
-    ...(speechBinary ? { onDeviceSpeech: new AppleSpeech(speechBinary) } : {}),
+    ...(onDeviceSpeech ? { onDeviceSpeech } : {}),
     driver: guardedDriver,
     frames,
     capture: capture

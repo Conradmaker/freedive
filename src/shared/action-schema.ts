@@ -4,6 +4,8 @@
  */
 
 const coordinate = { type: 'number', minimum: 0, maximum: 1000 }
+// Numbered AX control from the visible element list (click{element: 12}).
+const element = { type: 'integer', minimum: 1, maximum: 99999 }
 // Visible text of the clicked control ("Send"); risky labels ask first.
 const label = { type: 'string', maxLength: 60 }
 
@@ -123,20 +125,20 @@ export const ACTION_PLAN_JSON_SCHEMA = {
           {
             type: 'object',
             additionalProperties: false,
-            required: ['type', 'x', 'y'],
-            properties: { type: { const: 'click' }, x: coordinate, y: coordinate, label }
+            required: ['type'],
+            properties: { type: { const: 'click' }, x: coordinate, y: coordinate, element, label }
           },
           {
             type: 'object',
             additionalProperties: false,
-            required: ['type', 'x', 'y'],
-            properties: { type: { const: 'double-click' }, x: coordinate, y: coordinate, label }
+            required: ['type'],
+            properties: { type: { const: 'double-click' }, x: coordinate, y: coordinate, element, label }
           },
           {
             type: 'object',
             additionalProperties: false,
-            required: ['type', 'x', 'y'],
-            properties: { type: { const: 'right-click' }, x: coordinate, y: coordinate, label }
+            required: ['type'],
+            properties: { type: { const: 'right-click' }, x: coordinate, y: coordinate, element, label }
           },
           {
             type: 'object',
@@ -225,9 +227,10 @@ export const ACTION_PLAN_JSON_SCHEMA = {
           {
             type: 'object',
             additionalProperties: false,
-            required: ['type', 'annotation'],
+            required: ['type'],
             properties: {
               type: { const: 'annotate' },
+              element,
               annotation: annotationSchema
             }
           },
