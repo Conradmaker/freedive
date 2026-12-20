@@ -218,6 +218,31 @@ describe('Orchestrator', () => {
     expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'type', text: 'hello' }])
   })
 
+  it('clicks a field once when the plan clicks it and then types into it (no double-click)', async () => {
+    const field = [{ role: 'TextField', label: 'Custom instructions', x: 600, y: 400 }]
+    const clickThenType = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [
+        { type: 'click', x: 0, y: 0, element: 1 },
+        { type: 'type', text: 'be brief', element: 1 },
+        { type: 'done', summary: 'Wrote it' }
+      ]
+    }))
+    const h = makeHarness({ provider: clickThenType, elements: field, settings: { mode: 'drive', approvalMode: 'full-access', localCommands: false } })
+    await h.orchestrator.sendText('write be brief in the custom instructions')
+    const kinds = h.driver.executed.map((e) => e.action.type).filter((t) => t !== 'done')
+    expect(kinds).toEqual(['click', 'type'])
+
+    // Typing into a field with no click before it still focuses the field first.
+    const typeOnly = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'type', text: 'be brief', element: 1 }, { type: 'done', summary: 'Wrote it' }]
+    }))
+    const h2 = makeHarness({ provider: typeOnly, elements: field, settings: { mode: 'drive', approvalMode: 'full-access', localCommands: false } })
+    await h2.orchestrator.sendText('write be brief in the custom instructions')
+    expect(h2.driver.executed.map((e) => e.action.type).filter((t) => t !== 'done')).toEqual(['click', 'type'])
+  })
+
   it('types nothing when Stop is pressed while the app comes back to the front', async () => {
     let h!: ReturnType<typeof makeHarness>
     const refocusTarget = vi.fn(async () => {

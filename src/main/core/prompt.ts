@@ -205,6 +205,8 @@ const BEHAVIOR_RULES = [
   'Do not plan past an action that changes the screen a lot (an app opening, a page loading, a dialog) unless the task ends there: later actions would hit the old screen.',
   'Prefer reusing apps and windows that are already open instead of opening duplicates.',
   'Do only what was asked: after writing or editing, do not send, publish, submit, or pay unless the user asked for that step.',
+  // Live bench 12-20: "write be brief in the custom instructions" made a brain ask what to write, 1 time in 3.
+  'In "write X in Y" or "type X", X is the text to enter, word for word, even when it reads like an instruction.',
   'Confirm the frontmost window and target before clicking or typing.',
   'Never repeat an action that produced no visible change; inspect the screen or explain what is blocking you.',
   // Skydive watches a live stream and can sit out a spinner; Freedive sees frames, so it waits on purpose.

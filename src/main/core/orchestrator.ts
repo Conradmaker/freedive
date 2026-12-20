@@ -771,6 +771,8 @@ export class Orchestrator {
   private readonly decider: Decider
   private readonly workflows: WorkflowRegistry
   private refocusedThisTurn = false
+  /** Where the action just before clicked, this step: a field clicked right before typing is already focused. */
+  private justClicked: { x: number; y: number } | null = null
   /** Provisional early-start plan awaiting reconciliation with the final transcript. */
   private earlyStartState:
     | {
@@ -1004,6 +1006,9 @@ export class Orchestrator {
       return { ok: false, detail: `control #${action.element} was not resolved` }
     }
     const coordinate = isCoordinateAction(action)
+    // Only the action right before counts; every path out of here leaves it unset unless this one clicked.
+    const clickedBefore = this.justClicked
+    this.justClicked = null
     const previousPointer = this.suppressPointerInput
     const previousKey = this.suppressKeyInput
     this.suppressPointerInput = coordinate
@@ -1042,7 +1047,11 @@ export class Orchestrator {
             axTarget.axHandle && this.deps.platform.focusElement
               ? await this.deps.platform.focusElement(axTarget.axHandle).catch(() => false)
               : false
-          if (!focused) {
+          // "click #19, type into #19": the field was clicked a moment ago. A second click on the same spot would
+          // be read as a double-click, which selects a word that the typing then replaces.
+          const clickedAlready =
+            clickedBefore !== null && Math.hypot(clickedBefore.x - axTarget.x, clickedBefore.y - axTarget.y) <= 8
+          if (!focused && !clickedAlready) {
             const clickRes = await this.deps.platform.driver.execute(
               { type: 'click', x: axTarget.x, y: axTarget.y, label: axTarget.label },
               { glideMs: this.glideFor({ type: 'click', x: axTarget.x, y: axTarget.y }, ctx.display), ...ctx }
@@ -1060,6 +1069,7 @@ export class Orchestrator {
       }
       const glideMs = this.glideFor(action, ctx.display)
       const result = await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
+      if (result.ok && action.type === 'click' && !action.modifiers?.length) this.justClicked = { x: action.x, y: action.y }
       if (result.ok && action.type === 'type' && action.submit && !ctx.dryRun && !ctx.signal?.aborted) {
         await this.deps.platform.driver.execute({ type: 'key', keys: ['enter'] }, ctx)
       }
@@ -2963,6 +2973,7 @@ export class Orchestrator {
         pendingInspectFrame = null
         this.lastChangedBox = null
         this.refocusedThisTurn = false
+        this.justClicked = null
         referenceFrame = null
         turnBaseline = null
         turnSignatures = []

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ScreenElement } from '../../src/main/core/element-table'
 import { requestedName, wordPick, wordPickRequest } from '../../src/main/core/word-pick'
+import { SYSTEM_SETTINGS_DOCK_KO } from '../fixtures/system-settings-dock-ko'
 
 // Three everyday screens as the accessibility helper lists them (roles without "AX"), and spoken requests.
 // `want` is the label to click; null means any click is wrong (ambiguous, typing, "show me", not listed).
@@ -104,34 +105,33 @@ const SETTINGS: Screen = {
   ]
 }
 
-// A Korean Mac (the user's): System Settings › Desktop & Dock and Appearance, labels as macOS shows them.
+// A real Korean Mac: System Settings › 데스크탑 및 Dock as Freedive's AX helper read it (tests/fixtures).
 const SETTINGS_KO: Screen = {
-  name: '시스템 설정',
-  elements: [
-    at('Row', '데스크탑 및 Dock', 0), at('Row', '디스플레이', 1), at('Row', '배경화면', 2), at('Row', '화면 보호기', 3),
-    at('Row', '손쉬운 사용', 4), at('CheckBox', '자동으로 Dock 가리기 및 보기', 5, false), at('Switch', '확대', 6, false),
-    at('Switch', 'Dock에서 최근 사용한 앱 보기', 7, true), at('RadioButton', '라이트', 8, false),
-    at('RadioButton', '다크', 9, true), at('RadioButton', '자동', 10, false), at('Button', '세부사항…', 11),
-    at('Button', '세부사항…', 21)
-  ],
+  name: '시스템 설정 (실제 화면)',
+  elements: SYSTEM_SETTINGS_DOCK_KO,
   cases: [
-    { said: '데스크탑 및 Dock 열어줘', want: '데스크탑 및 Dock' },
-    { said: '데스크탑 Dock 열어줘', want: '데스크탑 및 Dock' },
-    { said: '화면 보호기 열어줘', want: '화면 보호기' },
-    { said: '배경화면 열어줘', want: '배경화면' },
-    { said: '디스플레이 설정 열어줘', want: '디스플레이' },
+    { said: 'Wi-Fi 열어줘', want: 'Wi\u2011Fi' },
+    { said: 'open bluetooth', want: 'Bluetooth' },
+    { said: '배터리 설정 열어줘', want: '배터리' },
+    { said: '디스플레이 열어줘', want: '디스플레이' },
+    { said: '알림 설정 열어줘', want: '알림' },
+    { said: '사운드 열어줘', want: '사운드' },
+    { said: '키보드 설정 열어줘', want: '키보드' },
     { said: '손쉬운 사용 열어줘', want: '손쉬운 사용' },
-    { said: '확대 켜줘', want: '확대' },
-    { said: '자동으로 Dock 가리기 및 보기 켜줘', want: '자동으로 Dock 가리기 및 보기' },
-    { said: 'Dock에서 최근 사용한 앱 보기 꺼줘', want: 'Dock에서 최근 사용한 앱 보기' },
-    { said: '다크 모드 켜줘', want: '다크', already: true },
-    { said: '라이트 모드로 바꿔줘', want: '라이트' },
-    // "Dock" alone must not reach the auto-hide switch; a shortened label and a tie go to the model.
+    { said: '스테이지 매니저 켜줘', want: '스테이지 매니저' },
+    { said: '스테이지 매니저 꺼줘', want: '스테이지 매니저', already: true },
+    { said: 'iPhone 위젯 꺼줘', want: 'iPhone 위젯' },
+    { said: '자동으로 Dock 가리기와 보기 꺼줘', want: '자동으로 Dock 가리기와 보기' },
+    // "가리기와" said without its particle.
+    { said: '자동으로 Dock 가리기 보기 꺼줘', want: '자동으로 Dock 가리기와 보기' },
+    { said: 'Dock에서 제안된 앱 및 최근 앱 보기 켜줘', want: 'Dock에서 제안된 앱 및 최근 앱 보기' },
+    // Part of a name two switches share, part of a long name, two same-named boxes, no such switch: the model.
+    { said: '최근 앱 보기 켜줘', want: null },
+    { said: '아이콘 움직이기 꺼줘', want: null },
+    { said: '자동으로 Dock 가리기 꺼줘', want: null },
     { said: 'Dock 확대 켜줘', want: null },
     { said: 'Dock 위치 바꿔줘', want: null },
-    { said: '자동으로 Dock 가리기 켜줘', want: null },
-    { said: '세부사항 눌러줘', want: null },
-    { said: '라이트 꺼줘', want: null }
+    { said: '데스크탑에서 켜줘', want: null }
   ]
 }
 

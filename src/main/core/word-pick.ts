@@ -88,6 +88,16 @@ const CJK_NOT_NAME = new RegExp(
   'g'
 )
 
+// A Korean particle stuck to a label word: macOS writes "가리기와 보기", "Dock에서 제안된 앱".
+const KOREAN_PARTICLE = /(?:와|과|에서|으로|로|의|을|를|에|은|는|이|가|도)$/
+
+/** Said, with or without the particle stuck to it: "가리기와" is heard in "가리기 보기 꺼줘". */
+function heardWord(spoken: string, word: string): boolean {
+  if (spoken.includes(word)) return true
+  const stem = word.replace(KOREAN_PARTICLE, '')
+  return stem !== word && [...stem].length >= 2 && spoken.includes(stem)
+}
+
 /** A label's own Korean/Japanese/Chinese words ("자동으로", "가리기", "보기"), without "및". */
 function cjkWords(label: string): string[] {
   return label
@@ -186,7 +196,7 @@ function pickFor<T extends ScreenElement>(phrase: string, elements: readonly T[]
   // "the Search button" next to a Search field: the kind said picks between them, when one of that kind is listed.
   const kinds = rolesNamed(said)
   const ofKind = kinds.length > 0 && elements.some((e) => kinds.some((k) => k.test(e.role)))
-  type Scored = { element: T; covered: number; size: number }
+  type Scored = { element: T; covered: number; loose: number; size: number }
   const scored: Scored[] = []
   for (const element of elements) {
     // A field is clicked to put the cursor in it only when the request names a field ("click the search field").
@@ -199,11 +209,12 @@ function pickFor<T extends ScreenElement>(phrase: string, elements: readonly T[]
     if (opening && ON_OFF_ROLE.test(element.role)) continue
     const label = nameWords(element.label).filter((w) => !FILLERS.has(w))
     const local = cjkWords(element.label)
-    if (label.length + local.length === 0 || label.length + local.length > 6) continue
+    // Korean labels run longer ("Dock에서 제안된 앱 및 최근 앱 보기"): a few more words, every one still heard.
+    if (label.length + local.length === 0 || label.length + local.length > (local.length > 0 ? 8 : 6)) continue
     // Every word of the label was said: "Keep focus in Freedive" for "turn off keep focus in Freedive", and
     // "가리기" too for "자동으로 Dock 가리기 및 보기" ("Dock 확대 켜줘" must not reach it through "Dock" alone).
     if (!label.every((w) => heard.some((s) => sameWord(s, w)))) continue
-    if (!local.every((w) => spoken.includes(w))) continue
+    if (!local.every((w) => heardWord(spoken, w))) continue
     // Most of what was said must be in the label, in each script that was used.
     const asciiCovered = wanted.length > 0 ? wanted.filter((w) => label.some((l) => sameWord(l, w))).length / wanted.length : undefined
     const localCovered = named.length > 0 ? Math.min(1, local.join('').length / named.length) : undefined
@@ -212,12 +223,14 @@ function pickFor<T extends ScreenElement>(phrase: string, elements: readonly T[]
     const least = valueTail ? 1 : 0.5
     if ((asciiCovered !== undefined && asciiCovered < least) || (localCovered !== undefined && localCovered < least)) continue
     const covered = Math.min(asciiCovered ?? 1, localCovered ?? 1)
-    scored.push({ element, covered, size: label.length + local.length })
+    // Words heard only once their particle is dropped: "스테이지 매니저" is said exactly, "매니저에서" only nearly.
+    const loose = local.filter((w) => !spoken.includes(w)).length
+    scored.push({ element, covered, loose, size: label.length + local.length })
   }
   if (scored.length === 0) return undefined
-  scored.sort((a, b) => b.covered - a.covered || b.size - a.size)
+  scored.sort((a, b) => b.covered - a.covered || a.loose - b.loose || b.size - a.size)
   const best = scored[0]!
-  const rivals = scored.filter((s) => s !== best && s.covered === best.covered && s.size === best.size)
+  const rivals = scored.filter((s) => s !== best && s.covered === best.covered && s.loose === best.loose && s.size === best.size)
   // Two controls fit as well (two "Details…" buttons, "Junk" twice): the model looks at the screen.
   if (rivals.length > 0) return undefined
   if (intent) {

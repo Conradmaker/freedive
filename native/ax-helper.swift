@@ -48,9 +48,12 @@ let textEntryRoles: Set<String> = [
 /** Controls with an on/off value (AXValue 0 or 1); a mixed checkbox (2) has no single state. */
 let toggleRoles: Set<String> = ["AXCheckBox", "AXRadioButton", "AXSwitch"]
 
-/** On or off for a toggle (checkbox, switch, radio), read from its AXValue; nil when it has none. */
-func toggleState(_ el: AXUIElement, role: String) -> Bool? {
-  guard toggleRoles.contains(role), let ref = copyAttr(el, kAXValueAttribute as String), let n = ref as? NSNumber else {
+/**
+ * On or off for a toggle (checkbox, switch, radio), read from its AXValue; nil when it has none. An AppKit
+ * NSSwitch is an AXButton with the AXSwitch subrole (SwiftUI's is an AXCheckBox with it): a toggle too.
+ */
+func toggleState(_ el: AXUIElement, role: String, subrole: String) -> Bool? {
+  guard toggleRoles.contains(role) || subrole == "AXSwitch", let ref = copyAttr(el, kAXValueAttribute as String), let n = ref as? NSNumber else {
     return nil
   }
   switch n.intValue {
@@ -216,6 +219,16 @@ func appMetadata(targetPid: Int32?) -> (app: NSRunningApplication?, appEl: AXUIE
 func labelFor(_ el: AXUIElement, role: String) -> String? {
   if let title = stringAttr(el, kAXTitleAttribute as String) { return title }
   if let desc = stringAttr(el, kAXDescriptionAttribute as String) { return desc }
+  // SwiftUI controls (System Settings' switches and pop-ups) carry no title of their own: their label is a
+  // separate text the control points to, the one VoiceOver reads.
+  if let linked = copyAttr(el, kAXTitleUIElementAttribute as String), CFGetTypeID(linked) == AXUIElementGetTypeID() {
+    let text = linked as! AXUIElement
+    if let value = stringAttr(text, kAXValueAttribute as String) ?? stringAttr(text, kAXTitleAttribute as String) {
+      return value
+    }
+  }
+  // A list row (a sidebar's "Wi-Fi", a mailbox) is named by the first text inside it.
+  if role == "AXRow" { return firstText(in: el) }
   if let placeholder = stringAttr(el, "AXPlaceholderValue") { return placeholder }
   if let help = stringAttr(el, kAXHelpAttribute as String) { return help }
   // Never read AXValue of text entry fields (avoid leaking user-typed secrets/drafts).
@@ -223,6 +236,26 @@ func labelFor(_ el: AXUIElement, role: String) -> String? {
     return val
   }
   return nil
+}
+
+/** The first static text under a row, in a short walk that never enters a text field. */
+func firstText(in row: AXUIElement) -> String? {
+  var stack = childrenAttr(row).reversed() as [AXUIElement]
+  var seen = 0
+  while let el = stack.popLast(), seen < 16 {
+    seen += 1
+    let role = stringAttr(el, kAXRoleAttribute as String) ?? ""
+    if textEntryRoles.contains(role) || role == "AXSecureTextField" { continue }
+    if role == "AXStaticText", let text = stringAttr(el, kAXValueAttribute as String) { return text }
+    stack.append(contentsOf: childrenAttr(el).reversed())
+  }
+  return nil
+}
+
+func frameOf(_ el: AXUIElement) -> CGRect? {
+  guard let pos = pointAttr(el, kAXPositionAttribute as String), let sz = sizeAttr(el, kAXSizeAttribute as String),
+        sz.width > 0, sz.height > 0 else { return nil }
+  return CGRect(origin: pos, size: sz)
 }
 
 func queryElements(req: HelperRequest) -> [String: Any] {
@@ -251,6 +284,9 @@ func queryElements(req: HelperRequest) -> [String: Any] {
   elementHandles.removeAll(keepingCapacity: true)
   var queue: [AXUIElement] = []
   queue.reserveCapacity(256)
+  // The part of the enclosing scroll areas that is on screen, per queued element: a row scrolled out of a
+  // list still has a place, and a click there would land on whatever is drawn over it.
+  var clips: [CGRect?] = []
 
   // Priority 1: open menus, popovers, sheets, dialogs attached to the app or front window.
   for child in childrenAttr(appEl) {
@@ -271,8 +307,10 @@ func queryElements(req: HelperRequest) -> [String: Any] {
   var results: [[String: Any]] = []
   results.reserveCapacity(min(maxControls, 150))
 
+  while clips.count < queue.count { clips.append(nil) }
   while cursor < queue.count && results.count < maxControls && visited < maxNodes {
     let el = queue[cursor]
+    var clip = clips[cursor]
     cursor += 1
     visited += 1
 
@@ -283,13 +321,18 @@ func queryElements(req: HelperRequest) -> [String: Any] {
       continue
     }
 
-    let isInteractive = interactiveRoles.contains(role)
+    if role == "AXScrollArea", let frame = frameOf(el) {
+      clip = clip.map { $0.intersection(frame) } ?? frame
+    }
+
+    let isInteractive = interactiveRoles.contains(role) || role == "AXRow"
     let pressable = isInteractive && hasPressAction(el)
     if isInteractive, let rawLabel = labelFor(el, role: role),
        let pos = pointAttr(el, kAXPositionAttribute as String),
        let sz = sizeAttr(el, kAXSizeAttribute as String),
-       sz.width > 4, sz.height > 4 {
-      let cleanRole = role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
+       sz.width > 4, sz.height > 4,
+       clip.map({ $0.contains(CGPoint(x: pos.x + sz.width / 2.0, y: pos.y + sz.height / 2.0)) }) ?? true {
+      let cleanRole = subrole == "AXSwitch" ? "Switch" : role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
       let label = String(rawLabel.prefix(64))
       let handle = "\(handleGen):\(results.count)"
       elementHandles[handle] = el
@@ -303,7 +346,7 @@ func queryElements(req: HelperRequest) -> [String: Any] {
         "handle": handle,
         "pressable": pressable
       ]
-      if let on = toggleState(el, role: role) { entry["on"] = on }
+      if let on = toggleState(el, role: role, subrole: subrole) { entry["on"] = on }
       results.append(entry)
     }
 
@@ -313,6 +356,7 @@ func queryElements(req: HelperRequest) -> [String: Any] {
         let cap = min(kids.count, 48)
         for i in 0..<cap {
           queue.append(kids[i])
+          clips.append(clip)
           if queue.count >= maxNodes { break }
         }
       }
