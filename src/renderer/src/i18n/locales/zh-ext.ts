@@ -22,7 +22,7 @@ export const providersExt = {
     'descriptors.cli-antigravity.label': 'Antigravity CLI（Google 订阅）',
     'descriptors.cli-antigravity.description': "通过已登录的 agy CLI 使用你的 Google 账号。",
     'descriptors.cli-gemini.label': "Gemini CLI（Google 账号）",
-    'descriptors.cli-gemini.description': "通过已登录的 gemini CLI 使用你的 Google 账号。",
+    'descriptors.cli-gemini.description': "通过已登录的 gemini CLI 使用 Workspace 或 Google Cloud（Code Assist Standard/Enterprise）账号。Google 已不再为个人 Code Assist 账号提供此服务，请改用 Antigravity。",
     'descriptors.cli-copilot.label': "Copilot CLI（GitHub Copilot 订阅）",
     'descriptors.cli-copilot.description': "通过已登录的 copilot CLI 使用你的 Copilot 订阅。",
     'descriptors.cli-opencode.label': "OpenCode（已登录的提供方）",

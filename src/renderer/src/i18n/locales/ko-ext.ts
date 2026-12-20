@@ -22,7 +22,7 @@ export const providersExt = {
     'descriptors.cli-antigravity.label': 'Antigravity CLI (Google 구독)',
     'descriptors.cli-antigravity.description': "로그인된 agy CLI로 Google 계정을 씁니다.",
     'descriptors.cli-gemini.label': "Gemini CLI (Google 계정)",
-    'descriptors.cli-gemini.description': "로그인된 gemini CLI로 Google 계정을 씁니다.",
+    'descriptors.cli-gemini.description': "Workspace·Google Cloud(Code Assist Standard/Enterprise) 계정을 로그인된 gemini CLI로 씁니다. 개인 Code Assist 계정은 Google이 더는 지원하지 않으니 Antigravity를 쓰세요.",
     'descriptors.cli-copilot.label': "Copilot CLI (GitHub Copilot 구독)",
     'descriptors.cli-copilot.description': "로그인된 copilot CLI로 Copilot 구독을 씁니다.",
     'descriptors.cli-opencode.label': "OpenCode (로그인한 프로바이더)",

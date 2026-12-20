@@ -51,6 +51,9 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     id: 'cli-copilot',
     label: 'Copilot CLI',
     binary: 'copilot',
+    // Copilot otherwise takes the model and effort from ~/.copilot/settings.json, which can name a
+    // model the plan no longer offers ("gpt-5.4 is not available", seen 12-20) at effort xhigh. With
+    // no model chosen in Freedive: `auto`, which refuses any effort but `none`; with one: effort low.
     args: (model) => [
       '--acp',
       '--disable-builtin-mcps',
@@ -58,7 +61,7 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
       'shell',
       '--deny-tool',
       'write',
-      ...(model ? ['--model', model] : [])
+      ...(model ? ['--model', model, '--reasoning-effort', 'low'] : ['--model', 'auto', '--reasoning-effort', 'none'])
     ],
     descriptor: COPILOT_CLI_DESCRIPTOR
   },
@@ -200,6 +203,9 @@ export class AcpCliProvider implements Provider {
       throw error
     }
     if (!result.text.trim()) throw new Error(`${this.spec.label} returned no action plan`)
+    // Copilot reports a failed step as the reply itself ("Error: Execution failed: Model … is not available.").
+    const failed = /^\s*Error: Execution failed: ([^\n]{1,300})/.exec(result.text)
+    if (failed && !result.text.includes('{')) throw new Error(`${this.spec.label}: ${failed[1]}`)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: normalizeCliModel(this.config.model),

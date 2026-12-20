@@ -22,7 +22,7 @@ export const providersExt = {
     'descriptors.cli-antigravity.label': 'Antigravity CLI（Google サブスクリプション）',
     'descriptors.cli-antigravity.description': "サインイン済みの agy CLI で Google アカウントを使います。",
     'descriptors.cli-gemini.label': "Gemini CLI（Google アカウント）",
-    'descriptors.cli-gemini.description': "サインイン済みの gemini CLI で Google アカウントを使います。",
+    'descriptors.cli-gemini.description': "Workspace・Google Cloud (Code Assist Standard/Enterprise) アカウントをサインイン済みの gemini CLI で使います。個人の Code Assist アカウントは Google がサポートを終えたため、Antigravity を使ってください。",
     'descriptors.cli-copilot.label': "Copilot CLI（GitHub Copilot プラン）",
     'descriptors.cli-copilot.description': "サインイン済みの copilot CLI で Copilot プランを使います。",
     'descriptors.cli-opencode.label': "OpenCode（サインイン済みのプロバイダー）",

@@ -22,7 +22,22 @@ export interface AcpChild {
   onLine(listener: (line: string) => void): void
   onExit(listener: (reason: string) => void): void
   kill(): void
+  /** What the agent said is wrong, when its log matched one of the known messages below. */
+  hint?(): string | undefined
 }
+
+/**
+ * Known setup problems an agent only reports in its log. The log itself is never kept (it may
+ * hold account details): a line is only tested against these, and the fixed advice is kept.
+ */
+export const ACP_SETUP_HINTS: ReadonlyArray<{ pattern: RegExp; advice: string }> = [
+  {
+    // Gemini CLI with a Workspace / Code Assist account (gemini-cli auth docs, "workspace-gca").
+    pattern: /requires setting the GOOGLE_CLOUD_PROJECT/i,
+    advice:
+      'this Google account needs a Google Cloud project. Add GOOGLE_CLOUD_PROJECT=<your project id> to ~/.gemini/.env, then try again.'
+  }
+]
 
 /** Thrown when `agy acp` cannot start or answer `initialize` (older agy, missing binary). */
 export class AcpUnavailableError extends Error {}
@@ -175,8 +190,13 @@ export class AntigravityAcpClient {
 
   private async openSession(): Promise<string> {
     await this.start()
-    const result = (await this.request('session/new', { cwd: this.options.cwd, mcpServers: [] })) as {
-      sessionId?: unknown
+    let result: { sessionId?: unknown }
+    try {
+      result = (await this.request('session/new', { cwd: this.options.cwd, mcpServers: [] })) as { sessionId?: unknown }
+    } catch (error) {
+      // "Authentication required" alone does not say what to do; the agent's log may.
+      const hint = this.child?.hint?.()
+      throw hint ? new Error(`${this.label}: ${hint}`) : error
     }
     const sessionId = typeof result?.sessionId === 'string' ? result.sessionId : undefined
     if (!sessionId) throw new Error(`${this.label} did not open a session`)
@@ -340,8 +360,14 @@ export function childAsAcp(child: ChildProcess, label = 'Antigravity'): AcpChild
     buffered = lines.pop() ?? ''
     for (const line of lines) if (line.trim()) for (const listener of lineListeners) listener(line)
   })
-  // stderr is drained and dropped: agy logs there, and logs may hold account details.
-  child.stderr?.on('data', () => undefined)
+  // stderr is dropped: agents log there, and logs may hold account details. Only a match against
+  // ACP_SETUP_HINTS is remembered, as its fixed advice.
+  let hint: string | undefined
+  child.stderr?.on('data', (chunk: Buffer) => {
+    if (hint) return
+    const text = chunk.toString('utf8')
+    hint = ACP_SETUP_HINTS.find((known) => known.pattern.test(text))?.advice
+  })
   child.stdin?.on('error', () => undefined)
   child.on('error', (error) => exit(error.message))
   child.on('close', (code) => exit(`exit ${code ?? 'signal'}`))
@@ -352,6 +378,7 @@ export function childAsAcp(child: ChildProcess, label = 'Antigravity'): AcpChild
     },
     onLine: (listener) => lineListeners.push(listener),
     onExit: (listener) => exitListeners.push(listener),
+    hint: () => hint,
     kill: () => {
       try {
         child.kill('SIGTERM')

@@ -22,7 +22,7 @@ export const providersExt = {
     'descriptors.cli-antigravity.label': 'Antigravity CLI (Google सदस्यता)',
     'descriptors.cli-antigravity.description': "साइन-इन किए agy CLI से आपका Google खाता।",
     'descriptors.cli-gemini.label': "Gemini CLI (Google खाता)",
-    'descriptors.cli-gemini.description': "साइन-इन किए gemini CLI से आपका Google खाता।",
+    'descriptors.cli-gemini.description': "साइन-इन gemini CLI से Workspace या Google Cloud (Code Assist Standard/Enterprise) खाते। निजी Code Assist खातों के लिए Google अब इसे नहीं देता: उनके लिए Antigravity इस्तेमाल करें।",
     'descriptors.cli-copilot.label': "Copilot CLI (GitHub Copilot प्लान)",
     'descriptors.cli-copilot.description': "साइन-इन किए copilot CLI से आपका Copilot प्लान।",
     'descriptors.cli-opencode.label': "OpenCode (उसमें साइन-इन प्रदाता)",

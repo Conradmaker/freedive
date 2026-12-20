@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { AntigravityAcpClient, type AcpChild } from '../../src/main/providers/cli/antigravity-acp'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import type { ChildProcess } from 'node:child_process'
+import { AntigravityAcpClient, childAsAcp, type AcpChild } from '../../src/main/providers/cli/antigravity-acp'
 import { ACP_AGENT_SPECS, AcpCliProvider } from '../../src/main/providers/cli/acp-agents'
 import { buildCliProcessKey } from '../../src/main/providers/cli/cli-runner'
 import { createProvider } from '../../src/main/providers/registry'
@@ -100,6 +103,46 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
     const prompt = fake.sent.find((message) => message.method === 'session/prompt')!.params!['prompt'] as Array<{ type: string; text?: string }>
     expect(prompt.map((block) => block.type)).toEqual(['text'])
     expect(prompt[0]!.text).toContain('no screenshot is attached')
+    client.close()
+  })
+
+  it("starts Copilot on a model the plan offers, not the one left in Copilot's own settings", () => {
+    expect(ACP_AGENT_SPECS['cli-copilot'].args()).toEqual(expect.arrayContaining(['--model', 'auto', '--reasoning-effort', 'none']))
+    expect(ACP_AGENT_SPECS['cli-copilot'].args('claude-sonnet-5-5')).toEqual(
+      expect.arrayContaining(['--model', 'claude-sonnet-5-5', '--reasoning-effort', 'low'])
+    )
+  })
+
+  it("says what Copilot's failed step said instead of \"no plan\"", async () => {
+    const fake = fakeAgent('Error: Execution failed: Model "gpt-5.4" is not available.')
+    const client = new AntigravityAcpClient({ spawn: () => fake.child, cwd: '/private/empty', label: 'Copilot CLI' })
+    const provider = new AcpCliProvider('cli-copilot', { client })
+    await expect(provider.plan({ prompt: 'Click Search', signal: new AbortController().signal } as never)).rejects.toThrow(
+      'Copilot CLI: Model "gpt-5.4" is not available.'
+    )
+    client.close()
+  })
+
+  it('turns Gemini CLI\'s bare "Authentication required" into what to do, without keeping its log', async () => {
+    const stdout = new PassThrough()
+    const stderr = new PassThrough()
+    const stdin = new PassThrough()
+    const proc = Object.assign(new EventEmitter(), { stdout, stderr, stdin, kill: () => true }) as unknown as ChildProcess
+    stdin.on('data', (data: Buffer) => {
+      for (const line of data.toString().split('\n').filter(Boolean)) {
+        const { id, method } = JSON.parse(line) as { id: number; method: string }
+        if (method === 'initialize') stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: { protocolVersion: 1 } }) + '\n')
+        if (method === 'session/new') {
+          stderr.write('Loaded cached credentials for someone@example.com. Authentication failed: Error: This account requires setting the GOOGLE_CLOUD_PROJECT env var.\n')
+          setTimeout(() => stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'Authentication required' } }) + '\n'), 5)
+        }
+      }
+    })
+    const client = new AntigravityAcpClient({ spawn: () => childAsAcp(proc, 'Gemini CLI'), cwd: '/private/empty', label: 'Gemini CLI' })
+    const provider = new AcpCliProvider('cli-gemini', { client })
+    const error = await provider.plan({ prompt: 'Click Search', signal: new AbortController().signal } as never).catch((e: Error) => e)
+    expect(String(error)).toContain('GOOGLE_CLOUD_PROJECT=<your project id> to ~/.gemini/.env')
+    expect(String(error)).not.toContain('example.com')
     client.close()
   })
 })
