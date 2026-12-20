@@ -6,7 +6,9 @@
 // 0.95-1.6 s; Copilot 1.0.112 and Gemini CLI 0.4.0 started and opened sessions (their
 // accounts then needed a model choice or a Cloud project). Cursor (`agent acp`), Kimi Code
 // (`kimi acp`) and Qwen Code (`qwen --acp`) follow their own docs (cursor.com/docs/cli/acp,
-// MoonshotAI/kimi-code, qwen-code-docs integration-zed); not installed here, so not run.
+// MoonshotAI/kimi-code, qwen-code-docs integration-zed). Kimi Code 2.10.1 and Qwen Code 0.30.8 were
+// installed in a scratch folder on 12-20: both answered initialize (0.7 s, 1.1 s) with image input
+// and asked for sign-in at session/new. Cursor was not installed, so not run.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,6 +37,8 @@ export interface AcpAgentSpec {
   args: (model?: string) => string[]
   /** Fixed lock-down settings for the agent (never the person's secrets). */
   env?: (model?: string) => Record<string, string>
+  /** What to do when the agent answers a session with "Authentication required". */
+  signIn: string
   descriptor: ProviderDescriptor
 }
 
@@ -45,6 +49,7 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     binary: 'gemini',
     // Default approval mode: every tool asks, and Freedive declines every ask.
     args: (model) => ['--experimental-acp', ...(model ? ['--model', model] : [])],
+    signIn: 'run `gemini` in a terminal and sign in with Google, then try again.',
     descriptor: GEMINI_CLI_DESCRIPTOR
   },
   'cli-copilot': {
@@ -63,6 +68,7 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
       'write',
       ...(model ? ['--model', model, '--reasoning-effort', 'low'] : ['--model', 'auto', '--reasoning-effort', 'none'])
     ],
+    signIn: 'run `copilot login` in a terminal, then try again.',
     descriptor: COPILOT_CLI_DESCRIPTOR
   },
   'cli-opencode': {
@@ -73,6 +79,7 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     env: (model) => ({
       OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...(model ? { model } : {}), permission: { '*': 'deny' } })
     }),
+    signIn: 'run `opencode auth login` in a terminal, then try again.',
     descriptor: OPENCODE_CLI_DESCRIPTOR
   },
   'cli-cursor': {
@@ -82,6 +89,7 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     binary: 'cursor-agent',
     // Options before the subcommand; every tool ask is declined, Cursor's own asks get "not supported".
     args: (model) => [...(model ? ['--model', model] : []), 'acp'],
+    signIn: 'run `cursor-agent login` in a terminal, then try again.',
     descriptor: CURSOR_CLI_DESCRIPTOR
   },
   'cli-kimi': {
@@ -90,6 +98,8 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     binary: 'kimi',
     // The model stays the one chosen in Kimi Code itself.
     args: () => ['acp'],
+    // Kimi Code 2.10.1 answers session/new with "Authentication required" until `kimi login` (device code).
+    signIn: 'run `kimi login` in a terminal (it shows a code to confirm in the browser), then try again.',
     descriptor: KIMI_CLI_DESCRIPTOR
   },
   'cli-qwen': {
@@ -97,6 +107,8 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     label: 'Qwen Code',
     binary: 'qwen',
     args: (model) => ['--acp', ...(model ? ['--model', model] : [])],
+    // Qwen Code 0.30.8 has no sign-in over ACP: /auth in its own terminal UI (Qwen subscription or an API key).
+    signIn: 'run `qwen` in a terminal, type /auth and sign in with your Qwen account (or set up an API key there), then try again.',
     descriptor: QWEN_CLI_DESCRIPTOR
   }
 }
@@ -199,6 +211,11 @@ export class AcpCliProvider implements Provider {
     } catch (error) {
       if (error instanceof AcpUnavailableError) {
         throw new Error(`${this.spec.label} could not start in ACP mode: ${error.message}`)
+      }
+      // A known setup hint (antigravity-acp.ts) already says what to do; otherwise a bare
+      // "Authentication required" gets this agent's own way to sign in.
+      if (error instanceof Error && /^Authentication required/i.test(error.message)) {
+        throw new Error(`${this.spec.label} is not signed in: ${this.spec.signIn}`)
       }
       throw error
     }

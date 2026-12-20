@@ -111,7 +111,7 @@ export const CLI_PROVIDER_META: Record<CliProviderId, CliProviderMeta> = {
     id: 'cli-kimi',
     binary: 'kimi',
     cliName: 'Kimi Code',
-    loginCommand: 'kimi',
+    loginCommand: 'kimi login',
     statusCommand: 'kimi',
     installCommand: 'npm install -g @moonshot-ai/kimi-code',
     docsUrl: 'https://github.com/MoonshotAI/kimi-code',

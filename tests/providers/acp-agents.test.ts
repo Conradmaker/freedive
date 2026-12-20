@@ -123,6 +123,31 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
     client.close()
   })
 
+  it('tells how to sign in when an agent answers a session with a bare "Authentication required" (Kimi, Qwen as seen 12-20)', async () => {
+    for (const [id, expected] of [
+      ['cli-kimi', 'Kimi Code is not signed in: run `kimi login`'],
+      ['cli-qwen', 'Qwen Code is not signed in: run `qwen` in a terminal, type /auth']
+    ] as const) {
+      const stdout = new PassThrough()
+      const stdin = new PassThrough()
+      const proc = Object.assign(new EventEmitter(), { stdout, stderr: new PassThrough(), stdin, kill: () => true }) as unknown as ChildProcess
+      stdin.on('data', (data: Buffer) => {
+        for (const line of data.toString().split('\n').filter(Boolean)) {
+          const { id: requestId, method } = JSON.parse(line) as { id: number; method: string }
+          if (method === 'initialize') stdout.write(JSON.stringify({ jsonrpc: '2.0', id: requestId, result: { protocolVersion: 1 } }) + '\n')
+          if (method === 'session/new') {
+            stdout.write(JSON.stringify({ jsonrpc: '2.0', id: requestId, error: { code: -32000, message: 'Authentication required' } }) + '\n')
+          }
+        }
+      })
+      const label = ACP_AGENT_SPECS[id].label
+      const client = new AntigravityAcpClient({ spawn: () => childAsAcp(proc, label), cwd: '/private/empty', label })
+      const error = await new AcpCliProvider(id, { client }).plan({ prompt: 'Click Search', signal: new AbortController().signal } as never).catch((e: Error) => e)
+      expect(String(error)).toContain(expected)
+      client.close()
+    }
+  })
+
   it('turns Gemini CLI\'s bare "Authentication required" into what to do, without keeping its log', async () => {
     const stdout = new PassThrough()
     const stderr = new PassThrough()
