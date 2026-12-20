@@ -178,6 +178,8 @@ export interface SettingsViewV2 {
   allowControl?: boolean
   /** Wait longer before a sentence is over, for people who speak slowly. */
   slowSpeech?: boolean
+  /** Codex on a ChatGPT plan: ask for the Fast (priority) tier; more of the plan is used. */
+  fastReplies?: boolean
 }
 
 /**
@@ -225,6 +227,8 @@ export interface SettingsUpdateInputV2 {
   allowControl?: boolean
   /** Wait longer before a sentence is over, for people who speak slowly. */
   slowSpeech?: boolean
+  /** Codex on a ChatGPT plan: ask for the Fast (priority) tier; more of the plan is used. */
+  fastReplies?: boolean
 }
 
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
@@ -262,7 +266,8 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   keepFocus: true,
   updateCheckDaily: false,
   allowControl: false,
-  slowSpeech: false
+  slowSpeech: false,
+  fastReplies: false
 }
 
 /**

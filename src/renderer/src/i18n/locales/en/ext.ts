@@ -126,6 +126,8 @@ export const settingsExt = {
     customInstructionsDesc: 'Read every session. A line starting “In Mail:” applies only there. Safety rules always win.',
     keepFocusLabel: 'Keep focus in Freedive',
     keepFocusDesc: 'When a task ends, the keyboard comes back to the panel so you can type the next one.',
+    fastRepliesLabel: 'Faster replies on a ChatGPT plan',
+    fastRepliesDesc: 'Codex asks for ChatGPT\'s Fast tier: each step about 30% sooner, and more of your plan is used.',
     openAtLoginLabel: 'Open at login',
     openAtLoginDesc: 'Freedive waits in the menu bar or tray. No window, no microphone.',
     openAtLoginBlocked: 'Another startup file is in the way. Move or remove {path} to use this.',

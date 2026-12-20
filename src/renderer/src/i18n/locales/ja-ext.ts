@@ -122,6 +122,8 @@ export const settingsExt = {
     customInstructionsDesc: '毎回のセッションで使います。「Mailでは:」で始まる行はそのアプリだけ。安全ポリシーが常に優先されます。',
     keepFocusLabel: 'Freedive にフォーカスを戻す',
     keepFocusDesc: '作業が終わるとキーボードがパネルに戻り、すぐ次の依頼を入力できます。',
+    fastRepliesLabel: 'ChatGPT プランでより速い応答',
+    fastRepliesDesc: 'Codex が ChatGPT の Fast ティアを使います。各ステップが約 30% 速くなり、プランの使用量が増えます。',
     openAtLoginLabel: 'ログイン時に開く',
     openAtLoginDesc: 'メニューバーやトレイで待機します。ウインドウもマイクも開きません。',
     openAtLoginBlocked: '別の起動ファイルがあります。{path} を移動または削除すると使えます。',

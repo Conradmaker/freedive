@@ -12,6 +12,7 @@ import {
 } from '../../src/main/providers/cli/cli-runner'
 import {
   buildClaudeArgs,
+  CLAUDE_FAST_MODEL,
   buildClaudeInput,
   ClaudeCliProvider,
   parseClaudeOutput,
@@ -257,8 +258,11 @@ describe('claude bridge', () => {
   it('passes custom models to claude and ignores legacy placeholders', () => {
     const custom = buildClaudeArgs({ model: 'claude-opus-5-5' })
     expect(custom[custom.indexOf('--model') + 1]).toBe('claude-opus-5-5')
-    expect(buildClaudeArgs({ model: 'claude-cli' })).not.toContain('--model')
-    expect(buildClaudeArgs({ model: '  ' })).not.toContain('--model')
+    // No model chosen (or a legacy placeholder): the fast planner, not Claude Code's own default.
+    for (const unset of [undefined, 'claude-cli', '  ']) {
+      const args = buildClaudeArgs({ model: unset })
+      expect(args[args.indexOf('--model') + 1]).toBe(CLAUDE_FAST_MODEL)
+    }
   })
 
   it('inlines the image as a base64 content block in the stream-json input', () => {

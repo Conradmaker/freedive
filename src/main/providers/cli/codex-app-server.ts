@@ -90,6 +90,13 @@ export interface CodexAppServerOptions {
   cwd: string
   model?: string
   effort?: string
+  /**
+   * Service tier asked for each turn ("priority": ChatGPT's Fast tier, faster replies for more of the plan's
+   * usage; Opensky's Fast setting). Sent only when the live model catalog lists it for the model in use.
+   */
+  serviceTier?: string
+  /** The model to use when none is chosen, if the plan's live catalog lists it (else Codex's own default). */
+  fastModel?: string
   /** MCP servers to turn off in every thread (from `codex mcp list --json`). */
   mcpServers?: () => Promise<McpServerEntry[]>
   idleTimeoutMs?: number
@@ -217,13 +224,14 @@ export class CodexAppServerClient {
   private async openThread(prime: boolean): Promise<ThreadSlot> {
     await this.start()
     const config = await this.mcpConfig()
+    const model = await this.chosenModel()
     const result = (await this.request('thread/start', {
       ephemeral: true,
       sandbox: 'read-only',
       approvalPolicy: 'never',
       cwd: this.options.cwd,
       baseInstructions: BASE_INSTRUCTIONS,
-      ...(this.options.model ? { model: this.options.model } : {}),
+      ...(model ? { model } : {}),
       ...(Object.keys(config).length > 0 ? { config } : {})
     })) as { thread?: { id?: unknown } } | undefined
     const id = typeof result?.thread?.id === 'string' ? result.thread.id : undefined
@@ -237,6 +245,33 @@ export class CodexAppServerClient {
       }).catch(() => undefined)
     }
     return slot
+  }
+
+  private catalog: Promise<unknown> | undefined
+  private tierAvailable: Promise<boolean> | undefined
+
+  /** The plan's live model catalog (`model/list`, no model request), once per process. */
+  private modelCatalog(): Promise<unknown> {
+    this.catalog ??= this.request('model/list', {}).catch(() => undefined)
+    return this.catalog
+  }
+
+  /** The chosen model; with none, the fast one when this plan offers it (Opensky checks the catalog too). */
+  async chosenModel(): Promise<string | undefined> {
+    if (this.options.model) return this.options.model
+    const fast = this.options.fastModel
+    if (!fast) return undefined
+    return codexCatalogHas(await this.modelCatalog(), fast) ? fast : undefined
+  }
+
+  /** Whether the model in use offers the asked-for tier (checked once per process, from `model/list`). */
+  private tierForTurn(): Promise<boolean> {
+    const tier = this.options.serviceTier
+    if (!tier) return Promise.resolve(false)
+    this.tierAvailable ??= Promise.all([this.modelCatalog(), this.chosenModel()])
+      .then(([catalog, model]) => codexModelOffersTier(catalog, model, tier))
+      .catch(() => false)
+    return this.tierAvailable
   }
 
   private mcpConfig(): Promise<Record<string, unknown>> {
@@ -301,8 +336,9 @@ export class CodexAppServerClient {
           reject(new Error('Codex timed out'))
         }, input.timeoutMs)
       })
+      const tier = (await Promise.race([this.tierForTurn(), stopped])) ? { serviceTierForTurn: this.options.serviceTier } : {}
       const started = (await Promise.race([
-        this.request('turn/start', { threadId, input: items, effort: this.options.effort ?? 'low', outputSchema }),
+        this.request('turn/start', { threadId, input: items, effort: this.options.effort ?? 'low', outputSchema, ...tier }),
         stopped
       ])) as { turn?: { id?: unknown } } | undefined
       if (typeof started?.turn?.id === 'string') turnId = started.turn.id
@@ -356,6 +392,8 @@ export class CodexAppServerClient {
 
   private reset(reason: string): void {
     this.child = undefined
+    this.catalog = undefined
+    this.tierAvailable = undefined
     this.ready = undefined
     this.current = undefined
     this.spare = undefined
@@ -429,6 +467,23 @@ export class CodexAppServerClient {
   }
 }
 
+/** `model/list` lists this model. */
+export function codexCatalogHas(result: unknown, model: string): boolean {
+  const data = (result as { data?: unknown } | undefined)?.data
+  return Array.isArray(data) && data.some((m: { model?: unknown }) => m?.model === model)
+}
+
+/** `model/list` says this model (or, with none chosen, the default one) offers `tier`. */
+export function codexModelOffersTier(result: unknown, model: string | undefined, tier: string): boolean {
+  const data = (result as { data?: unknown } | undefined)?.data
+  if (!Array.isArray(data)) return false
+  const entry = data.find((m: { model?: unknown; isDefault?: unknown }) => (model ? m?.model === model : m?.isDefault === true)) as
+    | { serviceTiers?: unknown }
+    | undefined
+  const tiers = Array.isArray(entry?.serviceTiers) ? (entry.serviceTiers as Array<{ id?: unknown }>) : []
+  return tiers.some((t) => t?.id === tier)
+}
+
 function errorText(error: unknown): string {
   return sanitizeCliError(error instanceof Error ? error.message : String(error))
 }
@@ -436,8 +491,15 @@ function errorText(error: unknown): string {
 let shared: { key: string; client: CodexAppServerClient; dir: string } | undefined
 
 /** The resident client for this CLI path and model; a different pair replaces it. */
-export function codexAppServer(config: { cliPath?: string; model?: string }): CodexAppServerClient {
-  const key = JSON.stringify([config.cliPath ?? 'codex', config.model ?? ''])
+/**
+ * The model when none is chosen, if the plan has it: the small one, like open-skydive's OpenAI default and
+ * Freefall's decider. Measured 12-20 (five spoken clicks, Freedive's frame and numbered controls): 5/5 either
+ * way; first action 1.5-1.9 s with the Fast tier (tests/live/brains-live.test.ts).
+ */
+export const CODEX_FAST_MODEL = 'gpt-6-luna'
+
+export function codexAppServer(config: { cliPath?: string; model?: string; serviceTier?: string }): CodexAppServerClient {
+  const key = JSON.stringify([config.cliPath ?? 'codex', config.model ?? '', config.serviceTier ?? ''])
   if (shared?.key === key) return shared.client
   drainCodexAppServer()
   // A private, empty workspace: nothing for the planner to read.
@@ -446,6 +508,8 @@ export function codexAppServer(config: { cliPath?: string; model?: string }): Co
   const client = new CodexAppServerClient({
     cwd: dir,
     model: config.model,
+    fastModel: CODEX_FAST_MODEL,
+    ...(config.serviceTier ? { serviceTier: config.serviceTier } : {}),
     spawn: () => childAsAcp(spawnCliChild({ binary, args: buildCodexAppServerArgs(), cwd: dir }), 'Codex'),
     mcpServers: async () => {
       const result = await runCli({ binary, args: ['mcp', 'list', '--json'], cwd: dir, timeoutMs: 10_000 })

@@ -122,6 +122,8 @@ export const settingsExt = {
     customInstructionsDesc: '每次会话都会读取。以“Mail中：”开头的行只在该应用中使用。安全策略始终优先。',
     keepFocusLabel: '焦点回到 Freedive',
     keepFocusDesc: '任务结束后，键盘回到面板，可以直接输入下一个请求。',
+    fastRepliesLabel: 'ChatGPT 套餐下更快回复',
+    fastRepliesDesc: 'Codex 使用 ChatGPT 的 Fast 档：每一步约快 30%，会消耗更多套餐用量。',
     openAtLoginLabel: '登录时打开',
     openAtLoginDesc: '在菜单栏或托盘中等待，不打开窗口，也不开麦克风。',
     openAtLoginBlocked: '已有其他启动文件。移动或删除 {path} 后即可使用。',

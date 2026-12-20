@@ -83,6 +83,8 @@ export const FreediveSettingsSchema = Type.Object({
   allowControl: Type.Optional(Type.Boolean()),
   /** Wait longer before a sentence is over, for people who speak slowly or pause to find words. */
   slowSpeech: Type.Optional(Type.Boolean()),
+  /** Ask a ChatGPT plan's Codex for its Fast tier (priority): steps ~30% faster, more of the plan used. Off by default. */
+  fastReplies: Type.Optional(Type.Boolean()),
   maxFramesPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 5000 })),
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
@@ -185,6 +187,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   updateCheckDaily: FreediveSettingsSchema.properties.updateCheckDaily,
   allowControl: FreediveSettingsSchema.properties.allowControl,
   slowSpeech: FreediveSettingsSchema.properties.slowSpeech,
+  fastReplies: FreediveSettingsSchema.properties.fastReplies,
   maxFramesPerSession: FreediveSettingsSchema.properties.maxFramesPerSession,
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttModel: FreediveSettingsSchema.properties.sttModel,
@@ -495,7 +498,8 @@ export function toSettingsViewV2(
     keepFocus: settings.keepFocus ?? true,
     updateCheckDaily: settings.updateCheckDaily ?? false,
     allowControl: settings.allowControl ?? false,
-    slowSpeech: settings.slowSpeech ?? false
+    slowSpeech: settings.slowSpeech ?? false,
+    fastReplies: settings.fastReplies ?? false
   }
 }
 

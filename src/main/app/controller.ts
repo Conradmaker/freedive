@@ -1158,7 +1158,8 @@ export class AppController {
     try {
       if (settings.providerId === 'cli-claude') prewarmClaudeCli({ cliPath: settings.cliPath, model: settings.model })
       else if (settings.providerId === 'cli-antigravity') prewarmAntigravity({ cliPath: settings.cliPath, model: settings.model })
-      else if (settings.providerId === 'cli-codex') prewarmCodex({ cliPath: settings.cliPath, model: settings.model })
+      else if (settings.providerId === 'cli-codex')
+        prewarmCodex({ cliPath: settings.cliPath, model: settings.model, ...(settings.fastReplies ? { serviceTier: 'priority' } : {}) })
       else if (isAcpAgentId(settings.providerId)) prewarmAcpAgent(settings.providerId, { cliPath: settings.cliPath, model: settings.model })
     } catch {
       // Missing or misconfigured CLI must never break settings or session start.
@@ -1303,7 +1304,8 @@ export class AppController {
       model: settings.model,
       baseUrl: settings.baseUrl,
       cliPath: settings.cliPath,
-      apiKey
+      apiKey,
+      ...(settings.fastReplies ? { serviceTier: 'priority' } : {})
     }
     if (isRealtimeProvider(providerId)) {
       const realtime = this.deps.realtimeFactory

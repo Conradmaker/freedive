@@ -32,6 +32,13 @@ function residentFor(config: ClaudeCliConfig): ClaudeResidentClient | undefined 
   return claudeResident({ binary, args, primerLine: (text) => buildClaudeInput(text).trimEnd() })
 }
 
+/**
+ * The model when none is chosen. Like Freefall's and open-skydive's default planner (Haiku 5.5): measured
+ * 12-20 on five spoken clicks with Freedive's own frame and numbered controls, Claude Code's default took
+ * 2.5-3.8 s a warm step and missed one (4/5), `haiku` 1.8-2.3 s and hit 5/5 (tests/live/brains-live.test.ts).
+ */
+export const CLAUDE_FAST_MODEL = 'haiku'
+
 export function buildClaudeArgs(input: { model?: string } = {}): string[] {
   const args = [
     '-p',
@@ -56,8 +63,7 @@ export function buildClaudeArgs(input: { model?: string } = {}): string[] {
     // Without --mcp-config, strict mode means no user/project MCP servers.
     '--strict-mcp-config'
   ]
-  const model = normalizeCliModel(input.model)
-  if (model) args.push('--model', model)
+  args.push('--model', normalizeCliModel(input.model) ?? CLAUDE_FAST_MODEL)
   return args
 }
 

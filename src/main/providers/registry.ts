@@ -88,7 +88,11 @@ export function createProvider(ctx: CreateProviderContext): Provider {
       })
     }
     case 'cli-codex':
-      return new CodexCliProvider({ cliPath: config.cliPath, model: config.model })
+      return new CodexCliProvider({
+        cliPath: config.cliPath,
+        model: config.model,
+        ...(config.serviceTier ? { serviceTier: config.serviceTier } : {})
+      })
     case 'cli-claude':
       return new ClaudeCliProvider({ cliPath: config.cliPath, model: config.model })
     case 'cli-antigravity':

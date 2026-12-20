@@ -107,6 +107,8 @@ export interface ProviderConfig {
   baseUrl?: string
   cliPath?: string
   maxOutputTokens?: number
+  /** Codex on a ChatGPT plan: per-turn service tier ("priority" = Fast) when the plan offers it. */
+  serviceTier?: string
 }
 
 /** Realtime (audio + frame streaming) provider contract. */

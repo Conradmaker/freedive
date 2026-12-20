@@ -3,6 +3,8 @@ import {
   CodexAppServerClient,
   CodexAppServerUnavailableError,
   buildCodexAppServerArgs,
+  codexCatalogHas,
+  codexModelOffersTier,
   mcpServersOff
 } from '../../src/main/providers/cli/codex-app-server'
 import { CodexCliProvider } from '../../src/main/providers/cli/codex'
@@ -16,7 +18,7 @@ interface Sent {
 }
 
 /** A stand-in `codex app-server`: answers requests and plays a turn's notifications. */
-function fakeCodex(options: { answer?: (text: string) => string; hang?: boolean; noInit?: boolean } = {}) {
+function fakeCodex(options: { answer?: (text: string) => string; hang?: boolean; noInit?: boolean; catalog?: unknown[] } = {}) {
   const sent: Sent[] = []
   let lineListener: ((line: string) => void) | undefined
   let exitListener: ((reason: string) => void) | undefined
@@ -31,6 +33,8 @@ function fakeCodex(options: { answer?: (text: string) => string; hang?: boolean;
       const params = message.params ?? {}
       if (message.method === 'initialize') {
         if (!options.noInit) push({ id: message.id, result: { userAgent: 'codex' } })
+      } else if (message.method === 'model/list') {
+        push({ id: message.id, result: { data: options.catalog ?? [] } })
       } else if (message.method === 'thread/start') {
         push({ id: message.id, result: { thread: { id: `t${++threads}` } } })
       } else if (message.method === 'turn/start') {
@@ -126,6 +130,48 @@ describe('resident Codex (codex app-server)', () => {
     expect(threads.length).toBe(3)
     expect(fake.request('initialize').length).toBe(1)
     client.close()
+  })
+
+  it('uses the small model and the Fast tier only when the live catalog offers them', async () => {
+    const catalog = [
+      { model: 'gpt-6.2-sol', isDefault: true, serviceTiers: [{ id: 'priority' }] },
+      { model: 'gpt-6-luna', isDefault: false, serviceTiers: [{ id: 'priority' }] }
+    ]
+    const fake = fakeCodex({ catalog, answer: () => PLAN })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', fastModel: 'gpt-6-luna', serviceTier: 'priority' })
+    await client.turn({ text: 'Click Save', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(fake.request('thread/start')[0]!.params).toMatchObject({ model: 'gpt-6-luna' })
+    expect(fake.request('turn/start').at(-1)!.params).toMatchObject({ serviceTierForTurn: 'priority', effort: 'low' })
+    // One catalog read per process, however many turns.
+    await client.turn({ text: 'Click Open', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(fake.request('model/list').length).toBe(1)
+    client.close()
+
+    // A plan without the small model or the tier: Codex's own default, no tier asked for.
+    const plain = fakeCodex({ catalog: [{ model: 'gpt-6.2-sol', isDefault: true, serviceTiers: [] }], answer: () => PLAN })
+    const other = new CodexAppServerClient({ spawn: () => plain.child, cwd: '/x', fastModel: 'gpt-6-luna', serviceTier: 'priority' })
+    await other.turn({ text: 'Click Save', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(plain.request('thread/start')[0]!.params).not.toHaveProperty('model')
+    expect(plain.request('turn/start').at(-1)!.params).not.toHaveProperty('serviceTierForTurn')
+    other.close()
+
+    // A chosen model always wins, and no tier is asked for unless the setting is on.
+    const chosen = fakeCodex({ catalog, answer: () => PLAN })
+    const mine = new CodexAppServerClient({ spawn: () => chosen.child, cwd: '/x', model: 'gpt-6.2-sol', fastModel: 'gpt-6-luna' })
+    await mine.turn({ text: 'Click Save', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(chosen.request('thread/start')[0]!.params).toMatchObject({ model: 'gpt-6.2-sol' })
+    expect(chosen.request('turn/start').at(-1)!.params).not.toHaveProperty('serviceTierForTurn')
+    mine.close()
+  })
+
+  it('reads model availability and tiers from model/list', () => {
+    const list = { data: [{ model: 'a', isDefault: true, serviceTiers: [{ id: 'priority' }] }, { model: 'b', serviceTiers: [] }] }
+    expect(codexCatalogHas(list, 'b')).toBe(true)
+    expect(codexCatalogHas(list, 'c')).toBe(false)
+    expect(codexCatalogHas(undefined, 'a')).toBe(false)
+    expect(codexModelOffersTier(list, undefined, 'priority')).toBe(true)
+    expect(codexModelOffersTier(list, 'b', 'priority')).toBe(false)
+    expect(codexModelOffersTier({ data: 'x' }, 'a', 'priority')).toBe(false)
   })
 
   it('interrupts the turn when the request is cancelled', async () => {

@@ -122,6 +122,8 @@ export const settingsExt = {
     customInstructionsDesc: 'हर सत्र इसे पढ़ता है। “Mail में:” से शुरू पंक्ति सिर्फ़ उसी ऐप में। सुरक्षा नियम हमेशा ऊपर।',
     keepFocusLabel: 'Freedive पर फ़ोकस रखें',
     keepFocusDesc: 'काम पूरा होते ही कीबोर्ड पैनल पर लौट आता है, ताकि आप अगला अनुरोध तुरंत लिख सकें।',
+    fastRepliesLabel: 'ChatGPT प्लान पर तेज़ जवाब',
+    fastRepliesDesc: 'Codex, ChatGPT का Fast टियर इस्तेमाल करता है: हर चरण लगभग 30% जल्दी, और प्लान का ज़्यादा उपयोग।',
     openAtLoginLabel: 'लॉग इन पर खोलें',
     openAtLoginDesc: 'मेन्यू बार या ट्रे में इंतज़ार करता है। न विंडो, न माइक्रोफ़ोन।',
     openAtLoginBlocked: 'एक दूसरी स्टार्टअप फ़ाइल रास्ते में है। इसे इस्तेमाल करने के लिए {path} हटाएँ या खिसकाएँ।',

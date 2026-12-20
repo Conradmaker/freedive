@@ -553,6 +553,12 @@ export function SettingsScreen(): React.JSX.Element {
                   checked={settingsV2?.keepFocus ?? true}
                   onChange={(keepFocus) => void runV2({ keepFocus })}
                 />
+                <Switch
+                  label={t('settings', 'fastRepliesLabel')}
+                  description={t('settings', 'fastRepliesDesc')}
+                  checked={settingsV2?.fastReplies ?? false}
+                  onChange={(fastReplies) => void runV2({ fastReplies })}
+                />
                 {/* Shown only where it works (Opensky SET-3); the system's login item is the record. */}
                 {login?.available && (
                   <Switch

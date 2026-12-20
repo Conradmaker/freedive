@@ -23,16 +23,18 @@ import {
 const appServerUnavailable = new Set<string>()
 
 /** Start the resident app-server and prime a thread at session start. */
-export function prewarmCodex(config: { cliPath?: string; model?: string }): void {
+export function prewarmCodex(config: { cliPath?: string; model?: string; serviceTier?: string }): void {
   const cliPath = config.cliPath ?? 'codex'
   if (appServerUnavailable.has(cliPath)) return
-  codexAppServer({ cliPath, model: normalizeCliModel(config.model) }).warm()
+  codexAppServer({ cliPath, model: normalizeCliModel(config.model), ...(config.serviceTier ? { serviceTier: config.serviceTier } : {}) }).warm()
 }
 
 
 export interface CodexConfig {
   cliPath?: string
   model?: string
+  /** ChatGPT service tier per turn ("priority" = Fast), when the plan's catalog offers it. */
+  serviceTier?: string
   timeoutMs?: number
   /** The resident app-server client (tests), or false for one-shot `codex exec` only. */
   appServer?: CodexAppServerClient | false
@@ -159,7 +161,14 @@ export class CodexCliProvider implements Provider {
 
   private appServerClient(): CodexAppServerClient | undefined {
     if (this.config.appServer === false || appServerUnavailable.has(this.cliPath)) return undefined
-    return this.config.appServer ?? codexAppServer({ cliPath: this.cliPath, model: normalizeCliModel(this.config.model) })
+    return (
+      this.config.appServer ??
+      codexAppServer({
+        cliPath: this.cliPath,
+        model: normalizeCliModel(this.config.model),
+        ...(this.config.serviceTier ? { serviceTier: this.config.serviceTier } : {})
+      })
+    )
   }
 
   private async planOverAppServer(request: ProviderRequest, client: CodexAppServerClient): Promise<ProviderResponse> {

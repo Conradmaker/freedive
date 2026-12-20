@@ -122,6 +122,8 @@ export const settingsExt = {
     customInstructionsDesc: '모든 세션이 읽습니다. “Mail에서:”로 시작하는 줄은 그 앱에서만 씁니다. 안전 규칙이 항상 우선합니다.',
     keepFocusLabel: 'Freedive에 포커스 유지',
     keepFocusDesc: '작업이 끝나면 키보드가 패널로 돌아와 바로 다음 요청을 입력할 수 있습니다.',
+    fastRepliesLabel: 'ChatGPT 플랜에서 더 빠른 응답',
+    fastRepliesDesc: 'Codex가 ChatGPT의 Fast 티어를 씁니다. 단계마다 약 30% 빨라지고, 플랜 사용량이 더 듭니다.',
     openAtLoginLabel: '로그인 시 열기',
     openAtLoginDesc: '메뉴 막대나 트레이에서 기다립니다. 창도 마이크도 켜지 않습니다.',
     openAtLoginBlocked: '다른 시작 파일이 있습니다. {path}를 옮기거나 지우면 쓸 수 있습니다.',
