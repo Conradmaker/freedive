@@ -11,6 +11,7 @@ import {
   runningIn,
   type AppResolution
 } from './apps'
+import { axHelperBinary, MacOsAxClient, type AxAppInfo } from './macos-ax'
 import type { PlatformDriver, UiElementHint } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
@@ -241,14 +242,47 @@ export class MacOsDriver implements PlatformDriver {
   private target: BackgroundTarget | null = null
   private targetPoint: { x: number; y: number } | null = null
   private elementsRefreshing = false
+  private elementsRefreshInflight: Promise<UiElementHint[] | null> | null = null
+  private readonly axClient: MacOsAxClient | null
 
-  constructor() {
+  constructor(axClient?: MacOsAxClient | null) {
     this.native = getNative()
     this.available = this.native !== null
+    if (axClient !== undefined) {
+      this.axClient = axClient
+    } else {
+      const bin = axHelperBinary()
+      this.axClient = bin ? new MacOsAxClient(bin) : null
+    }
     if (!this.native) {
       this.unavailableReason =
         'CoreGraphics/ApplicationServices could not be loaded through Koffi; falling back to dry-run input.'
     }
+  }
+
+  dispose(): void {
+    this.axClient?.close()
+  }
+
+  invalidateElements(): void {
+    this.elementsCache = null
+  }
+
+  async pressElement(handle: string): Promise<boolean> {
+    if (!this.axClient?.available) return false
+    const ok = await this.axClient.press(handle)
+    if (ok) this.invalidateElements()
+    return ok
+  }
+
+  async focusElement(handle: string): Promise<boolean> {
+    if (!this.axClient?.available) return false
+    return this.axClient.focus(handle)
+  }
+
+  async activateApp(appName: string): Promise<boolean> {
+    if (!this.axClient?.available) return false
+    return this.axClient.activate(appName)
   }
 
   private async post(event: unknown): Promise<void> {
@@ -415,6 +449,7 @@ export class MacOsDriver implements PlatformDriver {
             await this.postMouse(EVENT_TYPES.leftMouseUp, point)
           }
           ctx.onAnchor(point)
+          this.invalidateElements()
           return { ok: true }
         }
         case 'right-click': {
@@ -424,6 +459,7 @@ export class MacOsDriver implements PlatformDriver {
           await delay(20, ctx.signal)
           await this.postMouse(EVENT_TYPES.rightMouseUp, point, 1)
           ctx.onAnchor(point)
+          this.invalidateElements()
           return { ok: true }
         }
         case 'drag': {
@@ -436,6 +472,7 @@ export class MacOsDriver implements PlatformDriver {
           await this.moveSmooth(from, to, duration, ctx.signal, EVENT_TYPES.leftMouseDragged)
           await this.postMouse(EVENT_TYPES.leftMouseUp, to)
           ctx.onAnchor(to)
+          this.invalidateElements()
           return { ok: true }
         }
         case 'scroll': {
@@ -458,15 +495,18 @@ export class MacOsDriver implements PlatformDriver {
           // In the background the real pointer is elsewhere: scroll where Freedive last pointed.
           if (event && this.target && this.targetPoint) native.CGEventSetLocation(event, this.targetPoint)
           await this.post(event)
+          this.invalidateElements()
           return { ok: true }
         }
         case 'type': {
           await this.typeUnicode(action.text, ctx.signal)
           ctx.onAnchor(this.pointerPosition())
+          this.invalidateElements()
           return { ok: true }
         }
         case 'key': {
           await this.pressCombo(action.keys, ctx.signal)
+          this.invalidateElements()
           return { ok: true }
         }
         case 'open-app': {
@@ -624,9 +664,36 @@ export class MacOsDriver implements PlatformDriver {
     }
   }
 
+  private updateAppFromAx(info: AxAppInfo | null): void {
+    const appName = info?.name?.trim() ?? ''
+    const title = info?.title?.trim() ?? ''
+    if (!/^(freedive|electron)$/i.test(appName)) {
+      if (appName) this.behindApp = appName
+      this.frontBounds =
+        info?.bounds && info.bounds.width > 0 && info.bounds.height > 0 ? info.bounds : null
+    }
+    const value = appName ? (title ? { name: appName, title } : { name: appName }) : null
+    this.activeAppCache = { value, at: Date.now() }
+  }
+
   private refreshActiveAppAsync(): void {
     if (this.activeAppRefreshing) return
     this.activeAppRefreshing = true
+    if (this.axClient?.available) {
+      void this.axClient.active().then((res) => {
+        if (res) {
+          this.updateAppFromAx(res.app)
+          this.activeAppRefreshing = false
+          return
+        }
+        this.refreshActiveAppViaOsascript()
+      })
+      return
+    }
+    this.refreshActiveAppViaOsascript()
+  }
+
+  private refreshActiveAppViaOsascript(): void {
     const script = [
       'tell application "System Events"',
       'set frontProcess to first application process whose frontmost is true',
@@ -683,18 +750,17 @@ export class MacOsDriver implements PlatformDriver {
   activeApp(): { name: string; title?: string } | null {
     if (this.target) return this.target.title ? { name: this.target.name, title: this.target.title } : { name: this.target.name }
     const now = Date.now()
-    if (!this.activeAppCache || now - this.activeAppCache.at > 1500) {
+    // With native `freedive-ax` (<5ms), refresh more frequently (500ms) so app switches never leak stale context.
+    const ttl = this.axClient?.available ? 500 : 1500
+    if (!this.activeAppCache || now - this.activeAppCache.at > ttl) {
       this.refreshActiveAppAsync()
     }
     return this.activeAppCache?.value ?? null
   }
 
-  private refreshElementsAsync(bounds: { x: number; y: number; width: number; height: number }): void {
-    if (this.elementsRefreshing || this.isSecureFieldFocused()) return
-    this.elementsRefreshing = true
-    // Fast JXA accessibility probe for frontmost window interactive elements.
-    // Bounded to 24 visible controls and 800ms timeout; skips password fields.
-    // Open menus and sheets come first, then the front window.
+  private queryElementsViaJxa(bounds: { x: number; y: number; width: number; height: number }): Promise<UiElementHint[] | null> {
+    // Fallback JXA accessibility probe when `freedive-ax` is unavailable.
+    // Raised bounds (60 controls / 300 nodes / 32 kids per container); skips password fields.
     const jxa = `
       const se = Application('System Events');
       const proc = se.applicationProcesses.whose({ frontmost: true })[0];
@@ -702,68 +768,113 @@ export class MacOsDriver implements PlatformDriver {
       if (proc && proc.windows.length > 0) {
         const win = proc.windows[0];
         const queue = [];
-        // Open menus and sheets first (Freefall 0.3.0): a context menu hangs off the app, not the window.
         try { for (const el of proc.uiElements()) { if (String(el.role()) === 'AXMenu') queue.push(el); } } catch {}
         try { queue.push(...win.sheets()); } catch {}
         try { queue.push(...win.uiElements()); } catch {}
         let visited = 0;
-        while (queue.length > 0 && out.length < 24 && visited < 120) {
+        while (queue.length > 0 && out.length < 60 && visited < 300) {
           const el = queue.shift();
           visited++;
           try {
             const role = String(el.role() || '');
             if (role === 'AXSecureTextField') continue;
-            if (/Button|TextField|TextArea|Link|MenuItem|CheckBox|RadioButton|Tab|PopUpButton/.test(role)) {
+            if (/Button|TextField|TextArea|SearchField|ComboBox|Link|MenuItem|CheckBox|RadioButton|Tab|PopUpButton/.test(role)) {
               let title = String(el.title() || el.description() || el.name() || el.help() || '').trim();
-              // A search box often has only its grey hint text ("Search"): name it by that.
-              if (!title && /Text/.test(role)) { try { title = String(el.attributes.byName('AXPlaceholderValue').value() || '').trim(); } catch {} }
+              if (!title && /Text|Search/.test(role)) { try { title = String(el.attributes.byName('AXPlaceholderValue').value() || '').trim(); } catch {} }
               const pos = el.position();
               const sz = el.size();
               if (title && pos && sz && sz[0] > 4 && sz[1] > 4) {
                 out.push({ role: role.replace(/^AX/, ''), label: title.slice(0, 60), cx: pos[0] + sz[0] / 2, cy: pos[1] + sz[1] / 2 });
               }
             }
-            if (queue.length < 80) {
+            if (queue.length < 200) {
               const kids = el.uiElements();
-              if (kids && kids.length > 0) queue.push(...kids.slice(0, 16));
+              if (kids && kids.length > 0) queue.push(...kids.slice(0, 32));
             }
           } catch {}
         }
       }
       JSON.stringify(out);
     `
-    execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], { timeout: 800, encoding: 'utf8' }, (error, stdout) => {
-      this.elementsRefreshing = false
-      if (error) return
-      try {
-        const parsed = JSON.parse((stdout ?? '').trim()) as Array<{ role: string; label: string; cx: number; cy: number }>
-        if (!Array.isArray(parsed)) return
-        const w = Math.max(1, bounds.width)
-        const h = Math.max(1, bounds.height)
-        const mapped: UiElementHint[] = []
-        const seen = new Set<string>()
-        for (const item of parsed) {
-          const nx = Math.round(((item.cx - bounds.x) / w) * 1000)
-          const ny = Math.round(((item.cy - bounds.y) / h) * 1000)
-          if (nx < 0 || nx > 1000 || ny < 0 || ny > 1000) continue
-          const dedupKey = `${item.role}:${item.label}:${Math.round(nx / 10)}:${Math.round(ny / 10)}`
-          if (seen.has(dedupKey)) continue
-          seen.add(dedupKey)
-          mapped.push({ role: item.role, label: item.label, x: nx, y: ny })
+    return new Promise((resolve) => {
+      execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], { timeout: 800, encoding: 'utf8' }, (error, stdout) => {
+        if (error) return resolve(null)
+        try {
+          const parsed = JSON.parse((stdout ?? '').trim()) as Array<{ role: string; label: string; cx: number; cy: number }>
+          if (!Array.isArray(parsed)) return resolve(null)
+          const w = Math.max(1, bounds.width)
+          const h = Math.max(1, bounds.height)
+          const mapped: UiElementHint[] = []
+          const seen = new Set<string>()
+          for (const item of parsed) {
+            const nx = Math.round(((item.cx - bounds.x) / w) * 1000)
+            const ny = Math.round(((item.cy - bounds.y) / h) * 1000)
+            if (nx < 0 || nx > 1000 || ny < 0 || ny > 1000) continue
+            const dedupKey = `${item.role}:${item.label}:${Math.round(nx / 10)}:${Math.round(ny / 10)}`
+            if (seen.has(dedupKey)) continue
+            seen.add(dedupKey)
+            mapped.push({ role: item.role, label: item.label, x: nx, y: ny })
+          }
+          resolve(mapped)
+        } catch {
+          resolve(null)
         }
-        this.elementsCache = { value: mapped, at: Date.now() }
-      } catch {
-        // ignore parse errors
-      }
+      })
     })
   }
 
+  /**
+   * Fresh live AX query (parallelizable with screen capture).
+   * Uses resident `freedive-ax` (~10–15ms, 150 controls, Chrome/Electron DOM via AXManualAccessibility)
+   * and falls back to JXA only if the native helper is unavailable.
+   */
+  async refreshElements(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<UiElementHint[] | null> {
+    if (!displayBounds || displayBounds.width <= 0 || displayBounds.height <= 0) return null
+    if (this.isSecureFieldFocused()) {
+      this.elementsCache = { value: [], at: Date.now() }
+      return null
+    }
+    if (this.elementsRefreshInflight) return this.elementsRefreshInflight
+    this.elementsRefreshing = true
+    const targetPid = this.target?.pid
+    const task = (async (): Promise<UiElementHint[] | null> => {
+      try {
+        if (this.axClient?.available) {
+          const res = await this.axClient.query(displayBounds, targetPid ? { pid: targetPid } : undefined)
+          if (res) {
+            if (!targetPid) this.updateAppFromAx(res.app)
+            if (res.secure) {
+              this.elementsCache = { value: [], at: Date.now() }
+              return null
+            }
+            this.elementsCache = { value: res.elements, at: Date.now() }
+            return res.elements.length > 0 ? res.elements : null
+          }
+        }
+        if (this.target) return null
+        const jxaElements = await this.queryElementsViaJxa(displayBounds)
+        if (jxaElements) {
+          this.elementsCache = { value: jxaElements, at: Date.now() }
+          return jxaElements.length > 0 ? jxaElements : null
+        }
+        return this.elementsCache?.value.length ? this.elementsCache.value : null
+      } finally {
+        this.elementsRefreshing = false
+        this.elementsRefreshInflight = null
+      }
+    })()
+    this.elementsRefreshInflight = task
+    return task
+  }
+
   visibleElements(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null {
-    // The element probe reads the app in front, which in the background is someone else's.
-    if (this.target || !displayBounds || displayBounds.width <= 0 || displayBounds.height <= 0) return null
+    if (!displayBounds || displayBounds.width <= 0 || displayBounds.height <= 0) return null
+    // Without native AX helper, background target cannot be queried via frontmost JXA.
+    if (this.target && !this.axClient?.available) return null
     const now = Date.now()
-    if (!this.elementsCache || now - this.elementsCache.at > 1500) {
-      this.refreshElementsAsync(displayBounds)
+    const ttl = this.axClient?.available ? 500 : 1500
+    if (!this.elementsCache || now - this.elementsCache.at > ttl) {
+      if (!this.elementsRefreshing) void this.refreshElements(displayBounds)
     }
     return this.elementsCache?.value.length ? this.elementsCache.value : null
   }

@@ -489,10 +489,13 @@ export async function launchElectronApp(): Promise<void> {
       focusReturn = from && from !== overlayWindow ? { win: from, app: behind ?? null } : null
       from?.blur()
       if (behind && process.platform === 'darwin') {
-        await new Promise((resolve) => execFile('/usr/bin/open', ['-a', behind], { timeout: 1000 }, () => resolve(null)))
+        const activated = driver.activateApp ? await driver.activateApp(behind).catch(() => false) : false
+        if (!activated) {
+          await new Promise((resolve) => execFile('/usr/bin/open', ['-a', behind], { timeout: 1000 }, () => resolve(null)))
+        }
       }
-      for (let waited = 0; waited < 1000 && ownFocused(); waited += 50) {
-        await new Promise((resolve) => setTimeout(resolve, 50))
+      for (let waited = 0; waited < 600 && ownFocused(); waited += 15) {
+        await new Promise((resolve) => setTimeout(resolve, 15))
       }
       return !ownFocused()
     },

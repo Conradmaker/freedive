@@ -530,6 +530,9 @@ export class AppController {
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
         activeApp: () => deps.driver.activeApp?.() ?? null,
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
+        ...(deps.driver.refreshElements ? { refreshElements: (bounds) => deps.driver.refreshElements!(bounds) } : {}),
+        ...(deps.driver.pressElement ? { pressElement: (handle) => deps.driver.pressElement!(handle) } : {}),
+        ...(deps.driver.focusElement ? { focusElement: (handle) => deps.driver.focusElement!(handle) } : {}),
         lockTarget: async (on) => deps.driver.lockTarget?.(on),
         inBackground: () => Boolean(deps.driver.backgroundTarget?.()),
         ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {}),
@@ -1056,6 +1059,7 @@ export class AppController {
     drainClaudeResident()
     this.deps.controlNames?.close()
     ;(this.deps.onDeviceSpeech as { close?: () => void } | undefined)?.close?.()
+    this.deps.driver.dispose?.()
   }
 
   /** Start a warm Claude CLI spare, or the resident Antigravity connection, for the active provider. */

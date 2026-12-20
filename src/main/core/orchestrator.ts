@@ -175,7 +175,13 @@ export interface PlatformAdapter {
   /** True while input goes to a locked background window, not the app in front. */
   inBackground?(): boolean
   /** Optional AX element grounding hints for the frontmost window. */
-  visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Array<{ role: string; label: string; x: number; y: number }> | null
+  visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): ScreenElement[] | null
+  /** Live async AX refresh (runs in parallel with screen capture so AX matches Step N). */
+  refreshElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<ScreenElement[] | null>
+  /** Direct native AXPress on a live element handle (instant background click without cursor hijack). */
+  pressElement?(handle: string): Promise<boolean>
+  /** Direct native AXFocus on a live element handle before typing. */
+  focusElement?(handle: string): Promise<boolean>
   /** Freedive's own interactive window/HUD bounds in display DIP. */
   ownUiRects?(): Bounds[] | Promise<Bounds[]>
   /** Moves the panel to a top corner when the DIP point is on it; true when it moved. */
@@ -856,7 +862,8 @@ export class Orchestrator {
 
   private async executeDriverAction(
     action: Action,
-    ctx: DispatchContext
+    ctx: DispatchContext,
+    axTarget?: ScreenElement
   ): Promise<DispatchResult> {
     // Every path resolves a listed control first; its placeholder (0, 0) must never be clicked.
     if ('element' in action && action.element !== undefined) {
@@ -876,6 +883,18 @@ export class Orchestrator {
       }
       // Stop pressed while the app came back to the front: send nothing (Freefall 0.3.0).
       if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
+      // Background mode fast path: try direct native AXPress when the grounded control supports it.
+      if (
+        action.type === 'click' &&
+        !ctx.dryRun &&
+        this.background() &&
+        axTarget?.axHandle &&
+        axTarget.pressable &&
+        this.deps.platform.pressElement
+      ) {
+        const pressed = await this.deps.platform.pressElement(axTarget.axHandle).catch(() => false)
+        if (pressed) return { ok: true, detail: 'ax-press' }
+      }
       const glideMs = this.glideFor(action, ctx.display)
       const result = await this.deps.platform.driver.execute(action, { glideMs, ...ctx })
       if (isMutatingAction(action)) {
@@ -2129,6 +2148,34 @@ export class Orchestrator {
   }
 
   /**
+   * Captures a frame and refreshes live AX elements in parallel so the element
+   * list sent to the planner always matches the current step's screenshot (~0ms extra latency).
+   */
+  private async observeWithElements(
+    frameTask: Promise<ObservedFrame | null>
+  ): Promise<ObservedFrame | null> {
+    const refresh = this.deps.platform.refreshElements
+    const knownBounds = this.lastDisplay?.bounds
+    const parallelAx =
+      refresh && knownBounds && !this.sensitiveTitleActive()
+        ? refresh(knownBounds).catch(() => null)
+        : null
+    const [frame] = await Promise.all([frameTask, parallelAx])
+    if (frame && refresh && !this.sensitiveTitleActive()) {
+      const sameBounds =
+        knownBounds &&
+        knownBounds.x === frame.display.bounds.x &&
+        knownBounds.y === frame.display.bounds.y &&
+        knownBounds.width === frame.display.bounds.width &&
+        knownBounds.height === frame.display.bounds.height
+      if (!sameBounds) {
+        await refresh(frame.display.bounds).catch(() => null)
+      }
+    }
+    return frame
+  }
+
+  /**
    * Builds both the combined prompt and the split static-system / dynamic-user
    * parts so providers can cache the static rulebook across turns.
    */
@@ -2138,9 +2185,10 @@ export class Orchestrator {
     activeApp: { name: string; title?: string } | null,
     settings: FreediveSettings,
     correctionContext: readonly string[],
-    firstStep: boolean
+    firstStep: boolean,
+    precomputedElements?: readonly NumberedElement[]
   ): { prompt: string; systemPrompt: string; userPrompt: string } {
-    const uiElements = this.numberedElements(frame)
+    const uiElements = precomputedElements ?? this.numberedElements(frame)
     const input = {
       userText: stepGoalText,
       activeApp,
@@ -2196,7 +2244,7 @@ export class Orchestrator {
     if (this.epoch !== epoch || this.turnRunning) return
     const activeApp = this.deps.platform.activeApp?.() ?? null
     if (matchExcludedApp(activeApp, settings.excludedApps)) return
-    const frame = await this.safeSnapshot()
+    const frame = await this.observeWithElements(this.safeSnapshot())
     if (this.epoch !== epoch || this.turnRunning) return
     this.prefetch = this.startPrefetch(trimmed, frame, activeApp, settings, epoch)
   }
@@ -2555,7 +2603,9 @@ export class Orchestrator {
           const prefetched = stepIndex === 0 ? this.takePrefetch(text, providerId) : undefined
           const frame: ObservedFrame | null = prefetched
             ? prefetched.frame
-            : stepIndex > 0 ? await this.settledSnapshot(lastLook, signal) : await this.safeSnapshot()
+            : await this.observeWithElements(
+                stepIndex > 0 ? this.settledSnapshot(lastLook, signal) : this.safeSnapshot()
+              )
           if (this.epoch !== epochAtStart || signal.aborted) {
             prefetched?.abort.abort()
             return
@@ -2577,7 +2627,16 @@ export class Orchestrator {
               : ledgerTail
                 ? `Continue working toward the user's goal: ${text}\nSteps completed so far:\n${ledgerTail}`
                 : `Continue working toward the user's goal: ${text}`
-          const prompts = this.stepPrompts(stepGoalText, frame, activeApp, currentSettings, stepIndex === 0 ? correctionContext : [], stepIndex === 0)
+          const stepElements = this.numberedElements(frame)
+          const prompts = this.stepPrompts(
+            stepGoalText,
+            frame,
+            activeApp,
+            currentSettings,
+            stepIndex === 0 ? correctionContext : [],
+            stepIndex === 0,
+            stepElements
+          )
           // Feedback is shown once to the next planning request.
           this.turnFeedback = []
           const provider = this.deps.getProvider(providerId)
@@ -2591,7 +2650,7 @@ export class Orchestrator {
             stepIndex === 0 &&
             !(prefetched && prefetched.deltas.length > 0) &&
             (provider.descriptor.kind === 'turn' || this.deps.controlPicker?.(providerId)?.available)
-              ? this.numberedElements(frame)
+              ? stepElements
               : undefined
           const quick = pickFrom && quickPickable(text, pickFrom)
             ? this.startQuickPick(provider, text, pickFrom, activeApp, { sessionId, turnId: stepTurnId }, signal)
@@ -2799,6 +2858,10 @@ export class Orchestrator {
           // Named after the control under it, so the card and the safety check both see "Send".
           const onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
           const listed = this.listedTarget(planned, onScreen)
+          const axTarget =
+            planned.type === 'click' && planned.element !== undefined
+              ? this.elementTable.resolve(planned.element, onScreen)
+              : undefined
           const action = withTargetLabel(listed ?? planned, onScreen)
           if (stepIndex === 0 && skipEarlySignatures.length > 0) {
             const earlyIdx = skipEarlySignatures.indexOf(guardSignature(action))
@@ -3195,7 +3258,7 @@ export class Orchestrator {
                 this.detector.anchorAt(point)
               }
             }
-          })
+          }, axTarget)
           dispatchTotal += Math.max(0, this.now() - dispatchStart)
           if (this.epoch !== epochAtStart || signal.aborted) {
             this.emitAction(

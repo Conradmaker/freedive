@@ -15,6 +15,10 @@ export interface ScreenElement {
   /** Centre in the 0–1000 display grid. */
   x: number
   y: number
+  /** Ephemeral native AX handle when grounded via `freedive-ax`. */
+  axHandle?: string
+  /** True when the native AX element supports direct AXPress. */
+  pressable?: boolean
 }
 
 export interface NumberedElement extends ScreenElement {

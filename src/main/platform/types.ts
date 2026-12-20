@@ -7,6 +7,10 @@ export interface UiElementHint {
   /** Normalized display coordinates in [0, 1000]. */
   x: number
   y: number
+  /** Ephemeral native AX handle from `freedive-ax` for direct AXPress/AXFocus. */
+  axHandle?: string
+  /** True when the AX element explicitly advertises AXPress. */
+  pressable?: boolean
 }
 
 export interface PlatformDriver extends InputDriver {
@@ -34,6 +38,18 @@ export interface PlatformDriver extends InputDriver {
   backgroundTarget?(): { windowId: number; bounds: { x: number; y: number; width: number; height: number } } | null
   /** Compact list of visible interactive AX elements on the frontmost window. */
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null
+  /** Live async AX refresh (parallelizable with screen capture so AX matches Step N). */
+  refreshElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<UiElementHint[] | null>
+  /** Drops cached AX elements immediately after a mutating action. */
+  invalidateElements?(): void
+  /** Directly invoke native AXPress on a live element handle (no cursor hijack). */
+  pressElement?(handle: string): Promise<boolean>
+  /** Directly focus an AX element handle before typing. */
+  focusElement?(handle: string): Promise<boolean>
+  /** Fast native application activation (~10ms via NSRunningApplication). */
+  activateApp?(appName: string): Promise<boolean>
+  /** Release any resident native helper processes. */
+  dispose?(): void
   /** Resolve an open-app query against installed apps (fail-open if empty). */
   resolveApp?(query: string): Promise<AppResolution> | AppResolution
 }
