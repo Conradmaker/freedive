@@ -68,6 +68,20 @@ function fakeAgent(options: { reply?: string; failInit?: boolean; exitAtStart?: 
 const frame = { mimeType: 'image/jpeg' as const, dataBase64: Buffer.from('jpeg').toString('base64'), width: 8, height: 8 }
 
 describe('Antigravity over ACP (resident process)', () => {
+  it('picks the fast model when none is chosen, and only the chosen one when there is a choice', async () => {
+    const agent = fakeAgent()
+    const client = new AntigravityAcpClient({ spawn: agent.spawn, cwd: '/private/empty', fastModel: 'gemini-4-hydrogen-low' })
+    await client.prompt({ text: 'scroll down', signal: new AbortController().signal, timeoutMs: 5000 })
+    expect(agent.sent.find((message) => message.method === 'session/set_model')?.params).toMatchObject({ modelId: 'gemini-4-hydrogen-low' })
+    client.close()
+
+    const chosen = fakeAgent()
+    const own = new AntigravityAcpClient({ spawn: chosen.spawn, cwd: '/private/empty', model: 'gemini-helium-low', fastModel: 'gemini-4-hydrogen-low' })
+    await own.prompt({ text: 'scroll down', signal: new AbortController().signal, timeoutMs: 5000 })
+    expect(new Set(chosen.sent.filter((message) => message.method === 'session/set_model').map((message) => message.params?.['modelId']))).toEqual(new Set(['gemini-helium-low']))
+    own.close()
+  })
+
   it('sends the screenshot inline, streams the reply and keeps the next session ready', async () => {
     const agent = fakeAgent()
     const client = new AntigravityAcpClient({ spawn: agent.spawn, cwd: '/private/empty', model: 'gemini-helium-low' })

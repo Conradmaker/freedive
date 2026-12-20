@@ -61,6 +61,8 @@ export interface AntigravityAcpOptions {
   /** Agent name for messages (default "Antigravity"); the same client speaks ACP to any agent. */
   label?: string
   model?: string
+  /** Used when no model is chosen, if the agent accepts it (session/set_model); otherwise the agent's own. */
+  fastModel?: string
   idleTimeoutMs?: number
   initTimeoutMs?: number
 }
@@ -90,6 +92,7 @@ export class AntigravityAcpClient {
   private readonly label: string
   /** ACP sends images only to an agent that declared promptCapabilities.image in initialize. */
   private imageInput = false
+  private fastModelOk = true
 
   constructor(private readonly options: AntigravityAcpOptions) {
     this.idleTimeoutMs = options.idleTimeoutMs ?? ACP_IDLE_TIMEOUT_MS
@@ -202,6 +205,13 @@ export class AntigravityAcpClient {
     if (!sessionId) throw new Error(`${this.label} did not open a session`)
     if (this.options.model) {
       await this.request('session/set_model', { sessionId, modelId: this.options.model })
+    } else if (this.options.fastModel && this.fastModelOk) {
+      // Not the person's choice, only a faster default: if the account does not offer it, agy's own stays.
+      try {
+        await this.request('session/set_model', { sessionId, modelId: this.options.fastModel })
+      } catch {
+        this.fastModelOk = false
+      }
     }
     return sessionId
   }
@@ -392,6 +402,13 @@ export function childAsAcp(child: ChildProcess, label = 'Antigravity'): AcpChild
 let shared: { key: string; client: AntigravityAcpClient; dir: string } | undefined
 
 /** The resident client for this CLI path and model; a different pair replaces it. */
+/**
+ * The model when none is chosen. Measured 12-20 over ACP with a screenshot and three click requests:
+ * agy's own default 4.6-5.4 s a step, gemini-4-hydrogen-low 2.6-3.3 s and gemini-helium-low 2.6-3.8 s,
+ * all three right on every request.
+ */
+export const ANTIGRAVITY_FAST_MODEL = 'gemini-4-hydrogen-low'
+
 export function antigravityAcp(config: { cliPath?: string; model?: string }): AntigravityAcpClient {
   const key = JSON.stringify([config.cliPath ?? 'agy', config.model ?? ''])
   if (shared?.key === key) return shared.client
@@ -401,6 +418,7 @@ export function antigravityAcp(config: { cliPath?: string; model?: string }): An
   const client = new AntigravityAcpClient({
     cwd: dir,
     model: config.model,
+    fastModel: ANTIGRAVITY_FAST_MODEL,
     spawn: () =>
       childAsAcp(
         spawnCliChild({
