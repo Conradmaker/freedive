@@ -1,3 +1,4 @@
+import { appPlaybook } from './app-playbooks'
 import type { ApprovalMode, ExecutionMode } from '@shared/events'
 import { rankElementsForPrompt } from './element-table'
 
@@ -33,6 +34,8 @@ export interface TurnPromptInput {
   pointerElement?: UiElementGrounding
   /** Optional user custom instructions (Skydive-style preferences); safety policy always overrides. */
   customInstructions?: string
+  /** Target operating system: picks cmd or ctrl in the app keys line. */
+  platform?: NodeJS.Platform
 }
 
 /** Detects deictic pointer references ("click this", "what's here", "이거 눌러줘"). */
@@ -194,7 +197,12 @@ Do not type links to domains or open applications that the user did not ask for;
 // Shared by every provider. Early Skydive reviews: it relaunched an app that was already open, and after an
 // edit it published the article without being asked.
 const BEHAVIOR_RULES = [
+  // Freefall/open-skydive "Start with the single most useful command immediately; speed matters."
+  'Speed matters: put the single most useful action first and plan only the next few actions you are sure of.',
   'Look at the latest screen frame before acting; decide from what is visible now.',
+  // Freefall/open-skydive: system-wide shortcuts do not reach the app you are working in.
+  'To open or switch to an app, use open-app; never Spotlight (cmd+space) or cmd+tab. Prefer a keyboard shortcut over clicking through menus when one does the job.',
+  'Do not plan past an action that changes the screen a lot (an app opening, a page loading, a dialog) unless the task ends there: later actions would hit the old screen.',
   'Prefer reusing apps and windows that are already open instead of opening duplicates.',
   'Do only what was asked: after writing or editing, do not send, publish, submit, or pay unless the user asked for that step.',
   'Confirm the frontmost window and target before clicking or typing.',
@@ -261,6 +269,8 @@ function buildDynamicTurnBody(
 ): string {
   const lines: string[] = []
   lines.push(`Active application: ${formatActiveApp(input.activeApp)}`)
+  const keys = appPlaybook(input.activeApp?.name, input.platform)
+  if (keys) lines.push(`Keys in this app: ${keys}`)
   const custom = input.customInstructions
     ? stripFenceMarkers(forApp(input.customInstructions, input.activeApp)).trim().slice(0, CUSTOM_INSTR_MAX)
     : ''
