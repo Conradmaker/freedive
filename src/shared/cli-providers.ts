@@ -16,6 +16,9 @@ export type CliProviderId =
   | 'cli-gemini'
   | 'cli-copilot'
   | 'cli-opencode'
+  | 'cli-cursor'
+  | 'cli-kimi'
+  | 'cli-qwen'
 
 export interface CliProviderMeta {
   id: CliProviderId
@@ -93,6 +96,35 @@ export const CLI_PROVIDER_META: Record<CliProviderId, CliProviderMeta> = {
     statusCommand: 'opencode auth list',
     installCommand: 'npm install -g opencode-ai',
     docsUrl: 'https://opencode.ai/docs/acp/',
+    subscriptionOnly: false
+  },
+  'cli-cursor': {
+    id: 'cli-cursor',
+    binary: 'cursor-agent',
+    cliName: 'Cursor CLI',
+    loginCommand: 'cursor-agent login',
+    statusCommand: 'cursor-agent status',
+    docsUrl: 'https://cursor.com/docs/cli/acp',
+    subscriptionOnly: true
+  },
+  'cli-kimi': {
+    id: 'cli-kimi',
+    binary: 'kimi',
+    cliName: 'Kimi Code',
+    loginCommand: 'kimi',
+    statusCommand: 'kimi',
+    installCommand: 'npm install -g @moonshot-ai/kimi-code',
+    docsUrl: 'https://github.com/MoonshotAI/kimi-code',
+    subscriptionOnly: true
+  },
+  'cli-qwen': {
+    id: 'cli-qwen',
+    binary: 'qwen',
+    cliName: 'Qwen Code',
+    loginCommand: 'qwen',
+    statusCommand: 'qwen',
+    installCommand: 'npm install -g @qwen-code/qwen-code',
+    docsUrl: 'https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed',
     subscriptionOnly: false
   }
 }

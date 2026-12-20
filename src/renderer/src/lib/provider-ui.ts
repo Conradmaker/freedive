@@ -105,7 +105,10 @@ const COMPANY: Record<string, string> = {
   'gemini-live': 'Google',
   'cli-antigravity': 'Google',
   'cli-gemini': 'Google',
-  'cli-copilot': 'GitHub'
+  'cli-copilot': 'GitHub',
+  'cli-cursor': 'Cursor',
+  'cli-kimi': 'Moonshot AI',
+  'cli-qwen': 'Alibaba'
 }
 
 /**

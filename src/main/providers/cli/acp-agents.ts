@@ -1,10 +1,12 @@
 // Subscription coding agents that speak the Agent Client Protocol (ACP v1): Gemini CLI,
-// GitHub Copilot CLI and OpenCode. One resident process per agent, the same client as
+// GitHub Copilot CLI, OpenCode, Cursor, Kimi Code and Qwen Code. One resident process per agent, the same client as
 // Antigravity's: a fresh session per step, the screenshot inline as an image block, every
 // tool permission declined. Launch lines follow divemakeup's acpAgentSpecs and DeskDive's
 // AcpPreset, checked on this machine 2026-12-20: OpenCode 2.5.1 answered a step in
 // 0.95-1.6 s; Copilot 1.0.112 and Gemini CLI 0.4.0 started and opened sessions (their
-// accounts then needed a model choice or a Cloud project).
+// accounts then needed a model choice or a Cloud project). Cursor (`agent acp`), Kimi Code
+// (`kimi acp`) and Qwen Code (`qwen --acp`) follow their own docs (cursor.com/docs/cli/acp,
+// MoonshotAI/kimi-code, qwen-code-docs integration-zed); not installed here, so not run.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,15 +14,18 @@ import { normalizeCliModel } from '@shared/cli-providers'
 import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
 import {
   COPILOT_CLI_DESCRIPTOR,
+  CURSOR_CLI_DESCRIPTOR,
   GEMINI_CLI_DESCRIPTOR,
-  OPENCODE_CLI_DESCRIPTOR
+  KIMI_CLI_DESCRIPTOR,
+  OPENCODE_CLI_DESCRIPTOR,
+  QWEN_CLI_DESCRIPTOR
 } from '@shared/provider-descriptors'
 import { toProviderResponse } from '../plan'
 import { AcpUnavailableError, AntigravityAcpClient, childAsAcp } from './antigravity-acp'
 import { buildAntigravityAcpPrompt } from './antigravity'
 import { checkCliBinary, spawnCliChild } from './cli-runner'
 
-export type AcpAgentId = 'cli-gemini' | 'cli-copilot' | 'cli-opencode'
+export type AcpAgentId = 'cli-gemini' | 'cli-copilot' | 'cli-opencode' | 'cli-cursor' | 'cli-kimi' | 'cli-qwen'
 
 export interface AcpAgentSpec {
   id: AcpAgentId
@@ -66,6 +71,30 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
       OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...(model ? { model } : {}), permission: { '*': 'deny' } })
     }),
     descriptor: OPENCODE_CLI_DESCRIPTOR
+  },
+  'cli-cursor': {
+    id: 'cli-cursor',
+    label: 'Cursor',
+    // Cursor installs `cursor-agent` beside the shorter `agent`, a name too common to look up on PATH.
+    binary: 'cursor-agent',
+    // Options before the subcommand; every tool ask is declined, Cursor's own asks get "not supported".
+    args: (model) => [...(model ? ['--model', model] : []), 'acp'],
+    descriptor: CURSOR_CLI_DESCRIPTOR
+  },
+  'cli-kimi': {
+    id: 'cli-kimi',
+    label: 'Kimi Code',
+    binary: 'kimi',
+    // The model stays the one chosen in Kimi Code itself.
+    args: () => ['acp'],
+    descriptor: KIMI_CLI_DESCRIPTOR
+  },
+  'cli-qwen': {
+    id: 'cli-qwen',
+    label: 'Qwen Code',
+    binary: 'qwen',
+    args: (model) => ['--acp', ...(model ? ['--model', model] : [])],
+    descriptor: QWEN_CLI_DESCRIPTOR
   }
 }
 

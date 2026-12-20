@@ -7,7 +7,7 @@ import { PROVIDER_DESCRIPTORS } from '../../src/shared/provider-descriptors'
 import { isCliProviderId } from '../../src/shared/cli-providers'
 
 /** An agent that answers ACP like OpenCode 2.5.1 and records what Freedive sent. */
-function fakeAgent(reply: string) {
+function fakeAgent(reply: string, images = true) {
   const sent: Array<{ id?: number; method?: string; params?: Record<string, unknown> }> = []
   let line: (text: string) => void = () => undefined
   const emit = (message: Record<string, unknown>): void => queueMicrotask(() => line(JSON.stringify({ jsonrpc: '2.0', ...message })))
@@ -16,7 +16,7 @@ function fakeAgent(reply: string) {
       const message = JSON.parse(text) as { id?: number; method?: string; params?: Record<string, unknown> }
       sent.push(message)
       const { id, method, params } = message
-      if (method === 'initialize') emit({ id, result: { protocolVersion: 1 } })
+      if (method === 'initialize') emit({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: images } } } })
       else if (method === 'session/new') emit({ id, result: { sessionId: `s${sent.length}` } })
       else if (method === 'session/prompt') {
         emit({ id: 77, method: 'session/request_permission', params: { sessionId: params?.['sessionId'] } })
@@ -35,7 +35,7 @@ function fakeAgent(reply: string) {
 
 describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () => {
   it('lists each as a provider of its own', () => {
-    for (const id of ['cli-gemini', 'cli-copilot', 'cli-opencode']) {
+    for (const id of ['cli-gemini', 'cli-copilot', 'cli-opencode', 'cli-cursor', 'cli-kimi', 'cli-qwen']) {
       expect(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id)).toContain(id)
       expect(isCliProviderId(id)).toBe(true)
       expect(createProvider({ config: { providerId: id } } as never)).toBeInstanceOf(AcpCliProvider)
@@ -49,6 +49,11 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
     // The model goes in at launch: OpenCode has no session/set_model.
     expect(ACP_AGENT_SPECS['cli-gemini'].args('gemini-3-flash')).toEqual(['--experimental-acp', '--model', 'gemini-3-flash'])
     expect(JSON.parse(ACP_AGENT_SPECS['cli-opencode'].env!('opencode/big-pickle')['OPENCODE_CONFIG_CONTENT']!)).toMatchObject({ model: 'opencode/big-pickle' })
+    // Cursor, Kimi Code and Qwen Code as their docs start them for an ACP client.
+    expect(ACP_AGENT_SPECS['cli-cursor'].args()).toEqual(['acp'])
+    expect(ACP_AGENT_SPECS['cli-cursor'].args('gpt-5')).toEqual(['--model', 'gpt-5', 'acp'])
+    expect(ACP_AGENT_SPECS['cli-kimi'].args('anything')).toEqual(['acp'])
+    expect(ACP_AGENT_SPECS['cli-qwen'].args('qwen3-coder-plus')).toEqual(['--acp', '--model', 'qwen3-coder-plus'])
   })
 
   it("keeps the agent's fixed lock-down settings through the trimmed environment, and drops the person's keys", () => {
@@ -81,5 +86,20 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
     await expect(
       new AntigravityAcpClient({ spawn: () => fake.child, cwd: '/x', label: 'OpenCode' }).prompt({ text: 'x', signal: AbortSignal.abort(), timeoutMs: 10 })
     ).rejects.toThrow('OpenCode request was cancelled')
+  })
+
+  it('sends the screenshot only to an agent that says it takes images (ACP promptCapabilities.image)', async () => {
+    const fake = fakeAgent('{"actions":[{"type":"click","x":5,"y":6,"label":"Search"}]}', false)
+    const client = new AntigravityAcpClient({ spawn: () => fake.child, cwd: '/private/empty', label: 'Kimi Code' })
+    const provider = new AcpCliProvider('cli-kimi', { client })
+    await provider.plan({
+      prompt: 'Click Search',
+      frame: { mimeType: 'image/png', dataBase64: 'AA==', width: 1, height: 1 },
+      signal: new AbortController().signal
+    } as never)
+    const prompt = fake.sent.find((message) => message.method === 'session/prompt')!.params!['prompt'] as Array<{ type: string; text?: string }>
+    expect(prompt.map((block) => block.type)).toEqual(['text'])
+    expect(prompt[0]!.text).toContain('no screenshot is attached')
+    client.close()
   })
 })

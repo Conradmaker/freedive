@@ -280,6 +280,60 @@ export const OPENCODE_CLI_DESCRIPTOR: ProviderDescriptor = {
   }
 }
 
+export const CURSOR_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-cursor',
+  label: 'Cursor CLI (Cursor plan)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in Cursor agent over ACP with every permission declined.',
+  capabilities: {
+    vision: true,
+    streaming: false,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const KIMI_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-kimi',
+  label: 'Kimi Code (Kimi plan)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in Kimi Code CLI over ACP with every permission declined.',
+  capabilities: {
+    vision: true,
+    streaming: false,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const QWEN_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-qwen',
+  label: 'Qwen Code (Qwen OAuth)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in Qwen Code CLI over ACP with every permission declined.',
+  capabilities: {
+    vision: true,
+    streaming: false,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
 export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   DEMO_DESCRIPTOR,
   OPENAI_DESCRIPTOR,
@@ -293,7 +347,10 @@ export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   ANTIGRAVITY_CLI_DESCRIPTOR,
   GEMINI_CLI_DESCRIPTOR,
   COPILOT_CLI_DESCRIPTOR,
-  OPENCODE_CLI_DESCRIPTOR
+  OPENCODE_CLI_DESCRIPTOR,
+  CURSOR_CLI_DESCRIPTOR,
+  KIMI_CLI_DESCRIPTOR,
+  QWEN_CLI_DESCRIPTOR
 ]
 
 /** Brains that keep one live socket for voice, frames and tool calls. */

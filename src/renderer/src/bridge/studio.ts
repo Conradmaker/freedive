@@ -90,6 +90,21 @@ const STUDIO_READY_CLI: Record<
     version: '2.5.1',
     resolvedPath: '/Users/demo/.opencode/bin/opencode',
     auth: { account: 'chatgpt', method: 'opencode', detail: 'Signed in to opencode' }
+  },
+  'cli-cursor': {
+    version: '2026.12.10',
+    resolvedPath: '/Users/demo/.local/bin/cursor-agent',
+    auth: { account: 'chatgpt', method: 'Cursor', detail: 'Cursor account' }
+  },
+  'cli-kimi': {
+    version: '2.5.2',
+    resolvedPath: '/usr/local/bin/kimi',
+    auth: { account: 'chatgpt', method: 'Kimi', detail: 'Kimi account' }
+  },
+  'cli-qwen': {
+    version: '0.28.7',
+    resolvedPath: '/usr/local/bin/qwen',
+    auth: { account: 'chatgpt', method: 'Qwen OAuth', detail: 'Qwen OAuth' }
   }
 }
 

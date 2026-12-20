@@ -73,6 +73,8 @@ export class AntigravityAcpClient {
   private readonly idleTimeoutMs: number
 
   private readonly label: string
+  /** ACP sends images only to an agent that declared promptCapabilities.image in initialize. */
+  private imageInput = false
 
   constructor(private readonly options: AntigravityAcpOptions) {
     this.idleTimeoutMs = options.idleTimeoutMs ?? ACP_IDLE_TIMEOUT_MS
@@ -107,8 +109,14 @@ export class AntigravityAcpClient {
       }
     })
     const blocks: unknown[] = []
-    if (input.frame) blocks.push({ type: 'image', mimeType: input.frame.mimeType, data: input.frame.dataBase64 })
-    blocks.push({ type: 'text', text: input.text })
+    if (input.frame && this.imageInput) blocks.push({ type: 'image', mimeType: input.frame.mimeType, data: input.frame.dataBase64 })
+    blocks.push({
+      type: 'text',
+      text:
+        input.frame && !this.imageInput
+          ? `(This agent takes no images, so no screenshot is attached: work from the on-screen controls listed below.)\n\n${input.text}`
+          : input.text
+    })
     let timer: ReturnType<typeof setTimeout> | undefined
     let onAbort: (() => void) | undefined
     try {
@@ -205,8 +213,11 @@ export class AntigravityAcpClient {
       }),
       initTimeout
     ]).then(
-      () => {
+      (result) => {
         clearTimeout(initTimer)
+        const capabilities = (result as { agentCapabilities?: { promptCapabilities?: { image?: unknown } } } | undefined)
+          ?.agentCapabilities?.promptCapabilities
+        this.imageInput = capabilities?.image === true
       },
       (error: unknown) => {
         clearTimeout(initTimer)

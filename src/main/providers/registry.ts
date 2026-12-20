@@ -95,6 +95,9 @@ export function createProvider(ctx: CreateProviderContext): Provider {
     case 'cli-gemini':
     case 'cli-copilot':
     case 'cli-opencode':
+    case 'cli-cursor':
+    case 'cli-kimi':
+    case 'cli-qwen':
       return new AcpCliProvider(config.providerId, { cliPath: config.cliPath, model: config.model })
     default:
       throw new Error(`Unknown provider: ${config.providerId}`)
