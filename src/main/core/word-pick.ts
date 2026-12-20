@@ -98,6 +98,9 @@ function heardWord(spoken: string, word: string): boolean {
   return stem !== word && [...stem].length >= 2 && spoken.includes(stem)
 }
 
+/** A label as a key for "the same name": letters and digits only ("Wi‑Fi" and "Wi-Fi" alike). */
+const sameName = (label: string): string => label.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
 /** A label's own Korean/Japanese/Chinese words ("자동으로", "가리기", "보기"), without "및". */
 function cjkWords(label: string): string[] {
   return label
@@ -236,6 +239,12 @@ function pickFor<T extends ScreenElement>(phrase: string, elements: readonly T[]
   if (intent) {
     // A toggle of unknown state might be turned the wrong way.
     if (best.element.on === undefined) return undefined
+    // "Wi‑Fi 꺼줘" where Wi‑Fi is also a sidebar row: on a real Mac (macOS 26) the Wi‑Fi and Bluetooth panes' own
+    // power toggle is a switch named like the row, but Control Center's "Wi‑Fi" checkbox only shows it in the
+    // menu bar. A checkbox named like another kind of control may not be the thing itself: the model looks.
+    const name = sameName(best.element.label)
+    const checkbox = !/switch|toggle/i.test(best.element.role)
+    if (checkbox && elements.some((e) => e !== best.element && !TOGGLE_ROLE.test(e.role) && sameName(e.label) === name)) return undefined
     if (best.element.on === (intent === 'on')) return { element: best.element, already: true }
   }
   return { element: best.element }

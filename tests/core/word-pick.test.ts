@@ -69,4 +69,23 @@ describe('word pick (no model)', () => {
     expect(requestedName('다크 모드 켜줘')).toBe('다크 모드')
     expect(nameWords('Notes’ Settings')).toEqual(['note', 'setting'])
   })
+
+  it('leaves a checkbox named like a sidebar row to the model (Control Center: "Wi‑Fi" = show in menu bar)', () => {
+    // As macOS 26 lists System Settings › 제어 센터: the sidebar row and the menu bar checkbox share "Wi‑Fi".
+    const screen = [
+      { role: 'Row', label: 'Wi\u2011Fi', x: 80, y: 200 },
+      { role: 'Row', label: '사운드', x: 80, y: 260 },
+      { role: 'CheckBox', label: 'Wi\u2011Fi', x: 700, y: 300, on: true },
+      { role: 'CheckBox', label: '사운드', x: 700, y: 340, on: false },
+      { role: 'Switch', label: '스테이지 매니저', x: 700, y: 380, on: false }
+    ]
+    expect(wordPick('Wi-Fi 꺼줘', screen)).toBeUndefined()
+    expect(wordPick('사운드 켜줘', screen)).toBeUndefined()
+    // Opening still means the row, and a switch with a name of its own is still clicked.
+    expect(wordPick('Wi-Fi 열어줘', screen)?.element.role).toBe('Row')
+    expect(wordPick('스테이지 매니저 켜줘', screen)?.element.label).toBe('스테이지 매니저')
+    // The Wi‑Fi pane's own power switch is a switch named like the row: the thing itself.
+    const wifiPane = [{ role: 'Row', label: 'Wi\u2011Fi', x: 80, y: 200 }, { role: 'Switch', label: 'Wi\u2011Fi', x: 700, y: 120, on: true }]
+    expect(wordPick('Wi-Fi 꺼줘', wifiPane)?.element.role).toBe('Switch')
+  })
 })
