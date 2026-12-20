@@ -1,3 +1,4 @@
+import { lookupTable } from '@shared/lookup-table'
 import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -423,7 +424,7 @@ function candidateLabels(apps: InstalledApp[]): string[] {
   ]
 }
 
-const FOLDERS: Record<string, string> = { downloads: 'Downloads', desktop: 'Desktop', documents: 'Documents', pictures: 'Pictures', videos: 'Videos', movies: 'Videos' }
+const FOLDERS = lookupTable<string>({ downloads: 'Downloads', desktop: 'Desktop', documents: 'Documents', pictures: 'Pictures', videos: 'Videos', movies: 'Videos' })
 
 /** "open downloads" opens the folder itself, not an app (Opensky's five standard folders). */
 export function standardFolder(query: string, platform: string = process.platform, home = homedir()): string | undefined {

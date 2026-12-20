@@ -1,3 +1,4 @@
+import { lookupTable } from '@shared/lookup-table'
 // Instant-command grammar adapted from Freefall `instant.py` (MIT) — see
 // THIRD_PARTY_NOTICES.md.
 import type { Action, ScrollDirection } from '@shared/actions'
@@ -42,6 +43,11 @@ export interface LocalCommandContext {
 const BROWSER_ONLY = new Set(['new tab', 'reload', 'reopen closed tab', 'address bar', 'last tab'])
 const BROWSER = /safari|chrome|chromium|firefox|edge|arc|brave|opera|vivaldi|orion|zen|duckduckgo|whale|browser/i
 const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context?.frontApp && !BROWSER.test(context.frontApp))
+// ⌘[ and ⌘] go back and forward in browsers, Finder and System Settings; in Mail, Notes or a code editor they
+// indent text, so there the model decides (Freefall test_instant_browser_only.py sends all but browsers to it).
+const HISTORY_KEYS = new Set(['go back', 'go forward'])
+const NAVIGATES = /^(?:finder|system settings|system preferences|시스템 설정|시스템 환경설정|システム設定|システム環境設定|系统设置|系統設定)$/i
+const cannotGoBack = (context?: LocalCommandContext): boolean => notInBrowser(context) && !NAVIGATES.test(context!.frontApp!.trim())
 
 /**
  * Opensky `fe03f95`: "what did you just say?" is answered from the conversation, with no screenshot.
@@ -154,9 +160,9 @@ export function asksToClearMarks(text: string): boolean {
 }
 
 // "make it red" right after Freedive drew something: the same marks again, in that color (Skydive style changes).
-const MARK_COLORS: Record<string, string> = {
+const MARK_COLORS = lookupTable<string>({
   red: '#e5484d', blue: '#4cabff', green: '#30a46c', yellow: '#f5d90a', orange: '#f76b15', purple: '#8e4ec6', white: '#ffffff', black: '#111111'
-}
+})
 const COLOR_WORDS: Array<[RegExp, string]> = [
   [/^(?:빨간|빨강|赤|红|紅|लाल)/, 'red'],
   [/^(?:파란|파랑|青|蓝|藍|नीला)/, 'blue'],
@@ -318,10 +324,10 @@ const DIRECTIONS: readonly ScrollDirection[] = ['up', 'down', 'left', 'right']
 const TASKY = /\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|until|so|that|which|if)\b|[,;:!?]/i
 const ARTICLE = /^(a|an|the|my|some|this|that|new)\b/i
 const OPEN_NAME = /^[\w .'&+~/-]+$/
-const POLITE = /^(?:please\s+|hey\s+freedive[,\s]+|freedive[,\s]+|can you\s+|could you\s+)+/i
+const POLITE = /^(?:(?:hey|ok(?:ay)?)[,\s]+freedive[,\s]+|freedive[,\s]+|please[,\s]+|(?:can|could|would|will)\s+you\s+)+/i
 
 const SCROLL = /^scroll\s+(up|down|left|right)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$/i
-const PAGE_WORDS: Record<string, number> = { a: 1, one: 1, '1': 1, two: 2, three: 3, four: 4, five: 5 }
+const PAGE_WORDS = lookupTable<number>({ a: 1, one: 1, '1': 1, two: 2, three: 3, four: 4, five: 5 })
 const PAGE_SCROLL = /^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)(?:page|screen)s?$/i
 const PAGE_KEY = /^page\s+(up|down)$/i
 const ANOTHER_PAGE = /^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$/i
@@ -332,7 +338,7 @@ const TAB_NUMBER = /^(?:(?:go|switch)\s+to\s+)?tab\s+([1-8])$/i
 const CLICK = /^(click|double[\s-]?click|right[\s-]?click)(?:\s+at)?\s+(\d{1,4})[,\s]+(\d{1,4})$/i
 // Browser-style shortcuts (opensky docs/commands.md): one key, no screenshot.
 // `mod` is cmd on macOS and ctrl elsewhere; back/forward differ by platform.
-const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
+const SHORTCUTS = lookupTable<(mac: boolean) => string[]>({
   'new tab': (mac) => [mac ? 'cmd' : 'ctrl', 't'],
   'minimize window': (mac) => (mac ? ['cmd', 'm'] : ['win', 'down']),
   'hide window': (mac) => (mac ? ['cmd', 'h'] : ['win', 'down']),
@@ -366,8 +372,8 @@ const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
   'italicize the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'i'],
   'underline the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'u'],
   screenshot: (mac) => (mac ? ['cmd', 'shift', '3'] : ['meta', 'shift', 's'])
-}
-const SHORTCUT_ALIASES: Record<string, string> = {
+})
+const SHORTCUT_ALIASES = lookupTable<string>({
   'open a new tab': 'new tab',
   'open new tab': 'new tab',
   'actual size': 'reset zoom',
@@ -375,13 +381,22 @@ const SHORTCUT_ALIASES: Record<string, string> = {
   'reload the page': 'reload',
   'refresh the page': 'reload',
   back: 'go back',
-  forward: 'go forward',
+  // Not bare "forward": it can mean forwarding an email (Freefall test_instant_shortcuts.py).
   'scroll to top': 'scroll to the top',
   'go to the top': 'scroll to the top',
   'back to top': 'scroll to the top',
   'scroll to bottom': 'scroll to the bottom',
   'go to the bottom': 'scroll to the bottom',
   'find in page': 'find on page',
+  // Freefall test_instant_shortcuts.py: "Open the find bar" opened an app called "find bar" here.
+  find: 'find on page',
+  'find on this page': 'find on page',
+  'search this page': 'find on page',
+  'search on this page': 'find on page',
+  'show find': 'find on page',
+  'find bar': 'find on page',
+  'open the find bar': 'find on page',
+  'open find bar': 'find on page',
   'copy that': 'copy',
   'copy the selection': 'copy',
   'paste it': 'paste',
@@ -412,7 +427,7 @@ const SHORTCUT_ALIASES: Record<string, string> = {
   'take a screenshot': 'screenshot',
   'capture screen': 'screenshot',
   'capture the screen': 'screenshot'
-}
+})
 
 // Dictation: "verb: text" types the text exactly, punctuation included, in
 // every UI language. The colon is what separates words to type from a task.
@@ -475,9 +490,9 @@ function clampAmount(value: number): number {
 // The commonest commands in the other UI languages, as their English form, so
 // a spoken "아래로 스크롤해 줘" is as instant as "scroll down". Keys have no spaces;
 // a phrase always names the action (never a bare "아래로" that may begin a task).
-const LOCALIZED: Record<string, readonly string[]> = {
-  'scroll down': ['아래로스크롤', '스크롤다운', '스크롤내려', '下にスクロール', 'スクロールダウン', '向下滚动', '往下滚动', '向下滾動', '往下滾動', 'नीचेस्क्रॉल', '더내려', '더내려가'],
-  'scroll up': ['위로스크롤', '스크롤업', '스크롤올려', '上にスクロール', 'スクロールアップ', '向上滚动', '往上滚动', '向上滾動', '往上滾動', 'ऊपरस्क्रॉल', '더올려', '더올라가'],
+const LOCALIZED = lookupTable<readonly string[]>({
+  'scroll down': ['아래로스크롤', '스크롤다운', '스크롤내려', '下にスクロール', 'スクロールダウン', '向下滚动', '往下滚动', '向下滾動', '往下滾動', 'नीचेस्क्रॉल', '더내려', '더내려가', '아래로내려'],
+  'scroll up': ['위로스크롤', '스크롤업', '스크롤올려', '上にスクロール', 'スクロールアップ', '向上滚动', '往上滚动', '向上滾動', '往上滾動', 'ऊपरस्क्रॉल', '더올려', '더올라가', '위로올려'],
   'go back': ['뒤로가기', '뒤로가', '이전페이지', '戻る', '戻って', '前のページ', '返回', '后退', '後退', 'पीछेजाओ'],
   'go forward': ['앞으로가기', '앞으로가', '進む', '進んで', '前进', '前進', 'आगेजाओ'],
   'new tab': ['새탭', '새탭열어', '新しいタブ', '新しいタブを開いて', '新标签页', '新建标签页', '新分頁', 'नयाटैब', 'नयाटैबखोलो'],
@@ -488,7 +503,7 @@ const LOCALIZED: Record<string, readonly string[]> = {
   'zoom out': ['축소', '縮小', 'ズームアウト', '缩小', 'ज़ूमआउट'],
   'scroll to the top': ['맨위로', '맨위로가', '맨위로스크롤', '一番上へ', '一番上までスクロール', '回到顶部', '滚动到顶部', '回到頂部', 'सबसेऊपर'],
   'scroll to the bottom': ['맨아래로', '맨아래로가', '맨아래로스크롤', '一番下へ', '一番下までスクロール', '滚动到底部', '到底部', 'सबसेनीचे'],
-  'find on page': ['페이지에서찾기', 'ページ内検索', '页面查找', '在页面中查找'],
+  'find on page': ['찾기', '찾기열어', '찾기창', '찾기창열어', '페이지에서찾기', 'ページ内検索', '页面查找', '在页面中查找'],
   'select all': ['전체선택', '모두선택', 'すべて選択', '全部選択', '全选', '全選'],
   copy: ['복사', 'コピー', '复制', '複製', 'कॉपी'],
   paste: ['붙여넣기', '붙여넣어', '貼り付け', 'ペースト', '粘贴', '貼上', 'पेस्ट'],
@@ -504,7 +519,7 @@ const LOCALIZED: Record<string, readonly string[]> = {
   'switch apps': ['앱전환', 'アプリ切り替え', '切换应用', '切換應用程式'],
   cut: ['잘라내기', '잘라내', '切り取り', '剪切'],
   save: ['저장', '저장하기', '保存'],
-  'full screen': ['전체화면', '全画面', '全屏', '全螢幕'],
+  'full screen': ['전체화면', '전체화면으로', '全画面', '全屏', '全螢幕'],
   'start of line': ['줄처음으로', '줄맨앞으로', '行頭へ', '行首'],
   'end of line': ['줄끝으로', '줄맨뒤로', '行末へ', '行尾'],
   'bold the selection': ['굵게', '太字に', '加粗'],
@@ -513,14 +528,14 @@ const LOCALIZED: Record<string, readonly string[]> = {
   screenshot: ['스크린샷', '스크린샷찍어', '화면캡처', '화면캡쳐', 'スクリーンショット', 'スクショ', '截屏', '截图', '截圖'],
   'minimize window': ['창최소화', '최소화', 'ウィンドウを最小化', '最小化', '最小化窗口'],
   'hide window': ['창숨기기', '창숨겨', '숨기기', 'ウィンドウを隠す', '隐藏窗口']
-}
+})
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
 const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
 
 // "탭 눌러", "엔터 쳐줘", "Tabキーを押して", "按回车": a key said by name.
 const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$/i
-const KEY_WORDS: Record<string, string> = {
+const KEY_WORDS = lookupTable<string>({
   tab: 'tab', 탭: 'tab', タブ: 'tab',
   enter: 'enter', return: 'enter', 엔터: 'enter', エンター: 'enter', 回车: 'enter', 回車: 'enter',
   space: 'space', 스페이스: 'space', 스페이스바: 'space', スペース: 'space', 空格: 'space',
@@ -531,7 +546,7 @@ const KEY_WORDS: Record<string, string> = {
   왼쪽화살표: 'left', 左矢印: 'left', 左箭头: 'left', 左箭頭: 'left',
   오른쪽화살표: 'right', 右矢印: 'right', 右箭头: 'right', 右箭頭: 'right',
   向上: 'up', 向下: 'down', 向左: 'left', 向右: 'right'
-}
+})
 
 // A key name said on its own ("엔터"): only words that mean nothing else (not "탭", also a browser tab).
 const KEY_ALONE = new Set(['엔터', 'エンター', '回车', '回車', '스페이스바', '백스페이스', '이스케이프'])
@@ -584,7 +599,18 @@ function parseSearch(text: string): LocalCommand | null {
   return null
 }
 
-function fromLocalized(text: string): string {
+// "크롬 열어줄래?", "새로고침 해 줄 수 있어요?": a request asked as a question, the Korean form of Opensky's
+// "Can you open Chrome?". The plain request ran at once while these went to the model.
+const KO_ASKED = /\s*(?:줄래요?|줄\s*수\s*(?:있어요?|있나요|있니|있을까요?)|주실\s*(?:래요|수\s*(?:있어요|있나요|있을까요))|주시겠어요|주겠어요?|주겠니)\s*[?？]*$/
+// "크롬 좀 열어줘": "좀" softens the request; "좀 더" (a little more) is a command of its own.
+const KO_FILLER = /(?:^|\s)좀\s+(?!더)/g
+// "크롬 켜줘": switching an app on opens it, but only one Freedive knows by name. "블루투스 켜줘" or
+// "다크 모드 켜줘" switch a setting, and the model does that.
+const KO_SWITCH_ON = /^(.+?)\s*(?:을|를)?\s*켜\s*(?:줘요?|주세요)?$/
+const KO_PLAY_ON = /^(?:음악|노래|티비|tv|라디오|팟캐스트)$/i
+
+function fromLocalized(said: string): string {
+  const text = said.replace(KO_ASKED, '줘').replace(KO_FILLER, ' ').trim()
   const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
   if (english) return english
   const alone = text.replace(/\s+/g, '').replace(LOCALIZED_POLITE, '')
@@ -592,12 +618,19 @@ function fromLocalized(text: string): string {
   const key = KEY_WORDS[LOCALIZED_PRESS.exec(text)?.slice(1).find(Boolean)?.toLowerCase().replace(/\s+/g, '') ?? '']
   if (key) return `press ${key}`
   const open = LOCALIZED_OPEN.exec(text)?.slice(1).find(Boolean)
-  return open ? `open ${open.trim()}` : text
+  if (open) return `open ${open.trim()}`
+  const on = KO_SWITCH_ON.exec(text)?.[1]?.trim()
+  // "음악 켜줘" means play some music: opening the Music app would stop short of that.
+  if (on && !KO_PLAY_ON.test(on) && knownTarget(on.replace(/\s*(?:앱|어플)$/, ''))) return `open ${on}`
+  return text
 }
 
 function cleanInput(input: string): string {
   let text = input.trim().replace(/’/g, "'")
-  text = text.replace(POLITE, '')
+  const asked = POLITE.exec(text)?.[0] ?? ''
+  text = text.slice(asked.length)
+  // "Can you open System Settings?" is a request: its question mark goes with "can you" (Opensky shortcuts.test.js).
+  if (/\byou\b/i.test(asked)) text = text.replace(/\s*[?？]+$/, '')
   text = text.replace(/,?\s+please[.!]*$/i, '')
   return fromLocalized(text.replace(/[.!。！]+$/g, '').trim())
 }
@@ -650,6 +683,8 @@ function appName(raw: string): string | null {
   // A site or app by its everyday name opens at once: "유튜브" is youtube.com, "계산기" is Calculator.
   const known = knownTarget(name)
   if (known) return known
+  // "open ~/Projects", "open ../Documents": a path is no app name, and no driver opens one by name.
+  if (name.includes('/')) return null
   const plain =
     name.length <= MAX_OPEN_CHARS &&
     name.split(/\s+/).length <= 4 &&
@@ -706,23 +741,27 @@ function lastScrollWithin(
  */
 // "press tab twice", "go back 3 times", "탭 두 번 눌러", "3回", "两次": a count anywhere in the sentence.
 const COUNT = /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|\s*(\d+|한|두|세|네|다섯)\s*번|\s*を?\s*(\d+|二|三|四|五)\s*回|\s*(\d+|两|二|三|四|五)\s*次/i
-const COUNT_WORDS: Record<string, number> = { two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 }
+const COUNT_WORDS = lookupTable<number>({ two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 })
 const MAX_REPEAT = 10
 
+// "click", "double click", "right-click here" (Freefall test_instant.py): at the user's pointer, no model.
 const CLICK_HERE =
-  /^(?:(?:please\s+)?click\s+(?:right\s+)?here|여기\s*(?:클릭|눌러)(?:해)?\s*(?:줘요?|주세요)?|ここを?(?:クリック|押して)(?:ください)?|点(?:击|擊)?这(?:里|裡))$/i
+  /^(?:(?:please\s+)?(?:(?:double|right)[\s-]*)?click(?:\s+(?:right\s+)?here)?|여기\s*(?:더블\s*|우|오른쪽\s*)?(?:클릭|눌러)(?:해)?\s*(?:줘요?|주세요)?|ここを?(?:ダブル|右)?(?:クリック|押して)(?:ください)?|(?:双击|雙擊|(?:右键)?点(?:击|擊)?)这(?:里|裡))$/i
+const DOUBLE_HERE = /double|더블|ダブル|双击|雙擊/i
+const RIGHT_HERE = /^(?:please\s+)?right|우클릭|오른쪽|右/i
+const STANDARD_FOLDER_NAME = /^(?:downloads|desktop|documents|pictures|videos|movies|다운로드|바탕화면|문서)$/i
 
 const STANDARD_FOLDER_CMD =
   /^(?:(?:please\s+)?open\s+(?:my\s+)?(downloads|desktop|documents|다운로드|바탕화면|문서)(?:\s*(?:folder|폴더))?|(다운로드|바탕화면|문서)\s*(?:폴더)?\s*(?:을|를)?\s*열어\s*(?:줘요?|주세요)?)$/i
 
-const FOLDER_CANONICAL: Record<string, string> = {
+const FOLDER_CANONICAL = lookupTable<string>({
   downloads: 'downloads',
   다운로드: 'downloads',
   desktop: 'desktop',
   바탕화면: 'desktop',
   documents: 'documents',
   문서: 'documents'
-}
+})
 
 // Instant "point to <control>" / "highlight <control>" / "<컨트롤> 가리켜줘" (Opensky `controls/map.js`).
 const POINT_TO =
@@ -821,9 +860,11 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     const x = Math.min(1000, Math.max(0, Math.round(context.userPointer.x)))
     const y = Math.min(1000, Math.max(0, Math.round(context.userPointer.y)))
     const under = (context.elements ?? []).find((el) => Math.hypot(el.x - x, el.y - y) <= 30)
+    const type = DOUBLE_HERE.test(text) ? 'double-click' : RIGHT_HERE.test(text) ? 'right-click' : 'click'
+    const verb = type === 'double-click' ? 'Double-click' : type === 'right-click' ? 'Right-click' : 'Click'
     return {
-      actions: [{ type: 'click', x, y, ...(under ? { label: under.label } : {}) }],
-      description: under ? `Click “${under.label}” at pointer (local command)` : `Click at pointer (${x}, ${y}) (local command)`
+      actions: [{ type, x, y, ...(under ? { label: under.label } : {}) }],
+      description: under ? `${verb} “${under.label}” at pointer (local command)` : `${verb} at pointer (${x}, ${y}) (local command)`
     }
   }
 
@@ -864,6 +905,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   const shortcut = Object.hasOwn(SHORTCUTS, phrase) ? SHORTCUTS[phrase] : undefined
   if (shortcut) {
     if (BROWSER_ONLY.has(phrase) && notInBrowser(context)) return null
+    if (HISTORY_KEYS.has(phrase) && cannotGoBack(context)) return null
     const keys = shortcut((context?.platform ?? process.platform) === 'darwin')
     return { actions: [{ type: 'key', keys }], description: `Press ${keys.join('+')} (local command)` }
   }
@@ -893,6 +935,9 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   const opening = verb === 'open' ? rest : /^switch\s+to\s+(?!.*\btab\b)(.+)$/i.exec(text)?.[1]
   if (opening) {
     // "open Safari and Mail" opens both; "open Calculator and add 2 and 2" is a task for the model.
+    // "open my work folder" or "open the chrome folder" names a folder Freedive cannot open by name:
+    // here it opened the app instead (Opensky shortcuts.test.js). The model finds it.
+    if (/\b(?:folder|directory)\b|폴더/i.test(opening) && !STANDARD_FOLDER_NAME.test(opening.replace(/\s*(?:folder|directory|폴더)$/i, '').replace(/^(?:up\s+)?(?:the|my)\s+/i, '').trim())) return null
     const parts = opening.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)
     const names = parts.map(appName)
     if (names.some((name) => !name) || (parts.length > 1 && (parts.length > 3 || /\b\d+\b/.test(opening)))) return null

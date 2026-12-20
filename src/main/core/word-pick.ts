@@ -1,3 +1,4 @@
+import { lookupTable } from '@shared/lookup-table'
 import type { ScreenElement } from './element-table'
 import { asksToBeShown } from './local-commands'
 import { oneClickRequest } from './quick-pick'
@@ -121,9 +122,9 @@ const sameWord = (a: string, b: string): boolean => a === b || (a.length >= 4 &&
 const TO_VALUE = /\b(?:set|switch|change|make|turn|put)\b.*?\b(?:to|into|as)\s+(.+)$/i
 
 // "the second result", "the last link" (Freefall `match_ax` ordinals): counted in reading order. -1 is the last.
-const ORDINAL_WORDS: Record<string, number> = {
+const ORDINAL_WORDS = lookupTable<number>({
   first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, last: -1
-}
+})
 const CJK_ORDINAL: ReadonlyArray<[RegExp, number]> = [
   [/첫\s*번째|첫번째|最初の|一番目|1番目|第一(?:个|個|项|項|条|條)?/, 1],
   [/두\s*번째|二番目|2番目|第二(?:个|個|项|項|条|條)?/, 2],

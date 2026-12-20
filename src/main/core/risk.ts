@@ -1,5 +1,6 @@
 import type { Action } from '@shared/actions'
 import type { LocalizedTextRef, RiskLevel } from '@shared/events'
+import { lookupTable } from '@shared/lookup-table'
 
 export interface RiskAssessment {
   risk: RiskLevel
@@ -107,16 +108,42 @@ export function isSensitiveWindowTitle(text: string | undefined | null): boolean
   return SENSITIVE_TITLE_PATTERN.test(normalized)
 }
 
+// Key names models and people write for the same key (Opensky `normalizeShortcut`, test/shortcuts.test.js).
+// Before this, "ArrowDown", "PgDn" or "opt+bs" failed as an unsupported key, and "super+e" or "win+r"
+// pressed a bare letter on macOS: "super" set no flag and "win" was no modifier.
+const KEY_ALIASES = lookupTable<string>({
+  '⌘': 'cmd', command: 'cmd',
+  '⌥': 'alt', option: 'alt', opt: 'alt',
+  '⇧': 'shift',
+  '⌃': 'ctrl', control: 'ctrl',
+  win: 'meta', windows: 'meta', super: 'meta',
+  '⌫': 'backspace', bs: 'backspace', back_space: 'backspace',
+  '⌦': 'delete', del: 'delete',
+  '↩': 'enter', cr: 'enter',
+  '⎋': 'escape', esc: 'escape',
+  spacebar: 'space', 'space bar': 'space', ' ': 'space',
+  arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right',
+  'up arrow': 'up', 'down arrow': 'down', 'left arrow': 'left', 'right arrow': 'right',
+  // Not X11's "next"/"prior": "press next" said aloud is the Next button, not Page Down.
+  page_up: 'pageup', pgup: 'pageup',
+  page_down: 'pagedown', pgdn: 'pagedown',
+  pageup: 'pageup', pagedown: 'pagedown',
+  equal: '=', equals: '=', minus: '-', dash: '-', hyphen: '-',
+  comma: ',', dot: '.', period: '.', slash: '/', forwardslash: '/', backslash: '\\',
+  semicolon: ';', quote: "'", apostrophe: "'", backquote: '`', backtick: '`', grave: '`',
+  bracketleft: '[', leftbracket: '[', bracketright: ']', rightbracket: ']'
+})
+
 export function normalizeKeyName(key: string): string {
-  const lowered = key.trim().toLowerCase()
-  if (lowered === '⌘' || lowered === 'command') return 'cmd'
-  if (lowered === '⌥' || lowered === 'option') return 'alt'
-  if (lowered === '⇧') return 'shift'
-  if (lowered === '⌃') return 'ctrl'
-  if (lowered === '⌫') return 'backspace'
-  if (lowered === '⌦') return 'delete'
-  if (lowered === '↩') return 'enter'
-  return lowered
+  // "Space Bar" and "arrow_right": case, spaces and separators are spelling, not part of the key.
+  const lowered = key === ' ' ? ' ' : key.trim().toLowerCase()
+  // One character is the key itself: "-" is minus and "_" is underscore, never a separator.
+  if (lowered.length <= 1) return KEY_ALIASES[lowered] ?? lowered
+  const known = KEY_ALIASES[lowered] ?? KEY_ALIASES[lowered.replace(/[\s_-]+/g, '')] ?? KEY_ALIASES[lowered.replace(/[_-]+/g, ' ')]
+  if (known) return known
+  // "arrow_right", "arrow-left": the arrow keys by any separator.
+  const arrow = /^arrow[\s_-]*(up|down|left|right)$/.exec(lowered)?.[1]
+  return arrow ?? lowered
 }
 
 // Shortcuts that only change the view (zoom, tabs, app/tab switch, top/bottom, find). Like Skydive,

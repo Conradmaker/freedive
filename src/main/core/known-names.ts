@@ -1,5 +1,6 @@
 // Everyday names people say for sites and apps ("유튜브 열어줘", "계산기 켜줘"), so the most common
 // requests run as instant commands with no model call (Freefall: instant commands, 23 ms p50).
+import { lookupTable } from '@shared/lookup-table'
 
 interface Site {
   url: string
@@ -30,7 +31,7 @@ const SITES: readonly Site[] = [
   { url: 'https://www.linkedin.com', names: ['linkedin', '링크드인'] }
 ]
 
-const APPS: Record<string, string> = {
+const APPS = lookupTable<string>({
   계산기: 'Calculator', 電卓: 'Calculator', 计算器: 'Calculator', 計算機: 'Calculator',
   메모: 'Notes', 메모장: 'Notes', メモ: 'Notes', 备忘录: 'Notes', 備忘錄: 'Notes',
   캘린더: 'Calendar', 달력: 'Calendar', カレンダー: 'Calendar', 日历: 'Calendar', 日曆: 'Calendar',
@@ -44,7 +45,7 @@ const APPS: Record<string, string> = {
   활성상태보기: 'Activity Monitor', 액티비티모니터: 'Activity Monitor',
   엑셀: 'Microsoft Excel', 워드: 'Microsoft Word', 파워포인트: 'Microsoft PowerPoint',
   텍스트편집기: 'TextEdit', 미리보기: 'Preview', 앱스토어: 'App Store', 브이에스코드: 'Visual Studio Code', 스포티파이: 'Spotify'
-}
+})
 
 const SITE_SUFFIX = /(?:사이트|홈페이지|홈|웹사이트|website|site|homepage|サイト|网站|網站)$/i
 const BARE_DOMAIN = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|kr|jp|cn|dev|app|so|me|tv|ai|gov|edu)(?:\/\S*)?)$/i

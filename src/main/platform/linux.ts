@@ -1,3 +1,4 @@
+import { lookupTable } from '@shared/lookup-table'
 import { execFileSync, spawn } from 'node:child_process'
 import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
@@ -83,7 +84,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-const LINUX_KEYSYMS: Record<string, string> = {
+const LINUX_KEYSYMS = lookupTable<string>({
   enter: 'Return',
   return: 'Return',
   escape: 'Escape',
@@ -109,7 +110,7 @@ const LINUX_KEYSYMS: Record<string, string> = {
   '/': 'slash',
   '.': 'period',
   ',': 'comma'
-}
+})
 
 export function toXdotoolKeySym(key: string): string {
   const lower = key.toLowerCase()
@@ -118,7 +119,7 @@ export function toXdotoolKeySym(key: string): string {
   return key
 }
 
-const LINUX_MODIFIERS: Record<string, string> = {
+const LINUX_MODIFIERS = lookupTable<string>({
   cmd: 'super',
   command: 'super',
   meta: 'super',
@@ -127,7 +128,7 @@ const LINUX_MODIFIERS: Record<string, string> = {
   alt: 'alt',
   option: 'alt',
   shift: 'shift'
-}
+})
 
 /**
  * xdotool arguments that glide the pointer from → to over glideMs in one call
