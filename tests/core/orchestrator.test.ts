@@ -100,6 +100,7 @@ interface HarnessOptions {
   controlNames?: (name: string) => Promise<readonly string[]>
   controlPicker?: (providerId: string) => ControlPicker | undefined
   earlyStart?: boolean
+  maxSteps?: number
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -146,6 +147,7 @@ function makeHarness(options: HarnessOptions = {}) {
     ...(options.controlNames ? { controlNames: options.controlNames } : {}),
     ...(options.controlPicker ? { controlPicker: options.controlPicker } : {}),
     ...(options.earlyStart !== undefined ? { earlyStart: options.earlyStart } : {}),
+    ...(options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}),
     now: () => nowValue,
     sleep:
       options.sleep ??
@@ -241,6 +243,74 @@ describe('Orchestrator', () => {
     const h2 = makeHarness({ provider: typeOnly, elements: field, settings: { mode: 'drive', approvalMode: 'full-access', localCommands: false } })
     await h2.orchestrator.sendText('write be brief in the custom instructions')
     expect(h2.driver.executed.map((e) => e.action.type).filter((t) => t !== 'done')).toEqual(['click', 'type'])
+  })
+
+  it('plans the first step from the control list, without the screenshot, on a text-first brain', async () => {
+    class TextFirstProvider extends ScriptedProvider {
+      override readonly descriptor: ProviderDescriptor = { ...new ScriptedProvider(() => ({ providerId: 'scripted', actions: [] })).descriptor, textFirst: true }
+      // Plan requests only: the quick pick beside a "click …" plan never sends the picture anyway.
+      readonly requests: ProviderRequest[] = []
+      override async plan(request: ProviderRequest): Promise<ProviderResponse> {
+        if (!request.turnId.endsWith('-pick')) this.requests.push(request)
+        return super.plan(request)
+      }
+    }
+    const screen = [
+      { role: 'RadioButton', label: 'Light', x: 600, y: 100, on: false },
+      { role: 'RadioButton', label: 'Dark', x: 650, y: 100, on: true },
+      { role: 'Switch', label: 'Keep focus in Freedive', x: 700, y: 200, on: true },
+      { role: 'Row', label: 'Safety', x: 50, y: 300 },
+      { role: 'Button', label: 'New memory', x: 400, y: 500 }
+    ]
+    const idOf = (prompt: string, label: string): number => Number(new RegExp(`#(\\d+) \\[[^\\]]*\\] "${label}"`).exec(prompt)?.[1])
+    const settings = { mode: 'drive' as const, approvalMode: 'full-access' as const, localCommands: false }
+
+    // A listed control: one call, no screenshot sent, the control clicked.
+    const listed = new TextFirstProvider((request) => ({
+      providerId: 'scripted',
+      actions: [{ type: 'click', x: 0, y: 0, element: idOf(request.prompt, 'Light') }, { type: 'done', summary: 'Light' }]
+    }))
+    const h = makeHarness({ provider: listed, elements: screen, settings, maxSteps: 3 })
+    await h.orchestrator.sendText('use the lighter look')
+    expect(listed.requests).toHaveLength(1)
+    expect(listed.requests[0]!.frame).toBeUndefined()
+    expect(listed.requests[0]!.prompt).toContain('No screenshot is attached to this step')
+    expect(h.driver.executed.map((e) => e.action).filter((a) => a.type === 'click')).toMatchObject([{ type: 'click', x: 600, y: 100 }])
+
+    // A coordinate it could not have seen is not clicked: the next step brings the screenshot.
+    const guessed = new TextFirstProvider((request) =>
+      request.frame
+        ? { providerId: 'scripted', actions: [{ type: 'click', x: 0, y: 0, element: idOf(request.prompt, 'Light') }, { type: 'done', summary: 'Light' }] }
+        : { providerId: 'scripted', actions: [{ type: 'click', x: 321, y: 123 }, { type: 'done', summary: 'Light' }] }
+    )
+    const h2 = makeHarness({ provider: guessed, elements: screen, settings, maxSteps: 3 })
+    await h2.orchestrator.sendText('use the lighter look')
+    expect(guessed.requests.map((r) => Boolean(r.frame))).toEqual([false, true])
+    expect(guessed.requests[1]!.prompt).toContain('had no screenshot')
+    expect(h2.driver.executed.map((e) => e.action).filter((a) => a.type === 'click')).toMatchObject([{ type: 'click', x: 600, y: 100 }])
+
+    // "Done" with nothing done, unseen, does not end the turn either.
+    const unseen = new TextFirstProvider((request) => ({
+      providerId: 'scripted',
+      actions: request.frame ? [{ type: 'done', summary: 'Already light' }] : [{ type: 'done', summary: 'Done' }]
+    }))
+    const h3 = makeHarness({ provider: unseen, elements: screen, settings, maxSteps: 3 })
+    await h3.orchestrator.sendText('use the lighter look')
+    expect(unseen.requests.map((r) => Boolean(r.frame))).toEqual([false, true])
+
+    // Questions, reading and looks need the picture: sent as before. So does a brain the picture does not slow.
+    for (const said of ['what does keep focus do', 'click the blue button', 'summarize this page']) {
+      const asked = new TextFirstProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+      await makeHarness({ provider: asked, elements: screen, settings, maxSteps: 3 }).orchestrator.sendText(said)
+      expect(Boolean(asked.requests[0]!.frame), said).toBe(true)
+    }
+    const plain = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+    await makeHarness({ provider: plain, elements: screen, settings, maxSteps: 3 }).orchestrator.sendText('use the lighter look')
+    expect(plain.lastRequest?.frame).toBeDefined()
+    // A turn of one step has no step left to look: the screenshot goes with it.
+    const single = new TextFirstProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+    await makeHarness({ provider: single, elements: screen, settings, maxSteps: 1 }).orchestrator.sendText('use the lighter look')
+    expect(single.requests[0]!.frame).toBeDefined()
   })
 
   it('types nothing when Stop is pressed while the app comes back to the front', async () => {

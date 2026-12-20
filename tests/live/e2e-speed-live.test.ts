@@ -88,12 +88,23 @@ describe.skipIf(brains.length === 0)('end of speech to first action, real brain 
           ? new CodexCliProvider({ model: models[providerId], serviceTier: tier })
           : createProvider({ config: { providerId, model: models[providerId] } })
       let calls = 0
+      // When the first brain call left and when its first words came back (debug: where the time goes).
+      let asked: number | undefined
+      let answered: number | undefined
       const provider: Provider = {
         descriptor: real.descriptor,
         warm: real.warm?.bind(real),
         plan: (req) => {
           calls += 1
-          return real.plan(req)
+          asked ??= Date.now()
+          const onText = req.onText
+          return real.plan({
+            ...req,
+            onText: (delta) => {
+              answered ??= Date.now()
+              onText?.(delta)
+            }
+          })
         }
       }
       real.warm?.()
@@ -158,6 +169,8 @@ describe.skipIf(brains.length === 0)('end of speech to first action, real brain 
             maxSteps: 2
           })
           calls = 0
+          asked = undefined
+          answered = undefined
           const started = Date.now()
           await orchestrator.sendText(scenario.said)
           const doneMs = Date.now() - started
@@ -166,7 +179,8 @@ describe.skipIf(brains.length === 0)('end of speech to first action, real brain 
           const ok = scenario.check(executed.map((e) => e.action), events)
           if (process.env['FREEDIVE_LIVE_E2E_DEBUG'] === '1') {
             const said = events.flatMap((e) => (e.type === 'session.done' ? [`done:${e.summary ?? ''}`] : e.type === 'error' ? [`error:${e.message}`] : []))
-            console.log(`${scenario.name}: ${executed.map((e) => JSON.stringify(e.action)).join(' ')} ${said.join(' ')}`)
+            const at = (t: number | undefined): string => (t === undefined ? '-' : String(t - started))
+            console.log(`${scenario.name}: asked ${at(asked)} ms, first words ${at(answered)} ms, first action ${firstMs ?? '-'} ms; ${executed.map((e) => JSON.stringify(e.action)).join(' ')} ${said.join(' ')}`)
           }
           if (round === 0) continue
           rows.push(`${scenario.name}|${firstMs ?? '-'}|${doneMs}|${calls}|${ok ? 1 : 0}`)

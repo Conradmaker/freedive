@@ -36,7 +36,14 @@ export interface TurnPromptInput {
   customInstructions?: string
   /** Target operating system: picks cmd or ctrl in the app keys line. */
   platform?: NodeJS.Platform
+  /** This step goes without the screenshot (text-first step): say how to act and how to ask to see. */
+  noScreenshot?: boolean
 }
+
+/** The line a text-first step's prompt carries in place of the screenshot (`blind-step.ts`). */
+export const BLIND_NOTE =
+  'No screenshot is attached to this step, to answer faster: act only through the listed controls (#N), keys, scroll or open-app. ' +
+  'If the list is not enough (what you need is not listed, or you must see the screen first), reply with no actions: the next step brings the screenshot.'
 
 /** Detects deictic pointer references ("click this", "what's here", "이거 눌러줘"). */
 export const HAS_DEICTIC =
@@ -270,6 +277,7 @@ function buildDynamicTurnBody(
   historyLimit: number
 ): string {
   const lines: string[] = []
+  if (input.noScreenshot) lines.push(BLIND_NOTE, '')
   lines.push(`Active application: ${formatActiveApp(input.activeApp)}`)
   const keys = appPlaybook(input.activeApp?.name, input.platform)
   if (keys) lines.push(`Keys in this app: ${keys}`)

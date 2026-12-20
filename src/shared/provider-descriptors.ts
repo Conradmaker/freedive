@@ -214,6 +214,8 @@ export const ANTIGRAVITY_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the installed agy CLI in plan mode with JSON schema output.',
+  // 12-20: the 1280 px frame added 0.35 s to the median first action and 0.8 s to p90.
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,

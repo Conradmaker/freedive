@@ -3,6 +3,7 @@
 import { glideDuration } from './pointer-path'
 import { ElementTable, hitAt, namedControl, type NumberedElement, type ScreenElement } from './element-table'
 import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker, type PickedControl } from './quick-pick'
+import { BLIND_LOOK_FEEDBACK, blindReady, blindStepRequest, groundedWithoutScreen } from './blind-step'
 import { requestedName, wordPick, wordPickRequest } from './word-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
@@ -628,6 +629,8 @@ interface Prefetch {
   text: string
   providerId: string
   frame: ObservedFrame | null
+  /** Planned without the screenshot (text-first step): the frame stays here, for the post-click check. */
+  blind: boolean
   epoch: number
   at: number
   abort: AbortController
@@ -2557,7 +2560,8 @@ export class Orchestrator {
     settings: FreediveSettings,
     correctionContext: readonly string[],
     firstStep: boolean,
-    precomputedElements?: readonly NumberedElement[]
+    precomputedElements?: readonly NumberedElement[],
+    blind = false
   ): { prompt: string; systemPrompt: string; userPrompt: string } {
     const uiElements = precomputedElements ?? this.numberedElements(frame)
     const pointer = firstStep && frame ? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display) : {}
@@ -2591,7 +2595,8 @@ export class Orchestrator {
       ...(correctionContext.length > 0 ? { correctionContext } : {}),
       // Only before Freedive moves the pointer itself: then it is still the user's.
       ...pointer,
-      ...(pointerElement ? { pointerElement } : {})
+      ...(pointerElement ? { pointerElement } : {}),
+      ...(blind ? { noScreenshot: true } : {})
     }
     const systemPrompt = buildSystemPrompt(input)
     const userPrompt = buildTurnUserPrompt(input)
@@ -2648,15 +2653,18 @@ export class Orchestrator {
   ): Prefetch {
     const provider = this.deps.getProvider(settings.providerId)
     const abort = new AbortController()
-    const prompts = this.stepPrompts(text, frame, activeApp, settings, [], true)
-    const entry: Prefetch = { text: normalizeSaid(text), providerId: settings.providerId, frame, epoch, at: this.now(), abort, deltas: [], listeners: new Set(), promise: Promise.resolve(undefined as never) }
+    const elements = this.numberedElements(frame)
+    const blind = this.textFirst(text, provider, elements, settings)
+    const prompts = this.stepPrompts(text, frame, activeApp, settings, [], true, elements, blind)
+    const sent = blind ? null : frame
+    const entry: Prefetch = { text: normalizeSaid(text), providerId: settings.providerId, frame, blind, epoch, at: this.now(), abort, deltas: [], listeners: new Set(), promise: Promise.resolve(undefined as never) }
     entry.promise = provider.plan({
       sessionId: this.sessionId ?? 'session',
       turnId: this.newId('turn'),
       prompt: prompts.prompt,
       systemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,
-      frame: frame ? { mimeType: frame.mimeType, dataBase64: frame.dataBase64, width: frame.width, height: frame.height } : undefined,
+      frame: sent ? { mimeType: sent.mimeType, dataBase64: sent.dataBase64, width: sent.width, height: sent.height } : undefined,
       display: frame ? { width: frame.display.bounds.width, height: frame.display.bounds.height, scaleFactor: frame.display.scaleFactor } : undefined,
       history: [...this.history],
       signal: abort.signal,
@@ -2668,9 +2676,9 @@ export class Orchestrator {
     entry.promise.catch(() => undefined)
     // What was sent is counted even if the plan is dropped.
     this.budget?.recordRequest()
-    if (frame) this.budget?.recordFrame()
+    if (sent) this.budget?.recordFrame()
     this.egress?.recordText(settings.providerId, text)
-    if (frame) this.egress?.recordFrame(settings.providerId)
+    if (sent) this.egress?.recordFrame(settings.providerId)
     return entry
   }
 
@@ -2743,6 +2751,25 @@ export class Orchestrator {
   }
 
   /** The speculative plan for exactly this request, still fresh, or undefined. */
+  /**
+   * A turn's first step goes without the screenshot (text-first step, `blind-step.ts`): for a brain the picture
+   * slows down, when the screen's controls are listed and the request is to do something with them.
+   */
+  private textFirst(
+    text: string,
+    provider: Provider,
+    elements: readonly NumberedElement[] | undefined,
+    settings: FreediveSettings
+  ): boolean {
+    return (
+      provider.descriptor.textFirst === true &&
+      settings.mode === 'drive' &&
+      !this.sensitiveTitleActive() &&
+      blindReady(elements) &&
+      blindStepRequest(text)
+    )
+  }
+
   private takePrefetch(text: string, providerId: string): Prefetch | undefined {
     const entry = this.prefetch
     this.prefetch = undefined
@@ -2890,6 +2917,8 @@ export class Orchestrator {
     // Streaming providers fill livePlan while the loop already runs its first actions.
     let livePlan: LivePlan | undefined
     let streaming: Promise<ProviderResponse> | undefined
+    // This step was planned without the screenshot (text-first step).
+    let blindStep = false
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
     let lastSummary: string | undefined
@@ -2967,6 +2996,7 @@ export class Orchestrator {
         planActions = []
         livePlan = undefined
         streaming = undefined
+        blindStep = false
         // The last look at the screen, for the settle check before this step's screenshot.
         const lastLook: ObservedFrame | null = referenceFrame
         const inspectFrame: ObservedFrame | null = pendingInspectFrame
@@ -3097,6 +3127,14 @@ export class Orchestrator {
             prefetched?.abort.abort()
             return
           }
+          const stepElements = screenFree ? undefined : this.numberedElements(frame)
+          // Text-first step: planned from the control list, the screenshot kept here for the post-click check.
+          blindStep =
+            stepIndex === 0 &&
+            maxSteps > 1 &&
+            !screenFree &&
+            !inspectFrame &&
+            (prefetched ? prefetched.blind : this.textFirst(text, this.deps.getProvider(providerId), stepElements, currentSettings))
           if (frame) {
             this.lastDisplay = frame.display
             // Keep the full-screen frame as referenceFrame when sending an inspect zoom crop,
@@ -3104,7 +3142,7 @@ export class Orchestrator {
             referenceFrame = inspectFrame ? (lastLook ?? frame) : frame
             turnBaseline = referenceFrame
             clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
-            if (!prefetched) {
+            if (!prefetched && !blindStep) {
               this.egress?.recordFrame(providerId)
               this.budget?.recordFrame()
             }
@@ -3118,7 +3156,6 @@ export class Orchestrator {
               : ledgerTail
                 ? `Continue working toward the user's goal: ${text}\nSteps completed so far:\n${ledgerTail}`
                 : `Continue working toward the user's goal: ${text}`
-          const stepElements = screenFree ? undefined : this.numberedElements(frame)
           const prompts = this.stepPrompts(
             stepGoalText,
             frame,
@@ -3126,7 +3163,8 @@ export class Orchestrator {
             currentSettings,
             stepIndex === 0 ? correctionContext : [],
             stepIndex === 0,
-            stepElements
+            stepElements,
+            blindStep
           )
           // Feedback is shown once to the next planning request.
           this.turnFeedback = []
@@ -3178,7 +3216,7 @@ export class Orchestrator {
               prompt: provider.descriptor.kind === 'realtime' ? prompts.userPrompt : prompts.prompt,
               systemPrompt: prompts.systemPrompt,
               userPrompt: prompts.userPrompt,
-              frame: frame
+              frame: frame && !blindStep
                 ? {
                     mimeType: frame.mimeType,
                     dataBase64: frame.dataBase64,
@@ -3316,7 +3354,8 @@ export class Orchestrator {
 
         if (this.epoch !== epochAtStart || signal.aborted) return
 
-        if (assistantSay) {
+        // A text-first step that found nothing to do from the list says nothing yet: it looks first.
+        if (assistantSay && !(blindStep && !planActions.some(isMutatingAction) && (!livePlan || livePlan.isEnded))) {
           markFeedback()
           this.emit({
             type: 'transcript',
@@ -3344,6 +3383,8 @@ export class Orchestrator {
         // The question ran out with no answer: nothing was done, but nobody said no (Opensky ASK-2).
         let noAnswer = false
         let stuckTriggered = false
+        // A text-first step the control list could not ground: the next step brings the screenshot.
+        let blindLook = false
 
         for (let index = 0; index < planActions.length || (await livePlan?.has(index)); index += 1) {
           const planned = planActions[index]
@@ -3395,6 +3436,14 @@ export class Orchestrator {
 
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')
+          break
+        }
+
+        // Planned without the screenshot: a coordinate or a crop would be a guess. Stop and look.
+        if (blindStep && !groundedWithoutScreen(planned, planActions[index - 1])) {
+          skipAll('needs-screenshot')
+          results.push(`skipped: needs-screenshot (${planned.type})`)
+          blindLook = true
           break
         }
 
@@ -4168,9 +4217,12 @@ export class Orchestrator {
         : userDenied
           ? 'Stopped after approval was denied.'
           : (doneSummary ?? fallbackSummary)
-      const hasDone =
-        planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure)
       const hasAsk = planActions.some((action) => action.type === 'ask')
+      // A text-first step that did nothing never ends the turn ("done" unseen is a guess): it looks, then acts.
+      if (blindStep && mutatingExecuted === 0 && !hasAsk && !userDenied) blindLook = true
+      if (blindLook) this.pushFeedback(BLIND_LOOK_FEEDBACK)
+      const hasDone =
+        !blindLook && (planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure))
       // Honest completion: mutating plans need an explicit done plus visible
       // post-check evidence when frame comparison is available.
       const verifiedEffects = canVerify

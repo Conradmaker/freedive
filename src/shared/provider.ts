@@ -26,6 +26,11 @@ export interface ProviderDescriptor {
   models?: string[]
   capabilities: ProviderCapabilities
   docsUrl?: string
+  /**
+   * The screenshot costs this brain noticeable time, so a turn's first step goes without it when the
+   * screen's controls are listed (see `core/blind-step.ts`, where it was measured).
+   */
+  textFirst?: boolean
 }
 
 export interface FramePayload {
