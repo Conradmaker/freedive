@@ -171,4 +171,44 @@ describe('Gemini Live', () => {
     expect(createRealtimeProvider({ providerId: 'gemini-live' }, 'AIza-test').descriptor.id).toBe('gemini-live')
     expect(() => createRealtimeProvider({ providerId: 'gemini-live' })).toThrow(/GEMINI_API_KEY/)
   })
+
+  it('keeps the conversation when Live closes the socket (~10 min, goAway): resumes in a new one with the last handle', async () => {
+    const sockets: FakeSocket[] = []
+    class Tracked extends FakeSocket {
+      constructor(url: string) {
+        super(url)
+        sockets.push(this)
+      }
+    }
+    const events: RealtimeEvent[] = []
+    const provider = new GeminiLiveProvider({ apiKey: 'AIza-test', webSocketImpl: Tracked })
+    const session = await provider.connect({ sessionId: 's', turnId: 't', instructions: 'hi', onEvent: (e) => events.push(e), signal: new AbortController().signal })
+    const first = sockets[0]!
+    expect((first.sent[0]!['setup'] as Record<string, unknown>)['sessionResumption']).toEqual({})
+    first.server({ sessionResumptionUpdate: { newHandle: 'h-1', resumable: true } })
+    first.server({ sessionResumptionUpdate: { newHandle: 'h-2', resumable: true } })
+    first.server({ goAway: { timeLeft: '10s' } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const second = sockets[1]!
+    expect((second.sent[0]!['setup'] as Record<string, unknown>)['sessionResumption']).toEqual({ handle: 'h-2' })
+    expect(first.closed).toBe(true)
+    // What is said next goes on the new socket, and its replies reach the session.
+    session.sendText('scroll down')
+    expect(second.sent.at(-1)).toEqual({ realtimeInput: { text: 'scroll down' } })
+    second.server({ serverContent: { outputTranscription: { text: 'Done' } } })
+    expect(events.some((e) => e.type === 'transcript' && e.text === 'Done')).toBe(true)
+    expect(events.filter((e) => e.type === 'status' && e.status === 'closed')).toHaveLength(0)
+
+    // Cut off without notice: resumed too.
+    second.server({ sessionResumptionUpdate: { newHandle: 'h-3', resumable: true } })
+    second.emit('close', {})
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect((sockets[2]!.sent[0]!['setup'] as Record<string, unknown>)['sessionResumption']).toEqual({ handle: 'h-3' })
+
+    // Closed by Freedive: no resuming.
+    await session.close()
+    sockets[2]!.emit('close', {})
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(sockets).toHaveLength(3)
+  })
 })

@@ -24,7 +24,7 @@ export function geminiLiveUrl(apiKey: string, baseUrl = 'https://generativelangu
   return `${scheme}://${url.host}/ws/google.ai.generativelanguage.${version}.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`
 }
 
-export function buildGeminiSetup(model: string, instructions: string): Record<string, unknown> {
+export function buildGeminiSetup(model: string, instructions: string, resumeHandle?: string): Record<string, unknown> {
   return {
     setup: {
       model: model.startsWith('models/') ? model : `models/${model}`,
@@ -48,8 +48,29 @@ export function buildGeminiSetup(model: string, instructions: string): Record<st
         activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
         automaticActivityDetection: { silenceDurationMs: 300 }
       },
-      contextWindowCompression: { slidingWindow: {} }
+      contextWindowCompression: { slidingWindow: {} },
+      // Ask for resume handles; with one, the new socket continues the same conversation.
+      sessionResumption: resumeHandle ? { handle: resumeHandle } : {}
     }
+  }
+}
+
+/**
+ * Session upkeep messages (Live API "session management"): the latest handle to resume from, and the
+ * server's notice that this socket closes soon. A socket lasts about 10 minutes; without resuming, the
+ * conversation would start over each time.
+ */
+export function readGeminiSessionUpkeep(raw: string): { handle?: string; goingAway?: boolean } {
+  let msg: Record<string, unknown>
+  try {
+    msg = JSON.parse(raw) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+  const update = msg['sessionResumptionUpdate'] as { newHandle?: unknown; resumable?: unknown } | undefined
+  return {
+    ...(update && update.resumable !== false && typeof update.newHandle === 'string' && update.newHandle ? { handle: update.newHandle } : {}),
+    ...(msg['goAway'] ? { goingAway: true } : {})
   }
 }
 
@@ -112,53 +133,26 @@ export class GeminiLiveProvider implements RealtimeProvider {
     const WebSocketImpl =
       this.config.webSocketImpl ?? (globalThis as unknown as { WebSocket: new (url: string) => RealtimeWebSocketLike }).WebSocket
     if (!WebSocketImpl) throw new Error('WebSocket is not available in this runtime')
-    const ws = new WebSocketImpl(geminiLiveUrl(this.config.apiKey, this.config.baseUrl))
-    // Gemini sends its JSON in binary frames, which Node (Electron's main process) delivers as Blobs by default.
-    ws.binaryType = 'arraybuffer'
-    await new Promise<void>((resolve, reject) => {
-      const close = (reason: string): void => {
-        clearTimeout(timer)
-        try {
-          ws.close()
-        } catch {
-          // ignore
-        }
-        reject(new Error(reason))
-      }
-      const timer = setTimeout(() => close('Realtime connection timed out'), 15_000)
-      ws.addEventListener('open', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-      ws.addEventListener('error', () => close('Realtime WebSocket connection failed'))
-      if (options.signal.aborted) close('Realtime connection cancelled')
-      options.signal.addEventListener('abort', () => close('Realtime connection cancelled'))
-    })
+    const model = this.config.model ?? GEMINI_LIVE_DESCRIPTOR.defaultModel ?? 'gemini-4-live'
+    const instructions = options.instructions ?? 'You are Freedive, a computer-use copilot.'
 
-    const send = (payload: Record<string, unknown>): void => {
-      try {
-        ws.send(JSON.stringify(payload))
-      } catch {
-        // socket closing
-      }
-    }
     // A reply has no start marker: its first word or tool call opens it.
     let replying = false
-    let ready: () => void = () => undefined
-    const setupDone = new Promise<void>((resolve) => (ready = resolve))
-    ws.addEventListener('message', (event) => {
-      // The server may send JSON in binary frames.
-      const data = event.data
-      // A Blob still (a WebSocket that ignores binaryType): read it, in order.
-      if (typeof Blob !== 'undefined' && data instanceof Blob) {
-        blobs = blobs.then(async () => handle(await data.text())).catch(() => undefined)
+    let resumeHandle: string | undefined
+    let ws: RealtimeWebSocketLike | undefined
+    let closedByUs = false
+    let resuming: Promise<void> | undefined
+
+    const handle = (socket: RealtimeWebSocketLike, raw: string, ready: () => void): void => {
+      if (!raw) return
+      const upkeep = readGeminiSessionUpkeep(raw)
+      if (upkeep.handle) resumeHandle = upkeep.handle
+      // Only the socket in use speaks for the session; a replaced one only finishes closing.
+      if (socket !== ws && ws !== undefined) {
+        if (raw.includes('setupComplete')) ready()
         return
       }
-      handle(typeof data === 'string' ? data : data instanceof ArrayBuffer || Buffer.isBuffer(data) ? Buffer.from(data as ArrayBuffer).toString('utf8') : '')
-    })
-    let blobs: Promise<void> = Promise.resolve()
-    const handle = (raw: string): void => {
-      if (!raw) return
+      if (upkeep.goingAway) void resume()
       for (const realtimeEvent of parseGeminiLiveMessage(raw)) {
         if (realtimeEvent.type === 'status' && realtimeEvent.status === 'session.created') ready()
         const opensReply = realtimeEvent.type === 'actions' || (realtimeEvent.type === 'transcript' && realtimeEvent.role === 'assistant')
@@ -168,22 +162,113 @@ export class GeminiLiveProvider implements RealtimeProvider {
         options.onEvent(realtimeEvent)
       }
     }
-    ws.addEventListener('close', () => options.onEvent({ type: 'status', status: 'closed' }))
 
-    // Nothing else may go before the server confirms the setup.
-    const model = this.config.model ?? GEMINI_LIVE_DESCRIPTOR.defaultModel ?? 'gemini-4-live'
-    send(buildGeminiSetup(model, options.instructions ?? 'You are Freedive, a computer-use copilot.'))
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      setupDone,
-      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('Gemini Live setup timed out')), 15_000)))
-    ])
-      .catch((error: unknown) => {
-        ws.close()
-        throw error
+    /** Open a socket and finish its setup (resuming the conversation when there is a handle). */
+    const open = async (handleToResume: string | undefined, signal?: AbortSignal): Promise<RealtimeWebSocketLike> => {
+      const socket = new WebSocketImpl(geminiLiveUrl(this.config.apiKey, this.config.baseUrl))
+      // Gemini sends its JSON in binary frames, which Node (Electron's main process) delivers as Blobs by default.
+      socket.binaryType = 'arraybuffer'
+      await new Promise<void>((resolve, reject) => {
+        const fail = (reason: string): void => {
+          clearTimeout(timer)
+          try {
+            socket.close()
+          } catch {
+            // ignore
+          }
+          reject(new Error(reason))
+        }
+        const timer = setTimeout(() => fail('Realtime connection timed out'), 15_000)
+        socket.addEventListener('open', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+        socket.addEventListener('error', () => fail('Realtime WebSocket connection failed'))
+        if (signal?.aborted) fail('Realtime connection cancelled')
+        signal?.addEventListener('abort', () => fail('Realtime connection cancelled'))
       })
-      .finally(() => clearTimeout(timer))
+      let ready: () => void = () => undefined
+      const setupDone = new Promise<void>((resolve) => (ready = resolve))
+      let blobs: Promise<void> = Promise.resolve()
+      socket.addEventListener('message', (event) => {
+        // The server may send JSON in binary frames.
+        const data = event.data
+        // A Blob still (a WebSocket that ignores binaryType): read it, in order.
+        if (typeof Blob !== 'undefined' && data instanceof Blob) {
+          blobs = blobs.then(async () => handle(socket, await data.text(), ready)).catch(() => undefined)
+          return
+        }
+        handle(
+          socket,
+          typeof data === 'string' ? data : data instanceof ArrayBuffer || Buffer.isBuffer(data) ? Buffer.from(data as ArrayBuffer).toString('utf8') : '',
+          ready
+        )
+      })
+      socket.addEventListener('close', () => {
+        if (socket !== ws) return
+        // Cut off with a handle in hand (the ~10 minute limit, a network blip): carry on in a new socket.
+        if (!closedByUs && resumeHandle) {
+          void resume()
+          return
+        }
+        if (!resuming) options.onEvent({ type: 'status', status: 'closed' })
+      })
+      // Nothing else may go before the server confirms the setup.
+      try {
+        socket.send(JSON.stringify(buildGeminiSetup(model, instructions, handleToResume)))
+      } catch {
+        // closing
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        setupDone,
+        new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('Gemini Live setup timed out')), 15_000)))
+      ])
+        .catch((error: unknown) => {
+          socket.close()
+          throw error
+        })
+        .finally(() => clearTimeout(timer))
+      return socket
+    }
+
+    /** Move the conversation to a fresh socket; the old one is closed once the new one is ready. */
+    const resume = (): Promise<void> => {
+      if (resuming || closedByUs || !resumeHandle) return resuming ?? Promise.resolve()
+      const previous = ws
+      resuming = open(resumeHandle)
+        .then((socket) => {
+          if (closedByUs) {
+            socket.close()
+            return
+          }
+          ws = socket
+          try {
+            previous?.close()
+          } catch {
+            // ignore
+          }
+        })
+        .catch(() => {
+          // Could not resume: the session ends as before, and the next turn opens a new one.
+          if (!closedByUs) options.onEvent({ type: 'status', status: 'closed' })
+        })
+        .finally(() => {
+          resuming = undefined
+        })
+      return resuming
+    }
+
+    ws = await open(undefined, options.signal)
     options.onEvent({ type: 'status', status: 'connected' })
+
+    const send = (payload: Record<string, unknown>): void => {
+      try {
+        ws?.send(JSON.stringify(payload))
+      } catch {
+        // socket closing
+      }
+    }
 
     const video = (frame: FramePayload): void =>
       send({ realtimeInput: { video: { mimeType: frame.mimeType, data: frame.dataBase64 } } })
@@ -217,8 +302,9 @@ export class GeminiLiveProvider implements RealtimeProvider {
         send({ clientContent: { turns: [], turnComplete: false } })
       },
       async close(): Promise<void> {
+        closedByUs = true
         try {
-          ws.close()
+          ws?.close()
         } catch {
           // ignore
         }
