@@ -3,6 +3,7 @@
 // Scenarios follow Freefall's speed bench (BENCHMARKS.md: click, scroll, answer, type); Freefall publishes
 // a model click at ~2.0–2.5 s (p50) from the end of speech with a 1.2 s model.
 //   FREEDIVE_LIVE_E2E=cli-antigravity,cli-codex,cli-claude pnpm vitest run tests/live/e2e-speed-live.test.ts
+//   FREEDIVE_LIVE_TEXT_FIRST=1|0 forces the first step without or with the screenshot (default: the brain's own setting).
 // Speech to text (~0.09 s, Apple on-device) and the end-of-speech wait (0.12–0.26 s for a closed Korean
 // request, 0.9 s for an open English one) come before the clock starts here.
 import { readFileSync } from 'node:fs'
@@ -91,8 +92,10 @@ describe.skipIf(brains.length === 0)('end of speech to first action, real brain 
       // When the first brain call left and when its first words came back (debug: where the time goes).
       let asked: number | undefined
       let answered: number | undefined
+      // FREEDIVE_LIVE_TEXT_FIRST=1|0 plans the first step with or without the screenshot, for any brain.
+      const textFirst = process.env['FREEDIVE_LIVE_TEXT_FIRST']
       const provider: Provider = {
-        descriptor: real.descriptor,
+        descriptor: textFirst === undefined ? real.descriptor : { ...real.descriptor, textFirst: textFirst === '1' },
         warm: real.warm?.bind(real),
         plan: (req) => {
           calls += 1

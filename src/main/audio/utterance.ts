@@ -159,6 +159,13 @@ const PHANTOM_LINES = new Set(
   ].map((line) => normalizeForStop(line).replace(/\s/g, ''))
 )
 
+/**
+ * A hesitation sound alone ("음…", "um", "えーと", "嗯") is no request: sent on, a subscription brain spends a
+ * whole round (about 2 s) on it and may act on a guess. Sounds that can mean yes ("어", "응", "네", "ok") stay,
+ * since they may answer a question Freedive asked.
+ */
+const HESITATION_ONLY = /^(?:(?:으?음+|흠+|um+|uh+m*|hmm+|erm+|えー+と?|えっと|うーん|嗯+|呃+)[\s,.…~!?？。、]*)+$/i
+
 /** Detects Whisper filler/stutter hallucinations ("the the the the", "어 어 어 어", "아아아아아아"). */
 export function isRepeatedSyllableHallucination(text: string): boolean {
   const cleaned = text.trim().toLowerCase()
@@ -181,6 +188,7 @@ export function cleanTranscript(text: string): string {
   const collapsed = words.replace(/\s+/g, ' ').trim()
   if (PHANTOM_LINES.has(normalizeForStop(collapsed).replace(/\s/g, ''))) return ''
   if (isRepeatedSyllableHallucination(collapsed)) return ''
+  if (HESITATION_ONLY.test(collapsed)) return ''
   return collapsed
 }
 

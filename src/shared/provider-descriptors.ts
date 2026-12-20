@@ -178,6 +178,8 @@ export const CODEX_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the installed codex CLI unchanged with read-only sandbox, ephemeral session and JSON schema output.',
+  // 12-20, two alternated runs of 5: without the frame the first action came 0.3–1.3 s sooner (click 2.3–3.0 → 1.7–2.0 s).
+  textFirst: true,
   capabilities: {
     vision: true,
     streaming: false,

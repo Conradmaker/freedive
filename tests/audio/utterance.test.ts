@@ -39,6 +39,13 @@ describe('utterance gate', () => {
     expect(cleanTranscript('Thank you, now send it')).toBe('Thank you, now send it')
     expect(cleanTranscript('reply thank you')).toBe('reply thank you')
     expect(cleanTranscript('♪ hello [noise] world *cough*')).toBe('hello world')
+    // A hesitation alone is no request; a sound that can mean yes may answer Freedive, and stays.
+    for (const line of ['음', '음...', '으음', '흠', 'Um.', 'uh', 'Hmm?', 'えーと', 'うーん', '嗯', '음 음']) {
+      expect(cleanTranscript(line), line).toBe('')
+    }
+    for (const line of ['어', '응', '네', 'ok', '음 그거 열어줘', 'um, open Safari', '음악 틀어줘', 'Umbrella']) {
+      expect(cleanTranscript(line), line).toBe(line)
+    }
     expect(cleanTranscript('').replace(/\s+/g, ' ').trim()).toBe('')
   })
 })
