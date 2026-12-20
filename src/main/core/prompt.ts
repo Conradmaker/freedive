@@ -43,7 +43,8 @@ export interface TurnPromptInput {
 /** The line a text-first step's prompt carries in place of the screenshot (`blind-step.ts`). */
 export const BLIND_NOTE =
   'No screenshot is attached to this step, to answer faster: act only through the listed controls (#N), keys, scroll or open-app. ' +
-  'If the list is not enough (what you need is not listed, or you must see the screen first), reply with no actions: the next step brings the screenshot.'
+  'If the list is not enough (what you need is not listed, or you must see the screen first), reply with no actions: the next step brings the screenshot. ' +
+  'When the listed control does the whole request, end that reply with done: Freedive checks the screen changed and shows it to you if it did not.'
 
 /** Detects deictic pointer references ("click this", "what's here", "이거 눌러줘"). */
 export const HAS_DEICTIC =
