@@ -46,7 +46,7 @@ import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../plat
 import { EgressTracker } from './egress'
 import { maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch, type NormalizedRect } from './frame-compare'
-import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLaunchFirst, parseLocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { asksMemoryList, parseForget, parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { hitsOwnUi } from './own-ui'
 import { isScreenFreeFollowUp } from './conversation'
@@ -3042,10 +3042,84 @@ export class Orchestrator {
         }
       }
     }
+    // Compound "open <App> and <rest>" fast pre-launch (Open-Skydive `launch_first`):
+    // opens the verified app immediately without spending a full 2-3 s LLM round-trip just to launch it.
+    let turnGoalText = text
+    let prelaunchedLedger: string | undefined
+    if (!preplanned && !local && settings.localCommands && settings.mode === 'drive') {
+      const compound = parseLaunchFirst(text)
+      if (compound) {
+        const installed = await this.checkInstalledApp(compound.app)
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        if (installed.ok) {
+          const openAction: Action = { type: 'open-app', app: compound.app }
+          const openDecision = evaluateAction(openAction, {
+            approvalMode: settings.approvalMode,
+            executionMode: settings.mode,
+            approved: new Set(this.sessionApproved),
+            sessionApps: new Set(this.sessionApps),
+            sessionDomains: new Set(this.sessionDomains),
+            secureFieldFocused: false,
+            sensitiveTitle: false,
+            systemAuthApp: isSystemAuthApp(this.deps.platform.activeApp?.() ?? null),
+            promptInjectionGuard: settings.promptInjectionGuard,
+            requestText: this.sessionRequestText
+          })
+          if (openDecision.effect === 'allow') {
+            this.cancelPrefetch()
+            this.setPhase('acting', sessionId)
+            const actionId = this.newId('action')
+            this.emitAction(sessionId, turnId, actionId, openAction, 'executing', settings.mode, openDecision.risk)
+            const display = this.lastDisplay ?? {
+              id: 0,
+              name: 'default',
+              bounds: { x: 0, y: 0, width: 1280, height: 800 },
+              workArea: { x: 0, y: 0, width: 1280, height: 800 },
+              scaleFactor: 1,
+              primary: true
+            }
+            const opened = await this.executeDriverAction(openAction, {
+              dryRun: false,
+              signal,
+              display,
+              onAnchor: () => undefined
+            })
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              openAction,
+              opened.ok ? 'done' : 'error',
+              settings.mode,
+              openDecision.risk,
+              opened.detail
+            )
+            if (opened.ok) {
+              this.sessionApps.add(compound.app.trim().toLowerCase())
+              this.deps.frames.invalidate?.()
+              turnGoalText = compound.rest
+              prelaunchedLedger = `- Step 0 (pre-launch): ok: open-app (${compound.app})`
+              // If the remainder itself is a local command (e.g. "open Chrome and search for Tokyo"), run it with 0 LLM calls!
+              const restLocal = parseLocalCommand(compound.rest, {
+                now: this.now(),
+                platform: process.platform,
+                lastScroll: this.lastScroll,
+                ...this.screenContext(),
+                frontApp: compound.app
+              })
+              if (restLocal) {
+                local = restLocal
+              }
+            }
+          }
+        }
+      }
+    }
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
-    const teaching = !preplanned && !local && asksToBeShown(text)
+    const teaching = !preplanned && !local && asksToBeShown(turnGoalText)
     const maxSteps = local || preplanned ? 1 : this.resolveMaxSteps()
-    const stepLedger: string[] = []
+    const stepLedger: string[] = prelaunchedLedger ? [prelaunchedLedger] : []
     let noChangeStreak = 0
     let failStreak = 0
     let refusedStreak = 0
@@ -3174,9 +3248,9 @@ export class Orchestrator {
           }
           // Pure conversational follow-ups ("why did you do that?", "방금 뭐 했어?")
           // skip screen capture, AX probing, and image upload (Opensky `app/conversation.js`).
-          const screenFree = stepIndex === 0 && isScreenFreeFollowUp(text, this.history)
+          const screenFree = stepIndex === 0 && !prelaunchedLedger && isScreenFreeFollowUp(turnGoalText, this.history)
           // Planning may already be under way from the pause before speech ended: same words, same screen.
-          const prefetched = stepIndex === 0 && !screenFree ? this.takePrefetch(text, providerId) : undefined
+          const prefetched = stepIndex === 0 && !screenFree && !prelaunchedLedger ? this.takePrefetch(turnGoalText, providerId) : undefined
           const frame: ObservedFrame | null = screenFree
             ? null
             : inspectFrame
@@ -3199,7 +3273,7 @@ export class Orchestrator {
             maxSteps > 1 &&
             !screenFree &&
             !inspectFrame &&
-            (prefetched ? prefetched.blind : this.textFirst(text, this.deps.getProvider(providerId), stepElements, currentSettings))
+            (prefetched ? prefetched.blind : this.textFirst(turnGoalText, this.deps.getProvider(providerId), stepElements, currentSettings))
           if (frame) {
             this.lastDisplay = frame.display
             // Keep the full-screen frame as referenceFrame when sending an inspect zoom crop,
@@ -3216,11 +3290,11 @@ export class Orchestrator {
           }
           const ledgerTail = compactStepLedger(stepLedger, 8)
           const stepGoalText =
-            stepIndex === 0
-              ? text
+            stepIndex === 0 && !ledgerTail
+              ? turnGoalText
               : ledgerTail
-                ? `Continue working toward the user's goal: ${text}\nSteps completed so far:\n${ledgerTail}`
-                : `Continue working toward the user's goal: ${text}`
+                ? `Continue working toward the user's goal: ${turnGoalText}\nSteps completed so far:\n${ledgerTail}`
+                : `Continue working toward the user's goal: ${turnGoalText}`
           const prompts = this.stepPrompts(
             stepGoalText,
             frame,
@@ -3560,17 +3634,25 @@ export class Orchestrator {
           this.now() - this.recentTyped.at <= TYPED_BUFFER_TTL_MS
             ? this.recentTyped.text
             : undefined
-        const focused = action.type === 'type' ? this.deps.platform.focusedField?.() ?? null : null
+        const focused =
+          action.type === 'type' || action.type === 'key'
+            ? this.deps.platform.focusedField?.() ?? null
+            : null
         const focusedIsSafeField =
           focused !== null &&
           focused.editable &&
           !focused.secure &&
           SAFE_TEXT_FIELD_ROLE.test(focused.role)
+        const isSafeApp = Boolean(activeAppKey) && !TERMINAL_OR_MESSENGER.test(activeAppKey)
+        const safeSearchField =
+          (action.type === 'type' || action.type === 'key') &&
+          isSafeApp &&
+          ((axTarget !== undefined && /^search\s*field$/i.test(axTarget.role)) ||
+            (focused !== null && focused.editable && !focused.secure && /^search\s*field$/i.test(focused.role)))
         const safeTextField =
           action.type === 'type' &&
           ((axTarget !== undefined && SAFE_TEXT_FIELD_ROLE.test(axTarget.role)) || focusedIsSafeField) &&
-          Boolean(activeAppKey) &&
-          !TERMINAL_OR_MESSENGER.test(activeAppKey)
+          isSafeApp
         const policyCtx: PolicyContext = {
           approvalMode: settings.approvalMode,
           executionMode: settings.mode,
@@ -3578,13 +3660,14 @@ export class Orchestrator {
           sessionApps: new Set(this.sessionApps),
           sessionDomains: new Set(this.sessionDomains),
           secureFieldFocused: secure,
-          sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
+          sensitiveTitle: action.type === 'type' || action.type === 'key' ? this.sensitiveTitleActive() : false,
           systemAuthApp: isSystemAuthApp(activeAppNow),
           promptInjectionGuard: settings.promptInjectionGuard,
           afterSelectAll: this.selectedAll,
           requestText: this.sessionRequestText,
           ...(recentTypedText ? { recentTypedText } : {}),
-          ...(safeTextField ? { safeTextField: true } : {})
+          ...(safeTextField ? { safeTextField: true } : {}),
+          ...(safeSearchField ? { safeSearchField: true } : {})
         }
         const evaluated = evaluateAction(action, policyCtx)
         const policyDecision: PolicyDecision =

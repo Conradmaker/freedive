@@ -31,6 +31,8 @@ export interface PolicyContext {
   recentTypedText?: string
   /** Freefall fast_path: typing plain single-line text into an ordinary SearchField/TextField (non-terminal/messenger). */
   safeTextField?: boolean
+  /** Freefall Return guard: focused or targeted control is a verified AXSearchField (non-terminal/messenger). */
+  safeSearchField?: boolean
 }
 
 /**
@@ -67,7 +69,10 @@ const URL_PATTERN = /\bhttps?:\/\/([a-z0-9.-]+)(?:[/:?#]|$)/gi
 // Sites and apps people name by their everyday name ("유튜브 열어줘"): the user asked for them,
 // so the guard must not treat them as a jump the screen talked the model into. Only names that
 // are not ordinary words (Daum's "다음" means "next", so it is left out).
-const WEB_SEARCH_WORDS = /\b(?:search(?:\s+the\s+web)?\s+for|look\s+up)\b|검색|検索|搜索|搜一下|查一下/i
+const WEB_SEARCH_WORDS =
+  /\b(?:search(?:\s+the\s+web)?\s+for|look\s+up)\b|\b(?:find|search)\b.{1,100}?\b(?:on|in)\s+(?:google\s+chrome|chrome|safari|arc|firefox|edge|brave)\b|검색|찾아\s*(?:봐|줘|주세요|줄래)|検索|搜索|搜一下|查一下/i
+
+const ADDRESS_BAR_REQUEST = /\b(?:address|url|location)\s*bar\b|주소창|アドレスバー|地址栏|地址欄/i
 
 const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
   ['youtube.com', /youtube|유튜브|유투브|ユーチューブ|油管|यूट्यूब/i],
@@ -293,6 +298,29 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     }
   }
 
+  // Closing paste gap on sensitive password/payment windows: pasting clipboard contents
+  // into a sensitive window requires pinned confirmation instead of bypassing the type block.
+  if (action.type === 'key' && ctx.sensitiveTitle) {
+    const combo = parseKeyCombo(action.keys)
+    const isPaste =
+      (combo.hasModifier && combo.key === 'v' && combo.modifiers.some((m) => m === 'cmd' || m === 'ctrl' || m === 'meta')) ||
+      (combo.modifiers.includes('shift') && combo.key === 'insert')
+    if (isPaste) {
+      return {
+        effect: 'ask',
+        risk: 'destructive',
+        reason: 'Pasting into a window that looks like a password or payment form requires confirmation',
+        reasonKey: 'hud.reasonSensitiveTitleBlocked',
+        preview,
+        previewKeys,
+        scopes: ['once'],
+        pinned: true,
+        scopeChange: false,
+        signature
+      }
+    }
+  }
+
   // Non-http(s) URI schemes (shortcuts://, file://, ssh://, vscode://, javascript:, data:)
   // can execute arbitrary local actions or handlers: always require pinned confirmation.
   if (action.type === 'open-app') {
@@ -417,7 +445,9 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     }
     if (action.type === 'key') {
       const combo = parseKeyCombo(action.keys)
-      if (combo.hasModifier && combo.key === 'l') {
+      const addressBarRequested =
+        ctx.sessionDomains.size > 0 || ADDRESS_BAR_REQUEST.test(ctx.requestText ?? '')
+      if (combo.hasModifier && combo.key === 'l' && !addressBarRequested) {
         scopeReasons.push({
           text: 'Focusing the address bar can leave the current site',
           key: 'hud.reasonScopeAddressBar'
@@ -504,13 +534,13 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   }
 
   // Freefall `fast_path`: typing short single-line plain text (no newlines, no URLs,
-  // not submitting) into an ordinary SearchField/TextField in risky-only mode runs
-  // smoothly without a modal pause.
+  // not submitting — unless targeting a verified AXSearchField) into an ordinary
+  // SearchField/TextField in risky-only mode runs smoothly without a modal pause.
   if (
     action.type === 'type' &&
     ctx.approvalMode === 'risky-only' &&
-    ctx.safeTextField === true &&
-    !action.submit &&
+    (ctx.safeTextField === true || ctx.safeSearchField === true) &&
+    (!action.submit || ctx.safeSearchField === true) &&
     action.text.length <= 200 &&
     !/[\r\n]/.test(action.text) &&
     extractDomains(action.text).length === 0
@@ -518,7 +548,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     return {
       effect: 'allow',
       risk: 'safe',
-      reason: 'Safe single-line text field input',
+      reason: ctx.safeSearchField && action.submit ? 'Safe search field submission' : 'Safe single-line text field input',
       reasonKey: 'hud.reasonSafe',
       preview,
       previewKeys,
@@ -526,6 +556,30 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       pinned: false,
       scopeChange: false,
       signature
+    }
+  }
+
+  // Freefall Return guard: pressing Enter inside a verified non-terminal/non-messenger
+  // AXSearchField executes a search rather than sending a message or shell command.
+  if (
+    action.type === 'key' &&
+    ctx.approvalMode === 'risky-only' &&
+    ctx.safeSearchField === true
+  ) {
+    const combo = parseKeyCombo(action.keys)
+    if (!combo.hasModifier && /^(?:enter|return|numpadenter)$/i.test(combo.key)) {
+      return {
+        effect: 'allow',
+        risk: 'safe',
+        reason: 'Safe search field Enter',
+        reasonKey: 'hud.reasonSafe',
+        preview,
+        previewKeys,
+        scopes: [],
+        pinned: false,
+        scopeChange: false,
+        signature
+      }
     }
   }
 

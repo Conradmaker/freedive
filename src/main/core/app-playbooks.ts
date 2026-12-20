@@ -69,6 +69,36 @@ const PLAYBOOKS: readonly Playbook[] = [
     mac: 'space plays or pauses, cmd+right next track, cmd+left previous track, cmd+up and cmd+down change the volume.'
   },
   {
+    names: ['spotify', '스포티파이'],
+    mac: 'cmd+l or cmd+k focuses search (type a song or playlist, then return), space plays or pauses, cmd+right next track, cmd+left previous track, cmd+up and cmd+down change volume.',
+    other: 'ctrl+l or ctrl+k focuses search, space plays or pauses, ctrl+right next track, ctrl+left previous track.'
+  },
+  {
+    names: ['discord', '디스코드'],
+    mac: 'cmd+k opens quick switcher (jump to a channel or person), cmd+f searches the channel, cmd+shift+m toggles mute. return sends the typed message: only when the user asked to send.',
+    other: 'ctrl+k opens quick switcher, ctrl+f searches the channel, ctrl+shift+m toggles mute. enter sends the typed message: only when the user asked to send.'
+  },
+  {
+    names: ['figma', '피그마'],
+    mac: 'cmd+/ or cmd+p opens quick actions, cmd+0 resets zoom to 100%, shift+1 zooms to fit.',
+    other: 'ctrl+/ or ctrl+p opens quick actions, ctrl+0 resets zoom to 100%, shift+1 zooms to fit.'
+  },
+  {
+    names: ['linear', '리니어'],
+    mac: 'cmd+k opens the command menu, c creates a new issue, / focuses search.',
+    other: 'ctrl+k opens the command menu, c creates a new issue, / focuses search.'
+  },
+  {
+    names: ['zoom.us', 'zoom', '줌'],
+    mac: 'cmd+shift+a toggles audio mute, cmd+shift+v toggles video, cmd+shift+h toggles chat.',
+    other: 'alt+a toggles audio mute, alt+v toggles video, alt+h toggles chat.'
+  },
+  {
+    names: ['kakaotalk', '카카오톡', '카톡', 'whatsapp'],
+    mac: 'cmd+f searches chats and messages. return sends the typed message: only when the user asked to send.',
+    other: 'ctrl+f searches chats and messages. enter sends the typed message: only when the user asked to send.'
+  },
+  {
     names: ['textedit', 'pages', 'microsoft word', 'word', '텍스트 편집기', 'テキストエディット'],
     mac: 'cmd+n new document, cmd+s saves, cmd+b, cmd+i and cmd+u bold, italic and underline, cmd+z undoes.',
     other: 'ctrl+n new document, ctrl+s saves, ctrl+b, ctrl+i and ctrl+u bold, italic and underline, ctrl+z undoes.'

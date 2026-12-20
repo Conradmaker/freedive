@@ -551,15 +551,20 @@ const KEY_WORDS = lookupTable<string>({
 // A key name said on its own ("엔터"): only words that mean nothing else (not "탭", also a browser tab).
 const KEY_ALONE = new Set(['엔터', 'エンター', '回车', '回車', '스페이스바', '백스페이스', '이스케이프'])
 
-// "구글에서 날씨 검색해줘", "search google for weather", "YouTubeで猫を検索して", "在谷歌搜索天气".
+// "구글에서 날씨 검색해줘", "search google for weather", "find flights to Tokyo on Chrome",
+// "YouTubeで猫を検索して", "在谷歌搜索天气".
 const SEARCH = [
   /^(.+?)(?:에서|으로|로)\s*(.+?)\s*(?:을|를)?\s*(?:검색|찾아)(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요|줄래)?$/,
-  /^(.+?)\s*(?:을|를)\s*(\S+?)(?:에|에서)\s*검색(?:해)?\s*(?:줘요?|주세요)?$/,
-  /^search\s+(?:on\s+)?(\S+)\s+for\s+(.+)$/i,
-  /^(?:search|look\s+up)\s+(.+?)\s+on\s+(\S+)$/i,
+  /^(.+?)\s*(?:을|를)\s*(\S+?)(?:에|에서)\s*(?:검색|찾아)(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요)?$/,
+  /^(?:search|look\s+up|find)\s+(?:on\s+|in\s+)?(\S+)\s+for\s+(.+)$/i,
+  /^(?:search(?:\s+for)?|look\s+up|find)\s+(.+?)\s+(?:on|in)\s+(.+)$/i,
   /^(.+?)で\s*(.+?)\s*を?\s*検索(?:して)?(?:ください)?$/,
   /^(?:在|用)\s*(.+?)\s*(?:上)?\s*(?:搜索|搜)\s*(.+)$/
 ]
+
+// Browser names used as a web search target ("find flights to Tokyo on Chrome", "크롬에서 날씨 찾아줘").
+const BROWSER_SEARCH_TARGET =
+  /^(?:google\s+chrome|chrome|safari|arc|firefox|microsoft\s+edge|edge|brave(?:\s+browser)?|크롬|사파리|아크|파이어폭스|엣지|브레이브)(?:\s*(?:브라우저|앱))?$/i
 
 // "search for weather in seoul", "날씨 검색해줘", "天気を検索して", "搜索天气": no site named. Only with a browser in
 // front, where it can only mean the web; in Mail or Slack it means the app's own search, so the model decides.
@@ -591,10 +596,56 @@ function parseSearch(text: string): LocalCommand | null {
   for (const [index, pattern] of SEARCH.entries()) {
     const match = pattern.exec(text)
     if (!match?.[1] || !match[2]) continue
-    // Two patterns say the query first ("날씨를 구글에 검색", "search weather on google").
-    const [site, query] = index === 1 || index === 3 ? [match[2], match[1]] : [match[1], match[2]]
-    const url = searchUrl(site, query)
+    // Two patterns say the query first ("날씨를 구글에 검색", "find flights to Tokyo on Chrome").
+    const [siteRaw, queryRaw] = index === 1 || index === 3 ? [match[2], match[1]] : [match[1], match[2]]
+    const site = siteRaw.trim()
+    const query = queryRaw.trim()
+    if (!query || query.length > 160 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query)) continue
+    const url =
+      searchUrl(site, query) ??
+      (BROWSER_SEARCH_TARGET.test(site) ? searchUrl('google', query) : undefined)
     if (url) return { actions: [{ type: 'open-app', app: url }], description: `Search ${site} (local command)` }
+  }
+  return null
+}
+
+// Compound "open <App> and <rest>" / "<App> 열고 <rest>" (Open-Skydive `launch_first`):
+// lets the orchestrator launch a known installed app immediately before planning `<rest>`,
+// saving an entire 2–3 s LLM round-trip on multi-step requests like "open Spotify and play lo-fi".
+const LAUNCH_FIRST_EN =
+  /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:open|launch|start|switch\s+to)\s+(?:the\s+)?([a-z0-9][a-z0-9 .+-]{1,30}?)\s+(?:and\s+then|and|then)\s+(.{2,200})$/i
+const LAUNCH_FIRST_KO =
+  /^(.{2,24}?)\s*(?:앱|어플)?\s*(?:을|를)?\s*(?:열고|켜고|실행하고|띄우고)\s*(?:나서\s*)?(.{2,200})$/
+
+/**
+ * Splits a compound "open <App> and <rest>" request when `<App>` is a single app name
+ * and `<rest>` is a follow-up task (not just another app name like "open Safari and Mail").
+ */
+export function parseLaunchFirst(input: string): { app: string; rest: string } | null {
+  const trimmed = cleanInput(input)
+  if (!trimmed || trimmed.length > 260) return null
+  const en = LAUNCH_FIRST_EN.exec(trimmed)
+  if (en?.[1] && en[2]) {
+    const rawApp = en[1].trim().replace(/\s+app$/i, '').trim()
+    const rest = en[2].trim()
+    const resolved = knownTarget(rawApp)
+    // Skip URLs/folders and skip bare second-app lists ("open Safari and Mail") handled by parseLocalCommand.
+    if (resolved && /^https?:\/\//i.test(resolved)) return null
+    if (STANDARD_FOLDER_NAME.test(rawApp)) return null
+    if (!/\s/.test(rest) && !/^(?:scroll|play|pause|stop|mute|undo|redo|copy|paste|save|reload|refresh)\b/i.test(rest)) {
+      return null
+    }
+    const app = resolved ?? rawApp
+    if (app.length < 2 || app.split(/\s+/).length > 3) return null
+    return { app, rest }
+  }
+  const ko = LAUNCH_FIRST_KO.exec(trimmed)
+  if (ko?.[1] && ko[2]) {
+    const rawApp = ko[1].trim()
+    const rest = ko[2].trim()
+    const resolved = knownTarget(rawApp)
+    if (!resolved || /^https?:\/\//i.test(resolved)) return null
+    return { app: resolved, rest }
   }
   return null
 }
@@ -939,6 +990,16 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     // here it opened the app instead (Opensky shortcuts.test.js). The model finds it.
     if (/\b(?:folder|directory)\b|폴더/i.test(opening) && !STANDARD_FOLDER_NAME.test(opening.replace(/\s*(?:folder|directory|폴더)$/i, '').replace(/^(?:up\s+)?(?:the|my)\s+/i, '').trim())) return null
     const parts = opening.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)
+    if (
+      parts.length > 1 &&
+      parts.slice(1).some((part) =>
+        /^(?:play|pause|stop|search|find|look|reply|send|message|email|type|write|scroll|click|press|check|show|turn|set|close|delete|create|make|start|go|navigate|read|call|join|mute|unmute)\b/i.test(
+          part.trim()
+        )
+      )
+    ) {
+      return null
+    }
     const names = parts.map(appName)
     if (names.some((name) => !name) || (parts.length > 1 && (parts.length > 3 || /\b\d+\b/.test(opening)))) return null
     // "설정 열어줘" with the app in front showing a Settings button means that app's settings, as a person
