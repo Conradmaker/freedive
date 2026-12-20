@@ -58,10 +58,22 @@ const STEERING_ENTRY_MAX = 8
 // The user's 1000 characters plus ten remembered notes of up to 200 (memory.ts).
 const CUSTOM_INSTR_MAX = 3100
 
+const CHAT_TEMPLATE_TOKENS =
+  /<\|[^|\r\n]{1,32}\|>|\[\/?INST\]|<<\/?SYS>>|<\/?s>|<\|(?:im_start|im_end|eot_id|begin_of_text|end_of_text)\|>/gi
+
 function stripFenceMarkers(text: string): string {
   return text
     .replace(/<<<\s*\/?\s*(?:END_)?(?:UNTRUSTED|USER)_[A-Z_]+\s*>>>/gi, '')
+    .replace(CHAT_TEMPLATE_TOKENS, '')
     .replace(/<<<|>>>/g, '')
+}
+
+/**
+ * Strips chat-template control tokens and fence markers from untrusted text
+ * (adapted from Freefall `safety/gate.py` `plain_note`).
+ */
+export function plainNote(value: string, maxLength = 500): string {
+  return stripFenceMarkers(String(value)).trim().slice(0, maxLength)
 }
 
 /** Collapse external strings (window titles, app names) to single-line data. */
@@ -121,8 +133,8 @@ const TEACH_RULE =
 
 const ACTION_GUIDE = `Respond with ONE JSON object with "actions" FIRST so actions execute while you stream: {"actions": [ ... ], "say": string | undefined}.
 Use at most 8 actions. Coordinates are normalized integers in [0, 1000] from the top-left of the active display.
-Actions: click{x,y,label} or click{element}, double-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
-Give every click the visible text of the control as label ("Send", "Publish"). Keep "say" brief (one short sentence) or omit it for simple actions.
+Actions: click{x,y,label,modifiers?} or click{element,modifiers?}, double-click{x,y,label}, right-click{x,y,label}, move{x,y}, drag{from,to}, scroll{direction,amount,x?,y?}, type{text,element?,clear?,submit?}, key{keys[]}, open-app{app}, wait{ms}, say{text}, annotate{annotation}, ask{question}, done{summary?}.
+Give every click the visible text of the control as label ("Send", "Publish"). Prefer click{element} and type{element,text,submit?} on listed #N controls. Keep "say" brief (one short sentence) or omit it for simple actions.
 Prefer annotate to point things out, ask when the request is ambiguous, and done when the task is finished.
 An annotation is circle{x,y,radius}, box{x,y,width,height,label?}, arrow{fromX,fromY,toX,toY}, point{x,y,label?}, label{x,y,text} or path{points[]} (a freehand line: underline, check mark, simple drawing); add color/background ("red", "#e5484d") or ttlMs (1000–60000) when the user asks.
 ${TEACH_RULE}`

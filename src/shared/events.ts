@@ -86,6 +86,8 @@ export interface BudgetStats {
   elapsedMs: number
   frames: number
   requests: number
+  inputTokens?: number
+  outputTokens?: number
 }
 
 export interface ApprovalRequest {

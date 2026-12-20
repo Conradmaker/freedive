@@ -112,6 +112,7 @@ type Native = {
   CGEventGetLocation: (...args: any[]) => { x: number; y: number }
   CFRelease: (...args: any[]) => void
   CGEventSourceSecondsSinceLastEventType: (...args: any[]) => number
+  CGEventSourceCounterForEventType: (...args: any[]) => number
   CGEventSourceKeyState: (...args: any[]) => boolean
   CGEventSourceButtonState: (...args: any[]) => boolean
   AXUIElementCreateSystemWide: (...args: any[]) => unknown
@@ -162,6 +163,9 @@ function getNative(): Native | null {
       CFRelease: cf.func('void CFRelease(void *cf)'),
       CGEventSourceSecondsSinceLastEventType: cg.func(
         'double CGEventSourceSecondsSinceLastEventType(int32 stateID, uint32 eventType)'
+      ),
+      CGEventSourceCounterForEventType: cg.func(
+        'uint32 CGEventSourceCounterForEventType(int32 stateID, uint32 eventType)'
       ),
       CGEventSourceKeyState: cg.func('bool CGEventSourceKeyState(int32 stateID, uint16 keycode)'),
       CGEventSourceButtonState: cg.func(
@@ -244,6 +248,7 @@ export class MacOsDriver implements PlatformDriver {
   private targetPoint: { x: number; y: number } | null = null
   private elementsRefreshing = false
   private elementsRefreshInflight: Promise<UiElementHint[] | null> | null = null
+  private lastHidKeyDownCount: number | null = null
   private readonly axClient: MacOsAxClient | null
 
   constructor(axClient?: MacOsAxClient | null) {
@@ -636,6 +641,13 @@ export class MacOsDriver implements PlatformDriver {
       }
       if (native.CGEventSourceButtonState(1, 0)) pressed.push('mouse-left')
       if (native.CGEventSourceButtonState(1, 1)) pressed.push('mouse-right')
+      // Detect ANY hardware letter/number key press via kCGEventKeyDown (10) on HID state (1),
+      // so typing takeover is caught even when none of the 7 modifier/special keys is held.
+      const hidKeyDown = native.CGEventSourceCounterForEventType(1, 10)
+      if (this.lastHidKeyDownCount !== null && hidKeyDown !== this.lastHidKeyDownCount) {
+        pressed.push('key-activity')
+      }
+      this.lastHidKeyDownCount = hidKeyDown
     } catch {
       return []
     }

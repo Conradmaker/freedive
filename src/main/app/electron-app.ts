@@ -287,7 +287,9 @@ export async function launchElectronApp(): Promise<void> {
       if (win && !win.isDestroyed()) win.webContents.send('freedive:event', event)
     }
     if (event.type === 'session.state') {
-      updateSessionShortcuts(ACTIVE_STATES.has(event.state), ESCAPE_STATES.has(event.state))
+      const isDrive = controllerRef?.getState().settings.mode === 'drive'
+      // Only intercept double-Escape in Drive mode so normal single-Escape passes through untouched in rehearsal.
+      updateSessionShortcuts(ACTIVE_STATES.has(event.state), isDrive && ESCAPE_STATES.has(event.state))
       // The panel is the session's control surface: keep it up while a
       // session runs, even one started from the main window.
       if (ACTIVE_STATES.has(event.state) && !e2e) showPanelInactive()

@@ -482,6 +482,11 @@ function toFramePayload(frame: ObservedFrame): FramePayload {
   }
 }
 
+const TERMINAL_OR_MESSENGER =
+  /terminal|iterm|warp|kitty|alacritty|wezterm|hyper|powershell|cmd|bash|zsh|slack|discord|messages|kakaotalk|telegram|whatsapp|signal|mail|outlook|thunderbird/i
+const SAFE_TEXT_FIELD_ROLE = /^(?:textfield|searchfield|combobox)$/i
+const TYPED_BUFFER_TTL_MS = 5 * 60_000
+
 /**
  * A click gets the name of the control under it, so clicking "Send" or "Delete" still asks (Freefall
  * `safety/gate.py`). The model's own name is kept beside it, never instead: it can add a question but
@@ -491,7 +496,7 @@ export function withTargetLabel(
   action: Action,
   elements: ReadonlyArray<{ label: string; x: number; y: number }> | null
 ): Action {
-  if (action.type !== 'click' && action.type !== 'double-click') return action
+  if (action.type !== 'click' && action.type !== 'double-click' && action.type !== 'right-click') return action
   if (!elements) return action
   let best: { label: string } | undefined
   let bestDistance = 30 // in the 0–1000 grid: about 3% of the screen
@@ -678,6 +683,8 @@ export class Orchestrator {
   private ownKeysUntil = 0
   /** The last step that changed anything was Select All, so Delete would remove everything selected. */
   private selectedAll = false
+  /** In-memory-only rolling typed text for split shell-command detection (never logged, 5 min TTL). */
+  private recentTyped: { app: string; text: string; at: number } | null = null
   private lastOwnAnchor: { x: number; y: number } | null = null
   private pendingTurn: PendingTurnRequest | undefined
   private turnLoop: Promise<void> | undefined
@@ -714,7 +721,8 @@ export class Orchestrator {
         return { ...settings, mode: effectiveMode(settings) }
       }
     }
-    const tolerance = 3
+    // 8 px tolerance eliminates trackpad palm/vibration jitter while keeping instant single-sample hand takeover.
+    const tolerance = 8
     this.detector = new TakeoverDetector({ tolerancePx: tolerance })
     this.emitter = (event) => {
       this.deps.logger?.append(event)
@@ -831,6 +839,7 @@ export class Orchestrator {
     }
     if (!point) point = this.lastOwnAnchor
     this.detector.reset()
+    this.recentTyped = null
     if (point) this.detector.anchorAt(point)
   }
 
@@ -1352,6 +1361,7 @@ export class Orchestrator {
       () => this.now()
     )
     this.detector.reset()
+    this.recentTyped = null
     this.phase = 'idle'
     this.emit({ type: 'session.state', sessionId, state: 'idle', at: startedAt })
     void input
@@ -1546,6 +1556,7 @@ export class Orchestrator {
       this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
     }
     this.detector.reset()
+    this.recentTyped = null
     try {
       void Promise.resolve(this.deps.stopSpeaking?.()).catch(() => undefined)
     } catch {
@@ -1614,6 +1625,7 @@ export class Orchestrator {
       this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
     }
     this.detector.reset()
+    this.recentTyped = null
     try {
       await this.deps.stopSpeaking?.()
     } catch {
@@ -1713,6 +1725,7 @@ export class Orchestrator {
         this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
       }
       this.detector.reset()
+    this.recentTyped = null
       try {
         await this.deps.stopSpeaking?.()
       } catch {
@@ -1747,6 +1760,7 @@ export class Orchestrator {
     this.activeTurn = undefined
     this.abort = new AbortController()
     this.detector.reset()
+    this.recentTyped = null
     this.lastUserInputAt = 0
     this.inputActivitySeq = 0
     this.turnRunning = false
@@ -2241,6 +2255,7 @@ export class Orchestrator {
       .plan({ sessionId: ids.sessionId, turnId: `${ids.turnId}-pick`, prompt: quickPickPrompt(text, elements, activeApp), signal: abort.signal })
       .then((response) => {
         this.egress?.recordTokens(response.usage)
+        this.budget?.recordTokens(response.usage)
         return quickPickAction(validateActionPlan({ actions: response.actions }).actions, elements)
       })
       .catch(() => undefined)
@@ -2907,6 +2922,7 @@ export class Orchestrator {
             }
             toolProvider = provider
             this.egress?.recordTokens(response.usage)
+            this.budget?.recordTokens(response.usage)
             if (response.callId) toolCallId = response.callId
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)
@@ -3087,6 +3103,20 @@ export class Orchestrator {
             secure = false
           }
         }
+        const activeAppNow = this.deps.platform.activeApp?.() ?? null
+        const activeAppKey = (activeAppNow?.name ?? '').trim().toLowerCase()
+        const recentTypedText =
+          this.recentTyped &&
+          this.recentTyped.app === activeAppKey &&
+          this.now() - this.recentTyped.at <= TYPED_BUFFER_TTL_MS
+            ? this.recentTyped.text
+            : undefined
+        const safeTextField =
+          action.type === 'type' &&
+          axTarget !== undefined &&
+          SAFE_TEXT_FIELD_ROLE.test(axTarget.role) &&
+          Boolean(activeAppKey) &&
+          !TERMINAL_OR_MESSENGER.test(activeAppKey)
         const policyCtx: PolicyContext = {
           approvalMode: settings.approvalMode,
           executionMode: settings.mode,
@@ -3097,7 +3127,9 @@ export class Orchestrator {
           sensitiveTitle: action.type === 'type' ? this.sensitiveTitleActive() : false,
           promptInjectionGuard: settings.promptInjectionGuard,
           afterSelectAll: this.selectedAll,
-          requestText: this.sessionRequestText
+          requestText: this.sessionRequestText,
+          ...(recentTypedText ? { recentTypedText } : {}),
+          ...(safeTextField ? { safeTextField: true } : {})
         }
         const evaluated = evaluateAction(action, policyCtx)
         const policyDecision: PolicyDecision =
@@ -3306,6 +3338,26 @@ export class Orchestrator {
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')
           break
+        }
+        // Post-approval AX identity re-verification (Iter 49): if the approved action
+        // targeted a numbered control, confirm it is still on screen before clicking.
+        if (approvedNow && 'element' in planned && planned.element !== undefined) {
+          const freshAx = this.deps.platform.refreshElements
+            ? await this.deps.platform.refreshElements(this.lastDisplay?.bounds).catch(() => null)
+            : (this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('cut-short')
+            break
+          }
+          if (freshAx && !this.elementTable.resolve(planned.element, freshAx)) {
+            hadFailure = true
+            this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'stale-target')
+            results.push(`skipped: stale-target (${action.type})`)
+            this.pushFeedback(
+              `Control #${planned.element} disappeared while waiting for approval. Look at the new screen before acting.`
+            )
+            continue
+          }
         }
 
         if (index > 0 && isMutatingAction(action)) {
@@ -3541,6 +3593,24 @@ export class Orchestrator {
         if (action.type === 'open-app') this.sessionApps.add(action.app.trim().toLowerCase())
         if (action.type === 'type') {
           for (const domain of extractDomains(action.text)) this.sessionDomains.add(domain)
+          if (executionMode === 'drive') {
+            const appKey = (this.deps.platform.activeApp?.()?.name ?? '').trim().toLowerCase()
+            const prev =
+              this.recentTyped &&
+              this.recentTyped.app === appKey &&
+              this.now() - this.recentTyped.at <= TYPED_BUFFER_TTL_MS
+                ? this.recentTyped.text
+                : ''
+            this.recentTyped = {
+              app: appKey,
+              text: `${prev}${action.text}`.slice(-400),
+              at: this.now()
+            }
+            if (action.submit || /[\r\n]/.test(action.text)) this.recentTyped = null
+          }
+        }
+        if (action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)) {
+          this.recentTyped = null
         }
         if (action.type === 'annotate') {
           this.lastMarkAt = this.now()
@@ -3594,6 +3664,7 @@ export class Orchestrator {
         try {
           const full = await streaming
           this.egress?.recordTokens(full.usage)
+          this.budget?.recordTokens(full.usage)
           // Some models write `say` after the actions; voice it now.
           if (!assistantSay && full.say) {
             assistantSay = full.say

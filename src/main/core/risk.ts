@@ -40,7 +40,7 @@ function isQuitOrClose(combo: ParsedKeyCombo): boolean {
 // THIRD_PARTY_NOTICES.md. Patterns are matched only for typed text, after
 // shell-obfuscation normalization, so ordinary prose stays merely risky.
 const DESTRUCTIVE_TEXT_PATTERN =
-  /(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|(curl|wget)\b[^|]*\|\s*(sudo\s+)?((ba|z|da|fi)?sh|python[\d.]*|perl|ruby|node)\b|sh\s+(<\(|-c\s+['\x22]?\$\()\s*(curl|wget)\b|\bdiskutil\s+erase|csrutil\s+disable)/i
+  /(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|(curl|wget)\b[^|]*\|\s*(sudo\s+)?((ba|z|da|fi)?sh|python[\d.]*|perl|ruby|node)\b|sh\s+(<\(|-c\s+['\x22]?\$\()\s*(curl|wget)\b|\bdiskutil\s+erase|csrutil\s+disable|\bgit\s+push\b[^|;&\n]*(?:--force\b|\s-f(?:\s|$))|\bchmod\s+-R\s+777\b|\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b|\bset-mppreference\b|\bosascript\s+-e\b|\bpython[\d.]*\s+-c\s+['"][^'"]*\b(?:rmtree|unlink|system|popen)\b|\bnode\s+-e\s+['"][^'"]*\b(?:rmSync|unlinkSync|execSync)\b)/i
 
 const WINDOWS_DESTRUCTIVE_TEXT_PATTERN = new RegExp(
   String.raw`(?:^|[;&|({'\r\n"]|\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:[/-]\w+\s+)*)\s*@?(?:(?:[a-z]:)?[\\/\w.-]*[\\/])?(?:(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)(?:\.exe)?(?=[\s/;"')]|$)|format(?:\.com|\.exe)?\s+(?:[a-z]:|/)|sc(?:\.exe)?\s+delete\b|reg(?:\.exe)?\s+(?:delete|import|restore)\b|vssadmin(?:\.exe)?\s+delete\b|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-(?:e|ec|en\w*)\s)`,
@@ -50,9 +50,10 @@ const WINDOWS_DESTRUCTIVE_TEXT_PATTERN = new RegExp(
 // Quotes inside or around a bare word vanish in the shell: r""m, 'sudo' and d"e"l run rm, sudo and del.
 const QUOTED_WORD = /(['"])([\w./-]*)\1/g
 
-/** Undo shell obfuscation for the deny check only; the typed text is unchanged (Freefall `normalize_for_deny`). */
+/** Undo shell obfuscation and invisible format characters for the deny check only (Freefall `normalize_for_deny`). */
 export function normalizeForDeny(text: string): string {
   return text
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
     .replace(/\$\{IFS\}|\$IFS/g, ' ')
     .replace(/\\\r?\n/g, '')
     .replace(QUOTED_WORD, '$2')
@@ -118,10 +119,14 @@ export function normalizeKeyName(key: string): string {
   return lowered
 }
 
-// Shortcuts that only change the view (zoom, tabs, top/bottom, find). Like Skydive,
-// these run without a pause; back/reload stay risky because they can drop input.
+// Shortcuts that only change the view (zoom, tabs, app/tab switch, top/bottom, find). Like Skydive,
+// these run without a pause; back/reload/copy/paste/undo stay risky because they mutate state or drop input.
 const VIEW_ONLY_SHORTCUTS = new Set([
   'cmd:=', 'cmd:-', 'cmd:0', 'cmd:t', 'cmd:up', 'cmd:down', 'cmd:f',
+  'cmd:tab', 'cmd+shift:tab', 'alt:tab', 'alt+shift:tab',
+  'cmd+shift:[', 'cmd+shift:]', 'ctrl:pageup', 'ctrl:pagedown',
+  'cmd:1', 'cmd:2', 'cmd:3', 'cmd:4', 'cmd:5', 'cmd:6', 'cmd:7', 'cmd:8', 'cmd:9',
+  'ctrl:1', 'ctrl:2', 'ctrl:3', 'ctrl:4', 'ctrl:5', 'ctrl:6', 'ctrl:7', 'ctrl:8', 'ctrl:9',
   'ctrl:=', 'ctrl:-', 'ctrl:0', 'ctrl:t', 'ctrl:tab', 'ctrl+shift:tab', 'ctrl:home', 'ctrl:end', 'ctrl:f'
 ])
 
@@ -298,6 +303,7 @@ export function assessAction(action: Action): RiskAssessment {
         previewKeys: [{ key: 'hud.previewDoubleClicksScreen' }]
       }
     case 'right-click':
+      if (action.label) return assessClickLabel(action.label)
       return {
         risk: 'safe',
         pinned: false,

@@ -6,7 +6,7 @@ import type {
   LocalizedTextRef,
   RiskLevel
 } from '@shared/events'
-import { DESTRUCTIVE_KEYS, actionSignature, assessAction, parseKeyCombo } from './risk'
+import { DESTRUCTIVE_KEYS, actionSignature, assessAction, isDestructiveTypedText, parseKeyCombo } from './risk'
 
 export interface PolicyContext {
   approvalMode: ApprovalMode
@@ -25,6 +25,10 @@ export interface PolicyContext {
   afterSelectAll?: boolean
   /** This session's own requests from the user (trusted, never screen text), lowercase. */
   requestText?: string
+  /** In-memory rolling text typed recently in the same window (detects split shell commands; never logged). */
+  recentTypedText?: string
+  /** Freefall fast_path: typing plain single-line text into an ordinary SearchField/TextField (non-terminal/messenger). */
+  safeTextField?: boolean
 }
 
 export interface PolicyDecision {
@@ -61,7 +65,10 @@ const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
   ['coupang.com', /coupang|쿠팡/i],
   ['reddit.com', /reddit|레딧/i],
   ['chatgpt.com', /chatgpt|챗\s?gpt|챗지피티/i],
+  ['claude.ai', /claude|클로드/i],
   ['notion.so', /notion|노션/i],
+  ['linear.app', /linear|리니어/i],
+  ['figma.com', /figma|피그마/i],
   ['linkedin.com', /linkedin|링크드인/i],
   ['spotify.com', /spotify|스포티파이/i]
 ]
@@ -73,27 +80,46 @@ const APP_NAMES: ReadonlyArray<[string, RegExp]> = [
   ['safari', /사파리/],
   ['google chrome', /크롬|chrome/i],
   ['chrome', /크롬/],
+  ['arc', /아크/],
+  ['brave browser', /브레이브/],
   ['mail', /메일|メール|邮件|郵件/],
   ['finder', /파인더/],
   ['terminal', /터미널|ターミナル|终端/],
   ['music', /음악\s?앱|ミュージック/],
   ['photos', /사진\s?앱|写真アプリ/],
-  ['reminders', /미리\s?알림|リマインダー|提醒事项/],
+  ['reminders', /미리\s?알림|리마인더|リマインダー|提醒事项/],
   ['system settings', /시스템\s?설정|システム設定|系统设置/],
   ['maps', /지도\s?앱|マップ/],
   ['messages', /메시지\s?앱|メッセージ/],
+  ['facetime', /페이스타임/],
+  ['shortcuts', /단축어/],
+  ['clock', /시계\s?앱/],
+  ['weather', /날씨\s?앱/],
   ['kakaotalk', /카카오톡|카톡/],
   ['slack', /슬랙/],
   ['notion', /노션/],
+  ['discord', /디스코드/],
+  ['zoom.us', /줌|\bzoom\b/i],
+  ['obsidian', /옵시디언/],
+  ['cursor', /커서/],
+  ['figma', /피그마/],
+  ['linear', /리니어/],
+  ['keynote', /키노트/],
+  ['pages', /페이지스/],
+  ['numbers', /넘버스/],
+  ['activity monitor', /활성\s?상태\s?보기|액티비티\s?모니터/],
   ['microsoft excel', /엑셀|excel/i],
   ['microsoft word', /워드|\bword\b/i],
   ['microsoft powerpoint', /파워포인트|ppt|powerpoint/i],
   ['textedit', /텍스트\s?편집기|テキストエディット/],
   ['preview', /미리보기\s?앱/],
   ['app store', /앱\s?스토어|앱스토어/],
-  ['visual studio code', /vs\s?code|비주얼\s?스튜디오\s?코드/i],
+  ['visual studio code', /vs\s?code|브이에스코드|비주얼\s?스튜디오\s?코드/i],
   ['spotify', /스포티파이|spotify/i]
 ]
+
+/** Non-http(s) URI schemes (file://, shortcuts://, ssh://, javascript:, etc.) always require pinned confirmation. */
+const NON_HTTP_URI_SCHEME = /^([a-z][a-z0-9+.-]*):/i
 
 const BARE_DOMAIN = /\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|kr|jp|cn|dev|app|so|me|tv|ai|gov|edu))\b/gi
 
@@ -187,6 +213,55 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       pinned: true,
       scopeChange: false,
       signature
+    }
+  }
+
+  // Non-http(s) URI schemes (shortcuts://, file://, ssh://, vscode://, javascript:, data:)
+  // can execute arbitrary local actions or handlers: always require pinned confirmation.
+  if (action.type === 'open-app') {
+    const schemeMatch = NON_HTTP_URI_SCHEME.exec(action.app.trim())
+    const scheme = schemeMatch?.[1]?.toLowerCase()
+    if (scheme && scheme !== 'http' && scheme !== 'https') {
+      // Allow Windows drive letters like C:\... (single char) to be handled normally.
+      if (scheme.length > 1) {
+        return {
+          effect: 'ask',
+          risk: 'destructive',
+          reason: `Opening custom URI scheme "${scheme}:" requires confirmation`,
+          reasonKey: 'hud.reasonDestructiveGeneric',
+          preview,
+          previewKeys,
+          scopes: ['once'],
+          pinned: true,
+          scopeChange: true,
+          signature
+        }
+      }
+    }
+  }
+
+  // Rolling split-command guard: catches destructive shell commands split across
+  // consecutive `type` actions ("rm " + "-rf /") or submitted via Enter.
+  if (ctx.recentTypedText) {
+    const combined =
+      action.type === 'type'
+        ? `${ctx.recentTypedText}${action.text}`
+        : action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)
+          ? ctx.recentTypedText
+          : ''
+    if (combined && isDestructiveTypedText(combined)) {
+      return {
+        effect: 'ask',
+        risk: 'destructive',
+        reason: 'Combined typed text forms a destructive shell command',
+        reasonKey: 'hud.reasonDestructiveTyping',
+        preview: [...preview, 'May delete data'],
+        previewKeys: [...previewKeys, { key: 'hud.previewMayDelete' }],
+        scopes: ['once'],
+        pinned: true,
+        scopeChange: false,
+        signature
+      }
     }
   }
 
@@ -321,6 +396,32 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       effect: 'allow',
       risk: 'safe',
       reason: 'Safe action',
+      reasonKey: 'hud.reasonSafe',
+      preview,
+      previewKeys,
+      scopes: [],
+      pinned: false,
+      scopeChange: false,
+      signature
+    }
+  }
+
+  // Freefall `fast_path`: typing short single-line plain text (no newlines, no URLs,
+  // not submitting) into an ordinary SearchField/TextField in risky-only mode runs
+  // smoothly without a modal pause.
+  if (
+    action.type === 'type' &&
+    ctx.approvalMode === 'risky-only' &&
+    ctx.safeTextField === true &&
+    !action.submit &&
+    action.text.length <= 200 &&
+    !/[\r\n]/.test(action.text) &&
+    extractDomains(action.text).length === 0
+  ) {
+    return {
+      effect: 'allow',
+      risk: 'safe',
+      reason: 'Safe single-line text field input',
       reasonKey: 'hud.reasonSafe',
       preview,
       previewKeys,
