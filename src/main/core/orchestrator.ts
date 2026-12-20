@@ -1480,6 +1480,13 @@ export class Orchestrator {
   }
 
   /** Reflect microphone listening in the session phase when ready for input. */
+  /** The user started talking: open the quick pick's connection now (it would cost ~0.1 s on the pick). */
+  speechStarted(): void {
+    const settings = this.deps.settings()
+    const picker = this.deps.controlPicker?.(settings.providerId)
+    if (picker?.available) picker.warm?.()
+  }
+
   setListening(listening: boolean): void {
     if (
       listening &&

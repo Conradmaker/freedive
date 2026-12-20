@@ -49,4 +49,23 @@ describe('Gemini Decisions picker', () => {
     await expect(busy.pick('x 눌러', elements, new AbortController().signal)).rejects.toThrow()
     expect(busy.available).toBe(true)
   })
+
+  it('opens connections while the user talks, at most once every 3 s, and never after access was refused', async () => {
+    const seen: Array<{ url: string; init: RequestInit }> = []
+    const picker = new GeminiControlPicker({ apiKey: 'k', fetchImpl: fakeFetch(200, { models: [] }, seen) })
+    picker.warm()
+    picker.warm()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // Two (the full plan goes out beside the pick), the key only in a header.
+    expect(seen).toHaveLength(2)
+    expect(seen[0]!.url).toContain('/models?pageSize=1')
+    expect(seen[0]!.url).not.toContain('k=')
+    expect((seen[0]!.init.headers as Record<string, string>)['x-goog-api-key']).toBe('k')
+
+    const refused = new GeminiControlPicker({ apiKey: 'k', fetchImpl: fakeFetch(403, { error: { message: 'denied' } }, seen) })
+    await refused.pick('x 눌러', elements, new AbortController().signal).catch(() => undefined)
+    const before = seen.length
+    refused.warm()
+    expect(seen).toHaveLength(before)
+  })
 })

@@ -704,6 +704,17 @@ describe('Orchestrator', () => {
     expect(asked).toHaveLength(2)
   })
 
+  it('warms the quick pick connection as soon as speech starts', () => {
+    let warmed = 0
+    const picker: ControlPicker = { id: 'p', available: true, warm: () => { warmed += 1 }, pick: async () => null }
+    const h = makeHarness({ controlPicker: () => picker })
+    h.orchestrator.speechStarted()
+    expect(warmed).toBe(1)
+    const off: ControlPicker = { id: 'p', available: false, warm: () => { warmed += 1 }, pick: async () => null }
+    makeHarness({ controlPicker: () => off }).orchestrator.speechStarted()
+    expect(warmed).toBe(1)
+  })
+
   it('clicks from the quick pick when it answers before the full plan, and calls the plan off (open-skydive pick)', async () => {
     const elements = [
       { role: 'Link', label: 'Issues', x: 120, y: 200 },

@@ -72,6 +72,8 @@ export interface PickedControl {
 export interface ControlPicker {
   readonly id: string
   readonly available: boolean
+  /** Open the connection now, while the user is still talking, so the pick does not pay for it. */
+  warm?(): void
   pick(text: string, elements: readonly NumberedElement[], signal: AbortSignal): Promise<PickedControl | null>
 }
 

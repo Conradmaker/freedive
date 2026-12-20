@@ -648,6 +648,7 @@ export class AppController {
       // filter on transcripts.
       onSpeechStart: () => {
         this.armIdleMic(true)
+        this.orchestrator.speechStarted()
         if ((this.store.settings.bargeInMode ?? 'auto') === 'always') {
           void this.stopSpeaking()
         }

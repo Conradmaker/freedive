@@ -28,6 +28,30 @@ export class GeminiControlPicker implements ControlPicker {
     this.id = `gemini-decisions:${config.model ?? DECISION_MODEL}`
   }
 
+  private warmedAt = -Infinity
+
+  /**
+   * Open connections to Google while the user is still talking: measured 12-20, a pick on a fresh
+   * connection took 0.28–0.35 s and on an open one 0.19–0.21 s. Two, since the full plan (same host) goes
+   * out beside the pick. A model list read costs nothing; at most once every 3 s.
+   */
+  warm(): void {
+    const now = Date.now()
+    if (this.off || now - this.warmedAt < 3000) return
+    this.warmedAt = now
+    const base = (this.config.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '')
+    const fetchImpl = this.config.fetchImpl ?? fetch
+    for (let i = 0; i < 2; i += 1) {
+      void fetchImpl(`${base}/models?pageSize=1`, {
+        headers: { 'x-goog-api-key': this.config.apiKey },
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000)
+      })
+        .then((response) => response.arrayBuffer())
+        .catch(() => undefined)
+    }
+  }
+
   /** False once the key cannot use the Decisions API (no access, unknown model): not asked again. */
   get available(): boolean {
     return !this.off
