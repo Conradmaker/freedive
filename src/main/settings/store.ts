@@ -344,6 +344,12 @@ export class SettingsStore {
       assign('sttModel', input.stt.model)
       assign('sttLanguage', input.stt.language)
       assign('sttEngine', input.stt.engine)
+      if (input.stt.server !== undefined) {
+        assign('sttServerPreset', input.stt.server.preset)
+        // '' clears back to the preset's own.
+        assign('sttServerBaseUrl', input.stt.server.baseUrl?.trim())
+        assign('sttServerModel', input.stt.server.model?.trim())
+      }
     }
     if (input.tts !== undefined) {
       assign('ttsEnabled', input.tts.enabled)

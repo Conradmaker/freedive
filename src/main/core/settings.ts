@@ -81,7 +81,11 @@ export const FreediveSettingsSchema = Type.Object({
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
   sttConsent: Type.Optional(Type.Boolean()),
   /** 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only. */
-  sttEngine: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('whisper')])),
+  sttEngine: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('whisper'), Type.Literal('server')])),
+  /** The transcription server for sttEngine 'server' (server-speech.ts presets). */
+  sttServerPreset: Type.Optional(Type.Union([Type.Literal('openai'), Type.Literal('groq'), Type.Literal('custom')])),
+  sttServerBaseUrl: Type.Optional(Type.String({ maxLength: 300 })),
+  sttServerModel: Type.Optional(Type.String({ maxLength: 120 })),
   // v2 (TASK-13): per-provider map + locale + voice prefs. Optional so a v1
   // file still validates; normalizeSettings always fills them in.
   providers: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), ProviderEntrySchema)),
@@ -174,6 +178,9 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   sttModel: FreediveSettingsSchema.properties.sttModel,
   sttConsent: FreediveSettingsSchema.properties.sttConsent,
   sttEngine: FreediveSettingsSchema.properties.sttEngine,
+  sttServerPreset: FreediveSettingsSchema.properties.sttServerPreset,
+  sttServerBaseUrl: FreediveSettingsSchema.properties.sttServerBaseUrl,
+  sttServerModel: FreediveSettingsSchema.properties.sttServerModel,
   providers: FreediveSettingsSchema.properties.providers,
   locale: FreediveSettingsSchema.properties.locale,
   sttLanguage: FreediveSettingsSchema.properties.sttLanguage,
@@ -380,6 +387,9 @@ export function applyProviderPatch(
   return next
 }
 
+/** Keys kept for voice services, beside the providers' own (server-speech.ts presets). */
+export const VOICE_KEY_IDS = ['groq', 'stt-server'] as const
+
 export function toSettingsViewV2(
   settings: FreediveSettings,
   hasApiKey: (providerId: string) => boolean,
@@ -392,7 +402,7 @@ export function toSettingsViewV2(
   // Report every DESCRIPTORS-known provider plus configured/active ones so
   // ProvidersScreen can render honest per-card key flags even before a
   // provider's entry exists (e.g. right after saving the first key).
-  const providerIds = new Set<string>(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id))
+  const providerIds = new Set<string>([...PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id), ...VOICE_KEY_IDS])
   for (const providerId of Object.keys(providers)) providerIds.add(providerId)
   providerIds.add(settings.providerId)
   for (const providerId of providerIds) {
@@ -435,7 +445,12 @@ export function toSettingsViewV2(
     stt: {
       model: settings.sttModel,
       language: settings.sttLanguage ?? 'auto',
-      engine: settings.sttEngine ?? 'auto'
+      engine: settings.sttEngine ?? 'auto',
+      server: {
+        preset: settings.sttServerPreset ?? 'openai',
+        ...(settings.sttServerBaseUrl ? { baseUrl: settings.sttServerBaseUrl } : {}),
+        ...(settings.sttServerModel ? { model: settings.sttServerModel } : {})
+      }
     },
     tts: {
       enabled: settings.ttsEnabled,

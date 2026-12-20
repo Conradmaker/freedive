@@ -117,6 +117,12 @@ describe('doctor STT consent and cache state', () => {
     expect(stt.detail).toContain('stays on this Mac')
   })
 
+  it('names the transcription server when one answers first', async () => {
+    const cacheDir = makeTempDir('freedive-doctor-cache-')
+    const report = await runDoctorV2(makeContext(cacheDir, { sttStatus: fullStatus({ server: true, onDevice: true }) }))
+    expect(report.checks.find((check) => check.id === 'stt')!.detailKey).toBe('doctor.sttServer')
+  })
+
   it('reports a complete local cache as cached and offline-ready', async () => {
     const cacheDir = makeTempDir('freedive-doctor-cache-')
     const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!

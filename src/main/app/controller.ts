@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { ServerSpeech, STT_SERVER_PRESETS } from '../audio/server-speech'
 import { GeminiControlPicker } from '../providers/turn/gemini-decisions'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
@@ -610,6 +611,7 @@ export class AppController {
         osLocale: () => deps.getOsLocale?.(),
         consent: this.resolveSttConsent(),
         engine: this.store.settings.sttEngine ?? 'auto',
+        server: this.sttServer(this.store.settings),
         ...(deps.onDeviceSpeech ? { onDevice: deps.onDeviceSpeech } : {})
       })
     this.stt = stt
@@ -848,6 +850,24 @@ export class AppController {
     return this.store.settings.sttConsent === true
   }
 
+  private sttServerKey = ''
+  private sttServerCache: ServerSpeech | null = null
+
+  /** The transcription server the person picked, or null; the same one while nothing about it changed. */
+  private sttServer(settings: FreediveSettings): ServerSpeech | null {
+    if (settings.sttEngine !== 'server') return null
+    const preset = STT_SERVER_PRESETS[settings.sttServerPreset ?? 'openai']
+    const baseUrl = settings.sttServerBaseUrl || preset.baseUrl
+    const model = settings.sttServerModel || preset.model
+    const apiKey = preset.keyId ? this.store.resolveApiKey(preset.keyId) : undefined
+    const key = JSON.stringify([baseUrl, model, apiKey ?? ''])
+    if (key !== this.sttServerKey || !this.sttServerCache) {
+      this.sttServerKey = key
+      this.sttServerCache = new ServerSpeech({ baseUrl, model, ...(apiKey ? { apiKey } : {}) })
+    }
+    return this.sttServerCache
+  }
+
   /** Push STT/TTS runtime options from the latest persisted settings. */
   private applyAudioSettings(): void {
     const settings = this.store.settings
@@ -856,7 +876,8 @@ export class AppController {
         model: settings.sttModel,
         language: settings.sttLanguage ?? 'auto',
         consent: this.resolveSttConsent(),
-        engine: settings.sttEngine ?? 'auto'
+        engine: settings.sttEngine ?? 'auto',
+        server: this.sttServer(settings)
       })
     } catch {
       // STT option application must never break settings persistence.

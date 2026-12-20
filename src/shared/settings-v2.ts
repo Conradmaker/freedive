@@ -68,8 +68,19 @@ export interface SttSettings {
   model: string
   /** BCP-47 language tag, supported locale, or 'auto'. Replaces the v0.1 hard-coded 'en'. */
   language: string
-  /** 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only. */
-  engine?: 'auto' | 'whisper'
+  /**
+   * 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only.
+   * 'server': a transcription server the person picked (OpenAI, Groq, or one of their own), then the above.
+   */
+  engine?: 'auto' | 'whisper' | 'server'
+  server?: SttServerSettings
+}
+
+export interface SttServerSettings {
+  preset: 'openai' | 'groq' | 'custom'
+  /** For 'custom' (or to point a preset elsewhere); OpenAI-compatible, ending in /v1. */
+  baseUrl?: string
+  model?: string
 }
 
 /** OpenAI Realtime voices for the cloud voice; fable, nova and onyx are not served there. */

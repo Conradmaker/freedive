@@ -187,6 +187,78 @@ const BARGE_IN_DESC_KEY: Record<BargeInMode, 'bargeInAutoDesc' | 'bargeInAlwaysD
  * re-registers immediately in the main process and rolls back on warning.
  * Barge-in policy and local STT model download consent are honest opt-ins.
  */
+const STT_SERVER_DEFAULTS = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini-transcribe', keyId: 'openai' },
+  groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3-turbo', keyId: 'groq' },
+  custom: { baseUrl: 'http://127.0.0.1:8080/v1', model: 'whisper-1', keyId: 'stt-server' }
+} as const
+
+/** Where speech goes when the person picks a transcription server: OpenAI, Groq, or one of their own. */
+function SttServerFields({
+  server,
+  keyReady,
+  onChange,
+  onKey
+}: {
+  server: { preset: 'openai' | 'groq' | 'custom'; baseUrl?: string; model?: string }
+  keyReady: (keyId: string) => boolean
+  onChange: (server: { preset: 'openai' | 'groq' | 'custom'; baseUrl?: string; model?: string }) => void
+  onKey: (keyId: string, key: string) => void
+}): React.JSX.Element {
+  const t = useT()
+  const defaults = STT_SERVER_DEFAULTS[server.preset]
+  const [baseUrl, setBaseUrl] = useState(server.baseUrl ?? '')
+  const [model, setModel] = useState(server.model ?? '')
+  const [key, setKey] = useState('')
+  useEffect(() => {
+    setBaseUrl(server.baseUrl ?? '')
+    setModel(server.model ?? '')
+  }, [server.preset, server.baseUrl, server.model])
+  const ready = keyReady(defaults.keyId)
+  return (
+    <>
+      <Select
+        label={t('settings', 'sttServerLabel')}
+        hint={server.preset === 'custom' ? t('settings', 'sttServerCustomDesc') : t('settings', 'sttServerCloudDesc')}
+        value={server.preset}
+        onChange={(value) => onChange({ preset: value === 'groq' || value === 'custom' ? value : 'openai', baseUrl: '', model: '' })}
+        options={[
+          { value: 'openai', label: 'OpenAI (gpt-4o-mini-transcribe)' },
+          { value: 'groq', label: 'Groq (whisper-large-v3-turbo)' },
+          { value: 'custom', label: t('settings', 'sttServerCustom') }
+        ]}
+      />
+      <TextInput
+        label={t('settings', 'sttServerUrlLabel')}
+        placeholder={defaults.baseUrl}
+        value={baseUrl}
+        onChange={(event) => setBaseUrl(event.target.value)}
+        onBlur={() => baseUrl !== (server.baseUrl ?? '') && onChange({ ...server, baseUrl })}
+      />
+      <TextInput
+        label={t('settings', 'sttServerModelLabel')}
+        placeholder={defaults.model}
+        value={model}
+        onChange={(event) => setModel(event.target.value)}
+        onBlur={() => model !== (server.model ?? '') && onChange({ ...server, model })}
+      />
+      <TextInput
+        label={t('settings', 'sttServerKeyLabel')}
+        hint={ready ? t('settings', 'sttServerKeyReady') : t('settings', 'sttServerKeyMissing')}
+        type="password"
+        autoComplete="off"
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        onBlur={() => {
+          if (!key.trim()) return
+          onKey(defaults.keyId, key.trim())
+          setKey('')
+        }}
+      />
+    </>
+  )
+}
+
 export function SettingsScreen(): React.JSX.Element {
   const t = useT()
   const { setLocale } = useI18n()
@@ -576,12 +648,23 @@ export function SettingsScreen(): React.JSX.Element {
                     label={t('settings', 'sttEngineLabel')}
                     hint={t('settings', 'sttEngineDesc')}
                     value={stt.engine ?? 'auto'}
-                    onChange={(value) => void runV2({ stt: { engine: value === 'whisper' ? 'whisper' : 'auto' } })}
+                    onChange={(value) =>
+                      void runV2({ stt: { engine: value === 'whisper' || value === 'server' ? value : 'auto' } })
+                    }
                     options={[
                       { value: 'auto', label: t('settings', 'sttEngineAuto') },
-                      { value: 'whisper', label: t('settings', 'sttEngineWhisper') }
+                      { value: 'whisper', label: t('settings', 'sttEngineWhisper') },
+                      { value: 'server', label: t('settings', 'sttEngineServer') }
                     ]}
                   />
+                  {stt.engine === 'server' ? (
+                    <SttServerFields
+                      server={stt.server ?? { preset: 'openai' }}
+                      keyReady={(id) => Boolean(settingsV2?.providerKeySource?.[id] && settingsV2.providerKeySource[id]!.active !== 'none')}
+                      onChange={(server) => void runV2({ stt: { server } })}
+                      onKey={(id, apiKey) => void runV2({ provider: { providerId: id }, apiKey })}
+                    />
+                  ) : null}
                   <Select
                     label={t('settings', 'sttModelLabel')}
                     hint={t('settings', 'sttModelDesc')}

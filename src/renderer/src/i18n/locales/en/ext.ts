@@ -56,6 +56,7 @@ export const doctorExt = {
     sttLoading: 'Loading speech model {model}…',
     sttCached: 'Speech model {model} is downloaded and ready offline.',
     sttOnDevice: 'Apple on-device speech recognition is in use; Whisper ({model}) only when it cannot answer. Audio stays on this Mac.',
+    sttServer: 'The transcription server you picked answers first; this Mac (Apple, then Whisper {model}) when it cannot.',
     sttLoaded: 'Speech model {model} is loaded on this device.',
     sttCacheIncomplete: 'Speech model {model} didn’t finish downloading. Allow the download in Settings to repair it.',
     sttNotDownloadedConsented: 'Speech model {model} is not downloaded yet and will download on first use.',

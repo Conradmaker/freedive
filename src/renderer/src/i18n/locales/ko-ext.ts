@@ -52,6 +52,7 @@ export const doctorExt = {
     sttLoading: '음성 모델 {model} 불러오는 중…',
     sttCached: '음성 모델 {model}이(가) 다운로드되어 오프라인에서 준비되었습니다.',
     sttOnDevice: 'Apple 기기 내 음성 인식을 씁니다. 인식하지 못할 때만 Whisper({model})를 씁니다. 소리는 이 Mac 밖으로 나가지 않습니다.',
+    sttServer: '고른 음성 인식 서버가 먼저 받아씁니다. 답이 없으면 이 Mac(Apple, 그다음 Whisper {model})이 받아씁니다.',
     sttLoaded: '음성 모델 {model}이(가) 이 기기에 로드되었습니다.',
     sttCacheIncomplete: '음성 모델({model}) 다운로드가 끝나지 않았습니다. 설정에서 다운로드를 허용해 복구하세요.',
     sttNotDownloadedConsented: '음성 모델({model})은 처음 쓸 때 다운로드됩니다.',

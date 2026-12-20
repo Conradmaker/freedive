@@ -81,6 +81,15 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       ? ' A corrupt/partial local cache was cleaned and is re-downloaded only after consent.'
       : ''
   const base = { id: 'stt', group: 'audio' as const, labelKey: 'doctor.stt' }
+  if (status.server) {
+    return {
+      ...base,
+      status: 'ok',
+      detailKey: 'doctor.sttServer',
+      detailParams: { model: effectiveModel },
+      detail: `A transcription server you picked answers first; this Mac (Apple, then Whisper ${effectiveModel}) when it cannot.`
+    }
+  }
   if (status.onDevice) {
     return {
       ...base,
