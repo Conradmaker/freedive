@@ -21,4 +21,16 @@ describe.skipIf(!live || !names)('control names on the on-device model (live)', 
     console.log(`control names: ${timings.join(', ')} ms`)
     expect(Math.max(...timings)).toBeLessThan(1500)
   }, 60_000)
+
+  it('names the controls of the word pick bench (tests/core/word-pick-bench.test.ts)', async () => {
+    const bench: Array<[string, string]> = [['와이파이', 'wi-fi'], ['블루투스', 'bluetooth'], ['받은편지함', 'inbox'], ['답장', 'reply'], ['ライトモード', 'light']]
+    let found = 0
+    for (const [said, label] of bench) {
+      const english = (await names!.english(said, 5000)).map((n) => n.toLowerCase())
+      if (english.some((n) => n === label || n.startsWith(`${label} `))) found++
+      else console.log(`control names: ${said} → ${english.join(' | ')}`)
+    }
+    console.log(`control names bench: ${found}/${bench.length}`)
+    expect(found).toBeGreaterThanOrEqual(bench.length - 1)
+  }, 60_000)
 })

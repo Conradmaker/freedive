@@ -43,6 +43,8 @@ interface RawAxElement {
   height?: number
   handle?: string
   pressable?: boolean
+  /** A checkbox, switch or radio button's state, when it has one. */
+  on?: boolean
 }
 
 interface RawFocusedInfo {
@@ -126,7 +128,8 @@ export function mapRawAxElements(
       ...(nw !== undefined ? { width: nw } : {}),
       ...(nh !== undefined ? { height: nh } : {}),
       ...(item.handle ? { axHandle: item.handle } : {}),
-      ...(item.pressable !== undefined ? { pressable: item.pressable } : {})
+      ...(item.pressable !== undefined ? { pressable: item.pressable } : {}),
+      ...(typeof item.on === 'boolean' ? { on: item.on } : {})
     })
   }
   return mapped

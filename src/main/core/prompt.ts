@@ -8,6 +8,8 @@ export interface UiElementGrounding {
   y: number
   /** Its number in the element table: the model can click it by number. */
   id?: number
+  /** A toggle's state (Opensky verifies switch/checkbox results through it; Freefall lists `(disabled)`). */
+  on?: boolean
 }
 
 export interface TurnPromptInput {
@@ -292,13 +294,18 @@ function buildDynamicTurnBody(
       // Measured on 32 spoken click requests: a number is never off by a few pixels (Freefall #N).
       lines.push('To click, double-click or right-click a listed control, give its number instead of x and y: {"type":"click","element":12}; to point one out, {"type":"annotate","element":12,"annotation":{"kind":"circle"}}. Use x and y only for what is not listed.')
     }
+    // Opensky reads a toggle's state from accessibility before and after clicking it.
+    if (ranked.some((el) => el.on !== undefined)) {
+      lines.push('(on) or (off) is a switch, checkbox or option’s current state: click it only when it must change; when it already matches the request, finish with done.')
+    }
     lines.push(UI_ELEMENTS_BEGIN)
     for (const el of ranked) {
       const role = sanitizePromptValue(el.role, 24)
       const label = sanitizePromptValue(el.label, 60)
       if (!label) continue
       const number = el.id !== undefined ? `#${el.id} ` : ''
-      lines.push(`${number}[${role}] "${label}" @ (${Math.round(el.x)}, ${Math.round(el.y)})`)
+      const state = el.on === undefined ? '' : el.on ? ' (on)' : ' (off)'
+      lines.push(`${number}[${role}] "${label}"${state} @ (${Math.round(el.x)}, ${Math.round(el.y)})`)
     }
     lines.push(UI_ELEMENTS_END)
   }

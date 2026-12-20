@@ -95,7 +95,7 @@ interface HarnessOptions {
   startNow?: number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   refocusTarget?: () => Promise<boolean>
-  elements?: Array<{ role: string; label: string; x: number; y: number }>
+  elements?: Array<{ role: string; label: string; x: number; y: number; on?: boolean }>
   platform?: Partial<PlatformAdapter>
   controlNames?: (name: string) => Promise<readonly string[]>
   controlPicker?: (providerId: string) => ControlPicker | undefined
@@ -597,6 +597,51 @@ describe('Orchestrator', () => {
     // The quick pick and the full plan, both to the model.
     expect(provider.planCalls).toBe(calls + 2)
     expect(h2.driver.executed.some((e) => e.action.type === 'click')).toBe(false)
+  })
+
+  it('clicks the one control a short request names, with no model call (word pick)', async () => {
+    const elements = [
+      { role: 'AXRadioButton', label: 'Light', x: 678, y: 182, on: false },
+      { role: 'AXRadioButton', label: 'Dark', x: 760, y: 182, on: true },
+      { role: 'AXRow', label: 'Safety', x: 45, y: 286 },
+      { role: 'AXCheckBox', label: 'Keep focus in Freedive', x: 796, y: 329, on: false }
+    ]
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+    // "switch to …" first reads as an app; no app has that name.
+    const resolveApp = () => ({ ok: false as const, reason: 'not-found' as const, candidates: [] })
+    const h = makeHarness({ provider, elements, platform: { resolveApp }, settings: { approvalMode: 'full-access', localCommands: true } })
+    await h.orchestrator.sendText('hello')
+    const before = provider.planCalls
+    await h.orchestrator.sendText('switch to the light theme')
+    expect(provider.planCalls).toBe(before)
+    expect(approvals(h.events)).toHaveLength(0)
+    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Light' })
+
+    await h.orchestrator.sendText('open the safety settings')
+    expect(provider.planCalls).toBe(before)
+    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Safety' })
+
+    // Already off: nothing to click and no model to ask; Freedive says so.
+    const clicks = h.driver.executed.length
+    await h.orchestrator.sendText('turn off keep focus in Freedive')
+    expect(provider.planCalls).toBe(before)
+    expect(h.driver.executed.slice(clicks).some((e) => e.action.type === 'click')).toBe(false)
+    const done = h.events.filter((e) => e.type === 'session.done').at(-1)
+    expect(done && done.type === 'session.done' ? done.summary : '').toBe('“Keep focus in Freedive” is already off.')
+
+    // "open Wi-Fi" with a Wi-Fi row and a Wi-Fi switch: the row; "turn on Wi-Fi": the switch.
+    const settings = [
+      { role: 'Row', label: 'Wi-Fi', x: 60, y: 120 },
+      { role: 'Switch', label: 'Wi-Fi', x: 900, y: 120, on: false }
+    ]
+    const h2 = makeHarness({ provider, elements: settings, platform: { resolveApp }, settings: { approvalMode: 'full-access', localCommands: true } })
+    await h2.orchestrator.sendText('hello')
+    const calls = provider.planCalls
+    await h2.orchestrator.sendText('open wi-fi')
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', x: 60, y: 120 })
+    await h2.orchestrator.sendText('turn on wi-fi')
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', x: 900, y: 120 })
+    expect(provider.planCalls).toBe(calls)
   })
 
   it('clicks a listed control by its number, at its own place and with its own label (Freefall #N)', async () => {

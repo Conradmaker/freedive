@@ -21,6 +21,8 @@ export interface UiElementHint {
   axHandle?: string
   /** True when the AX element explicitly advertises AXPress. */
   pressable?: boolean
+  /** On/off state of a checkbox, switch or radio button, when the platform reports it. */
+  on?: boolean
 }
 
 export interface PlatformDriver extends InputDriver {

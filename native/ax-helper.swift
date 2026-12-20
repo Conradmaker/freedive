@@ -45,6 +45,21 @@ let textEntryRoles: Set<String> = [
   "AXComboBox"
 ]
 
+/** Controls with an on/off value (AXValue 0 or 1); a mixed checkbox (2) has no single state. */
+let toggleRoles: Set<String> = ["AXCheckBox", "AXRadioButton", "AXSwitch"]
+
+/** On or off for a toggle (checkbox, switch, radio), read from its AXValue; nil when it has none. */
+func toggleState(_ el: AXUIElement, role: String) -> Bool? {
+  guard toggleRoles.contains(role), let ref = copyAttr(el, kAXValueAttribute as String), let n = ref as? NSNumber else {
+    return nil
+  }
+  switch n.intValue {
+  case 0: return false
+  case 1: return true
+  default: return nil
+  }
+}
+
 var manualAxEnabledPids = Set<pid_t>()
 var handleGen: Int = 0
 var elementHandles: [String: AXUIElement] = [:]
@@ -278,7 +293,7 @@ func queryElements(req: HelperRequest) -> [String: Any] {
       let label = String(rawLabel.prefix(64))
       let handle = "\(handleGen):\(results.count)"
       elementHandles[handle] = el
-      results.append([
+      var entry: [String: Any] = [
         "role": cleanRole,
         "label": label,
         "cx": pos.x + sz.width / 2.0,
@@ -287,7 +302,9 @@ func queryElements(req: HelperRequest) -> [String: Any] {
         "height": sz.height,
         "handle": handle,
         "pressable": pressable
-      ])
+      ]
+      if let on = toggleState(el, role: role) { entry["on"] = on }
+      results.append(entry)
     }
 
     if queue.count < maxNodes {

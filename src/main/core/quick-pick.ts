@@ -12,15 +12,20 @@ import { sanitizePromptValue } from './prompt'
 
 // A request that one click can finish: a verb of pressing, opening or going, and nothing to type or send.
 const PICK_VERB =
-  /(눌러|누르|클릭|열어|열기|들어가|가\s*줘|가자|이동|보여\s*줘|선택|체크해|토글|전환해|탭해|켜\s*줘|꺼\s*줘|押して|クリック|開いて|チェック|切り替え|点击|点一下|點一下|打开|切换|\b(?:click|tap|press|open|select|choose|go to|show|toggle|check|uncheck)\b)/i
+  /(눌러|누르|클릭|열어|열기|들어가|가\s*줘|가자|이동|보여\s*줘|선택|체크해|토글|전환해|바꿔|탭해|켜\s*줘|꺼\s*줘|押して|クリック|開いて|チェック|切り替え|オンにして|オフにして|点击|点一下|點一下|打开|切换|\b(?:click|tap|press|open|select|choose|go to|show|toggle|check|uncheck|switch to|turn on|turn off|enable|disable)\b|\b(?:set|change|switch|turn)\b.*\b(?:to|on|off)\b)/i
 const NOT_ONE_CLICK =
   /(입력|써\s*줘|적어|타이핑|보내|전송|결제|송금|이체|제출|발행|게시|검색해|찾아|그리고|다음에|하고 나서|복사|붙여|지워|삭제|\b(?:type|write|send|pay|purchase|submit|publish|remove|erase|format|search for|and then|then|copy|paste|delete|drag)\b|["“”'‘’])/i
 const MAX_LIST = 80
 
 /** Worth asking: a short click-like request, with listed controls to pick from. */
-export function quickPickable(text: string, elements: readonly NumberedElement[] | undefined): boolean {
+export function quickPickable(text: string, elements: readonly { label: string }[] | null | undefined): boolean {
+  return Boolean(elements && elements.length > 0) && oneClickRequest(text)
+}
+
+/** A short request one click could finish: a verb of pressing, opening or switching, nothing to type or send. */
+export function oneClickRequest(text: string): boolean {
   const said = text.trim()
-  if (!elements || elements.length === 0 || said.length === 0 || said.length > 60) return false
+  if (said.length === 0 || said.length > 60) return false
   // "click 3" means a number the user saw on screen ("show numbers"), never Freedive's own #3. A number
   // inside a name ("Python 3.12") is part of the name.
   if (/(?<![\d.])\d{1,3}(?![\d.])/.test(said)) return false

@@ -3,6 +3,7 @@
 import { glideDuration } from './pointer-path'
 import { ElementTable, hitAt, namedControl, type NumberedElement, type ScreenElement } from './element-table'
 import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker, type PickedControl } from './quick-pick'
+import { requestedName, wordPick, wordPickRequest } from './word-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
@@ -2430,6 +2431,22 @@ export class Orchestrator {
   }
 
   /** The controls on screen with their numbers; none while a sensitive window is in front. */
+  /** The controls on screen now, read fresh (a first request takes one frame for the display's bounds). */
+  /** The front window's controls, read now; none for a sensitive window or an app the user excluded. */
+  private async freshElements(excludedApps: readonly string[]): Promise<ScreenElement[] | null> {
+    if (this.sensitiveTitleActive()) return null
+    if (matchExcludedApp(this.deps.platform.activeApp?.() ?? null, excludedApps)) return null
+    let bounds = this.lastDisplay?.bounds
+    if (!bounds) {
+      const frame = await this.safeSnapshot({ reuseWithinMs: 250 })
+      if (!frame) return null
+      this.lastDisplay = frame.display
+      bounds = frame.display.bounds
+    }
+    await this.deps.platform.refreshElements?.(bounds).catch(() => null)
+    return this.deps.platform.visibleElements?.(bounds) ?? null
+  }
+
   private numberedElements(frame: ObservedFrame | null): NumberedElement[] | undefined {
     if (this.sensitiveTitleActive()) return undefined
     const visible = this.deps.platform.visibleElements?.(frame?.display.bounds)
@@ -2873,9 +2890,39 @@ export class Orchestrator {
         if (local) this.cancelPrefetch()
       }
     }
-    // "switch to dark mode" is no app: let the model read the screen instead of failing at once.
+    // "switch to dark mode" is no app: a listed control or the model takes it instead of failing at once.
     for (const action of local?.actions ?? []) {
       if (action.type === 'open-app' && !(await this.checkInstalledApp(action.app)).ok) local = null
+    }
+    // "switch to the light theme" with "Light" listed: one click, no model (Freefall/open-skydive Live resolvers
+    // match the accessibility table first). Only when exactly one control fits; "show" and teaching stay with the model.
+    if (!preplanned && !local && settings.localCommands && wordPickRequest(text)) {
+      const elements = await this.freshElements(settings.excludedApps)
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      if (elements && elements.length > 0) {
+        let picked = wordPick(text, elements)
+        const name = picked ? undefined : requestedName(text)
+        if (name && this.deps.controlNames) {
+          const names = await this.deps.controlNames(name).catch(() => [] as string[])
+          if (this.epoch !== epochAtStart || signal.aborted) return
+          picked = wordPick(text, elements, { names })
+        }
+        if (picked) {
+          const target = picked.element
+          // "turn off Wi-Fi" when its switch already reads off: say so, click nothing (Opensky checks AX state).
+          local = picked.already
+            ? {
+                actions: [{ type: 'done', summary: `“${target.label}” is already ${target.on ? 'on' : 'off'}.` }],
+                description: `“${target.label}” is already ${target.on ? 'on' : 'off'} (word pick)`
+              }
+            : {
+                actions: [{ type: 'click', x: target.x, y: target.y, label: target.label }],
+                description: `Click “${target.label}” (word pick)`,
+                confirm: true
+              }
+          this.cancelPrefetch()
+        }
+      }
     }
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
     const teaching = !preplanned && !local && asksToBeShown(text)

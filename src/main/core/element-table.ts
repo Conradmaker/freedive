@@ -22,6 +22,8 @@ export interface ScreenElement {
   axHandle?: string
   /** True when the native AX element supports direct AXPress. */
   pressable?: boolean
+  /** On/off state of a checkbox, switch or radio button, when known. */
+  on?: boolean
 }
 
 const SECRET_LABEL_PATTERN =

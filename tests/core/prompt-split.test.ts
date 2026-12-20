@@ -29,6 +29,21 @@ describe('prompt split & actions-first ordering', () => {
     expect(sys1).toBe(sys2)
   })
 
+  it('lists a toggle with its state and says to click it only to change it (Opensky AX state)', () => {
+    const user = buildTurnUserPrompt({
+      ...baseInput,
+      uiElements: [
+        { id: 1, role: 'switch', label: 'Wi-Fi', x: 300, y: 80, on: true },
+        { id: 2, role: 'button', label: 'Done', x: 900, y: 900 }
+      ]
+    })
+    expect(user).toContain('#1 [switch] "Wi-Fi" (on) @ (300, 80)')
+    expect(user).toContain('#2 [button] "Done" @ (900, 900)')
+    expect(user).toMatch(/click it only when it must change/)
+    const plain = buildTurnUserPrompt({ ...baseInput, uiElements: [{ id: 2, role: 'button', label: 'Done', x: 900, y: 900 }] })
+    expect(plain).not.toMatch(/must change/)
+  })
+
   it('keeps dynamic context strictly inside buildTurnUserPrompt', () => {
     const user = buildTurnUserPrompt({
       ...baseInput,
