@@ -77,11 +77,16 @@ export class CompatControlPicker implements ControlPicker {
     ].join('\n')
     const timeout = AbortSignal.timeout(PICK_TIMEOUT_MS)
     const both = AbortSignal.any([signal, timeout])
+    const baseLower = this.base.toLowerCase()
+    const isOpenRouter = baseLower.includes('openrouter.ai')
+    const isOllama = baseLower.includes(':11434') || baseLower.includes('ollama')
     const body = {
       model: this.config.model,
       messages: [{ role: 'user', content: prompt }],
       temperature: 0,
-      max_tokens: 40,
+      max_tokens: 48,
+      ...(isOpenRouter ? { reasoning: { enabled: false } } : {}),
+      ...(isOllama ? { think: false, keep_alive: '10m' } : {}),
       ...(this.jsonMode ? { response_format: { type: 'json_object' } } : {})
     }
     let json: unknown

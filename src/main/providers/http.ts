@@ -10,13 +10,35 @@ export interface HttpResponse {
 }
 
 export class ProviderHttpError extends Error {
+  readonly retryable: boolean
+  readonly retryAfterMs?: number
+
   constructor(
     readonly status: number,
-    message: string
+    message: string,
+    options?: { retryAfterMs?: number }
   ) {
     super(message)
     this.name = 'ProviderHttpError'
+    this.retryable = RETRYABLE_STATUSES.has(status)
+    this.retryAfterMs = options?.retryAfterMs
   }
+}
+
+/** Pre-warm a provider's TLS + HTTP/2 connection pool while the user is speaking. Never throws. */
+export function warmHost(
+  url: string,
+  headers: Record<string, string>,
+  fetchImpl: FetchLike = fetch,
+  timeoutMs = 4000
+): void {
+  void fetchImpl(url, {
+    headers,
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeoutMs)
+  })
+    .then((res) => res.arrayBuffer())
+    .catch(() => undefined)
 }
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504])
@@ -125,8 +147,8 @@ export async function postJson(
         json = undefined
       }
       if (!response.ok) {
+        const retryAfter = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null)
         if (attempt < maxRetries && RETRYABLE_STATUSES.has(response.status) && !options.signal?.aborted) {
-          const retryAfter = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null)
           const delay = retryAfter ?? Math.min(4000, retryBaseDelayMs * 2 ** attempt)
           await waitMs(delay, options.signal)
           continue
@@ -137,7 +159,8 @@ export async function postJson(
             : text.slice(0, 200)
         throw new ProviderHttpError(
           response.status,
-          `HTTP ${response.status}${detail ? `: ${detail}` : ''}`
+          `HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
+          retryAfter !== undefined ? { retryAfterMs: retryAfter } : undefined
         )
       }
       return { status: response.status, ok: response.ok, text, json }
@@ -164,6 +187,7 @@ async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (data: unkn
   let all = ''
   let pending = ''
   const flush = (line: string): void => {
+    if (!line || line.startsWith(':')) return
     const data = line.startsWith('data:') ? line.slice(5).trim() : ''
     if (!data || data === '[DONE]') return
     try {

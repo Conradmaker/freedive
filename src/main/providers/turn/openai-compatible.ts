@@ -1,9 +1,9 @@
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
 
 import { OPENAI_COMPATIBLE_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { OPENAI_COMPATIBLE_DESCRIPTOR }
-import { checkBaseUrl, postJson, type FetchLike } from '../http'
+import { checkBaseUrl, postJson, warmHost, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
 /** How long a server on this computer may take to start answering (loading the model included). */
@@ -102,7 +102,7 @@ export function buildChatCompletionsRequest(input: {
     model: input.model,
     messages,
     ...(includeJsonFormat ? { response_format: { type: 'json_object' } } : {}),
-    ...(ollama ? { think: false } : {}),
+    ...(ollama ? { think: false, keep_alive: '10m' } : {}),
     ...openRouterReasoningBlock,
     ...(deepSeek ? { thinking: { type: 'disabled' } } : {}),
     temperature: 0,
@@ -110,7 +110,7 @@ export function buildChatCompletionsRequest(input: {
   }
 }
 
-export function parseChatCompletionsResponse(json: unknown): { text: string; usage?: { inputTokens?: number; outputTokens?: number } } {
+export function parseChatCompletionsResponse(json: unknown): { text: string; usage?: ProviderUsage } {
   if (typeof json !== 'object' || json === null) throw new Error('Empty chat-completions response')
   const record = json as Record<string, unknown>
   const choices = Array.isArray(record['choices']) ? (record['choices'] as Array<Record<string, unknown>>) : []
@@ -124,12 +124,16 @@ export function parseChatCompletionsResponse(json: unknown): { text: string; usa
   }
   if (!text) throw new Error('Chat-completions response did not include text')
   const usageRaw = record['usage'] as Record<string, unknown> | undefined
+  const promptDetails = usageRaw?.['prompt_tokens_details'] as Record<string, unknown> | undefined
+  const cachedInputTokens =
+    typeof promptDetails?.['cached_tokens'] === 'number' ? promptDetails['cached_tokens'] : undefined
   return {
     text,
     usage: usageRaw
       ? {
           inputTokens: typeof usageRaw['prompt_tokens'] === 'number' ? usageRaw['prompt_tokens'] : undefined,
-          outputTokens: typeof usageRaw['completion_tokens'] === 'number' ? usageRaw['completion_tokens'] : undefined
+          outputTokens: typeof usageRaw['completion_tokens'] === 'number' ? usageRaw['completion_tokens'] : undefined,
+          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
         }
       : undefined
   }
@@ -168,16 +172,9 @@ export class OpenAICompatibleProvider implements Provider {
     const now = Date.now()
     if (now - this.warmedAt < 3000) return
     this.warmedAt = now
-    const fetchImpl = this.config.fetchImpl ?? fetch
     const headers: Record<string, string> = {}
     if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
-    void fetchImpl(`${this.baseUrl}/models`, {
-      headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(4000)
-    })
-      .then((res) => res.arrayBuffer())
-      .catch(() => undefined)
+    warmHost(`${this.baseUrl}/models`, headers, this.config.fetchImpl)
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
@@ -188,7 +185,11 @@ export class OpenAICompatibleProvider implements Provider {
         ? 'low'
         : 'off'
       : 'omit'
-    const buildBody = (overrides?: { useJsonFormat?: boolean; openRouterReasoning?: 'off' | 'low' | 'omit' }) => {
+    const buildBody = (overrides?: {
+      useJsonFormat?: boolean
+      openRouterReasoning?: 'off' | 'low' | 'omit'
+      includeStreamOptions?: boolean
+    }) => {
       const b = buildChatCompletionsRequest({
         model: this.model,
         prompt: request.prompt,
@@ -202,22 +203,34 @@ export class OpenAICompatibleProvider implements Provider {
       })
       if (onEvent) {
         b['stream'] = true
-        if (!isLocalEndpoint(this.baseUrl)) b['stream_options'] = { include_usage: true }
+        if (!isLocalEndpoint(this.baseUrl) && overrides?.includeStreamOptions !== false) {
+          b['stream_options'] = { include_usage: true }
+        }
       }
       return b
     }
     const headers: Record<string, string> = {}
     if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
+    if (openRouter) {
+      headers['HTTP-Referer'] = 'https://freedive.app'
+      headers['X-Title'] = 'Freedive'
+    }
     // Stream when the caller can act on partial plans; servers that ignore it answer as usual.
     let streamedText = ''
-    let streamedUsage: { inputTokens?: number; outputTokens?: number } | undefined
+    let streamedUsage: ProviderUsage | undefined
     const onEvent = request.onText
       ? (data: unknown): void => {
           const rec = data as { usage?: Record<string, unknown> } | null
           if (rec?.usage) {
+            const promptDetails = rec.usage['prompt_tokens_details'] as Record<string, unknown> | undefined
+            const cachedInputTokens =
+              typeof promptDetails?.['cached_tokens'] === 'number'
+                ? promptDetails['cached_tokens']
+                : undefined
             streamedUsage = {
               inputTokens: typeof rec.usage['prompt_tokens'] === 'number' ? rec.usage['prompt_tokens'] : undefined,
-              outputTokens: typeof rec.usage['completion_tokens'] === 'number' ? rec.usage['completion_tokens'] : undefined
+              outputTokens: typeof rec.usage['completion_tokens'] === 'number' ? rec.usage['completion_tokens'] : undefined,
+              ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
             }
           }
           const delta = chatDelta(data)
@@ -237,16 +250,23 @@ export class OpenAICompatibleProvider implements Provider {
       })
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
-      if (openRouter && initialReasoning === 'off' && /400|reasoning.*mandatory|cannot.*disable.*reasoning|reasoning/i.test(msg)) {
-        this.mandatoryReasoning.add(this.model)
-        response = await postJson(`${this.baseUrl}/chat/completions`, headers, buildBody({ openRouterReasoning: 'low' }), {
+      if (body['stream_options'] && /stream_options/i.test(msg)) {
+        response = await postJson(`${this.baseUrl}/chat/completions`, headers, buildBody({ includeStreamOptions: false }), {
           signal: request.signal,
           fetchImpl: this.config.fetchImpl,
           timeoutMs: this.timeoutMs,
           onEvent
         })
-      } else if (body['response_format'] && /400|response_format|json_object/i.test(msg)) {
+      } else if (body['response_format'] && /response_format|json_object/i.test(msg)) {
         response = await postJson(`${this.baseUrl}/chat/completions`, headers, buildBody({ useJsonFormat: false }), {
+          signal: request.signal,
+          fetchImpl: this.config.fetchImpl,
+          timeoutMs: this.timeoutMs,
+          onEvent
+        })
+      } else if (openRouter && initialReasoning === 'off' && /400|reasoning.*mandatory|cannot.*disable.*reasoning|reasoning/i.test(msg)) {
+        this.mandatoryReasoning.add(this.model)
+        response = await postJson(`${this.baseUrl}/chat/completions`, headers, buildBody({ openRouterReasoning: 'low' }), {
           signal: request.signal,
           fetchImpl: this.config.fetchImpl,
           timeoutMs: this.timeoutMs,

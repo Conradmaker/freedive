@@ -1,9 +1,9 @@
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
 
 import { ANTHROPIC_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { ANTHROPIC_DESCRIPTOR }
-import { postJson, type FetchLike } from '../http'
+import { postJson, ProviderHttpError, warmHost, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
 
 
@@ -25,6 +25,7 @@ export function buildAnthropicRequest(input: {
   userPrompt?: string
   frame?: FramePayload
   maxOutputTokens?: number
+  includeOutputConfig?: boolean
 }): Record<string, unknown> {
   const content: unknown[] = []
   if (input.frame) {
@@ -49,11 +50,13 @@ export function buildAnthropicRequest(input: {
     messages: [{ role: 'user', content }],
     // Short steps, like OpenAI's reasoning 'low' and Gemini's thinkingLevel 'minimal'/'low'.
     // 4.6/5-series only: effort is an error on Haiku 4.5.
-    ...(/^claude-(\w+-(?:4-6|5)|fable|mythos)/.test(input.model) ? { output_config: { effort: 'low' } } : {})
+    ...(input.includeOutputConfig !== false && /^claude-(\w+-(?:4-6|5)|fable|mythos)/.test(input.model)
+      ? { output_config: { effort: 'low' } }
+      : {})
   }
 }
 
-export function parseAnthropicResponse(json: unknown): { text: string; usage?: { inputTokens?: number; outputTokens?: number } } {
+export function parseAnthropicResponse(json: unknown): { text: string; usage?: ProviderUsage } {
   if (typeof json !== 'object' || json === null) throw new Error('Empty Anthropic response')
   const record = json as Record<string, unknown>
   const blocks = Array.isArray(record['content']) ? (record['content'] as Array<Record<string, unknown>>) : []
@@ -63,12 +66,20 @@ export function parseAnthropicResponse(json: unknown): { text: string; usage?: {
     .join('\n')
   if (!text) throw new Error('Anthropic response did not include text')
   const usageRaw = record['usage'] as Record<string, unknown> | undefined
+  const cacheRead =
+    typeof usageRaw?.['cache_read_input_tokens'] === 'number' ? usageRaw['cache_read_input_tokens'] : undefined
+  const cacheCreate =
+    typeof usageRaw?.['cache_creation_input_tokens'] === 'number' ? usageRaw['cache_creation_input_tokens'] : 0
+  const baseInput = typeof usageRaw?.['input_tokens'] === 'number' ? usageRaw['input_tokens'] : undefined
+  const totalInput =
+    baseInput !== undefined ? baseInput + (cacheRead ?? 0) + cacheCreate : undefined
   return {
     text,
     usage: usageRaw
       ? {
-          inputTokens: typeof usageRaw['input_tokens'] === 'number' ? usageRaw['input_tokens'] : undefined,
-          outputTokens: typeof usageRaw['output_tokens'] === 'number' ? usageRaw['output_tokens'] : undefined
+          inputTokens: totalInput,
+          outputTokens: typeof usageRaw['output_tokens'] === 'number' ? usageRaw['output_tokens'] : undefined,
+          ...(cacheRead !== undefined ? { cachedInputTokens: cacheRead } : {})
         }
       : undefined
   }
@@ -91,29 +102,18 @@ export class AnthropicProvider implements Provider {
     const now = Date.now()
     if (now - this.warmedAt < 3000) return
     this.warmedAt = now
-    const fetchImpl = this.config.fetchImpl ?? fetch
-    void fetchImpl(`${this.baseUrl}/models?limit=1`, {
-      headers: {
+    warmHost(
+      `${this.baseUrl}/models?limit=1`,
+      {
         'x-api-key': this.config.apiKey,
         'anthropic-version': '2023-06-01'
       },
-      redirect: 'error',
-      signal: AbortSignal.timeout(4000)
-    })
-      .then((res) => res.arrayBuffer())
-      .catch(() => undefined)
+      this.config.fetchImpl
+    )
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
-    const body = buildAnthropicRequest({
-      model: this.model,
-      prompt: request.prompt,
-      systemPrompt: request.systemPrompt,
-      userPrompt: request.userPrompt,
-      frame: request.frame,
-      maxOutputTokens: this.config.maxOutputTokens
-    })
     // Streamed: rebuild the message from text deltas and the usage events.
     let text = ''
     const usage: Record<string, unknown> = {}
@@ -132,16 +132,44 @@ export class AnthropicProvider implements Provider {
           Object.assign(usage, event.message?.usage, event.usage)
         }
       : undefined
-    if (onEvent) body['stream'] = true
-    const response = await postJson(
-      `${this.baseUrl}/messages`,
-      {
-        'x-api-key': this.config.apiKey,
-        'anthropic-version': '2023-06-01'
-      },
-      body,
-      { signal: request.signal, fetchImpl: this.config.fetchImpl, onEvent }
-    )
+    const buildBody = (includeOutputConfig = true) => {
+      const b = buildAnthropicRequest({
+        model: this.model,
+        prompt: request.prompt,
+        systemPrompt: request.systemPrompt,
+        userPrompt: request.userPrompt,
+        frame: request.frame,
+        maxOutputTokens: this.config.maxOutputTokens,
+        includeOutputConfig
+      })
+      if (onEvent) b['stream'] = true
+      return b
+    }
+    const headers = {
+      'x-api-key': this.config.apiKey,
+      'anthropic-version': '2023-06-01'
+    }
+    const body = buildBody(true)
+    let response
+    try {
+      response = await postJson(`${this.baseUrl}/messages`, headers, body, {
+        signal: request.signal,
+        fetchImpl: this.config.fetchImpl,
+        onEvent
+      })
+    } catch (error) {
+      const is400 = error instanceof ProviderHttpError && error.status === 400
+      const msg = error instanceof Error ? error.message : String(error)
+      if (is400 && body['output_config'] && /output_config|effort|extra inputs|unsupported/i.test(msg)) {
+        response = await postJson(`${this.baseUrl}/messages`, headers, buildBody(false), {
+          signal: request.signal,
+          fetchImpl: this.config.fetchImpl,
+          onEvent
+        })
+      } else {
+        throw error
+      }
+    }
     const parsed = parseAnthropicResponse(text ? { content: [{ type: 'text', text }], usage } : response.json)
     return toProviderResponse({
       providerId: this.descriptor.id,

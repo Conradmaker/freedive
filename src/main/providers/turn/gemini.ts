@@ -1,9 +1,9 @@
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
 
 import { GEMINI_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { GEMINI_DESCRIPTOR }
-import { postJson, type FetchLike } from '../http'
+import { postJson, warmHost, type FetchLike } from '../http'
 import { GEMINI_PLAN_SCHEMA } from '../gemini-plan-schema'
 import { toProviderResponse } from '../plan'
 
@@ -47,6 +47,7 @@ export function buildGeminiRequest(input: {
   maxOutputTokens?: number
   model?: string
   includeThinkingConfig?: boolean
+  thinkingConfigOverride?: Record<string, unknown>
 }): Record<string, unknown> {
   const parts: unknown[] = []
   if (input.frame) {
@@ -55,7 +56,9 @@ export function buildGeminiRequest(input: {
   const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
   parts.push({ text: promptText })
   const thinkingConfig =
-    input.includeThinkingConfig === false ? undefined : thinkingConfigFor(input.model)
+    input.includeThinkingConfig === false
+      ? undefined
+      : (input.thinkingConfigOverride ?? thinkingConfigFor(input.model))
   const isMinimalThinking =
     thinkingConfig?.['thinkingBudget'] === 0 || thinkingConfig?.['thinkingLevel'] === 'minimal'
   const baseCap = input.maxOutputTokens ?? (isMinimalThinking ? 1200 : 2400)
@@ -72,7 +75,7 @@ export function buildGeminiRequest(input: {
   }
 }
 
-export function parseGeminiResponse(json: unknown): { text: string; usage?: { inputTokens?: number; outputTokens?: number } } {
+export function parseGeminiResponse(json: unknown): { text: string; usage?: ProviderUsage } {
   if (typeof json !== 'object' || json === null) throw new Error('Empty Gemini response')
   const record = json as Record<string, unknown>
   const candidates = Array.isArray(record['candidates']) ? (record['candidates'] as Array<Record<string, unknown>>) : []
@@ -89,12 +92,17 @@ export function parseGeminiResponse(json: unknown): { text: string; usage?: { in
     throw new Error(`Gemini response did not include text${blocked ? ` (finishReason: ${String(blocked)})` : ''}`)
   }
   const usageRaw = record['usageMetadata'] as Record<string, unknown> | undefined
+  const cachedInputTokens =
+    typeof usageRaw?.['cachedContentTokenCount'] === 'number'
+      ? usageRaw['cachedContentTokenCount']
+      : undefined
   return {
     text,
     usage: usageRaw
       ? {
           inputTokens: typeof usageRaw['promptTokenCount'] === 'number' ? usageRaw['promptTokenCount'] : undefined,
-          outputTokens: typeof usageRaw['candidatesTokenCount'] === 'number' ? usageRaw['candidatesTokenCount'] : undefined
+          outputTokens: typeof usageRaw['candidatesTokenCount'] === 'number' ? usageRaw['candidatesTokenCount'] : undefined,
+          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
         }
       : undefined
   }
@@ -117,15 +125,12 @@ export class GeminiProvider implements Provider {
     const now = Date.now()
     if (now - this.warmedAt < 3000) return
     this.warmedAt = now
-    const fetchImpl = this.config.fetchImpl ?? fetch
     for (let i = 0; i < 2; i += 1) {
-      void fetchImpl(`${this.baseUrl}/models?pageSize=1`, {
-        headers: { 'x-goog-api-key': this.config.apiKey },
-        redirect: 'error',
-        signal: AbortSignal.timeout(4000)
-      })
-        .then((res) => res.arrayBuffer())
-        .catch(() => undefined)
+      warmHost(
+        `${this.baseUrl}/models?pageSize=1`,
+        { 'x-goog-api-key': this.config.apiKey },
+        this.config.fetchImpl
+      )
     }
   }
 
@@ -169,21 +174,59 @@ export class GeminiProvider implements Provider {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
       const genConfig = body['generationConfig'] as Record<string, unknown> | undefined
-      if (genConfig?.['thinkingConfig'] && /400|thinking/i.test(msg)) {
-        const retryBody = buildGeminiRequest({
-          prompt: request.prompt,
-          systemPrompt: request.systemPrompt,
-          userPrompt: request.userPrompt,
-          frame: request.frame,
-          maxOutputTokens: this.config.maxOutputTokens,
-          model: this.model,
-          includeThinkingConfig: false
-        })
-        response = await postJson(url, headers, retryBody, {
-          signal: request.signal,
-          fetchImpl: this.config.fetchImpl,
-          onEvent
-        })
+      const currentThinking = genConfig?.['thinkingConfig'] as Record<string, unknown> | undefined
+      if (currentThinking && /400|thinking/i.test(msg)) {
+        // Fallback ladder: thinkingLevel -> thinkingBudget:0 -> omit thinkingConfig.
+        if (currentThinking['thinkingLevel'] !== undefined) {
+          try {
+            const budgetBody = buildGeminiRequest({
+              prompt: request.prompt,
+              systemPrompt: request.systemPrompt,
+              userPrompt: request.userPrompt,
+              frame: request.frame,
+              maxOutputTokens: this.config.maxOutputTokens,
+              model: this.model,
+              thinkingConfigOverride: { thinkingBudget: 0 }
+            })
+            response = await postJson(url, headers, budgetBody, {
+              signal: request.signal,
+              fetchImpl: this.config.fetchImpl,
+              onEvent
+            })
+          } catch (secondError) {
+            const secondMsg = secondError instanceof Error ? secondError.message : String(secondError)
+            if (!/400|thinking/i.test(secondMsg)) throw secondError
+            const omitBody = buildGeminiRequest({
+              prompt: request.prompt,
+              systemPrompt: request.systemPrompt,
+              userPrompt: request.userPrompt,
+              frame: request.frame,
+              maxOutputTokens: this.config.maxOutputTokens,
+              model: this.model,
+              includeThinkingConfig: false
+            })
+            response = await postJson(url, headers, omitBody, {
+              signal: request.signal,
+              fetchImpl: this.config.fetchImpl,
+              onEvent
+            })
+          }
+        } else {
+          const omitBody = buildGeminiRequest({
+            prompt: request.prompt,
+            systemPrompt: request.systemPrompt,
+            userPrompt: request.userPrompt,
+            frame: request.frame,
+            maxOutputTokens: this.config.maxOutputTokens,
+            model: this.model,
+            includeThinkingConfig: false
+          })
+          response = await postJson(url, headers, omitBody, {
+            signal: request.signal,
+            fetchImpl: this.config.fetchImpl,
+            onEvent
+          })
+        }
       } else {
         throw error
       }

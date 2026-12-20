@@ -60,6 +60,13 @@ export interface ProviderRequest {
   onText?: (delta: string) => void
 }
 
+export interface ProviderUsage {
+  inputTokens?: number
+  outputTokens?: number
+  /** Prompt/context tokens served from provider-side cache (Anthropic/OpenAI/Gemini). */
+  cachedInputTokens?: number
+}
+
 export interface ProviderResponse {
   providerId: string
   model?: string
@@ -67,7 +74,7 @@ export interface ProviderResponse {
   actions: Action[]
   /** Realtime tool call id when the plan came from an `act` tool call. */
   callId?: string
-  usage?: { inputTokens?: number; outputTokens?: number }
+  usage?: ProviderUsage
   latency?: LatencyClocks
   /** Raw model text for debugging; must never contain credentials. */
   rawText?: string
@@ -118,6 +125,7 @@ export type RealtimeEvent =
   | { type: 'transcript'; role: 'user' | 'assistant'; text: string; final: boolean }
   | { type: 'speech'; audioBase64: string; sampleRate: number }
   | { type: 'speech.done' }
+  | { type: 'usage'; usage: ProviderUsage }
   | { type: 'actions'; actions: Action[]; say?: string; callId?: string }
   | { type: 'error'; message: string; recoverable: boolean }
 

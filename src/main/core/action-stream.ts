@@ -17,8 +17,12 @@ export class ActionStream {
   private objectStart = 0
   private count = 0
   private closed = false
+  private sayEmitted = false
 
-  constructor(private readonly onAction: (action: Action) => void) {}
+  constructor(
+    private readonly onAction: (action: Action) => void,
+    private readonly onSay?: (say: string) => void
+  ) {}
 
   /** The plan's `say` text, once its string has fully arrived. */
   get say(): string | undefined {
@@ -72,6 +76,13 @@ export class ActionStream {
 
   push(delta: string): void {
     this.text += delta
+    if (this.onSay && !this.sayEmitted) {
+      const spoken = this.say
+      if (spoken !== undefined) {
+        this.sayEmitted = true
+        this.onSay(spoken)
+      }
+    }
     if (this.pos < 0) {
       const start = this.findActionsArrayStart()
       if (start < 0) return
@@ -122,16 +133,17 @@ export class LivePlan {
   /** Resolves when the first streamed action arrives. */
   readonly started: Promise<void>
   private readonly guard = new StreamGuard()
-  private readonly parser = new ActionStream((action) => {
-    if (!this.guard.accept(action)) return
-    this.actions.push(action)
-    this.wake()
-  })
+  private readonly parser: ActionStream
   private ended = false
   private waiters: Array<() => void> = []
   private markStarted!: () => void
 
-  constructor() {
+  constructor(onSay?: (say: string) => void) {
+    this.parser = new ActionStream((action) => {
+      if (!this.guard.accept(action)) return
+      this.actions.push(action)
+      this.wake()
+    }, onSay)
     this.started = new Promise((resolve) => (this.markStarted = resolve))
   }
 
