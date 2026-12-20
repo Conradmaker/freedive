@@ -99,6 +99,7 @@ interface HarnessOptions {
   platform?: Partial<PlatformAdapter>
   controlNames?: (name: string) => Promise<readonly string[]>
   controlPicker?: (providerId: string) => ControlPicker | undefined
+  earlyStart?: boolean
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -144,6 +145,7 @@ function makeHarness(options: HarnessOptions = {}) {
     stopSpeaking: options.stopSpeaking,
     ...(options.controlNames ? { controlNames: options.controlNames } : {}),
     ...(options.controlPicker ? { controlPicker: options.controlPicker } : {}),
+    ...(options.earlyStart !== undefined ? { earlyStart: options.earlyStart } : {}),
     now: () => nowValue,
     sleep:
       options.sleep ??
@@ -702,6 +704,47 @@ describe('Orchestrator', () => {
     await h3.orchestrator.sendText('설정 열어줘')
     expect(own.planCalls).toBe(2)
     expect(asked).toHaveLength(2)
+  })
+
+  it('asks the decision model at the pause and clicks from that answer when the final words match', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const asked: string[] = []
+    const picker: ControlPicker = {
+      id: 'decisions',
+      available: true,
+      pick: async (text, listed) => {
+        asked.push(text)
+        return { element: listed.find((e) => e.label === 'Pull requests')!.id, confidence: 0.97 }
+      }
+    }
+    const full = (): ProviderResponse => ({ providerId: 'scripted', actions: [{ type: 'click', x: 500, y: 500, label: 'Other' }] })
+    // The full plan never answers first here: the click must come from the pick.
+    const slow = new ScriptedProvider(async (request) => {
+      await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+      throw new Error('Cancelled')
+    })
+    const h = makeHarness({ provider: slow, earlyStart: true, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    // Heard at the pause, before the end was confirmed; the turn's first request opens the session.
+    await h.orchestrator.prefetchPlan('풀 리퀘스트 열어줘.')
+    expect(asked).toEqual(['풀 리퀘스트 열어줘.'])
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(asked).toHaveLength(1)
+    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+
+    // The sentence went on: that answer is dropped, and the final words ask again.
+    const h2 = makeHarness({ provider: new ScriptedProvider(full), earlyStart: true, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h2.orchestrator.prefetchPlan('이슈 열어줘')
+    h2.orchestrator.cancelPrefetch()
+    await h2.orchestrator.sendText('이슈 탭 열어줘')
+    expect(asked).toEqual(['풀 리퀘스트 열어줘.', '이슈 열어줘', '이슈 탭 열어줘'])
+
+    // Off with streaming early start.
+    const off = makeHarness({ provider: new ScriptedProvider(full), earlyStart: false, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await off.orchestrator.prefetchPlan('풀 리퀘스트 열어줘')
+    expect(asked).toHaveLength(3)
   })
 
   it('warms the quick pick connection as soon as speech starts', () => {

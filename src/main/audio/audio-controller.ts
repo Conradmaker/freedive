@@ -298,6 +298,11 @@ export class AudioController {
         return
       }
       this.instant = true
+      // "로그인 눌러줘": the words are here ~50 ms before the end is confirmed; planning can start on them.
+      // Not for "stop" or a local instant command, which need no model.
+      if (finished && heard && !isStopPhrase(heard) && !this.deps.isInstant?.(heard) && !this.deps.shouldIgnoreTranscript?.(heard)) {
+        this.deps.onPausedTranscript?.(heard)
+      }
       if (this.vad.trailingSilenceSamples >= INSTANT_END_SAMPLES) this.endUtterance()
     }, () => undefined)
   }

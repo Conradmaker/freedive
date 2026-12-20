@@ -2,7 +2,7 @@
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
 import { glideDuration } from './pointer-path'
 import { ElementTable, namedControl, type NumberedElement, type ScreenElement } from './element-table'
-import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker } from './quick-pick'
+import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker, type PickedControl } from './quick-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type {
@@ -530,6 +530,23 @@ interface Prefetch {
   listeners: Set<(delta: string) => void>
   /** The turn took this plan: whoever started it must not act on it too. */
   handedOff?: boolean
+}
+
+/** The one-click question asked at the pause, before the sentence was final (see `startEarlyPick`). */
+interface EarlyPick {
+  text: string
+  /** The numbered controls it was asked about: the turn reuses the answer only for the same list. */
+  controls: string
+  epoch: number
+  at: number
+  promise: Promise<PickedControl | null>
+  abort: AbortController
+}
+
+const EARLY_PICK_FRESH_MS = 3000
+
+function controlsKey(elements: readonly NumberedElement[]): string {
+  return JSON.stringify(elements.map((element) => [element.id, element.role, element.label, Math.round(element.x), Math.round(element.y)]))
 }
 
 /** Same words, ignoring case, spacing and end punctuation ("Open Mail." = "open mail"). */
@@ -1163,9 +1180,12 @@ export class Orchestrator {
   }
 
   async startSession(input: { mode?: ExecutionMode } = {}): Promise<string> {
-    // Starting a new session cancels anything still running in the old one.
-    this.cancelPrefetch()
+    // Starting a new session cancels anything still running in the old one. The one-click question about
+    // the words being spoken now stays: the first request of a session opens it (still matched by words,
+    // controls and a 3 s freshness).
+    this.dropPlanPrefetch()
     this.epoch += 1
+    if (this.earlyPick) this.earlyPick.epoch = this.epoch
     this.discardEarlyStartSilent()
     this.clearPendingTurn()
     this.activeTurn = undefined
@@ -2004,6 +2024,12 @@ export class Orchestrator {
     ids: { sessionId: string; turnId: string },
     signal: AbortSignal
   ): { promise: Promise<Action | undefined>; abort: AbortController } {
+    // Asked at the pause already, about the same controls: that answer, ~50 ms sooner.
+    const early = this.takeEarlyPick(text, elements)
+    if (early) {
+      signal.addEventListener('abort', () => early.abort.abort(), { once: true })
+      return { promise: early.promise.then((picked) => pickedAction(picked, elements)), abort: early.abort }
+    }
     const abort = new AbortController()
     signal.addEventListener('abort', () => abort.abort(), { once: true })
     this.budget?.recordRequest()
@@ -2064,9 +2090,10 @@ export class Orchestrator {
   async prefetchPlan(text: string): Promise<void> {
     const trimmed = text.trim()
     this.askControlName(trimmed)
+    this.startEarlyPick(trimmed)
     // Already planning this very sentence (from the words heard while speaking): keep that one.
     if (this.prefetch && this.prefetch.text === normalizeSaid(trimmed) && this.prefetch.epoch === this.epoch) return
-    this.cancelPrefetch()
+    this.dropPlanPrefetch()
     if (!trimmed || !this.sessionId || this.turnRunning || this.pendingApproval || !this.earlyStartEnabled()) return
     const settings = this.deps.settings()
     if (settings.mode !== 'drive' || this.dictating) return
@@ -2128,9 +2155,63 @@ export class Orchestrator {
 
   /** The user went on speaking: drop the speculative plan. */
   cancelPrefetch(): void {
+    this.dropPlanPrefetch()
+    this.cancelEarlyPick()
+  }
+
+  private dropPlanPrefetch(): void {
     const entry = this.prefetch
     this.prefetch = undefined
     entry?.abort.abort()
+  }
+
+  private earlyPick: EarlyPick | undefined
+
+  /**
+   * "로그인 눌러줘" heard at the 120 ms pause: ask the decision model which control now, while the end of
+   * speech is still being confirmed (Freefall acts on partial speech the same way). The turn takes the
+   * answer when the final words and the controls are the same; measured about 50 ms sooner per click.
+   * Text only, the words the turn would send anyway; off with streaming early start.
+   */
+  private startEarlyPick(text: string): void {
+    if (!text || this.turnRunning || this.pendingApproval || this.dictating || !this.earlyStartEnabled()) return
+    const settings = this.deps.settings()
+    if (settings.mode !== 'drive') return
+    const provider = this.deps.getProvider(settings.providerId)
+    if (provider.descriptor.kind !== 'turn') return
+    const picker = this.deps.controlPicker?.(settings.providerId)
+    if (!picker?.available) return
+    if (settings.localCommands && parseLocalCommand(text, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, ...this.screenContext() })) return
+    const visible = this.sensitiveTitleActive() ? undefined : this.deps.platform.visibleElements?.(this.lastDisplay?.bounds)
+    const elements = visible && visible.length > 0 ? this.elementTable.number(visible) : undefined
+    if (!elements || !quickPickable(text, elements)) return
+    const said = normalizeSaid(text)
+    const controls = controlsKey(elements)
+    if (this.earlyPick && this.earlyPick.text === said && this.earlyPick.controls === controls && this.earlyPick.epoch === this.epoch) return
+    this.cancelEarlyPick()
+    const abort = new AbortController()
+    this.budget?.recordRequest()
+    this.egress?.recordText(provider.descriptor.id, text)
+    const promise = picker.pick(text, elements, abort.signal).catch(() => null)
+    this.earlyPick = { text: said, controls, epoch: this.epoch, at: this.now(), promise, abort }
+  }
+
+  private cancelEarlyPick(): void {
+    const entry = this.earlyPick
+    this.earlyPick = undefined
+    entry?.abort.abort()
+  }
+
+  /** The early answer for exactly these words and controls, still fresh, or undefined (and dropped). */
+  private takeEarlyPick(text: string, elements: readonly NumberedElement[]): EarlyPick | undefined {
+    const entry = this.earlyPick
+    this.earlyPick = undefined
+    if (!entry) return undefined
+    if (entry.text === normalizeSaid(text) && entry.controls === controlsKey(elements) && entry.epoch === this.epoch && this.now() - entry.at < EARLY_PICK_FRESH_MS) {
+      return entry
+    }
+    entry.abort.abort()
+    return undefined
   }
 
   /** The speculative plan for exactly this request, still fresh, or undefined. */

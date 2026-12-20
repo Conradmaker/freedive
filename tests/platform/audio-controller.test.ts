@@ -186,6 +186,26 @@ describe('AudioController', () => {
     await vi.waitFor(() => expect(h.transcripts).toEqual(['open the mail app']))
   })
 
+  it('a finished request goes to planning at the short pause, before its end is confirmed', async () => {
+    const paused: string[] = []
+    const h = makeAudio({ settings: { pushToTalk: false, autoListen: true }, transcript: '로그인 눌러줘', onPausedTranscript: (text) => paused.push(text) })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(paused).toEqual(['로그인 눌러줘']))
+    expect(h.speechEnds).toBe(0)
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['로그인 눌러줘']))
+    // "stop" and local instant commands need no model.
+    const stop: string[] = []
+    const s = makeAudio({ settings: { pushToTalk: false, autoListen: true }, transcript: 'scroll down', isInstant: () => true, onPausedTranscript: (text) => stop.push(text) })
+    s.audio.startListening()
+    await s.audio.handleChunk(speechChunk(300), 16000)
+    await s.audio.handleChunk(silenceChunk(300), 16000)
+    await vi.waitFor(() => expect(s.transcripts).toEqual(['scroll down']))
+    expect(stop).toEqual([])
+  })
+
   it('"I speak slowly" keeps a 1.5 s pause inside the sentence (P2-17)', async () => {
     const h = makeAudio({ settings: { slowSpeech: true }, transcript: 'open the mail app' })
     h.audio.startListening()
