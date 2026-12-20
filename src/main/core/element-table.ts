@@ -27,7 +27,7 @@ export interface ScreenElement {
 }
 
 const SECRET_LABEL_PATTERN =
-  /\b(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{12,}|xox[baprs]-[a-z0-9-]{8,}|akia[0-9a-z]{12,}|bearer\s+\S+|otp\b|passcode\b|password\b|api[ _-]?key\b|verification\s+code\b)|(?:\d[ -]?){6,}/i
+  /\b(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{12,}|xox[baprs]-[a-z0-9-]{8,}|akia[0-9a-z]{12,}|bearer\s+\S+)\b|\b(?:otp|passcode|verification\s+code|security\s+code)\b.*\d|\b(?:password|passcode|api[ _-]?key)\s*[:=]\s*\S+|\b(?:\d{4}[ -]){3}\d{4}\b|\b\d{6,}\b/i
 
 /**
  * Privacy-clean AX label filter (adapted from Opensky `controls/map.js` `cleanName`):

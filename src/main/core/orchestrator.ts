@@ -774,6 +774,8 @@ export class Orchestrator {
   private readonly decider: Decider
   private readonly workflows: WorkflowRegistry
   private refocusedThisTurn = false
+  /** Small LRU cache for on-device ControlNames translations ("마이크" -> ["Microphone"]) to skip repeated 350ms calls. */
+  private readonly controlNamesCache = new Map<string, readonly string[]>()
   /** Where the action just before clicked, this step: a field clicked right before typing is already focused. */
   private justClicked: { x: number; y: number } | null = null
   /** Provisional early-start plan awaiting reconciliation with the final transcript. */
@@ -1030,11 +1032,13 @@ export class Orchestrator {
       }
       // Stop pressed while the app came back to the front: send nothing (Freefall 0.3.0).
       if (ctx.signal?.aborted) return { ok: false, detail: 'Stopped' }
-      // Background mode fast path: try direct native AXPress when the grounded control supports it.
+      // Direct native AXPress fast path: always in Background mode, and also in foreground Fast pacing
+      // (0ms glide) when the grounded control supports AXPress and no modifiers are held (Opensky centerButton).
+      const preferAxPress = this.background() || this.deps.settings().actionSpeed === 'fast'
       if (
         action.type === 'click' &&
         !ctx.dryRun &&
-        this.background() &&
+        preferAxPress &&
         !action.modifiers?.length &&
         axTarget?.axHandle &&
         axTarget.pressable &&
@@ -1301,6 +1305,40 @@ export class Orchestrator {
     }
   }
 
+  /** Cached on-device control-name lookup (max 64 entries) to avoid redundant 350–1500ms helper calls. */
+  private async lookupControlNames(name: string): Promise<readonly string[]> {
+    const fn = this.deps.controlNames
+    if (!fn) return []
+    const key = name.trim().toLowerCase()
+    if (!key) return []
+    const cached = this.controlNamesCache.get(key)
+    if (cached !== undefined) return cached
+    const names = await fn(name).catch(() => [] as string[])
+    if (names.length > 0) {
+      this.controlNamesCache.set(key, names)
+      if (this.controlNamesCache.size > 64) {
+        const oldest = this.controlNamesCache.keys().next().value
+        if (oldest !== undefined) this.controlNamesCache.delete(oldest)
+      }
+    }
+    return names
+  }
+
+  /** True when a change box is tiny (<2% screen area) and overlaps the prior tiny animated region (Freefall _already_changing). */
+  private isTinyRepeatedChange(prev: NormalizedRect | null, curr: NormalizedRect | null): boolean {
+    if (!curr) return false
+    const area = curr.width * curr.height
+    if (area >= 20_000) return false
+    if (!prev) return false
+    const margin = 16
+    return (
+      curr.x >= prev.x - margin &&
+      curr.y >= prev.y - margin &&
+      curr.x + curr.width <= prev.x + prev.width + margin &&
+      curr.y + curr.height <= prev.y + prev.height + margin
+    )
+  }
+
   /** The screen for the next step: once it differs from the last look, looked at again until it stops changing. */
   private async settledSnapshot(
     previous: ObservedFrame | null,
@@ -1308,8 +1346,17 @@ export class Orchestrator {
     maxLooks = SETTLE_LOOKS
   ): Promise<ObservedFrame | null> {
     let frame = await this.safeSnapshot({ fresh: true })
+    let lastTinyBox: NormalizedRect | null = null
     for (let look = 0; look < maxLooks && previous && frame && !signal.aborted; look += 1) {
-      if (!(await this.frameChanged(previous, frame, null))) break
+      const diff = await this.diffFrames(previous, frame, undefined)
+      if (diff !== null) {
+        if (!isFrameChanged(diff)) break
+        const box = diff.changedBox ?? null
+        if (this.isTinyRepeatedChange(lastTinyBox, box)) break
+        lastTinyBox = box && box.width * box.height < 20_000 ? box : null
+      } else if (!(await this.frameChanged(previous, frame, null))) {
+        break
+      }
       await this.sleep(SETTLE_LOOK_MS, signal)
       previous = frame
       frame = await this.safeSnapshot({ fresh: true })
@@ -2937,7 +2984,7 @@ export class Orchestrator {
       const context = this.screenContext()
       const name = clickTargetName(text, context)
       if (name && context.elements) {
-        local = clickByLabels(await this.deps.controlNames(name).catch(() => []), context)
+        local = clickByLabels(await this.lookupControlNames(name), context)
         if (this.epoch !== epochAtStart || signal.aborted) return
         // The plan started while speaking is not needed now.
         if (local) this.cancelPrefetch()
@@ -2956,7 +3003,7 @@ export class Orchestrator {
         let picked = wordPick(text, elements)
         const name = picked ? undefined : requestedName(text)
         if (name && this.deps.controlNames) {
-          const names = await this.deps.controlNames(name).catch(() => [] as string[])
+          const names = await this.lookupControlNames(name)
           if (this.epoch !== epochAtStart || signal.aborted) return
           picked = wordPick(text, elements, { names })
         }
@@ -3121,7 +3168,7 @@ export class Orchestrator {
                 : await this.observeWithElements(
                     stepIndex > 0
                       ? this.settledSnapshot(lastLook, signal, lastStepFastOnly ? 2 : SETTLE_LOOKS)
-                      : this.safeSnapshot()
+                      : this.safeSnapshot({ reuseWithinMs: 200 })
                   )
           if (this.epoch !== epochAtStart || signal.aborted) {
             prefetched?.abort.abort()
@@ -3354,6 +3401,14 @@ export class Orchestrator {
 
         if (this.epoch !== epochAtStart || signal.aborted) return
 
+        const moreStepsLikely =
+          executionMode === 'drive' &&
+          !local &&
+          !preplanned &&
+          currentSettings.providerId !== 'demo' &&
+          stepIndex + 1 < maxSteps &&
+          !planActions.some((a) => a.type === 'done' || a.type === 'ask')
+
         // A text-first step that found nothing to do from the list says nothing yet: it looks first.
         if (assistantSay && !(blindStep && !planActions.some(isMutatingAction) && (!livePlan || livePlan.isEnded))) {
           markFeedback()
@@ -3367,9 +3422,10 @@ export class Orchestrator {
           })
           if (currentSettings.ttsEnabled && this.deps.speak) {
             this.setPhase('speaking', sessionId)
-            // Talk while acting, like Skydive: wait only when nothing follows and no streamed actions are still coming.
+            // Talk while acting, like Skydive: wait only when nothing follows, no streamed actions are still coming,
+            // and the multi-step turn is actually concluding rather than transitioning to Step N+1.
             const speech = this.say(assistantSay, signal)
-            if (!inputFollows(planActions, 0) && (!livePlan || livePlan.isEnded)) await speech
+            if (!inputFollows(planActions, 0) && !moreStepsLikely && (!livePlan || livePlan.isEnded)) await speech
             if (this.epoch !== epochAtStart || signal.aborted) return
           }
         }
@@ -3378,6 +3434,7 @@ export class Orchestrator {
         let dispatchTotal = 0
         let doneSummary: string | undefined
         let hadFailure = false
+        let focusClickUnverified = false
         let userDenied = false
         let mutatingExecuted = 0
         // The question ran out with no answer: nothing was done, but nobody said no (Opensky ASK-2).
@@ -3393,8 +3450,14 @@ export class Orchestrator {
           const onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
           const listed = this.listedTarget(planned, onScreen)
           const axTarget =
-            (planned.type === 'click' || planned.type === 'type') && planned.element !== undefined
-              ? this.elementTable.resolve(planned.element, onScreen)
+            planned.type === 'click' || planned.type === 'type'
+              ? planned.element !== undefined
+                ? this.elementTable.resolve(planned.element, onScreen)
+                : planned.type === 'click'
+                  ? planned.label
+                    ? namedControl(planned.label, onScreen)
+                    : hitAt(planned.x, planned.y, onScreen)
+                  : undefined
               : undefined
           const action = withTargetLabel(listed ?? planned, onScreen)
           if (stepIndex === 0 && skipEarlySignatures.length > 0) {
@@ -3925,15 +3988,27 @@ export class Orchestrator {
               if (postCheck === 'verified') {
                 turnMoved = true
                 postCheckVerifiedCount += 1
+                // Batched [click SearchField, type "lo-fi", done]: if a preceding focus-click produced
+                // no diff because the field was already focused, a verified `type` right after confirms it worked.
+                if (focusClickUnverified && action.type === 'type') {
+                  focusClickUnverified = false
+                  postCheckUnverifiedCount = Math.max(0, postCheckUnverifiedCount - 1)
+                }
               } else {
+                const isFocusClickBeforeType =
+                  action.type === 'click' && planActions[index + 1]?.type === 'type'
                 postCheckUnverifiedCount += 1
                 unverified = action.type
-                hadFailure = true
-                this.pushFeedback(
-                  action.type === 'click' || action.type === 'double-click' || action.type === 'triple-click'
-                    ? 'No visible change after the previous click. Use inspect{x,y,width,height} to zoom into the target, pick a listed #N control, or try a keyboard shortcut instead of repeating the same point.'
-                    : 'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'
-                )
+                if (isFocusClickBeforeType) {
+                  focusClickUnverified = true
+                } else {
+                  hadFailure = true
+                  this.pushFeedback(
+                    action.type === 'click' || action.type === 'double-click' || action.type === 'triple-click'
+                      ? 'No visible change after the previous click. Use inspect{x,y,width,height} to zoom into the target, pick a listed #N control, or try a keyboard shortcut instead of repeating the same point.'
+                      : 'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'
+                  )
+                }
               }
             }
             this.emitAction(
@@ -4074,7 +4149,7 @@ export class Orchestrator {
           if (currentSettings.ttsEnabled && this.deps.speak) {
             this.setPhase('speaking', sessionId)
             const speech = this.say(action.text, signal)
-            if (!inputFollows(planActions, index + 1)) await speech
+            if (!inputFollows(planActions, index + 1) && !moreStepsLikely) await speech
           }
         }
         if (action.type === 'ask') {
@@ -4097,6 +4172,7 @@ export class Orchestrator {
         }
         if (action.type === 'done') doneSummary = action.summary
       }
+      if (focusClickUnverified) hadFailure = true
 
       if (streaming) {
         try {

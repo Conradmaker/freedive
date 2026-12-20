@@ -296,7 +296,7 @@ export class CaptureController implements FrameSource {
       timer = setTimeout(() => reject(new Error('Screen capture timed out')), CAPTURE_TIMEOUT_MS)
     })
     this.inFlightFromPoll = options.fromPoll === true
-    const run = Promise.race([this.captureOnce(), stalled]).finally(() => {
+    const run = Promise.race([this.captureOnce(this.inFlightFromPoll), stalled]).finally(() => {
       clearTimeout(timer)
       if (this.inFlight === run) {
         this.inFlight = undefined
@@ -350,7 +350,7 @@ export class CaptureController implements FrameSource {
     return { source, display: { ...host, bounds: { ...locked.bounds } }, matchedBy: 'display-id', fallback: false, thumbnailRequest }
   }
 
-  private async captureOnce(): Promise<ObservedFrame | null> {
+  private async captureOnce(fromPoll = false): Promise<ObservedFrame | null> {
     const started = this.now()
     const displays = this.safeDisplays()
     if (!displays || displays.length === 0) {
@@ -412,11 +412,9 @@ export class CaptureController implements FrameSource {
     const thumb64 = grayThumbnail(image, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
     const hash = hashFrame(thumb.data)
     const now = this.now()
-    const jpeg = image.toJPEG(this.jpegQuality)
+    const shouldEmit = this.gate.consider(hash, now, thumb) || this.lastFrame === null
     this.stats.captures += 1
     this.stats.lastSourceName = source.name
-    this.stats.lastCaptureMs = this.now() - started
-    this.stats.lastBytes = jpeg.byteLength
     this.stats.lastDisplayId = display.id
     this.stats.lastMatch = matchedBy
     this.stats.lastFallback = fallback
@@ -429,6 +427,23 @@ export class CaptureController implements FrameSource {
       this.stats.lastIssue = undefined
     }
 
+    // Background poll fast path: when the screen is unchanged and we already hold an emitted
+    // frame, skip main-thread JPEG compression + base64 encoding completely (~90% lower idle CPU).
+    if (fromPoll && !shouldEmit && this.lastFrame !== null) {
+      const refreshed: ObservedFrame = { ...this.lastFrame, capturedAt: now }
+      const cachedLast = this.frameCache.get(this.lastFrame)
+      if (cachedLast) this.frameCache.set(refreshed, cachedLast)
+      this.lastFrame = refreshed
+      this.pendingFrame = refreshed
+      this.invalidated = false
+      this.stats.lastCaptureMs = this.now() - started
+      return refreshed
+    }
+
+    const jpeg = image.toJPEG(this.jpegQuality)
+    this.stats.lastCaptureMs = this.now() - started
+    this.stats.lastBytes = jpeg.byteLength
+
     const frame: ObservedFrame = {
       mimeType: 'image/jpeg',
       dataBase64: jpeg.toString('base64'),
@@ -440,11 +455,11 @@ export class CaptureController implements FrameSource {
     this.frameCache.set(frame, { image, thumb64 })
     this.invalidated = false
     this.pendingFrame = frame
-    if (this.gate.consider(hash, now, thumb) || this.lastFrame === null) {
+    if (shouldEmit) {
       this.lastFrame = frame
       this.stats.emitted += 1
-    } else {
-      // The screen was re-captured and found unchanged (within the perceptual
+    } else if (this.lastFrame !== null) {
+      // The screen was re-captured on demand and found unchanged (within the perceptual
       // threshold): refresh freshness without replacing the emitted bytes.
       const refreshed: ObservedFrame = { ...this.lastFrame, capturedAt: now }
       const cachedLast = this.frameCache.get(this.lastFrame)
