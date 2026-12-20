@@ -10,7 +10,8 @@ export const ENV_KEY_NAMES: Record<string, string[]> = {
   'openai-compatible': ['FREEDIVE_COMPAT_API_KEY', 'OPENAI_API_KEY'],
   // Voice services (server-speech.ts).
   groq: ['GROQ_API_KEY'],
-  'stt-server': ['FREEDIVE_STT_API_KEY']
+  'stt-server': ['FREEDIVE_STT_API_KEY'],
+  'tts-server': ['FREEDIVE_TTS_API_KEY']
 }
 
 export function envKeyNamesFor(providerId: string): string[] {

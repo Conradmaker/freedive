@@ -124,3 +124,118 @@ export class ServerSpeech implements OnDeviceSpeech {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Speaking through a server: OpenAI's /v1/audio/speech, or one of the person's own
+// (Kokoro-FastAPI, speaches, LocalAI). Freefall and open-skydive stream gpt-4o-mini-tts PCM
+// and play from the first chunk; divemakeup adds Kokoro/Piper over the same endpoint.
+// ---------------------------------------------------------------------------
+
+export type TtsServerPreset = 'openai' | 'custom'
+
+export const TTS_SERVER_PRESETS: Record<TtsServerPreset, { baseUrl: string; model: string; voice: string; keyId: string }> = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini-tts', voice: 'marin', keyId: 'openai' },
+  // Kokoro-FastAPI listens on 8880 by default; speaches and LocalAI take the same request.
+  custom: { baseUrl: 'http://127.0.0.1:8880/v1', model: 'kokoro', voice: 'af_heart', keyId: 'tts-server' }
+}
+
+export interface ServerTtsOptions {
+  baseUrl: string
+  model: string
+  voice: string
+  apiKey?: string
+  /** 0.25–4.0, OpenAI's speed. */
+  speed?: number
+  fetchImpl?: typeof fetch
+  /** Each piece of 24 kHz mono s16le PCM, as it arrives. */
+  onAudioChunk?: (pcm16: ArrayBuffer) => void
+  /** Longest a sentence may take to start speaking before the Mac's own voice reads it. */
+  firstAudioMs?: number
+}
+
+/**
+ * Reads text aloud through POST {base}/audio/speech with response_format "pcm", playing each
+ * chunk as it streams in. stop() (barge-in) aborts the request at once. Answers false when no
+ * audio came, so the Mac's own voice reads the sentence instead.
+ */
+export class ServerTts {
+  readonly available = true
+  readonly backend = 'server-speech'
+  private generation = 0
+  private request: AbortController | null = null
+
+  constructor(private readonly options: ServerTtsOptions) {}
+
+  async speak(text: string, signal?: AbortSignal): Promise<boolean> {
+    const trimmed = text.trim()
+    if (!trimmed) return false
+    const generation = ++this.generation
+    this.request?.abort()
+    const controller = new AbortController()
+    this.request = controller
+    const abort = (): void => controller.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    const firstAudio = setTimeout(abort, this.options.firstAudioMs ?? 4000)
+    let streamed = false
+    try {
+      const fetchImpl = this.options.fetchImpl ?? fetch
+      const response = await fetchImpl(`${this.options.baseUrl.trim().replace(/\/+$/, '')}/audio/speech`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(this.options.apiKey ? { authorization: `Bearer ${this.options.apiKey}` } : {})
+        },
+        body: JSON.stringify({
+          model: this.options.model,
+          voice: this.options.voice,
+          input: trimmed,
+          response_format: 'pcm',
+          ...(this.options.speed ? { speed: Math.min(4, Math.max(0.25, this.options.speed)) } : {})
+        }),
+        redirect: 'error',
+        signal: controller.signal
+      })
+      if (!response.ok || !response.body) return false
+      const reader = response.body.getReader()
+      // Barge-in ends the read itself too: a stalled stream must not keep this sentence alive.
+      const cancel = (): void => void reader.cancel().catch(() => undefined)
+      if (controller.signal.aborted) cancel()
+      else controller.signal.addEventListener('abort', cancel, { once: true })
+      let carry: Uint8Array | null = null
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done || generation !== this.generation) break
+        if (!value || value.byteLength === 0) continue
+        let bytes = value
+        if (carry) {
+          const joined = new Uint8Array(carry.byteLength + bytes.byteLength)
+          joined.set(carry)
+          joined.set(bytes, carry.byteLength)
+          bytes = joined
+          carry = null
+        }
+        // 16-bit samples: an odd byte waits for the next chunk.
+        const even = bytes.byteLength - (bytes.byteLength % 2)
+        if (even < bytes.byteLength) carry = bytes.slice(even)
+        if (even === 0) continue
+        if (!streamed) clearTimeout(firstAudio)
+        streamed = true
+        const piece = bytes.slice(0, even)
+        this.options.onAudioChunk?.(piece.buffer.slice(piece.byteOffset, piece.byteOffset + piece.byteLength))
+      }
+      return streamed
+    } catch {
+      return streamed
+    } finally {
+      clearTimeout(firstAudio)
+      signal?.removeEventListener('abort', abort)
+      if (this.request === controller) this.request = null
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.generation += 1
+    this.request?.abort()
+    this.request = null
+  }
+}

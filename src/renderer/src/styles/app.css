@@ -3861,3 +3861,11 @@ body.is-overlay #root {
     animation-duration: 2.4s;
   }
 }
+
+/* OpenAI-compatible services one click away (Opensky / Freefall preset lists). */
+.compat-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}

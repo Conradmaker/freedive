@@ -26,6 +26,7 @@ export interface SecretStore {
 }
 
 import { ENV_KEY_NAMES } from '@shared/env-keys'
+import { compatPresetFor } from '@shared/compat-presets'
 export { ENV_KEY_NAMES }
 
 const EXPECTED_KEY_PREFIXES: Record<string, string[]> = {
@@ -201,7 +202,7 @@ export class SettingsStore {
 
   hasApiKey(providerId: string): boolean {
     if (this.keys[providerId]) return true
-    const envNames = ENV_KEY_NAMES[providerId] ?? []
+    const envNames = [...this.serviceKeyEnv(providerId), ...(ENV_KEY_NAMES[providerId] ?? [])]
     return envNames.some((name) => Boolean(process.env[name]))
   }
 
@@ -214,12 +215,21 @@ export class SettingsStore {
   resolveApiKey(providerId: string, env: Record<string, string | undefined> = process.env): string | undefined {
     const stored = this.getApiKey(providerId)
     if (stored) return stored
-    const envNames = ENV_KEY_NAMES[providerId] ?? []
+    const envNames = [...this.serviceKeyEnv(providerId), ...(ENV_KEY_NAMES[providerId] ?? [])]
     for (const name of envNames) {
       const value = env[name]
       if (value) return value
     }
     return undefined
+  }
+
+  /** An OpenAI-compatible address of a known service reads that service's own key variable first (GROQ_API_KEY …). */
+  private serviceKeyEnv(providerId: string): string[] {
+    if (providerId !== 'openai-compatible') return []
+    const settings = this.loaded
+    const baseUrl =
+      settings.providers?.['openai-compatible']?.baseUrl ?? (settings.providerId === 'openai-compatible' ? settings.baseUrl : undefined)
+    return compatPresetFor(baseUrl)?.keyEnv ?? []
   }
 
   view(): SettingsView {
@@ -241,7 +251,7 @@ export class SettingsStore {
     env: Record<string, string | undefined> = process.env
   ): ProviderKeySource {
     if (this.getApiKey(providerId)) return { stored: true, active: 'stored' }
-    for (const name of ENV_KEY_NAMES[providerId] ?? []) {
+    for (const name of [...this.serviceKeyEnv(providerId), ...(ENV_KEY_NAMES[providerId] ?? [])]) {
       if (env[name]) return { stored: false, envVar: name, active: 'env' }
     }
     return { stored: false, active: 'none' }
@@ -358,6 +368,13 @@ export class SettingsStore {
       if (input.tts.rate !== undefined) patch['ttsRate'] = input.tts.rate
       assign('ttsMode', input.tts.mode)
       if (input.tts.cloudVoice !== undefined) patch['ttsCloudVoice'] = input.tts.cloudVoice || undefined
+      if (input.tts.server !== undefined) {
+        assign('ttsServerPreset', input.tts.server.preset)
+        // '' clears back to the preset's own.
+        assign('ttsServerBaseUrl', input.tts.server.baseUrl?.trim())
+        assign('ttsServerModel', input.tts.server.model?.trim())
+        assign('ttsServerVoice', input.tts.server.voice?.trim())
+      }
     }
     if (input.streamingIntent !== undefined) {
       assign('streamingIntentEnabled', input.streamingIntent.enabled)

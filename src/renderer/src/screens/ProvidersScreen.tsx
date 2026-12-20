@@ -1,3 +1,4 @@
+import { COMPAT_PRESETS, compatPresetFor } from '@shared/compat-presets'
 import {
   IconCheck,
   IconChevronDown,
@@ -160,7 +161,9 @@ export function ProvidersScreen(): React.JSX.Element {
     ? (keySourceInfo?.stored ?? settingsV2?.apiKeyStored?.[focused.id] ?? false)
     : false
   const keySource = focused ? (keySourceInfo?.active ?? statusesV2[focused.id]?.authSource) : undefined
-  const envVars = focused ? envKeyNamesFor(focused.id) : []
+  const envVars = focused
+    ? [...(focused.id === 'openai-compatible' ? (compatPresetFor(entry.baseUrl)?.keyEnv ?? []) : []), ...envKeyNamesFor(focused.id)]
+    : []
   const refreshModelsV2 = useSetupStore((state) => state.refreshModelsV2)
 
   useEffect(() => {
@@ -1095,6 +1098,20 @@ export function ProvidersScreen(): React.JSX.Element {
                       {t('providers', 'baseUrlInvalidInline')}
                     </span>
                   )}
+                  <div className="compat-presets" role="group" aria-label={t('providers', 'compatPresets')} data-testid="compat-presets">
+                    {COMPAT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={cx('done-chip', compatPresetFor(entry.baseUrl)?.id === preset.id && 'is-primary')}
+                        aria-pressed={compatPresetFor(entry.baseUrl)?.id === preset.id}
+                        onClick={() => void saveBaseUrl(preset.baseUrl)}
+                        data-testid={`compat-preset-${preset.id}`}
+                      >
+                        <span>{preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </Field>
             )}

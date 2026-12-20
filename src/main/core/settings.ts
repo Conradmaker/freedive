@@ -94,8 +94,13 @@ export const FreediveSettingsSchema = Type.Object({
   ttsLanguage: Type.Optional(Type.String({ maxLength: 32 })),
   ttsVoiceId: Type.Optional(Type.String({ maxLength: 200 })),
   ttsRate: Type.Optional(Type.Number({ minimum: 0.5, maximum: 2 })),
-  ttsMode: Type.Optional(Type.Union([Type.Literal('platform'), Type.Literal('cloud')])),
+  ttsMode: Type.Optional(Type.Union([Type.Literal('platform'), Type.Literal('cloud'), Type.Literal('server')])),
   ttsCloudVoice: Type.Optional(Type.String({ maxLength: 64 })),
+  /** The speech server for ttsMode 'server' (server-speech.ts TTS_SERVER_PRESETS). */
+  ttsServerPreset: Type.Optional(Type.Union([Type.Literal('openai'), Type.Literal('custom')])),
+  ttsServerBaseUrl: Type.Optional(Type.String({ maxLength: 300 })),
+  ttsServerModel: Type.Optional(Type.String({ maxLength: 120 })),
+  ttsServerVoice: Type.Optional(Type.String({ maxLength: 64 })),
   streamingIntentEnabled: Type.Optional(Type.Boolean()),
   reducedMotion: Type.Optional(
     Type.Union([Type.Literal('system'), Type.Literal('full'), Type.Literal('on')])
@@ -189,6 +194,10 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   ttsRate: FreediveSettingsSchema.properties.ttsRate,
   ttsMode: FreediveSettingsSchema.properties.ttsMode,
   ttsCloudVoice: FreediveSettingsSchema.properties.ttsCloudVoice,
+  ttsServerPreset: FreediveSettingsSchema.properties.ttsServerPreset,
+  ttsServerBaseUrl: FreediveSettingsSchema.properties.ttsServerBaseUrl,
+  ttsServerModel: FreediveSettingsSchema.properties.ttsServerModel,
+  ttsServerVoice: FreediveSettingsSchema.properties.ttsServerVoice,
   streamingIntentEnabled: FreediveSettingsSchema.properties.streamingIntentEnabled,
   reducedMotion: FreediveSettingsSchema.properties.reducedMotion
 }
@@ -388,7 +397,7 @@ export function applyProviderPatch(
 }
 
 /** Keys kept for voice services, beside the providers' own (server-speech.ts presets). */
-export const VOICE_KEY_IDS = ['groq', 'stt-server'] as const
+export const VOICE_KEY_IDS = ['groq', 'stt-server', 'tts-server'] as const
 
 export function toSettingsViewV2(
   settings: FreediveSettings,
@@ -458,7 +467,13 @@ export function toSettingsViewV2(
       ...(settings.ttsVoiceId ? { voiceId: settings.ttsVoiceId } : {}),
       ...(settings.ttsRate !== undefined ? { rate: settings.ttsRate } : {}),
       mode: settings.ttsMode ?? 'platform',
-      ...(settings.ttsCloudVoice ? { cloudVoice: settings.ttsCloudVoice } : {})
+      ...(settings.ttsCloudVoice ? { cloudVoice: settings.ttsCloudVoice } : {}),
+      server: {
+        preset: settings.ttsServerPreset ?? 'openai',
+        ...(settings.ttsServerBaseUrl ? { baseUrl: settings.ttsServerBaseUrl } : {}),
+        ...(settings.ttsServerModel ? { model: settings.ttsServerModel } : {}),
+        ...(settings.ttsServerVoice ? { voice: settings.ttsServerVoice } : {})
+      }
     },
     reducedMotion: settings.reducedMotion ?? 'system',
     approvalCountdownSec: settings.approvalCountdownSec,

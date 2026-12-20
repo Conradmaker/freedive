@@ -193,6 +193,73 @@ const STT_SERVER_DEFAULTS = {
   custom: { baseUrl: 'http://127.0.0.1:8080/v1', model: 'whisper-1', keyId: 'stt-server' }
 } as const
 
+const TTS_SERVER_DEFAULTS = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini-tts', voice: 'marin', keyId: 'openai' },
+  custom: { baseUrl: 'http://127.0.0.1:8880/v1', model: 'kokoro', voice: 'af_heart', keyId: 'tts-server' }
+} as const
+
+type TtsServerValue = { preset: 'openai' | 'custom'; baseUrl?: string; model?: string; voice?: string }
+
+/** Where replies are read aloud: OpenAI's /audio/speech, or the person's own Kokoro / speaches / LocalAI. */
+function TtsServerFields({
+  server,
+  keyReady,
+  onChange,
+  onKey
+}: {
+  server: TtsServerValue
+  keyReady: (keyId: string) => boolean
+  onChange: (server: TtsServerValue) => void
+  onKey: (keyId: string, key: string) => void
+}): React.JSX.Element {
+  const t = useT()
+  const defaults = TTS_SERVER_DEFAULTS[server.preset]
+  const [draft, setDraft] = useState({ baseUrl: server.baseUrl ?? '', model: server.model ?? '', voice: server.voice ?? '' })
+  const [key, setKey] = useState('')
+  useEffect(() => {
+    setDraft({ baseUrl: server.baseUrl ?? '', model: server.model ?? '', voice: server.voice ?? '' })
+  }, [server.preset, server.baseUrl, server.model, server.voice])
+  const field = (name: 'baseUrl' | 'model' | 'voice', label: string): React.JSX.Element => (
+    <TextInput
+      label={label}
+      placeholder={defaults[name]}
+      value={draft[name]}
+      onChange={(event) => setDraft({ ...draft, [name]: event.target.value })}
+      onBlur={() => draft[name] !== (server[name] ?? '') && onChange({ ...server, [name]: draft[name] })}
+    />
+  )
+  return (
+    <>
+      <Select
+        label={t('settings', 'ttsServerLabel')}
+        hint={server.preset === 'custom' ? t('settings', 'ttsServerCustomDesc') : t('settings', 'ttsServerCloudDesc')}
+        value={server.preset}
+        onChange={(value) => onChange({ preset: value === 'custom' ? 'custom' : 'openai', baseUrl: '', model: '', voice: '' })}
+        options={[
+          { value: 'openai', label: 'OpenAI (gpt-4o-mini-tts)' },
+          { value: 'custom', label: t('settings', 'ttsServerCustom') }
+        ]}
+      />
+      {field('baseUrl', t('settings', 'sttServerUrlLabel'))}
+      {field('model', t('settings', 'sttServerModelLabel'))}
+      {field('voice', t('settings', 'ttsServerVoiceLabel'))}
+      <TextInput
+        label={t('settings', 'sttServerKeyLabel')}
+        hint={keyReady(defaults.keyId) ? t('settings', 'sttServerKeyReady') : t('settings', 'sttServerKeyMissing')}
+        type="password"
+        autoComplete="off"
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        onBlur={() => {
+          if (!key.trim()) return
+          onKey(defaults.keyId, key.trim())
+          setKey('')
+        }}
+      />
+    </>
+  )
+}
+
 /** Where speech goes when the person picks a transcription server: OpenAI, Groq, or one of their own. */
 function SttServerFields({
   server,
@@ -706,12 +773,21 @@ export function SettingsScreen(): React.JSX.Element {
                     label={t('settings', 'ttsModeLabel')}
                     hint={openAiKeyAvailable ? t('settings', 'ttsModeDesc') : t('settings', 'ttsCloudNoKeyNote')}
                     value={tts.mode}
-                    onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' } })}
+                    onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' | 'server' } })}
                     options={[
                       { value: 'platform', label: t('settings', 'ttsModePlatform') },
-                      { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable }
+                      { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable },
+                      { value: 'server', label: t('settings', 'ttsModeServer') }
                     ]}
                   />
+                  {tts.mode === 'server' ? (
+                    <TtsServerFields
+                      server={tts.server ?? { preset: 'openai' }}
+                      keyReady={(id) => Boolean(settingsV2?.providerKeySource?.[id] && settingsV2.providerKeySource[id]!.active !== 'none')}
+                      onChange={(server) => void runV2({ tts: { server } })}
+                      onKey={(id, apiKey) => void runV2({ provider: { providerId: id }, apiKey })}
+                    />
+                  ) : null}
                   {tts.mode === 'cloud' && (
                     <Select
                       data-testid="settings-tts-cloud-voice"

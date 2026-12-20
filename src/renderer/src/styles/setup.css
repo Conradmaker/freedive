@@ -1690,6 +1690,32 @@ html[data-motion='reduced'] .provider-advanced-toggle svg {
   padding: 10px 12px 10px 16px;
 }
 
+/* Text fields among them (a server's address, model, key) read as the same rows. */
+.setting-fields-grid > .fd-text-input.ui-tfc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
+  grid-template-areas:
+    'head control'
+    'foot control';
+  align-items: center;
+  column-gap: 24px;
+  min-height: 60px;
+  padding: 10px 12px 10px 16px;
+}
+
+.setting-fields-grid > .fd-text-input.ui-tfc > .ui-tfc__head {
+  grid-area: head;
+  margin: 0;
+}
+
+.setting-fields-grid > .fd-text-input.ui-tfc > .ui-tfc__box {
+  grid-area: control;
+}
+
+.setting-fields-grid > .fd-text-input.ui-tfc > :not(.ui-tfc__head, .ui-tfc__box) {
+  grid-area: foot;
+}
+
 .setting-fields-grid > * > .ui-fldc__head,
 .setting-fields-grid > * > .ui-selc__head {
   grid-area: head;

@@ -91,6 +91,13 @@ export function cloudVoice(saved: string | undefined): string {
   return saved && (CLOUD_VOICES as readonly string[]).includes(saved) ? saved : 'marin'
 }
 
+export interface TtsServerSettings {
+  preset: 'openai' | 'custom'
+  baseUrl?: string
+  model?: string
+  voice?: string
+}
+
 export interface TtsSettings {
   enabled: boolean
   /** BCP-47 language tag or 'auto' (UI locale). */
@@ -103,9 +110,11 @@ export interface TtsSettings {
    * Explicit TTS tier opt-in. 'cloud' is legal only when the user picked it
    * AND an OpenAI key exists; the main process never auto-enables it.
    */
-  mode: 'platform' | 'cloud'
+  mode: 'platform' | 'cloud' | 'server'
   /** Cloud voice id (e.g. alloy/nova/shimmer); used only in cloud mode. */
   cloudVoice?: string
+  /** For 'server': OpenAI's /audio/speech or one of the person's own (Kokoro, speaches, LocalAI). */
+  server?: TtsServerSettings
 }
 
 /** Early start: plan while the user is still talking (Skydive-style, ux-gap §5.6). */

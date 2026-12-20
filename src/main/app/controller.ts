@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { ServerSpeech, STT_SERVER_PRESETS } from '../audio/server-speech'
+import { ServerSpeech, ServerTts, STT_SERVER_PRESETS, TTS_SERVER_PRESETS } from '../audio/server-speech'
 import { GeminiControlPicker } from '../providers/turn/gemini-decisions'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
@@ -40,7 +40,7 @@ import type {
 } from '@shared/provider'
 import { AudioController } from '../audio/audio-controller'
 import { LocalStt, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
-import { CloudTts, PlatformTts, TieredTts, type TtsVoiceOptions } from '../audio/tts'
+import { CloudTts, PlatformTts, TieredTts, type StreamingTts, type TtsVoiceOptions } from '../audio/tts'
 import { isEchoTranscript, isStopPhrase } from '../audio/utterance'
 import type { Bounds } from '../core/coordinates'
 import { LocalDecider } from '../core/decision'
@@ -812,15 +812,16 @@ export class AppController {
   }
 
   private defaultTieredTts: TieredTts | undefined
-  private cloudTts: CloudTts | null = null
+  private cloudTts: StreamingTts | null = null
 
   /**
    * Build the cloud tier only when the user explicitly opted in
    * (ttsMode === 'cloud') AND an OpenAI key exists (stored or env). Returns
    * null otherwise; construction or key errors never enable billing.
    */
-  private buildCloudTts(): CloudTts | null {
+  private buildCloudTts(): StreamingTts | null {
     const settings = this.store.settings
+    if (settings.ttsMode === 'server') return this.buildServerTts(settings)
     if (settings.ttsMode !== 'cloud') return null
     const apiKey = this.store.resolveApiKey('openai')
     if (!apiKey) return null
@@ -840,6 +841,29 @@ export class AppController {
     } catch {
       return null
     }
+  }
+
+  /** Reading aloud through a speech server the person picked (OpenAI /audio/speech, Kokoro, speaches). */
+  private buildServerTts(settings: FreediveSettings): StreamingTts | null {
+    const preset = TTS_SERVER_PRESETS[settings.ttsServerPreset ?? 'openai']
+    const apiKey = this.store.resolveApiKey(preset.keyId)
+    // OpenAI's own endpoint bills that key: without one there is nothing to call.
+    if (settings.ttsServerPreset !== 'custom' && !settings.ttsServerBaseUrl && !apiKey) return null
+    return new ServerTts({
+      baseUrl: settings.ttsServerBaseUrl || preset.baseUrl,
+      model: settings.ttsServerModel || preset.model,
+      voice: settings.ttsServerVoice || preset.voice,
+      ...(apiKey ? { apiKey } : {}),
+      ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
+      onAudioChunk: (pcm16) => {
+        this.deps.broadcast({
+          type: 'tts.audio',
+          pcm16Base64: Buffer.from(pcm16).toString('base64'),
+          sampleRate: 24000,
+          at: this.now()
+        })
+      }
+    })
   }
 
   private resolveSttConsent(): SttConsent {

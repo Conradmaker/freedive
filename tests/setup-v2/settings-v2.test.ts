@@ -192,7 +192,7 @@ describe('SettingsStore v2', () => {
     expect(warnings).toEqual([])
     // Apple's on-device recognizer first unless the person picks Whisper only.
     expect(view.stt).toEqual({ model: 'Xenova/whisper-small', language: 'ko', engine: 'auto', server: { preset: 'openai' } })
-    expect(view.tts).toEqual({ enabled: true, language: 'ja', voiceId: 'VoiceX', rate: 1.5, mode: 'platform' })
+    expect(view.tts).toEqual({ enabled: true, language: 'ja', voiceId: 'VoiceX', rate: 1.5, mode: 'platform', server: { preset: 'openai' } })
     const { view: whisperOnly } = await store.updateV2({ stt: { model: 'Xenova/whisper-small', language: 'ko', engine: 'whisper' } })
     expect(whisperOnly.stt.engine).toBe('whisper')
     // A transcription server: Groq's by default address, or one's own.
@@ -485,7 +485,7 @@ describe('SettingsStore v2', () => {
     expect(view.providerKeySource['openai']).toEqual({ stored: true, active: 'stored' })
     expect(view.providerKeySource['demo']).toEqual({ stored: false, active: 'none' })
     expect(view.stt.language).toBe('ko')
-    expect(view.tts).toEqual({ enabled: true, language: 'auto', voiceId: 'V1', rate: 1.25, mode: 'platform' })
+    expect(view.tts).toEqual({ enabled: true, language: 'auto', voiceId: 'V1', rate: 1.25, mode: 'platform', server: { preset: 'openai' } })
     expect(view.streamingIntent.enabled).toBe(true)
     expect(view.stt.model).toBe('Xenova/whisper-base')
   })

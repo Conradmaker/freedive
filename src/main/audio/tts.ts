@@ -13,6 +13,14 @@ export interface Tts {
   stop(): Promise<void>
 }
 
+/** A voice that streams audio and says whether any came (cloud voice, a speech server). */
+export interface StreamingTts {
+  readonly available: boolean
+  readonly backend: string
+  speak(text: string, signal?: AbortSignal): Promise<boolean>
+  stop(): Promise<void>
+}
+
 export interface TtsVoiceOptions {
   /** BCP-47 language tag or 'auto'. Platform backends map this to a voice/rate where possible. */
   language?: string
@@ -371,8 +379,8 @@ export type TtsTier = 'platform' | 'cloud' | 'realtime'
 
 export interface TieredTtsOptions {
   platform?: Tts
-  /** Constructed only when the user explicitly selected a cloud voice. */
-  cloud?: CloudTts | null
+  /** Constructed only when the user explicitly selected a cloud voice or a speech server. */
+  cloud?: StreamingTts | null
   realtimeArbiter?: RealtimeAudioArbiter | null
   /** Preferred tier order. Default platform -> cloud -> realtime. */
   tierOrder?: readonly TtsTier[]
@@ -390,7 +398,7 @@ export class TieredTts implements Tts {
   readonly backend = 'tiered'
   private generation = 0
   private readonly platform: Tts
-  private readonly cloud: CloudTts | null
+  private readonly cloud: StreamingTts | null
   private readonly realtimeArbiter: RealtimeAudioArbiter | null
   private readonly tierOrder: readonly TtsTier[]
   private readonly enabledTiers: ReadonlySet<TtsTier>

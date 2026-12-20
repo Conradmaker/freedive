@@ -163,4 +163,5 @@ export const providers = {
     sourcePath: 'PATH',
     sourceLoginShell: 'Login shell',
     baseUrlInvalidInline: 'Enter a valid https URL (http is allowed only for localhost, 127.0.0.1 or [::1]).',
+    compatPresets: 'Known services',
 } as const
