@@ -53,3 +53,17 @@ describe('show numbers, then click N (no model call)', () => {
     expect(parseLocalCommand('show numbers', { elements: [] })).toBeNull()
   })
 })
+
+describe('"설정 열어줘" with the app in front showing Settings', () => {
+  it('presses that app\'s Settings, and opens System Settings only when said in full or nothing on screen is called that', () => {
+    const elements = [
+      { role: 'Button', label: 'Search', x: 200, y: 300 },
+      { role: 'Button', label: 'Settings', x: 500, y: 300 }
+    ]
+    for (const phrase of ['설정 열어줘', 'open settings']) {
+      expect(parseLocalCommand(phrase, { elements })?.actions, phrase).toEqual([{ type: 'click', x: 500, y: 300, label: 'Settings' }])
+    }
+    expect(parseLocalCommand('시스템 설정 열어줘', { elements })?.actions).toEqual([{ type: 'open-app', app: 'System Settings' }])
+    expect(parseLocalCommand('설정 열어줘', { elements: [] })?.actions).toEqual([{ type: 'open-app', app: 'System Settings' }])
+  })
+})

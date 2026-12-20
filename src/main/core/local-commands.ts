@@ -258,6 +258,8 @@ const TYPE_INTO = [
 ]
 
 /** The one control called `name` (case ignored); none when no control or several have it. */
+const SETTINGS_LABELS = ['Settings', 'Preferences', 'Settings…', 'Preferences…', '설정', '環境設定', '設定', '设置']
+
 function byName(name: string | undefined, elements: readonly NumberedTarget[] | null | undefined): NumberedTarget | undefined {
   const key = name?.trim().toLowerCase()
   const matches = key ? (elements ?? []).filter((el) => el.label.trim().toLowerCase() === key) : []
@@ -798,6 +800,19 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     const parts = opening.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)
     const names = parts.map(appName)
     if (names.some((name) => !name) || (parts.length > 1 && (parts.length > 3 || /\b\d+\b/.test(opening)))) return null
+    // "설정 열어줘" with the app in front showing a Settings button means that app's settings, as a person
+    // would read it (measured 12-20 on a real desktop: it opened System Settings instead). Only "system
+    // settings" said in full opens System Settings then.
+    if (names.length === 1 && /^(?:system )?(?:settings|preferences)$/i.test(names[0]!) && !/system|시스템|システム|系统/i.test(opening)) {
+      const own = SETTINGS_LABELS.map((label) => byName(label, context?.elements)).find(Boolean)
+      if (own) {
+        return {
+          actions: [{ type: 'click', x: own.x, y: own.y, label: own.label }],
+          description: `Click “${own.label}” (local command)`,
+          confirm: true
+        }
+      }
+    }
     return {
       actions: names.map((app) => ({ type: 'open-app', app: app! })),
       description: `Open ${names.join(', ')} (local command)`

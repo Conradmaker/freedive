@@ -74,8 +74,15 @@ describe('validateActionPlan', () => {
         { type: 'annotate', annotation: { kind: 'unknown' } }
       ]
     })
-    expect(result.ok).toBe(false)
-    expect(result.errors[0]).toContain('annotation')
+    // A mark drawn wrong changes nothing on the computer: dropped, the rest of the plan stays.
+    expect(result.ok).toBe(true)
+    expect(result.actions).toHaveLength(2)
+    expect(result.warnings.join(' ')).toContain('mark dropped')
+    // Nothing but broken marks is still an invalid plan.
+    expect(validateActionPlan({ actions: [{ type: 'annotate', annotation: { kind: 'unknown' } }] }).ok).toBe(false)
+    // A box with a point and no size rings that point.
+    const pointOnly = validateActionPlan({ actions: [{ type: 'click', x: 5, y: 5 }, { type: 'annotate', annotation: { kind: 'box', x: 300, y: 400 } }] })
+    expect(pointOnly.actions[1]).toEqual({ type: 'annotate', annotation: { kind: 'circle', x: 300, y: 400, radius: 40 } })
   })
 
   it('keeps a freehand path and the colors the user asked for, never CSS that could reach out', () => {

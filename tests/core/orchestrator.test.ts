@@ -747,6 +747,15 @@ describe('Orchestrator', () => {
     expect(asked).toHaveLength(3)
   })
 
+  it('reads the controls on screen as soon as speech starts, before the first frame too', async () => {
+    const asked: Array<unknown> = []
+    const h = makeHarness({ platform: { visibleElements: (bounds) => { asked.push(bounds); return null } } })
+    h.orchestrator.speechStarted()
+    await vi.waitFor(() => expect(asked).toEqual([display.bounds]))
+    h.orchestrator.speechStarted()
+    expect(asked).toEqual([display.bounds, display.bounds])
+  })
+
   it('warms the quick pick connection as soon as speech starts', () => {
     let warmed = 0
     const picker: ControlPicker = { id: 'p', available: true, warm: () => { warmed += 1 }, pick: async () => null }

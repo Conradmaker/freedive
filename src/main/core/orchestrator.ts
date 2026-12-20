@@ -1505,6 +1505,21 @@ export class Orchestrator {
     const settings = this.deps.settings()
     const picker = this.deps.controlPicker?.(settings.providerId)
     if (picker?.available) picker.warm?.()
+    // Read the controls on screen now, while the user talks: the macOS probe fills its list in the
+    // background, and before the first frame there was no display to read it for, so the first request
+    // after launch found no control by name ("설정 열어줘" opened System Settings, measured 12-20).
+    const bounds = this.lastDisplay?.bounds
+    if (bounds) {
+      this.deps.platform.visibleElements?.(bounds)
+      return
+    }
+    void this.safeSnapshot()
+      .then((frame) => {
+        if (!frame) return
+        this.lastDisplay ??= frame.display
+        this.deps.platform.visibleElements?.(frame.display.bounds)
+      })
+      .catch(() => undefined)
   }
 
   setListening(listening: boolean): void {

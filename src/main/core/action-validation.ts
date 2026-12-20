@@ -107,6 +107,10 @@ function parseAnnotationShape(value: unknown, errors: string[], label: string): 
       const y = clampNumber(value['y'], 0, COORDINATE_SPACE)
       const width = clampNumber(value['width'], 0, COORDINATE_SPACE)
       const height = clampNumber(value['height'], 0, COORDINATE_SPACE)
+      // A box with a point and no size (Gemini, measured 12-20): ring that point instead.
+      if (x !== undefined && y !== undefined && (width === undefined || height === undefined)) {
+        return { kind: 'circle', x, y, radius: 40 }
+      }
       if (x === undefined || y === undefined || width === undefined || height === undefined) {
         errors.push(`${label}: box needs x, y, width and height`)
         return undefined
@@ -317,12 +321,23 @@ export function validateActionPlan(input: unknown): ActionPlanValidation {
   }
 
   const actions: Action[] = []
+  const dropped: string[] = []
   const limited = rawActions.slice(0, MAX_ACTIONS_PER_TURN)
   limited.forEach((candidate, index) => {
-    const parsed = parseAction(candidate, index, errors)
+    const found: string[] = []
+    const parsed = parseAction(candidate, index, found)
+    // A mark drawn wrong changes nothing on the computer: drop it, keep the plan.
+    if (found.length > 0 && isRecord(candidate) && candidate['type'] === 'annotate') {
+      warnings.push(...found.map((error) => `${error} (mark dropped)`))
+      dropped.push(...found)
+      return
+    }
+    errors.push(...found)
     if (parsed) actions.push(parsed)
   })
 
+  // Nothing left but broken marks: an invalid plan, so the model is asked again.
+  if (actions.length === 0 && dropped.length > 0) errors.push(...dropped)
   return { ok: errors.length === 0, actions: errors.length === 0 ? actions : [], errors, warnings }
 }
 
