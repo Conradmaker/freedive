@@ -1,6 +1,6 @@
-# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–24
+# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–25
 
-**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`, `762ee91`, `a37cac9`, `f02def2`, `7008c86`, `89f5020`
+**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`, `762ee91`, `a37cac9`, `f02def2`, `7008c86`, `89f5020`, `08cf877`
 
 ## 의도
 
@@ -59,6 +59,7 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 
 23. `7008c86` Codex: 잘못 들린 말로 시작한 말 멈춤 계획을 멈추면 그 스레드를 버리고 새 스레드를 열었다(취소 직후 첫 단어 2.9–4.8초, 따뜻한 턴 1.0–1.3초). Opensky처럼 `turn/interrupt` 뒤 같은 스레드에서 "이전 요청 취소됨" 한 줄과 함께 묻고(끝 확인 1–4 ms, 1.5초 안에 안 끝나면 버림), 턴 번호 전에 취소돼도 번호가 오면 바로 interrupt. 취소 직후 1.9–2.1초, 남은 0.6–0.8초는 서버 쪽.
 24. `89f5020` Gemini CLI: 개인 Google 계정은 "no longer supported for Gemini Code Assist for individuals"를 2.5–6초 뒤에 매번 받음 → 첫 거절 뒤 즉시 "Antigravity(같은 Google 로그인)나 Gemini API 키" 안내, 설정에서 다시 고르면 다시 물음.
+25. `08cf877` Anthropic API 키 기본 모델 Sonnet 5.5 → `claude-haiku-5-5`(Claude 구독 경로·Freefall 기본과 같게, Anthropic 문서상 "Fastest", effort low·이미지 지원). 키가 없어 응답 시간은 측정 못 함.
 
 ## 재검증 결과와 버린 선택
 
@@ -67,11 +68,12 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 - API 키 판단 모델 없이는 레퍼런스에서도 아무것도 안 하는 것: step_done 조기 확인·생성 중 재계획(freefall 21·23, open-skydive 16·17 — 로컬 판단 값 0.5·0.1 고정).
 - 측정으로 본 착시: 같은 Claude 세션의 `post_turn_summary`(결과 2.4초 지연)는 이 데스크톱 세션의 `CLAUDE_CODE_*` 환경변수 탓, Freedive는 자식 환경을 허용 목록으로 만들어 해당 없음. 언어 전환(ko↔en) 직후 첫 전사 0.3–0.7초는 한 언어 사용자는 안 겪음(테스트는 언어별 헬퍼).
 - 실측으로 버림: 규칙집을 Claude `--system-prompt`로(규칙집 ~1.1k 토큰, 첫 단어 1.0–1.25초로 차이 없음), 가드레일 우회 문구(이름 49개 중 "움직임 효과"·"고급 설정" 2개는 어떤 문구로도 Apple 입력 검사가 거절 → 두뇌로 안전하게 넘어감). 승인 키(⌘⇧↩)를 뗀 뒤 보내기(opensky 추가 1)는 Mac에서 이미 해당: 모든 키·클릭·스크롤 이벤트에 수식키 플래그를 0으로 지정.
+- Claude 구독(haiku) 생각 끄기 실측으로 버림(같은 6요청 × 2회, 첫 단어 p50): 기본 1.46초, `--effort low` 1.48초, `MAX_THINKING_TOKENS=0`·`--settings {"alwaysThinkingEnabled":false}`·"고민 없이 바로" 한 줄 모두 생각 블록이 그대로(애매한 요청 절반에서 모델이 스스로 생각, 그때 1.5–2.6초·아닐 때 1.06–1.4초). Copilot은 이 계정에 `auto`만(다른 모델 이름은 "not available").
 - 보류: 한 줄 명령 문법(open-skydive 26), 화면 캡처 스트림(이 세션은 화면 기록 권한이 없어 `screencapture`도 빈 결과 → 검증 못 한 캡처 경로를 내보내지 않음).
 
 ## 검증
 
-- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 182 files, 1,391 passed), self-test 20/20, `pnpm verify`. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Codex 취소 뒤 같은 스레드·번호 전 취소, Gemini CLI 거절 기억, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
+- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 182 files, 1,392 passed), self-test 20/20, `pnpm verify`. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Codex 취소 뒤 같은 스레드·번호 전 취소, Gemini CLI 거절 기억, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
 - `pnpm build:native`, 실창 `FREEDIVE_LIVE_REAL`·`FREEDIVE_LIVE_FRONT=1` 3/3·`FREEDIVE_LIVE_VOICE`·`FREEDIVE_LIVE_CLAUDE_INTERRUPT=1`.
 - Wave 22: `pnpm cli -- browser-smoke`(실제 Chromium, 합성 페이지) 7묶음 통과, 오케스트레이터 테스트 5개 중 4개 이전 코드에서 실패, 승인 카드 변경으로 스튜디오 E2E 16/16(첫 실행 프로바이더 화면 1건은 부하 간헐, 단독·재실행 통과). `pnpm package:mac`로 배포판 재빌드(서명 없음, 헬퍼 3개가 `resources/bin`과 같음), 배포판에서 browser-smoke 7묶음·self-test 20/20.
 
