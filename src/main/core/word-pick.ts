@@ -180,6 +180,8 @@ export function wordPick<T extends ScreenElement>(
   const place = ordinalIn(text)
   for (const phrase of phrases) {
     const picked = place !== undefined && !intent ? pickNth(phrase, elements, ordinalIn(phrase) ?? place) : pickFor(phrase, elements, intent)
+    // A greyed-out match is left to the model, which sees it marked (disabled) and can enable it first.
+    if (picked?.element.disabled && !picked.already) return undefined
     if (picked && !(unclearState && TOGGLE_ROLE.test(picked.element.role))) return picked
   }
   return undefined

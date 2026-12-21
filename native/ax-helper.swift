@@ -410,6 +410,8 @@ func walkElements(appEl: AXUIElement, maxControls: Int, maxNodes: Int) -> [[Stri
         "pressable": pressable
       ]
       if let on = toggleState(el, role: role, subrole: subrole) { entry["on"] = on }
+      // A greyed-out control (open-skydive lists "(disabled)"): clicking it does nothing, so say so up front.
+      if let enabled = copyAttr(el, kAXEnabledAttribute as String) as? Bool, !enabled { entry["disabled"] = true }
       results.append(entry)
     }
 

@@ -23,6 +23,8 @@ export interface UiElementHint {
   pressable?: boolean
   /** On/off state of a checkbox, switch or radio button, when the platform reports it. */
   on?: boolean
+  /** Greyed out: it does nothing when clicked. */
+  disabled?: boolean
 }
 
 export interface PlatformDriver extends InputDriver {

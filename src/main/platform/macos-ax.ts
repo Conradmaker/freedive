@@ -45,6 +45,8 @@ interface RawAxElement {
   pressable?: boolean
   /** A checkbox, switch or radio button's state, when it has one. */
   on?: boolean
+  /** Greyed out (AXEnabled false). */
+  disabled?: boolean
 }
 
 interface RawFocusedInfo {
@@ -129,7 +131,8 @@ export function mapRawAxElements(
       ...(nh !== undefined ? { height: nh } : {}),
       ...(item.handle ? { axHandle: item.handle } : {}),
       ...(item.pressable !== undefined ? { pressable: item.pressable } : {}),
-      ...(typeof item.on === 'boolean' ? { on: item.on } : {})
+      ...(typeof item.on === 'boolean' ? { on: item.on } : {}),
+      ...(item.disabled === true ? { disabled: true } : {})
     })
   }
   return mapped

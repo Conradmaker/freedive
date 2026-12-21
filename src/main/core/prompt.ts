@@ -11,6 +11,8 @@ export interface UiElementGrounding {
   id?: number
   /** A toggle's state (Opensky verifies switch/checkbox results through it; Freefall lists `(disabled)`). */
   on?: boolean
+  /** Greyed out (open-skydive and Freefall list it as `(disabled)`). */
+  disabled?: boolean
 }
 
 export interface TurnPromptInput {
@@ -320,13 +322,16 @@ function buildDynamicTurnBody(
     if (ranked.some((el) => el.on !== undefined)) {
       lines.push('(on) or (off) is a switch, checkbox or option’s current state: click it only when it must change; when it already matches the request, finish with done.')
     }
+    if (ranked.some((el) => el.disabled)) {
+      lines.push('(disabled) is greyed out and does nothing when clicked: do what enables it first (fill the required field, select an item), or say why it is unavailable.')
+    }
     lines.push(UI_ELEMENTS_BEGIN)
     for (const el of ranked) {
       const role = sanitizePromptValue(el.role, 24)
       const label = sanitizePromptValue(el.label, 60)
       if (!label) continue
       const number = el.id !== undefined ? `#${el.id} ` : ''
-      const state = el.on === undefined ? '' : el.on ? ' (on)' : ' (off)'
+      const state = `${el.on === undefined ? '' : el.on ? ' (on)' : ' (off)'}${el.disabled ? ' (disabled)' : ''}`
       lines.push(`${number}[${role}] "${label}"${state} @ (${Math.round(el.x)}, ${Math.round(el.y)})`)
     }
     lines.push(UI_ELEMENTS_END)

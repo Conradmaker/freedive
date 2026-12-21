@@ -24,6 +24,8 @@ export interface ScreenElement {
   pressable?: boolean
   /** On/off state of a checkbox, switch or radio button, when known. */
   on?: boolean
+  /** Greyed out: it does nothing when clicked. */
+  disabled?: boolean
 }
 
 const SECRET_LABEL_PATTERN =
