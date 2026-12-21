@@ -39,7 +39,7 @@ function harness(plan: Action[]) {
   const settings: FreediveSettings = { ...DEFAULT_SETTINGS, providerId: 'scripted', mode: 'drive', approvalMode: 'full-access', localCommands: true, ttsEnabled: false }
   const orchestrator: Orchestrator = new Orchestrator({
     platform: {
-      driver: { id: 'fake', execute: async (action) => (executed.push(action), { ok: true }), releaseKeys: async () => undefined },
+      driver: { id: 'fake', execute: async (action: Action) => (executed.push(action), { ok: true }), releaseKeys: async () => undefined },
       activeApp: () => ({ name: 'Notes', title: 'Notes' }),
       visibleElements: () => controls,
       isSecureFieldFocused: () => false
@@ -47,7 +47,7 @@ function harness(plan: Action[]) {
     frames: { snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: 'AAAA', width: 640, height: 400, display, capturedAt: Date.now() }) },
     getProvider: () => provider,
     settings: () => settings,
-    emit: (event) => {
+    emit: (event: EngineEvent) => {
       events.push(event)
       if (event.type === 'approval.request') queueMicrotask(() => orchestrator.respondToApproval({ requestId: event.request.id, allow: true }))
     },
