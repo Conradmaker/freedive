@@ -337,10 +337,14 @@ describe('Wave 2: Loop velocity, auth guard, workflows & deictic grounding', () 
     expect(ran.filter((a) => a.type !== 'done').map((a) => a.app ?? a.text)).toEqual(['Slack', 'Morning core'])
     expect(events.some((e) => e.type === 'transcript' && e.role === 'assistant' && e.text.includes('Workflow “standup” done'))).toBe(true)
 
-    // A step the model has to do still reaches it, with the steps that follow.
+    // A step the model has to do still reaches it; the scroll after it runs with no model (TASK-55).
     await orchestrator.sendText('save workflow recap: summarize the open document then scroll down')
+    const before = execute.mock.calls.length
     await orchestrator.sendText('run workflow recap')
-    expect(seenGoals[0]).toContain('1. summarize the open document 2. scroll down')
+    expect(seenGoals[0]).toContain('Now do only step 1. summarize the open document, then stop')
+    expect(seenGoals[0]).not.toContain('scroll down')
+    expect(seenGoals).toHaveLength(1)
+    expect(execute.mock.calls.slice(before).some(([action]) => (action as { type: string }).type === 'scroll')).toBe(true)
 
     await orchestrator.sendText('delete workflow standup')
     expect(events.some((e) => e.type === 'transcript' && e.role === 'assistant' && e.text.includes('Deleted workflow'))).toBe(true)

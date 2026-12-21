@@ -1955,14 +1955,30 @@ export class Orchestrator {
       const local = await this.runsLocally(step)
       if (!local) {
         if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
-        const rest = steps.slice(index).map((text, offset) => `${index + offset + 1}. ${text}`).join(' ')
+        // The model gets the steps up to the next one Freedive surely does itself ("open Mail", "press cmd+n"):
+        // that one and what follows go back to replay with no model (Opensky replays step by step).
+        let end = index + 1
+        while (end < steps.length && !(await this.runsLocally(steps[end] as string, { screen: false }))) end += 1
+        const part = steps.slice(index, end).map((text, offset) => `${index + offset + 1}. ${text}`).join(' ')
+        const done = `Continue saved workflow "${name}"; steps 1-${index} are already done.`
         const goal =
-          index === 0
-            ? `Run saved workflow "${name}" in order: ${rest}`
-            : `Continue saved workflow "${name}"; steps 1-${index} are already done. Now do in order: ${rest}`
+          end === steps.length
+            ? index === 0
+              ? `Run saved workflow "${name}" in order: ${part}`
+              : `${done} Now do in order: ${part}`
+            : `${index === 0 ? `Run saved workflow "${name}".` : done} Now do only ${end - index === 1 ? 'step' : 'steps'} ${part}, then stop: Freedive does step ${end + 1} and on.`
+        this.lastTurnEnd = undefined
         this.lastRequest = goal
         await this.submitTurn(goal, [])
-        return
+        if (end === steps.length) return
+        if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
+        const handed = this.lastTurnEnd as { verification: SessionDoneVerification; failed: boolean } | undefined
+        if (!handed || handed.failed || handed.verification === 'stopped') {
+          if (handed) say(`Workflow “${name}” stopped at step ${index + 1}: ${step}`)
+          return
+        }
+        index = end - 1
+        continue
       }
       if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
       this.lastTurnEnd = undefined
@@ -2002,7 +2018,7 @@ export class Orchestrator {
   }
 
   /** Whether Freedive does this request on its own, with no model: the same checks the turn makes first. */
-  private async runsLocally(text: string): Promise<{ opens?: string } | null> {
+  private async runsLocally(text: string, options: { screen?: boolean } = {}): Promise<{ opens?: string } | null> {
     const settings = this.deps.settings()
     if (!settings.localCommands) return null
     const context = { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, ...this.screenContext() }
@@ -2021,7 +2037,8 @@ export class Orchestrator {
       if (!(await this.checkInstalledApp(compound.app)).ok) return null
       return parseLocalCommand(compound.rest, { ...context, frontApp: compound.app }) !== null ? { opens: compound.app } : null
     }
-    return this.wordPickReady(text) ? {} : null
+    // A control picked by name depends on the screen at that moment; ahead of time only fixed commands count.
+    return options.screen !== false && this.wordPickReady(text) ? {} : null
   }
 
   /**

@@ -73,13 +73,22 @@ describe('TASK-54: a saved workflow runs its own steps without the model', () =>
     expect(h.said().at(-1)).toMatch(/Workflow “morning” done \(2 steps\)/)
   })
 
-  it('hands the model the first step it needs and the rest, after the local steps ran', async () => {
+  it('hands the model only the step it needs, then runs the next local step itself (TASK-55)', async () => {
     const h = harness(['open Safari', 'reply to the newest email politely', 'scroll down'])
     await h.orchestrator.sendText('run workflow morning')
     expect(h.executed()[0]?.type).toBe('open-app')
     expect(h.requests).toHaveLength(1)
     expect(JSON.stringify(h.requests[0])).toMatch(/steps 1-1 are already done/)
-    expect(JSON.stringify(h.requests[0])).toMatch(/2\. reply to the newest email politely 3\. scroll down/)
+    expect(JSON.stringify(h.requests[0])).toMatch(/Now do only step 2\. reply to the newest email politely, then stop/)
+    expect(JSON.stringify(h.requests[0])).not.toMatch(/3\. scroll down/)
+    expect(h.executed().map((a) => a.type)).toContain('scroll')
+  })
+
+  it('hands the model the rest when no later step is surely local', async () => {
+    const h = harness(['open Safari', 'reply to the newest email politely', 'archive it'])
+    await h.orchestrator.sendText('run workflow morning')
+    expect(h.requests).toHaveLength(1)
+    expect(JSON.stringify(h.requests[0])).toMatch(/Now do in order: 2\. reply to the newest email politely 3\. archive it/)
   })
 
   it('stops at a step that failed instead of running the next on the wrong screen', async () => {
@@ -90,11 +99,12 @@ describe('TASK-54: a saved workflow runs its own steps without the model', () =>
     expect(h.said().at(-1)).toMatch(/stopped at step 1: open Safari/)
   })
 
-  it('sends a workflow whose first step needs the model as one goal, as before', async () => {
+  it('a first step that needs the model goes alone when the next one opens an app itself', async () => {
     const h = harness(['reply to the newest email politely', 'open Safari'])
     await h.orchestrator.sendText('run workflow morning')
     expect(h.requests).toHaveLength(1)
-    expect(JSON.stringify(h.requests[0])).toMatch(/Run saved workflow \\"morning\\" in order: 1\. reply/)
+    expect(JSON.stringify(h.requests[0])).toMatch(/Run saved workflow \\"morning\\"\. Now do only step 1\. reply to the newest email politely, then stop/)
+    expect(h.executed().map((a) => a.type)).toContain('open-app')
   })
 
   it('does not plan a workflow or memory command ahead while it is still being said', async () => {
