@@ -115,10 +115,20 @@ interface ThreadSlot {
   turns: number
   lastSystemPrompt?: string
   lastFrameHash?: string
+  /** Its last turn was stopped: the next one says so, so the model does not carry the old request on. */
+  interrupted?: boolean
 }
 
 const UNCHANGED_FRAME_NOTE =
   'Fresh screenshot is unchanged from the previous image in this thread.\n\n'
+const INTERRUPTED_NOTE = 'The previous request in this thread was cancelled before it finished: answer only the request below.\n\n'
+
+/**
+ * How long a stopped turn may take to end before its thread is given up. Opensky keeps one thread and asks
+ * again on it after `turn/interrupt`; a new thread instead cost 2.9–4.8 s to the first word against
+ * 1.0–1.3 s on the warm one (live, 12-21), which a plan dropped at a misheard pause paid every time.
+ */
+export const CODEX_INTERRUPT_DRAIN_MS = 1500
 
 function frameHash(frame: FramePayload | undefined): string | undefined {
   if (!frame?.dataBase64) return undefined
@@ -147,6 +157,8 @@ export class CodexAppServerClient {
   private threadConfig: Promise<Record<string, unknown>> | undefined
   private readonly pending = new Map<number, Pending>()
   private readonly turns = new Map<string, TurnListener>()
+  /** Threads whose stopped turn has not ended yet: true once it has (the thread takes turns again), false if not in time. */
+  private readonly draining = new Map<string, Promise<boolean>>()
   private nextId = 1
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   private readonly idleTimeoutMs: number
@@ -187,20 +199,25 @@ export class CodexAppServerClient {
     const skipDuplicateFrame =
       thread.turns > 1 && Boolean(nextFrameHash) && thread.lastFrameHash === nextFrameHash
     const basePromptText = useCompact ? input.userPrompt! : input.text
-    const promptText = skipDuplicateFrame ? `${UNCHANGED_FRAME_NOTE}${basePromptText}` : basePromptText
+    const notes = `${thread.interrupted ? INTERRUPTED_NOTE : ''}${skipDuplicateFrame ? UNCHANGED_FRAME_NOTE : ''}`
+    thread.interrupted = false
+    const promptText = `${notes}${basePromptText}`
     const items: unknown[] = []
     if (input.frame && !skipDuplicateFrame) {
       items.push({ type: 'image', url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` })
     }
     items.push({ type: 'text', text: promptText })
+    const sent = { value: false }
     try {
-      const result = await this.runTurn(thread.id, items, input.outputSchema, input)
+      const result = await this.runTurn(thread.id, items, input.outputSchema, input, sent)
       if (!useCompact && input.systemPrompt) thread.lastSystemPrompt = input.systemPrompt
       if (nextFrameHash) thread.lastFrameHash = nextFrameHash
       return result
     } catch (error) {
-      // A thread whose turn failed is not reused.
-      if (this.current === thread) this.current = undefined
+      // A stopped turn's thread stays (it is warm; the next turn waits for the stopped one to end). A thread
+      // whose turn failed is not reused.
+      if (input.signal.aborted) thread.interrupted = sent.value
+      else if (this.current === thread) this.current = undefined
       throw error
     } finally {
       this.touch()
@@ -216,7 +233,17 @@ export class CodexAppServerClient {
   }
 
   private async takeThread(): Promise<ThreadSlot> {
-    if (this.current) return this.current
+    const current = this.current
+    if (current) {
+      const drained = this.draining.get(current.id)
+      if (!drained || (await drained)) {
+        if (this.current === current) return current
+      } else if (this.current === current) {
+        // Its stopped turn did not end in time: leave that thread and take the spare or a new one.
+        this.current = undefined
+      }
+      if (this.current) return this.current
+    }
     const spare = this.spare
     this.spare = undefined
     if (spare) {
@@ -304,7 +331,8 @@ export class CodexAppServerClient {
     threadId: string,
     items: unknown[],
     outputSchema: unknown,
-    input: { signal: AbortSignal; timeoutMs: number; onText?: (delta: string) => void }
+    input: { signal: AbortSignal; timeoutMs: number; onText?: (delta: string) => void },
+    sent: { value: boolean } = { value: false }
   ): Promise<CodexTurnResult> {
     let text = ''
     let streamed = ''
@@ -346,9 +374,16 @@ export class CodexAppServerClient {
     })
     let timer: ReturnType<typeof setTimeout> | undefined
     let onAbort: (() => void) | undefined
+    // Stopped (cancelled or timed out): the turn is interrupted as soon as its id is known.
+    let halted = false
+    let ended = false
+    void completed.then(() => {
+      ended = true
+    })
     try {
       const stopped = new Promise<never>((_, reject) => {
         const interrupt = (): void => {
+          halted = true
           if (turnId) this.request('turn/interrupt', { threadId, turnId }).catch(() => undefined)
         }
         onAbort = () => {
@@ -362,11 +397,21 @@ export class CodexAppServerClient {
         }, input.timeoutMs)
       })
       const tier = (await Promise.race([this.tierForTurn(), stopped])) ? { serviceTierForTurn: this.options.serviceTier } : {}
-      const started = (await Promise.race([
-        this.request('turn/start', { threadId, input: items, effort: this.options.effort ?? 'low', outputSchema, ...tier }),
-        stopped
-      ])) as { turn?: { id?: unknown } } | undefined
-      if (typeof started?.turn?.id === 'string') turnId = started.turn.id
+      if (input.signal.aborted) throw new Error('Codex request was cancelled')
+      sent.value = true
+      const start = this.request('turn/start', { threadId, input: items, effort: this.options.effort ?? 'low', outputSchema, ...tier }) as Promise<
+        { turn?: { id?: unknown } } | undefined
+      >
+      // Stopped before Codex named the turn: interrupt it as soon as it does, or it would run on unseen.
+      void start.then(
+        (started) => {
+          if (typeof started?.turn?.id !== 'string') return
+          turnId = started.turn.id
+          if (halted) this.request('turn/interrupt', { threadId, turnId }).catch(() => undefined)
+        },
+        () => undefined
+      )
+      await Promise.race([start, stopped])
       const outcome = await Promise.race([completed, stopped])
       if (outcome.status === 'failed') throw new Error(`Codex failed: ${sanitizeCliError(outcome.error ?? 'turn failed')}`)
       if (outcome.status === 'interrupted') throw new Error('Codex request was cancelled')
@@ -374,7 +419,25 @@ export class CodexAppServerClient {
     } finally {
       if (timer) clearTimeout(timer)
       if (onAbort) input.signal.removeEventListener('abort', onAbort)
-      this.turns.delete(threadId)
+      if (halted && sent.value && !ended) {
+        // The thread takes no new turn until the stopped one has ended (its last events still arrive here).
+        const mine = this.turns.get(threadId)
+        let wait: ReturnType<typeof setTimeout> | undefined
+        const drained = Promise.race([
+          completed.then(() => true),
+          new Promise<boolean>((resolve) => {
+            wait = setTimeout(() => resolve(false), CODEX_INTERRUPT_DRAIN_MS)
+          })
+        ]).then((done) => {
+          if (wait) clearTimeout(wait)
+          if (this.turns.get(threadId) === mine) this.turns.delete(threadId)
+          if (this.draining.get(threadId) === drained) this.draining.delete(threadId)
+          return done
+        })
+        this.draining.set(threadId, drained)
+      } else {
+        this.turns.delete(threadId)
+      }
     }
   }
 

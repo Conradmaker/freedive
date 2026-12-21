@@ -19,7 +19,19 @@ interface Sent {
 
 /** A stand-in `codex app-server`: answers requests and plays a turn's notifications. */
 function fakeCodex(
-  options: { answer?: (text: string) => string; hang?: boolean; noInit?: boolean; catalog?: unknown[]; failedTry?: string } = {}
+  options: {
+    answer?: (text: string) => string
+    hang?: boolean
+    noInit?: boolean
+    catalog?: unknown[]
+    failedTry?: string
+    /** Only the first turn hangs (a later one answers). */
+    hangFirst?: boolean
+    /** An interrupted turn never reports its end. */
+    interruptHangs?: boolean
+    /** Milliseconds before Codex answers turn/start with the turn's id. */
+    startDelay?: number
+  } = {}
 ) {
   const sent: Sent[] = []
   let lineListener: ((line: string) => void) | undefined
@@ -42,8 +54,10 @@ function fakeCodex(
       } else if (message.method === 'turn/start') {
         const turnId = `turn${++turns}`
         const threadId = params['threadId'] as string
-        push({ id: message.id, result: { turn: { id: turnId, status: 'inProgress' } } })
-        if (options.hang) return
+        const started = { id: message.id, result: { turn: { id: turnId, status: 'inProgress' } } }
+        if (options.startDelay) setTimeout(() => lineListener?.(JSON.stringify(started)), options.startDelay)
+        else push(started)
+        if (options.hang || (options.hangFirst && turns === 1)) return
         const input = params['input'] as Array<{ type: string; text?: string }>
         const text = options.answer?.(input.find((item) => item.type === 'text')?.text ?? '') ?? '{"ok":true}'
         if (options.failedTry !== undefined) {
@@ -57,7 +71,9 @@ function fakeCodex(
         push({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } })
       } else if (message.method === 'turn/interrupt') {
         push({ id: message.id, result: {} })
-        push({ method: 'turn/completed', params: { threadId: params['threadId'], turn: { id: params['turnId'], status: 'interrupted' } } })
+        if (!options.interruptHangs) {
+          push({ method: 'turn/completed', params: { threadId: params['threadId'], turn: { id: params['turnId'], status: 'interrupted' } } })
+        }
       } else {
         push({ id: message.id, result: {} })
       }
@@ -213,6 +229,56 @@ describe('resident Codex (codex app-server)', () => {
     await new Promise((resolve) => setTimeout(resolve, 5))
     controller.abort()
     await expect(pending).rejects.toThrow(/cancelled/)
+    expect(fake.request('turn/interrupt')[0]!.params).toMatchObject({ threadId: 't1', turnId: 'turn1' })
+    client.close()
+  })
+
+  it('asks again on the same warm thread once a cancelled turn has ended (Opensky), saying the last one was cancelled', async () => {
+    const fake = fakeCodex({ hangFirst: true, answer: () => PLAN })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
+    const controller = new AbortController()
+    const pending = client.turn({ text: 'Use the lighter loop', outputSchema: {}, signal: controller.signal, timeoutMs: 5000 })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    controller.abort()
+    await expect(pending).rejects.toThrow(/cancelled/)
+    const result = await client.turn({ text: 'Use the lighter look', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(result.text).toBe(PLAN)
+    expect(fake.request('thread/start')).toHaveLength(1)
+    const [, again] = fake.request('turn/start')
+    expect(again!.params!['threadId']).toBe('t1')
+    const text = (again!.params!['input'] as Array<{ type: string; text?: string }>).find((item) => item.type === 'text')!.text!
+    expect(text).toMatch(/^The previous request in this thread was cancelled/)
+    expect(text).toContain('Use the lighter look')
+    // Said once: the turn after that is a plain one.
+    await client.turn({ text: 'Next', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    const last = (fake.request('turn/start')[2]!.params!['input'] as Array<{ type: string; text?: string }>).find((item) => item.type === 'text')!.text!
+    expect(last).toBe('Next')
+    client.close()
+  })
+
+  it('leaves a thread whose cancelled turn does not end in time', async () => {
+    const fake = fakeCodex({ hangFirst: true, interruptHangs: true, answer: () => PLAN })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
+    const controller = new AbortController()
+    const pending = client.turn({ text: 'First', outputSchema: {}, signal: controller.signal, timeoutMs: 5000 })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    controller.abort()
+    await expect(pending).rejects.toThrow(/cancelled/)
+    await client.turn({ text: 'Second', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(fake.request('turn/start')[1]!.params!['threadId']).toBe('t2')
+    client.close()
+  }, 5000)
+
+  it('interrupts a turn cancelled before Codex named it, as soon as it does', async () => {
+    const fake = fakeCodex({ hang: true, startDelay: 30 })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
+    const controller = new AbortController()
+    const pending = client.turn({ text: 'Click', outputSchema: {}, signal: controller.signal, timeoutMs: 5000 })
+    while (fake.request('turn/start').length === 0) await new Promise((resolve) => setTimeout(resolve, 1))
+    controller.abort()
+    await expect(pending).rejects.toThrow(/cancelled/)
+    expect(fake.request('turn/interrupt')).toHaveLength(0)
+    await new Promise((resolve) => setTimeout(resolve, 60))
     expect(fake.request('turn/interrupt')[0]!.params).toMatchObject({ threadId: 't1', turnId: 'turn1' })
     client.close()
   })
