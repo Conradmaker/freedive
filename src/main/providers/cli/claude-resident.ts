@@ -12,6 +12,16 @@ import { spawnCliChild } from './cli-runner'
 import { sanitizeCliError } from './common'
 
 export const CLAUDE_STEPS_PER_PROCESS = 6
+/**
+ * A stopped step asks the process to stop its turn (stream-json `control_request` "interrupt", what the Agent
+ * SDK's interrupt() sends) and keeps it. Measured 2026-12-21 on Claude Code 2.1.332: acknowledged in 13 ms,
+ * the turn's `result` (error_during_execution) right after, and the same process answered the next message.
+ * One that has not ended its turn within this long is ended as before.
+ */
+export const CLAUDE_INTERRUPT_GRACE_MS = 2_000
+let interrupts = 0
+const interruptLine = (): string =>
+  JSON.stringify({ type: 'control_request', request_id: `freedive-interrupt-${++interrupts}`, request: { subtype: 'interrupt' } })
 export const CLAUDE_IDLE_TIMEOUT_MS = 30 * 60_000
 const PRIME_TIMEOUT_MS = 60_000
 const PRIMER = 'This is a warm-up message, not a request. Return an empty plan: no say, and actions [].'
@@ -25,6 +35,7 @@ export interface ClaudeResidentOptions {
   primerLine: (text: string) => string
   stepsPerProcess?: number
   idleTimeoutMs?: number
+  interruptGraceMs?: number
 }
 
 export interface ClaudeStepInput {
@@ -54,6 +65,8 @@ interface Slot {
   lastFrameHash?: string
   listener?: (line: string) => void
   onDeath?: (reason: string) => void
+  /** A stopped turn still ending: the next step waits for it. */
+  draining?: Promise<void>
 }
 
 export class ClaudeResidentClient {
@@ -64,10 +77,12 @@ export class ClaudeResidentClient {
   private closed = false
   private readonly stepsPerProcess: number
   private readonly idleTimeoutMs: number
+  private readonly interruptGraceMs: number
 
   constructor(private readonly options: ClaudeResidentOptions) {
     this.stepsPerProcess = options.stepsPerProcess ?? CLAUDE_STEPS_PER_PROCESS
     this.idleTimeoutMs = options.idleTimeoutMs ?? CLAUDE_IDLE_TIMEOUT_MS
+    this.interruptGraceMs = options.interruptGraceMs ?? CLAUDE_INTERRUPT_GRACE_MS
   }
 
   /** Get a primed process ready for the next step (provider picked, session or speech started). */
@@ -140,6 +155,7 @@ export class ClaudeResidentClient {
   }
 
   private async takeSlot(): Promise<Slot> {
+    if (this.current?.draining) await this.current.draining
     if (this.usable(this.current)) return this.current
     this.retire(this.current)
     this.current = undefined
@@ -205,10 +221,10 @@ export class ClaudeResidentClient {
         if (error) reject(error)
         else resolve(lines.join('\n'))
       }
-      // No interrupt in this protocol: a stopped or stalled step ends its process.
+      // A stopped step: the caller hears at once; the process ends its turn and stays for the next step.
       const onAbort = (): void => {
-        this.kill(slot)
         finish(new Error('Claude CLI request was cancelled'))
+        this.interrupt(slot)
       }
       slot.listener = (text) => {
         lines.push(text)
@@ -236,6 +252,35 @@ export class ClaudeResidentClient {
       } catch (error) {
         this.kill(slot)
         finish(new ClaudeResidentUnavailableError(errorText(error)))
+      }
+    })
+  }
+
+  /** Ask the process to stop its turn; end it if it has not within the grace time. */
+  private interrupt(slot: Slot): void {
+    if (slot.dead) return
+    slot.draining = new Promise<void>((done) => {
+      const end = (): void => {
+        clearTimeout(grace)
+        slot.listener = undefined
+        slot.onDeath = undefined
+        slot.draining = undefined
+        done()
+      }
+      const grace = setTimeout(() => {
+        this.kill(slot)
+        end()
+        if (!this.spare && !this.closed) this.prepareSpare()
+      }, this.interruptGraceMs)
+      slot.listener = (text) => {
+        if (isResultLine(text)) end()
+      }
+      slot.onDeath = () => end()
+      try {
+        slot.child.write(`${interruptLine()}\n`)
+      } catch {
+        this.kill(slot)
+        end()
       }
     })
   }

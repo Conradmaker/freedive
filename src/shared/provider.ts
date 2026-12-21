@@ -32,8 +32,8 @@ export interface ProviderDescriptor {
    */
   textFirst?: boolean
   /**
-   * True when aborting an in-flight request tears down a resident process with expensive cold start
-   * (e.g. Claude stream-json without an interrupt command): skip speculative abortable LLM prefetch.
+   * True when aborting an in-flight request tears down a resident process with expensive cold start (a CLI
+   * with no way to stop a turn): skip speculative abortable LLM prefetch. Claude Code interrupts instead.
    */
   abortDestructive?: boolean
 }

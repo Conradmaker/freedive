@@ -41,8 +41,8 @@ const PLATFORM_INFO: PlatformInfo = {
 }
 
 describe('Wave 4: provider caching, textFirst CLI expansion, and abortDestructive protection', () => {
-  it('marks Claude CLI abortDestructive and enables textFirst across all subscription CLIs', () => {
-    expect(CLAUDE_CLI_DESCRIPTOR.abortDestructive).toBe(true)
+  it('enables textFirst across all subscription CLIs; Claude interrupts a stopped step, so it is not abortDestructive (TASK-55)', () => {
+    expect(CLAUDE_CLI_DESCRIPTOR.abortDestructive).toBeUndefined()
     for (const desc of [
       CODEX_CLI_DESCRIPTOR,
       CLAUDE_CLI_DESCRIPTOR,
@@ -58,13 +58,13 @@ describe('Wave 4: provider caching, textFirst CLI expansion, and abortDestructiv
     }
   })
 
-  it('skips speculative partial/prefetch LLM calls on abortDestructive providers to protect warm resident Claude', async () => {
+  it('skips speculative partial/prefetch LLM calls on abortDestructive providers to protect a warm resident process', async () => {
     const planCalls = vi.fn(async (): Promise<ProviderResponse> => ({
       providerId: 'cli-claude',
       actions: [{ type: 'done', summary: 'ok' }]
     }))
     const provider: Provider = {
-      descriptor: CLAUDE_CLI_DESCRIPTOR,
+      descriptor: { ...CLAUDE_CLI_DESCRIPTOR, abortDestructive: true },
       plan: planCalls
     }
     const settings: FreediveSettings = {

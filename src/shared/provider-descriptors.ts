@@ -199,7 +199,8 @@ export const CLAUDE_CLI_DESCRIPTOR: ProviderDescriptor = {
   transport: 'cli',
   description: 'Runs the installed claude CLI in print mode with tools disabled and a JSON schema response.',
   textFirst: true,
-  abortDestructive: true,
+  // Stopping a step interrupts its turn and keeps the warm process (claude-resident.ts), so Claude plans at the
+  // pause too: no longer `abortDestructive`.
   capabilities: {
     vision: true,
     streaming: true,
