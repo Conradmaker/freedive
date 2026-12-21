@@ -63,7 +63,7 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 
 - 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 182 files, 1,387 passed), self-test 20/20, `pnpm verify`. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
 - `pnpm build:native`, 실창 `FREEDIVE_LIVE_REAL`·`FREEDIVE_LIVE_FRONT=1` 3/3·`FREEDIVE_LIVE_VOICE`·`FREEDIVE_LIVE_CLAUDE_INTERRUPT=1`.
-- Wave 22: `pnpm cli -- browser-smoke`(실제 Chromium, 합성 페이지) 7묶음 통과, 오케스트레이터 테스트 5개 중 4개 이전 코드에서 실패, 승인 카드 변경으로 스튜디오 E2E 16/16(첫 실행 프로바이더 화면 1건은 부하 간헐, 단독·재실행 통과).
+- Wave 22: `pnpm cli -- browser-smoke`(실제 Chromium, 합성 페이지) 7묶음 통과, 오케스트레이터 테스트 5개 중 4개 이전 코드에서 실패, 승인 카드 변경으로 스튜디오 E2E 16/16(첫 실행 프로바이더 화면 1건은 부하 간헐, 단독·재실행 통과). `pnpm package:mac`로 배포판 재빌드(서명 없음, 헬퍼 3개가 `resources/bin`과 같음), 배포판에서 browser-smoke 7묶음·self-test 20/20.
 
 ## 남은 일
 
