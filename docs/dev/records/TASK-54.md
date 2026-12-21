@@ -1,6 +1,6 @@
 # TASK-54 · 레퍼런스 3종 처음부터 재해부와 구독 두뇌 실사용 지연 근본 개선
 
-**상태:** 진행 중 · 2026-12-21 · 관련: [TASK-53](TASK-53.md), [TASK-51](TASK-51.md) · 커밋: `7cc7171`, `9a841c5`, `0f78c13`, `16aea80`, `8bf8543`, `1e947d4`, `d6a1596`, `2145c7a`
+**상태:** 완료 · 2026-12-21 · 관련: [TASK-53](TASK-53.md), [TASK-51](TASK-51.md) · 커밋: `7cc7171`, `9a841c5`, `0f78c13`, `16aea80`, `8bf8543`, `1e947d4`, `d6a1596`, `2145c7a`, `9beaf5a`, `5584e1d`
 
 ## 요구
 
@@ -33,6 +33,9 @@
 6. `1e947d4` 정체 기억(Opensky ACT-16): 요청 안에서 효과 없던 같은 동작·같은 자리 같은 방향 스크롤·클릭 없는 재입력은 건너뛰고 이유를 모델에 전달. 방향키·Tab 예외.
 7. `d6a1596` **네이티브 AX 도우미 버그**: `readLine`으로 막힌 메인 스레드에서 런루프가 돌지 않아 `NSWorkspace` 앞 앱·실행 중 앱이 첫 요청 값에 고정(계산기를 열어도 계속 "Claude"). pid 없는 컨트롤 조회·활성 앱 표시가 옛 앱 기준이 될 수 있었음 → 요청마다 런루프 한 번. 실행 중 앱 활성화가 현지화 이름("계산기")만 비교해 `open`(~100ms)으로 가던 것도 번들 파일 이름 비교로.
 
+8. `9beaf5a` 같은 응답의 앞 동작이 화면을 바꾼(확인된) 뒤의 좌표 동작은 계획한 화면과 그 자리를 비교해 바뀌었으면 건너뜀(Freefall `stale()`, Opensky 배치 변화 뒤 정지). 전에는 기준 프레임이 방금 갱신돼 옛 좌표 그대로 눌림. 뒤따르는 입력도 건너뜀.
+9. `5584e1d` 회색으로 꺼진 컨트롤을 목록에 `(disabled)`로(open-skydive·Freefall 요소 표). 이름 고르기는 비활성 대상이면 모델로. 실측: 활성 상태 보기 "중단"·"인스펙터".
+
 ## 결정과 버린 선택
 
 - Codex 0.172 app-server 실험 `thread/realtime/*`로 구독 음성-음성 시도 → `realtime conversation requires API key auth`로 불가. Skydive식 실시간은 API 키(OpenAI Realtime·Gemini Live, 이미 지원)로만.
@@ -40,13 +43,14 @@
 - 첫 단계 외 무화면 계획 확대: 측정 이득 ~0.3초/단계로 작아 보류. 히스토리 시간 제한: 이미 6항목 제한이라 보류.
 - 워크플로는 녹화 동작 재생(레퍼런스 방식) 대신 텍스트 단계의 로컬 해석으로: 저장 형식이 말로 만든 텍스트 단계라서.
 - 정체 기억에서 목록 이동 키는 예외: 선택 이동은 픽셀 변화가 작아 무변화로 잡힐 수 있음.
+- 입력란 값은 목록에 싣지 않음(open-skydive는 실음): 초안·비밀 유출 방지 결정 유지. 성공 실행 학습(Opensky FLOW-9)·"다시 해" 재생은 라벨 재해석·같은 메시지 재전송 위험으로 보류.
+- 두뇌 교체는 사용자 설정이라 바꾸지 않고 권고만(Claude 구독 상주가 단계당 약 2.5배 빠름).
 
 ## 검증
 
-- 각 웨이브 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run` 통과(최종 173 files, 1344 passed). 새 테스트는 수정 전 코드에서 실패 확인(AX 경쟁·앞 앱 대기·선계획 생략).
-- 실측: `FREEDIVE_LIVE_FRONT=1 pnpm vitest run tests/live/front-app-live.test.ts`, `pnpm build:native`.
+- 각 웨이브 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run` 통과. 최종 `pnpm verify`(175 files, 1,349 passed, build), `pnpm cli -- self-test` 20/20. 새 테스트는 수정 전 코드에서 실패 확인(AX 경쟁·앞 앱 대기·선계획 생략·배치 좌표). UI 변경 없음 → 스튜디오 E2E 해당 없음.
+- 실측: `FREEDIVE_LIVE_FRONT=1 … front-app-live`(위 표), `FREEDIVE_LIVE_REAL=cli-antigravity … real-window-e2e` 12/12 정답·첫 단계 무화면 12/12·첫 동작 p50 2.39초(TASK-51 2.0초와 같은 범위), `pnpm build:native`.
 
 ## 남은 일
 
-- 최종 `pnpm verify`·`pnpm cli -- self-test`, 사용자 보고(두뇌 선택 권고: Claude 구독 상주가 단계당 약 2.5배 빠름).
-- 후보: AX 요소 값·비활성 표시(open-skydive), 스크롤 방향 확인(Opensky ACT-15), 성공 실행에서 워크플로 학습(Opensky FLOW-9).
+- 후보: 스크롤 방향 확인(Opensky ACT-15), 성공 실행에서 워크플로 학습(Opensky FLOW-9), Windows/Linux 컨트롤 목록의 비활성 표시.
