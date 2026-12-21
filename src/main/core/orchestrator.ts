@@ -3256,6 +3256,8 @@ export class Orchestrator {
       // The first action this step that was blocked, failed or lost its target: what follows was planned on
       // top of it, so no later input runs (Freefall dispatch stops the turn; Opensky Guard refuses the rest).
       let chainBroken: string | undefined
+      // An action earlier in this reply visibly changed the screen: later coordinates were read off the old one.
+      let batchMoved = false
       let postCheckVerifiedCount = 0
       let postCheckUnverifiedCount = 0
       let turnMoved = false
@@ -3437,6 +3439,7 @@ export class Orchestrator {
         repeatBlockedCount = 0
         unverified = undefined
         chainBroken = undefined
+        batchMoved = false
         postCheckVerifiedCount = 0
         postCheckUnverifiedCount = 0
         turnMoved = false
@@ -4365,10 +4368,14 @@ export class Orchestrator {
         let preActionFrame: ObservedFrame | null = referenceFrame
         if (canVerify && isMutatingAction(action)) {
           const point = guardTargetPoint(action)
+          // [click "Compose", click "To" at x,y]: the second point was read off the screen before the first
+          // changed it. Compare its spot with the screen the reply was planned on, not the one just checked
+          // (Freefall `stale()`; Opensky pauses any click after a change in the same batch).
+          const plannedOn = batchMoved && !resolvedLiveAxElement ? turnBaseline : null
           if (
             point &&
             referenceFrame &&
-            (approvedNow || (!resolvedLiveAxElement && this.now() - referenceFrame.capturedAt > STALE_FRAME_AGE_MS))
+            (approvedNow || plannedOn || (!resolvedLiveAxElement && this.now() - referenceFrame.capturedAt > STALE_FRAME_AGE_MS))
           ) {
             const latest = await this.safeSnapshot({ fresh: true, diffOnly: true })
             if (this.epoch !== epochAtStart || signal.aborted) {
@@ -4376,11 +4383,13 @@ export class Orchestrator {
               break
             }
             if (latest) {
-              const stale = await this.isTargetStale(referenceFrame, latest, point, approvedNow)
+              const stale = await this.isTargetStale(plannedOn ?? referenceFrame, latest, point, approvedNow || plannedOn !== null)
               referenceFrame = latest
               preActionFrame = latest
               if (stale) {
                 hadFailure = true
+                // What was meant to follow it (typing into the field it would have clicked) is not done either.
+                chainBroken ??= 'stale-target'
                 this.emitAction(
                   sessionId,
                   turnId,
@@ -4393,7 +4402,9 @@ export class Orchestrator {
                 )
                 results.push(`skipped: stale-target (${action.type})`)
                 this.pushFeedback(
-                  'The target moved before this action ran. Look at the screen again before acting.'
+                  plannedOn
+                    ? 'An earlier action in your reply changed the screen where this one would land, so it did not run. Plan it from the new screen.'
+                    : 'The target moved before this action ran. Look at the screen again before acting.'
                 )
                 continue
               }
@@ -4556,6 +4567,7 @@ export class Orchestrator {
               if (after) referenceFrame = after
               if (postCheck === 'verified') {
                 stalled = []
+                batchMoved = true
                 turnMoved = true
                 postCheckVerifiedCount += 1
                 // Batched [click SearchField, type "lo-fi", done]: if a preceding focus-click produced
