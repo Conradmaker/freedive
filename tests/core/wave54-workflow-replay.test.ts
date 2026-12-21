@@ -16,7 +16,9 @@ const display: DisplaySnapshot = {
   primary: true
 }
 
-function harness(steps: string[], options: { failOpen?: boolean } = {}) {
+function harness(steps: string[], options: { failOpen?: boolean; controlAfterLooks?: number } = {}) {
+  let looks = 0
+  let clock = 1_000_000
   const requests: ProviderRequest[] = []
   const provider: Provider = {
     descriptor: {
@@ -47,13 +49,26 @@ function harness(steps: string[], options: { failOpen?: boolean } = {}) {
         releaseKeys: async () => undefined
       },
       activeApp: () => ({ name: 'Finder', title: 'Desktop' }),
-      isSecureFieldFocused: () => false
+      isSecureFieldFocused: () => false,
+      ...(options.controlAfterLooks !== undefined
+        ? {
+            // "New Message" shows up only after a few looks, as a window that is still opening.
+            refreshElements: async () =>
+              (looks += 1) >= (options.controlAfterLooks as number)
+                ? [{ role: 'Button', label: 'New Message', x: 100, y: 100 }]
+                : [{ role: 'Button', label: 'Inbox', x: 50, y: 50 }]
+          }
+        : {})
     },
     frames: { snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: 'AAAA', width: 640, height: 400, display, capturedAt: Date.now() }) },
     getProvider: () => provider,
     settings: () => settings,
     emit: (event) => events.push(event),
-    sleep: async () => undefined,
+    // A clock that moves only when Freedive waits, so a 4 s wait takes no real time.
+    now: () => clock,
+    sleep: async (ms: number) => {
+      clock += ms
+    },
     workflows: new WorkflowRegistry([{ name: 'morning', params: [], steps }]),
     maxSteps: 2,
     earlyStart: true,
@@ -61,7 +76,7 @@ function harness(steps: string[], options: { failOpen?: boolean } = {}) {
     decider: { decide: async () => ({ answers: { addressed_to_agent: 1, intent_complete: 1 } }) as never }
   })
   const said = () => events.flatMap((e) => (e.type === 'transcript' && e.role === 'assistant' ? [e.text] : []))
-  return { orchestrator, requests, executed: () => executed.filter((a) => a.type !== 'done'), said }
+  return { orchestrator, requests, executed: () => executed.filter((a) => a.type !== 'done'), said, looks: () => looks }
 }
 
 describe('TASK-54: a saved workflow runs its own steps without the model', () => {
@@ -118,5 +133,31 @@ describe('TASK-54: a saved workflow runs its own steps without the model', () =>
     await h.orchestrator.prefetchPlan('reply to the newest email politely')
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(h.requests.length).toBeGreaterThan(0)
+  })
+})
+
+describe('TASK-55: a workflow step can wait for a control (Opensky `wait for`)', () => {
+  it('reads "wait for X" and "X 나올 때까지 기다려"', async () => {
+    const { parseWaitFor } = await import('../../src/main/core/workflows')
+    expect(parseWaitFor('wait for New Message')).toBe('New Message')
+    expect(parseWaitFor('wait until the "Send" button appears')).toBe('Send')
+    expect(parseWaitFor('보내기 버튼 나올 때까지 기다려')).toBe('보내기')
+    expect(parseWaitFor('open Mail')).toBeUndefined()
+  })
+
+  it('waits for the control, then runs the next step with no model', async () => {
+    const h = harness(['open Mail', 'wait for New Message', 'scroll down'], { controlAfterLooks: 3 })
+    await h.orchestrator.sendText('run workflow morning')
+    expect(h.requests).toHaveLength(0)
+    expect(h.looks()).toBeGreaterThanOrEqual(3)
+    expect(h.executed().map((a) => a.type)).toEqual(['open-app', 'scroll'])
+    expect(h.said().at(-1)).toMatch(/Workflow “morning” done \(3 steps\)/)
+  })
+
+  it('stops when the control never shows up', async () => {
+    const h = harness(['open Mail', 'wait for New Message', 'scroll down'], { controlAfterLooks: 1_000_000 })
+    await h.orchestrator.sendText('run workflow morning')
+    expect(h.executed().map((a) => a.type)).toEqual(['open-app'])
+    expect(h.said().at(-1)).toMatch(/stopped at step 2: “New Message” did not appear/)
   })
 })

@@ -212,6 +212,21 @@ export function parseWorkflowCommand(input: string): WorkflowCommand | null {
 }
 
 /** Serialize a workflow into the memory-note format (`Workflow “name”: step1 -> step2`). */
+const WAIT_FOR_EN =
+  /^(?:please\s+)?wait\s+(?:for|until)\s+(?:the\s+)?["“']?(.+?)["”']?(?:\s+(?:button|field|tab))?(?:\s+(?:to\s+(?:appear|show(?:\s+up)?|load)|appears|shows\s+up|is\s+(?:shown|there|visible)))?[.!]?$/i
+const WAIT_FOR_KO = /^["“']?(.+?)["”']?\s*(?:버튼|칸|탭)?\s*(?:이|가)?\s*(?:나올|뜰|보일|나타날)\s*때까지\s*(?:기다려(?:줘|요|주세요)?|기다리기|대기)[.!]?$/
+
+/**
+ * A workflow step that waits for a named control ("wait for Send", "보내기 나올 때까지 기다려"): Opensky
+ * `wait for` polls the window's controls every 150 ms for up to 4 s before the next step runs.
+ */
+export function parseWaitFor(step: string): string | undefined {
+  const text = step.trim()
+  const match = WAIT_FOR_EN.exec(text) ?? WAIT_FOR_KO.exec(text)
+  const label = match?.[1]?.trim()
+  return label && label.length <= 60 ? label : undefined
+}
+
 export function workflowToNote(def: WorkflowDefinition): string {
   return `${WORKFLOW_NOTE_PREFIX}${def.name}”: ${def.steps.join(' -> ')}`
 }

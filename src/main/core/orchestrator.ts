@@ -61,7 +61,7 @@ import {
   type PolicyContext,
   type PolicyDecision
 } from './safety-policy'
-import { compileWorkflow, parseWorkflowBindings, parseWorkflowCommand, WorkflowRegistry, workflowToNote } from './workflows'
+import { compileWorkflow, parseWaitFor, parseWorkflowBindings, parseWorkflowCommand, WorkflowRegistry, workflowToNote } from './workflows'
 
 /**
  * Compacts long multi-step execution ledgers so 10–25 step trajectories stay
@@ -339,6 +339,8 @@ const inputFollows = (actions: readonly Action[], from: number): boolean =>
   actions.slice(from).some((action) => INPUT_ACTIONS.has(action.type))
 const APPROVAL_SETTLE_MS = 85
 const HISTORY_TTL_MS = 30 * 60_000
+const WAIT_FOR_CONTROL_MS = 4_000
+const WAIT_FOR_CONTROL_POLL_MS = 150
 const POST_CHECK_SETTLE_MS = 120
 /**
  * A click that loads a page, or an app that launches, often paints nothing for a few
@@ -1393,6 +1395,27 @@ export class Orchestrator {
     return false
   }
 
+  /**
+   * A workflow's "wait for Send": look at the controls every 150 ms for up to 4 s until one has that name
+   * (Opensky `wait for`). With no control list on this platform there is nothing to wait on.
+   */
+  private async waitForControl(label: string, signal: AbortSignal): Promise<boolean> {
+    const platform = this.deps.platform
+    if (!platform.refreshElements && !platform.visibleElements) return true
+    const want = label.toLowerCase().replace(/\s+/g, ' ').trim()
+    const deadline = this.now() + WAIT_FOR_CONTROL_MS
+    for (;;) {
+      const bounds = this.lastDisplay?.bounds
+      const elements = platform.refreshElements
+        ? await platform.refreshElements(bounds).catch(() => null)
+        : (platform.visibleElements?.(bounds) ?? null)
+      if (signal.aborted) return false
+      if (elements?.some((el) => el.label.toLowerCase().replace(/\s+/g, ' ').trim().includes(want))) return true
+      if (this.now() >= deadline) return false
+      await this.sleep(WAIT_FOR_CONTROL_POLL_MS, signal)
+    }
+  }
+
   /** Live active-app probe (<5ms via `freedive-ax`) to prevent stale activeApp() TOCTOU on security checks. */
   private async freshActiveApp(): Promise<{ name: string; title?: string } | null> {
     if (this.deps.platform.refreshActiveApp) {
@@ -1952,6 +1975,16 @@ export class Orchestrator {
     const say = (text: string) => this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index] as string
+      const awaited = parseWaitFor(step)
+      if (awaited !== undefined) {
+        const seen = await this.waitForControl(awaited, this.abort.signal)
+        if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
+        if (!seen) {
+          say(`Workflow “${name}” stopped at step ${index + 1}: “${awaited}” did not appear.`)
+          return
+        }
+        continue
+      }
       const local = await this.runsLocally(step)
       if (!local) {
         if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
@@ -2019,6 +2052,7 @@ export class Orchestrator {
 
   /** Whether Freedive does this request on its own, with no model: the same checks the turn makes first. */
   private async runsLocally(text: string, options: { screen?: boolean } = {}): Promise<{ opens?: string } | null> {
+    if (parseWaitFor(text) !== undefined) return {}
     const settings = this.deps.settings()
     if (!settings.localCommands) return null
     const context = { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, ...this.screenContext() }
