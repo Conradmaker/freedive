@@ -52,7 +52,15 @@ import { hitsOwnUi } from './own-ui'
 import { isScreenFreeFollowUp } from './conversation'
 import { buildSystemPrompt, buildTurnUserPrompt, HAS_DEICTIC } from './prompt'
 import { assessAction, isSensitiveWindowTitle, parseKeyCombo } from './risk'
-import { evaluateAction, extractDomains, isSystemAuthApp, scopeFromRequest, type PolicyContext, type PolicyDecision } from './safety-policy'
+import {
+  evaluateAction,
+  extractTypedDomains,
+  isPasteKeyCombo,
+  isSystemAuthApp,
+  scopeFromRequest,
+  type PolicyContext,
+  type PolicyDecision
+} from './safety-policy'
 import { compileWorkflow, parseWorkflowBindings, parseWorkflowCommand, WorkflowRegistry, workflowToNote } from './workflows'
 
 /**
@@ -1281,12 +1289,28 @@ export class Orchestrator {
       : "That point is on Freedive's own controls; choose a point in the app window."
   }
 
-  private sensitiveTitleActive(): boolean {
+  private sensitiveTitleActive(appOverride?: { name: string; title?: string } | null): boolean {
     try {
-      const app = this.deps.platform.activeApp?.()
+      const app = appOverride !== undefined ? appOverride : this.deps.platform.activeApp?.()
       return isSensitiveWindowTitle(app?.title) || isSystemAuthApp(app)
     } catch {
       return false
+    }
+  }
+
+  /** Live active-app probe (<5ms via `freedive-ax`) to prevent stale activeApp() TOCTOU on security checks. */
+  private async freshActiveApp(): Promise<{ name: string; title?: string } | null> {
+    if (this.deps.platform.refreshActiveApp) {
+      try {
+        return await this.deps.platform.refreshActiveApp()
+      } catch {
+        // fall back to cached activeApp
+      }
+    }
+    try {
+      return this.deps.platform.activeApp?.() ?? null
+    } catch {
+      return null
     }
   }
 
@@ -1391,9 +1415,9 @@ export class Orchestrator {
     }
   }
 
-  private activeAppSignature(): string | null {
+  private activeAppSignature(appOverride?: { name: string; title?: string } | null): string | null {
     try {
-      const app = this.deps.platform.activeApp?.()
+      const app = appOverride !== undefined ? appOverride : this.deps.platform.activeApp?.()
       if (!app?.name || SELF_EXCLUDED_APPS.has(app.name.trim().toLowerCase())) return null
       return `${app.name.trim().toLowerCase()}|${(app.title ?? '').trim()}`
     } catch {
@@ -3100,7 +3124,8 @@ export class Orchestrator {
             : {
                 actions: [{ type: 'click', x: target.x, y: target.y, label: target.label }],
                 description: `Click “${target.label}” (word pick)`,
-                confirm: true
+                confirm: true,
+                wordPick: true
               }
           this.cancelPrefetch()
         }
@@ -3246,7 +3271,8 @@ export class Orchestrator {
           clocks.inferenceMs = 0
           responseReadyAt = this.now()
         } else if (preplanned && stepIndex === 0) {
-          const activeApp = this.deps.platform.activeApp?.() ?? null
+          const activeApp = await this.freshActiveApp()
+          if (this.epoch !== epochAtStart || signal.aborted) return
           const blockedExcludedApp = matchExcludedApp(activeApp, currentSettings.excludedApps)
           if (blockedExcludedApp) {
             toolCallId = preplanned.callId
@@ -3296,7 +3322,8 @@ export class Orchestrator {
           responseReadyAt = this.now()
         } else {
           const providerId = currentSettings.providerId
-          const activeApp = this.deps.platform.activeApp?.() ?? null
+          const activeApp = await this.freshActiveApp()
+          if (this.epoch !== epochAtStart || signal.aborted) return
           const blockedExcludedApp = matchExcludedApp(activeApp, currentSettings.excludedApps)
           if (blockedExcludedApp) {
             this.emit({
@@ -3615,6 +3642,9 @@ export class Orchestrator {
         let stuckTriggered = false
         // A text-first step the control list could not ground: the next step brings the screenshot.
         let blindLook = false
+        // Propagate verified AX text/search-field role from a focus click to the immediately
+        // following batched `type` / `key(Enter)` so safe search typing isn't over-prompted.
+        let lastClickedFieldRole: string | undefined
 
         for (let index = 0; index < planActions.length || (await livePlan?.has(index)); index += 1) {
           const planned = planActions[index]
@@ -3700,14 +3730,22 @@ export class Orchestrator {
         if (budgetStatus && budgetStatus.level === 'warn') this.emitBudget(budgetStatus, sessionId)
 
         let secure = false
-        if (action.type === 'type' && this.deps.platform.isSecureFieldFocused) {
+        const needsSecureCheck =
+          action.type === 'type' || (action.type === 'key' && isPasteKeyCombo(action.keys))
+        if (needsSecureCheck && this.deps.platform.isSecureFieldFocused) {
           try {
             secure = await this.deps.platform.isSecureFieldFocused()
           } catch {
             secure = false
           }
         }
-        const activeAppNow = this.deps.platform.activeApp?.() ?? null
+        const activeAppNow = isMutatingAction(action)
+          ? await this.freshActiveApp()
+          : (this.deps.platform.activeApp?.() ?? null)
+        if (this.epoch !== epochAtStart || signal.aborted) {
+          skipAll('cut-short')
+          break
+        }
         const activeAppKey = (activeAppNow?.name ?? '').trim().toLowerCase()
         const recentTypedText =
           this.recentTyped &&
@@ -3724,15 +3762,22 @@ export class Orchestrator {
           focused.editable &&
           !focused.secure &&
           SAFE_TEXT_FIELD_ROLE.test(focused.role)
+        const clickedIsSafeField =
+          lastClickedFieldRole !== undefined && SAFE_TEXT_FIELD_ROLE.test(lastClickedFieldRole)
+        const clickedIsSearchField =
+          lastClickedFieldRole !== undefined && /^search\s*field$/i.test(lastClickedFieldRole)
         const isSafeApp = Boolean(activeAppKey) && !TERMINAL_OR_MESSENGER.test(activeAppKey)
         const safeSearchField =
           (action.type === 'type' || action.type === 'key') &&
           isSafeApp &&
           ((axTarget !== undefined && /^search\s*field$/i.test(axTarget.role)) ||
+            clickedIsSearchField ||
             (focused !== null && focused.editable && !focused.secure && /^search\s*field$/i.test(focused.role)))
         const safeTextField =
           action.type === 'type' &&
-          ((axTarget !== undefined && SAFE_TEXT_FIELD_ROLE.test(axTarget.role)) || focusedIsSafeField) &&
+          ((axTarget !== undefined && SAFE_TEXT_FIELD_ROLE.test(axTarget.role)) ||
+            clickedIsSafeField ||
+            focusedIsSafeField) &&
           isSafeApp
         const policyCtx: PolicyContext = {
           approvalMode: currentSettings.approvalMode,
@@ -3741,7 +3786,10 @@ export class Orchestrator {
           sessionApps: new Set(this.sessionApps),
           sessionDomains: new Set(this.sessionDomains),
           secureFieldFocused: secure,
-          sensitiveTitle: action.type === 'type' || action.type === 'key' ? this.sensitiveTitleActive() : false,
+          sensitiveTitle:
+            action.type === 'type' || action.type === 'key'
+              ? this.sensitiveTitleActive(activeAppNow)
+              : false,
           systemAuthApp: isSystemAuthApp(activeAppNow),
           promptInjectionGuard: currentSettings.promptInjectionGuard,
           afterSelectAll: this.selectedAll,
@@ -3751,12 +3799,19 @@ export class Orchestrator {
           ...(safeSearchField ? { safeSearchField: true } : {})
         }
         const evaluated = evaluateAction(action, policyCtx)
+        const isSafeNamedClick =
+          !local?.numbered &&
+          local?.actions.length === 1 &&
+          action.type === 'click' &&
+          assessAction(action).risk === 'safe'
+        const allowWithoutNumberPick =
+          isSafeNamedClick &&
+          (currentSettings.approvalMode === 'full-access' ||
+            (Boolean(local?.wordPick) && currentSettings.approvalMode === 'risky-only'))
         const policyDecision: PolicyDecision =
-          // One click on a control the user named: full access asks only when the click could matter
-          // (send, pay, delete), as for the model's clicks. A number (easily misheard) or typing still asks.
-          local?.confirm && index === 0 && evaluated.effect === 'allow' &&
-          !(currentSettings.approvalMode === 'full-access' && !local.numbered && local.actions.length === 1 &&
-            action.type === 'click' && assessAction(action).risk === 'safe')
+          // Numbered picks ("click 3") always ask even in full-access; exact CLICK_NAMED asks in risky-only;
+          // unambiguous safe single-click wordPick runs hands-free in risky-only & full-access (still asks in ask mode).
+          local?.confirm && index === 0 && evaluated.effect === 'allow' && !allowWithoutNumberPick
             ? {
                 ...evaluated,
                 effect: 'ask',
@@ -3911,7 +3966,7 @@ export class Orchestrator {
         let appBeforeApproval: string | null = null
         if (decision.effect === 'ask') {
           this.refocusedThisTurn = false
-          appBeforeApproval = this.activeAppSignature()
+          appBeforeApproval = this.activeAppSignature(activeAppNow)
           if (decision.scopeChange) {
             this.emit({
               type: 'provenance',
@@ -3965,7 +4020,11 @@ export class Orchestrator {
         // switched to a different app while the user was reviewing the approval card,
         // refuse rather than firing the approved input into the wrong app.
         if (approvedNow && isMutatingAction(action) && action.type !== 'open-app' && appBeforeApproval) {
-          const appAfterApproval = this.activeAppSignature()
+          const appAfterApproval = this.activeAppSignature(await this.freshActiveApp())
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('cut-short')
+            break
+          }
           const beforeName = appBeforeApproval.split('|')[0]
           const afterName = appAfterApproval?.split('|')[0]
           if (beforeName && afterName && beforeName !== afterName) {
@@ -3975,6 +4034,35 @@ export class Orchestrator {
             this.pushFeedback(
               `The active application changed from "${beforeName}" to "${afterName}" while waiting for approval. Look at the screen again before acting.`
             )
+            continue
+          }
+        }
+        // Post-approval secure-field re-check: if focus moved into a password field while
+        // the user was reviewing the approval card, hard-block typing or pasting.
+        if (approvedNow && needsSecureCheck && this.deps.platform.isSecureFieldFocused) {
+          let secureAfter = false
+          try {
+            secureAfter = await this.deps.platform.isSecureFieldFocused()
+          } catch {
+            secureAfter = false
+          }
+          if (secureAfter) {
+            hadFailure = true
+            this.emitAction(
+              sessionId,
+              turnId,
+              actionId,
+              action,
+              'blocked',
+              executionMode,
+              'destructive',
+              action.type === 'key'
+                ? 'Pasting into a secure password field is blocked'
+                : 'Typing into a secure password field is blocked',
+              undefined,
+              'hud.reasonSecureFieldBlocked'
+            )
+            results.push(`blocked: ${action.type} (secure field)`)
             continue
           }
         }
@@ -4291,9 +4379,22 @@ export class Orchestrator {
           )
         }
 
+        if (action.type === 'click' || action.type === 'double-click') {
+          lastClickedFieldRole =
+            axTarget && SAFE_TEXT_FIELD_ROLE.test(axTarget.role) && !/secure/i.test(axTarget.role)
+              ? axTarget.role
+              : undefined
+        } else if (action.type === 'open-app' || action.type === 'scroll') {
+          lastClickedFieldRole = undefined
+        } else if (
+          action.type === 'key' &&
+          !/^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)
+        ) {
+          lastClickedFieldRole = undefined
+        }
         if (action.type === 'open-app') this.sessionApps.add(action.app.trim().toLowerCase())
         if (action.type === 'type') {
-          for (const domain of extractDomains(action.text)) this.sessionDomains.add(domain)
+          for (const domain of extractTypedDomains(action.text)) this.sessionDomains.add(domain)
           if (executionMode === 'drive') {
             const appKey = (this.deps.platform.activeApp?.()?.name ?? '').trim().toLowerCase()
             const prev =

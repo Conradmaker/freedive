@@ -20,6 +20,8 @@ export interface LocalCommand {
   numbered?: NumberedTarget[]
   /** Ask before each step even when it looks harmless: speech can mishear a number (Opensky NUM-3). */
   confirm?: boolean
+  /** True when matched via unambiguous full-label wordPick against live AX elements. */
+  wordPick?: boolean
 }
 
 export interface LocalCommandContext {

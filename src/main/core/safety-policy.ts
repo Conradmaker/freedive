@@ -179,6 +179,29 @@ export function suspiciousUrlReason(raw: string): string | null {
 }
 
 const BARE_DOMAIN = /\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|kr|jp|cn|dev|app|so|me|tv|ai|gov|edu))\b/gi
+// Bare domains typed into an address bar/text field (e.g. "evil.com"), excluding email addresses ("alice@example.com").
+const BARE_DOMAIN_IN_TYPE =
+  /(?<![@\w/.-])((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|kr|jp|cn|dev|app|so|me|tv|ai|gov|edu))(?=$|[\s/:?#])/gi
+
+/** True when a key combination performs clipboard paste (Cmd+V, Ctrl+V, Shift+Insert). */
+export function isPasteKeyCombo(keys: readonly string[]): boolean {
+  const combo = parseKeyCombo(keys)
+  return (
+    (combo.hasModifier &&
+      combo.key === 'v' &&
+      combo.modifiers.some((m) => m === 'cmd' || m === 'ctrl' || m === 'meta')) ||
+    (combo.modifiers.includes('shift') && combo.key === 'insert')
+  )
+}
+
+/** Extract both explicit URL hostnames and bare domains from typed text (ignoring @-prefixed emails). */
+export function extractTypedDomains(text: string): string[] {
+  const domains = new Set(extractDomains(text))
+  for (const match of text.matchAll(BARE_DOMAIN_IN_TYPE)) {
+    if (match[1]) domains.add(match[1].toLowerCase())
+  }
+  return [...domains]
+}
 
 /** Sites and apps the user's own request names, by address or everyday name. */
 export function scopeFromRequest(text: string): { domains: string[]; apps: string[] } {
@@ -283,6 +306,22 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     }
   }
 
+  // Close clipboard paste bypass on focused secure password fields.
+  if (action.type === 'key' && ctx.secureFieldFocused && isPasteKeyCombo(action.keys)) {
+    return {
+      effect: 'block',
+      risk: 'destructive',
+      reason: 'Pasting into a secure password field is blocked',
+      reasonKey: 'hud.reasonSecureFieldBlocked',
+      preview,
+      previewKeys,
+      scopes: ['once'],
+      pinned: true,
+      scopeChange: false,
+      signature
+    }
+  }
+
   if (action.type === 'type' && ctx.sensitiveTitle) {
     return {
       effect: 'block',
@@ -301,11 +340,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   // Closing paste gap on sensitive password/payment windows: pasting clipboard contents
   // into a sensitive window requires pinned confirmation instead of bypassing the type block.
   if (action.type === 'key' && ctx.sensitiveTitle) {
-    const combo = parseKeyCombo(action.keys)
-    const isPaste =
-      (combo.hasModifier && combo.key === 'v' && combo.modifiers.some((m) => m === 'cmd' || m === 'ctrl' || m === 'meta')) ||
-      (combo.modifiers.includes('shift') && combo.key === 'insert')
-    if (isPaste) {
+    if (isPasteKeyCombo(action.keys)) {
       return {
         effect: 'ask',
         risk: 'destructive',
@@ -433,7 +468,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       }
     }
     if (action.type === 'type') {
-      for (const domain of extractDomains(action.text)) {
+      for (const domain of extractTypedDomains(action.text)) {
         if (!domainInScope(domain, ctx.sessionDomains)) {
           scopeReasons.push({
             text: `Typing a link to ${domain} is outside this session's domain scope`,
