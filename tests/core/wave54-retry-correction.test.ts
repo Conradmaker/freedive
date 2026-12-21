@@ -192,3 +192,22 @@ describe('TASK-54: Enter is checked as long as a click is', () => {
     expect(waits).not.toContain(500)
   })
 })
+
+describe('TASK-54: a menu command by the Help search runs in one step', () => {
+  it('runs cmd+shift+/, the item name, down and return as planned', async () => {
+    const plan = {
+      actions: [
+        { type: 'key', keys: 'cmd+shift+/' },
+        { type: 'type', text: 'Make Plain Text' },
+        { type: 'key', keys: 'down' },
+        { type: 'key', keys: 'return' },
+        { type: 'done', summary: 'Made it plain text.' }
+      ]
+    } as ProviderResponse
+    const { provider, requests } = scripted([plan])
+    const h = harness(provider)
+    await h.orchestrator.sendText('make this plain text')
+    expect(requests[0]?.systemPrompt ?? requests[0]?.prompt).toContain('cmd+shift+/ to search the Help menu')
+    expect(h.executed.filter((a) => a.type !== 'done').map((a) => (a.type === 'key' ? [a.keys].flat().join('+') : a.type))).toEqual(['cmd+shift+/', 'type', 'down', 'return'])
+  })
+})

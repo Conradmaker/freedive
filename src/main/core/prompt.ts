@@ -265,7 +265,8 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
   const plat = input.platform ?? process.platform
   lines.push(
     plat === 'darwin'
-      ? 'OS shortcuts: macOS uses cmd (e.g. cmd+c, cmd+v, cmd+l, cmd+w, cmd+t).'
+      ? // Freefall/open-skydive prompt: a menu command in one step, not a click on the menu bar and a look for the item.
+        'OS shortcuts: macOS uses cmd (e.g. cmd+c, cmd+v, cmd+l, cmd+w, cmd+t). For a menu command with no shortcut, press cmd+shift+/ to search the Help menu, type the item name, then press down and return.'
       : 'OS shortcuts: Windows/Linux use ctrl and alt (e.g. ctrl+c, ctrl+v, ctrl+l, ctrl+w, alt+left).'
   )
   lines.push(`Execution mode: ${input.mode} · Approval mode: ${input.approvalMode}`)

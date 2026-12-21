@@ -250,6 +250,9 @@ export class MacOsDriver implements PlatformDriver {
   private targetPoint: { x: number; y: number } | null = null
   private elementsRefreshing = false
   private elementsRefreshInflight: Promise<UiElementHint[] | null> | null = null
+  /** Bumped by every input that can change the screen; a list read before it is not the screen now. */
+  private elementsGeneration = 0
+  private elementsInflightGeneration = 0
   private lastHidKeyDownCount: number | null = null
   private lastFocused: FocusedFieldInfo | null = null
   private readonly axClient: MacOsAxClient | null
@@ -280,6 +283,7 @@ export class MacOsDriver implements PlatformDriver {
   }
 
   invalidateElements(): void {
+    this.elementsGeneration += 1
     this.elementsCache = null
   }
 
@@ -948,8 +952,18 @@ export class MacOsDriver implements PlatformDriver {
       this.elementsCache = { value: [], at: Date.now() }
       return null
     }
-    if (this.elementsRefreshInflight) return this.elementsRefreshInflight
+    const inflight = this.elementsRefreshInflight
+    if (inflight) {
+      if (this.elementsInflightGeneration === this.elementsGeneration) return inflight
+      // That read began before the last click or key: it lists the screen as it was. Ask again once it ends.
+      await inflight.catch(() => null)
+      return this.refreshElements(displayBounds)
+    }
     this.elementsRefreshing = true
+    const generation = this.elementsGeneration
+    this.elementsInflightGeneration = generation
+    // Input landed while this read ran: it must not fill the cache, or the next step gets the old list as new.
+    const current = () => generation === this.elementsGeneration
     const targetPid = this.target?.pid
     const task = (async (): Promise<UiElementHint[] | null> => {
       try {
@@ -959,6 +973,7 @@ export class MacOsDriver implements PlatformDriver {
             targetPid ? { pid: targetPid } : { excludePid: process.pid }
           )
           if (res) {
+            if (!current()) return res.secure ? null : res.elements.length > 0 ? res.elements : null
             if (!targetPid) this.updateAppFromAx(res.app)
             this.lastFocused = res.focused ?? null
             if (res.secure) {
@@ -972,7 +987,7 @@ export class MacOsDriver implements PlatformDriver {
         if (this.target) return null
         const jxaElements = await this.queryElementsViaJxa(displayBounds)
         if (jxaElements) {
-          this.elementsCache = { value: jxaElements, at: Date.now() }
+          if (current()) this.elementsCache = { value: jxaElements, at: Date.now() }
           return jxaElements.length > 0 ? jxaElements : null
         }
         return this.elementsCache?.value.length ? this.elementsCache.value : null
