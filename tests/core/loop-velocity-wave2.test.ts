@@ -295,9 +295,10 @@ describe('Wave 2: Loop velocity, auth guard, workflows & deictic grounding', () 
       seenGoals.push(req.prompt)
       return { providerId: 'openai', actions: [{ type: 'done', summary: 'Workflow ran' }] }
     })
+    const execute = vi.fn().mockResolvedValue({ ok: true })
     const orchestrator = new Orchestrator({
       platform: {
-        driver: { id: 'mock', execute: vi.fn().mockResolvedValue({ ok: true }), releaseKeys: vi.fn().mockResolvedValue(undefined) },
+        driver: { id: 'mock', execute, releaseKeys: vi.fn().mockResolvedValue(undefined) },
         activeApp: () => ({ name: 'Slack' })
       },
       frames: { snapshot: vi.fn().mockResolvedValue(makeFrame('slack', 1000)) },
@@ -329,8 +330,17 @@ describe('Wave 2: Loop velocity, auth guard, workflows & deictic grounding', () 
     await orchestrator.sendText('run workflow standup')
     expect(events.some((e) => e.type === 'transcript' && e.role === 'assistant' && e.text.includes('needs: team'))).toBe(true)
 
+    // TASK-54: both steps are ones Freedive does itself, so they run in order with no model call.
     await orchestrator.sendText('run workflow standup with team=core')
-    expect(seenGoals[0]).toContain('1. open Slack 2. type Morning core')
+    expect(seenGoals).toHaveLength(0)
+    const ran = execute.mock.calls.map(([action]) => action as { type: string; app?: string; text?: string })
+    expect(ran.filter((a) => a.type !== 'done').map((a) => a.app ?? a.text)).toEqual(['Slack', 'Morning core'])
+    expect(events.some((e) => e.type === 'transcript' && e.role === 'assistant' && e.text.includes('Workflow “standup” done'))).toBe(true)
+
+    // A step the model has to do still reaches it, with the steps that follow.
+    await orchestrator.sendText('save workflow recap: summarize the open document then scroll down')
+    await orchestrator.sendText('run workflow recap')
+    expect(seenGoals[0]).toContain('1. summarize the open document 2. scroll down')
 
     await orchestrator.sendText('delete workflow standup')
     expect(events.some((e) => e.type === 'transcript' && e.role === 'assistant' && e.text.includes('Deleted workflow'))).toBe(true)

@@ -599,8 +599,9 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     const h = makeHarness({ provider, settings: { localCommands: true } })
     await h.orchestrator.sendText('save workflow morning: open Mail then check {{topic}}')
     await h.orchestrator.sendText('run workflow morning with topic=invoices')
-    assert(seenPrompts[0]?.includes('1. open Mail 2. check invoices'), 'workflow did not compile and forward parameters')
-    return 'parameterized voice workflow compiles {{params}} and runs through normal Orchestrator pipeline'
+    // "open Mail" runs on its own; the model gets the step it is needed for, with the parameter filled in.
+    assert(seenPrompts.length === 1 && seenPrompts[0]?.includes('steps 1-1 are already done. Now do in order: 2. check invoices'), 'workflow did not compile and forward parameters')
+    return 'parameterized voice workflow compiles {{params}}, runs its local steps with no model, and hands the model the rest'
   })
 
   return { ok: scenarios.every((s) => s.passed), ranAt: new Date().toISOString(), scenarios }

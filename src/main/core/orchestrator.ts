@@ -1618,6 +1618,10 @@ export class Orchestrator {
 
   /** The last request sent to a turn, for "save that as routine …". */
   private lastRequest: string | undefined
+  /** How the last turn ended (a saved workflow moves to its next step only after one that did not fail). */
+  private lastTurnEnd: { verification: SessionDoneVerification; failed: boolean } | undefined
+  /** Counts what the person says, so a workflow stops stepping once they say something new. */
+  private userTextSeq = 0
 
   /** Freedive drew on screen within the last minute: "clear that" and "make it red" are about those marks. */
   get marksOnScreen(): boolean {
@@ -1641,6 +1645,7 @@ export class Orchestrator {
   private async dispatchUserText(text: string): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return
+    this.userTextSeq += 1
     // A request after the session's time is spent starts a fresh session at once (Skydive ends a session at
     // its limit; the next request is a new one) instead of failing first and needing to be said again.
     // The conversation carries over, so "open it again" still knows what "it" is.
@@ -1745,6 +1750,7 @@ export class Orchestrator {
     }
     // Parameterized saved workflows ("save workflow ...", "run workflow ...", "list/delete workflow").
     let workflowGoal: string | undefined
+    let workflowRun: { name: string; steps: string[] } | undefined
     if (local) {
       this.workflows.loadFromNotes(this.deps.settings().memory)
       const wfCmd = parseWorkflowCommand(trimmed)
@@ -1817,6 +1823,7 @@ export class Orchestrator {
             return
           }
           workflowGoal = compiled.goal
+          workflowRun = { name: def.name, steps: compiled.steps }
         }
       }
     }
@@ -1827,7 +1834,87 @@ export class Orchestrator {
       await this.enqueueSteer(request)
       return
     }
+    if (workflowRun) {
+      await this.replayWorkflow(sessionId, workflowRun.name, workflowRun.steps)
+      return
+    }
     await this.submitTurn(request, [])
+  }
+
+  /**
+   * Runs a saved workflow a step at a time: a step Freedive does on its own (open an app, a search, a key, a
+   * named control on screen) runs at once with no model, and the first step that needs the model hands it
+   * that step and the rest as one goal (Freefall replays a routine and gives the planner the rest on a miss;
+   * Opensky replays saved steps). Every step still goes through the same turn, so safety and approvals apply.
+   * A failed step, a refusal, or anything new the person says ends the replay.
+   */
+  private async replayWorkflow(sessionId: string, name: string, steps: readonly string[]): Promise<void> {
+    const seq = this.userTextSeq
+    const say = (text: string) => this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
+    for (let index = 0; index < steps.length; index += 1) {
+      const step = steps[index] as string
+      if (!(await this.runsLocally(step))) {
+        if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
+        const rest = steps.slice(index).map((text, offset) => `${index + offset + 1}. ${text}`).join(' ')
+        const goal =
+          index === 0
+            ? `Run saved workflow "${name}" in order: ${rest}`
+            : `Continue saved workflow "${name}"; steps 1-${index} are already done. Now do in order: ${rest}`
+        this.lastRequest = goal
+        await this.submitTurn(goal, [])
+        return
+      }
+      if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
+      this.lastTurnEnd = undefined
+      this.lastRequest = step
+      await this.submitTurn(step, [])
+      if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
+      const end = this.lastTurnEnd as { verification: SessionDoneVerification; failed: boolean } | undefined
+      if (!end || end.failed || end.verification === 'stopped') {
+        // Stopped, cut short or refused: the next steps are not done on a screen that is not what they expect.
+        if (end) say(`Workflow “${name}” stopped at step ${index + 1}: ${step}`)
+        return
+      }
+    }
+    say(`Workflow “${name}” done (${steps.length} step${steps.length === 1 ? '' : 's'}).`)
+  }
+
+  /**
+   * Said words that never reach the model as they are: a workflow command, a memory command, or a routine's
+   * phrase (it runs what was saved with it). Planning them ahead was a wasted call, and on a one-session CLI
+   * brain it held the brain the real request was about to need.
+   */
+  private answeredBeforeTurn(text: string): boolean {
+    const settings = this.deps.settings()
+    if (!settings.localCommands) return false
+    return Boolean(
+      parseWorkflowCommand(text) ||
+        asksMemoryList(text) ||
+        parseForget(text) ||
+        parseRoutine(text) ||
+        parseRemember(text) ||
+        routineFor(settings.memory ?? [], text)
+    )
+  }
+
+  /** Whether Freedive does this request on its own, with no model: the same checks the turn makes first. */
+  private async runsLocally(text: string): Promise<boolean> {
+    const settings = this.deps.settings()
+    if (!settings.localCommands) return false
+    const context = { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, ...this.screenContext() }
+    const local = parseLocalCommand(text, context)
+    if (local) {
+      for (const action of local.actions) {
+        if (action.type === 'open-app' && !(await this.checkInstalledApp(action.app)).ok) return false
+      }
+      return true
+    }
+    const compound = settings.mode === 'drive' ? parseLaunchFirst(text) : null
+    if (compound) {
+      if (!(await this.checkInstalledApp(compound.app)).ok) return false
+      return parseLocalCommand(compound.rest, { ...context, frontApp: compound.app }) !== null
+    }
+    return this.wordPickReady(text)
   }
 
   /**
@@ -2318,6 +2405,7 @@ export class Orchestrator {
     if (pendingEarly) return
     if (this.turnRunning) return
     if (!this.earlyStartEnabled()) return
+    if (this.answeredBeforeTurn(trimmed)) return
     const settings = this.deps.settings()
     // Never fire speculative abortable LLM calls on providers whose abort tears down a resident
     // process (e.g. Claude stream-json): a mid-sentence change would trigger a ~5s cold restart.
@@ -2771,6 +2859,7 @@ export class Orchestrator {
     const settings = this.deps.settings()
     if (settings.mode !== 'drive' || this.dictating) return
     if (settings.localCommands && parseLocalCommand(trimmed, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, frontApp: this.deps.platform.appBehindFreedive?.() ?? null })) return
+    if (this.answeredBeforeTurn(trimmed)) return
     // A realtime model hears the speech itself; abort-destructive resident CLIs (Claude) must not
     // be torn down by speculative mid-sentence prefetches.
     const desc = this.deps.getProvider(settings.providerId).descriptor
@@ -3093,6 +3182,7 @@ export class Orchestrator {
       let blindStep = false
       let lastSummary: string | undefined
       let lastVerification: SessionDoneVerification = 'unverified'
+      let turnFailed = false
       let reachedStepLimit = false
     let local = !preplanned && settings.localCommands
       ? parseLocalCommand(text, {
@@ -4754,6 +4844,7 @@ export class Orchestrator {
         mutatingExecuted > 0 &&
         mutatingActions.every((a) => a.type === 'key' || a.type === 'type')
       lastStepMoved = turnMoved
+      if (hadFailure) turnFailed = true
       lastVerification = userDenied || stuckTriggered
         ? 'stopped'
         : mutating
@@ -4847,6 +4938,7 @@ export class Orchestrator {
       }
       // Out of steps: say so, not the last step's narration ("Scrolling down").
       const finalSummary = reachedStepLimit ? `Stopped after reaching the ${maxSteps}-step limit.` : lastSummary
+      this.lastTurnEnd = { verification: reachedStepLimit ? 'stopped' : lastVerification, failed: turnFailed }
       this.setPhase('done', sessionId)
       this.emit({
         type: 'session.done',

@@ -184,7 +184,8 @@ describe('Wave 10 E2E: Full Skydive-grade multi-turn desktop flow', () => {
     // Turn 5: Save and run a parameterized workflow end-to-end!
     await orchestrator.sendText('save workflow triage: open Safari then inspect {{section}}')
     await orchestrator.sendText('run workflow triage with section=inbox')
-    expect(requests.at(-1)?.prompt).toContain('1. open Safari 2. inspect inbox')
+    // TASK-54: "open Safari" runs on its own; the model gets the step it is needed for.
+    expect(requests.at(-1)?.prompt).toContain('steps 1-1 are already done. Now do in order: 2. inspect inbox')
 
     // Egress tracked cached prompt tokens across the whole session!
     const summary = orchestrator.egressSummary
