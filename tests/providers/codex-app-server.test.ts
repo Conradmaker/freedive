@@ -18,7 +18,9 @@ interface Sent {
 }
 
 /** A stand-in `codex app-server`: answers requests and plays a turn's notifications. */
-function fakeCodex(options: { answer?: (text: string) => string; hang?: boolean; noInit?: boolean; catalog?: unknown[] } = {}) {
+function fakeCodex(
+  options: { answer?: (text: string) => string; hang?: boolean; noInit?: boolean; catalog?: unknown[]; failedTry?: string } = {}
+) {
   const sent: Sent[] = []
   let lineListener: ((line: string) => void) | undefined
   let exitListener: ((reason: string) => void) | undefined
@@ -44,6 +46,11 @@ function fakeCodex(options: { answer?: (text: string) => string; hang?: boolean;
         if (options.hang) return
         const input = params['input'] as Array<{ type: string; text?: string }>
         const text = options.answer?.(input.find((item) => item.type === 'text')?.text ?? '') ?? '{"ok":true}'
+        if (options.failedTry !== undefined) {
+          // The connection drops part way through the reply and Codex asks the model again.
+          push({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'm0', delta: options.failedTry } })
+          push({ method: 'error', params: { threadId, turnId, willRetry: true, error: { message: 'stream disconnected before completion' } } })
+        }
         push({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'm', delta: text } })
         push({ method: 'item/completed', params: { threadId, turnId, item: { type: 'agentMessage', text } } })
         push({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage: { last: { inputTokens: 900, outputTokens: 40 } } } })
@@ -88,6 +95,30 @@ describe('resident Codex (codex app-server)', () => {
       'mcp_servers.node_repl': { command: 'false', enabled: false },
       'mcp_servers.docs': { url: 'https://example.test/mcp', enabled: false }
     })
+  })
+
+  it('does not stream a retried reply on top of the first try (Freefall willRetry, TASK-54)', async () => {
+    const fake = fakeCodex({ answer: () => PLAN, failedTry: '{"actions":[{"type":"click","x":10,' })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/private/empty', mcpServers: async () => [] })
+    const deltas: string[] = []
+    const result = await client.turn({
+      text: 'Click Log in',
+      outputSchema: {},
+      signal: new AbortController().signal,
+      timeoutMs: 1000,
+      onText: (delta) => deltas.push(delta)
+    })
+    // Only the first try reached the stream: the retry's copy of the same click would have been run again.
+    expect(deltas).toEqual(['{"actions":[{"type":"click","x":10,'])
+    expect(result.text).toBe(PLAN)
+  })
+
+  it('streams the retry when the first try wrote nothing', async () => {
+    const fake = fakeCodex({ answer: () => PLAN, failedTry: '' })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/private/empty', mcpServers: async () => [] })
+    const deltas: string[] = []
+    await client.turn({ text: 'Click Log in', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000, onText: (d) => deltas.push(d) })
+    expect(deltas.join('')).toBe(PLAN)
   })
 
   it('serves steps from one read-only thread with the screenshot inline, then moves to a primed spare', async () => {

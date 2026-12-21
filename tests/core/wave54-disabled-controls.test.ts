@@ -46,3 +46,18 @@ describe('TASK-54: a greyed-out control is listed as (disabled) and not clicked 
     expect(wordPick('click Send', [{ ...controls[0]!, disabled: true }, controls[1]!])).toBeUndefined()
   })
 })
+
+describe('TASK-54: a cut control list says so (open-skydive "more not listed")', () => {
+  const many = Array.from({ length: 130 }, (_, i) => ({ role: 'Button', label: `Item ${i + 1}`, x: 10 + (i % 10) * 90, y: 10 + Math.floor(i / 10) * 70, id: i + 1 }))
+  const base = { userText: 'click Item 130', activeApp: { name: 'Finder' }, guard: true, excludedApps: [], mode: 'drive' as const, approvalMode: 'full-access' as const }
+
+  it('counts what was left out, and tells a blind step how to see the rest', () => {
+    const blind = buildTurnPrompt({ ...base, uiElements: many, noScreenshot: true })
+    expect(blind).toMatch(/\d+ more controls are on screen but not listed/)
+    expect(blind).toContain('reply with no actions to get the screenshot')
+  })
+
+  it('adds nothing when every control fits', () => {
+    expect(buildTurnPrompt({ ...base, uiElements: many.slice(0, 5) })).not.toContain('more controls are on screen')
+  })
+})

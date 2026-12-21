@@ -724,4 +724,13 @@ describe('Claude CLI plan streaming', () => {
     expect(seen).toEqual(['{"actions": [', '{"type":"wait","ms":1}'])
     expect(buildClaudeArgs()).toContain('--include-partial-messages')
   })
+  it('does not stream a second message of the same request on top of the first (retry, TASK-54)', () => {
+    const seen: string[] = []
+    const push = planDeltas((delta) => seen.push(delta))
+    const start = JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: {} } })
+    const line = (partial: string): string =>
+      JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: partial } } })
+    push(`${start}\n${line('{"actions":[{"type":"click","x":1,')}\n${start}\n${line('{"actions":[{"type":"click","x":1,"y":2}]}')}\n`)
+    expect(seen).toEqual(['{"actions":[{"type":"click","x":1,'])
+  })
 })

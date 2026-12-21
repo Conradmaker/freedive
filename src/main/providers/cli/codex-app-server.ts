@@ -314,10 +314,17 @@ export class CodexAppServerClient {
     const completed = new Promise<{ status: string; error?: string }>((resolve) => {
       settle = resolve
     })
+    // Codex retried the model request after the reply had begun streaming (Freefall `willRetry`).
+    let retriedAfterText = false
     this.turns.set(threadId, (method, params) => {
       if (method === 'item/agentMessage/delta' && typeof params['delta'] === 'string') {
         streamed += params['delta']
-        input.onText?.(params['delta'])
+        // The retry writes its reply from the start: streamed on top of the first try, its actions would run twice.
+        // What the first try streamed has run; the full reply at the end adds only what is new (StreamGuard).
+        if (!retriedAfterText) input.onText?.(params['delta'])
+      } else if (method === 'error' && params['willRetry'] === true) {
+        if (streamed) retriedAfterText = true
+        streamed = ''
       } else if (method === 'item/completed') {
         const item = params['item'] as { type?: unknown; text?: unknown } | undefined
         if (item?.type === 'agentMessage' && typeof item.text === 'string') text = item.text

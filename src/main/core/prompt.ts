@@ -335,6 +335,13 @@ function buildDynamicTurnBody(
       lines.push(`${number}[${role}] "${label}"${state} @ (${Math.round(el.x)}, ${Math.round(el.y)})`)
     }
     lines.push(UI_ELEMENTS_END)
+    // open-skydive says when its list is cut: a control missing from it may still be on screen.
+    const omitted = input.uiElements.length - ranked.length
+    if (omitted > 0) {
+      lines.push(
+        `${omitted} more controls are on screen but not listed: one missing from the list may still be there${input.noScreenshot ? ' (reply with no actions to get the screenshot)' : ' (see the screenshot)'}.`
+      )
+    }
   }
   if (input.history && input.history.length > 0) {
     lines.push('')

@@ -141,9 +141,22 @@ export function parseClaudeOutput(stdout: string): ClaudeParseResult {
  * `input_json_delta` events carry the plan JSON as it is written.
  */
 export function planDeltas(onText: (delta: string) => void): (chunk: string) => void {
-  return jsonLineReader('input_json_delta', (value) => {
-    const delta = (value as { event?: { delta?: { type?: string; partial_json?: unknown } } }).event?.delta
-    if (delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string') onText(delta.partial_json)
+  // A second message in one request (the CLI retrying the API call, or asking for the plan again) writes the plan
+  // from the start: streamed on top of the first, its actions would run twice. What the first one streamed has
+  // run; the full result at the end adds only what is new (StreamGuard; Freefall drops a retried attempt's text).
+  let sent = false
+  let muted = false
+  return jsonLineReader('stream_event', (value) => {
+    const event = (value as { event?: { type?: string; delta?: { type?: string; partial_json?: unknown } } }).event
+    if (event?.type === 'message_start') {
+      if (sent) muted = true
+      return
+    }
+    const delta = event?.delta
+    if (!muted && delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+      sent = true
+      onText(delta.partial_json)
+    }
   })
 }
 
