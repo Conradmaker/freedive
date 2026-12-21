@@ -74,9 +74,13 @@ func reply(_ object: [String: Any]) {
   fflush(stdout)
 }
 
+let analyzerOptions = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)
+
 func transcribe(_ pcm: Data, locale: Locale, recognizer: Recognizer) async throws -> String {
   let transcriber = try await recognizer.transcriber(for: locale)
-  let analyzer = SpeechAnalyzer(modules: [transcriber])
+  // Keep the model loaded for the life of this helper and run as work a person waits for: with the default
+  // options the next request after a few idle seconds (the brain's turn) took 0.6-0.72 s instead of 0.12-0.16 s.
+  let analyzer = SpeechAnalyzer(modules: [transcriber], options: analyzerOptions)
   guard let audio = buffer(from: pcm) else { return "" }
   // Cache preferred format per locale to skip repeated format negotiation on every utterance.
   let preferred = await recognizer.preferredFormat(for: locale, transcriber: transcriber)
