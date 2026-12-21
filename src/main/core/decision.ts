@@ -113,8 +113,22 @@ const COMMAND_VERBS = new Set([
   'paste','save','print','call','write','read','summarize','summarise','translate',
   'zoom','switch','navigate','focus','select','choose','mark','highlight','start',
   'begin','pause','resume','cancel','undo','redo','refresh','reload','expand',
-  'collapse','minimize','maximize','quit','exit','toggle','enable','disable'
+  'collapse','minimize','maximize','quit','exit','toggle','enable','disable',
+  // Requests that change a setting or a view ("use the lighter look", "turn on dark mode").
+  'use','turn','set','change','put','add','reduce','increase','decrease','lower','raise','mute','unmute',
+  'play','hide','fill','sign','log','reply','forward','archive','rename','sort','filter','insert','replace',
+  'clear','empty','give','tell','bring','pick','hit','enter','edit','share','attach','apply','update',
+  'restart','lock','unlock','compose','draft','schedule','remind','bookmark','pin','unpin','star','flag'
 ])
+
+/**
+ * A request by its ending: Korean "~줘", "~주세요", "~할래" ("움직임 효과 줄여줘", "밝은 테마로 바꿔줘"), Japanese
+ * "~てください", "~して", Chinese "请…", "帮我…", and English "I want to…", "let's…". Only for planning while
+ * Freedive still waits for the end of the sentence: that plan is used only when the final words are the same.
+ */
+const REQUEST_ENDING =
+  /(?:줘|줘요|주세요|주실래요|주시겠어요|줄래|줄래요|해라|하자|합시다|할래|할래요)\s*[.!?。！？]?$|(?:てください|て下さい|してくれ|して|ちょうだい)\s*[。.!?！？]?$|^(?:请|請|帮我|幫我|麻烦|麻煩)/
+const WANT_PREFIX = /^(?:please\s+)?(?:i(?:\s+(?:want|need|would\s+like)|['’]d\s+like)\s+(?:you\s+)?to|let'?s|go\s+ahead\s+and)\b/i
 
 const CJK_IMPERATIVES = [
   '열어','클릭','입력','검색','삭제','전송','스크롤','실행','만들','보여','이동',
@@ -157,6 +171,7 @@ export function localAddressed(input: DecisionInput, wakeWords: readonly string[
     return 0.8
   }
   if (startsWithCommandVerb(lower) || hasCjkImperative(text)) return 0.85
+  if (REQUEST_ENDING.test(text) || WANT_PREFIX.test(lower)) return 0.8
   return null
 }
 
