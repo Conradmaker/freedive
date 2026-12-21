@@ -627,6 +627,22 @@ export function providerErrorCode(message: string): string {
   return 'provider-error'
 }
 
+/**
+ * A brain call that failed for a passing reason (busy, a dropped connection, a rate blip, a resident
+ * CLI that stopped): ms to wait before planning the same step once more, or undefined when asking again cannot
+ * help (sign-in, a missing model, a used-up plan, a cancel). Freefall `blip_delay`: 1 s, before any action ran.
+ */
+export function transientRetryWait(message: string): number | undefined {
+  if (/cancel|usage limit|quota|billing|insufficient|credit/i.test(message)) return undefined
+  const code = providerErrorCode(message)
+  if (code === 'provider-busy' || code === 'provider-offline' || code === 'provider-rate') return 1000
+  // A timeout is not asked again: the CLI brains wait 90 s, so a second try could keep the person waiting minutes.
+  if (code === 'provider-timeout') return undefined
+  // A resident process that exited mid-step starts again on the next request.
+  if (/\b(?:stopped|exited|crashed)\b|is not running|connection closed|EPIPE|ECONNRESET/i.test(message)) return 250
+  return undefined
+}
+
 export function providerContext(settings: FreediveSettings): string {
   const entry = settings.providers?.[settings.providerId]
   let host = ''
@@ -3064,6 +3080,9 @@ export class Orchestrator {
       let repeatBlockedCount = 0
       // The last mutating action with no visible result this step, if any.
       let unverified: Action['type'] | undefined
+      // The first action this step that was blocked, failed or lost its target: what follows was planned on
+      // top of it, so no later input runs (Freefall dispatch stops the turn; Opensky Guard refuses the rest).
+      let chainBroken: string | undefined
       let postCheckVerifiedCount = 0
       let postCheckUnverifiedCount = 0
       let turnMoved = false
@@ -3238,6 +3257,7 @@ export class Orchestrator {
         turnSignatures = []
         repeatBlockedCount = 0
         unverified = undefined
+        chainBroken = undefined
         postCheckVerifiedCount = 0
         postCheckUnverifiedCount = 0
         turnMoved = false
@@ -3458,12 +3478,12 @@ export class Orchestrator {
               planAbort.signal.addEventListener('abort', () => entry.abort.abort(), { once: true })
               return entry.promise
             }
-            const ask = (into: LivePlan): Promise<ProviderResponse> => prefetched && into === live && !retried ? fromPrefetch(into, prefetched) : provider.plan({
+            const ask = (into: LivePlan, use = prompts): Promise<ProviderResponse> => prefetched && into === live && !retried ? fromPrefetch(into, prefetched) : provider.plan({
               sessionId,
               turnId: stepTurnId,
-              prompt: provider.descriptor.kind === 'realtime' ? prompts.userPrompt : prompts.prompt,
-              systemPrompt: prompts.systemPrompt,
-              userPrompt: prompts.userPrompt,
+              prompt: provider.descriptor.kind === 'realtime' ? use.userPrompt : use.prompt,
+              systemPrompt: use.systemPrompt,
+              userPrompt: use.userPrompt,
               frame: frame && !blindStep
                 ? {
                     mimeType: frame.mimeType,
@@ -3499,11 +3519,40 @@ export class Orchestrator {
               }
             } catch (error) {
               quick?.abort.abort()
-              // A plan that could not be read, before any step ran: ask once more (Freefall 0.3.0).
-              if (signal.aborted || !UNREADABLE_PLAN.test(String(error))) throw error
+              // Before any action ran, nothing is lost by asking once more (Freefall 0.3.0): a plan that could not
+              // be read, or a passing failure (busy, dropped, a resident CLI that stopped) after a short wait.
+              // Otherwise the person had to say it all again, ~5-10 s.
+              const failure = error instanceof Error ? error.message : String(error)
+              const wait = UNREADABLE_PLAN.test(failure) ? 0 : transientRetryWait(failure)
+              if (signal.aborted || wait === undefined) throw error
               retried = true
+              this.emit({ type: 'tool_call', sessionId, turnId: stepTurnId, callId, name: `provider:${providerId}`, status: 'error', error: `${failure} (asking once more)`, startedAt, durationMs: this.now() - startedAt })
+              if (wait > 0) await this.sleep(wait, signal)
+              if (signal.aborted) throw error
               live = new LivePlan()
               planning = ask(live)
+              first = await Promise.race([planning, live.started.then(() => undefined)])
+            }
+            // A whole reply that cannot run, before any action did: say what was wrong once (Opensky codex.js
+            // correction round) instead of ending the request.
+            const firstCheck = first ? validateActionPlan({ actions: first.actions, say: first.say }) : undefined
+            if (first && firstCheck && !firstCheck.ok && !signal.aborted) {
+              retried = true
+              const fix = this.stepPrompts(
+                stepGoalText,
+                frame,
+                activeApp,
+                currentSettings,
+                [
+                  ...(stepIndex === 0 ? correctionContext : []),
+                  `Your last reply could not run, so nothing ran: ${firstCheck.errors.slice(0, 3).join('; ')}. Reply again with a valid plan.`
+                ],
+                stepIndex === 0,
+                stepElements,
+                blindStep
+              )
+              live = new LivePlan()
+              planning = ask(live, fix)
               first = await Promise.race([planning, live.started.then(() => undefined)])
             }
             if (first) {
@@ -3674,7 +3723,15 @@ export class Orchestrator {
             }
           }
           const actionId = this.newId('action')
+          // "[open-app Missing, type hello]" typed into the app in front; "[click Delete (blocked), click OK]" pressed OK.
+          if (chainBroken && isMutatingAction(action)) {
+            hadFailure = true
+            this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, undefined, 'after-failure')
+            results.push(`skipped: after-failure (${action.type})`)
+            continue
+          }
           if (listed === null) {
+            chainBroken ??= `control #${(planned as { element?: number }).element} was gone`
             hadFailure = true
             this.emitAction(sessionId, turnId, actionId, planned, 'skipped', executionMode, undefined, 'stale-target')
             results.push(`skipped: stale-target (${planned.type})`)
@@ -3874,6 +3931,7 @@ export class Orchestrator {
 
         if (decision.effect === 'block') {
           hadFailure = true
+          if (isMutatingAction(action)) chainBroken ??= `${action.type} was blocked`
           this.emitAction(
             sessionId,
             turnId,
@@ -3898,6 +3956,7 @@ export class Orchestrator {
           }
           if (!appCheck.ok) {
             hadFailure = true
+            chainBroken ??= `"${action.app}" did not open`
             this.emitAction(
               sessionId,
               turnId,
@@ -4223,11 +4282,17 @@ export class Orchestrator {
               const point = guardTargetPoint(action)
               let after: ObservedFrame | null = null
               if (preActionFrame) {
+                // Enter (and typing that submits) loads a page or sends a form like a click does: a 120 ms look
+                // missed the new page and cost a whole extra brain step to "check" it (TASK-54).
+                const submits =
+                  (action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)) ||
+                  (action.type === 'type' && action.submit === true)
                 const slow =
                   action.type === 'click' ||
                   action.type === 'double-click' ||
                   action.type === 'triple-click' ||
-                  action.type === 'open-app'
+                  action.type === 'open-app' ||
+                  submits
                 const waits =
                   action.type === 'open-app' && inputFollows(planActions, index + 1)
                     ? OPEN_APP_WAITS_MS
@@ -4354,6 +4419,7 @@ export class Orchestrator {
               result.detail ?? 'Action failed'
             )
             hadFailure = true
+            chainBroken ??= `${action.type} failed`
             results.push(
               `error: ${
                 action.type === 'type' || action.type === 'key'
@@ -4364,6 +4430,7 @@ export class Orchestrator {
           }
         } catch (error) {
           hadFailure = true
+          chainBroken ??= `${action.type} failed`
           const message = error instanceof Error ? error.message : String(error)
           this.emitAction(
             sessionId,

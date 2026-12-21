@@ -619,7 +619,10 @@ describe('Orchestrator', () => {
     expect(blocked?.action.type).toBe('type')
     expect(blocked?.detail).toContain('password field')
     expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
-    expect(h.driver.executed.some((e) => e.action.type === 'key')).toBe(true)
+    // The send key was planned on top of the typing: with the typing blocked it is not pressed either
+    // (TASK-54; Freefall stops the turn on a deny, Opensky refuses the rest).
+    expect(h.driver.executed.some((e) => e.action.type === 'key')).toBe(false)
+    expect(actionEvents(h.events).some((e) => e.action.type === 'key' && e.status === 'skipped' && e.detail === 'after-failure')).toBe(true)
   })
 
   it('asks when opening an app outside the session scope, then remembers it', async () => {
