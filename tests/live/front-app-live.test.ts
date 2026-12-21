@@ -119,4 +119,64 @@ describe.skipIf(!live || !binary)('front app after open-app (live)', () => {
     }
     real.dispose()
   }, 40_000)
+
+  it('model plans [open-app Calculator, type 2+2]: its typing waits for Calculator too (typing only recorded)', async () => {
+    const real = new MacOsDriver(new MacOsAxClient(binary as string))
+    for (const round of ['cold', 'warm']) {
+      if (round === 'cold' && running('Calculator')) execFileSync('/usr/bin/pkill', ['-x', 'Calculator'])
+      execFileSync('/usr/bin/open', ['-a', 'Finder'])
+      await new Promise((r) => setTimeout(r, 800))
+      await real.refreshActiveApp()
+      const log: string[] = []
+      let typedAt = 0
+      let shot = 0
+      const settings: FreediveSettings = { ...DEFAULT_SETTINGS, mode: 'drive', providerId: 'scripted', approvalMode: 'full-access', actionSpeed: 'fast', localCommands: false, ttsEnabled: false, excludedApps: [] }
+      let calls = 0
+      const scripted = {
+        descriptor: { id: 'scripted', label: 'scripted', kind: 'turn', transport: 'offline', description: '', capabilities: {} },
+        plan: async () => ({
+          providerId: 'scripted',
+          actions: (calls += 1) === 1 ? [{ type: 'open-app', app: 'Calculator' }, { type: 'type', text: '2+2' }, { type: 'done', summary: 'typed' }] : [{ type: 'done', summary: 'ok' }]
+        })
+      } as unknown as Provider
+      const orchestrator: Orchestrator = new Orchestrator({
+        platform: {
+          driver: {
+            id: 'half-real',
+            async execute(action: Action, ctx) {
+              if (action.type === 'open-app') return real.execute(action, ctx)
+              if (action.type === 'type') {
+                typedAt = performance.now()
+                log.push(`type in ${(await real.refreshActiveApp())?.name}`)
+              }
+              return { ok: true, detail: 'recorded' }
+            },
+            async releaseKeys() {}
+          },
+          activeApp: () => real.activeApp(),
+          refreshActiveApp: () => real.refreshActiveApp(),
+          resolveApp: (query: string) => real.resolveApp(query),
+          isSecureFieldFocused: () => false
+        },
+        // The window being drawn changes the screen at once: the pixel check alone would let the typing go.
+        frames: {
+          snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: `f${(shot += 1)}`, width: 1440, height: 900, display, capturedAt: Date.now() }),
+          diffFrames: async () => ({ score: 10, changedRatio: 0.2 })
+        },
+        getProvider: () => scripted,
+        settings: () => settings,
+        emit: (event) => {
+          if (event.type === 'approval.request') queueMicrotask(() => orchestrator.respondToApproval({ requestId: event.request.id, allow: true }))
+        },
+        maxSteps: 2
+      })
+      quit = true
+      const started = performance.now()
+      await orchestrator.sendText('add two and two in the calculator')
+      console.log(`model path, ${round}: ${log.join(', ')} after ${(typedAt - started).toFixed(0)} ms`)
+      expect(log).toHaveLength(1)
+      expect(log[0]).not.toMatch(/Finder|파인더/)
+    }
+    real.dispose()
+  }, 40_000)
 })
