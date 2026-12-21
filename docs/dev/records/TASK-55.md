@@ -82,4 +82,5 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 ## 남은 일
 
 - 남은 속도 차이는 두뇌 응답 시간(위 표)이고, 그보다 빠른 길은 API 키 실시간(Gemini Live 1.31초, Freedive 설정은 Opensky와 같은 260 ms)뿐 — 키를 넣으면 바로 쓰임.
+- 사용자 결정(12-22): 구독 바닥(Claude 1.6–1.8·ChatGPT 1.7–1.9·agy 2.1–2.7초)에서 마무리, Gemini API 키는 지금 넣지 않음 → Gemini Live 실측은 키가 생기면.
 - 후보: Windows/Linux 컨트롤 값·비활성 표시, 가드레일에 막힌 이름용 작은 UI 용어집.
