@@ -1,6 +1,6 @@
-# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–22
+# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–24
 
-**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`, `762ee91`, `a37cac9`, `f02def2`
+**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`, `762ee91`, `a37cac9`, `f02def2`, `7008c86`, `89f5020`
 
 ## 의도
 
@@ -13,14 +13,9 @@
 - Freedive 실시간 경로 설정은 opensky 최신과 같다: server_vad 270/300 ms, create_response·interrupt_response false + 말 시작 350 ms 선요청, Gemini Live 260 ms·context 압축·세션 재개, gpt-realtime-2.1 reasoning low.
 - Codex 구독의 실시간(`thread/realtime/*`)은 API 키 인증을 요구(TASK-54 실측). 남은 길: 무료 Gemini API 키로 `gemini-4-live` 무료 등급(Google 요금·한도 문서 기준, 동시 세션·분당 토큰 제한).
 
-## 같은 실창 12건 두뇌 비교 (`real-window-e2e`, 첫 단계 무화면 12/12)
+## 같은 실창 12건 (`real-window-e2e`, 첫 단계 무화면)
 
-| 두뇌 | 정답 | 첫 동작 p50 |
-| --- | --- | --- |
-| Antigravity helium-low | 12/12 | 2.39초 · 2.61초(두 번, 편차 범위) |
-| Claude 구독 상주 | 12/12 | 1.24초 |
-
-같은 요청 둘 보내기·다른 agy 모델은 TASK-51에서 이득 없음으로 버림 → agy 단계 시간은 더 줄일 수 없다.
+Antigravity helium-low 12/12 · 첫 동작 p50 2.39/2.61초(두 번), Claude 구독 상주 12/12 · 1.24초. 같은 요청 둘·다른 agy 모델은 TASK-51에서 이득 없음 → agy 단계 시간은 바닥.
 
 ## 음성 전 구간 (`voice-e2e-live`, Opensky `docs/latency.md`와 같은 시계)
 
@@ -33,6 +28,18 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 | 모델 클릭("움직임 효과 줄여줘", "Use the lighter look.") | 2.1–2.6초 | 1.6–1.8초 | Gemini Live(API 키) 1.31초, ChatGPT 구독 3.47초 |
 
 화면이 실제로 바뀌면 끝(확인 포함)은 첫 동작 + 0.2–0.3초, 두뇌 1회(앞선 "두 번째 확인 호출"은 동작 뒤에도 같은 바이트를 준 테스트 탓). Opensky 저자도 "Skydive만큼 빠를 수 없다, 코드로 우회 못 한다"(화면 영상을 보는 자체 모델)고 적었다(`ANNOUNCEMENT.md`).
+
+## 구독·키 경로별 모델 클릭 (음성 전 구간, 12-21, 사용자 요청 "모든 구독·API 키")
+
+| 경로 | 첫 동작 p50 | 비고 |
+| --- | --- | --- |
+| Claude 구독 | 1.6–1.8초 | 상주 stream-json, 멈춤은 interrupt(웨이브 17) |
+| ChatGPT 구독(Codex) | ko 1.8초 · en 2.8초(전 3.8초) | 웨이브 23 |
+| Antigravity 구독 | 2.1–2.6초 | 바닥(위) |
+| Copilot | 4.9–9.7초 | 이 계정은 `auto`만(다른 모델 "not available"), 서버 쪽 ~4초 → 코드로 못 줄임 |
+| OpenCode | 1.05–3.0초 | 기본 모델이 끝을 안 알려 확인 호출 1회 더(끝 4.9–14초) — 모델 품질, 그대로 둠 |
+| Gemini CLI | 안내 즉시 | Google이 개인 계정 지원 종료(웨이브 24) |
+| API 키 실시간 | Gemini Live 1.31초(Opensky 측정) | 이 기기엔 키 없음 → 측정 못 함 |
 
 ## 웨이브
 
@@ -50,6 +57,9 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 21. `a37cac9` 단어 고르기의 기기 내 이름 번역("밝은 테마"→"Light Theme", 0.35–0.45초)을 말이 끝난 뒤가 아니라 말 멈춤 때 물음. 음성 테스트에도 앱처럼 연결: 한국어 이름 요청이 두뇌 없이 0.26초.
 22. `f02def2` 별도 브라우저 창(Opensky `app/browser`·`browser-commands.js` 이식, 처음엔 보류했다가 Stop 훅 지적으로 구현): "open browser https://…", "browser [in 구역 >] click/type/select 이름 [= 글]", "close browser"를 모델 없이 실행. 일회용 세션·같은 사이트만·디버거 격리 세계에서 이름이 하나뿐인 컨트롤만, 승인 카드는 창 안 대상 사진·손으로만(`hud.reasonBrowser`). 입력 글·주소 쿼리는 대화·로그에 안 남고 부분 전사·말 멈춤 선요청·이름 도우미·워크플로로 모델에 안 감. Opensky와 달리 음성으로도 받음(로컬 전사라 모델 전에 가로챔, 승인은 손). 앱 창 보호기(밖 링크를 사용자 브라우저로)를 이 창에서 제외 — 창 자체 이동 차단이 먼저 막아 스모크로는 차이가 안 보이는 이중 방어.
 
+23. `7008c86` Codex: 잘못 들린 말로 시작한 말 멈춤 계획을 멈추면 그 스레드를 버리고 새 스레드를 열었다(취소 직후 첫 단어 2.9–4.8초, 따뜻한 턴 1.0–1.3초). Opensky처럼 `turn/interrupt` 뒤 같은 스레드에서 "이전 요청 취소됨" 한 줄과 함께 묻고(끝 확인 1–4 ms, 1.5초 안에 안 끝나면 버림), 턴 번호 전에 취소돼도 번호가 오면 바로 interrupt. 취소 직후 1.9–2.1초, 남은 0.6–0.8초는 서버 쪽.
+24. `89f5020` Gemini CLI: 개인 Google 계정은 "no longer supported for Gemini Code Assist for individuals"를 2.5–6초 뒤에 매번 받음 → 첫 거절 뒤 즉시 "Antigravity(같은 Google 로그인)나 Gemini API 키" 안내, 설정에서 다시 고르면 다시 물음.
+
 ## 재검증 결과와 버린 선택
 
 - 닫힘 확인: opensky 17·18·19·(3 일부), freefall 5·6·35(해석기), open-skydive 25, 이번 웨이브로 freefall 34·추가 항목(앞 앱·willRetry·Return 힌트), open-skydive 8(값)·잘린 목록, opensky 4.
@@ -61,11 +71,11 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 
 ## 검증
 
-- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 182 files, 1,387 passed), self-test 20/20, `pnpm verify`. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
+- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 182 files, 1,391 passed), self-test 20/20, `pnpm verify`. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Codex 취소 뒤 같은 스레드·번호 전 취소, Gemini CLI 거절 기억, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
 - `pnpm build:native`, 실창 `FREEDIVE_LIVE_REAL`·`FREEDIVE_LIVE_FRONT=1` 3/3·`FREEDIVE_LIVE_VOICE`·`FREEDIVE_LIVE_CLAUDE_INTERRUPT=1`.
 - Wave 22: `pnpm cli -- browser-smoke`(실제 Chromium, 합성 페이지) 7묶음 통과, 오케스트레이터 테스트 5개 중 4개 이전 코드에서 실패, 승인 카드 변경으로 스튜디오 E2E 16/16(첫 실행 프로바이더 화면 1건은 부하 간헐, 단독·재실행 통과). `pnpm package:mac`로 배포판 재빌드(서명 없음, 헬퍼 3개가 `resources/bin`과 같음), 배포판에서 browser-smoke 7묶음·self-test 20/20.
 
 ## 남은 일
 
-- 남은 속도 차이는 두뇌 응답 시간(Claude 첫 동작 ~1.3초, agy ~2.2초)이고, 그보다 빠른 길은 API 키 실시간(Gemini Live 1.31초, Freedive 설정은 Opensky와 같은 260 ms)뿐.
+- 남은 속도 차이는 두뇌 응답 시간(위 표)이고, 그보다 빠른 길은 API 키 실시간(Gemini Live 1.31초, Freedive 설정은 Opensky와 같은 260 ms)뿐 — 키를 넣으면 바로 쓰임.
 - 후보: Windows/Linux 컨트롤 값·비활성 표시, 가드레일에 막힌 이름용 작은 UI 용어집.
