@@ -516,6 +516,54 @@ function guardSignature(action: Action): string {
   return JSON.stringify(action)
 }
 
+/** An action that showed no visible change earlier in this request (Opensky ACT-16 stall memory). */
+export interface StalledAction {
+  signature: string
+  type: Action['type']
+  /** Scroll direction and where it scrolled (30-unit cells; "" for the pointer's place). */
+  scroll?: string
+}
+
+export function stalledAction(action: Action): StalledAction {
+  return {
+    signature: guardSignature(action),
+    type: action.type,
+    ...(action.type === 'scroll' ? { scroll: scrollCell(action) } : {})
+  }
+}
+
+function scrollCell(action: Extract<Action, { type: 'scroll' }>): string {
+  const cell = (value: number | undefined) => (value === undefined ? '' : String(Math.round(value / 30)))
+  return `${action.direction}@${cell(action.x)},${cell(action.y)}`
+}
+
+/**
+ * Why this action is not run again in the same request: the very action had no visible effect before; a scroll
+ * the same way at the same place showed nothing (the end of the list, at any amount); or typing showed nothing
+ * and no click since put the caret anywhere (it may have gone to another field: Opensky asks the person to
+ * check the field first). A verified action clears the memory.
+ */
+export function stalledRepeat(
+  action: Action,
+  stalled: readonly StalledAction[],
+  clickedSince: boolean
+): 'same' | 'scroll' | 'type' | undefined {
+  if (stalled.length === 0) return undefined
+  const signature = guardSignature(action)
+  // Moving a selection can change too few pixels to see; pressing it again is how lists are walked.
+  const walks = action.type === 'key' && /^(?:up|down|left|right|arrow\w+|tab|pageup|pagedown|home|end)$/i.test(parseKeyCombo(action.keys).key)
+  if (!walks && stalled.some((entry) => entry.signature === signature)) return 'same'
+  if (action.type === 'scroll' && stalled.some((entry) => entry.scroll === scrollCell(action))) return 'scroll'
+  if (action.type === 'type' && action.element === undefined && !clickedSince && stalled.some((entry) => entry.type === 'type')) return 'type'
+  return undefined
+}
+
+const STALLED_FEEDBACK = {
+  same: 'That exact action already had no visible effect in this request, so it was skipped. Do something different, or say what is blocking you.',
+  scroll: 'Scrolling that way there already showed no change (likely the end), so it was skipped. Scroll elsewhere, the other way, or do something else.',
+  type: 'The last typing showed no visible change, so the text may have gone to another place; it was not typed again. Click the field (a listed #N) first.'
+} as const
+
 /** Action description for feedback without exposing typed text. */
 function describeGuardAction(action: Action): string {
   switch (action.type) {
@@ -3359,6 +3407,7 @@ export class Orchestrator {
     const maxSteps = local || preplanned ? 1 : this.resolveMaxSteps()
     const stepLedger: string[] = prelaunchedLedger ? [prelaunchedLedger] : []
     let noChangeStreak = 0
+    let stalled: StalledAction[] = []
     let failStreak = 0
     let refusedStreak = 0
     let lastStepFastOnly = false
@@ -4105,6 +4154,22 @@ export class Orchestrator {
           }
         }
 
+        // Stall memory (Opensky ACT-16): what showed nothing earlier in this request is not tried again as is.
+        const stall = canVerify && isMutatingAction(action)
+          ? stalledRepeat(
+              action,
+              stalled,
+              planActions.slice(0, index).some((a) => a.type === 'click' || a.type === 'double-click' || a.type === 'triple-click')
+            )
+          : undefined
+        if (stall) {
+          hadFailure = true
+          this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'stalled')
+          results.push(`skipped: no effect before (${action.type})`)
+          this.pushFeedback(STALLED_FEEDBACK[stall])
+          continue
+        }
+
         // Repeat guard (Freefall `_repeats`): after an identical turn that made
         // no visible change, the same mutating prefix is skipped outright.
         if (canVerify && isMutatingAction(action)) {
@@ -4490,6 +4555,7 @@ export class Orchestrator {
               }
               if (after) referenceFrame = after
               if (postCheck === 'verified') {
+                stalled = []
                 turnMoved = true
                 postCheckVerifiedCount += 1
                 // Batched [click SearchField, type "lo-fi", done]: if a preceding focus-click produced
@@ -4503,6 +4569,7 @@ export class Orchestrator {
                   action.type === 'click' && planActions[index + 1]?.type === 'type'
                 postCheckUnverifiedCount += 1
                 unverified = action.type
+                if (!isFocusClickBeforeType && stalled.length < 3) stalled.push(stalledAction(action))
                 if (isFocusClickBeforeType) {
                   focusClickUnverified = true
                 } else {
