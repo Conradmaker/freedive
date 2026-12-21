@@ -4,7 +4,7 @@ import { validateActionPlan } from './action-validation'
 import { StreamGuard } from './stream-guard'
 
 /**
- * Pull complete actions out of a `{"say": ..., "actions": [...]}` plan while
+ * Pull complete actions out of a `{"actions": [...], "say": ...}` plan while
  * the model is still writing it, so the first click can run before the last
  * action is generated (freefall: "commands run as they stream").
  */
@@ -24,24 +24,84 @@ export class ActionStream {
     private readonly onSay?: (say: string) => void
   ) {}
 
-  /** The plan's `say` text, once its string has fully arrived. */
+  /**
+   * The plan's top-level `say` text, once its JSON string has fully arrived.
+   * Scans top-level JSON structure (depth === 1) so nested `"say":` text inside
+   * a `type.text` payload can never be mistaken for the plan's spoken reply.
+   */
   get say(): string | undefined {
-    const match = /"say"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(this.text)
-    if (!match) return undefined
-    try {
-      return JSON.parse(`"${match[1]}"`) as string
-    } catch {
-      return undefined
+    const src = this.text
+    let i = 0
+    let depth = 0
+    let inStr = false
+    let esc = false
+    let strStart = -1
+    let rootStarted = false
+    while (i < src.length) {
+      const ch = src[i]!
+      if (inStr) {
+        if (esc) esc = false
+        else if (ch === '\\') esc = true
+        else if (ch === '"') {
+          inStr = false
+          if (rootStarted && depth === 1 && src.slice(strStart + 1, i) === 'say') {
+            let j = i + 1
+            while (j < src.length && /\s/.test(src[j]!)) j += 1
+            if (src[j] === ':') {
+              j += 1
+              while (j < src.length && /\s/.test(src[j]!)) j += 1
+              if (src[j] === '"') {
+                // Scan until closing quote of the top-level say string.
+                let k = j + 1
+                let valEsc = false
+                while (k < src.length) {
+                  const vch = src[k]!
+                  if (valEsc) valEsc = false
+                  else if (vch === '\\') valEsc = true
+                  else if (vch === '"') {
+                    try {
+                      return JSON.parse(src.slice(j, k + 1)) as string
+                    } catch {
+                      return undefined
+                    }
+                  }
+                  k += 1
+                }
+                return undefined
+              }
+            }
+          }
+        }
+      } else if (ch === '"') {
+        if (rootStarted) {
+          inStr = true
+          strStart = i
+        }
+      } else if (ch === '{') {
+        rootStarted = true
+        depth += 1
+      } else if (ch === '}') {
+        if (rootStarted) {
+          depth = Math.max(0, depth - 1)
+          if (depth === 0) rootStarted = false
+        }
+      }
+      i += 1
     }
+    return undefined
   }
 
-  /** Find `"actions" : [` outside of JSON string values (so `"say": "running \"actions\": [...]"` cannot fool it). */
+  /**
+   * Find `"actions" : [` outside of JSON string values (so `"say": "running \"actions\": [...]"`
+   * cannot fool it, and leading prose before the JSON root object is ignored).
+   */
   private findActionsArrayStart(): number {
     let i = 0
     let depth = 0
     let inStr = false
     let esc = false
     let strStart = -1
+    let rootStarted = false
     const src = this.text
     while (i < src.length) {
       const ch = src[i]!
@@ -51,7 +111,7 @@ export class ActionStream {
         else if (ch === '"') {
           inStr = false
           // Check if this top-level object key (depth === 1) is `"actions"` followed by `: [`
-          if (depth === 1 && src.slice(strStart + 1, i) === 'actions') {
+          if (rootStarted && depth === 1 && src.slice(strStart + 1, i) === 'actions') {
             let j = i + 1
             while (j < src.length && /\s/.test(src[j]!)) j += 1
             if (src[j] === ':') {
@@ -62,12 +122,18 @@ export class ActionStream {
           }
         }
       } else if (ch === '"') {
-        inStr = true
-        strStart = i
+        if (rootStarted) {
+          inStr = true
+          strStart = i
+        }
       } else if (ch === '{') {
+        rootStarted = true
         depth += 1
       } else if (ch === '}') {
-        depth = Math.max(0, depth - 1)
+        if (rootStarted) {
+          depth = Math.max(0, depth - 1)
+          if (depth === 0) rootStarted = false
+        }
       }
       i += 1
     }

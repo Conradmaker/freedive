@@ -1,4 +1,4 @@
-import { isWorkflowNote } from './workflows'
+import { isWorkflowNote, normalizeWorkflowName, workflowFromNote } from './workflows'
 
 /**
  * Spoken memory (Skydive's Memory): "remember that …" or "from now on, …"
@@ -188,6 +188,26 @@ export function forgetNotes(
     const isProtected = ROUTINE_NOTE.test(note) || isWorkflowNote(note)
     if (!isProtected && note.toLowerCase().includes(needle)) {
       removed += 1
+      continue
+    }
+    next.push(note)
+  }
+  return { next, removed }
+}
+
+/** Explicitly remove a saved workflow note by name (called by `delete workflow <name>`). */
+export function forgetWorkflowNote(
+  notes: readonly string[],
+  workflowName: string
+): { next: string[]; removed: boolean } {
+  const target = normalizeWorkflowName(workflowName)
+  if (!target) return { next: [...notes], removed: false }
+  const next: string[] = []
+  let removed = false
+  for (const note of notes) {
+    const parsed = workflowFromNote(note)
+    if (parsed && normalizeWorkflowName(parsed.name) === target) {
+      removed = true
       continue
     }
     next.push(note)

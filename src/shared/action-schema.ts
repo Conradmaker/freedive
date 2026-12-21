@@ -122,7 +122,8 @@ export const ACTION_PLAN_JSON_SCHEMA = {
   additionalProperties: false,
   required: ['actions'],
   properties: {
-    say: { type: 'string', maxLength: 400 },
+    // Emit `actions` BEFORE `say` so constrained decoding (OpenAI, Codex, Claude CLI)
+    // streams the first executable action immediately instead of stalling behind narration.
     actions: {
       type: 'array',
       maxItems: 8,
@@ -281,9 +282,35 @@ export const ACTION_PLAN_JSON_SCHEMA = {
           }
         ]
       }
-    }
+    },
+    say: { type: 'string', maxLength: 400 }
   }
 } as const
+
+/**
+ * Schema variant for Realtime / Live sessions that see frames without a numbered
+ * `#N` element list: omitting `element` prevents hallucinated element IDs.
+ */
+export function stripElementFromActionSchema(schema: unknown): unknown {
+  const copy = structuredClone(schema) as {
+    properties?: {
+      actions?: {
+        items?: {
+          oneOf?: Array<{ properties?: Record<string, unknown> }>
+          anyOf?: Array<{ properties?: Record<string, unknown> }>
+        }
+      }
+    }
+  }
+  const branches =
+    copy.properties?.actions?.items?.oneOf ?? copy.properties?.actions?.items?.anyOf ?? []
+  for (const branch of branches) {
+    if (branch.properties && 'element' in branch.properties) {
+      delete branch.properties['element']
+    }
+  }
+  return copy
+}
 
 export const MAX_ACTIONS_PER_TURN = 8
 

@@ -182,7 +182,7 @@ export const CODEX_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -202,7 +202,7 @@ export const CLAUDE_CLI_DESCRIPTOR: ProviderDescriptor = {
   abortDestructive: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -222,7 +222,7 @@ export const ANTIGRAVITY_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -241,7 +241,7 @@ export const GEMINI_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: false,
@@ -260,7 +260,7 @@ export const COPILOT_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: false,
@@ -279,7 +279,7 @@ export const OPENCODE_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: false,
@@ -298,7 +298,7 @@ export const CURSOR_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: false,
@@ -317,7 +317,7 @@ export const KIMI_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: false,
@@ -336,7 +336,7 @@ export const QWEN_CLI_DESCRIPTOR: ProviderDescriptor = {
   textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: false,

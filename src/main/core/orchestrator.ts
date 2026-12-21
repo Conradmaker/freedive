@@ -223,6 +223,8 @@ export interface OrchestratorDeps {
   remember?(note: string): boolean
   /** Forget saved memory notes matching a spoken query; returns number removed. */
   forget?(query: string): number
+  /** Permanently remove a saved workflow note from memory (called by `delete workflow`). */
+  forgetWorkflow?(name: string): boolean
   /** Save the pacing a spoken "go faster" / "slow down" asked for. */
   setActionSpeed?(speed: ActionSpeed): void
   getProvider(providerId: string): Provider
@@ -1720,7 +1722,9 @@ export class Orchestrator {
         }
         if (wfCmd.kind === 'delete') {
           const deleted = this.workflows.delete(wfCmd.name)
-          const reply = deleted
+          const deletedNote = this.deps.forgetWorkflow?.(wfCmd.name) ?? false
+          const removed = deleted || deletedNote
+          const reply = removed
             ? wfCmd.lang === 'ko'
               ? `워크플로우 “${wfCmd.name}”을 삭제했어요.`
               : `Deleted workflow “${wfCmd.name}”.`
@@ -2893,102 +2897,101 @@ export class Orchestrator {
       }
     }
     this.turnRunning = true
-    const sessionId = this.sessionId ?? (await this.startSession())
-    this.addRequestScope(text)
-    const settings = this.deps.settings()
-    const epochAtStart = this.epoch
-    const signal = this.abort.signal
-    const turnId = this.newId('turn')
-    this.anchorDetectorToCurrentPointer()
-    // Decision layer on the final text. Fail-closed: failures leave the
-    // rule-based policy authoritative and never block the turn by themselves.
-    let decisionAnswers: Awaited<ReturnType<Decider['decide']>>['answers'] | undefined
-    try {
-      const decided = await this.decider.decide(
-        { text, partial: false, planRunning: false },
-        ['addressed_to_agent', 'intent_complete', 'risk']
-      )
-      decisionAnswers = decided.answers
-      this.emitLegacyDecision(sessionId, turnId, { text, partial: false }, decided.answers)
-    } catch {
-      decisionAnswers = undefined
-    }
-    if (this.epoch !== epochAtStart || signal.aborted) {
-      this.turnRunning = false
-      return
-    }
-    // If early-start already completed the entire reversible plan for the exact
-    // same request, commit without firing a duplicate model call or action.
-    if (
-      committedEarly?.allExecuted &&
-      normalizeSaid(committedEarly.partialText) === normalizeSaid(text)
-    ) {
-      const now = this.now()
-      this.history.push(
-        { role: 'user', text },
-        {
-          role: 'assistant',
-          text: historyText(committedEarly.say, committedEarly.executedActions),
-          actions: committedEarly.executedActions,
-          results: committedEarly.executedActions.map((a) => `ok: ${a.type} (early-start)`)
-        }
-      )
-      if (this.history.length > 12) this.history = this.history.slice(-12)
-      this.emit({
-        type: 'latency',
-        sessionId,
-        turnId,
-        clocks: { observeMs: 0, transportMs: 0, inferenceMs: 0, dispatchMs: 0, feedbackMs: 0 },
-        at: now
-      })
-      this.setPhase('done', sessionId)
-      this.emit({
-        type: 'session.done',
-        sessionId,
-        ...(committedEarly.say !== undefined ? { summary: committedEarly.say } : {}),
-        verification: 'verified',
-        at: now
-      })
-      this.turnRunning = false
-      return
-    }
-    const skipEarlySignatures = committedEarly ? [...committedEarly.executedSignatures] : []
-    // Feedback clock: from the plan being ready to the first thing the user sees or hears,
-    // excluding time spent waiting on a human approval decision.
-    let responseReadyAt = this.now()
-    const clocks: LatencyClocks = {}
-    const markFeedback = (): void => {
-      if (clocks.feedbackMs === undefined) {
-        clocks.feedbackMs = Math.max(0, this.now() - responseReadyAt)
-      }
-    }
-    let assistantSay: string | undefined
-    let planActions: Action[] = []
-    let executionMode: ExecutionMode = settings.mode
-    const canVerify = typeof this.deps.frames.diffFrames === 'function' && settings.mode === 'drive'
-    let referenceFrame: ObservedFrame | null = null
-    let turnBaseline: ObservedFrame | null = null
-    let turnSignatures: string[] = []
-    let repeatBlockedCount = 0
-    // The last mutating action with no visible result this step, if any.
-    let unverified: Action['type'] | undefined
-    let postCheckVerifiedCount = 0
-    let postCheckUnverifiedCount = 0
-    let turnMoved = false
     let toolProvider: Provider | undefined
     let toolCallId: string | undefined
     let externalSubmitToolResult: ExternalPlanInput['submitToolResult']
-    // Streaming providers fill livePlan while the loop already runs its first actions.
-    let livePlan: LivePlan | undefined
-    let streaming: Promise<ProviderResponse> | undefined
-    // This step was planned without the screenshot (text-first step).
-    let blindStep = false
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
     let toolContinueResponse: boolean | undefined
-    let lastSummary: string | undefined
-    let lastVerification: SessionDoneVerification = 'unverified'
-    let reachedStepLimit = false
+    try {
+      const sessionId = this.sessionId ?? (await this.startSession())
+      this.addRequestScope(text)
+      const settings = this.deps.settings()
+      const epochAtStart = this.epoch
+      const signal = this.abort.signal
+      const turnId = this.newId('turn')
+      this.anchorDetectorToCurrentPointer()
+      // Decision layer on the final text. Fail-closed: failures leave the
+      // rule-based policy authoritative and never block the turn by themselves.
+      let decisionAnswers: Awaited<ReturnType<Decider['decide']>>['answers'] | undefined
+      try {
+        const decided = await this.decider.decide(
+          { text, partial: false, planRunning: false },
+          ['addressed_to_agent', 'intent_complete', 'risk']
+        )
+        decisionAnswers = decided.answers
+        this.emitLegacyDecision(sessionId, turnId, { text, partial: false }, decided.answers)
+      } catch {
+        decisionAnswers = undefined
+      }
+      if (this.epoch !== epochAtStart || signal.aborted) {
+        return
+      }
+      // If early-start already completed the entire reversible plan for the exact
+      // same request, commit without firing a duplicate model call or action.
+      if (
+        committedEarly?.allExecuted &&
+        normalizeSaid(committedEarly.partialText) === normalizeSaid(text)
+      ) {
+        const now = this.now()
+        this.history.push(
+          { role: 'user', text },
+          {
+            role: 'assistant',
+            text: historyText(committedEarly.say, committedEarly.executedActions),
+            actions: committedEarly.executedActions,
+            results: committedEarly.executedActions.map((a) => `ok: ${a.type} (early-start)`)
+          }
+        )
+        if (this.history.length > 12) this.history = this.history.slice(-12)
+        this.emit({
+          type: 'latency',
+          sessionId,
+          turnId,
+          clocks: { observeMs: 0, transportMs: 0, inferenceMs: 0, dispatchMs: 0, feedbackMs: 0 },
+          at: now
+        })
+        this.setPhase('done', sessionId)
+        this.emit({
+          type: 'session.done',
+          sessionId,
+          ...(committedEarly.say !== undefined ? { summary: committedEarly.say } : {}),
+          verification: 'verified',
+          at: now
+        })
+        return
+      }
+      const skipEarlySignatures = committedEarly ? [...committedEarly.executedSignatures] : []
+      // Feedback clock: from the plan being ready to the first thing the user sees or hears,
+      // excluding time spent waiting on a human approval decision.
+      let responseReadyAt = this.now()
+      const clocks: LatencyClocks = {}
+      const markFeedback = (): void => {
+        if (clocks.feedbackMs === undefined) {
+          clocks.feedbackMs = Math.max(0, this.now() - responseReadyAt)
+        }
+      }
+      let assistantSay: string | undefined
+      let planActions: Action[] = []
+      let executionMode: ExecutionMode = settings.mode
+      const canVerify = typeof this.deps.frames.diffFrames === 'function' && settings.mode === 'drive'
+      let referenceFrame: ObservedFrame | null = null
+      let turnBaseline: ObservedFrame | null = null
+      let turnSignatures: string[] = []
+      let repeatBlockedCount = 0
+      // The last mutating action with no visible result this step, if any.
+      let unverified: Action['type'] | undefined
+      let postCheckVerifiedCount = 0
+      let postCheckUnverifiedCount = 0
+      let turnMoved = false
+      // Streaming providers fill livePlan while the loop already runs its first actions.
+      let livePlan: LivePlan | undefined
+      let streaming: Promise<ProviderResponse> | undefined
+      // This step was planned without the screenshot (text-first step).
+      let blindStep = false
+      let lastSummary: string | undefined
+      let lastVerification: SessionDoneVerification = 'unverified'
+      let reachedStepLimit = false
     let local = !preplanned && settings.localCommands
       ? parseLocalCommand(text, {
           now: this.now(),
@@ -3125,7 +3128,6 @@ export class Orchestrator {
     let refusedStreak = 0
     let lastStepFastOnly = false
     let pendingInspectFrame: ObservedFrame | null = null
-    try {
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         if (this.epoch !== epochAtStart || signal.aborted) return
         const currentSettings = this.deps.settings()
@@ -3654,15 +3656,15 @@ export class Orchestrator {
           ((axTarget !== undefined && SAFE_TEXT_FIELD_ROLE.test(axTarget.role)) || focusedIsSafeField) &&
           isSafeApp
         const policyCtx: PolicyContext = {
-          approvalMode: settings.approvalMode,
-          executionMode: settings.mode,
+          approvalMode: currentSettings.approvalMode,
+          executionMode: currentSettings.mode,
           approved: new Set(this.sessionApproved),
           sessionApps: new Set(this.sessionApps),
           sessionDomains: new Set(this.sessionDomains),
           secureFieldFocused: secure,
           sensitiveTitle: action.type === 'type' || action.type === 'key' ? this.sensitiveTitleActive() : false,
           systemAuthApp: isSystemAuthApp(activeAppNow),
-          promptInjectionGuard: settings.promptInjectionGuard,
+          promptInjectionGuard: currentSettings.promptInjectionGuard,
           afterSelectAll: this.selectedAll,
           requestText: this.sessionRequestText,
           ...(recentTypedText ? { recentTypedText } : {}),
@@ -3674,7 +3676,7 @@ export class Orchestrator {
           // One click on a control the user named: full access asks only when the click could matter
           // (send, pay, delete), as for the model's clicks. A number (easily misheard) or typing still asks.
           local?.confirm && index === 0 && evaluated.effect === 'allow' &&
-          !(settings.approvalMode === 'full-access' && !local.numbered && local.actions.length === 1 &&
+          !(currentSettings.approvalMode === 'full-access' && !local.numbered && local.actions.length === 1 &&
             action.type === 'click' && assessAction(action).risk === 'safe')
             ? {
                 ...evaluated,
@@ -3690,7 +3692,7 @@ export class Orchestrator {
           ? applyDecisionRisk(
               policyDecision,
               decisionAnswers,
-              settings.approvalMode,
+              currentSettings.approvalMode,
               policyCtx.approved.has(policyDecision.signature)
             )
           : policyDecision
@@ -3919,7 +3921,7 @@ export class Orchestrator {
         }
 
         if (index > 0 && isMutatingAction(action)) {
-          await this.sleep(ACTION_SPEED_DELAYS[settings.actionSpeed], signal)
+          await this.sleep(ACTION_SPEED_DELAYS[currentSettings.actionSpeed], signal)
         }
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')

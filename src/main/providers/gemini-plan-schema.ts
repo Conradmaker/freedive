@@ -6,8 +6,9 @@ const STRING = { type: 'string' }
 // and gemini-3.5-flash-lite left out "type" in every action; with it, both answer in this shape.
 export const GEMINI_PLAN_SCHEMA = {
   type: 'object',
+  // Stream `actions` BEFORE `say` so ActionStream dispatches the first action while Gemini still streams.
+  propertyOrdering: ['actions', 'say'],
   properties: {
-    say: { type: 'string', description: 'One short sentence to the user, in their language.' },
     actions: {
       type: 'array',
       items: {
@@ -62,7 +63,8 @@ export const GEMINI_PLAN_SCHEMA = {
         },
         required: ['type']
       }
-    }
+    },
+    say: { type: 'string', description: 'One short sentence to the user, in their language.' }
   },
   required: ['actions']
 }

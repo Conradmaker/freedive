@@ -131,7 +131,7 @@ describe('codex bridge', () => {
       properties: Record<string, unknown>
       anyOf?: unknown
     }
-    expect(strict.required).toEqual(['say', 'actions'])
+    expect(strict.required).toEqual(['actions', 'say'])
     expect(strict.additionalProperties).toBe(false)
     expect(JSON.stringify(strict)).not.toContain('"oneOf"')
     const actions = strict.properties['actions'] as { items: { anyOf: unknown[] } }
