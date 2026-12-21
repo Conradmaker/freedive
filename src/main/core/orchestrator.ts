@@ -4,6 +4,7 @@ import { glideDuration } from './pointer-path'
 import { ElementTable, hitAt, namedControl, type NumberedElement, type ScreenElement } from './element-table'
 import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker, type PickedControl } from './quick-pick'
 import { BLIND_LOOK_FEEDBACK, blindReady, blindStepRequest, groundedWithoutScreen } from './blind-step'
+import type { ScrollAt, ScrollMotion } from './scroll-motion'
 import { requestedName, wordPick, wordPickRequest } from './word-pick'
 import type { Action, Annotation, ScrollDirection } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
@@ -193,6 +194,8 @@ export interface FrameSource {
     after: ObservedFrame,
     point?: { x: number; y: number }
   ): Promise<FrameDiff | null>
+  /** Optional: did the pane under the wheel scroll that way (`scroll-motion.ts`, Opensky)? */
+  scrollMotion?(before: ObservedFrame, after: ObservedFrame, at: ScrollAt): Promise<ScrollMotion>
 }
 
 export interface PlatformAdapter {
@@ -1627,6 +1630,29 @@ export class Orchestrator {
       })
     }
     return false
+  }
+
+  /** Where to look for a vertical scroll's motion: its own point, else the real pointer (a local "scroll down"). */
+  private scrollCheckPoint(
+    action: Action,
+    point: { x: number; y: number } | null,
+    frame: ObservedFrame
+  ): ScrollAt | null {
+    if (action.type !== 'scroll' || (action.direction !== 'up' && action.direction !== 'down')) return null
+    if (!this.deps.frames.scrollMotion) return null
+    const own = action.x !== undefined && action.y !== undefined ? normalizedPointerPoint(action.x, action.y) : null
+    const at = point ?? own ?? pointerOn(this.deps.platform.driver.pointerPosition?.(), frame.display).userPointer
+    return at ? { x: at.x, y: at.y, dy: action.direction === 'down' ? 1 : -1 } : null
+  }
+
+  private async scrollMotionOf(before: ObservedFrame, after: ObservedFrame, at: ScrollAt): Promise<ScrollMotion> {
+    const check = this.deps.frames.scrollMotion
+    if (!check || before.display.id !== after.display.id) return 'unknown'
+    try {
+      return await check.call(this.deps.frames, before, after, at)
+    } catch {
+      return 'unknown'
+    }
   }
 
   private recordScroll(action: Action, ok: boolean, mode: ExecutionMode): void {
@@ -4672,6 +4698,9 @@ export class Orchestrator {
                       : FAST_CHECK_WAITS_MS
                 const beforeToggleOn =
                   action.type === 'click' && axTarget?.on !== undefined ? axTarget.on : undefined
+                // A scroll counts only when the content under the wheel moved that way: a clock or a video elsewhere
+                // made a scroll at the end of a page read as done, and the brain scrolled again (Opensky).
+                const scrollAt = this.scrollCheckPoint(action, point, preActionFrame)
                 let toggleFlipped = false
                 let toggleStillUnchanged = false
                 let changed = false
@@ -4683,7 +4712,8 @@ export class Orchestrator {
                   const appSwitched = appBefore !== null && appAfter !== null && appAfter !== appBefore
                   let pixelChanged = false
                   if (!appSwitched) {
-                    pixelChanged = await this.frameChanged(preActionFrame, after, point, true)
+                    const motion = scrollAt && after ? await this.scrollMotionOf(preActionFrame, after, scrollAt) : 'unknown'
+                    pixelChanged = motion === 'unknown' ? await this.frameChanged(preActionFrame, after, point, true) : motion === 'moved'
                   }
                   if (
                     beforeToggleOn !== undefined &&

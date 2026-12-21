@@ -134,6 +134,9 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
       }
       real.warm?.()
       const frame = readFileSync(new URL('../../docs/screenshots/settings-dark-1440.png', import.meta.url)).toString('base64')
+      // After an action the screen is another picture, as a real screen changes (identical bytes read as "nothing
+      // happened" and send the turn back to the brain to look again).
+      const frameAfter = readFileSync(new URL('../../docs/screenshots/settings-language-ko-light.png', import.meta.url)).toString('base64')
       const settings: FreediveSettings = {
         ...DEFAULT_SETTINGS,
         mode: 'drive',
@@ -173,7 +176,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
       const sttLog: string[] = []
       let feedStart = 0
       const clips = new Map(SCENARIOS.map((s, i) => [s.name, clip(s.said, s.voice, `c${i}`)]))
-      const rows: Array<{ name: string; ms?: number; heard?: number; ok: boolean; text: string }> = []
+      const rows: Array<{ name: string; ms?: number; heard?: number; done?: number; calls: number; ok: boolean; text: string }> = []
       for (let round = 0; round <= ROUNDS; round++) {
         for (const scenario of SCENARIOS) {
           // Claude's resident process keeps the conversation: the same request on the same unchanged screenshot
@@ -202,7 +205,14 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
               resolveApp: () => ({ ok: false as const, reason: 'not-found' as const, candidates: [] })
             },
             frames: {
-              snapshot: async () => ({ mimeType: 'image/png', dataBase64: frame, width: 2880, height: 1800, display: DISPLAY, capturedAt: Date.now() }),
+              snapshot: async () => ({
+                mimeType: 'image/png',
+                dataBase64: executed.some((e) => e.action.type !== 'done') ? frameAfter : frame,
+                width: 2880,
+                height: 1800,
+                display: DISPLAY,
+                capturedAt: Date.now()
+              }),
               diffFrames: async () => ({ score: 0.25, changedRatio: 0.3, frameScore: 0.25, frameChangedRatio: 0.3 })
             },
             getProvider: () => provider,
@@ -257,13 +267,14 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
             if (executed.length > 0 && b >= lastVoiced) break
           }
           await turn
+          const doneAt = Date.now()
           const first = executed.find((e) => e.action.type !== 'done')
           const ok = scenario.check(executed.map((e) => e.action))
           if (process.env['FREEDIVE_LIVE_VOICE_DEBUG'] === '1') {
             const at = (t: number | undefined): string => (t === undefined ? '-' : String(t - lastVoicedAt))
             console.log(sttLog.join('\n'))
             console.log(calls.map((c) => `  brain ${c.at - lastVoicedAt} ms: ${c.said}`).join('\n'))
-            console.log(`${scenario.name}: heard "${heardText}" at ${at(heardAt)} ms, brain asked ${at(asked)} ms (${shot ?? '-'}), first words ${at(answered)} ms, first action ${first ? first.at - lastVoicedAt : '-'} ms ${first ? JSON.stringify(first.action) : ''}`)
+            console.log(`${scenario.name}: heard "${heardText}" at ${at(heardAt)} ms, brain asked ${at(asked)} ms (${shot ?? '-'}), first words ${at(answered)} ms, first action ${first ? first.at - lastVoicedAt : '-'} ms, finished ${doneAt - lastVoicedAt} ms ${first ? JSON.stringify(first.action) : ''}`)
           }
           audio.stopListening(true)
           if (round === 0) continue
@@ -271,6 +282,8 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
             name: scenario.name,
             ...(first ? { ms: first.at - lastVoicedAt } : {}),
             ...(heardAt ? { heard: heardAt - lastVoicedAt } : {}),
+            done: doneAt - lastVoicedAt,
+            calls: calls.filter((c) => !c.said.startsWith('aborted')).length,
             ok,
             text: heardText
           })
@@ -280,7 +293,9 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
         const mine = rows.filter((r) => r.name === scenario.name)
         const ms = mine.flatMap((r) => (r.ms === undefined ? [] : [r.ms]))
         const heard = mine.flatMap((r) => (r.heard === undefined ? [] : [r.heard]))
-        return `${providerId} | ${scenario.name.padEnd(22)} | transcript p50 ${pct(heard, 0.5) ?? '-'} ms | first action p50 ${pct(ms, 0.5) ?? '-'} ms (range ${Math.min(...ms)}–${Math.max(...ms)}) | right ${mine.filter((r) => r.ok).length}/${mine.length}`
+        const done = mine.flatMap((r) => (r.done === undefined ? [] : [r.done]))
+        const calls = mine.reduce((sum, r) => sum + r.calls, 0) / Math.max(1, mine.length)
+        return `${providerId} | ${scenario.name.padEnd(22)} | transcript p50 ${pct(heard, 0.5) ?? '-'} ms | first action p50 ${pct(ms, 0.5) ?? '-'} ms (range ${Math.min(...ms)}–${Math.max(...ms)}) | finished p50 ${pct(done, 0.5) ?? '-'} ms | brain calls ${calls.toFixed(1)} | right ${mine.filter((r) => r.ok).length}/${mine.length}`
       })
       console.log(summary.join('\n'))
       expect(rows.length).toBe(SCENARIOS.length * ROUNDS)

@@ -6,6 +6,7 @@ import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
 import { bitmapToGray, diffGrayThumbs, type FrameDiffResult, type GrayThumb } from '../core/frame-compare'
+import { scrollMotion, type MotionBitmap, type ScrollAt, type ScrollMotion } from '../core/scroll-motion'
 import {
   resolveCaptureSource,
   selectTargetDisplay,
@@ -550,6 +551,23 @@ export class CaptureController implements FrameSource {
    * redundant JPEG decode on the main thread. With a normalized point, returns
    * both the local 17×17 target patch diff AND whole-frame diff metadata.
    */
+  /** Did the pane under the wheel scroll that way? Pixels stay in memory for this one check (Opensky). */
+  async scrollMotion(before: ObservedFrame, after: ObservedFrame, at: ScrollAt): Promise<ScrollMotion> {
+    if (before.display.id !== after.display.id) return 'unknown'
+    const bitmap = (frame: ObservedFrame): MotionBitmap | null => {
+      const image =
+        this.frameCache.get(frame)?.image ??
+        (frame.dataBase64 ? nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64')) : null)
+      if (!image || image.isEmpty()) return null
+      return { ...image.getSize(), bytes: image.toBitmap() }
+    }
+    try {
+      return scrollMotion(bitmap(before), bitmap(after), at)
+    } catch {
+      return 'unknown'
+    }
+  }
+
   async diffFrames(
     before: ObservedFrame,
     after: ObservedFrame,
