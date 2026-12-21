@@ -155,11 +155,12 @@ export class CaptureController implements FrameSource {
   private readonly now: () => number
   private inFlight: Promise<ObservedFrame | null> | undefined
   private inFlightFromPoll = false
+  private inFlightDiffOnly = false
   private invalidated = false
-  /** In-memory decoded image & 64×40 grayscale thumb per frame to avoid JPEG decode in diffFrames. */
+  /** In-memory decoded image, native-res original & 64×40 grayscale thumb per frame to avoid JPEG decode in diffFrames and preserve Retina zoom detail. */
   private readonly frameCache = new WeakMap<
     ObservedFrame,
-    { image: CaptureImage; thumb64: GrayThumb }
+    { image: CaptureImage; original?: CaptureImage; thumb64: GrayThumb }
   >()
   private preferredDisplayId: number | undefined
   private lastCapturedDisplayId: number | undefined
@@ -278,14 +279,17 @@ export class CaptureController implements FrameSource {
     this.stats.lastFallback = false
   }
 
-  private captureNow(options: { fromPoll?: boolean; fresh?: boolean } = {}): Promise<ObservedFrame | null> {
+  private captureNow(options: { fromPoll?: boolean; fresh?: boolean; diffOnly?: boolean } = {}): Promise<ObservedFrame | null> {
     if (this.inFlight) {
       // Never let a fresh post-action snapshot join a stale pre-action background poll.
       if (options.fresh && this.inFlightFromPoll) {
         const previous = this.inFlight
         return previous
           .catch(() => null)
-          .then(() => this.captureNow({ fresh: false }))
+          .then(() => this.captureNow({ fresh: false, diffOnly: options.diffOnly }))
+      }
+      if (!options.diffOnly && this.inFlightDiffOnly) {
+        return this.inFlight.then((frame) => (frame ? this.encodeFrame(frame) : null))
       }
       return this.inFlight
     }
@@ -296,11 +300,13 @@ export class CaptureController implements FrameSource {
       timer = setTimeout(() => reject(new Error('Screen capture timed out')), CAPTURE_TIMEOUT_MS)
     })
     this.inFlightFromPoll = options.fromPoll === true
-    const run = Promise.race([this.captureOnce(this.inFlightFromPoll), stalled]).finally(() => {
+    this.inFlightDiffOnly = options.diffOnly === true
+    const run = Promise.race([this.captureOnce(this.inFlightFromPoll, this.inFlightDiffOnly), stalled]).finally(() => {
       clearTimeout(timer)
       if (this.inFlight === run) {
         this.inFlight = undefined
         this.inFlightFromPoll = false
+        this.inFlightDiffOnly = false
       }
     })
     this.inFlight = run
@@ -339,7 +345,11 @@ export class CaptureController implements FrameSource {
     const host =
       snapshots.find((d) => x + width / 2 >= d.bounds.x && x + width / 2 < d.bounds.x + d.bounds.width && y + height / 2 >= d.bounds.y && y + height / 2 < d.bounds.y + d.bounds.height) ??
       snapshots[0]!
-    const thumbnailRequest = { width: Math.round(width * host.scaleFactor), height: Math.round(height * host.scaleFactor) }
+    const thumbnailRequest = targetSize(
+      Math.max(1, Math.round(width * host.scaleFactor)),
+      Math.max(1, Math.round(height * host.scaleFactor)),
+      this.maxEdge
+    )
     const windows = await this.backend.getSources({ types: ['window'], thumbnailSize: thumbnailRequest, fetchWindowIcons: false })
     const source = windows.find((w) => w.id?.startsWith(`window:${locked.windowId}:`))
     if (!source) {
@@ -350,7 +360,7 @@ export class CaptureController implements FrameSource {
     return { source, display: { ...host, bounds: { ...locked.bounds } }, matchedBy: 'display-id', fallback: false, thumbnailRequest }
   }
 
-  private async captureOnce(fromPoll = false): Promise<ObservedFrame | null> {
+  private async captureOnce(fromPoll = false, diffOnly = false): Promise<ObservedFrame | null> {
     const started = this.now()
     const displays = this.safeDisplays()
     if (!displays || displays.length === 0) {
@@ -440,6 +450,27 @@ export class CaptureController implements FrameSource {
       return refreshed
     }
 
+    // Diff-only fast path (stale-target, post-check retries, intermediate settle probes):
+    // skip main-thread JPEG compression + base64 encoding completely until a frame is actually sent.
+    if (diffOnly && !fromPoll) {
+      this.stats.lastCaptureMs = this.now() - started
+      const frame: ObservedFrame = {
+        mimeType: 'image/jpeg',
+        dataBase64: '',
+        width: sized.width,
+        height: sized.height,
+        display,
+        capturedAt: now
+      }
+      this.frameCache.set(frame, {
+        image,
+        ...(!this.frontOnly ? { original } : {}),
+        thumb64
+      })
+      this.invalidated = false
+      return frame
+    }
+
     const jpeg = image.toJPEG(this.jpegQuality)
     this.stats.lastCaptureMs = this.now() - started
     this.stats.lastBytes = jpeg.byteLength
@@ -452,7 +483,11 @@ export class CaptureController implements FrameSource {
       display,
       capturedAt: now
     }
-    this.frameCache.set(frame, { image, thumb64 })
+    this.frameCache.set(frame, {
+      image,
+      ...(!this.frontOnly ? { original } : {}),
+      thumb64
+    })
     this.invalidated = false
     this.pendingFrame = frame
     if (shouldEmit) {
@@ -471,7 +506,24 @@ export class CaptureController implements FrameSource {
     return frame
   }
 
-  async snapshot(options?: { fresh?: boolean; reuseWithinMs?: number }): Promise<ObservedFrame | null> {
+  /** Lazily JPEG-encodes a `diffOnly` frame when it is promoted to a planner or tool-result payload. */
+  encodeFrame(frame: ObservedFrame): ObservedFrame {
+    if (frame.dataBase64) return frame
+    const cached = this.frameCache.get(frame)
+    if (!cached) return frame
+    const jpeg = cached.image.toJPEG(this.jpegQuality)
+    this.stats.lastBytes = jpeg.byteLength
+    const encoded: ObservedFrame = {
+      ...frame,
+      dataBase64: jpeg.toString('base64')
+    }
+    this.frameCache.set(encoded, cached)
+    this.pendingFrame = encoded
+    this.lastFrame = encoded
+    return encoded
+  }
+
+  async snapshot(options?: { fresh?: boolean; reuseWithinMs?: number; diffOnly?: boolean }): Promise<ObservedFrame | null> {
     if (
       !options?.fresh &&
       !this.invalidated &&
@@ -481,12 +533,12 @@ export class CaptureController implements FrameSource {
     ) {
       const age = this.now() - this.pendingFrame.capturedAt
       const target = this.currentTargetDisplay()
-      if (age > 0 && age <= options.reuseWithinMs && (!target || target.id === this.pendingFrame.display.id)) {
+      if (age >= 0 && age <= options.reuseWithinMs && (!target || target.id === this.pendingFrame.display.id)) {
         return this.pendingFrame
       }
     }
     try {
-      return await this.captureNow({ fresh: options?.fresh })
+      return await this.captureNow({ fresh: options?.fresh, diffOnly: options?.diffOnly })
     } catch {
       return this.pendingFrame ?? this.lastFrame
     }
@@ -585,21 +637,38 @@ export class CaptureController implements FrameSource {
   ): Promise<ObservedFrame | null> {
     try {
       const cached = this.frameCache.get(frame)
-      const image =
-        cached && typeof cached.image.crop === 'function'
-          ? cached.image
-          : nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64'))
-      if (image.isEmpty() || typeof image.crop !== 'function') return null
-      const size = image.getSize()
+      // Prefer the native-resolution pre-downscale bitmap when cached so `inspect` zoom
+      // preserves crisp Retina text instead of upscaling a 1280px thumbnail.
+      const sourceImage =
+        cached?.original && typeof cached.original.crop === 'function'
+          ? cached.original
+          : cached && typeof cached.image.crop === 'function'
+            ? cached.image
+            : frame.dataBase64
+              ? nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64'))
+              : null
+      if (!sourceImage || sourceImage.isEmpty() || typeof sourceImage.crop !== 'function') return null
+      const size = sourceImage.getSize()
       if (size.width <= 0 || size.height <= 0) return null
       const x = clamp(Math.round((rect.x / 1000) * size.width), 0, Math.max(0, size.width - 1))
       const y = clamp(Math.round((rect.y / 1000) * size.height), 0, Math.max(0, size.height - 1))
       const width = clamp(Math.round((rect.width / 1000) * size.width), 16, size.width - x)
       const height = clamp(Math.round((rect.height / 1000) * size.height), 16, size.height - y)
-      const cropped = image.crop({ x, y, width, height })
+      const cropped = sourceImage.crop({ x, y, width, height })
       if (cropped.isEmpty()) return null
-      const jpeg = cropped.toJPEG(Math.min(90, Math.max(this.jpegQuality, 82)))
-      const outSize = cropped.getSize()
+      const cropSize = cropped.getSize()
+      const longest = Math.max(cropSize.width, cropSize.height)
+      let output = cropped
+      if (longest > 0 && longest < 960) {
+        const scale = Math.min(2, 960 / longest)
+        const upW = Math.round(cropSize.width * scale)
+        const upH = Math.round(cropSize.height * scale)
+        if (upW > cropSize.width || upH > cropSize.height) {
+          output = cropped.resize({ width: upW, height: upH, quality: 'better' })
+        }
+      }
+      const jpeg = output.toJPEG(Math.min(90, Math.max(this.jpegQuality, 82)))
+      const outSize = output.getSize()
       return {
         mimeType: 'image/jpeg',
         dataBase64: jpeg.toString('base64'),

@@ -42,6 +42,8 @@ export interface PlatformDriver extends InputDriver {
   focusedField?(): FocusedFieldInfo | null
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
+  /** Fresh live active-app check (<5ms via native AX helper) for security-sensitive boundaries. */
+  refreshActiveApp?(): Promise<{ name: string; title?: string } | null>
   /** Bounds (global DIP) of the last front window that is not Freedive's own. */
   frontWindowBounds?(): { x: number; y: number; width: number; height: number } | null
   /** The last app in front other than Freedive (macOS). */

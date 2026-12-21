@@ -149,10 +149,14 @@ export interface SnapshotOptions {
   fresh?: boolean
   /** Reuse a cached frame captured within this window when nothing invalidated it. */
   reuseWithinMs?: number
+  /** Skip JPEG + base64 encoding when the frame is only used for in-memory pixel diffs. */
+  diffOnly?: boolean
 }
 
 export interface FrameSource {
   snapshot(options?: SnapshotOptions): Promise<ObservedFrame | null>
+  /** Lazily JPEG-encode a `diffOnly` frame if promoted to a planner or tool-result payload. */
+  encodeFrame?(frame: ObservedFrame): ObservedFrame
   /** Force the next snapshot to bypass the change gate (between autonomous steps). */
   invalidate?(): void
   /** Optional cropped target preview for the approval card (TASK-27 P1-3). */
@@ -182,6 +186,8 @@ export interface PlatformAdapter {
   focusedField?(): { role: string; label?: string; editable: boolean; secure: boolean } | null
   /** Name and title of the frontmost application. */
   activeApp?(): { name: string; title?: string } | null
+  /** Live active-app refresh (<5ms via native AX helper) for security-sensitive checks. */
+  refreshActiveApp?(): Promise<{ name: string; title?: string } | null>
   /** The last app in front other than Freedive, where keys go (macOS). */
   appBehindFreedive?(): string | null
   /** Background mode: lock the window in front for this session (or let it go). */
@@ -778,8 +784,8 @@ export class Orchestrator {
   private readonly decider: Decider
   private readonly workflows: WorkflowRegistry
   private refocusedThisTurn = false
-  /** Small LRU cache for on-device ControlNames translations ("마이크" -> ["Microphone"]) to skip repeated 350ms calls. */
-  private readonly controlNamesCache = new Map<string, readonly string[]>()
+  /** Small LRU cache for on-device ControlNames translations ("마이크" -> ["Microphone"]), including 10s negative caching. */
+  private readonly controlNamesCache = new Map<string, { names: readonly string[]; at: number }>()
   /** Where the action just before clicked, this step: a field clicked right before typing is already focused. */
   private justClicked: { x: number; y: number } | null = null
   /** Provisional early-start plan awaiting reconciliation with the final transcript. */
@@ -1309,23 +1315,30 @@ export class Orchestrator {
     }
   }
 
-  /** Cached on-device control-name lookup (max 64 entries) to avoid redundant 350–1500ms helper calls. */
+  /** Cached on-device control-name lookup (max 64 entries, 10s negative cache) to avoid redundant 350–1500ms helper calls. */
   private async lookupControlNames(name: string): Promise<readonly string[]> {
     const fn = this.deps.controlNames
     if (!fn) return []
     const key = name.trim().toLowerCase()
     if (!key) return []
+    const now = this.now()
     const cached = this.controlNamesCache.get(key)
-    if (cached !== undefined) return cached
+    if (cached !== undefined && (cached.names.length > 0 || now - cached.at < 10_000)) {
+      return cached.names
+    }
     const names = await fn(name).catch(() => [] as string[])
-    if (names.length > 0) {
-      this.controlNamesCache.set(key, names)
-      if (this.controlNamesCache.size > 64) {
-        const oldest = this.controlNamesCache.keys().next().value
-        if (oldest !== undefined) this.controlNamesCache.delete(oldest)
-      }
+    this.controlNamesCache.set(key, { names, at: now })
+    if (this.controlNamesCache.size > 64) {
+      const oldest = this.controlNamesCache.keys().next().value
+      if (oldest !== undefined) this.controlNamesCache.delete(oldest)
     }
     return names
+  }
+
+  /** Lazily JPEG-encodes a `diffOnly` frame before sending it to a planner or Realtime tool response. */
+  private ensureEncodedFrame(frame: ObservedFrame | null): ObservedFrame | null {
+    if (!frame || frame.dataBase64) return frame
+    return this.deps.frames.encodeFrame ? this.deps.frames.encodeFrame(frame) : frame
   }
 
   /** True when a change box is tiny (<2% screen area) and overlaps the prior tiny animated region (Freefall _already_changing). */
@@ -1349,7 +1362,7 @@ export class Orchestrator {
     signal: AbortSignal,
     maxLooks = SETTLE_LOOKS
   ): Promise<ObservedFrame | null> {
-    let frame = await this.safeSnapshot({ fresh: true })
+    let frame = await this.safeSnapshot({ fresh: true, diffOnly: true })
     let lastTinyBox: NormalizedRect | null = null
     for (let look = 0; look < maxLooks && previous && frame && !signal.aborted; look += 1) {
       const diff = await this.diffFrames(previous, frame, undefined)
@@ -1363,9 +1376,9 @@ export class Orchestrator {
       }
       await this.sleep(SETTLE_LOOK_MS, signal)
       previous = frame
-      frame = await this.safeSnapshot({ fresh: true })
+      frame = await this.safeSnapshot({ fresh: true, diffOnly: true })
     }
-    return frame
+    return this.ensureEncodedFrame(frame)
   }
 
   private async safeSnapshot(options?: SnapshotOptions): Promise<ObservedFrame | null> {
@@ -1404,7 +1417,7 @@ export class Orchestrator {
     ) {
       return true
     }
-    if (reference.dataBase64 === latest.dataBase64) return false
+    if (reference.dataBase64 && reference.dataBase64 === latest.dataBase64) return false
     const diff = await this.diffFrames(reference, latest, point)
     return isStalePatch(diff)
   }
@@ -1423,7 +1436,7 @@ export class Orchestrator {
     ) {
       return true
     }
-    if (before.dataBase64 === after.dataBase64) return false
+    if (before.dataBase64 && before.dataBase64 === after.dataBase64) return false
     const diff = await this.diffFrames(before, after, point ?? undefined)
     if (!diff) return false
     if (!point) return isFrameChanged(diff)
@@ -2603,16 +2616,27 @@ export class Orchestrator {
   }
 
   /**
-   * Captures a frame and refreshes live AX elements in parallel so the element
-   * list sent to the planner always matches the current step's screenshot (~0ms extra latency).
+   * Captures a frame and refreshes live AX elements so the element list sent
+   * to the planner matches the current step's screenshot.
+   * - On Step 0 (`afterSettle: false`), capture and AX run in parallel (~0 ms extra latency).
+   * - On Step N+1 (`afterSettle: true`), AX refreshes AFTER `settledSnapshot` finishes
+   *   so controls reflect the settled page rather than pre-navigation Step N DOM.
    */
   private async observeWithElements(
-    frameTask: Promise<ObservedFrame | null>
+    frameTask: Promise<ObservedFrame | null>,
+    options?: { afterSettle?: boolean; skipAxRefresh?: boolean }
   ): Promise<ObservedFrame | null> {
     const refresh = this.deps.platform.refreshElements
+    if (options?.afterSettle) {
+      const frame = await frameTask
+      if (frame && refresh && !this.sensitiveTitleActive()) {
+        await refresh(frame.display.bounds).catch(() => null)
+      }
+      return frame
+    }
     const knownBounds = this.lastDisplay?.bounds
     const parallelAx =
-      refresh && knownBounds && !this.sensitiveTitleActive()
+      !options?.skipAxRefresh && refresh && knownBounds && !this.sensitiveTitleActive()
         ? refresh(knownBounds).catch(() => null)
         : null
     const [frame] = await Promise.all([frameTask, parallelAx])
@@ -3032,9 +3056,11 @@ export class Orchestrator {
     }
     // "switch to the light theme" with "Light" listed: one click, no model (Freefall/open-skydive Live resolvers
     // match the accessibility table first). Only when exactly one control fits; "show" and teaching stay with the model.
+    let step0ElementsFreshAt = 0
     if (!preplanned && !local && settings.localCommands && wordPickRequest(text)) {
       const elements = await this.freshElements(settings.excludedApps)
       if (this.epoch !== epochAtStart || signal.aborted) return
+      if (elements) step0ElementsFreshAt = this.now()
       if (elements && elements.length > 0) {
         let picked = wordPick(text, elements)
         const name = picked ? undefined : requestedName(text)
@@ -3142,6 +3168,7 @@ export class Orchestrator {
     let failStreak = 0
     let refusedStreak = 0
     let lastStepFastOnly = false
+    let lastStepMoved = false
     let pendingInspectFrame: ObservedFrame | null = null
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         if (this.epoch !== epochAtStart || signal.aborted) return
@@ -3154,7 +3181,7 @@ export class Orchestrator {
         streaming = undefined
         blindStep = false
         // The last look at the screen, for the settle check before this step's screenshot.
-        const lastLook: ObservedFrame | null = referenceFrame
+        const lastLook = referenceFrame as ObservedFrame | null
         const inspectFrame: ObservedFrame | null = pendingInspectFrame
         pendingInspectFrame = null
         this.lastChangedBox = null
@@ -3268,17 +3295,34 @@ export class Orchestrator {
           const screenFree = stepIndex === 0 && !prelaunchedLedger && isScreenFreeFollowUp(turnGoalText, this.history)
           // Planning may already be under way from the pause before speech ended: same words, same screen.
           const prefetched = stepIndex === 0 && !screenFree && !prelaunchedLedger ? this.takePrefetch(turnGoalText, providerId) : undefined
+          const canReuseVerifiedFastFrame: boolean =
+            stepIndex > 0 &&
+            lastStepFastOnly &&
+            lastStepMoved &&
+            lastLook !== null &&
+            this.now() - lastLook.capturedAt <= 180
           const frame: ObservedFrame | null = screenFree
             ? null
             : inspectFrame
               ? inspectFrame
               : prefetched
                 ? prefetched.frame
-                : await this.observeWithElements(
-                    stepIndex > 0
-                      ? this.settledSnapshot(lastLook, signal, lastStepFastOnly ? 2 : SETTLE_LOOKS)
-                      : this.safeSnapshot({ reuseWithinMs: 200 })
-                  )
+                : canReuseVerifiedFastFrame
+                  ? await this.observeWithElements(
+                      Promise.resolve(this.ensureEncodedFrame(lastLook)),
+                      { afterSettle: true }
+                    )
+                  : await this.observeWithElements(
+                      stepIndex > 0
+                        ? this.settledSnapshot(lastLook, signal, lastStepFastOnly ? 2 : SETTLE_LOOKS)
+                        : this.safeSnapshot({ reuseWithinMs: 200 }),
+                      stepIndex > 0
+                        ? { afterSettle: true }
+                        : {
+                            skipAxRefresh:
+                              step0ElementsFreshAt > 0 && this.now() - step0ElementsFreshAt < 500
+                          }
+                    )
           if (this.epoch !== epochAtStart || signal.aborted) {
             prefetched?.abort.abort()
             return
@@ -3963,7 +4007,7 @@ export class Orchestrator {
             referenceFrame &&
             (approvedNow || (!resolvedLiveAxElement && this.now() - referenceFrame.capturedAt > STALE_FRAME_AGE_MS))
           ) {
-            const latest = await this.safeSnapshot({ fresh: true })
+            const latest = await this.safeSnapshot({ fresh: true, diffOnly: true })
             if (this.epoch !== epochAtStart || signal.aborted) {
               skipAll('cut-short')
               break
@@ -4081,14 +4125,47 @@ export class Orchestrator {
                     : slow
                       ? CLICK_CHECK_WAITS_MS
                       : FAST_CHECK_WAITS_MS
+                const beforeToggleOn =
+                  action.type === 'click' && axTarget?.on !== undefined ? axTarget.on : undefined
+                let toggleFlipped = false
+                let toggleStillUnchanged = false
                 let changed = false
                 for (const wait of [0, ...waits]) {
                   if (wait) await this.sleep(wait, signal)
                   if (this.epoch !== epochAtStart || signal.aborted) break
-                  after = await this.safeSnapshot({ fresh: true })
+                  after = await this.safeSnapshot({ fresh: true, diffOnly: true })
                   const appAfter = this.activeAppSignature()
                   const appSwitched = appBefore !== null && appAfter !== null && appAfter !== appBefore
-                  changed = appSwitched || (await this.frameChanged(preActionFrame, after, point, true))
+                  let pixelChanged = false
+                  if (!appSwitched) {
+                    pixelChanged = await this.frameChanged(preActionFrame, after, point, true)
+                  }
+                  if (
+                    beforeToggleOn !== undefined &&
+                    !appSwitched &&
+                    !pixelChanged &&
+                    this.deps.platform.refreshElements
+                  ) {
+                    const refreshed = await this.deps.platform
+                      .refreshElements(this.lastDisplay?.bounds)
+                      .catch(() => null)
+                    const afterToggle = refreshed?.find(
+                      (el) =>
+                        (axTarget?.axHandle && el.axHandle === axTarget.axHandle) ||
+                        (el.role === axTarget?.role &&
+                          el.label === axTarget?.label &&
+                          Math.hypot(el.x - axTarget.x, el.y - axTarget.y) <= 25)
+                    )
+                    if (afterToggle?.on !== undefined) {
+                      if (afterToggle.on !== beforeToggleOn) {
+                        toggleFlipped = true
+                        toggleStillUnchanged = false
+                      } else {
+                        toggleStillUnchanged = true
+                      }
+                    }
+                  }
+                  changed = appSwitched || toggleFlipped || pixelChanged
                   if (changed) break
                 }
                 if (this.epoch !== epochAtStart || signal.aborted) {
@@ -4099,6 +4176,11 @@ export class Orchestrator {
                   break
                 }
                 postCheck = changed ? 'verified' : 'unverified'
+                if (postCheck === 'unverified' && toggleStillUnchanged && axTarget) {
+                  this.pushFeedback(
+                    `Toggle "${axTarget.label}" is still ${beforeToggleOn ? 'on' : 'off'}. Try clicking its switch or label directly.`
+                  )
+                }
               } else {
                 postCheck = 'unverified'
               }
@@ -4330,20 +4412,24 @@ export class Orchestrator {
           lastActionType !== 'wait'
         const after: ObservedFrame | null = canReusePostCheck
           ? referenceFrame
-          : await this.safeSnapshot({ fresh: true })
+          : await this.safeSnapshot({ fresh: true, diffOnly: !toolCallId })
         if (after) {
           referenceFrame = after
           if (!canReusePostCheck && turnBaseline && (await this.frameChanged(turnBaseline, after, null))) {
             turnMoved = true
           }
-          if (toolCallId) toolResultFrame = toFramePayload(after)
+          if (toolCallId) {
+            const encoded = this.ensureEncodedFrame(after)
+            if (encoded) toolResultFrame = toFramePayload(encoded)
+          }
         }
         clocks.appResponseMs = Math.max(0, this.now() - observeStart)
       } else if (toolCallId && executionMode === 'drive') {
         const after = await this.safeSnapshot({ fresh: true })
         if (after) {
           referenceFrame = after
-          toolResultFrame = toFramePayload(after)
+          const encoded = this.ensureEncodedFrame(after)
+          if (encoded) toolResultFrame = toFramePayload(encoded)
         }
       }
 
@@ -4474,6 +4560,7 @@ export class Orchestrator {
         !hadFailure &&
         mutatingExecuted > 0 &&
         planActions.filter(isMutatingAction).every((a) => a.type === 'key' || a.type === 'scroll' || a.type === 'type')
+      lastStepMoved = turnMoved
       lastVerification = userDenied || stuckTriggered
         ? 'stopped'
         : mutating

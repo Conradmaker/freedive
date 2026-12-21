@@ -238,6 +238,8 @@ func appMetadata(targetPid: Int32?, excludePid: Int32?) -> (app: NSRunningApplic
   }
   let pid = app.processIdentifier
   let appEl = AXUIElementCreateApplication(pid)
+  // Cap per-call AX IPC to 80ms (Freefall/Opensky) so one hung tab/app cannot stall the helper.
+  AXUIElementSetMessagingTimeout(appEl, 0.08)
   let focused = focusedElementInfo(appEl: appEl)
   let secure = (focused?["secure"] as? Bool) ?? isSecureFocused(appEl: appEl)
   let name = app.localizedName ?? ""
@@ -320,7 +322,14 @@ func frameOf(_ el: AXUIElement) -> CGRect? {
 
 func walkElements(appEl: AXUIElement, maxControls: Int, maxNodes: Int) -> [[String: Any]] {
   handleGen += 1
-  elementHandles.removeAll(keepingCapacity: true)
+  // Retain the previous generation of handles so a background AX poll mid-step
+  // cannot invalidate an action handle planned milliseconds earlier.
+  let minKeepGen = handleGen - 1
+  elementHandles = elementHandles.filter { key, _ in
+    guard let colon = key.firstIndex(of: ":"),
+          let gen = Int(key[..<colon]) else { return false }
+    return gen >= minKeepGen
+  }
   var queue: [AXUIElement] = []
   queue.reserveCapacity(512)
   // The part of the enclosing scroll areas that is on screen, per queued element: a row scrolled out of a

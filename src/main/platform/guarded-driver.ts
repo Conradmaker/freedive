@@ -41,6 +41,7 @@ export function wrapDriverWithEscapeGuard(
       : {}),
     ...(driver.focusedField ? { focusedField: () => driver.focusedField!() } : {}),
     ...(driver.activeApp ? { activeApp: () => driver.activeApp!() } : {}),
+    ...(driver.refreshActiveApp ? { refreshActiveApp: () => driver.refreshActiveApp!() } : {}),
     ...(driver.frontWindowBounds ? { frontWindowBounds: () => driver.frontWindowBounds!() } : {}),
     ...(driver.appBehindFreedive ? { appBehindFreedive: () => driver.appBehindFreedive!() } : {}),
     ...(driver.lockTarget ? { lockTarget: (on) => driver.lockTarget!(on) } : {}),

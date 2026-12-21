@@ -580,6 +580,7 @@ export class AppController {
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
         focusedField: () => deps.driver.focusedField?.() ?? null,
         activeApp: () => deps.driver.activeApp?.() ?? null,
+        ...(deps.driver.refreshActiveApp ? { refreshActiveApp: () => deps.driver.refreshActiveApp!() } : {}),
         ...(deps.driver.appBehindFreedive ? { appBehindFreedive: () => deps.driver.appBehindFreedive!() } : {}),
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
         ...(deps.driver.refreshElements ? { refreshElements: (bounds) => deps.driver.refreshElements!(bounds) } : {}),
@@ -600,6 +601,7 @@ export class AppController {
             ...(deps.frames.diffFrames
               ? { diffFrames: (b, a, p) => deps.frames.diffFrames!(b, a, p) }
               : {}),
+            ...(deps.frames.encodeFrame ? { encodeFrame: (f) => deps.frames.encodeFrame!(f) } : {}),
             invalidate: () => deps.capture?.invalidate?.()
           },
       getProvider: (providerId) => this.resolveProvider(providerId),

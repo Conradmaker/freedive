@@ -852,6 +852,22 @@ export class MacOsDriver implements PlatformDriver {
     return this.activeAppCache?.value ?? null
   }
 
+  /** Live active-app probe via resident `freedive-ax` (<5ms) to eliminate TOCTOU on security checks. */
+  async refreshActiveApp(): Promise<{ name: string; title?: string } | null> {
+    if (this.target) {
+      return this.target.title ? { name: this.target.name, title: this.target.title } : { name: this.target.name }
+    }
+    if (this.axClient?.available) {
+      const res = await this.axClient.active(undefined, { excludePid: process.pid }).catch(() => null)
+      if (res) {
+        this.updateAppFromAx(res.app)
+        this.lastFocused = res.focused ?? null
+        return this.activeAppCache?.value ?? null
+      }
+    }
+    return this.activeApp()
+  }
+
   private queryElementsViaJxa(bounds: { x: number; y: number; width: number; height: number }): Promise<UiElementHint[] | null> {
     // Fallback JXA accessibility probe when `freedive-ax` is unavailable.
     // Raised bounds (60 controls / 300 nodes / 32 kids per container); skips password fields.
@@ -970,7 +986,7 @@ export class MacOsDriver implements PlatformDriver {
     // Without native AX helper, background target cannot be queried via frontmost JXA.
     if (this.target && !this.axClient?.available) return null
     const now = Date.now()
-    const ttl = this.axClient?.available ? 500 : 1500
+    const ttl = this.axClient?.available ? 1000 : 1500
     if (!this.elementsCache || now - this.elementsCache.at > ttl) {
       if (!this.elementsRefreshing) void this.refreshElements(displayBounds)
     }
