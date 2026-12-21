@@ -1,6 +1,6 @@
-# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–19
+# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–21
 
-**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`
+**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`, `762ee91`, `a37cac9`
 
 ## 의도
 
@@ -24,29 +24,30 @@
 
 ## 음성 전 구간 (`voice-e2e-live`, Opensky `docs/latency.md`와 같은 시계)
 
-Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전사·부분 전사·멈춤 계획) → Apple 온디바이스 인식 → 실제 Orchestrator·두뇌. 마지막 소리 블록 → 첫 동작, 3라운드 p50, 30/30 정답.
+Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전사·부분 전사·멈춤 계획) → Apple 온디바이스 인식·이름 번역 → 실제 Orchestrator·두뇌. 마지막 소리 블록 → 첫 동작, p50, 전부 정답.
 
 | 요청 | Antigravity | Claude 구독 | 참고(Opensky 자체 측정) |
 | --- | --- | --- | --- |
 | 로컬 스크롤(ko) | 말 끝 0.34초 **전** | 0.34초 전 | 로컬 0.266초 |
-| 단어 고르기(en) | 0.28초 | 0.28초 | — |
-| 모델 클릭 ko·ko·en | 2.46·2.47·2.54초 | 1.58·1.59·1.66초 | Gemini Live(API 키) 1.31초, ChatGPT 구독 3.47초 |
+| 단어 고르기 en·ko("밝은 테마로 바꿔줘", "안전 설정 열어줘") | 0.26–0.28초 | 0.26–0.28초 | — |
+| 모델 클릭("움직임 효과 줄여줘", "Use the lighter look.") | 2.1–2.6초 | 1.6–1.8초 | Gemini Live(API 키) 1.31초, ChatGPT 구독 3.47초 |
 
-Opensky 저자도 "Skydive만큼 빠를 수 없다, 코드로 우회 못 한다"(화면 영상을 보는 자체 모델)고 적었다(`ANNOUNCEMENT.md`).
+화면이 실제로 바뀌면 끝(확인 포함)은 첫 동작 + 0.2–0.3초, 두뇌 1회(앞선 "두 번째 확인 호출"은 동작 뒤에도 같은 바이트를 준 테스트 탓). Opensky 저자도 "Skydive만큼 빠를 수 없다, 코드로 우회 못 한다"(화면 영상을 보는 자체 모델)고 적었다(`ANNOUNCEMENT.md`).
 
 ## 웨이브
 
-10. `d1669a6` 모델이 한 응답에 [open-app X, type]을 계획하면 픽셀 확인만 통과하고 X가 앞에 오기 전 입력이 이전 앱으로 갔다(TASK-54 Wave 5와 같은 버그의 모델 경로). 키·입력 직전에 앞 앱 대기, 실패 시 건너뜀(Freefall `_app_check`). 연쇄가 끊기면 남은 응답 스트림을 끊음(Freefall dispatch). 이전 요청 30분 만료(Freefall `HISTORY_TTL_S`), Return 무변화 시 제출 버튼 힌트(Freefall).
+10. `d1669a6` 모델이 한 응답에 [open-app X, type]을 계획하면 픽셀 확인만 통과하고 X가 앞에 오기 전 입력이 이전 앱으로 갔다(TASK-54 Wave 5와 같은 버그의 모델 경로). 키·입력 직전에 앞 앱 대기, 실패 시 건너뜀(Freefall `_app_check`). 연쇄가 끊기면 남은 응답 스트림을 끊음(Freefall dispatch). 이전 요청 30분 만료(Freefall `HISTORY_TTL_S`), Return 무변화 시 제출 버튼 힌트(Freefall). 실측(`c54cd4b`): [open-app 계산기, type]이 콜드 226 ms·웜 156 ms에 계산기로, 대기를 빼면 Finder로(재현).
 11. `0300d20` Codex `error` willRetry·Claude 두 번째 `message_start` 뒤 재시작된 응답을 스트림에 싣지 않음(같은 클릭 두 번 실행 방지, Freefall). 80개로 잘린 컨트롤 목록에 "N개 더" 안내(open-skydive).
 12. `625406e` 팝업·슬라이더·게이지 현재 값 `= "값"`(open-skydive). 입력란 값은 계속 안 읽음. 실측: "사이드바 아이콘 크기" = "중간", "출력 음량" = "0.47".
 13. `8c7eaad` 워크플로에서 모델에는 다음 고정 단계 직전까지만 넘기고 그 뒤는 다시 모델 없이(Opensky 단계별 재생).
 14. `bdf90a7` 워크플로 "X 나올 때까지 기다려"·"wait for X"(150 ms × 4초, Opensky).
-- `c54cd4b` 실측: 모델 경로 [open-app 계산기, type]이 콜드 226 ms·웜 156 ms에 계산기로. 대기를 빼면 136 ms에 Finder로(재현).
 15. `58aaf45` "방금 한 거 X 워크플로우로 저장해줘"·"save what you just did as workflow X": 실행된 동작을 단계로(클릭은 컨트롤 이름, 입력 글은 `{{text}}`로만, 키는 단축키·이름 있는 키만, 실패·30분 지난 일은 안 배움; Opensky FLOW-9).
 16. `527d473` 로컬 판단이 "~줘"·"Use …"를 요청으로 못 봐 말 멈춤 계획이 안 돌았다 → 요청 어미·동사 추가. 영어 모델 클릭 3.0–5.3초 → 2.2–2.9초.
 17. `76e5ef4` Claude 상주: 멈춘 단계를 프로세스 종료 대신 stream-json `interrupt`로 멈추고 프로세스 유지(실측 0.73초에 멈춤, 다음 단계 1.1초, 콜드 ~5초). `abortDestructive` 해제 → Claude도 말 멈춤 계획. 영어 모델 클릭 1.54초.
 18. `b90d0bd` 음성 헬퍼 `SpeechAnalyzer.Options(.userInitiated, .processLifetime)`: 두뇌 차례 뒤 전사 0.6–0.72초 → 40건 p50 121 ms·p90 196 ms.
 19. `f739e78` 말하는 중 잘못 들린 부분 전사("…loop")를 버릴 때 같은 최종 문장의 말 멈춤 계획까지 버리던 버그(0.7초·두뇌 1회 추가).
+20. `762ee91` 스크롤은 휠 근처 내용이 요청 방향으로 밀렸을 때만 된 것으로(Opensky `outcome.js`): 전체 화면 비교는 시계 하나에도 "변함"이라 페이지 끝 스크롤을 또 시켰다. 실제 스크린샷 판정 정답, 0–3 ms.
+21. `a37cac9` 단어 고르기의 기기 내 이름 번역("밝은 테마"→"Light Theme", 0.35–0.45초)을 말이 끝난 뒤가 아니라 말 멈춤 때 물음. 음성 테스트에도 앱처럼 연결: 한국어 이름 요청이 두뇌 없이 0.26초.
 
 ## 재검증 결과와 버린 선택
 
@@ -54,14 +55,15 @@ Opensky 저자도 "Skydive만큼 빠를 수 없다, 코드로 우회 못 한다"
 - 버림(이유): 후처리 프레임 재사용(opensky 13: Freedive 확인은 첫 변화에서 멈춰 안정 화면이 아님, 이득은 캡처 1회), 입력 조각마다 대상 확인(22: 18자 조각 4 ms 간격·긴 줄은 붙여넣기라 창이 수십 ms), ACP 프레임 중복 제거(2: agy는 단계마다 새 세션이라 비교할 이전 이미지 없음), 확인 대기 1.5초로 늘리기(무변화 클릭마다 +0.6초).
 - API 키 판단 모델 없이는 레퍼런스에서도 아무것도 안 하는 것: step_done 조기 확인·생성 중 재계획(freefall 21·23, open-skydive 16·17 — 로컬 판단 값 0.5·0.1 고정).
 - 측정으로 본 착시: 같은 Claude 세션의 `post_turn_summary`(결과 2.4초 지연)는 이 데스크톱 세션의 `CLAUDE_CODE_*` 환경변수 탓, Freedive는 자식 환경을 허용 목록으로 만들어 해당 없음. 언어 전환(ko↔en) 직후 첫 전사 0.3–0.7초는 한 언어 사용자는 안 겪음(테스트는 언어별 헬퍼).
-- 보류: 내장 브라우저 DOM 클릭(opensky 추가 5, 큰 기능), 한 줄 명령 문법(open-skydive 26, 스트리밍 실행이라 첫 동작 이득 작음), 화면 캡처 스트림(측정 권한 없음).
+- 실측으로 버림: 규칙집을 Claude `--system-prompt`로(규칙집 ~1.1k 토큰, 첫 단어 1.0–1.25초로 차이 없음), 가드레일 우회 문구(이름 49개 중 "움직임 효과"·"고급 설정" 2개는 어떤 문구로도 Apple 입력 검사가 거절 → 두뇌로 안전하게 넘어감). 승인 키(⌘⇧↩)를 뗀 뒤 보내기(opensky 추가 1)는 Mac에서 이미 해당: 모든 키·클릭·스크롤 이벤트에 수식키 플래그를 0으로 지정.
+- 보류: 내장 브라우저 DOM 클릭(opensky 추가 5, 큰 기능이고 입력한 명령·클릭마다 승인이라 속도와 무관), 한 줄 명령 문법(open-skydive 26), 화면 캡처 스트림(이 세션은 화면 기록 권한이 없어 `screencapture`도 빈 결과 → 검증 못 한 캡처 경로를 내보내지 않음).
 
 ## 검증
 
-- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 179 files, 1,373 passed), self-test 20/20. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Claude 프로세스 유지, 부분 전사 폐기).
+- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 180 files, 1,377 passed), self-test 20/20. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
 - `pnpm build:native`, 실창 `FREEDIVE_LIVE_REAL`·`FREEDIVE_LIVE_FRONT=1` 3/3·`FREEDIVE_LIVE_VOICE`·`FREEDIVE_LIVE_CLAUDE_INTERRUPT=1`. UI 변경 없음 → 스튜디오 E2E 해당 없음.
 
 ## 남은 일
 
-- 남은 속도 차이는 두뇌 응답 시간(Claude 첫 동작 ~1.3초, agy ~2.2초)이고, 그보다 빠른 길은 API 키 실시간(Gemini Live 1.31초)뿐.
-- 후보: 스크롤 방향 확인(opensky 16), 승인 키를 뗀 뒤 키 보내기(opensky 추가 1), Windows/Linux 컨트롤 값·비활성 표시.
+- 남은 속도 차이는 두뇌 응답 시간(Claude 첫 동작 ~1.3초, agy ~2.2초)이고, 그보다 빠른 길은 API 키 실시간(Gemini Live 1.31초, Freedive 설정은 Opensky와 같은 260 ms)뿐.
+- 후보: Windows/Linux 컨트롤 값·비활성 표시, 가드레일에 막힌 이름용 작은 UI 용어집.
