@@ -351,6 +351,9 @@ const FAST_CHECK_WAITS_MS = [60, POST_CHECK_SETTLE_MS]
 const REFUSED_TURNS_LIMIT = 3
 /** An app that opens with steps after it gets about five seconds to show its window (Opensky). */
 const OPEN_APP_WAITS_MS = [...CLICK_CHECK_WAITS_MS, 1000, 1500, 1500]
+/** How long the next step waits for an app it just opened to come to the front: 20 × 100 ms. */
+const FRONT_APP_POLLS = 20
+const FRONT_APP_POLL_MS = 100
 /**
  * opendive `aefc06e` (adaptive settle): between steps, look again every 150 ms while the
  * screen still changes (a page loading), at most 4 times (about a second, like opendive's
@@ -1314,6 +1317,31 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * After opening an app with more to do in it, wait (up to ~2 s) until it is the app in front: the next
+   * step's screenshot, control list and typing are for it, not the app it left. It counts as in front when the
+   * front app has its name, or the front app changed since before the open (a process name that differs
+   * from the app's, "Code" for "Visual Studio Code").
+   */
+  private async waitForFrontApp(app: string, before: string | undefined, signal: AbortSignal): Promise<boolean> {
+    const query = app.trim()
+    if (!query || isLikelyUrlOrDomain(query) || standardFolder(query) || this.deps.platform.inBackground?.() === true) return true
+    const names = [query.toLowerCase()]
+    try {
+      const resolution = await this.deps.platform.resolveApp?.(query)
+      if (resolution?.ok) names.push(resolution.app.name.toLowerCase())
+    } catch {
+      // the name said is enough
+    }
+    const was = before?.trim().toLowerCase()
+    for (let poll = 0; poll < FRONT_APP_POLLS && !signal.aborted; poll += 1) {
+      const front = (await this.freshActiveApp())?.name?.trim().toLowerCase()
+      if (front && (names.some((name) => front === name || front.includes(name) || name.includes(front)) || (was !== undefined && front !== was))) return true
+      await this.sleep(FRONT_APP_POLL_MS, signal)
+    }
+    return false
+  }
+
   /** Live active-app probe (<5ms via `freedive-ax`) to prevent stale activeApp() TOCTOU on security checks. */
   private async freshActiveApp(): Promise<{ name: string; title?: string } | null> {
     if (this.deps.platform.refreshActiveApp) {
@@ -1853,7 +1881,8 @@ export class Orchestrator {
     const say = (text: string) => this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index] as string
-      if (!(await this.runsLocally(step))) {
+      const local = await this.runsLocally(step)
+      if (!local) {
         if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
         const rest = steps.slice(index).map((text, offset) => `${index + offset + 1}. ${text}`).join(' ')
         const goal =
@@ -1867,6 +1896,7 @@ export class Orchestrator {
       if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
       this.lastTurnEnd = undefined
       this.lastRequest = step
+      const frontBefore = local.opens && index + 1 < steps.length ? (await this.freshActiveApp())?.name : undefined
       await this.submitTurn(step, [])
       if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
       const end = this.lastTurnEnd as { verification: SessionDoneVerification; failed: boolean } | undefined
@@ -1875,6 +1905,9 @@ export class Orchestrator {
         if (end) say(`Workflow “${name}” stopped at step ${index + 1}: ${step}`)
         return
       }
+      // "open Slack" then "type …": the typing waits until Slack is in front.
+      if (local.opens && index + 1 < steps.length) await this.waitForFrontApp(local.opens, frontBefore, this.abort.signal)
+      if (this.userTextSeq !== seq || this.sessionId !== sessionId) return
     }
     say(`Workflow “${name}” done (${steps.length} step${steps.length === 1 ? '' : 's'}).`)
   }
@@ -1898,23 +1931,26 @@ export class Orchestrator {
   }
 
   /** Whether Freedive does this request on its own, with no model: the same checks the turn makes first. */
-  private async runsLocally(text: string): Promise<boolean> {
+  private async runsLocally(text: string): Promise<{ opens?: string } | null> {
     const settings = this.deps.settings()
-    if (!settings.localCommands) return false
+    if (!settings.localCommands) return null
     const context = { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, ...this.screenContext() }
     const local = parseLocalCommand(text, context)
     if (local) {
+      let opens: string | undefined
       for (const action of local.actions) {
-        if (action.type === 'open-app' && !(await this.checkInstalledApp(action.app)).ok) return false
+        if (action.type !== 'open-app') continue
+        if (!(await this.checkInstalledApp(action.app)).ok) return null
+        opens ??= action.app
       }
-      return true
+      return opens ? { opens } : {}
     }
     const compound = settings.mode === 'drive' ? parseLaunchFirst(text) : null
     if (compound) {
-      if (!(await this.checkInstalledApp(compound.app)).ok) return false
-      return parseLocalCommand(compound.rest, { ...context, frontApp: compound.app }) !== null
+      if (!(await this.checkInstalledApp(compound.app)).ok) return null
+      return parseLocalCommand(compound.rest, { ...context, frontApp: compound.app }) !== null ? { opens: compound.app } : null
     }
-    return this.wordPickReady(text)
+    return this.wordPickReady(text) ? {} : null
   }
 
   /**
@@ -3268,6 +3304,7 @@ export class Orchestrator {
             this.setPhase('acting', sessionId)
             const actionId = this.newId('action')
             this.emitAction(sessionId, turnId, actionId, openAction, 'executing', settings.mode, openDecision.risk)
+            const frontBefore = (await this.freshActiveApp())?.name
             const display = this.lastDisplay ?? {
               id: 0,
               name: 'default',
@@ -3295,6 +3332,9 @@ export class Orchestrator {
             )
             if (opened.ok) {
               this.sessionApps.add(compound.app.trim().toLowerCase())
+              // The rest is done in that app: its first look waits until it is in front.
+              await this.waitForFrontApp(compound.app, frontBefore, signal)
+              if (this.epoch !== epochAtStart || signal.aborted) return
               this.deps.frames.invalidate?.()
               turnGoalText = compound.rest
               prelaunchedLedger = `- Step 0 (pre-launch): ok: open-app (${compound.app})`
