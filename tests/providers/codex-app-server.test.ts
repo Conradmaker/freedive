@@ -31,6 +31,8 @@ function fakeCodex(
     interruptHangs?: boolean
     /** Milliseconds before Codex answers turn/start with the turn's id. */
     startDelay?: number
+    /** A thread's priming turn never ends (its spare is never ready). */
+    primeHangs?: boolean
   } = {}
 ) {
   const sent: Sent[] = []
@@ -57,8 +59,9 @@ function fakeCodex(
         const started = { id: message.id, result: { turn: { id: turnId, status: 'inProgress' } } }
         if (options.startDelay) setTimeout(() => lineListener?.(JSON.stringify(started)), options.startDelay)
         else push(started)
-        if (options.hang || (options.hangFirst && turns === 1)) return
         const input = params['input'] as Array<{ type: string; text?: string }>
+        if (options.primeHangs && input.some((item) => item.text?.startsWith('Reply'))) return
+        if (options.hang || (options.hangFirst && turns === 1)) return
         const text = options.answer?.(input.find((item) => item.type === 'text')?.text ?? '') ?? '{"ok":true}'
         if (options.failedTry !== undefined) {
           // The connection drops part way through the reply and Codex asks the model again.
@@ -172,9 +175,9 @@ describe('resident Codex (codex app-server)', () => {
       { type: 'text', text: 'Click Log in' }
     ])
     expect(realTurns[0]!.params!['effort']).toBe('low')
-    // Each new thread is primed once, beside the steps: t2 while t1 served, t3 while t2 serves.
-    expect(fake.request('turn/start').length).toBe(5)
-    expect(threads.length).toBe(3)
+    // Each new thread is primed once, beside the steps: three spares (t2–t4) while t1 served, t5 once t2 was taken.
+    expect(fake.request('turn/start').length).toBe(7)
+    expect(threads.length).toBe(5)
     expect(fake.request('initialize').length).toBe(1)
     client.close()
   })
@@ -233,8 +236,8 @@ describe('resident Codex (codex app-server)', () => {
     client.close()
   })
 
-  it('asks again on the same warm thread once a cancelled turn has ended (Opensky), saying the last one was cancelled', async () => {
-    const fake = fakeCodex({ hangFirst: true, answer: () => PLAN })
+  it('after a stopped turn, asks on the primed spare at once and has the next spare ready (TASK-55)', async () => {
+    const fake = fakeCodex({ hangFirst: true, answer: (text) => (text.startsWith('Reply') ? '{"ok":true}' : PLAN) })
     const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
     const controller = new AbortController()
     const pending = client.turn({ text: 'Use the lighter loop', outputSchema: {}, signal: controller.signal, timeoutMs: 5000 })
@@ -243,16 +246,39 @@ describe('resident Codex (codex app-server)', () => {
     await expect(pending).rejects.toThrow(/cancelled/)
     const result = await client.turn({ text: 'Use the lighter look', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
     expect(result.text).toBe(PLAN)
-    expect(fake.request('thread/start')).toHaveLength(1)
-    const [, again] = fake.request('turn/start')
-    expect(again!.params!['threadId']).toBe('t1')
-    const text = (again!.params!['input'] as Array<{ type: string; text?: string }>).find((item) => item.type === 'text')!.text!
-    expect(text).toMatch(/^The previous request in this thread was cancelled/)
-    expect(text).toContain('Use the lighter look')
+    const textOf = (turn: { params?: Record<string, unknown> }) => (turn.params!['input'] as Array<{ text?: string }>).find((item) => item.text)!.text!
+    const turns = fake.request('turn/start')
+    const asked = turns.filter((turn) => !textOf(turn).startsWith('Reply'))
+    expect(asked.map((turn) => turn.params!['threadId'])).toEqual(['t1', 't2'])
+    // t2 was opened and primed while t1 served, before the request reached it; no note about the stopped one.
+    const primedT2 = turns.findIndex((turn) => turn.params!['threadId'] === 't2' && textOf(turn).startsWith('Reply'))
+    expect(primedT2).toBeGreaterThanOrEqual(0)
+    expect(primedT2).toBeLessThan(turns.indexOf(asked[1]!))
+    expect(textOf(asked[1]!)).toBe('Use the lighter look')
+    // And three spares are ready again (t3, t4, then t5 opened as soon as t2 was taken).
+    expect(fake.request('thread/start')).toHaveLength(5)
+    client.close()
+  })
+
+  it('asks the stopped thread again, saying its last request was cancelled, while no spare is primed yet', async () => {
+    const fake = fakeCodex({ hangFirst: true, primeHangs: true, answer: () => PLAN })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
+    const controller = new AbortController()
+    const pending = client.turn({ text: 'Use the lighter loop', outputSchema: {}, signal: controller.signal, timeoutMs: 5000 })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    controller.abort()
+    await expect(pending).rejects.toThrow(/cancelled/)
+    const result = await client.turn({ text: 'Use the lighter look', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(result.text).toBe(PLAN)
+    const textOf = (turn: { params?: Record<string, unknown> }) => (turn.params!['input'] as Array<{ text?: string }>).find((item) => item.text)!.text!
+    const asked = fake.request('turn/start').filter((turn) => !textOf(turn).startsWith('Reply'))
+    expect(asked.map((turn) => turn.params!['threadId'])).toEqual(['t1', 't1'])
+    expect(textOf(asked[1]!)).toMatch(/^The previous request in this thread was cancelled/)
+    expect(textOf(asked[1]!)).toContain('Use the lighter look')
     // Said once: the turn after that is a plain one.
     await client.turn({ text: 'Next', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
-    const last = (fake.request('turn/start')[2]!.params!['input'] as Array<{ type: string; text?: string }>).find((item) => item.type === 'text')!.text!
-    expect(last).toBe('Next')
+    const last = fake.request('turn/start').filter((turn) => !textOf(turn).startsWith('Reply')).at(-1)!
+    expect(textOf(last)).toBe('Next')
     client.close()
   })
 

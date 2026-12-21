@@ -183,6 +183,7 @@ describe('TASK-53 Wave 5: Provider 400 fallback caching, serviceTier, incomplete
     // 1. CodexAppServerClient
     const codexWrites: Array<Record<string, unknown>> = []
     let lineHandler: ((line: string) => void) | undefined
+    let threads = 0
     const fakeCodexChild: AcpChild = {
       write(line: string) {
         const msg = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown> }
@@ -190,7 +191,9 @@ describe('TASK-53 Wave 5: Provider 400 fallback caching, serviceTier, incomplete
         if (msg.method === 'initialize') {
           queueMicrotask(() => lineHandler?.(JSON.stringify({ id: msg.id, result: {} })))
         } else if (msg.method === 'thread/start') {
-          queueMicrotask(() => lineHandler?.(JSON.stringify({ id: msg.id, result: { thread: { id: 'th-1' } } })))
+          // Each thread its own id, as Codex gives (primed spares open beside the steps).
+          const id = `th-${++threads}`
+          queueMicrotask(() => lineHandler?.(JSON.stringify({ id: msg.id, result: { thread: { id } } })))
         } else if (msg.method === 'turn/start') {
           const threadId = String(msg.params?.['threadId'] ?? 'th-1')
           queueMicrotask(() => {
@@ -256,8 +259,13 @@ describe('TASK-53 Wave 5: Provider 400 fallback caching, serviceTier, incomplete
     })
     codex.close()
 
-    const turnStarts = codexWrites.filter((m) => m['method'] === 'turn/start')
+    const turnStarts = codexWrites.filter((m) => {
+      if (m['method'] !== 'turn/start') return false
+      const input = (m['params'] as { input: Array<{ text?: string }> }).input
+      return !input.some((item) => item.text?.startsWith('Reply'))
+    })
     expect(turnStarts).toHaveLength(3)
+    expect(turnStarts.map((m) => (m['params'] as { threadId: string }).threadId)).toEqual(['th-1', 'th-1', 'th-1'])
     const items0 = (turnStarts[0]!['params'] as { input: Array<{ type: string; text?: string }> }).input
     const items1 = (turnStarts[1]!['params'] as { input: Array<{ type: string; text?: string }> }).input
     const items2 = (turnStarts[2]!['params'] as { input: Array<{ type: string; text?: string }> }).input

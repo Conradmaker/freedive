@@ -119,16 +119,30 @@ interface ThreadSlot {
   interrupted?: boolean
 }
 
+interface SpareThread {
+  opening: Promise<ThreadSlot>
+  /** Set once it is open and primed. */
+  ready?: ThreadSlot
+}
+
 const UNCHANGED_FRAME_NOTE =
   'Fresh screenshot is unchanged from the previous image in this thread.\n\n'
 const INTERRUPTED_NOTE = 'The previous request in this thread was cancelled before it finished: answer only the request below.\n\n'
 
 /**
- * How long a stopped turn may take to end before its thread is given up. Opensky keeps one thread and asks
- * again on it after `turn/interrupt`; a new thread instead cost 2.9–4.8 s to the first word against
- * 1.0–1.3 s on the warm one (live, 12-21), which a plan dropped at a misheard pause paid every time.
+ * How long a stopped turn may take to end before its thread cannot be asked again (it takes no new turn until
+ * then; measured 1–4 ms).
  */
 export const CODEX_INTERRUPT_DRAIN_MS = 1500
+
+/**
+ * Primed threads kept ready. A stopped turn's thread is left for one (see `turn`), and stops come close
+ * together: a plan asked at a pause is dropped when a word pick answers first, then the next request's pause plan
+ * is dropped for a misheard word ("…loop" / "…look"), while a new thread takes 2.5–3.5 s to open and prime.
+ * Live voice test 12-21 (last sound to first action, p50): English model click 2.65 s with two spares (the third
+ * request found none ready and asked the stopped thread again), 1.78 s with three; Korean 1.69 s.
+ */
+export const CODEX_SPARE_THREADS = 3
 
 function frameHash(frame: FramePayload | undefined): string | undefined {
   if (!frame?.dataBase64) return undefined
@@ -153,12 +167,14 @@ export class CodexAppServerClient {
   private child: AcpChild | undefined
   private ready: Promise<void> | undefined
   private current: ThreadSlot | undefined
-  private spare: Promise<ThreadSlot> | undefined
+  private spares: SpareThread[] = []
+  /** The thread whose turn was just stopped: asked again (saying so) only while no spare is ready. */
+  private stopped: ThreadSlot | undefined
+  /** Threads whose stopped turn has not ended yet: true once it has, false if not in time. */
+  private readonly draining = new Map<string, Promise<boolean>>()
   private threadConfig: Promise<Record<string, unknown>> | undefined
   private readonly pending = new Map<number, Pending>()
   private readonly turns = new Map<string, TurnListener>()
-  /** Threads whose stopped turn has not ended yet: true once it has (the thread takes turns again), false if not in time. */
-  private readonly draining = new Map<string, Promise<boolean>>()
   private nextId = 1
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   private readonly idleTimeoutMs: number
@@ -171,7 +187,7 @@ export class CodexAppServerClient {
 
   /** Start the process and have a primed thread ready before the first step. */
   warm(): void {
-    if (!this.current && !this.spare) this.prepareSpare()
+    this.prepareSpares()
     this.touch()
   }
 
@@ -183,13 +199,9 @@ export class CodexAppServerClient {
     if (input.signal.aborted) throw new Error('Codex request was cancelled')
     const thread = await this.takeThread()
     thread.turns += 1
-    // A thread serves a few steps; the next one opens and primes while this step runs.
-    if (thread.turns >= this.turnsPerThread) {
-      if (this.current === thread) this.current = undefined
-      if (!this.spare) this.prepareSpare()
-    } else if (!this.spare && thread.turns === this.turnsPerThread - 1) {
-      this.prepareSpare()
-    }
+    // A thread serves a few steps; primed spares wait meanwhile (topped up here if one failed to open).
+    if (thread.turns >= this.turnsPerThread && this.current === thread) this.current = undefined
+    this.prepareSpares()
     const useCompact =
       thread.turns > 1 &&
       Boolean(input.systemPrompt) &&
@@ -214,10 +226,19 @@ export class CodexAppServerClient {
       if (nextFrameHash) thread.lastFrameHash = nextFrameHash
       return result
     } catch (error) {
-      // A stopped turn's thread stays (it is warm; the next turn waits for the stopped one to end). A thread
-      // whose turn failed is not reused.
-      if (input.signal.aborted) thread.interrupted = sent.value
-      else if (this.current === thread) this.current = undefined
+      // A thread whose turn failed, or was stopped once sent (a plan dropped at a misheard pause, or because a
+      // word pick answered first), is left for a primed spare. Measured live 12-21, first word of the next
+      // request: 2.0–4.0 s (p50 2.31) asked again on the stopped thread, as Opensky does, against 0.95–1.23 s
+      // (p50 0.98) on a primed spare. A stopped one is still asked again while no spare is ready (a cold
+      // thread took 2.9–4.8 s). A turn stopped before it was sent leaves its thread as it was.
+      if (!(input.signal.aborted && !sent.value) && this.current === thread) {
+        this.current = undefined
+        if (input.signal.aborted) {
+          thread.interrupted = true
+          this.stopped = thread
+        }
+        this.prepareSpares()
+      }
       throw error
     } finally {
       this.touch()
@@ -233,36 +254,48 @@ export class CodexAppServerClient {
   }
 
   private async takeThread(): Promise<ThreadSlot> {
-    const current = this.current
-    if (current) {
-      const drained = this.draining.get(current.id)
-      if (!drained || (await drained)) {
-        if (this.current === current) return current
-      } else if (this.current === current) {
-        // Its stopped turn did not end in time: leave that thread and take the spare or a new one.
-        this.current = undefined
-      }
-      if (this.current) return this.current
+    if (this.current) return this.current
+    let thread: ThreadSlot | undefined
+    const ready = this.spares.find((spare) => spare.ready)
+    const stopped = this.stopped
+    this.stopped = undefined
+    if (ready) {
+      this.spares = this.spares.filter((spare) => spare !== ready)
+      thread = ready.ready
+    } else if (stopped) {
+      const drained = this.draining.get(stopped.id)
+      if (!drained || (await drained)) thread = stopped
     }
-    const spare = this.spare
-    this.spare = undefined
-    if (spare) {
+    while (!thread) {
+      const next = this.spares.shift()
+      if (!next) break
       try {
-        this.current = await spare
-        return this.current
+        thread = await next.opening
       } catch (error) {
         if (error instanceof CodexAppServerUnavailableError) throw error
-        // A failed spare (process restarted, thread error): open a new thread below.
+        // A failed spare (process restarted, thread error): the next one, or a new thread below.
       }
     }
-    this.current = await this.openThread(false)
-    return this.current
+    thread ??= await this.openThread(false)
+    this.current = thread
+    // Other primed threads open at once: the next stop or rotation finds one ready.
+    this.prepareSpares()
+    return thread
   }
 
-  private prepareSpare(): void {
-    const spare = this.openThread(true)
-    spare.catch(() => undefined)
-    this.spare = spare
+  private prepareSpares(): void {
+    while (this.spares.length < CODEX_SPARE_THREADS) {
+      const spare: SpareThread = { opening: this.openThread(true) }
+      spare.opening.then(
+        (slot) => {
+          spare.ready = slot
+        },
+        () => {
+          this.spares = this.spares.filter((other) => other !== spare)
+        }
+      )
+      this.spares.push(spare)
+    }
   }
 
   /** A new ephemeral, read-only thread; primed with one tiny turn so its first real step is fast. */
@@ -484,7 +517,8 @@ export class CodexAppServerClient {
     this.tierAvailable = undefined
     this.ready = undefined
     this.current = undefined
-    this.spare = undefined
+    this.spares = []
+    this.stopped = undefined
     const error = new Error(reason)
     for (const entry of this.pending.values()) entry.reject(error)
     this.pending.clear()
