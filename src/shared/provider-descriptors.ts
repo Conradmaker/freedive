@@ -73,9 +73,11 @@ export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
   kind: 'turn',
   transport: 'http',
   description: 'Anthropic Messages API with a JSON action plan response.',
-  defaultModel: 'claude-sonnet-5-5',
+  // The fastest Claude ("Fastest" in Anthropic's model table), as the Claude subscription path (`--model haiku`,
+  // TASK-51: 3.4 s -> 1.9-2.3 s, 5/5) and Freefall's Anthropic default (`first_model.py`). Takes effort low and images.
+  defaultModel: 'claude-haiku-5-5',
   // claude-sonnet-4-5 retired 2026-11-30.
-  models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
+  models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
   capabilities: {
     vision: true,
     streaming: true,

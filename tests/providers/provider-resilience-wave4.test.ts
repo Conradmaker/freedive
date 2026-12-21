@@ -132,6 +132,18 @@ describe('Wave 4: Provider resilience, cache usage, model advisor & streaming', 
     expect(bodies[1]?.['output_config']).toBeUndefined()
   })
 
+  it('plans on the fastest Claude, at effort low, when no Anthropic model is chosen (Freefall default, TASK-55)', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchImpl = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return jsonResponse({ content: [{ type: 'text', text: '{"actions":[{"type":"done"}]}' }] })
+    })
+    const provider = new AnthropicProvider({ apiKey: 'test', fetchImpl })
+    await provider.plan({ sessionId: 's1', turnId: 't1', prompt: 'test', signal: new AbortController().signal })
+    expect(bodies[0]?.['model']).toBe('claude-haiku-5-5')
+    expect(bodies[0]?.['output_config']).toEqual({ effort: 'low' })
+  })
+
   it('parses Gemini cachedContentTokenCount and steps down thinkingConfig fallback ladder on 400', async () => {
     const parsed = parseGeminiResponse({
       candidates: [{ content: { parts: [{ text: '{"actions":[{"type":"done"}]}' }] } }],

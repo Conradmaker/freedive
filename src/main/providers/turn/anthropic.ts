@@ -94,7 +94,7 @@ export class AnthropicProvider implements Provider {
 
   constructor(private readonly config: AnthropicConfig) {
     if (!config.apiKey) throw new Error('Anthropic provider requires an API key')
-    this.model = config.model ?? ANTHROPIC_DESCRIPTOR.defaultModel ?? 'claude-sonnet-5-5'
+    this.model = config.model ?? ANTHROPIC_DESCRIPTOR.defaultModel ?? 'claude-haiku-5-5'
     this.baseUrl = (config.baseUrl ?? 'https://api.anthropic.com/v1').replace(/\/$/, '')
   }
 
