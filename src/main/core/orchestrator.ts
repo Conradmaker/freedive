@@ -338,6 +338,7 @@ const INPUT_ACTIONS = new Set(['click', 'double-click', 'triple-click', 'right-c
 const inputFollows = (actions: readonly Action[], from: number): boolean =>
   actions.slice(from).some((action) => INPUT_ACTIONS.has(action.type))
 const APPROVAL_SETTLE_MS = 85
+const HISTORY_TTL_MS = 30 * 60_000
 const POST_CHECK_SETTLE_MS = 120
 /**
  * A click that loads a page, or an app that launches, often paints nothing for a few
@@ -820,6 +821,8 @@ export class Orchestrator {
   private budget: SessionBudget | undefined
   private lastBudgetLevel: string = 'ok'
   private history: TurnHistoryEntry[] = []
+  /** When each history entry was written: an earlier request counts as context for half an hour (Freefall HISTORY_TTL_S). */
+  private historyAt = new WeakMap<TurnHistoryEntry, number>()
   /** The last thing Freedive said, for "what did you say?". */
   private lastSaid = ''
   /** Last scroll that actually ran in this session (local "again" window). */
@@ -1504,6 +1507,26 @@ export class Orchestrator {
       return frame
     } catch {
       return null
+    }
+  }
+
+  /** Dates the history entries written just now. */
+  private stampHistory(): void {
+    const now = this.now()
+    for (const entry of this.history) if (!this.historyAt.has(entry)) this.historyAt.set(entry, now)
+  }
+
+  /** A request from more than half an hour ago is no longer context: "that one" means something on screen now. */
+  private forgetOldHistory(): void {
+    const now = this.now()
+    this.history = this.history.filter((entry) => now - (this.historyAt.get(entry) ?? now) <= HISTORY_TTL_MS)
+  }
+
+  private activeAppName(): string | undefined {
+    try {
+      return this.deps.platform.activeApp?.()?.name
+    } catch {
+      return undefined
     }
   }
 
@@ -3117,6 +3140,7 @@ export class Orchestrator {
     // The queue guarantees a single active turn; treat an unexpected nested
     // call as a no-op rather than rejecting a legitimate steering request.
     if (this.turnRunning) return
+    this.forgetOldHistory()
     // Final transcript arrived: reconcile any provisional early-start plan.
     // A matching final commits it (skipping already-executed reversible actions
     // so nothing runs twice, or finishing immediately if everything already ran);
@@ -3173,6 +3197,7 @@ export class Orchestrator {
           results: turnHistoryResults
         }
       )
+      this.stampHistory()
       if (this.history.length > 12) this.history = this.history.slice(-12)
     }
     try {
@@ -3215,6 +3240,7 @@ export class Orchestrator {
             results: committedEarly.executedActions.map((a) => `ok: ${a.type} (early-start)`)
           }
         )
+        this.stampHistory()
         if (this.history.length > 12) this.history = this.history.slice(-12)
         this.emit({
           type: 'latency',
@@ -3258,11 +3284,16 @@ export class Orchestrator {
       let chainBroken: string | undefined
       // An action earlier in this reply visibly changed the screen: later coordinates were read off the old one.
       let batchMoved = false
+      // An app this reply opened, not yet seen in front: keys and typing wait for it (Freefall `_app_check`).
+      let pendingFront: { app: string; before: string | undefined } | null = null
       let postCheckVerifiedCount = 0
       let postCheckUnverifiedCount = 0
       let turnMoved = false
       // Streaming providers fill livePlan while the loop already runs its first actions.
       let livePlan: LivePlan | undefined
+      // Calls off the rest of a streaming reply (Freefall dispatch interrupts the model on a deny or failure).
+      let cutPlan: (() => void) | undefined
+      let planCut = false
       let streaming: Promise<ProviderResponse> | undefined
       // This step was planned without the screenshot (text-first step).
       let blindStep = false
@@ -3424,6 +3455,8 @@ export class Orchestrator {
         assistantSay = undefined
         planActions = []
         livePlan = undefined
+        cutPlan = undefined
+        planCut = false
         streaming = undefined
         blindStep = false
         // The last look at the screen, for the settle check before this step's screenshot.
@@ -3440,6 +3473,7 @@ export class Orchestrator {
         unverified = undefined
         chainBroken = undefined
         batchMoved = false
+        pendingFront = null
         postCheckVerifiedCount = 0
         postCheckUnverifiedCount = 0
         turnMoved = false
@@ -3742,6 +3776,11 @@ export class Orchestrator {
             } else {
               // First action is ready: start acting now and settle the rest after the loop.
               livePlan = live
+              cutPlan = () => {
+                planCut = true
+                planAbort.abort()
+                live.end()
+              }
               streaming = planning.then(
                 (full) => {
                   live.end(validateActionPlan({ actions: full.actions }).actions)
@@ -3878,7 +3917,12 @@ export class Orchestrator {
         // following batched `type` / `key(Enter)` so safe search typing isn't over-prompted.
         let lastClickedFieldRole: string | undefined
 
-        for (let index = 0; index < planActions.length || (await livePlan?.has(index)); index += 1) {
+        // Once the chain broke, the rest of the reply was planned on top of it and would only be skipped:
+        // stop the stream instead of waiting for the model to finish writing it.
+        const stopBrokenStream = (): void => {
+          if (chainBroken && livePlan && !livePlan.isEnded) cutPlan?.()
+        }
+        for (let index = 0; index < planActions.length || (stopBrokenStream(), await livePlan?.has(index)); index += 1) {
           const planned = planActions[index]
           if (!planned) continue
           // Named after the control under it, so the card and the safety check both see "Send".
@@ -4220,6 +4264,27 @@ export class Orchestrator {
           continue
         }
 
+        // The app opened earlier in this reply may still be coming up: its window drawing counts as a change,
+        // but keys sent now go to the app in front before it ("open Notes and type hi" typed into Finder).
+        if (keyInput && pendingFront && executionMode !== 'dry-run') {
+          const opened = pendingFront
+          pendingFront = null
+          if (!(await this.waitForFrontApp(opened.app, opened.before, signal))) {
+            if (this.epoch !== epochAtStart || signal.aborted) {
+              skipAll('cut-short', index)
+              break
+            }
+            hadFailure = true
+            chainBroken ??= `"${opened.app}" is not in front`
+            this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'not-in-front')
+            results.push(`skipped: not-in-front (${action.type})`)
+            this.pushFeedback(
+              `"${opened.app}" did not come to the front, so nothing was typed. Look at the screen and bring it forward (click its window) before typing.`
+            )
+            continue
+          }
+        }
+
         let approvedNow = false
         let appBeforeApproval: string | null = null
         if (decision.effect === 'ask') {
@@ -4447,6 +4512,7 @@ export class Orchestrator {
         )
         const dispatchStart = this.now()
         const appBefore = canVerify && isMutatingAction(action) ? this.activeAppSignature() : null
+        const frontBeforeOpen = action.type === 'open-app' ? this.activeAppName() : undefined
         const display = this.lastDisplay ?? DEFAULT_DISPLAY
         try {
           if (isMutatingAction(action)) mutatingExecuted += 1
@@ -4481,18 +4547,19 @@ export class Orchestrator {
             break
           }
           if (result.ok) {
+            if (action.type === 'open-app' && executionMode !== 'dry-run') pendingFront = { app: action.app, before: frontBeforeOpen }
             // Post-check (Opensky Guard.after): sample after the action and, while
             // nothing changed yet, wait and resample (120 ms; a click up to ~1 s).
             let postCheck: 'verified' | 'unverified' | undefined
             if (canVerify && isMutatingAction(action)) {
               const point = guardTargetPoint(action)
               let after: ObservedFrame | null = null
+              // Enter (and typing that submits) loads a page or sends a form like a click does: a 120 ms look
+              // missed the new page and cost a whole extra brain step to "check" it (TASK-54).
+              const submits =
+                (action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)) ||
+                (action.type === 'type' && action.submit === true)
               if (preActionFrame) {
-                // Enter (and typing that submits) loads a page or sends a form like a click does: a 120 ms look
-                // missed the new page and cost a whole extra brain step to "check" it (TASK-54).
-                const submits =
-                  (action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)) ||
-                  (action.type === 'type' && action.submit === true)
                 const slow =
                   action.type === 'click' ||
                   action.type === 'double-click' ||
@@ -4589,7 +4656,10 @@ export class Orchestrator {
                   this.pushFeedback(
                     action.type === 'click' || action.type === 'double-click' || action.type === 'triple-click'
                       ? 'No visible change after the previous click. Use inspect{x,y,width,height} to zoom into the target, pick a listed #N control, or try a keyboard shortcut instead of repeating the same point.'
-                      : 'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'
+                      : submits
+                        ? // Freefall: in web pages and in the background Return may not submit the form.
+                          'No visible change after pressing Return: it may not submit here. Click the Search, Send or Submit button, or click the field first and press Return again.'
+                        : 'No visible change after the previous action. Inspect the screen before continuing; do not repeat it.'
                   )
                 }
               }
@@ -4785,10 +4855,12 @@ export class Orchestrator {
           }
         } catch (error) {
           if (this.epoch !== epochAtStart || signal.aborted) return
-          const message = error instanceof Error ? error.message : String(error)
-          this.emit({ type: 'error', sessionId, code: providerErrorCode(message), message: `${message} (${providerContext(currentSettings)})`, recoverable: true, at: this.now() })
-          this.setPhase('idle', sessionId)
-          return
+          if (!planCut) {
+            const message = error instanceof Error ? error.message : String(error)
+            this.emit({ type: 'error', sessionId, code: providerErrorCode(message), message: `${message} (${providerContext(currentSettings)})`, recoverable: true, at: this.now() })
+            this.setPhase('idle', sessionId)
+            return
+          }
         }
       }
 

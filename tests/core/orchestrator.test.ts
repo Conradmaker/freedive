@@ -508,6 +508,36 @@ describe('Orchestrator', () => {
     expect(calls).toBe(1)
   })
 
+  it('stops the streaming reply once an action fails instead of waiting for the rest (Freefall dispatch, TASK-54)', async () => {
+    const driver = new FakeDriver()
+    driver.execute = async (action, ctx) => {
+      driver.executed.push({ action, dryRun: ctx.dryRun })
+      return { ok: false, detail: 'no such control' }
+    }
+    let cancelled = false
+    const provider = new ScriptedProvider(async (request) => {
+      request.onText?.('{"say":"","actions":[{"type":"click","x":100,"y":100},')
+      // The model keeps writing for a long time: the turn must not wait for it.
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 5_000)
+        request.signal?.addEventListener('abort', () => {
+          cancelled = true
+          clearTimeout(timer)
+          reject(new Error('request was cancelled'))
+        })
+      })
+      request.onText?.('{"type":"type","text":"hi"}]}')
+      return { providerId: 'scripted', actions: [{ type: 'click', x: 100, y: 100 }, { type: 'type', text: 'hi' }] }
+    })
+    const h = makeHarness({ driver, provider, settings: { approvalMode: 'full-access', maxStepsPerTurn: 1 } })
+    const started = Date.now()
+    await h.orchestrator.sendText('click it and type hi')
+    expect(Date.now() - started).toBeLessThan(2_000)
+    expect(cancelled).toBe(true)
+    expect(driver.executed.map((entry) => entry.action.type)).toEqual(['click'])
+    expect(h.events.some((e) => e.type === 'error')).toBe(false)
+  })
+
   it('voices a say that streams after the actions', async () => {
     const provider = new ScriptedProvider(async (request) => {
       request.onText?.('{"actions":[{"type":"wait","ms":1}],')
