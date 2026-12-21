@@ -44,6 +44,9 @@ export interface LocalCommandContext {
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
 const BROWSER_ONLY = new Set(['new tab', 'reload', 'reopen closed tab', 'address bar', 'last tab'])
 const BROWSER = /safari|chrome|chromium|firefox|edge|arc|brave|opera|vivaldi|orion|zen|duckduckgo|whale|browser/i
+// The whole app name of a browser: a page may be sent to it ("Archive Utility" or "Spotlight Search" may not).
+const BROWSER_APP_NAME =
+  /^(?:safari(?: technology preview)?|google chrome(?: beta| dev| canary)?|chrome|chromium|firefox(?: developer edition| nightly)?|microsoft edge(?: beta| dev| canary)?|edge|arc|brave(?: browser)?|opera(?: gx)?|vivaldi|orion|zen(?: browser)?|duckduckgo|(?:naver )?whale)$/i
 const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context?.frontApp && !BROWSER.test(context.frontApp))
 // ⌘[ and ⌘] go back and forward in browsers, Finder and System Settings; in Mail, Notes or a code editor they
 // indent text, so there the model decides (Freefall test_instant_browser_only.py sends all but browsers to it).
@@ -568,6 +571,18 @@ const SEARCH = [
 const BROWSER_SEARCH_TARGET =
   /^(?:google\s+chrome|chrome|safari|arc|firefox|microsoft\s+edge|edge|brave(?:\s+browser)?|크롬|사파리|아크|파이어폭스|엣지|브레이브)(?:\s*(?:브라우저|앱))?$/i
 
+// The app that is the browser named in a search ("…on Chrome", "크롬에서 …"), so the page opens there.
+const BROWSER_APP = lookupTable<string>({
+  chrome: 'Google Chrome', googlechrome: 'Google Chrome', 크롬: 'Google Chrome',
+  safari: 'Safari', 사파리: 'Safari', arc: 'Arc', 아크: 'Arc', firefox: 'Firefox', 파이어폭스: 'Firefox',
+  edge: 'Microsoft Edge', microsoftedge: 'Microsoft Edge', 엣지: 'Microsoft Edge',
+  brave: 'Brave Browser', bravebrowser: 'Brave Browser', 브레이브: 'Brave Browser'
+})
+
+function browserApp(site: string): string | undefined {
+  return BROWSER_APP[site.toLowerCase().replace(/\s*(?:브라우저|앱)$/, '').replace(/\s+/g, '')]
+}
+
 // "search for weather in seoul", "날씨 검색해줘", "天気を検索して", "搜索天气": no site named. Only with a browser in
 // front, where it can only mean the web; in Mail or Slack it means the app's own search, so the model decides.
 const WEB_SEARCH = [
@@ -589,7 +604,9 @@ function parseWebSearch(text: string, context?: LocalCommandContext): LocalComma
     // "넷플릭스에서 … 검색", "search for prices on this page": a search inside a site or the page, for the model.
     if (!query || query.length > 120 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query)) continue
     const url = searchUrl('google', query)
-    if (url) return { actions: [{ type: 'open-app', app: url }], description: 'Search the web (local command)' }
+    // In the browser in front, not the default one (they can differ).
+    const browser = BROWSER_APP_NAME.test(context.frontApp.trim()) ? context.frontApp.trim() : undefined
+    if (url) return { actions: [{ type: 'open-app', app: url, ...(browser ? { browser } : {}) }], description: 'Search the web (local command)' }
   }
   return null
 }
@@ -603,10 +620,14 @@ function parseSearch(text: string): LocalCommand | null {
     const site = siteRaw.trim()
     const query = queryRaw.trim()
     if (!query || query.length > 160 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query)) continue
-    const url =
-      searchUrl(site, query) ??
-      (BROWSER_SEARCH_TARGET.test(site) ? searchUrl('google', query) : undefined)
-    if (url) return { actions: [{ type: 'open-app', app: url }], description: `Search ${site} (local command)` }
+    const inBrowser = BROWSER_SEARCH_TARGET.test(site) ? browserApp(site) : undefined
+    const url = searchUrl(site, query) ?? (BROWSER_SEARCH_TARGET.test(site) ? searchUrl('google', query) : undefined)
+    if (url) {
+      return {
+        actions: [{ type: 'open-app', app: url, ...(inBrowser ? { browser: inBrowser } : {}) }],
+        description: `Search ${site} (local command)`
+      }
+    }
   }
   return null
 }
@@ -617,7 +638,7 @@ function parseSearch(text: string): LocalCommand | null {
 const LAUNCH_FIRST_EN =
   /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:open|launch|start|switch\s+to)\s+(?:the\s+)?([a-z0-9][a-z0-9 .+-]{1,30}?)\s+(?:and\s+then|and|then)\s+(.{2,200})$/i
 const LAUNCH_FIRST_KO =
-  /^(.{2,24}?)\s*(?:앱|어플)?\s*(?:을|를)?\s*(?:열고|켜고|실행하고|띄우고)\s*(?:나서\s*)?(.{2,200})$/
+  /^(.{2,24}?)\s*(?:앱|어플)?\s*(?:을|를)?\s*(?:열고|켜고|실행하고|띄우고|열어서|켜서|실행해서|띄워서)\s*(?:나서\s*)?(.{2,200})$/
 
 /**
  * Splits a compound "open <App> and <rest>" request when `<App>` is a single app name
@@ -843,6 +864,19 @@ function parsePointCommand(text: string, context?: LocalCommandContext): LocalCo
  * may be one said with a count: keys and scrolls repeat (never clicks, typing, or anything that asks).
  */
 export function parseLocalCommand(input: string, context?: LocalCommandContext): LocalCommand | null {
+  const command = parseRepeated(input, context)
+  // "유튜브 열어줘" with Safari in front opens it there, not in a default browser that may be another one.
+  const front = context?.frontApp && BROWSER_APP_NAME.test(context.frontApp.trim()) ? context.frontApp.trim() : undefined
+  if (!command || !front) return command
+  return {
+    ...command,
+    actions: command.actions.map((action) =>
+      action.type === 'open-app' && !action.browser && /^https?:\/\//i.test(action.app) ? { ...action, browser: front } : action
+    )
+  }
+}
+
+function parseRepeated(input: string, context?: LocalCommandContext): LocalCommand | null {
   const once = parseOnce(input, context)
   const count = once ? null : COUNT.exec(input)
   if (!count) return once
@@ -863,7 +897,8 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   }
   const text = cleanInput(input)
   if (!text) return null
-  const search = parseSearch(text) ?? parseWebSearch(text, context)
+  // "사파리 열고 날씨 검색해줘" opens Safari first, then searches: never a search for "사파리 열고 날씨".
+  const search = parseLaunchFirst(input) ? null : (parseSearch(text) ?? parseWebSearch(text, context))
   if (search) return search
   // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
   const site = /^(?:go\s+to|visit|open)\s+(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]

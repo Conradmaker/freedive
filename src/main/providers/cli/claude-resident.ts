@@ -12,7 +12,7 @@ import { spawnCliChild } from './cli-runner'
 import { sanitizeCliError } from './common'
 
 export const CLAUDE_STEPS_PER_PROCESS = 6
-export const CLAUDE_IDLE_TIMEOUT_MS = 10 * 60_000
+export const CLAUDE_IDLE_TIMEOUT_MS = 30 * 60_000
 const PRIME_TIMEOUT_MS = 60_000
 const PRIMER = 'This is a warm-up message, not a request. Return an empty plan: no say, and actions [].'
 

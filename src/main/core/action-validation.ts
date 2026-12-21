@@ -294,7 +294,12 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: open-app needs app`)
         return undefined
       }
-      return { type: 'open-app', app: app.trim().slice(0, 120) }
+      const opened = app.trim().slice(0, 120)
+      const browser = value['browser']
+      // Only for a web page: which browser shows it, never a second app to launch.
+      return typeof browser === 'string' && browser.trim() && /^https?:\/\//i.test(opened)
+        ? { type: 'open-app', app: opened, browser: browser.trim().slice(0, 60) }
+        : { type: 'open-app', app: opened }
     }
     case 'wait': {
       const ms = clampNumber(value['ms'], 0, 60000) ?? 0

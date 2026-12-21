@@ -301,6 +301,17 @@ export class LinuxDriver implements PlatformDriver {
         case 'open-app': {
           const trimmed = action.app.trim()
           const target = standardFolder(trimmed, 'linux') ?? (/^https?:\/\//i.test(trimmed) ? trimmed : undefined)
+          // A named browser opens the page itself (its Exec line, field codes dropped); otherwise xdg-open.
+          if (target === trimmed && action.browser) {
+            const browser = await this.resolveApp(action.browser)
+            const exec = browser.ok ? browser.app.exec?.filter((part) => !/^%[a-zA-Z]$/.test(part)) : undefined
+            if (exec && exec.length > 0) {
+              const own = spawn(exec[0]!, [...exec.slice(1), trimmed], { detached: true, stdio: 'ignore' })
+              own.on('error', () => undefined)
+              own.unref()
+              return { ok: true, detail: `Open requested: ${trimmed}` }
+            }
+          }
           if (target) {
             const child = spawn('xdg-open', [target], { detached: true, stdio: 'ignore' })
             child.on('error', () => undefined)

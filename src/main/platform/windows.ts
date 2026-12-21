@@ -446,6 +446,15 @@ export class WindowsDriver implements PlatformDriver {
             return { ok: true, detail: `Open requested: ${folder}` }
           }
           if (/^https?:\/\//i.test(trimmed)) {
+            // A named browser opens the page itself; otherwise (or if it is not found) the default does.
+            const browser = action.browser ? await this.resolveApp(action.browser) : undefined
+            const exe = browser?.ok && browser.app.path && /\.exe$/i.test(browser.app.path) ? browser.app.path : undefined
+            if (exe) {
+              const own = spawn(exe, [trimmed], { detached: true, stdio: 'ignore' })
+              own.on('error', () => undefined)
+              own.unref()
+              return { ok: true, detail: `Open requested: ${trimmed}` }
+            }
             const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', trimmed], {
               detached: true,
               stdio: 'ignore',

@@ -32,16 +32,16 @@ function baseCtx(overrides: Partial<PolicyContext> = {}): PolicyContext {
 describe('Wave 5: browser-targeted search, compound launch_first, playbooks & smart safety precision', () => {
   it('parses browser-targeted web search in English and Korean with zero model calls', () => {
     expect(parseLocalCommand('find flights to Tokyo on Chrome')?.actions).toEqual([
-      { type: 'open-app', app: 'https://www.google.com/search?q=flights%20to%20Tokyo' }
+      { type: 'open-app', app: 'https://www.google.com/search?q=flights%20to%20Tokyo', browser: 'Google Chrome' }
     ])
     expect(parseLocalCommand('search Tokyo weather on Safari')?.actions).toEqual([
-      { type: 'open-app', app: 'https://www.google.com/search?q=Tokyo%20weather' }
+      { type: 'open-app', app: 'https://www.google.com/search?q=Tokyo%20weather', browser: 'Safari' }
     ])
     expect(parseLocalCommand('크롬에서 도쿄 항공권 찾아줘')?.actions).toEqual([
-      { type: 'open-app', app: 'https://www.google.com/search?q=%EB%8F%84%EC%BF%84%20%ED%95%AD%EA%B3%B5%EA%B6%8C' }
+      { type: 'open-app', app: 'https://www.google.com/search?q=%EB%8F%84%EC%BF%84%20%ED%95%AD%EA%B3%B5%EA%B6%8C', browser: 'Google Chrome' }
     ])
     expect(parseLocalCommand('사파리로 서울 날씨 검색해줘')?.actions).toEqual([
-      { type: 'open-app', app: 'https://www.google.com/search?q=%EC%84%9C%EC%9A%B8%20%EB%82%A0%EC%94%A8' }
+      { type: 'open-app', app: 'https://www.google.com/search?q=%EC%84%9C%EC%9A%B8%20%EB%82%A0%EC%94%A8', browser: 'Safari' }
     ])
     // In-page queries still fall through to the model.
     expect(parseLocalCommand('find prices on this page')).toBeNull()
@@ -133,7 +133,7 @@ describe('Wave 5: browser-targeted search, compound launch_first, playbooks & sm
     expect(seenPrompts).toHaveLength(0)
     expect(executed).toEqual([
       { type: 'open-app', app: 'Google Chrome' },
-      { type: 'open-app', app: 'https://www.google.com/search?q=%EB%8F%84%EC%BF%84%20%ED%95%AD%EA%B3%B5%EA%B6%8C' }
+      { type: 'open-app', app: 'https://www.google.com/search?q=%EB%8F%84%EC%BF%84%20%ED%95%AD%EA%B3%B5%EA%B6%8C', browser: 'Google Chrome' }
     ])
   })
 

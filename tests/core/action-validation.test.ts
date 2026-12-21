@@ -203,11 +203,11 @@ describe('local commands', () => {
   it('searches the web for a site-less search only with a browser in front', () => {
     const browser = { platform: 'darwin' as const, frontApp: 'Safari' }
     const first = (input: string, context: { platform: 'darwin'; frontApp?: string } = browser): unknown => parseLocalCommand(input, context)?.actions[0]
-    expect(first('search for weather in seoul')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul' })
-    expect(first('look up the price of gold')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=the%20price%20of%20gold' })
-    expect(first('날씨 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' })
-    expect(first('天気を検索して')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%97' })
-    expect(first('搜索天气')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%94' })
+    expect(first('search for weather in seoul')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul', browser: 'Safari' })
+    expect(first('look up the price of gold')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=the%20price%20of%20gold', browser: 'Safari' })
+    expect(first('날씨 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8', browser: 'Safari' })
+    expect(first('天気を検索して')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%97', browser: 'Safari' })
+    expect(first('搜索天气')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%94', browser: 'Safari' })
     // In Mail or Slack "search for" is the app's own search; with no front app known, nothing is assumed.
     expect(parseLocalCommand('search for weather in seoul', { platform: 'darwin', frontApp: 'Slack' })).toBeNull()
     expect(parseLocalCommand('날씨 검색해줘', { platform: 'darwin' })).toBeNull()

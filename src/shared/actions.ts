@@ -60,7 +60,8 @@ export type Action =
   /** `element`: focus a listed input before typing; `clear`: select-all + delete first; `submit`: press Enter after. */
   | { type: 'type'; text: string; element?: number; clear?: boolean; submit?: boolean }
   | { type: 'key'; keys: string[] }
-  | { type: 'open-app'; app: string }
+  /** `browser` (local commands only, for an http(s) `app`): open the page in that browser, not the default one. */
+  | { type: 'open-app'; app: string; browser?: string }
   | { type: 'wait'; ms: number }
   | { type: 'say'; text: string }
   /** `element`: point at a listed control; Freedive places the annotation on it before it is shown. */

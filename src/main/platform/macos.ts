@@ -586,7 +586,11 @@ export class MacOsDriver implements PlatformDriver {
           const folder = standardFolder(trimmed, 'darwin')
           let args: string[]
           if (isUrl || folder) {
-            args = this.target ? ['-g', folder ?? trimmed] : [folder ?? trimmed]
+            // "사파리 열고 날씨 검색해줘": the page opens in the browser that was named or is in front,
+            // not whichever one is the default. An unknown browser falls back to the default.
+            const browser = isUrl && action.browser ? await this.resolveApp(action.browser) : undefined
+            const withApp = browser?.ok ? ['-a', browser.app.path ?? browser.app.name] : []
+            args = this.target ? ['-g', ...withApp, folder ?? trimmed] : [...withApp, folder ?? trimmed]
           } else {
             const resolution = await this.resolveApp(action.app)
             if (!resolution.ok) {

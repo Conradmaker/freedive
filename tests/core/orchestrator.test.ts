@@ -664,7 +664,7 @@ describe('Orchestrator', () => {
       await h.orchestrator.sendText('search for weather in seoul')
       expect(provider.planCalls > 0).toBe(!local)
       expect(approvals(h.events)).toHaveLength(0)
-      if (local) expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul' }])
+      if (local) expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul', browser: 'Safari' }])
     }
   })
 

@@ -11,8 +11,11 @@ import type { FramePayload } from '@shared/provider'
 import { spawnCliChild } from './cli-runner'
 import { sanitizeCliError } from './common'
 
-/** A resident process stays this long after its last step, then exits. */
-export const ACP_IDLE_TIMEOUT_MS = 10 * 60_000
+/**
+ * A resident process stays this long after its last step, then exits. Thirty minutes, not ten: a cold agy
+ * start (process + first session) added ~3.7 s to the next request (measured 12-21).
+ */
+export const ACP_IDLE_TIMEOUT_MS = 30 * 60_000
 /** An agy that does not answer `initialize` in time is treated as having no ACP. */
 export const ACP_INIT_TIMEOUT_MS = 15_000
 
@@ -101,10 +104,12 @@ export class AntigravityAcpClient {
 
   /** Start the process and open a session ahead of the first step. */
   warm(): void {
+    // Speech start and the first keystroke warm too: with a spare already open they must still push back
+    // the idle close, or the next request after ten quiet minutes paid a cold start (~3.7 s measured 12-21).
+    this.touch()
     if (this.spare) return
     this.spare = this.openSession()
     this.spare.catch(() => undefined)
-    this.touch()
   }
 
   async prompt(input: AcpPromptInput): Promise<AcpPromptResult> {

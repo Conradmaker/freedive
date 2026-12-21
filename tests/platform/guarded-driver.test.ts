@@ -199,7 +199,7 @@ describe('Wave 1 production wiring: wrapDriverWithEscapeGuard + AppController + 
       expect(showPanel).toHaveBeenCalledWith(false)
 
       await controller.orchestrator.sendText('search for tokyo weather')
-      expect(executed).toEqual([{ type: 'open-app', app: 'https://www.google.com/search?q=tokyo%20weather' }])
+      expect(executed).toEqual([{ type: 'open-app', app: 'https://www.google.com/search?q=tokyo%20weather', browser: 'Safari' }])
 
       controller.dispose()
       expect(dispose).toHaveBeenCalledTimes(1)

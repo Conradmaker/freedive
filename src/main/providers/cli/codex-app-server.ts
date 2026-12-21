@@ -15,7 +15,7 @@ import { runCli, spawnCliChild } from './cli-runner'
 import { sanitizeCliError } from './common'
 
 /** A resident process stays this long after its last step, then exits. */
-export const CODEX_IDLE_TIMEOUT_MS = 10 * 60_000
+export const CODEX_IDLE_TIMEOUT_MS = 30 * 60_000
 /** A codex that does not answer `initialize` in time is treated as having no app-server. */
 export const CODEX_INIT_TIMEOUT_MS = 15_000
 /** Steps one thread serves before the next takes over (each step adds a screenshot to its context). */
