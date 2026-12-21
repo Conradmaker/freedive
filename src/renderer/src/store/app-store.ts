@@ -359,8 +359,12 @@ export const useAppStore = create<AppStore>()((set, get) => {
         )
         set({ ready: true })
       }
-      void get().refreshProviders()
-      void get().refreshActivity()
+      // Only the main window renders Providers and Activity; skip redundant 16-provider
+      // status + activity storms in the overlay and top QuickPanel windows.
+      if (ownsLocalAudio()) {
+        void get().refreshProviders()
+        void get().refreshActivity()
+      }
     },
 
     setScreen(screen) {

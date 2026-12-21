@@ -2005,6 +2005,8 @@ export class StudioBridge {
         if (this.sessionId && this.phase === 'paused') this.setPhase(this.sessionId, 'acting')
         return undefined
       }
+      case 'session.warm':
+        return undefined
       case 'session.setMode': {
         const input = (args[0] ?? {}) as { mode: 'dry-run' | 'drive' }
         this.applySettings({ mode: input.mode })

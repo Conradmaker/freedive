@@ -4,6 +4,7 @@ import type { KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
 import { APPROVAL_MODE_KEY, hotkeyParts, isMac } from '../../lib/format'
+import { getBridge } from '../../bridge'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
 import { cx, IconButton, Kbd, Select } from '../ui'
@@ -216,7 +217,13 @@ export function ChatComposer(): React.JSX.Element {
             ref={textareaRef}
             className={cx('composer-input', heard && 'is-covered')}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value
+              if (draft.length === 0 && next.length > 0) {
+                void getBridge().invoke('session.warm').catch(() => undefined)
+              }
+              setDraft(next)
+            }}
             onKeyDown={onKeyDown}
             placeholder={placeholder}
             disabled={awaitingApproval}

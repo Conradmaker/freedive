@@ -117,7 +117,8 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'session.steer',
   'session.skipStep',
   'session.pause',
-  'session.resume'
+  'session.resume',
+  'session.warm'
 ]
 
 const TINY_JPEG_BASE64 =

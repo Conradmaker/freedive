@@ -117,6 +117,9 @@ const NOISE_ESCAPE_MS = 750
 const PREROLL_MS = 200
 const NOISE_ESCAPE_DB = 10
 const NOISE_STEADY_DB = 6
+/** Mid-pause noise immunity (Opensky `app/speech.js`): ignore brief clicks (<60ms) during trailing silence. */
+const MID_PAUSE_GUARD_START_MS = 260
+const MID_PAUSE_RESUME_MS = 60
 
 export class VadDetector {
   private readonly frameMs: number
@@ -139,6 +142,7 @@ export class VadDetector {
   private utteranceSamples = 0
   private speechOnsetSamples = 0
   private silenceSamples = 0
+  private resumedVoiceSamples = 0
   private noiseDb = -60
   private peakDb = -120
   private lastDb = -120
@@ -185,6 +189,7 @@ export class VadDetector {
     this.utteranceSamples = 0
     this.speechOnsetSamples = 0
     this.silenceSamples = 0
+    this.resumedVoiceSamples = 0
     this.noiseDb = -60
     this.peakDb = -120
     this.lastDb = -120
@@ -221,6 +226,8 @@ export class VadDetector {
     const hangoverSamples = msToSamples(this.silenceHangoverMs, this.sampleRate)
     const maxSamples = msToSamples(this.maxUtteranceMs, this.sampleRate)
     const escapeSamples = msToSamples(NOISE_ESCAPE_MS, this.sampleRate)
+    const midPauseStartSamples = msToSamples(MID_PAUSE_GUARD_START_MS, this.sampleRate)
+    const midPauseResumeSamples = msToSamples(MID_PAUSE_RESUME_MS, this.sampleRate)
 
     for (let f = 0; f < frameCount; f += 1) {
       const frame = merged.subarray(f * frameSize, (f + 1) * frameSize)
@@ -263,9 +270,27 @@ export class VadDetector {
         this.utterance.push(frame.slice())
         this.utteranceSamples += frameSize
         if (voiced) {
-          this.silenceSamples = 0
+          // Opensky mid-pause noise immunity: once trailing silence has passed 260 ms (and isn't
+          // within 60 ms of the hangover cutoff), require >=60 ms of sustained voice to reset the
+          // pause timer so transient clicks/taps never restart the 900 ms end-of-speech countdown.
+          const inMidPause =
+            this.silenceSamples >= midPauseStartSamples &&
+            this.silenceSamples < Math.max(midPauseStartSamples, hangoverSamples - midPauseResumeSamples)
+          if (inMidPause) {
+            this.resumedVoiceSamples += frameSize
+            if (this.resumedVoiceSamples >= midPauseResumeSamples) {
+              this.silenceSamples = 0
+              this.resumedVoiceSamples = 0
+            } else {
+              this.silenceSamples += frameSize
+            }
+          } else {
+            this.silenceSamples = 0
+            this.resumedVoiceSamples = 0
+          }
           this.trackSteady(db, frameSize)
         } else {
+          this.resumedVoiceSamples = 0
           this.silenceSamples += frameSize
         }
         const escaped = this.steadySamples >= escapeSamples
@@ -338,6 +363,7 @@ export class VadDetector {
     this.utteranceSamples = 0
     this.speechOnsetSamples = 0
     this.silenceSamples = 0
+    this.resumedVoiceSamples = 0
     this.peakDb = -120
     this.steadySamples = 0
   }

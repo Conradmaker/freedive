@@ -190,6 +190,8 @@ export interface BridgeCommands {
   'session.stop': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
   'session.pause': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
   'session.resume': { args: []; result: void }
+  /** First-keystroke speculative prewarm (Opensky `bar.js`): warm CLI/TLS/Realtime while typing. */
+  'session.warm': { args: []; result: void }
   'session.sendText': {
     args: [input: { sessionId?: string; text: string }]
     result: void
@@ -277,6 +279,8 @@ export interface BridgeCommandsV2 {
   'session.skipStep': { args: [input?: { sessionId?: string }]; result: void }
   'session.pause': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
   'session.resume': { args: []; result: void }
+  /** First-keystroke speculative prewarm (Opensky `bar.js`): warm CLI/TLS/Realtime while typing. */
+  'session.warm': { args: []; result: void }
   'panel.show': { args: []; result: void }
   'panel.hide': { args: []; result: void }
   'panel.resize': { args: [height: number]; result: void }

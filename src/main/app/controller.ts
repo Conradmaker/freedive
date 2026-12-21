@@ -704,6 +704,9 @@ export class AppController {
     this.audio = new AudioController({
       stt,
       getSettings: () => this.store.settings,
+      onLevel: (level) => {
+        this.emitMicLevelThrottled(level)
+      },
       onProcessed: () => {
         // Audio egress is recorded only where chunks are actually forwarded
         // to a provider (forwardResidentAudio). Local STT/BYOK text turns
@@ -743,12 +746,15 @@ export class AppController {
       },
       // Raw VAD speech-start cannot tell echo from a real interruption, so
       // only "always" mode barges in immediately; auto waits for the echo
-      // filter on transcripts.
+      // filter on transcripts and skips warming/AX probes on its own TTS echo.
       onSpeechStart: () => {
         this.armIdleMic(true)
-        this.orchestrator.speechStarted()
-        if ((this.store.settings.bargeInMode ?? 'auto') === 'always') {
+        const bargeMode = this.store.settings.bargeInMode ?? 'auto'
+        if (bargeMode === 'always') {
           void this.stopSpeaking()
+          this.orchestrator.speechStarted()
+        } else if (!this.isTtsWindowActive()) {
+          this.orchestrator.speechStarted()
         }
       },
       // Smart barge-in on sustained clear voice (~180 ms above noise floor):
@@ -921,6 +927,28 @@ export class AppController {
     }
   }
 
+  private lastLevelBroadcastAt = -Infinity
+  private lastLevelBroadcastValue = -1
+  private lastWarmRequestAt = -Infinity
+
+  /** Throttle mic level broadcasts to <=16 Hz (60 ms) to avoid 150 IPC/sec floods across 3 windows. */
+  private emitMicLevelThrottled(level: number): void {
+    const now = this.now()
+    const rounded = Math.max(0, Math.min(1, level))
+    if (rounded > 0 && now - this.lastLevelBroadcastAt < 60 && Math.abs(rounded - this.lastLevelBroadcastValue) < 0.08) {
+      return
+    }
+    if (rounded === 0 && this.lastLevelBroadcastValue === 0) return
+    this.lastLevelBroadcastAt = now
+    this.lastLevelBroadcastValue = rounded
+    this.deps.broadcast({
+      type: 'audio.level',
+      sessionId: this.orchestrator.currentSessionId ?? 'idle',
+      level: rounded,
+      at: now
+    })
+  }
+
   /** Forward one accepted mic chunk to the resident session (egress accounted). Returns true when sent. */
   private forwardResidentAudio(pcm16Base64: string, sampleRate: number): boolean {
     if (!isRealtimeProvider(this.store.settings.providerId)) return false
@@ -938,13 +966,7 @@ export class AppController {
           const rms = rmsEnergy(int16)
           // Reset the 2-minute idle mic cutoff whenever active voice audio flows on Realtime.
           if (rms >= 0.015) this.armIdleMic(true)
-          const level = Math.min(1, rms * 4)
-          this.deps.broadcast({
-            type: 'audio.level',
-            sessionId: this.orchestrator.currentSessionId ?? 'idle',
-            level,
-            at: this.now()
-          })
+          this.emitMicLevelThrottled(Math.min(1, rms * 4))
         }
         const seconds = sampleRate > 0 ? pcm16.byteLength / 2 / sampleRate : 0
         if (seconds > 0) this.orchestrator.recordAudioEgress(this.store.settings.providerId, seconds)
@@ -1001,7 +1023,7 @@ export class AppController {
   private buildServerTts(settings: FreediveSettings): StreamingTts | null {
     const preset = TTS_SERVER_DEFAULTS
     const apiKey = this.store.resolveApiKey(preset.keyId)
-    return new ServerTts({
+    const tts = new ServerTts({
       baseUrl: settings.ttsServerBaseUrl || preset.baseUrl,
       model: settings.ttsServerModel || preset.model,
       voice: settings.ttsServerVoice || preset.voice,
@@ -1017,6 +1039,8 @@ export class AppController {
         })
       }
     })
+    tts.warm()
+    return tts
   }
 
   private resolveSttConsent(): SttConsent {
@@ -1984,6 +2008,26 @@ export class AppController {
       case 'session.resume': {
         await this.orchestrator.resume()
         this.wakeCapture(true)
+        return undefined
+      }
+      case 'session.warm': {
+        // First-keystroke speculative prewarm (Opensky `bar.js:341`): overlap CLI/TLS/capture
+        // startup with typing so pressing Enter starts planning with near-zero cold-start lag.
+        const now = this.now()
+        if (now - this.lastWarmRequestAt < 3000) return undefined
+        this.lastWarmRequestAt = now
+        this.prewarmActiveCli()
+        const providerId = this.store.settings.providerId
+        if (isRealtimeProvider(providerId)) {
+          this.prewarmResidentRealtime()
+        } else if (providerId !== 'demo') {
+          try {
+            this.resolveProvider(providerId).warm?.()
+          } catch {
+            // Unconfigured API key or CLI must never disrupt typing.
+          }
+        }
+        this.wakeCapture(false)
         return undefined
       }
       case 'session.sendText': {

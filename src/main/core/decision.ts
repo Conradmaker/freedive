@@ -130,8 +130,12 @@ function containsWakeWord(lower: string, wakeWords: readonly string[]): boolean 
   return wakeWords.some((word) => word && lower.includes(word.toLowerCase()))
 }
 
+const POLITE_PREFIX =
+  /^(?:(?:hey|hi|ok|okay)\s+)?(?:freedive[,\s]+)?(?:(?:please|just|now)\s+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i
+
 function startsWithCommandVerb(lower: string): boolean {
-  const first = lower.trim().split(/\s+/)[0] ?? ''
+  const stripped = lower.trim().replace(POLITE_PREFIX, '').trim()
+  const first = stripped.split(/\s+/)[0] ?? ''
   return COMMAND_VERBS.has(first.replace(/[^a-z-]/g, ''))
 }
 

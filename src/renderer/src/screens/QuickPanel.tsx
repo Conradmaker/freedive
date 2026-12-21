@@ -198,12 +198,14 @@ export function QuickPanel(): React.JSX.Element {
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !pendingApproval) {
         event.preventDefault()
-        toggleMic()
+        if (micOpen) void stopListening()
+        else if (micBlocked) invoke('permissions.openSettings', 'microphone')
+        else void startListening()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [active, listening, running, pendingApproval, micOpen, micBlocked, stopListening, startListening])
 
   const status = pendingApproval
     ? { tone: 'warning', text: t('hud', 'approvalNeeded') }
@@ -290,7 +292,11 @@ export function QuickPanel(): React.JSX.Element {
           placeholder={placeholder}
           aria-label={placeholder}
           disabled={Boolean(pendingApproval)}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value
+            if (draft.length === 0 && next.length > 0) invoke('session.warm')
+            setDraft(next)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault()
