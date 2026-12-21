@@ -268,6 +268,25 @@ func appMetadata(targetPid: Int32?, excludePid: Int32?) -> (app: NSRunningApplic
   return (app, appEl, info, secure, focused)
 }
 
+/// Controls whose value is a setting, not something typed: a pop-up's chosen item, a slider's position.
+let settingValueRoles: Set<String> = [
+  "AXPopUpButton", "AXSlider", "AXValueIndicator", "AXLevelIndicator", "AXProgressIndicator", "AXIncrementor"
+]
+
+/** A setting's current value, short (open-skydive lists `= "value"`); never read from text entry fields. */
+func settingValue(_ el: AXUIElement) -> String? {
+  guard let raw = copyAttr(el, kAXValueAttribute as String) else { return nil }
+  if let text = raw as? String {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : String(trimmed.prefix(40))
+  }
+  if let number = raw as? NSNumber {
+    let value = number.doubleValue
+    return value == value.rounded() && abs(value) < 1e9 ? String(Int(value)) : String(format: "%.2f", value)
+  }
+  return nil
+}
+
 let childTextRoles: Set<String> = [
   "AXRow",
   "AXButton",
@@ -412,6 +431,7 @@ func walkElements(appEl: AXUIElement, maxControls: Int, maxNodes: Int) -> [[Stri
       if let on = toggleState(el, role: role, subrole: subrole) { entry["on"] = on }
       // A greyed-out control (open-skydive lists "(disabled)"): clicking it does nothing, so say so up front.
       if let enabled = copyAttr(el, kAXEnabledAttribute as String) as? Bool, !enabled { entry["disabled"] = true }
+      if settingValueRoles.contains(role), let value = settingValue(el), value != label { entry["value"] = value }
       results.append(entry)
     }
 

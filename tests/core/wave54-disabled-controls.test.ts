@@ -61,3 +61,29 @@ describe('TASK-54: a cut control list says so (open-skydive "more not listed")',
     expect(buildTurnPrompt({ ...base, uiElements: many.slice(0, 5) })).not.toContain('more controls are on screen')
   })
 })
+
+describe('TASK-55: a pop-up or slider shows its current value (open-skydive `= "value"`)', () => {
+  it('keeps the value from the AX helper and prints it, so a step with no screenshot knows the setting', () => {
+    const mapped = mapRawAxElements(
+      [
+        { role: 'PopUpButton', label: 'Sidebar icon size', cx: 500, cy: 300, value: 'Medium' },
+        { role: 'Slider', label: 'Output volume', cx: 500, cy: 400, value: '0.47' },
+        { role: 'Button', label: 'OK', cx: 500, cy: 500 }
+      ] as never,
+      { x: 0, y: 0, width: 1000, height: 1000 }
+    )
+    expect(mapped.map((e) => e.value)).toEqual(['Medium', '0.47', undefined])
+    const prompt = buildTurnPrompt({
+      userText: 'make the sidebar icons medium',
+      activeApp: { name: 'System Settings' },
+      guard: true,
+      excludedApps: [],
+      mode: 'drive',
+      approvalMode: 'full-access',
+      noScreenshot: true,
+      uiElements: mapped.map((e, i) => ({ ...e, id: i + 1 }))
+    })
+    expect(prompt).toContain('#1 [PopUpButton] "Sidebar icon size" = "Medium" @ (500, 300)')
+    expect(prompt).toContain('= "…" is a pop-up menu, slider or gauge’s current value')
+  })
+})

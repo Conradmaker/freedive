@@ -47,6 +47,8 @@ interface RawAxElement {
   on?: boolean
   /** Greyed out (AXEnabled false). */
   disabled?: boolean
+  /** A pop-up's chosen item or a slider's position (never a text field's contents). */
+  value?: string
 }
 
 interface RawFocusedInfo {
@@ -132,7 +134,8 @@ export function mapRawAxElements(
       ...(item.handle ? { axHandle: item.handle } : {}),
       ...(item.pressable !== undefined ? { pressable: item.pressable } : {}),
       ...(typeof item.on === 'boolean' ? { on: item.on } : {}),
-      ...(item.disabled === true ? { disabled: true } : {})
+      ...(item.disabled === true ? { disabled: true } : {}),
+      ...(typeof item.value === 'string' && item.value.trim() ? { value: item.value.trim().slice(0, 40) } : {})
     })
   }
   return mapped

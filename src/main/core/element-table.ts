@@ -26,6 +26,8 @@ export interface ScreenElement {
   on?: boolean
   /** Greyed out: it does nothing when clicked. */
   disabled?: boolean
+  /** A setting's current value: a pop-up's chosen item, a slider's position. */
+  value?: string
 }
 
 const SECRET_LABEL_PATTERN =
