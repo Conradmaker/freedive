@@ -471,6 +471,9 @@ func activateApp(req: HelperRequest) -> [String: Any] {
     target = NSWorkspace.shared.runningApplications.first { app in
       if let name = app.localizedName?.lowercased(), name == lower { return true }
       if let bundle = app.bundleIdentifier?.lowercased(), bundle == lower { return true }
+      // The name on disk ("Calculator.app"): the localized name differs on a Korean system ("계산기"), and
+      // missing it sent every switch to a running app through /usr/bin/open (~100 ms instead of ~5 ms).
+      if let file = app.bundleURL?.deletingPathExtension().lastPathComponent.lowercased(), file == lower { return true }
       return false
     } ?? NSWorkspace.shared.runningApplications.first { app in
       if let name = app.localizedName?.lowercased(), name.contains(lower) { return true }
@@ -498,6 +501,10 @@ struct FreediveAxHelper {
     let trusted = AXIsProcessTrusted()
     writeJson(["ready": true, "trusted": trusted])
     while let line = readLine() {
+      // `readLine` blocks the main thread, so the run loop never turned and NSWorkspace kept the front app and
+      // the running apps as they were at the first request (TASK-54: after "open Calculator" it still said
+      // "Claude", and a query with no pid read the old app's controls). Let pending updates land first.
+      RunLoop.current.run(mode: .default, before: Date())
       guard let data = line.data(using: .utf8),
             let req = try? JSONDecoder().decode(HelperRequest.self, from: data) else {
         continue
