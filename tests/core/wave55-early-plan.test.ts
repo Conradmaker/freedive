@@ -66,3 +66,44 @@ describe('TASK-55: planning starts at the pause for requests the verb list misse
     expect(clicks).toHaveLength(1)
   })
 })
+
+describe('TASK-55: a plan started at the pause survives a stale mid-speech partial', () => {
+  it('uses the pause plan for "Use the lighter look." after "Use the lighter loop" was heard mid-speech', async () => {
+    const asked: string[] = []
+    const provider: Provider = {
+      descriptor: {
+        id: 'scripted',
+        label: 'Scripted',
+        kind: 'turn',
+        transport: 'offline',
+        description: 'test',
+        capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false, requiresCli: false }
+      },
+      plan: async (req) => {
+        asked.push(/USER REQUEST:\n(.*)/.exec(req.userPrompt ?? req.prompt)?.[1] ?? '?')
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return { providerId: 'scripted', actions: [{ type: 'click', x: 100, y: 100, label: 'Light' }, { type: 'done', summary: 'ok' }] }
+      }
+    }
+    const clicks: string[] = []
+    const settings: FreediveSettings = { ...DEFAULT_SETTINGS, providerId: 'scripted', mode: 'drive', approvalMode: 'full-access', localCommands: true, ttsEnabled: false }
+    const orchestrator = new Orchestrator({
+      platform: {
+        driver: { id: 'fake', execute: async (action) => (action.type === 'click' && clicks.push(action.label ?? ''), { ok: true }), releaseKeys: async () => undefined },
+        activeApp: () => ({ name: 'Freedive', title: 'Settings' })
+      },
+      frames: { snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: 'AAA', width: 1280, height: 800, display: DISPLAY, capturedAt: Date.now() }) },
+      getProvider: () => provider,
+      settings: () => settings,
+      earlyStart: () => true,
+      emit: () => undefined,
+      maxSteps: 1
+    })
+    await orchestrator.startSession({ mode: 'drive' })
+    await orchestrator.handlePartialTranscript('Use the lighter loop')
+    await orchestrator.prefetchPlan('Use the lighter look.')
+    await orchestrator.steer('Use the lighter look.')
+    expect(asked.filter((text) => text === 'Use the lighter look.')).toHaveLength(1)
+    expect(clicks).toEqual(['Light'])
+  })
+})

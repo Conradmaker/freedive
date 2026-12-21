@@ -117,11 +117,16 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
       let asked: number | undefined
       let answered: number | undefined
       let shot: string | undefined
+      const calls: Array<{ at: number; said: string }> = []
       const provider: Provider = {
         descriptor: real.descriptor,
         warm: real.warm?.bind(real),
         plan: (req) => {
           asked ??= Date.now()
+          const askedAt = Date.now()
+          const said = /USER REQUEST:\n(.{0,60})/.exec(req.userPrompt ?? req.prompt)?.[1] ?? '?'
+          calls.push({ at: askedAt, said })
+          req.signal?.addEventListener('abort', () => calls.push({ at: Date.now(), said: `aborted: ${said}` }), { once: true })
           shot ??= req.frame ? 'with screenshot' : 'text only'
           const onText = req.onText
           return real.plan({ ...req, onText: (delta) => ((answered ??= Date.now()), onText?.(delta)) })
@@ -212,6 +217,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
           asked = undefined
           answered = undefined
           shot = undefined
+          calls.length = 0
           let heardAt: number | undefined
           let heardText = ''
           let turn: Promise<void> | undefined
@@ -221,6 +227,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
             getSettings: () => settings,
             onSpeechStart: () => orchestrator.speechStarted(),
             onPausedTranscript: (text) => void orchestrator.prefetchPlan(text).catch(() => undefined),
+            onPartialTranscript: (text) => void orchestrator.handlePartialTranscript(text),
             onPauseResumed: () => orchestrator.cancelPrefetch(),
             isInstant: (text) => {
               const command = parseLocalCommand(text)
@@ -247,7 +254,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
             const block = pcm.subarray(b * BLOCK, (b + 1) * BLOCK)
             await audio.handleChunk(Buffer.from(block.buffer, block.byteOffset, block.byteLength).toString('base64'), 16000)
             if (b === lastVoiced) lastVoicedAt = Date.now()
-            if (executed.length > 0) break
+            if (executed.length > 0 && b >= lastVoiced) break
           }
           await turn
           const first = executed.find((e) => e.action.type !== 'done')
@@ -255,6 +262,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
           if (process.env['FREEDIVE_LIVE_VOICE_DEBUG'] === '1') {
             const at = (t: number | undefined): string => (t === undefined ? '-' : String(t - lastVoicedAt))
             console.log(sttLog.join('\n'))
+            console.log(calls.map((c) => `  brain ${c.at - lastVoicedAt} ms: ${c.said}`).join('\n'))
             console.log(`${scenario.name}: heard "${heardText}" at ${at(heardAt)} ms, brain asked ${at(asked)} ms (${shot ?? '-'}), first words ${at(answered)} ms, first action ${first ? first.at - lastVoicedAt : '-'} ms ${first ? JSON.stringify(first.action) : ''}`)
           }
           audio.stopListening(true)

@@ -3262,7 +3262,12 @@ export class Orchestrator {
           })
         }
       } else {
+        // The plan started at the pause for these very words is not the stale partial's ("…lighter loop"
+        // heard mid-speech, "…lighter look." at the pause): keep it through the discard's new epoch, or
+        // the turn throws it away and asks again (0.7 s and a second brain call, measured live).
+        const pausePlan = this.prefetch?.text === normalizeSaid(text) ? this.prefetch : undefined
         this.discardEarlyStart('final transcript diverged from partial')
+        if (pausePlan && this.prefetch === pausePlan) pausePlan.epoch = this.epoch
       }
     }
     this.turnRunning = true
