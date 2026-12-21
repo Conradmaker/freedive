@@ -75,7 +75,7 @@ import { prewarmAntigravity } from '../providers/cli/antigravity'
 import { drainAntigravityAcp } from '../providers/cli/antigravity-acp'
 import { drainCodexAppServer } from '../providers/cli/codex-app-server'
 import { drainClaudeResident } from '../providers/cli/claude-resident'
-import { drainAcpAgent, isAcpAgentId, prewarmAcpAgent } from '../providers/cli/acp-agents'
+import { drainAcpAgent, clearAcpAccountRefusals, isAcpAgentId, prewarmAcpAgent } from '../providers/cli/acp-agents'
 import { prewarmCodex } from '../providers/cli/codex'
 import type { ControlNames } from '../platform/control-names'
 import type { BrowserControl } from '../browser/browser'
@@ -1265,6 +1265,8 @@ export class AppController {
     if (previousProvider === 'cli-antigravity' && settings.providerId !== 'cli-antigravity') drainAntigravityAcp()
     if (previousProvider === 'cli-codex' && settings.providerId !== 'cli-codex') drainCodexAppServer()
     if (isAcpAgentId(previousProvider) && settings.providerId !== previousProvider) drainAcpAgent(previousProvider)
+    // Chosen again: ask the agent again (the person may have signed in another way).
+    if (isAcpAgentId(settings.providerId) && settings.providerId !== previousProvider) clearAcpAccountRefusals()
     this.prewarmActiveCli()
   }
 

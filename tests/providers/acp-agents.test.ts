@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess } from 'node:child_process'
 import { AntigravityAcpClient, childAsAcp, type AcpChild } from '../../src/main/providers/cli/antigravity-acp'
-import { ACP_AGENT_SPECS, AcpCliProvider } from '../../src/main/providers/cli/acp-agents'
+import { clearAcpAccountRefusals, ACP_AGENT_SPECS, AcpCliProvider } from '../../src/main/providers/cli/acp-agents'
 import { buildCliProcessKey } from '../../src/main/providers/cli/cli-runner'
 import { createProvider } from '../../src/main/providers/registry'
 import { PROVIDER_DESCRIPTORS } from '../../src/shared/provider-descriptors'
@@ -146,6 +146,38 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
       expect(String(error)).toContain(expected)
       client.close()
     }
+  })
+
+  it('says at once that Google no longer serves the Gemini CLI to personal accounts, after the first refusal', async () => {
+    clearAcpAccountRefusals()
+    let prompts = 0
+    const stdout = new PassThrough()
+    const stdin = new PassThrough()
+    const proc = Object.assign(new EventEmitter(), { stdout, stderr: new PassThrough(), stdin, kill: () => true }) as unknown as ChildProcess
+    stdin.on('data', (data: Buffer) => {
+      for (const line of data.toString().split('\n').filter(Boolean)) {
+        const { id, method } = JSON.parse(line) as { id: number; method: string }
+        if (method === 'initialize') stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: { protocolVersion: 1 } }) + '\n')
+        if (method === 'session/new') stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: { sessionId: 's1' } }) + '\n')
+        if (method === 'session/prompt') {
+          prompts += 1
+          const message = 'This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google'
+          stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message } }) + '\n')
+        }
+      }
+    })
+    const client = new AntigravityAcpClient({ spawn: () => childAsAcp(proc, 'Gemini CLI'), cwd: '/private/empty', label: 'Gemini CLI' })
+    const provider = new AcpCliProvider('cli-gemini', { client })
+    const ask = () => provider.plan({ prompt: 'Click Search', signal: new AbortController().signal } as never).catch((e: Error) => e)
+    expect(String(await ask())).toContain('Choose Antigravity, which uses the same Google sign-in, or a Gemini API key')
+    expect(String(await ask())).toContain('Choose Antigravity')
+    expect(prompts).toBe(1)
+    // Chosen again in Settings: asked again.
+    clearAcpAccountRefusals()
+    await ask()
+    expect(prompts).toBe(2)
+    clearAcpAccountRefusals()
+    client.close()
   })
 
   it('turns Gemini CLI\'s bare "Authentication required" into what to do, without keeping its log', async () => {

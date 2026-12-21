@@ -174,6 +174,26 @@ export interface AcpCliConfig {
   client?: AntigravityAcpClient
 }
 
+/**
+ * An account the agent will not serve at all: no retry helps, so after the first answer Freedive says what to
+ * do at once instead of starting the agent and waiting 2.5–5.7 s for the same refusal (measured 12-21).
+ */
+const ACCOUNT_REFUSALS: ReadonlyArray<{ id: AcpAgentId; pattern: RegExp; advice: string }> = [
+  {
+    // Google retired the Gemini CLI for personal Google accounts (Gemini Code Assist for individuals), 12-21.
+    id: 'cli-gemini',
+    pattern: /no longer supported for Gemini Code Assist for individuals/i,
+    advice:
+      'Google no longer serves the Gemini CLI to personal Google accounts. Choose Antigravity, which uses the same Google sign-in, or a Gemini API key.'
+  }
+]
+const refusedAccounts = new Map<AcpAgentId, string>()
+
+/** Forget refusals (the person signed in another way, or chose the agent again in Settings). */
+export function clearAcpAccountRefusals(): void {
+  refusedAccounts.clear()
+}
+
 export class AcpCliProvider implements Provider {
   readonly descriptor: ProviderDescriptor
   private readonly spec: AcpAgentSpec
@@ -198,6 +218,8 @@ export class AcpCliProvider implements Provider {
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    const known = refusedAccounts.get(this.spec.id)
+    if (known) throw new Error(`${this.spec.label}: ${known}`)
     const started = Date.now()
     let result
     try {
@@ -216,6 +238,11 @@ export class AcpCliProvider implements Provider {
       // "Authentication required" gets this agent's own way to sign in.
       if (error instanceof Error && /^Authentication required/i.test(error.message)) {
         throw new Error(`${this.spec.label} is not signed in: ${this.spec.signIn}`)
+      }
+      const refusal = error instanceof Error ? ACCOUNT_REFUSALS.find((known) => known.id === this.spec.id && known.pattern.test(error.message)) : undefined
+      if (refusal) {
+        refusedAccounts.set(this.spec.id, refusal.advice)
+        throw new Error(`${this.spec.label}: ${refusal.advice}`)
       }
       throw error
     }
