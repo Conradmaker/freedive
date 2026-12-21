@@ -133,6 +133,8 @@ export interface RealtimeConnectOptions {
   instructions?: string
   /** Requested output modalities for Realtime sessions (e.g. ['audio'] when voice reply is enabled). */
   outputModalities?: Array<'text' | 'audio'>
+  /** Optional cloud voice name when outputModalities includes 'audio' (e.g. 'alloy', 'coral'). */
+  voice?: string
   onEvent: (event: RealtimeEvent) => void
   signal: AbortSignal
 }
@@ -155,7 +157,12 @@ export interface RealtimeSession {
   /** Ask the server for a response after server-VAD commits an utterance. */
   requestResponse?(): void
   /** Send a function-tool result (plus optional fresh frame) on the same socket. */
-  sendToolResult?(callId: string, output: string, frame?: FramePayload): void
+  sendToolResult?(
+    callId: string,
+    output: string,
+    frame?: FramePayload,
+    options?: { silent?: boolean }
+  ): void
   interrupt(): void
   close(): Promise<void>
 }

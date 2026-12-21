@@ -37,7 +37,8 @@ export function buildGeminiSetup(model: string, instructions: string, resumeHand
             {
               name: 'act',
               description: 'Run 1-8 screen actions, in order, in normalized 0-1000 coordinates. Every action has a "type".',
-              parameters: GEMINI_LIVE_ACT_SCHEMA
+              parameters: GEMINI_LIVE_ACT_SCHEMA,
+              behavior: 'NON_BLOCKING'
             }
           ]
         }
@@ -46,7 +47,7 @@ export function buildGeminiSetup(model: string, instructions: string, resumeHand
       outputAudioTranscription: {},
       realtimeInputConfig: {
         activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
-        automaticActivityDetection: { silenceDurationMs: 300 }
+        automaticActivityDetection: { silenceDurationMs: 260 }
       },
       contextWindowCompression: { slidingWindow: {} },
       // Ask for resume handles; with one, the new socket continues the same conversation.
@@ -344,7 +345,15 @@ export class GeminiLiveProvider implements RealtimeProvider {
       sendText(text: string): void {
         send({ realtimeInput: { text } })
       },
-      sendToolResult(callId: string, output: string, frame?: FramePayload): void {
+      sendToolResult(callId: string, output: string, frame?: FramePayload, opts?: { silent?: boolean }): void {
+        if (opts?.silent) {
+          send({
+            toolResponse: {
+              functionResponses: [{ id: callId, name: 'act', response: { result: output }, scheduling: 'SILENT' }]
+            }
+          })
+          return
+        }
         if (frame) {
           lastFrameAt = Date.now()
           video(frame)

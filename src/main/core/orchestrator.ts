@@ -1783,22 +1783,37 @@ export class Orchestrator {
    * own-UI, refocus, post-check, and tool-result pipeline — eliminating the
    * duplicate local STT -> text -> second-LLM roundtrip.
    */
+  /** Interrupt an active voice/action turn when server-VAD detects user barge-in. */
+  interruptVoiceTurn(): void {
+    if (!this.turnRunning && !this.activeTurn && !this.pendingApproval) return
+    if (this.phase === 'awaiting_approval' || this.phase === 'paused') return
+    this.interruptActiveTurnForSteer()
+  }
+
   async executeExternalPlan(plan: ExternalPlanInput): Promise<void> {
     if (this.phase === 'paused') return
     if (!this.sessionId) await this.startSession()
     const label = plan.userText?.trim() || '[realtime voice]'
-    if (this.turnRunning || this.pendingTurn || this.pendingApproval) {
-      // If a turn is already active, do not corrupt it; return a clean busy tool result.
+    if (this.pendingApproval) {
+      // Never bypass an open approval card; tell Realtime to wait for the user's answer.
       if (plan.callId && plan.submitToolResult) {
         try {
           await plan.submitToolResult(plan.callId, {
-            summary: 'Busy executing another turn; wait for it to finish.'
+            summary: 'Waiting for user approval on the previous action.'
           })
         } catch {
           // best effort
         }
       }
       return
+    }
+    if (this.turnRunning || this.pendingTurn) {
+      // Voice barge-in produced a fresh Realtime tool call: supersede the in-flight turn
+      // cleanly instead of rejecting with a dead-end "Busy" error.
+      const previous = this.pendingTurn
+      this.pendingTurn = undefined
+      if (previous) previous.resolve()
+      this.interruptActiveTurnForSteer()
     }
     await new Promise<void>((resolve) => {
       this.pendingTurn = { text: label, correctionContext: [], preplanned: plan, resolve }
@@ -4511,9 +4526,12 @@ export class Orchestrator {
       if (shouldContinue && stepIndex + 1 < maxSteps) {
         if (toolProvider?.submitToolResult && toolCallId) {
           try {
+            // For Gemini Live text-driven multi-step loops, mark intermediate toolResponse
+            // SILENT so the server does not collide with Step N+1's explicit `sendText` turn.
             await toolProvider.submitToolResult(toolCallId, {
               summary: toolResultSummary,
-              ...(toolResultFrame ? { frame: toolResultFrame } : {})
+              ...(toolResultFrame ? { frame: toolResultFrame } : {}),
+              ...(toolProvider.descriptor.id === 'gemini-live' ? { continueResponse: false } : {})
             })
           } catch {
             // best effort

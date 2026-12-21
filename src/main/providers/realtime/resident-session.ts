@@ -35,6 +35,7 @@ export interface RealtimeResidentOptions {
   sessionId: string
   instructions?: string
   outputModalities?: Array<'text' | 'audio'>
+  voice?: string
   onEvent: (event: RealtimeEvent) => void
   /** Audio sink for realtime-model speech (generation-gated). */
   audioSink?: RealtimeAudioSink
@@ -196,6 +197,7 @@ export class RealtimeResidentSession {
         turnId: `resident-${epochAtConnect}`,
         instructions: this.options.instructions,
         ...(this.options.outputModalities ? { outputModalities: this.options.outputModalities } : {}),
+        ...(this.options.voice ? { voice: this.options.voice } : {}),
         signal: this.sessionAbort.signal,
         onEvent: (event) => this.handleServerEvent(event)
       } satisfies RealtimeConnectOptions)
@@ -299,8 +301,14 @@ export class RealtimeResidentSession {
           if (event.final && event.text.trim()) {
             this.lastUserTranscript = event.text.trim()
             this.pendingUserTranscript = ''
+            // Opensky `gemini-wire.js`: Gemini Live may emit inputTranscription without a
+            // preceding voiceActivity frame; arm the voice turn whenever user speech arrived.
+            if (this.streamedAudio && !this.pendingTurn) this.voiceTurnPending = true
           } else if (!event.final && event.text) {
             this.pendingUserTranscript = `${this.pendingUserTranscript}${event.text}`
+            if (this.streamedAudio && !this.pendingTurn && event.text.trim()) {
+              this.voiceTurnPending = true
+            }
           }
         }
         if (event.role === 'assistant' && this.pendingTurn) {
@@ -332,9 +340,9 @@ export class RealtimeResidentSession {
         } else if (event.status === 'response_started') {
           this.dropResponse = false
           this.pendingAssistantText = ''
-          // Text turns never emit audio_committed, so reset per-response
-          // guards at response boundaries as well as on turn start.
-          this.resetRoundGuards()
+          // Preserve round/callId guards across steps of an active voice tool chain
+          // so the 20-round cap and duplicate call-ID guard cannot be defeated.
+          if (!this.voiceChainActive) this.resetRoundGuards()
           this.stopPrefetch()
         } else if (event.status === 'tool_cancelled') {
           this.voiceTurnPending = false
@@ -491,10 +499,11 @@ export class RealtimeResidentSession {
     if (!this.session || this.closed || this.invalidated || this.socketClosed) return false
     const send = this.session.sendToolResult
     if (typeof send !== 'function') return false
-    send.call(this.session, callId, result.summary, result.frame)
+    const silent = result.continueResponse === false
+    send.call(this.session, callId, result.summary, silent ? undefined : result.frame, silent ? { silent: true } : undefined)
     // Allow multi-step voice tool continuation up to MAX_RESIDENT_ROUNDS while
     // still keeping unsolicited calls (no prior user audio) strictly blocked.
-    if (result.continueResponse === false) {
+    if (silent) {
       this.voiceChainActive = false
       this.voiceTurnPending = false
     } else if (this.voiceChainActive && this.streamedAudio && this.rounds < MAX_RESIDENT_ROUNDS) {
@@ -505,7 +514,7 @@ export class RealtimeResidentSession {
       // explicitly when an external voice chain has more steps to execute.
       this.session.requestResponse?.()
     }
-    if (result.frame) {
+    if (result.frame && !silent) {
       this.lastFrameFingerprint = frameFingerprint(result.frame)
       this.lastFrameAt = this.now()
       this.framesSent += 1

@@ -166,6 +166,11 @@ export interface TtsBridgeEvent {
   sessionId?: string
   action: 'play' | 'stop'
   text?: string
+  /**
+   * True when the audio stream reached natural EOF (let queued PCM finish playing cleanly).
+   * Omit or false for barge-in / user stop, which hard-cuts queued WebAudio immediately.
+   */
+  drain?: boolean
 }
 
 /** Settings changed in any window: the panel and overlay windows keep their copy (theme, motion, budget) current. */

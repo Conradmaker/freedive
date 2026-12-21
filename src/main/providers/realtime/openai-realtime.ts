@@ -2,6 +2,7 @@
 // `app/realtime.js` (MIT) — see THIRD_PARTY_NOTICES.md.
 import {
   ACTION_PLAN_JSON_SCHEMA,
+  stripElementFromActionSchema,
   stripNullValues,
   toStrictJsonSchema
 } from '@shared/action-schema'
@@ -43,21 +44,29 @@ export interface OpenAIRealtimeConfig {
   webSocketImpl?: new (url: string, protocols?: string | string[]) => RealtimeWebSocketLike
 }
 
-const STRICT_ACT_SCHEMA = toStrictJsonSchema(ACTION_PLAN_JSON_SCHEMA)
+// Realtime sees frames without a numbered #N list: strip `element` so it grounds by label/coords.
+const STRICT_ACT_SCHEMA = toStrictJsonSchema(stripElementFromActionSchema(ACTION_PLAN_JSON_SCHEMA))
+/** Max image items kept in OpenAI Realtime conversation context before pruning oldest (Freefall keep_images=2). */
+const MAX_REALTIME_IMAGES = 2
 
-// GA Realtime wire shape (Opensky `app/realtime.js:31-54`): text-only output,
-// audio config nested under `audio.input`, low reasoning on 2.1 models.
+// GA Realtime wire shape (Opensky `app/realtime.js:31-54`): text-only output by default,
+// audio config nested under `audio.input` (+ `audio.output` when audio output is enabled), low reasoning on 2.1 models.
 export function buildSessionUpdate(
   instructions?: string,
-  options: { transcriptionModel?: string; modalities?: string[]; model?: string } = {}
+  options: { transcriptionModel?: string; modalities?: string[]; model?: string; voice?: string } = {}
 ): Record<string, unknown> {
   const model = options.model ?? OPENAI_REALTIME_DEFAULT_MODEL
   const reasoning = model === 'gpt-realtime-2.1' || model.startsWith('gpt-realtime-2.1-')
+  const modalities = options.modalities ?? ['text']
+  const audioOut =
+    modalities.includes('audio') && options.voice
+      ? { output: { voice: options.voice, format: { type: 'audio/pcm', rate: 24000 } } }
+      : {}
   return {
     type: 'session.update',
     session: {
       type: 'realtime',
-      output_modalities: options.modalities ?? ['text'],
+      output_modalities: modalities,
       ...(reasoning ? { reasoning: { effort: 'low' } } : {}),
       instructions:
         instructions ??
@@ -73,7 +82,8 @@ export function buildSessionUpdate(
             create_response: false,
             interrupt_response: false
           }
-        }
+        },
+        ...audioOut
       },
       tools: [
         {
@@ -255,6 +265,7 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
         buildSessionUpdate(options.instructions ?? this.config.instructions, {
           transcriptionModel: this.config.transcriptionModel,
           modalities: options.outputModalities,
+          voice: options.voice,
           model
         })
       )
@@ -279,10 +290,14 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
       }
     }
 
+    let imageSeq = 0
+    const imageItemIds: string[] = []
     const sendFrameItem = (frame: FramePayload): void => {
+      const itemId = `fd_img_${++imageSeq}`
       send({
         type: 'conversation.item.create',
         item: {
+          id: itemId,
           type: 'message',
           role: 'user',
           content: [
@@ -293,6 +308,13 @@ export class OpenAIRealtimeProvider implements RealtimeProvider {
           ]
         }
       })
+      imageItemIds.push(itemId)
+      // Rolling image eviction (Freefall `keep_images = 2`): prune stale screenshots
+      // so Realtime context size, latency, and input tokens stay bounded across turns.
+      while (imageItemIds.length > MAX_REALTIME_IMAGES) {
+        const oldest = imageItemIds.shift()
+        if (oldest) send({ type: 'conversation.item.delete', item_id: oldest })
+      }
     }
 
     return {

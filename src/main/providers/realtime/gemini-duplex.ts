@@ -501,10 +501,13 @@ export class GeminiDuplexProvider implements RealtimeProvider {
       },
       sendText(text: string): void {
         if (!text) return
-        // gemini-live-1 on Interactions supports text turns; duplex ignores them gracefully.
+        // gemini-live-1 on Interactions supports text turns; duplex is live-voice-only,
+        // so fail fast instead of hanging 30 s waiting for a response that cannot arrive.
         if (model.startsWith('gemini-live-1')) {
           sendRaw(ws, { event_type: 'input', content: [{ type: 'text', text }] })
+          return
         }
+        throw new Error('Gemini Live Duplex accepts live voice input only. Start listening or switch to gemini-4-live for typed turns.')
       },
       sendToolResult(callId: string, output: string, frame?: FramePayload): void {
         if (frame) {

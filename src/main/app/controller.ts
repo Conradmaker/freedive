@@ -170,6 +170,12 @@ interface ResidentContext {
   instructions: () => string
   /** Optional output modalities for OpenAI Realtime (e.g. ['audio'] when TTS is enabled). */
   outputModalities?: () => Array<'text' | 'audio'> | undefined
+  /** Optional voice name when outputModalities includes 'audio'. */
+  voice?: () => string | undefined
+  /** Invoked when server VAD detects user speech start while a voice action may be running. */
+  onBargeIn?: () => void
+  /** Track streamed PCM playback duration so echo suppression stays armed until speakers finish. */
+  onAudioOutputBytes?: (byteLength: number, sampleRate: number) => void
   /** Invoked when the realtime server produces a voice-triggered `act` tool call directly. */
   onVoiceActions?: (plan: {
     actions: Action[]
@@ -224,10 +230,12 @@ class RealtimeResidentProviderAdapter implements Provider {
       void existing.close().catch(() => undefined)
     }
     const outputModalities = ctx.outputModalities?.()
+    const voice = ctx.voice?.()
     const resident = new RealtimeResidentSession(this.realtime, {
       sessionId,
       instructions: ctx.instructions(),
       ...(outputModalities ? { outputModalities } : {}),
+      ...(voice ? { voice } : {}),
       onEvent: (event) => this.handleResidentEvent(ctx, resident, event, sessionId),
       onEgress: (kind, amount) => {
         // Egress accounting hook: controller records audio seconds via
@@ -285,6 +293,8 @@ class RealtimeResidentProviderAdapter implements Provider {
       case 'speech': {
         const id = ctx.sessionId ?? sessionId
         if (id) {
+          const byteLength = Math.floor((event.audioBase64.length * 3) / 4)
+          ctx.onAudioOutputBytes?.(byteLength, event.sampleRate)
           ctx.broadcast({
             type: 'realtime.audio',
             sessionId: id,
@@ -295,13 +305,15 @@ class RealtimeResidentProviderAdapter implements Provider {
         break
       }
       case 'speech.done':
-        ctx.broadcast({ type: 'tts', action: 'stop' })
+        // Natural stream end: let already-queued PCM finish playing instead of chopping mid-sentence.
+        ctx.broadcast({ type: 'tts', action: 'stop', drain: true })
         break
       case 'status':
         if (event.status === 'speech_started') {
-          // Server VAD already barged in inside RealtimeResidentSession; stop
-          // any local TTS playback here (a second bargeIn would double-count).
+          // Server VAD already barged in inside RealtimeResidentSession; hard-cut
+          // local playback immediately and interrupt any active external voice turn.
           ctx.broadcast({ type: 'tts', action: 'stop' })
+          ctx.onBargeIn?.()
         }
         break
       case 'actions':
@@ -452,7 +464,7 @@ class RealtimeResidentProviderAdapter implements Provider {
                 break
               }
               case 'speech.done':
-                this.deps.context().broadcast({ type: 'tts', action: 'stop' })
+                this.deps.context().broadcast({ type: 'tts', action: 'stop', drain: true })
                 break
               case 'error':
                 if (!event.recoverable) finish(() => reject(new Error(event.message)))
@@ -603,7 +615,8 @@ export class AppController {
           // Resolve the current tier at call time so cloud opt-in/out applies
           // immediately on settings change (defaultTieredTts is swapped then).
           else await (this.defaultTieredTts ?? tts).speak(text, signal)
-          deps.broadcast({ type: 'tts', action: 'stop' })
+          // Natural stream EOF: drain queued PCM smoothly unless aborted by barge-in/stop.
+          deps.broadcast({ type: 'tts', action: 'stop', ...(signal.aborted ? {} : { drain: true }) })
         } finally {
           this.endTts(text)
         }
@@ -825,6 +838,16 @@ export class AppController {
   private readonly activeTtsTexts: string[] = []
   private recentTts: Array<{ text: string; endedAt: number }> = []
   private ttsTailUntil = 0
+  /** Estimated wall-clock time when queued streamed PCM (Realtime/Cloud/Server TTS) finishes playing. */
+  private pcmPlaybackEndAt = 0
+
+  private recordPcmPlayback(byteLength: number, sampleRate: number): void {
+    if (byteLength <= 0 || !Number.isFinite(sampleRate) || sampleRate <= 0) return
+    const durationMs = (byteLength / 2 / sampleRate) * 1000
+    const now = this.now()
+    this.pcmPlaybackEndAt = Math.max(now, this.pcmPlaybackEndAt) + durationMs
+    this.ttsTailUntil = Math.max(this.ttsTailUntil, this.pcmPlaybackEndAt + TTS_ECHO_TAIL_MS)
+  }
 
   private beginTts(text: string): void {
     const trimmed = text.trim()
@@ -833,13 +856,15 @@ export class AppController {
 
   private endTts(text: string): void {
     const trimmed = text.trim()
+    const now = this.now()
+    const playbackEnd = Math.max(now, this.pcmPlaybackEndAt)
     if (trimmed) {
       const index = this.activeTtsTexts.lastIndexOf(trimmed)
       if (index >= 0) this.activeTtsTexts.splice(index, 1)
-      this.recentTts.push({ text: trimmed, endedAt: this.now() })
+      this.recentTts.push({ text: trimmed, endedAt: playbackEnd })
       if (this.recentTts.length > 6) this.recentTts = this.recentTts.slice(-6)
     }
-    this.ttsTailUntil = this.now() + TTS_ECHO_TAIL_MS
+    this.ttsTailUntil = Math.max(this.ttsTailUntil, playbackEnd + TTS_ECHO_TAIL_MS)
   }
 
   private isTtsWindowActive(): boolean {
@@ -878,6 +903,7 @@ export class AppController {
   }
 
   private async stopSpeaking(): Promise<void> {
+    this.pcmPlaybackEndAt = 0
     // Tell the renderer to silence any queued PCM (platform/cloud/realtime)
     // before stopping main-process generations — barge-in must cut audio that
     // is already scheduled, not only future chunks.
@@ -957,6 +983,7 @@ export class AppController {
         apiKey,
         voice: cloudVoice(settings.ttsCloudVoice),
         onAudioChunk: (pcm16) => {
+          this.recordPcmPlayback(pcm16.byteLength, 24000)
           this.deps.broadcast({
             type: 'tts.audio',
             pcm16Base64: Buffer.from(pcm16).toString('base64'),
@@ -981,6 +1008,7 @@ export class AppController {
       ...(apiKey ? { apiKey } : {}),
       ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
       onAudioChunk: (pcm16) => {
+        this.recordPcmPlayback(pcm16.byteLength, 24000)
         this.deps.broadcast({
           type: 'tts.audio',
           pcm16Base64: Buffer.from(pcm16).toString('base64'),
@@ -1170,6 +1198,7 @@ export class AppController {
     drainClaudeResident()
     void this.providerCache?.provider.dispose?.().catch(() => undefined)
     this.providerCache = null
+    this.realtimeAdapterCache = null
     this.deps.controlNames?.close()
     ;(this.deps.onDeviceSpeech as { close?: () => void } | undefined)?.close?.()
     this.deps.driver.dispose?.()
@@ -1328,6 +1357,7 @@ export class AppController {
   }
 
   private providerCache: { key: string; provider: Provider } | null = null
+  private realtimeAdapterCache: { key: string; adapter: RealtimeResidentProviderAdapter } | null = null
 
   private resolveProvider(providerId: string): Provider {
     const settings = this.store.settings
@@ -1341,10 +1371,13 @@ export class AppController {
       ...(settings.fastReplies ? { serviceTier: 'priority' } : {})
     }
     if (isRealtimeProvider(providerId)) {
+      // Cache the adapter per config so frame-dedupe state and active tool-call tracking survive across steps.
+      const rtKey = JSON.stringify([providerId, config.model ?? '', config.baseUrl ?? '', apiKey ?? ''])
+      if (this.realtimeAdapterCache?.key === rtKey) return this.realtimeAdapterCache.adapter
       const realtime = this.deps.realtimeFactory
         ? this.deps.realtimeFactory(config, apiKey)
         : createRealtimeProvider(config, apiKey)
-      return new RealtimeResidentProviderAdapter(realtime, {
+      const adapter = new RealtimeResidentProviderAdapter(realtime, {
         context: () => ({
           sessionId: this.orchestrator.currentSessionId,
           providerId: this.store.settings.providerId,
@@ -1354,6 +1387,15 @@ export class AppController {
           instructions: () => this.realtimeInstructions(),
           outputModalities: () =>
             providerId === 'openai-realtime' && this.store.settings.ttsEnabled ? ['audio'] : undefined,
+          voice: () =>
+            providerId === 'openai-realtime' && this.store.settings.ttsEnabled
+              ? cloudVoice(this.store.settings.ttsCloudVoice)
+              : undefined,
+          onBargeIn: () => {
+            this.pcmPlaybackEndAt = 0
+            this.orchestrator.interruptVoiceTurn()
+          },
+          onAudioOutputBytes: (bytes, rate) => this.recordPcmPlayback(bytes, rate),
           onVoiceActions: (plan) => {
             const nativeAudio =
               plan.providerId === 'gemini-live' ||
@@ -1383,6 +1425,8 @@ export class AppController {
           getResident: () => this.residentRealtime
         })
       })
+      this.realtimeAdapterCache = { key: rtKey, adapter }
+      return adapter
     }
     // Cache non-realtime provider instances so TLS warm() timestamps and OpenRouter
     // mandatoryReasoning fallbacks persist across turns instead of resetting every step.
@@ -1910,6 +1954,9 @@ export class AppController {
         this.wakeCapture(true)
         if (input.voice) {
           this.setMic(true)
+          // Prewarm Realtime socket immediately on Ctrl+Space voice start so Turn 1 streams
+          // directly to OpenAI Realtime / Gemini Live instead of falling back to local STT.
+          this.prewarmResidentRealtime()
         }
         if (input.text && input.text.trim()) {
           void this.orchestrator.sendText(input.text)
@@ -1921,11 +1968,8 @@ export class AppController {
         // Stop means stop: what was being said is dropped, not run as the next task.
         this.setMic(false, false, true)
         await this.stopSpeaking()
-        try {
-          this.residentRealtime?.invalidate('session stopped')
-        } catch {
-          // best effort
-        }
+        // Close the resident socket cleanly instead of leaving an invalidated WebSocket open.
+        this.resetResident('session stopped')
         await this.orchestrator.stop(input.reason ?? 'user')
         this.syncIdleCaptureTimer()
         return undefined
@@ -1978,12 +2022,14 @@ export class AppController {
         // Single-path voice routing: when a live Realtime WebSocket is actively connected
         // (and not awaiting local approval/pause), stream PCM directly to the server and
         // skip duplicate local Whisper/AppleSpeech transcription (cuts latency & cost in half).
+        // During approval/pause, NEVER leak local approval/resume voice ("yes"/"keep going")
+        // into the live Realtime socket (prevents spurious extra AI turns).
         const phase = this.orchestrator.currentPhase
+        const localOnlyVoice = phase === 'awaiting_approval' || phase === 'paused'
         if (
+          !localOnlyVoice &&
           isRealtimeProvider(this.store.settings.providerId) &&
-          this.residentRealtime?.isConnected &&
-          phase !== 'awaiting_approval' &&
-          phase !== 'paused'
+          this.residentRealtime?.isConnected
         ) {
           const sent = this.forwardResidentAudio(chunk.pcm16Base64, chunk.sampleRate)
           if (sent) {
@@ -1993,7 +2039,7 @@ export class AppController {
         }
         const result = await this.audio.handleChunk(chunk.pcm16Base64, chunk.sampleRate)
         if (result.accepted) this.wakeCapture(false)
-        this.forwardResidentAudio(chunk.pcm16Base64, chunk.sampleRate)
+        if (!localOnlyVoice) this.forwardResidentAudio(chunk.pcm16Base64, chunk.sampleRate)
         return undefined
       }
       case 'audio.level':
@@ -2006,11 +2052,7 @@ export class AppController {
         return undefined
       case 'audio.interrupt':
         await this.stopSpeaking()
-        try {
-          this.residentRealtime?.invalidate('interrupted')
-        } catch {
-          // best effort
-        }
+        this.resetResident('interrupted')
         await this.orchestrator.stop('interrupted')
         this.syncIdleCaptureTimer()
         return undefined

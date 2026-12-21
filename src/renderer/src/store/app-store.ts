@@ -259,8 +259,13 @@ export const useAppStore = create<AppStore>()((set, get) => {
       return
     }
     if (event.type === 'tts') {
-      if (event.action === 'stop') stopPcm16Playback()
-      set({ ttsStatus: event.action === 'play' ? 'playing' : 'stopped', speaking: event.action === 'play' ? event.text : undefined })
+      // Natural stream EOF (`drain: true`) lets already-scheduled WebAudio PCM finish
+      // playing instead of hard-cutting speech mid-sentence; barge-in/stop cuts immediately.
+      if (event.action === 'stop' && !event.drain && ownsLocalAudio()) stopPcm16Playback()
+      set({
+        ttsStatus: event.action === 'play' ? 'playing' : 'stopped',
+        speaking: event.action === 'play' ? event.text : undefined
+      })
       return
     }
     if (event.type === 'provider.status') {
