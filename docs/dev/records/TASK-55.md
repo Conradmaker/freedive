@@ -1,6 +1,6 @@
-# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–21
+# TASK-55 레퍼런스 갭 재검증·실시간 음성 결론·잔여 갭 웨이브 10–22
 
-**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`, `762ee91`, `a37cac9`
+**상태:** 완료 · 2026-12-21 · 관련: [TASK-54](TASK-54.md), [TASK-51](TASK-51.md), [TASK-48](TASK-48.md) · 커밋: `d1669a6`, `0300d20`, `c54cd4b`, `625406e`, `8c7eaad`, `bdf90a7`, `58aaf45`, `527d473`, `76e5ef4`, `b90d0bd`, `f739e78`, `762ee91`, `a37cac9`, `f02def2`
 
 ## 의도
 
@@ -48,6 +48,7 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 19. `f739e78` 말하는 중 잘못 들린 부분 전사("…loop")를 버릴 때 같은 최종 문장의 말 멈춤 계획까지 버리던 버그(0.7초·두뇌 1회 추가).
 20. `762ee91` 스크롤은 휠 근처 내용이 요청 방향으로 밀렸을 때만 된 것으로(Opensky `outcome.js`): 전체 화면 비교는 시계 하나에도 "변함"이라 페이지 끝 스크롤을 또 시켰다. 실제 스크린샷 판정 정답, 0–3 ms.
 21. `a37cac9` 단어 고르기의 기기 내 이름 번역("밝은 테마"→"Light Theme", 0.35–0.45초)을 말이 끝난 뒤가 아니라 말 멈춤 때 물음. 음성 테스트에도 앱처럼 연결: 한국어 이름 요청이 두뇌 없이 0.26초.
+22. `f02def2` 별도 브라우저 창(Opensky `app/browser`·`browser-commands.js` 이식, 처음엔 보류했다가 Stop 훅 지적으로 구현): "open browser https://…", "browser [in 구역 >] click/type/select 이름 [= 글]", "close browser"를 모델 없이 실행. 일회용 세션·같은 사이트만·디버거 격리 세계에서 이름이 하나뿐인 컨트롤만, 승인 카드는 창 안 대상 사진·손으로만(`hud.reasonBrowser`). 입력 글·주소 쿼리는 대화·로그에 안 남고 부분 전사·말 멈춤 선요청·이름 도우미·워크플로로 모델에 안 감. Opensky와 달리 음성으로도 받음(로컬 전사라 모델 전에 가로챔, 승인은 손). 앱 창 보호기(밖 링크를 사용자 브라우저로)를 이 창에서 제외 — 창 자체 이동 차단이 먼저 막아 스모크로는 차이가 안 보이는 이중 방어.
 
 ## 재검증 결과와 버린 선택
 
@@ -56,12 +57,13 @@ Mac 내장 음성 클립 → 20 ms 실시간 AudioController(끝점·멈춤 전�
 - API 키 판단 모델 없이는 레퍼런스에서도 아무것도 안 하는 것: step_done 조기 확인·생성 중 재계획(freefall 21·23, open-skydive 16·17 — 로컬 판단 값 0.5·0.1 고정).
 - 측정으로 본 착시: 같은 Claude 세션의 `post_turn_summary`(결과 2.4초 지연)는 이 데스크톱 세션의 `CLAUDE_CODE_*` 환경변수 탓, Freedive는 자식 환경을 허용 목록으로 만들어 해당 없음. 언어 전환(ko↔en) 직후 첫 전사 0.3–0.7초는 한 언어 사용자는 안 겪음(테스트는 언어별 헬퍼).
 - 실측으로 버림: 규칙집을 Claude `--system-prompt`로(규칙집 ~1.1k 토큰, 첫 단어 1.0–1.25초로 차이 없음), 가드레일 우회 문구(이름 49개 중 "움직임 효과"·"고급 설정" 2개는 어떤 문구로도 Apple 입력 검사가 거절 → 두뇌로 안전하게 넘어감). 승인 키(⌘⇧↩)를 뗀 뒤 보내기(opensky 추가 1)는 Mac에서 이미 해당: 모든 키·클릭·스크롤 이벤트에 수식키 플래그를 0으로 지정.
-- 보류: 내장 브라우저 DOM 클릭(opensky 추가 5, 큰 기능이고 입력한 명령·클릭마다 승인이라 속도와 무관), 한 줄 명령 문법(open-skydive 26), 화면 캡처 스트림(이 세션은 화면 기록 권한이 없어 `screencapture`도 빈 결과 → 검증 못 한 캡처 경로를 내보내지 않음).
+- 보류: 한 줄 명령 문법(open-skydive 26), 화면 캡처 스트림(이 세션은 화면 기록 권한이 없어 `screencapture`도 빈 결과 → 검증 못 한 캡처 경로를 내보내지 않음).
 
 ## 검증
 
-- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 180 files, 1,377 passed), self-test 20/20. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
-- `pnpm build:native`, 실창 `FREEDIVE_LIVE_REAL`·`FREEDIVE_LIVE_FRONT=1` 3/3·`FREEDIVE_LIVE_VOICE`·`FREEDIVE_LIVE_CLAUDE_INTERRUPT=1`. UI 변경 없음 → 스튜디오 E2E 해당 없음.
+- 웨이브마다 `pnpm typecheck`·`pnpm lint`·`pnpm vitest run`(최종 182 files, 1,387 passed), self-test 20/20, `pnpm verify`. 새 테스트는 수정 전 코드에서 실패 확인(Finder 입력, 5초 대기, 31분 전 요청, Return 힌트, Codex·Claude 재시도, 멈춤 계획, Claude 프로세스 유지, 부분 전사 폐기, 페이지 끝 스크롤, 멈춤 때 이름).
+- `pnpm build:native`, 실창 `FREEDIVE_LIVE_REAL`·`FREEDIVE_LIVE_FRONT=1` 3/3·`FREEDIVE_LIVE_VOICE`·`FREEDIVE_LIVE_CLAUDE_INTERRUPT=1`.
+- Wave 22: `pnpm cli -- browser-smoke`(실제 Chromium, 합성 페이지) 7묶음 통과, 오케스트레이터 테스트 5개 중 4개 이전 코드에서 실패, 승인 카드 변경으로 스튜디오 E2E 16/16(첫 실행 프로바이더 화면 1건은 부하 간헐, 단독·재실행 통과).
 
 ## 남은 일
 
