@@ -3213,6 +3213,7 @@ export class Orchestrator {
     let failStreak = 0
     let refusedStreak = 0
     let lastStepFastOnly = false
+    let lastStepKeyOrTypeOnly = false
     let lastStepMoved = false
     let pendingInspectFrame: ObservedFrame | null = null
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
@@ -3344,7 +3345,7 @@ export class Orchestrator {
           const prefetched = stepIndex === 0 && !screenFree && !prelaunchedLedger ? this.takePrefetch(turnGoalText, providerId) : undefined
           const canReuseVerifiedFastFrame: boolean =
             stepIndex > 0 &&
-            lastStepFastOnly &&
+            lastStepKeyOrTypeOnly &&
             lastStepMoved &&
             lastLook !== null &&
             this.now() - lastLook.capturedAt <= 180
@@ -4674,10 +4675,17 @@ export class Orchestrator {
         lastSummary = `Stopped after ${REFUSED_TURNS_LIMIT} consecutive steps where all planned actions were refused or skipped.`
         this.emit({ type: 'error', sessionId, code: 'stuck', message: lastSummary, recoverable: true, at: this.now() })
       }
+      const mutatingActions = planActions.filter(isMutatingAction)
       lastStepFastOnly =
         !hadFailure &&
         mutatingExecuted > 0 &&
-        planActions.filter(isMutatingAction).every((a) => a.type === 'key' || a.type === 'scroll' || a.type === 'type')
+        mutatingActions.every((a) => a.type === 'key' || a.type === 'scroll' || a.type === 'type')
+      // Smooth scrolling can still have momentum animation, so only immediate key/type steps
+      // skip settledSnapshot and reuse the verified post-check frame within 180 ms.
+      lastStepKeyOrTypeOnly =
+        !hadFailure &&
+        mutatingExecuted > 0 &&
+        mutatingActions.every((a) => a.type === 'key' || a.type === 'type')
       lastStepMoved = turnMoved
       lastVerification = userDenied || stuckTriggered
         ? 'stopped'

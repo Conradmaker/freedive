@@ -500,7 +500,11 @@ export class RealtimeResidentSession {
     const send = this.session.sendToolResult
     if (typeof send !== 'function') return false
     const silent = result.continueResponse === false
-    send.call(this.session, callId, result.summary, silent ? undefined : result.frame, silent ? { silent: true } : undefined)
+    if (silent) {
+      send.call(this.session, callId, result.summary, undefined, { silent: true })
+    } else {
+      send.call(this.session, callId, result.summary, result.frame)
+    }
     // Allow multi-step voice tool continuation up to MAX_RESIDENT_ROUNDS while
     // still keeping unsolicited calls (no prior user audio) strictly blocked.
     if (silent) {
