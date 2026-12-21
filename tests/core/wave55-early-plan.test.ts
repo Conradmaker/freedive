@@ -107,3 +107,66 @@ describe('TASK-55: a plan started at the pause survives a stale mid-speech parti
     expect(clicks).toEqual(['Light'])
   })
 })
+
+describe('TASK-55 Wave 21: the on-device name for a word pick is asked at the pause', () => {
+  it('asks "밝은 테마" while the end of "밝은 테마로 바꿔줘" is confirmed, and clicks Light with no brain step', async () => {
+    let clock = 0
+    const asked: Array<{ at: number; name: string }> = []
+    const brain: number[] = []
+    const provider: Provider = {
+      descriptor: {
+        id: 'scripted',
+        label: 'Scripted',
+        kind: 'turn',
+        transport: 'offline',
+        description: 'test',
+        capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false, requiresCli: false }
+      },
+      plan: async () => {
+        brain.push(clock)
+        return { providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }
+      }
+    }
+    // The helper answers in 0.35 s; one answer per name, as the app's ControlNames caches it.
+    const answers = new Map<string, Promise<string[]>>()
+    const controlNames = (name: string): Promise<string[]> => {
+      const key = name.trim().toLowerCase()
+      const cached = answers.get(key)
+      if (cached) return cached
+      asked.push({ at: clock, name })
+      const answer = Promise.resolve(name === '밝은 테마' ? ['Light Theme'] : [])
+      answers.set(key, answer)
+      return answer
+    }
+    const clicks: string[] = []
+    const elements = [
+      { role: 'AXRadioButton', label: 'Dark', x: 600, y: 180 },
+      { role: 'AXRadioButton', label: 'Light', x: 680, y: 180 },
+      { role: 'AXCheckBox', label: 'Reduce motion', x: 700, y: 400 }
+    ]
+    const settings: FreediveSettings = { ...DEFAULT_SETTINGS, providerId: 'scripted', mode: 'drive', approvalMode: 'full-access', localCommands: true, ttsEnabled: false }
+    const orchestrator = new Orchestrator({
+      platform: {
+        driver: { id: 'fake', execute: async (action) => (action.type === 'click' && clicks.push(action.label ?? ''), { ok: true }), releaseKeys: async () => undefined },
+        activeApp: () => ({ name: 'Freedive', title: 'Settings' }),
+        visibleElements: () => elements,
+        refreshElements: async () => elements
+      },
+      frames: { snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: 'AAA', width: 1280, height: 800, display: DISPLAY, capturedAt: Date.now() }) },
+      controlNames,
+      getProvider: () => provider,
+      settings: () => settings,
+      earlyStart: () => true,
+      emit: () => undefined,
+      maxSteps: 1
+    })
+    await orchestrator.startSession({ mode: 'drive' })
+    clock = 200
+    await orchestrator.prefetchPlan('밝은 테마로 바꿔줘')
+    clock = 460
+    await orchestrator.steer('밝은 테마로 바꿔줘.')
+    // Asked once, at the pause (before: at the end of speech, 0.26 s later, then waited on).
+    expect(asked).toEqual([{ at: 200, name: '밝은 테마' }])
+    expect(clicks).toEqual(['Light'])
+  })
+})

@@ -3147,8 +3147,14 @@ export class Orchestrator {
   /** "마이크 눌러" heard while speaking: ask the on-device model now, so the turn finds the answer ready. */
   private askControlName(text: string): void {
     if (!this.deps.controlNames || !this.deps.settings().localCommands) return
-    const name = clickTargetName(text, this.screenContext())
-    if (name) void this.deps.controlNames(name).catch(() => [])
+    const names = new Set<string>()
+    const click = clickTargetName(text, this.screenContext())
+    if (click) names.add(click)
+    // "밝은 테마로 바꿔줘", "안전 설정 열어줘": the word pick at the end of speech asks the same name. Asked only then,
+    // the on-device model's ~0.35 s came after the user stopped, before a click that needs no brain.
+    const named = wordPickRequest(text) ? requestedName(text) : undefined
+    if (named) names.add(named)
+    for (const name of names) void this.deps.controlNames(name).catch(() => [])
   }
 
   /** The user went on speaking: drop the speculative plan. */

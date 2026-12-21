@@ -1,7 +1,8 @@
 // Opt-in, live: from the last voiced 20 ms block of a spoken request to the first action, through the whole
 // voice path: the clip is fed in real time to the app's AudioController (end-of-speech detection, the
 // transcription started at the pause, planning started at the pause), Apple's on-device recognizer, the real
-// Orchestrator and a real brain, on Freedive's own Settings screenshot. The driver is a recorder: nothing is
+// Orchestrator with Apple's on-device control names (as the app wires them) and a real brain, on Freedive's own
+// Settings screenshot. The driver is a recorder: nothing is
 // clicked. Same clock as Opensky's latency page (docs/latency.md: "from the last voiced 20 ms block to the
 // first action request"), where Gemini Live through an API key took 1.31 s at the median and a ChatGPT
 // subscription 3.47 s. The clips come from the Mac's built-in voice, as Opensky's did.
@@ -20,6 +21,7 @@ import { LocalStt } from '../../src/main/audio/stt'
 import { endsEarly, parseLocalCommand } from '../../src/main/core/local-commands'
 import { Orchestrator, type InputDriver } from '../../src/main/core/orchestrator'
 import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
+import { ControlNames, controlNamesBinary } from '../../src/main/platform/control-names'
 import { createProvider } from '../../src/main/providers/registry'
 import { drainAntigravityAcp } from '../../src/main/providers/cli/antigravity-acp'
 import { drainClaudeResident } from '../../src/main/providers/cli/claude-resident'
@@ -52,11 +54,16 @@ const SCENARIOS: Scenario[] = [
   { name: 'click (model, ko)', said: '움직임 효과 줄여줘', voice: 'Yuna', language: 'ko', check: (a) => near(a[0], 'Reduce motion') },
   { name: 'click (model, ko 2)', said: '밝은 테마로 바꿔줘', voice: 'Yuna', language: 'ko', check: (a) => near(a[0], 'Light') },
   { name: 'click (word pick, en)', said: 'Open the safety settings.', voice: 'Samantha', language: 'en', check: (a) => near(a[0], 'Safety') },
+  { name: 'click (names, ko)', said: '안전 설정 열어줘', voice: 'Yuna', language: 'ko', check: (a) => near(a[0], 'Safety') },
   { name: 'click (model, en)', said: 'Use the lighter look.', voice: 'Samantha', language: 'en', check: (a) => near(a[0], 'Light') }
 ]
 
 const work = live ? mkdtempSync(join(tmpdir(), 'freedive-voice-')) : ''
+// Apple's on-device model for "안전 설정" → "Safety Settings", as the app wires it (controller.ts), when built.
+const namesBinary = live ? controlNamesBinary() : undefined
+const names = namesBinary ? new ControlNames(namesBinary) : undefined
 afterAll(() => {
+  names?.close()
   drainAntigravityAcp()
   drainClaudeResident()
   drainCodexAppServer()
@@ -133,6 +140,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
         }
       }
       real.warm?.()
+      names?.warm()
       const frame = readFileSync(new URL('../../docs/screenshots/settings-dark-1440.png', import.meta.url)).toString('base64')
       // After an action the screen is another picture, as a real screen changes (identical bytes read as "nothing
       // happened" and send the turn back to the brain to look again).
@@ -215,6 +223,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
               }),
               diffFrames: async () => ({ score: 0.25, changedRatio: 0.3, frameScore: 0.25, frameChangedRatio: 0.3 })
             },
+            ...(names ? { controlNames: (name: string) => names.english(name) } : {}),
             getProvider: () => provider,
             settings: () => settings,
             emit: () => undefined,
