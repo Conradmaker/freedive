@@ -37,6 +37,8 @@ export function parseVoiceApproval(text: string): VoiceApprovalAnswer | null {
 export function needsHandApproval(request: ApprovalRequest): boolean {
   if (request.risk === 'destructive') return true
   if (request.reasonKey === 'hud.reasonNumberPick') return true
+  // A browser window control is approved by looking at it and clicking (Opensky reviews by hand).
+  if (request.reasonKey === 'hud.reasonBrowser') return true
   const action = request.action
   if (
     (action.type === 'click' || action.type === 'double-click' || action.type === 'triple-click' || action.type === 'right-click') &&

@@ -17,6 +17,7 @@ import type {
   EngineEvent,
   ExecutionMode,
   LatencyClocks,
+  LocalizedTextRef,
   SessionDoneVerification,
   SessionPhase
 } from '@shared/events'
@@ -116,6 +117,8 @@ import { getProviderDescriptor } from '@shared/provider-descriptors'
 import { withScheme } from '@shared/base-url'
 import { TakeoverDetector } from './takeover'
 import { LivePlan } from './action-stream'
+import { browserCommand, browserMessage, type BrowserCommand } from '../browser/commands'
+import type { BrowserApproval, BrowserControl } from '../browser/browser'
 
 export interface DispatchResult {
   ok: boolean
@@ -293,6 +296,11 @@ export interface OrchestratorDeps {
   maxSteps?: number | (() => number)
   /** Optional parameterized voice workflow registry (defaults to an internal registry). */
   workflows?: WorkflowRegistry
+  /**
+   * The separate browser window for "browser click Next" (Opensky): commands go there with no model, each
+   * control shown on an approval card first. Absent where there is no window to open (CLI, tests).
+   */
+  browser?: () => BrowserControl | undefined
 }
 
 export interface OrchestratorSnapshot {
@@ -392,6 +400,30 @@ const HANDS_ON_WAIT_MS = 3000
 
 /** How long after a drawing "clear that" means the drawing, not something in the app. */
 const MARKS_CLEAR_MS = 60_000
+
+/** Browser commands are said or typed each time: a saved workflow never holds one (Opensky). */
+const BROWSER_ONLY_SAID = 'Browser commands run only when you say or type them, not from a workflow.'
+
+/** What the conversation shows for a browser command: never what is typed, nor a malformed command's words. */
+function browserSaid(command: BrowserCommand): string {
+  const scope = 'scope' in command && command.scope ? `in ${command.scope} > ` : ''
+  switch (command.action) {
+    case 'open': {
+      const url = new URL(command.url)
+      return `open browser ${url.origin}${url.pathname === '/' && !url.search ? '' : '/…'}`
+    }
+    case 'close':
+      return 'close browser'
+    case 'click':
+      return `browser ${scope}click ${command.name}`
+    case 'select':
+      return `browser ${scope}select ${command.name} = ${command.text}`
+    case 'type':
+      return `browser ${scope}type ${command.name} = [${command.text.length} chars]`
+    default:
+      return 'browser …'
+  }
+}
 
 /** What a "where is / how do I" request never does for the user: it points instead (Skydive's guide mode). */
 const TEACH_SKIPS = new Set<Action['type']>(['click', 'double-click', 'triple-click', 'right-click', 'drag', 'type', 'key', 'open-app'])
@@ -1798,7 +1830,7 @@ export class Orchestrator {
    */
   wordPickReady(text: string): boolean {
     const settings = this.deps.settings()
-    if (!settings.localCommands || !wordPickRequest(text) || this.sensitiveTitleActive()) return false
+    if (!settings.localCommands || browserCommand(text) !== undefined || !wordPickRequest(text) || this.sensitiveTitleActive()) return false
     if (matchExcludedApp(this.deps.platform.activeApp?.() ?? null, settings.excludedApps)) return false
     const bounds = this.lastDisplay?.bounds
     if (!bounds) return false
@@ -1819,14 +1851,21 @@ export class Orchestrator {
     }
     const sessionId = this.sessionId
     if (!sessionId) return
+    // "browser click Next": the separate browser window, never a model, a workflow or the history (Opensky).
+    // Dictation types every sentence as said, these words included.
+    const browser = this.dictating ? undefined : browserCommand(trimmed)
     this.emit({
       type: 'transcript',
       sessionId,
       role: 'user',
-      text: trimmed,
+      text: browser ? browserSaid(browser) : trimmed,
       final: true,
       at: this.now()
     })
+    if (browser) {
+      await this.runBrowserCommand(browser, sessionId)
+      return
+    }
     // Dictation mode: every sentence is typed as said, until "stop dictation".
     const dictation = this.deps.settings().localCommands ? dictationSwitch(trimmed) : null
     if (dictation) {
@@ -1918,6 +1957,10 @@ export class Orchestrator {
       this.workflows.loadFromNotes(this.deps.settings().memory)
       const wfCmd = parseWorkflowCommand(trimmed)
       if (wfCmd) {
+        if (wfCmd.kind === 'save' && wfCmd.steps.some((step) => browserCommand(step) !== undefined)) {
+          this.emit({ type: 'transcript', sessionId, role: 'assistant', text: BROWSER_ONLY_SAID, final: true, at: this.now() })
+          return
+        }
         if (wfCmd.kind === 'save') {
           const saved = this.workflows.save(wfCmd.name, wfCmd.steps)
           if (saved) this.deps.remember?.(workflowToNote(saved))
@@ -2041,6 +2084,10 @@ export class Orchestrator {
   private async replayWorkflow(sessionId: string, name: string, steps: readonly string[]): Promise<void> {
     const seq = this.userTextSeq
     const say = (text: string) => this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
+    if (steps.some((step) => browserCommand(step) !== undefined)) {
+      say(BROWSER_ONLY_SAID)
+      return
+    }
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index] as string
       const awaited = parseWaitFor(step)
@@ -2547,19 +2594,121 @@ export class Orchestrator {
     })
   }
 
+  /**
+   * One browser window command (Opensky `runBrowser`): what Freedive was doing stops first; the window checks
+   * the control, the user approves it on the card by hand, and the window acts once. Replies are fixed
+   * messages: nothing from the page, the address or what was typed.
+   */
+  private async runBrowserCommand(command: BrowserCommand, sessionId: string): Promise<void> {
+    const reply = (text: string): void => {
+      if (this.sessionId === sessionId) this.emit({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: this.now() })
+    }
+    if (command.action === 'invalid') return reply(browserMessage('refused'))
+    const browser = this.deps.browser?.()
+    if (!browser) return reply(browserMessage('unavailable'))
+    if (this.turnRunning || this.activeTurn || this.pendingApproval || this.pendingTurn) {
+      this.clearPendingTurn()
+      this.interruptActiveTurnForSteer()
+      await this.turnLoop?.catch(() => undefined)
+    }
+    const signal = this.abort.signal
+    const epoch = this.epoch
+    const current = (): boolean => !signal.aborted && this.epoch === epoch && this.sessionId === sessionId
+    try {
+      if (command.action === 'open') await browser.open(command.url, { signal })
+      else if (command.action === 'close') browser.close()
+      else {
+        await browser.perform(command, {
+          signal,
+          check: current,
+          approve: async (proposal) => current() && (await this.approveBrowserStep(sessionId, proposal)) && current()
+        })
+      }
+      if (current()) reply(command.action === 'open' ? `Opened ${new URL(command.url).host} in a separate window.` : 'Done')
+    } catch (error) {
+      if (!current()) return
+      reply(browserMessage((error as { code?: unknown } | undefined)?.code))
+    } finally {
+      if (this.phase === 'awaiting_approval' && !this.pendingApproval) this.setPhase('idle', sessionId)
+    }
+  }
+
+  /** The card for one browser control: always asked, by hand only, and only once. */
+  private async approveBrowserStep(sessionId: string, proposal: BrowserApproval): Promise<boolean> {
+    if (proposal.signal.aborted) return false
+    const host = new URL(proposal.origin).host
+    const action: Action =
+      proposal.action === 'type'
+        ? { type: 'type', text: proposal.text ?? '' }
+        : { type: 'click', x: 0, y: 0, label: proposal.action === 'select' ? `${proposal.name}: ${proposal.text ?? ''}` : proposal.name }
+    const preview = [`Browser window: ${host}`, `Control: ${proposal.name}`]
+    const previewKeys: LocalizedTextRef[] = [
+      { key: 'hud.previewBrowserSite', params: { site: host } },
+      { key: 'hud.previewBrowserControl', params: { name: proposal.name } }
+    ]
+    if (proposal.scope) {
+      preview.push(`In: ${proposal.scope}`)
+      previewKeys.push({ key: 'hud.previewBrowserScope', params: { scope: proposal.scope } })
+    }
+    if (proposal.action === 'type') {
+      const count = proposal.text?.length ?? 0
+      preview.push(`Types ${count} character${count === 1 ? '' : 's'}`)
+      previewKeys.push({ key: 'hud.previewTypePlain', params: { count } })
+    }
+    const crop =
+      proposal.frame && proposal.frameWidth && proposal.frameHeight
+        ? { dataUrl: proposal.frame, width: proposal.frameWidth, height: proposal.frameHeight }
+        : null
+    const decision: PolicyDecision = {
+      effect: 'ask',
+      risk: 'risky',
+      reason: `In the separate browser window on ${host}. Check the control before you allow it.`,
+      reasonKey: 'hud.reasonBrowser',
+      reasonParams: { site: host },
+      preview,
+      previewKeys,
+      scopes: ['once'],
+      pinned: true,
+      scopeChange: false,
+      signature: `browser:${proposal.action}`
+    }
+    const settle = (): void => {
+      if (this.pendingApproval) this.settleApproval({ requestId: this.pendingApproval.request.id, allow: false }, false)
+    }
+    // The window gave up (the page changed, Stop): the card goes too.
+    proposal.signal.addEventListener('abort', settle, { once: true })
+    try {
+      const outcome = await this.awaitApproval({
+        sessionId,
+        turnId: this.newId('turn'),
+        action,
+        decision,
+        settings: this.deps.settings(),
+        crop
+      })
+      return outcome.allowed && !proposal.signal.aborted
+    } finally {
+      proposal.signal.removeEventListener('abort', settle)
+    }
+  }
+
   private async awaitApproval(input: {
     sessionId: string
     turnId: string
     action: Action
     decision: PolicyDecision
     settings: FreediveSettings
+    /** A picture of the target from elsewhere (the browser window); null for none. Omitted: crop the screen. */
+    crop?: ApprovalRequest['targetCrop'] | null
   }): Promise<ApprovalOutcome> {
-    let targetCrop: ApprovalRequest['targetCrop']
-    try {
-      const crop = await this.deps.frames.cropPreview?.(input.action)
-      if (crop) targetCrop = crop
-    } catch {
-      targetCrop = undefined
+    let targetCrop: ApprovalRequest['targetCrop'] = input.crop ?? undefined
+    if (input.crop === undefined) {
+      try {
+        const crop = await this.deps.frames.cropPreview?.(input.action)
+        if (crop) targetCrop = crop
+      } catch {
+        targetCrop = undefined
+      }
     }
     return new Promise<ApprovalOutcome>((resolve) => {
       const countdownMs = Math.round(input.settings.approvalCountdownSec * 1000)
@@ -2619,6 +2768,12 @@ export class Orchestrator {
     const sessionId = this.sessionId
     if (!sessionId) return
     this.emit({ type: 'transcript.partial', sessionId, text: trimmed, at: this.now() })
+    // Browser words never reach a model, the names helper or an early plan, even half said.
+    if (browserCommand(trimmed) !== undefined) {
+      this.dropPlanPrefetch()
+      this.discardEarlyStart('browser command')
+      return
+    }
     this.askControlName(trimmed)
 
     // A newer partial that no longer extends the provisional plan aborts it.
@@ -3076,6 +3231,10 @@ export class Orchestrator {
    */
   async prefetchPlan(text: string): Promise<void> {
     const trimmed = text.trim()
+    if (browserCommand(trimmed) !== undefined) {
+      this.dropPlanPrefetch()
+      return
+    }
     this.askControlName(trimmed)
     this.startEarlyPick(trimmed)
     // Already planning this very sentence (from the words heard while speaking): keep that one.

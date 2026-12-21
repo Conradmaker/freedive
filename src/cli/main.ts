@@ -198,6 +198,10 @@ export async function runCliMain(argv: string[]): Promise<number> {
       return runSelfTestCommand(parsed.json, parsed.live)
     case 'bench':
       return runBenchCommand(parsed.json, parsed.iterations, parsed.write)
+    case 'browser-smoke': {
+      const { runBrowserSmoke } = await import('./browser-smoke')
+      return runBrowserSmoke((line) => out(line))
+    }
     case 'smoke-cli': {
       const cliPath = process.env['FREEDIVE_CLI_PATH'] || undefined
       return runSmokeCliCommand(parsed.json, parsed.provider, cliPath)

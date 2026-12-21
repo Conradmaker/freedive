@@ -78,6 +78,7 @@ import { drainClaudeResident } from '../providers/cli/claude-resident'
 import { drainAcpAgent, isAcpAgentId, prewarmAcpAgent } from '../providers/cli/acp-agents'
 import { prewarmCodex } from '../providers/cli/codex'
 import type { ControlNames } from '../platform/control-names'
+import type { BrowserControl } from '../browser/browser'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
@@ -114,6 +115,8 @@ export interface AppControllerDeps {
   onDeviceSpeech?: OnDeviceSpeech
   /** Apple's on-device model naming controls ("마이크" → Microphone); macOS 26 with the helper built. */
   controlNames?: ControlNames
+  /** The separate browser window for "browser click …" commands, made when first used. */
+  browser?: () => BrowserControl
   /** Current download-consent policy for LocalStt (saved opt-in or native prompt hook). */
   getSttConsent?: () => SttConsent
   /** OS locale provider (BCP-47) for 'auto' STT language resolution; Electron supplies app.getLocale(). */
@@ -637,6 +640,7 @@ export class AppController {
       // Streaming early-start follows the v2 streamingIntent toggle lazily.
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
       ...(deps.controlNames ? { controlNames: (name: string) => deps.controlNames!.english(name) } : {}),
+      ...(deps.browser ? { browser: () => this.browserWindow() } : {}),
       maxSteps: () => this.store.settings.maxStepsPerTurn ?? 10,
       remember: (note) => {
         const memory = this.store.settings.memory ?? []
@@ -1202,7 +1206,15 @@ export class AppController {
     return this.control.then(() => undefined)
   }
 
+  /** Made on the first browser command; one per app. */
+  private browserControl: BrowserControl | undefined
+  private browserWindow(): BrowserControl | undefined {
+    this.browserControl ??= this.deps.browser?.()
+    return this.browserControl
+  }
+
   dispose(): void {
+    this.browserControl?.close()
     clearTimeout(this.idleMicTimer)
     this.closeControl()
     this.clearIdleCaptureTimer()

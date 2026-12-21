@@ -1,4 +1,5 @@
 import { ControlNames, controlNamesBinary } from '../platform/control-names'
+import { createBrowser, isBrowserSession } from '../browser/browser'
 import { AppleSpeech, appleSpeechBinary } from '../audio/apple-speech'
 import {
   app,
@@ -150,7 +151,11 @@ const ACTIVE_STATES = new Set(['thinking', 'acting', 'awaiting_approval', 'speak
 export async function launchElectronApp(): Promise<void> {
   const e2e = process.env['FREEDIVE_E2E'] === '1'
   // Every window, including ones made later: links open in the browser, never inside Freedive.
-  app.on('web-contents-created', (_event, contents) => guardWebContents(contents, (url) => shell.openExternal(url)))
+  app.on('web-contents-created', (_event, contents) => {
+    // The separate browser window keeps its own, stricter rules: nothing it shows may open the user's browser.
+    if (isBrowserSession(contents.session)) return
+    guardWebContents(contents, (url) => shell.openExternal(url))
+  })
   void app.whenReady().then(() => guardPermissions(session.defaultSession))
   // C-01: GUI launches inherit a minimal PATH; pick up the user's login-shell
   // environment once before any CLI discovery or provider probing runs.
@@ -406,6 +411,7 @@ export async function launchElectronApp(): Promise<void> {
     version,
     store,
     ...(namesBinary ? { controlNames: new ControlNames(namesBinary) } : {}),
+    browser: () => createBrowser({ BrowserWindow, session }),
     ...(onDeviceSpeech ? { onDeviceSpeech } : {}),
     driver: guardedDriver,
     frames,

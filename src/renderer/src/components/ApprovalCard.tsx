@@ -16,6 +16,7 @@ export const APPROVE_ARM_MS = 500
 export function canApproveByVoice(request: ApprovalRequest): boolean {
   if (request.risk === 'destructive') return false
   if (request.reasonKey === 'hud.reasonNumberPick') return false
+  if (request.reasonKey === 'hud.reasonBrowser') return false
   const action = request.action
   if (
     (action.type === 'click' ||

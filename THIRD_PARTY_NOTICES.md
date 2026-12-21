@@ -11,6 +11,8 @@ Vendored affectUI registry components live in
 ## Opensky
 
 Portions adapted from Opensky (https://github.com/saadkamal/opensky)
+(including the separate browser window in `src/main/browser/`, from Opensky's
+`app/browser/` and `app/browser-commands.js`)
 
 MIT License — Copyright (c) 2026 Saad Kamal and Opensky contributors
 
