@@ -61,7 +61,16 @@ import {
   type PolicyContext,
   type PolicyDecision
 } from './safety-policy'
-import { compileWorkflow, parseWaitFor, parseWorkflowBindings, parseWorkflowCommand, WorkflowRegistry, workflowToNote } from './workflows'
+import {
+  compileWorkflow,
+  learnWorkflowSteps,
+  MAX_WORKFLOWS,
+  parseWaitFor,
+  parseWorkflowBindings,
+  parseWorkflowCommand,
+  WorkflowRegistry,
+  workflowToNote
+} from './workflows'
 
 /**
  * Compacts long multi-step execution ledgers so 10–25 step trajectories stay
@@ -825,6 +834,8 @@ export class Orchestrator {
   private history: TurnHistoryEntry[] = []
   /** When each history entry was written: an earlier request counts as context for half an hour (Freefall HISTORY_TTL_S). */
   private historyAt = new WeakMap<TurnHistoryEntry, number>()
+  /** What the last request that did something ran, for "save what you just did as workflow X" (Opensky FLOW-9). */
+  private ran: { seq: number; at: number; actions: Action[]; failed: boolean } | undefined
   /** The last thing Freedive said, for "what did you say?". */
   private lastSaid = ''
   /** Last scroll that actually ran in this session (local "again" window). */
@@ -1219,6 +1230,10 @@ export class Orchestrator {
         : detail === 'Recorded by dry-run driver'
           ? 'session.dryRunRecorded'
           : undefined)
+    if (status === 'done' && mode === 'drive') {
+      if (this.ran?.seq !== this.userTextSeq) this.ran = { seq: this.userTextSeq, at: this.now(), actions: [], failed: false }
+      if (this.ran.actions.length < 40) this.ran.actions.push(action)
+    }
     this.emit({
       type: 'action',
       sessionId,
@@ -1881,6 +1896,33 @@ export class Orchestrator {
           const saved = this.workflows.save(wfCmd.name, wfCmd.steps)
           if (saved) this.deps.remember?.(workflowToNote(saved))
           const reply = saved ? wfCmd.replySaved : wfCmd.replyFull
+          this.emit({ type: 'transcript', sessionId, role: 'assistant', text: reply, final: true, at: this.now() })
+          return
+        }
+        if (wfCmd.kind === 'learn') {
+          const ko = wfCmd.lang === 'ko'
+          const ran = this.ran && this.now() - this.ran.at <= HISTORY_TTL_MS ? this.ran : undefined
+          const learned = ran && !ran.failed ? learnWorkflowSteps(ran.actions) : undefined
+          let reply: string
+          if (!ran) {
+            reply = ko ? '저장할 방금 한 일이 없어요. 먼저 한 번 해 주세요.' : 'There is nothing I just did to save. Do it once first.'
+          } else if (ran.failed) {
+            reply = ko ? '방금 일은 끝까지 되지 않아 저장하지 않았어요.' : 'The last task did not finish, so I did not save it.'
+          } else if (!learned?.ok) {
+            const why = learned && !learned.ok ? learned.reason : ''
+            reply = ko ? `워크플로우로 저장할 수 없어요(${why}).` : `I can't save that as a workflow (${why}).`
+          } else {
+            const saved = this.workflows.save(wfCmd.name, learned.steps)
+            if (saved) this.deps.remember?.(workflowToNote(saved))
+            const needs = learned.params.length > 0 ? learned.params.map((p) => `${p}=…`).join(' ') : ''
+            reply = !saved
+              ? ko
+                ? `워크플로우가 가득 찼어요(최대 ${MAX_WORKFLOWS}개). 먼저 하나를 삭제해 주세요.`
+                : `Workflow list is full (max ${MAX_WORKFLOWS}). Delete one first.`
+              : ko
+                ? `워크플로우 “${saved.name}”(${learned.steps.length}단계)을 저장했어요: ${learned.steps.join(' → ')}.${needs ? ` 입력한 글은 저장하지 않았어요. “${saved.name} 워크플로우 실행 ${needs}”로 실행하세요.` : ''}`
+                : `Saved workflow “${saved.name}” (${learned.steps.length} step${learned.steps.length === 1 ? '' : 's'}): ${learned.steps.join(' → ')}.${needs ? ` What was typed is not saved: run it with “run workflow ${saved.name} with ${needs}”.` : ''}`
+          }
           this.emit({ type: 'transcript', sessionId, role: 'assistant', text: reply, final: true, at: this.now() })
           return
         }
@@ -5181,6 +5223,7 @@ export class Orchestrator {
       // Out of steps: say so, not the last step's narration ("Scrolling down").
       const finalSummary = reachedStepLimit ? `Stopped after reaching the ${maxSteps}-step limit.` : lastSummary
       this.lastTurnEnd = { verification: reachedStepLimit ? 'stopped' : lastVerification, failed: turnFailed }
+      if (this.ran?.seq === this.userTextSeq && (turnFailed || reachedStepLimit || lastVerification === 'stopped')) this.ran.failed = true
       this.setPhase('done', sessionId)
       this.emit({
         type: 'session.done',

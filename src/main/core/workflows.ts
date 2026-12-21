@@ -1,3 +1,4 @@
+import type { Action } from '@shared/actions'
 /**
  * Parameterized multi-step voice workflows (Opensky saved workflows + Skydive routines).
  *
@@ -22,6 +23,7 @@ export type WorkflowCommand =
   | { kind: 'run'; name: string; rawArgs: string; bindings: Record<string, string> }
   | { kind: 'list'; lang: 'en' | 'ko' }
   | { kind: 'delete'; name: string; lang: 'en' | 'ko' }
+  | { kind: 'learn'; name: string; lang: 'en' | 'ko' }
 
 export const MAX_WORKFLOWS = 20
 export const MAX_WORKFLOW_STEPS = 10
@@ -136,9 +138,25 @@ const DELETE_EN =
 const DELETE_KO =
   /^["“'‘]?([^\s"”'’]{1,40})["”'’]?\s*워크플로우\s*(?:삭제|지워)(?:해\s*(?:줘요?|주세요)?)?[.!?]?$/
 
+const LEARN_EN =
+  /^(?:please\s+)?(?:save|remember|learn)\s+(?:what\s+you\s+(?:just\s+)?did|that|this|it|those\s+steps|the\s+last\s+(?:task|steps?))\s+as\s+(?:a\s+)?workflow\s+(?:called\s+|named\s+)?["“'‘]?([a-zA-Z0-9_-]{2,40})["”'’]?[.!?]?$/i
+const LEARN_KO = [
+  // "방금 한 거 아침 워크플로우로 저장해줘"
+  /^(?:방금|아까)\s*(?:한|했던)\s*(?:거|것|일|걸)(?:을|를)?\s*["“'‘]?([^\s"”'’]{1,40}?)["”'’]?\s*워크플로우?(?:로|으로)?\s*저장(?:해\s*(?:줘요?|주세요)?|하기)?[.!?]?$/,
+  // "방금 한 거 워크플로우 아침으로 저장해줘"
+  /^(?:방금|아까)\s*(?:한|했던)\s*(?:거|것|일|걸)(?:을|를)?\s*워크플로우?\s*["“'‘]?([^\s"”'’]{1,40}?)["”'’]?(?:로|으로)\s*저장(?:해\s*(?:줘요?|주세요)?|하기)?[.!?]?$/
+]
+
 export function parseWorkflowCommand(input: string): WorkflowCommand | null {
   const text = input.trim()
   if (!text || text.length > 500) return null
+
+  const learnEn = LEARN_EN.exec(text)
+  if (learnEn?.[1]) return { kind: 'learn', name: learnEn[1], lang: 'en' }
+  for (const pattern of LEARN_KO) {
+    const learnKo = pattern.exec(text)
+    if (learnKo?.[1]) return { kind: 'learn', name: learnKo[1], lang: 'ko' }
+  }
 
   if (LIST_EN.test(text)) return { kind: 'list', lang: 'en' }
   if (LIST_KO.test(text)) return { kind: 'list', lang: 'ko' }
@@ -209,6 +227,67 @@ export function parseWorkflowCommand(input: string): WorkflowCommand | null {
   }
 
   return null
+}
+
+const NAMED_KEY = /^(?:enter|return|tab|escape|esc|space|backspace|delete|up|down|left|right|pageup|pagedown|home|end|f\d{1,2})$/i
+const MODIFIER = /^(?:cmd|command|ctrl|control|alt|option|shift|meta|win|super)$/i
+
+/**
+ * Steps for "save what you just did as workflow X", from the actions that ran (Opensky FLOW-9 `WorkflowLesson`):
+ * a click keeps the name of the control it hit, so replay picks it again by name on the screen of that moment
+ * (never the old coordinates); what was typed becomes {{text}} and is never stored; a key is kept only as a
+ * shortcut or a named key (single letters could spell out what was typed). One action it cannot write as a
+ * step, and nothing is learned: leaving it out could change what the next step does.
+ */
+export function learnWorkflowSteps(
+  actions: readonly Action[]
+): { ok: true; steps: string[]; params: string[] } | { ok: false; reason: string } {
+  const steps: string[] = []
+  const params: string[] = []
+  for (const action of actions) {
+    switch (action.type) {
+      case 'done':
+      case 'wait':
+      case 'inspect':
+      case 'annotate':
+      case 'move':
+        continue
+      case 'open-app':
+        steps.push(`open ${action.app}`)
+        break
+      case 'click':
+      case 'double-click': {
+        const label = cleanWorkflowText(action.label ?? '', 40)
+        if (!label || /^\d+$/.test(label)) return { ok: false, reason: 'a click on something with no name' }
+        steps.push(`${action.type === 'double-click' ? 'double-click' : 'click'} ${label}`)
+        break
+      }
+      case 'type': {
+        const param = params.length === 0 ? 'text' : `text${params.length + 1}`
+        params.push(param)
+        steps.push(`type {{${param}}}`)
+        if (action.submit === true) steps.push('press enter')
+        break
+      }
+      case 'key': {
+        const keys = (Array.isArray(action.keys) ? action.keys : [action.keys]).map((k) => String(k).trim()).filter(Boolean)
+        const main = keys.filter((k) => !MODIFIER.test(k))
+        const shortcut = keys.some((k) => MODIFIER.test(k) && !/^shift$/i.test(k))
+        if (main.length !== 1 || !(shortcut || NAMED_KEY.test(main[0] as string))) {
+          return { ok: false, reason: 'a key press that may have been typing' }
+        }
+        steps.push(`press ${keys.join('+').toLowerCase()}`)
+        break
+      }
+      case 'scroll':
+        steps.push(`scroll ${action.direction}`)
+        break
+      default:
+        return { ok: false, reason: `a ${action.type} step` }
+    }
+    if (steps.length > MAX_WORKFLOW_STEPS) return { ok: false, reason: `more than ${MAX_WORKFLOW_STEPS} steps` }
+  }
+  return steps.length > 0 ? { ok: true, steps, params } : { ok: false, reason: 'nothing that changed the screen' }
 }
 
 /** Serialize a workflow into the memory-note format (`Workflow “name”: step1 -> step2`). */
