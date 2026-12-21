@@ -5,7 +5,11 @@
 //   FREEDIVE_LIVE_FRONT=1 pnpm vitest run tests/live/front-app-live.test.ts
 import { execFileSync } from 'node:child_process'
 import { afterAll, describe, expect, it } from 'vitest'
+import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
+import type { Provider } from '@shared/provider'
+import { Orchestrator } from '../../src/main/core/orchestrator'
+import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
 import { MacOsDriver } from '../../src/main/platform/macos'
 import { axHelperBinary, MacOsAxClient } from '../../src/main/platform/macos-ax'
 
@@ -68,5 +72,51 @@ describe.skipIf(!live || !binary)('front app after open-app (live)', () => {
       expect(digits).toBeGreaterThan(5)
     }
     driver.dispose()
+  }, 40_000)
+
+  it('"open Calculator and type 2+2": typing waits for Calculator, with no model (typing only recorded)', async () => {
+    const real = new MacOsDriver(new MacOsAxClient(binary as string))
+    const rows: string[] = []
+    for (const round of ['cold', 'warm']) {
+      if (round === 'cold' && running('Calculator')) execFileSync('/usr/bin/pkill', ['-x', 'Calculator'])
+      execFileSync('/usr/bin/open', ['-a', 'Finder'])
+      await new Promise((r) => setTimeout(r, 800))
+      await real.refreshActiveApp()
+      const log: string[] = []
+      let typedAt = 0
+      const settings: FreediveSettings = { ...DEFAULT_SETTINGS, mode: 'drive', providerId: 'none', approvalMode: 'full-access', actionSpeed: 'fast', localCommands: true, ttsEnabled: false, excludedApps: [] }
+      const noModel = { descriptor: { id: 'none', label: 'none', kind: 'turn', transport: 'offline', description: '', capabilities: {} }, plan: async () => { throw new Error('the model was asked') } } as unknown as Provider
+      const orchestrator = new Orchestrator({
+        platform: {
+          driver: {
+            id: 'half-real',
+            async execute(action: Action, ctx) {
+              if (action.type === 'open-app') return real.execute(action, ctx)
+              typedAt = performance.now()
+              log.push(`${action.type} in ${(await real.refreshActiveApp())?.name}`)
+              return { ok: true, detail: 'recorded' }
+            },
+            async releaseKeys() {}
+          },
+          activeApp: () => real.activeApp(),
+          refreshActiveApp: () => real.refreshActiveApp(),
+          resolveApp: (query: string) => real.resolveApp(query),
+          isSecureFieldFocused: () => false
+        },
+        frames: { snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: 'AAAA', width: 1440, height: 900, display, capturedAt: Date.now() }) },
+        getProvider: () => noModel,
+        settings: () => settings,
+        emit: () => undefined,
+        maxSteps: 2
+      })
+      quit = true
+      const started = performance.now()
+      await orchestrator.sendText('open Calculator and type 2+2')
+      rows.push(`${round}: ${log.join(', ')} after ${(typedAt - started).toFixed(0)} ms`)
+      console.log(rows.at(-1))
+      expect(log).toHaveLength(1)
+      expect(log[0]).not.toMatch(/Finder|파인더/)
+    }
+    real.dispose()
   }, 40_000)
 })
