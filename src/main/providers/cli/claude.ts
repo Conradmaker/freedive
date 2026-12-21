@@ -4,6 +4,7 @@ import { normalizeCliModel } from '@shared/cli-providers'
 import { CLAUDE_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { CLAUDE_CLI_DESCRIPTOR }
+import { createHash } from 'node:crypto'
 import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { toProviderResponse } from '../plan'
 import { prewarmCli, runPooledCli } from './cli-pool'
@@ -172,9 +173,20 @@ export class ClaudeCliProvider implements Provider {
       let stdout: string | undefined
       try {
         const onChunk = request.onText ? planDeltas(request.onText) : undefined
+        const frameHash = request.frame?.dataBase64
+          ? `${request.frame.mimeType}:${request.frame.width}x${request.frame.height}:${request.frame.dataBase64.length}:${createHash('sha1').update(request.frame.dataBase64).digest('base64url')}`
+          : undefined
         stdout = await resident.step({
           line: buildClaudeInput(request.prompt, request.frame).trimEnd(),
           compactLine: request.userPrompt ? buildClaudeInput(request.userPrompt, request.frame).trimEnd() : undefined,
+          compactNoImageLine:
+            request.userPrompt && frameHash
+              ? buildClaudeInput(
+                  `Fresh screenshot is unchanged from the previous image in this thread.\n\n${request.userPrompt}`,
+                  undefined
+                ).trimEnd()
+              : undefined,
+          frameHash,
           systemPrompt: request.systemPrompt,
           signal: request.signal,
           timeoutMs: this.timeoutMs,

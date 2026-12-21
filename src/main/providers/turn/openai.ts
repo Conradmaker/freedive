@@ -33,6 +33,7 @@ export interface OpenAiConfig {
   apiKey: string
   model?: string
   baseUrl?: string
+  serviceTier?: string
   maxOutputTokens?: number
   fetchImpl?: FetchLike
 }
@@ -44,9 +45,11 @@ export function buildOpenAIResponsesRequest(input: {
   userPrompt?: string
   sessionId?: string
   frame?: FramePayload
+  serviceTier?: string
   maxOutputTokens?: number
   includeReasoning?: boolean
   includeCacheKey?: boolean
+  includeServiceTier?: boolean
 }): Record<string, unknown> {
   const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
   const content: unknown[] = [{ type: 'input_text', text: promptText }]
@@ -61,6 +64,9 @@ export function buildOpenAIResponsesRequest(input: {
     ...(input.systemPrompt ? { instructions: input.systemPrompt } : {}),
     input: [{ role: 'user', content }],
     store: false,
+    ...(input.serviceTier && input.includeServiceTier !== false
+      ? { service_tier: input.serviceTier }
+      : {}),
     ...(input.sessionId && input.includeCacheKey !== false
       ? { prompt_cache_key: `freedive-${input.sessionId}` }
       : {}),
@@ -94,7 +100,19 @@ export function parseOpenAIResponsesResponse(json: unknown): { text: string; usa
     }
     text = parts.join('\n')
   }
-  if (!text) throw new Error('OpenAI response did not include output text')
+  if (!text) {
+    if (record['status'] === 'incomplete') {
+      throw new Error('OpenAI response was truncated (incomplete)')
+    }
+    throw new Error('OpenAI response did not include output text')
+  }
+  if (record['status'] === 'incomplete') {
+    try {
+      JSON.parse(text)
+    } catch {
+      throw new Error('OpenAI response was truncated (incomplete)')
+    }
+  }
   const usageRaw = record['usage'] as Record<string, unknown> | undefined
   const inputDetails = usageRaw?.['input_tokens_details'] as Record<string, unknown> | undefined
   const cachedInputTokens =
@@ -116,6 +134,9 @@ export class OpenAiProvider implements Provider {
   private readonly model: string
   private readonly baseUrl: string
   private warmedAt = -Infinity
+  private includeReasoning = true
+  private includeCacheKey = true
+  private includeServiceTier = true
 
   constructor(private readonly config: OpenAiConfig) {
     if (!config.apiKey) throw new Error('OpenAI provider requires an API key')
@@ -137,7 +158,22 @@ export class OpenAiProvider implements Provider {
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
-    const buildBody = (opts?: { includeReasoning?: boolean; includeCacheKey?: boolean }) => {
+    // Streamed: text deltas go to onText; completed or incomplete event carries the full response.
+    let completed: unknown
+    let streamedText = ''
+    const onEvent = request.onText
+      ? (data: unknown): void => {
+          const event = data as { type?: string; delta?: unknown; response?: unknown }
+          if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') {
+            streamedText += event.delta
+            request.onText?.(event.delta)
+          }
+          if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+            completed = event.response
+          }
+        }
+      : undefined
+    const buildBody = () => {
       const b = buildOpenAIResponsesRequest({
         model: this.model,
         prompt: request.prompt,
@@ -145,45 +181,49 @@ export class OpenAiProvider implements Provider {
         userPrompt: request.userPrompt,
         sessionId: request.sessionId,
         frame: request.frame,
+        serviceTier: this.config.serviceTier,
         maxOutputTokens: this.config.maxOutputTokens,
-        ...opts
+        includeReasoning: this.includeReasoning,
+        includeCacheKey: this.includeCacheKey,
+        includeServiceTier: this.includeServiceTier
       })
       if (onEvent) b['stream'] = true
       return b
     }
-    // Streamed: text deltas go to onText; the completed event carries the full response.
-    let completed: unknown
-    const onEvent = request.onText
-      ? (data: unknown): void => {
-          const event = data as { type?: string; delta?: unknown; response?: unknown }
-          if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') request.onText?.(event.delta)
-          if (event.type === 'response.completed') completed = event.response
-        }
-      : undefined
-    const body = buildBody()
     const headers = { authorization: `Bearer ${this.config.apiKey}` }
     let response
-    try {
-      response = await postJson(`${this.baseUrl}/responses`, headers, body, {
-        signal: request.signal,
-        fetchImpl: this.config.fetchImpl,
-        onEvent
-      })
-    } catch (error) {
-      const is400 = error instanceof ProviderHttpError && error.status === 400
-      const msg = error instanceof Error ? error.message : String(error)
-      if (is400 && (body['reasoning'] || body['prompt_cache_key']) && /reasoning|effort|prompt_cache_key|unknown parameter|unsupported/i.test(msg)) {
-        const retryBody = buildBody({ includeReasoning: false, includeCacheKey: false })
-        response = await postJson(`${this.baseUrl}/responses`, headers, retryBody, {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      completed = undefined
+      streamedText = ''
+      const body = buildBody()
+      try {
+        response = await postJson(`${this.baseUrl}/responses`, headers, body, {
           signal: request.signal,
           fetchImpl: this.config.fetchImpl,
           onEvent
         })
-      } else {
-        throw error
+        break
+      } catch (error) {
+        const is400 = error instanceof ProviderHttpError && error.status === 400
+        const msg = error instanceof Error ? error.message : String(error)
+        let downgraded = false
+        if (is400 && body['service_tier'] && /service_tier|priority|unknown parameter|unsupported/i.test(msg)) {
+          this.includeServiceTier = false
+          downgraded = true
+        }
+        if (is400 && body['reasoning'] && /reasoning|effort|unknown parameter|unsupported/i.test(msg)) {
+          this.includeReasoning = false
+          downgraded = true
+        }
+        if (is400 && body['prompt_cache_key'] && /prompt_cache_key|unknown parameter|unsupported/i.test(msg)) {
+          this.includeCacheKey = false
+          downgraded = true
+        }
+        if (!downgraded || attempt === 2) throw error
       }
     }
-    const parsed = parseOpenAIResponsesResponse(completed ?? response.json)
+    const payload = completed ?? response!.json ?? (streamedText ? { output_text: streamedText } : undefined)
+    const parsed = parseOpenAIResponsesResponse(payload)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,

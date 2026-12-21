@@ -152,6 +152,8 @@ export class OpenAICompatibleProvider implements Provider {
   private readonly baseUrl: string
   private readonly timeoutMs: number | undefined
   private readonly mandatoryReasoning = new Set<string>()
+  private includeStreamOptions = true
+  private useJsonFormat: boolean | undefined = undefined
   private warmedAt = -Infinity
 
   constructor(private readonly config: OpenAICompatibleConfig) {
@@ -180,16 +182,12 @@ export class OpenAICompatibleProvider implements Provider {
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
     const openRouter = isOpenRouterEndpoint(this.baseUrl)
-    const initialReasoning = openRouter
-      ? this.mandatoryReasoning.has(this.model)
-        ? 'low'
-        : 'off'
-      : 'omit'
-    const buildBody = (overrides?: {
-      useJsonFormat?: boolean
-      openRouterReasoning?: 'off' | 'low' | 'omit'
-      includeStreamOptions?: boolean
-    }) => {
+    const buildBody = () => {
+      const currentReasoning = openRouter
+        ? this.mandatoryReasoning.has(this.model)
+          ? 'low'
+          : 'off'
+        : 'omit'
       const b = buildChatCompletionsRequest({
         model: this.model,
         prompt: request.prompt,
@@ -198,12 +196,12 @@ export class OpenAICompatibleProvider implements Provider {
         frame: request.frame,
         maxOutputTokens: this.config.maxOutputTokens,
         baseUrl: this.baseUrl,
-        openRouterReasoning: overrides?.openRouterReasoning ?? initialReasoning,
-        ...(overrides?.useJsonFormat !== undefined ? { useJsonFormat: overrides.useJsonFormat } : {})
+        openRouterReasoning: currentReasoning,
+        ...(this.useJsonFormat !== undefined ? { useJsonFormat: this.useJsonFormat } : {})
       })
       if (onEvent) {
         b['stream'] = true
-        if (!isLocalEndpoint(this.baseUrl) && overrides?.includeStreamOptions !== false) {
+        if (!isLocalEndpoint(this.baseUrl) && this.includeStreamOptions) {
           b['stream_options'] = { include_usage: true }
         }
       }
@@ -239,46 +237,44 @@ export class OpenAICompatibleProvider implements Provider {
           request.onText?.(delta)
         }
       : undefined
-    const body = buildBody()
     let response
-    try {
-      response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
-        signal: request.signal,
-        fetchImpl: this.config.fetchImpl,
-        timeoutMs: this.timeoutMs,
-        onEvent
-      })
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error)
-      if (body['stream_options'] && /stream_options/i.test(msg)) {
-        response = await postJson(`${this.baseUrl}/chat/completions`, headers, buildBody({ includeStreamOptions: false }), {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      streamedText = ''
+      streamedUsage = undefined
+      const body = buildBody()
+      try {
+        response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
           signal: request.signal,
           fetchImpl: this.config.fetchImpl,
           timeoutMs: this.timeoutMs,
           onEvent
         })
-      } else if (body['response_format'] && /response_format|json_object/i.test(msg)) {
-        response = await postJson(`${this.baseUrl}/chat/completions`, headers, buildBody({ useJsonFormat: false }), {
-          signal: request.signal,
-          fetchImpl: this.config.fetchImpl,
-          timeoutMs: this.timeoutMs,
-          onEvent
-        })
-      } else if (openRouter && initialReasoning === 'off' && /400|reasoning.*mandatory|cannot.*disable.*reasoning|reasoning/i.test(msg)) {
-        this.mandatoryReasoning.add(this.model)
-        response = await postJson(`${this.baseUrl}/chat/completions`, headers, buildBody({ openRouterReasoning: 'low' }), {
-          signal: request.signal,
-          fetchImpl: this.config.fetchImpl,
-          timeoutMs: this.timeoutMs,
-          onEvent
-        })
-      } else {
-        throw error
+        break
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
+        let downgraded = false
+        if (body['stream_options'] && /stream_options/i.test(msg)) {
+          this.includeStreamOptions = false
+          downgraded = true
+        }
+        if (body['response_format'] && /response_format|json_object/i.test(msg)) {
+          this.useJsonFormat = false
+          downgraded = true
+        }
+        if (
+          openRouter &&
+          !this.mandatoryReasoning.has(this.model) &&
+          /400|reasoning.*mandatory|cannot.*disable.*reasoning|reasoning/i.test(msg)
+        ) {
+          this.mandatoryReasoning.add(this.model)
+          downgraded = true
+        }
+        if (!downgraded || attempt === 3) throw error
       }
     }
-    const parsed = response.json === undefined && streamedText
+    const parsed = response!.json === undefined && streamedText
       ? { text: streamedText, usage: streamedUsage }
-      : parseChatCompletionsResponse(response.json)
+      : parseChatCompletionsResponse(response!.json)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,

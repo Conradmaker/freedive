@@ -5,6 +5,7 @@
 // serves a few steps before the next one (already opened and primed) takes over.
 // Measured 2026-12-20, ChatGPT plan, 1280 px JPEG: first turn on a fresh thread ~5.8 s,
 // later turns 1.3-1.8 s.
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -113,6 +114,16 @@ interface ThreadSlot {
   id: string
   turns: number
   lastSystemPrompt?: string
+  lastFrameHash?: string
+}
+
+const UNCHANGED_FRAME_NOTE =
+  'Fresh screenshot is unchanged from the previous image in this thread.\n\n'
+
+function frameHash(frame: FramePayload | undefined): string | undefined {
+  if (!frame?.dataBase64) return undefined
+  const digest = createHash('sha1').update(frame.dataBase64).digest('base64url')
+  return `${frame.mimeType}:${frame.width}x${frame.height}:${frame.dataBase64.length}:${digest}`
 }
 
 type TurnListener = (method: string, params: Record<string, unknown>) => void
@@ -172,13 +183,20 @@ export class CodexAppServerClient {
       Boolean(input.systemPrompt) &&
       thread.lastSystemPrompt === input.systemPrompt &&
       Boolean(input.userPrompt)
-    const promptText = useCompact ? input.userPrompt! : input.text
+    const nextFrameHash = frameHash(input.frame)
+    const skipDuplicateFrame =
+      thread.turns > 1 && Boolean(nextFrameHash) && thread.lastFrameHash === nextFrameHash
+    const basePromptText = useCompact ? input.userPrompt! : input.text
+    const promptText = skipDuplicateFrame ? `${UNCHANGED_FRAME_NOTE}${basePromptText}` : basePromptText
     const items: unknown[] = []
-    if (input.frame) items.push({ type: 'image', url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` })
+    if (input.frame && !skipDuplicateFrame) {
+      items.push({ type: 'image', url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` })
+    }
     items.push({ type: 'text', text: promptText })
     try {
       const result = await this.runTurn(thread.id, items, input.outputSchema, input)
       if (!useCompact && input.systemPrompt) thread.lastSystemPrompt = input.systemPrompt
+      if (nextFrameHash) thread.lastFrameHash = nextFrameHash
       return result
     } catch (error) {
       // A thread whose turn failed is not reused.

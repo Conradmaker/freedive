@@ -32,6 +32,10 @@ export interface ClaudeStepInput {
   line: string
   /** Compact user-only stream-json line reused on steps 2..N when systemPrompt is unchanged. */
   compactLine?: string
+  /** Compact user-only line without the image block when the screenshot matches the prior step. */
+  compactNoImageLine?: string
+  /** Content hash of the frame attached to this step for resident unchanged-frame dedup. */
+  frameHash?: string
   /** Static system prompt key for resident deduplication. */
   systemPrompt?: string
   signal: AbortSignal
@@ -47,6 +51,7 @@ interface Slot {
   spoke: boolean
   dead: boolean
   lastSystemPrompt?: string
+  lastFrameHash?: string
   listener?: (line: string) => void
   onDeath?: (reason: string) => void
 }
@@ -107,8 +112,19 @@ export class ClaudeResidentClient {
         Boolean(input.systemPrompt) &&
         slot.lastSystemPrompt === input.systemPrompt &&
         Boolean(input.compactLine)
-      const out = await this.send(slot, useCompact ? input.compactLine! : input.line, input)
+      const skipDuplicateFrame =
+        useCompact &&
+        Boolean(input.frameHash) &&
+        slot.lastFrameHash === input.frameHash &&
+        Boolean(input.compactNoImageLine)
+      const payloadLine = skipDuplicateFrame
+        ? input.compactNoImageLine!
+        : useCompact
+          ? input.compactLine!
+          : input.line
+      const out = await this.send(slot, payloadLine, input)
       if (!useCompact && input.systemPrompt) slot.lastSystemPrompt = input.systemPrompt
+      if (input.frameHash) slot.lastFrameHash = input.frameHash
       return out
     } finally {
       slot.steps += 1

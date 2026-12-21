@@ -57,6 +57,7 @@ export function createProvider(ctx: CreateProviderContext): Provider {
         apiKey,
         model: config.model,
         baseUrl: config.baseUrl,
+        ...(config.serviceTier ? { serviceTier: config.serviceTier } : {}),
         fetchImpl: ctx.fetchImpl
       })
     case 'anthropic':

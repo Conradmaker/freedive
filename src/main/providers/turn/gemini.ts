@@ -113,6 +113,7 @@ export class GeminiProvider implements Provider {
   private readonly model: string
   private readonly baseUrl: string
   private warmedAt = -Infinity
+  private thinkingFallback: 'default' | 'budget0' | 'omit' = 'default'
 
   constructor(private readonly config: GeminiConfig) {
     if (!config.apiKey) throw new Error('Gemini provider requires an API key')
@@ -156,15 +157,19 @@ export class GeminiProvider implements Provider {
     const method = onEvent ? 'streamGenerateContent?alt=sse' : 'generateContent'
     const url = `${this.baseUrl}/models/${encodeURIComponent(this.model)}:${method}`
     const headers = { 'x-goog-api-key': this.config.apiKey }
-    const body = buildGeminiRequest({
-      prompt: request.prompt,
-      systemPrompt: request.systemPrompt,
-      userPrompt: request.userPrompt,
-      frame: request.frame,
-      maxOutputTokens: this.config.maxOutputTokens,
-      model: this.model
-    })
+    const buildBodyForMode = (mode: 'default' | 'budget0' | 'omit') =>
+      buildGeminiRequest({
+        prompt: request.prompt,
+        systemPrompt: request.systemPrompt,
+        userPrompt: request.userPrompt,
+        frame: request.frame,
+        maxOutputTokens: this.config.maxOutputTokens,
+        model: this.model,
+        ...(mode === 'budget0' ? { thinkingConfigOverride: { thinkingBudget: 0 } } : {}),
+        ...(mode === 'omit' ? { includeThinkingConfig: false } : {})
+      })
     let response
+    const body = buildBodyForMode(this.thinkingFallback)
     try {
       response = await postJson(url, headers, body, {
         signal: request.signal,
@@ -176,19 +181,11 @@ export class GeminiProvider implements Provider {
       const genConfig = body['generationConfig'] as Record<string, unknown> | undefined
       const currentThinking = genConfig?.['thinkingConfig'] as Record<string, unknown> | undefined
       if (currentThinking && /400|thinking/i.test(msg)) {
-        // Fallback ladder: thinkingLevel -> thinkingBudget:0 -> omit thinkingConfig.
+        // Fallback ladder cached per provider instance: thinkingLevel -> thinkingBudget:0 -> omit.
         if (currentThinking['thinkingLevel'] !== undefined) {
+          this.thinkingFallback = 'budget0'
           try {
-            const budgetBody = buildGeminiRequest({
-              prompt: request.prompt,
-              systemPrompt: request.systemPrompt,
-              userPrompt: request.userPrompt,
-              frame: request.frame,
-              maxOutputTokens: this.config.maxOutputTokens,
-              model: this.model,
-              thinkingConfigOverride: { thinkingBudget: 0 }
-            })
-            response = await postJson(url, headers, budgetBody, {
+            response = await postJson(url, headers, buildBodyForMode('budget0'), {
               signal: request.signal,
               fetchImpl: this.config.fetchImpl,
               onEvent
@@ -196,32 +193,16 @@ export class GeminiProvider implements Provider {
           } catch (secondError) {
             const secondMsg = secondError instanceof Error ? secondError.message : String(secondError)
             if (!/400|thinking/i.test(secondMsg)) throw secondError
-            const omitBody = buildGeminiRequest({
-              prompt: request.prompt,
-              systemPrompt: request.systemPrompt,
-              userPrompt: request.userPrompt,
-              frame: request.frame,
-              maxOutputTokens: this.config.maxOutputTokens,
-              model: this.model,
-              includeThinkingConfig: false
-            })
-            response = await postJson(url, headers, omitBody, {
+            this.thinkingFallback = 'omit'
+            response = await postJson(url, headers, buildBodyForMode('omit'), {
               signal: request.signal,
               fetchImpl: this.config.fetchImpl,
               onEvent
             })
           }
         } else {
-          const omitBody = buildGeminiRequest({
-            prompt: request.prompt,
-            systemPrompt: request.systemPrompt,
-            userPrompt: request.userPrompt,
-            frame: request.frame,
-            maxOutputTokens: this.config.maxOutputTokens,
-            model: this.model,
-            includeThinkingConfig: false
-          })
-          response = await postJson(url, headers, omitBody, {
+          this.thinkingFallback = 'omit'
+          response = await postJson(url, headers, buildBodyForMode('omit'), {
             signal: request.signal,
             fetchImpl: this.config.fetchImpl,
             onEvent

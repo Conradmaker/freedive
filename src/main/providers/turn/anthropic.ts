@@ -90,6 +90,7 @@ export class AnthropicProvider implements Provider {
   private readonly model: string
   private readonly baseUrl: string
   private warmedAt = -Infinity
+  private includeOutputConfig = true
 
   constructor(private readonly config: AnthropicConfig) {
     if (!config.apiKey) throw new Error('Anthropic provider requires an API key')
@@ -149,7 +150,7 @@ export class AnthropicProvider implements Provider {
       'x-api-key': this.config.apiKey,
       'anthropic-version': '2023-06-01'
     }
-    const body = buildBody(true)
+    const body = buildBody(this.includeOutputConfig)
     let response
     try {
       response = await postJson(`${this.baseUrl}/messages`, headers, body, {
@@ -161,6 +162,7 @@ export class AnthropicProvider implements Provider {
       const is400 = error instanceof ProviderHttpError && error.status === 400
       const msg = error instanceof Error ? error.message : String(error)
       if (is400 && body['output_config'] && /output_config|effort|extra inputs|unsupported/i.test(msg)) {
+        this.includeOutputConfig = false
         response = await postJson(`${this.baseUrl}/messages`, headers, buildBody(false), {
           signal: request.signal,
           fetchImpl: this.config.fetchImpl,

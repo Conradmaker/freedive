@@ -2942,6 +2942,26 @@ export class Orchestrator {
     let toolResultSummary = 'cancelled by user'
     let toolResultFrame: FramePayload | undefined
     let toolContinueResponse: boolean | undefined
+    // Consolidate multi-step progress into a single conversation history entry at turn end
+    // so stepLedger isn't duplicated in prompts and prior user turns aren't evicted after 6 steps.
+    const turnHistoryActions: Action[] = []
+    const turnHistoryResults: string[] = []
+    let turnHistorySay: string | undefined
+    let recordedAnyStep = false
+    const flushTurnHistory = (): void => {
+      if (!recordedAnyStep) return
+      recordedAnyStep = false
+      this.history.push(
+        { role: 'user', text },
+        {
+          role: 'assistant',
+          text: historyText(turnHistorySay, turnHistoryActions, turnHistoryResults),
+          actions: turnHistoryActions,
+          results: turnHistoryResults
+        }
+      )
+      if (this.history.length > 12) this.history = this.history.slice(-12)
+    }
     try {
       const sessionId = this.sessionId ?? (await this.startSession())
       this.addRequestScope(text)
@@ -4470,13 +4490,10 @@ export class Orchestrator {
       clocks.dispatchMs = dispatchTotal
       markFeedback()
       this.emit({ type: 'latency', sessionId, turnId: stepTurnId, clocks, at: this.now() })
-      this.history.push(
-        { role: 'user', text: stepIndex === 0 ? text : `Continue: ${text}` },
-        // "Did:" keeps what ran visible to the next turn ("do the same for the next one"),
-        // plus any errors/blocks/skips so the next turn knows what failed.
-        { role: 'assistant', text: historyText(assistantSay, planActions, results), actions: planActions, results }
-      )
-      if (this.history.length > 12) this.history = this.history.slice(-12)
+      recordedAnyStep = true
+      turnHistoryActions.push(...planActions)
+      turnHistoryResults.push(...results)
+      if (assistantSay) turnHistorySay = assistantSay
 
       if (this.egress) {
         this.emit({
@@ -4633,6 +4650,8 @@ export class Orchestrator {
       break
       }
 
+      flushTurnHistory()
+
       if (this.epoch !== epochAtStart || signal.aborted) return
       // For voice-triggered Realtime tool calls, submit the tool result BEFORE emitting
       // session.done so multi-step continuation flags are set before listeners react.
@@ -4662,6 +4681,7 @@ export class Orchestrator {
         at: this.now()
       })
     } finally {
+      flushTurnHistory()
       const submitFn = externalSubmitToolResult ?? toolProvider?.submitToolResult?.bind(toolProvider)
       if (submitFn && toolCallId) {
         try {
