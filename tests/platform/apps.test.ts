@@ -24,6 +24,16 @@ describe('standardFolder', () => {
     expect(standardFolder('Safari', 'darwin', '/Users/a')).toBeUndefined()
     expect(standardFolder('music', 'darwin', '/Users/a')).toBeUndefined()
   })
+
+  it('opens them by their Korean names, and folders that share a name with an app only when "folder" is said (TASK-57)', () => {
+    expect(standardFolder('다운로드 폴더', 'darwin', '/Users/a')).toBe('/Users/a/Downloads')
+    expect(standardFolder('바탕화면', 'darwin', '/Users/a')).toBe('/Users/a/Desktop')
+    expect(standardFolder('문서 폴더', 'darwin', '/Users/a')).toBe('/Users/a/Documents')
+    expect(standardFolder('문서', 'darwin', '/Users/a')).toBeUndefined()
+    expect(standardFolder('music folder', 'darwin', '/Users/a')).toBe('/Users/a/Music')
+    expect(standardFolder('applications folder', 'darwin', '/Users/a')).toBe('/Applications')
+    expect(standardFolder('applications folder', 'linux', '/home/a')).toBeUndefined()
+  })
 })
 
 const tempDirs: string[] = []
@@ -251,6 +261,8 @@ Hidden=false`)
 
     inventory.invalidate()
     expect(inventory.list().map((app) => app.name).sort()).toEqual(['Notes', 'Slack'])
+    // Whether an app is there, by its whole name ("open Claude": the app or the site).
+    expect([inventory.has('slack'), inventory.has('Slac'), inventory.has('Claude')]).toEqual([true, false, false])
     expect(APP_CACHE_TTL_MS).toBe(5 * 60_000)
 
     const empty = new AppInventory({

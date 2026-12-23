@@ -105,6 +105,24 @@ describe('MacOsAxClient', () => {
     client.close()
   })
 
+  it('never calls a press that was sent but not answered in time a failed one', async () => {
+    const answers: Record<string, unknown> = { slow: { ok: true, late: true }, gone: { ok: false, error: 'stale-handle' }, open: { ok: false, error: 'in-the-open' } }
+    let deadline = 0
+    const spawn: SpawnAxHelper = () => fakeAxChild((req, write) => { deadline = Number(req.before ?? 0); if (answers[String(req.handle)]) write({ id: req.id, ...(answers[String(req.handle)] as object) }) })
+    const client = new MacOsAxClient('/fake/freedive-ax', spawn)
+    expect(await client.press('slow')).toBe('sent')
+    expect(await client.press('gone')).toBe(false)
+    expect(await client.pressIfCovered('open')).toBe(false)
+    // The helper is behind with other work: the press is still in its queue.
+    expect(await client.press('silent')).toBe('sent')
+    // Only asked whether something lies over it: a click follows, and the helper may not press after that.
+    const asked = Date.now()
+    expect(await client.pressIfCovered('silent')).toBe(false)
+    expect(deadline).toBeGreaterThan(asked)
+    expect(deadline).toBeLessThan(Date.now() - 100)
+    client.close()
+  })
+
   it('returns empty elements when secure field is focused', async () => {
     const spawn: SpawnAxHelper = () =>
       fakeAxChild((req, write) => {

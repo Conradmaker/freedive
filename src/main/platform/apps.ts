@@ -16,7 +16,7 @@ export interface InstalledApp {
 }
 
 export type AppResolution =
-  | { ok: true; app: InstalledApp }
+  | { ok: true; app: InstalledApp; running?: boolean }
   | { ok: false; reason: 'not-found' | 'ambiguous'; candidates: string[] }
 
 export interface ListInstalledAppsOptions {
@@ -302,6 +302,8 @@ export function listInstalledApps(options: ListInstalledAppsOptions = {}): Insta
     const roots = options.roots ?? [
       '/Applications',
       '/System/Applications',
+      // Safari has lived here since macOS 13; the /Applications entry is only drawn by Finder.
+      '/System/Cryptexes/App/System/Applications',
       join(home, 'Applications')
     ]
     for (const root of roots) scanMacRoot(root, apps, limit)
@@ -424,13 +426,26 @@ function candidateLabels(apps: InstalledApp[]): string[] {
   ]
 }
 
-const FOLDERS = lookupTable<string>({ downloads: 'Downloads', desktop: 'Desktop', documents: 'Documents', pictures: 'Pictures', videos: 'Videos', movies: 'Videos' })
+const FOLDERS = lookupTable<string>({
+  downloads: 'Downloads', desktop: 'Desktop', documents: 'Documents', pictures: 'Pictures', videos: 'Videos', movies: 'Videos',
+  다운로드: 'Downloads', 바탕화면: 'Desktop', 데스크탑: 'Desktop',
+  ダウンロード: 'Downloads', デスクトップ: 'Desktop',
+  下载: 'Downloads', 桌面: 'Desktop'
+})
+// Also an app, or a thing on screen: only with "folder" said ("open Music" is the app, "문서 열어줘" may be this one).
+const NAMED_FOLDERS = lookupTable<string>({
+  music: 'Music', home: '', applications: '/Applications', photos: 'Pictures', photo: 'Pictures',
+  음악: 'Music', 홈: '', 응용프로그램: '/Applications', 사진: 'Pictures', 그림: 'Pictures', 동영상: 'Videos', 영상: 'Videos',
+  문서: 'Documents', 書類: 'Documents', 文稿: 'Documents', 文档: 'Documents', 写真: 'Pictures', 图片: 'Pictures'
+})
 
 /** "open downloads" opens the folder itself, not an app (Opensky's five standard folders). */
 export function standardFolder(query: string, platform: string = process.platform, home = homedir()): string | undefined {
-  const word = /^(?:my\s+|the\s+)?(\w+)(?:\s+folder)?$/i.exec(query.trim())?.[1]?.toLowerCase()
-  const name = word ? FOLDERS[word] : undefined
-  if (!name) return undefined
+  const said = /^(?:my\s+|the\s+|내\s+)?([\p{L}\p{N}_]+?)(\s*(?:folder|폴더|フォルダ|文件夹))?$/iu.exec(query.trim().normalize('NFC'))
+  const word = said?.[1]?.toLowerCase()
+  const name = word ? (FOLDERS[word] ?? (said?.[2] ? NAMED_FOLDERS[word] : undefined)) : undefined
+  if (name === undefined || (name.startsWith('/') && platform !== 'darwin')) return undefined
+  if (name.startsWith('/')) return name
   return join(home, platform === 'darwin' && name === 'Videos' ? 'Movies' : name)
 }
 
@@ -515,6 +530,12 @@ export class AppInventory {
     this.apps = apps
     this.loadedAt = at
     return apps
+  }
+
+  /** An app of exactly this name is installed. */
+  has(name: string): boolean {
+    const wanted = normalizeAppQuery(name)
+    return this.list().some((app) => normalizeAppQuery(app.name) === wanted)
   }
 
   invalidate(): void {

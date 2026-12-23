@@ -1,8 +1,10 @@
 import { lookupTable } from '@shared/lookup-table'
 import { execFile, spawn } from 'node:child_process'
-import { pointerPath } from '../core/pointer-path'
+import { glideDuration, pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
 import { normalizedToDip } from '../core/coordinates'
+import { pageNames, type PageName } from '../core/page-names'
+import { menuCommands, type MenuCommand } from '../core/menu-commands'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
 import {
@@ -15,11 +17,14 @@ import {
 import { axHelperBinary, MacOsAxClient, type AxAppInfo } from './macos-ax'
 import { withBorrowedCursor } from './cursor-borrow'
 import { createMacOsClipboardDeps, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
-import type { FocusedFieldInfo, PlatformDriver, UiElementHint } from './types'
+import type { FocusedFieldInfo, PlatformDriver, Pressed, Revealed, UiElementHint, WindowAt } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/** The longest a drag glides, and how long it is held still over the target before letting go. */
+const DRAG_BUDGET_MS = 260
+const DROP_REST_MS = 40
 const EVENT_TYPES = {
   leftMouseDown: 1,
   leftMouseUp: 2,
@@ -28,6 +33,10 @@ const EVENT_TYPES = {
   mouseMoved: 5,
   leftMouseDragged: 6
 } as const
+
+const SCROLL_UNIT_PIXEL = 0
+/** What one step of a scroll moves, in pixels: about a click of a mouse wheel in a browser. */
+const SCROLL_STEP = 100
 
 const FLAGS = lookupTable<number>({
   cmd: 1 << 20,
@@ -70,7 +79,7 @@ export function pickFrontWindow(windows: Array<Record<string, unknown>>): Backgr
   for (const w of windows) {
     const b = w['kCGWindowBounds'] as Record<string, number> | undefined
     const name = String(w['kCGWindowOwnerName'] ?? '')
-    if (w['kCGWindowLayer'] !== 0 || !b || b['Width']! < 50 || b['Height']! < 50 || /^(freedive|electron)$/i.test(name)) continue
+    if (w['kCGWindowLayer'] !== 0 || !b || b['Width']! < 50 || b['Height']! < 50 || /^freedive$/i.test(name) || Number(w['kCGWindowOwnerPID']) === process.pid) continue
     const title = typeof w['kCGWindowName'] === 'string' && w['kCGWindowName'] ? (w['kCGWindowName'] as string) : undefined
     return {
       pid: Number(w['kCGWindowOwnerPID']),
@@ -233,6 +242,17 @@ const MODIFIER_KEYCODES: Array<{ name: string; keycode: number }> = [
   { name: 'cmd', keycode: 55 }
 ]
 
+/** A place on the screen as 0-1000 of this display; null outside it. */
+function inGrid(at: { x: number; y: number }, bounds: { x: number; y: number; width: number; height: number }): { x: number; y: number } | null {
+  const x = Math.round(((at.x - bounds.x) / Math.max(1, bounds.width)) * 1000)
+  const y = Math.round(((at.y - bounds.y) / Math.max(1, bounds.height)) * 1000)
+  return x >= 0 && x <= 1000 && y >= 0 && y <= 1000 ? { x, y } : null
+}
+
+const displayKey = (b: { x: number; y: number; width: number; height: number }): string => `${b.x},${b.y},${b.width},${b.height}`
+
+const PASTE_FROM = 300
+
 export class MacOsDriver implements PlatformDriver {
   readonly id = 'macos-cgevent'
   readonly label = 'macOS CGEvent (Koffi)'
@@ -244,7 +264,8 @@ export class MacOsDriver implements PlatformDriver {
   private activeAppRefreshing = false
   private frontBounds: { x: number; y: number; width: number; height: number } | null = null
   private behindApp: string | null = null
-  private elementsCache: { value: UiElementHint[]; at: number } | null = null
+  /** Positions are parts of one display: a list read for another display would press the wrong place. */
+  private elementsCache: { value: UiElementHint[]; at: number; display: string } | null = null
   /** Background mode: the window locked at the start of a task, and the last point sent to it. */
   private target: BackgroundTarget | null = null
   private targetPoint: { x: number; y: number } | null = null
@@ -253,12 +274,17 @@ export class MacOsDriver implements PlatformDriver {
   /** Bumped by every input that can change the screen; a list read before it is not the screen now. */
   private elementsGeneration = 0
   private elementsInflightGeneration = 0
+  private elementsInflightDisplay = ''
   private lastHidKeyDownCount: number | null = null
   private lastFocused: FocusedFieldInfo | null = null
   private readonly axClient: MacOsAxClient | null
+  /** Menus are read by a helper of their own: 40-150 ms that reading the controls must not wait behind. */
+  private readonly menuClient: MacOsAxClient | null
+  private menuCache: { app: string; pid?: number; commands: MenuCommand[] } | null = null
+  private menuInflight: Promise<MenuCommand[] | null> | null = null
   private readonly borrowCursor: boolean
 
-  constructor(axClient?: MacOsAxClient | null, options?: { borrowCursor?: boolean }) {
+  constructor(axClient?: MacOsAxClient | null, options?: { borrowCursor?: boolean; menuClient?: MacOsAxClient | null }) {
     this.native = getNative()
     this.available = this.native !== null
     this.borrowCursor = Boolean(options?.borrowCursor)
@@ -268,6 +294,8 @@ export class MacOsDriver implements PlatformDriver {
       const bin = axHelperBinary()
       this.axClient = bin ? new MacOsAxClient(bin) : null
     }
+    const menuBin = axClient === undefined && options?.menuClient === undefined ? axHelperBinary() : undefined
+    this.menuClient = options?.menuClient ?? (menuBin ? new MacOsAxClient(menuBin) : null)
     if (!this.native) {
       this.unavailableReason =
         'CoreGraphics/ApplicationServices could not be loaded through Koffi; falling back to dry-run input.'
@@ -280,6 +308,7 @@ export class MacOsDriver implements PlatformDriver {
 
   dispose(): void {
     this.axClient?.close()
+    this.menuClient?.close()
   }
 
   invalidateElements(): void {
@@ -287,16 +316,127 @@ export class MacOsDriver implements PlatformDriver {
     this.elementsCache = null
   }
 
-  async pressElement(handle: string): Promise<boolean> {
+  async pressElement(handle: string): Promise<Pressed> {
     if (!this.axClient?.available) return false
     const ok = await this.axClient.press(handle)
     if (ok) this.invalidateElements()
     return ok
   }
 
+  async pressIfCovered(handle: string): Promise<Pressed> {
+    if (!this.axClient?.available) return false
+    const ok = await this.axClient.pressIfCovered(handle)
+    if (ok) this.invalidateElements()
+    return ok
+  }
+
+  async noteLink(handle: string): Promise<boolean> {
+    return this.axClient?.available ? this.axClient.noteLink(handle) : false
+  }
+
+  async followedLink(handle: string): Promise<{ within: boolean } | null> {
+    return this.axClient?.available ? this.axClient.followedLink(handle, this.menuTarget()) : null
+  }
+
+  /** Read by the menu's helper process: the list of what is in view is never kept waiting for it. */
+  async readPageNames(): Promise<PageName[] | null> {
+    if (!this.menuClient?.available) return null
+    const names = await this.menuClient.pageControls(this.menuTarget())
+    return names ? pageNames(names) : null
+  }
+
+  /** By the menu's helper process as well. */
+  async readTexts(): Promise<string[] | null> {
+    return this.menuClient?.available ? this.menuClient.windowTexts(this.menuTarget()) : null
+  }
+
+  async placeNamed(label: string, bounds?: { x: number; y: number; width: number; height: number }): Promise<{ x: number; y: number } | null> {
+    if (!this.axClient?.available || !bounds) return null
+    const at = await this.axClient.place(label, this.menuTarget())
+    return at && inGrid(at, bounds)
+  }
+
+  async placeNow(handle: string, bounds?: { x: number; y: number; width: number; height: number }): Promise<{ x: number; y: number } | 'gone' | null> {
+    if (!this.axClient?.available || !bounds) return null
+    const at = await this.axClient.placeNow(handle)
+    return at === 'gone' ? at : at && inGrid(at, bounds)
+  }
+
+  async reachesElement(handle: string): Promise<boolean> {
+    return this.axClient?.available ? this.axClient.reached(handle) : false
+  }
+
+  async revealNamed(label: string, bounds?: { x: number; y: number; width: number; height: number }): Promise<boolean | Revealed> {
+    if (!this.axClient?.available) return false
+    const shown = await this.axClient.reveal(label, this.menuTarget())
+    if (shown) this.invalidateElements()
+    const at = typeof shown === 'object' && bounds ? inGrid(shown.to, bounds) : null
+    return typeof shown === 'object' && at ? { handle: shown.handle, role: shown.role, ...at } : Boolean(shown)
+  }
+
   async focusElement(handle: string): Promise<boolean> {
     if (!this.axClient?.available) return false
     return this.axClient.focus(handle)
+  }
+
+  async setElement(handle: string, value: string): Promise<string | undefined> {
+    if (!this.axClient?.available) return undefined
+    const now = await this.axClient.set(handle, value)
+    this.invalidateElements()
+    return now
+  }
+
+  private menuTarget(): { pid?: number; excludePid?: number } {
+    return this.target ? { pid: this.target.pid } : { excludePid: process.pid }
+  }
+
+  menuCommands(): MenuCommand[] | null {
+    if (!this.menuCache) return null
+    // Working in the background: the menus of that app and of no other, whatever was in front when they were read.
+    if (this.target) return this.menuCache.pid === this.target.pid ? this.menuCache.commands : null
+    const front = this.activeAppCache?.value?.name
+    return !front || front === this.menuCache.app ? this.menuCache.commands : null
+  }
+
+  refreshMenu(): Promise<MenuCommand[] | null> {
+    if (!this.menuClient?.available) return Promise.resolve(null)
+    this.menuInflight ??= this.menuClient
+      .menu(this.menuTarget())
+      .then((read) => {
+        this.menuCache = read?.app?.name ? { app: read.app.name, ...(read.app.pid ? { pid: read.app.pid } : {}), commands: menuCommands(read.items) } : null
+        return this.menuCache?.commands ?? null
+      })
+      .catch(() => null)
+      .finally(() => {
+        this.menuInflight = null
+      })
+    return this.menuInflight
+  }
+
+  async pressMenu(path: readonly string[]): Promise<{ ok: boolean; detail?: string }> {
+    if (!this.menuClient?.available) return { ok: false, detail: 'menus cannot be read' }
+    if (this.target && this.menuCache?.pid !== this.target.pid) return { ok: false, detail: 'not in the menu now' }
+    // In the app the command was read from: another one may have come to the front with a "File > Close" of its own.
+    const pressed = await this.menuClient.pressMenu(path, this.menuCache?.pid ? { pid: this.menuCache.pid } : this.menuTarget())
+    this.invalidateElements()
+    if (pressed.ok) return { ok: true }
+    return { ok: false, detail: pressed.error === 'disabled' ? 'greyed out now' : 'not in the menu now' }
+  }
+
+  installedApps(): ReadonlyArray<{ name: string }> {
+    return this.appInventory.list()
+  }
+
+  hasApp(name: string): boolean {
+    return this.appInventory.has(name)
+  }
+
+  async playing(ignore: readonly number[]): Promise<boolean | null> {
+    return this.axClient?.available ? this.axClient.playing(ignore) : null
+  }
+
+  async windowsAt(points: ReadonlyArray<{ x: number; y: number }>, ignore: readonly number[] = []): Promise<WindowAt[][] | null> {
+    return this.axClient?.available ? this.axClient.windowsAt(points, ignore) : null
   }
 
   async activateApp(appName: string): Promise<boolean> {
@@ -314,6 +454,7 @@ export class MacOsDriver implements PlatformDriver {
   /** Background mode (Freefall): lock the window in front now; later input goes only to it. */
   async lockTarget(on: boolean): Promise<void> {
     this.target = on ? await findFrontWindow() : null
+    this.menuCache = null
     this.targetPoint = null
   }
 
@@ -390,6 +531,22 @@ export class MacOsDriver implements PlatformDriver {
     }
   }
 
+  /**
+   * Clicks made with ⌘ or ⇧ held: the keys go down before and up after, like a hand's. With the flag on the click alone macOS
+   * kept ⌘ as held, and the next step waited 3 s and stopped as "held by user" (choosing several files, TASK-72).
+   */
+  private async holding(modifiers: readonly string[] | undefined, run: () => Promise<boolean>): Promise<boolean> {
+    const held = MODIFIER_KEYCODES.filter((mod) => modifiers?.some((name) => (FLAGS[name] ?? 0) === FLAGS[mod.name]))
+    if (held.length === 0) return run()
+    let flags = 0
+    for (const mod of held) await this.postKey(mod.keycode, true, (flags |= this.flagsFor([mod.name])))
+    try {
+      return await run()
+    } finally {
+      for (const mod of [...held].reverse()) await this.postKey(mod.keycode, false, (flags &= ~this.flagsFor([mod.name])))
+    }
+  }
+
   private async pressCombo(keys: readonly string[], signal: AbortSignal): Promise<void> {
     const combo = parseKeyCombo(keys)
     const keycode = KEYCODES[combo.key]
@@ -409,7 +566,14 @@ export class MacOsDriver implements PlatformDriver {
     await this.postKey(keycode, true, flags)
     await delay(12, signal)
     await this.postKey(keycode, false, flags)
-    for (const mod of [...held].reverse()) await this.postKey(mod.keycode, false, flags)
+    // A modifier goes up without its own flag: macOS reads up or down from the flags, not from the event. With ⌘ still in
+    // them it stayed held for good (measured 2026-12-22): the next action waited 3 s and stopped as "held by user", and
+    // the person's own next letter became a shortcut.
+    let left = flags
+    for (const mod of [...held].reverse()) {
+      left &= ~this.flagsFor([mod.name])
+      await this.postKey(mod.keycode, false, left)
+    }
   }
 
   private async moveSmooth(
@@ -490,9 +654,9 @@ export class MacOsDriver implements PlatformDriver {
                     readPosition: () => this.pointerPosition(),
                     moveTo: async (pt) => this.postMouse(EVENT_TYPES.mouseMoved, pt)
                   },
-                  runClick
+                  () => this.holding(action.modifiers, runClick)
                 )
-              : await runClick()
+              : await this.holding(action.modifiers, runClick)
           if (!completed) return { ok: false, detail: 'Stopped' }
           ctx.onAnchor(this.borrowCursor && !ctx.glideMs ? (this.pointerPosition() ?? point) : point)
           this.invalidateElements()
@@ -517,9 +681,9 @@ export class MacOsDriver implements PlatformDriver {
                     readPosition: () => this.pointerPosition(),
                     moveTo: async (pt) => this.postMouse(EVENT_TYPES.mouseMoved, pt)
                   },
-                  runRightClick
+                  () => this.holding(action.modifiers, runRightClick)
                 )
-              : await runRightClick()
+              : await this.holding(action.modifiers, runRightClick)
           if (!completed) return { ok: false, detail: 'Stopped' }
           ctx.onAnchor(this.borrowCursor && !ctx.glideMs ? (this.pointerPosition() ?? point) : point)
           this.invalidateElements()
@@ -528,11 +692,25 @@ export class MacOsDriver implements PlatformDriver {
         case 'drag': {
           const from = normalizedToDip(action.from.x, action.from.y, display)
           const to = normalizedToDip(action.to.x, action.to.y, display)
-          const duration = action.durationMs ?? 350
+          // Nine files took 5 s at 350 ms each, however near the folder was (12-24): by distance, with a short rest over the
+          // target, where a list or a page first has to notice what is held above it.
+          const duration = action.durationMs ?? glideDuration(Math.hypot(to.x - from.x, to.y - from.y), DRAG_BUDGET_MS)
           await this.postMouse(EVENT_TYPES.mouseMoved, from)
           await delay(15, ctx.signal)
+          if (ctx.signal.aborted) return { ok: false, detail: 'Stopped' }
           await this.postMouse(EVENT_TYPES.leftMouseDown, from)
           await this.moveSmooth(from, to, duration, ctx.signal, EVENT_TYPES.leftMouseDragged)
+          if (action.durationMs === undefined && !ctx.signal.aborted) {
+            await this.postMouse(EVENT_TYPES.leftMouseDragged, to)
+            await delay(DROP_REST_MS, ctx.signal)
+          }
+          if (ctx.signal.aborted) {
+            // Stopped with something in hand: put it back where it was, never drop it at the target.
+            await this.postMouse(EVENT_TYPES.leftMouseDragged, from)
+            await this.postMouse(EVENT_TYPES.leftMouseUp, from)
+            this.invalidateElements()
+            return { ok: false, detail: 'Stopped' }
+          }
           await this.postMouse(EVENT_TYPES.leftMouseUp, to)
           ctx.onAnchor(to)
           this.invalidateElements()
@@ -545,14 +723,15 @@ export class MacOsDriver implements PlatformDriver {
               normalizedToDip(action.x, action.y, display)
             )
           }
-          const amount = Math.max(1, Math.round(action.amount))
+          // In pixels: a "line" is 10 points in a Mac list and 40 in Chrome, so "a page" was a third of one here and more there.
+          const amount = Math.max(1, Math.round(action.amount * SCROLL_STEP))
           const vertical = action.direction === 'up' ? amount : action.direction === 'down' ? -amount : 0
           const horizontal =
             action.direction === 'right' ? -amount : action.direction === 'left' ? amount : 0
           const event =
             horizontal !== 0
-              ? native.CGEventCreateScrollWheelEvent2(native.source, 1, 2, vertical, horizontal, 0)
-              : native.CGEventCreateScrollWheelEvent2(native.source, 1, 1, vertical, 0, 0)
+              ? native.CGEventCreateScrollWheelEvent2(native.source, SCROLL_UNIT_PIXEL, 2, vertical, horizontal, 0)
+              : native.CGEventCreateScrollWheelEvent2(native.source, SCROLL_UNIT_PIXEL, 1, vertical, 0, 0)
           // ⌘ held now would turn the scroll into a zoom.
           if (event) native.CGEventSetFlags(event, 0)
           // In the background the real pointer is elsewhere: scroll where Freedive last pointed.
@@ -562,10 +741,10 @@ export class MacOsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'type': {
-          // Fast non-destructive clipboard paste for long single-line foreground text (>40 chars),
-          // falling back seamlessly to layout-independent Unicode typing if clipboard is unavailable.
+          // Typing takes 40 ms for 21 characters, a paste 180 ms whatever the length (measured 2026-12-23), and a paste
+          // borrows the person's clipboard: only for long texts, and only when it can be put back as it was.
           let pasted = false
-          if (!this.target && shouldUseClipboardPaste(action.text)) {
+          if (!this.target && shouldUseClipboardPaste(action.text, { minLength: PASTE_FROM })) {
             const deps = createMacOsClipboardDeps(
               () => this.pressCombo(['cmd', 'v'], ctx.signal),
               delay
@@ -664,9 +843,10 @@ export class MacOsDriver implements PlatformDriver {
     }
   }
 
-  async resolveApp(query: string): Promise<AppResolution> {
+  async resolveApp(query: string, askRunning = false): Promise<AppResolution> {
     try {
       const resolution = this.appInventory.resolve(query)
+      if (resolution.ok && askRunning) return { ...resolution, running: runningIn(await processPaths())(resolution.app) }
       if (resolution.ok || resolution.reason !== 'ambiguous') return resolution
       // Two copies share the name: take the one already open, if only one is.
       return this.appInventory.resolve(query, runningIn(await processPaths()))
@@ -762,9 +942,10 @@ export class MacOsDriver implements PlatformDriver {
   }
 
   private updateAppFromAx(info: AxAppInfo | null): void {
-    const appName = info?.name?.trim() ?? ''
+    // While it is developed Freedive is called "Electron", like any other Electron app then: its process tells it apart.
+    const appName = info?.pid === process.pid ? 'Freedive' : (info?.name?.trim() ?? '')
     const title = info?.title?.trim() ?? ''
-    if (!/^(freedive|electron)$/i.test(appName)) {
+    if (!/^freedive$/i.test(appName)) {
       if (appName) this.behindApp = appName
       this.frontBounds =
         info?.bounds && info.bounds.width > 0 && info.bounds.height > 0 ? info.bounds : null
@@ -820,13 +1001,14 @@ export class MacOsDriver implements PlatformDriver {
         if (error) return
         const output = (stdout ?? '').trim()
         const [name = '', box = '', ...titleParts] = output.split(/\r?\n/)
-        const appName = name.trim()
-        const title = titleParts.join(' ').trim()
+        // No process number here: "Electron" is taken for Freedive, so nothing is done to it.
+        const appName = /^electron$/i.test(name.trim()) ? 'Freedive' : name.trim()
+        const title = titleParts.join(' ').normalize('NFC').trim()
         const [x = 0, y = 0, width = 0, height = 0] = box.split(',').map(Number)
         // Typing in the panel makes Freedive frontmost; keep the app behind it.
         // Another app with no window clears the rect, so masking fails closed
         // instead of showing where the previous window used to be.
-        if (!/^(freedive|electron)$/i.test(appName)) {
+        if (!/^freedive$/i.test(appName)) {
           if (appName) this.behindApp = appName
           this.frontBounds = width > 0 && height > 0 ? { x, y, width, height } : null
         }
@@ -948,20 +1130,22 @@ export class MacOsDriver implements PlatformDriver {
    */
   async refreshElements(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<UiElementHint[] | null> {
     if (!displayBounds || displayBounds.width <= 0 || displayBounds.height <= 0) return null
+    const display = displayKey(displayBounds)
     if (this.isSecureFieldFocused()) {
-      this.elementsCache = { value: [], at: Date.now() }
+      this.elementsCache = { value: [], at: Date.now(), display }
       return null
     }
     const inflight = this.elementsRefreshInflight
     if (inflight) {
-      if (this.elementsInflightGeneration === this.elementsGeneration) return inflight
-      // That read began before the last click or key: it lists the screen as it was. Ask again once it ends.
+      if (this.elementsInflightGeneration === this.elementsGeneration && this.elementsInflightDisplay === display) return inflight
+      // That read began before the last click or key, or is for another display. Ask again once it ends.
       await inflight.catch(() => null)
       return this.refreshElements(displayBounds)
     }
     this.elementsRefreshing = true
     const generation = this.elementsGeneration
     this.elementsInflightGeneration = generation
+    this.elementsInflightDisplay = display
     // Input landed while this read ran: it must not fill the cache, or the next step gets the old list as new.
     const current = () => generation === this.elementsGeneration
     const targetPid = this.target?.pid
@@ -977,20 +1161,20 @@ export class MacOsDriver implements PlatformDriver {
             if (!targetPid) this.updateAppFromAx(res.app)
             this.lastFocused = res.focused ?? null
             if (res.secure) {
-              this.elementsCache = { value: [], at: Date.now() }
+              this.elementsCache = { value: [], at: Date.now(), display }
               return null
             }
-            this.elementsCache = { value: res.elements, at: Date.now() }
+            this.elementsCache = { value: res.elements, at: Date.now(), display }
             return res.elements.length > 0 ? res.elements : null
           }
         }
         if (this.target) return null
         const jxaElements = await this.queryElementsViaJxa(displayBounds)
         if (jxaElements) {
-          if (current()) this.elementsCache = { value: jxaElements, at: Date.now() }
+          if (current()) this.elementsCache = { value: jxaElements, at: Date.now(), display }
           return jxaElements.length > 0 ? jxaElements : null
         }
-        return this.elementsCache?.value.length ? this.elementsCache.value : null
+        return this.elementsCache?.display === display && this.elementsCache.value.length ? this.elementsCache.value : null
       } finally {
         this.elementsRefreshing = false
         this.elementsRefreshInflight = null
@@ -1006,9 +1190,10 @@ export class MacOsDriver implements PlatformDriver {
     if (this.target && !this.axClient?.available) return null
     const now = Date.now()
     const ttl = this.axClient?.available ? 1000 : 1500
-    if (!this.elementsCache || now - this.elementsCache.at > ttl) {
+    const cached = this.elementsCache?.display === displayKey(displayBounds) ? this.elementsCache : null
+    if (!cached || now - cached.at > ttl) {
       if (!this.elementsRefreshing) void this.refreshElements(displayBounds)
     }
-    return this.elementsCache?.value.length ? this.elementsCache.value : null
+    return cached?.value.length ? cached.value : null
   }
 }

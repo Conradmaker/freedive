@@ -10,7 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = join(root, 'resources', 'bin', 'freedive-names')
 // Apple's on-device speech recognition for the mic (native/speech.swift; SpeechAnalyzer, macOS 26).
 const speechOut = join(root, 'resources', 'bin', 'freedive-speech')
-// Native macOS Accessibility grounding & fast AXPress/app-activation helper (native/ax-helper.swift).
+// Native macOS Accessibility grounding & fast AXPress/app-activation helper (native/ax-helper.swift, with its walk in native/ax-walk.swift).
 const axOut = join(root, 'resources', 'bin', 'freedive-ax')
 
 if (process.platform !== 'darwin') {
@@ -25,7 +25,7 @@ try {
 }
 mkdirSync(dirname(out), { recursive: true })
 try {
-  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', join(root, 'native', 'ax-helper.swift'), '-o', axOut], { stdio: 'inherit' })
+  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', join(root, 'native', 'ax-walk.swift'), join(root, 'native', 'ax-helper.swift'), '-o', axOut], { stdio: 'inherit' })
   console.log(`build-native: ${axOut}`)
 } catch {
   console.log('build-native: ax helper skipped (could not compile ax-helper.swift)')

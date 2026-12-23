@@ -500,6 +500,10 @@ export class WindowsDriver implements PlatformDriver {
     for (const vk of [0x10, 0x11, 0x12]) this.sendKey(vk, 0, KEYEVENTF_KEYUP)
   }
 
+  installedApps(): ReadonlyArray<{ name: string }> {
+    return this.appInventory.list()
+  }
+
   async resolveApp(query: string): Promise<AppResolution> {
     try {
       return this.appInventory.resolve(query)

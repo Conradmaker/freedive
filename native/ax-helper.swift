@@ -5,6 +5,7 @@
 // Security: never reads or descends into AXSecureTextField elements.
 import AppKit
 import ApplicationServices
+import CoreAudio
 import Foundation
 
 struct HelperRequest: Decodable {
@@ -14,8 +15,50 @@ struct HelperRequest: Decodable {
   let excludePid: Int32?
   let app: String?
   let handle: String?
+  /** "set": what a slider or stepper is set to, "70" or "70%". */
+  let value: String?
   let maxControls: Int?
   let maxNodes: Int?
+  /** "reveal": what the control is called. */
+  let label: String?
+  /** "press": only when something else lies over the middle of the control. */
+  let onlyCovered: Bool?
+  /** "press": not after this (ms since 1970): by then a click was made instead. */
+  let before: Double?
+  /** "menu-press": the command's titles from the menu bar down, as "menu" gave them. */
+  let path: [String]?
+  /** "windows-at": the places asked about, [x, y] each, in screen points from the top left of the main display. */
+  let points: [[Double]]?
+  /**
+   * "windows-at": windows that let clicks through (Freedive's own drawing layer), by window number.
+   * "playing": processes whose sound does not count (Freedive's own voice).
+   */
+  let ignore: [Int]?
+}
+
+/** Whether an app other than these plays sound now: a song goes into the microphone too. Says only yes or no, never which app. */
+func playing(ignore: Set<pid_t>) -> [String: Any] {
+  func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+  }
+  func number<T: FixedWidthInteger>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _: T.Type) -> T? {
+    var at = address(selector)
+    var value: T = 0
+    var size = UInt32(MemoryLayout<T>.size)
+    return AudioObjectGetPropertyData(object, &at, 0, nil, &size, &value) == noErr ? value : nil
+  }
+  guard #available(macOS 14.2, *) else { return ["ok": false, "error": "macOS 14.2 needed"] }
+  var list = address(kAudioHardwarePropertyProcessObjectList)
+  var size: UInt32 = 0
+  let system = AudioObjectID(kAudioObjectSystemObject)
+  guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &size) == noErr else { return ["ok": false, "error": "no list of apps with sound"] }
+  var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+  guard AudioObjectGetPropertyData(system, &list, 0, nil, &size, &objects) == noErr else { return ["ok": false, "error": "no list of apps with sound"] }
+  let playing = objects.contains { object in
+    guard number(object, kAudioProcessPropertyIsRunningOutput, UInt32.self) == 1, let pid = number(object, kAudioProcessPropertyPID, pid_t.self) else { return false }
+    return !ignore.contains(pid)
+  }
+  return ["ok": true, "playing": playing]
 }
 
 let interactiveRoles: Set<String> = [
@@ -38,6 +81,38 @@ let interactiveRoles: Set<String> = [
   "AXIncrementor",
   "AXDisclosureTriangle"
 ]
+
+/**
+ * What a page makes clickable without saying that it is a control: a `div` or a line of text with a click handler. The main menu
+ * of musinsa.com is thirteen of them (2026-12-23), none was listed, and the brain aimed by eye. The browser does give those a
+ * press action; asking costs 1.4-4.1 ms a screen.
+ */
+let plainRoles: Set<String> = ["AXGroup", "AXStaticText", "AXImage", "AXHeading", "AXCell", "AXList"]
+let maxPlain = 120
+
+/**
+ * A page whose clicks are all handled in one place (React) gives its `div`s no press action. What the page itself calls a
+ * button is one all the same: "DropDown__Button-sc-a79266ca-1", "btn_sort", "sortTrigger"; not "btn-group", "ButtonWrapper".
+ */
+func saysButton(_ classes: [String]) -> Bool {
+  let around: Set<String> = ["group", "groups", "wrap", "wrapper", "area", "box", "container", "list", "bar", "row", "set", "inner", "text", "icon", "label", "content"]
+  return classes.contains { whole in
+    let name = whole.range(of: "-sc-").map { String(whole[..<$0.lowerBound]) } ?? whole
+    guard name.count <= 60 else { return false }
+    var words: [String] = [""]
+    for letter in name {
+      if !letter.isLetter { words.append("") } else if letter.isUppercase, let last = words.last?.last, last.isLowercase { words.append(String(letter)) } else { words[words.count - 1].append(letter) }
+    }
+    let plain = words.filter { !$0.isEmpty }.map { $0.lowercased() }
+    let isButton: (String) -> Bool = { $0 == "button" || $0 == "btn" || $0 == "trigger" }
+    guard let first = plain.first, let last = plain.last, !around.contains(last) else { return false }
+    return isButton(last) || (first != "trigger" && isButton(first) && plain.count <= 3 && !plain.contains(where: around.contains))
+  }
+}
+
+func mayBePlainControl(_ role: String, _ frame: CGRect) -> Bool {
+  plainRoles.contains(role) && frame.width >= 8 && frame.height >= 8 && frame.height <= 140 && frame.width <= 640
+}
 
 let textEntryRoles: Set<String> = [
   "AXTextField",
@@ -67,6 +142,8 @@ func toggleState(_ el: AXUIElement, role: String, subrole: String) -> Bool? {
 var manualAxEnabledPids = Set<pid_t>()
 var handleGen: Int = 0
 var elementHandles: [String: AXUIElement] = [:]
+/// The link or button last scrolled to, whatever has been listed since.
+let revealedHandle = "revealed"
 
 func copyAttr(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
   var ref: CFTypeRef?
@@ -123,6 +200,13 @@ func isSecureElement(_ el: AXUIElement) -> Bool {
   return subrole == "AXSecureTextField"
 }
 
+/// A field that shows text and takes none: on many shop pages the search box is one, and a click on it opens the real one.
+func takesNoText(_ el: AXUIElement, role: String) -> Bool {
+  guard role == "AXTextField" || role == "AXSearchField" || role == "AXComboBox" else { return false }
+  var settable = DarwinBoolean(true)
+  return AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable) == .success && !settable.boolValue
+}
+
 func focusedElementInfo(appEl: AXUIElement?) -> [String: Any]? {
   let target = appEl ?? AXUIElementCreateSystemWide()
   guard let focusedRef = copyAttr(target, kAXFocusedUIElementAttribute as String),
@@ -142,6 +226,7 @@ func focusedElementInfo(appEl: AXUIElement?) -> [String: Any]? {
   if !secure, let label = labelFor(el, role: rawRole) {
     info["label"] = String(label.prefix(64))
   }
+  if editable && takesNoText(el, role: rawRole) { info["readOnly"] = true }
   return info
 }
 
@@ -168,7 +253,6 @@ func enableManualAccessibility(pid: pid_t, appEl: AXUIElement) -> Bool {
 
 let ignoredOverlayOwners: Set<String> = [
   "freedive",
-  "electron",
   "window server",
   "dock",
   "notification center",
@@ -179,7 +263,9 @@ let ignoredOverlayOwners: Set<String> = [
 func isExcludedApp(_ app: NSRunningApplication, excludePid: Int32?) -> Bool {
   if let ex = excludePid, ex > 0, app.processIdentifier == ex { return true }
   let lower = (app.localizedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-  return lower == "freedive" || lower == "electron"
+  // "Electron" is Freedive's own name while it is developed, and that of every other Electron app then too: with a
+  // process number to go by, the name says nothing. Taken for Freedive, the app behind it was read and named instead.
+  return lower == "freedive" || (lower == "electron" && (excludePid ?? 0) <= 0)
 }
 
 /** Finds the frontmost normal window's application behind Freedive so Ctrl+Space panel focus never hides the target app. */
@@ -206,6 +292,49 @@ func frontmostNonExcludedApp(excludePid: Int32?) -> NSRunningApplication? {
     }
   }
   return nil
+}
+
+/**
+ * Whose window a click at each point would reach, front to back down to the first ordinary one. Only owners, never
+ * titles: Freedive's own window counted as in the way whenever it was open, also from behind the browser, and
+ * twenty-eight clicks in one session were skipped for it (2026-12-23).
+ */
+func windowsAt(req: HelperRequest) -> [String: Any] {
+  guard let points = req.points, !points.isEmpty,
+        let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+    return ["id": req.id, "ok": false, "error": "no-windows"]
+  }
+  let ignored = Set(req.ignore ?? [])
+  var bundles: [pid_t: String] = [:]
+  var out: [[[String: Any]]] = []
+  for point in points {
+    var stack: [[String: Any]] = []
+    guard point.count == 2 else {
+      out.append(stack)
+      continue
+    }
+    let at = CGPoint(x: point[0], y: point[1])
+    for info in rawList {
+      let number = (info[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0
+      if ignored.contains(number) { continue }
+      if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha <= 0.01 { continue }
+      guard let pidNum = info[kCGWindowOwnerPID as String] as? NSNumber,
+            let dict = info[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: dict), rect.contains(at) else { continue }
+      let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+      let pid = pid_t(pidNum.int32Value)
+      if bundles[pid] == nil { bundles[pid] = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "" }
+      stack.append([
+        "pid": Int(pid),
+        "owner": info[kCGWindowOwnerName as String] as? String ?? "",
+        "bundleId": bundles[pid] ?? "",
+        "layer": layer
+      ])
+      if layer == 0 || stack.count >= 12 { break }
+    }
+    out.append(stack)
+  }
+  return ["id": req.id, "ok": true, "stacks": out]
 }
 
 func frontWindowOf(_ appEl: AXUIElement) -> AXUIElement? {
@@ -319,6 +448,19 @@ func labelFor(_ el: AXUIElement, role: String) -> String? {
   return nil
 }
 
+/**
+ * A name from the identifier a developer gave an unlabelled button ("playPauseButton" → "play pause button"), so an
+ * icon with no label at all can still be listed. Generated ones ("_NS:42", "a1b2c3") say nothing.
+ */
+func identifierName(_ el: AXUIElement) -> String? {
+  guard let id = stringAttr(el, kAXIdentifierAttribute as String), id.count <= 40, !id.hasPrefix("_"),
+        id.range(of: "^[A-Za-z][A-Za-z_\\- ]*$", options: .regularExpression) != nil else { return nil }
+  let spaced = id.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+    .replacingOccurrences(of: "[_\\-]+", with: " ", options: .regularExpression)
+  let words = spaced.lowercased().split(separator: " ")
+  return words.contains { $0.count >= 4 } ? words.joined(separator: " ") : nil
+}
+
 /** The first static text under a row, in a short walk that never enters a text field. */
 func firstText(in row: AXUIElement) -> String? {
   var stack = childrenAttr(row).reversed() as [AXUIElement]
@@ -333,11 +475,149 @@ func firstText(in row: AXUIElement) -> String? {
   return nil
 }
 
+/// What a clickable part of a page is called: the first words in it, else the name of the picture it is.
+func plainNameOf(_ el: AXUIElement, role: String) -> String? {
+  if role == "AXStaticText", let own = stringAttr(el, kAXValueAttribute as String) { return own }
+  var stack = childrenAttr(el).reversed() as [AXUIElement]
+  var picture: String?
+  var seen = 0
+  while let one = stack.popLast(), seen < 16 {
+    seen += 1
+    let role = stringAttr(one, kAXRoleAttribute as String) ?? ""
+    if textEntryRoles.contains(role) || role == "AXSecureTextField" { return nil }
+    if role == "AXStaticText", let text = stringAttr(one, kAXValueAttribute as String) { return text }
+    if role == "AXImage", picture == nil { picture = stringAttr(one, kAXDescriptionAttribute as String) ?? stringAttr(one, kAXTitleAttribute as String) }
+    stack.append(contentsOf: childrenAttr(one).reversed())
+  }
+  return picture
+}
+
+/// Of the clickable parts that are no controls: not a card around real controls, not a piece of one, and of two of one name the inner one.
+func withoutWrappers(_ listed: [[String: Any]]) -> [[String: Any]] {
+  func box(_ entry: [String: Any]) -> CGRect {
+    let (w, h) = (entry["width"] as? CGFloat ?? 0, entry["height"] as? CGFloat ?? 0)
+    return CGRect(x: (entry["cx"] as? CGFloat ?? 0) - w / 2, y: (entry["cy"] as? CGFloat ?? 0) - h / 2, width: w, height: h)
+  }
+  let boxes = listed.map(box)
+  let plain = listed.indices.filter { listed[$0]["plain"] != nil }
+  guard !plain.isEmpty else { return listed }
+  func middle(_ index: Int) -> CGPoint { CGPoint(x: boxes[index].midX, y: boxes[index].midY) }
+  func area(_ index: Int) -> CGFloat { boxes[index].width * boxes[index].height }
+  var out = Set<Int>()
+  for one in plain {
+    var inner = 0
+    var small = 0
+    for other in listed.indices where other != one {
+      let isPlain = listed[other]["plain"] != nil
+      let holds = boxes[one].contains(middle(other)) && area(one) >= area(other)
+      // One line with a small button at its end is a thing of its own: "무신사 추천순" and its arrow "펼치기" (12 px).
+      if !isPlain, holds, small == 0, boxes[one].height <= 48, boxes[other].width * 3 <= boxes[one].width,
+         plainName(listed[one]["label"] as? String ?? "") != plainName(listed[other]["label"] as? String ?? "") { small += 1; continue }
+      if !isPlain, listed[other]["page"] as? Bool == true, holds || boxes[other].contains(middle(one)) { out.insert(one); break }
+      guard isPlain, holds, area(one) > area(other) || one < other else { continue }
+      inner += 1
+      if inner > 1 || plainName(listed[one]["label"] as? String ?? "") == plainName(listed[other]["label"] as? String ?? "") { out.insert(one); break }
+    }
+  }
+  return listed.indices.filter { !out.contains($0) }.map { index in
+    var entry = listed[index]
+    entry["plain"] = nil
+    return entry
+  }
+}
+
+/// A checkbox or a switch with no name at all (a to-do list on the web): the text on its line, which is what a person calls it.
+func textBeside(_ el: AXUIElement) -> String? {
+  guard let own = frameOf(el) else { return nil }
+  var holder = el
+  for _ in 0..<3 {
+    guard let parent = parentOf(holder) else { return nil }
+    let children = childrenAttr(parent)
+    if children.count > 8 { return nil }
+    var stack = children.reversed() as [AXUIElement]
+    var toggles = 0
+    var found: String?
+    var seen = 0
+    while let one = stack.popLast(), seen < 24 {
+      seen += 1
+      let role = stringAttr(one, kAXRoleAttribute as String) ?? ""
+      if textEntryRoles.contains(role) || role == "AXSecureTextField" { continue }
+      if toggleRoles.contains(role) { toggles += 1; continue }
+      if role == "AXStaticText" {
+        if found == nil, let place = frameOf(one), place.maxY > own.minY, place.minY < own.maxY { found = stringAttr(one, kAXValueAttribute as String) }
+        continue
+      }
+      stack.append(contentsOf: childrenAttr(one).reversed())
+    }
+    // Two of them share this text: it names neither.
+    if toggles > 1 { return nil }
+    if let found = found { return found }
+    holder = parent
+  }
+  return nil
+}
+
 func frameOf(_ el: AXUIElement) -> CGRect? {
   guard let pos = pointAttr(el, kAXPositionAttribute as String), let sz = sizeAttr(el, kAXSizeAttribute as String),
         sz.width > 0, sz.height > 0 else { return nil }
   return CGRect(origin: pos, size: sz)
 }
+
+/** An element as a key: the same control reached twice is one control. */
+struct AxRef: Hashable {
+  let el: AXUIElement
+  static func == (a: AxRef, b: AxRef) -> Bool { CFEqual(a.el, b.el) }
+  func hash(into hasher: inout Hasher) { hasher.combine(CFHash(el)) }
+}
+
+/// Everything the walk needs to know about an element in one round trip; asked one by one it took 5-12.
+/// Never the value: only `labelFor` and `settingValue` read that, and not from text fields.
+let nodeAttributes = ["AXRole", "AXSubrole", "AXPosition", "AXSize", "AXTitle", "AXDescription", "AXEnabled"]
+/// A web page has no rows kept out of its tree, so its children are asked for at once.
+let pageNodeAttributes = (nodeAttributes + ["AXChildren"]) as CFArray
+let windowNodeAttributes = (nodeAttributes + ["AXVisibleChildren"]) as CFArray
+let placeAttributes = ["AXPosition", "AXSize"] as CFArray
+let childlessRoles: Set<String> = ["AXStaticText", "AXImage"]
+
+func attributesOf(_ el: AXUIElement, _ names: CFArray) -> [Any]? {
+  var ref: CFArray?
+  guard AXUIElementCopyMultipleAttributeValues(el, names, AXCopyMultipleAttributeOptions(rawValue: 0), &ref) == .success,
+        let got = ref as? [Any], got.count == CFArrayGetCount(names) else { return nil }
+  return got
+}
+
+/// `flat`: also what a browser has cut down to a line, because it is out of view (see `hasSize`).
+func frameFrom(_ position: Any, _ size: Any, flat: Bool = false) -> CGRect? {
+  let (p, s) = (position as CFTypeRef, size as CFTypeRef)
+  guard CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+  var point = CGPoint.zero
+  var extent = CGSize.zero
+  guard AXValueGetValue(p as! AXValue, .cgPoint, &point), AXValueGetValue(s as! AXValue, .cgSize, &extent),
+        flat ? max(extent.width, extent.height) > 0 : extent.width > 0 && extent.height > 0 else { return nil }
+  return CGRect(origin: point, size: extent)
+}
+
+func text(_ value: Any) -> String? {
+  guard let trimmed = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+  return trimmed
+}
+
+func readNode(_ ref: AxRef, inPage: Bool, flat: Bool = false) -> WalkNode<AxRef>? {
+  guard let got = attributesOf(ref.el, inPage ? pageNodeAttributes : windowNodeAttributes) else { return nil }
+  let role = got[0] as? String ?? ""
+  let subrole = got[1] as? String ?? ""
+  // Hard boundary: never go into password fields.
+  if role == "AXSecureTextField" || subrole == "AXSecureTextField" { return nil }
+  var children = got[7] as? [AXUIElement] ?? []
+  if children.isEmpty, !inPage, !childlessRoles.contains(role) { children = copyAttr(ref.el, kAXChildrenAttribute as String) as? [AXUIElement] ?? [] }
+  return WalkNode(
+    role: role, subrole: subrole, title: text(got[4]), about: text(got[5]), enabled: got[6] as? Bool ?? true,
+    frame: frameFrom(got[2], got[3], flat: flat), children: children.map(AxRef.init), inPage: inPage
+  )
+}
+
+/// Longer than this and the turn waits for the list; what was found by then is on screen anyway.
+let walkSeconds = 0.42
 
 func walkElements(appEl: AXUIElement, maxControls: Int, maxNodes: Int) -> [[String: Any]] {
   handleGen += 1
@@ -345,114 +625,120 @@ func walkElements(appEl: AXUIElement, maxControls: Int, maxNodes: Int) -> [[Stri
   // cannot invalidate an action handle planned milliseconds earlier.
   let minKeepGen = handleGen - 1
   elementHandles = elementHandles.filter { key, _ in
+    if key == revealedHandle { return true }
     guard let colon = key.firstIndex(of: ":"),
           let gen = Int(key[..<colon]) else { return false }
     return gen >= minKeepGen
   }
-  var queue: [AXUIElement] = []
-  queue.reserveCapacity(512)
-  // The part of the enclosing scroll areas that is on screen, per queued element: a row scrolled out of a
-  // list still has a place, and a click there would land on whatever is drawn over it.
-  var clips: [CGRect?] = []
+  let window = frontWindowOf(appEl)
+  let inWindow = window.flatMap(frameOf)
+  var roots: [WalkRoot<AxRef>] = []
 
   // Priority 1 (Freefall transientRoots): open menus, popovers, sheets, dialogs, and focused ancestor container.
-  for child in childrenAttr(appEl) {
-    let role = stringAttr(child, kAXRoleAttribute as String) ?? ""
-    if role == "AXMenu" || role == "AXPopover" || role == "AXSheet" || role == "AXDialog" {
-      queue.append(child)
-    }
+  for child in childrenAttr(appEl) where floatingRoles.contains(stringAttr(child, kAXRoleAttribute as String) ?? "") {
+    roots.append(WalkRoot(element: AxRef(el: child), clip: nil))
+  }
+  // Before the focused control: what is in a sheet has to be found there, not beside it.
+  if let win = window {
+    for sheet in copyAttr(win, "AXSheets") as? [AXUIElement] ?? [] { roots.append(WalkRoot(element: AxRef(el: sheet), clip: nil)) }
   }
   if let focusedRef = copyAttr(appEl, kAXFocusedUIElementAttribute as String),
      CFGetTypeID(focusedRef) == AXUIElementGetTypeID() {
     let focusedEl = focusedRef as! AXUIElement
-    if !isSecureElement(focusedEl) {
+    // Not one in a web page: from here it is not known which part of the page is in view. The window leads there too.
+    let inPage = copyAttr(focusedEl, "AXDOMClassList") != nil || stringAttr(focusedEl, kAXRoleAttribute as String) == "AXWebArea"
+    if !inPage, !isSecureElement(focusedEl) {
       if let parentRef = copyAttr(focusedEl, kAXParentAttribute as String),
          CFGetTypeID(parentRef) == AXUIElementGetTypeID() {
         let parentEl = parentRef as! AXUIElement
         let parentRole = stringAttr(parentEl, kAXRoleAttribute as String) ?? ""
         if parentRole != "AXWindow" && parentRole != "AXApplication" {
-          queue.append(parentEl)
+          roots.append(WalkRoot(element: AxRef(el: parentEl), clip: inWindow))
         }
       }
-      queue.append(focusedEl)
+      roots.append(WalkRoot(element: AxRef(el: focusedEl), clip: inWindow))
     }
   }
-  if let win = frontWindowOf(appEl) {
-    if let sheets = copyAttr(win, "AXSheets") as? [AXUIElement] {
-      queue.append(contentsOf: sheets)
+  if let win = window {
+    // What floats over the front window without being the front window: a palette, a notice, an inspector. Front to back.
+    if let windows = copyAttr(appEl, kAXWindowsAttribute as String) as? [AXUIElement], let own = windows.firstIndex(where: { CFEqual($0, win) }) {
+      for over in windows[..<min(own, 3)] { roots.append(WalkRoot(element: AxRef(el: over), clip: nil)) }
     }
-    queue.append(contentsOf: childrenAttr(win))
+    for child in childrenAttr(win) { roots.append(WalkRoot(element: AxRef(el: child), clip: inWindow)) }
   }
 
-  var visited = 0
-  var cursor = 0
   var results: [[String: Any]] = []
-  results.reserveCapacity(min(maxControls, 150))
-
-  while clips.count < queue.count { clips.append(nil) }
-  while cursor < queue.count && results.count < maxControls && visited < maxNodes {
-    let el = queue[cursor]
-    var clip = clips[cursor]
-    cursor += 1
-    visited += 1
-
-    let role = stringAttr(el, kAXRoleAttribute as String) ?? ""
-    let subrole = stringAttr(el, kAXSubroleAttribute as String) ?? ""
-    // Hard boundary: never inspect or traverse into password / secure fields.
-    if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
-      continue
-    }
-
-    if role == "AXScrollArea", let frame = frameOf(el) {
-      clip = clip.map { $0.intersection(frame) } ?? frame
-    }
-
-    let isInteractive = interactiveRoles.contains(role) || role == "AXRow"
-    let pressable = isInteractive && hasPressAction(el)
-    if isInteractive, let rawLabel = labelFor(el, role: role),
-       let pos = pointAttr(el, kAXPositionAttribute as String),
-       let sz = sizeAttr(el, kAXSizeAttribute as String),
-       sz.width > 4, sz.height > 4,
-       clip.map({ $0.contains(CGPoint(x: pos.x + sz.width / 2.0, y: pos.y + sz.height / 2.0)) }) ?? true {
-      let cleanRole = subrole == "AXSwitch" ? "Switch" : role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
-      let label = String(rawLabel.prefix(64))
+  var plain = 0
+  results.reserveCapacity(maxControls)
+  let end = Date().addingTimeInterval(walkSeconds)
+  var limits = WalkLimits()
+  limits.controls = maxControls
+  limits.reads = maxNodes
+  limits.until = { Date() > end }
+  walkTree(roots: roots, limits: limits, read: { readNode($0, inPage: $1, flat: true) }, place: { attributesOf($0.el, placeAttributes).flatMap { frameFrom($0[0], $0[1], flat: true) } }) { ref, node in
+    guard let frame = node.frame else { return false }
+    let el = ref.el
+    if node.inPage, plain < maxPlain, mayBePlainControl(node.role, frame), case let pressable = hasPressAction(el),
+       pressable || (node.role == "AXGroup" && saysButton(copyAttr(el, "AXDOMClassList") as? [String] ?? [])),
+       let name = node.title ?? node.about ?? plainNameOf(el, role: node.role) {
+      plain += 1
       let handle = "\(handleGen):\(results.count)"
       elementHandles[handle] = el
       var entry: [String: Any] = [
-        "role": cleanRole,
-        "label": label,
-        "cx": pos.x + sz.width / 2.0,
-        "cy": pos.y + sz.height / 2.0,
-        "width": sz.width,
-        "height": sz.height,
-        "handle": handle,
-        "pressable": pressable
+        "role": "Button", "label": String(name.prefix(64)), "cx": frame.midX, "cy": frame.midY, "width": frame.width, "height": frame.height,
+        "handle": handle, "pressable": pressable, "page": true, "plain": true
       ]
-      if let on = toggleState(el, role: role, subrole: subrole) { entry["on"] = on }
-      // A greyed-out control (open-skydive lists "(disabled)"): clicking it does nothing, so say so up front.
-      if let enabled = copyAttr(el, kAXEnabledAttribute as String) as? Bool, !enabled { entry["disabled"] = true }
-      if settingValueRoles.contains(role), let value = settingValue(el), value != label { entry["value"] = value }
+      if let dialog = node.dialog { entry["dialog"] = dialog }
       results.append(entry)
+      return true
     }
-
-    if queue.count < maxNodes {
-      let kids = childrenAttr(el)
-      if !kids.isEmpty {
-        let cap = min(kids.count, 80)
-        for i in 0..<cap {
-          queue.append(kids[i])
-          clips.append(clip)
-          if queue.count >= maxNodes { break }
-        }
-      }
-    }
+    guard interactiveRoles.contains(node.role) || node.role == "AXRow" else { return false }
+    let pressable = hasPressAction(el)
+    // The window's own close, minimize and zoom buttons have a subrole and stay out of the list, as before.
+    guard let rawLabel = node.title ?? node.about ?? labelFor(el, role: node.role) ?? (toggleRoles.contains(node.role) ? textBeside(el) : nil) ?? (pressable && node.subrole.isEmpty ? identifierName(el) : nil) else { return false }
+    let cleanRole = node.subrole == "AXSwitch" ? "Switch" : node.role.hasPrefix("AX") ? String(node.role.dropFirst(2)) : node.role
+    let label = String(rawLabel.prefix(64))
+    let handle = "\(handleGen):\(results.count)"
+    elementHandles[handle] = el
+    var entry: [String: Any] = [
+      "role": cleanRole,
+      "label": label,
+      "cx": frame.midX,
+      "cy": frame.midY,
+      "width": frame.width,
+      "height": frame.height,
+      "handle": handle,
+      "pressable": pressable,
+      "page": node.inPage
+    ]
+    // Controls are told apart by the first 64 characters; what is copied off the screen needs the rest.
+    if rawLabel.count > 64 { entry["whole"] = String(rawLabel.prefix(300)) }
+    if let dialog = node.dialog { entry["dialog"] = dialog }
+    if let on = toggleState(el, role: node.role, subrole: node.subrole) { entry["on"] = on }
+    // The row that is chosen already: clicking it shows nothing, and what is shown beside the list is about it.
+    if node.role == "AXRow", let chosen = copyAttr(el, kAXSelectedAttribute as String) as? Bool, chosen { entry["selected"] = true }
+    // A greyed-out control (open-skydive lists "(disabled)"): clicking it does nothing, so say so up front.
+    if !node.enabled { entry["disabled"] = true }
+    if settingValueRoles.contains(node.role), let value = settingValue(el), value != label { entry["value"] = value }
+    results.append(entry)
+    return true
   }
-  return results
+  // A drop-down in a page (Chrome) is there twice while it is open: the menu on screen, and a twin in the page whose
+  // options are thin lines in one place. With both, "Option 2" was two controls and neither was clicked.
+  var tallest: [String: CGFloat] = [:]
+  for entry in results where entry["role"] as? String == "MenuItem" {
+    if let label = entry["label"] as? String, let height = entry["height"] as? CGFloat { tallest[label] = max(tallest[label] ?? 0, height) }
+  }
+  results.removeAll { entry in
+    guard entry["role"] as? String == "MenuItem", let label = entry["label"] as? String, let height = entry["height"] as? CGFloat else { return false }
+    return height < 10 && (tallest[label] ?? 0) >= 10
+  }
+  return withoutWrappers(results)
 }
 
 func queryElements(req: HelperRequest) -> [String: Any] {
-  let maxControls = min(max(req.maxControls ?? 150, 10), 250)
-  let maxNodes = min(max(req.maxNodes ?? 1800, 100), 3600)
+  let maxControls = min(max(req.maxControls ?? 250, 10), 400)
+  let maxNodes = min(max(req.maxNodes ?? 1500, 100), 3600)
   let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
   var out: [String: Any] = [
     "id": req.id,
@@ -484,6 +770,322 @@ func queryElements(req: HelperRequest) -> [String: Any] {
   return out
 }
 
+func parentOf(_ el: AXUIElement) -> AXUIElement? {
+  guard let parent = copyAttr(el, kAXParentAttribute as String), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
+  return (parent as! AXUIElement)
+}
+
+/** What a click on the middle of a control meets. */
+enum OnTop { case control, holder, other, unknown }
+
+/// Something else is drawn over the middle of the control (a cookie banner, a floating bar): a click there would go to that.
+func isCovered(_ el: AXUIElement) -> Bool { onTopOf(el) == .other }
+
+/// The middle of it can be seen: nothing lies over it, and no list it is in has scrolled it away.
+func isDrawn(_ el: AXUIElement) -> Bool {
+  let top = onTopOf(el)
+  guard top == .holder, let frame = frameOf(el) else { return top != .other }
+  // Only what holds it was met there. Outside the box of something it is in, it is cut off.
+  let middle = CGPoint(x: frame.midX, y: frame.midY)
+  var at = parentOf(el)
+  for _ in 0..<12 {
+    guard let one = at, stringAttr(one, kAXRoleAttribute as String) != "AXWebArea" else { return true }
+    if let box = frameOf(one), !box.contains(middle) { return false }
+    at = parentOf(one)
+  }
+  return true
+}
+
+func onTopOf(_ el: AXUIElement) -> OnTop {
+  guard let frame = frameOf(el) else { return .unknown }
+  func onTop() -> AXUIElement? {
+    var hit: AXUIElement?
+    return AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(frame.midX), Float(frame.midY), &hit) == .success ? hit : nil
+  }
+  if copyAttr(el, "AXDOMClassList") != nil {
+    // Chromium answers at once from what it knows and asks the page meanwhile: the second answer is the page's.
+    _ = onTop()
+    Thread.sleep(forTimeInterval: 0.012)
+  }
+  guard let hit = onTop() else { return .unknown }
+  var at: AXUIElement? = hit
+  for _ in 0..<12 {
+    guard let one = at else { break }
+    if CFEqual(one, el) { return .control }
+    at = parentOf(one)
+  }
+  // What holds the control: the point falls between its lines, and nothing is over it.
+  at = parentOf(el)
+  for _ in 0..<40 {
+    guard let one = at else { break }
+    if CFEqual(one, hit) { return .holder }
+    at = parentOf(one)
+  }
+  return .other
+}
+
+/// The links and controls of a web page whose text has these words, as the browser itself finds them (VoiceOver's search).
+func searchPage(_ page: AXUIElement, _ words: String?) -> [AXUIElement]? {
+  var query: [String: Any] = [
+    "AXSearchKey": ["AXLinkSearchKey", "AXButtonSearchKey", "AXControlSearchKey", "AXCheckBoxSearchKey", "AXTextFieldSearchKey"],
+    "AXResultsLimit": words == nil ? 1500 : 60, "AXDirection": "AXDirectionNext"
+  ]
+  if let words = words { query["AXSearchText"] = words }
+  var found: CFTypeRef?
+  guard AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &found) == .success else { return nil }
+  return found as? [AXUIElement]
+}
+
+/// Clickable words of a page that are no control ("전남" at the end of a list in its own scroller), as the browser finds them.
+func searchWords(_ page: AXUIElement, _ words: String) -> [AXUIElement] {
+  let query: [String: Any] = ["AXSearchKey": "AXStaticTextSearchKey", "AXSearchText": words, "AXResultsLimit": 40, "AXDirection": "AXDirectionNext"]
+  var found: CFTypeRef?
+  guard AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &found) == .success else { return [] }
+  return (found as? [AXUIElement] ?? []).filter { text in
+    guard let said = stringAttr(text, kAXValueAttribute as String), hasName(said, words).exact else { return false }
+    var at: AXUIElement? = text
+    for _ in 0..<4 {
+      guard let one = at else { return false }
+      if hasPressAction(one) { return true }
+      at = parentOf(one)
+    }
+    return false
+  }
+}
+
+/// Scrolls the one control of this name into view, wherever in the front window it is. Presses nothing.
+func reveal(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let label = req.label, !plainName(label).isEmpty, let appEl = meta.appEl, let window = frontWindowOf(appEl) else {
+    return ["id": req.id, "ok": false, "error": "not-found"]
+  }
+  let end = Date().addingTimeInterval(0.9)
+  var pages: [AXUIElement] = []
+  var found = findNamed(
+    label, roots: childrenAttr(window).map(AxRef.init), until: { Date() > end },
+    read: { readNode($0, inPage: false, flat: true) },
+    name: { ref, node in
+      interactiveRoles.contains(node.role) || node.role == "AXRow" ? node.title ?? node.about ?? labelFor(ref.el, role: node.role) : nil
+    },
+    // An empty answer may only mean the browser does not search this way: then the walk goes in.
+    search: { ref, node in
+      guard node.role == "AXWebArea" else { return nil }
+      pages.append(ref.el)
+      return searchPage(ref.el, label).flatMap { $0.isEmpty ? nil : $0.map(AxRef.init) }
+    }
+  )
+  if found.isEmpty { found = pages.flatMap { searchWords($0, label) }.map(AxRef.init) }
+  // The same link twice (in the header and in the footer) is one place to go.
+  let places = Set(found.map { ref in copyAttr(ref.el, "AXURL").map { "\($0)" } ?? UUID().uuidString })
+  guard let first = found.first, places.count == 1 else { return ["id": req.id, "ok": false, "error": found.isEmpty ? "not-found" : "several"] }
+  // A page that lays out its lower parts only when they come near (kr.vuejs.org) is scrolled part of the way: once more
+  // from there. Until it is in view its box is a line at the edge.
+  var err = AXError.failure
+  var at: CGRect?
+  for go in 0..<5 {
+    if go > 0 { usleep(60_000) }
+    if go == 0 || at.map({ min($0.width, $0.height) <= 1 }) == true { err = AXUIElementPerformAction(first.el, "AXScrollToVisible" as CFString) }
+    at = frameFrom(copyAttr(first.el, kAXPositionAttribute as String) as Any, copyAttr(first.el, kAXSizeAttribute as String) as Any, flat: true)
+    if err != .success || at.map({ min($0.width, $0.height) > 1 }) != false { break }
+  }
+  var reply: [String: Any] = ["id": req.id, "ok": err == .success, "code": Int(err.rawValue)]
+  if let r = at { reply["at"] = [r.minX, r.minY, r.width, r.height] }
+  // A page may glide there for a second, and what it says of its places is late meanwhile (github.com): such a link is
+  // pressed itself, wherever it is by then. `to`: about where it ends up.
+  elementHandles[revealedHandle] = nil
+  let role = stringAttr(first.el, kAXRoleAttribute as String) ?? ""
+  if err == .success, role == "AXLink" || role == "AXButton", let r = at, let page = pages.first.flatMap(frameOf), let within = frameOf(window)?.intersection(page), !within.isEmpty, hasPressAction(first.el) {
+    elementHandles[revealedHandle] = first.el
+    reply["press"] = ["handle": revealedHandle, "role": String(role.dropFirst(2)), "to": [r.midX, within.midY]]
+  }
+  return reply
+}
+
+/// What the web page in front has, in view or not, by name: `[{label, role, places}]`. Nothing for an app without a page.
+func pageControls(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let end = Date().addingTimeInterval(0.8)
+  var pages: [AXUIElement] = []
+  _ = searchTree(
+    childrenAttr(window).map(AxRef.init), reads: 400, until: { Date() > end }, read: { readNode($0, inPage: false) },
+    search: { _, node in node.role == "AXWebArea" ? [] : nil }, take: { ref, node in if node.role == "AXWebArea" { pages.append(ref.el) } }
+  )
+  var order: [String] = []
+  var found: [String: (label: String, role: String, elements: [AXUIElement])] = [:]
+  _ = searchTree(
+    pages.map(AxRef.init), until: { Date() > end || order.count >= 1500 }, read: { readNode($0, inPage: true, flat: true) },
+    search: { ref, node in node.role == "AXWebArea" ? searchPage(ref.el, nil).flatMap { $0.isEmpty ? nil : $0.map(AxRef.init) } : nil }
+  ) { ref, node in
+    guard interactiveRoles.contains(node.role), !textEntryRoles.contains(node.role), node.enabled, let frame = node.frame, hasSize(frame),
+          let label = node.title ?? node.about ?? labelFor(ref.el, role: node.role), label.count <= 80 else { return }
+    let name = plainName(label)
+    if found[name] == nil { order.append(name) }
+    found[name, default: (label, String(node.role.dropFirst(2)), [])].elements.append(ref.el)
+  }
+  let names = order.compactMap { found[$0] }.map { one -> [String: Any] in
+    // The same link twice (in the header and in the footer) is one place to go.
+    let places = one.elements.count == 1 ? 1 : Set(one.elements.prefix(8).map { copyAttr($0, "AXURL").map { "\($0)" } ?? UUID().uuidString }).count
+    return ["label": one.label, "role": one.role, "places": places]
+  }
+  return ["id": req.id, "ok": !pages.isEmpty, "names": names]
+}
+
+/// The short texts drawn in the front window and what floats over it ("Saved", "Email is required"): never what a field holds.
+/// `whole` is false when the window has more than can be read in a moment, and then nothing can be said about what is new.
+func windowTexts(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let inWindow = frameFrom(copyAttr(window, kAXPositionAttribute as String) as Any, copyAttr(window, kAXSizeAttribute as String) as Any)
+  var roots: [WalkRoot<AxRef>] = []
+  if let windows = copyAttr(appEl, kAXWindowsAttribute as String) as? [AXUIElement], let own = windows.firstIndex(where: { CFEqual($0, window) }) {
+    for over in windows[..<min(own, 3)] { roots.append(WalkRoot(element: AxRef(el: over), clip: nil)) }
+  }
+  for sheet in copyAttr(window, "AXSheets") as? [AXUIElement] ?? [] { roots.append(WalkRoot(element: AxRef(el: sheet), clip: nil)) }
+  for child in childrenAttr(window) { roots.append(WalkRoot(element: AxRef(el: child), clip: inWindow)) }
+  let end = Date().addingTimeInterval(0.15)
+  var limits = WalkLimits()
+  limits.reads = 500
+  limits.until = { Date() > end }
+  var texts: [String] = []
+  var reads = 0
+  walkTree(roots: roots, limits: limits, read: { reads += 1; return readNode($0, inPage: $1, flat: true) }, place: { attributesOf($0.el, placeAttributes).flatMap { frameFrom($0[0], $0[1], flat: true) } }) { ref, node in
+    guard node.role == "AXStaticText" || node.role == "AXHeading" else { return false }
+    if let said = text(copyAttr(ref.el, kAXValueAttribute as String) as Any) ?? node.title ?? node.about, said.count <= 160 { texts.append(said) }
+    return false
+  }
+  return ["id": req.id, "ok": true, "whole": reads < limits.reads && Date() <= end, "names": texts]
+}
+
+/// A button and the text in it are one place: the smaller of the two is kept.
+func addPlace(_ frame: CGRect, _ el: AXUIElement, _ places: inout [CGRect], _ parts: inout [AXUIElement]) {
+  let middle = CGPoint(x: frame.midX, y: frame.midY)
+  if let same = places.firstIndex(where: { $0.contains(middle) || frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }) {
+    if frame.width * frame.height < places[same].width * places[same].height { places[same] = frame; parts[same] = el }
+  } else {
+    places.append(frame)
+    parts.append(el)
+  }
+}
+
+/// Where the one thing of this name is in view: a text, a picture or a control ("Actions", which is only a label with
+/// something behind it). Nothing when there are several. The name comes from the model; nothing else leaves this process.
+func placeNamed(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  let wanted = plainName(req.label ?? "")
+  guard !meta.secure, !wanted.isEmpty, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let inWindow = frameFrom(copyAttr(window, kAXPositionAttribute as String) as Any, copyAttr(window, kAXSizeAttribute as String) as Any)
+  var roots = (copyAttr(window, "AXSheets") as? [AXUIElement] ?? []).map { WalkRoot(element: AxRef(el: $0), clip: nil) }
+  roots += childrenAttr(window).map { WalkRoot(element: AxRef(el: $0), clip: inWindow) }
+  let end = Date().addingTimeInterval(0.25)
+  var limits = WalkLimits()
+  limits.until = { Date() > end }
+  var places: [CGRect] = []
+  var parts: [AXUIElement] = []
+  // "무신사 추천" for "무신사 추천순" (step-5, 2026-12-23): one letter short, when nothing has the very name. No more than one:
+  // "장바구니" is not "장바구니 삭제".
+  var almost: (places: [CGRect], parts: [AXUIElement]) = ([], [])
+  walkTree(roots: roots, limits: limits, read: { readNode($0, inPage: $1, flat: true) }, place: { attributesOf($0.el, placeAttributes).flatMap { frameFrom($0[0], $0[1], flat: true) } }) { ref, node in
+    guard let frame = node.frame else { return false }
+    let said = node.role == "AXStaticText" ? text(copyAttr(ref.el, kAXValueAttribute as String) as Any) ?? node.title ?? node.about : node.title ?? node.about
+    guard let name = said, name.count <= 120 else { return false }
+    let plain = plainName(name)
+    if plain == wanted {
+      addPlace(frame, ref.el, &places, &parts)
+    } else if wanted.count >= 4, plain.count == wanted.count + 1, plain.hasPrefix(wanted) {
+      addPlace(frame, ref.el, &almost.places, &almost.parts)
+    }
+    return false
+  }
+  if places.isEmpty { (places, parts) = almost }
+  guard places.count == 1, var at = places.first else { return ["id": req.id, "ok": false, "error": places.isEmpty ? "not-found" : "several"] }
+  // WebKit gives a word its place also when the list it is in has it scrolled away: the click went to what lies there instead.
+  // It may even say such a word is met there, going by its place alone: so it is always asked, which moves nothing already in view.
+  if let part = parts.first {
+    let seen = isDrawn(part)
+    if AXUIElementPerformAction(part, "AXScrollToVisible" as CFString) == .success {
+      usleep(80_000)
+      guard let now = frameOf(part), seen || isDrawn(part) else { return ["id": req.id, "ok": false, "error": "covered"] }
+      at = now
+    }
+  }
+  return ["id": req.id, "ok": true, "at": [at.minX, at.minY, at.width, at.height]]
+}
+
+/// Where a listed control is now: what came in above it since has pushed it down, and the click would go to its old place.
+/// WebKit lists what a list of its own has scrolled away as if it were in view: that is brought into view first.
+/// `gone`: the page has put another in its place, or taken it away.
+func placeNow(req: HelperRequest) -> [String: Any] {
+  guard let handle = req.handle, let el = elementHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  guard var at = frameOf(el) else { return ["id": req.id, "ok": false, "error": "gone"] }
+  if copyAttr(el, "AXDOMClassList") != nil, copyAttr(el, "ChromeAXNodeId") == nil, AXUIElementPerformAction(el, "AXScrollToVisible" as CFString) == .success {
+    // Nothing moves when it is in view already. When it does, it is waited for until it stands still.
+    var still = 0
+    for _ in 0..<10 where still < 2 {
+      usleep(16_000)
+      guard let next = frameOf(el) else { break }
+      still = next == at ? still + 1 : 0
+      at = next
+    }
+  }
+  return ["id": req.id, "ok": true, "at": [at.minX, at.minY, at.width, at.height]]
+}
+
+/// The link about to be clicked: where it leads and the page it is on. Only "yes, it went there" leaves this process,
+/// never an address: one may hold a key or a name.
+var notedLink: (handle: String, to: String, from: String)?
+
+func addressOf(_ el: AXUIElement) -> String? {
+  guard let value = copyAttr(el, "AXURL"), CFGetTypeID(value) == CFURLGetTypeID() else { return nil }
+  return samePageAddress(((value as! CFURL) as URL).absoluteString)
+}
+
+/// One spelling for a page: a link to "/guide/introduction" arrives at "/guide/introduction.html" (ko.vuejs.org).
+func samePageAddress(_ whole: String) -> String {
+  let cut = whole.firstIndex { $0 == "?" || $0 == "#" } ?? whole.endIndex
+  var path = String(whole[..<cut])
+  if path.hasPrefix("http://") { path = "https://" + path.dropFirst(7) }
+  // The host alone has two slashes: nothing is taken off it.
+  let deep = { path.filter { $0 == "/" }.count > 2 }
+  for end in ["/", ".html", ".htm", "/index", "/"] where deep() && path.hasSuffix(end) { path = String(path.dropLast(end.count)) }
+  return path + whole[cut...]
+}
+
+func noteLink(req: HelperRequest) -> [String: Any] {
+  notedLink = nil
+  guard let handle = req.handle, var at = elementHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  var to: String?
+  for level in 0..<80 {
+    let role = stringAttr(at, kAXRoleAttribute as String)
+    if role == "AXWebArea" {
+      // "#" and "javascript:" open something on the page: arriving there says nothing.
+      if let to = to, let from = addressOf(at), to != from, !to.hasSuffix("#"), to.hasPrefix("http") || to.hasPrefix("file:") { notedLink = (handle, to, from) }
+      break
+    }
+    // A tab may be a link under another role (pypi.org); the address of a picture is the picture's own.
+    if to == nil, role != "AXImage" { to = addressOf(at) }
+    // What is listed may be the text or the picture in a link, never something further in.
+    if to == nil, level >= 3 { break }
+    guard let up = parentOf(at) else { break }
+    at = up
+  }
+  return ["id": req.id, "ok": notedLink != nil]
+}
+
+/// Whether a page in front is now at the address of the noted link. `within`: it was only another place on the same page.
+func followedLink(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard let link = notedLink, link.handle == req.handle, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false] }
+  let end = Date().addingTimeInterval(0.15)
+  var here = false
+  _ = searchTree(
+    childrenAttr(window).map(AxRef.init), reads: 400, until: { here || Date() > end }, read: { readNode($0, inPage: false) },
+    search: { _, node in node.role == "AXWebArea" ? [] : nil }, take: { ref, node in if node.role == "AXWebArea", addressOf(ref.el) == link.to { here = true } }
+  )
+  let page = { (address: String) in String(address.prefix { $0 != "#" }) }
+  return ["id": req.id, "ok": here, "within": page(link.to) == page(link.from)]
+}
+
 func activateApp(req: HelperRequest) -> [String: Any] {
   var target: NSRunningApplication?
   if let pid = req.pid, pid > 0 {
@@ -507,6 +1109,145 @@ func activateApp(req: HelperRequest) -> [String: Any] {
   }
   let ok = app.activate(options: [])
   return ["id": req.id, "ok": ok, "pid": Int(app.processIdentifier)]
+}
+
+func numberAttr(_ el: AXUIElement, _ name: String) -> Double? {
+  (copyAttr(el, name) as? NSNumber)?.doubleValue
+}
+
+/**
+ * Sets a slider or stepper to a value in one step instead of dragging by eye, then reads it back. "70%" is a share of
+ * its range; so is a plain "70" on a slider that runs from 0 to 1 (volume, brightness).
+ */
+func setValue(req: HelperRequest) -> [String: Any] {
+  guard let handle = req.handle, let el = elementHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  let role = stringAttr(el, kAXRoleAttribute as String) ?? ""
+  let text = (req.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+  let percent = text.hasSuffix("%")
+  guard role == "AXSlider" || role == "AXIncrementor", let asked = Double(percent ? String(text.dropLast()).trimmingCharacters(in: .whitespaces) : text) else {
+    return ["id": req.id, "ok": false, "error": "not-a-number-control"]
+  }
+  var settable: DarwinBoolean = false
+  guard AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue else {
+    return ["id": req.id, "ok": false, "error": "not-settable"]
+  }
+  let low = numberAttr(el, kAXMinValueAttribute as String)
+  let high = numberAttr(el, kAXMaxValueAttribute as String)
+  var wanted = asked
+  if let low = low, let high = high, high > low {
+    if percent || (high - low <= 1 && asked > high && asked <= 100) { wanted = low + (high - low) * asked / 100 }
+    if wanted < low || wanted > high { return ["id": req.id, "ok": false, "error": "out-of-range"] }
+  } else if percent {
+    return ["id": req.id, "ok": false, "error": "no-range"]
+  }
+  let err = AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, NSNumber(value: wanted))
+  guard err == .success else { return ["id": req.id, "ok": false, "error": "not-settable"] }
+  // Some report success and keep the old value; a slider with ticks lands on the nearest one.
+  let got = numberAttr(el, kAXValueAttribute as String)
+  let near = max(abs((high ?? 0) - (low ?? 0)) * 0.06, 0.5)
+  let moved = got.map { abs($0 - wanted) <= ((high ?? 100) - (low ?? 0) <= 1 ? 0.06 : near) } ?? false
+  return ["id": req.id, "ok": moved, "value": settingValue(el) ?? ""]
+}
+
+let menuAttributes = ["AXRole", "AXTitle", "AXEnabled", "AXIdentifier", "AXMenuItemMarkChar", "AXChildren"] as CFArray
+
+struct MenuNode {
+  let el: AXUIElement
+  let title: String
+  let enabled: Bool
+  let identifier: String
+  let marked: Bool
+  let children: [AXUIElement]
+}
+
+/** One round trip for everything about an item: asked one by one, an app's menus took 5 times as long. */
+func menuNode(_ el: AXUIElement) -> MenuNode? {
+  var ref: CFArray?
+  guard AXUIElementCopyMultipleAttributeValues(el, menuAttributes, AXCopyMultipleAttributeOptions(rawValue: 0), &ref) == .success,
+        let got = ref as? [Any], got.count == 6 else { return nil }
+  return MenuNode(
+    el: el,
+    title: (got[1] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+    enabled: got[2] as? Bool ?? true,
+    identifier: got[3] as? String ?? "",
+    marked: !(got[4] as? String ?? "").isEmpty,
+    children: got[5] as? [AXUIElement] ?? []
+  )
+}
+
+/** The items under a menu bar item or a submenu item: their AXMenu child holds them. */
+func menuItems(under node: MenuNode) -> [MenuNode] {
+  node.children.flatMap { child -> [MenuNode] in
+    guard let menu = menuNode(child) else { return [] }
+    return menu.title.isEmpty && !menu.children.isEmpty ? menu.children.compactMap(menuNode) : [menu]
+  }
+}
+
+func menuBarItems(_ app: NSRunningApplication) -> [MenuNode] {
+  let appEl = AXUIElementCreateApplication(app.processIdentifier)
+  AXUIElementSetMessagingTimeout(appEl, 1.0)
+  guard let bar = copyAttr(appEl, kAXMenuBarAttribute as String), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [] }
+  // The first is the Apple menu: recent files, the account's name, restart and log out.
+  return childrenAttr(bar as! AXUIElement).dropFirst().compactMap(menuNode)
+}
+
+func menuApp(req: HelperRequest) -> NSRunningApplication? {
+  if let pid = req.pid, pid > 0 { return NSRunningApplication(processIdentifier: pid) }
+  return frontmostNonExcludedApp(excludePid: req.excludePid)
+}
+
+/**
+ * Every command in the front app's menu bar, read without opening a menu (50-150 ms for a whole app). A submenu of more
+ * than 40 items is data (bookmarks, fonts, encodings), not commands. Which of the rest hold private names is decided by
+ * Freedive (`core/menu-commands.ts`).
+ */
+func listMenu(req: HelperRequest) -> [String: Any] {
+  guard let app = menuApp(req: req) else { return ["id": req.id, "ok": false, "error": "no-app"] }
+  let deadline = Date().addingTimeInterval(1.2)
+  var items: [[String: Any]] = []
+  func walk(_ node: MenuNode, _ path: [String], _ depth: Int) {
+    let under = menuItems(under: node)
+    if under.count > 40 && depth > 0 { return }
+    let lastRule = under.lastIndex { $0.title.isEmpty }
+    for (index, item) in under.enumerated() {
+      if items.count >= 700 || Date() > deadline { return }
+      if item.title.isEmpty { continue }
+      let here = path + [item.title]
+      if !item.children.isEmpty {
+        if depth < 3 { walk(item, here, depth + 1) }
+        continue
+      }
+      var out: [String: Any] = ["path": here]
+      if !item.enabled { out["disabled"] = true }
+      if item.marked { out["on"] = true }
+      if !item.identifier.isEmpty && !item.identifier.hasPrefix("_NS:") { out["is"] = item.identifier }
+      if let rule = lastRule, index > rule { out["last"] = true }
+      items.append(out)
+    }
+  }
+  for top in menuBarItems(app) where !top.title.isEmpty { walk(top, [top.title], 0) }
+  var info: [String: Any] = ["pid": Int(app.processIdentifier)]
+  if let name = app.localizedName { info["name"] = name }
+  return ["id": req.id, "ok": true, "app": info, "menu": items]
+}
+
+/** Runs one command by its titles. Looked up again now: a menu changes with the selection, and greyed out it does nothing. */
+func pressMenu(req: HelperRequest) -> [String: Any] {
+  guard let app = menuApp(req: req), let path = req.path, path.count >= 2 else { return ["id": req.id, "ok": false, "error": "no-app"] }
+  var level = menuBarItems(app)
+  var found: MenuNode?
+  for (index, title) in path.enumerated() {
+    let named = level.filter { $0.title == title }
+    guard let next = named.first(where: { $0.enabled }) ?? named.first else { return ["id": req.id, "ok": false, "error": "not-found"] }
+    found = next
+    if index < path.count - 1 { level = menuItems(under: next) }
+  }
+  guard let item = found, item.children.isEmpty else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  guard item.enabled else { return ["id": req.id, "ok": false, "error": "disabled"] }
+  AXUIElementSetMessagingTimeout(item.el, 1.0)
+  let err = AXUIElementPerformAction(item.el, kAXPressAction as CFString)
+  // A command that opens a modal dialog does not answer until it closes: it was sent all the same.
+  return ["id": req.id, "ok": err == .success || err == .cannotComplete, "code": Int(err.rawValue)]
 }
 
 func writeJson(_ obj: [String: Any]) {
@@ -534,6 +1275,11 @@ struct FreediveAxHelper {
       switch req.cmd {
       case "active":
         let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+        // Chrome lists its pages 2.2-2.7 s after the first ask, so ask as soon as it is in front, not with the first request.
+        if let appEl = meta.appEl {
+          var pid: pid_t = 0
+          if AXUIElementGetPid(appEl, &pid) == .success { enableManualAccessibility(pid: pid, appEl: appEl) }
+        }
         var out: [String: Any] = ["id": req.id, "ok": true, "secure": meta.secure]
         if let info = meta.info { out["app"] = info }
         if let focused = meta.focused { out["focused"] = focused }
@@ -542,20 +1288,59 @@ struct FreediveAxHelper {
         writeJson(queryElements(req: req))
       case "press":
         if let handle = req.handle, let el = elementHandles[handle] {
+          if req.onlyCovered == true, !isCovered(el) {
+            writeJson(["id": req.id, "ok": false, "error": "in-the-open"])
+            continue
+          }
+          if let before = req.before, Date().timeIntervalSince1970 * 1000 > before {
+            writeJson(["id": req.id, "ok": false, "error": "too-late"])
+            continue
+          }
+          // A button that opens a sheet answers only when the sheet has come down (0.3 s and more): it was pressed all the same.
+          AXUIElementSetMessagingTimeout(el, 0.15)
           let err = AXUIElementPerformAction(el, kAXPressAction as CFString)
-          writeJson(["id": req.id, "ok": err == .success, "code": Int(err.rawValue)])
+          AXUIElementSetMessagingTimeout(el, 0)
+          writeJson(["id": req.id, "ok": err == .success || err == .cannotComplete, "late": err == .cannotComplete, "code": Int(err.rawValue)])
         } else {
           writeJson(["id": req.id, "ok": false, "error": "stale-handle"])
         }
+      case "reached":
+        // Whether a click on it would get to it: asked when a dialog has come up on the page.
+        let el = req.handle.flatMap { elementHandles[$0] }
+        writeJson(["id": req.id, "ok": el.map { onTopOf($0) == .control } ?? false])
+      case "place":
+        writeJson(placeNamed(req: req))
+      case "now":
+        writeJson(placeNow(req: req))
       case "focus":
-        if let handle = req.handle, let el = elementHandles[handle] {
+        if let handle = req.handle, let el = elementHandles[handle], !takesNoText(el, role: stringAttr(el, kAXRoleAttribute as String) ?? "") {
           let err = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
           writeJson(["id": req.id, "ok": err == .success, "code": Int(err.rawValue)])
         } else {
           writeJson(["id": req.id, "ok": false, "error": "stale-handle"])
         }
+      case "set":
+        writeJson(setValue(req: req))
       case "activate":
         writeJson(activateApp(req: req))
+      case "page":
+        writeJson(pageControls(req: req))
+      case "texts":
+        writeJson(windowTexts(req: req))
+      case "reveal":
+        writeJson(reveal(req: req))
+      case "link":
+        writeJson(noteLink(req: req))
+      case "followed":
+        writeJson(followedLink(req: req))
+      case "windows-at":
+        writeJson(windowsAt(req: req))
+      case "playing":
+        writeJson(playing(ignore: Set((req.ignore ?? []).map(pid_t.init))))
+      case "menu":
+        writeJson(listMenu(req: req))
+      case "menu-press":
+        writeJson(pressMenu(req: req))
       default:
         writeJson(["id": req.id, "ok": false, "error": "unknown-cmd"])
       }

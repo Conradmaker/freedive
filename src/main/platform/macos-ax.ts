@@ -1,8 +1,8 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanAxLabel } from '../core/element-table'
-import type { FocusedFieldInfo, UiElementHint } from './types'
+import { cleanAxLabel, cleanWholeName } from '../core/element-table'
+import type { FocusedFieldInfo, Pressed, UiElementHint, WindowAt } from './types'
 
 export type SpawnAxHelper = (binary: string) => ChildProcessWithoutNullStreams
 
@@ -37,6 +37,8 @@ export interface AxQueryResult {
 interface RawAxElement {
   role: string
   label: string
+  /** The whole name, sent when it is longer than `label` holds. */
+  whole?: string
   cx: number
   cy: number
   width?: number
@@ -45,8 +47,14 @@ interface RawAxElement {
   pressable?: boolean
   /** A checkbox, switch or radio button's state, when it has one. */
   on?: boolean
+  /** A row of a list that is chosen now. */
+  selected?: boolean
+  /** Part of a web page, not of the app's own window. */
+  page?: boolean
   /** Greyed out (AXEnabled false). */
   disabled?: boolean
+  /** The dialog or sheet it is in: its number in this list. */
+  dialog?: number
   /** A pop-up's chosen item or a slider's position (never a text field's contents). */
   value?: string
 }
@@ -56,9 +64,16 @@ interface RawFocusedInfo {
   label?: string
   editable?: boolean
   secure?: boolean
+  readOnly?: boolean
 }
 
 interface RawHelperReply {
+  /** "reveal": what can be pressed itself. */
+  press?: unknown
+  /** "followed": the link led to another place on the same page. */
+  within?: boolean
+  /** "press": sent, but the app had not answered yet. */
+  late?: boolean
   id?: number
   ready?: boolean
   trusted?: boolean
@@ -68,6 +83,17 @@ interface RawHelperReply {
   focused?: RawFocusedInfo
   elements?: RawAxElement[]
   error?: string
+  value?: string
+  menu?: unknown[]
+  names?: unknown[]
+  /** All of the window's texts were read. */
+  whole?: boolean
+  /** "windows-at": per point, the windows there from front to back. */
+  stacks?: unknown[]
+  /** "place": x, y, width and height. */
+  at?: unknown[]
+  /** "playing": another app plays sound. */
+  playing?: boolean
 }
 
 export function sanitizeFocusedField(raw: RawFocusedInfo | undefined | null): FocusedFieldInfo | null {
@@ -78,6 +104,7 @@ export function sanitizeFocusedField(raw: RawFocusedInfo | undefined | null): Fo
     role: raw.role.trim().slice(0, 32),
     editable: !secure && Boolean(raw.editable),
     secure,
+    ...(raw.readOnly ? { readOnly: true } : {}),
     ...(label ? { label } : {})
   }
 }
@@ -87,6 +114,21 @@ const STARTUP_MS = 2000
 const ACTIVE_TIMEOUT_MS = 250
 const QUERY_TIMEOUT_MS = 600
 const ACTION_TIMEOUT_MS = 250
+
+function middleOf(at: unknown): { x: number; y: number } | null {
+  const [x, y, width, height] = Array.isArray(at) ? at.map(Number) : []
+  return x !== undefined && y !== undefined && width !== undefined && height !== undefined && [x, y, width, height].every(Number.isFinite)
+    ? { x: x + width / 2, y: y + height / 2 }
+    : null
+}
+/** The helper answers a press within 0.2 s. No answer: it is behind with other work, and the press is still to come. */
+const PRESS_TIMEOUT_MS = 800
+/** Until when the helper may press a covered control: time enough for its answer to arrive before we stop waiting. */
+const COVERED_PRESS_MS = 500
+/** 40-150 ms for a whole app; a command that opens a dialog answers after a second at most. */
+const MENU_TIMEOUT_MS = 1600
+/** A long page is searched for at most 0.9 s. */
+const REVEAL_TIMEOUT_MS = 1600
 
 /** Resolves the compiled `freedive-ax` native macOS helper in packaged or dev builds. */
 export function axHelperBinary(): string | undefined {
@@ -124,17 +166,22 @@ export function mapRawAxElements(
     const dedupKey = `${item.role}:${label}:${Math.round(nx / 8)}:${Math.round(ny / 8)}`
     if (seen.has(dedupKey)) continue
     seen.add(dedupKey)
+    const whole = item.whole ? cleanWholeName(item.whole) : ''
     mapped.push({
       role: item.role,
       label,
+      ...(whole ? { whole } : {}),
       x: nx,
       y: ny,
       ...(nw !== undefined ? { width: nw } : {}),
       ...(nh !== undefined ? { height: nh } : {}),
       ...(item.handle ? { axHandle: item.handle } : {}),
       ...(item.pressable !== undefined ? { pressable: item.pressable } : {}),
+      ...(typeof item.page === 'boolean' ? { inPage: item.page } : {}),
       ...(typeof item.on === 'boolean' ? { on: item.on } : {}),
       ...(item.disabled === true ? { disabled: true } : {}),
+      ...(item.selected === true ? { selected: true } : {}),
+      ...(typeof item.dialog === 'number' ? { dialog: item.dialog } : {}),
       ...(typeof item.value === 'string' && item.value.trim() ? { value: item.value.trim().slice(0, 40) } : {})
     })
   }
@@ -212,16 +259,115 @@ export class MacOsAxClient {
     }
   }
 
-  async press(handle: string): Promise<boolean> {
+  /**
+   * False only when nothing was pressed. A press the app does not answer in time was sent all the same ('sent'): a click
+   * after it was a second one, on whatever had opened there. "Done" put up "Save changes?", and the click that followed
+   * landed on "Don't Save" (the user's edit was gone, TASK-62).
+   */
+  async press(handle: string, onlyCovered = false): Promise<Pressed> {
     if (!handle) return false
-    const reply = await this.ask({ cmd: 'press', handle }, ACTION_TIMEOUT_MS)
-    return Boolean(reply?.ok)
+    // Asked whether it is covered, no answer in time is a no: a click follows. The helper must not press after that.
+    const reply = onlyCovered
+      ? await this.ask({ cmd: 'press', handle, onlyCovered, before: Date.now() + COVERED_PRESS_MS }, PRESS_TIMEOUT_MS)
+      : await this.ask({ cmd: 'press', handle }, PRESS_TIMEOUT_MS, { ok: true, late: true })
+    return reply?.ok ? (reply.late ? 'sent' : true) : false
+  }
+
+  /** AXPress only when something else lies over the control; false when a click reaches it. */
+  pressIfCovered(handle: string): Promise<Pressed> {
+    return this.press(handle, true)
+  }
+
+  async noteLink(handle: string): Promise<boolean> {
+    return Boolean((await this.ask({ cmd: 'link', handle }, ACTION_TIMEOUT_MS))?.ok)
+  }
+
+  async followedLink(handle: string, target: { pid?: number; excludePid?: number }): Promise<{ within: boolean } | null> {
+    const reply = await this.ask({ cmd: 'followed', handle, ...target }, ACTION_TIMEOUT_MS)
+    return reply?.ok ? { within: reply.within === true } : null
+  }
+
+  /** Scrolls the one control of this name into view, wherever in the front window it is. */
+  async reveal(label: string, target: { pid?: number; excludePid?: number }): Promise<boolean | { handle: string; role: string; to: { x: number; y: number } }> {
+    const reply = await this.ask({ cmd: 'reveal', label, ...target }, REVEAL_TIMEOUT_MS)
+    const press = reply?.ok ? (reply.press as { handle?: unknown; role?: unknown; to?: unknown } | undefined) : undefined
+    const [x, y] = Array.isArray(press?.to) ? (press.to as unknown[]) : []
+    return typeof press?.handle === 'string' && typeof press.role === 'string' && typeof x === 'number' && typeof y === 'number'
+      ? { handle: press.handle, role: press.role, to: { x, y } }
+      : Boolean(reply?.ok)
+  }
+
+  /** A click on the middle of this control would get to it: nothing lies over it. */
+  async reached(handle: string): Promise<boolean> {
+    return Boolean((await this.ask({ cmd: 'reached', handle }, ACTION_TIMEOUT_MS))?.ok)
+  }
+
+  /** Where the middle of this control is now, in screen points; 'gone' when the page has taken it away, null when unknown. */
+  async placeNow(handle: string): Promise<{ x: number; y: number } | 'gone' | null> {
+    const reply = await this.ask({ cmd: 'now', handle }, ACTION_TIMEOUT_MS)
+    return reply?.error === 'gone' ? 'gone' : middleOf(reply?.at)
+  }
+
+  /** The middle of the one thing of this name in view (a text, a picture, a control), in screen points. */
+  async place(label: string, target: { pid?: number; excludePid?: number }): Promise<{ x: number; y: number } | null> {
+    return middleOf((await this.ask({ cmd: 'place', label, ...target }, QUERY_TIMEOUT_MS))?.at)
   }
 
   async focus(handle: string): Promise<boolean> {
     if (!handle) return false
     const reply = await this.ask({ cmd: 'focus', handle }, ACTION_TIMEOUT_MS)
     return Boolean(reply?.ok)
+  }
+
+  /** Sets a slider or stepper ("70", "70%"); the value it then reads, or undefined when it did not take it. */
+  async set(handle: string, value: string): Promise<string | undefined> {
+    if (!handle) return undefined
+    const reply = await this.ask({ cmd: 'set', handle, value }, ACTION_TIMEOUT_MS)
+    return reply?.ok ? (reply.value ?? '') : undefined
+  }
+
+  /** What the web page in front has, in view or not, by name; null for an app without a page. */
+  async pageControls(target: { pid?: number; excludePid?: number }): Promise<unknown[] | null> {
+    const reply = await this.ask({ cmd: 'page', ...target }, REVEAL_TIMEOUT_MS)
+    return reply?.ok && Array.isArray(reply.names) ? reply.names : null
+  }
+
+  /** The short texts in the front window; null when it has more than could be read in a moment. */
+  async windowTexts(target: { pid?: number; excludePid?: number }): Promise<string[] | null> {
+    const reply = await this.ask({ cmd: 'texts', ...target }, QUERY_TIMEOUT_MS)
+    return reply?.ok && reply.whole === true && Array.isArray(reply.names) ? reply.names.filter((text): text is string => typeof text === 'string') : null
+  }
+
+  /** Whose windows lie at each point, front to back, down to the first ordinary one; null when the helper cannot say. */
+  async windowsAt(points: ReadonlyArray<{ x: number; y: number }>, ignore: readonly number[] = []): Promise<WindowAt[][] | null> {
+    const reply = await this.ask({ cmd: 'windows-at', points: points.map((point) => [point.x, point.y]), ignore }, ACTION_TIMEOUT_MS)
+    if (!reply?.ok || !Array.isArray(reply.stacks) || reply.stacks.length !== points.length) return null
+    return reply.stacks.map((stack) =>
+      (Array.isArray(stack) ? (stack as Array<Record<string, unknown>>) : []).map((one) => ({
+        pid: Number(one['pid']) || 0,
+        owner: String(one['owner'] ?? ''),
+        bundleId: String(one['bundleId'] ?? ''),
+        layer: Number(one['layer']) || 0
+      }))
+    )
+  }
+
+  /** Another app plays sound now (`ignore`: Freedive's own processes); null when the helper cannot say. */
+  async playing(ignore: readonly number[]): Promise<boolean | null> {
+    const reply = await this.ask({ cmd: 'playing', ignore }, ACTION_TIMEOUT_MS)
+    return reply?.ok && typeof reply.playing === 'boolean' ? reply.playing : null
+  }
+
+  /** Every menu bar command of the app in front (or `pid`), as the helper lists them; null when it could not. */
+  async menu(target: { pid?: number; excludePid?: number }): Promise<{ app: AxAppInfo | null; items: unknown[] } | null> {
+    const reply = await this.ask({ cmd: 'menu', ...target }, MENU_TIMEOUT_MS)
+    return reply?.ok && Array.isArray(reply.menu) ? { app: reply.app ?? null, items: reply.menu } : null
+  }
+
+  /** Runs one command by its titles; what stood in the way otherwise ("disabled", "not-found"). */
+  async pressMenu(path: readonly string[], target: { pid?: number; excludePid?: number }): Promise<{ ok: boolean; error?: string }> {
+    const reply = await this.ask({ cmd: 'menu-press', path, ...target }, MENU_TIMEOUT_MS)
+    return reply?.ok ? { ok: true } : { ok: false, ...(reply?.error ? { error: reply.error } : {}) }
   }
 
   async activate(target: string | number): Promise<boolean> {
@@ -246,7 +392,9 @@ export class MacOsAxClient {
 
   private async ask(
     payload: Record<string, unknown>,
-    timeoutMs: number
+    timeoutMs: number,
+    /** What no answer in time means, for a request that is carried out all the same. */
+    whenLate: RawHelperReply | null = null
   ): Promise<RawHelperReply | null> {
     if (this.unavailable) return null
     if (!(await this.start())) return null
@@ -257,7 +405,7 @@ export class MacOsAxClient {
     return new Promise<RawHelperReply | null>((resolve) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id)
-        resolve(null)
+        resolve(whenLate)
       }, timeoutMs)
       this.waiting.set(id, (reply) => {
         clearTimeout(timer)
@@ -311,7 +459,8 @@ export class MacOsAxClient {
           if (!line) continue
           let parsed: RawHelperReply
           try {
-            parsed = JSON.parse(line) as RawHelperReply
+            // File and app names may come with Korean and Japanese letters taken apart ("계산기" as nine jamo): the same words, another string.
+            parsed = JSON.parse(line.normalize('NFC')) as RawHelperReply
           } catch {
             continue
           }

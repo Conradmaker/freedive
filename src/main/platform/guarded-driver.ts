@@ -50,9 +50,25 @@ export function wrapDriverWithEscapeGuard(
     ...(driver.refreshElements ? { refreshElements: (b) => driver.refreshElements!(b) } : {}),
     ...(driver.invalidateElements ? { invalidateElements: () => driver.invalidateElements!() } : {}),
     ...(driver.pressElement ? { pressElement: (h) => driver.pressElement!(h) } : {}),
+    ...(driver.pressIfCovered ? { pressIfCovered: (h) => driver.pressIfCovered!(h) } : {}),
+    ...(driver.noteLink && driver.followedLink ? { noteLink: (h) => driver.noteLink!(h), followedLink: (h) => driver.followedLink!(h) } : {}),
+    ...(driver.readPageNames ? { readPageNames: () => driver.readPageNames!() } : {}),
+    ...(driver.readTexts ? { readTexts: () => driver.readTexts!() } : {}),
+    ...(driver.revealNamed ? { revealNamed: (label, bounds) => driver.revealNamed!(label, bounds) } : {}),
+    ...(driver.placeNamed ? { placeNamed: (label, bounds) => driver.placeNamed!(label, bounds) } : {}),
+    ...(driver.placeNow ? { placeNow: (handle, bounds) => driver.placeNow!(handle, bounds) } : {}),
+    ...(driver.reachesElement ? { reachesElement: (handle) => driver.reachesElement!(handle) } : {}),
     ...(driver.focusElement ? { focusElement: (h) => driver.focusElement!(h) } : {}),
+    ...(driver.setElement ? { setElement: (h, value) => driver.setElement!(h, value) } : {}),
+    ...(driver.menuCommands ? { menuCommands: () => driver.menuCommands!() } : {}),
+    ...(driver.refreshMenu ? { refreshMenu: () => driver.refreshMenu!() } : {}),
+    ...(driver.pressMenu ? { pressMenu: (path) => driver.pressMenu!(path) } : {}),
+    ...(driver.hasApp ? { hasApp: (name) => driver.hasApp!(name) } : {}),
+    ...(driver.installedApps ? { installedApps: () => driver.installedApps!() } : {}),
+    ...(driver.playing ? { playing: (ignore) => driver.playing!(ignore) } : {}),
+    ...(driver.windowsAt ? { windowsAt: (points, ignore) => driver.windowsAt!(points, ignore) } : {}),
     ...(driver.activateApp ? { activateApp: (name) => driver.activateApp!(name) } : {}),
     ...(driver.dispose ? { dispose: () => driver.dispose!() } : {}),
-    ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
+    ...(driver.resolveApp ? { resolveApp: (q, askRunning) => driver.resolveApp!(q, askRunning) } : {})
   }
 }

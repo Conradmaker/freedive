@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   pastePreservingClipboard,
+  plainTextOf,
   shouldUseClipboardPaste,
   type ClipboardPasteDeps
 } from '../../src/main/platform/paste'
@@ -38,6 +39,18 @@ describe('clipboard paste (Iter 17)', () => {
     expect(ok).toBe(true)
     expect(pasted).toHaveBeenCalledTimes(1)
     expect(clip).toBe('original user clipboard')
+  })
+
+  it('leaves a clipboard alone that it could not put back', async () => {
+    const wrote = vi.fn(async () => true)
+    const pasted = vi.fn(async () => undefined)
+    expect(await pastePreservingClipboard('a long text', { readClipboard: async () => null, writeClipboard: wrote, pressPaste: pasted, delay: async () => undefined })).toBe(false)
+    expect([wrote.mock.calls.length, pasted.mock.calls.length]).toEqual([0, 0])
+    const clipboard = (...formats: string[]) => ({ readText: () => 'words', writeText: () => undefined, availableFormats: () => formats })
+    expect(plainTextOf(clipboard('text/plain'))).toBe('words')
+    expect(plainTextOf(clipboard())).toBe('words')
+    expect(plainTextOf(clipboard('text/plain', 'text/html'))).toBeNull()
+    expect(plainTextOf(clipboard('image/png'))).toBeNull()
   })
 
   it('does not overwrite clipboard if the user copied something else during settle', async () => {

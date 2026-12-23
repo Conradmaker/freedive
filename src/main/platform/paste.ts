@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 
 export interface ClipboardPasteDeps {
+  /** Null when it cannot be put back as it was: a picture, a file or formatted text is on it. */
   readClipboard(): Promise<string | null>
   writeClipboard(text: string): Promise<boolean>
   pressPaste(): Promise<void>
@@ -43,7 +44,7 @@ export function shouldUseClipboardPaste(text: string, options: ClipboardPasteOpt
 
 /**
  * Pastes `text` while preserving the user's clipboard:
- * 1. Saves current plain-text clipboard contents.
+ * 1. Saves the current clipboard. What cannot be put back (a picture, a file, formatted text) is left alone: false, type it.
  * 2. Writes `text` and invokes paste (`Cmd+V` / `Ctrl+V`).
  * 3. Waits for the target app to consume the pasteboard.
  * 4. Restores the saved clipboard ONLY if the clipboard still equals `text`
@@ -55,6 +56,7 @@ export async function pastePreservingClipboard(
   options: ClipboardPasteOptions = {}
 ): Promise<boolean> {
   const saved = await deps.readClipboard().catch(() => null)
+  if (saved === null) return false
   const wrote = await deps.writeClipboard(text).catch(() => false)
   if (!wrote) return false
   try {
@@ -65,18 +67,17 @@ export async function pastePreservingClipboard(
     return false
   } finally {
     // Only restore if nobody replaced the clipboard while we pasted.
-    if (saved !== null) {
-      const current = await deps.readClipboard().catch(() => null)
-      if (current === text) {
-        await deps.writeClipboard(saved).catch(() => undefined)
-      }
-    }
+    const current = await deps.readClipboard().catch(() => null)
+    if (current === text) await deps.writeClipboard(saved).catch(() => undefined)
   }
 }
 
+/** Without a language pbcopy drops Korean without a word (measured 2026-12-23). */
+const UTF8_ENV = { ...process.env, LC_CTYPE: 'UTF-8' }
+
 function runClipboardRead(cmd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 600, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+    execFile(cmd, args, { timeout: 600, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: UTF8_ENV }, (err, stdout) => {
       resolve(err ? null : stdout)
     })
   })
@@ -84,17 +85,28 @@ function runClipboardRead(cmd: string, args: string[]): Promise<string | null> {
 
 function runClipboardWrite(cmd: string, args: string[], text: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = execFile(cmd, args, { timeout: 600 }, (err) => {
+    const child = execFile(cmd, args, { timeout: 600, env: UTF8_ENV }, (err) => {
       resolve(!err)
     })
     child.stdin?.end(text, 'utf8')
   })
 }
 
-function readElectronClipboard(): { readText(): string; writeText(t: string): void } | null {
+interface ElectronClipboard {
+  readText(): string
+  writeText(text: string): void
+  availableFormats(): string[]
+}
+
+/** The clipboard's plain text; null when there is more on it than that, which writing it back would lose. */
+export function plainTextOf(clipboard: ElectronClipboard): string | null {
+  return clipboard.availableFormats().every((format) => format === 'text/plain') ? clipboard.readText() : null
+}
+
+function readElectronClipboard(): ElectronClipboard | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const electron = require('electron') as { clipboard?: { readText(): string; writeText(t: string): void } }
+    const electron = require('electron') as { clipboard?: ElectronClipboard }
     return electron?.clipboard ?? null
   } catch {
     return null
@@ -113,8 +125,9 @@ export function createClipboardDeps(
   return {
     readClipboard: async () => {
       const cb = readElectronClipboard()
-      if (cb) return cb.readText()
-      if (platform === 'darwin') return runClipboardRead('/usr/bin/pbpaste', [])
+      if (cb) return plainTextOf(cb)
+      // It says nothing for a picture and for an empty clipboard alike.
+      if (platform === 'darwin') return (await runClipboardRead('/usr/bin/pbpaste', [])) || null
       if (platform === 'win32') {
         return runClipboardRead('powershell.exe', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'])
       }

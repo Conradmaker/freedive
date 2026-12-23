@@ -212,8 +212,8 @@ async function preview(
   const sy = size.height / viewportHeight
   const cx = (x + width / 2) * sx
   const cy = (y + height / 2) * sy
-  const w = Math.min(size.width, 240)
-  const h = Math.min(size.height, 108)
+  const w = Math.min(size.width, 480)
+  const h = Math.min(size.height, 132)
   const area = {
     x: Math.min(size.width - w, Math.max(0, Math.round(cx - w / 2))),
     y: Math.min(size.height - h, Math.max(0, Math.round(cy - h / 2))),

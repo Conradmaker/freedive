@@ -355,6 +355,10 @@ export class LinuxDriver implements PlatformDriver {
     await this.xdo(['keyup', 'super', 'ctrl', 'alt', 'shift'])
   }
 
+  installedApps(): ReadonlyArray<{ name: string }> {
+    return this.appInventory.list()
+  }
+
   async resolveApp(query: string): Promise<AppResolution> {
     try {
       return this.appInventory.resolve(query)

@@ -1,11 +1,12 @@
 // Perceptual frame gate and target-patch comparison adapted from Freefall
 // `capture/gate.py`, `server/dispatch.py` and Opensky `controls/guard.js` (MIT)
 // — see THIRD_PARTY_NOTICES.md.
-import { desktopCapturer, nativeImage, screen } from 'electron'
+import { desktopCapturer, nativeImage, screen, type NativeImage } from 'electron'
 import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
+import type { ApprovalRequest } from '@shared/events'
 import type { FrameSource, ObservedFrame } from '../core/orchestrator'
-import { bitmapToGray, diffGrayThumbs, type FrameDiffResult, type GrayThumb } from '../core/frame-compare'
+import { bitmapToGray, detailChanged, diffGrayThumbs, type DetailArea, type FrameDiffResult, type GrayThumb } from '../core/frame-compare'
 import { scrollMotion, type MotionBitmap, type ScrollAt, type ScrollMotion } from '../core/scroll-motion'
 import {
   resolveCaptureSource,
@@ -19,6 +20,10 @@ import { FrameGate, hashFrame, maskOutside, targetSize, windowRectInFrame, type 
 
 /** Longest a single screen capture may take before the last frame is used instead. */
 const CAPTURE_TIMEOUT_MS = 4000
+/** Asking which window is in front takes under 5 ms with the native helper; never hold a capture for it. */
+const FRONT_WINDOW_WAIT_MS = 100
+/** The strip of screen an approval card shows, in the pixels of the frame the brain gets. */
+const PREVIEW = { width: 480, height: 132 }
 const PERCEPTUAL_THUMB_WIDTH = 96
 const PERCEPTUAL_THUMB_HEIGHT = 60
 // Target patch size for stale-target / post-check comparison (Freefall stale()).
@@ -124,6 +129,10 @@ export interface CaptureOptions {
   frontOnly?: boolean
   /** Front window bounds in global DIP, when the platform knows them. */
   frontWindow?: () => PixelRect | null
+  /** Look at the display the front window is on, not the one the mouse was left on (Opensky). */
+  followFrontWindow?: boolean
+  /** Reads the front window anew, so that a just-opened app on another display is looked at and not the old one. */
+  refreshFrontWindow?: () => Promise<unknown>
   /** Background mode: the locked window; when set, only it is captured. */
   targetWindow?: () => { windowId: number; bounds: PixelRect } | null
   /** Injectable screen/desktopCapturer seam for tests and headless runners. */
@@ -152,6 +161,10 @@ export class CaptureController implements FrameSource {
   private frontOnly: boolean
   private readonly frontWindow: () => PixelRect | null
   private readonly targetWindow: () => { windowId: number; bounds: PixelRect } | null
+  private readonly followFrontWindow: boolean
+  private readonly refreshFrontWindow: (() => Promise<unknown>) | undefined
+  /** "click this": what is meant is where the mouse is, whatever window is in front. */
+  private pointerFirst = false
   private readonly backend: CaptureBackend
   private readonly now: () => number
   private inFlight: Promise<ObservedFrame | null> | undefined
@@ -187,6 +200,8 @@ export class CaptureController implements FrameSource {
     this.frontOnly = options.frontOnly ?? false
     this.frontWindow = options.frontWindow ?? (() => null)
     this.targetWindow = options.targetWindow ?? (() => null)
+    this.followFrontWindow = options.followFrontWindow === true
+    this.refreshFrontWindow = options.refreshFrontWindow
     this.backend = options.backend ?? electronBackend()
     this.now = options.now ?? (() => Date.now())
   }
@@ -226,12 +241,22 @@ export class CaptureController implements FrameSource {
     this.gate.reset()
   }
 
-  /** Prefer a display for subsequent captures; undefined follows the cursor. */
+  /** Prefer a display for subsequent captures; undefined follows the front window, then the cursor. */
   setTargetDisplayId(displayId: number | undefined): void {
     this.preferredDisplayId = displayId
   }
 
-  /** Display that the next capture will target (explicit target, cursor, primary). */
+  /** The request points with the mouse ("이거", "here"): look where it is until told otherwise. */
+  followPointer(on: boolean): void {
+    this.pointerFirst = on
+  }
+
+  /** The display the next frame comes from; undefined in background mode, whose frame is one window. */
+  currentDisplay(): DisplaySnapshot | undefined {
+    return this.targetWindow() ? undefined : this.currentTargetDisplay()
+  }
+
+  /** Display that the next capture will target (explicit target, front window, cursor, primary). */
   currentTargetDisplay(): DisplaySnapshot | undefined {
     const displays = this.safeDisplays()
     if (!displays || displays.length === 0) return undefined
@@ -239,9 +264,15 @@ export class CaptureController implements FrameSource {
     const snapshots = displays.map((display) => toDisplaySnapshot(display, primary.id))
     return selectTargetDisplay(snapshots, {
       preferredId: this.preferredDisplayId,
-      point: this.cursorPoint(),
+      point: this.workPoint(displays.length),
       primaryId: primary.id
     })
+  }
+
+  /** The middle of the front window, or the cursor when there is none or the request points with it. */
+  private workPoint(displays: number): { x: number; y: number } | undefined {
+    const front = this.followFrontWindow && !this.pointerFirst && displays > 1 ? this.frontWindow() : null
+    return front ? { x: front.x + front.width / 2, y: front.y + front.height / 2 } : this.cursorPoint()
   }
 
   private safeDisplays(): CaptureDisplay[] | undefined {
@@ -368,11 +399,17 @@ export class CaptureController implements FrameSource {
       this.recordIssue('no-displays')
       return null
     }
+    if (this.followFrontWindow && this.refreshFrontWindow && !fromPoll && displays.length > 1) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, FRONT_WINDOW_WAIT_MS)))
+      await Promise.race([this.refreshFrontWindow().catch(() => undefined), late])
+      clearTimeout(timer)
+    }
     const primary = this.primaryDisplay(displays)
     const snapshots = displays.map((display) => toDisplaySnapshot(display, primary.id))
     const target = selectTargetDisplay(snapshots, {
       preferredId: this.preferredDisplayId,
-      point: this.cursorPoint(),
+      point: this.workPoint(displays.length),
       primaryId: primary.id
     })
     if (!target) {
@@ -554,18 +591,31 @@ export class CaptureController implements FrameSource {
   /** Did the pane under the wheel scroll that way? Pixels stay in memory for this one check (Opensky). */
   async scrollMotion(before: ObservedFrame, after: ObservedFrame, at: ScrollAt): Promise<ScrollMotion> {
     if (before.display.id !== after.display.id) return 'unknown'
-    const bitmap = (frame: ObservedFrame): MotionBitmap | null => {
-      const image =
-        this.frameCache.get(frame)?.image ??
-        (frame.dataBase64 ? nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64')) : null)
-      if (!image || image.isEmpty()) return null
-      return { ...image.getSize(), bytes: image.toBitmap() }
-    }
     try {
-      return scrollMotion(bitmap(before), bitmap(after), at)
+      return scrollMotion(this.bitmapOf(before), this.bitmapOf(after), at)
     } catch {
       return 'unknown'
     }
+  }
+
+  /** Typed letters, a counter, a tick: changes the thumbnail comparison averages away. In memory only. */
+  async detailChange(before: ObservedFrame, after: ObservedFrame, includeTop = false, within?: DetailArea): Promise<boolean | null> {
+    if (before.display.id !== after.display.id) return null
+    try {
+      const a = this.bitmapOf(before)
+      const b = this.bitmapOf(after)
+      return a && b ? detailChanged(a, b, includeTop, within) : null
+    } catch {
+      return null
+    }
+  }
+
+  private bitmapOf(frame: ObservedFrame): MotionBitmap | null {
+    const image =
+      this.frameCache.get(frame)?.image ??
+      (frame.dataBase64 ? nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64')) : null)
+    if (!image || image.isEmpty()) return null
+    return { ...image.getSize(), bytes: image.toBitmap() }
   }
 
   async diffFrames(
@@ -678,13 +728,16 @@ export class CaptureController implements FrameSource {
       const longest = Math.max(cropSize.width, cropSize.height)
       let output = cropped
       if (longest > 0 && longest < 960) {
-        const scale = Math.min(2, 960 / longest)
+        // One line of a mail is 330×64 even at full resolution: "21개" in it was read as "2개" and as "12개" (gpt-6-luna, 2026-12-23).
+        const scale = Math.min(4, 960 / longest)
         const upW = Math.round(cropSize.width * scale)
         const upH = Math.round(cropSize.height * scale)
         if (upW > cropSize.width || upH > cropSize.height) {
           output = cropped.resize({ width: upW, height: upH, quality: 'better' })
         }
       }
+      // Half a window at full resolution is more than any of the models looks at.
+      if (longest > 1568) output = cropped.resize({ width: Math.round((cropSize.width * 1568) / longest), height: Math.round((cropSize.height * 1568) / longest), quality: 'better' })
       const jpeg = output.toJPEG(Math.min(90, Math.max(this.jpegQuality, 82)))
       const outSize = output.getSize()
       return {
@@ -707,35 +760,35 @@ export class CaptureController implements FrameSource {
 
   /**
    * Crop the last observed frame around a coordinate action for the approval
-   * card (TASK-27 P1-3): normalized 0..1000 -> frame pixels, radius ~160px,
-   * resized to at most 240×108. Returns null when no frame/target exists.
+   * card (TASK-27 P1-3): normalized 0..1000 -> frame pixels,
+   * as wide as the card and at most twice as fine. Returns null when no frame/target exists.
    */
-  async cropPreview(action: Action): Promise<{ dataUrl: string; width: number; height: number } | null> {
+  async cropPreview(action: Action): Promise<ApprovalRequest['targetCrop'] | null> {
     const point = actionPoint(action)
     const frame = this.peek()
     if (!point || !frame) return null
     try {
-      const image = nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64'))
+      // From the capture at full resolution where there is one: on a Retina screen the small copy made the button unreadable.
+      const original = this.frameCache.get(frame)?.original as NativeImage | undefined
+      const image = typeof original?.crop === 'function' ? original : nativeImage.createFromBuffer(Buffer.from(frame.dataBase64, 'base64'))
       const size = image.getSize()
       if (image.isEmpty() || size.width <= 0 || size.height <= 0) return null
-      const cropWidth = Math.min(size.width, Math.round(320 * (size.width / Math.max(1, frame.width))))
-      const cropHeight = Math.min(size.height, Math.round(144 * (size.height / Math.max(1, frame.height))))
+      const k = size.width / Math.max(1, frame.width)
+      const cropWidth = Math.min(size.width, Math.round(PREVIEW.width * k))
+      const cropHeight = Math.min(size.height, Math.round(PREVIEW.height * k))
       const centerX = (point.x / 1000) * size.width
       const centerY = (point.y / 1000) * size.height
       const x = Math.max(0, Math.min(size.width - cropWidth, Math.round(centerX - cropWidth / 2)))
       const y = Math.max(0, Math.min(size.height - cropHeight, Math.round(centerY - cropHeight / 2)))
       const cropped = image.crop({ x, y, width: cropWidth, height: cropHeight })
       if (cropped.isEmpty()) return null
-      const scale = Math.min(1, 240 / cropWidth, 108 / cropHeight)
+      const scale = Math.min(1, (PREVIEW.width * 2) / cropWidth)
       const width = Math.max(1, Math.round(cropWidth * scale))
       const height = Math.max(1, Math.round(cropHeight * scale))
-      const resized =
-        width === cropped.getSize().width && height === cropped.getSize().height
-          ? cropped
-          : cropped.resize({ width, height, quality: 'good' })
+      const resized = scale === 1 ? cropped : cropped.resize({ width, height, quality: 'good' })
       const dataUrl = resized.toDataURL()
       if (!dataUrl.startsWith('data:image/')) return null
-      return { dataUrl, width, height }
+      return { dataUrl, width, height, at: { x: (centerX - x) / cropWidth, y: (centerY - y) / cropHeight } }
     } catch {
       return null
     }

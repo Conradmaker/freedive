@@ -146,6 +146,50 @@ describe('CaptureController multi-monitor consistency', () => {
     expect(controller.stats.lastIssue).toBeUndefined()
   })
 
+  describe('with the front window on another display than the mouse (Opensky)', () => {
+    const sources = () => [source('Built-in screen', '1', 2880, 1800), source('External screen', '2', 2560, 1440)]
+    const onExternal = { x: 1700, y: 0, width: 900, height: 700 }
+
+    it('looks at the window, and at the mouse only when the request points with it or no window is in front', async () => {
+      let front: typeof onExternal | null = onExternal
+      const backend = makeBackend({ cursor: { x: 100, y: 100 }, sources: sources() })
+      const controller = new CaptureController({ backend, now: () => 1000, followFrontWindow: true, frontWindow: () => front })
+      expect(controller.currentDisplay()?.id).toBe(2)
+      expect((await controller.snapshot())!.display.id).toBe(2)
+      controller.followPointer(true)
+      expect(controller.currentDisplay()?.id).toBe(1)
+      expect((await controller.snapshot())!.display.id).toBe(1)
+      controller.followPointer(false)
+      front = null
+      expect(controller.currentDisplay()?.id).toBe(1)
+    })
+
+    it('asks which window is in front before a look, so a just-opened app is seen at once', async () => {
+      let front = { x: 100, y: 100, width: 600, height: 500 }
+      const refreshFrontWindow = vi.fn(async () => (front = onExternal))
+      const controller = new CaptureController({
+        backend: makeBackend({ cursor: { x: 100, y: 100 }, sources: sources() }),
+        now: () => 1000,
+        followFrontWindow: true,
+        frontWindow: () => front,
+        refreshFrontWindow
+      })
+      expect((await controller.snapshot())!.display.id).toBe(2)
+      expect(refreshFrontWindow).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not wait on a window that never answers, and asks nothing with one display', async () => {
+      const refreshFrontWindow = vi.fn(() => new Promise<never>(() => undefined))
+      const options = { now: () => 1000, followFrontWindow: true, frontWindow: () => onExternal, refreshFrontWindow }
+      const two = new CaptureController({ backend: makeBackend({ sources: sources() }), ...options })
+      expect((await two.snapshot())!.display.id).toBe(2)
+      refreshFrontWindow.mockClear()
+      const one = new CaptureController({ backend: makeBackend({ displays: [primaryDisplay], sources: sources().slice(0, 1) }), ...options })
+      expect((await one.snapshot())!.display.id).toBe(1)
+      expect(refreshFrontWindow).not.toHaveBeenCalled()
+    })
+  })
+
   it('prefers an explicit target display over the cursor and sizes thumbnails from that display', async () => {
     const backend = makeBackend({
       cursor: { x: 100, y: 100 },
