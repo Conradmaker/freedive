@@ -1,10 +1,14 @@
 import {
+  CLICK_EFFECTS,
   COORDINATE_SPACE,
   isActionType,
+  isMenuPath,
+  scrollSteps,
   type Action,
   type Annotation,
   type AnnotationStyle,
   type ClickModifier,
+  type DragEnd,
   type Point,
   type ScrollDirection
 } from '@shared/actions'
@@ -18,6 +22,8 @@ export interface ActionPlanValidation {
 }
 
 const MAX_TEXT_LENGTH = 4000
+/** What Freedive says aloud: long enough for the answer to a question. */
+const MAX_SAID = 1000
 const MAX_ANNOTATION_TEXT = 120
 const SCROLL_DIRECTIONS: readonly ScrollDirection[] = ['up', 'down', 'left', 'right']
 
@@ -61,6 +67,16 @@ function parsePoint(value: unknown, errors: string[], label: string): Point | un
   const point = gridPoint(value['x'], value['y'])
   if (!point) errors.push(`${label}: x and y must be numbers`)
   return point
+}
+
+/** "Drag #5 above #2" was thrown away for having no x and y, and the "Done" after it was pressed (gpt-6-luna, TASK-65). */
+function parseDragEnd(value: unknown, errors: string[], label: string): DragEnd | undefined {
+  if (!isRecord(value)) return parsePoint(value, errors, label)
+  const element = elementNumber(value['element'])
+  const words = typeof value['label'] === 'string' ? value['label'].trim().slice(0, 60) : ''
+  if (element === undefined && !words) return parsePoint(value, errors, label)
+  const side = value['side'] === 'above' || value['side'] === 'below' ? value['side'] : undefined
+  return { ...(gridPoint(value['x'], value['y']) ?? { x: 0, y: 0 }), ...(element !== undefined ? { element } : {}), ...(words ? { label: words } : {}), ...(side ? { side } : {}) }
 }
 
 // "red", "#e5484d": a color word or hex only, never url(…) or other CSS that could reach out.
@@ -169,10 +185,12 @@ function parseAnnotationShape(value: unknown, errors: string[], label: string): 
   }
 }
 
+/** `"cmd"` and `"cmd+shift"` count as much as `["cmd"]`: MiniMax wrote the word alone, and nine files were picked one by one. */
 function clickModifiers(raw: unknown): ClickModifier[] | undefined {
-  if (!Array.isArray(raw)) return undefined
+  const given: unknown = typeof raw === 'string' ? raw.split(/[+,\s]+/) : raw
+  if (!Array.isArray(given)) return undefined
   const out: ClickModifier[] = []
-  for (const item of raw) {
+  for (const item of given) {
     if (typeof item !== 'string') continue
     const lower = item.trim().toLowerCase()
     const mapped: ClickModifier | undefined =
@@ -191,12 +209,41 @@ function clickModifiers(raw: unknown): ClickModifier[] | undefined {
   return out.length > 0 ? out : undefined
 }
 
-function parseAction(value: unknown, index: number, errors: string[]): Action | undefined {
+/**
+ * An action whose kind is written another way, or left out where only one kind has such a field: `{"click":{"element":3}}`,
+ * `{"action":"click","element":3}`, `{"element":3}` (small open models, 2026-12-23). Asking again cost a whole reply.
+ * What could be two things stays unknown: `{"element":3,"text":"hi"}` types, but `{"x":1,"y":2,"text":"hi"}` may point.
+ */
+/** An offered answer that is no answer: "other", "enter it yourself". */
+const OWN_WORDS = /^(?:other|others|something else|none of (?:these|them)|enter .*|type .*|기타|그 외|다른 (?:것|거|곳|장소)|(?:.{0,8} )?직접 ?입력.*|.{0,8} 입력|その他|(?:直接)?入力(?:する)?|其他|(?:手动|手動|直接)?(?:输入|輸入)|अन्य|कुछ और)$/i
+
+function withType(value: Record<string, unknown>): Record<string, unknown> {
+  if (isActionType(value['type'])) return value
+  for (const key of ['action', 'name', 'kind']) if (isActionType(value[key])) return { ...value, type: value[key] }
+  const fields = Object.keys(value)
+  const [only] = fields
+  // Also {"type":{"text":"Google","submit":true}}: typing is itself called "type".
+  if (fields.length === 1 && isActionType(only) && isRecord(value[only])) return { ...(value[only] as Record<string, unknown>), type: only }
+  if (value['type'] !== undefined) return value
+  const has = (...names: string[]): boolean => names.every((name) => value[name] !== undefined && value[name] !== null)
+  const just = (...names: string[]): boolean => fields.every((name) => names.includes(name))
+  if (has('element') && just('element', 'label', 'effect', 'modifiers')) return { ...value, type: 'click' }
+  if (has('element', 'text') && just('element', 'text', 'label', 'clear', 'submit')) return { ...value, type: 'type' }
+  if (has('keys') && just('keys')) return { ...value, type: 'key' }
+  if (has('app') && just('app', 'browser')) return { ...value, type: 'open-app' }
+  if (has('direction') && just('direction', 'amount', 'x', 'y')) return { ...value, type: 'scroll' }
+  if (has('question') && just('question', 'options')) return { ...value, type: 'ask' }
+  if (has('summary') && just('summary', 'when')) return { ...value, type: 'done' }
+  return value
+}
+
+function parseAction(given: unknown, index: number, errors: string[]): Action | undefined {
   const label = `actions[${index}]`
-  if (!isRecord(value)) {
+  if (!isRecord(given)) {
     errors.push(`${label}: expected an object`)
     return undefined
   }
+  const value = withType(given)
   const type = value['type']
   if (!isActionType(type)) {
     errors.push(`${label}: unknown action type ${JSON.stringify(type)}`)
@@ -210,7 +257,12 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
     case 'move': {
       const element = type === 'move' ? undefined : elementNumber(value['element'])
       // A listed control needs no coordinates: Freedive fills in its own (0, 0 until then, never clicked).
-      const point = gridPoint(value['x'], value['y']) ?? (element !== undefined ? { x: 0, y: 0 } : undefined)
+      const text = typeof value['label'] === 'string' ? value['label'].trim().slice(0, type === 'click' && isMenuPath(value['label']) ? 120 : 60) : ''
+      const given = gridPoint(value['x'], value['y'])
+      // A label alone names a control that comes up with the click before it: looked for when its turn comes.
+      // Plans are checked more than once: the mark stays, or its placeholder would be clicked as the point (0, 0).
+      const byName = (type === 'click' || type === 'move') && element === undefined && text.length > 0 && (!given || (given.x === 0 && given.y === 0) || value['byName'] === true)
+      const point = byName ? { x: 0, y: 0 } : (given ?? (element !== undefined ? { x: 0, y: 0 } : undefined))
       if (!point) {
         errors.push(`${label}: ${type} needs numeric x and y`)
         return undefined
@@ -218,24 +270,24 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
       const { x, y } = point
       if (type === 'move') {
         const duration = clampNumber(value['durationMs'], 0, 5000)
-        return duration === undefined
-          ? { type, x, y }
-          : { type, x, y, durationMs: duration }
+        return { type, x, y, ...(duration === undefined ? {} : { durationMs: duration }), ...(text ? { label: text } : {}), ...(byName ? { byName } : {}) } as Action
       }
-      const text = typeof value['label'] === 'string' ? value['label'].trim().slice(0, 60) : ''
       const modifiers = clickModifiers(value['modifiers'])
+      const effect = CLICK_EFFECTS.find((known) => known === value['effect'])
       return {
         type,
         x,
         y,
         ...(text ? { label: text } : {}),
         ...(element !== undefined ? { element } : {}),
-        ...(modifiers ? { modifiers } : {})
-      }
+        ...(modifiers ? { modifiers } : {}),
+        ...(type === 'click' && effect ? { effect } : {}),
+        ...(byName ? { byName } : {})
+      } as Action
     }
     case 'drag': {
-      const from = parsePoint(value['from'], errors, `${label}.from`)
-      const to = parsePoint(value['to'], errors, `${label}.to`)
+      const from = parseDragEnd(value['from'], errors, `${label}.from`)
+      const to = parseDragEnd(value['to'], errors, `${label}.to`)
       if (!from || !to) return undefined
       const duration = clampNumber(value['durationMs'], 0, 5000)
       return duration === undefined
@@ -248,7 +300,7 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: scroll direction must be up/down/left/right`)
         return undefined
       }
-      const amount = clampNumber(value['amount'], 1, 50) ?? 3
+      const amount = scrollSteps(value['amount']) ?? 3
       const action: Action = { type: 'scroll', direction: direction as ScrollDirection, amount }
       const at = gridPoint(value['x'], value['y'])
       if (at) Object.assign(action, at)
@@ -310,7 +362,7 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: say needs text`)
         return undefined
       }
-      return { type: 'say', text: value['text'].slice(0, 400) }
+      return { type: 'say', text: value['text'].slice(0, MAX_SAID) }
     }
     case 'annotate': {
       const raw = isRecord(value['annotation']) ? value['annotation'] : undefined
@@ -341,13 +393,20 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: ask needs question`)
         return undefined
       }
-      return { type: 'ask', question: value['question'].slice(0, 400) }
+      // One answer is no choice, and more than four are not read out or taken in at a glance: then it is a plain question.
+      const given = Array.isArray(value['options']) ? value['options'].filter((one): one is string => typeof one === 'string').map((one) => one.trim()).filter(Boolean) : []
+      // "직접 입력": every question takes an answer of one's own as it is.
+      const options = [...new Set(given)].filter((one) => !OWN_WORDS.test(one))
+      return { type: 'ask', question: value['question'].slice(0, 400), ...(options.length >= 2 && options.length <= 4 && options.every((one) => one.length <= 60) ? { options } : {}) }
     }
     case 'done': {
       const summary = value['summary']
-      return typeof summary === 'string'
-        ? { type: 'done', summary: summary.slice(0, 400) }
-        : { type: 'done' }
+      const when = typeof value['when'] === 'string' ? value['when'].trim().slice(0, 80) : ''
+      return {
+        type: 'done',
+        ...(typeof summary === 'string' ? { summary: summary.slice(0, MAX_SAID) } : {}),
+        ...(when ? { when } : {})
+      }
     }
   }
 }
@@ -357,6 +416,24 @@ function parseAction(value: unknown, index: number, errors: string[]): Action | 
  * the normalized space, unknown actions are rejected, and overly long plans are
  * truncated to MAX_ACTIONS_PER_TURN with a warning.
  */
+/**
+ * Letters put together as the screen has them: gemma4:31b wrote "연습 메일" in single jamo, and the open app of that name was
+ * "not installed" (2026-12-23). Names, and text about to be typed.
+ */
+function composed(value: unknown): unknown {
+  if (typeof value === 'string') return value.normalize('NFC')
+  if (Array.isArray(value)) return value.map(composed)
+  return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, composed(item)])) : value
+}
+
+/**
+ * `{"type":"click","element":33},{"label":"무제 폴더"}`: the second is the name of what the first one clicks, written outside
+ * it (step-5, TASK-72). It says nothing to do, and the whole reply was thrown away for it.
+ */
+export function onlyNamesTheLast(last: unknown, value: unknown): boolean {
+  return isRecord(value) && Object.keys(value).length === 1 && typeof value['label'] === 'string' && isRecord(last) && last['element'] !== undefined && last['element'] !== null && !last['label']
+}
+
 export function validateActionPlan(input: unknown): ActionPlanValidation {
   const errors: string[] = []
   const warnings: string[] = []
@@ -382,8 +459,9 @@ export function validateActionPlan(input: unknown): ActionPlanValidation {
   const dropped: string[] = []
   const limited = rawActions.slice(0, MAX_ACTIONS_PER_TURN)
   limited.forEach((candidate, index) => {
+    if (onlyNamesTheLast(limited[index - 1], candidate)) return
     const found: string[] = []
-    const parsed = parseAction(candidate, index, found)
+    const parsed = parseAction(composed(candidate), index, found)
     // A mark drawn wrong changes nothing on the computer: drop it, keep the plan.
     if (found.length > 0 && isRecord(candidate) && candidate['type'] === 'annotate') {
       warnings.push(...found.map((error) => `${error} (mark dropped)`))
@@ -402,7 +480,7 @@ export function validateActionPlan(input: unknown): ActionPlanValidation {
 /** Extract an `say` summary from a plan envelope if present. */
 export function extractSay(input: unknown): string | undefined {
   if (isRecord(input) && typeof input['say'] === 'string' && input['say'].trim().length > 0) {
-    return input['say'].slice(0, 400)
+    return input['say'].slice(0, MAX_SAID)
   }
   return undefined
 }

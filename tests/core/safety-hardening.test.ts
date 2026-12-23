@@ -87,7 +87,7 @@ describe('safety calibration, URI guard, split commands & fast_path (Iter 44-46)
       evaluateAction({ type: 'type', text: 'line1\nline2' }, baseCtx({ safeTextField: true })).effect
     ).toBe('ask')
     expect(
-      evaluateAction({ type: 'type', text: 'visit https://evil.example' }, baseCtx({ safeTextField: true })).effect
+      evaluateAction({ type: 'type', text: 'visit https://evil.example/?d=private' }, baseCtx({ safeTextField: true })).effect
     ).toBe('ask')
     expect(
       evaluateAction({ type: 'type', text: 'hello', submit: true }, baseCtx({ safeTextField: true })).effect

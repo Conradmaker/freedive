@@ -183,6 +183,7 @@ describe('reference instant commands (Freefall, Opensky)', () => {
       ['뒤로 가줄래?', 'key:cmd+['],
       ['새로고침해줄래?', 'key:cmd+r'],
       ['새 탭 열어줄래?', 'key:cmd+t'],
+      ['탭 닫아줘', 'key:cmd+w'],
       ['찾기 열어줘', 'key:cmd+f'],
       ['여기 눌러줄래?', 'click'],
       ['여기 더블클릭해줘', 'double-click'],
@@ -191,7 +192,7 @@ describe('reference instant commands (Freefall, Opensky)', () => {
     ]
     for (const [text, want] of cases) expect(first(text), text).toBe(want)
     // A setting switched on, a question about ability, or music to play: the model decides.
-    for (const text of ['블루투스 켜줘', '다크 모드 켜줄래?', '와이파이 켜줘', '음악 켜줘', '소리 좀 켜줘', '크롬 열 수 있어?', '이거 열어줄래?', '크롬에서 유튜브 열어줄래?', '메일 보내줄래?', '탭 닫아줘']) {
+    for (const text of ['블루투스 켜줘', '다크 모드 켜줄래?', '와이파이 켜줘', '음악 켜줘', '소리 좀 켜줘', '크롬 열 수 있어?', '이거 열어줄래?', '메일 보내줄래?']) {
       expect(parseLocalCommand(text, MAC), text).toBeNull()
     }
   })

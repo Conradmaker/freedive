@@ -71,7 +71,7 @@ describe('TASK-53 Wave 6: Safety hardening & hands-free voice UX', () => {
     expect(extractTypedDomains('alice@example.com')).toEqual([])
 
     const bareBlocked = evaluateAction(
-      { type: 'type', text: 'evil.com' },
+      { type: 'type', text: 'evil.com/collect?d=private' },
       baseCtx({ sessionDomains: new Set(['google.com']) })
     )
     expect(bareBlocked.effect).toBe('ask')

@@ -17,4 +17,10 @@ describe('clicks that grant, install, sign up or commit', () => {
       expect(click(label).risk, label).toBe(label === 'Reply All' ? 'risky' : 'safe')
     }
   })
+
+  it('lets a button that refuses through, and nothing that only begins like one', () => {
+    for (const label of ["Don't Allow", 'Don’t Allow', 'Do not install', '허용 안 함', '동의하지 않음', '許可しない', '不允许']) expect(click(label).risk, label).toBe('safe')
+    for (const label of ['Allow', 'Allow Once', "Don't ask again and allow", '허용', 'Unsubscribe']) expect(click(label).risk, label).toBe('risky')
+    for (const label of ["Don't Save", 'Don’t Save', '저장 안 함']) expect(click(label).risk, label).toBe('destructive')
+  })
 })

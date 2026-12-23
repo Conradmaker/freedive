@@ -564,6 +564,70 @@ describe('Orchestrator', () => {
     expect(h.events.some((e) => e.type === 'error' && e.code?.startsWith('provider'))).toBe(false)
   })
 
+  it('says what was wrong with a plan when it asks again, once', async () => {
+    const prompts: string[] = []
+    const provider = new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (prompts.length === 1) throw new Error('Provider returned an invalid action plan: actions[0].from: expected an object with x and y')
+      return { providerId: 'scripted', actions: [{ type: prompts.length === 2 ? 'wait' : 'done', ms: 1 } as never] }
+    })
+    await makeHarness({ provider, settings: { approvalMode: 'full-access' }, maxSteps: 3 }).orchestrator.sendText('wait')
+    expect(prompts[0]).not.toContain('could not run')
+    expect(prompts[1]).toContain('nothing ran: actions[0].from: expected an object with x and y')
+    expect(prompts[2] ?? '').not.toContain('could not run')
+  })
+
+  it('asks once more after an empty answer, unless the CLI said why', async () => {
+    const asked = async (message: string): Promise<number> => {
+      let calls = 0
+      const provider = new ScriptedProvider(async () => {
+        calls += 1
+        if (calls === 1) throw new Error(message)
+        return { providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }
+      })
+      await makeHarness({ provider, settings: { approvalMode: 'full-access' } }).orchestrator.sendText('wait')
+      return calls
+    }
+    expect(await asked('OpenCode returned no action plan')).toBe(2)
+    expect(await asked('Codex CLI returned no action plan: not signed in')).toBe(1)
+  })
+
+  it('a done written with a part that could not be read is not taken: it looks and goes on', async () => {
+    const prompts: string[] = []
+    const provider = (always: boolean) => new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (!always && prompts.length > 1) return { providerId: 'scripted', actions: [{ type: 'done', summary: 'drawn' }] }
+      request.onText?.('{"actions":[{"type":"wait","ms":1},{"type":"drag","from":1,"to":2},{"type":"done","summary":"never drawn"}')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      throw new Error('Provider returned an invalid action plan: actions[0].from: expected an object with x and y')
+    })
+    const h = makeHarness({ provider: provider(false), settings: { approvalMode: 'full-access' }, maxSteps: 6 })
+    await h.orchestrator.sendText('draw a box')
+    expect(prompts).toHaveLength(2)
+    expect(prompts[1]).toContain('expected an object with x and y')
+    const ends = h.events.filter((e) => e.type === 'session.done')
+    expect(ends.at(-1)).toMatchObject({ summary: 'drawn', verification: 'verified' })
+    // The next reply cannot be read either: asked again, it is still told about the first.
+    prompts.length = 0
+    const twice = new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (prompts.length === 1) request.onText?.('{"actions":[{"type":"wait","ms":1},{"type":"drag","from":1,"to":2},{"type":"done","summary":"never drawn"}')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      if (prompts.length <= 2) throw new Error('Provider returned an invalid action plan: actions[0].from: expected an object with x and y')
+      return { providerId: 'scripted', actions: [{ type: 'done' }] }
+    })
+    await makeHarness({ provider: twice, settings: { approvalMode: 'full-access' }, maxSteps: 6 }).orchestrator.sendText('draw a box')
+    expect(prompts).toHaveLength(3)
+    expect(prompts[2]).toContain('Part of your last reply could not run')
+    expect(prompts[2]).toContain('nothing ran: actions[0].from')
+    // Not for ever.
+    prompts.length = 0
+    const stuck = makeHarness({ provider: provider(true), settings: { approvalMode: 'full-access' }, maxSteps: 6 })
+    await stuck.orchestrator.sendText('draw a box')
+    expect(prompts).toHaveLength(3)
+    expect(stuck.events.some((e) => e.type === 'error' && e.code === 'invalid-plan')).toBe(true)
+  })
+
   it('does not ask again for other provider errors', async () => {
     let calls = 0
     const provider = new ScriptedProvider(async () => {
@@ -582,7 +646,7 @@ describe('Orchestrator', () => {
     })
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
     await h.orchestrator.sendText('wait')
-    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error' && e.message.startsWith('stream cut ('))).toBe(true)
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error' && e.message.startsWith('stream cut · '))).toBe(true)
   })
 
   it('acts while it talks instead of waiting for speech to finish', async () => {
@@ -656,8 +720,8 @@ describe('Orchestrator', () => {
   })
 
   it('asks when opening an app outside the session scope, then remembers it', async () => {
-    // The user does not name the app: the model chose it, so it is a scope change.
-    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Calculator' }] }))
+    // The user does not name the app: the model chose it. An ordinary one just opens (TASK-57); one that runs code is a scope change.
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Terminal' }] }))
     const h = makeHarness({ provider, settings: { approvalMode: 'risky-only' } })
     const turn1 = h.orchestrator.sendText('add these numbers up')
     await waitFor(() => approvals(h.events).length === 1)
@@ -701,12 +765,12 @@ describe('Orchestrator', () => {
     }
   })
 
-  it('clicks a control named in another language with no model call (마이크 버튼 눌러줘 → Microphone)', async () => {
+  it('clicks a control named in another language with no model call (받아쓰기 버튼 눌러줘 → Dictation)', async () => {
     const elements = [
-      { role: 'Button', label: 'Microphone', x: 812, y: 40 },
+      { role: 'Button', label: 'Dictation', x: 812, y: 40 },
       { role: 'Button', label: 'Send', x: 900, y: 950 }
     ]
-    const english: Record<string, string[]> = { 마이크: ['Microphone'], 보내기: ['Send'], 프린트: ['Print'] }
+    const english: Record<string, string[]> = { 받아쓰기: ['Dictation'], 보내기: ['Send'], 프린트: ['Print'] }
     const asked: string[] = []
     const controlNames = async (name: string) => {
       asked.push(name)
@@ -717,11 +781,11 @@ describe('Orchestrator', () => {
     // The screen is known once a frame was taken.
     await h.orchestrator.sendText('hello')
     const before = provider.planCalls
-    await h.orchestrator.sendText('화면에서 마이크 버튼 눌러줘')
-    expect(asked).toContain('마이크')
+    await h.orchestrator.sendText('화면에서 받아쓰기 버튼 눌러줘')
+    expect(asked).toContain('받아쓰기')
     expect(provider.planCalls).toBe(before)
     expect(approvals(h.events)).toHaveLength(0)
-    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Microphone' })
+    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Dictation' })
 
     // A click that sends still asks first, even with full access.
     void h.orchestrator.sendText('보내기 눌러줘')
@@ -897,10 +961,10 @@ describe('Orchestrator', () => {
     })
     const h = makeHarness({ provider: sure, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
     await h.orchestrator.sendText('풀 리퀘스트 열어줘')
-    // The decision model, not a second plan request.
-    expect(sure.planCalls).toBe(1)
+    // Asked beside the brain's own short question, whichever is sure first (TASK-72).
+    expect(sure.planCalls).toBe(2)
     expect(asked).toEqual(['풀 리퀘스트 열어줘'])
-    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
 
     // Not sure: the full plan answers.
     answer = { confidence: 0.89, label: 'Issues' }
@@ -940,7 +1004,7 @@ describe('Orchestrator', () => {
     )
     const h = makeHarness({ provider: cli, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
     await h.orchestrator.sendText('풀 리퀘스트 열어줘')
-    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
     expect(cli.planCalls).toBe(1)
 
     // No decider: the CLI gets the one full-plan request only.
@@ -977,7 +1041,7 @@ describe('Orchestrator', () => {
     expect(asked).toEqual(['풀 리퀘스트 열어줘.'])
     await h.orchestrator.sendText('풀 리퀘스트 열어줘')
     expect(asked).toHaveLength(1)
-    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
 
     // The sentence went on: that answer is dropped, and the final words ask again.
     const h2 = makeHarness({ provider: new ScriptedProvider(full), earlyStart: true, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
@@ -1045,7 +1109,7 @@ describe('Orchestrator', () => {
     await h.orchestrator.sendText('풀 리퀘스트 열어줘')
     expect(prompts).toHaveLength(2)
     expect(planAborted).toBe(true)
-    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
 
     // "None of these": the full plan answers.
     const none = new ScriptedProvider((request) => ({
@@ -1072,10 +1136,10 @@ describe('Orchestrator', () => {
     expect(h.driver.executed.filter((e) => e.action.type === 'open-app')).toHaveLength(1)
   })
 
-  it('asks when typing a link to a new domain', async () => {
+  it('asks when typing a link to a new domain that carries something', async () => {
     const provider = new ScriptedProvider(() => ({
       providerId: 'scripted',
-      actions: [{ type: 'type', text: 'open https://new.example/path' }]
+      actions: [{ type: 'type', text: 'open https://new.example/path?d=private' }]
     }))
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
     const turn = h.orchestrator.sendText('type the link')

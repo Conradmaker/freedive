@@ -1,3 +1,4 @@
+import { DECIDER_MODES, DECISION_SERVICES } from '@shared/decision-models'
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import { withScheme } from '@shared/base-url'
@@ -47,13 +48,24 @@ export const FreediveSettingsSchema = Type.Object({
     Type.Literal('full-access')
   ]),
   actionSpeed: ActionSpeedSchema,
+  /** Who answers when more than one brain is connected (brain-router.ts). */
+  brainRouting: Type.Optional(Type.Union([Type.Literal('fixed'), Type.Literal('backup'), Type.Literal('fastest')])),
   /**
-   * Who picks the control to click by name (the 0.3 s path beside the full plan). 'auto': Gemini
-   * Decisions when Gemini is the brain; 'gemini': Gemini Decisions with the Gemini key whatever the
-   * brain (what was said and the on-screen control names go to Google); 'compat': the model saved under
-   * OpenAI-compatible (Ollama, LM Studio, Groq …), whatever the brain; 'off': the brain itself.
+   * Who picks the control to click by name, the quick path beside the full plan (shared/decision-models.ts). Every
+   * choice but 'off' and a server on this computer sends what was said and the on-screen control names, never the
+   * screen, to that service: 'auto' keeps to the brain's own company and to services whose key was saved for this.
    */
-  decider: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('gemini'), Type.Literal('openai'), Type.Literal('compat'), Type.Literal('off')])),
+  decider: Type.Optional(Type.Union(DECIDER_MODES.map((mode) => Type.Literal(mode)))),
+  deciderServices: Type.Optional(
+    Type.Record(
+      Type.String({ maxLength: 20 }),
+      Type.Object({
+        model: Type.Optional(Type.String({ maxLength: 120 })),
+        accountId: Type.Optional(Type.String({ maxLength: 64 })),
+        baseUrl: Type.Optional(Type.String({ maxLength: 300 }))
+      })
+    )
+  ),
   bargeInMode: Type.Optional(
     Type.Union([Type.Literal('auto'), Type.Literal('always'), Type.Literal('off')])
   ),
@@ -68,6 +80,7 @@ export const FreediveSettingsSchema = Type.Object({
   ttsEnabled: Type.Boolean(),
   onboardingComplete: Type.Boolean(),
   localCommands: Type.Boolean(),
+  learnNames: Type.Optional(Type.Boolean()),
   promptInjectionGuard: Type.Boolean(),
   excludedApps: Type.Array(Type.String({ maxLength: 120 }), { maxItems: 50 }),
   sessionBudgetMinutes: Type.Number({ minimum: 1, maximum: 480 }),
@@ -117,7 +130,7 @@ export const FreediveSettingsSchema = Type.Object({
 
 export type FreediveSettings = Static<typeof FreediveSettingsSchema>
 
-import { effectiveMode } from '@shared/settings-v2'
+import { DEFAULT_MAX_STEPS, effectiveMode } from '@shared/settings-v2'
 
 export { effectiveMode }
 
@@ -139,6 +152,7 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   ttsRate: 1.2,
   onboardingComplete: false,
   localCommands: true,
+  learnNames: true,
   promptInjectionGuard: true,
   excludedApps: ['Freedive'],
   sessionBudgetMinutes: 30,
@@ -164,7 +178,9 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   approvalMode: FreediveSettingsSchema.properties.approvalMode,
   actionSpeed: FreediveSettingsSchema.properties.actionSpeed,
   bargeInMode: FreediveSettingsSchema.properties.bargeInMode,
+  brainRouting: FreediveSettingsSchema.properties.brainRouting,
   decider: FreediveSettingsSchema.properties.decider,
+  deciderServices: FreediveSettingsSchema.properties.deciderServices,
   hotkey: FreediveSettingsSchema.properties.hotkey,
   pushToTalk: FreediveSettingsSchema.properties.pushToTalk,
   autoListen: FreediveSettingsSchema.properties.autoListen,
@@ -176,6 +192,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   ttsEnabled: FreediveSettingsSchema.properties.ttsEnabled,
   onboardingComplete: FreediveSettingsSchema.properties.onboardingComplete,
   localCommands: FreediveSettingsSchema.properties.localCommands,
+  learnNames: FreediveSettingsSchema.properties.learnNames,
   promptInjectionGuard: FreediveSettingsSchema.properties.promptInjectionGuard,
   excludedApps: FreediveSettingsSchema.properties.excludedApps,
   sessionBudgetMinutes: FreediveSettingsSchema.properties.sessionBudgetMinutes,
@@ -420,7 +437,7 @@ export function toSettingsViewV2(
   // Report every DESCRIPTORS-known provider plus configured/active ones so
   // ProvidersScreen can render honest per-card key flags even before a
   // provider's entry exists (e.g. right after saving the first key).
-  const providerIds = new Set<string>([...PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id), ...VOICE_KEY_IDS])
+  const providerIds = new Set<string>([...PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id), ...VOICE_KEY_IDS, ...DECISION_SERVICES.map((service) => service.keyId)])
   for (const providerId of Object.keys(providers)) providerIds.add(providerId)
   providerIds.add(settings.providerId)
   for (const providerId of providerIds) {
@@ -453,7 +470,9 @@ export function toSettingsViewV2(
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,
     bargeInMode: settings.bargeInMode ?? 'auto',
+    brainRouting: settings.brainRouting ?? 'fixed',
     decider: settings.decider ?? 'auto',
+    ...(settings.deciderServices ? { deciderServices: settings.deciderServices } : {}),
     ...(settings.sttConsent !== undefined ? { sttConsent: settings.sttConsent } : {}),
     hotkey: settings.hotkey,
     pushToTalk: settings.pushToTalk,
@@ -488,11 +507,12 @@ export function toSettingsViewV2(
     approvalCountdownSec: settings.approvalCountdownSec,
     onboardingComplete: settings.onboardingComplete,
     localCommands: settings.localCommands,
+    learnNames: settings.learnNames ?? true,
     promptInjectionGuard: settings.promptInjectionGuard,
     excludedApps: [...settings.excludedApps],
     sessionBudgetMinutes: settings.sessionBudgetMinutes,
     warnAtPercent: settings.warnAtPercent,
-    maxStepsPerTurn: settings.maxStepsPerTurn ?? 10,
+    maxStepsPerTurn: settings.maxStepsPerTurn ?? DEFAULT_MAX_STEPS,
     customInstructions: settings.customInstructions ?? '',
     memory: [...(settings.memory ?? [])],
     keepFocus: settings.keepFocus ?? true,
@@ -527,6 +547,7 @@ export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): 
     ttsEnabled: settings.ttsEnabled,
     onboardingComplete: settings.onboardingComplete,
     localCommands: settings.localCommands,
+    learnNames: settings.learnNames ?? true,
     promptInjectionGuard: settings.promptInjectionGuard,
     excludedApps: [...settings.excludedApps],
     sessionBudgetMinutes: settings.sessionBudgetMinutes,

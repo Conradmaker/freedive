@@ -41,6 +41,30 @@ describe('Wave 20: a scroll counts only when the content under the wheel moved t
     expect(scrollMotion(a, frame(0), at)).toBe('still')
   })
 
+  it('sees a pale page move, also with the wheel in the margin beside its text (TASK-65)', () => {
+    // Letters `ink` darker than the page, in the left part only.
+    const inked = (line: number, column: number, part: number): boolean => Math.abs(Math.sin(line * 127.1 + column * 311.7 + part * 74.7) * 43758.5453) % 1 > 0.55
+    const text = (shift: number, ink: number, clock = 0): MotionBitmap => {
+      const [width, height] = [600, 400]
+      const bytes = new Uint8Array(width * height * 4).fill(250)
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const row = y + shift
+          const letter = x < 200 && row % 16 < 9 && inked(Math.floor(row / 16), Math.floor(x / 5), row % 16)
+          if (letter || (clock && x > 560 && y < 16 && (x + y + clock) % 3 === 0)) bytes.fill(250 - ink, (y * width + x) * 4, (y * width + x) * 4 + 3)
+        }
+      }
+      return { width, height, bytes }
+    }
+    for (const ink of [220, 60, 24]) {
+      for (const x of [150, 900]) {
+        expect(scrollMotion(text(0, ink), text(70, ink), { x, y: 500, dy: 1 }), `${ink} at ${x}`).toBe('moved')
+        // The end of the page, with a clock that goes on.
+        expect(scrollMotion(text(0, ink, 1), text(0, ink, 2), { x, y: 500, dy: 1 }), `${ink} at ${x}, still`).not.toBe('moved')
+      }
+    }
+  })
+
   it('leaves the call open when there is nothing to compare', () => {
     expect(scrollMotion(a, { ...a, width: 180 }, at)).toBe('unknown')
     expect(scrollMotion(a, frame(18), { ...at, x: -100 })).toBe('unknown')
@@ -123,7 +147,7 @@ describe('Wave 20: a scroll counts only when the content under the wheel moved t
     const still = await run('still')
     expect(still.scrolls).toBe(1)
     expect(still.events.some((e) => e.type === 'action' && e.status === 'skipped' && e.detail === 'stalled')).toBe(true)
-    expect(JSON.stringify(still.requests[1])).toMatch(/No visible change after the previous action/)
+    expect(JSON.stringify(still.requests[1])).toMatch(/Nothing scrolled there/)
     // A page that did scroll: both run.
     expect((await run('moved')).scrolls).toBe(2)
   })

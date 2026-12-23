@@ -7,7 +7,6 @@ describe('text-first step', () => {
       'use the lighter look',
       'turn off keep focus in Freedive',
       'can you open the safety settings',
-      'write be brief in the custom instructions',
       '움직임 효과 줄여줘',
       '스테이지 매니저 켜줘',
       '고급 설정 열어줘',
@@ -16,6 +15,10 @@ describe('text-first step', () => {
       expect(blindStepRequest(said), said).toBe(true)
     }
     for (const said of [
+      // Writing goes into whatever is open, which only the picture shows: typed into the wrong list 3 of 4 times (TASK-56).
+      'write be brief in the custom instructions',
+      'add milk to my shopping list',
+      '장보기 목록에 우유 추가해줘',
       // Questions and reading need the content.
       'what does keep focus do',
       'is dark mode on?',

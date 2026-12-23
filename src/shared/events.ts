@@ -111,7 +111,8 @@ export interface ApprovalRequest {
   /** i18n-coded preview rows parallel to `preview`. */
   previewKeys?: LocalizedTextRef[]
   /** Cropped last observed frame around the target (≤240×108 display). */
-  targetCrop?: { dataUrl: string; width: number; height: number }
+  /** The screen round the target; `at` is where it will press, in 0–1 of the picture. */
+  targetCrop?: { dataUrl: string; width: number; height: number; at?: { x: number; y: number } }
   createdAt: number
   expiresAt: number
   countdownMs: number
@@ -198,6 +199,8 @@ export type EngineEvent =
       clear?: boolean
       at: number
     }
+  /** What a request in several steps still has to do, in the model's words; '' when nothing is left. For the screen only. */
+  | { type: 'progress'; sessionId: string; left: string; at: number }
   /** Dictation mode turned on or off: every sentence is typed until it ends. */
   | { type: 'dictation'; sessionId: string; on: boolean; at: number }
   | { type: 'approval.request'; request: ApprovalRequest; at: number }
@@ -238,6 +241,8 @@ export type EngineEvent =
       type: 'session.done'
       sessionId: string
       summary?: string
+      /** It ended on a question: the answers to pick from. */
+      options?: string[]
       verification?: SessionDoneVerification
       at: number
     }
@@ -277,7 +282,8 @@ export type EngineEvent =
   /** The engine opened or closed the microphone (renderer capture follows this). */
   /** `blocked`: the OS refused the microphone, so the panel can say why and where to allow it. */
   /** `idle`: closed after a long quiet with no task, not by you. */
-  | { type: 'mic'; listening: boolean; blocked?: boolean; idle?: boolean; at: number }
+  /** `music`: another app plays sound, so the microphone takes what the Mac plays out of what it hears. */
+  | { type: 'mic'; listening: boolean; blocked?: boolean; idle?: boolean; music?: boolean; at: number }
   /** Live mic level stream (replaces 110ms polling of the full audio state). */
   | { type: 'audio.level'; sessionId: string; level: number; at: number }
   /** The local speech model's first download, file by file in bytes; null once it ends. */

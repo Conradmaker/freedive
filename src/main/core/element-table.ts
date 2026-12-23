@@ -1,3 +1,8 @@
+import { accounted, contentWords } from './said-words'
+import { sameUnit, units } from './ui-words'
+/** Everywhere else a filler word ("소리 설정" is "사운드"), so it is looked for by itself. */
+const SETTINGS_NAME = /설정|\b(?:settings|preferences|options)\b|設定|设置|सेटिंग/i
+
 /**
  * Numbered controls (Freefall `#N`, open-skydive element table): the prompt lists the controls on
  * screen with a number, and the model answers click{element: 12} instead of guessing pixels.
@@ -12,6 +17,8 @@
 export interface ScreenElement {
   role: string
   label: string
+  /** The whole name (up to 300 characters) of a control whose `label` was cut at 64. */
+  whole?: string
   /** Centre in the 0–1000 display grid. */
   x: number
   y: number
@@ -22,12 +29,20 @@ export interface ScreenElement {
   axHandle?: string
   /** True when the native AX element supports direct AXPress. */
   pressable?: boolean
+  /** Just scrolled to, and perhaps still gliding: it is pressed itself, never the spot it seems to be at. */
+  revealed?: boolean
   /** On/off state of a checkbox, switch or radio button, when known. */
   on?: boolean
+  /** A row of a list that is chosen now. */
+  selected?: boolean
+  /** Part of a web page (true) or of the app's own window (false), when known. */
+  inPage?: boolean
   /** Greyed out: it does nothing when clicked. */
   disabled?: boolean
   /** A setting's current value: a pop-up's chosen item, a slider's position. */
   value?: string
+  /** The dialog or sheet it is in: its number in this list. */
+  dialog?: number
 }
 
 const SECRET_LABEL_PATTERN =
@@ -44,6 +59,13 @@ export function cleanAxLabel(raw: string | undefined | null): string {
   if (!stripped || stripped.length > 96) return ''
   if (SECRET_LABEL_PATTERN.test(stripped)) return ''
   return stripped
+}
+
+/** `cleanAxLabel` for a whole name: long is fine here, a secret in it is not. */
+export function cleanWholeName(raw: string | undefined | null): string {
+  if (typeof raw !== 'string') return ''
+  const stripped = raw.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().replace(/\s+/gu, ' ').slice(0, 300)
+  return SECRET_LABEL_PATTERN.test(stripped) ? '' : stripped
 }
 
 export interface NumberedElement extends ScreenElement {
@@ -92,12 +114,26 @@ export class ElementTable {
     // Without a fresh read, the place the list showed is the best Freedive knows.
     if (!current) return known
     const key = keyOf(known)
-    const here = current
-      .filter((element) => keyOf(element) === key)
+    const same = current.filter((element) => keyOf(element) === key)
+    // Straight up or down, and the only one ever seen with this role and name: a menu that closed above it moved
+    // it. With a second "Delete" around, or sideways, only the place tells them apart.
+    if (
+      same.length === 1 &&
+      Math.abs(same[0]!.x - known.x) <= SAME_PLACE &&
+      this.known.filter((element) => keyOf(element) === key).length === 1
+    ) {
+      return same[0]
+    }
+    const here = same
       .sort((a, b) => Math.hypot(a.x - known.x, a.y - known.y) - Math.hypot(b.x - known.x, b.y - known.y))[0]
     // It moved a long way, or is gone: a different control may sit where it was.
     if (!here || Math.hypot(here.x - known.x, here.y - known.y) > SAME_PLACE * 4) return undefined
     return here
+  }
+
+  /** What control `id` was called when it was listed. */
+  name(id: number): string | undefined {
+    return this.known.find((element) => element.id === id)?.label
   }
 
   reset(): void {
@@ -124,11 +160,51 @@ export function namedControl(label: string | undefined, elements: readonly Scree
   if (said.length < 2 || !elements) return undefined
   const named = elements.filter((element) => {
     const own = plain(element.label)
-    return own === said || (said.length >= 3 && (own.startsWith(`${said} `) || said.startsWith(`${own} `)))
+    // A long name is told to the model cut short, maybe within a word, and comes back so.
+    return own === said || (said.length >= 3 && (own.startsWith(`${said} `) || said.startsWith(`${own} `))) || (said.length >= 40 && (own.startsWith(said) || said.startsWith(own)) && own.length >= 40)
   })
   if (named.length === 1) return named[0]
   const exact = named.filter((element) => plain(element.label) === said)
   return exact.length === 1 ? exact[0] : undefined
+}
+
+/** Two names with a word in common, or one that means the same ("Close", "닫기"). */
+export function alikeNames(a: string, b: string): boolean {
+  const own = contentWords(b)
+  const wanted = units(a).filter((unit) => unit.means || unit.word.length > 1)
+  return plain(a) === plain(b) || contentWords(a).some((word) => accounted(word, own, own.join(' '))) || units(b).some((unit) => wanted.some((want) => sameUnit(want, unit)))
+}
+
+/** A row is called by the text in it: next to the link or button of that name in it, it is not a second one (Hacker News "More"). */
+const withoutRows = (elements: readonly ScreenElement[]): readonly ScreenElement[] => {
+  const inside = elements.filter((element) => !/^row$/i.test(element.role))
+  return inside.length > 0 ? inside : elements
+}
+
+/**
+ * The control a plan named before it was on screen ("Friday" in the menu its last click opens): the whole name, and
+ * only one that has it. No part of a name as in `namedControl`: nothing says the control came up at all, and with the
+ * dialog's "Delete" missing, "Delete draft" on the page behind is another button.
+ */
+export function expectedControl(label: string | undefined, elements: readonly ScreenElement[] | null, onePlace = false): ScreenElement | undefined {
+  const said = plain(label ?? '')
+  if (said.length === 0 || !elements) return undefined
+  const usable = elements.filter((element) => !element.disabled)
+  // A long name is told to the model cut short, and comes back so.
+  const named = withoutRows(usable.filter((element) => plain(element.label) === said || (said.length >= 40 && (plain(element.label).startsWith(said) || (plain(element.label).length >= 40 && said.startsWith(plain(element.label)))))))
+  if (named.length === 1) return named[0]
+  // All lead to one place: the lowest box, since the middle of a link that wraps over lines may lie beside its text.
+  if (named.length > 1) return onePlace ? named.reduce((best, next) => ((next.height ?? 0) < (best.height ?? 0) ? next : best)) : undefined
+  // A count does not make it another control: "Issues" is "Issues (5k+)".
+  // Nor does a sentence for screen readers behind it: "Release history. Focus will be moved to …" is "Release history".
+  const counted = withoutRows(
+    usable.filter(
+      (element) =>
+        (plain(element.label).startsWith(`${said} `) && /^\d\S*(?: \d\S*)*$/.test(plain(element.label).slice(said.length + 1))) ||
+        (element.label.includes('. ') && plain(element.label.slice(0, element.label.indexOf('. '))) === said)
+    )
+  )
+  return counted.length === 1 ? counted[0] : undefined
 }
 
 /**
@@ -201,7 +277,7 @@ const SECONDARY_ROLE = /^(?:checkbox|switch|radiobutton|popupbutton|slider)$/i
 
 /**
  * Ranks dense AX element lists (> limit) so high-value controls (open menus/dialogs,
- * primary buttons/fields, and controls near the user's pointer) survive truncation,
+ * primary buttons/fields, controls near the user's pointer, and what the request names) survive truncation,
  * while preserving top-to-bottom spatial order in the returned slice.
  */
 export function rankElementsForPrompt<
@@ -209,9 +285,13 @@ export function rankElementsForPrompt<
 >(
   elements: readonly T[],
   pointer?: { x: number; y: number } | null,
-  limit = 80
+  limit = 80,
+  said = ''
 ): T[] {
   if (elements.length <= limit) return [...elements]
+  const words = contentWords(said)
+  const asksSettings = SETTINGS_NAME.test(said)
+  const asked = units(said).filter((unit) => unit.means || unit.word.length > 1)
   const scored = elements.map((el, index) => {
     let score = 0
     if (HIGH_PRIORITY_ROLE.test(el.role)) score += 50
@@ -223,6 +303,12 @@ export function rankElementsForPrompt<
       if (dist <= 180) score += Math.round(((180 - dist) / 180) * 40)
     }
     if (el.y <= 140) score += 6
+    // A long page has more controls than fit: the ones the request is about come first, whatever their language.
+    if (words.length > 0 || asksSettings) {
+      const own = contentWords(el.label)
+      const run = own.join(' ')
+      if ((asksSettings && SETTINGS_NAME.test(el.label)) || words.some((word) => accounted(word, own, run)) || units(el.label).some((unit) => asked.some((want) => sameUnit(want, unit)))) score += 45
+    }
     return { el, index, score }
   })
   return scored

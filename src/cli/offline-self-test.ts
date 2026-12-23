@@ -253,7 +253,8 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
 
   await scenario('scope-change-provenance', async () => {
     // The user does not name the app (a named app is theirs to open): the model chose it.
-    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Calculator' }] }))
+    // An ordinary app opens unasked; one that runs code does not.
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Terminal' }] }))
     const h = makeHarness({ provider })
     const turn = h.orchestrator.sendText('add these numbers up')
     assert(await waitFor(() => approvalRequests(h.events).length === 1), 'scope change approval not requested')
@@ -270,7 +271,7 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
   await scenario('new-domain-typing-asks', async () => {
     const provider = new ScriptedProvider(() => ({
       providerId: 'scripted',
-      actions: [{ type: 'type', text: 'visit https://new.example/path' }]
+      actions: [{ type: 'type', text: 'visit https://new.example/path?d=private' }]
     }))
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
     const turn = h.orchestrator.sendText('type the link')
@@ -280,7 +281,7 @@ export async function runOfflineSelfTest(): Promise<SelfTestReport> {
     h.orchestrator.respondToApproval({ requestId: request.request.id, allow: false })
     await turn
     assert((h.driver as DryRunDriver).executed.length === 0, 'denied link typing executed')
-    return 'typing a link to a domain outside session scope asks even in full-access mode'
+    return 'typing a link that carries data to a domain outside session scope asks even in full-access mode'
   })
 
   await scenario('stop-cancels-inflight-and-epoch', async () => {

@@ -13,6 +13,7 @@ import { createPlatformDriver } from '../main/platform/factory'
 import { checkProviderStatus } from '../main/providers/registry'
 import { SettingsStore } from '../main/settings/store'
 import { electronSecretStore } from '../main/settings/electron-secret-store'
+import { DEFAULT_MAX_STEPS } from '@shared/settings-v2'
 import { cliHelpText, parseCliArgs } from './args'
 import { formatBenchReport, runBenchmarks, type NativeImageLike } from './bench'
 import { runLiveSelfTest } from './live-self-test'
@@ -233,7 +234,7 @@ export async function runCliMain(argv: string[]): Promise<number> {
           mode: store.settings.mode,
           approvalMode: store.settings.approvalMode,
           excludedApps: store.settings.excludedApps,
-          maxStepsPerTurn: store.settings.maxStepsPerTurn ?? 10,
+          maxStepsPerTurn: store.settings.maxStepsPerTurn ?? DEFAULT_MAX_STEPS,
           platform: getPlatformInfo(driver),
           permissions: getPermissions()
         }),

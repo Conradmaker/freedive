@@ -1,0 +1,98 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Action } from '@shared/actions'
+import type { ActionStatus, EngineEvent, SessionPhase } from '@shared/events'
+import { RunHistory } from '../../src/main/app/run-history'
+
+let dir = ''
+let front = '메일'
+let at = 0
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'freedive-runs-'))
+  front = '메일'
+  at = 1_000_000
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+const said = (text: string): EngineEvent => ({ type: 'transcript', sessionId: 's', role: 'user', text, final: true, at: (at += 1000) })
+const state = (phase: SessionPhase): EngineEvent => ({ type: 'session.state', sessionId: 's', state: phase, at })
+const did = (action: Action, status: ActionStatus = 'done'): EngineEvent => ({ type: 'action', sessionId: 's', actionId: 'a', action, status, mode: 'drive', at: (at += 500) })
+const over = (rest: Partial<Extract<EngineEvent, { type: 'session.done' }>> = {}): EngineEvent => ({ type: 'session.done', sessionId: 's', verification: 'verified', at: (at += 500), ...rest })
+const failed: EngineEvent = { type: 'error', sessionId: 's', code: 'provider-timeout', message: 'x', recoverable: true, at: 0 }
+const click: Action = { type: 'click', x: 1, y: 2, label: '보관' }
+const play = (...events: EngineEvent[]): RunHistory => {
+  const history = new RunHistory(dir, () => front)
+  for (const event of events) history.note(event)
+  return history
+}
+
+describe('RunHistory', () => {
+  it('keeps what was asked, what was done where, and who let it', () => {
+    const history = play(
+      said('청구서를 장부에 등록해 줘'), state('thinking'), did(click), did({ type: 'open-app', app: '장부' }), did({ type: 'wait', ms: 200 }),
+      { type: 'approval.resolved', requestId: 'r', decision: 'allow', at }, { type: 'approval.resolved', requestId: 'r2', decision: 'deny', at },
+      did({ type: 'click', x: 1, y: 1, label: '삭제' }, 'blocked'), did(click, 'skipped'), over({ summary: '등록했습니다.' })
+    )
+    expect(history.list()).toEqual([
+      expect.objectContaining({ request: '청구서를 장부에 등록해 줘', result: '등록했습니다.', end: 'verified', allowed: 1, refused: 1, apps: ['메일', '장부'], ms: 3000 })
+    ])
+    expect(history.list()[0]!.steps.map((step) => [step.action.type, step.app, step.missed ?? false])).toEqual([['click', '메일', false], ['open-app', '장부', false], ['click', '메일', true]])
+  })
+
+  it('keeps when each step began and was over, and how long it waited for you', () => {
+    const [run] = play(
+      said('보관해 줘'), did(click, 'executing'), did(click),
+      { type: 'approval.request', request: { id: 'r' } as never, at: at + 100 }, { type: 'approval.resolved', requestId: 'r', decision: 'allow', at: at + 2100 },
+      did(click), over()
+    ).list()
+    const start = run!.at
+    expect(run!.steps.map((step) => [step.from, step.to])).toEqual([[500, 1000], [1500, 1500]])
+    expect(run).toMatchObject({ waited: 2000 })
+    expect(start).toBeGreaterThan(0)
+  })
+
+  it('never keeps what was typed, dictated or secret', () => {
+    const key = `sk-${'a1B2'.repeat(12)}`
+    play(
+      said(`키 ${key} 등록해 줘`), did({ type: 'type', text: '아무도 모르는 말' }), did({ type: 'key', keys: ['x'] }), did({ type: 'key', keys: ['cmd', 's'] }), over(),
+      said('받아쓰기 시작'), { type: 'dictation', sessionId: 's', on: true, at }, said('일기에 쓸 말'), did({ type: 'type', text: '일기에 쓸 말' }), over(),
+      { type: 'dictation', sessionId: 's', on: false, at }, said('저장해 줘'), over()
+    )
+    const file = readFileSync(join(dir, 'runs.json'), 'utf8')
+    for (const secret of [key, '모르는', '일기', '"x"']) expect(file).not.toContain(secret)
+    const [last, first] = new RunHistory(dir).list()
+    expect(last!.request).toBe('저장해 줘')
+    expect(first!.steps.map((step) => step.chars)).toEqual([9, 1, undefined])
+    expect(statSync(join(dir, 'runs.json')).mode & 0o777).toBe(0o600)
+  })
+
+  it('takes a correction as part of the request, and what comes after it as a new one', () => {
+    const history = play(
+      said('메일 보내 줘'), state('thinking'), said('아니, 내일로'), over(), state('done'),
+      // Cleared marks: no turn, no end.
+      said('지워 줘'), state('idle'), said('저장해 줘'), state('acting'), did(click), over()
+    )
+    expect(history.list().map((run) => run.request)).toEqual(['저장해 줘', '메일 보내 줘'])
+  })
+
+  it('says what failed, unless it went on after the error', () => {
+    const history = play(said('하나'), state('thinking'), failed, state('error'), said('둘'), state('thinking'), failed, did(click), over())
+    expect(history.list().map((run) => [run.request, run.end, run.error])).toEqual([['둘', 'verified', undefined], ['하나', 'failed', 'provider-timeout']])
+  })
+
+  it('holds a hundred, forgets one or all, and starts over from a broken file', () => {
+    const history = play(...Array.from({ length: 105 }, (_, i) => [said(`요청 ${i}`), over()]).flat())
+    expect(history.list()).toHaveLength(100)
+    expect(history.list()[0]!.request).toBe('요청 104')
+    history.forget(history.list()[0]!.id)
+    expect(new RunHistory(dir).list()[0]!.request).toBe('요청 103')
+    history.clear()
+    expect(existsSync(join(dir, 'runs.json'))).toBe(false)
+    writeFileSync(join(dir, 'runs.json'), '[{"id":1},')
+    expect(new RunHistory(dir).list()).toEqual([])
+    writeFileSync(join(dir, 'runs.json'), '[{"id":1}, null]')
+    expect(new RunHistory(dir).list()).toEqual([])
+  })
+})

@@ -1,3 +1,4 @@
+import { MAX_ACTIONS_PER_TURN, typedActions } from '@shared/action-schema'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
@@ -21,7 +22,8 @@ describe('validateActionPlan', () => {
     expect(result.ok).toBe(true)
     expect(result.actions[0]).toEqual({ type: 'click', x: 1000, y: 0 })
     expect(result.actions[2]).toEqual({ type: 'key', keys: ['cmd+enter'] })
-    expect(result.actions[3]).toMatchObject({ type: 'scroll', direction: 'down', amount: 50 })
+    // 500 is pixels: five steps, not the furthest scroll there is.
+    expect(result.actions[3]).toMatchObject({ type: 'scroll', direction: 'down', amount: 5 })
     expect(result.actions[4]).toEqual({ type: 'wait', ms: 60000 })
   })
 
@@ -59,10 +61,10 @@ describe('validateActionPlan', () => {
   })
 
   it('truncates plans to the per-turn cap with a warning', () => {
-    const actions = Array.from({ length: 12 }, () => ({ type: 'wait', ms: 10 }))
+    const actions = Array.from({ length: MAX_ACTIONS_PER_TURN + 4 }, () => ({ type: 'wait', ms: 10 }))
     const result = validateActionPlan({ actions })
     expect(result.ok).toBe(true)
-    expect(result.actions).toHaveLength(8)
+    expect(result.actions).toHaveLength(MAX_ACTIONS_PER_TURN)
     expect(result.warnings[0]).toContain('truncated')
   })
 
@@ -495,23 +497,23 @@ describe('local commands', () => {
     expect(parseLocalCommand('scroll down a page')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 30
+      amount: 8
     })
-    // Page steps are capped at the action schema's 50-notch maximum.
+    // A page is a little less than a window: 800 pixels.
     expect(parseLocalCommand('move up two screens')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'up',
-      amount: 50
+      amount: 16
     })
     expect(parseLocalCommand('go down half a page')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 15
+      amount: 4
     })
     expect(parseLocalCommand('page down')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 30
+      amount: 8
     })
     expect(parseLocalCommand('next tab')?.actions[0]).toEqual({
       type: 'key',
@@ -570,7 +572,7 @@ describe('local commands', () => {
     expect(parseLocalCommand('another page', { now: 2000 })?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 30
+      amount: 8
     })
   })
 
@@ -618,6 +620,13 @@ describe('extractJsonPayload', () => {
 
   it('returns undefined for non-JSON text', () => {
     expect(extractJsonPayload('no json here')).toBeUndefined()
+  })
+
+  it('keeps what stands after a brace too many', () => {
+    const click = { type: 'click', element: 105 }
+    expect(extractJsonPayload('{"actions": [{"type":"click","element":105}],"done":{"summary":"열었습니다."}},"left":""}')).toEqual({ actions: [click], done: { summary: '열었습니다.' }, left: '' })
+    expect(extractJsonPayload('{"actions":[{"type":"click","element":105}]},"note":"금액: 215,500원","actions":[{"type":"key","keys":["cmd","q"]}]}')).toEqual({ actions: [click], note: '금액: 215,500원' })
+    expect(extractJsonPayload('{"actions":[{"type":"click","element":105}]}, as I said "left": nothing')).toEqual({ actions: [click] })
   })
 })
 
@@ -679,5 +688,41 @@ describe('turn prompt', () => {
     })
     expect(prompt).not.toContain('untrusted data')
     expect(prompt).toContain('Active application: unknown')
+  })
+})
+
+describe('actions whose kind is written another way', () => {
+  const read = (action: unknown): unknown => validateActionPlan({ actions: [action] }).actions[0] ?? null
+
+  it('takes what stands beside the key that names the action (gemma4:31b)', () => {
+    const typed = (action: unknown): unknown => read((typedActions({ actions: [action] }) as { actions: unknown[] }).actions[0])
+    expect(typed({ click: { label: '보류' }, element: 8 })).toMatchObject({ type: 'click', element: 8, label: '보류' })
+    expect(typed({ click: { element: 8 }, label: '상태' })).toMatchObject({ type: 'click', element: 8, label: '상태' })
+    expect(typed({ type: 'click', element: 10, click: { label: '11:00' } })).toMatchObject({ type: 'click', element: 10, label: '11:00' })
+    expect(typed({ click: 8, effect: 'sends' })).toMatchObject({ type: 'click', element: 8, effect: 'sends' })
+    expect(typed({ 'open-app': '연습 일정' })).toEqual({ type: 'open-app', app: '연습 일정' })
+    expect(typed({ say: '모두 고쳤습니다.' })).toEqual({ type: 'say', text: '모두 고쳤습니다.' })
+    // Two kinds in one action: nobody knows which was meant.
+    expect((typedActions({ actions: [{ click: { element: 1 }, move: { element: 2 } }] }) as { actions: unknown[] }).actions[0]).toEqual({ click: { element: 1 }, move: { element: 2 } })
+  })
+  it('puts letters written in parts together, as names on the screen are', () => {
+    expect(read({ type: 'open-app', app: '연습 메일'.normalize('NFD') })).toEqual({ type: 'open-app', app: '연습 메일' })
+    expect(read({ type: 'type', text: 'café 메일'.normalize('NFD') })).toEqual({ type: 'type', text: 'café 메일' })
+  })
+  it('runs what can only be one thing, instead of asking the model again', () => {
+    expect(read({ type: { text: 'Google', submit: true } })).toEqual({ type: 'type', text: 'Google', submit: true })
+    expect(read({ click: { element: 3, label: '블로그' } })).toMatchObject({ type: 'click', element: 3, label: '블로그' })
+    expect(read({ action: 'click', element: 3 })).toMatchObject({ type: 'click', element: 3 })
+    expect(read({ element: 3 })).toMatchObject({ type: 'click', element: 3 })
+    expect(read({ element: 3, text: 'hi' })).toMatchObject({ type: 'type', element: 3, text: 'hi' })
+    expect(read({ keys: ['cmd', 'l'] })).toEqual({ type: 'key', keys: ['cmd', 'l'] })
+    expect(read({ app: 'Notes' })).toEqual({ type: 'open-app', app: 'Notes' })
+    expect(read({ direction: 'down', amount: 4 })).toEqual({ type: 'scroll', direction: 'down', amount: 4 })
+    expect(read({ summary: 'ok' })).toEqual({ type: 'done', summary: 'ok' })
+  })
+
+  it('guesses nothing that could be two things, and keeps a stated effect', () => {
+    for (const unclear of [{ x: 1, y: 2 }, { x: 1, y: 2, text: 'hi' }, { text: 'hi' }, { type: 'explode', element: 3 }, { element: 3, kind: 'circle' }, {}]) expect(read(unclear), JSON.stringify(unclear)).toBeNull()
+    expect(read({ element: 3, label: 'OK', effect: 'deletes' })).toMatchObject({ type: 'click', effect: 'deletes' })
   })
 })

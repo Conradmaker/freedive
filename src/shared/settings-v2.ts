@@ -1,3 +1,4 @@
+import type { DeciderMode, DecisionServiceSettings } from './decision-models'
 import type { ActionSpeed, ApprovalMode, ExecutionMode } from './events'
 import type { LocalePreference } from './locale'
 
@@ -76,7 +77,13 @@ export interface SttSettings {
   server?: SttServerSettings
 }
 
-export type DeciderMode = 'auto' | 'gemini' | 'openai' | 'compat' | 'off'
+/**
+ * Which connected brain answers: only the chosen one, the chosen one with the next connected one behind it, or
+ * whichever is quickest here. Anything but 'fixed' lets the screen go to another company's model, so it is asked for.
+ */
+export type BrainRouting = 'fixed' | 'backup' | 'fastest'
+
+export type { DeciderMode, DecisionServiceSettings } from './decision-models'
 
 export interface SttServerSettings {
   preset: 'openai' | 'groq' | 'custom'
@@ -151,6 +158,9 @@ export interface SettingsViewV2 {
   bargeInMode?: BargeInMode
   /** Who picks a control by name for the fast click: see FreediveSettings.decider. */
   decider?: DeciderMode
+  /** Model, account or address for each decision service, by its id. */
+  deciderServices?: Record<string, DecisionServiceSettings>
+  brainRouting?: BrainRouting
   /** Persistent consent for downloading local speech models. */
   sttConsent?: boolean
   hotkey: string
@@ -164,6 +174,8 @@ export interface SettingsViewV2 {
   approvalCountdownSec: number
   onboardingComplete: boolean
   localCommands: boolean
+  /** Ask the brain once, in a quiet moment, what people call the controls of a screen it was needed for. */
+  learnNames: boolean
   promptInjectionGuard: boolean
   excludedApps: string[]
   sessionBudgetMinutes: number
@@ -202,6 +214,9 @@ export interface SettingsUpdateInputV2 {
   actionSpeed?: ActionSpeed
   bargeInMode?: BargeInMode
   decider?: DeciderMode
+  /** Model, account or address for each decision service, by its id. */
+  deciderServices?: Record<string, DecisionServiceSettings>
+  brainRouting?: BrainRouting
   sttConsent?: boolean
   hotkey?: string
   pushToTalk?: boolean
@@ -213,6 +228,7 @@ export interface SettingsUpdateInputV2 {
   approvalCountdownSec?: number
   onboardingComplete?: boolean
   localCommands?: boolean
+  learnNames?: boolean
   promptInjectionGuard?: boolean
   excludedApps?: string[]
   sessionBudgetMinutes?: number
@@ -231,6 +247,12 @@ export interface SettingsUpdateInputV2 {
   fastReplies?: boolean
 }
 
+/**
+ * Replies one request may take before it stops and waits for "carry on" (Opensky: 20 rounds). Ten ended longer
+ * requests half-way; three steps in a row that change nothing still stop it at once.
+ */
+export const DEFAULT_MAX_STEPS = 20
+
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
 export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   version: 2,
@@ -246,6 +268,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   approvalMode: 'risky-only',
   actionSpeed: 'balanced',
   bargeInMode: 'auto',
+  brainRouting: 'fixed',
   hotkey: 'Control+Space',
   pushToTalk: false,
   autoListen: true,
@@ -256,11 +279,12 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   approvalCountdownSec: 20,
   onboardingComplete: false,
   localCommands: true,
+  learnNames: true,
   promptInjectionGuard: true,
   excludedApps: ['Freedive'],
   sessionBudgetMinutes: 30,
   warnAtPercent: 80,
-  maxStepsPerTurn: 10,
+  maxStepsPerTurn: DEFAULT_MAX_STEPS,
   customInstructions: '',
   memory: [],
   keepFocus: true,

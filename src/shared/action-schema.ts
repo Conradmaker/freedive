@@ -8,6 +8,8 @@ const coordinate = { type: 'number', minimum: 0, maximum: 1000 }
 const element = { type: 'integer', minimum: 1, maximum: 99999 }
 // Visible text of the clicked control ("Send"); risky labels ask first.
 const label = { type: 'string', maxLength: 60 }
+// A click may name a menu bar command: "File > Export > PDF…".
+const clickLabel = { type: 'string', maxLength: 120 }
 // Optional modifier keys held during a click (e.g. ["cmd"] to open link in new tab).
 const modifiers = {
   type: 'array',
@@ -110,11 +112,12 @@ const annotationSchema = {
   ]
 }
 
-const pointSchema = {
+// One end of a drag: a place, or a thing by its number or words. With `side`, just above or below it.
+const dragEnd = {
   type: 'object',
   additionalProperties: false,
-  required: ['x', 'y'],
-  properties: { x: coordinate, y: coordinate }
+  required: [],
+  properties: { x: coordinate, y: coordinate, element, label, side: { enum: ['above', 'below'] } }
 }
 
 export const ACTION_PLAN_JSON_SCHEMA = {
@@ -126,14 +129,14 @@ export const ACTION_PLAN_JSON_SCHEMA = {
     // streams the first executable action immediately instead of stalling behind narration.
     actions: {
       type: 'array',
-      maxItems: 8,
+      maxItems: 12,
       items: {
         oneOf: [
           {
             type: 'object',
             additionalProperties: false,
             required: ['type'],
-            properties: { type: { const: 'click' }, x: coordinate, y: coordinate, element, label, modifiers }
+            properties: { type: { const: 'click' }, x: coordinate, y: coordinate, element, label: clickLabel, modifiers, effect: { enum: ['deletes', 'sends', 'pays', 'grants'] } }
           },
           {
             type: 'object',
@@ -156,11 +159,12 @@ export const ACTION_PLAN_JSON_SCHEMA = {
           {
             type: 'object',
             additionalProperties: false,
-            required: ['type', 'x', 'y'],
+            required: ['type'],
             properties: {
               type: { const: 'move' },
               x: coordinate,
               y: coordinate,
+              label,
               durationMs: { type: 'number', minimum: 0, maximum: 5000 }
             }
           },
@@ -170,8 +174,8 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             required: ['type', 'from', 'to'],
             properties: {
               type: { const: 'drag' },
-              from: pointSchema,
-              to: pointSchema,
+              from: dragEnd,
+              to: dragEnd,
               durationMs: { type: 'number', minimum: 0, maximum: 5000 }
             }
           },
@@ -237,7 +241,7 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             required: ['type', 'text'],
             properties: {
               type: { const: 'say' },
-              text: { type: 'string', maxLength: 400 }
+              text: { type: 'string', maxLength: 1000 }
             }
           },
           {
@@ -268,7 +272,8 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             required: ['type', 'question'],
             properties: {
               type: { const: 'ask' },
-              question: { type: 'string', maxLength: 400 }
+              question: { type: 'string', maxLength: 400 },
+              options: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 60 } }
             }
           },
           {
@@ -277,13 +282,16 @@ export const ACTION_PLAN_JSON_SCHEMA = {
             required: ['type'],
             properties: {
               type: { const: 'done' },
-              summary: { type: 'string', maxLength: 400 }
+              summary: { type: 'string', maxLength: 1000 },
+              when: { type: 'string', maxLength: 80 }
             }
           }
         ]
       }
     },
-    say: { type: 'string', maxLength: 400 }
+    note: { type: 'string', maxLength: 300 },
+    left: { type: 'string', maxLength: 300 },
+    say: { type: 'string', maxLength: 1000 }
   }
 } as const
 
@@ -305,14 +313,14 @@ export function stripElementFromActionSchema(schema: unknown): unknown {
   const branches =
     copy.properties?.actions?.items?.oneOf ?? copy.properties?.actions?.items?.anyOf ?? []
   for (const branch of branches) {
-    if (branch.properties && 'element' in branch.properties) {
-      delete branch.properties['element']
-    }
+    delete branch.properties?.['element']
+    // Both ends of a drag as well.
+    for (const end of [branch.properties?.['from'], branch.properties?.['to']]) delete (end as { properties?: Record<string, unknown> } | undefined)?.properties?.['element']
   }
   return copy
 }
 
-export const MAX_ACTIONS_PER_TURN = 8
+export const MAX_ACTIONS_PER_TURN = 12
 
 /**
  * Convert a standard JSON Schema into the OpenAI strict `response_format`
@@ -367,15 +375,52 @@ export function stripNullValues(value: unknown): unknown {
   return out
 }
 
-/** {"scroll":{"direction":"down"}} → {"type":"scroll","direction":"down"}: an action named by its only key (Gemini, unschema'd). */
+/** The actions a plan without a schema may name by their key, with more keys beside it. */
+const NAMED_BY_KEY = /^(?:(?:double-|triple-|right-)?click|move|drag|scroll|key|open-app)$/
+const isPart = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** {"from":[400,400]}: a place written as two numbers. */
+function dragEnds(action: unknown): unknown {
+  if (!isPart(action) || action['type'] !== 'drag') return action
+  const place = (end: unknown): unknown => (Array.isArray(end) && end.length === 2 && end.every((n) => typeof n === 'number') ? { x: end[0], y: end[1] } : end)
+  return { ...action, from: place(action['from']), to: place(action['to']) }
+}
+
+/**
+ * {"scroll":{"direction":"down"}} → {"type":"scroll","direction":"down"}: an action named by a key of its own (Gemini, gemma4,
+ * unschema'd). What stands beside that key belongs to it as well: {"click":{"label":"보류"},"element":8} was thrown away and
+ * asked for again until the request ran out of tries (gemma4:31b, 2026-12-23).
+ */
+function typedAction(action: unknown): unknown {
+  if (!isPart(action)) return action
+  if ('type' in action) {
+    const { type } = action
+    // {"type":"click","element":10,"click":{"label":"11:00"}}
+    if (typeof type !== 'string' || !NAMED_BY_KEY.test(type) || !isPart(action[type])) return action
+    const { [type]: body, ...beside } = action
+    return { ...beside, ...(body as Record<string, unknown>), type }
+  }
+  const keys = Object.keys(action)
+  const named = keys.filter((key) => NAMED_BY_KEY.test(key))
+  const name = keys.length === 1 ? keys[0]! : named.length === 1 ? named[0]! : undefined
+  if (name === undefined) return action
+  const { [name]: body, ...beside } = action
+  // {"click":32}: the number of a listed control (gemma4:31b, 2026-12-22), thrown away and asked for again until then.
+  if (/click$/.test(name) && Number.isInteger(body)) return { ...beside, type: name, element: body }
+  if (name === 'say' && typeof body === 'string') return { type: name, text: body }
+  if (name === 'open-app' && typeof body === 'string') return { ...beside, type: name, app: body }
+  // {"key":["cmd","s"]} and wait{1000}, as the list of actions in the prompt writes them (gemma4:31b, 2026-12-23).
+  if (name === 'key' && (typeof body === 'string' || (Array.isArray(body) && body.length > 0 && body.every((one) => typeof one === 'string')))) return { ...beside, type: name, keys: typeof body === 'string' ? [body] : body }
+  if (name === 'wait' && typeof body === 'number') return { type: name, ms: body }
+  return isPart(body) ? { ...beside, ...body, type: name } : action
+}
+
 export function typedActions(payload: unknown): unknown {
   if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { actions?: unknown }).actions)) return payload
-  const actions = (payload as { actions: unknown[] }).actions.map((action) => {
-    if (!action || typeof action !== 'object' || 'type' in action) return action
-    const keys = Object.keys(action)
-    const only = keys.length === 1 ? keys[0] : undefined
-    const body = only ? (action as Record<string, unknown>)[only] : undefined
-    return only && body && typeof body === 'object' && !Array.isArray(body) ? { type: only, ...(body as Record<string, unknown>) } : action
-  })
+  const actions = (payload as { actions: unknown[] }).actions.map((action) => dragEnds(typedAction(action)))
+  // {"actions":[…],"done":{"summary":"…"}}: the done of the plan, put beside it (gpt-6-luna without a schema, 2026-12-22).
+  const done = (payload as { done?: unknown }).done
+  const ended = done === true || (typeof done === 'object' && done !== null && !Array.isArray(done))
+  if (ended && !actions.some((action) => (action as { type?: unknown } | null)?.type === 'done')) actions.push({ type: 'done', ...(done === true ? {} : (done as Record<string, unknown>)) })
   return { ...(payload as Record<string, unknown>), actions }
 }

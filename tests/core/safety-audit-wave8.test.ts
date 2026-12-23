@@ -117,7 +117,16 @@ describe('Wave 8: Safety precision, auditability & anti-abuse hardening', () => 
       expect(a.risk, label).toBe('destructive')
       expect(a.pinned, label).toBe(true)
     }
-    for (const label of ['Sign Out', '이체', '주문 완료', '로그아웃', 'ログアウト', '转账']) {
+    // Money: asked every time, with full access as well.
+    for (const label of ['이체', '주문 완료', '转账', 'Buy now', 'Pay $12.00', '12,000원 결제하기', '구매하기', '바로 구매', '송금', '購入する']) {
+      const action = { type: 'click', x: 500, y: 500, label } as const
+      expect(assessAction(action), label).toMatchObject({ risk: 'destructive', pinned: true })
+      expect(evaluateAction(action, makePolicyCtx({ approvalMode: 'full-access' })).effect, label).toBe('ask')
+    }
+    for (const label of ['구매 내역', '주문 내역', '결제 수단', 'Payment methods', 'Purchase history', 'Order history', 'Buying guide', '장바구니 담기']) {
+      expect(assessAction({ type: 'click', x: 500, y: 500, label }).pinned, label).toBe(false)
+    }
+    for (const label of ['Sign Out', '로그아웃', 'ログアウト']) {
       const a = assessAction({ type: 'click', x: 500, y: 500, label })
       expect(a.risk, label).toBe('risky')
       expect(

@@ -1,11 +1,9 @@
-import type { ControlPicker } from '../core/quick-pick'
-import { CompatControlPicker } from '../providers/turn/compat-picker'
 import { join } from 'node:path'
 import { ServerSpeech, ServerTts, STT_SERVER_PRESETS, TTS_SERVER_DEFAULTS } from '../audio/server-speech'
-import { GeminiControlPicker } from '../providers/turn/gemini-decisions'
-import { OpenAiControlPicker } from '../providers/turn/openai-decisions'
+import { isLoopbackUrl } from '@shared/base-url'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
+import { DecisionPickers } from './decision-pickers'
 import { checkForUpdate } from './updates'
 import type {
   ActivityEntry,
@@ -22,9 +20,10 @@ import type {
   ThemeMode
 } from '@shared/bridge'
 import { UNKNOWN_LAYERS, type ProviderStatusV2 } from '@shared/provider-status'
-import { cloudVoice, type SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { cloudVoice, DEFAULT_MAX_STEPS, type BrainRouting, type SettingsUpdateInputV2 } from '@shared/settings-v2'
 import type {
   ApprovalDecision,
+  ApprovalRequest,
   BudgetStats,
   EgressSummary,
   EngineEvent
@@ -42,21 +41,26 @@ import type {
   RealtimeProvider,
   ToolResultInput
 } from '@shared/provider'
-import { AudioController } from '../audio/audio-controller'
+import { AudioController, MISHEARD_BELOW } from '../audio/audio-controller'
+import { seenParts } from './panel-position'
 import { LocalStt, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type StreamingTts, type TtsVoiceOptions } from '../audio/tts'
 import { isEchoTranscript, isStopPhrase } from '../audio/utterance'
 import { rmsEnergy } from '../audio/vad'
-import { needsHandApproval, parseVoiceApproval, VOICE_APPROVAL_ARM_MS } from '../audio/voice-approval'
+import { TYPED_ANSWER_ARM_MS, leavesCardOpen, needsHandApproval, parseVoiceApproval, VOICE_APPROVAL_ARM_MS } from '../audio/voice-approval'
 import type { Bounds } from '../core/coordinates'
-import { LocalDecider } from '../core/decision'
+import { LocalDecider, localAddressed } from '../core/decision'
 import { EventLog, maskSecrets } from '../core/event-log'
 import {
   Orchestrator,
-  type FrameSource
+  type FrameSource,
+  type Reached
 } from '../core/orchestrator'
 import { buildRealtimeInstructions } from '../core/prompt'
 import { effectiveMode, type FreediveSettings } from '../core/settings'
+import { BrainRouter } from '../core/brain-router'
+import { ModelSpeeds } from './model-speeds'
+import { RunHistory } from './run-history'
 import { InputMonitor } from '../platform/monitor'
 import type { PlatformDriver } from '../platform/types'
 import { RealtimeResidentSession } from '../providers/realtime/resident-session'
@@ -90,6 +94,14 @@ const PROVIDER_STATUS_TTL_MS = 30_000
 const PROVIDER_CHECK_ALL_CONCURRENCY = 4
 /** TTS echo can arrive slightly after playback stops (room/speaker tail). */
 export const TTS_ECHO_TAIL_MS = 1500
+
+/** How often the words so far are read again for the screen while someone speaks (Opensky: 300 ms). */
+const VOICE_PREVIEW_MS = 350
+/** How long the mic waits to hear whether music plays, and how often that is looked at while it is open. */
+const MUSIC_ASK_MS = 60
+const MUSIC_LOOK_MS = 3000
+/** Less sure than this, the brain is told that words may be wrong; an approval needs more (12-23: 39 of 55 misheard, 2 of 57 right). */
+const UNCLEAR_BELOW = 0.8
 /** Stop idle screen capture/JPEG encoding after this much no user activity. */
 export const IDLE_CAPTURE_STOP_MS = 30_000
 /** "Keep listening" closes the mic after this long with no speech and no task: idle listening still costs (Skydive). */
@@ -133,7 +145,7 @@ export interface AppControllerDeps {
   showMainWindow?: () => void
   showPanel?: (focus?: boolean) => void
   hidePanel?: () => void
-  resizePanel?: (height: number) => void
+  resizePanel?: (height: number, seen: Bounds[]) => void
   openPermissionSettings?: (kind: PermissionKind) => Promise<PermissionStatus>
   browseCli?: (providerId?: string) => Promise<string | null>
   setTheme?: (theme: ThemeMode) => void
@@ -151,14 +163,24 @@ export interface AppControllerDeps {
   realtimeFactory?: (config: ProviderConfig, apiKey?: string) => RealtimeProvider
   /** Current Freedive own-UI bounds (HUD capsule/approval slot, panel, main) in display DIP. */
   ownUiRects?: () => Bounds[] | Promise<Bounds[]>
-  /** Moves the panel to a top corner when the DIP point is on it; true when it moved. */
-  movePanelAside?: (point: { x: number; y: number }) => boolean
+  /** Moves the panel, or the main window behind the others, when the DIP point is on it; true when it moved. */
+  movePanelAside?: (point: { x: number; y: number }) => boolean | Promise<boolean>
+  /** The main window goes behind the app being worked in when it covers it; true when it moved. */
+  clearView?: () => Promise<boolean>
+  /** An installed app's icon as a data URL. */
+  appIcon?: (name: string) => Promise<string | null>
+  /** The Mac's default web browser, by name. */
+  defaultBrowser?: () => string | undefined
+  /** Another app plays sound now: it goes into the microphone too. */
+  soundPlaying?: () => Promise<boolean | null>
+  /** What a click at each DIP point would reach: a window of Freedive's own, or whose. */
+  reaches?: (points: ReadonlyArray<{ x: number; y: number }>) => Promise<Reached[] | null>
   /** True while one of Freedive's own windows owns focus (ignore as takeover). */
   isOwnWindowFocused?: () => boolean
   /** Give focus back to the app behind Freedive before keyboard input. */
   refocusTarget?: () => Promise<boolean>
-  /** Skydive's Keep focus: when a run ends, hand the keyboard back to the window refocusTarget took it from. */
-  returnFocus?: () => void
+  /** Skydive's Keep focus: when a run ends, hand the keyboard back to the window refocusTarget took it from (`false`: leave it). */
+  returnFocus?: (back: boolean) => void
   now?: () => number
   speakHook?: (text: string, signal: AbortSignal) => Promise<void> | void
 }
@@ -538,6 +560,8 @@ export class AppController {
   private readonly store: SettingsStore
   private readonly deps: AppControllerDeps
   private readonly logger: EventLog
+  private readonly modelSpeeds: ModelSpeeds
+  private readonly runs: RunHistory
   private activity: ActivityEntry[] = []
   private lastEgress: EgressSummary | undefined
   private budget: BudgetView = { level: 'ok' }
@@ -565,6 +589,8 @@ export class AppController {
     this.deps = deps
     this.store = deps.store
     this.logger = new EventLog(join(deps.store.dir, 'events.jsonl'))
+    this.modelSpeeds = new ModelSpeeds(deps.store.dir)
+    this.runs = new RunHistory(deps.store.dir, () => deps.driver.activeApp?.()?.name)
     // TTS chain: platform voices from settings by default. The cloud tier is
     // constructed ONLY on explicit opt-in (settings.ttsMode === 'cloud') with
     // a stored/env OpenAI key — never automatically, so users are never
@@ -584,15 +610,34 @@ export class AppController {
         focusedField: () => deps.driver.focusedField?.() ?? null,
         activeApp: () => deps.driver.activeApp?.() ?? null,
         ...(deps.driver.refreshActiveApp ? { refreshActiveApp: () => deps.driver.refreshActiveApp!() } : {}),
+        ...(deps.driver.frontWindowBounds ? { frontWindowBounds: () => deps.driver.frontWindowBounds!() } : {}),
         ...(deps.driver.appBehindFreedive ? { appBehindFreedive: () => deps.driver.appBehindFreedive!() } : {}),
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
         ...(deps.driver.refreshElements ? { refreshElements: (bounds) => deps.driver.refreshElements!(bounds) } : {}),
+        ...(deps.driver.invalidateElements ? { invalidateElements: () => deps.driver.invalidateElements!() } : {}),
         ...(deps.driver.pressElement ? { pressElement: (handle) => deps.driver.pressElement!(handle) } : {}),
+        ...(deps.driver.pressIfCovered ? { pressIfCovered: (handle) => deps.driver.pressIfCovered!(handle) } : {}),
+        ...(deps.driver.noteLink && deps.driver.followedLink ? { noteLink: (handle) => deps.driver.noteLink!(handle), followedLink: (handle) => deps.driver.followedLink!(handle) } : {}),
+        ...(deps.driver.readPageNames ? { readPageNames: () => deps.driver.readPageNames!() } : {}),
+        ...(deps.driver.readTexts ? { readTexts: () => deps.driver.readTexts!() } : {}),
+        ...(deps.driver.revealNamed ? { revealNamed: (label, bounds) => deps.driver.revealNamed!(label, bounds) } : {}),
+        ...(deps.driver.placeNamed ? { placeNamed: (label, bounds) => deps.driver.placeNamed!(label, bounds) } : {}),
+        ...(deps.driver.placeNow ? { placeNow: (handle, bounds) => deps.driver.placeNow!(handle, bounds) } : {}),
+        ...(deps.driver.reachesElement ? { reachesElement: (handle) => deps.driver.reachesElement!(handle) } : {}),
         ...(deps.driver.focusElement ? { focusElement: (handle) => deps.driver.focusElement!(handle) } : {}),
+        ...(deps.driver.setElement ? { setElement: (handle, value) => deps.driver.setElement!(handle, value) } : {}),
+        ...(deps.driver.menuCommands ? { menuCommands: () => deps.driver.menuCommands!() } : {}),
+        ...(deps.driver.refreshMenu ? { refreshMenu: () => deps.driver.refreshMenu!() } : {}),
+        ...(deps.driver.pressMenu ? { pressMenu: (path) => deps.driver.pressMenu!(path) } : {}),
         lockTarget: async (on) => deps.driver.lockTarget?.(on),
         inBackground: () => Boolean(deps.driver.backgroundTarget?.()),
         ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {}),
         ...(deps.movePanelAside ? { movePanelAside: (point) => deps.movePanelAside!(point) } : {}),
+        ...(deps.defaultBrowser ? { defaultBrowser: () => deps.defaultBrowser!() } : {}),
+        ...(deps.driver.hasApp ? { hasApp: (name: string) => deps.driver.hasApp!(name) } : {}),
+        ...(deps.driver.installedApps ? { installedApps: () => deps.driver.installedApps!() } : {}),
+        ...(deps.clearView ? { clearView: () => deps.clearView!() } : {}),
+        ...(deps.reaches ? { reaches: (points) => deps.reaches!(points) } : {}),
         ...(deps.refocusTarget ? { refocusTarget: () => deps.refocusTarget!() } : {})
       },
       frames: deps.frames.invalidate
@@ -608,8 +653,13 @@ export class AppController {
             invalidate: () => deps.capture?.invalidate?.()
           },
       getProvider: (providerId) => this.resolveProvider(providerId),
-      controlPicker: (providerId) => this.controlPicker(providerId),
-      settings: () => this.store.settings,
+      controlPicker: (providerId) => this.deciders.for(providerId),
+      settings: () => this.brainSettings(),
+      handOver: (failed, code, tried) => this.handOver(failed, code, tried),
+      newRequest: () => this.chooseBrain(),
+      patienceMs: (providerId) => this.brainPatience(providerId),
+      // Subscriptions only: a model on this Mac may take longer than that to load, and would start over each time.
+      silenceMs: (providerId) => (/^(?:cli|plan)-/.test(providerId) ? Math.min(20_000, Math.max(10_000, this.router.expectedMs(providerId) * 4)) : undefined),
       emit: (event) => this.handleEvent(event),
       logger: this.logger,
       speak: async (text, signal) => {
@@ -641,7 +691,7 @@ export class AppController {
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
       ...(deps.controlNames ? { controlNames: (name: string) => deps.controlNames!.english(name) } : {}),
       ...(deps.browser ? { browser: () => this.browserWindow() } : {}),
-      maxSteps: () => this.store.settings.maxStepsPerTurn ?? 10,
+      maxSteps: () => this.store.settings.maxStepsPerTurn ?? DEFAULT_MAX_STEPS,
       remember: (note) => {
         const memory = this.store.settings.memory ?? []
         const next = addNote(memory, note)
@@ -728,19 +778,7 @@ export class AppController {
         void this.orchestrator.prefetchPlan(text).catch(() => undefined)
       },
       onPauseResumed: () => this.orchestrator.cancelPrefetch(),
-      isInstant: (text) => {
-        if (!this.store.settings.localCommands) return false
-        const command = parseLocalCommand(text)
-        if (command) return endsEarly(command)
-        // Whole-sentence phrases handled here; "다시"/"keep going" only while paused, where it means resume.
-        if (asksToHideNumbers(text) || asksToRepeat(text) || dictationSwitch(text)) return true
-        if (this.orchestrator.currentPhase === 'paused' && asksToContinue(text)) return true
-        // Right after a drawing, "clear that" and "make it red" change only the marks.
-        if (this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)) return true
-        // "open the safety settings" with one Safety control listed: complete, and clicked with no model.
-        // Not for someone who speaks slowly: a pause for thought must not cut the sentence.
-        return !this.store.settings.slowSpeech && this.orchestrator.wordPickReady(text)
-      },
+      isInstant: (text) => this.instantWords(text),
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
       // Non-echo partial transcripts also cut TTS immediately in `auto` barge-in mode.
@@ -750,10 +788,14 @@ export class AppController {
         }
         void this.orchestrator.handlePartialTranscript(text)
       },
+      // Between those, only the words on screen move, and only while recognition runs on this Mac.
+      previewIntervalMs: () => (stt.quickAndFree ? VOICE_PREVIEW_MS : undefined),
+      onPreviewTranscript: (text) => this.orchestrator.showHeard(text),
       // Raw VAD speech-start cannot tell echo from a real interruption, so
       // only "always" mode barges in immediately; auto waits for the echo
       // filter on transcripts and skips warming/AX probes on its own TTS echo.
       onSpeechStart: () => {
+        this.speechStartedAt = this.now()
         this.armIdleMic(true)
         const bargeMode = this.store.settings.bargeInMode ?? 'auto'
         if (bargeMode === 'always') {
@@ -771,7 +813,15 @@ export class AppController {
           void this.stopSpeaking()
         }
       },
-      onTranscript: (text) => {
+      onTranscript: (text, sure = 1) => {
+        const quick = this.instantWords(text)
+        const working = this.orchestrator.working
+        const mumbled = sure < MISHEARD_BELOW || /^\P{L}*[a-z]\P{L}*$/iu.test(text)
+        // Music, or a word that was not one ("T."): it must neither start anything nor stop the work under way.
+        if (!quick && !this.micHeld && !this.orchestrator.inDictation && (mumbled || (sure < UNCLEAR_BELOW && working && localAddressed({ text }) === null))) {
+          if (!working && !this.openCard()) this.orchestrator.sayUnclear(text)
+          return
+        }
         // "Keep listening" leaves the mic open for the next correction.
         if (!this.store.settings.autoListen) this.setMic(false)
         if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
@@ -780,23 +830,38 @@ export class AppController {
         // Safe voice approval/denial while an approval card is open (Opensky `controls/answer.js`):
         // prevents "yes"/"확인" from steering into a denial, while destructive/unlabeled actions
         // still require a manual click (`needsHandApproval`).
-        const pending = this.orchestrator.snapshot.pendingApproval
-        if (this.orchestrator.currentPhase === 'awaiting_approval' && pending) {
-          const answer = parseVoiceApproval(text)
+        const pending = this.openCard()
+        if (pending) {
+          const answer = parseVoiceApproval(text, pending)
           if (answer === 'deny') {
             this.orchestrator.respondToApproval({ requestId: pending.id, allow: false })
             return
           }
-          if (answer === 'approve' || answer === 'approve-session') {
-            if (this.now() - pending.createdAt >= VOICE_APPROVAL_ARM_MS && !needsHandApproval(pending)) {
+          // Half-heard words approve nothing.
+          if (answer && sure < UNCLEAR_BELOW) return
+          if (answer) {
+            // Words begun before the card came up are no answer to it (Opensky waits for quiet first).
+            const answers = this.speechStartedAt === undefined || this.speechStartedAt >= pending.createdAt
+            if (answers && this.now() - pending.createdAt >= VOICE_APPROVAL_ARM_MS && !needsHandApproval(pending)) {
               const scope =
                 answer === 'approve-session' && pending.scopes.includes('session') ? 'session' : 'once'
               this.orchestrator.respondToApproval({ requestId: pending.id, allow: true, scope })
             }
             return
           }
+          // The room's talk does not cancel the card; a held button or a real request does speak to Freedive.
+          if (!this.micHeld && this.store.settings.autoListen && leavesCardOpen(text, localAddressed({ text }) !== null)) return
         }
-        void this.orchestrator.steer(text)
+        // The first words after you opened the mic are for Freedive, and so is an answer to what it asked. Later ones
+        // may be the room's: when they do not sound like a request, the brain is told to judge that first.
+        const first = !this.heardSinceOpen
+        this.heardSinceOpen = true
+        const overheard = !first && this.store.settings.autoListen && !this.micHeld && this.lastDone?.verification !== 'asked' && !this.orchestrator.inDictation && localAddressed({ text }) === null
+        const unclear = sure < UNCLEAR_BELOW
+        this.spoken = true
+        void (overheard || unclear
+          ? this.orchestrator.steer(text, { ...(overheard ? { overheard } : {}), ...(unclear ? { unclear } : {}) })
+          : this.orchestrator.steer(text))
       },
       // Whole-utterance stop word ("stop", "정지", "やめて", ...) only stops
       // the running task; it never reaches a provider as a new request.
@@ -817,17 +882,89 @@ export class AppController {
     })
   }
 
+  /** The words need no model: an instant command, a control named on screen, or an answer to what is open. */
+  private instantWords(text: string): boolean {
+    // "네" to an open card: an answer is complete as it is, and waited the full 0.9 s (Opensky: 360 ms).
+    const card = this.openCard()
+    if (card) return parseVoiceApproval(text, card) !== null
+    if (!this.store.settings.localCommands) return false
+    const command = parseLocalCommand(text)
+    if (command) return endsEarly(command)
+    // Whole-sentence phrases handled here; "다시"/"keep going" only while paused, where it means resume.
+    if (asksToHideNumbers(text) || asksToRepeat(text) || dictationSwitch(text)) return true
+    if (this.orchestrator.currentPhase === 'paused' && asksToContinue(text)) return true
+    // Right after a drawing, "clear that" and "make it red" change only the marks.
+    if (this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)) return true
+    // "open the safety settings" with one Safety control listed: complete, and clicked with no model.
+    // Not for someone who speaks slowly: a pause for thought must not cut the sentence.
+    return !this.store.settings.slowSpeech && (this.orchestrator.wordPickReady(text) || this.orchestrator.partsReady(text))
+  }
+
+  /** When the words being heard now began. */
+  private speechStartedAt: number | undefined
+
+  /** The approval card on screen, if one is waiting for an answer. */
+  private openCard(): ApprovalRequest | undefined {
+    return this.orchestrator.currentPhase === 'awaiting_approval' ? (this.orchestrator.snapshot.pendingApproval ?? undefined) : undefined
+  }
+
+  /** This request was spoken, and something was done on screen for it. */
+  private spoken = false
+  private acted = false
+
+  /**
+   * Typed in Freedive's window: that is where the next line goes. Said aloud, the next one is about the app that was
+   * just worked in, and the window coming back over it after each request was in the way of the next click.
+   */
+  private giveFocusBack(): void {
+    if (this.store.settings.keepFocus !== false) this.deps.returnFocus?.(!this.spoken || !this.acted)
+    this.acted = false
+  }
+
+  /** Something was heard since the mic was opened by hand. */
+  private heardSinceOpen = false
+  /** The mic is open only while its button is held down. */
+  private micHeld = false
+
   /** Open or close the mic; the renderer captures audio while this says so. */
-  private setMic(listening: boolean, blocked = false, discard = false, idle = false): void {
+  private setMic(listening: boolean, blocked = false, discard = false, idle = false, held = false): void {
     if (listening) {
-      this.audio.startListening()
+      if (!this.audio.isListening) this.heardSinceOpen = false
+      this.micHeld = held
+      this.audio.startListening(held)
       this.deps.controlNames?.warm()
       // The speech model loads while the user starts to talk, not after.
       ;(this.stt as Partial<LocalStt>).warm?.()
     } else this.audio.stopListening(discard)
     this.armIdleMic(listening)
     this.orchestrator.setListening(listening)
-    this.deps.broadcast({ type: 'mic', listening, ...(blocked ? { blocked } : {}), ...(idle ? { idle } : {}), at: this.now() })
+    const say = (music = false): void =>
+      this.deps.broadcast({ type: 'mic', listening, ...(blocked ? { blocked } : {}), ...(idle ? { idle } : {}), ...(music ? { music } : {}), at: this.now() })
+    clearTimeout(this.musicTimer)
+    const opening = (this.micOpening += 1)
+    const playing = listening ? this.deps.soundPlaying : undefined
+    if (!playing) return say()
+    // A few ms: the microphone opened again a moment later would lose the first word.
+    void Promise.race([playing().catch(() => null), new Promise<null>((done) => setTimeout(() => done(null), MUSIC_ASK_MS))]).then((music) => {
+      if (opening !== this.micOpening) return
+      say(music === true)
+      if (music !== true) this.watchForMusic(opening)
+    })
+  }
+
+  private micOpening = 0
+  private musicTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** A song started while the mic was open: tell the renderer between two sentences, where a short gap loses nothing. */
+  private watchForMusic(opening: number): void {
+    this.musicTimer = setTimeout(() => {
+      void (this.deps.soundPlaying?.() ?? Promise.resolve(null)).catch(() => null).then((music) => {
+        if (opening !== this.micOpening) return
+        if (music !== true || this.audio.isHearing) return this.watchForMusic(opening)
+        this.deps.broadcast({ type: 'mic', listening: true, music: true, at: this.now() })
+      })
+    }, MUSIC_LOOK_MS)
+    ;(this.musicTimer as { unref?: () => void }).unref?.()
   }
 
   /** Restart the quiet-mic countdown while the mic is open; at its end, close it unless a task is running. */
@@ -894,11 +1031,8 @@ export class AppController {
   }
 
   private shouldIgnoreVoiceTranscript(text: string): boolean {
-    // While paused after user takeover, allow voice "keep going"/"계속해" (resume)
-    // and stop words through instead of deadlocking voice resume!
-    if (this.orchestrator.currentPhase === 'paused') {
-      return !(asksToContinue(text) || isStopPhrase(text))
-    }
+    // Paused by a nudge of the mouse, a new spoken request is as good as a typed one: it used to vanish without a
+    // word (Opensky: any new request replaces the paused one). Only Freedive's own voice is dropped, as always.
     if (!this.isTtsWindowActive()) return false
     const mode = this.store.settings.bargeInMode ?? 'auto'
     if (mode === 'off') return !isStopPhrase(text)
@@ -1234,6 +1368,7 @@ export class AppController {
     drainCodexAppServer()
     drainAcpAgent()
     drainClaudeResident()
+    this.deciders.close()
     void this.providerCache?.provider.dispose?.().catch(() => undefined)
     this.providerCache = null
     this.realtimeAdapterCache = null
@@ -1244,20 +1379,21 @@ export class AppController {
 
   /** Start a warm Claude CLI spare, or the resident Antigravity connection, for the active provider. */
   private prewarmActiveCli(): void {
-    const settings = this.store.settings
+    const settings = this.brainSettings()
     try {
       if (settings.providerId === 'cli-claude') prewarmClaudeCli({ cliPath: settings.cliPath, model: settings.model })
       else if (settings.providerId === 'cli-antigravity') prewarmAntigravity({ cliPath: settings.cliPath, model: settings.model })
       else if (settings.providerId === 'cli-codex')
         prewarmCodex({ cliPath: settings.cliPath, model: settings.model, ...(settings.fastReplies ? { serviceTier: 'priority' } : {}) })
       else if (isAcpAgentId(settings.providerId)) prewarmAcpAgent(settings.providerId, { cliPath: settings.cliPath, model: settings.model })
+      this.deciders.warm(settings.providerId)
     } catch {
       // Missing or misconfigured CLI must never break settings or session start.
     }
   }
 
   private refreshCliPrewarm(previousProvider: string): void {
-    const settings = this.store.settings
+    const settings = this.brainSettings()
     if (previousProvider === 'cli-claude' && settings.providerId !== 'cli-claude') {
       drainCliPool()
       drainClaudeResident()
@@ -1291,8 +1427,12 @@ export class AppController {
     options?: Parameters<Orchestrator['startSession']>[0]
   ): Promise<string> {
     const sessionId = await this.orchestrator.startSession(options)
+    // Which other brains are connected: known before one is needed.
+    if (this.brainRouting() !== 'fixed') void this.refreshProviderStatusesInBackground().then(() => this.chooseBrain())
+    else if (this.store.settings.decider === 'connected') void this.refreshProviderStatusesInBackground().then(() => this.prewarmActiveCli())
+    this.chooseBrain()
     this.prewarmActiveCli()
-    const providerId = this.store.settings.providerId
+    const providerId = this.brainSettings().providerId
     if (providerId !== 'demo' && !isRealtimeProvider(providerId)) {
       try {
         this.resolveProvider(providerId).warm?.()
@@ -1301,6 +1441,81 @@ export class AppController {
       }
     }
     return sessionId
+  }
+
+  private readonly router = new BrainRouter(() => this.now())
+  /** The brain routing put in charge; undefined: the one chosen in Settings. */
+  private routedBrain: string | undefined
+
+  /** Voice models hold one open connection, and Demo only rehearses: neither is handed over. */
+  private brainRouting(): BrainRouting {
+    const settings = this.store.settings
+    if (settings.providerId === 'demo' || isRealtimeProvider(settings.providerId)) return 'fixed'
+    return settings.brainRouting ?? 'fixed'
+  }
+
+  /** The settings a request runs with: the brain in charge, with its own model and address. */
+  private brainSettings(providerId = this.brainRouting() === 'fixed' ? undefined : this.routedBrain): FreediveSettings {
+    const settings = this.store.settings
+    if (providerId === undefined || providerId === settings.providerId) return settings
+    const { model, baseUrl, cliPath } = settings.providers?.[providerId] ?? {}
+    return { ...settings, providerId, model, baseUrl, cliPath } as FreediveSettings
+  }
+
+  /**
+   * Brains another one may hand over to: checked and signed in, able to see the screen. A key found only in the
+   * environment was not given to Freedive, so nothing is billed to it unasked.
+   */
+  private connectedBrains(): string[] {
+    return PROVIDER_DESCRIPTORS.filter(
+      (descriptor) =>
+        (descriptor.kind === 'turn' || descriptor.kind === 'cli') &&
+        descriptor.capabilities.vision &&
+        this.providerStatusesV2.get(descriptor.id)?.health === 'ready' &&
+        this.keyWasGiven(descriptor)
+    ).map((descriptor) => descriptor.id)
+  }
+
+  /**
+   * An address of one's own may need no key, but one found in the environment would be sent there all the same: fine
+   * for a server on this computer, not for a service that bills it.
+   */
+  private keyWasGiven(descriptor: ProviderDescriptor): boolean {
+    const source = this.store.apiKeySource(descriptor.id)
+    if (source === 'stored') return true
+    if (descriptor.capabilities.requiresApiKey) return false
+    return source === 'none' || descriptor.kind === 'cli' || isLoopbackUrl(this.store.settings.providers?.[descriptor.id]?.baseUrl)
+  }
+
+  /** Between requests: put the right brain in charge and get it ready. Never in the middle of one. */
+  private chooseBrain(): void {
+    if (this.brainRouting() === 'fixed' && this.routedBrain === undefined) return
+    const phase = this.orchestrator.snapshot.phase
+    if (phase === 'thinking' || phase === 'acting' || phase === 'awaiting_approval' || phase === 'speaking') return
+    const before = this.brainSettings().providerId
+    const next = this.router.pick({
+      routing: this.brainRouting(),
+      chosen: this.store.settings.providerId,
+      connected: this.connectedBrains(),
+      ...(this.routedBrain ? { current: this.routedBrain } : {})
+    })
+    this.routedBrain = next
+    if (next !== before) this.refreshCliPrewarm(before)
+  }
+
+  private handOver(failed: string, code: string, tried: readonly string[] = []): string | undefined {
+    this.router.failed(failed, code)
+    const next = this.router.next({ routing: this.brainRouting(), connected: this.connectedBrains(), tried: [failed, ...tried] })
+    if (next === undefined) return undefined
+    this.routedBrain = next
+    this.refreshCliPrewarm(failed)
+    return next
+  }
+
+  /** Only when somebody else could take over: five times this brain's usual, 12 to 30 s. */
+  private brainPatience(providerId: string): number | undefined {
+    if (this.brainRouting() === 'fixed' || !this.connectedBrains().some((id) => id !== providerId && !this.router.isResting(id))) return undefined
+    return Math.min(30_000, Math.max(12_000, this.router.expectedMs(providerId) * 5))
   }
 
   private realtimeInstructions(): string {
@@ -1352,55 +1567,21 @@ export class AppController {
     }
   }
 
-  /** Gemini / OpenAI Decisions for the quick pick, with the vendor's key on its own endpoint. */
-  private picker: { key: string; picker: GeminiControlPicker } | null = null
-  private openaiPickerCache: { key: string; picker: OpenAiControlPicker } | null = null
-  private compatPickerCache: { key: string; picker: CompatControlPicker } | undefined
-  private controlPicker(providerId: string): ControlPicker | undefined {
-    const mode = this.store.settings.decider ?? 'auto'
-    if (mode === 'off') return undefined
-    if (mode === 'compat') return this.compatPicker()
-    if (mode === 'openai' || (mode === 'auto' && providerId === 'openai' && !this.store.settings.baseUrl)) {
-      const key = this.store.resolveApiKey('openai')
-      if (!key) return undefined
-      if (this.openaiPickerCache?.key !== key) {
-        this.openaiPickerCache = {
-          key,
-          picker: new OpenAiControlPicker({ apiKey: key, fetchImpl: this.deps.fetchImpl })
-        }
-      }
-      return this.openaiPickerCache.picker
-    }
-    // 'auto': Gemini Decisions when Gemini is the brain on Google's own endpoint; 'gemini': with the Gemini key, whatever the brain.
-    if (mode === 'auto' && (providerId !== 'gemini' || this.store.settings.baseUrl)) return undefined
-    const key = this.store.resolveApiKey('gemini')
-    if (!key) return undefined
-    if (this.picker?.key !== key) this.picker = { key, picker: new GeminiControlPicker({ apiKey: key, fetchImpl: this.deps.fetchImpl }) }
-    return this.picker.picker
-  }
-
-  /** The person's OpenAI-compatible model (Ollama, LM Studio, Groq …) as the fast-click decider. */
-  private compatPicker(): ControlPicker | undefined {
-    const entry = this.store.settings.providers?.['openai-compatible'] ?? {}
-    const baseUrl = entry.baseUrl?.trim()
-    const model = entry.model?.trim()
-    if (!baseUrl || !model) return undefined
-    const key = this.store.resolveApiKey('openai-compatible') ?? ''
-    const cacheKey = JSON.stringify([baseUrl, model, key])
-    if (this.compatPickerCache?.key !== cacheKey) {
-      this.compatPickerCache = {
-        key: cacheKey,
-        picker: new CompatControlPicker({ baseUrl, model, ...(key ? { apiKey: key } : {}), fetchImpl: this.deps.fetchImpl })
-      }
-    }
-    return this.compatPickerCache.picker
-  }
+  /** The decision model that picks a named control beside the brain (decision-pickers.ts). */
+  private readonly deciders = new DecisionPickers({
+    settings: () => this.store.settings,
+    brain: (id) => (id === 'openai-compatible' ? (this.store.settings.providers?.[id] ?? {}) : this.brainSettings(id)) as FreediveSettings,
+    key: (id) => this.store.resolveApiKey(id),
+    savedKey: (id) => this.store.getApiKey(id) ?? undefined,
+    connected: () => this.connectedBrains(),
+    fetchImpl: () => this.deps.fetchImpl
+  })
 
   private providerCache: { key: string; provider: Provider } | null = null
   private realtimeAdapterCache: { key: string; adapter: RealtimeResidentProviderAdapter } | null = null
 
   private resolveProvider(providerId: string): Provider {
-    const settings = this.store.settings
+    const settings = this.brainSettings(providerId)
     const apiKey = this.store.resolveApiKey(providerId)
     const config: ProviderConfig = {
       providerId,
@@ -1486,7 +1667,8 @@ export class AppController {
       config,
       apiKey,
       fetchImpl: this.deps.fetchImpl,
-      env: process.env
+      env: process.env,
+      catalogDir: this.store.dir
     })
     this.providerCache = { key: cacheKey, provider }
     return provider
@@ -1532,6 +1714,7 @@ export class AppController {
   }
 
   private handleEvent(event: EngineEvent): void {
+    this.runs.note(event)
     const sessionId = this.orchestrator.currentSessionId ?? ''
     switch (event.type) {
       case 'approval.request':
@@ -1569,6 +1752,7 @@ export class AppController {
         }
         break
       case 'action':
+        if (event.status === 'done' && event.mode === 'drive' && !['say', 'ask', 'done', 'wait', 'annotate', 'inspect'].includes(event.action.type)) this.acted = true
         if (['done', 'blocked', 'error', 'skipped'].includes(event.status)) {
           this.pushActivity({
             sessionId: event.sessionId,
@@ -1578,9 +1762,19 @@ export class AppController {
           })
         }
         break
+      case 'tool_call':
+        if (event.status === 'success' && event.name.startsWith('provider:') && event.durationMs !== undefined) {
+          const answered = event.name.slice('provider:'.length)
+          this.router.answered(answered, event.durationMs)
+          this.modelSpeeds.answered(answered, this.brainSettings(answered).model, event.durationMs)
+        }
+        break
+      case 'session.state':
+        if (event.state === 'idle' && this.brainRouting() !== 'fixed') setTimeout(() => this.chooseBrain(), 0)
+        break
       case 'session.done':
         this.lastDone = { summary: event.summary, verification: event.verification, at: event.at }
-        if (this.store.settings.keepFocus !== false) this.deps.returnFocus?.()
+        this.giveFocusBack()
         // Keep the mic open for true hands-free conversation when:
         // - Keep listening (`autoListen`) is enabled (bounded by the 2-min idle timer & stop/Esc),
         // - Freedive just asked a question (`verification === 'asked'`),
@@ -1602,7 +1796,7 @@ export class AppController {
         })
         break
       case 'error': {
-        if (this.store.settings.keepFocus !== false) this.deps.returnFocus?.()
+        this.giveFocusBack()
         const message = maskSecrets(event.message)
         this.pushActivity({
           sessionId: event.sessionId ?? sessionId,
@@ -1637,7 +1831,8 @@ export class AppController {
       onboardingComplete: settings.onboardingComplete,
       settings: this.store.view(),
       pendingApproval: snapshot.pendingApproval,
-      activeProvider: getProviderDescriptor(settings.providerId)
+      activeProvider: getProviderDescriptor(settings.providerId),
+      modelSpeeds: this.modelSpeeds.medians()
     }
   }
 
@@ -1767,6 +1962,7 @@ export class AppController {
 
   /** Force a single provider check (shares any in-flight request). */
   async checkProviderV2(providerId: string): Promise<ProviderStatusV2> {
+    this.router.forgive(providerId)
     return this.runProviderCheckV2(providerId)
   }
 
@@ -1862,13 +2058,16 @@ export class AppController {
   private async updateSettings(input: SettingsUpdateInput) {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
+    const inCharge = this.brainSettings().providerId
     const previousPromptKey = this.realtimePromptKey(this.store.settings)
     const { warnings } = await this.store.update(input)
     const settings = this.store.settings
     this.refreshResidentForSettings(previousPromptKey, previousActive)
     // Background mode turned off mid-session: stop sending input to the locked window now.
     if (settings.backgroundMode !== true) void this.deps.driver.lockTarget?.(false)
-    this.refreshCliPrewarm(previousActive)
+    // A new choice of brain, or of how it is picked, starts over from the choice itself.
+    if (input.providerId !== undefined) this.routedBrain = undefined
+    this.refreshCliPrewarm(inCharge)
     this.invalidateStatusesForSettingsChange(
       previousActive,
       input.providerId,
@@ -1915,18 +2114,22 @@ export class AppController {
     if (patchedProviderId) this.invalidateProviderStatusV2(patchedProviderId)
     if (touchedKey) this.invalidateProviderStatusV2(patchedProviderId ?? this.store.settings.providerId)
     if (touchedActiveFields) this.invalidateProviderStatusV2(previousActive)
+    if (nextActive || patchedProviderId || touchedKey || touchedActiveFields) this.router.forgive()
   }
 
   private async updateSettingsV2(input: SettingsUpdateInputV2) {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
+    const inCharge = this.brainSettings().providerId
     const previousPromptKey = this.realtimePromptKey(this.store.settings)
     const { view, warnings, apiKey } = await this.store.updateV2(input)
     const settings = this.store.settings
     this.refreshResidentForSettings(previousPromptKey, previousActive)
     // Background mode turned off mid-session: stop sending input to the locked window now.
     if (settings.backgroundMode !== true) void this.deps.driver.lockTarget?.(false)
-    this.refreshCliPrewarm(previousActive)
+    // A new choice of brain, or of how it is picked, starts over from the choice itself.
+    if (input.providerId !== undefined || input.brainRouting !== undefined) this.routedBrain = undefined
+    this.refreshCliPrewarm(inCharge)
     this.invalidateStatusesForSettingsChange(
       previousActive,
       input.providerId,
@@ -1957,6 +2160,13 @@ export class AppController {
           ...(rolled.apiKey ? { apiKey: rolled.apiKey } : {})
         }
       }
+    }
+    // Turned on: look now at which brains are connected.
+    if (input.brainRouting !== undefined && this.brainRouting() !== 'fixed') void this.refreshProviderStatusesInBackground().then(() => this.chooseBrain())
+    if (input.decider !== undefined || input.deciderServices !== undefined) {
+      const warm = (): void => this.deciders.warm(this.brainSettings().providerId)
+      if (input.decider === 'connected') void this.refreshProviderStatusesInBackground().then(warm)
+      else warm()
     }
     if (input.theme !== undefined) this.deps.setTheme?.(input.theme)
     return { view, warnings, ...(apiKey ? { apiKey } : {}) }
@@ -1999,6 +2209,7 @@ export class AppController {
           this.prewarmResidentRealtime()
         }
         if (input.text && input.text.trim()) {
+          this.spoken = false
           void this.orchestrator.sendText(input.text)
         }
         return { sessionId }
@@ -2049,6 +2260,7 @@ export class AppController {
       case 'session.sendText': {
         const input = (args[0] ?? {}) as { text: string }
         this.wakeCapture(false)
+        this.spoken = false
         void this.orchestrator.sendText(input.text)
         return undefined
       }
@@ -2067,7 +2279,7 @@ export class AppController {
         return undefined
       case 'audio.startListening':
         if (!this.orchestrator.currentSessionId) await this.startSessionWithPrewarm()
-        this.setMic(true)
+        this.setMic(true, false, false, false, (args[0] as { hold?: boolean } | undefined)?.hold === true)
         this.prewarmResidentRealtime()
         this.wakeCapture(true)
         return undefined
@@ -2126,6 +2338,17 @@ export class AppController {
           const sessionId = this.orchestrator.currentSessionId ?? input.sessionId ?? ''
           this.handleEvent({ type: 'session.steer', sessionId, text, at: this.now() })
           this.wakeCapture(false)
+          this.spoken = false
+          // "네" or "취소" typed under an open card answers it, as when spoken. Anything else is what to do instead.
+          const card = this.openCard()
+          const answer = card && parseVoiceApproval(text, card)
+          if (card && answer) {
+            if (answer === 'deny') this.orchestrator.respondToApproval({ requestId: card.id, allow: false })
+            else if (this.now() - card.createdAt >= TYPED_ANSWER_ARM_MS) {
+              this.orchestrator.respondToApproval({ requestId: card.id, allow: true, scope: answer === 'approve-session' && card.scopes.includes('session') ? 'session' : 'once' })
+            }
+            return undefined
+          }
           void this.orchestrator.steer(text)
         }
         return undefined
@@ -2153,7 +2376,15 @@ export class AppController {
         return [...this.activity].reverse()
       case 'history.clear':
         this.logger.clear()
+        this.runs.clear()
         return undefined
+      case 'runs.list':
+        return this.runs.list()
+      case 'runs.forget':
+        this.runs.forget(String(args[0] ?? ''))
+        return undefined
+      case 'apps.icon':
+        return (await this.deps.appIcon?.(String(args[0] ?? '')).catch(() => null)) ?? null
       case 'overlay.setInteractive':
         this.deps.setOverlayInteractive?.(Boolean(args[0]))
         return undefined
@@ -2205,7 +2436,7 @@ export class AppController {
         this.deps.hidePanel?.()
         return undefined
       case 'panel.resize':
-        this.deps.resizePanel?.(Number(args[0]) || 0)
+        this.deps.resizePanel?.(Number(args[0]) || 0, seenParts(args[1]))
         return undefined
       case 'panel.showMain':
         this.deps.showMainWindow?.()

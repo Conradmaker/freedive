@@ -16,7 +16,7 @@ describe('realtime session instructions', () => {
     expect(rules(turn)).toEqual(rules(buildRealtimeInstructions(base)))
     expect(turn).toContain('Prefer reusing apps and windows that are already open')
     expect(turn).toContain('do not send, publish, submit, or pay unless the user asked for that step')
-    expect(turn).toContain('If the screen is still loading (spinner, progress bar, blank page), wait{ms}')
+    expect(turn).toContain('If the screen is still loading (spinner, progress bar, "Loading…"), reply with only wait{ms}')
   })
 
   it('reuses the provenance guard, action guide and behavior rules', () => {
@@ -39,7 +39,7 @@ describe('realtime session instructions', () => {
     expect(instructions).toContain('Look at the latest screen frame before acting')
     expect(instructions).toContain('Never repeat an action that produced no visible change')
     expect(instructions).toContain("Freedive's own controls")
-    expect(instructions).toContain('use ask instead of guessing')
+    expect(instructions).toContain('Use ask only when the request can mean different things')
     expect(instructions).toContain('Stop immediately when the user interrupts')
     expect(instructions).toContain('Never invent results')
     expect(instructions).not.toContain('USER REQUEST:\n')

@@ -6,6 +6,8 @@
  * names the keys. Sending stays a step the user must ask for.
  */
 
+import { appKind } from './everyday-steps'
+
 interface Playbook {
   /** Lower-case app names as the OS reports them, localized names included. */
   names: readonly string[]
@@ -17,17 +19,17 @@ interface Playbook {
 const BROWSER: Playbook = {
   names: [
     'safari', 'google chrome', 'chrome', 'arc', 'firefox', 'microsoft edge', 'brave browser', 'opera', 'vivaldi',
-    'chromium', '사파리', '크롬', 'サファリ', 'クローム'
+    'chromium', 'ego lite', 'ego', 'dia', 'comet', 'chatgpt atlas', 'zen browser', 'zen', 'orion', 'whale', '사파리', '크롬', '웨일', 'サファリ', 'クローム'
   ],
-  mac: 'cmd+l focuses the address bar (type a URL or a search, then return), cmd+t new tab, cmd+w closes the tab, cmd+[ and cmd+] go back and forward, cmd+r reloads, cmd+f finds on the page.',
-  other: 'ctrl+l focuses the address bar (type a URL or a search, then return), ctrl+t new tab, ctrl+w closes the tab, alt+left and alt+right go back and forward, ctrl+r reloads, ctrl+f finds on the page.'
+  mac: 'cmd+l focuses the address bar (type a URL or a search, then return), cmd+t new tab, cmd+w closes the tab, cmd+[ and cmd+] go back and forward, cmd+r reloads, cmd+f marks a word on the page (to go to a part of it, click that part in its contents list).',
+  other: 'ctrl+l focuses the address bar (type a URL or a search, then return), ctrl+t new tab, ctrl+w closes the tab, alt+left and alt+right go back and forward, ctrl+r reloads, ctrl+f marks a word on the page (to go to a part of it, click that part in its contents list).'
 }
 
 const PLAYBOOKS: readonly Playbook[] = [
   BROWSER,
   {
     names: ['finder', '파인더', 'ファインダー'],
-    mac: 'cmd+shift+g opens a folder by its path, cmd+shift+n new folder, return renames the selected item, cmd+o opens it, space previews it, cmd+f searches.'
+    mac: 'cmd+shift+g opens a folder by its path, cmd+shift+n new folder (type its name, then return), return renames the selected item, cmd+o opens it, space previews it, cmd+f searches. Several at once: click the first, click the others with modifiers ["cmd"], then drag one of them onto the folder and all go; or cmd+c, open the folder, cmd+option+v moves them there.'
   },
   {
     names: ['mail', '메일', 'メール', '邮件', '郵件'],
@@ -105,10 +107,21 @@ const PLAYBOOKS: readonly Playbook[] = [
   }
 ]
 
+const CALCULATOR_KEYS = 'it takes the keyboard: write the whole sum in one type with submit, like {"type":"type","text":"1200*1.1/3","submit":true}, instead of pressing its buttons. Its own percent keys differ from app to app: write 0.19, not 19%.'
+
+const CALCULATOR_KEY =
+  /^(?:[0-9]|[.,=+\-−–×÷*/%]|add|plus|subtract|minus|multiply|times|divide|equals?|(?:decimal )?point|decimal|percent|더하기|빼기|곱하기|나누기|같음|등호|소수점|퍼센트|足す|引く|かける|掛ける|割る|イコール|小数点|パーセント|加|减|乘|除|等于|小数点|百分比)$/i
+
+/** A key of a calculator that the keyboard has too. "AC" and the rest stay listed. */
+export function isCalculatorKey(control: { role: string; label: string }): boolean {
+  return /^(?:ax)?button$/i.test(control.role) && CALCULATOR_KEY.test(control.label.trim())
+}
+
 /** The keys line for the app in front, or undefined when Freedive has none for it. */
 export function appPlaybook(appName: string | null | undefined, platform: NodeJS.Platform = process.platform): string | undefined {
   const name = appName?.trim().toLowerCase()
   if (!name) return undefined
+  if (appKind({ name }) === 'calculator') return CALCULATOR_KEYS
   const playbook = PLAYBOOKS.find((p) => p.names.includes(name))
   if (!playbook) return undefined
   return platform === 'darwin' ? playbook.mac : playbook.other

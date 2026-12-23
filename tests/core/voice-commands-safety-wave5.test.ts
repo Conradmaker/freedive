@@ -126,13 +126,12 @@ describe('Wave 5: browser-targeted search, compound launch_first, playbooks & sm
     expect(seenPrompts[0]).toContain('play lo-fi')
     expect(seenPrompts[0]).toContain('Step 0 (pre-launch): ok: open-app (Spotify)')
 
-    // Case 2: "크롬 열고 도쿄 항공권 검색해줘" -> launches Chrome + executes web search with ZERO LLM calls!
+    // Case 2: "크롬 열고 도쿄 항공권 검색해줘" -> opens the search in Chrome in one step with ZERO LLM calls!
     executed.length = 0
     seenPrompts.length = 0
     await orchestrator.sendText('크롬 열고 도쿄 항공권 검색해줘')
     expect(seenPrompts).toHaveLength(0)
     expect(executed).toEqual([
-      { type: 'open-app', app: 'Google Chrome' },
       { type: 'open-app', app: 'https://www.google.com/search?q=%EB%8F%84%EC%BF%84%20%ED%95%AD%EA%B3%B5%EA%B6%8C', browser: 'Google Chrome' }
     ])
   })
@@ -160,8 +159,7 @@ describe('Wave 5: browser-targeted search, compound launch_first, playbooks & sm
       evaluateAction({ type: 'type', text: 'hello', submit: true }, baseCtx({ safeTextField: true })).effect
     ).toBe('ask')
 
-    // Scoped cmd+l: asks when nothing is in scope, allows when user requested a domain/search or address bar.
-    expect(evaluateAction({ type: 'key', keys: ['cmd', 'l'] }, baseCtx({ approvalMode: 'full-access' })).effect).toBe('ask')
+    expect(evaluateAction({ type: 'key', keys: ['cmd', 'l'] }, baseCtx({ approvalMode: 'full-access' })).effect).toBe('allow')
     expect(
       evaluateAction(
         { type: 'key', keys: ['cmd', 'l'] },

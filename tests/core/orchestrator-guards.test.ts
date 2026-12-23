@@ -14,6 +14,7 @@ import {
   type DispatchContext,
   type DispatchResult,
   type FrameDiff,
+  type Reached,
   type FrameSource,
   type InputDriver,
   type ObservedFrame,
@@ -81,9 +82,11 @@ interface GuardHarness {
   sleeps: number[]
   ownUiRects: Array<{ x: number; y: number; width: number; height: number }>
   movePanelAside?: (point: { x: number; y: number }) => boolean
+  reaches?: (points: ReadonlyArray<{ x: number; y: number }>) => Reached[]
+  clearView?: () => boolean
   activeApp: { name: string; title?: string } | null
   /** Controls on screen, for "show numbers". */
-  elements?: Array<{ role: string; label: string; x: number; y: number }>
+  elements?: Array<{ role: string; label: string; x: number; y: number; axHandle?: string }>
   resolveApp?: (query: string) => AppResolution | Promise<AppResolution>
   nowValue: number
   dataBase64: string
@@ -165,6 +168,8 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
     appBehindFreedive: () => harness.activeApp?.name ?? null,
     ownUiRects: () => harness.ownUiRects,
     movePanelAside: (point) => harness.movePanelAside?.(point) ?? false,
+    reaches: async (points) => harness.reaches?.(points) ?? null,
+    clearView: async () => harness.clearView?.() ?? false,
     visibleElements: () => harness.elements ?? null,
     resolveApp: (query) => {
       if (!harness.resolveApp) {
@@ -505,35 +510,84 @@ describe('Orchestrator verification guards', () => {
   })
 
   it('skips coordinate actions that land on Freedive controls', async () => {
-    const h = makeHarness()
-    h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
-    h.diff = () => ({ score: 5, changedRatio: 0.1 })
-    h.queue([
-      () =>
-        plan([
-          { type: 'click', x: 500, y: 940 },
-          { type: 'move', x: 450, y: 920 },
-          { type: 'scroll', direction: 'down', amount: 2, x: 500, y: 940 },
-          { type: 'drag', from: { x: 100, y: 100 }, to: { x: 500, y: 940 } },
-          { type: 'drag', from: { x: 500, y: 940 }, to: { x: 100, y: 100 } },
-          { type: 'click', x: 100, y: 100 },
-          { type: 'scroll', direction: 'down', amount: 1 },
-          { type: 'done' }
-        ])
-    ])
-    await h.orchestrator.sendText('click around')
+    for (const action of [
+      { type: 'click', x: 500, y: 940 },
+      { type: 'move', x: 450, y: 920 },
+      { type: 'scroll', direction: 'down', amount: 2, x: 500, y: 940 },
+      { type: 'drag', from: { x: 100, y: 100 }, to: { x: 500, y: 940 } },
+      { type: 'drag', from: { x: 500, y: 940 }, to: { x: 100, y: 100 } }
+    ] as Action[]) {
+      const h = makeHarness()
+      h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      h.queue([() => plan([action, { type: 'click', x: 100, y: 100 }, { type: 'done' }])])
+      await h.orchestrator.sendText('click around')
 
-    const ownUiSkipped = actionEvents(h.events).filter(
-      (e) => e.status === 'skipped' && e.detail === 'own-ui'
-    )
-    expect(ownUiSkipped).toHaveLength(5)
-    expect(ownUiSkipped.every((e) => e.action.type !== 'done')).toBe(true)
-    expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 500)).toBe(false)
-    expect(h.driver.executed.some((a) => a.type === 'move')).toBe(false)
-    expect(h.driver.executed.some((a) => a.type === 'drag')).toBe(false)
-    expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 100)).toBe(true)
-    expect(h.driver.executed.some((a) => a.type === 'scroll' && a.x === undefined)).toBe(true)
-    expect(h.requests[0]?.prompt).not.toContain('That point is on Freedive')
+      expect(actionEvents(h.events).filter((e) => e.status === 'skipped' && e.detail === 'own-ui').map((e) => e.action.type)).toEqual([action.type])
+      expect(h.driver.executed.some((a) => a.type === action.type && !(a.type === 'click' && a.x === 100)), action.type).toBe(false)
+      // What came after a step that changes something was planned on top of it; pointing somewhere changes nothing.
+      expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 100), action.type).toBe(action.type === 'move')
+      expect(h.requests[0]?.prompt).not.toContain('That point is on Freedive')
+    }
+  })
+
+  it('steps aside and clicks at once when the control is known, and judges by the window at that point', async () => {
+    const button = { role: 'Button', label: '블로그', x: 500, y: 940, axHandle: 'h1' }
+    const run = async (options: { moves: boolean; listed: boolean }) => {
+      const h = makeHarness()
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      if (options.listed) h.elements = [button]
+      let own = true
+      h.reaches = (points) => points.map(() => ({ own, apps: [{ name: 'Chrome' }] }))
+      h.movePanelAside = () => {
+        if (options.moves) own = false
+        return options.moves
+      }
+      // With a list on screen the quick question comes first; it leaves this one to the plan.
+      h.queue([...(options.listed ? [() => plan([])] : []), () => plan([options.listed ? { type: 'click', x: 0, y: 0, element: 1, label: '블로그' } : { type: 'click', x: 500, y: 940 }, { type: 'done' }]), () => plan([{ type: 'done' }])])
+      await h.orchestrator.sendText('open the blog and check results')
+      return h.driver.executed.filter((a) => a.type === 'click').length
+    }
+    expect(await run({ moves: true, listed: true })).toBe(1)
+    expect(await run({ moves: false, listed: true })).toBe(0)
+    // Aimed by eye at what lay under Freedive's window in the picture: look again first.
+    expect(await run({ moves: true, listed: false })).toBe(0)
+  })
+
+  it('looks at the app behind Freedive\'s window: it goes out of the way before the first look, not to talk or watch', async () => {
+    const run = async (settings: Partial<FreediveSettings>) => {
+      const h = makeHarness(settings)
+      let covered = true
+      // A browser that is covered whole lists nothing of its page.
+      h.elements = []
+      h.clearView = () => {
+        const moved = covered
+        covered = false
+        if (moved) h.elements = [{ role: 'Button', label: '블로그', x: 500, y: 940 }]
+        return moved
+      }
+      h.queue([() => plan([]), () => plan([{ type: 'done', summary: 'ok' }])])
+      await h.orchestrator.sendText('open the blog and check results')
+      return { covered, prompt: h.requests[0]?.prompt ?? '' }
+    }
+    const working = await run({ mode: 'drive' })
+    expect(working.covered).toBe(false)
+    expect(working.prompt).toContain('블로그')
+    expect((await run({ mode: 'dry-run' })).covered).toBe(true)
+  })
+
+  it('goes by the window under a click, not the app in front, for security dialogs', async () => {
+    const run = async (front: string, under: string) => {
+      const h = makeHarness({ approvalMode: 'full-access' })
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      h.activeApp = { name: front }
+      h.reaches = (points) => points.map(() => ({ own: false, apps: [{ name: under }] }))
+      h.queue([() => plan([{ type: 'click', x: 300, y: 300 }, { type: 'done' }])])
+      await h.orchestrator.sendText('press it')
+      return actionEvents(h.events).filter((e) => e.action.type === 'click').at(-1)?.status
+    }
+    expect(await run('UserNotificationCenter', 'Notes')).toBe('done')
+    expect(await run('Notes', 'SecurityAgent')).toBe('blocked')
   })
 
   it('blocks own-UI targets without an approval prompt and feeds the reason back', async () => {
@@ -579,7 +633,7 @@ describe('Orchestrator verification guards', () => {
 
     expect(aimed).toHaveLength(1)
     expect(h.driver.executed.some((e) => e.type === 'click')).toBe(false)
-    expect(h.requests[1]?.prompt).toContain('moved its panel out of the way')
+    expect(h.requests[1]?.prompt).toContain('moved its own window out of the way')
   })
 
   it('consults freshly reported own-UI rects on each turn', async () => {

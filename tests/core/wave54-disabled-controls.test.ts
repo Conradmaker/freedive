@@ -28,13 +28,17 @@ describe('TASK-54: a greyed-out control is listed as (disabled) and not clicked 
       approvalMode: 'full-access',
       uiElements: [
         { role: 'Button', label: 'Send', x: 900, y: 80, id: 1, disabled: true },
-        { role: 'TextField', label: 'To', x: 300, y: 120, id: 2 }
+        { role: 'TextField', label: 'To', x: 300, y: 120, id: 2 },
+        { role: 'Row', label: 'Draft 1', x: 100, y: 200, id: 3, selected: true }
       ]
     })
     expect(prompt).toContain('#1 [Button] "Send" (disabled) @ (900, 80)')
+    expect(prompt).toContain('#3 [Row] "Draft 1" (selected) @ (100, 200)')
+    expect(prompt).toContain('(selected) is the row chosen now')
     expect(prompt).toContain('(disabled) is greyed out and does nothing when clicked')
     const plain = buildTurnPrompt({ userText: 'x', activeApp: null, guard: true, excludedApps: [], mode: 'drive', approvalMode: 'full-access', uiElements: [{ role: 'Button', label: 'Send', x: 1, y: 1, id: 1 }] })
     expect(plain).not.toContain('(disabled)')
+    expect(plain).not.toContain('(selected)')
   })
 
   it('leaves "click Send" to the model while Send is greyed out', () => {

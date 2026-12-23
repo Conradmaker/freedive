@@ -170,3 +170,82 @@ export function hasVisiblePatchChange(result: FrameDiffResult | null | undefined
   if (!result) return false
   return result.score >= POST_CHECK_PATCH_THRESHOLD || result.changedRatio >= POST_CHECK_PATCH_RATIO
 }
+
+export interface RawBitmap {
+  width: number
+  height: number
+  /** 4 bytes a pixel, any channel order. */
+  bytes: Uint8Array
+}
+
+/** Part of the screen, in 0-1000 units. */
+export interface DetailArea {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** A pixel this much lighter or darker is ink, not JPEG or font-smoothing noise. */
+const DETAIL_PIXEL_DELTA = 40
+const DETAIL_CELL = 8
+/** Changed pixels in a 16×16 block: a digit at 1280 px wide has about 20. */
+const DETAIL_MIN_PIXELS = 12
+/** Over this many pixel columns: a blinking text caret covers one to three. */
+const DETAIL_MIN_COLUMNS = 5
+/** The menu bar's clock ticks by itself. */
+const DETAIL_TOP_SKIPPED = 0.04
+
+/**
+ * Small but real changes the 64×40 thumbnail averages away: three typed letters, a counter going from 1 to 2, a
+ * tick in a checkbox. Those read as "no visible change", which skipped the rest of the reply and cost another
+ * model call (~1.8 s) to look again. Only asked when the coarse check saw nothing. `within`: only this part of the
+ * screen, in 0-1000 units.
+ */
+export function detailChanged(a: RawBitmap, b: RawBitmap, includeTop = false, within?: DetailArea): boolean {
+  if (a.width !== b.width || a.height !== b.height || a.width < DETAIL_CELL * 2 || a.height < DETAIL_CELL * 2) return false
+  const { width, height } = a
+  if (a.bytes.length < width * height * 4 || b.bytes.length < width * height * 4) return false
+  const across = Math.ceil(width / DETAIL_CELL)
+  const down = Math.ceil(height / DETAIL_CELL)
+  const counts = new Uint16Array(across * down)
+  const columns = new Uint8Array(across * down)
+  const limit = DETAIL_PIXEL_DELTA * 3
+  const pixel = (units: number, size: number): number => Math.min(size, Math.max(0, Math.round((units / 1000) * size)))
+  const [fromX, toX] = within ? [pixel(within.left, width), pixel(within.right, width)] : [0, width]
+  const [fromY, toY] = within ? [pixel(within.top, height), pixel(within.bottom, height)] : [0, height]
+  for (let y = Math.max(fromY, includeTop ? 0 : Math.ceil(height * DETAIL_TOP_SKIPPED)); y < toY; y += 1) {
+    const cellRow = (y >> 3) * across
+    let offset = (y * width + fromX) * 4
+    for (let x = fromX; x < toX; x += 1, offset += 4) {
+      const delta =
+        a.bytes[offset]! + a.bytes[offset + 1]! + a.bytes[offset + 2]! -
+        (b.bytes[offset]! + b.bytes[offset + 1]! + b.bytes[offset + 2]!)
+      if (delta < limit && delta > -limit) continue
+      const cell = cellRow + (x >> 3)
+      counts[cell] = counts[cell]! + 1
+      columns[cell] = columns[cell]! | (1 << (x & 7))
+    }
+  }
+  for (let row = 0; row < down; row += 1) {
+    for (let col = 0; col < across; col += 1) {
+      const right = col + 1 < across ? 1 : 0
+      const below = row + 1 < down ? across : 0
+      const at = row * across + col
+      const cells = [at, ...(right ? [at + 1] : []), ...(below ? [at + below] : []), ...(right && below ? [at + below + 1] : [])]
+      let pixels = 0
+      for (const cell of cells) pixels += counts[cell]!
+      if (pixels < DETAIL_MIN_PIXELS) continue
+      const left = columns[at]! | (below ? columns[at + below]! : 0)
+      const next = right ? columns[at + 1]! | (below ? columns[at + below + 1]! : 0) : 0
+      if (bits(left) + bits(next) >= DETAIL_MIN_COLUMNS) return true
+    }
+  }
+  return false
+}
+
+function bits(value: number): number {
+  let count = 0
+  for (let rest = value; rest > 0; rest >>= 1) count += rest & 1
+  return count
+}

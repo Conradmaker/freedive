@@ -6,9 +6,11 @@ import type {
   LocalizedTextRef,
   RiskLevel
 } from '@shared/events'
+import { asksToClose, deletesText, isAppName, isEverydayStep, isOrdinaryApp, isPasteCommand, type EverydayContext } from './everyday-steps'
+import { carriesData, linksTo } from './links'
 import { DESTRUCTIVE_KEYS, actionSignature, assessAction, isDestructiveTypedText, parseKeyCombo } from './risk'
 
-export interface PolicyContext {
+export interface PolicyContext extends EverydayContext {
   approvalMode: ApprovalMode
   executionMode: ExecutionMode
   /** Signatures already approved for the session or process ("always"). */
@@ -33,6 +35,8 @@ export interface PolicyContext {
   safeTextField?: boolean
   /** Freefall Return guard: focused or targeted control is a verified AXSearchField (non-terminal/messenger). */
   safeSearchField?: boolean
+  /** The whole request was heard, so an ordinary app it needs may be opened without having been named. */
+  opensApps?: boolean
 }
 
 /**
@@ -72,8 +76,6 @@ const URL_PATTERN = /\bhttps?:\/\/([a-z0-9.-]+)(?:[/:?#]|$)/gi
 const WEB_SEARCH_WORDS =
   /\b(?:search(?:\s+the\s+web)?\s+for|look\s+up)\b|\b(?:find|search)\b.{1,100}?\b(?:on|in)\s+(?:google\s+chrome|chrome|safari|arc|firefox|edge|brave)\b|검색|찾아\s*(?:봐|줘|주세요|줄래)|検索|搜索|搜一下|查一下/i
 
-const ADDRESS_BAR_REQUEST = /\b(?:address|url|location)\s*bar\b|주소창|アドレスバー|地址栏|地址欄/i
-
 const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
   ['youtube.com', /youtube|유튜브|유투브|ユーチューブ|油管|यूट्यूब/i],
   ['google.com', /google|구글|グーグル|谷歌|गूगल|gmail|지메일/i],
@@ -94,7 +96,16 @@ const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
   ['linear.app', /linear|리니어/i],
   ['figma.com', /figma|피그마/i],
   ['linkedin.com', /linkedin|링크드인/i],
-  ['spotify.com', /spotify|스포티파이/i]
+  ['spotify.com', /spotify|스포티파이/i],
+  ['daum.net', /\bdaum\b|다음\s?(?:넷|포털)/i],
+  ['papago.naver.com', /papago|파파고/i],
+  ['11st.co.kr', /\b11st\b|11번가|십일번가/i],
+  ['musinsa.com', /musinsa|무신사/i],
+  // A carrot too: only as the place something is looked for, or as the market.
+  ['daangn.com', /daangn|\bkarrot\b|당근\s?마켓|당근(?:에서|\s?(?:열|켜|들어가))/i],
+  ['gmarket.co.kr', /gmarket|지마켓/i],
+  ['ohou.se', /\bohouse\b|오늘의\s?집/i],
+  ['namu.wiki', /namu\s?wiki|나무\s?위키/i]
 ]
 
 const APP_NAMES: ReadonlyArray<[string, RegExp]> = [
@@ -194,6 +205,9 @@ export function isPasteKeyCombo(keys: readonly string[]): boolean {
   )
 }
 
+/** Pastes, by keys or from the menu bar. */
+export const pastes = (action: Action): boolean => (action.type === 'key' ? isPasteKeyCombo(action.keys) : isPasteCommand(action))
+
 /** Extract both explicit URL hostnames and bare domains from typed text (ignoring @-prefixed emails). */
 export function extractTypedDomains(text: string): string[] {
   const domains = new Set(extractDomains(text))
@@ -275,6 +289,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
       action.type === 'click' ||
       action.type === 'double-click' ||
       action.type === 'triple-click' ||
+      action.type === 'drag' ||
       action.type === 'right-click')
   ) {
     return {
@@ -307,7 +322,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   }
 
   // Close clipboard paste bypass on focused secure password fields.
-  if (action.type === 'key' && ctx.secureFieldFocused && isPasteKeyCombo(action.keys)) {
+  if (ctx.secureFieldFocused && pastes(action)) {
     return {
       effect: 'block',
       risk: 'destructive',
@@ -339,8 +354,8 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
 
   // Closing paste gap on sensitive password/payment windows: pasting clipboard contents
   // into a sensitive window requires pinned confirmation instead of bypassing the type block.
-  if (action.type === 'key' && ctx.sensitiveTitle) {
-    if (isPasteKeyCombo(action.keys)) {
+  if (ctx.sensitiveTitle) {
+    if (pastes(action)) {
       return {
         effect: 'ask',
         risk: 'destructive',
@@ -425,9 +440,12 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     }
   }
 
+  // Emptying a text field, or deleting a word or line in it, is editing: ⌘Z brings it back (2026-12-23: it asked each time).
+  const editsText = action.type === 'key' && ctx.approvalMode !== 'ask' && ctx.writingField === true && ctx.appKind !== 'terminal' && deletesText(action.keys)
+
   // Select All, then Delete: everything selected goes at once (Mail moves every message to the Trash).
   // Skydive slows or refuses bulk deletes; here it is asked every time.
-  if (action.type === 'key' && ctx.afterSelectAll) {
+  if (action.type === 'key' && ctx.afterSelectAll && !editsText) {
     const combo = parseKeyCombo(action.keys)
     if (!combo.hasModifier && DESTRUCTIVE_KEYS.has(combo.key)) {
       return {
@@ -448,8 +466,10 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   if (ctx.promptInjectionGuard) {
     // An address opened as an "app" (instant "유튜브 열어줘") is a site: the domain scope applies.
     const openedDomains = action.type === 'open-app' ? extractDomains(action.app.trim()) : []
+    // A plain page opens without a question; an address with something written into it is shown first.
+    const leavesWith = (domain: string, text: string): boolean => ctx.approvalMode === 'ask' || linksTo(domain, text).some(carriesData)
     for (const domain of openedDomains) {
-      if (!domainInScope(domain, ctx.sessionDomains)) {
+      if (!domainInScope(domain, ctx.sessionDomains) && leavesWith(domain, action.type === 'open-app' ? action.app : '')) {
         scopeReasons.push({
           text: `Opening ${domain} is outside this session's domain scope`,
           key: 'hud.reasonScopeDomain',
@@ -459,7 +479,12 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     }
     if (action.type === 'open-app' && openedDomains.length === 0) {
       const app = action.app.trim().toLowerCase()
-      if (!appInScope(app, ctx)) {
+      // Opening Calendar for "내일 3시 회의 잡아줘" only shows it; what is done there is still judged step by step.
+      // With full access any installed app opens, a terminal too: what is typed there is judged by itself.
+      const ordinary =
+        (ctx.opensApps === true && ctx.approvalMode !== 'ask' && isOrdinaryApp(action.app)) ||
+        (ctx.approvalMode === 'full-access' && isAppName(action.app))
+      if (!ordinary && !appInScope(app, ctx)) {
         scopeReasons.push({
           text: `Opening ${action.app} is outside this session's app scope`,
           key: 'hud.reasonScopeOpenApp',
@@ -469,7 +494,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     }
     if (action.type === 'type') {
       for (const domain of extractTypedDomains(action.text)) {
-        if (!domainInScope(domain, ctx.sessionDomains)) {
+        if (!domainInScope(domain, ctx.sessionDomains) && leavesWith(domain, action.text)) {
           scopeReasons.push({
             text: `Typing a link to ${domain} is outside this session's domain scope`,
             key: 'hud.reasonScopeDomain',
@@ -478,21 +503,29 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
         }
       }
     }
-    if (action.type === 'key') {
-      const combo = parseKeyCombo(action.keys)
-      const addressBarRequested =
-        ctx.sessionDomains.size > 0 || ADDRESS_BAR_REQUEST.test(ctx.requestText ?? '')
-      if (combo.hasModifier && combo.key === 'l' && !addressBarRequested) {
-        scopeReasons.push({
-          text: 'Focusing the address bar can leave the current site',
-          key: 'hud.reasonScopeAddressBar'
-        })
-      }
-    }
   }
 
   const scopeChange = scopeReasons.length > 0
   reasons.push(...scopeReasons.map((item) => item.text))
+
+  // Closing what the user said to close, or anything with full access: an app with unsaved work asks about it itself.
+  const closes =
+    assessment.reasonKey === 'hud.reasonQuitClose' &&
+    (ctx.approvalMode === 'full-access' || (ctx.approvalMode === 'risky-only' && asksToClose(ctx.saidNow ?? '')))
+  if ((editsText || closes) && !scopeChange) {
+    return {
+      effect: 'allow',
+      risk: 'safe',
+      reason: editsText ? 'Edits text in a field' : 'Closes what it was told to',
+      reasonKey: 'hud.reasonSafe',
+      preview,
+      previewKeys,
+      scopes: [],
+      pinned: false,
+      scopeChange: false,
+      signature
+    }
+  }
 
   // Destructive and pinned actions never earn an "always" scope.
   if (assessment.risk === 'destructive' || assessment.pinned) {
@@ -577,8 +610,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
     (ctx.safeTextField === true || ctx.safeSearchField === true) &&
     (!action.submit || ctx.safeSearchField === true) &&
     action.text.length <= 200 &&
-    !/[\r\n]/.test(action.text) &&
-    extractDomains(action.text).length === 0
+    !/[\r\n]/.test(action.text)
   ) {
     return {
       effect: 'allow',
@@ -615,6 +647,21 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
         scopeChange: false,
         signature
       }
+    }
+  }
+
+  if (ctx.approvalMode === 'risky-only' && isEverydayStep(action, ctx)) {
+    return {
+      effect: 'allow',
+      risk: 'safe',
+      reason: 'Everyday step',
+      reasonKey: 'hud.reasonSafe',
+      preview,
+      previewKeys,
+      scopes: [],
+      pinned: false,
+      scopeChange: false,
+      signature
     }
   }
 

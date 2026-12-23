@@ -23,6 +23,33 @@ const READS =
 const VISUAL =
   /\b(?:red|green|blue|yellow|orange|purple|pink|black|white|gr[ae]y|colou?r|icon|image|picture|photo|logo|avatar|thumbnail|left|right|top|bottom|corner|above|below|under|next to|big|small|bigger|smaller)\b|빨간|파란|초록|노란|검은|흰|회색|색|아이콘|이미지|그림|사진|로고|왼쪽|오른쪽|위쪽|아래쪽|위에|아래|옆에|구석|큰|작은|赤|青|緑|色|アイコン|画像|写真|左|右|上|下|红|蓝|绿|颜色|图标|图片|照片/i
 
+// Finding the cheapest or the latest means reading every candidate, which the control list does not carry.
+const COMPARES =
+  /\b(?:cheap|expensive|pric|high|low|new|old|late|long|short|fast|large)(?:i?est)\b|\b(?:most|least|best|worst|browse|go through|look through|total|average)\b|가장|제일|최저|최고|최신|최대|최소|싼|비싼|합계|평균|훑어|一番|最も|最新|最安|最高|最低|最便宜|最贵/i
+
+/** "The biggest one": right only once every candidate was seen. */
+export function comparesAll(text: string): boolean {
+  return COMPARES.test(text)
+}
+
+// The newest and the latest stand first in their list; a sum has no winner.
+const BY_VALUE =
+  /\b(?:cheap|pric|high|low|long|short|fast|quick|slow|larg|bigg|small|heav|light|tall|deep|wid|near|clos|old|strong|weak)(?:i?est)\b|\bbest[- ](?:rated|selling|reviewed)\b|\b(?:most|least)\b(?! recent)|(?:가장|제일)(?! ?(?:최근|최신|새로|나중|마지막|먼저|처음|위|아래|앞|뒤))|최저|최고|최대|최소|제일 ?싼|一番(?!新|最近|上|下)|最も(?!新)|最安|最高|最低|最大|最小|最便宜|最贵|最多|最少|सबसे/i
+
+/** It picks one of several by a value: the cheapest, the plan with the most storage. */
+export function picksByValue(text: string): boolean {
+  return BY_VALUE.test(text)
+}
+
+// Where a thing goes is a place in the picture (goal bench: "move the meeting to Friday" came back empty 4 of 4 times).
+const PLACES =
+  /\b(?:move|drag|drop|resize|reorder|rearrange|swap)\b|옮겨|옮기|끌어|드래그|순서|移動|動かし|ドラッグ|移动|拖/i
+
+// Words go into whatever page, list or chat is open, and the control list does not say which one that is
+// (goal bench: "add milk to my shopping list" was typed into the Work list, 3 of 4 times).
+const WRITES =
+  /\b(?:add|type|write|enter|fill|create|make|put|note|rename|reply|send|message|text|post|save)\b|추가|적어|써\s?줘|써\s?넣|입력|작성|채워|채우|만들어|보내|답장|저장|이름|담아|入力|書いて|書き|追加|作成|送って|添加|输入|写|创建|发送|जोड़|लिख|भेज/i
+
 // "Can you turn on Wi-Fi" asks for a deed, not an answer.
 const POLITE = /^(?:(?:hey|ok(?:ay)?|so)[,\s]+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i
 
@@ -32,7 +59,7 @@ export function blindStepRequest(text: string): boolean {
   if (said.length === 0 || said.length > 120) return false
   // "click 3" means a number the user saw on screen ("show numbers"), never the list's own #3.
   if (/(?<![\d.])\d{1,3}(?![\d.])/.test(said)) return false
-  return !QUESTION.test(said) && !READS.test(said) && !VISUAL.test(said) && !HAS_DEICTIC.test(said)
+  return !QUESTION.test(said) && !READS.test(said) && !COMPARES.test(said) && !PLACES.test(said) && !WRITES.test(said) && !VISUAL.test(said) && !HAS_DEICTIC.test(said)
 }
 
 /** Enough labeled controls to act from. */
@@ -48,15 +75,17 @@ export function blindReady(elements: readonly { label: string }[] | null | undef
 export function groundedWithoutScreen(action: Action, previous: Action | undefined): boolean {
   switch (action.type) {
     case 'click':
+      return action.element !== undefined || action.byName === true
     case 'double-click':
     case 'triple-click':
     case 'right-click':
       return action.element !== undefined
     case 'type':
-      return action.element !== undefined || (previous?.type === 'click' && previous.element !== undefined)
+      return action.element !== undefined || (previous?.type === 'click' && (previous.element !== undefined || previous.byName === true))
     case 'scroll':
       return action.x === undefined && action.y === undefined
     case 'move':
+      return action.byName === true
     case 'drag':
     case 'inspect':
     case 'annotate':

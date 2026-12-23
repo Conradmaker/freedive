@@ -2,6 +2,9 @@ import { lookupTable } from '@shared/lookup-table'
 import type { ScreenElement } from './element-table'
 import { asksToBeShown } from './local-commands'
 import { oneClickRequest } from './quick-pick'
+import { maybeTwoThings } from './request-parts'
+import { accounted, contentWords, goesAgainst, plain } from './said-words'
+import { sameUnit, units } from './ui-words'
 
 /**
  * Word pick: the one listed control a short spoken request names, found by its words, with no model at all.
@@ -116,7 +119,9 @@ function cjkName(text: string): string {
   return [...text.normalize('NFC').replace(CJK_NOT_NAME, ' ')].filter((c) => CJK.test(c)).join('')
 }
 
-const sameWord = (a: string, b: string): boolean => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)))
+/** "notification" and "notifications", "safe" and "safety"; "playlist" is not "play". */
+const sameWord = (a: string, b: string): boolean =>
+  a === b || (a.length >= 4 && b.length >= 4 && Math.abs(a.length - b.length) <= 3 && (a.startsWith(b) || b.startsWith(a)))
 
 // "set action pacing to fast", "switch to the light theme": the value after "to" is the control to press.
 const TO_VALUE = /\b(?:set|switch|change|make|turn|put)\b.*?\b(?:to|into|as)\s+(.+)$/i
@@ -295,7 +300,123 @@ export function requestedName(text: string): string | undefined {
   if (/[a-z]/i.test(said) || /\d/.test(said)) return undefined
   for (const pattern of NAMED) {
     const name = pattern.exec(said)?.[1]?.replace(WHERE, '').replace(ORDINAL_PREFIX, '').trim()
-    if (name && name.length <= 40 && name.split(/\s+/).length <= 4) return name
+    // A description ("지운 메모 있는 데", "글자 넣는 도구") came back as the wrong control as often as the right one (12-22).
+    if (name && name.length <= 40 && name.split(/\s+/).length <= 2) return name
   }
   return undefined
+}
+
+// What one click can do besides opening: every other word still has to name the control, so this may be wide.
+const DOES = /(줄여|줄이|키워|늘려|높여|낮춰|숨겨|가려|적용|저장|취소|닫아|정렬|재생|멈춰|넘겨|돌아가|새로고침|\b(?:use|hide|reduce|increase|play|pause|mute|unmute|save|cancel|close|sort|apply|skip|refresh|reload|go back|make it)\b)/i
+
+/** A short request that one listed control may do by its meaning: the word pick's own, and "줄여줘", "use the …". */
+export function meaningRequest(text: string): boolean {
+  if (wordPickRequest(text)) return true
+  return DOES.test(text) && oneClickRequest(`${text} click`) && !SHOW_WORD.test(text) && !asksToBeShown(text)
+}
+
+/**
+ * The one listed control a request names, by its words or by their meaning, with no model. `names` are the on-device
+ * model's English names for it: used only when they do not go against what was said.
+ */
+export function pickControl<T extends ScreenElement>(
+  text: string,
+  elements: readonly T[] | null | undefined,
+  options: { names?: readonly string[] } = {}
+): WordPick<T> | undefined {
+  // "소리 설정 열고 디스플레이 열어줘" is two presses: the last one alone matched well enough to be taken for all of it.
+  if (maybeTwoThings(text)) return options.names || !meaningRequest(text) ? undefined : meaningPick(text, elements)
+  if (options.names) {
+    const named = wordPickRequest(text) ? wordPick(text, elements, options) : undefined
+    return named && !contradicts(text, named.element.label) ? named : undefined
+  }
+  const worded = wordPickRequest(text) ? wordPick(text, elements) : undefined
+  const picked = worded && !leavesOut(text, worded.element.label) ? worded : meaningRequest(text) ? meaningPick(text, elements) : undefined
+  return picked && !(picked.already === undefined && takesBack(text, picked.element)) ? picked : undefined
+}
+
+/**
+ * A word was said that the label does not have, in letters or in meaning: "휴지통 비우기" is not 휴지통, "매일 반복" is not
+ * 반복, "Extra Large Text" is not Larger Text (12-22: 6 of 72 requests nothing on screen fits were pressed so).
+ */
+function leavesOut(text: string, label: string): boolean {
+  if (ordinalIn(text) !== undefined) return false
+  const value = TO_VALUE.exec(text)?.[1] ?? text
+  const shown = units(label)
+  const words = contentWords(label)
+  const run = plain(label).replace(/\s+/g, '')
+  return units(value).some(
+    (unit) => !unit.describes && !KIND_ONLY.test(unit.word) && !shown.some((other) => sameUnit(unit, other)) && !accounted(unit.word, words, run)
+  )
+}
+
+/** "음소거 해제" with only 음소거 listed, "장바구니 열어줘" with only "Add to Cart": the other way, or another thing done to it. */
+export function takesBack(text: string, element: ScreenElement): boolean {
+  if (TOGGLE_ROLE.test(element.role)) return false
+  if (WRITES.test(text) && !WRITES.test(element.label)) return true
+  return goesAgainst(text, element.label) || (OPEN_VERB.test(text) && DOES_TO.test(element.label) && !DOES_TO.test(text))
+}
+// "리뷰 쓰기" is not the list of reviews.
+const WRITES = /쓰기|작성|글쓰|편집|추가|만들|새로|새\s|\b(?:write|compose|new|add|create|edit)\b/i
+const DOES_TO = /^(?:add|remove|delete|clear|empty|edit|new|create)\b|(?:추가|제거|삭제|비우기|편집|만들기)$/i
+
+const KIND_ONLY = /^(?:folder|file|document|photo|picture|image|video|message|mail|email|chat|song|event|note|app|폴더|파일|문서|사진|영상|메시지|메일|채팅|노래|곡|일정|메모|앱)s?$/
+
+/**
+ * The one listed control the request means, in whatever words or language: "소리 설정 열어줘" with "사운드" listed,
+ * "밝은 테마로 바꿔줘" with "Light". Every word said has to be accounted for by the label, so "글자 크기 크게" finds nothing
+ * on a screen that only lists "Dock 크기", and what is not on screen is left to the model. `names` stand in for the
+ * request's words when the on-device model wrote them.
+ */
+export function meaningPick<T extends ScreenElement>(
+  text: string,
+  elements: readonly T[] | null | undefined,
+  options: { names?: readonly string[] } = {}
+): WordPick<T> | undefined {
+  if (!elements || elements.length === 0 || ordinalIn(text) !== undefined) return undefined
+  const intent = toggleIntent(text)
+  if (!intent && (ON.test(text) || OFF.test(text))) return undefined
+  const opening = !intent && OPEN_VERB.test(text)
+  const labels = elements.map((element) => ({ element, shown: units(element.label) }))
+  for (const phrase of options.names ?? [text]) {
+    const all = units(phrase)
+    const named = all.filter((unit) => !unit.describes)
+    // "the dark theme" is Dark; "테마" alone is still a name.
+    const said = named.length > 0 && !labels.some(({ shown }) => all.every((unit) => shown.some((other) => sameUnit(unit, other)))) ? named : all
+    if (said.length === 0) continue
+    // "소리 꺼줘" is one name for Mute; the "off" in it is not a state to set.
+    const wholeName = said.length === 1 && /[꺼끄켜]$/.test(said[0]!.word)
+    const fits = labels.filter(({ element, shown }) => {
+      if (shown.length === 0 || NOT_CLICKABLE.test(element.role)) return false
+      if (intent && !wholeName && !TOGGLE_ROLE.test(element.role)) return false
+      if (intent === 'off' && !wholeName && RADIO_ROLE.test(element.role)) return false
+      if (opening && ON_OFF_ROLE.test(element.role)) return false
+      return said.every((unit) => shown.some((other) => sameUnit(unit, other)) || (KIND_ONLY.test(unit.word) && said.length > 1))
+    })
+    const exact = fits.filter(({ shown }) => shown.every((unit) => said.some((other) => sameUnit(unit, other))))
+    // Part of a longer label counts only when it is most of it: "team" is not "Team lunch on Friday".
+    const near = fits.filter(
+      ({ shown }) => shown.filter((unit) => said.some((other) => sameUnit(unit, other))).length * 2 >= shown.length && !said.some((unit) => KIND_ONLY.test(unit.word) && !shown.some((other) => sameUnit(unit, other)))
+    )
+    const pool = exact.length > 0 ? exact : near
+    if (pool.length !== 1) continue
+    const { element } = pool[0]!
+    if (element.disabled) return undefined
+    if (intent && !wholeName) {
+      if (element.on === undefined) return undefined
+      if (element.on === (intent === 'on')) return { element, already: true }
+    }
+    return { element }
+  }
+  return undefined
+}
+
+/**
+ * A word of the request has a known meaning and `label` shares none of its words: the name the on-device model gave is
+ * wrong ("보낸 편지함" came back as Inbox, "재생목록 만들기" as Play).
+ */
+export function contradicts(text: string, label: string): boolean {
+  const said = units(text)
+  const shown = units(label)
+  return said.some((unit) => unit.means) && !said.some((unit) => shown.some((other) => sameUnit(unit, other)))
 }

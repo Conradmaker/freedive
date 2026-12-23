@@ -27,12 +27,13 @@ function makeFakeImage(
   jpegSpy?: (w: number, h: number, q: number) => void
 ): CaptureImage {
   const makeBuf = (w: number, h: number): Buffer => Buffer.alloc(w * h * 4, fillByte)
-  const build = (w: number, h: number): CaptureImage => ({
+  const build = (w: number, h: number): CaptureImage & { toDataURL(): string } => ({
     isEmpty: () => false,
     getSize: () => ({ width: w, height: h }),
     toBitmap: () => makeBuf(w, h),
     resize: ({ width: rw, height: rh }) => build(rw, rh),
     crop: ({ width: cw, height: ch }) => build(cw, ch),
+    toDataURL: () => `data:image/png;base64,${w}x${h}`,
     toJPEG: (q: number) => {
       jpegSpy?.(w, h, q)
       return Buffer.from(`JPEG-${w}x${h}-${fillByte}`)
@@ -126,9 +127,16 @@ describe('TASK-53 Wave 4: Capture diffOnly, Retina cropRegion, negative control-
     // cropRegion crops from native Retina original (2560×1600) and upscales small crops cleanly up to 960px.
     const cropped = await controller.cropRegion(encoded, { x: 100, y: 100, width: 100, height: 100 })
     expect(cropped).not.toBeNull()
-    // 10% of 2560×1600 is 256×160, upscaled 2x -> 512×320 (instead of 128×80 from downscaled 1280×800).
-    expect(cropped!.width).toBe(512)
-    expect(cropped!.height).toBe(320)
+    // 10% of 2560×1600 is 256×160, enlarged to 960 (four times at most), instead of 128×80 from the downscaled 1280×800.
+    expect(cropped!.width).toBe(960)
+    expect(cropped!.height).toBe(600)
+
+    // The approval card's strip comes from the same original, twice as fine as the frame, with the place it will press.
+    expect(await controller.cropPreview({ type: 'click', x: 500, y: 500 })).toEqual({ dataUrl: 'data:image/png;base64,960x264', width: 960, height: 264, at: { x: 0.5, y: 0.5 } })
+    const corner = await controller.cropPreview({ type: 'click', x: 10, y: 990 })
+    expect(corner!.at!.x).toBeCloseTo(25.6 / 960)
+    expect(corner!.at!.y).toBeCloseTo(1 - 16 / 264)
+    expect(await controller.cropPreview({ type: 'key', keys: ['enter'] })).toBeNull()
   })
 
   it('caches negative controlNames lookups, reuses Step 0 wordPick AX, refreshes AX after settle on Step N+1, and reuses fast post-check frames', async () => {

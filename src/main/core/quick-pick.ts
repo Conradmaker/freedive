@@ -17,6 +17,9 @@ const NOT_ONE_CLICK =
   /(입력|써\s*줘|적어|타이핑|보내|전송|결제|송금|이체|제출|발행|게시|검색해|찾아|그리고|다음에|하고 나서|복사|붙여|지워|삭제|\b(?:type|write|send|pay|purchase|submit|publish|remove|erase|format|search for|and then|then|copy|paste|delete|drag)\b|["“”'‘’])/i
 const MAX_LIST = 80
 
+/** Something to type, send, pay, publish or delete, or a second thing to do: never one plain press. */
+export const moreThanAPress = (text: string): boolean => NOT_ONE_CLICK.test(text)
+
 /** Worth asking: a short click-like request, with listed controls to pick from. */
 export function quickPickable(text: string, elements: readonly { label: string }[] | null | undefined): boolean {
   return Boolean(elements && elements.length > 0) && oneClickRequest(text)
@@ -77,6 +80,8 @@ export interface PickedControl {
 export interface ControlPicker {
   readonly id: string
   readonly available: boolean
+  /** How sure this model has to be of a click (each gives its own kind of number); PICK_CONFIDENCE when absent. */
+  readonly sureAt?: number
   /** Open the connection now, while the user is still talking, so the pick does not pay for it. */
   warm?(): void
   pick(text: string, elements: readonly NumberedElement[], signal: AbortSignal): Promise<PickedControl | null>
@@ -89,8 +94,8 @@ export interface ControlPicker {
 export const PICK_CONFIDENCE = 0.9
 
 /** The click a decision model's pick stands for, when it is sure and the control is listed. */
-export function pickedAction(picked: PickedControl | null, elements: readonly NumberedElement[]): Action | undefined {
-  if (!picked || picked.confidence < PICK_CONFIDENCE) return undefined
+export function pickedAction(picked: PickedControl | null, elements: readonly NumberedElement[], sureAt = PICK_CONFIDENCE): Action | undefined {
+  if (!picked || picked.confidence < sureAt) return undefined
   return elements.some((element) => element.id === picked.element)
     ? { type: 'click', x: 0, y: 0, element: picked.element }
     : undefined

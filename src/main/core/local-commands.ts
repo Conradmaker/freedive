@@ -1,10 +1,12 @@
 import { lookupTable } from '@shared/lookup-table'
 // Instant-command grammar adapted from Freefall `instant.py` (MIT) — see
 // THIRD_PARTY_NOTICES.md.
-import type { Action, ScrollDirection } from '@shared/actions'
+import { MAX_SCROLL_STEPS, scrollSteps, type Action, type ScrollDirection } from '@shared/actions'
 import type { ActionSpeed } from '@shared/events'
 import { findBySpatialHint } from './element-table'
-import { knownTarget, searchUrl } from './known-names'
+import { isBrowserApp } from './browsers'
+import { browserToOpen, nameBrowser } from './open-browser'
+import { appOfSite, knownTarget, searchUrl } from './known-names'
 import { normalizeKeyName } from './risk'
 
 export interface NumberedTarget {
@@ -20,6 +22,8 @@ export interface LocalCommand {
   numbered?: NumberedTarget[]
   /** Ask before each step even when it looks harmless: speech can mishear a number (Opensky NUM-3). */
   confirm?: boolean
+  /** Opened with a window of its own: where the app runs already, a new one is asked for once it is in front. */
+  newWindow?: boolean
   /** True when matched via unambiguous full-label wordPick against live AX elements. */
   wordPick?: boolean
 }
@@ -37,6 +41,10 @@ export interface LocalCommandContext {
   numbered?: { at: number; targets: readonly NumberedTarget[] } | null
   /** The app keys go to; browser-only shortcuts go to the model when it is no browser. */
   frontApp?: string | null
+  /** The Mac's default browser, for "open the browser". */
+  defaultBrowser?: string | null
+  /** An app of this name is installed: "클로드 열어줘" is the app then, not claude.ai. */
+  hasApp?: (name: string) => boolean
   /** User's current pointer in normalized [0, 1000] space for instant "click here" / "여기 눌러". */
   userPointer?: { x: number; y: number } | null
 }
@@ -44,10 +52,7 @@ export interface LocalCommandContext {
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
 const BROWSER_ONLY = new Set(['new tab', 'reload', 'reopen closed tab', 'address bar', 'last tab'])
 const BROWSER = /safari|chrome|chromium|firefox|edge|arc|brave|opera|vivaldi|orion|zen|duckduckgo|whale|browser/i
-// The whole app name of a browser: a page may be sent to it ("Archive Utility" or "Spotlight Search" may not).
-const BROWSER_APP_NAME =
-  /^(?:safari(?: technology preview)?|google chrome(?: beta| dev| canary)?|chrome|chromium|firefox(?: developer edition| nightly)?|microsoft edge(?: beta| dev| canary)?|edge|arc|brave(?: browser)?|opera(?: gx)?|vivaldi|orion|zen(?: browser)?|duckduckgo|(?:naver )?whale)$/i
-const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context?.frontApp && !BROWSER.test(context.frontApp))
+const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context?.frontApp && !BROWSER.test(context.frontApp) && !isBrowserApp(context.frontApp))
 // ⌘[ and ⌘] go back and forward in browsers, Finder and System Settings; in Mail, Notes or a code editor they
 // indent text, so there the model decides (Freefall test_instant_browser_only.py sends all but browsers to it).
 const HISTORY_KEYS = new Set(['go back', 'go forward'])
@@ -318,8 +323,8 @@ export function clickByLabels(names: readonly string[], context?: LocalCommandCo
 }
 
 const DEFAULT_NOTCHES = 3
-const MAX_AMOUNT = 50
-const PAGE_AMOUNT = 30
+/** Steps of about 100 pixels: a little less than a window, so the last line stays in view. */
+const PAGE_AMOUNT = 8
 const MAX_OPEN_CHARS = 60
 const MAX_TYPE_CHARS = 4000
 
@@ -345,6 +350,7 @@ const CLICK = /^(click|double[\s-]?click|right[\s-]?click)(?:\s+at)?\s+(\d{1,4})
 // `mod` is cmd on macOS and ctrl elsewhere; back/forward differ by platform.
 const SHORTCUTS = lookupTable<(mac: boolean) => string[]>({
   'new tab': (mac) => [mac ? 'cmd' : 'ctrl', 't'],
+  'close tab': (mac) => [mac ? 'cmd' : 'ctrl', 'w'],
   'minimize window': (mac) => (mac ? ['cmd', 'm'] : ['win', 'down']),
   'hide window': (mac) => (mac ? ['cmd', 'h'] : ['win', 'down']),
   'reset zoom': (mac) => [mac ? 'cmd' : 'ctrl', '0'],
@@ -380,6 +386,8 @@ const SHORTCUTS = lookupTable<(mac: boolean) => string[]>({
 })
 const SHORTCUT_ALIASES = lookupTable<string>({
   'open a new tab': 'new tab',
+  'close the tab': 'close tab',
+  'close this tab': 'close tab',
   'open new tab': 'new tab',
   'actual size': 'reset zoom',
   refresh: 'reload',
@@ -489,7 +497,7 @@ const NAMED_KEYS = new Set([
 const SYMBOL_KEYS = new Set(['=', '-', '[', ']', '\\', ';', "'", ',', '.', '/', '`'])
 
 function clampAmount(value: number): number {
-  return Math.min(MAX_AMOUNT, Math.max(1, Math.round(value)))
+  return Math.min(MAX_SCROLL_STEPS, Math.max(1, Math.round(value)))
 }
 
 // The commonest commands in the other UI languages, as their English form, so
@@ -498,16 +506,17 @@ function clampAmount(value: number): number {
 const LOCALIZED = lookupTable<readonly string[]>({
   'scroll down': ['아래로스크롤', '스크롤다운', '스크롤내려', '下にスクロール', 'スクロールダウン', '向下滚动', '往下滚动', '向下滾動', '往下滾動', 'नीचेस्क्रॉल', '더내려', '더내려가', '아래로내려'],
   'scroll up': ['위로스크롤', '스크롤업', '스크롤올려', '上にスクロール', 'スクロールアップ', '向上滚动', '往上滚动', '向上滾動', '往上滾動', 'ऊपरस्क्रॉल', '더올려', '더올라가', '위로올려'],
-  'go back': ['뒤로가기', '뒤로가', '이전페이지', '戻る', '戻って', '前のページ', '返回', '后退', '後退', 'पीछेजाओ'],
+  'go back': ['뒤로가기', '뒤로가', '이전페이지', '이전페이지로', '이전페이지로가', '이전화면으로', '이전화면으로가', '뒤로돌아가', '戻る', '戻って', '前のページ', '返回', '后退', '後退', 'पीछेजाओ'],
   'go forward': ['앞으로가기', '앞으로가', '進む', '進んで', '前进', '前進', 'आगेजाओ'],
+  'close tab': ['탭닫아', '탭닫기', '이탭닫아', '이탭닫기', '현재탭닫아', 'タブを閉じて', 'このタブを閉じて', '关闭标签页', '關閉分頁'],
   'new tab': ['새탭', '새탭열어', '新しいタブ', '新しいタブを開いて', '新标签页', '新建标签页', '新分頁', 'नयाटैब', 'नयाटैबखोलो'],
   reload: ['새로고침', '再読み込み', 'リロード', '刷新', '重新整理', 'रीलोड'],
   'next tab': ['다음탭', '次のタブ', '下一个标签页', '下一個分頁', 'अगलाटैब'],
   'previous tab': ['이전탭', '前のタブ', '上一个标签页', '上一個分頁', 'पिछलाटैब'],
   'zoom in': ['확대', '拡大', 'ズームイン', '放大', 'ज़ूमइन'],
   'zoom out': ['축소', '縮小', 'ズームアウト', '缩小', 'ज़ूमआउट'],
-  'scroll to the top': ['맨위로', '맨위로가', '맨위로스크롤', '一番上へ', '一番上までスクロール', '回到顶部', '滚动到顶部', '回到頂部', 'सबसेऊपर'],
-  'scroll to the bottom': ['맨아래로', '맨아래로가', '맨아래로스크롤', '一番下へ', '一番下までスクロール', '滚动到底部', '到底部', 'सबसेनीचे'],
+  'scroll to the top': ['맨위로', '맨위로가', '맨위로스크롤', '맨위로올려', '맨위로올라가', '맨위까지올려', '끝까지올려', '一番上へ', '一番上までスクロール', '回到顶部', '滚动到顶部', '回到頂部', 'सबसेऊपर'],
+  'scroll to the bottom': ['맨아래로', '맨아래로가', '맨아래로스크롤', '맨아래로내려', '맨아래로내려가', '맨아래까지내려', '맨밑으로', '맨밑으로내려', '맨밑으로가', '끝까지내려', '一番下へ', '一番下までスクロール', '滚动到底部', '到底部', 'सबसेनीचे'],
   'find on page': ['찾기', '찾기열어', '찾기창', '찾기창열어', '페이지에서찾기', 'ページ内検索', '页面查找', '在页面中查找'],
   'select all': ['전체선택', '모두선택', 'すべて選択', '全部選択', '全选', '全選'],
   copy: ['복사', 'コピー', '复制', '複製', 'कॉपी'],
@@ -536,7 +545,7 @@ const LOCALIZED = lookupTable<readonly string[]>({
 })
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
-const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
+const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행|띄워|띄어)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
 
 // "탭 눌러", "엔터 쳐줘", "Tabキーを押して", "按回车": a key said by name.
 const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$/i
@@ -564,7 +573,10 @@ const SEARCH = [
   /^(?:search|look\s+up|find)\s+(?:on\s+|in\s+)?(\S+)\s+for\s+(.+)$/i,
   /^(?:search(?:\s+for)?|look\s+up|find)\s+(.+?)\s+(?:on|in)\s+(.+)$/i,
   /^(.+?)で\s*(.+?)\s*を?\s*検索(?:して)?(?:ください)?$/,
-  /^(?:在|用)\s*(.+?)\s*(?:上)?\s*(?:搜索|搜)\s*(.+)$/
+  /^(?:在|用)\s*(.+?)\s*(?:上)?\s*(?:搜索|搜)\s*(.+)$/,
+  // The site is opened only to search it: "네이버 열고 날씨 검색해줘", "go to YouTube and search for lofi".
+  /^(\S+(?:\s지도)?)\s*(?:을|를|에|로|으로)?\s*(?:열고|열어서|켜고|켜서|들어가서|들어가고|접속해서|가서|이동해서)\s+(.+?)\s*(?:을|를)?\s*(?:검색|찾아)(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요|줄래)?$/,
+  /^(?:open|go\s+to|visit|launch)\s+(\S+)\s+(?:and\s+then|and|then)\s+(?:search(?:\s+for)?|look\s+up|look\s+for|find)\s+(.+)$/i
 ]
 
 // Browser names used as a web search target ("find flights to Tokyo on Chrome", "크롬에서 날씨 찾아줘").
@@ -594,24 +606,37 @@ const WEB_SEARCH = [
 
 const DEICTIC_QUERY = /^(?:(?:the\s+)?(?:this|that|it|these|those|selection|selected(?:\s+text)?)|이거|이것|저거|그거|이\s*단어|선택한\s*(?:거|것|글자)?|これ|それ|この単語|这个|那个|選択した.*)$/i
 
+/** Parts of the browser itself: "크롬에서 유튜브 탭 찾아줘" is no search of the web. */
+const OF_THE_BROWSER = /(?:탭|창|버튼|링크|북마크|즐겨찾기|방문\s*기록|다운로드|설정|메뉴|확장\s*프로그램)$|\b(?:tab|window|button|link|bookmarks?|history|downloads?|settings?|menu|extensions?)$/i
+
+/** Something only the screen or what was said before can tell: "구글에서 이 제품 검색해줘", "search google for that company". */
+const ON_SCREEN_QUERY = /^(?:이|그|저)\s+\S|여기|화면(?:에|의)|방금|아까|보이는|선택한|복사한|^(?:this|that|these|those)\s|\bon\s+(?:the\s+|my\s+)?screen\b|\b(?:selected|copied)\b|^(?:この|その|あの)|^(?:这个|那个|這個|那個)/i
+
+/** More was asked than the search: "네이버 열고 날씨 검색해줘" is no search for "네이버 열고 날씨" (2026-12-23). */
+const CHAINED =
+  /(?:열|켜|키|찾|누르|클릭하|선택하|검색하|들어가|접속하|이동하|띄우)고\s|(?:열어|켜|눌러|찾아|들어가|골라|검색해|클릭해|선택해|접속해|이동해|띄워)서\s|\b(?:and|then)\s+(?:then\s+)?(?:open|play|click|press|tap|read|write|add|show|tell|copy|pick|choose|select|download|watch|scroll|sort|filter|put|save|send|summari[sz]e|compare|buy|order|book|reply|note|translate)\b|(?:然后|然後)/i
+export const isChained = (query: string): boolean => CHAINED.test(`${query} `)
+
 const IN_PLACE_QUERY = /에서|で|\b(?:on|in)\s+(?:this|the)\s+(?:page|site|tab)\b|이\s*페이지|このページ|这个页面|本页/i
 
 function parseWebSearch(text: string, context?: LocalCommandContext): LocalCommand | null {
-  if (!context?.frontApp || !BROWSER.test(context.frontApp)) return null
+  if (!context?.frontApp || (!BROWSER.test(context.frontApp) && !isBrowserApp(context.frontApp))) return null
   for (const pattern of WEB_SEARCH) {
     const query = pattern.exec(text)?.[1]?.trim()
     // "search for this", "이거 검색해줘": the selection, which only the screen shows.
     // "넷플릭스에서 … 검색", "search for prices on this page": a search inside a site or the page, for the model.
-    if (!query || query.length > 120 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query)) continue
+    if (!query || query.length > 120 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
     const url = searchUrl('google', query)
     // In the browser in front, not the default one (they can differ).
-    const browser = BROWSER_APP_NAME.test(context.frontApp.trim()) ? context.frontApp.trim() : undefined
+    const browser = isBrowserApp(context.frontApp) ? context.frontApp.trim() : undefined
     if (url) return { actions: [{ type: 'open-app', app: url, ...(browser ? { browser } : {}) }], description: 'Search the web (local command)' }
   }
   return null
 }
 
-function parseSearch(text: string): LocalCommand | null {
+function parseSearch(said: string): LocalCommand | null {
+  // "google the exchange rate"; not a product of theirs ("google maps").
+  const text = said.replace(/^google\s+(?!(?:chrome|maps?|docs|drive|sheets|slides|calendar|meet|photos|play|translate|search|for|에서)\b)(?=\S)/i, 'search google for ')
   for (const [index, pattern] of SEARCH.entries()) {
     const match = pattern.exec(text)
     if (!match?.[1] || !match[2]) continue
@@ -619,7 +644,8 @@ function parseSearch(text: string): LocalCommand | null {
     const [siteRaw, queryRaw] = index === 1 || index === 3 ? [match[2], match[1]] : [match[1], match[2]]
     const site = siteRaw.trim()
     const query = queryRaw.trim()
-    if (!query || query.length > 160 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query)) continue
+    if (!query || query.length > 160 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
+    if (BROWSER_SEARCH_TARGET.test(site) && OF_THE_BROWSER.test(query)) continue
     const inBrowser = BROWSER_SEARCH_TARGET.test(site) ? browserApp(site) : undefined
     const url = searchUrl(site, query) ?? (BROWSER_SEARCH_TARGET.test(site) ? searchUrl('google', query) : undefined)
     if (url) {
@@ -644,8 +670,8 @@ const LAUNCH_FIRST_KO =
  * Splits a compound "open <App> and <rest>" request when `<App>` is a single app name
  * and `<rest>` is a follow-up task (not just another app name like "open Safari and Mail").
  */
-export function parseLaunchFirst(input: string): { app: string; rest: string } | null {
-  const trimmed = cleanInput(input)
+export function parseLaunchFirst(input: string, context?: LocalCommandContext): { app: string; rest: string } | null {
+  const trimmed = nameBrowser(plainWords(input), context)
   if (!trimmed || trimmed.length > 260) return null
   const en = LAUNCH_FIRST_EN.exec(trimmed)
   if (en?.[1] && en[2]) {
@@ -658,7 +684,7 @@ export function parseLaunchFirst(input: string): { app: string; rest: string } |
     if (!/\s/.test(rest) && !/^(?:scroll|play|pause|stop|mute|undo|redo|copy|paste|save|reload|refresh)\b/i.test(rest)) {
       return null
     }
-    const app = resolved ?? rawApp
+    const app = resolved ?? browserApp(rawApp) ?? rawApp
     if (app.length < 2 || app.split(/\s+/).length > 3) return null
     return { app, rest }
   }
@@ -666,7 +692,7 @@ export function parseLaunchFirst(input: string): { app: string; rest: string } |
   if (ko?.[1] && ko[2]) {
     const rawApp = ko[1].trim()
     const rest = ko[2].trim()
-    const resolved = knownTarget(rawApp)
+    const resolved = knownTarget(rawApp) ?? (isBrowserApp(rawApp) ? rawApp : undefined)
     if (!resolved || /^https?:\/\//i.test(resolved)) return null
     return { app: resolved, rest }
   }
@@ -683,8 +709,13 @@ const KO_FILLER = /(?:^|\s)좀\s+(?!더)/g
 const KO_SWITCH_ON = /^(.+?)\s*(?:을|를)?\s*켜\s*(?:줘요?|주세요)?$/
 const KO_PLAY_ON = /^(?:음악|노래|티비|tv|라디오|팟캐스트)$/i
 
-function fromLocalized(said: string): string {
-  const text = said.replace(KO_ASKED, '줘').replace(KO_FILLER, ' ').trim()
+// "켜줘 봐", "열어 봐 줘", "들어가 봐": trying it is doing it.
+const KO_TRY = /(줘|열어|눌러|켜|꺼|닫아|들어가|내려|올려|가)\s*봐\s*(?:줘요?|요|주세요)?$/
+// "유튜브로 가줘", "네이버 들어가", "유튜브 가자": only a site known by name; "홈으로 이동" is a tab of the page.
+const KO_GO_TO = /^(.+?)\s*(?:으로|로|에)?\s*(?:들어가|접속하?|이동하?|가|보여)(?:해)?\s*(?:줘요?|주세요|자)?$/
+const KO_CLOSE = /^(.+?)\s*(?:앱|어플|창|윈도우)?\s*(?:을|를)?\s*(닫아|닫기|종료|꺼)(?:해)?\s*(?:줘요?|주세요)?$/
+
+function fromLocalized(text: string): string {
   const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
   if (english) return english
   const alone = text.replace(/\s+/g, '').replace(LOCALIZED_POLITE, '')
@@ -693,20 +724,33 @@ function fromLocalized(said: string): string {
   if (key) return `press ${key}`
   const open = LOCALIZED_OPEN.exec(text)?.slice(1).find(Boolean)
   if (open) return `open ${open.trim()}`
+  const place = KO_GO_TO.exec(text)?.[1]?.trim()
+  if (place && knownTarget(place)?.startsWith('https://')) return `open ${place}`
+  const closing = KO_CLOSE.exec(text)
+  if (closing) return `${closing[2]!.startsWith('닫') ? 'close' : 'quit'} ${closing[1]!.trim()}`
   const on = KO_SWITCH_ON.exec(text)?.[1]?.trim()
   // "음악 켜줘" means play some music: opening the Music app would stop short of that.
   if (on && !KO_PLAY_ON.test(on) && knownTarget(on.replace(/\s*(?:앱|어플)$/, ''))) return `open ${on}`
   return text
 }
 
-function cleanInput(input: string): string {
-  let text = input.trim().replace(/’/g, "'")
+/** What one says before saying it: "음 브라우저 열어줘", "okay, scroll down". Never "바로" ("바로 가기 열어줘"). */
+const LEAD_IN =
+  /^(?:(?:음+|어+|아+|에+|저기요?|자|그럼|그러면|이제|일단|우선|얼른|빨리|그냥|um+|uh+|er+|hmm+|well|so|now|okay|ok|alright|all\s+right|just|えっと|えーと|じゃあ|では|嗯+|呃+)(?:[,.，、…]+\s*|\s+))+(?=\S)/i
+
+/** The request itself, still in its own language: without how one leads into it, asks for it or softens it. */
+export function plainWords(input: string): string {
+  let text = input.trim().replace(/’/g, "'").replace(LEAD_IN, '')
   const asked = POLITE.exec(text)?.[0] ?? ''
   text = text.slice(asked.length)
   // "Can you open System Settings?" is a request: its question mark goes with "can you" (Opensky shortcuts.test.js).
   if (/\byou\b/i.test(asked)) text = text.replace(/\s*[?？]+$/, '')
   text = text.replace(/,?\s+please[.!]*$/i, '')
-  return fromLocalized(text.replace(/[.!。！]+$/g, '').trim())
+  return text.replace(/[.!。！]+$/g, '').trim().replace(KO_ASKED, '줘').replace(KO_TRY, '$1').replace(KO_FILLER, ' ').trim()
+}
+
+function cleanInput(input: string): string {
+  return fromLocalized(plainWords(input))
 }
 
 function quoted(text: string): string | null {
@@ -866,7 +910,7 @@ function parsePointCommand(text: string, context?: LocalCommandContext): LocalCo
 export function parseLocalCommand(input: string, context?: LocalCommandContext): LocalCommand | null {
   const command = parseRepeated(input, context)
   // "유튜브 열어줘" with Safari in front opens it there, not in a default browser that may be another one.
-  const front = context?.frontApp && BROWSER_APP_NAME.test(context.frontApp.trim()) ? context.frontApp.trim() : undefined
+  const front = isBrowserApp(context?.frontApp) ? context!.frontApp!.trim() : undefined
   if (!command || !front) return command
   return {
     ...command,
@@ -888,6 +932,49 @@ function parseRepeated(input: string, context?: LocalCommandContext): LocalComma
   return { actions: Array.from({ length: times }, () => base.actions).flat(), description: `${base.description} ×${times}` }
 }
 
+/** "크롬에서 유튜브 열어줘", "브라우저 열고 날씨 검색해줘", "open YouTube on Chrome": that page, in that browser, in one step. */
+function openInBrowser(text: string, context?: LocalCommandContext): LocalCommand | null {
+  const first = parseLaunchFirst(text.replace(/,\s+/g, ' and '), context)
+  if (first) return isBrowserApp(first.app) ? pageIn(first.app, first.rest, context) : null
+  const ko = /^(.{2,28}?)\s*(?:에서|으로|로)\s+(.{2,80})$/.exec(text)
+  const en = ko ? null : /^(.{4,80}?)\s+(?:on|in|with|using)\s+(.{2,28})$/i.exec(text)
+  const said = (ko?.[1] ?? en?.[2])?.trim()
+  const rest = ko?.[2] ?? en?.[1]
+  if (!said || !rest) return null
+  const app = browserApp(said) ?? (isBrowserApp(said) ? said : undefined)
+  return app ? pageIn(app, rest, context) : null
+}
+
+/** What was asked for is one page (a site, a search): opened in this browser. Anything longer is the model's. */
+function pageIn(app: string, rest: string, context?: LocalCommandContext): LocalCommand | null {
+  const inner = parseOnce(rest, { ...context, frontApp: app })
+  const [page, ...more] = inner?.actions ?? []
+  if (page?.type !== 'open-app' || more.length > 0 || !/^https?:\/\//i.test(page.app)) return null
+  return { ...inner!, actions: [{ ...page, browser: app }] }
+}
+
+const sameApp = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((name) => (knownTarget(name) ?? name).toLowerCase().replace(/\s+/g, ''))
+  return x === y
+}
+
+/**
+ * "메모 닫아줘", "quit Chrome": the app in front, by its name, with its own keys (it asks about unsaved work itself). Any
+ * other window goes to the model, and so does a browser's window, which may hold many tabs.
+ */
+function parseClose(text: string, context?: LocalCommandContext): LocalCommand | null {
+  const [, verb, what] = /^(close|quit)\s+(?:the\s+)?(.+?)(?:\s+(?:app|window))?$/i.exec(text) ?? []
+  const front = context?.frontApp?.trim()
+  if (!verb || !what || !front) return null
+  const quits = verb.toLowerCase() === 'quit'
+  const thisOne = /^(?:this|window|이|이\s*창|창)$/i.test(what)
+  if (!(thisOne && !quits) && !sameApp(what, front)) return null
+  if (!quits && !notInBrowser(context)) return null
+  const mac = (context?.platform ?? process.platform) === 'darwin'
+  const keys = quits ? (mac ? ['cmd', 'q'] : ['alt', 'f4']) : mac ? ['cmd', 'w'] : ['ctrl', 'w']
+  return { actions: [{ type: 'key', keys }], description: `${quits ? 'Quit' : 'Close'} ${front} (local command)` }
+}
+
 function parseOnce(input: string, context?: LocalCommandContext): LocalCommand | null {
   if (!input || input.length > MAX_TYPE_CHARS + 64) return null
   // "dictate:  text" (two spaces) keeps one: how dictation mode puts a space between sentences.
@@ -895,15 +982,29 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   if (dictated && dictated.length <= MAX_TYPE_CHARS) {
     return { actions: [{ type: 'type', text: dictated }], description: 'Type text (local command)' }
   }
-  const text = cleanInput(input)
-  if (!text) return null
+  const words = plainWords(input)
+  if (!words) return null
+  const browser = browserToOpen(words, context)
+  if (browser) {
+    return { actions: [{ type: 'open-app', app: browser.app }], description: `Open ${browser.app} (local command)`, ...(browser.newWindow ? { newWindow: true } : {}) }
+  }
+  const named = nameBrowser(words, context)
+  const placed = openInBrowser(named, context)
+  if (placed) return placed
+  const text = fromLocalized(named)
   // "사파리 열고 날씨 검색해줘" opens Safari first, then searches: never a search for "사파리 열고 날씨".
-  const search = parseLaunchFirst(input) ? null : (parseSearch(text) ?? parseWebSearch(text, context))
+  const search = parseLaunchFirst(input, context) ? null : (parseSearch(text) ?? parseWebSearch(text, context))
   if (search) return search
   // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
-  const site = /^(?:go\s+to|visit|open)\s+(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]
+  const site = /^(?:go\s+to|visit|open)\s+(?:up\s+)?(?:the\s+)?(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]
+  // "클로드 열어줘" with the Claude app here means the app; "클로드 사이트" and "go to Claude" the page.
+  const app = site && /^open\s/i.test(text) ? appOfSite(site) : undefined
+  if (app && context?.hasApp?.(app)) return { actions: [{ type: 'open-app', app }], description: `Open ${app} (local command)` }
   const siteUrl = site ? knownTarget(site) : undefined
   if (siteUrl?.startsWith('https://')) return { actions: [{ type: 'open-app', app: siteUrl }], description: `Open ${site} (local command)` }
+
+  const closed = parseClose(text, context)
+  if (closed) return closed
 
   const target = byName(nameIn(POINT_AT, text), context?.elements)
   if (target) {
@@ -993,6 +1094,8 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   const shortcut = Object.hasOwn(SHORTCUTS, phrase) ? SHORTCUTS[phrase] : undefined
   if (shortcut) {
     if (BROWSER_ONLY.has(phrase) && notInBrowser(context)) return null
+    // It closes something: only where a browser is known to be in front.
+    if (phrase === 'close tab' && !isBrowserApp(context?.frontApp)) return null
     if (HISTORY_KEYS.has(phrase) && cannotGoBack(context)) return null
     const keys = shortcut((context?.platform ?? process.platform) === 'darwin')
     return { actions: [{ type: 'key', keys }], description: `Press ${keys.join('+')} (local command)` }
@@ -1091,7 +1194,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     const direction = scroll[1].toLowerCase() as ScrollDirection
     let amount = DEFAULT_NOTCHES
     if (scroll[2]) {
-      amount = clampAmount(Number(scroll[2]))
+      amount = scrollSteps(Number(scroll[2])) ?? DEFAULT_NOTCHES
     } else if (scroll[3]) {
       const word = scroll[3].toLowerCase()
       amount = word.includes('lot') ? 8 : word === 'more' ? DEFAULT_NOTCHES : 1

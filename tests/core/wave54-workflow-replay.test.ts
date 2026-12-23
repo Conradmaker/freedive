@@ -31,7 +31,7 @@ function harness(steps: string[], options: { failOpen?: boolean; controlAfterLoo
     },
     plan: async (request) => {
       requests.push(request)
-      return { providerId: 'scripted', actions: [{ type: 'done', summary: 'Replied.' }] } as ProviderResponse
+      return { providerId: 'scripted', actions: [{ type: 'key', keys: ['cmd', 'r'] }, { type: 'done', summary: 'Replied.' }] } as ProviderResponse
     }
   }
   const executed: Action[] = []

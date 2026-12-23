@@ -216,8 +216,8 @@ describe('Wave 2: capture gate JPEG skip, cleanAxLabel precision, and multi-step
   it('uses foreground direct AXPress in fast pacing and caches controlNames lookups', async () => {
     const pressElement = vi.fn(async () => true)
     const driverExecute = vi.fn(async () => ({ ok: true }))
-    const controlNames = vi.fn(async () => ['Microphone'])
-    const elements = [{ role: 'Button', label: 'Microphone', x: 500, y: 500, axHandle: '1:0', pressable: true }]
+    const controlNames = vi.fn(async () => ['Dictation'])
+    const elements = [{ role: 'Button', label: 'Dictation', x: 500, y: 500, axHandle: '1:0', pressable: true }]
     const settings: FreediveSettings = {
       ...DEFAULT_SETTINGS,
       mode: 'drive',
@@ -254,8 +254,8 @@ describe('Wave 2: capture gate JPEG skip, cleanAxLabel precision, and multi-step
       controlNames
     })
 
-    await orchestrator.sendText('마이크 눌러줘')
-    await orchestrator.sendText('마이크 눌러줘')
+    await orchestrator.sendText('받아쓰기 눌러줘')
+    await orchestrator.sendText('받아쓰기 눌러줘')
     // Cached after first lookup!
     expect(controlNames).toHaveBeenCalledTimes(1)
     // Direct AXPress fired in fast foreground mode without synthetic pointer click!

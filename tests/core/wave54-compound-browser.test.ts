@@ -30,8 +30,8 @@ describe('TASK-54: compound requests and the browser a page opens in', () => {
   })
 
   it('never searches the web for the whole compound sentence with a browser in front', () => {
-    for (const said of ['사파리 열고 날씨 검색해줘', '사파리 열어서 날씨 검색해줘', '크롬 켜서 날씨 검색해줘']) {
-      expect(parseLocalCommand(said, { platform: 'darwin', frontApp: 'Safari' })).toBeNull()
+    for (const [said, browser] of [['사파리 열고 날씨 검색해줘', 'Safari'], ['사파리 열어서 날씨 검색해줘', 'Safari'], ['크롬 켜서 날씨 검색해줘', 'Google Chrome']]) {
+      expect(parseLocalCommand(said!, { platform: 'darwin', frontApp: 'Safari' })?.actions, said).toEqual([{ type: 'open-app', app: SEARCH_WEATHER, browser }])
     }
   })
 

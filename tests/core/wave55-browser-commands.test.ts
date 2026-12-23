@@ -131,7 +131,7 @@ describe('TASK-55 Wave 22: the separate browser window, by command (Opensky)', (
     // The card: the window's own picture of the control, never the desktop; always asked; clicked by hand.
     const [click, type] = h.cards
     expect(click).toMatchObject({ action: { type: 'click', label: 'Find flights' }, reasonKey: 'hud.reasonBrowser', scopes: ['once'] })
-    expect(click?.targetCrop).toEqual({ dataUrl: 'data:image/png;base64,AAAA', width: 240, height: 108 })
+    expect(click?.targetCrop).toEqual({ dataUrl: 'data:image/png;base64,AAAA', width: 240, height: 108, at: { x: 0.5, y: 0.5 } })
     expect(type?.targetCrop).toBeUndefined()
     expect(type?.preview).toEqual(['Browser window: example.org', 'Control: Notes', 'In: Trip', 'Types 8 characters'])
     expect(h.cards.every((card) => needsHandApproval(card))).toBe(true)

@@ -1,5 +1,5 @@
 // Secret-scrubbing extension adapted from Freefall (MIT) — see THIRD_PARTY_NOTICES.md.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Action } from '@shared/actions'
 import type { EngineEvent } from '@shared/events'
@@ -87,6 +87,10 @@ export function maskSecrets(text: string, env: NodeJS.ProcessEnv = process.env):
   return output
 }
 
+/** The approval card's line that quotes typed text. */
+export const JUST_TYPED = 'Just typed: '
+export const JUST_TYPED_KEY = 'hud.previewJustTyped'
+
 /**
  * The event log never stores frames, audio or keystrokes. Typed text is
  * reduced to its length and key combos are described generically.
@@ -130,12 +134,22 @@ export function sanitizeEventForLog(event: EngineEvent): EngineEvent {
     return { ...event, text: maskSecrets(event.text) }
   }
   if (event.type === 'approval.request') {
+    // The card shows a strip of the screen; no picture of the screen is ever stored.
+    const { targetCrop: _picture, ...request } = event.request
     return {
       ...event,
       request: {
-        ...event.request,
+        ...request,
         action: redactActionForLog(event.request.action),
-        preview: event.request.preview.map((entry) => maskSecrets(entry))
+        // The Send card quotes what was typed; the log, like for every keystroke, does not.
+        preview: event.request.preview.map((entry) => (entry.startsWith(JUST_TYPED) ? `${JUST_TYPED}[redacted]` : maskSecrets(entry))),
+        ...(event.request.previewKeys
+          ? {
+              previewKeys: event.request.previewKeys.map((entry) =>
+                entry.key === JUST_TYPED_KEY ? { key: entry.key, params: { text: '[redacted]' } } : entry
+              )
+            }
+          : {})
       }
     }
   }
@@ -146,6 +160,10 @@ export function sanitizeEventForLog(event: EngineEvent): EngineEvent {
     // Partial transcripts are provisional UI state; the log keeps only the
     // length so a discarded partial never becomes a stored utterance.
     return { ...event, text: `[partial ${event.text.length} chars]` }
+  }
+  if (event.type === 'progress') {
+    // The model's words about the user's own task: shown while it runs, never stored.
+    return { ...event, left: event.left ? `[left ${event.left.length} chars]` : '' }
   }
   if (event.type === 'session.steer') {
     return { ...event, text: `[steer ${event.text.length} chars]` }
@@ -189,6 +207,13 @@ export function parseJsonl(content: string): ParsedJsonl {
 /** Past this size the log moves to `<file>.1` (replacing the older one), so it stays under about twice this. */
 export const EVENT_LOG_MAX_BYTES = 5 * 1024 * 1024
 
+/** Until 2026-12-23 an approval's picture of the screen went into the log with it: take out what is left of those. */
+function dropPictures(path: string): void {
+  if (!existsSync(path)) return
+  const text = readFileSync(path, 'utf8')
+  if (text.includes('"targetCrop":{')) writeFileSync(path, text.replace(/,"targetCrop":\{[^{}]*\}/g, ''), { encoding: 'utf8', mode: 0o600 })
+}
+
 export class EventLog {
   private appends = 0
 
@@ -203,6 +228,7 @@ export class EventLog {
     if (existsSync(this.filePath) && statSync(this.filePath).size >= this.maxBytes) {
       renameSync(this.filePath, `${this.filePath}.1`)
     }
+    if (this.appends === 1) for (const path of [this.filePath, `${this.filePath}.1`]) dropPictures(path)
   }
 
   append(event: EngineEvent): void {

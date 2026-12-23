@@ -51,12 +51,24 @@ const WINDOWS_DESTRUCTIVE_TEXT_PATTERN = new RegExp(
 // Quotes inside or around a bare word vanish in the shell: r""m, 'sudo' and d"e"l run rm, sudo and del.
 const QUOTED_WORD = /(['"])([\w./-]*)\1/g
 
+// $'\x73'udo is sudo to bash and zsh.
+const ANSI_C_WORD = /\$'((?:\\[\s\S]|[^'\\])*)'/g
+const ANSI_C_ESCAPE = /\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3}))/g
+
+function readAnsiC(body: string): string {
+  return body.replace(ANSI_C_ESCAPE, (whole: string, hex?: string, short?: string, long?: string, octal?: string) => {
+    const code = octal !== undefined ? parseInt(octal, 8) & 0xff : parseInt(hex ?? short ?? long ?? '', 16)
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
+  })
+}
+
 /** Undo shell obfuscation and invisible format characters for the deny check only (Freefall `normalize_for_deny`). */
 export function normalizeForDeny(text: string): string {
   return text
     .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
     .replace(/\$\{IFS\}|\$IFS/g, ' ')
     .replace(/\\\r?\n/g, '')
+    .replace(ANSI_C_WORD, (_word, body: string) => readAnsiC(body))
     .replace(QUOTED_WORD, '$2')
     .replace(/\\(?=[A-Za-z0-9./-])/g, '')
 }
@@ -200,14 +212,53 @@ function describeType(text: string): { preview: string[]; previewKeys: Localized
 
 // Buttons whose click cannot be taken back (opendive/freefall label checks).
 const DELETE_LABEL =
-  /\b(delete|remove|erase|discard|empty trash|uninstall|factory\s*reset|reset\s+all|deactivate)\b|삭제|지우기|계정\s*삭제|초기화|탈퇴|削除|アンインストール|初期化|退会|删除|卸载|注销|हटाएं/i
+  /\b(delete|remove|erase|discard|empty trash|uninstall|factory\s*reset|reset\s+all|deactivate|close\s+(?:my\s+|your\s+|the\s+)?account|overwrite|wipe|don['’]?t\s+save|clear\s+(?:\w+\s+){0,2}(?:all|everything|history|data|cache|browsing)|replace\s+all)\b|저장\s*(?:안\s*함|하지\s*않음)|덮어쓰기|保存しない|上書き|不保存|覆盖|삭제|지우기|계정\s*삭제|초기화|탈퇴|휴지통\s*비우기|削除|ゴミ箱を空に|アンインストール|初期化|退会|删除|清空(?:废纸篓|回收站|垃圾桶)|卸载|注销|हटाएं/i
+// The whole label empties a search or text field, or takes a filter off: the words are typed again in a moment, and
+// "검색어 지우기" asked twice in one minute (2026-12-23). Not "clear search history", nor "delete selected items".
+// So does putting back what a page only shows: options, a sort order, the zoom ("옵션 초기화" asked in a shop, 2026-12-23).
+const RESETS_VIEW =
+  /^\s*(?:(?:옵션|필터|선택|조건|검색\s*조건|정렬|보기|화면|확대(?:\/축소)?|배율|레이아웃|색상|지도|날짜)(?:을|를)?\s*(?:모두|전체|전부)?\s*(?:초기화|해제|되돌리기)(?:\s*버튼)?|(?:전체|모두)\s*(?:선택\s*)?해제|reset(?: (?:the|all|your))*(?: (?:options?|filters?|selections?|sort(?:ing)?|zoom|view|layout|map|dates?|colou?rs?))|(?:clear|remove)(?: (?:the|all|your))*(?: (?:filters?|selections?|sort(?:ing)?|dates?))|(?:条件|絞り込み|並べ替え|選択|表示)(?:を)?(?:すべて)?(?:リセット|クリア|解除)|(?:重置|清除)(?:选项|選項|筛选|篩選|条件|條件|排序|缩放|縮放|选择|選擇))\s*$/i
+const CLEARS_TEXT =
+  /^\s*(?:(?:검색어?|입력(?:\s?(?:값|창|란))?|텍스트|글자|필터|서식|주소)(?:를|을)?\s*(?:모두|전체)?\s*(?:지우기|삭제|초기화|해제)(?:\s*버튼)?|(?:clear|reset|delete|remove)(?: (?:the|all|your))*(?: search)?(?: (?:search|text|input|field|box|bar|query|terms?|filters?|formatting|address))(?: (?:button|field|box))?|(?:検索(?:ワード|語|キーワード)?|入力(?:内容)?|テキスト|フィルター?|書式)(?:を)?(?:すべて)?(?:クリア|消去|削除|解除)|(?:清除|清空|删除|刪除)(?:搜索|搜尋|搜索词|搜尋字詞|文本|文字|输入|輸入|筛选|篩選|格式)(?:内容|內容|框|条件|條件)?)\s*$/i
+
+const clears = (label: string): boolean => CLEARS_TEXT.test(label) || RESETS_VIEW.test(label)
+
+// Money leaves with one press: asked every time, also with full access. Not a page about it ("구매 내역", "Payment methods"),
+// nor what only leads to one ("Checkout", "Upgrade") or is mostly free ("Subscribe"): those ask with "Ask if risky".
+const PAY_LABEL = new RegExp(
+  [
+    String.raw`\b(?:pay(?:\s+now|\s+with\b.*)?|buy(?:\s+(?:now|it now))?|purchase|order\s+(?:now|again)|(?:place|submit|confirm|complete)\s+(?:(?:your|the|my)\s+)?(?:order|purchase|payment|booking)|confirm\s+and\s+(?:pay|book)|place\s+(?:(?:your|a)\s+)?bid|bid\s+now|start\s+(?:(?:your|my|a)\s+)?(?:[\w-]+\s+)?(?:free\s+)?trial|transfer\s+(?:money|funds)|send\s+money|wire|donate)\b(?!\s*(?:history|methods?|options?|list|guide|orders?\b))`,
+    // "Get for $2.99", "Send $20"; not a bare price, which in a shop is a link to the thing.
+    String.raw`\b(?:get|unlock|install|join|continue|rent|renew|send|tip|bid|pledge|transfer)\b.*(?:[$€£¥₹₩]\s?\d|\d\s?(?:€|usd|eur|gbp)\b)`,
+    String.raw`^\s*(?:rent|renew|top\s?up|add\s+funds)(?:\s+now)?\s*$`,
+    String.raw`(?:결제|구매|송금|이체|주문|기부|후원|충전|출금|입찰|대여)\s*(?:하기|확인|확정|완료|진행)|^(?:(?:바로|지금)\s*)?(?:결제|구매|송금|이체|주문|재주문)$|\d[\d,]*\s*원\s*(?:결제|송금|이체|주문)|무료\s*체험\s*(?:시작|신청)|(?:멤버십|유료)\s*(?:가입|구독)`,
+    String.raw`(?:購入|注文|支払い?|振込|寄付|入札|チャージ|レンタル)(?:する|を確定|手続き)|^(?:購入|振込)$|支払う|今すぐ(?:購入|買う)|再注文`,
+    String.raw`(?:立即|确认|確認|去)(?:支付|付款|购买|購買|转账|轉帳|下单|下單|续费|續費|充值|儲值)|^(?:支付|付款|购买|購買|转账|轉帳|下单|下單|续费|續費|充值|儲值)$|提交(?:订单|訂單)|再次(?:购买|購買)`,
+    String.raw`भुगतान करें|(?:अभी |^)खरीदें|ऑर्डर करें`
+  ].join('|'),
+  'i'
+)
+
+// Opens the page or the list about it, and no money moves: "결제 수단 바꾸기", "구매 내역 보기", "Payment methods". Paying itself is asked every time.
+const ABOUT_MONEY =
+  /^\s*(?:(?:결제|구매|주문|송금|이체|환불)\s*(?:수단|방법|내역|정보|목록|기록|상세|조회)(?:\s*(?:보기|바꾸기|변경|선택|관리|조회|열기|확인))?|(?:view\s+|change\s+|manage\s+|choose\s+|see\s+)?(?:(?:your|my)\s+)?(?:payment|purchase|order|billing)\s+(?:methods?|options?|history|details?)|(?:支払い?|購入|注文)(?:方法|履歴)(?:を?(?:変更|選択|見る))?|(?:支付|付款|购买|購買|订单|訂單)(?:方式|记录|記錄|详情|詳情))\s*$/i
+
+// A signature binds like a payment does (Freefall 296e5fd). Not the signature under a mail ("Add signature", "서명").
+const SIGN_LABEL =
+  /^\s*(?:e-?sign|sign)(?:\s+(?:here|now|(?:the\s+|this\s+)?(?:document|contract|agreement)|and\s+\w+))?\s*$|\badopt\s+and\s+sign\b|전자\s*서명|서명\s*(?:하기|완료|제출)|署名(?:する|して)|電子署名|(?:确认|確認|立即)(?:签名|簽名|签署|簽署)|^(?:签署|簽署)|电子签名|電子簽名|हस्ताक्षर करें/i
+
 const SEND_LABEL =
-  /\b(send|publish|post|submit|reply|share|pay|buy|purchase|place order|checkout|confirm|transfer|wire|sign\s*out|log\s*out)\b|보내기|전송|게시|발행|제출|결제|구매|송금|이체|주문\s*완료|로그아웃|送信|公開|投稿|購入|振込|ログアウト|发送|发布|提交|支付|购买|转账|下单|भेजें|प्रकाशित/i
+  /\b(send|publish|post|submit|reply|share|pay|buy|purchase|place order|checkout|confirm|transfer|wire|sign\s*out|log\s*out|deploy|merge\s+(?:pull\s+request|branch)|confirm\s+merge)\b|배포|デプロイ|部署|(?<!내)보내기|전송|게시|발행|제출|결제|구매|송금|이체|주문\s*완료|로그아웃|送信|公開|投稿|購入|振込|ログアウト|发送|发布|提交|支付|购买|转账|下单|भेजें|प्रकाशित/i
 
 // Grants access, installs, signs up or commits to paying later: the user should see it first, even with full
 // access ("Allow" on a permission sheet, "Subscribe", "Book now", "Accept all" on a consent banner).
 const COMMIT_LABEL =
   /\b(allow|accept(?: all)?|agree|authori[sz]e|grant|install|subscribe|unsubscribe|upgrade|renew|donate|book(?: now)?|reserve|sign\s*up|register|create account)\b|허용|동의|설치|구독|업그레이드|예약|가입|기부|許可|同意|インストール|購読|登録|予約|アップグレード|允许|允許|同意|安装|安裝|订阅|訂閱|预约|預約|注册|註冊|升级|升級/i
+
+// The whole label says no to it ("Don't Allow" on a permission sheet): refusing grants nothing, and asking first only kept
+// the careful answer waiting (TASK-62). Not "Don't Save", which loses work and is asked about above.
+const REFUSE_LABEL =
+  /^\s*(?:(?:don['’]?t|do\s+not|never)\s+(?:allow|accept|agree|authori[sz]e|grant|install|subscribe|upgrade)|(?:허용|동의|설치|구독|업그레이드)\s*(?:안\s*함|하지\s*않(?:음|기))|(?:許可|同意|インストール|購読|登録)しない|不(?:允许|允許|同意|安装|安裝|订阅|訂閱|升级|升級))\s*[.!]?\s*$/i
 
 // Quit, or close a window, tab or app: not a plain dialog "Close" (localdive #148).
 const QUIT_CLOSE_LABEL =
@@ -228,18 +279,66 @@ function quitClose(preview: string[], previewKeys: RiskAssessment['previewKeys']
 function assessClickLabel(label: string): RiskAssessment {
   const preview = [`Clicks “${label}”`]
   const previewKeys = [{ key: 'hud.previewClicksLabel', params: { label } }]
+  if (clears(label)) return { risk: 'safe', pinned: false, reasons: [], preview, previewKeys }
   if (DELETE_LABEL.test(label)) {
     return { risk: 'destructive', pinned: true, reasons: ['Clicking it may delete data'], reasonKey: 'hud.reasonClickDeletes', preview, previewKeys }
   }
   if (QUIT_CLOSE_LABEL.test(label)) return quitClose(preview, previewKeys)
-  if (SEND_LABEL.test(label)) {
+  if (PAY_LABEL.test(label)) {
+    return { risk: 'destructive', pinned: true, reasons: ['Clicking it may pay or send money'], reasonKey: 'hud.reasonClickSends', preview, previewKeys }
+  }
+  if (SIGN_LABEL.test(label)) {
+    return { risk: 'destructive', pinned: true, reasons: ['Clicking it may sign for you'], reasonKey: 'hud.reasonClickCommits', preview, previewKeys }
+  }
+  if (SEND_LABEL.test(label) && !ABOUT_MONEY.test(label)) {
     return { risk: 'risky', pinned: false, reasons: ['Clicking it may send, publish or pay'], reasonKey: 'hud.reasonClickSends', preview, previewKeys }
   }
-  if (COMMIT_LABEL.test(label)) {
+  if (COMMIT_LABEL.test(label) && !REFUSE_LABEL.test(label)) {
     return { risk: 'risky', pinned: false, reasons: ['Clicking it may grant access, install, sign up or commit you'], reasonKey: 'hud.reasonClickCommits', preview, previewKeys }
   }
   return { risk: 'safe', pinned: false, reasons: [], preview, previewKeys }
 }
+
+/**
+ * The brain said what a click does that its label does not ("OK", "Continue", an icon). It can only add a question:
+ * a label that already asks keeps its own reason, and an effect never makes a click safer (Opensky).
+ */
+// In a menu a bare "Close" closes the window, and some commands act at once that a button would name in full.
+const MENU_CLOSES = /^close\b|(?:닫기|閉じる|关闭|關閉)$/i
+const MENU_DELETES = /\btrash\b|휴지통|ゴミ箱|废纸篓|垃圾桶|\brevert\b|되돌아가|(?<!실행 )복귀|이전 버전|\breset\b|재설정|リセット|重置|\bkill\b|\bforce\b|강제|強制|强制/i
+const MENU_RUNS =
+  /\b(?:run|debug|execute|restart|shut ?down|sleep|eject|unmount|disconnect|broadcast|paste)\b|^실행 > (?!취소)|디버[깅그]|재시[동작]|시스템 종료|추출|연결 해제|브로드캐스트|붙여|貼り付け|ペースト|粘贴|貼上|\bfill form\b/i
+
+/** A menu bar command: judged by all its titles, and by what a menu's short words mean there. */
+function assessMenu(path: readonly string[]): RiskAssessment {
+  const label = path.join(' > ')
+  const byLabel = assessClickLabel(label)
+  if (byLabel.risk === 'destructive') return byLabel
+  const title = path.at(-1) ?? ''
+  if (MENU_CLOSES.test(title)) return quitClose(byLabel.preview, byLabel.previewKeys)
+  if (MENU_DELETES.test(label)) return { ...assessClickLabel('delete'), preview: byLabel.preview, previewKeys: byLabel.previewKeys }
+  if (byLabel.risk === 'safe' && MENU_RUNS.test(label)) {
+    return { ...byLabel, risk: 'risky', reasons: ['The command may act at once and not be undone'], reasonKey: 'hud.reasonMenuRuns' }
+  }
+  return byLabel
+}
+
+/** Says itself what it does: gemma4:31b called the 저장 of an order form "sends", and an ordinary form stopped to ask. */
+const JUST_KEEPS = /^(?:save(?: changes| draft| as draft)?|저장(?:하기)?|임시 ?저장|(?:変更を)?保存(?:する)?|下書き保存|保存(?:更改|草稿)?|儲存|सहेजें|सेव करें)$/i
+
+function assessClick(action: Extract<Action, { type: 'click' }>): RiskAssessment {
+  const byLabel: RiskAssessment = action.menu
+    ? assessMenu(action.menu)
+    : action.label
+      ? assessClickLabel(action.label)
+      : { risk: 'safe', pinned: false, reasons: [], preview: ['Clicks the screen'], previewKeys: [{ key: 'hud.previewClicksScreenSimple' }] }
+  if (byLabel.risk !== 'safe' || !action.effect || (action.effect === 'deletes' && clears(action.label ?? ''))) return byLabel
+  if (action.effect === 'sends' && JUST_KEEPS.test(action.label?.trim() ?? '')) return byLabel
+  const as = (word: string): RiskAssessment => ({ ...assessClickLabel(word), preview: byLabel.preview, previewKeys: byLabel.previewKeys })
+  return as(action.effect === 'deletes' ? 'delete' : action.effect === 'grants' ? 'allow' : action.effect === 'pays' ? 'pay' : 'send')
+}
+
+const BIN = /\b(?:trash|bin|recycle|wastebasket)\b|휴지통|ゴミ箱|废纸篓|回收站|कूड़ेदान|ट्रैश/i
 
 /**
  * Deterministically classify an action's risk and build a human-readable preview.
@@ -249,7 +348,8 @@ function assessClickLabel(label: string): RiskAssessment {
 export function assessAction(action: Action): RiskAssessment {
   switch (action.type) {
     case 'type': {
-      if (action.text.trim().length === 0) {
+      // A bare line break is Return: typed into a terminal or a chat it runs or sends what is there.
+      if (action.text.trim().length === 0 && !action.submit && !/[\r\n]/.test(action.text)) {
         return {
           risk: 'safe',
           pinned: false,
@@ -321,14 +421,7 @@ export function assessAction(action: Action): RiskAssessment {
       }
     }
     case 'click':
-      if (action.label) return assessClickLabel(action.label)
-      return {
-        risk: 'safe',
-        pinned: false,
-        reasons: [],
-        preview: ['Clicks the screen'],
-        previewKeys: [{ key: 'hud.previewClicksScreenSimple' }]
-      }
+      return assessClick(action)
     case 'double-click':
       if (action.label) return assessClickLabel(action.label)
       return {
@@ -365,6 +458,8 @@ export function assessAction(action: Action): RiskAssessment {
         previewKeys: [{ key: 'hud.previewMovesPointer' }]
       }
     case 'drag':
+      // Dropped on the bin, a thing is deleted like any other way.
+      if (action.to.label && !action.to.side && BIN.test(action.to.label)) return assessAction({ type: 'click', x: action.to.x, y: action.to.y, label: action.to.label, effect: 'deletes' })
       return {
         risk: 'safe',
         pinned: false,
@@ -462,7 +557,8 @@ export function actionSignature(action: Action): string {
     case 'triple-click':
     case 'right-click':
       // The button's name too: "Send" allowed for the session must not allow "Pay" in the same spot.
-      return `${action.type}:${Math.round(action.x / 50)}:${Math.round(action.y / 50)}:${(action.label ?? '').trim().toLowerCase()}`
+      // So does what it brings about: "OK" that sends says nothing about "OK" that pays.
+      return `${action.type}:${Math.round(action.x / 50)}:${Math.round(action.y / 50)}:${(action.label ?? '').trim().toLowerCase()}${action.type === 'click' && action.effect ? `:${action.effect}` : ''}`
     case 'drag':
       return `drag:${Math.round(action.from.x / 50)}:${Math.round(action.from.y / 50)}:${Math.round(action.to.x / 50)}:${Math.round(action.to.y / 50)}`
     case 'scroll':

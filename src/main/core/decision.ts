@@ -140,6 +140,12 @@ const CJK_IMPERATIVES = [
 const DANGLING_EN = /(?:\b(?:and|or|but|so|to|the|a|an|with|for|while|because|then|after|before)\s*,?\s*)$/i
 const DANGLING_CJK = /(?:그리고|그래서|하지만|하면서|それから|そして|然后|而且|,|、|，)\s*$/
 
+// Someone is called by name or by what they are to the speaker before anything is said.
+const CALLS_SOMEONE =
+  /^(?:야|얘들아|여보|엄마|아빠|언니|오빠|누나|형|[가-힣]{2,3}(?:아|야|씨|님))[\s,]|^(?:mom|mum|dad|honey|babe|guys|dude)\b|^(?:ねえ|お母さん|お父さん|ママ|パパ|.{1,5}(?:さん|ちゃん|くん))[\s、]/
+
+const DEFAULT_WAKE_WORDS: readonly string[] = ['freedive', '프리다이브']
+
 function containsWakeWord(lower: string, wakeWords: readonly string[]): boolean {
   return wakeWords.some((word) => word && lower.includes(word.toLowerCase()))
 }
@@ -161,11 +167,13 @@ function hasCjkImperative(text: string): boolean {
  * addressed_to_agent heuristic. Returns null when there is no usable signal
  * (fail-closed abstention) rather than guessing.
  */
-export function localAddressed(input: DecisionInput, wakeWords: readonly string[]): number | null {
+export function localAddressed(input: DecisionInput, wakeWords: readonly string[] = DEFAULT_WAKE_WORDS): number | null {
   const text = input.text.trim()
   if (!text) return 0
   const lower = text.toLowerCase()
   if (containsWakeWord(lower, wakeWords)) return 0.95
+  // "지훈아 불 좀 꺼" is an order, but not to Freedive.
+  if (CALLS_SOMEONE.test(lower)) return null
   if (/^(hi|hello|hey|안녕하세요|안녕)\b/.test(lower) && text.length < 24) return null
   if (/\b(can you|could you|would you|will you)\b/.test(lower) || /해줄래|해줘|할 수 있/.test(text)) {
     return 0.8
@@ -291,7 +299,7 @@ export class LocalDecider implements Decider {
   constructor(options: LocalDeciderOptions = {}) {
     this.now = options.now ?? (() => Date.now())
     this.onDecision = options.onDecision
-    this.wakeWords = options.wakeWords ?? ['freedive', '프리다이브']
+    this.wakeWords = options.wakeWords ?? DEFAULT_WAKE_WORDS
   }
 
   async decide(

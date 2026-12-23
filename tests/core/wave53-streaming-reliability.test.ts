@@ -57,13 +57,13 @@ function makeProvider(plan: (req: ProviderRequest) => Promise<{ actions: unknown
 
 describe('TASK-53 Wave 1: Actions-first streaming schema, ActionStream, runTurn deadlock fix & workflow persistence', () => {
   it('orders actions before say in ACTION_PLAN_JSON_SCHEMA, strict schema, and GEMINI_PLAN_SCHEMA', () => {
-    expect(Object.keys(ACTION_PLAN_JSON_SCHEMA.properties)).toEqual(['actions', 'say'])
+    expect(Object.keys(ACTION_PLAN_JSON_SCHEMA.properties)).toEqual(['actions', 'note', 'left', 'say'])
     const strict = toStrictJsonSchema(ACTION_PLAN_JSON_SCHEMA) as { required: string[]; properties: Record<string, unknown> }
-    expect(Object.keys(strict.properties)).toEqual(['actions', 'say'])
-    expect(strict.required).toEqual(['actions', 'say'])
+    expect(Object.keys(strict.properties)).toEqual(['actions', 'note', 'left', 'say'])
+    expect(strict.required).toEqual(['actions', 'note', 'left', 'say'])
 
-    expect(Object.keys(GEMINI_PLAN_SCHEMA.properties)).toEqual(['actions', 'say'])
-    expect(GEMINI_PLAN_SCHEMA.propertyOrdering).toEqual(['actions', 'say'])
+    expect(Object.keys(GEMINI_PLAN_SCHEMA.properties)).toEqual(['actions', 'note', 'left', 'say'])
+    expect(GEMINI_PLAN_SCHEMA.propertyOrdering).toEqual(['actions', 'note', 'left', 'say'])
 
     const rtStrict = toStrictJsonSchema(stripElementFromActionSchema(ACTION_PLAN_JSON_SCHEMA)) as {
       properties: { actions: { items: { anyOf: Array<{ properties: Record<string, unknown> }> } } }
@@ -93,7 +93,7 @@ describe('TASK-53 Wave 1: Actions-first streaming schema, ActionStream, runTurn 
     let lookupEntered = false
     let releaseLookup!: () => void
     const lookupBlocked = new Promise<string[]>((resolve) => {
-      releaseLookup = () => resolve(['Microphone'])
+      releaseLookup = () => resolve(['Dictation'])
     })
     const executed: string[] = []
     let planCalls = 0
@@ -113,7 +113,7 @@ describe('TASK-53 Wave 1: Actions-first streaming schema, ActionStream, runTurn 
           releaseKeys: async () => undefined
         },
         activeApp: () => ({ name: 'Safari' }),
-        visibleElements: () => [{ role: 'Button', label: 'Microphone', x: 100, y: 100 }]
+        visibleElements: () => [{ role: 'Button', label: 'Dictation', x: 100, y: 100 }]
       },
       frames: { snapshot: async () => makeFrame('f1', 1000) },
       controlNames: async () => {
@@ -131,7 +131,7 @@ describe('TASK-53 Wave 1: Actions-first streaming schema, ActionStream, runTurn 
     await orchestrator.sendText('hello')
     planCalls = 0
     // Start a turn that awaits controlNames, then immediately steer while controlNames is blocked.
-    const firstTurn = orchestrator.sendText('화면에서 마이크 버튼 눌러줘')
+    const firstTurn = orchestrator.sendText('화면에서 받아쓰기 버튼 눌러줘')
     await new Promise((r) => setTimeout(r, 15))
     expect(lookupEntered).toBe(true)
     const steerTurn = orchestrator.steer('scroll up 2')

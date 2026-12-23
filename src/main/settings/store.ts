@@ -27,6 +27,7 @@ export interface SecretStore {
 
 import { ENV_KEY_NAMES } from '@shared/env-keys'
 import { compatPresetFor } from '@shared/compat-presets'
+import { PLAN_PROVIDERS, planProvider } from '@shared/plan-providers'
 export { ENV_KEY_NAMES }
 
 const EXPECTED_KEY_PREFIXES: Record<string, string[]> = {
@@ -36,7 +37,8 @@ const EXPECTED_KEY_PREFIXES: Record<string, string[]> = {
   gemini: ['AIza'],
   'gemini-live': ['AIza'],
   openrouter: ['sk-or-'],
-  vercel: ['vck_']
+  vercel: ['vck_'],
+  ...Object.fromEntries(PLAN_PROVIDERS.flatMap((plan) => (plan.keyPrefix ? [[plan.id, [plan.keyPrefix]]] : [])))
 }
 
 /**
@@ -67,6 +69,7 @@ function effectiveHost(
   const raw =
     baseUrl?.trim() ||
     DEFAULT_BASE_URLS[providerId] ||
+    planProvider(providerId)?.regions[0].baseUrl ||
     (providerId === 'openai-compatible' ? env['FREEDIVE_COMPAT_BASE_URL']?.trim() : undefined)
   if (!raw) return ''
   try {
@@ -331,7 +334,9 @@ export class SettingsStore {
     assign('approvalMode', input.approvalMode)
     assign('actionSpeed', input.actionSpeed)
     assign('bargeInMode', input.bargeInMode)
+    assign('brainRouting', input.brainRouting)
     assign('decider', input.decider)
+    if (input.deciderServices) assign('deciderServices', { ...this.loaded.deciderServices, ...input.deciderServices })
     assign('sttConsent', input.sttConsent)
     assign('hotkey', input.hotkey)
     assign('pushToTalk', input.pushToTalk)
@@ -340,6 +345,7 @@ export class SettingsStore {
     assign('approvalCountdownSec', input.approvalCountdownSec)
     assign('onboardingComplete', input.onboardingComplete)
     assign('localCommands', input.localCommands)
+    assign('learnNames', input.learnNames)
     assign('promptInjectionGuard', input.promptInjectionGuard)
     assign('excludedApps', input.excludedApps)
     assign('sessionBudgetMinutes', input.sessionBudgetMinutes)
