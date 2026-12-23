@@ -37,6 +37,11 @@ These run the moment you say or type them: no screenshot, no model call. Anythin
 | `open Calculator` · `open the Notes app` | Opens an installed app. A name that is no app (`open the report`) goes to the model. |
 | `switch to Safari` · `open Safari and Mail` | Brings an app to the front, or opens up to three at once. |
 | `open downloads` · `open my pictures folder` | Opens Downloads, Desktop, Documents, Pictures or Videos. |
+| `open the browser` · `브라우저 열어줘` · `ブラウザ開いて` · `打开浏览器` | Opens the browser you use: the default one, or, when that only passes links on (Velja, Choosy), the one in front or an installed one. `another browser` (`다른 브라우저`) opens a different one, `a new browser window` a new window. |
+| `open YouTube` · `크롬에서 유튜브 열어줘` · `브라우저 열고 네이버 들어가줘` | Opens the page itself, in the browser you named. |
+| `search YouTube for lofi` · `네이버에서 날씨 검색해줘` · `네이버 지도에서 강남역 찾아줘` | Opens the results of that site. |
+
+A longer request may begin with one of these: "유튜브에서 아이유 검색해서 첫 번째 영상 틀어줘", "go to GitHub and open my issues". The page opens at once, by voice while you are still speaking, and the model takes over on it.
 
 ## In a browser
 
@@ -78,6 +83,8 @@ Closing a tab is not instant: it can lose work, so it goes to the model and asks
 | `remember that I sign as Sam` | Keeps a note for every task. Forget it in Settings. |
 | `when I say morning, open Mail and Calendar` | Saves a routine. Saying `morning` alone then does it, instantly when it is an instant command. It is kept with your notes in Settings › Memory. |
 | `save that as a routine called morning` | Saves the request you just made as a routine. |
+
+When Freedive asks back with a list of answers, say which: *the second one*, *두 번째*, *2번* or the words of the answer. A click on it and its number key work too, and anything else you say is taken as your own answer.
 
 ## Other languages
 
