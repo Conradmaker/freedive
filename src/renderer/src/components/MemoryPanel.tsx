@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { IconInfoCircle } from '@tabler/icons-react'
 import { useT } from '../i18n'
+import { PageGroup } from './Page'
 
 const MAX_NOTES = 10
 
@@ -20,8 +20,8 @@ type Draft = { index: number; text: string }
 
 /**
  * affectUI Memory Panel (Clean): what Freedive was asked to remember. Each note
- * edits in place or is forgotten from its row; the foot says how full memory is
- * and, after a forget, offers Undo.
+ * edits in place or is forgotten from its row; the foot adds one and says how full
+ * memory is, and the head offers Reset or, after a forget, Undo.
  */
 export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (next: string[]) => void }): React.JSX.Element {
   const t = useT()
@@ -101,18 +101,27 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
   const [before, after] = t('settings', 'memoryForgot', { note: '\u0000' }).split('\u0000')
 
   return (
-    <section ref={root} className="mem" data-testid="settings-memory" aria-labelledby="mem-title">
-      <div className="mem-head">
-        <h3 id="mem-title" className="mem-title">
-          {t('settings', 'memoryLabel')}
-        </h3>
-        <span className="mem-count">{notes.length}</span>
-      </div>
-      <p className="mem-note">
-        <IconInfoCircle size={16} stroke={1.25} aria-hidden="true" />
-        {t('settings', 'memoryDesc')}
-      </p>
-
+    <PageGroup
+      sectionRef={root}
+      testId="settings-memory"
+      title={t('settings', 'memoryLabel')}
+      sub={t('settings', 'memoryDesc')}
+      aside={
+        undo ? (
+          <button type="button" className="mem-action mem-action-undo" onClick={() => change(undo.notes)}>
+            <Glyph d={UNDO} />
+            {t('settings', 'memoryUndo')}
+          </button>
+        ) : (
+          notes.length > 0 && (
+            <button type="button" className="mem-action" onClick={() => change([], {})}>
+              {t('settings', 'memoryReset')}
+            </button>
+          )
+        )
+      }
+    >
+      <div className="mem">
       <ul className="mem-list">
         {notes.map((note, index) => (
           // By place, not text: a saved edit keeps its row, and its Edit button keeps focus.
@@ -147,20 +156,15 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
         {notes.length === 0 && draft?.index !== -1 && <li className="mem-empty">{t('settings', 'memoryEmpty')}</li>}
       </ul>
 
-      {notes.length < MAX_NOTES && (
-        <div className="mem-bottom">
-          {draft?.index === -1 ? (
-            <div className="mem-new">{editor}</div>
-          ) : (
-            <button type="button" className="mem-add" onClick={() => setDraft({ index: -1, text: '' })}>
-              <Glyph d={ADD} />
-              {t('settings', 'memoryNew')}
-            </button>
-          )}
-        </div>
-      )}
-
       <div className="mem-foot">
+        {draft?.index === -1 ? (
+          <div className="mem-new">{editor}</div>
+        ) : (
+          <button type="button" className="mem-add" disabled={notes.length >= MAX_NOTES} onClick={() => setDraft({ index: -1, text: '' })}>
+            <Glyph d={ADD} />
+            {t('settings', 'memoryNew')}
+          </button>
+        )}
         <span className="mem-caption" aria-live="polite">
           {undo?.note !== undefined ? (
             <span key={undo.note} className="mem-swap mem-forgot">
@@ -178,19 +182,8 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
             </span>
           )}
         </span>
-        {undo ? (
-          <button type="button" className="mem-action mem-action-undo" onClick={() => change(undo.notes)}>
-            <Glyph d={UNDO} />
-            {t('settings', 'memoryUndo')}
-          </button>
-        ) : (
-          notes.length > 0 && (
-            <button type="button" className="mem-action" onClick={() => change([], {})}>
-              {t('settings', 'memoryReset')}
-            </button>
-          )
-        )}
       </div>
-    </section>
+      </div>
+    </PageGroup>
   )
 }

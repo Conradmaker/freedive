@@ -13,6 +13,14 @@ export interface Tts {
   stop(): Promise<void>
 }
 
+/** A voice that streams audio and says whether any came (cloud voice, a speech server). */
+export interface StreamingTts {
+  readonly available: boolean
+  readonly backend: string
+  speak(text: string, signal?: AbortSignal): Promise<boolean>
+  stop(): Promise<void>
+}
+
 export interface TtsVoiceOptions {
   /** BCP-47 language tag or 'auto'. Platform backends map this to a voice/rate where possible. */
   language?: string
@@ -209,17 +217,25 @@ export interface CloudTtsOptions extends TtsVoiceOptions {
   onAudioChunk?: (pcm16: ArrayBuffer) => void
 }
 
+/** Close an idle pooled CloudTts WebSocket after 60 s of silence. */
+const CLOUD_TTS_IDLE_MS = 60_000
+
 /**
  * Streaming cloud TTS (tier 2). Only ever constructed when the user has
  * explicitly selected a cloud voice (billed) — there is no automatic
- * fallback into this tier. Streams PCM chunks to onAudioChunk as they
- * arrive so playback starts on the first chunk.
+ * fallback into this tier. Keeps a pooled Realtime WebSocket open across
+ * utterances (60 s idle TTL) so consecutive replies skip TCP/TLS/WS setup.
  */
 export class CloudTts implements Tts {
   readonly available = true
   readonly backend = 'openai-realtime-voice'
   private generation = 0
   private socket: VoiceSocket | null = null
+  private socketOpen = false
+  private socketUrl = ''
+  private activeFinish: (() => void) | null = null
+  private activeHandler: ((event: { data?: unknown }) => void) | null = null
+  private idleTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly options: CloudTtsOptions) {
     if (!options.apiKey) throw new Error('Cloud TTS requires an API key')
@@ -229,6 +245,33 @@ export class CloudTts implements Tts {
     return this.generation
   }
 
+  private clearIdle(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+  }
+
+  private touchIdle(): void {
+    this.clearIdle()
+    this.idleTimer = setTimeout(() => this.dropSocket(), CLOUD_TTS_IDLE_MS)
+    this.idleTimer.unref?.()
+  }
+
+  private dropSocket(): void {
+    this.clearIdle()
+    const ws = this.socket
+    this.socket = null
+    this.socketOpen = false
+    this.socketUrl = ''
+    this.activeHandler = null
+    if (ws) {
+      try {
+        ws.close()
+      } catch {
+        // already closed
+      }
+    }
+  }
+
   /** Returns true when audio actually streamed (so TieredTts can stop there). */
   async speak(text: string, signal?: AbortSignal): Promise<boolean> {
     const trimmed = text.trim()
@@ -236,54 +279,94 @@ export class CloudTts implements Tts {
       this.options.webSocketImpl ?? (globalThis as unknown as { WebSocket?: CloudTtsOptions['webSocketImpl'] }).WebSocket
     if (!trimmed || !WebSocketImpl) return false
     const generation = ++this.generation
+    // Cancel any previous in-flight speak cleanly.
+    this.activeFinish?.()
+    this.clearIdle()
+
     const model = this.options.model ?? OPENAI_REALTIME_DEFAULT_MODEL
     const base = (this.options.baseUrl ?? 'wss://api.openai.com/v1/realtime').replace(/\/$/, '')
-    const ws = new WebSocketImpl(`${base}?model=${encodeURIComponent(model)}`, [
-      'realtime',
-      `openai-insecure-api-key.${this.options.apiKey}`
-    ])
-    this.socket = ws
+    const url = `${base}?model=${encodeURIComponent(model)}`
+
+    let ws = this.socket
+    let reused = Boolean(ws && this.socketOpen && this.socketUrl === url)
+    if (!reused) {
+      this.dropSocket()
+      ws = new WebSocketImpl(url, [
+        'realtime',
+        `openai-insecure-api-key.${this.options.apiKey}`
+      ])
+      this.socket = ws
+      this.socketOpen = false
+      this.socketUrl = url
+      ws.addEventListener('message', (event) => {
+        this.activeHandler?.(event)
+      })
+      ws.addEventListener('error', () => {
+        if (this.socket === ws) {
+          this.socket = null
+          this.socketOpen = false
+        }
+        this.activeFinish?.()
+      })
+      ws.addEventListener('close', () => {
+        if (this.socket === ws) {
+          this.socket = null
+          this.socketOpen = false
+        }
+        this.activeFinish?.()
+      })
+    }
+
+    const activeWs = ws!
     let streamed = false
     return new Promise<boolean>((resolve) => {
       let finished = false
-      const finish = (): void => {
+      const finish = (keepAlive = false): void => {
         if (finished) return
         finished = true
         clearTimeout(timer)
-        signal?.removeEventListener('abort', finish)
-        if (this.socket === ws) this.socket = null
-        try {
-          ws.close()
-        } catch {
-          // already closed
+        signal?.removeEventListener('abort', onAbort)
+        if (this.activeFinish === abortFinish) this.activeFinish = null
+        if (this.activeHandler === onMessage) this.activeHandler = null
+        if (keepAlive && this.socket === activeWs && this.socketOpen) {
+          this.touchIdle()
+        } else if (this.socket === activeWs) {
+          this.dropSocket()
         }
         resolve(streamed)
       }
+      const abortFinish = (): void => finish(false)
+      const onAbort = (): void => {
+        try {
+          activeWs.send(JSON.stringify({ type: 'response.cancel' }))
+        } catch {
+          // ignore
+        }
+        finish(false)
+      }
+      this.activeFinish = abortFinish
       // Speech failures never block actions; tier selection is the caller's job.
-      const timer = setTimeout(finish, 30_000)
-      signal?.addEventListener('abort', finish, { once: true })
-      ws.addEventListener('open', () => {
-        ws.send(JSON.stringify({
-          type: 'session.update',
-          session: {
-            type: 'realtime',
-            output_modalities: ['audio'],
-            reasoning: { effort: 'low' },
-            instructions: READ_ALOUD,
-            audio: { output: { format: { type: 'audio/pcm', rate: 24000 }, voice: this.options.voice ?? 'marin' } }
-          }
-        }))
-        ws.send(JSON.stringify({
-          type: 'response.create',
-          response: {
-            conversation: 'none',
-            output_modalities: ['audio'],
-            input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: trimmed }] }]
-          }
-        }))
-      })
-      ws.addEventListener('message', (event) => {
-        if (generation !== this.generation) return finish()
+      const timer = setTimeout(() => finish(false), 30_000)
+      signal?.addEventListener('abort', onAbort, { once: true })
+
+      const sendCreate = (): void => {
+        if (finished || generation !== this.generation) return
+        try {
+          activeWs.send(JSON.stringify({
+            type: 'response.create',
+            response: {
+              conversation: 'none',
+              output_modalities: ['audio'],
+              input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: trimmed }] }]
+            }
+          }))
+        } catch {
+          finish(false)
+        }
+      }
+
+      const onMessage = (event: { data?: unknown }): void => {
+        if (generation !== this.generation) return finish(false)
         let message: { type?: string; delta?: unknown }
         try {
           message = JSON.parse(String(event.data))
@@ -295,23 +378,45 @@ export class CloudTts implements Tts {
           if (pcm.byteLength === 0) return
           streamed = true
           this.options.onAudioChunk?.(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength))
-        } else if (message.type === 'response.done' || message.type === 'error') {
-          finish()
+        } else if (message.type === 'response.done') {
+          finish(true)
+        } else if (message.type === 'error') {
+          finish(false)
         }
-      })
-      ws.addEventListener('error', finish)
-      ws.addEventListener('close', finish)
+      }
+      this.activeHandler = onMessage
+
+      if (reused) {
+        sendCreate()
+      } else {
+        activeWs.addEventListener('open', () => {
+          if (this.socket === activeWs) this.socketOpen = true
+          if (finished || generation !== this.generation) return finish(false)
+          try {
+            // Pure read-aloud TTS: omit reasoning so audio starts on the first token with minimal latency.
+            activeWs.send(JSON.stringify({
+              type: 'session.update',
+              session: {
+                type: 'realtime',
+                output_modalities: ['audio'],
+                instructions: READ_ALOUD,
+                audio: { output: { format: { type: 'audio/pcm', rate: 24000 }, voice: this.options.voice ?? 'marin' } }
+              }
+            }))
+          } catch {
+            finish(false)
+            return
+          }
+          sendCreate()
+        })
+      }
     })
   }
 
   async stop(): Promise<void> {
     this.generation += 1
-    try {
-      this.socket?.close()
-    } catch {
-      // already closed
-    }
-    this.socket = null
+    this.activeFinish?.()
+    this.dropSocket()
   }
 }
 
@@ -371,8 +476,8 @@ export type TtsTier = 'platform' | 'cloud' | 'realtime'
 
 export interface TieredTtsOptions {
   platform?: Tts
-  /** Constructed only when the user explicitly selected a cloud voice. */
-  cloud?: CloudTts | null
+  /** Constructed only when the user explicitly selected a cloud voice or a speech server. */
+  cloud?: StreamingTts | null
   realtimeArbiter?: RealtimeAudioArbiter | null
   /** Preferred tier order. Default platform -> cloud -> realtime. */
   tierOrder?: readonly TtsTier[]
@@ -390,7 +495,7 @@ export class TieredTts implements Tts {
   readonly backend = 'tiered'
   private generation = 0
   private readonly platform: Tts
-  private readonly cloud: CloudTts | null
+  private readonly cloud: StreamingTts | null
   private readonly realtimeArbiter: RealtimeAudioArbiter | null
   private readonly tierOrder: readonly TtsTier[]
   private readonly enabledTiers: ReadonlySet<TtsTier>

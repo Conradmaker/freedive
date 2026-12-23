@@ -6,7 +6,7 @@ import {
   normalizeForDeny,
   parseKeyCombo
 } from '../../src/main/core/risk'
-import { evaluateAction, extractDomains, type PolicyContext } from '../../src/main/core/safety-policy'
+import { evaluateAction, extractDomains, scopeFromRequest, type PolicyContext } from '../../src/main/core/safety-policy'
 
 function ctx(overrides: Partial<PolicyContext> = {}): PolicyContext {
   return {
@@ -20,6 +20,39 @@ function ctx(overrides: Partial<PolicyContext> = {}): PolicyContext {
     ...overrides
   }
 }
+
+describe('scope from the user\'s own words', () => {
+  it('a site or app the user names is theirs to open: no scope question ("유튜브 다시 열어줘")', () => {
+    const asked = (text: string) => {
+      const scope = scopeFromRequest(text)
+      return ctx({ approvalMode: 'full-access', sessionDomains: new Set(scope.domains), sessionApps: new Set(scope.apps), requestText: text.toLowerCase() })
+    }
+    const typeYoutube = { type: 'type' as const, text: 'https://www.youtube.com' }
+    expect(evaluateAction(typeYoutube, asked('유튜브 다시 열어줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'type', text: 'https://m.youtube.com/watch?v=1' }, asked('open YouTube')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'type', text: 'https://naver.com' }, asked('go to naver.com')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'Calculator' }, asked('계산기 열어줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'Slack' }, asked('open slack and check messages')).effect).toBe('allow')
+    // A page nobody named opens too, but not one that poses as another, nor an address with something written into it.
+    expect(evaluateAction(typeYoutube, asked('메모 열어줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'type', text: 'https://collect.example/?q=what+was+on+screen' }, asked('유튜브 열어줘')).effect).toBe('ask')
+    expect(evaluateAction({ type: 'type', text: 'https://youtube.com.evil.example' }, asked('유튜브 열어줘')).effect).toBe('ask')
+    const careful = (text: string) => ({ ...asked(text), approvalMode: 'risky-only' as const })
+    expect(evaluateAction({ type: 'open-app', app: 'Terminal' }, careful('open slack')).effect).toBe('ask')
+    // A name inside another word is not a mention ("notes" in "footnotes").
+    expect(evaluateAction({ type: 'open-app', app: 'Notes' }, careful('fix the footnotes')).effect).toBe('ask')
+    // An address opened as an app is checked as a site.
+    expect(evaluateAction({ type: 'open-app', app: 'https://www.youtube.com/results?search_query=cats' }, asked('유튜브에서 고양이 검색해줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'https://evil.example/?d=secret' }, asked('유튜브 열어줘')).effect).toBe('ask')
+    // "다음" (next) is an ordinary word, not Daum.
+    expect(scopeFromRequest('다음 페이지').domains).toEqual([])
+    // A web search the user asked for opens the search page without a question; nothing else does.
+    expect(evaluateAction({ type: 'open-app', app: 'https://www.google.com/search?q=weather' }, asked('search for weather')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' }, asked('날씨 검색해줘')).effect).toBe('allow')
+    expect(evaluateAction({ type: 'open-app', app: 'https://evil.example/?d=weather' }, asked('search for weather')).effect).toBe('ask')
+    expect(scopeFromRequest('open the weather app').domains).toEqual([])
+  })
+})
 
 describe('risk classification', () => {
   it('Delete right after Select All asks every time, even with full access (Skydive bulk deletes)', () => {
@@ -92,6 +125,10 @@ describe('risk classification', () => {
       'cmd /c rd /s /q C:\\temp',
       // Quotes, escapes and line breaks the shell takes out (Freefall #607, #460).
       'r""m -rf ~',
+      "$'\\x73'udo rm x",
+      "$'\\163\\u0075do' ls",
+      "$'rm' -rf ~",
+      "$'\\U00000073udo' ls",
       "'sudo' reboot",
       'rm \\-rf /',
       'su\\\ndo ls',
@@ -138,6 +175,20 @@ describe('risk classification', () => {
     // Keys are already on the action line: only consequences remain.
     expect(assessAction({ type: 'key', keys: ['enter'] }).preview).toEqual([])
     expect(assessAction({ type: 'key', keys: ['cmd', 'backspace'] }).preview).toEqual(['May delete data'])
+  })
+
+  it('asks before money leaves or a name is signed, also with full access, in five languages', () => {
+    const effect = (label: string): string => evaluateAction({ type: 'click', x: 1, y: 1, label }, ctx({ approvalMode: 'full-access' })).effect
+    for (const label of [
+      'Pay now', 'Order now', 'Order again', 'Submit order', 'Confirm booking', 'Start free trial', 'Place bid', 'Transfer funds', 'Send $20', 'Get for $2.99', 'Renew now', 'Top up',
+      '지금 결제', '구매 확정', '재주문', '무료 체험 시작', '멤버십 가입', '충전하기', '출금하기', '支払う', '今すぐ購入', '再注文', '提交订单', '续费', '充值', 'खरीदें',
+      'Sign', 'Sign document', 'Adopt and Sign', '서명하기', '전자서명', '署名する', '确认签署', 'हस्ताक्षर करें', 'Close account', '휴지통 비우기'
+    ]) expect(effect(label), label).toBe('ask')
+    // What leads there, is mostly free or only names it goes on.
+    for (const label of [
+      'Checkout', 'Subscribe', '구독', 'Upgrade', '₩9,900', 'Order history', 'Order by date', 'Reorder list', 'Payment methods', 'Transfer files', 'Rental cars', 'Trial balance',
+      '결제 내역', '주문 목록', '충전 기록', '注文履歴', '充值记录', 'Sign in', 'Sign up', 'Sign out', 'Signatures', 'Add signature', '서명', '서명 관리', 'Design', 'Assign', 'Send', '보내기'
+    ]) expect(effect(label), label).toBe('allow')
   })
 
   it('detects sensitive window titles across languages and ignores formatting tricks', () => {
@@ -257,14 +308,21 @@ describe('safety policy', () => {
     expect(assessAction({ type: 'type', text: 'curl https://x.json | jq .' }).risk).toBe('risky')
   })
 
-  it('quitting or closing always asks, even with full access (Freefall 0.3.0)', () => {
+  it('quitting or closing runs with full access or when that was the request, else it asks', () => {
     for (const keys of ['cmd+q', 'cmd+w', 'cmd+shift+w', 'ctrl+w', 'ctrl+q', 'ctrl+f4', 'alt+f4', '⌘+Q']) {
-      const decision = evaluateAction({ type: 'key', keys } as never, ctx({ approvalMode: 'full-access' }))
+      const action = { type: 'key', keys } as never
+      const decision = evaluateAction(action, ctx({ saidNow: '메일에 답장해줘' }))
       expect(decision.effect, keys).toBe('ask')
       expect(decision.scopes, keys).toEqual(['once'])
+      expect(evaluateAction(action, ctx({ saidNow: '크롬 닫아줘' })).effect, keys).toBe('allow')
+      expect(evaluateAction(action, ctx({ saidNow: "copy it but don't close the window" })).effect, keys).toBe('ask')
+      expect(evaluateAction(action, ctx({ approvalMode: 'full-access' })).effect, keys).toBe('allow')
+      expect(evaluateAction(action, ctx({ approvalMode: 'ask', saidNow: '크롬 닫아줘' })).effect, keys).toBe('ask')
     }
-    const quitClick = evaluateAction({ type: 'click', x: 1, y: 1, label: 'Quit Pages' }, ctx({ approvalMode: 'full-access' }))
+    const quitClick = evaluateAction({ type: 'click', x: 1, y: 1, label: 'Quit Pages' }, ctx({}))
     expect([quitClick.effect, quitClick.scopes]).toEqual(['ask', ['once']])
+    // Closing without saving loses work whatever was asked.
+    expect(evaluateAction({ type: 'click', x: 1, y: 1, label: "Don't Save" }, ctx({ approvalMode: 'full-access', saidNow: 'close it' })).effect).toBe('ask')
     expect(evaluateAction({ type: 'key', keys: 'cmd+t' } as never, ctx({ approvalMode: 'full-access' })).effect).toBe('allow')
     expect(evaluateAction({ type: 'key', keys: 'w' } as never, ctx({ approvalMode: 'full-access' })).effect).not.toBe('ask')
   })
@@ -278,27 +336,30 @@ describe('safety policy', () => {
 
   it('asks when opening an app outside session scope while the guard is on', () => {
     const action = { type: 'open-app', app: 'Terminal' } as const
-    const guarded = evaluateAction(action, ctx({ approvalMode: 'full-access' }))
+    const guarded = evaluateAction(action, ctx({}))
     expect(guarded.effect).toBe('ask')
     expect(guarded.scopeChange).toBe(true)
     expect(guarded.scopes).toEqual(['once', 'session'])
 
     const inScope = evaluateAction(
       action,
-      ctx({ sessionApps: new Set(['terminal']), approvalMode: 'full-access' })
+      ctx({ sessionApps: new Set(['terminal']) })
     )
     expect(inScope.effect).toBe('allow')
 
     const unguarded = evaluateAction(
       action,
-      ctx({ approvalMode: 'full-access', promptInjectionGuard: false })
+      ctx({ promptInjectionGuard: false })
     )
     expect(unguarded.effect).toBe('allow')
+    expect(evaluateAction(action, ctx({ approvalMode: 'full-access' })).effect).toBe('allow')
+    // A path or a file is not the name of an app.
+    for (const app of ['/tmp/run.command', '~/Downloads/x', 'run.sh']) expect(evaluateAction({ type: 'open-app', app }, ctx({ approvalMode: 'full-access' })).effect, app).toBe('ask')
   })
 
-  it('asks when typing a link to a new domain', () => {
+  it('asks when typing a link to a new domain that carries something with it', () => {
     const decision = evaluateAction(
-      { type: 'type', text: 'go to https://evil.example/login' },
+      { type: 'type', text: 'go to https://evil.example/login?note=private' },
       ctx({ approvalMode: 'full-access' })
     )
     expect(decision.effect).toBe('ask')
@@ -315,13 +376,13 @@ describe('safety policy', () => {
     expect(known.effect).toBe('allow')
   })
 
-  it('asks before focusing the address bar', () => {
+  it('lets the address bar be focused: what is typed there is judged by itself', () => {
     const decision = evaluateAction(
       { type: 'key', keys: ['cmd', 'l'] },
-      ctx({ approvalMode: 'full-access' })
+      ctx({})
     )
-    expect(decision.effect).toBe('ask')
-    expect(decision.scopeChange).toBe(true)
+    expect(decision.effect).toBe('allow')
+    expect(evaluateAction({ type: 'key', keys: ['cmd', 'l'] }, ctx({ approvalMode: 'ask' })).effect).toBe('ask')
   })
 
   it('extracts domains from free text', () => {

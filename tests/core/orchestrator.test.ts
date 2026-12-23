@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { ControlPicker } from '../../src/main/core/quick-pick'
 import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
 import type { EngineEvent } from '@shared/events'
 import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { validateActionPlan } from '../../src/main/core/action-validation'
 import { DemoProvider } from '../../src/main/core/demo-provider'
 import {
   Orchestrator,
@@ -93,8 +95,12 @@ interface HarnessOptions {
   startNow?: number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   refocusTarget?: () => Promise<boolean>
-  elements?: Array<{ role: string; label: string; x: number; y: number }>
+  elements?: Array<{ role: string; label: string; x: number; y: number; on?: boolean }>
   platform?: Partial<PlatformAdapter>
+  controlNames?: (name: string) => Promise<readonly string[]>
+  controlPicker?: (providerId: string) => ControlPicker | undefined
+  earlyStart?: boolean
+  maxSteps?: number
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -138,6 +144,10 @@ function makeHarness(options: HarnessOptions = {}) {
     emit: (event) => events.push(event),
     speak: options.speak,
     stopSpeaking: options.stopSpeaking,
+    ...(options.controlNames ? { controlNames: options.controlNames } : {}),
+    ...(options.controlPicker ? { controlPicker: options.controlPicker } : {}),
+    ...(options.earlyStart !== undefined ? { earlyStart: options.earlyStart } : {}),
+    ...(options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}),
     now: () => nowValue,
     sleep:
       options.sleep ??
@@ -208,6 +218,99 @@ describe('Orchestrator', () => {
     refocusTarget.mockResolvedValue(true)
     await h.orchestrator.sendText('dictate: hello')
     expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'type', text: 'hello' }])
+  })
+
+  it('clicks a field once when the plan clicks it and then types into it (no double-click)', async () => {
+    const field = [{ role: 'TextField', label: 'Custom instructions', x: 600, y: 400 }]
+    const clickThenType = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [
+        { type: 'click', x: 0, y: 0, element: 1 },
+        { type: 'type', text: 'be brief', element: 1 },
+        { type: 'done', summary: 'Wrote it' }
+      ]
+    }))
+    const h = makeHarness({ provider: clickThenType, elements: field, settings: { mode: 'drive', approvalMode: 'full-access', localCommands: false } })
+    await h.orchestrator.sendText('write be brief in the custom instructions')
+    const kinds = h.driver.executed.map((e) => e.action.type).filter((t) => t !== 'done')
+    expect(kinds).toEqual(['click', 'type'])
+
+    // Typing into a field with no click before it still focuses the field first.
+    const typeOnly = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'type', text: 'be brief', element: 1 }, { type: 'done', summary: 'Wrote it' }]
+    }))
+    const h2 = makeHarness({ provider: typeOnly, elements: field, settings: { mode: 'drive', approvalMode: 'full-access', localCommands: false } })
+    await h2.orchestrator.sendText('write be brief in the custom instructions')
+    expect(h2.driver.executed.map((e) => e.action.type).filter((t) => t !== 'done')).toEqual(['click', 'type'])
+  })
+
+  it('plans the first step from the control list, without the screenshot, on a text-first brain', async () => {
+    class TextFirstProvider extends ScriptedProvider {
+      override readonly descriptor: ProviderDescriptor = { ...new ScriptedProvider(() => ({ providerId: 'scripted', actions: [] })).descriptor, textFirst: true }
+      // Plan requests only: the quick pick beside a "click …" plan never sends the picture anyway.
+      readonly requests: ProviderRequest[] = []
+      override async plan(request: ProviderRequest): Promise<ProviderResponse> {
+        if (!request.turnId.endsWith('-pick')) this.requests.push(request)
+        return super.plan(request)
+      }
+    }
+    const screen = [
+      { role: 'RadioButton', label: 'Light', x: 600, y: 100, on: false },
+      { role: 'RadioButton', label: 'Dark', x: 650, y: 100, on: true },
+      { role: 'Switch', label: 'Keep focus in Freedive', x: 700, y: 200, on: true },
+      { role: 'Row', label: 'Safety', x: 50, y: 300 },
+      { role: 'Button', label: 'New memory', x: 400, y: 500 }
+    ]
+    const idOf = (prompt: string, label: string): number => Number(new RegExp(`#(\\d+) \\[[^\\]]*\\] "${label}"`).exec(prompt)?.[1])
+    const settings = { mode: 'drive' as const, approvalMode: 'full-access' as const, localCommands: false }
+
+    // A listed control: one call, no screenshot sent, the control clicked.
+    const listed = new TextFirstProvider((request) => ({
+      providerId: 'scripted',
+      actions: [{ type: 'click', x: 0, y: 0, element: idOf(request.prompt, 'Light') }, { type: 'done', summary: 'Light' }]
+    }))
+    const h = makeHarness({ provider: listed, elements: screen, settings, maxSteps: 3 })
+    await h.orchestrator.sendText('use the lighter look')
+    expect(listed.requests).toHaveLength(1)
+    expect(listed.requests[0]!.frame).toBeUndefined()
+    expect(listed.requests[0]!.prompt).toContain('No screenshot is attached to this step')
+    expect(h.driver.executed.map((e) => e.action).filter((a) => a.type === 'click')).toMatchObject([{ type: 'click', x: 600, y: 100 }])
+
+    // A coordinate it could not have seen is not clicked: the next step brings the screenshot.
+    const guessed = new TextFirstProvider((request) =>
+      request.frame
+        ? { providerId: 'scripted', actions: [{ type: 'click', x: 0, y: 0, element: idOf(request.prompt, 'Light') }, { type: 'done', summary: 'Light' }] }
+        : { providerId: 'scripted', actions: [{ type: 'click', x: 321, y: 123 }, { type: 'done', summary: 'Light' }] }
+    )
+    const h2 = makeHarness({ provider: guessed, elements: screen, settings, maxSteps: 3 })
+    await h2.orchestrator.sendText('use the lighter look')
+    expect(guessed.requests.map((r) => Boolean(r.frame))).toEqual([false, true])
+    expect(guessed.requests[1]!.prompt).toContain('had no screenshot')
+    expect(h2.driver.executed.map((e) => e.action).filter((a) => a.type === 'click')).toMatchObject([{ type: 'click', x: 600, y: 100 }])
+
+    // "Done" with nothing done, unseen, does not end the turn either.
+    const unseen = new TextFirstProvider((request) => ({
+      providerId: 'scripted',
+      actions: request.frame ? [{ type: 'done', summary: 'Already light' }] : [{ type: 'done', summary: 'Done' }]
+    }))
+    const h3 = makeHarness({ provider: unseen, elements: screen, settings, maxSteps: 3 })
+    await h3.orchestrator.sendText('use the lighter look')
+    expect(unseen.requests.map((r) => Boolean(r.frame))).toEqual([false, true])
+
+    // Questions, reading and looks need the picture: sent as before. So does a brain the picture does not slow.
+    for (const said of ['what does keep focus do', 'click the blue button', 'summarize this page']) {
+      const asked = new TextFirstProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+      await makeHarness({ provider: asked, elements: screen, settings, maxSteps: 3 }).orchestrator.sendText(said)
+      expect(Boolean(asked.requests[0]!.frame), said).toBe(true)
+    }
+    const plain = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+    await makeHarness({ provider: plain, elements: screen, settings, maxSteps: 3 }).orchestrator.sendText('use the lighter look')
+    expect(plain.lastRequest?.frame).toBeDefined()
+    // A turn of one step has no step left to look: the screenshot goes with it.
+    const single = new TextFirstProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+    await makeHarness({ provider: single, elements: screen, settings, maxSteps: 1 }).orchestrator.sendText('use the lighter look')
+    expect(single.requests[0]!.frame).toBeDefined()
   })
 
   it('types nothing when Stop is pressed while the app comes back to the front', async () => {
@@ -405,6 +508,36 @@ describe('Orchestrator', () => {
     expect(calls).toBe(1)
   })
 
+  it('stops the streaming reply once an action fails instead of waiting for the rest (Freefall dispatch, TASK-54)', async () => {
+    const driver = new FakeDriver()
+    driver.execute = async (action, ctx) => {
+      driver.executed.push({ action, dryRun: ctx.dryRun })
+      return { ok: false, detail: 'no such control' }
+    }
+    let cancelled = false
+    const provider = new ScriptedProvider(async (request) => {
+      request.onText?.('{"say":"","actions":[{"type":"click","x":100,"y":100},')
+      // The model keeps writing for a long time: the turn must not wait for it.
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 5_000)
+        request.signal?.addEventListener('abort', () => {
+          cancelled = true
+          clearTimeout(timer)
+          reject(new Error('request was cancelled'))
+        })
+      })
+      request.onText?.('{"type":"type","text":"hi"}]}')
+      return { providerId: 'scripted', actions: [{ type: 'click', x: 100, y: 100 }, { type: 'type', text: 'hi' }] }
+    })
+    const h = makeHarness({ driver, provider, settings: { approvalMode: 'full-access', maxStepsPerTurn: 1 } })
+    const started = Date.now()
+    await h.orchestrator.sendText('click it and type hi')
+    expect(Date.now() - started).toBeLessThan(2_000)
+    expect(cancelled).toBe(true)
+    expect(driver.executed.map((entry) => entry.action.type)).toEqual(['click'])
+    expect(h.events.some((e) => e.type === 'error')).toBe(false)
+  })
+
   it('voices a say that streams after the actions', async () => {
     const provider = new ScriptedProvider(async (request) => {
       request.onText?.('{"actions":[{"type":"wait","ms":1}],')
@@ -431,6 +564,70 @@ describe('Orchestrator', () => {
     expect(h.events.some((e) => e.type === 'error' && e.code?.startsWith('provider'))).toBe(false)
   })
 
+  it('says what was wrong with a plan when it asks again, once', async () => {
+    const prompts: string[] = []
+    const provider = new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (prompts.length === 1) throw new Error('Provider returned an invalid action plan: actions[0].from: expected an object with x and y')
+      return { providerId: 'scripted', actions: [{ type: prompts.length === 2 ? 'wait' : 'done', ms: 1 } as never] }
+    })
+    await makeHarness({ provider, settings: { approvalMode: 'full-access' }, maxSteps: 3 }).orchestrator.sendText('wait')
+    expect(prompts[0]).not.toContain('could not run')
+    expect(prompts[1]).toContain('nothing ran: actions[0].from: expected an object with x and y')
+    expect(prompts[2] ?? '').not.toContain('could not run')
+  })
+
+  it('asks once more after an empty answer, unless the CLI said why', async () => {
+    const asked = async (message: string): Promise<number> => {
+      let calls = 0
+      const provider = new ScriptedProvider(async () => {
+        calls += 1
+        if (calls === 1) throw new Error(message)
+        return { providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }
+      })
+      await makeHarness({ provider, settings: { approvalMode: 'full-access' } }).orchestrator.sendText('wait')
+      return calls
+    }
+    expect(await asked('OpenCode returned no action plan')).toBe(2)
+    expect(await asked('Codex CLI returned no action plan: not signed in')).toBe(1)
+  })
+
+  it('a done written with a part that could not be read is not taken: it looks and goes on', async () => {
+    const prompts: string[] = []
+    const provider = (always: boolean) => new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (!always && prompts.length > 1) return { providerId: 'scripted', actions: [{ type: 'done', summary: 'drawn' }] }
+      request.onText?.('{"actions":[{"type":"wait","ms":1},{"type":"drag","from":1,"to":2},{"type":"done","summary":"never drawn"}')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      throw new Error('Provider returned an invalid action plan: actions[0].from: expected an object with x and y')
+    })
+    const h = makeHarness({ provider: provider(false), settings: { approvalMode: 'full-access' }, maxSteps: 6 })
+    await h.orchestrator.sendText('draw a box')
+    expect(prompts).toHaveLength(2)
+    expect(prompts[1]).toContain('expected an object with x and y')
+    const ends = h.events.filter((e) => e.type === 'session.done')
+    expect(ends.at(-1)).toMatchObject({ summary: 'drawn', verification: 'verified' })
+    // The next reply cannot be read either: asked again, it is still told about the first.
+    prompts.length = 0
+    const twice = new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (prompts.length === 1) request.onText?.('{"actions":[{"type":"wait","ms":1},{"type":"drag","from":1,"to":2},{"type":"done","summary":"never drawn"}')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      if (prompts.length <= 2) throw new Error('Provider returned an invalid action plan: actions[0].from: expected an object with x and y')
+      return { providerId: 'scripted', actions: [{ type: 'done' }] }
+    })
+    await makeHarness({ provider: twice, settings: { approvalMode: 'full-access' }, maxSteps: 6 }).orchestrator.sendText('draw a box')
+    expect(prompts).toHaveLength(3)
+    expect(prompts[2]).toContain('Part of your last reply could not run')
+    expect(prompts[2]).toContain('nothing ran: actions[0].from')
+    // Not for ever.
+    prompts.length = 0
+    const stuck = makeHarness({ provider: provider(true), settings: { approvalMode: 'full-access' }, maxSteps: 6 })
+    await stuck.orchestrator.sendText('draw a box')
+    expect(prompts).toHaveLength(3)
+    expect(stuck.events.some((e) => e.type === 'error' && e.code === 'invalid-plan')).toBe(true)
+  })
+
   it('does not ask again for other provider errors', async () => {
     let calls = 0
     const provider = new ScriptedProvider(async () => {
@@ -449,7 +646,7 @@ describe('Orchestrator', () => {
     })
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
     await h.orchestrator.sendText('wait')
-    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error' && e.message.startsWith('stream cut ('))).toBe(true)
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'provider-error' && e.message.startsWith('stream cut · '))).toBe(true)
   })
 
   it('acts while it talks instead of waiting for speech to finish', async () => {
@@ -516,12 +713,17 @@ describe('Orchestrator', () => {
     expect(blocked?.action.type).toBe('type')
     expect(blocked?.detail).toContain('password field')
     expect(h.driver.executed.some((e) => e.action.type === 'type')).toBe(false)
-    expect(h.driver.executed.some((e) => e.action.type === 'key')).toBe(true)
+    // The send key was planned on top of the typing: with the typing blocked it is not pressed either
+    // (TASK-54; Freefall stops the turn on a deny, Opensky refuses the rest).
+    expect(h.driver.executed.some((e) => e.action.type === 'key')).toBe(false)
+    expect(actionEvents(h.events).some((e) => e.action.type === 'key' && e.status === 'skipped' && e.detail === 'after-failure')).toBe(true)
   })
 
   it('asks when opening an app outside the session scope, then remembers it', async () => {
-    const h = makeHarness({ settings: { approvalMode: 'risky-only' } })
-    const turn1 = h.orchestrator.sendText('open Calculator')
+    // The user does not name the app: the model chose it. An ordinary one just opens (TASK-57); one that runs code is a scope change.
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Terminal' }] }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'risky-only' } })
+    const turn1 = h.orchestrator.sendText('add these numbers up')
     await waitFor(() => approvals(h.events).length === 1)
     const first = approvals(h.events)[0]!
     expect(first.request.reason).toContain('outside this session')
@@ -532,15 +734,412 @@ describe('Orchestrator', () => {
     h.orchestrator.respondToApproval({ requestId: first.request.id, allow: true, scope: 'session' })
     await turn1
 
-    await h.orchestrator.sendText('open Calculator')
+    await h.orchestrator.sendText('add these numbers up')
     expect(approvals(h.events)).toHaveLength(1)
     expect(h.driver.executed.filter((e) => e.action.type === 'open-app')).toHaveLength(2)
   })
 
-  it('asks when typing a link to a new domain', async () => {
+  it('opens a site or a web search the user names instantly: no model call, no question (유튜브 다시 열어줘)', async () => {
+    for (const approvalMode of ['risky-only', 'full-access'] as const) {
+      const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+      const h = makeHarness({ provider, settings: { approvalMode, localCommands: true } })
+      await h.orchestrator.sendText('유튜브 다시 열어줘')
+      await h.orchestrator.sendText('구글에서 날씨 검색해줘')
+      expect(provider.planCalls).toBe(0)
+      expect(approvals(h.events)).toHaveLength(0)
+      expect(h.driver.executed.map((e) => e.action)).toEqual([
+        { type: 'open-app', app: 'https://www.youtube.com' },
+        { type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' }
+      ])
+    }
+  })
+
+  it('searches the web for "search for …" with a browser in front, and leaves it to the model elsewhere', async () => {
+    for (const [front, local] of [['Safari', true], ['Slack', false]] as const) {
+      const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+      const h = makeHarness({ provider, platform: { appBehindFreedive: () => front }, settings: { approvalMode: 'risky-only', localCommands: true } })
+      await h.orchestrator.sendText('search for weather in seoul')
+      expect(provider.planCalls > 0).toBe(!local)
+      expect(approvals(h.events)).toHaveLength(0)
+      if (local) expect(h.driver.executed.map((e) => e.action)).toEqual([{ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul', browser: 'Safari' }])
+    }
+  })
+
+  it('clicks a control named in another language with no model call (받아쓰기 버튼 눌러줘 → Dictation)', async () => {
+    const elements = [
+      { role: 'Button', label: 'Dictation', x: 812, y: 40 },
+      { role: 'Button', label: 'Send', x: 900, y: 950 }
+    ]
+    const english: Record<string, string[]> = { 받아쓰기: ['Dictation'], 보내기: ['Send'], 프린트: ['Print'] }
+    const asked: string[] = []
+    const controlNames = async (name: string) => {
+      asked.push(name)
+      return english[name] ?? []
+    }
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+    const h = makeHarness({ provider, elements, controlNames, settings: { approvalMode: 'full-access', localCommands: true } })
+    // The screen is known once a frame was taken.
+    await h.orchestrator.sendText('hello')
+    const before = provider.planCalls
+    await h.orchestrator.sendText('화면에서 받아쓰기 버튼 눌러줘')
+    expect(asked).toContain('받아쓰기')
+    expect(provider.planCalls).toBe(before)
+    expect(approvals(h.events)).toHaveLength(0)
+    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Dictation' })
+
+    // A click that sends still asks first, even with full access.
+    void h.orchestrator.sendText('보내기 눌러줘')
+    await waitFor(() => approvals(h.events).length === 1)
+    await h.orchestrator.stop('user')
+
+    // No control with that name on screen: nothing is clicked, the model decides.
+    const h2 = makeHarness({ provider, elements, controlNames, settings: { approvalMode: 'full-access', localCommands: true } })
+    await h2.orchestrator.sendText('hello')
+    const calls = provider.planCalls
+    await h2.orchestrator.sendText('프린트 버튼 눌러줘')
+    // The quick pick and the full plan, both to the model.
+    expect(provider.planCalls).toBe(calls + 2)
+    expect(h2.driver.executed.some((e) => e.action.type === 'click')).toBe(false)
+  })
+
+  it('clicks the one control a short request names, with no model call (word pick)', async () => {
+    const elements = [
+      { role: 'AXRadioButton', label: 'Light', x: 678, y: 182, on: false },
+      { role: 'AXRadioButton', label: 'Dark', x: 760, y: 182, on: true },
+      { role: 'AXRow', label: 'Safety', x: 45, y: 286 },
+      { role: 'AXCheckBox', label: 'Keep focus in Freedive', x: 796, y: 329, on: false }
+    ]
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'model' }] }))
+    // "switch to …" first reads as an app; no app has that name.
+    const resolveApp = () => ({ ok: false as const, reason: 'not-found' as const, candidates: [] })
+    const h = makeHarness({ provider, elements, platform: { resolveApp }, settings: { approvalMode: 'full-access', localCommands: true } })
+    await h.orchestrator.sendText('hello')
+    const before = provider.planCalls
+    await h.orchestrator.sendText('switch to the light theme')
+    expect(provider.planCalls).toBe(before)
+    expect(approvals(h.events)).toHaveLength(0)
+    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Light' })
+
+    await h.orchestrator.sendText('open the safety settings')
+    expect(provider.planCalls).toBe(before)
+    expect(h.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', label: 'Safety' })
+
+    // Already off: nothing to click and no model to ask; Freedive says so.
+    const clicks = h.driver.executed.length
+    await h.orchestrator.sendText('turn off keep focus in Freedive')
+    expect(provider.planCalls).toBe(before)
+    expect(h.driver.executed.slice(clicks).some((e) => e.action.type === 'click')).toBe(false)
+    const done = h.events.filter((e) => e.type === 'session.done').at(-1)
+    expect(done && done.type === 'session.done' ? done.summary : '').toBe('“Keep focus in Freedive” is already off.')
+
+    // "open Wi-Fi" with a Wi-Fi row and a Wi-Fi switch: the row; "turn on Wi-Fi": the switch.
+    const settings = [
+      { role: 'Row', label: 'Wi-Fi', x: 60, y: 120 },
+      { role: 'Switch', label: 'Wi-Fi', x: 900, y: 120, on: false }
+    ]
+    const h2 = makeHarness({ provider, elements: settings, platform: { resolveApp }, settings: { approvalMode: 'full-access', localCommands: true } })
+    await h2.orchestrator.sendText('hello')
+    const calls = provider.planCalls
+    await h2.orchestrator.sendText('open wi-fi')
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', x: 60, y: 120 })
+    await h2.orchestrator.sendText('turn on wi-fi')
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', x: 900, y: 120 })
+    expect(provider.planCalls).toBe(calls)
+
+    // A click that grants access still asks first, even with full access.
+    const h3 = makeHarness({ provider, elements: [{ role: 'Button', label: 'Allow', x: 500, y: 500 }], settings: { approvalMode: 'full-access', localCommands: true } })
+    await h3.orchestrator.sendText('hello')
+    void h3.orchestrator.sendText('click allow')
+    await waitFor(() => approvals(h3.events).length === 1)
+    await h3.orchestrator.stop('user')
+  })
+
+  it('calls a request complete when it names one listed control, so speech can end at the short pause', async () => {
+    const elements = [
+      { role: 'Row', label: 'Safety', x: 45, y: 286 },
+      { role: 'Button', label: 'Details…', x: 600, y: 300 },
+      { role: 'Button', label: 'Details…', x: 600, y: 400 }
+    ]
+    const h = makeHarness({ elements, settings: { localCommands: true } })
+    // No screen yet: nothing to match against.
+    expect(h.orchestrator.wordPickReady('open the safety settings')).toBe(false)
+    await h.orchestrator.sendText('hello')
+    expect(h.orchestrator.wordPickReady('open the safety settings')).toBe(true)
+    // Two "Details…", a lesson, something to type, or a sentence still going: wait the full pause.
+    expect(h.orchestrator.wordPickReady('click details')).toBe(false)
+    expect(h.orchestrator.wordPickReady('show me the safety settings')).toBe(false)
+    expect(h.orchestrator.wordPickReady('open the safety')).toBe(true)
+    expect(h.orchestrator.wordPickReady('open the safety settings and then')).toBe(false)
+    const excluded = makeHarness({ elements, settings: { localCommands: true, excludedApps: ['Mail'] } })
+    await excluded.orchestrator.sendText('hello')
+    expect(excluded.orchestrator.wordPickReady('open the safety settings')).toBe(false)
+  })
+
+  it('clicks a listed control by its number, at its own place and with its own label (Freefall #N)', async () => {
+    const reply = { role: 'Button', label: 'Reply', x: 760, y: 120 }
+    let elements = [{ role: 'Button', label: 'Archive', x: 700, y: 120 }, reply]
+    const numberOf = (prompt: string, label: string) => Number(new RegExp(`#(\\d+) \\[Button\\] "${label}"`).exec(prompt)?.[1])
+    const provider = new ScriptedProvider((request) => ({
+      providerId: 'scripted',
+      // The model names the control by number and gets the place wrong: the number wins.
+      actions: validateActionPlan({ actions: [{ type: 'click', element: numberOf(request.prompt, 'Archive'), x: 5, y: 5 }] }).actions
+    }))
+    const h = makeHarness({
+      provider,
+      settings: { approvalMode: 'full-access' },
+      platform: { visibleElements: () => elements }
+    })
+    await h.orchestrator.sendText('archive this')
+    expect(provider.lastRequest?.prompt).toMatch(/#\d+ \[Button\] "Archive" @ \(700, 120\)/)
+    expect(h.driver.executed.at(-1)?.action).toEqual({ type: 'click', x: 700, y: 120, label: 'Archive' })
+
+    // The same control keeps its number; one that is gone by the time the click runs is never clicked.
+    const clicks = h.driver.executed.length
+    const gone = new ScriptedProvider((request) => {
+      const number = numberOf(request.prompt, 'Archive')
+      elements = [{ role: 'Button', label: 'Reply', x: 760, y: 120 }]
+      return { providerId: 'scripted', actions: validateActionPlan({ actions: [{ type: 'click', element: number }] }).actions }
+    })
+    const h2 = makeHarness({ provider: gone, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    elements = [{ role: 'Button', label: 'Archive', x: 700, y: 120 }]
+    await h2.orchestrator.sendText('archive this')
+    expect(h2.driver.executed.some((e) => e.action.type === 'click')).toBe(false)
+    expect(h2.events.some((e) => e.type === 'action' && e.status === 'skipped' && e.detail === 'stale-target')).toBe(true)
+    expect(clicks).toBe(1)
+
+    // Pointing one out by number puts the circle on it.
+    const point = new ScriptedProvider((request) => ({
+      providerId: 'scripted',
+      actions: validateActionPlan({ actions: [{ type: 'annotate', element: numberOf(request.prompt, 'Reply'), annotation: { kind: 'circle' } }] }).actions
+    }))
+    elements = [reply]
+    const h3 = makeHarness({ provider: point, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h3.orchestrator.sendText('show me reply')
+    const shown = h3.events.findLast((e) => e.type === 'action' && e.action.type === 'annotate')
+    expect(shown && shown.type === 'action' ? shown.action : undefined).toEqual({ type: 'annotate', annotation: { kind: 'circle', x: 760, y: 120, radius: 40 } })
+  })
+
+  it('moves a named click onto the one control with that name, and a made-up number goes by its name (Opensky, open-skydive)', async () => {
+    const elements = [
+      { role: 'Link', label: 'Language', x: 50, y: 200 },
+      { role: 'Link', label: 'Voice', x: 50, y: 240 }
+    ]
     const provider = new ScriptedProvider(() => ({
       providerId: 'scripted',
-      actions: [{ type: 'type', text: 'open https://new.example/path' }]
+      actions: validateActionPlan({ actions: [{ type: 'click', x: 258, y: 198, label: 'Language' }, { type: 'click', element: 1782, label: 'Voice' }, { type: 'click', element: 999 }] }).actions
+    }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h.orchestrator.sendText('언어 설정 열고 음성도 열어줘')
+    expect(h.driver.executed.filter((e) => e.action.type === 'click').map((e) => e.action)).toEqual([
+      { type: 'click', x: 50, y: 200, label: 'Language' },
+      { type: 'click', x: 50, y: 240, label: 'Voice' }
+    ])
+  })
+
+  it('a decision model answers the quick pick when there is one, and only when it is sure (Freefall Gemini Decisions)', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const asked: string[] = []
+    let answer = { confidence: 0.97, label: 'Pull requests' }
+    let available = true
+    const picker: ControlPicker = {
+      id: 'decisions',
+      get available() {
+        return available
+      },
+      pick: async (text, listed) => {
+        asked.push(text)
+        return { element: listed.find((e) => e.label === answer.label)!.id, confidence: answer.confidence }
+      }
+    }
+    const full = (): ProviderResponse => ({ providerId: 'scripted', actions: [{ type: 'click', x: 500, y: 500, label: 'Other' }] })
+    const sure = new ScriptedProvider(async (request) => {
+      await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+      throw new Error('Cancelled')
+    })
+    const h = makeHarness({ provider: sure, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    // Asked beside the brain's own short question, whichever is sure first (TASK-72).
+    expect(sure.planCalls).toBe(2)
+    expect(asked).toEqual(['풀 리퀘스트 열어줘'])
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+
+    // Not sure: the full plan answers.
+    answer = { confidence: 0.89, label: 'Issues' }
+    const unsure = new ScriptedProvider(full)
+    const h2 = makeHarness({ provider: unsure, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h2.orchestrator.sendText('설정 열어줘')
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ x: 500, y: 500 })
+
+    // Not available (no access on this key): the brain's own quick pick again.
+    available = false
+    const own = new ScriptedProvider(full)
+    const h3 = makeHarness({ provider: own, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h3.orchestrator.sendText('설정 열어줘')
+    expect(own.planCalls).toBe(2)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('gives a subscription CLI brain the decider click too, and never asks the CLI a second question', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const asCli = (provider: ScriptedProvider): ScriptedProvider => {
+      Object.defineProperty(provider, 'descriptor', { value: { ...provider.descriptor, id: 'cli-codex', kind: 'cli' } })
+      return provider
+    }
+    const picker: ControlPicker = {
+      id: 'decisions',
+      available: true,
+      pick: async (_text, listed) => ({ element: listed.find((e) => e.label === 'Pull requests')!.id, confidence: 0.97 })
+    }
+    const cli = asCli(
+      new ScriptedProvider(async (request) => {
+        await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+        throw new Error('Cancelled')
+      })
+    )
+    const h = makeHarness({ provider: cli, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+    expect(cli.planCalls).toBe(1)
+
+    // No decider: the CLI gets the one full-plan request only.
+    const plain = asCli(new ScriptedProvider(async () => ({ providerId: 'cli-codex', actions: [{ type: 'click', x: 500, y: 500, label: 'Other' }] })))
+    const h2 = makeHarness({ provider: plain, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h2.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(plain.planCalls).toBe(1)
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ x: 500, y: 500 })
+  })
+
+  it('asks the decision model at the pause and clicks from that answer when the final words match', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const asked: string[] = []
+    const picker: ControlPicker = {
+      id: 'decisions',
+      available: true,
+      pick: async (text, listed) => {
+        asked.push(text)
+        return { element: listed.find((e) => e.label === 'Pull requests')!.id, confidence: 0.97 }
+      }
+    }
+    const full = (): ProviderResponse => ({ providerId: 'scripted', actions: [{ type: 'click', x: 500, y: 500, label: 'Other' }] })
+    // The full plan never answers first here: the click must come from the pick.
+    const slow = new ScriptedProvider(async (request) => {
+      await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+      throw new Error('Cancelled')
+    })
+    const h = makeHarness({ provider: slow, earlyStart: true, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    // Heard at the pause, before the end was confirmed; the turn's first request opens the session.
+    await h.orchestrator.prefetchPlan('풀 리퀘스트 열어줘.')
+    expect(asked).toEqual(['풀 리퀘스트 열어줘.'])
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(asked).toHaveLength(1)
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+
+    // The sentence went on: that answer is dropped, and the final words ask again.
+    const h2 = makeHarness({ provider: new ScriptedProvider(full), earlyStart: true, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await h2.orchestrator.prefetchPlan('이슈 열어줘')
+    h2.orchestrator.cancelPrefetch()
+    await h2.orchestrator.sendText('이슈 탭 열어줘')
+    expect(asked).toEqual(['풀 리퀘스트 열어줘.', '이슈 열어줘', '이슈 탭 열어줘'])
+
+    // Off with streaming early start.
+    const off = makeHarness({ provider: new ScriptedProvider(full), earlyStart: false, platform: { visibleElements: () => elements }, controlPicker: () => picker })
+    await off.orchestrator.prefetchPlan('풀 리퀘스트 열어줘')
+    expect(asked).toHaveLength(3)
+  })
+
+  it('reads the controls on screen as soon as speech starts, before the first frame too', async () => {
+    const asked: Array<unknown> = []
+    const h = makeHarness({ platform: { visibleElements: (bounds) => { asked.push(bounds); return null } } })
+    h.orchestrator.speechStarted()
+    await vi.waitFor(() => expect(asked).toEqual([display.bounds]))
+    h.orchestrator.speechStarted()
+    expect(asked).toEqual([display.bounds, display.bounds])
+  })
+
+  it('warms the quick pick connection as soon as speech starts', () => {
+    let warmed = 0
+    const picker: ControlPicker = { id: 'p', available: true, warm: () => { warmed += 1 }, pick: async () => null }
+    const h = makeHarness({ controlPicker: () => picker })
+    h.orchestrator.speechStarted()
+    expect(warmed).toBe(1)
+    const off: ControlPicker = { id: 'p', available: false, warm: () => { warmed += 1 }, pick: async () => null }
+    makeHarness({ controlPicker: () => off }).orchestrator.speechStarted()
+    expect(warmed).toBe(1)
+  })
+
+  it('gets the planner ready as soon as speech starts (resident Codex starts and primes a thread)', () => {
+    let warmed = 0
+    const provider = new ScriptedProvider(async () => ({ providerId: 'scripted', actions: [] }))
+    ;(provider as { warm?: () => void }).warm = () => {
+      warmed += 1
+    }
+    makeHarness({ provider }).orchestrator.speechStarted()
+    expect(warmed).toBe(1)
+  })
+
+  it('clicks from the quick pick when it answers before the full plan, and calls the plan off (open-skydive pick)', async () => {
+    const elements = [
+      { role: 'Link', label: 'Issues', x: 120, y: 200 },
+      { role: 'Link', label: 'Pull requests', x: 260, y: 200 }
+    ]
+    const prompts: string[] = []
+    let planAborted = false
+    const provider = new ScriptedProvider(async (request) => {
+      prompts.push(request.prompt)
+      if (request.prompt.startsWith('You control a computer for the user. Pick')) {
+        expect(request.frame).toBeUndefined()
+        const number = Number(/#(\d+) \[Link\] "Pull requests"/.exec(request.prompt)?.[1])
+        return { providerId: 'scripted', actions: validateActionPlan({ actions: [{ type: 'click', element: number }] }).actions }
+      }
+      // The full plan is slow; it is called off once the pick has answered.
+      await new Promise<void>((resolve) => request.signal.addEventListener('abort', () => resolve(), { once: true }))
+      planAborted = request.signal.aborted
+      throw new Error('Cancelled')
+    })
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h.orchestrator.sendText('풀 리퀘스트 열어줘')
+    expect(prompts).toHaveLength(2)
+    expect(planAborted).toBe(true)
+    expect(h.driver.executed.findLast((ran) => ran.action.type === 'click')?.action).toEqual({ type: 'click', x: 260, y: 200, label: 'Pull requests' })
+
+    // "None of these": the full plan answers.
+    const none = new ScriptedProvider((request) => ({
+      providerId: 'scripted',
+      actions: request.prompt.startsWith('You control a computer for the user. Pick') ? [] : [{ type: 'click', x: 500, y: 500, label: 'Other' }]
+    }))
+    const h2 = makeHarness({ provider: none, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h2.orchestrator.sendText('설정 열어줘')
+    expect(none.planCalls).toBe(2)
+    expect(h2.driver.executed.at(-1)?.action).toMatchObject({ type: 'click', x: 500, y: 500 })
+
+    // Something to type is never one click: no quick pick at all.
+    const typing = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }] }))
+    const h3 = makeHarness({ provider: typing, settings: { approvalMode: 'full-access' }, platform: { visibleElements: () => elements } })
+    await h3.orchestrator.sendText('검색창에 날씨 입력해줘')
+    expect(typing.planCalls).toBe(1)
+  })
+
+  it('opens an app the user named without a scope question (계산기 열어줘)', async () => {
+    const provider = new ScriptedProvider(() => ({ providerId: 'scripted', actions: [{ type: 'open-app', app: 'Calculator' }] }))
+    const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
+    await h.orchestrator.sendText('계산기 열어줘')
+    expect(approvals(h.events)).toHaveLength(0)
+    expect(h.driver.executed.filter((e) => e.action.type === 'open-app')).toHaveLength(1)
+  })
+
+  it('asks when typing a link to a new domain that carries something', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [{ type: 'type', text: 'open https://new.example/path?d=private' }]
     }))
     const h = makeHarness({ provider, settings: { approvalMode: 'full-access' } })
     const turn = h.orchestrator.sendText('type the link')
@@ -657,32 +1256,27 @@ describe('Orchestrator', () => {
     expect(egress && egress.type === 'egress' && egress.summary.totalFrames).toBe(0)
   })
 
-  it('warns and then blocks turns when the session budget is exhausted', async () => {
+  it('warns as the session budget runs low', async () => {
     const h = makeHarness({ settings: { sessionBudgetMinutes: 1, warnAtPercent: 80 } })
     await h.orchestrator.sendText('summarize this page')
     h.advance(50_000)
     await h.orchestrator.sendText('summarize this page')
     expect(h.events.some((e) => e.type === 'budget' && e.level === 'warn')).toBe(true)
-    h.advance(20_000)
-    const plansBefore = h.demo.planCalls
-    await h.orchestrator.sendText('summarize this page')
-    expect(h.demo.planCalls).toBe(plansBefore)
-    expect(h.events.some((e) => e.type === 'budget' && e.level === 'exceeded')).toBe(true)
-    expect(h.events.some((e) => e.type === 'error' && e.code === 'budget-exceeded')).toBe(true)
   })
 
-  it('continues in a fresh session with a new budget once the old one is spent', async () => {
+  it('runs a request after the time limit at once in a fresh session, keeping the conversation', async () => {
     const h = makeHarness({ settings: { sessionBudgetMinutes: 1, warnAtPercent: 80 } })
     await h.orchestrator.sendText('summarize this page')
     h.advance(70_000)
-    await h.orchestrator.sendText('summarize this page')
     const plansBefore = h.demo.planCalls
     const sessionIds = () => new Set(h.events.flatMap((e) => ('sessionId' in e ? [e.sessionId] : [])))
     const before = sessionIds().size
-    // Continue (or any new request) after the limit plans again instead of failing on the spent budget.
+    // No failed first try that has to be said again.
     await h.orchestrator.sendText('summarize this page')
     expect(h.demo.planCalls).toBe(plansBefore + 1)
+    expect(h.events.some((e) => e.type === 'error' && e.code === 'budget-exceeded')).toBe(false)
     expect(sessionIds().size).toBe(before + 1)
+    expect(h.demo.lastRequest?.history?.some((entry) => entry.role === 'user')).toBe(true)
   })
 
   it('records pacing between actions according to action speed', async () => {

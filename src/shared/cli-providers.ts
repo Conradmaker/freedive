@@ -9,7 +9,16 @@
  * and Paseo's Antigravity provider (MIN_AGY_VERSION 1.5.1).
  */
 
-export type CliProviderId = 'cli-codex' | 'cli-claude' | 'cli-antigravity'
+export type CliProviderId =
+  | 'cli-codex'
+  | 'cli-claude'
+  | 'cli-antigravity'
+  | 'cli-gemini'
+  | 'cli-copilot'
+  | 'cli-opencode'
+  | 'cli-cursor'
+  | 'cli-kimi'
+  | 'cli-qwen'
 
 export interface CliProviderMeta {
   id: CliProviderId
@@ -58,11 +67,70 @@ export const CLI_PROVIDER_META: Record<CliProviderId, CliProviderMeta> = {
     docsUrl: 'https://antigravity.google/docs/cli',
     minVersion: '1.5.1',
     subscriptionOnly: true
+  },
+  'cli-gemini': {
+    id: 'cli-gemini',
+    binary: 'gemini',
+    cliName: 'Gemini CLI',
+    loginCommand: 'gemini',
+    statusCommand: 'gemini',
+    installCommand: 'npm install -g @google/gemini-cli',
+    docsUrl: 'https://github.com/google-gemini/gemini-cli',
+    subscriptionOnly: true
+  },
+  'cli-copilot': {
+    id: 'cli-copilot',
+    binary: 'copilot',
+    cliName: 'Copilot CLI',
+    loginCommand: 'copilot login',
+    statusCommand: 'copilot login',
+    installCommand: 'npm install -g @github/copilot',
+    docsUrl: 'https://docs.github.com/copilot/how-tos/use-copilot-agents/use-copilot-cli',
+    subscriptionOnly: true
+  },
+  'cli-opencode': {
+    id: 'cli-opencode',
+    binary: 'opencode',
+    cliName: 'OpenCode',
+    loginCommand: 'opencode auth login',
+    statusCommand: 'opencode auth list',
+    installCommand: 'npm install -g opencode-ai',
+    docsUrl: 'https://opencode.ai/docs/acp/',
+    subscriptionOnly: false
+  },
+  'cli-cursor': {
+    id: 'cli-cursor',
+    binary: 'cursor-agent',
+    cliName: 'Cursor CLI',
+    loginCommand: 'cursor-agent login',
+    statusCommand: 'cursor-agent status',
+    docsUrl: 'https://cursor.com/docs/cli/acp',
+    subscriptionOnly: true
+  },
+  'cli-kimi': {
+    id: 'cli-kimi',
+    binary: 'kimi',
+    cliName: 'Kimi Code',
+    loginCommand: 'kimi login',
+    statusCommand: 'kimi',
+    installCommand: 'npm install -g @moonshot-ai/kimi-code',
+    docsUrl: 'https://github.com/MoonshotAI/kimi-code',
+    subscriptionOnly: true
+  },
+  'cli-qwen': {
+    id: 'cli-qwen',
+    binary: 'qwen',
+    cliName: 'Qwen Code',
+    loginCommand: 'qwen',
+    statusCommand: 'qwen',
+    installCommand: 'npm install -g @qwen-code/qwen-code',
+    docsUrl: 'https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed',
+    subscriptionOnly: false
   }
 }
 
 export function isCliProviderId(id: string): id is CliProviderId {
-  return id === 'cli-codex' || id === 'cli-claude' || id === 'cli-antigravity'
+  return Object.prototype.hasOwnProperty.call(CLI_PROVIDER_META, id)
 }
 
 export function getCliProviderMeta(id: string): CliProviderMeta | undefined {

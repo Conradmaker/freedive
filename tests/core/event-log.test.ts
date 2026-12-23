@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -24,6 +24,21 @@ describe('EventLog', () => {
     // The newest events stay in the live file.
     expect(readFileSync(file, 'utf8')).toContain('"at":299')
     expect(log.readAll().corruptLines).toEqual([])
+  })
+
+  it('keeps no picture of the screen, and takes out those an older version left', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'freedive-log-'))
+    dirs.push(dir)
+    const file = join(dir, 'events.jsonl')
+    const targetCrop = { dataUrl: 'data:image/png;base64,SCREEN', width: 240, height: 108 }
+    const old = JSON.stringify({ v: 1, type: 'approval.request', request: { id: 'a1', risk: 'high', targetCrop, scopes: ['once'] }, at: 1 })
+    writeFileSync(file, `${old}\n`)
+    const log = new EventLog(file)
+    log.append({ type: 'approval.request', request: { id: 'a2', sessionId: 's1', action: { type: 'click', x: 1, y: 1 }, preview: [], targetCrop: { ...targetCrop, at: { x: 0.5, y: 0.5 } }, scopes: ['once'] }, at: 2 } as never)
+    expect(readFileSync(file, 'utf8')).not.toContain('SCREEN')
+    const { records, corruptLines } = log.readAll()
+    expect(corruptLines).toEqual([])
+    expect(records).toMatchObject([{ request: { id: 'a1', risk: 'high', scopes: ['once'] } }, { request: { id: 'a2', scopes: ['once'] } }])
   })
 
   it('clears the log and its rolled-over copy', () => {

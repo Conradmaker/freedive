@@ -23,6 +23,8 @@ pnpm build         # electron-vite production build
 pnpm e2e           # Playwright studio + Electron suites (builds first)
 ```
 
+To compare Freedive with another computer-use app on one Mac, `pnpm race <name>` opens small practice apps, shows what to ask for, and times five short errands and three long requests (`--short` or `--long` for one kind) (macOS, needs the Xcode command line tools).
+
 Offline diagnostics that need no model account:
 
 ```bash

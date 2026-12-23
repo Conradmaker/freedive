@@ -8,6 +8,7 @@
  */
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
@@ -40,6 +41,16 @@ function wrap(node: React.ReactNode): React.JSX.Element {
   return <I18nProvider initialLocale="en">{node}</I18nProvider>
 }
 
+function Coming({ value, onRespond }: { value: string; onRespond: (d: ApprovalDecision) => void }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  return (
+    <div>
+      <input defaultValue={value} />
+      {open ? <ApprovalCard request={makeRequest()} onRespond={onRespond} /> : <button onClick={() => setOpen(true)}>come up</button>}
+    </div>
+  )
+}
+
 describe('ApprovalCard keyboard guards (validation)', () => {
   it('Enter is scoped to card focus: blurred (outside) Enter is inert, focused Enter allows once', () => {
     // Each press comes well after its card appeared (APPROVE_ARM_MS).
@@ -59,6 +70,21 @@ describe('ApprovalCard keyboard guards (validation)', () => {
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(onRespond).toHaveBeenCalledTimes(1)
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-a11y', allow: true, scope: 'once' })
+  })
+
+  it('leaves the field to someone in the middle of a sentence, so the next letter does not answer it', () => {
+    const onRespond = vi.fn<(d: ApprovalDecision) => void>()
+    const at = (value: string): void => {
+      const { container, unmount } = render(wrap(<Coming value={value} onRespond={onRespond} />))
+      const input = container.querySelector('input')!
+      input.focus()
+      fireEvent.click(container.querySelector('button')!)
+      if (value) expect(input).toHaveFocus()
+      else expect(container.querySelector('.approval-card')).toHaveFocus()
+      unmount()
+    }
+    at('use the other')
+    at('')
   })
 
   it('Y/N/1/2/3 are ignored while typing in an input (no accidental approval)', () => {

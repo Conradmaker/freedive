@@ -26,6 +26,8 @@ export interface SecretStore {
 }
 
 import { ENV_KEY_NAMES } from '@shared/env-keys'
+import { compatPresetFor } from '@shared/compat-presets'
+import { PLAN_PROVIDERS, planProvider } from '@shared/plan-providers'
 export { ENV_KEY_NAMES }
 
 const EXPECTED_KEY_PREFIXES: Record<string, string[]> = {
@@ -35,7 +37,8 @@ const EXPECTED_KEY_PREFIXES: Record<string, string[]> = {
   gemini: ['AIza'],
   'gemini-live': ['AIza'],
   openrouter: ['sk-or-'],
-  vercel: ['vck_']
+  vercel: ['vck_'],
+  ...Object.fromEntries(PLAN_PROVIDERS.flatMap((plan) => (plan.keyPrefix ? [[plan.id, [plan.keyPrefix]]] : [])))
 }
 
 /**
@@ -66,6 +69,7 @@ function effectiveHost(
   const raw =
     baseUrl?.trim() ||
     DEFAULT_BASE_URLS[providerId] ||
+    planProvider(providerId)?.regions[0].baseUrl ||
     (providerId === 'openai-compatible' ? env['FREEDIVE_COMPAT_BASE_URL']?.trim() : undefined)
   if (!raw) return ''
   try {
@@ -201,7 +205,7 @@ export class SettingsStore {
 
   hasApiKey(providerId: string): boolean {
     if (this.keys[providerId]) return true
-    const envNames = ENV_KEY_NAMES[providerId] ?? []
+    const envNames = [...this.serviceKeyEnv(providerId), ...(ENV_KEY_NAMES[providerId] ?? [])]
     return envNames.some((name) => Boolean(process.env[name]))
   }
 
@@ -214,12 +218,21 @@ export class SettingsStore {
   resolveApiKey(providerId: string, env: Record<string, string | undefined> = process.env): string | undefined {
     const stored = this.getApiKey(providerId)
     if (stored) return stored
-    const envNames = ENV_KEY_NAMES[providerId] ?? []
+    const envNames = [...this.serviceKeyEnv(providerId), ...(ENV_KEY_NAMES[providerId] ?? [])]
     for (const name of envNames) {
       const value = env[name]
       if (value) return value
     }
     return undefined
+  }
+
+  /** An OpenAI-compatible address of a known service reads that service's own key variable first (GROQ_API_KEY …). */
+  private serviceKeyEnv(providerId: string): string[] {
+    if (providerId !== 'openai-compatible') return []
+    const settings = this.loaded
+    const baseUrl =
+      settings.providers?.['openai-compatible']?.baseUrl ?? (settings.providerId === 'openai-compatible' ? settings.baseUrl : undefined)
+    return compatPresetFor(baseUrl)?.keyEnv ?? []
   }
 
   view(): SettingsView {
@@ -241,7 +254,7 @@ export class SettingsStore {
     env: Record<string, string | undefined> = process.env
   ): ProviderKeySource {
     if (this.getApiKey(providerId)) return { stored: true, active: 'stored' }
-    for (const name of ENV_KEY_NAMES[providerId] ?? []) {
+    for (const name of [...this.serviceKeyEnv(providerId), ...(ENV_KEY_NAMES[providerId] ?? [])]) {
       if (env[name]) return { stored: false, envVar: name, active: 'env' }
     }
     return { stored: false, active: 'none' }
@@ -321,6 +334,9 @@ export class SettingsStore {
     assign('approvalMode', input.approvalMode)
     assign('actionSpeed', input.actionSpeed)
     assign('bargeInMode', input.bargeInMode)
+    assign('brainRouting', input.brainRouting)
+    assign('decider', input.decider)
+    if (input.deciderServices) assign('deciderServices', { ...this.loaded.deciderServices, ...input.deciderServices })
     assign('sttConsent', input.sttConsent)
     assign('hotkey', input.hotkey)
     assign('pushToTalk', input.pushToTalk)
@@ -329,6 +345,7 @@ export class SettingsStore {
     assign('approvalCountdownSec', input.approvalCountdownSec)
     assign('onboardingComplete', input.onboardingComplete)
     assign('localCommands', input.localCommands)
+    assign('learnNames', input.learnNames)
     assign('promptInjectionGuard', input.promptInjectionGuard)
     assign('excludedApps', input.excludedApps)
     assign('sessionBudgetMinutes', input.sessionBudgetMinutes)
@@ -340,9 +357,17 @@ export class SettingsStore {
     assign('updateCheckDaily', input.updateCheckDaily)
     assign('allowControl', input.allowControl)
     assign('slowSpeech', input.slowSpeech)
+    assign('fastReplies', input.fastReplies)
     if (input.stt !== undefined) {
       assign('sttModel', input.stt.model)
       assign('sttLanguage', input.stt.language)
+      assign('sttEngine', input.stt.engine)
+      if (input.stt.server !== undefined) {
+        assign('sttServerPreset', input.stt.server.preset)
+        // '' clears back to the preset's own.
+        assign('sttServerBaseUrl', input.stt.server.baseUrl?.trim())
+        assign('sttServerModel', input.stt.server.model?.trim())
+      }
     }
     if (input.tts !== undefined) {
       assign('ttsEnabled', input.tts.enabled)
@@ -351,6 +376,12 @@ export class SettingsStore {
       if (input.tts.rate !== undefined) patch['ttsRate'] = input.tts.rate
       assign('ttsMode', input.tts.mode)
       if (input.tts.cloudVoice !== undefined) patch['ttsCloudVoice'] = input.tts.cloudVoice || undefined
+      if (input.tts.server !== undefined) {
+        // '' clears back to the preset's own.
+        assign('ttsServerBaseUrl', input.tts.server.baseUrl?.trim())
+        assign('ttsServerModel', input.tts.server.model?.trim())
+        assign('ttsServerVoice', input.tts.server.voice?.trim())
+      }
     }
     if (input.streamingIntent !== undefined) {
       assign('streamingIntentEnabled', input.streamingIntent.enabled)

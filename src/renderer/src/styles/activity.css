@@ -1,0 +1,530 @@
+/* Activity: affectUI Screens · Agent / Activity (Clean). A 48px bar, days as gray heads, 57px rows, details at the right. */
+
+.runs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.runs[data-open] {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.runs-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: runs / inline-size;
+}
+
+.runs-header {
+  justify-content: flex-start;
+}
+
+.runs-filter {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.runs-filter button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--fd-control-sm);
+  padding: 0 8px;
+  border-radius: var(--fd-radius-chip);
+  color: var(--aui-muted);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  transition: background-color 100ms;
+}
+
+.runs-filter button:hover {
+  color: var(--aui-ink);
+}
+
+.runs-filter button[aria-pressed='true'] {
+  background: var(--fd-hover);
+  color: var(--aui-ink);
+}
+
+.runs-filter span {
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.runs-search.models-search {
+  /* The search gives way before a filter loses its count. */
+  flex: 0 1000 220px;
+  min-width: 96px;
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+
+.runs-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 8px 32px;
+}
+
+/* On a wide display the button at a row's end stays near its request. */
+.runs-list > section {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+.runs-list > .fd-empty-state {
+  margin: 18vh auto 0;
+}
+
+.runs-day {
+  position: sticky;
+  z-index: 1;
+  top: -8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: var(--fd-radius-control);
+  background: linear-gradient(var(--fd-subtle), var(--fd-subtle)), var(--fd-bg);
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 18px;
+}
+
+.runs-day span {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--fd-radius-chip);
+  background: var(--fd-surface);
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.runs-list ul {
+  margin: 0;
+  padding: 4px 0 16px;
+  list-style: none;
+}
+
+.run-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-right: 12px;
+  border-radius: var(--fd-radius-control);
+  transition: background-color 100ms;
+}
+
+.run-row:hover,
+.run-row[data-open] {
+  background: var(--fd-hover);
+}
+
+.run-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 57px;
+  padding: 8px 12px;
+  border-radius: inherit;
+  text-align: left;
+}
+
+.run-pick time {
+  flex: none;
+  width: 38px;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-app {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+}
+
+/* An app's own icon brings its shape and shadow. */
+.run-app[data-own] {
+  background: none;
+  box-shadow: none;
+}
+
+.run-app img {
+  width: 28px;
+  height: 28px;
+}
+
+.run-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.run-text > b {
+  display: block;
+  overflow: hidden;
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-text > span {
+  display: flex;
+  overflow: hidden;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.run-text i {
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+.run-text i::before {
+  margin: 0 4px;
+  content: '·';
+}
+
+.run-leave {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.run-leave::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--fd-agent);
+  content: '';
+}
+
+.run-leave[data-asked]::before {
+  background: var(--aui-warning);
+}
+
+.run-leave[data-end]::before {
+  background: var(--aui-muted);
+}
+
+.run-leave[data-end='failed'] {
+  color: var(--aui-danger);
+}
+
+.run-leave[data-end='failed']::before {
+  background: var(--aui-danger);
+}
+
+/* Quiet until its row is meant: the same words on every line are noise. */
+.run-row-again.fd-btn {
+  flex: none;
+  color: var(--aui-muted);
+}
+
+.run-row:hover .run-row-again.fd-btn,
+.run-row:focus-within .run-row-again.fd-btn {
+  color: var(--aui-ink);
+}
+
+/* ---------- details ---------- */
+
+.run-details {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--fd-hairline);
+  background: var(--fd-inspector);
+}
+
+.run-details-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--fd-hairline);
+  -webkit-app-region: drag;
+}
+
+.run-details-bar button {
+  -webkit-app-region: no-drag;
+}
+
+.run-details-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 18px 24px;
+}
+
+.run-details-head {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.run-details-head h2 {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 14px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.run-details-head p {
+  margin: 2px 0 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.run-part {
+  margin-top: 20px;
+}
+
+.run-part h3 {
+  margin: 0 0 8px;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.run-result {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.run-result[data-missed] {
+  color: var(--aui-danger);
+}
+
+.run-step {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* affectUI Agent / Run Detail: one time axis for all steps, blue where it acted. */
+.run-step {
+  flex: 1;
+}
+
+.run-axis {
+  position: relative;
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: var(--fd-hover);
+}
+
+.run-axis i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--aui-blue);
+}
+
+li[data-missed] .run-axis i {
+  background: var(--aui-danger);
+}
+
+.run-step-time {
+  flex: none;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+li[data-slowest] .run-step-time {
+  color: var(--aui-ink);
+}
+
+.run-time {
+  margin-bottom: 14px;
+}
+
+/* affectUI Agent Time Split: ticks, not a solid block. */
+.run-time-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  border-radius: 3px;
+  mask-image: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+}
+
+.run-time-bar i {
+  flex: 0 1 0;
+  min-width: 3px;
+  border-radius: 2px;
+}
+
+.run-time dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.run-time dl > div {
+  display: flex;
+  gap: 6px;
+}
+
+.run-time dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--aui-muted);
+}
+
+.run-time dt::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  content: '';
+}
+
+.run-time dd {
+  margin: 0;
+  color: var(--aui-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-time-bar i[data-part='thinking'],
+.run-time dt[data-part='thinking']::before {
+  background: var(--fd-border-strong);
+}
+
+.run-time-bar i[data-part='doing'],
+.run-time dt[data-part='doing']::before {
+  background: var(--aui-blue);
+}
+
+.run-time-bar i[data-part='waiting'],
+.run-time dt[data-part='waiting']::before {
+  background: var(--aui-orange);
+}
+
+.run-card {
+  padding: 12px 14px;
+  border-radius: var(--fd-radius-card);
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
+  color: var(--aui-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.run-card p {
+  margin: 4px 0 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+}
+
+.run-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fd-hairline);
+  color: var(--fd-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.run-link:hover {
+  color: var(--aui-ink);
+}
+
+.run-again.fd-btn {
+  width: 100%;
+  margin-top: 20px;
+}
+
+/* Narrow: the details lie over the list; the row keeps its words and drops the button before it cuts them. */
+
+@container runs (max-width: 640px) {
+  .run-row-again.fd-btn {
+    display: none;
+  }
+}
+
+@container runs (max-width: 580px) {
+  .runs-filter button {
+    padding: 0 5px;
+  }
+}
+
+@media (max-width: 1119px) {
+  .runs {
+    position: relative;
+  }
+
+  .runs[data-open] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .run-details {
+    position: absolute;
+    z-index: 10;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 340px;
+    box-shadow: var(--fd-shadow-modal);
+  }
+}

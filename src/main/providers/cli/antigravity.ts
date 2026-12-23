@@ -6,6 +6,7 @@ import { ANTIGRAVITY_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
 export { ANTIGRAVITY_CLI_DESCRIPTOR }
 import type { Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
 import { toProviderResponse } from '../plan'
+import { AcpUnavailableError, antigravityAcp, drainAntigravityAcp, type AntigravityAcpClient } from './antigravity-acp'
 import { checkCliBinary, runCli } from './cli-runner'
 import {
   collectResponseTexts,
@@ -22,6 +23,41 @@ export interface AntigravityCliConfig {
   cliPath?: string
   model?: string
   timeoutMs?: number
+  /**
+   * The resident ACP connection (default). `false` runs one `agy --print`
+   * process per step, the path used when `agy acp` is not available.
+   */
+  acp?: AntigravityAcpClient | false
+}
+
+/** CLI paths whose `agy acp` did not start; they keep the one-shot path for this app run. */
+const acpUnavailable = new Set<string>()
+
+/** Start the resident connection and its first session before the first step. */
+export function prewarmAntigravity(config: { cliPath?: string; model?: string }): void {
+  const cliPath = config.cliPath ?? 'agy'
+  if (acpUnavailable.has(cliPath)) return
+  antigravityAcp({ cliPath, model: normalizeCliModel(config.model) }).warm()
+}
+
+/**
+ * Prompt for the resident path: the screenshot is attached as an image block,
+ * so there is nothing to open, and no tool may run.
+ */
+export function buildAntigravityAcpPrompt(prompt: string, hasFrame: boolean): string {
+  return [
+    ...(hasFrame ? ['The attached image is a screenshot of the current screen.'] : []),
+    'Do not use any tools, read files or run commands. Reply with only the JSON object.',
+    // No --json-schema on this path: show the shape the schema would have enforced.
+    'Put "actions" before "say" for streaming. Prefer numbered #N controls: click{element}, type{element,text,submit}.',
+    'Example: {"actions":[{"type":"click","element":3},{"type":"type","element":4,"text":"hello","submit":true},{"type":"done","summary":"Done"}],"say":"Done."}',
+    // Without it Codex never gave `when`: 9 of its 29 calls on real sites only said "done" (2026-12-22).
+    'With a click that opens the page asked for: {"actions":[{"type":"click","element":3},{"type":"done","summary":"Opened the releases.","when":"Releases"}]}',
+    // This path opens a new session for every step: what it does not write down is gone.
+    'With a fact a later screen needs: {"actions":[{"type":"click","element":7}],"note":"Order number: 4417"}',
+    '',
+    prompt
+  ].join('\n')
 }
 
 export interface AntigravityArgsInput {
@@ -143,7 +179,45 @@ export class AntigravityCliProvider implements Provider {
     return { ...result, providerId: ANTIGRAVITY_CLI_DESCRIPTOR.id }
   }
 
+  warm(): void {
+    if (this.config.acp === false) return
+    prewarmAntigravity({ cliPath: this.cliPath, model: this.config.model })
+  }
+
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    if (this.config.acp !== false && !acpUnavailable.has(this.cliPath)) {
+      try {
+        return await this.planOverAcp(request, this.config.acp ?? antigravityAcp({ cliPath: this.cliPath, model: normalizeCliModel(this.config.model) }))
+      } catch (error) {
+        if (!(error instanceof AcpUnavailableError)) throw error
+        // An agy without a working `acp` (older build): one-shot runs from now on.
+        acpUnavailable.add(this.cliPath)
+        if (!this.config.acp) drainAntigravityAcp()
+      }
+    }
+    return this.planOneShot(request)
+  }
+
+  private async planOverAcp(request: ProviderRequest, client: AntigravityAcpClient): Promise<ProviderResponse> {
+    const started = Date.now()
+    const result = await client.prompt({
+      text: buildAntigravityAcpPrompt(request.prompt, Boolean(request.frame)),
+      frame: request.frame,
+      signal: request.signal,
+      timeoutMs: this.timeoutMs,
+      onText: request.onText
+    })
+    if (!result.text.trim()) throw new Error('Antigravity returned no action plan')
+    return toProviderResponse({
+      providerId: this.descriptor.id,
+      model: normalizeCliModel(this.config.model),
+      rawText: result.text,
+      latency: { inferenceMs: Date.now() - started },
+      usage: result.usage
+    })
+  }
+
+  private async planOneShot(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
     const frame = request.frame
     const outcome = frame

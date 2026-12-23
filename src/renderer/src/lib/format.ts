@@ -85,6 +85,31 @@ function localizedDirection(
   return key && t ? t('session', key) : direction
 }
 
+/** What a step does, in the few words the floating island has room for: names, never places in numbers. */
+export function stepText(action: Action, t: TranslateFn): string {
+  switch (action.type) {
+    case 'click':
+    case 'double-click':
+    case 'triple-click':
+    case 'right-click':
+      return action.label ? describeAction(action, t) : t('session', 'stepClick')
+    case 'move':
+      return action.label ? t('session', 'actionAnnotate', { text: truncate(action.label) }) : t('session', 'stepMove')
+    case 'drag': {
+      const [from, to] = [action.from.label, action.to.label]
+      return from && to ? t('session', 'stepDragNamed', { from: truncate(from, 24), to: truncate(to, 24) }) : t('session', 'stepDrag')
+    }
+    case 'scroll':
+      return t('session', 'stepScroll', { direction: localizedDirection(action.direction, t) })
+    case 'wait':
+      return t('session', 'stepWait')
+    case 'inspect':
+      return t('session', 'stepInspect')
+    default:
+      return describeAction(action, t)
+  }
+}
+
 /** Short human description of an action, used in cards and announcements. */
 export function describeAction(action: Action, t?: TranslateFn): string {
   const fmt = (key: string, params?: Record<string, string | number>): string =>
@@ -94,6 +119,7 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       if (action.label) return fmt('actionClickLabel', { label: action.label })
       return fmt('actionClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'double-click':
+    case 'triple-click':
       if (action.label) return fmt('actionDoubleClickLabel', { label: action.label })
       return fmt('actionDoubleClick', { x: Math.round(action.x), y: Math.round(action.y) })
     case 'right-click':
@@ -125,6 +151,8 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       const text = mark.kind === 'label' ? mark.text : 'label' in mark ? mark.label : undefined
       return text ? fmt('actionAnnotate', { text: truncate(text) }) : fmt('actionAnnotatePlain', {})
     }
+    case 'inspect':
+      return `Inspect (${Math.round(action.x)}, ${Math.round(action.y)})`
     case 'ask':
       return fmt('actionAsk', { question: truncate(action.question, 64) })
     case 'done':
@@ -242,9 +270,10 @@ export function formatBytes(bytes: number): string {
   return `${Number(value.toFixed(value >= 100 || unit === 0 ? 0 : 1))} ${units[unit]}`
 }
 
+/** 24 hours, so a time reads the same in every interface language. */
 export function formatClock(at: number): string {
   try {
-    return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   } catch {
     return ''
   }
@@ -253,6 +282,13 @@ export function formatClock(at: number): string {
 /** 1234 → 1.2K: short enough for a header line. */
 export function formatCount(value: number): string {
   return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+}
+
+/** Formats prompt-cache hit ratio when provider reports cached input tokens (e.g. "78% cached"). */
+export function formatCacheHitRate(cached?: number, input?: number): string | null {
+  if (!cached || !input || cached <= 0 || input <= 0) return null
+  const pct = Math.min(100, Math.round((cached / input) * 100))
+  return pct > 0 ? `${pct}% cached` : null
 }
 
 export function formatElapsed(ms: number): string {
@@ -271,7 +307,7 @@ export function hotkeyParts(hotkey: string): string[] {
       const key = part.trim()
       const lower = key.toLowerCase()
       if (lower === 'control' || lower === 'ctrl') return mac ? '⌃' : 'Ctrl'
-      if (lower === 'command' || lower === 'cmd' || lower === 'meta') return mac ? '⌘' : 'Win'
+      if (lower === 'command' || lower === 'cmd' || lower === 'meta' || lower === 'super') return mac ? '⌘' : 'Win'
       if (lower === 'alt' || lower === 'option') return mac ? '⌥' : 'Alt'
       if (lower === 'shift') return mac ? '⇧' : 'Shift'
       if (lower === 'space') return mac ? 'Space' : 'Space'

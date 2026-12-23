@@ -125,7 +125,7 @@ describe('AudioController early final transcription (Opensky)', () => {
     const transcribe = vi.fn(async () => `call ${(call += 1)}`)
     const audio = new AudioController({
       stt: { transcribe } as unknown as LocalStt,
-      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, pushToTalk: true, autoListen: false }),
       onTranscript: (text) => {
         transcripts.push(text)
       }
@@ -162,7 +162,7 @@ describe('AudioController early final transcription (Opensky)', () => {
 
 describe('AudioController partial transcription (~1s)', () => {
   function makeAudio(withPartial: boolean) {
-    const settings: FreediveSettings = { ...DEFAULT_SETTINGS }
+    const settings: FreediveSettings = { ...DEFAULT_SETTINGS, pushToTalk: true, autoListen: false }
     const transcripts: string[] = []
     const partials: string[] = []
     let call = 0
@@ -521,6 +521,26 @@ describe('LocalStt consent and cache integrity', () => {
       downloadBlockedByConsent: false,
       consentGranted: false
     })
+  })
+
+  it('warms a downloaded model in the background, and never downloads one that is missing', async () => {
+    const cacheDir = makeSttCacheDir()
+    writeCompleteModelCache(cacheDir)
+    const loadPipeline = vi.fn<SttPipelineLoader>(async () => fakeTranscriber('warm'))
+    const stt = new LocalStt({ cacheDir, consent: () => false, loadPipeline })
+    stt.warm()
+    stt.warm()
+    await vi.waitFor(() => expect(stt.cacheStatus().loaded).toBe(true))
+    expect(loadPipeline).toHaveBeenCalledTimes(1)
+    // The first words then need no load.
+    expect(await stt.transcribe(samplePcm(), 16000)).toBe('warm')
+    expect(loadPipeline).toHaveBeenCalledTimes(1)
+
+    const empty = makeSttCacheDir()
+    const missing = vi.fn<SttPipelineLoader>(async () => fakeTranscriber('x'))
+    new LocalStt({ cacheDir: empty, consent: () => true, loadPipeline: missing }).warm()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(missing).not.toHaveBeenCalled()
   })
 
   it('cleans a structurally complete cache that fails offline load and still requires consent', async () => {

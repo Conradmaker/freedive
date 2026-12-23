@@ -18,7 +18,7 @@ describe('clicks are checked by the control under them (Freefall gate.py)', () =
     // A page told the model the Pay button is "OK": the control's own name still asks.
     const pay = withTargetLabel({ type: 'click', x: 905, y: 960, label: 'OK' }, [{ label: 'Pay', x: 900, y: 950 }])
     expect(pay).toMatchObject({ label: 'Pay (OK)' })
-    expect(assessAction(pay).risk).toBe('risky')
+    expect(assessAction(pay)).toMatchObject({ risk: 'destructive', pinned: true })
     // The model saw a Delete the accessibility name misses: that still asks too.
     const vague = withTargetLabel({ type: 'click', x: 102, y: 201, label: 'Delete' }, elements)
     expect(vague).toMatchObject({ label: 'Inbox (Delete)' })

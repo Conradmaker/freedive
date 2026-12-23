@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { I18nProvider } from '../../src/renderer/src/i18n'
+import { arrived, glideStep, type Glide } from '../../src/renderer/src/lib/spring'
 import { isPointerOverHud, OverlayHud } from '../../src/renderer/src/screens/OverlayHud'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 
@@ -144,33 +145,92 @@ describe('TASK-18 OverlayHud visibility (electron path)', () => {
     __setBridgeForTests(fakeBridge('electron'))
     setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, rehearsal: true, at: 1 } })
     const { container } = renderHud()
-    expect(container.querySelector('.hud-pointer-beacon.is-rehearsal')).not.toBeNull()
+    expect(container.querySelector('.hud-pointer.is-rehearsal')).not.toBeNull()
     expect(container.querySelector('.hud-pointer-pill')).toHaveTextContent('Rehearsal')
     expect(invoke).toHaveBeenCalledWith('overlay.setVisible', true)
   })
 
-  it('the overlay pointer glides to a click as long as the real pointer does', () => {
-    __setBridgeForTests(fakeBridge('electron'))
-    setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, glideMs: 320, at: 1 } })
-    const { container } = renderHud()
-    expect(container.querySelector<HTMLElement>('.hud-pointer-beacon')?.style.transitionDuration).toBe('320ms')
-  })
-
-  it('hides the window again once the pointer fades, so an idle overlay is never left shown', () => {
+  it('the pointer stays from the first step to the end of the task, then the idle overlay is hidden', () => {
     vi.useFakeTimers()
     try {
       __setBridgeForTests(fakeBridge('electron'))
       setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, at: 1 } })
       const { container } = renderHud()
+      const pointer = (): Element | null => container.querySelector('.hud-pointer')
+      const first = pointer()
       expect(invoke).toHaveBeenLastCalledWith('overlay.setVisible', true)
-      act(() => {
-        vi.advanceTimersByTime(1600)
-      })
-      expect(container.querySelector('.hud-pointer-beacon')).toBeNull()
+      // A long think between two steps: it rests where it was, name and all.
+      act(() => useAppStore.setState({ phase: 'thinking' }))
+      act(() => void vi.advanceTimersByTime(20_000))
+      expect(pointer()).toBe(first)
+      expect(container.querySelector('.hud-pointer-pill')).toHaveTextContent('Freedive')
+      // The next step moves the same pointer; it does not come up anew.
+      act(() => useAppStore.setState({ phase: 'acting', pointer: { x: 100, y: 200, kind: 'click', click: true, at: 2 } }))
+      expect(pointer()).toBe(first)
+      const shows = (invoke.mock.calls as unknown[][]).filter((call) => call[0] === 'overlay.setVisible' && call[1] === true)
+      expect(shows).toHaveLength(1)
+      act(() => useAppStore.setState({ phase: 'done' }))
+      act(() => void vi.advanceTimersByTime(1000))
+      expect(pointer()).toBeNull()
       expect(invoke).toHaveBeenLastCalledWith('overlay.setVisible', false)
+      // The next task starts without the last one's pointer.
+      act(() => useAppStore.setState({ phase: 'thinking' }))
+      expect(pointer()).toBeNull()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('at the edge of the screen its name hangs on the side with room', () => {
+    __setBridgeForTests(fakeBridge('electron'))
+    setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, at: 1 } })
+    const { container } = renderHud()
+    const name = (): Element => container.querySelector('.hud-pointer-pill')!
+    expect(name().className).toBe('hud-pointer-pill')
+    act(() => useAppStore.setState({ pointer: { x: 990, y: 990, kind: 'click', click: true, at: 2 } }))
+    expect(name()).toHaveClass('is-left', 'is-above')
+    act(() => useAppStore.setState({ pointer: { x: 990, y: 20, kind: 'click', click: true, at: 3 } }))
+    expect(name()).toHaveClass('is-left')
+    expect(name()).not.toHaveClass('is-above')
+  })
+
+  it('taking the mouse yourself sends the pointer away; handing back brings it at its next step', () => {
+    vi.useFakeTimers()
+    try {
+      __setBridgeForTests(fakeBridge('electron'))
+      setPhase('acting', { pointer: { x: 500, y: 500, kind: 'click', click: true, at: 1 } })
+      const { container } = renderHud()
+      act(() => useAppStore.setState({ phase: 'paused' }))
+      act(() => void vi.advanceTimersByTime(1000))
+      expect(container.querySelector('.hud-pointer')).toBeNull()
+      act(() => useAppStore.setState({ phase: 'acting', pointer: { x: 300, y: 500, kind: 'click', click: true, at: 2 } }))
+      expect(container.querySelector('.hud-pointer')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('glides without a jump: a new target on the way bends the path, and it settles without a wobble', () => {
+    let now: Glide = { at: { x: 0, y: 0 }, speed: { x: 0, y: 0 } }
+    let to = { x: 800, y: 300 }
+    let far = 0
+    let fastest = 0
+    let turns = 0
+    for (let frame = 0; frame < 120; frame += 1) {
+      if (frame === 8) to = { x: 400, y: 600 }
+      const next = glideStep(now, to, 1 / 60)
+      const move = Math.hypot(next.at.x - now.at.x, next.at.y - now.at.y)
+      // No frame differs much from the one before it: nothing jumps.
+      expect(Math.abs(move - far)).toBeLessThan(40)
+      far = move
+      fastest = Math.max(fastest, move)
+      if (frame > 8 && next.at.x < 392) turns += 1
+      now = next
+      if (arrived(now, to)) break
+    }
+    expect(arrived(now, to)).toBe(true)
+    expect(fastest).toBeLessThan(110)
+    expect(turns).toBe(0)
   })
 
   it('studio bridge always renders even when idle (preview regression guard)', () => {

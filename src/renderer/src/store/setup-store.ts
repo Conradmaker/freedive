@@ -5,6 +5,7 @@ import type {
   SettingsUpdateInputV2,
   SettingsViewV2
 } from '@shared/bridge'
+import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
 import { create } from 'zustand'
@@ -30,6 +31,10 @@ export interface SetupStore {
   doctorV2?: DoctorReportV2
   doctorV2Running: boolean
   settingsWarnings: Array<string | SettingsWarning>
+  /** Middle answer time (ms) measured on this computer, by `provider/model`. */
+  modelSpeeds: Record<string, number>
+  /** Providers being asked in the background whether they are connected. */
+  asking: number
   /** Wizard step lives here so leaving and returning to onboarding keeps position. */
   /** Progressive counter for checkAllV2 events. */
   checkingProgress?: { completed: number; total: number }
@@ -40,6 +45,11 @@ export interface SetupStore {
   checkProviderV2(providerId: string): Promise<ProviderStatusV2 | undefined>
   refreshModelsV2(providerId: string): Promise<ProviderStatusV2 | undefined>
   checkAllProvidersV2(): Promise<void>
+  /**
+   * Fresh settings and speeds for the model list, and a look at the providers not checked yet. Those with a key or a
+   * CLI are asked once in the background; the answers come in as they arrive.
+   */
+  prepareModels(providers: readonly ProviderDescriptor[]): Promise<void>
   applyProviderStatusEvent(
     providerId: string,
     statusV2?: ProviderStatusV2,
@@ -69,6 +79,21 @@ function unwrapUpdateResult(result: unknown): SettingsUpdateOutcome {
 
 let initStarted = false
 
+/** A provider whose state is not known is asked about at most this often. */
+const ASK_AGAIN_MS = 5 * 60_000
+const ASK_AT_ONCE = 3
+const askedAt = new Map<string, number>()
+
+const known = (status: ProviderStatusV2 | undefined): boolean => status !== undefined && status.health !== 'unknown'
+
+/** Worth asking about: a CLI (its sign-in is only known once asked), a saved key, or an address of one's own. */
+function mayBeConnected(provider: ProviderDescriptor, settings: SettingsViewV2 | undefined): boolean {
+  if (provider.kind === 'demo') return false
+  if (provider.kind === 'cli') return true
+  if (provider.id === 'openai-compatible') return Boolean(settings?.providers?.[provider.id]?.baseUrl)
+  return (settings?.providerKeySource?.[provider.id]?.active ?? 'none') !== 'none'
+}
+
 export const useSetupStore = create<SetupStore>()((set, get) => ({
   settingsV2: undefined,
   settingsV2Hydrated: false,
@@ -76,6 +101,8 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
   doctorV2: undefined,
   doctorV2Running: false,
   settingsWarnings: [],
+  modelSpeeds: {},
+  asking: 0,
   checkingProgress: undefined,
 
   async init() {
@@ -88,7 +115,7 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
   async refreshSettingsV2() {
     try {
       const view = await getBridge().invoke('settings.getV2')
-      set({ settingsV2: view, settingsV2Hydrated: true })
+      set((state) => ({ settingsV2: view ?? state.settingsV2, settingsV2Hydrated: true }))
     } catch {
       // studio without v2 falls back to undefined; v1 screens still work.
       // Hydration still counts as settled so the shell stops waiting.
@@ -116,7 +143,10 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
       set((state) => ({
         statusesV2: {
           ...state.statusesV2,
-          ...Object.fromEntries(list.map((status) => [status.providerId, status]))
+          // A provider the main process has not looked at since a change keeps what was last known of it.
+          ...Object.fromEntries(
+            list.filter((status) => known(status) || !known(state.statusesV2[status.providerId])).map((status) => [status.providerId, status])
+          )
         }
       }))
     } catch {
@@ -142,6 +172,33 @@ export const useSetupStore = create<SetupStore>()((set, get) => ({
     } catch {
       return undefined
     }
+  },
+
+  async prepareModels(providers) {
+    void getBridge()
+      .invoke('app.getState')
+      .then((state) => state?.modelSpeeds && set({ modelSpeeds: state.modelSpeeds }))
+      .catch(() => undefined)
+    // Another window may have changed them.
+    await get().refreshSettingsV2()
+    if (Object.keys(get().statusesV2).length === 0) await get().refreshStatusesV2()
+    const now = Date.now()
+    const waiting = providers.filter(
+      (provider) =>
+        !known(get().statusesV2[provider.id]) &&
+        mayBeConnected(provider, get().settingsV2) &&
+        now - (askedAt.get(provider.id) ?? 0) > ASK_AGAIN_MS
+    )
+    if (waiting.length === 0) return
+    for (const provider of waiting) askedAt.set(provider.id, now)
+    set((state) => ({ asking: state.asking + waiting.length }))
+    const ask = async (): Promise<void> => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        await get().checkProviderV2(next.id)
+        set((state) => ({ asking: state.asking - 1 }))
+      }
+    }
+    await Promise.all(Array.from({ length: ASK_AT_ONCE }, ask))
   },
 
   async checkAllProvidersV2() {

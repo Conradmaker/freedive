@@ -22,6 +22,8 @@ export interface TimelineMessage {
   code?: string
   recoverable?: boolean
   verification?: SessionDoneVerification
+  /** A question's answers to pick from. */
+  options?: string[]
 }
 
 /** Live partial transcript (v0.2 `transcript.delta`): not yet committed to the timeline. */
@@ -129,6 +131,8 @@ export interface SessionViewState {
   pointer?: PointerBeacon
   /** Dictation mode: what is said is typed, not run. */
   dictating?: boolean
+  /** What a request in several steps still has to do, in the model's words, while it runs. */
+  left?: string
 }
 
 export const initialSessionState: SessionViewState = {
@@ -139,9 +143,17 @@ export const initialSessionState: SessionViewState = {
   ttsStatus: 'idle'
 }
 
+const MAX_TIMELINE_ENTRIES = 300
+
+function capTimeline(timeline: TimelineEntry[]): TimelineEntry[] {
+  return timeline.length > MAX_TIMELINE_ENTRIES
+    ? timeline.slice(timeline.length - MAX_TIMELINE_ENTRIES)
+    : timeline
+}
+
 function appendMessage(timeline: TimelineEntry[], message: TimelineMessage): TimelineEntry[] {
   const index = timeline.findIndex((entry) => entry.id === message.id)
-  if (index === -1) return [...timeline, message]
+  if (index === -1) return capTimeline([...timeline, message])
   const next = [...timeline]
   next[index] = message
   return next
@@ -151,7 +163,7 @@ function upsertAction(timeline: TimelineEntry[], action: TimelineAction): Timeli
   const index = timeline.findIndex(
     (entry) => entry.kind === 'action' && entry.actionId === action.actionId
   )
-  if (index === -1) return [...timeline, action]
+  if (index === -1) return capTimeline([...timeline, action])
   const next = [...timeline]
   // Later events update the step but keep the approval it was given.
   next[index] = { ...action, approval: (timeline[index] as TimelineAction).approval }
@@ -170,8 +182,11 @@ export function applyBridgeEvent(
 ): SessionViewState {
   switch (event.type) {
     case 'session.state': {
+      // A new session id: every window (main and the island) drops the last session's steps,
+      // summary and budget, not only the one whose "new session" was pressed.
+      const base = state.sessionId && event.sessionId !== state.sessionId ? resetForNewSession(state) : state
       const next: SessionViewState = {
-        ...state,
+        ...base,
         phase: event.state,
         sessionId: event.sessionId
       }
@@ -181,6 +196,7 @@ export function applyBridgeEvent(
       if (event.state === 'idle' && !state.pendingApproval) delete next.pendingApproval
       // Stop (and errors) end the session's marks with it (Opensky MARK-2); a finished answer keeps them.
       if (event.state === 'idle') next.annotations = []
+      if (event.state === 'idle' || event.state === 'done' || event.state === 'error') delete next.left
       if (event.state !== 'done' && event.state !== 'idle' && event.state !== 'error') {
         delete next.lastVerification
       }
@@ -244,7 +260,7 @@ export function applyBridgeEvent(
         ...state,
         ...(event.final ? { partialTranscript: undefined } : {}),
         // A new request clears the last one's marks.
-        ...(event.final && event.role === 'user' ? { annotations: [] } : {}),
+        ...(event.final && event.role === 'user' ? { annotations: [], left: undefined } : {}),
         timeline: appendMessage(withoutInterim, {
           kind: event.role === 'user' ? 'user' : 'assistant',
           id,
@@ -275,6 +291,8 @@ export function applyBridgeEvent(
           at: event.at
         })
       }
+    case 'progress':
+      return { ...state, left: event.left || undefined }
     case 'dictation':
       return { ...state, dictating: event.on }
     case 'annotation': {
@@ -363,10 +381,12 @@ export function applyBridgeEvent(
           id: `summary-${event.at}`,
           text: event.summary ?? '',
           at: event.at,
-          ...(event.verification ? { verification: event.verification } : {})
+          ...(event.verification ? { verification: event.verification } : {}),
+          ...(event.options ? { options: event.options } : {})
         })
       }
       delete next.pendingApproval
+      delete next.left
       return next
     }
     case 'error': {
@@ -402,24 +422,9 @@ export function applyBridgeEvent(
         }
       }
     }
-    case 'provenance': {
-      localMessageCounter += 1
-      return {
-        ...state,
-        timeline: [
-          ...state.timeline,
-          {
-            kind: 'note',
-            id: `provenance-${event.actionId}-${event.at}-${localMessageCounter}`,
-            text:
-              event.decision === 'blocked'
-                ? `Instruction guard blocked: ${event.reason}`
-                : `Instruction guard: ${event.reason}`,
-            at: event.at
-          }
-        ]
-      }
-    }
+    // The approval card already says why, in the user's language; an English copy in the steps was noise.
+    case 'provenance':
+      return state
     default:
       return state
   }

@@ -1,7 +1,8 @@
 import { IconCheck } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { getBridge } from '../bridge'
-import { BrandMark } from '../components/brand/BrandMark'
+import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
+import { SetupScene } from '../components/SetupScene'
 import { Button, Kbd, Select, cx } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
 import { hotkeyParts, keyLabel } from '../lib/format'
@@ -21,9 +22,8 @@ const LOCALES: Array<{ value: SupportedLocale; label: string }> = [
 ]
 
 /**
- * First run, Skydive-style: three things on one card — screen access, a
- * brain, and the shortcut — then Start. Visual language follows affectUI
- * Clean Progress Tracker (one card, thin blue bar, n/3, blue checks).
+ * First run, after affectUI Onboarding / Ready: the three things it needs down the middle of one half — screen access, a
+ * model and the shortcut — and a picture of it at work on the other.
  */
 export function OnboardingScreen(): React.JSX.Element {
   const t = useT()
@@ -136,19 +136,28 @@ export function OnboardingScreen(): React.JSX.Element {
 
   return (
     <div className="ob">
-      <div className="ob-inner">
-        <BrandMark size={28} />
-        <h1 className="onboarding-title">{t('onboarding', 'setupTitle')}</h1>
-        <p className="ob-lead">{t('onboarding', 'setupLead', { key: hotkeyText })}</p>
+      <div className="ob-main">
+        <div className="ob-top">
+          <BrandTile size={20} />
+          <BrandWordmark height={16} />
+        </div>
 
-        <section className="ob-card" aria-labelledby="ob-card-title">
-          <header className="ob-card-head">
-            <h2 id="ob-card-title">{t('onboarding', 'gettingReady')}</h2>
-            <span className="ob-count">{doneCount}/3</span>
-          </header>
-          <div className="ob-bar" role="progressbar" aria-valuemin={0} aria-valuemax={3} aria-valuenow={doneCount} aria-label={t('onboarding', 'gettingReady')}>
-            <span style={{ width: `${(doneCount / 3) * 100}%` }} />
+        <div className="ob-inner">
+          <div
+            className="ob-dashes"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={3}
+            aria-valuenow={doneCount}
+            aria-label={t('onboarding', 'gettingReady')}
+          >
+            {rows.map((row, index) => (
+              <i key={row.id} data-on={index < doneCount || undefined} />
+            ))}
           </div>
+          <h1 className="onboarding-title">{t('onboarding', 'setupTitle')}</h1>
+          <p className="ob-lead">{t('onboarding', 'setupLead')}</p>
+
           <ol className="ob-rows">
             {rows.map((row) => (
               <li
@@ -167,27 +176,28 @@ export function OnboardingScreen(): React.JSX.Element {
               </li>
             ))}
           </ol>
-        </section>
+
+          <Button variant="primary" className="ob-start" data-testid="onboarding-start" disabled={busy} onClick={() => void start()}>
+            {t('onboarding', 'start')}
+          </Button>
+          <p className="ob-privacy">{t('onboarding', 'privacyLine')}</p>
+        </div>
 
         <footer className="ob-foot">
-          <p className="ob-privacy">{t('onboarding', 'privacyLine')}</p>
-          <div className="ob-actions">
-            <Select
-              aria-label={t('onboarding', 'languageTitle')}
-              value={locale}
-              options={LOCALES}
-              onChange={(value) => {
-                const next = (value || detectLocale()) as SupportedLocale
-                setLocale(next)
-                void updateSettingsV2({ locale: next })
-              }}
-            />
-            <Button variant="primary" data-testid="onboarding-start" disabled={busy} onClick={() => void start()}>
-              {t('onboarding', 'start')}
-            </Button>
-          </div>
+          <Select
+            aria-label={t('onboarding', 'languageTitle')}
+            size="sm"
+            value={locale}
+            options={LOCALES}
+            onChange={(value) => {
+              const next = (value || detectLocale()) as SupportedLocale
+              setLocale(next)
+              void updateSettingsV2({ locale: next })
+            }}
+          />
         </footer>
       </div>
+      <SetupScene />
     </div>
   )
 }

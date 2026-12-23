@@ -187,6 +187,14 @@ export async function openPermissionSettings(
   )
 }
 
+/**
+ * The language the Mac is set to. Not `app.getLocale()`: that is the language the app's own files were found in, and a
+ * build without them (12-23) said English on a Korean Mac, so Korean speech was read as English.
+ */
+export function systemLanguage(): string {
+  return app.getPreferredSystemLanguages()[0] || app.getLocale()
+}
+
 export function getPlatformInfo(driver: PlatformDriver): PlatformInfo {
   const platform = currentPlatform()
   let displays: DisplaySnapshot[] = []

@@ -1,7 +1,12 @@
+import { lookupTable } from '@shared/lookup-table'
 // Instant-command grammar adapted from Freefall `instant.py` (MIT) — see
 // THIRD_PARTY_NOTICES.md.
-import type { Action, ScrollDirection } from '@shared/actions'
+import { MAX_SCROLL_STEPS, scrollSteps, type Action, type ScrollDirection } from '@shared/actions'
 import type { ActionSpeed } from '@shared/events'
+import { findBySpatialHint } from './element-table'
+import { isBrowserApp } from './browsers'
+import { browserToOpen, nameBrowser } from './open-browser'
+import { appOfSite, knownTarget, searchUrl } from './known-names'
 import { normalizeKeyName } from './risk'
 
 export interface NumberedTarget {
@@ -17,6 +22,10 @@ export interface LocalCommand {
   numbered?: NumberedTarget[]
   /** Ask before each step even when it looks harmless: speech can mishear a number (Opensky NUM-3). */
   confirm?: boolean
+  /** Opened with a window of its own: where the app runs already, a new one is asked for once it is in front. */
+  newWindow?: boolean
+  /** True when matched via unambiguous full-label wordPick against live AX elements. */
+  wordPick?: boolean
 }
 
 export interface LocalCommandContext {
@@ -32,12 +41,23 @@ export interface LocalCommandContext {
   numbered?: { at: number; targets: readonly NumberedTarget[] } | null
   /** The app keys go to; browser-only shortcuts go to the model when it is no browser. */
   frontApp?: string | null
+  /** The Mac's default browser, for "open the browser". */
+  defaultBrowser?: string | null
+  /** An app of this name is installed: "클로드 열어줘" is the app then, not claude.ai. */
+  hasApp?: (name: string) => boolean
+  /** User's current pointer in normalized [0, 1000] space for instant "click here" / "여기 눌러". */
+  userPointer?: { x: number; y: number } | null
 }
 
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
 const BROWSER_ONLY = new Set(['new tab', 'reload', 'reopen closed tab', 'address bar', 'last tab'])
 const BROWSER = /safari|chrome|chromium|firefox|edge|arc|brave|opera|vivaldi|orion|zen|duckduckgo|whale|browser/i
-const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context?.frontApp && !BROWSER.test(context.frontApp))
+const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context?.frontApp && !BROWSER.test(context.frontApp) && !isBrowserApp(context.frontApp))
+// ⌘[ and ⌘] go back and forward in browsers, Finder and System Settings; in Mail, Notes or a code editor they
+// indent text, so there the model decides (Freefall test_instant_browser_only.py sends all but browsers to it).
+const HISTORY_KEYS = new Set(['go back', 'go forward'])
+const NAVIGATES = /^(?:finder|system settings|system preferences|시스템 설정|시스템 환경설정|システム設定|システム環境設定|系统设置|系統設定)$/i
+const cannotGoBack = (context?: LocalCommandContext): boolean => notInBrowser(context) && !NAVIGATES.test(context!.frontApp!.trim())
 
 /**
  * Opensky `fe03f95`: "what did you just say?" is answered from the conversation, with no screenshot.
@@ -150,9 +170,9 @@ export function asksToClearMarks(text: string): boolean {
 }
 
 // "make it red" right after Freedive drew something: the same marks again, in that color (Skydive style changes).
-const MARK_COLORS: Record<string, string> = {
+const MARK_COLORS = lookupTable<string>({
   red: '#e5484d', blue: '#4cabff', green: '#30a46c', yellow: '#f5d90a', orange: '#f76b15', purple: '#8e4ec6', white: '#ffffff', black: '#111111'
-}
+})
 const COLOR_WORDS: Array<[RegExp, string]> = [
   [/^(?:빨간|빨강|赤|红|紅|लाल)/, 'red'],
   [/^(?:파란|파랑|青|蓝|藍|नीला)/, 'blue'],
@@ -257,6 +277,8 @@ const TYPE_INTO = [
 ]
 
 /** The one control called `name` (case ignored); none when no control or several have it. */
+const SETTINGS_LABELS = ['Settings', 'Preferences', 'Settings…', 'Preferences…', '설정', '環境設定', '設定', '设置']
+
 function byName(name: string | undefined, elements: readonly NumberedTarget[] | null | undefined): NumberedTarget | undefined {
   const key = name?.trim().toLowerCase()
   const matches = key ? (elements ?? []).filter((el) => el.label.trim().toLowerCase() === key) : []
@@ -266,9 +288,43 @@ function byName(name: string | undefined, elements: readonly NumberedTarget[] | 
 const nameIn = (patterns: readonly RegExp[], text: string): string | undefined =>
   patterns.map((pattern) => pattern.exec(text)?.[1]).find(Boolean)
 
+// "화면에서 마이크 버튼": where it is said is not part of the name.
+const WHERE_PREFIX = /^(?:(?:화면|여기|위|아래|오른쪽|왼쪽|상단|하단)\s*(?:에서|에|의)?\s+|(?:이|저|그)\s+)+/
+
+/**
+ * The control a "click X" request names, when no control on screen has that exact label
+ * ("마이크 버튼 눌러줘" → "마이크"). Freedive asks the on-device model what an app would call it.
+ */
+export function clickTargetName(text: string, context?: LocalCommandContext): string | undefined {
+  const said = namedControl(cleanInput(text))
+  if (!said || said.length > 40 || /\d/.test(said)) return undefined
+  // Several words of a sentence are a request, not a name ("send the email to Mina").
+  if (said.split(/\s+/).length > 3) return undefined
+  return byName(said, context?.elements) ? undefined : said
+}
+
+function namedControl(text: string): string | undefined {
+  return nameIn(CLICK_NAMED, text)?.trim().replace(WHERE_PREFIX, '').trim() || undefined
+}
+
+/** The one control whose label is one of `names` (the first name that fits wins), as a click. */
+export function clickByLabels(names: readonly string[], context?: LocalCommandContext): LocalCommand | null {
+  for (const name of names) {
+    const target = byName(name, context?.elements)
+    if (target) {
+      return {
+        actions: [{ type: 'click', x: target.x, y: target.y, label: target.label }],
+        description: `Click “${target.label}” (local command)`,
+        confirm: true
+      }
+    }
+  }
+  return null
+}
+
 const DEFAULT_NOTCHES = 3
-const MAX_AMOUNT = 50
-const PAGE_AMOUNT = 30
+/** Steps of about 100 pixels: a little less than a window, so the last line stays in view. */
+const PAGE_AMOUNT = 8
 const MAX_OPEN_CHARS = 60
 const MAX_TYPE_CHARS = 4000
 
@@ -278,10 +334,10 @@ const DIRECTIONS: readonly ScrollDirection[] = ['up', 'down', 'left', 'right']
 const TASKY = /\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|until|so|that|which|if)\b|[,;:!?]/i
 const ARTICLE = /^(a|an|the|my|some|this|that|new)\b/i
 const OPEN_NAME = /^[\w .'&+~/-]+$/
-const POLITE = /^(?:please\s+|hey\s+freedive[,\s]+|freedive[,\s]+|can you\s+|could you\s+)+/i
+const POLITE = /^(?:(?:hey|ok(?:ay)?)[,\s]+freedive[,\s]+|freedive[,\s]+|please[,\s]+|(?:can|could|would|will)\s+you\s+)+/i
 
 const SCROLL = /^scroll\s+(up|down|left|right)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$/i
-const PAGE_WORDS: Record<string, number> = { a: 1, one: 1, '1': 1, two: 2, three: 3, four: 4, five: 5 }
+const PAGE_WORDS = lookupTable<number>({ a: 1, one: 1, '1': 1, two: 2, three: 3, four: 4, five: 5 })
 const PAGE_SCROLL = /^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)(?:page|screen)s?$/i
 const PAGE_KEY = /^page\s+(up|down)$/i
 const ANOTHER_PAGE = /^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|screen)$|^another(?:\s+one)?$/i
@@ -292,8 +348,11 @@ const TAB_NUMBER = /^(?:(?:go|switch)\s+to\s+)?tab\s+([1-8])$/i
 const CLICK = /^(click|double[\s-]?click|right[\s-]?click)(?:\s+at)?\s+(\d{1,4})[,\s]+(\d{1,4})$/i
 // Browser-style shortcuts (opensky docs/commands.md): one key, no screenshot.
 // `mod` is cmd on macOS and ctrl elsewhere; back/forward differ by platform.
-const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
+const SHORTCUTS = lookupTable<(mac: boolean) => string[]>({
   'new tab': (mac) => [mac ? 'cmd' : 'ctrl', 't'],
+  'close tab': (mac) => [mac ? 'cmd' : 'ctrl', 'w'],
+  'minimize window': (mac) => (mac ? ['cmd', 'm'] : ['win', 'down']),
+  'hide window': (mac) => (mac ? ['cmd', 'h'] : ['win', 'down']),
   'reset zoom': (mac) => [mac ? 'cmd' : 'ctrl', '0'],
   reload: (mac) => [mac ? 'cmd' : 'ctrl', 'r'],
   'go back': (mac) => (mac ? ['cmd', '['] : ['alt', 'left']),
@@ -322,23 +381,35 @@ const SHORTCUTS: Record<string, (mac: boolean) => string[]> = {
   'select to the end of the line': (mac) => (mac ? ['cmd', 'shift', 'right'] : ['shift', 'end']),
   'bold the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'b'],
   'italicize the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'i'],
-  'underline the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'u']
-}
-const SHORTCUT_ALIASES: Record<string, string> = {
+  'underline the selection': (mac) => [mac ? 'cmd' : 'ctrl', 'u'],
+  screenshot: (mac) => (mac ? ['cmd', 'shift', '3'] : ['meta', 'shift', 's'])
+})
+const SHORTCUT_ALIASES = lookupTable<string>({
   'open a new tab': 'new tab',
+  'close the tab': 'close tab',
+  'close this tab': 'close tab',
   'open new tab': 'new tab',
   'actual size': 'reset zoom',
   refresh: 'reload',
   'reload the page': 'reload',
   'refresh the page': 'reload',
   back: 'go back',
-  forward: 'go forward',
+  // Not bare "forward": it can mean forwarding an email (Freefall test_instant_shortcuts.py).
   'scroll to top': 'scroll to the top',
   'go to the top': 'scroll to the top',
   'back to top': 'scroll to the top',
   'scroll to bottom': 'scroll to the bottom',
   'go to the bottom': 'scroll to the bottom',
   'find in page': 'find on page',
+  // Freefall test_instant_shortcuts.py: "Open the find bar" opened an app called "find bar" here.
+  find: 'find on page',
+  'find on this page': 'find on page',
+  'search this page': 'find on page',
+  'search on this page': 'find on page',
+  'show find': 'find on page',
+  'find bar': 'find on page',
+  'open the find bar': 'find on page',
+  'open find bar': 'find on page',
   'copy that': 'copy',
   'copy the selection': 'copy',
   'paste it': 'paste',
@@ -365,8 +436,11 @@ const SHORTCUT_ALIASES: Record<string, string> = {
   'make it bold': 'bold the selection',
   'italicize that': 'italicize the selection',
   'make it italic': 'italicize the selection',
-  'underline that': 'underline the selection'
-}
+  'underline that': 'underline the selection',
+  'take a screenshot': 'screenshot',
+  'capture screen': 'screenshot',
+  'capture the screen': 'screenshot'
+})
 
 // Dictation: "verb: text" types the text exactly, punctuation included, in
 // every UI language. The colon is what separates words to type from a task.
@@ -423,26 +497,27 @@ const NAMED_KEYS = new Set([
 const SYMBOL_KEYS = new Set(['=', '-', '[', ']', '\\', ';', "'", ',', '.', '/', '`'])
 
 function clampAmount(value: number): number {
-  return Math.min(MAX_AMOUNT, Math.max(1, Math.round(value)))
+  return Math.min(MAX_SCROLL_STEPS, Math.max(1, Math.round(value)))
 }
 
 // The commonest commands in the other UI languages, as their English form, so
 // a spoken "아래로 스크롤해 줘" is as instant as "scroll down". Keys have no spaces;
 // a phrase always names the action (never a bare "아래로" that may begin a task).
-const LOCALIZED: Record<string, readonly string[]> = {
-  'scroll down': ['아래로스크롤', '스크롤다운', '스크롤내려', '下にスクロール', 'スクロールダウン', '向下滚动', '往下滚动', '向下滾動', '往下滾動', 'नीचेस्क्रॉल', '더내려', '더내려가'],
-  'scroll up': ['위로스크롤', '스크롤업', '스크롤올려', '上にスクロール', 'スクロールアップ', '向上滚动', '往上滚动', '向上滾動', '往上滾動', 'ऊपरस्क्रॉल', '더올려', '더올라가'],
-  'go back': ['뒤로가기', '뒤로가', '이전페이지', '戻る', '戻って', '前のページ', '返回', '后退', '後退', 'पीछेजाओ'],
+const LOCALIZED = lookupTable<readonly string[]>({
+  'scroll down': ['아래로스크롤', '스크롤다운', '스크롤내려', '下にスクロール', 'スクロールダウン', '向下滚动', '往下滚动', '向下滾動', '往下滾動', 'नीचेस्क्रॉल', '더내려', '더내려가', '아래로내려'],
+  'scroll up': ['위로스크롤', '스크롤업', '스크롤올려', '上にスクロール', 'スクロールアップ', '向上滚动', '往上滚动', '向上滾動', '往上滾動', 'ऊपरस्क्रॉल', '더올려', '더올라가', '위로올려'],
+  'go back': ['뒤로가기', '뒤로가', '이전페이지', '이전페이지로', '이전페이지로가', '이전화면으로', '이전화면으로가', '뒤로돌아가', '戻る', '戻って', '前のページ', '返回', '后退', '後退', 'पीछेजाओ'],
   'go forward': ['앞으로가기', '앞으로가', '進む', '進んで', '前进', '前進', 'आगेजाओ'],
+  'close tab': ['탭닫아', '탭닫기', '이탭닫아', '이탭닫기', '현재탭닫아', 'タブを閉じて', 'このタブを閉じて', '关闭标签页', '關閉分頁'],
   'new tab': ['새탭', '새탭열어', '新しいタブ', '新しいタブを開いて', '新标签页', '新建标签页', '新分頁', 'नयाटैब', 'नयाटैबखोलो'],
   reload: ['새로고침', '再読み込み', 'リロード', '刷新', '重新整理', 'रीलोड'],
   'next tab': ['다음탭', '次のタブ', '下一个标签页', '下一個分頁', 'अगलाटैब'],
   'previous tab': ['이전탭', '前のタブ', '上一个标签页', '上一個分頁', 'पिछलाटैब'],
   'zoom in': ['확대', '拡大', 'ズームイン', '放大', 'ज़ूमइन'],
   'zoom out': ['축소', '縮小', 'ズームアウト', '缩小', 'ज़ूमआउट'],
-  'scroll to the top': ['맨위로', '맨위로가', '맨위로스크롤', '一番上へ', '一番上までスクロール', '回到顶部', '滚动到顶部', '回到頂部', 'सबसेऊपर'],
-  'scroll to the bottom': ['맨아래로', '맨아래로가', '맨아래로스크롤', '一番下へ', '一番下までスクロール', '滚动到底部', '到底部', 'सबसेनीचे'],
-  'find on page': ['페이지에서찾기', 'ページ内検索', '页面查找', '在页面中查找'],
+  'scroll to the top': ['맨위로', '맨위로가', '맨위로스크롤', '맨위로올려', '맨위로올라가', '맨위까지올려', '끝까지올려', '一番上へ', '一番上までスクロール', '回到顶部', '滚动到顶部', '回到頂部', 'सबसेऊपर'],
+  'scroll to the bottom': ['맨아래로', '맨아래로가', '맨아래로스크롤', '맨아래로내려', '맨아래로내려가', '맨아래까지내려', '맨밑으로', '맨밑으로내려', '맨밑으로가', '끝까지내려', '一番下へ', '一番下までスクロール', '滚动到底部', '到底部', 'सबसेनीचे'],
+  'find on page': ['찾기', '찾기열어', '찾기창', '찾기창열어', '페이지에서찾기', 'ページ内検索', '页面查找', '在页面中查找'],
   'select all': ['전체선택', '모두선택', 'すべて選択', '全部選択', '全选', '全選'],
   copy: ['복사', 'コピー', '复制', '複製', 'कॉपी'],
   paste: ['붙여넣기', '붙여넣어', '貼り付け', 'ペースト', '粘贴', '貼上', 'पेस्ट'],
@@ -458,20 +533,23 @@ const LOCALIZED: Record<string, readonly string[]> = {
   'switch apps': ['앱전환', 'アプリ切り替え', '切换应用', '切換應用程式'],
   cut: ['잘라내기', '잘라내', '切り取り', '剪切'],
   save: ['저장', '저장하기', '保存'],
-  'full screen': ['전체화면', '全画面', '全屏', '全螢幕'],
+  'full screen': ['전체화면', '전체화면으로', '全画面', '全屏', '全螢幕'],
   'start of line': ['줄처음으로', '줄맨앞으로', '行頭へ', '行首'],
   'end of line': ['줄끝으로', '줄맨뒤로', '行末へ', '行尾'],
   'bold the selection': ['굵게', '太字に', '加粗'],
   'italicize the selection': ['기울임꼴로', '斜体に', '设为斜体'],
-  'underline the selection': ['밑줄', '밑줄그어', '下線を引いて', '加下划线']
-}
+  'underline the selection': ['밑줄', '밑줄그어', '下線を引いて', '加下划线'],
+  screenshot: ['스크린샷', '스크린샷찍어', '화면캡처', '화면캡쳐', 'スクリーンショット', 'スクショ', '截屏', '截图', '截圖'],
+  'minimize window': ['창최소화', '최소화', 'ウィンドウを最小化', '最小化', '最小化窗口'],
+  'hide window': ['창숨기기', '창숨겨', '숨기기', 'ウィンドウを隠す', '隐藏窗口']
+})
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
-const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
+const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행|띄워|띄어)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
 
 // "탭 눌러", "엔터 쳐줘", "Tabキーを押して", "按回车": a key said by name.
 const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$/i
-const KEY_WORDS: Record<string, string> = {
+const KEY_WORDS = lookupTable<string>({
   tab: 'tab', 탭: 'tab', タブ: 'tab',
   enter: 'enter', return: 'enter', 엔터: 'enter', エンター: 'enter', 回车: 'enter', 回車: 'enter',
   space: 'space', 스페이스: 'space', 스페이스바: 'space', スペース: 'space', 空格: 'space',
@@ -482,22 +560,197 @@ const KEY_WORDS: Record<string, string> = {
   왼쪽화살표: 'left', 左矢印: 'left', 左箭头: 'left', 左箭頭: 'left',
   오른쪽화살표: 'right', 右矢印: 'right', 右箭头: 'right', 右箭頭: 'right',
   向上: 'up', 向下: 'down', 向左: 'left', 向右: 'right'
+})
+
+// A key name said on its own ("엔터"): only words that mean nothing else (not "탭", also a browser tab).
+const KEY_ALONE = new Set(['엔터', 'エンター', '回车', '回車', '스페이스바', '백스페이스', '이스케이프'])
+
+// "구글에서 날씨 검색해줘", "search google for weather", "find flights to Tokyo on Chrome",
+// "YouTubeで猫を検索して", "在谷歌搜索天气".
+const SEARCH = [
+  /^(.+?)(?:에서|으로|로)\s*(.+?)\s*(?:을|를)?\s*(?:검색|찾아)(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요|줄래)?$/,
+  /^(.+?)\s*(?:을|를)\s*(\S+?)(?:에|에서)\s*(?:검색|찾아)(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요)?$/,
+  /^(?:search|look\s+up|find)\s+(?:on\s+|in\s+)?(\S+)\s+for\s+(.+)$/i,
+  /^(?:search(?:\s+for)?|look\s+up|find)\s+(.+?)\s+(?:on|in)\s+(.+)$/i,
+  /^(.+?)で\s*(.+?)\s*を?\s*検索(?:して)?(?:ください)?$/,
+  /^(?:在|用)\s*(.+?)\s*(?:上)?\s*(?:搜索|搜)\s*(.+)$/,
+  // The site is opened only to search it: "네이버 열고 날씨 검색해줘", "go to YouTube and search for lofi".
+  /^(\S+(?:\s지도)?)\s*(?:을|를|에|로|으로)?\s*(?:열고|열어서|켜고|켜서|들어가서|들어가고|접속해서|가서|이동해서)\s+(.+?)\s*(?:을|를)?\s*(?:검색|찾아)(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요|줄래)?$/,
+  /^(?:open|go\s+to|visit|launch)\s+(\S+)\s+(?:and\s+then|and|then)\s+(?:search(?:\s+for)?|look\s+up|look\s+for|find)\s+(.+)$/i
+]
+
+// Browser names used as a web search target ("find flights to Tokyo on Chrome", "크롬에서 날씨 찾아줘").
+const BROWSER_SEARCH_TARGET =
+  /^(?:google\s+chrome|chrome|safari|arc|firefox|microsoft\s+edge|edge|brave(?:\s+browser)?|크롬|사파리|아크|파이어폭스|엣지|브레이브)(?:\s*(?:브라우저|앱))?$/i
+
+// The app that is the browser named in a search ("…on Chrome", "크롬에서 …"), so the page opens there.
+const BROWSER_APP = lookupTable<string>({
+  chrome: 'Google Chrome', googlechrome: 'Google Chrome', 크롬: 'Google Chrome',
+  safari: 'Safari', 사파리: 'Safari', arc: 'Arc', 아크: 'Arc', firefox: 'Firefox', 파이어폭스: 'Firefox',
+  edge: 'Microsoft Edge', microsoftedge: 'Microsoft Edge', 엣지: 'Microsoft Edge',
+  brave: 'Brave Browser', bravebrowser: 'Brave Browser', 브레이브: 'Brave Browser'
+})
+
+function browserApp(site: string): string | undefined {
+  return BROWSER_APP[site.toLowerCase().replace(/\s*(?:브라우저|앱)$/, '').replace(/\s+/g, '')]
 }
+
+// "search for weather in seoul", "날씨 검색해줘", "天気を検索して", "搜索天气": no site named. Only with a browser in
+// front, where it can only mean the web; in Mail or Slack it means the app's own search, so the model decides.
+const WEB_SEARCH = [
+  /^(?:search(?:\s+the\s+web)?\s+for|look\s+up)\s+(.+)$/i,
+  /^(.+?)\s*(?:을|를)?\s*검색(?:해)?\s*(?:봐)?\s*(?:줘요?|주세요|줄래)?$/,
+  /^(.+?)\s*を?\s*検索(?:して)?(?:ください)?$/,
+  /^(?:请|請)?(?:搜索|搜一下|查一下)\s*(.+)$/
+]
+
+const DEICTIC_QUERY = /^(?:(?:the\s+)?(?:this|that|it|these|those|selection|selected(?:\s+text)?)|이거|이것|저거|그거|이\s*단어|선택한\s*(?:거|것|글자)?|これ|それ|この単語|这个|那个|選択した.*)$/i
+
+/** Parts of the browser itself: "크롬에서 유튜브 탭 찾아줘" is no search of the web. */
+const OF_THE_BROWSER = /(?:탭|창|버튼|링크|북마크|즐겨찾기|방문\s*기록|다운로드|설정|메뉴|확장\s*프로그램)$|\b(?:tab|window|button|link|bookmarks?|history|downloads?|settings?|menu|extensions?)$/i
+
+/** Something only the screen or what was said before can tell: "구글에서 이 제품 검색해줘", "search google for that company". */
+const ON_SCREEN_QUERY = /^(?:이|그|저)\s+\S|여기|화면(?:에|의)|방금|아까|보이는|선택한|복사한|^(?:this|that|these|those)\s|\bon\s+(?:the\s+|my\s+)?screen\b|\b(?:selected|copied)\b|^(?:この|その|あの)|^(?:这个|那个|這個|那個)/i
+
+/** More was asked than the search: "네이버 열고 날씨 검색해줘" is no search for "네이버 열고 날씨" (2026-12-23). */
+const CHAINED =
+  /(?:열|켜|키|찾|누르|클릭하|선택하|검색하|들어가|접속하|이동하|띄우)고\s|(?:열어|켜|눌러|찾아|들어가|골라|검색해|클릭해|선택해|접속해|이동해|띄워)서\s|\b(?:and|then)\s+(?:then\s+)?(?:open|play|click|press|tap|read|write|add|show|tell|copy|pick|choose|select|download|watch|scroll|sort|filter|put|save|send|summari[sz]e|compare|buy|order|book|reply|note|translate)\b|(?:然后|然後)/i
+export const isChained = (query: string): boolean => CHAINED.test(`${query} `)
+
+const IN_PLACE_QUERY = /에서|で|\b(?:on|in)\s+(?:this|the)\s+(?:page|site|tab)\b|이\s*페이지|このページ|这个页面|本页/i
+
+function parseWebSearch(text: string, context?: LocalCommandContext): LocalCommand | null {
+  if (!context?.frontApp || (!BROWSER.test(context.frontApp) && !isBrowserApp(context.frontApp))) return null
+  for (const pattern of WEB_SEARCH) {
+    const query = pattern.exec(text)?.[1]?.trim()
+    // "search for this", "이거 검색해줘": the selection, which only the screen shows.
+    // "넷플릭스에서 … 검색", "search for prices on this page": a search inside a site or the page, for the model.
+    if (!query || query.length > 120 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
+    const url = searchUrl('google', query)
+    // In the browser in front, not the default one (they can differ).
+    const browser = isBrowserApp(context.frontApp) ? context.frontApp.trim() : undefined
+    if (url) return { actions: [{ type: 'open-app', app: url, ...(browser ? { browser } : {}) }], description: 'Search the web (local command)' }
+  }
+  return null
+}
+
+function parseSearch(said: string): LocalCommand | null {
+  // "google the exchange rate"; not a product of theirs ("google maps").
+  const text = said.replace(/^google\s+(?!(?:chrome|maps?|docs|drive|sheets|slides|calendar|meet|photos|play|translate|search|for|에서)\b)(?=\S)/i, 'search google for ')
+  for (const [index, pattern] of SEARCH.entries()) {
+    const match = pattern.exec(text)
+    if (!match?.[1] || !match[2]) continue
+    // Two patterns say the query first ("날씨를 구글에 검색", "find flights to Tokyo on Chrome").
+    const [siteRaw, queryRaw] = index === 1 || index === 3 ? [match[2], match[1]] : [match[1], match[2]]
+    const site = siteRaw.trim()
+    const query = queryRaw.trim()
+    if (!query || query.length > 160 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
+    if (BROWSER_SEARCH_TARGET.test(site) && OF_THE_BROWSER.test(query)) continue
+    const inBrowser = BROWSER_SEARCH_TARGET.test(site) ? browserApp(site) : undefined
+    const url = searchUrl(site, query) ?? (BROWSER_SEARCH_TARGET.test(site) ? searchUrl('google', query) : undefined)
+    if (url) {
+      return {
+        actions: [{ type: 'open-app', app: url, ...(inBrowser ? { browser: inBrowser } : {}) }],
+        description: `Search ${site} (local command)`
+      }
+    }
+  }
+  return null
+}
+
+// Compound "open <App> and <rest>" / "<App> 열고 <rest>" (Open-Skydive `launch_first`):
+// lets the orchestrator launch a known installed app immediately before planning `<rest>`,
+// saving an entire 2–3 s LLM round-trip on multi-step requests like "open Spotify and play lo-fi".
+const LAUNCH_FIRST_EN =
+  /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:open|launch|start|switch\s+to)\s+(?:the\s+)?([a-z0-9][a-z0-9 .+-]{1,30}?)\s+(?:and\s+then|and|then)\s+(.{2,200})$/i
+const LAUNCH_FIRST_KO =
+  /^(.{2,24}?)\s*(?:앱|어플)?\s*(?:을|를)?\s*(?:열고|켜고|실행하고|띄우고|열어서|켜서|실행해서|띄워서)\s*(?:나서\s*)?(.{2,200})$/
+
+/**
+ * Splits a compound "open <App> and <rest>" request when `<App>` is a single app name
+ * and `<rest>` is a follow-up task (not just another app name like "open Safari and Mail").
+ */
+export function parseLaunchFirst(input: string, context?: LocalCommandContext): { app: string; rest: string } | null {
+  const trimmed = nameBrowser(plainWords(input), context)
+  if (!trimmed || trimmed.length > 260) return null
+  const en = LAUNCH_FIRST_EN.exec(trimmed)
+  if (en?.[1] && en[2]) {
+    const rawApp = en[1].trim().replace(/\s+app$/i, '').trim()
+    const rest = en[2].trim()
+    const resolved = knownTarget(rawApp)
+    // Skip URLs/folders and skip bare second-app lists ("open Safari and Mail") handled by parseLocalCommand.
+    if (resolved && /^https?:\/\//i.test(resolved)) return null
+    if (STANDARD_FOLDER_NAME.test(rawApp)) return null
+    if (!/\s/.test(rest) && !/^(?:scroll|play|pause|stop|mute|undo|redo|copy|paste|save|reload|refresh)\b/i.test(rest)) {
+      return null
+    }
+    const app = resolved ?? browserApp(rawApp) ?? rawApp
+    if (app.length < 2 || app.split(/\s+/).length > 3) return null
+    return { app, rest }
+  }
+  const ko = LAUNCH_FIRST_KO.exec(trimmed)
+  if (ko?.[1] && ko[2]) {
+    const rawApp = ko[1].trim()
+    const rest = ko[2].trim()
+    const resolved = knownTarget(rawApp) ?? (isBrowserApp(rawApp) ? rawApp : undefined)
+    if (!resolved || /^https?:\/\//i.test(resolved)) return null
+    return { app: resolved, rest }
+  }
+  return null
+}
+
+// "크롬 열어줄래?", "새로고침 해 줄 수 있어요?": a request asked as a question, the Korean form of Opensky's
+// "Can you open Chrome?". The plain request ran at once while these went to the model.
+const KO_ASKED = /\s*(?:줄래요?|줄\s*수\s*(?:있어요?|있나요|있니|있을까요?)|주실\s*(?:래요|수\s*(?:있어요|있나요|있을까요))|주시겠어요|주겠어요?|주겠니)\s*[?？]*$/
+// "크롬 좀 열어줘": "좀" softens the request; "좀 더" (a little more) is a command of its own.
+const KO_FILLER = /(?:^|\s)좀\s+(?!더)/g
+// "크롬 켜줘": switching an app on opens it, but only one Freedive knows by name. "블루투스 켜줘" or
+// "다크 모드 켜줘" switch a setting, and the model does that.
+const KO_SWITCH_ON = /^(.+?)\s*(?:을|를)?\s*켜\s*(?:줘요?|주세요)?$/
+const KO_PLAY_ON = /^(?:음악|노래|티비|tv|라디오|팟캐스트)$/i
+
+// "켜줘 봐", "열어 봐 줘", "들어가 봐": trying it is doing it.
+const KO_TRY = /(줘|열어|눌러|켜|꺼|닫아|들어가|내려|올려|가)\s*봐\s*(?:줘요?|요|주세요)?$/
+// "유튜브로 가줘", "네이버 들어가", "유튜브 가자": only a site known by name; "홈으로 이동" is a tab of the page.
+const KO_GO_TO = /^(.+?)\s*(?:으로|로|에)?\s*(?:들어가|접속하?|이동하?|가|보여)(?:해)?\s*(?:줘요?|주세요|자)?$/
+const KO_CLOSE = /^(.+?)\s*(?:앱|어플|창|윈도우)?\s*(?:을|를)?\s*(닫아|닫기|종료|꺼)(?:해)?\s*(?:줘요?|주세요)?$/
 
 function fromLocalized(text: string): string {
   const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
   if (english) return english
+  const alone = text.replace(/\s+/g, '').replace(LOCALIZED_POLITE, '')
+  if (KEY_ALONE.has(alone)) return `press ${KEY_WORDS[alone] ?? KEY_WORDS[alone.replace(/바$/, '')]}`
   const key = KEY_WORDS[LOCALIZED_PRESS.exec(text)?.slice(1).find(Boolean)?.toLowerCase().replace(/\s+/g, '') ?? '']
   if (key) return `press ${key}`
   const open = LOCALIZED_OPEN.exec(text)?.slice(1).find(Boolean)
-  return open ? `open ${open.trim()}` : text
+  if (open) return `open ${open.trim()}`
+  const place = KO_GO_TO.exec(text)?.[1]?.trim()
+  if (place && knownTarget(place)?.startsWith('https://')) return `open ${place}`
+  const closing = KO_CLOSE.exec(text)
+  if (closing) return `${closing[2]!.startsWith('닫') ? 'close' : 'quit'} ${closing[1]!.trim()}`
+  const on = KO_SWITCH_ON.exec(text)?.[1]?.trim()
+  // "음악 켜줘" means play some music: opening the Music app would stop short of that.
+  if (on && !KO_PLAY_ON.test(on) && knownTarget(on.replace(/\s*(?:앱|어플)$/, ''))) return `open ${on}`
+  return text
+}
+
+/** What one says before saying it: "음 브라우저 열어줘", "okay, scroll down". Never "바로" ("바로 가기 열어줘"). */
+const LEAD_IN =
+  /^(?:(?:음+|어+|아+|에+|저기요?|자|그럼|그러면|이제|일단|우선|얼른|빨리|그냥|um+|uh+|er+|hmm+|well|so|now|okay|ok|alright|all\s+right|just|えっと|えーと|じゃあ|では|嗯+|呃+)(?:[,.，、…]+\s*|\s+))+(?=\S)/i
+
+/** The request itself, still in its own language: without how one leads into it, asks for it or softens it. */
+export function plainWords(input: string): string {
+  let text = input.trim().replace(/’/g, "'").replace(LEAD_IN, '')
+  const asked = POLITE.exec(text)?.[0] ?? ''
+  text = text.slice(asked.length)
+  // "Can you open System Settings?" is a request: its question mark goes with "can you" (Opensky shortcuts.test.js).
+  if (/\byou\b/i.test(asked)) text = text.replace(/\s*[?？]+$/, '')
+  text = text.replace(/,?\s+please[.!]*$/i, '')
+  return text.replace(/[.!。！]+$/g, '').trim().replace(KO_ASKED, '줘').replace(KO_TRY, '$1').replace(KO_FILLER, ' ').trim()
 }
 
 function cleanInput(input: string): string {
-  let text = input.trim().replace(/’/g, "'")
-  text = text.replace(POLITE, '')
-  text = text.replace(/,?\s+please[.!]*$/i, '')
-  return fromLocalized(text.replace(/[.!。！]+$/g, '').trim())
+  return fromLocalized(plainWords(input))
 }
 
 function quoted(text: string): string | null {
@@ -540,7 +793,16 @@ function appName(raw: string): string | null {
     .replace(/^up\s+/i, '')
     .replace(/^(the|my)\s+/i, '')
     .replace(/\s+(app|application|folder)$/i, '')
+    // "유튜브 다시 열어줘", "open YouTube again": again is not part of the name.
+    .replace(/\s*(?:다시|좀|again|もう一度|再)$/i, '')
+    .replace(/^(?:다시|좀)\s*/, '')
+    .replace(/\s*(?:앱|어플)$/, '')
     .trim()
+  // A site or app by its everyday name opens at once: "유튜브" is youtube.com, "계산기" is Calculator.
+  const known = knownTarget(name)
+  if (known) return known
+  // "open ~/Projects", "open ../Documents": a path is no app name, and no driver opens one by name.
+  if (name.includes('/')) return null
   const plain =
     name.length <= MAX_OPEN_CHARS &&
     name.split(/\s+/).length <= 4 &&
@@ -597,14 +859,68 @@ function lastScrollWithin(
  */
 // "press tab twice", "go back 3 times", "탭 두 번 눌러", "3回", "两次": a count anywhere in the sentence.
 const COUNT = /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|\s*(\d+|한|두|세|네|다섯)\s*번|\s*を?\s*(\d+|二|三|四|五)\s*回|\s*(\d+|两|二|三|四|五)\s*次/i
-const COUNT_WORDS: Record<string, number> = { two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 }
+const COUNT_WORDS = lookupTable<number>({ two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 })
 const MAX_REPEAT = 10
+
+// "click", "double click", "right-click here" (Freefall test_instant.py): at the user's pointer, no model.
+const CLICK_HERE =
+  /^(?:(?:please\s+)?(?:(?:double|right)[\s-]*)?click(?:\s+(?:right\s+)?here)?|여기\s*(?:더블\s*|우|오른쪽\s*)?(?:클릭|눌러)(?:해)?\s*(?:줘요?|주세요)?|ここを?(?:ダブル|右)?(?:クリック|押して)(?:ください)?|(?:双击|雙擊|(?:右键)?点(?:击|擊)?)这(?:里|裡))$/i
+const DOUBLE_HERE = /double|더블|ダブル|双击|雙擊/i
+const RIGHT_HERE = /^(?:please\s+)?right|우클릭|오른쪽|右/i
+const STANDARD_FOLDER_NAME = /^(?:downloads|desktop|documents|pictures|videos|movies|다운로드|바탕화면|문서)$/i
+
+const STANDARD_FOLDER_CMD =
+  /^(?:(?:please\s+)?open\s+(?:my\s+)?(downloads|desktop|documents|다운로드|바탕화면|문서)(?:\s*(?:folder|폴더))?|(다운로드|바탕화면|문서)\s*(?:폴더)?\s*(?:을|를)?\s*열어\s*(?:줘요?|주세요)?)$/i
+
+const FOLDER_CANONICAL = lookupTable<string>({
+  downloads: 'downloads',
+  다운로드: 'downloads',
+  desktop: 'desktop',
+  바탕화면: 'desktop',
+  documents: 'documents',
+  문서: 'documents'
+})
+
+// Instant "point to <control>" / "highlight <control>" / "<컨트롤> 가리켜줘" (Opensky `controls/map.js`).
+const POINT_TO =
+  /^(?:(?:please\s+)?(?:point\s+(?:to|at)|highlight|show\s+where)\s+(?:the\s+)?(.{2,64}?)(?:\s+(?:button|tab|link|field|icon))?$)|^(.{2,48}?)\s*(?:버튼|탭|링크|아이콘)?\s*(?:을|를)?\s*(?:가리켜|표시해|하이라이트해)\s*(?:줘요?|주세요)?$|^[请請]?指出\s*(.{2,48}?)(?:按钮|按鈕)?$/i
+
+function parsePointCommand(text: string, context?: LocalCommandContext): LocalCommand | null {
+  const elements = context?.elements
+  if (!elements || elements.length === 0) return null
+  const match = POINT_TO.exec(text.trim())
+  const query = match?.slice(1).find(Boolean)?.trim()
+  if (!query || query.length < 2) return null
+  const asScreen = elements.map((el) => ({ role: 'Control', label: el.label, x: el.x, y: el.y }))
+  const target = byName(query, elements) ?? findBySpatialHint(query, asScreen)
+  if (!target) return null
+  return {
+    actions: [
+      { type: 'annotate', annotation: { kind: 'circle', x: target.x, y: target.y, radius: 36 } },
+      { type: 'annotate', annotation: { kind: 'point', x: target.x, y: target.y, label: target.label } }
+    ],
+    description: `Point to “${target.label}” (local command)`
+  }
+}
 
 /**
  * A local command, or null to leave it to the model. A sentence that is not a command as it stands
  * may be one said with a count: keys and scrolls repeat (never clicks, typing, or anything that asks).
  */
 export function parseLocalCommand(input: string, context?: LocalCommandContext): LocalCommand | null {
+  const command = parseRepeated(input, context)
+  // "유튜브 열어줘" with Safari in front opens it there, not in a default browser that may be another one.
+  const front = isBrowserApp(context?.frontApp) ? context!.frontApp!.trim() : undefined
+  if (!command || !front) return command
+  return {
+    ...command,
+    actions: command.actions.map((action) =>
+      action.type === 'open-app' && !action.browser && /^https?:\/\//i.test(action.app) ? { ...action, browser: front } : action
+    )
+  }
+}
+
+function parseRepeated(input: string, context?: LocalCommandContext): LocalCommand | null {
   const once = parseOnce(input, context)
   const count = once ? null : COUNT.exec(input)
   if (!count) return once
@@ -616,6 +932,49 @@ export function parseLocalCommand(input: string, context?: LocalCommandContext):
   return { actions: Array.from({ length: times }, () => base.actions).flat(), description: `${base.description} ×${times}` }
 }
 
+/** "크롬에서 유튜브 열어줘", "브라우저 열고 날씨 검색해줘", "open YouTube on Chrome": that page, in that browser, in one step. */
+function openInBrowser(text: string, context?: LocalCommandContext): LocalCommand | null {
+  const first = parseLaunchFirst(text.replace(/,\s+/g, ' and '), context)
+  if (first) return isBrowserApp(first.app) ? pageIn(first.app, first.rest, context) : null
+  const ko = /^(.{2,28}?)\s*(?:에서|으로|로)\s+(.{2,80})$/.exec(text)
+  const en = ko ? null : /^(.{4,80}?)\s+(?:on|in|with|using)\s+(.{2,28})$/i.exec(text)
+  const said = (ko?.[1] ?? en?.[2])?.trim()
+  const rest = ko?.[2] ?? en?.[1]
+  if (!said || !rest) return null
+  const app = browserApp(said) ?? (isBrowserApp(said) ? said : undefined)
+  return app ? pageIn(app, rest, context) : null
+}
+
+/** What was asked for is one page (a site, a search): opened in this browser. Anything longer is the model's. */
+function pageIn(app: string, rest: string, context?: LocalCommandContext): LocalCommand | null {
+  const inner = parseOnce(rest, { ...context, frontApp: app })
+  const [page, ...more] = inner?.actions ?? []
+  if (page?.type !== 'open-app' || more.length > 0 || !/^https?:\/\//i.test(page.app)) return null
+  return { ...inner!, actions: [{ ...page, browser: app }] }
+}
+
+const sameApp = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((name) => (knownTarget(name) ?? name).toLowerCase().replace(/\s+/g, ''))
+  return x === y
+}
+
+/**
+ * "메모 닫아줘", "quit Chrome": the app in front, by its name, with its own keys (it asks about unsaved work itself). Any
+ * other window goes to the model, and so does a browser's window, which may hold many tabs.
+ */
+function parseClose(text: string, context?: LocalCommandContext): LocalCommand | null {
+  const [, verb, what] = /^(close|quit)\s+(?:the\s+)?(.+?)(?:\s+(?:app|window))?$/i.exec(text) ?? []
+  const front = context?.frontApp?.trim()
+  if (!verb || !what || !front) return null
+  const quits = verb.toLowerCase() === 'quit'
+  const thisOne = /^(?:this|window|이|이\s*창|창)$/i.test(what)
+  if (!(thisOne && !quits) && !sameApp(what, front)) return null
+  if (!quits && !notInBrowser(context)) return null
+  const mac = (context?.platform ?? process.platform) === 'darwin'
+  const keys = quits ? (mac ? ['cmd', 'q'] : ['alt', 'f4']) : mac ? ['cmd', 'w'] : ['ctrl', 'w']
+  return { actions: [{ type: 'key', keys }], description: `${quits ? 'Quit' : 'Close'} ${front} (local command)` }
+}
+
 function parseOnce(input: string, context?: LocalCommandContext): LocalCommand | null {
   if (!input || input.length > MAX_TYPE_CHARS + 64) return null
   // "dictate:  text" (two spaces) keeps one: how dictation mode puts a space between sentences.
@@ -623,8 +982,29 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   if (dictated && dictated.length <= MAX_TYPE_CHARS) {
     return { actions: [{ type: 'type', text: dictated }], description: 'Type text (local command)' }
   }
-  const text = cleanInput(input)
-  if (!text) return null
+  const words = plainWords(input)
+  if (!words) return null
+  const browser = browserToOpen(words, context)
+  if (browser) {
+    return { actions: [{ type: 'open-app', app: browser.app }], description: `Open ${browser.app} (local command)`, ...(browser.newWindow ? { newWindow: true } : {}) }
+  }
+  const named = nameBrowser(words, context)
+  const placed = openInBrowser(named, context)
+  if (placed) return placed
+  const text = fromLocalized(named)
+  // "사파리 열고 날씨 검색해줘" opens Safari first, then searches: never a search for "사파리 열고 날씨".
+  const search = parseLaunchFirst(input, context) ? null : (parseSearch(text) ?? parseWebSearch(text, context))
+  if (search) return search
+  // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
+  const site = /^(?:go\s+to|visit|open)\s+(?:up\s+)?(?:the\s+)?(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]
+  // "클로드 열어줘" with the Claude app here means the app; "클로드 사이트" and "go to Claude" the page.
+  const app = site && /^open\s/i.test(text) ? appOfSite(site) : undefined
+  if (app && context?.hasApp?.(app)) return { actions: [{ type: 'open-app', app }], description: `Open ${app} (local command)` }
+  const siteUrl = site ? knownTarget(site) : undefined
+  if (siteUrl?.startsWith('https://')) return { actions: [{ type: 'open-app', app: siteUrl }], description: `Open ${site} (local command)` }
+
+  const closed = parseClose(text, context)
+  if (closed) return closed
 
   const target = byName(nameIn(POINT_AT, text), context?.elements)
   if (target) {
@@ -633,7 +1013,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
       description: `Point at “${target.label}” (local command)`
     }
   }
-  const button = byName(nameIn(CLICK_NAMED, text), context?.elements)
+  const button = byName(namedControl(text), context?.elements)
   if (button) {
     return {
       actions: [{ type: 'click', x: button.x, y: button.y, label: button.label }],
@@ -656,6 +1036,29 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
       }
     }
   }
+
+  const folderMatch = STANDARD_FOLDER_CMD.exec(text)
+  if (folderMatch) {
+    const rawFolder = (folderMatch[1] ?? folderMatch[2] ?? '').toLowerCase()
+    const canonical = FOLDER_CANONICAL[rawFolder]
+    if (canonical) {
+      return { actions: [{ type: 'open-app', app: canonical }], description: `Open ${canonical} (local command)` }
+    }
+  }
+  if (CLICK_HERE.test(text) && context?.userPointer) {
+    const x = Math.min(1000, Math.max(0, Math.round(context.userPointer.x)))
+    const y = Math.min(1000, Math.max(0, Math.round(context.userPointer.y)))
+    const under = (context.elements ?? []).find((el) => Math.hypot(el.x - x, el.y - y) <= 30)
+    const type = DOUBLE_HERE.test(text) ? 'double-click' : RIGHT_HERE.test(text) ? 'right-click' : 'click'
+    const verb = type === 'double-click' ? 'Double-click' : type === 'right-click' ? 'Right-click' : 'Click'
+    return {
+      actions: [{ type, x, y, ...(under ? { label: under.label } : {}) }],
+      description: under ? `${verb} “${under.label}” at pointer (local command)` : `${verb} at pointer (${x}, ${y}) (local command)`
+    }
+  }
+
+  const point = parsePointCommand(text, context)
+  if (point) return point
 
   if (SHOW_NUMBERS.test(text)) {
     const targets = (context?.elements ?? []).filter((el) => el.label.trim()).slice(0, NUMBERS_MAX)
@@ -691,6 +1094,9 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   const shortcut = Object.hasOwn(SHORTCUTS, phrase) ? SHORTCUTS[phrase] : undefined
   if (shortcut) {
     if (BROWSER_ONLY.has(phrase) && notInBrowser(context)) return null
+    // It closes something: only where a browser is known to be in front.
+    if (phrase === 'close tab' && !isBrowserApp(context?.frontApp)) return null
+    if (HISTORY_KEYS.has(phrase) && cannotGoBack(context)) return null
     const keys = shortcut((context?.platform ?? process.platform) === 'darwin')
     return { actions: [{ type: 'key', keys }], description: `Press ${keys.join('+')} (local command)` }
   }
@@ -720,9 +1126,35 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   const opening = verb === 'open' ? rest : /^switch\s+to\s+(?!.*\btab\b)(.+)$/i.exec(text)?.[1]
   if (opening) {
     // "open Safari and Mail" opens both; "open Calculator and add 2 and 2" is a task for the model.
+    // "open my work folder" or "open the chrome folder" names a folder Freedive cannot open by name:
+    // here it opened the app instead (Opensky shortcuts.test.js). The model finds it.
+    if (/\b(?:folder|directory)\b|폴더/i.test(opening) && !STANDARD_FOLDER_NAME.test(opening.replace(/\s*(?:folder|directory|폴더)$/i, '').replace(/^(?:up\s+)?(?:the|my)\s+/i, '').trim())) return null
     const parts = opening.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)
+    if (
+      parts.length > 1 &&
+      parts.slice(1).some((part) =>
+        /^(?:play|pause|stop|search|find|look|reply|send|message|email|type|write|scroll|click|press|check|show|turn|set|close|delete|create|make|start|go|navigate|read|call|join|mute|unmute)\b/i.test(
+          part.trim()
+        )
+      )
+    ) {
+      return null
+    }
     const names = parts.map(appName)
     if (names.some((name) => !name) || (parts.length > 1 && (parts.length > 3 || /\b\d+\b/.test(opening)))) return null
+    // "설정 열어줘" with the app in front showing a Settings button means that app's settings, as a person
+    // would read it (measured 12-20 on a real desktop: it opened System Settings instead). Only "system
+    // settings" said in full opens System Settings then.
+    if (names.length === 1 && /^(?:system )?(?:settings|preferences)$/i.test(names[0]!) && !/system|시스템|システム|系统/i.test(opening)) {
+      const own = SETTINGS_LABELS.map((label) => byName(label, context?.elements)).find(Boolean)
+      if (own) {
+        return {
+          actions: [{ type: 'click', x: own.x, y: own.y, label: own.label }],
+          description: `Click “${own.label}” (local command)`,
+          confirm: true
+        }
+      }
+    }
     return {
       actions: names.map((app) => ({ type: 'open-app', app: app! })),
       description: `Open ${names.join(', ')} (local command)`
@@ -762,7 +1194,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     const direction = scroll[1].toLowerCase() as ScrollDirection
     let amount = DEFAULT_NOTCHES
     if (scroll[2]) {
-      amount = clampAmount(Number(scroll[2]))
+      amount = scrollSteps(Number(scroll[2])) ?? DEFAULT_NOTCHES
     } else if (scroll[3]) {
       const word = scroll[3].toLowerCase()
       amount = word.includes('lot') ? 8 : word === 'more' ? DEFAULT_NOTCHES : 1

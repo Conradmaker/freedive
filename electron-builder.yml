@@ -29,7 +29,10 @@ mac:
       arch:
         - arm64
   extendInfo:
+    # The languages of the app: without them macOS takes it for English only, and gives it English menus and dialogs.
+    CFBundleLocalizations: [en, ko, ja, zh-Hans, hi]
     NSMicrophoneUsageDescription: Freedive uses the microphone for voice commands you start.
+    NSAudioCaptureUsageDescription: Freedive takes the music your Mac is playing out of what the microphone hears, so it understands you while music plays. That sound is used only for this, and never kept or sent.
     NSAppleEventsUsageDescription: Freedive may open applications you ask it to open.
 win:
   icon: build/icon.ico

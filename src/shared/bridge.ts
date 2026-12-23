@@ -1,3 +1,4 @@
+import type { RunRecord } from './runs'
 import type {
   ActionSpeed,
   ApprovalDecision,
@@ -94,6 +95,7 @@ export interface SettingsView {
   ttsEnabled: boolean
   onboardingComplete: boolean
   localCommands: boolean
+  learnNames?: boolean
   promptInjectionGuard: boolean
   excludedApps: string[]
   sessionBudgetMinutes: number
@@ -122,6 +124,8 @@ export interface AppState {
   settings: SettingsView
   pendingApproval?: ApprovalRequest
   activeProvider?: ProviderDescriptor
+  /** Middle answer time (ms) measured on this computer, by `provider/model` (empty model: the provider's default). */
+  modelSpeeds?: Record<string, number>
 }
 
 export interface SessionStartInput {
@@ -166,6 +170,11 @@ export interface TtsBridgeEvent {
   sessionId?: string
   action: 'play' | 'stop'
   text?: string
+  /**
+   * True when the audio stream reached natural EOF (let queued PCM finish playing cleanly).
+   * Omit or false for barge-in / user stop, which hard-cuts queued WebAudio immediately.
+   */
+  drain?: boolean
 }
 
 /** Settings changed in any window: the panel and overlay windows keep their copy (theme, motion, budget) current. */
@@ -185,6 +194,8 @@ export interface BridgeCommands {
   'session.stop': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
   'session.pause': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
   'session.resume': { args: []; result: void }
+  /** First-keystroke speculative prewarm (Opensky `bar.js`): warm CLI/TLS/Realtime while typing. */
+  'session.warm': { args: []; result: void }
   'session.sendText': {
     args: [input: { sessionId?: string; text: string }]
     result: void
@@ -192,7 +203,8 @@ export interface BridgeCommands {
   'session.setMode': { args: [input: { mode: ExecutionMode }]; result: void }
   'session.setApprovalMode': { args: [input: { mode: ApprovalMode }]; result: void }
   'approval.respond': { args: [decision: ApprovalDecision]; result: void }
-  'audio.startListening': { args: [input?: { sessionId?: string }]; result: void }
+  /** `hold`: the mic button is held down, so only letting go ends the request. */
+  'audio.startListening': { args: [input?: { sessionId?: string; hold?: boolean }]; result: void }
   'audio.stopListening': { args: [input?: { blocked?: boolean; discard?: boolean }]; result: void }
   'audio.chunk': {
     args: [chunk: { sessionId?: string; pcm16Base64: string; sampleRate: number }]
@@ -209,6 +221,11 @@ export interface BridgeCommands {
   'permissions.get': { args: []; result: PermissionStatus[] }
   'permissions.request': { args: [kind: PermissionKind]; result: PermissionStatus }
   'activity.list': { args: []; result: ActivityEntry[] }
+  /** The requests that ended, newest first. */
+  'runs.list': { args: []; result: RunRecord[] }
+  'runs.forget': { args: [id: string]; result: void }
+  /** An installed app's own icon as a data URL; null when it has none here. */
+  'apps.icon': { args: [name: string]; result: string | null }
   'overlay.setInteractive': { args: [interactive: boolean]; result: void }
   'overlay.setVisible': { args: [visible: boolean]; result: void }
   'window.showMain': { args: []; result: void }
@@ -272,16 +289,19 @@ export interface BridgeCommandsV2 {
   'session.skipStep': { args: [input?: { sessionId?: string }]; result: void }
   'session.pause': { args: [input?: { sessionId?: string; reason?: string }]; result: void }
   'session.resume': { args: []; result: void }
+  /** First-keystroke speculative prewarm (Opensky `bar.js`): warm CLI/TLS/Realtime while typing. */
+  'session.warm': { args: []; result: void }
   'panel.show': { args: []; result: void }
   'panel.hide': { args: []; result: void }
-  'panel.resize': { args: [height: number]; result: void }
+  /** `seen`: where in the window something shows; clicks elsewhere in it go to what is under it. */
+  'panel.resize': { args: [height: number, seen?: ReadonlyArray<{ x: number; y: number; width: number; height: number }>]; result: void }
   'panel.showMain': { args: []; result: void }
   'window.setTheme': { args: [theme: ThemeMode]; result: void }
   'window.showMain': { args: []; result: void }
   'permissions.openSettings': { args: [kind: PermissionKind]; result: PermissionStatus }
   'permissions.changed': { args: []; result: PermissionStatus[] }
   'cli.browse': { args: [providerId?: string]; result: string | null }
-  /** Delete the event log (and its rolled-over copy). */
+  /** Delete the event log (and its rolled-over copy) and the finished requests. */
   'history.clear': { args: []; result: void }
   'locale': { args: []; result: LocalePreference }
   'doctor.runV2': { args: []; result: DoctorReportV2 }

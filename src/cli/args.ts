@@ -1,4 +1,4 @@
-export type CliCommandName = 'help' | 'doctor' | 'self-test' | 'bench' | 'smoke-cli' | 'mcp' | 'run' | 'version'
+export type CliCommandName = 'help' | 'doctor' | 'self-test' | 'bench' | 'smoke-cli' | 'browser-smoke' | 'mcp' | 'run' | 'version'
 
 export interface ParsedCliArgs {
   command: CliCommandName
@@ -20,6 +20,7 @@ const COMMANDS: readonly CliCommandName[] = [
   'self-test',
   'bench',
   'smoke-cli',
+  'browser-smoke',
   'mcp',
   'run',
   'version'
@@ -106,6 +107,7 @@ Commands:
   self-test --live  Open a Freedive-owned test window and verify capture + real input injection (dry-run if unavailable)
   bench             Measure frame, policy, local-command, VAD and orchestrator latency
   smoke-cli         Run one synthetic-image smoke request per installed subscription CLI
+  browser-smoke     Check the separate browser window in Chromium on a synthetic page (no site, no model)
   mcp               Start the read-only / policy-audit MCP server over stdio (JSON-RPC 2.0)
   run "<request>"   Ask the running app to do it, wait, print the result (exit 0 done, 1 stopped
                     or failed, 2 app not reachable). Approvals stay in the app; Ctrl+C stops it.

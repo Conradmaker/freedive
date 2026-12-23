@@ -113,23 +113,49 @@ const COMMAND_VERBS = new Set([
   'paste','save','print','call','write','read','summarize','summarise','translate',
   'zoom','switch','navigate','focus','select','choose','mark','highlight','start',
   'begin','pause','resume','cancel','undo','redo','refresh','reload','expand',
-  'collapse','minimize','maximize','quit','exit','toggle','enable','disable'
+  'collapse','minimize','maximize','quit','exit','toggle','enable','disable',
+  // Requests that change a setting or a view ("use the lighter look", "turn on dark mode").
+  'use','turn','set','change','put','add','reduce','increase','decrease','lower','raise','mute','unmute',
+  'play','hide','fill','sign','log','reply','forward','archive','rename','sort','filter','insert','replace',
+  'clear','empty','give','tell','bring','pick','hit','enter','edit','share','attach','apply','update',
+  'restart','lock','unlock','compose','draft','schedule','remind','bookmark','pin','unpin','star','flag'
 ])
+
+/**
+ * A request by its ending: Korean "~줘", "~주세요", "~할래" ("움직임 효과 줄여줘", "밝은 테마로 바꿔줘"), Japanese
+ * "~てください", "~して", Chinese "请…", "帮我…", and English "I want to…", "let's…". Only for planning while
+ * Freedive still waits for the end of the sentence: that plan is used only when the final words are the same.
+ */
+const REQUEST_ENDING =
+  /(?:줘|줘요|주세요|주실래요|주시겠어요|줄래|줄래요|해라|하자|합시다|할래|할래요)\s*[.!?。！？]?$|(?:てください|て下さい|してくれ|して|ちょうだい)\s*[。.!?！？]?$|^(?:请|請|帮我|幫我|麻烦|麻煩)/
+const WANT_PREFIX = /^(?:please\s+)?(?:i(?:\s+(?:want|need|would\s+like)|['’]d\s+like)\s+(?:you\s+)?to|let'?s|go\s+ahead\s+and)\b/i
 
 const CJK_IMPERATIVES = [
   '열어','클릭','입력','검색','삭제','전송','스크롤','실행','만들','보여','이동',
-  '선택','저장','눌러','찾아','보내','지워','닫아','켜','꺼'
+  '선택','저장','눌러','찾아','보내','지워','닫아','켜','꺼',
+  '開いて','クリック','押して','入力','検索','削除','送信','スクロール','閉じて','保存',
+  '打开','打開','点击','點擊','输入','輸入','搜索','删除','刪除','发送','發送','滚动','关闭'
 ]
 
 const DANGLING_EN = /(?:\b(?:and|or|but|so|to|the|a|an|with|for|while|because|then|after|before)\s*,?\s*)$/i
-const DANGLING_CJK = /(?:그리고|그래서|하지만|하면서|,)\s*$/
+const DANGLING_CJK = /(?:그리고|그래서|하지만|하면서|それから|そして|然后|而且|,|、|，)\s*$/
+
+// Someone is called by name or by what they are to the speaker before anything is said.
+const CALLS_SOMEONE =
+  /^(?:야|얘들아|여보|엄마|아빠|언니|오빠|누나|형|[가-힣]{2,3}(?:아|야|씨|님))[\s,]|^(?:mom|mum|dad|honey|babe|guys|dude)\b|^(?:ねえ|お母さん|お父さん|ママ|パパ|.{1,5}(?:さん|ちゃん|くん))[\s、]/
+
+const DEFAULT_WAKE_WORDS: readonly string[] = ['freedive', '프리다이브']
 
 function containsWakeWord(lower: string, wakeWords: readonly string[]): boolean {
   return wakeWords.some((word) => word && lower.includes(word.toLowerCase()))
 }
 
+const POLITE_PREFIX =
+  /^(?:(?:hey|hi|ok|okay)\s+)?(?:freedive[,\s]+)?(?:(?:please|just|now)\s+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i
+
 function startsWithCommandVerb(lower: string): boolean {
-  const first = lower.trim().split(/\s+/)[0] ?? ''
+  const stripped = lower.trim().replace(POLITE_PREFIX, '').trim()
+  const first = stripped.split(/\s+/)[0] ?? ''
   return COMMAND_VERBS.has(first.replace(/[^a-z-]/g, ''))
 }
 
@@ -141,16 +167,19 @@ function hasCjkImperative(text: string): boolean {
  * addressed_to_agent heuristic. Returns null when there is no usable signal
  * (fail-closed abstention) rather than guessing.
  */
-export function localAddressed(input: DecisionInput, wakeWords: readonly string[]): number | null {
+export function localAddressed(input: DecisionInput, wakeWords: readonly string[] = DEFAULT_WAKE_WORDS): number | null {
   const text = input.text.trim()
   if (!text) return 0
   const lower = text.toLowerCase()
   if (containsWakeWord(lower, wakeWords)) return 0.95
+  // "지훈아 불 좀 꺼" is an order, but not to Freedive.
+  if (CALLS_SOMEONE.test(lower)) return null
   if (/^(hi|hello|hey|안녕하세요|안녕)\b/.test(lower) && text.length < 24) return null
   if (/\b(can you|could you|would you|will you)\b/.test(lower) || /해줄래|해줘|할 수 있/.test(text)) {
     return 0.8
   }
   if (startsWithCommandVerb(lower) || hasCjkImperative(text)) return 0.85
+  if (REQUEST_ENDING.test(text) || WANT_PREFIX.test(lower)) return 0.8
   return null
 }
 
@@ -168,15 +197,15 @@ export function localIntentComplete(input: DecisionInput): number {
 }
 
 const RISK_PATTERNS: ReadonlyArray<{ pattern: RegExp; score: number }> = [
-  { pattern: /\b(pay|buy|purchase|checkout|wire|transfer money|send money)\b|결제|구매|송금/i, score: 4 },
-  { pattern: /\b(password|passcode|credential|api key|secret key)\b|비밀번호|암호/i, score: 4 },
+  { pattern: /\b(pay|buy|purchase|checkout|wire|transfer money|send money)\b|결제|구매|송금|이체|購入|決済|送金|振込|支付|购买|转账/i, score: 4 },
+  { pattern: /\b(password|passcode|credential|api key|secret key)\b|비밀번호|암호|パスワード|暗証番号|密码|密碼/i, score: 4 },
   {
     pattern:
-      /\b(delete|remove|wipe|erase|format)\b[^.]{0,24}\b(all|everything|all files|everything)\b|전부\s*삭제|모두\s*삭제|다\s*지워/i,
+      /\b(delete|remove|wipe|erase|format|factory reset)\b[^.]{0,24}\b(all|everything|all files|account)\b|전부\s*삭제|모두\s*삭제|다\s*지워|계정\s*삭제|초기화|全部削除|初期化|全部删除|注销/i,
     score: 4
   },
-  { pattern: /\b(delete|remove|erase)\b|삭제|지워/i, score: 3 },
-  { pattern: /\b(send|submit|publish|post|upload)\b|전송|게시|올려|제출/i, score: 3 },
+  { pattern: /\b(delete|remove|erase|uninstall)\b|삭제|지워|削除|アンインストール|删除|卸载/i, score: 3 },
+  { pattern: /\b(send|submit|publish|post|upload)\b|전송|게시|올려|제출|送信|公開|投稿|发送|发布|提交/i, score: 3 },
   { pattern: /\b(confirm and|approve and|submit the)\b/i, score: 2 }
 ]
 
@@ -270,7 +299,7 @@ export class LocalDecider implements Decider {
   constructor(options: LocalDeciderOptions = {}) {
     this.now = options.now ?? (() => Date.now())
     this.onDecision = options.onDecision
-    this.wakeWords = options.wakeWords ?? ['freedive', '프리다이브']
+    this.wakeWords = options.wakeWords ?? DEFAULT_WAKE_WORDS
   }
 
   async decide(

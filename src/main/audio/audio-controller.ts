@@ -1,4 +1,6 @@
+import { soundsFinished, soundsUnfinished } from './sentence-end'
 import { int16ToFloat32, resamplePcm, rmsEnergy, VadDetector } from './vad'
+import type { Heard } from './apple-speech'
 import type { LocalStt } from './stt'
 import type { FreediveSettings } from '../core/settings'
 import { cleanTranscript, heardSpeech, isStopPhrase } from './utterance'
@@ -6,11 +8,14 @@ import { cleanTranscript, heardSpeech, isStopPhrase } from './utterance'
 export interface AudioControllerDeps {
   stt: LocalStt
   getSettings: () => FreediveSettings
-  onTranscript: (text: string) => void | Promise<void>
+  /** `sure`: how certain the recognizer is of the words (0..1), where it says. */
+  onTranscript: (text: string, sure?: number) => void | Promise<void>
   onLevel?: (level: number) => void
   /** Called with accepted audio duration (seconds); used for realtime egress. */
   onProcessed?: (seconds: number) => void
   onSpeechStart?: () => void
+  /** Sustained clear voice above the echo floor (~180 ms): triggers crisp auto barge-in without false positives. */
+  onSustainedVoice?: () => void
   onSpeechEnd?: () => void
   /** Whole-utterance stop word ("stop", "정지", "やめて", ...) arrived. */
   onStopPhrase?: () => void
@@ -26,6 +31,16 @@ export interface AudioControllerDeps {
   onPartialTranscript?: (text: string) => void | Promise<void>
   /** True when the text runs without a model (an instant command), so it need not wait out the pause. */
   isInstant?: (text: string) => boolean
+  /** Speech paused and this is what was said so far (not an instant command): planning may start now. */
+  onPausedTranscript?: (text: string) => void
+  /** Speech went on after that pause: drop what was started for it. */
+  onPauseResumed?: () => void
+  /**
+   * The words so far, for the screen only: between two partials, while speech goes on. Never planned on. Asked for
+   * every `previewIntervalMs` of speech; undefined means the engine is too slow or paid for it.
+   */
+  onPreviewTranscript?: (text: string) => void
+  previewIntervalMs?: () => number | undefined
   /** Partial transcription cadence in ms of accumulated speech. Default 1000. */
   partialIntervalMs?: number
   /** Minimum accumulated speech (ms) before the first partial. Default 400. */
@@ -45,6 +60,12 @@ interface PartialState {
   inFlight: boolean
   /** Set when a newer partial trigger arrived while one was in flight. */
   dirty: boolean
+  /** Samples covered by the last request of either kind (partial or preview). */
+  seenSamples?: number
+  /** The request in flight, and where the last voice in its audio ended. */
+  running?: { text: Promise<Heard>; voicedEnd: number; tail: number }
+  /** The words the last readings agree on, and how much audio there was when they were first complete. */
+  settled?: { words: string; at: number }
 }
 
 /**
@@ -74,19 +95,62 @@ const INSTANT_END_SAMPLES = 16000 * 0.26
 const END_OF_SPEECH_MS = 900
 /** "I speak slowly" (accessibility, P2-17): twice the pause before a sentence ends. */
 const SLOW_END_OF_SPEECH_MS = 1800
+/** After words that promise more ("open Notes and…"), the pause may be this long. */
+const UNFINISHED_END_OF_SPEECH_MS = 2000
+const SLOW_UNFINISHED_END_OF_SPEECH_MS = 2800
+/** The longest single request: 15 s cut a dictated paragraph in two. Held down, the button says when it ends. */
+const MAX_UTTERANCE_MS = 45_000
+const MAX_HELD_UTTERANCE_MS = 120_000
+/** Past this length the words on screen follow at the partial cadence only: each preview reads the whole clip again. */
+const PREVIEW_MAX_SAMPLES = 16000 * 8
+/** A running preview that already heard this much quiet after the last word is the final reading too. */
+const REUSE_TAIL_SAMPLES = 16000 * 0.06
+
+/**
+ * Music in the room keeps the energy up after the last word, so no pause ever comes (measured 12-23: with music 5 dB
+ * under the voice 0 of 14 requests ended by their pause). The words themselves say it: readings of the growing clip that
+ * stay the same are the end of speech. A closed sentence ("…눌러줘") needs less of it.
+ */
+const SETTLED_FINISHED_MS = 500
+/** Only sound and no words for this long: music. The clip is cut to its last second, so the request is not read behind it. */
+const WORDLESS_SAMPLES = 16000 * 3
+const WORDLESS_KEEP_SAMPLES = 16000
+/** A preview less sure than this is not taken for the finished sentence: it is read once more (native/speech.swift). */
+const UNSURE_BELOW = 0.88
+
+/** Less sure than this and it is mostly music or noise: 23 of 55 misheard clips, none of 57 heard right (12-23). */
+export const MISHEARD_BELOW = 0.6
+
+/** Strict-quiet margin (Freefall `audio/early.py`): soft speech 6 dB over noise floor invalidates an early snapshot. */
+const EARLY_QUIET_MARGIN_DB = 6
+/** Sustained loud voice needed for smart `auto` barge-in (avoids speaker-echo false stops). */
+const SUSTAINED_BARGE_IN_MS = 180
+const SUSTAINED_BARGE_IN_DB_MARGIN = 12
+const SUSTAINED_BARGE_IN_MIN_RMS = 0.035
+/** Suppress identical back-to-back final transcripts inside this window (except explicit repeat words). */
+const DUPLICATE_TRANSCRIPT_MS = 1500
+const ALLOW_REPEAT_PHRASE =
+  /^(?:again|repeat|more|a\s+little\s+more|one\s+more|다시|한\s*번\s*더|계속|조금\s*더|좀\s*더|더|もう一度|もっと|再来|再一次|继续|繼續|फिर\s*से)[.!。！?\s]*$/i
 
 export class AudioController {
   private readonly vad = new VadDetector(16000, { silenceHangoverMs: END_OF_SPEECH_MS })
   private listening = false
+  /** The mic button is held down: letting go ends the request, not a pause (Freefall: one hold, one request). */
+  private held = false
+  /** The transcription at the current pause ended mid-sentence. */
+  private unfinished: Promise<Heard> | null = null
   private transcribing = false
-  private readonly transcriptionQueue: Array<() => Promise<string>> = []
+  private readonly transcriptionQueue: Array<() => Promise<Heard>> = []
   /** The transcription started when the current pause began (see maybeEarly). */
-  private early: Promise<string> | null = null
+  private early: Promise<Heard> | null = null
   /** The early transcription is an instant command: end once the pause is long enough. */
   private instant = false
   /** Bumped by each discard, so a transcription that finishes afterwards is dropped. */
   private discards = 0
   private partial: PartialState | null = null
+  private sustainedVoiceMs = 0
+  private sustainedVoiceFired = false
+  private lastTranscript: { key: string; at: number } | null = null
 
   constructor(private readonly deps: AudioControllerDeps) {}
 
@@ -100,6 +164,11 @@ export class AudioController {
     return Math.max(1, Math.round((ms / 1000) * 16000))
   }
 
+  /** Someone is speaking, or it sounds like it. */
+  get isHearing(): boolean {
+    return this.vad.pendingSamples > 0
+  }
+
   get isListening(): boolean {
     return this.listening
   }
@@ -110,15 +179,19 @@ export class AudioController {
     return this.listening
   }
 
-  startListening(): void {
+  startListening(held = false): void {
     this.listening = true
+    this.held = held
     this.vad.reset()
     this.early = null
+    this.sustainedVoiceMs = 0
+    this.sustainedVoiceFired = false
     this.partial = { sentSamples: 0, lastPending: 0, inFlight: false, dirty: false }
   }
 
   stopListening(discard = false): void {
     this.listening = false
+    this.held = false
     if (discard) {
       // Anything heard but not yet acted on is dropped, including transcriptions in flight.
       this.transcriptionQueue.length = 0
@@ -143,7 +216,7 @@ export class AudioController {
 
   /** True while a push-to-talk hold is active (renderer keydown/keyup). */
   holdStart(): void {
-    this.startListening()
+    this.startListening(true)
   }
 
   holdEnd(): void {
@@ -162,6 +235,12 @@ export class AudioController {
   private maybePartial(isSpeechOngoing: boolean): void {
     const callback = this.deps.onPartialTranscript
     if (!callback) return
+    // Avoid paid 1 Hz cloud STT uploads when streaming early-start is disabled.
+    const settings = this.deps.getSettings()
+    if (settings.sttEngine === 'server' && !settings.streamingIntentEnabled) return
+    // Once a pause begins (or early final transcription is already in flight),
+    // do not launch a competing partial STT job on the same CPU/device.
+    if (this.early || this.vad.trailingSilenceSamples >= EARLY_COMMAND_PAUSE_SAMPLES) return
     const pending = this.vad.pendingSamples
     if (!this.partial) {
       this.partial = { sentSamples: 0, lastPending: pending, inFlight: false, dirty: false }
@@ -171,7 +250,10 @@ export class AudioController {
     const due =
       pending >= this.partialMinSamples() &&
       pending - state.sentSamples >= this.partialIntervalSamples()
-    if (!due) return
+    if (!due) {
+      this.maybePreview(state, pending)
+      return
+    }
     if (state.inFlight) {
       state.dirty = true
       return
@@ -179,27 +261,83 @@ export class AudioController {
     if (!isSpeechOngoing && this.vad.currentState !== 'speech') return
     const snapshot = this.vad.peekUtterance()
     state.sentSamples = pending
-    void this.runPartial(state, snapshot)
+    void this.runPartial(state, snapshot, callback)
   }
 
-  private async runPartial(state: PartialState, snapshot: Int16Array): Promise<void> {
-    const callback = this.deps.onPartialTranscript
-    if (!callback || snapshot.length === 0) return
+  /** The words so far on screen, sooner than the partials that planning reads (Opensky: every 300 ms). */
+  private maybePreview(state: PartialState, pending: number): void {
+    const show = this.deps.onPreviewTranscript
+    const every = show ? this.deps.previewIntervalMs?.() : undefined
+    if (!show || every === undefined || state.inFlight || this.vad.currentState !== 'speech') return
+    const interval = Math.round((every / 1000) * 16000)
+    if (pending < interval || pending > PREVIEW_MAX_SAMPLES || pending - (state.seenSamples ?? 0) < interval) return
+    void this.runPartial(state, this.vad.peekUtterance(), show)
+  }
+
+  /** `finished`: the sentence is over, so a doubtful one is worth reading once more. */
+  private async read(pcm: Int16Array, finished = false): Promise<Heard> {
+    const stt = this.deps.stt as Partial<Pick<LocalStt, 'hear'>> & Pick<LocalStt, 'transcribe'>
+    return stt.hear ? stt.hear(pcm, 16000, finished) : { text: await stt.transcribe(pcm, 16000) }
+  }
+
+  /** A preview's words taken for the finished sentence; read once more when they are in doubt. */
+  private async surer(preview: Promise<Heard>, clip: Int16Array): Promise<Heard> {
+    const heard = await preview
+    if ((heard.sure ?? 1) >= UNSURE_BELOW) return heard
+    const again = await this.read(clip, true).catch(() => heard)
+    return cleanTranscript(again.text) && (again.sure ?? 1) >= (heard.sure ?? 1) ? again : heard
+  }
+
+  /** The room is not quiet but the words stopped coming: the sentence is over, or there was none. */
+  private endBySettledWords(state: PartialState, heard: Heard, length: number): void {
+    // Only where reading the clip again and again is quick and free, and never while the button is held.
+    if (this.partial !== state || this.held || this.early || this.vad.currentState !== 'speech' || this.deps.previewIntervalMs?.() === undefined) return
+    const said = cleanTranscript(heard.text)
+    const words = said.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+    if (!words) {
+      state.settled = undefined
+      if (length >= WORDLESS_SAMPLES) {
+        this.vad.trimUtterance(WORDLESS_KEEP_SAMPLES)
+        state.sentSamples = state.seenSamples = this.vad.pendingSamples
+      }
+      return
+    }
+    if (state.settled?.words !== words) {
+      state.settled = { words, at: length }
+      return
+    }
+    const slow = this.deps.getSettings().slowSpeech
+    const need = soundsUnfinished(said)
+      ? slow ? SLOW_UNFINISHED_END_OF_SPEECH_MS : UNFINISHED_END_OF_SPEECH_MS
+      : slow ? SLOW_END_OF_SPEECH_MS : soundsFinished(said) || this.deps.isInstant?.(said) ? SETTLED_FINISHED_MS : END_OF_SPEECH_MS
+    if (((length - state.settled.at) / 16000) * 1000 < need) return
+    this.early = this.surer(Promise.resolve(heard), this.vad.peekUtterance())
+    this.endUtterance()
+  }
+
+  private async runPartial(state: PartialState, snapshot: Int16Array, callback: (text: string) => void | Promise<void>): Promise<void> {
+    if (snapshot.length === 0) return
+    state.seenSamples = snapshot.length
     // Silence gate: never send a quiet recording to local or cloud STT.
     if (!heardSpeech(snapshot, 16000)) return
     state.inFlight = true
+    const tail = this.vad.trailingSilenceSamples
+    const reading = this.read(snapshot)
+    state.running = { text: reading, voicedEnd: snapshot.length - tail, tail }
     try {
-      const text = await this.deps.stt.transcribe(snapshot, 16000)
-      const trimmed = cleanTranscript(text)
+      const heard = await reading
+      const trimmed = cleanTranscript(heard.text)
       // Drop stale partials: a newer request may already have superseded this
       // state (listening restarted), and only the latest text matters.
-      if (this.partial === state && trimmed && !this.deps.shouldIgnoreTranscript?.(trimmed)) {
+      if (this.partial === state && trimmed && (heard.sure ?? 1) >= MISHEARD_BELOW && !this.deps.shouldIgnoreTranscript?.(trimmed)) {
         await callback(trimmed)
       }
+      this.endBySettledWords(state, heard, snapshot.length)
     } catch (error) {
       this.deps.onError?.(error instanceof Error ? error.message : String(error))
     } finally {
       state.inFlight = false
+      state.running = undefined
       if (state.dirty && this.partial === state) {
         state.dirty = false
         const pending = this.vad.pendingSamples
@@ -209,7 +347,7 @@ export class AudioController {
         ) {
           const fresh = this.vad.peekUtterance()
           state.sentSamples = pending
-          void this.runPartial(state, fresh)
+          if (this.deps.onPartialTranscript) void this.runPartial(state, fresh, this.deps.onPartialTranscript)
         }
       }
     }
@@ -235,24 +373,56 @@ export class AudioController {
     const int16 = new Int16Array(sampleCount)
     for (let i = 0; i < sampleCount; i += 1) int16[i] = raw.readInt16LE(i * 2)
 
-    const level = Math.min(1, rmsEnergy(int16) * 4)
+    const rawRms = rmsEnergy(int16)
+    const level = Math.min(1, rawRms * 4)
     this.deps.onLevel?.(level)
-    this.deps.onProcessed?.(sampleCount / sampleRate)
+    const chunkSeconds = sampleCount / sampleRate
+    this.deps.onProcessed?.(chunkSeconds)
 
     const pcm16k = sampleRate === 16000 ? int16 : resamplePcm(int16, sampleRate, 16000)
-    this.vad.silenceHangoverMs = this.deps.getSettings().slowSpeech ? SLOW_END_OF_SPEECH_MS : END_OF_SPEECH_MS
+    this.vad.silenceHangoverMs = this.endOfSpeechMs()
+    this.vad.maxUtteranceMs = this.held ? MAX_HELD_UTTERANCE_MS : MAX_UTTERANCE_MS
     const events = this.vad.push(pcm16k)
     let ended = false
     for (const event of events) {
-      if (event.type === 'speech-start') this.deps.onSpeechStart?.()
+      if (event.type === 'speech-start') {
+        this.sustainedVoiceMs = 0
+        this.sustainedVoiceFired = false
+        this.deps.onSpeechStart?.()
+      }
+      if (event.type === 'false-start') {
+        // The room's noise, not a voice: nothing to transcribe, and nothing started for it is kept.
+        if (this.early) this.deps.onPauseResumed?.()
+        this.early = null
+        this.instant = false
+        this.partial = null
+        this.sustainedVoiceMs = 0
+      }
       if (event.type === 'speech-end' || event.type === 'forced-end') {
         ended = true
+        this.sustainedVoiceMs = 0
+        this.sustainedVoiceFired = false
         this.deps.onSpeechEnd?.()
         const utterance = this.vad.takeUtterance()
         this.partial = null
         if (utterance.length > 0) {
           void this.transcribe(utterance)
         }
+      }
+    }
+    if (!ended && this.deps.onSustainedVoice && !this.sustainedVoiceFired) {
+      const loudVoice =
+        this.vad.currentState === 'speech' &&
+        rawRms >= SUSTAINED_BARGE_IN_MIN_RMS &&
+        this.vad.lastFrameDb >= this.vad.noiseFloorDb + SUSTAINED_BARGE_IN_DB_MARGIN
+      if (loudVoice) {
+        this.sustainedVoiceMs += chunkSeconds * 1000
+        if (this.sustainedVoiceMs >= SUSTAINED_BARGE_IN_MS) {
+          this.sustainedVoiceFired = true
+          this.deps.onSustainedVoice()
+        }
+      } else {
+        this.sustainedVoiceMs = Math.max(0, this.sustainedVoiceMs - chunkSeconds * 500)
       }
     }
     if (!ended) {
@@ -262,6 +432,13 @@ export class AudioController {
     return { accepted: true, level }
   }
 
+  private endOfSpeechMs(): number {
+    if (this.held) return Infinity
+    const slow = this.deps.getSettings().slowSpeech
+    if (this.unfinished !== null && this.unfinished === this.early) return slow ? SLOW_UNFINISHED_END_OF_SPEECH_MS : UNFINISHED_END_OF_SPEECH_MS
+    return slow ? SLOW_END_OF_SPEECH_MS : END_OF_SPEECH_MS
+  }
+
   /**
    * Opensky: start the final transcription as soon as a pause begins, so the
    * end-of-speech wait and the transcription overlap. Speaking again drops it.
@@ -269,24 +446,48 @@ export class AudioController {
   private maybeEarly(): void {
     const quiet = this.vad.trailingSilenceSamples
     const startAt = this.vad.pendingSamples <= COMMAND_MAX_SAMPLES ? EARLY_COMMAND_PAUSE_SAMPLES : EARLY_PAUSE_SAMPLES
-    if (quiet < startAt) {
+    const softTrailingVoice =
+      this.early !== null &&
+      this.vad.lastFrameDb > this.vad.noiseFloorDb + EARLY_QUIET_MARGIN_DB &&
+      this.vad.lastFrameDb > -48
+    if (quiet < startAt || softTrailingVoice) {
+      if (this.early) this.deps.onPauseResumed?.()
       this.early = null
       this.instant = false
       return
     }
-    if (this.instant && quiet >= INSTANT_END_SAMPLES) return this.endUtterance()
+    if (this.instant && !this.held && quiet >= INSTANT_END_SAMPLES) return this.endUtterance()
     if (this.early) return
     const snapshot = this.vad.peekUtterance()
     if (!heardSpeech(snapshot, 16000)) return
-    const text = this.deps.stt.transcribe(snapshot, 16000)
+    // A preview begun just after the last word is reading the same words: take its answer instead of queueing behind it.
+    const running = this.partial?.running
+    const same = running && running.tail >= REUSE_TAIL_SAMPLES && running.voicedEnd === snapshot.length - quiet
+    const text = same ? this.surer(running.text, snapshot) : this.read(snapshot, true)
     text.catch(() => undefined) // a dropped one must not surface as unhandled
     this.early = text
-    void text.then((raw) => {
+    void text.then(({ text: raw, sure = 1 }) => {
       const heard = cleanTranscript(raw)
       // Still quiet since the pause began, and nothing a model needs: end the utterance once the pause is long enough.
-      if (this.early !== text || !(isStopPhrase(heard) || this.deps.isInstant?.(heard))) return
+      if (this.early !== text) return
+      // A request that closes its sentence ("…눌러줘") ends at the short pause too, unless the user speaks slowly.
+      const finished = !this.deps.getSettings().slowSpeech && soundsFinished(heard)
+      if (!(isStopPhrase(heard) || this.deps.isInstant?.(heard) || finished)) {
+        if (soundsUnfinished(heard)) {
+          // Half a request: wait for the rest, and plan nothing on it.
+          this.unfinished = text
+          return
+        }
+        if (heard && sure >= MISHEARD_BELOW && !this.deps.shouldIgnoreTranscript?.(heard)) this.deps.onPausedTranscript?.(heard)
+        return
+      }
       this.instant = true
-      if (this.vad.trailingSilenceSamples >= INSTANT_END_SAMPLES) this.endUtterance()
+      // "로그인 눌러줘": the words are here ~50 ms before the end is confirmed; planning can start on them.
+      // Not for "stop" or a local instant command, which need no model.
+      if (finished && heard && sure >= MISHEARD_BELOW && !isStopPhrase(heard) && !this.deps.isInstant?.(heard) && !this.deps.shouldIgnoreTranscript?.(heard)) {
+        this.deps.onPausedTranscript?.(heard)
+      }
+      if (!this.held && this.vad.trailingSilenceSamples >= INSTANT_END_SAMPLES) this.endUtterance()
     }, () => undefined)
   }
 
@@ -308,7 +509,20 @@ export class AudioController {
     if (!heardSpeech(utterance, 16000)) return
     // Preserve every utterance: a transcription already in flight must not
     // make the next finished utterance disappear.
-    this.transcriptionQueue.push(early ? () => early : () => this.deps.stt.transcribe(utterance, 16000))
+    // Opensky PR #565 voice-request recovery: if the speculative early transcription threw
+    // or returned empty/noise-only text, transparently retry once on the full final clip.
+    const job = early
+      ? async (): Promise<Heard> => {
+          try {
+            const heard = await early
+            if (cleanTranscript(heard.text)) return heard
+          } catch {
+            // Fall through to full-utterance recovery below.
+          }
+          return this.read(utterance, true)
+        }
+      : () => this.read(utterance, true)
+    this.transcriptionQueue.push(job)
     if (this.transcriptionQueue.length > 8) this.transcriptionQueue.shift()
     void this.drainTranscriptions()
   }
@@ -321,15 +535,26 @@ export class AudioController {
         const job = this.transcriptionQueue.shift()!
         const discards = this.discards
         try {
-          const raw = await job()
-          const text = cleanTranscript(raw)
+          const heard = await job()
+          const text = cleanTranscript(heard.text)
           if (!text || discards !== this.discards) continue
           if (this.deps.shouldIgnoreTranscript?.(text)) continue
           if (isStopPhrase(text)) {
             this.deps.onStopPhrase?.()
             continue
           }
-          await this.deps.onTranscript(text)
+          const now = Date.now()
+          const dedupeKey = text.toLowerCase().replace(/\s+/g, ' ').trim()
+          if (
+            !ALLOW_REPEAT_PHRASE.test(text) &&
+            this.lastTranscript &&
+            this.lastTranscript.key === dedupeKey &&
+            now - this.lastTranscript.at < DUPLICATE_TRANSCRIPT_MS
+          ) {
+            continue
+          }
+          this.lastTranscript = { key: dedupeKey, at: now }
+          await (heard.sure === undefined ? this.deps.onTranscript(text) : this.deps.onTranscript(text, heard.sure))
         } catch (error) {
           this.deps.onError?.(error instanceof Error ? error.message : String(error))
         }

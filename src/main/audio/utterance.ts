@@ -132,24 +132,64 @@ const PHANTOM_LINES = new Set(
   [
     'you',
     'thank you',
+    'thank you so much',
     'thanks for watching',
     'thank you for watching',
     'please subscribe',
+    'like and subscribe',
+    'subtitles by',
+    'amara.org',
+    'bye bye',
     '시청해주셔서 감사합니다',
+    '시청해 주셔서 감사합니다',
     '구독과 좋아요 부탁드립니다',
+    '구독과 좋아요',
+    '자막 제공',
+    'mbc 뉴스',
+    'kbs 뉴스',
+    'sbs 뉴스',
     'ご視聴ありがとうございました',
+    'チャンネル登録お願いします',
+    '字幕提供',
     '谢谢观看',
-    '谢谢大家'
+    '谢谢大家',
+    '请订阅',
+    '請訂閱',
+    'देखने के लिए धन्यवाद'
   ].map((line) => normalizeForStop(line).replace(/\s/g, ''))
 )
+
+/**
+ * A hesitation sound alone ("음…", "um", "えーと", "嗯") is no request: sent on, a subscription brain spends a
+ * whole round (about 2 s) on it and may act on a guess. Sounds that can mean yes ("어", "응", "네", "ok") stay,
+ * since they may answer a question Freedive asked.
+ */
+const HESITATION_ONLY = /^(?:(?:으?음+|흠+|um+|uh+m*|hmm+|erm+|えー+と?|えっと|うーん|嗯+|呃+)[\s,.…~!?？。、]*)+$/i
+
+/** Detects Whisper filler/stutter hallucinations ("the the the the", "어 어 어 어", "아아아아아아"). */
+export function isRepeatedSyllableHallucination(text: string): boolean {
+  const cleaned = text.trim().toLowerCase()
+  if (!cleaned) return false
+  // Single non-digit character repeated 6+ times (e.g. "아아아아아아", "aaaaaa").
+  if (/^([^\s\d])\1{5,}$/u.test(cleaned.replace(/\s+/g, ''))) return true
+  const tokens = cleaned.split(/\s+/).filter(Boolean)
+  if (tokens.length >= 4) {
+    const first = tokens[0]!
+    if (first.length <= 4 && tokens.every((t) => t === first)) return true
+  }
+  return false
+}
 
 /** Spoken words only; "" for noise tags or a line Whisper makes up from noise. */
 export function cleanTranscript(text: string): string {
   if (!text) return ''
   const words = text.replace(NOISE_TAGS, ' ')
   if (!HAS_WORD.test(words)) return ''
-  if (PHANTOM_LINES.has(normalizeForStop(words).replace(/\s/g, ''))) return ''
-  return words.replace(/\s+/g, ' ').trim()
+  const collapsed = words.replace(/\s+/g, ' ').trim()
+  if (PHANTOM_LINES.has(normalizeForStop(collapsed).replace(/\s/g, ''))) return ''
+  if (isRepeatedSyllableHallucination(collapsed)) return ''
+  if (HESITATION_ONLY.test(collapsed)) return ''
+  return collapsed
 }
 
 export function normalizeForStop(text: string): string {
@@ -187,8 +227,19 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'never mind',
     'nevermind',
     'freeze',
+    // Said while something is going wrong (Freefall #2791): nothing more is done, and "go on" takes it up again.
+    'wait',
+    'wait a second',
+    'wait a minute',
+    'wait a moment',
+    'hold on',
+    'hang on',
+    'hold it',
     // Korean
     '멈춰',
+    // "Stop" said to a Korean Mac.
+    '스톱',
+    '스탑',
     '멈춰줘',
     '멈춰 주세요',
     '그만',
@@ -197,7 +248,21 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '정지',
     '중지',
     '취소',
-    '스톱',
+    '멈춰 봐',
+    '멈춰봐',
+    '그만 멈춰',
+    '잠깐',
+    '잠깐만',
+    '잠깐만요',
+    '잠시만',
+    '잠시만요',
+    '기다려',
+    '기다려 봐',
+    '기다려봐',
+    '기다려 줘',
+    '기다려줘',
+    '잠깐 기다려',
+    '잠깐만 기다려',
     // Japanese, Chinese
     '止めて',
     'やめて',
@@ -205,6 +270,9 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'ストップ',
     '止まれ',
     '止まって',
+    '待って',
+    'ちょっと待って',
+    '待った',
     '停止',
     '停止して',
     '停',
@@ -212,12 +280,18 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '停下吧',
     '停一下',
     '别动',
+    '等一下',
+    '等等',
+    '等一等',
+    '慢着',
     '取消',
     // Hindi, Arabic, Russian
     'रुको',
     'रोको',
     'बंद करो',
     'रुक जाओ',
+    'रुकिए',
+    'एक मिनट',
     'توقف',
     'وقف',
     'قف',
@@ -278,6 +352,8 @@ const POLITE_WORDS = [
 
 const POLITE_SET = new Set(POLITE_WORDS)
 
+const NO_WORDS = new Set(['no', 'nope', 'oh', '아니', '아니야', '아니요', '야', 'いや', 'いいえ', '不', '不是', 'नहीं'].map(normalizeForStop))
+
 function stripPolite(words: string[]): string[] {
   let start = 0
   let end = words.length
@@ -306,5 +382,7 @@ export function isStopPhrase(text: string): boolean {
   if (words.length === 0) return false
   const phrase = words.join(' ')
   if (STOP_WORDS.has(phrase)) return true
+  // "No, stop." "아니 멈춰." Never a "no" alone: that answers a question.
+  if (words.length > 1 && NO_WORDS.has(words[0] ?? '') && isStopPhrase(words.slice(1).join(' '))) return true
   return words.length <= 3 && words.length >= 2 && new Set(words).size === 1 && STOP_WORDS.has(words[0] ?? '')
 }

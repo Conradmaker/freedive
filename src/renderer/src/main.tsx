@@ -11,6 +11,10 @@ import { useAppStore } from './store/app-store'
 import '@fontsource-variable/inter/wght.css'
 import './styles/app.css'
 import './styles/setup.css'
+import './styles/page.css'
+import './styles/models.css'
+import './styles/activity.css'
+import './styles/doctor.css'
 import './styles/icons.css'
 
 function Root(): React.JSX.Element {

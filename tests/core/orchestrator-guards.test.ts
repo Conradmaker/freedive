@@ -14,6 +14,7 @@ import {
   type DispatchContext,
   type DispatchResult,
   type FrameDiff,
+  type Reached,
   type FrameSource,
   type InputDriver,
   type ObservedFrame,
@@ -49,6 +50,11 @@ class RecordingDriver implements InputDriver {
   executed: Action[] = []
   glides: Array<number | undefined> = []
   onExecute?: (action: Action) => void
+  /** Where the real pointer is (display points); null: it cannot be read. */
+  pointer: { x: number; y: number } | null = null
+  pointerPosition(): { x: number; y: number } | null {
+    return this.pointer
+  }
 
   async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
     this.onExecute?.(action)
@@ -76,9 +82,11 @@ interface GuardHarness {
   sleeps: number[]
   ownUiRects: Array<{ x: number; y: number; width: number; height: number }>
   movePanelAside?: (point: { x: number; y: number }) => boolean
+  reaches?: (points: ReadonlyArray<{ x: number; y: number }>) => Reached[]
+  clearView?: () => boolean
   activeApp: { name: string; title?: string } | null
   /** Controls on screen, for "show numbers". */
-  elements?: Array<{ role: string; label: string; x: number; y: number }>
+  elements?: Array<{ role: string; label: string; x: number; y: number; axHandle?: string }>
   resolveApp?: (query: string) => AppResolution | Promise<AppResolution>
   nowValue: number
   dataBase64: string
@@ -160,6 +168,8 @@ function makeHarness(overrides: Partial<FreediveSettings> = {}): GuardHarness {
     appBehindFreedive: () => harness.activeApp?.name ?? null,
     ownUiRects: () => harness.ownUiRects,
     movePanelAside: (point) => harness.movePanelAside?.(point) ?? false,
+    reaches: async (points) => harness.reaches?.(points) ?? null,
+    clearView: async () => harness.clearView?.() ?? false,
     visibleElements: () => harness.elements ?? null,
     resolveApp: (query) => {
       if (!harness.resolveApp) {
@@ -278,7 +288,8 @@ describe('Orchestrator verification guards', () => {
   })
 
   it('glides the pointer to a click as slowly as the action speed asks, with the overlay pointer in step', async () => {
-    for (const [actionSpeed, glide] of [['balanced', 100], ['deliberate', 320], ['fast', 0]] as const) {
+    // Where the pointer is cannot be read: the speed's whole budget.
+    for (const [actionSpeed, glide] of [['balanced', 120], ['deliberate', 360], ['fast', 0]] as const) {
       const h = makeHarness({ actionSpeed })
       h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done' }])])
       await h.orchestrator.sendText('click it')
@@ -286,6 +297,25 @@ describe('Orchestrator verification guards', () => {
       const pointer = h.events.find((e) => e.type === 'pointer')
       expect(pointer && 'glideMs' in pointer ? pointer.glideMs : undefined, actionSpeed).toBe(glide)
     }
+  })
+
+  it('a short hop glides faster than a long way, like a hand (Fitts), with the overlay pointer in step', async () => {
+    const glideTo = async (from: { x: number; y: number }): Promise<number | undefined> => {
+      const h = makeHarness({ actionSpeed: 'balanced' })
+      h.driver.pointer = from
+      h.queue([() => plan([{ type: 'click', x: 500, y: 500 }, { type: 'done' }])])
+      await h.orchestrator.sendText('click it')
+      const pointer = h.events.find((e) => e.type === 'pointer')
+      expect(pointer && 'glideMs' in pointer ? pointer.glideMs : undefined).toBe(h.driver.glides[0])
+      return h.driver.glides[0]
+    }
+    // The test display is 1000 × 1000 points: the grid point (500, 500) is at (500, 500).
+    const centre = { x: 500, y: 500 }
+    const near = await glideTo({ x: centre.x + 30, y: centre.y })
+    const far = await glideTo({ x: 0, y: 0 })
+    expect(near).toBeGreaterThan(0)
+    expect(near!).toBeLessThan(far!)
+    expect(far).toBeLessThanOrEqual(120)
   })
 
   it('keeps looking for about a second after a click before calling it unchanged (Freefall)', async () => {
@@ -480,35 +510,84 @@ describe('Orchestrator verification guards', () => {
   })
 
   it('skips coordinate actions that land on Freedive controls', async () => {
-    const h = makeHarness()
-    h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
-    h.diff = () => ({ score: 5, changedRatio: 0.1 })
-    h.queue([
-      () =>
-        plan([
-          { type: 'click', x: 500, y: 940 },
-          { type: 'move', x: 450, y: 920 },
-          { type: 'scroll', direction: 'down', amount: 2, x: 500, y: 940 },
-          { type: 'drag', from: { x: 100, y: 100 }, to: { x: 500, y: 940 } },
-          { type: 'drag', from: { x: 500, y: 940 }, to: { x: 100, y: 100 } },
-          { type: 'click', x: 100, y: 100 },
-          { type: 'scroll', direction: 'down', amount: 1 },
-          { type: 'done' }
-        ])
-    ])
-    await h.orchestrator.sendText('click around')
+    for (const action of [
+      { type: 'click', x: 500, y: 940 },
+      { type: 'move', x: 450, y: 920 },
+      { type: 'scroll', direction: 'down', amount: 2, x: 500, y: 940 },
+      { type: 'drag', from: { x: 100, y: 100 }, to: { x: 500, y: 940 } },
+      { type: 'drag', from: { x: 500, y: 940 }, to: { x: 100, y: 100 } }
+    ] as Action[]) {
+      const h = makeHarness()
+      h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      h.queue([() => plan([action, { type: 'click', x: 100, y: 100 }, { type: 'done' }])])
+      await h.orchestrator.sendText('click around')
 
-    const ownUiSkipped = actionEvents(h.events).filter(
-      (e) => e.status === 'skipped' && e.detail === 'own-ui'
-    )
-    expect(ownUiSkipped).toHaveLength(5)
-    expect(ownUiSkipped.every((e) => e.action.type !== 'done')).toBe(true)
-    expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 500)).toBe(false)
-    expect(h.driver.executed.some((a) => a.type === 'move')).toBe(false)
-    expect(h.driver.executed.some((a) => a.type === 'drag')).toBe(false)
-    expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 100)).toBe(true)
-    expect(h.driver.executed.some((a) => a.type === 'scroll' && a.x === undefined)).toBe(true)
-    expect(h.requests[0]?.prompt).not.toContain('That point is on Freedive')
+      expect(actionEvents(h.events).filter((e) => e.status === 'skipped' && e.detail === 'own-ui').map((e) => e.action.type)).toEqual([action.type])
+      expect(h.driver.executed.some((a) => a.type === action.type && !(a.type === 'click' && a.x === 100)), action.type).toBe(false)
+      // What came after a step that changes something was planned on top of it; pointing somewhere changes nothing.
+      expect(h.driver.executed.some((a) => a.type === 'click' && a.x === 100), action.type).toBe(action.type === 'move')
+      expect(h.requests[0]?.prompt).not.toContain('That point is on Freedive')
+    }
+  })
+
+  it('steps aside and clicks at once when the control is known, and judges by the window at that point', async () => {
+    const button = { role: 'Button', label: '블로그', x: 500, y: 940, axHandle: 'h1' }
+    const run = async (options: { moves: boolean; listed: boolean }) => {
+      const h = makeHarness()
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      if (options.listed) h.elements = [button]
+      let own = true
+      h.reaches = (points) => points.map(() => ({ own, apps: [{ name: 'Chrome' }] }))
+      h.movePanelAside = () => {
+        if (options.moves) own = false
+        return options.moves
+      }
+      // With a list on screen the quick question comes first; it leaves this one to the plan.
+      h.queue([...(options.listed ? [() => plan([])] : []), () => plan([options.listed ? { type: 'click', x: 0, y: 0, element: 1, label: '블로그' } : { type: 'click', x: 500, y: 940 }, { type: 'done' }]), () => plan([{ type: 'done' }])])
+      await h.orchestrator.sendText('open the blog and check results')
+      return h.driver.executed.filter((a) => a.type === 'click').length
+    }
+    expect(await run({ moves: true, listed: true })).toBe(1)
+    expect(await run({ moves: false, listed: true })).toBe(0)
+    // Aimed by eye at what lay under Freedive's window in the picture: look again first.
+    expect(await run({ moves: true, listed: false })).toBe(0)
+  })
+
+  it('looks at the app behind Freedive\'s window: it goes out of the way before the first look, not to talk or watch', async () => {
+    const run = async (settings: Partial<FreediveSettings>) => {
+      const h = makeHarness(settings)
+      let covered = true
+      // A browser that is covered whole lists nothing of its page.
+      h.elements = []
+      h.clearView = () => {
+        const moved = covered
+        covered = false
+        if (moved) h.elements = [{ role: 'Button', label: '블로그', x: 500, y: 940 }]
+        return moved
+      }
+      h.queue([() => plan([]), () => plan([{ type: 'done', summary: 'ok' }])])
+      await h.orchestrator.sendText('open the blog and check results')
+      return { covered, prompt: h.requests[0]?.prompt ?? '' }
+    }
+    const working = await run({ mode: 'drive' })
+    expect(working.covered).toBe(false)
+    expect(working.prompt).toContain('블로그')
+    expect((await run({ mode: 'dry-run' })).covered).toBe(true)
+  })
+
+  it('goes by the window under a click, not the app in front, for security dialogs', async () => {
+    const run = async (front: string, under: string) => {
+      const h = makeHarness({ approvalMode: 'full-access' })
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      h.activeApp = { name: front }
+      h.reaches = (points) => points.map(() => ({ own: false, apps: [{ name: under }] }))
+      h.queue([() => plan([{ type: 'click', x: 300, y: 300 }, { type: 'done' }])])
+      await h.orchestrator.sendText('press it')
+      return actionEvents(h.events).filter((e) => e.action.type === 'click').at(-1)?.status
+    }
+    expect(await run('UserNotificationCenter', 'Notes')).toBe('done')
+    expect(await run('Notes', 'SecurityAgent')).toBe('blocked')
   })
 
   it('blocks own-UI targets without an approval prompt and feeds the reason back', async () => {
@@ -554,7 +633,7 @@ describe('Orchestrator verification guards', () => {
 
     expect(aimed).toHaveLength(1)
     expect(h.driver.executed.some((e) => e.type === 'click')).toBe(false)
-    expect(h.requests[1]?.prompt).toContain('moved its panel out of the way')
+    expect(h.requests[1]?.prompt).toContain('moved its own window out of the way')
   })
 
   it('consults freshly reported own-UI rects on each turn', async () => {
@@ -612,8 +691,8 @@ describe('Orchestrator verification guards', () => {
   it('looks again while the screen still changes, so the next step sees where it landed', async () => {
     const h = makeHarness()
     h.maxSteps = 3
-    // Step 1, the click's check and the look after the step; then the page still paints for two looks.
-    const screens = ['start', 'clicked', 'loading', 'painting', 'loaded', 'loaded']
+    // Step 1, the click's check (reused at turn end); then step 2 sees the page still painting for two looks.
+    const screens = ['start', 'clicked', 'painting', 'loaded', 'loaded']
     h.beforeSnapshot = (count) => h.setData(screens[count - 1] ?? 'loaded')
     h.diff = (before, after) => (before.dataBase64 === after.dataBase64 ? { score: 0, changedRatio: 0 } : { score: 20, changedRatio: 0.5 })
     h.queue([
@@ -623,6 +702,60 @@ describe('Orchestrator verification guards', () => {
     await h.orchestrator.sendText('open the page')
     expect(h.requests[1]?.frame?.dataBase64).toBe('loaded')
     expect(h.sleeps.filter((ms) => ms === 150)).toHaveLength(2)
+  })
+
+  it('verifies a click immediately when the whole frame or active window changes outside the 17x17 target patch', async () => {
+    const h = makeHarness()
+    h.driver.onExecute = (action) => {
+      if (action.type === 'click') h.setData('MODAL_OPENED')
+    }
+    // Patch around the clicked button stayed 0, while the rest of the frame changed clearly.
+    h.diff = (_before, _after, point) =>
+      point
+        ? { score: 0, changedRatio: 0, frameScore: 18, frameChangedRatio: 0.25 }
+        : { score: 18, changedRatio: 0.25 }
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done', summary: 'Opened modal' }])])
+    await h.orchestrator.sendText('open settings modal')
+
+    const click = actionEvents(h.events).find((e) => e.action.type === 'click' && e.status === 'done')
+    expect(click?.postCheck).toBe('verified')
+    expect(h.sleeps).toEqual([])
+    expect(doneEvents(h.events).at(-1)?.verification).toBe('verified')
+  })
+
+  it('verifies a click immediately when the active window title changes', async () => {
+    const h = makeHarness()
+    h.driver.onExecute = (action) => {
+      if (action.type === 'click') h.activeApp = { name: 'Mail', title: 'Compose New Message' }
+    }
+    h.diff = () => ({ score: 0, changedRatio: 0 })
+    h.queue([() => plan([{ type: 'click', x: 100, y: 200 }, { type: 'done', summary: 'Opened compose' }])])
+    await h.orchestrator.sendText('compose mail')
+
+    const click = actionEvents(h.events).find((e) => e.action.type === 'click' && e.status === 'done')
+    expect(click?.postCheck).toBe('verified')
+    expect(h.sleeps).toEqual([])
+  })
+
+  it('skips redundant stale-target capture for live verified AX element clicks while keeping it for raw clicks', async () => {
+    const h = makeHarness()
+    let snapshots = 0
+    h.beforeSnapshot = () => {
+      snapshots += 1
+    }
+    h.elements = [{ role: 'button', label: 'Search', x: 200, y: 300 }]
+    h.diff = () => ({ score: 12, changedRatio: 0.2 })
+    h.driver.onExecute = () => h.setData('SEARCH_OPENED')
+    h.queue([
+      () => {
+        h.advance(2500)
+        return plan([{ type: 'click', x: 0, y: 0, element: 1 }, { type: 'done' }])
+      }
+    ])
+    await h.orchestrator.sendText('search for cats and check results')
+    // Only 2 captures total: initial turn observe + post-check (no extra stale-target capture or redundant turn-end capture).
+    expect(snapshots).toBe(2)
+    expect(h.driver.executed.some((a) => a.type === 'click')).toBe(true)
   })
 
   it('stops looking after four looks when the screen never stops moving (a video)', async () => {
@@ -733,8 +866,18 @@ describe('Orchestrator verification guards', () => {
     expect(h.driver.executed.some((a) => a.type === 'click')).toBe(false)
   })
 
-  it('"click Archive" clicks the one control with that name after asking, with no model call (Opensky)', async () => {
-    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+  it('"click Archive" clicks the one control with that name, with no model call: at once with full access, after asking otherwise', async () => {
+    const quick = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+    quick.diff = () => ({ score: 10, changedRatio: 0.2 })
+    quick.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
+    quick.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
+    await quick.orchestrator.sendText('hello')
+    await quick.orchestrator.sendText('Archive 눌러줘')
+    expect(quick.events.some((event) => event.type === 'approval.request')).toBe(false)
+    expect(quick.requests).toHaveLength(1)
+    expect(quick.driver.executed.filter((a) => a.type === 'click')).toEqual([{ type: 'click', x: 300, y: 200, label: 'Archive' }])
+
+    const h = makeHarness({ localCommands: true, approvalMode: 'risky-only' })
     h.diff = () => ({ score: 10, changedRatio: 0.2 })
     h.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
     h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
@@ -836,11 +979,9 @@ describe('Orchestrator verification guards', () => {
     h.resolveApp = (query) =>
       query === 'Safari' ? ({ ok: true, app: { name: 'Safari' } } as never) : { ok: false, reason: 'not-found', candidates: [] }
     h.queue([() => plan([{ type: 'key', keys: ['cmd', 'shift', 'd'] }, { type: 'done', summary: 'Dark mode on' }])])
-    const sent = h.orchestrator.sendText('switch to Safari')
-    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
-    const request = h.events.find((event) => event.type === 'approval.request')
-    h.orchestrator.respondToApproval({ requestId: request?.type === 'approval.request' ? request.request.id : '', allow: true })
-    await sent
+    // The user named Safari, so switching to it needs no scope question.
+    await h.orchestrator.sendText('switch to Safari')
+    expect(h.events.some((event) => event.type === 'approval.request')).toBe(false)
     expect(h.requests).toHaveLength(0)
     expect(h.driver.executed).toEqual([{ type: 'open-app', app: 'Safari' }])
 

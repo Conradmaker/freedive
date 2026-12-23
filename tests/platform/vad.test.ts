@@ -153,3 +153,22 @@ describe('VAD in a noisy room (Freefall noise floor and escape)', () => {
     expect(vad.push(tone(ms(200), 8000)).some((e) => e.type === 'speech-start')).toBe(true)
   })
 })
+
+describe('VAD keeps the soft start of a word', () => {
+  it('a quiet first sound before the loud part stays in the utterance', async () => {
+    const { VadDetector } = await import('../../src/main/audio/vad')
+    const vad = new VadDetector(16000, { silenceHangoverMs: 300 })
+    const tone = (n: number, amp: number) => Int16Array.from({ length: n }, (_, i) => Math.round(amp * Math.sin(i / 3)))
+    vad.push(new Int16Array(16000)) // room quiet
+    // "스": 150 ms of a faint hiss under the threshold, then the voiced vowel.
+    const hiss = tone(2400, 120)
+    vad.push(hiss)
+    vad.push(tone(4800, 8000))
+    const events = vad.push(new Int16Array(8000))
+    expect(events.some((e) => e.type === 'speech-end')).toBe(true)
+    const heard = vad.takeUtterance()
+    // The hiss is there: the utterance starts with faint samples, not the loud vowel.
+    expect(heard.length).toBeGreaterThanOrEqual(2400 + 4800)
+    expect(Math.abs(heard[100]!)).toBeLessThan(200)
+  })
+})

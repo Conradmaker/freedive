@@ -129,7 +129,7 @@ describe('CaptureController multi-monitor consistency', () => {
     expect(frame!.display.bounds).toEqual(externalDisplay.bounds)
     expect(frame!.width).toBe(1280)
     expect(frame!.height).toBe(720)
-    expect(backend.requests[0]).toEqual({ width: 2560, height: 1440 })
+    expect(backend.requests[0]).toEqual({ width: 1280, height: 720 })
     expect(controller.stats).toMatchObject({
       captures: 1,
       emitted: 1,
@@ -140,10 +140,54 @@ describe('CaptureController multi-monitor consistency', () => {
       lastFallback: false,
       fallbacks: 0,
       mismatches: 0,
-      lastThumbnailWidth: 2560,
-      lastThumbnailHeight: 1440
+      lastThumbnailWidth: 1280,
+      lastThumbnailHeight: 720
     })
     expect(controller.stats.lastIssue).toBeUndefined()
+  })
+
+  describe('with the front window on another display than the mouse (Opensky)', () => {
+    const sources = () => [source('Built-in screen', '1', 2880, 1800), source('External screen', '2', 2560, 1440)]
+    const onExternal = { x: 1700, y: 0, width: 900, height: 700 }
+
+    it('looks at the window, and at the mouse only when the request points with it or no window is in front', async () => {
+      let front: typeof onExternal | null = onExternal
+      const backend = makeBackend({ cursor: { x: 100, y: 100 }, sources: sources() })
+      const controller = new CaptureController({ backend, now: () => 1000, followFrontWindow: true, frontWindow: () => front })
+      expect(controller.currentDisplay()?.id).toBe(2)
+      expect((await controller.snapshot())!.display.id).toBe(2)
+      controller.followPointer(true)
+      expect(controller.currentDisplay()?.id).toBe(1)
+      expect((await controller.snapshot())!.display.id).toBe(1)
+      controller.followPointer(false)
+      front = null
+      expect(controller.currentDisplay()?.id).toBe(1)
+    })
+
+    it('asks which window is in front before a look, so a just-opened app is seen at once', async () => {
+      let front = { x: 100, y: 100, width: 600, height: 500 }
+      const refreshFrontWindow = vi.fn(async () => (front = onExternal))
+      const controller = new CaptureController({
+        backend: makeBackend({ cursor: { x: 100, y: 100 }, sources: sources() }),
+        now: () => 1000,
+        followFrontWindow: true,
+        frontWindow: () => front,
+        refreshFrontWindow
+      })
+      expect((await controller.snapshot())!.display.id).toBe(2)
+      expect(refreshFrontWindow).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not wait on a window that never answers, and asks nothing with one display', async () => {
+      const refreshFrontWindow = vi.fn(() => new Promise<never>(() => undefined))
+      const options = { now: () => 1000, followFrontWindow: true, frontWindow: () => onExternal, refreshFrontWindow }
+      const two = new CaptureController({ backend: makeBackend({ sources: sources() }), ...options })
+      expect((await two.snapshot())!.display.id).toBe(2)
+      refreshFrontWindow.mockClear()
+      const one = new CaptureController({ backend: makeBackend({ displays: [primaryDisplay], sources: sources().slice(0, 1) }), ...options })
+      expect((await one.snapshot())!.display.id).toBe(1)
+      expect(refreshFrontWindow).not.toHaveBeenCalled()
+    })
   })
 
   it('prefers an explicit target display over the cursor and sizes thumbnails from that display', async () => {
@@ -155,13 +199,13 @@ describe('CaptureController multi-monitor consistency', () => {
     controller.setTargetDisplayId(2)
     const frame = await controller.snapshot()
     expect(frame!.display.id).toBe(2)
-    expect(backend.requests[0]).toEqual({ width: 2560, height: 1440 })
+    expect(backend.requests[0]).toEqual({ width: 1280, height: 720 })
 
     controller.setTargetDisplayId(undefined)
     const primaryFrame = await controller.snapshot()
     expect(primaryFrame!.display.id).toBe(1)
     expect(primaryFrame!.display.primary).toBe(true)
-    expect(backend.requests[1]).toEqual({ width: 2880, height: 1800 })
+    expect(backend.requests[1]).toEqual({ width: 1280, height: 800 })
     expect(primaryFrame!.width).toBe(1280)
     expect(primaryFrame!.height).toBe(800)
   })
@@ -289,6 +333,33 @@ describe('CaptureController multi-monitor consistency', () => {
         { ...base, display: displayTwo }
       )
     ).toBeNull()
+  })
+
+  it('diffs cached captured frames in memory without JPEG decoding and reuses fresh frames within window', async () => {
+    let now = 1000
+    const backend = makeBackend({
+      cursor: { x: 100, y: 100 },
+      sources: [source('Built-in screen', '1', 1280, 800, 10)]
+    })
+    const controller = controllerFor(backend, () => now)
+    const a = await controller.snapshot()
+    expect(a).not.toBeNull()
+    now = 1100
+    // Within 180ms reuse window, returns cached frame without calling backend again.
+    const reused = await controller.snapshot({ reuseWithinMs: 180 })
+    expect(reused).toBe(a)
+    expect(backend.requests).toHaveLength(1)
+
+    // Fresh capture sees new pixels and diffs in-memory via cached thumbs (no Electron nativeImage decode).
+    backend.sources = [source('Built-in screen', '1', 1280, 800, 200)]
+    now = 1120
+    const b = await controller.snapshot({ fresh: true })
+    expect(b).not.toBeNull()
+    expect(backend.requests).toHaveLength(2)
+    const diff = await controller.diffFrames(a!, b!)
+    expect(diff).not.toBeNull()
+    expect(diff!.score).toBeGreaterThan(100)
+    expect(diff!.changedRatio).toBe(1)
   })
 })
 

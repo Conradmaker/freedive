@@ -26,9 +26,12 @@ function makeAudio(
     transcript?: string | ((pcm: Int16Array, rate: number) => Promise<string> | string)
     shouldIgnoreTranscript?: (text: string) => boolean
     isInstant?: (text: string) => boolean
+    onPausedTranscript?: (text: string) => void
+    onPauseResumed?: () => void
   } = {}
 ) {
-  const settings: FreediveSettings = { ...DEFAULT_SETTINGS, ...options.settings }
+  // Push-to-talk on and keep-listening off unless a test says otherwise.
+  const settings: FreediveSettings = { ...DEFAULT_SETTINGS, pushToTalk: true, autoListen: false, ...options.settings }
   const transcripts: string[] = []
   const levels: number[] = []
   let processedSeconds = 0
@@ -46,6 +49,8 @@ function makeAudio(
     getSettings: () => settings,
     shouldIgnoreTranscript: options.shouldIgnoreTranscript,
     isInstant: options.isInstant,
+    onPausedTranscript: options.onPausedTranscript,
+    onPauseResumed: options.onPauseResumed,
     onTranscript: (text) => {
       transcripts.push(text)
     },
@@ -82,7 +87,7 @@ function makeAudio(
 describe('AudioController', () => {
   it('drops audio without processing while push-to-talk is not held', async () => {
     const h = makeAudio()
-    // Defaults: pushToTalk on, autoListen off — nothing is heard until held.
+    // Push-to-talk on, autoListen off: nothing is heard until held.
     expect(h.audio.canCapture()).toBe(false)
     const result = await h.audio.handleChunk(speechChunk(200), 16000)
     expect(result).toEqual({ accepted: false })
@@ -137,6 +142,68 @@ describe('AudioController', () => {
     await long.audio.handleChunk(speechChunk(3500), 16000)
     await long.audio.handleChunk(silenceChunk(150), 16000)
     expect(long.transcribe).not.toHaveBeenCalled()
+  })
+
+  it('ends a request that closes its sentence ("…눌러줘") at the short pause, unless the user speaks slowly', async () => {
+    const h = makeAudio({ transcript: '마이크 버튼 눌러줘' })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(600), 16000)
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(h.transcribe).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['마이크 버튼 눌러줘']))
+    expect(h.speechEnds).toBe(1)
+
+    const slow = makeAudio({ settings: { slowSpeech: true }, transcript: '마이크 버튼 눌러줘' })
+    slow.audio.startListening()
+    await slow.audio.handleChunk(speechChunk(600), 16000)
+    await slow.audio.handleChunk(silenceChunk(300), 16000)
+    await vi.waitFor(() => expect(slow.transcribe).toHaveBeenCalledTimes(1))
+    await slow.audio.handleChunk(silenceChunk(300), 16000)
+    expect(slow.speechEnds).toBe(0)
+  })
+
+  it('hands the words at the first pause to planning, and says so when speech goes on', async () => {
+    const paused: string[] = []
+    let resumed = 0
+    const h = makeAudio({
+      settings: { pushToTalk: false, autoListen: true },
+      transcript: 'open the mail app',
+      onPausedTranscript: (text) => paused.push(text),
+      onPauseResumed: () => {
+        resumed += 1
+      }
+    })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(300), 16000)
+    await vi.waitFor(() => expect(paused).toEqual(['open the mail app']))
+    // The sentence goes on: what was started for the pause is dropped.
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    expect(resumed).toBe(1)
+    await h.audio.handleChunk(silenceChunk(1000), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['open the mail app']))
+  })
+
+  it('a finished request goes to planning at the short pause, before its end is confirmed', async () => {
+    const paused: string[] = []
+    const h = makeAudio({ settings: { pushToTalk: false, autoListen: true }, transcript: '로그인 눌러줘', onPausedTranscript: (text) => paused.push(text) })
+    h.audio.startListening()
+    await h.audio.handleChunk(speechChunk(300), 16000)
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(paused).toEqual(['로그인 눌러줘']))
+    expect(h.speechEnds).toBe(0)
+    await h.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(h.transcripts).toEqual(['로그인 눌러줘']))
+    // "stop" and local instant commands need no model.
+    const stop: string[] = []
+    const s = makeAudio({ settings: { pushToTalk: false, autoListen: true }, transcript: 'scroll down', isInstant: () => true, onPausedTranscript: (text) => stop.push(text) })
+    s.audio.startListening()
+    await s.audio.handleChunk(speechChunk(300), 16000)
+    await s.audio.handleChunk(silenceChunk(300), 16000)
+    await vi.waitFor(() => expect(s.transcripts).toEqual(['scroll down']))
+    expect(stop).toEqual([])
   })
 
   it('"I speak slowly" keeps a 1.5 s pause inside the sentence (P2-17)', async () => {

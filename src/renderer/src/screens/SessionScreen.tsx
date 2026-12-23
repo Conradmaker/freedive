@@ -17,11 +17,12 @@ import { ApprovalCard } from '../components/ApprovalCard'
 import { Inspector } from '../components/Inspector'
 import { ChatComposer as Composer } from '../components/session/ChatComposer'
 import { Timeline } from '../components/Timeline'
-import { Badge, Button, cx, IconButton, InlineNotice, Kbd } from '../components/ui'
+import { Badge, Button, cx, IconButton, InlineNotice, KeyCombo } from '../components/ui'
 import { WorkMark } from '../components/session/ThinkingSteps'
 import { useT } from '../i18n'
 import { useElapsedMs } from '../hooks/useElapsedMs'
-import { formatCount, formatElapsed, hotkeyParts } from '../lib/format'
+import { formatCount, formatElapsed } from '../lib/format'
+import { reuseRequest } from '../lib/recall'
 import { budgetNote } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -49,6 +50,8 @@ function useIsNarrow(): boolean {
   return narrow
 }
 
+const DETAILS_OPEN = 'freedive.details-open'
+
 export function SessionScreen(): React.JSX.Element {
   const t = useT()
   const reduced = useReducedMotion()
@@ -75,18 +78,22 @@ export function SessionScreen(): React.JSX.Element {
   const prevCountRef = useRef(timeline.length)
   const [unread, setUnread] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [dockVisible, setDockVisible] = useState(false)
-  const userToggledDockRef = useRef(false)
+  // Out of the way until it is asked for: the thread already says what happens. The choice is kept.
+  const [dockVisible, setDockVisible] = useState(() => localStorage.getItem(DETAILS_OPEN) === 'true')
 
   const empty = timeline.length === 0 && !pendingApproval
   const active = ACTIVE_PHASES.has(phase) || phase === 'listening' || Boolean(pendingApproval)
 
+  // What a request does first depends on the approval mode: only "Always ask" stops for a new app, and full access sends.
+  const approvalMode = useAppStore((state) => state.settings?.approvalMode)
+  const atOnce = t('session', 'suggestionScrollHint')
   const SUGGESTIONS = [
     // FirstSuccess-231: the first suggestion is a safe dry-run demo (no approval).
-    { text: t('session', 'suggestionScroll'), hint: t('session', 'suggestionScrollHint'), icon: <IconArrowDown size={12} /> },
-    { text: t('session', 'suggestionEmail'), hint: t('session', 'suggestionEmailHint'), icon: <IconMessageCircle size={12} /> },
+    { text: t('session', 'suggestionScroll'), hint: atOnce, icon: <IconArrowDown size={12} /> },
+    // Two apps in one sentence: what Freedive is for. It goes into the box, to be fitted to your own mail before it runs.
+    { text: t('session', 'suggestionEmail'), hint: t('session', approvalMode === 'full-access' ? 'suggestionEmailApps' : 'suggestionEmailHint'), icon: <IconMessageCircle size={12} />, fill: true },
     { text: t('session', 'suggestionCircle'), hint: t('session', 'suggestionCircleHint'), icon: <IconCircleDot size={12} /> },
-    { text: t('session', 'suggestionCalculator'), hint: t('session', 'suggestionCalculatorHint'), icon: <IconApps size={12} /> }
+    { text: t('session', 'suggestionCalculator'), hint: approvalMode === 'ask' ? t('session', 'suggestionCalculatorHint') : atOnce, icon: <IconApps size={12} /> }
   ]
 
   const elapsedMs = useElapsedMs() ?? 0
@@ -97,13 +104,6 @@ export function SessionScreen(): React.JSX.Element {
   useEffect(() => {
     if (!narrow) setDrawerOpen(false)
   }, [narrow])
-
-  // Auto-collapse Inspector on the empty hero screen for calm breathing room,
-  // and reveal it automatically once a run starts unless the user explicitly hid it.
-  useEffect(() => {
-    if (userToggledDockRef.current) return
-    setDockVisible(!empty)
-  }, [empty])
 
   const scrollToBottom = useCallback(() => {
     const node = scrollRef.current
@@ -193,7 +193,8 @@ export function SessionScreen(): React.JSX.Element {
         panel.querySelectorAll<HTMLElement>(
           'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      )
+        // What a folded section holds cannot take the focus.
+      ).filter((item) => !item.closest('[inert]'))
       if (items.length === 0) {
         event.preventDefault()
         panel.focus()
@@ -221,9 +222,12 @@ export function SessionScreen(): React.JSX.Element {
   }, [narrow, drawerOpen])
 
   const stopped = (phase === 'done' || phase === 'idle') && lastVerification === 'stopped'
+  // It ended on a question with answers to pick from: that is your turn, not "Done".
+  const last = timeline.at(-1)
+  const waiting = phase === 'done' && last?.kind === 'note' && Boolean(last.options)
   const statusLabel = (() => {
     if (phase === 'done' || stopped) {
-      return lastVerification === 'stopped' ? t('session', 'headerStopped') : t('session', 'headerDone')
+      return lastVerification === 'stopped' ? t('session', 'headerStopped') : t('session', waiting ? 'answerNeeded' : 'headerDone')
     }
     if (phase === 'error') return t('session', 'headerError')
     if (phase === 'awaiting_approval' || pendingApproval) return t('session', 'phaseApprovalNeeded')
@@ -237,7 +241,7 @@ export function SessionScreen(): React.JSX.Element {
   })()
   const showPill = phase !== 'idle' || stopped || Boolean(pendingApproval) || Boolean(dictating)
   const statusTone =
-    phase === 'awaiting_approval' || pendingApproval
+    phase === 'awaiting_approval' || pendingApproval || waiting
       ? 'warning'
       : phase === 'error'
         ? 'danger'
@@ -271,9 +275,13 @@ export function SessionScreen(): React.JSX.Element {
     void respondApproval(decision)
   }
 
+  const showDock = (open: boolean): void => {
+    localStorage.setItem(DETAILS_OPEN, String(open))
+    setDockVisible(open)
+  }
   const openInspectorFromDone = (): void => {
     if (narrow) setDrawerOpen(true)
-    else setDockVisible(true)
+    else showDock(true)
   }
   // Skydive users' top memory complaint: a correction is forgotten next time.
   // Saving it adds a note to memory, which every session reads (Settings lists it).
@@ -287,8 +295,7 @@ export function SessionScreen(): React.JSX.Element {
     if (narrow) {
       setDrawerOpen((v) => !v)
     } else {
-      userToggledDockRef.current = true
-      setDockVisible((v) => !v)
+      showDock(!dockVisible)
     }
   }
   const inspectorExpanded = narrow ? drawerOpen : dockVisible
@@ -297,7 +304,11 @@ export function SessionScreen(): React.JSX.Element {
     <>
       <header className="session-header">
         <div className="session-title-group">
-          <h1 className="screen-title">{t('session', 'title')}</h1>
+          {/* Which place this is, before its name (Ace's Lightbound: icon, section / record). */}
+          <h1 className="screen-title">
+            <IconMessageCircle size={16} aria-hidden="true" />
+            {t('session', 'title')}
+          </h1>
           {task && (
             <>
               <i className="session-crumb-sep" aria-hidden="true">/</i>
@@ -406,7 +417,7 @@ export function SessionScreen(): React.JSX.Element {
                   .split('{hotkey}')
                   .map((text, index) => (
                     <span key={index}>
-                      {index > 0 && hotkeyParts(hotkey ?? 'Control+Space').map((part) => <Kbd key={part}>{part}</Kbd>)}
+                      {index > 0 && <KeyCombo hotkey={hotkey ?? 'Control+Space'} />}
                       {text}
                     </span>
                   ))}
@@ -422,7 +433,7 @@ export function SessionScreen(): React.JSX.Element {
                 <ul className="ov-list">
                   {SUGGESTIONS.map((suggestion) => (
                     <li key={suggestion.text}>
-                      <button type="button" className="ov-row" onClick={() => void sendText(suggestion.text)}>
+                      <button type="button" className="ov-row" onClick={() => (suggestion.fill ? reuseRequest(suggestion.text) : void sendText(suggestion.text))}>
                         <span className="ov-mark" aria-hidden="true">
                           {suggestion.icon}
                         </span>

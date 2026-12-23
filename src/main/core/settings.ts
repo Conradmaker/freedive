@@ -1,3 +1,4 @@
+import { DECIDER_MODES, DECISION_SERVICES } from '@shared/decision-models'
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import { withScheme } from '@shared/base-url'
@@ -47,6 +48,24 @@ export const FreediveSettingsSchema = Type.Object({
     Type.Literal('full-access')
   ]),
   actionSpeed: ActionSpeedSchema,
+  /** Who answers when more than one brain is connected (brain-router.ts). */
+  brainRouting: Type.Optional(Type.Union([Type.Literal('fixed'), Type.Literal('backup'), Type.Literal('fastest')])),
+  /**
+   * Who picks the control to click by name, the quick path beside the full plan (shared/decision-models.ts). Every
+   * choice but 'off' and a server on this computer sends what was said and the on-screen control names, never the
+   * screen, to that service: 'auto' keeps to the brain's own company and to services whose key was saved for this.
+   */
+  decider: Type.Optional(Type.Union(DECIDER_MODES.map((mode) => Type.Literal(mode)))),
+  deciderServices: Type.Optional(
+    Type.Record(
+      Type.String({ maxLength: 20 }),
+      Type.Object({
+        model: Type.Optional(Type.String({ maxLength: 120 })),
+        accountId: Type.Optional(Type.String({ maxLength: 64 })),
+        baseUrl: Type.Optional(Type.String({ maxLength: 300 }))
+      })
+    )
+  ),
   bargeInMode: Type.Optional(
     Type.Union([Type.Literal('auto'), Type.Literal('always'), Type.Literal('off')])
   ),
@@ -61,6 +80,7 @@ export const FreediveSettingsSchema = Type.Object({
   ttsEnabled: Type.Boolean(),
   onboardingComplete: Type.Boolean(),
   localCommands: Type.Boolean(),
+  learnNames: Type.Optional(Type.Boolean()),
   promptInjectionGuard: Type.Boolean(),
   excludedApps: Type.Array(Type.String({ maxLength: 120 }), { maxItems: 50 }),
   sessionBudgetMinutes: Type.Number({ minimum: 1, maximum: 480 }),
@@ -76,10 +96,18 @@ export const FreediveSettingsSchema = Type.Object({
   allowControl: Type.Optional(Type.Boolean()),
   /** Wait longer before a sentence is over, for people who speak slowly or pause to find words. */
   slowSpeech: Type.Optional(Type.Boolean()),
+  /** Ask a ChatGPT plan's Codex for its Fast tier (priority): steps ~30% faster, more of the plan used. Off by default. */
+  fastReplies: Type.Optional(Type.Boolean()),
   maxFramesPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 5000 })),
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
   sttConsent: Type.Optional(Type.Boolean()),
+  /** 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only. */
+  sttEngine: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('whisper'), Type.Literal('server')])),
+  /** The transcription server for sttEngine 'server' (server-speech.ts presets). */
+  sttServerPreset: Type.Optional(Type.Union([Type.Literal('openai'), Type.Literal('groq'), Type.Literal('custom')])),
+  sttServerBaseUrl: Type.Optional(Type.String({ maxLength: 300 })),
+  sttServerModel: Type.Optional(Type.String({ maxLength: 120 })),
   // v2 (TASK-13): per-provider map + locale + voice prefs. Optional so a v1
   // file still validates; normalizeSettings always fills them in.
   providers: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), ProviderEntrySchema)),
@@ -88,8 +116,12 @@ export const FreediveSettingsSchema = Type.Object({
   ttsLanguage: Type.Optional(Type.String({ maxLength: 32 })),
   ttsVoiceId: Type.Optional(Type.String({ maxLength: 200 })),
   ttsRate: Type.Optional(Type.Number({ minimum: 0.5, maximum: 2 })),
-  ttsMode: Type.Optional(Type.Union([Type.Literal('platform'), Type.Literal('cloud')])),
+  ttsMode: Type.Optional(Type.Union([Type.Literal('platform'), Type.Literal('cloud'), Type.Literal('server')])),
   ttsCloudVoice: Type.Optional(Type.String({ maxLength: 64 })),
+  /** The person's own speech server for ttsMode 'server' (server-speech.ts TTS_SERVER_DEFAULTS). */
+  ttsServerBaseUrl: Type.Optional(Type.String({ maxLength: 300 })),
+  ttsServerModel: Type.Optional(Type.String({ maxLength: 120 })),
+  ttsServerVoice: Type.Optional(Type.String({ maxLength: 64 })),
   streamingIntentEnabled: Type.Optional(Type.Boolean()),
   reducedMotion: Type.Optional(
     Type.Union([Type.Literal('system'), Type.Literal('full'), Type.Literal('on')])
@@ -98,7 +130,7 @@ export const FreediveSettingsSchema = Type.Object({
 
 export type FreediveSettings = Static<typeof FreediveSettingsSchema>
 
-import { effectiveMode } from '@shared/settings-v2'
+import { DEFAULT_MAX_STEPS, effectiveMode } from '@shared/settings-v2'
 
 export { effectiveMode }
 
@@ -111,14 +143,16 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   actionSpeed: 'balanced',
   bargeInMode: 'auto' satisfies BargeInMode,
   hotkey: 'Control+Space',
-  pushToTalk: true,
-  autoListen: false,
+  pushToTalk: false,
+  autoListen: true,
   captureFps: 2,
   captureMaxEdge: 1280,
   approvalCountdownSec: 20,
   ttsEnabled: true,
+  ttsRate: 1.2,
   onboardingComplete: false,
   localCommands: true,
+  learnNames: true,
   promptInjectionGuard: true,
   excludedApps: ['Freedive'],
   sessionBudgetMinutes: 30,
@@ -129,7 +163,7 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   sttLanguage: 'auto',
   ttsLanguage: 'auto',
   ttsMode: 'platform',
-  streamingIntentEnabled: false,
+  streamingIntentEnabled: true,
   reducedMotion: 'system'
 }
 
@@ -144,6 +178,9 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   approvalMode: FreediveSettingsSchema.properties.approvalMode,
   actionSpeed: FreediveSettingsSchema.properties.actionSpeed,
   bargeInMode: FreediveSettingsSchema.properties.bargeInMode,
+  brainRouting: FreediveSettingsSchema.properties.brainRouting,
+  decider: FreediveSettingsSchema.properties.decider,
+  deciderServices: FreediveSettingsSchema.properties.deciderServices,
   hotkey: FreediveSettingsSchema.properties.hotkey,
   pushToTalk: FreediveSettingsSchema.properties.pushToTalk,
   autoListen: FreediveSettingsSchema.properties.autoListen,
@@ -155,6 +192,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   ttsEnabled: FreediveSettingsSchema.properties.ttsEnabled,
   onboardingComplete: FreediveSettingsSchema.properties.onboardingComplete,
   localCommands: FreediveSettingsSchema.properties.localCommands,
+  learnNames: FreediveSettingsSchema.properties.learnNames,
   promptInjectionGuard: FreediveSettingsSchema.properties.promptInjectionGuard,
   excludedApps: FreediveSettingsSchema.properties.excludedApps,
   sessionBudgetMinutes: FreediveSettingsSchema.properties.sessionBudgetMinutes,
@@ -166,10 +204,15 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   updateCheckDaily: FreediveSettingsSchema.properties.updateCheckDaily,
   allowControl: FreediveSettingsSchema.properties.allowControl,
   slowSpeech: FreediveSettingsSchema.properties.slowSpeech,
+  fastReplies: FreediveSettingsSchema.properties.fastReplies,
   maxFramesPerSession: FreediveSettingsSchema.properties.maxFramesPerSession,
   maxRequestsPerSession: FreediveSettingsSchema.properties.maxRequestsPerSession,
   sttModel: FreediveSettingsSchema.properties.sttModel,
   sttConsent: FreediveSettingsSchema.properties.sttConsent,
+  sttEngine: FreediveSettingsSchema.properties.sttEngine,
+  sttServerPreset: FreediveSettingsSchema.properties.sttServerPreset,
+  sttServerBaseUrl: FreediveSettingsSchema.properties.sttServerBaseUrl,
+  sttServerModel: FreediveSettingsSchema.properties.sttServerModel,
   providers: FreediveSettingsSchema.properties.providers,
   locale: FreediveSettingsSchema.properties.locale,
   sttLanguage: FreediveSettingsSchema.properties.sttLanguage,
@@ -178,6 +221,9 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   ttsRate: FreediveSettingsSchema.properties.ttsRate,
   ttsMode: FreediveSettingsSchema.properties.ttsMode,
   ttsCloudVoice: FreediveSettingsSchema.properties.ttsCloudVoice,
+  ttsServerBaseUrl: FreediveSettingsSchema.properties.ttsServerBaseUrl,
+  ttsServerModel: FreediveSettingsSchema.properties.ttsServerModel,
+  ttsServerVoice: FreediveSettingsSchema.properties.ttsServerVoice,
   streamingIntentEnabled: FreediveSettingsSchema.properties.streamingIntentEnabled,
   reducedMotion: FreediveSettingsSchema.properties.reducedMotion
 }
@@ -239,7 +285,7 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
   if (!isLocalePreference(settings.locale)) settings.locale = 'auto'
   settings.sttLanguage ??= 'auto'
   settings.ttsLanguage ??= 'auto'
-  settings.streamingIntentEnabled ??= false
+  settings.streamingIntentEnabled ??= true
   settings.reducedMotion ??= 'system'
   settings.bargeInMode ??= 'auto'
   if (typeof settings.sttConsent !== 'boolean') delete settings.sttConsent
@@ -376,6 +422,9 @@ export function applyProviderPatch(
   return next
 }
 
+/** Keys kept for voice services, beside the providers' own (server-speech.ts presets). */
+export const VOICE_KEY_IDS = ['groq', 'stt-server', 'tts-server'] as const
+
 export function toSettingsViewV2(
   settings: FreediveSettings,
   hasApiKey: (providerId: string) => boolean,
@@ -388,7 +437,7 @@ export function toSettingsViewV2(
   // Report every DESCRIPTORS-known provider plus configured/active ones so
   // ProvidersScreen can render honest per-card key flags even before a
   // provider's entry exists (e.g. right after saving the first key).
-  const providerIds = new Set<string>(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id))
+  const providerIds = new Set<string>([...PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id), ...VOICE_KEY_IDS, ...DECISION_SERVICES.map((service) => service.keyId)])
   for (const providerId of Object.keys(providers)) providerIds.add(providerId)
   providerIds.add(settings.providerId)
   for (const providerId of providerIds) {
@@ -421,16 +470,25 @@ export function toSettingsViewV2(
     approvalMode: settings.approvalMode,
     actionSpeed: settings.actionSpeed,
     bargeInMode: settings.bargeInMode ?? 'auto',
+    brainRouting: settings.brainRouting ?? 'fixed',
+    decider: settings.decider ?? 'auto',
+    ...(settings.deciderServices ? { deciderServices: settings.deciderServices } : {}),
     ...(settings.sttConsent !== undefined ? { sttConsent: settings.sttConsent } : {}),
     hotkey: settings.hotkey,
     pushToTalk: settings.pushToTalk,
     autoListen: settings.autoListen,
     streamingIntent: {
-      enabled: settings.streamingIntentEnabled ?? false
+      enabled: settings.streamingIntentEnabled ?? true
     },
     stt: {
       model: settings.sttModel,
-      language: settings.sttLanguage ?? 'auto'
+      language: settings.sttLanguage ?? 'auto',
+      engine: settings.sttEngine ?? 'auto',
+      server: {
+        preset: settings.sttServerPreset ?? 'openai',
+        ...(settings.sttServerBaseUrl ? { baseUrl: settings.sttServerBaseUrl } : {}),
+        ...(settings.sttServerModel ? { model: settings.sttServerModel } : {})
+      }
     },
     tts: {
       enabled: settings.ttsEnabled,
@@ -438,23 +496,30 @@ export function toSettingsViewV2(
       ...(settings.ttsVoiceId ? { voiceId: settings.ttsVoiceId } : {}),
       ...(settings.ttsRate !== undefined ? { rate: settings.ttsRate } : {}),
       mode: settings.ttsMode ?? 'platform',
-      ...(settings.ttsCloudVoice ? { cloudVoice: settings.ttsCloudVoice } : {})
+      ...(settings.ttsCloudVoice ? { cloudVoice: settings.ttsCloudVoice } : {}),
+      server: {
+        ...(settings.ttsServerBaseUrl ? { baseUrl: settings.ttsServerBaseUrl } : {}),
+        ...(settings.ttsServerModel ? { model: settings.ttsServerModel } : {}),
+        ...(settings.ttsServerVoice ? { voice: settings.ttsServerVoice } : {})
+      }
     },
     reducedMotion: settings.reducedMotion ?? 'system',
     approvalCountdownSec: settings.approvalCountdownSec,
     onboardingComplete: settings.onboardingComplete,
     localCommands: settings.localCommands,
+    learnNames: settings.learnNames ?? true,
     promptInjectionGuard: settings.promptInjectionGuard,
     excludedApps: [...settings.excludedApps],
     sessionBudgetMinutes: settings.sessionBudgetMinutes,
     warnAtPercent: settings.warnAtPercent,
-    maxStepsPerTurn: settings.maxStepsPerTurn ?? 10,
+    maxStepsPerTurn: settings.maxStepsPerTurn ?? DEFAULT_MAX_STEPS,
     customInstructions: settings.customInstructions ?? '',
     memory: [...(settings.memory ?? [])],
     keepFocus: settings.keepFocus ?? true,
     updateCheckDaily: settings.updateCheckDaily ?? false,
     allowControl: settings.allowControl ?? false,
-    slowSpeech: settings.slowSpeech ?? false
+    slowSpeech: settings.slowSpeech ?? false,
+    fastReplies: settings.fastReplies ?? false
   }
 }
 
@@ -482,6 +547,7 @@ export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): 
     ttsEnabled: settings.ttsEnabled,
     onboardingComplete: settings.onboardingComplete,
     localCommands: settings.localCommands,
+    learnNames: settings.learnNames ?? true,
     promptInjectionGuard: settings.promptInjectionGuard,
     excludedApps: [...settings.excludedApps],
     sessionBudgetMinutes: settings.sessionBudgetMinutes,
@@ -495,14 +561,17 @@ export function toSettingsView(settings: FreediveSettings, hasApiKey: boolean): 
  * Skydive's "Mouse speed": slower gives you time to follow along and steer.
  */
 export const CLICK_GLIDE_MS: Record<FreediveSettings['actionSpeed'], number> = {
-  deliberate: 320,
-  balanced: 100,
+  deliberate: 360,
+  // A quick hand: a short hop in about 40 ms, across the screen in 120 ms (pointer-path.ts).
+  balanced: 120,
   fast: 0
 }
 
 /** Delay inserted between actions for each pacing mode (ms). */
 export const ACTION_SPEED_DELAYS: Record<FreediveSettings['actionSpeed'], number> = {
   deliberate: 700,
-  balanced: 280,
-  fast: 60
+  // The check after each action already waits until the screen changes; this is only a breath between
+  // actions, like a quick person's (was 280 ms).
+  balanced: 100,
+  fast: 30
 }

@@ -1,3 +1,4 @@
+import type { DeciderMode, DecisionServiceSettings } from './decision-models'
 import type { ActionSpeed, ApprovalMode, ExecutionMode } from './events'
 import type { LocalePreference } from './locale'
 
@@ -68,6 +69,27 @@ export interface SttSettings {
   model: string
   /** BCP-47 language tag, supported locale, or 'auto'. Replaces the v0.1 hard-coded 'en'. */
   language: string
+  /**
+   * 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only.
+   * 'server': a transcription server the person picked (OpenAI, Groq, or one of their own), then the above.
+   */
+  engine?: 'auto' | 'whisper' | 'server'
+  server?: SttServerSettings
+}
+
+/**
+ * Which connected brain answers: only the chosen one, the chosen one with the next connected one behind it, or
+ * whichever is quickest here. Anything but 'fixed' lets the screen go to another company's model, so it is asked for.
+ */
+export type BrainRouting = 'fixed' | 'backup' | 'fastest'
+
+export type { DeciderMode, DecisionServiceSettings } from './decision-models'
+
+export interface SttServerSettings {
+  preset: 'openai' | 'groq' | 'custom'
+  /** For 'custom' (or to point a preset elsewhere); OpenAI-compatible, ending in /v1. */
+  baseUrl?: string
+  model?: string
 }
 
 /** OpenAI Realtime voices for the cloud voice; fable, nova and onyx are not served there. */
@@ -76,6 +98,12 @@ export const CLOUD_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral'
 /** The saved cloud voice, or marin (OpenAI's pick) when it is unset or no longer offered. */
 export function cloudVoice(saved: string | undefined): string {
   return saved && (CLOUD_VOICES as readonly string[]).includes(saved) ? saved : 'marin'
+}
+
+export interface TtsServerSettings {
+  baseUrl?: string
+  model?: string
+  voice?: string
 }
 
 export interface TtsSettings {
@@ -90,9 +118,11 @@ export interface TtsSettings {
    * Explicit TTS tier opt-in. 'cloud' is legal only when the user picked it
    * AND an OpenAI key exists; the main process never auto-enables it.
    */
-  mode: 'platform' | 'cloud'
+  mode: 'platform' | 'cloud' | 'server'
   /** Cloud voice id (e.g. alloy/nova/shimmer); used only in cloud mode. */
   cloudVoice?: string
+  /** For 'server': the person's own /audio/speech server (Kokoro, speaches, LocalAI). */
+  server?: TtsServerSettings
 }
 
 /** Early start: plan while the user is still talking (Skydive-style, ux-gap §5.6). */
@@ -126,6 +156,11 @@ export interface SettingsViewV2 {
   actionSpeed: ActionSpeed
   /** Voice barge-in policy while TTS is playing. */
   bargeInMode?: BargeInMode
+  /** Who picks a control by name for the fast click: see FreediveSettings.decider. */
+  decider?: DeciderMode
+  /** Model, account or address for each decision service, by its id. */
+  deciderServices?: Record<string, DecisionServiceSettings>
+  brainRouting?: BrainRouting
   /** Persistent consent for downloading local speech models. */
   sttConsent?: boolean
   hotkey: string
@@ -139,6 +174,8 @@ export interface SettingsViewV2 {
   approvalCountdownSec: number
   onboardingComplete: boolean
   localCommands: boolean
+  /** Ask the brain once, in a quiet moment, what people call the controls of a screen it was needed for. */
+  learnNames: boolean
   promptInjectionGuard: boolean
   excludedApps: string[]
   sessionBudgetMinutes: number
@@ -153,6 +190,8 @@ export interface SettingsViewV2 {
   allowControl?: boolean
   /** Wait longer before a sentence is over, for people who speak slowly. */
   slowSpeech?: boolean
+  /** Codex on a ChatGPT plan: ask for the Fast (priority) tier; more of the plan is used. */
+  fastReplies?: boolean
 }
 
 /**
@@ -174,6 +213,10 @@ export interface SettingsUpdateInputV2 {
   approvalMode?: ApprovalMode
   actionSpeed?: ActionSpeed
   bargeInMode?: BargeInMode
+  decider?: DeciderMode
+  /** Model, account or address for each decision service, by its id. */
+  deciderServices?: Record<string, DecisionServiceSettings>
+  brainRouting?: BrainRouting
   sttConsent?: boolean
   hotkey?: string
   pushToTalk?: boolean
@@ -185,6 +228,7 @@ export interface SettingsUpdateInputV2 {
   approvalCountdownSec?: number
   onboardingComplete?: boolean
   localCommands?: boolean
+  learnNames?: boolean
   promptInjectionGuard?: boolean
   excludedApps?: string[]
   sessionBudgetMinutes?: number
@@ -199,7 +243,15 @@ export interface SettingsUpdateInputV2 {
   allowControl?: boolean
   /** Wait longer before a sentence is over, for people who speak slowly. */
   slowSpeech?: boolean
+  /** Codex on a ChatGPT plan: ask for the Fast (priority) tier; more of the plan is used. */
+  fastReplies?: boolean
 }
+
+/**
+ * Replies one request may take before it stops and waits for "carry on" (Opensky: 20 rounds). Ten ended longer
+ * requests half-way; three steps in a row that change nothing still stop it at once.
+ */
+export const DEFAULT_MAX_STEPS = 20
 
 /** Default v2 view used by studio/tests before the main-process mapping lands. */
 export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
@@ -216,27 +268,30 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   approvalMode: 'risky-only',
   actionSpeed: 'balanced',
   bargeInMode: 'auto',
+  brainRouting: 'fixed',
   hotkey: 'Control+Space',
-  pushToTalk: true,
-  autoListen: false,
-  streamingIntent: { enabled: false },
-  stt: { model: 'Xenova/whisper-base', language: 'auto' },
-  tts: { enabled: true, language: 'auto', mode: 'platform' },
+  pushToTalk: false,
+  autoListen: true,
+  streamingIntent: { enabled: true },
+  stt: { model: 'Xenova/whisper-base', language: 'auto', engine: 'auto' },
+  tts: { enabled: true, language: 'auto', rate: 1.2, mode: 'platform' },
   reducedMotion: 'system',
   approvalCountdownSec: 20,
   onboardingComplete: false,
   localCommands: true,
+  learnNames: true,
   promptInjectionGuard: true,
   excludedApps: ['Freedive'],
   sessionBudgetMinutes: 30,
   warnAtPercent: 80,
-  maxStepsPerTurn: 10,
+  maxStepsPerTurn: DEFAULT_MAX_STEPS,
   customInstructions: '',
   memory: [],
   keepFocus: true,
   updateCheckDaily: false,
   allowControl: false,
-  slowSpeech: false
+  slowSpeech: false,
+  fastReplies: false
 }
 
 /**

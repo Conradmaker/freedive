@@ -10,27 +10,52 @@ export interface HttpResponse {
 }
 
 export class ProviderHttpError extends Error {
+  readonly retryable: boolean
+  readonly retryAfterMs?: number
+
   constructor(
     readonly status: number,
-    message: string
+    message: string,
+    options?: { retryAfterMs?: number }
   ) {
     super(message)
     this.name = 'ProviderHttpError'
+    this.retryable = RETRYABLE_STATUSES.has(status)
+    this.retryAfterMs = options?.retryAfterMs
   }
 }
 
+/** Pre-warm a provider's TLS + HTTP/2 connection pool while the user is speaking. Never throws. */
+export function warmHost(
+  url: string,
+  headers: Record<string, string>,
+  fetchImpl: FetchLike = fetch,
+  timeoutMs = 4000
+): void {
+  void fetchImpl(url, {
+    headers,
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeoutMs)
+  })
+    .then((res) => res.arrayBuffer())
+    .catch(() => undefined)
+}
+
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504])
+
+/** A server that asks for a longer wait than this is not asked again: somebody is waiting for the click. */
+const LONGEST_WAIT_ASKED_MS = 15_000
 
 function parseRetryAfterMs(headerValue: string | null): number | undefined {
   if (!headerValue) return undefined
   const seconds = Number(headerValue.trim())
   if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.min(4000, Math.round(seconds * 1000))
+    return Math.round(seconds * 1000)
   }
   const timestamp = Date.parse(headerValue)
   if (Number.isFinite(timestamp)) {
     const delta = timestamp - Date.now()
-    if (delta > 0) return Math.min(4000, delta)
+    if (delta > 0) return delta
   }
   return undefined
 }
@@ -68,6 +93,8 @@ export async function postJson(
     timeoutMs?: number
     maxRetries?: number
     retryBaseDelayMs?: number
+    /** Refusals that asking again cannot help, by their words: reported at once. */
+    giveUpOn?: RegExp
     /** Read a `text/event-stream` answer event by event (each `data:` line, parsed). */
     onEvent?: (data: unknown) => void
   } = {}
@@ -125,19 +152,21 @@ export async function postJson(
         json = undefined
       }
       if (!response.ok) {
-        if (attempt < maxRetries && RETRYABLE_STATUSES.has(response.status) && !options.signal?.aborted) {
-          const retryAfter = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null)
-          const delay = retryAfter ?? Math.min(4000, retryBaseDelayMs * 2 ** attempt)
-          await waitMs(delay, options.signal)
-          continue
-        }
+        const retryAfter = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null)
         const detail =
           typeof json === 'object' && json !== null
             ? extractErrorMessage(json)
             : text.slice(0, 200)
+        const hopeless = (retryAfter ?? 0) > LONGEST_WAIT_ASKED_MS || (options.giveUpOn?.test(detail) ?? false)
+        if (!hopeless && attempt < maxRetries && RETRYABLE_STATUSES.has(response.status) && !options.signal?.aborted) {
+          const delay = Math.min(4000, retryAfter ?? retryBaseDelayMs * 2 ** attempt)
+          await waitMs(delay, options.signal)
+          continue
+        }
         throw new ProviderHttpError(
           response.status,
-          `HTTP ${response.status}${detail ? `: ${detail}` : ''}`
+          `HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
+          retryAfter !== undefined ? { retryAfterMs: retryAfter } : undefined
         )
       }
       return { status: response.status, ok: response.ok, text, json }
@@ -164,6 +193,7 @@ async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (data: unkn
   let all = ''
   let pending = ''
   const flush = (line: string): void => {
+    if (!line || line.startsWith(':')) return
     const data = line.startsWith('data:') ? line.slice(5).trim() : ''
     if (!data || data === '[DONE]') return
     try {

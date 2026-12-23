@@ -1,3 +1,6 @@
+import { ControlNames, controlNamesBinary } from '../platform/control-names'
+import { createBrowser, isBrowserSession } from '../browser/browser'
+import { AppleSpeech, appleSpeechBinary } from '../audio/apple-speech'
 import {
   app,
   BrowserWindow,
@@ -11,6 +14,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray,
   type MenuItemConstructorOptions,
   type NativeImage
@@ -32,10 +36,11 @@ import type {
 import { LocalStt, type SttConsent, type SttConsentHook } from '../audio/stt'
 import { CaptureController } from '../capture/capture-controller'
 import type { Bounds } from '../core/coordinates'
-import type { FrameSource, ObservedFrame } from '../core/orchestrator'
+import type { FrameSource, ObservedFrame, Reached } from '../core/orchestrator'
 import { DryRunDriver } from '../platform/dry-run'
 import { displayChangeMoves, selectTargetDisplay, toDisplaySnapshot } from '../platform/displays'
 import { createPlatformDriver } from '../platform/factory'
+import { wrapDriverWithEscapeGuard } from '../platform/guarded-driver'
 import type { PlatformDriver } from '../platform/types'
 import { SettingsStore } from '../settings/store'
 import { electronSecretStore } from '../settings/electron-secret-store'
@@ -49,17 +54,19 @@ import { checkCliAuthStatus } from '../providers/cli/cli-runner'
 import { isCliProviderId } from '@shared/cli-providers'
 import { AppController } from './controller'
 import { hitsOwnUi } from '../core/own-ui'
-import { asidePosition, draggedOffset, panelPosition, type PanelOffset } from './panel-position'
+import { PANEL_WIDTH, asidePosition, draggedOffset, panelHeight, panelPosition, seenOnScreen, type PanelOffset } from './panel-position'
 import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
 import { guardPermissions, guardWebContents } from './window-guard'
 import { loginItem } from './login-item'
+import { rememberBrowser } from '../core/browsers'
 import {
   appVersion,
   getPermissions,
   getPlatformInfo,
   openPermissionSettings,
-  requestPermission
+  requestPermission,
+  systemLanguage
 } from './platform-info'
 import { PROVIDER_DESCRIPTORS } from '../providers/registry'
 
@@ -86,6 +93,9 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'permissions.get',
   'permissions.request',
   'activity.list',
+  'runs.list',
+  'runs.forget',
+  'apps.icon',
   'overlay.setInteractive',
   'overlay.setVisible',
   'window.showMain',
@@ -114,7 +124,8 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'session.steer',
   'session.skipStep',
   'session.pause',
-  'session.resume'
+  'session.resume',
+  'session.warm'
 ]
 
 const TINY_JPEG_BASE64 =
@@ -146,7 +157,11 @@ const ACTIVE_STATES = new Set(['thinking', 'acting', 'awaiting_approval', 'speak
 export async function launchElectronApp(): Promise<void> {
   const e2e = process.env['FREEDIVE_E2E'] === '1'
   // Every window, including ones made later: links open in the browser, never inside Freedive.
-  app.on('web-contents-created', (_event, contents) => guardWebContents(contents, (url) => shell.openExternal(url)))
+  app.on('web-contents-created', (_event, contents) => {
+    // The separate browser window keeps its own, stricter rules: nothing it shows may open the user's browser.
+    if (isBrowserSession(contents.session)) return
+    guardWebContents(contents, (url) => shell.openExternal(url))
+  })
   void app.whenReady().then(() => guardPermissions(session.defaultSession))
   // C-01: GUI launches inherit a minimal PATH; pick up the user's login-shell
   // environment once before any CLI discovery or provider probing runs.
@@ -171,13 +186,83 @@ export async function launchElectronApp(): Promise<void> {
 
   // Freedive own-UI bounds for the coordinate action guard (TASK-35): the
   // visible main and panel windows. The overlay is click-through.
+  /** Where the panel's window shows something: the cloud and the shell under it. */
+  let panelSeen: Bounds[] = []
+  /** The mouse is over one of them: the window takes clicks. Anywhere else in it they go to what is under it. */
+  let panelTakesMouse = true
+  const panelRects = (): Bounds[] =>
+    panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible() ? seenOnScreen(panelWindow.getBounds(), panelSeen) : []
   const collectOwnUiRects = async (): Promise<Bounds[]> => {
-    const rects: Bounds[] = []
-    const windows = e2e ? [panelWindow] : [mainWindow, panelWindow]
-    for (const win of windows) {
-      if (win && !win.isDestroyed() && win.isVisible()) rects.push(win.getBounds())
+    const main = !e2e && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? [mainWindow.getBounds()] : []
+    return [...main, ...panelRects()]
+  }
+
+  const windowNumber = (win: BrowserWindow | null): number[] => {
+    if (!win || win.isDestroyed()) return []
+    const id = Number(/^window:(\d+):/.exec(win.getMediaSourceId())?.[1])
+    return Number.isInteger(id) && id > 0 ? [id] : []
+  }
+  /** What a click at each point would reach. A Freedive window that lies behind the target is in nobody's way. */
+  const reaches = async (points: ReadonlyArray<{ x: number; y: number }>): Promise<Reached[] | null> => {
+    const stacks = (await driver.windowsAt?.(points, [...windowNumber(overlayWindow), ...(panelTakesMouse ? [] : windowNumber(panelWindow))]).catch(() => null)) ?? null
+    if (!stacks) return null
+    const panel = panelRects()
+    return stacks.map((stack, i) => ({
+      own: hitsOwnUi(points[i]!, panel) || stack.some((one) => one.pid === process.pid),
+      apps: stack.filter((one) => one.pid !== process.pid).map((one) => ({ name: one.owner, ...(one.bundleId ? { bundleId: one.bundleId } : {}) }))
+    }))
+  }
+  /** Freedive's main window goes behind the app that is being worked in, once, instead of blocking each click there. */
+  const stepBehind = async (point: { x: number; y: number }): Promise<boolean> => {
+    const win = mainWindow
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || !win.isVisible() || !hitsOwnUi(point, [win.getBounds()])) return false
+    const behind = driver.appBehindFreedive?.()
+    // On macOS blur() orders the window behind every other one.
+    win.blur()
+    if (behind) await driver.activateApp?.(behind).catch(() => false)
+    for (let waited = 0; waited < 400; waited += 25) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      const now = await reaches([point])
+      if (now && !now[0]!.own) return true
     }
-    return rects
+    return false
+  }
+
+  /** Asked each time, as it can be changed any day; what it is called makes it a browser here as well. */
+  const defaultBrowser = (): string | undefined => {
+    const name = app.getApplicationNameForProtocol('https://').replace(/\.app$/i, '') || undefined
+    rememberBrowser(name)
+    return name
+  }
+  if (!e2e) defaultBrowser()
+
+  // Only an app installed here has an icon to give; the name comes from the list of finished requests.
+  const appIcons = new Map<string, string | null>()
+  const appIcon = async (name: string): Promise<string | null> => {
+    const known = appIcons.get(name)
+    if (known !== undefined) return known
+    const found = await driver.resolveApp?.(name)
+    const path = found?.ok ? found.app.path : undefined
+    // getFileIcon gives the same blank icon for most apps on macOS 26; the thumbnail is the real one. Linux has none.
+    const icon = !path ? undefined : process.platform === 'linux' ? await app.getFileIcon(path) : await nativeImage.createThumbnailFromPath(path, { width: 64, height: 64 }).catch(() => undefined)
+    const url = icon && !icon.isEmpty() ? icon.toDataURL() : null
+    appIcons.set(name, url)
+    return url
+  }
+
+  /** Before the first look at the app being worked in: Freedive's main window goes behind it when it hides much of it. */
+  const clearView = async (): Promise<boolean> => {
+    const win = mainWindow
+    const front = driver.frontWindowBounds?.()
+    if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !front) return false
+    const spots = [0.2, 0.5, 0.8].flatMap((x) => [0.2, 0.5, 0.8].map((y) => ({ x: front.x + front.width * x, y: front.y + front.height * y })))
+    if (!spots.some((spot) => hitsOwnUi(spot, [win.getBounds()], 0))) return false
+    const hidden = (await reaches(spots))?.flatMap((spot, i) => (spot.own && hitsOwnUi(spots[i]!, [win.getBounds()], 0) ? [spots[i]!] : [])) ?? []
+    if (hidden.length < 3) return false
+    const back = { win, app: driver.appBehindFreedive?.() ?? null }
+    if (!(await stepBehind(hidden[0]!))) return false
+    focusReturn = back
+    return true
   }
 
   const homeDir = e2e
@@ -195,13 +280,16 @@ export async function launchElectronApp(): Promise<void> {
         maxEdge: store.settings.captureMaxEdge,
         frontOnly: store.settings.captureFrontOnly === true,
         frontWindow: () => driver.frontWindowBounds?.() ?? null,
+        // Windows reports its front window in physical pixels, and Freedive's own window among them.
+        followFrontWindow: process.platform === 'darwin',
+        refreshFrontWindow: async () => driver.refreshActiveApp?.(),
         targetWindow: () => driver.backgroundTarget?.() ?? null,
         excludedSourceNames: store.settings.excludedApps
       })
   const frames: FrameSource = capture ?? stubFrames()
   const tts = e2e ? { speak: async () => undefined, stop: async () => undefined } : undefined
   const currentDialogStrings = () =>
-    dialogStrings(resolveDialogLocale({ saved: store.settings.locale, osLocale: app.getLocale() }))
+    dialogStrings(resolveDialogLocale({ saved: store.settings.locale, osLocale: systemLanguage() }))
 
   // Local STT downloads require an explicit choice. Saved settings can grant
   // it persistently; otherwise ask through a native dialog right before the
@@ -225,13 +313,17 @@ export async function launchElectronApp(): Promise<void> {
   }
   const sttConsentForRuntime = (): SttConsent =>
     store.settings.sttConsent === true ? true : sttConsentHook
+  const speechBinary = e2e ? undefined : appleSpeechBinary()
+  const onDeviceSpeech = speechBinary ? new AppleSpeech(speechBinary) : undefined
   const stt = e2e
     ? new LocalStt({ transcriber: async () => '' })
     : new LocalStt({
         model: store.settings.sttModel,
         language: store.settings.sttLanguage ?? 'auto',
-        osLocale: () => app.getLocale(),
-        consent: sttConsentForRuntime()
+        osLocale: () => systemLanguage(),
+        consent: sttConsentForRuntime(),
+        engine: store.settings.sttEngine ?? 'auto',
+        ...(onDeviceSpeech ? { onDevice: onDeviceSpeech } : {})
       })
 
   const targetDisplayForWindows = (): DisplaySnapshot | undefined => {
@@ -281,7 +373,9 @@ export async function launchElectronApp(): Promise<void> {
       if (win && !win.isDestroyed()) win.webContents.send('freedive:event', event)
     }
     if (event.type === 'session.state') {
-      updateSessionShortcuts(ACTIVE_STATES.has(event.state), ESCAPE_STATES.has(event.state))
+      const isDrive = controllerRef?.getState().settings.mode === 'drive'
+      // Only intercept double-Escape in Drive mode so normal single-Escape passes through untouched in rehearsal.
+      updateSessionShortcuts(ACTIVE_STATES.has(event.state), isDrive && ESCAPE_STATES.has(event.state))
       // The panel is the session's control surface: keep it up while a
       // session runs, even one started from the main window.
       if (ACTIVE_STATES.has(event.state) && !e2e) showPanelInactive()
@@ -380,43 +474,24 @@ export async function launchElectronApp(): Promise<void> {
 
   // Temporarily yield global Escape while the agent itself presses Escape so
   // synthetic Escape keys never trigger Freedive's own stop hotkey.
-  const guardedDriver: typeof driver = {
-    id: driver.id,
-    label: driver.label,
-    available: driver.available,
-    unavailableReason: driver.unavailableReason,
-    execute: async (action, ctx) => {
-      const pressesEscape =
-        !ctx.dryRun &&
-        action.type === 'key' &&
-        action.keys.some((k) => k.toLowerCase() === 'escape' || k.toLowerCase() === 'esc')
-      if (!pressesEscape) return driver.execute(action, ctx)
+  const guardedDriver = wrapDriverWithEscapeGuard(driver, {
+    suppress: () => {
       escapeSuppressed = true
       unregisterEscapeShortcut()
-      try {
-        return await driver.execute(action, ctx)
-      } finally {
-        escapeSuppressed = false
-        if (escapeDesired) registerEscapeShortcut()
-      }
     },
-    releaseKeys: (signal) => driver.releaseKeys(signal),
-    ...(driver.pointerPosition ? { pointerPosition: () => driver.pointerPosition!() } : {}),
-    ...(driver.pressedInputs ? { pressedInputs: () => driver.pressedInputs!() } : {}),
-    ...(driver.isSecureFieldFocused
-      ? { isSecureFieldFocused: () => driver.isSecureFieldFocused!() }
-      : {}),
-    ...(driver.activeApp ? { activeApp: () => driver.activeApp!() } : {}),
-    ...(driver.visibleElements ? { visibleElements: (b) => driver.visibleElements!(b) } : {}),
-    ...(driver.appBehindFreedive ? { appBehindFreedive: () => driver.appBehindFreedive!() } : {}),
-    ...(driver.lockTarget ? { lockTarget: (on) => driver.lockTarget!(on) } : {}),
-    ...(driver.backgroundTarget ? { backgroundTarget: () => driver.backgroundTarget!() } : {}),
-    ...(driver.resolveApp ? { resolveApp: (q) => driver.resolveApp!(q) } : {})
-  }
+    restore: () => {
+      escapeSuppressed = false
+      if (escapeDesired) registerEscapeShortcut()
+    }
+  })
 
+  const namesBinary = controlNamesBinary()
   controller = new AppController({
     version,
     store,
+    ...(namesBinary ? { controlNames: new ControlNames(namesBinary) } : {}),
+    browser: () => createBrowser({ BrowserWindow, session }),
+    ...(onDeviceSpeech ? { onDeviceSpeech } : {}),
     driver: guardedDriver,
     frames,
     capture: capture
@@ -429,7 +504,7 @@ export async function launchElectronApp(): Promise<void> {
       : undefined,
     stt,
     getSttConsent: sttConsentForRuntime,
-    getOsLocale: () => app.getLocale(),
+    getOsLocale: () => systemLanguage(),
     // Official login-status probe for subscription CLIs (TASK-25). Returns the
     // full structured status; 'unknown' maps to `unverified`, never ready.
     cliLoginProbe: async (providerId, cliPath) => {
@@ -460,13 +535,22 @@ export async function launchElectronApp(): Promise<void> {
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0] ?? null
     },
     ownUiRects: collectOwnUiRects,
-    movePanelAside: (point) => {
+    movePanelAside: async (point) => {
       const win = panelWindow
-      if (!win || win.isDestroyed() || !win.isVisible() || !hitsOwnUi(point, [win.getBounds()])) return false
-      panelAsideOf = point
-      positionPanelOnTargetDisplay(win)
-      return true
+      if (win && !win.isDestroyed() && hitsOwnUi(point, panelRects())) {
+        panelAsideOf = point
+        positionPanelOnTargetDisplay(win)
+        // The window server draws it at its new place a frame or two later; a click before that still lands on it.
+        await new Promise((resolve) => setTimeout(resolve, 40))
+        return true
+      }
+      return stepBehind(point)
     },
+    ...(process.platform === 'darwin' && !e2e && driver.windowsAt ? { reaches, clearView } : {}),
+    appIcon,
+    ...(e2e ? {} : { defaultBrowser }),
+    // Freedive's own voice (the renderer's and the audio process's sound) is no music.
+    ...(process.platform === 'darwin' && !e2e && driver.playing ? { soundPlaying: () => driver.playing!(app.getAppMetrics().map((one) => one.pid)) } : {}),
     isOwnWindowFocused: () =>
       [mainWindow, overlayWindow, panelWindow].some(
         (win) => Boolean(win && !win.isDestroyed() && win.isFocused())
@@ -480,17 +564,20 @@ export async function launchElectronApp(): Promise<void> {
       focusReturn = from && from !== overlayWindow ? { win: from, app: behind ?? null } : null
       from?.blur()
       if (behind && process.platform === 'darwin') {
-        await new Promise((resolve) => execFile('/usr/bin/open', ['-a', behind], { timeout: 1000 }, () => resolve(null)))
+        const activated = driver.activateApp ? await driver.activateApp(behind).catch(() => false) : false
+        if (!activated) {
+          await new Promise((resolve) => execFile('/usr/bin/open', ['-a', behind], { timeout: 1000 }, () => resolve(null)))
+        }
       }
-      for (let waited = 0; waited < 1000 && ownFocused(); waited += 50) {
-        await new Promise((resolve) => setTimeout(resolve, 50))
+      for (let waited = 0; waited < 600 && ownFocused(); waited += 15) {
+        await new Promise((resolve) => setTimeout(resolve, 15))
       }
       return !ownFocused()
     },
-    returnFocus: () => {
+    returnFocus: (wanted) => {
       const back = focusReturn
       focusReturn = null
-      if (!back || back.win.isDestroyed() || !back.win.isVisible()) return
+      if (!wanted || !back || back.win.isDestroyed() || !back.win.isVisible()) return
       // The user went on to another app themselves: leave the keyboard there.
       if (back.app && driver.activeApp?.()?.name !== back.app) return
       back.win.focus()
@@ -528,22 +615,26 @@ export async function launchElectronApp(): Promise<void> {
       }
     },
     showMainWindow: () => openMainWindow(),
-    showPanel: () => {
+    showPanel: (focus = true) => {
       if (!panelWindow || panelWindow.isDestroyed()) panelWindow = createPanelWindow()
       if (panelWindow && !panelWindow.isDestroyed()) {
         positionPanelOnTargetDisplay(panelWindow)
-        panelWindow.show()
-        panelWindow.focus()
+        if (focus) {
+          panelWindow.show()
+          panelWindow.focus()
+        } else {
+          panelWindow.showInactive()
+        }
       }
     },
     hidePanel: () => {
       if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide()
     },
-    resizePanel: (height: number) => {
+    resizePanel: (height, seen) => {
       if (!panelWindow || panelWindow.isDestroyed()) return
-      const next = Math.max(64, Math.min(560, Math.round(height)))
+      panelSeen = seen
       const { width } = panelWindow.getBounds()
-      panelWindow.setSize(width, next)
+      panelWindow.setSize(width, panelHeight(height))
     }
   })
   controllerRef = controller
@@ -560,6 +651,14 @@ export async function launchElectronApp(): Promise<void> {
   // doesn't run on a locked Mac). Stop also turns the microphone off.
   const stopWhenLocked = (): void => {
     if (sessionActive()) void controller.invoke('session.stop', [{ reason: 'locked' }])
+  }
+  // Another app came to the front during a session: know it at once, and have a browser start listing its page (Chrome
+  // takes over two seconds the first time).
+  if (process.platform === 'darwin') {
+    const watch = systemPreferences.subscribeWorkspaceNotification('NSWorkspaceDidActivateApplicationNotification', () => {
+      if (sessionActive()) void driver.refreshActiveApp?.()
+    })
+    app.once('will-quit', () => systemPreferences.unsubscribeWorkspaceNotification(watch))
   }
   powerMonitor.on('lock-screen', stopWhenLocked)
   powerMonitor.on('suspend', stopWhenLocked)
@@ -611,8 +710,8 @@ export async function launchElectronApp(): Promise<void> {
 
   const createPanelWindow = (): BrowserWindow | null => {
     if (e2e) return null
-    const width = 480
-    const height = 76
+    const width = PANEL_WIDTH
+    const height = 140
     const { x, y } = panelPosition(panelWorkArea(), { width, height }, draggedPanelOffset)
     placedPanelAt = { x, y }
     const win = new BrowserWindow({
@@ -652,7 +751,21 @@ export async function launchElectronApp(): Promise<void> {
     win.once('ready-to-show', () => {
       // no-op: visibility is driven by showPanel()/hotkey toggle
     })
+    // The page cannot tell when the mouse leaves a window that lets it through: ask where it is, only while it shows.
+    let watch: ReturnType<typeof setInterval> | undefined
+    const takeMouse = (over: boolean): void => {
+      if (over === panelTakesMouse || win.isDestroyed()) return
+      panelTakesMouse = over
+      win.setIgnoreMouseEvents(!over)
+    }
+    win.on('show', () => {
+      clearInterval(watch)
+      watch = setInterval(() => takeMouse(hitsOwnUi(screen.getCursorScreenPoint(), panelRects(), 4)), 33)
+    })
     win.on('closed', () => {
+      clearInterval(watch)
+      panelTakesMouse = true
+      panelSeen = []
       panelWindow = null
     })
     win.on('move', () => {
@@ -662,6 +775,7 @@ export async function launchElectronApp(): Promise<void> {
       panelAsideOf = undefined
     })
     win.on('hide', () => {
+      clearInterval(watch)
       panelAsideOf = undefined
     })
     win.on('blur', () => {
@@ -683,6 +797,8 @@ export async function launchElectronApp(): Promise<void> {
     return candidates.find((candidate) => existsSync(candidate))
   }
 
+  let isQuitting = false
+
   const createMainWindow = (show = true): BrowserWindow => {
     const win = new BrowserWindow({
       width: 1240,
@@ -698,10 +814,21 @@ export async function launchElectronApp(): Promise<void> {
         preload: join(__dirname, '../preload/index.js'),
         contextIsolation: true,
         sandbox: true,
-        nodeIntegration: false
+        nodeIntegration: false,
+        // Main window owns the AudioWorklet mic capture & PCM playback;
+        // never throttle it when hidden or minimized in the menu bar.
+        backgroundThrottling: false
       }
     })
     if (show) win.once('ready-to-show', () => win.show())
+    // On macOS, hiding instead of destroying the main window on close keeps
+    // menu-bar Ctrl+Space voice capture and Realtime/Cloud audio alive with 0ms startup.
+    win.on('close', (event) => {
+      if (!e2e && !isQuitting && process.platform === 'darwin') {
+        event.preventDefault()
+        win.hide()
+      }
+    })
     win.on('closed', () => {
       mainWindow = null
     })
@@ -820,13 +947,14 @@ export async function launchElectronApp(): Promise<void> {
 
   // Skydive model: the hotkey opens the panel and starts a voice session;
   // pressing it again during a session stops and exits.
+  // Show panel inactive on voice start so macOS keeps focus (and AX/playbooks) on the target app.
   const toggleListening = (): void => {
     if (sessionActive()) {
       void controller.invoke('session.stop', [{ reason: 'hotkey' }])
       void controller.invoke('panel.hide', [])
       return
     }
-    void controller.invoke('panel.show', [])
+    void controller.invoke('panel.show', [{ focus: false }])
     void controller.invoke('session.start', [{ voice: true }])
   }
 
@@ -891,7 +1019,7 @@ export async function launchElectronApp(): Promise<void> {
     // Settings v2 locale wins; 'auto' defers to the OS locale. Rebuilt on
     // every settings change so a language switch applies without restart.
     const strings = trayStrings(
-      resolveTrayLocale({ saved: store.settings.locale, osLocale: app.getLocale() })
+      resolveTrayLocale({ saved: store.settings.locale, osLocale: systemLanguage() })
     )
     tray.setToolTip(strings.tooltip)
     const items: Record<TrayItem, MenuItemConstructorOptions> = {
@@ -939,6 +1067,7 @@ export async function launchElectronApp(): Promise<void> {
   })
 
   app.on('before-quit', () => {
+    isQuitting = true
     controllerRef?.dispose()
     globalShortcut.unregisterAll()
     tray?.destroy()

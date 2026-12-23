@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
+import { maskSecrets } from '../core/event-log'
 
 /**
  * Freefall `mcp/__init__.py` Bridge: other apps reach the running Freedive through a
@@ -25,13 +26,17 @@ export async function startControlServer(file: string, handlers: ControlHandlers
   const server = createServer((socket) => {
     let buffer = ''
     socket.setEncoding('utf8')
+    socket.setTimeout(5000, () => socket.destroy())
     socket.on('error', () => undefined)
     socket.on('data', async (chunk: string) => {
       buffer += chunk
       if (buffer.length > 16_384) return socket.destroy()
       const end = buffer.indexOf('\n')
       if (end < 0) return
-      const reply = (value: unknown): void => void socket.end(`${JSON.stringify(value)}\n`)
+      const reply = (value: unknown): void => {
+        const serialized = JSON.stringify(value)
+        void socket.end(`${serialized.length > 65_536 ? JSON.stringify({ error: 'response too large' }) : serialized}\n`)
+      }
       try {
         const request = JSON.parse(buffer.slice(0, end)) as { token?: unknown; op?: unknown; text?: unknown }
         const given = Buffer.from(String(request.token ?? ''))
@@ -48,8 +53,9 @@ export async function startControlServer(file: string, handlers: ControlHandlers
           return reply({ value: { stopped: true } })
         }
         reply({ error: 'unknown op' })
-      } catch {
-        reply({ error: 'bad request' })
+      } catch (error) {
+        const msg = error instanceof Error ? maskSecrets(error.message).slice(0, 160) : 'bad request'
+        reply({ error: msg.startsWith('Unexpected') ? 'bad request' : msg })
       }
     })
   })

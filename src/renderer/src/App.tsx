@@ -1,16 +1,21 @@
 import {
   IconAdjustments,
   IconAlertTriangle,
+  IconBrain,
   IconCheck,
   IconInfoCircle,
+  IconLayoutSidebar,
+  IconListCheck,
   IconMessageCircle,
-  IconPlugConnected,
   IconStethoscope
 } from '@tabler/icons-react'
 import { useEffect, useRef } from 'react'
 import { BrandTile, BrandWordmark } from './components/brand/BrandMark'
 import { CloseButton, cx } from './components/shell'
 import { useT } from './i18n'
+import { isMac } from './lib/format'
+import { reuseRequest, useRecentRequests } from './lib/recall'
+import { useSidebarFold } from './lib/sidebar'
 import { useMotion, useTheme } from './lib/theme'
 import { useDailyUpdateCheck } from './lib/update-check'
 import {
@@ -20,7 +25,9 @@ import {
   simulateStudioPermissions
 } from './lib/studio-tools'
 import { ReadinessBar } from './components/ReadinessBar'
+import { SessionDot } from './components/SessionDot'
 import { currentRoute } from './router'
+import { ActivityScreen } from './screens/ActivityScreen'
 import { DoctorScreen } from './screens/DoctorScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
 import { ProvidersScreen } from './screens/ProvidersScreen'
@@ -29,55 +36,122 @@ import { SettingsNav, SettingsScreen } from './screens/SettingsScreen'
 import { useAppStore, type ScreenName } from './store/app-store'
 import { useSetupStore } from './store/setup-store'
 
-const NAV: Array<{ id: ScreenName; labelKey: 'session' | 'providers' | 'settings' | 'doctor'; icon: React.JSX.Element }> = [
+type NavItem = { id: ScreenName; labelKey: 'session' | 'activity' | 'providers' | 'settings' | 'doctor'; icon: React.JSX.Element }
+
+// Where the work happens on top, what keeps it running at the foot (affectUI Platform Sidebar).
+const NAV_TOP: NavItem[] = [
   { id: 'session', labelKey: 'session', icon: <IconMessageCircle size={16} aria-hidden="true" /> },
-  { id: 'providers', labelKey: 'providers', icon: <IconPlugConnected size={16} aria-hidden="true" /> },
+  { id: 'activity', labelKey: 'activity', icon: <IconListCheck size={16} aria-hidden="true" /> },
+  { id: 'providers', labelKey: 'providers', icon: <IconBrain size={16} aria-hidden="true" /> }
+]
+const NAV_FOOT: NavItem[] = [
   { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={16} aria-hidden="true" /> },
   { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={16} aria-hidden="true" /> }
 ]
 
 const ACTIVE_PHASES = new Set(['listening', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
 
-function Sidebar(): React.JSX.Element {
+function NavList({ items, className, folded }: { items: NavItem[]; className?: string; folded: boolean }): React.JSX.Element {
   const t = useT()
   const screen = useAppStore((state) => state.screen)
   const setScreen = useAppStore((state) => state.setScreen)
-  const phase = useAppStore((state) => state.phase)
-  const active = ACTIVE_PHASES.has(phase)
+  return (
+    <div className={cx('nav', className)}>
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={cx('nav-item', screen === item.id && 'is-active')}
+          aria-current={screen === item.id ? 'page' : undefined}
+          onClick={() => setScreen(item.id)}
+          title={folded ? t('common', item.labelKey) : undefined}
+          data-testid={`nav-${item.id}`}
+        >
+          {item.icon}
+          <span className={folded ? 'sr-only' : undefined}>{t('common', item.labelKey)}</span>
+          {item.id === 'session' && <SessionDot />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** affectUI AI Chat's "Chats": what was asked last, one press from the box again. */
+function RecentRequests(): React.JSX.Element | null {
+  const t = useT()
+  const recent = useRecentRequests().slice(0, 6)
+  const setScreen = useAppStore((state) => state.setScreen)
+  if (recent.length === 0) return null
+  return (
+    <section className="nav nav-recent" aria-label={t('common', 'recent')} data-testid="recent-requests">
+      <h2 className="nav-label">{t('common', 'recent')}</h2>
+      {recent.map((text) => (
+        <button
+          key={text}
+          type="button"
+          className="nav-item"
+          title={text}
+          onClick={() => {
+            setScreen('session')
+            reuseRequest(text)
+          }}
+        >
+          <span>{text}</span>
+        </button>
+      ))}
+    </section>
+  )
+}
+
+function Sidebar({ folded, onFold }: { folded: boolean; onFold: () => void }): React.JSX.Element {
+  const t = useT()
+  const screen = useAppStore((state) => state.screen)
+  const foldLabel = t('common', folded ? 'unfoldSidebar' : 'foldSidebar')
 
   return (
-    <aside className="sidebar">
+    <aside className={cx('sidebar', folded && 'is-folded')}>
       <div className="sidebar-drag" />
       {screen === 'settings' ? (
-        <SettingsNav />
+        <>
+          <SettingsNav />
+          <div className="sidebar-spacer" />
+          <ReadinessBar />
+        </>
       ) : (
         <>
           {/* affectUI app shell: an 18px tile and the name as plain text. The version lives in Settings › About. */}
           <div className="brand">
-            <BrandTile size={18} />
-            <span className="brand-name">Freedive</span>
+            {!folded && (
+              <>
+                <BrandTile size={18} />
+                <span className="brand-name">Freedive</span>
+              </>
+            )}
+            {/* Folded, the tile itself opens it again and shows so under the pointer (Lightbound). */}
+            <button
+              type="button"
+              className="brand-fold"
+              aria-label={foldLabel}
+              aria-expanded={!folded}
+              aria-keyshortcuts="Meta+Backslash Control+Backslash"
+              title={`${foldLabel} (${isMac() ? '⌘\\' : 'Ctrl+\\'})`}
+              onClick={onFold}
+              data-testid="sidebar-fold"
+            >
+              {folded && <BrandTile size={18} />}
+              <IconLayoutSidebar size={16} aria-hidden="true" />
+            </button>
           </div>
-          <nav className="nav" aria-label={t('common', 'primaryNav')}>
-            {NAV.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={cx('nav-item', screen === item.id && 'is-active')}
-                aria-current={screen === item.id ? 'page' : undefined}
-                onClick={() => setScreen(item.id)}
-                data-testid={`nav-${item.id}`}
-              >
-                {item.icon}
-                <span>{t('common', item.labelKey)}</span>
-                {item.id === 'session' && active && <span className="nav-live" aria-hidden="true" />}
-              </button>
-            ))}
+          <nav className="sidebar-nav" aria-label={t('common', 'primaryNav')}>
+            <NavList items={NAV_TOP} folded={folded} />
+            {!folded && <RecentRequests />}
+            <div className="sidebar-spacer" />
+            <NavList items={NAV_FOOT} className="nav-foot" folded={folded} />
           </nav>
+          <ReadinessBar folded={folded} />
         </>
       )}
-      <div className="sidebar-spacer" />
-      <ReadinessBar />
-      <StudioControls />
+      {!folded && <StudioControls />}
     </aside>
   )
 }
@@ -183,6 +257,9 @@ export function App(): React.JSX.Element {
   const settingsV2Hydrated = useSetupStore((state) => state.settingsV2Hydrated)
   const initSetup = useSetupStore((state) => state.init)
   const lastEscapeRef = useRef(0)
+  const [wantsFold, toggleFold] = useSidebarFold()
+  // Settings puts its own list of pages there, which needs its words.
+  const folded = wantsFold && screen !== 'settings'
 
   useEffect(() => {
     if (!initialized) void init()
@@ -271,13 +348,14 @@ export function App(): React.JSX.Element {
     settings && onboardingComplete === false && screen !== 'providers' && screen !== 'doctor'
 
   return (
-    <div className={cx('app-shell', showOnboarding && 'app-shell--onboarding')}>
-      {!showOnboarding && <Sidebar />}
+    <div className={cx('app-shell', showOnboarding ? 'app-shell--onboarding' : folded && 'app-shell--folded')}>
+      {!showOnboarding && <Sidebar folded={folded} onFold={toggleFold} />}
       {showOnboarding ? (
         <OnboardingScreen />
       ) : (
         <main className="main">
           {screen === 'session' && <SessionScreen />}
+          {screen === 'activity' && <ActivityScreen />}
           {screen === 'providers' && <ProvidersScreen />}
           {screen === 'settings' && <SettingsScreen />}
           {screen === 'doctor' && <DoctorScreen />}

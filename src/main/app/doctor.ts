@@ -1,4 +1,5 @@
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { desktopCapturer } from 'electron'
 import type { DoctorCheck, DoctorReport, DoctorReportV2, PermissionStatus, PlatformInfo } from '@shared/bridge'
 import type { ProviderDescriptor, ProviderStatusInfo } from '@shared/provider'
@@ -58,6 +59,32 @@ function resolveSttStatus(ctx: DoctorContext): SttCacheStatus {
   }
 }
 
+export function nativeHelpersCheck(ctx: DoctorContext): DoctorReportV2['checks'][number] | null {
+  if (ctx.platformInfo.os !== 'macos') return null
+  const binNames = ['freedive-ax', 'freedive-speech', 'freedive-names'] as const
+  const roots = [
+    join(process.resourcesPath ?? '', 'bin'),
+    join(process.cwd(), 'resources', 'bin')
+  ]
+  const found: string[] = []
+  const missing: string[] = []
+  for (const bin of binNames) {
+    const exists = roots.some((root) => root && existsSync(join(root, bin)))
+    if (exists) found.push(bin)
+    else missing.push(bin)
+  }
+  return {
+    id: 'native-helpers',
+    group: 'input',
+    labelKey: 'doctor.nativeHelpers',
+    status: missing.length === 0 ? 'ok' : 'warn',
+    detail:
+      missing.length === 0
+        ? `All macOS native helpers ready (${found.join(', ')}).`
+        : `Missing macOS native helpers: ${missing.join(', ')} (run pnpm build:native).`
+  }
+}
+
 function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
   const model = ctx.store.settings.sttModel
   let status: SttCacheStatus
@@ -81,6 +108,24 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       ? ' A corrupt/partial local cache was cleaned and is re-downloaded only after consent.'
       : ''
   const base = { id: 'stt', group: 'audio' as const, labelKey: 'doctor.stt' }
+  if (status.server) {
+    return {
+      ...base,
+      status: 'ok',
+      detailKey: 'doctor.sttServer',
+      detailParams: { model: effectiveModel },
+      detail: `A transcription server you picked answers first; this Mac (Apple, then Whisper ${effectiveModel}) when it cannot.`
+    }
+  }
+  if (status.onDevice) {
+    return {
+      ...base,
+      status: 'ok',
+      detailKey: 'doctor.sttOnDevice',
+      detailParams: { model: effectiveModel },
+      detail: `Apple on-device speech recognition answers first; Whisper (${effectiveModel}) only when it cannot. Audio stays on this Mac.`
+    }
+  }
 
   if (status.downloadBlockedByConsent) {
     return {
@@ -433,7 +478,8 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
           detailKey: 'doctor.captureNeedsPermission',
           detail: 'Allow Screen Recording first; Freedive cannot see the screen without it.'
         }
-  const checks = [inputCheck, captureCheck, ...permissionChecks, storageCheck, secureCheck, ttsCheck, sttCheck, ...providerChecks]
+  const nativeHelpers = nativeHelpersCheck(ctx)
+  const checks = [inputCheck, ...(nativeHelpers ? [nativeHelpers] : []), captureCheck, ...permissionChecks, storageCheck, secureCheck, ttsCheck, sttCheck, ...providerChecks]
   return {
     summary: {
       ok: checks.filter((check) => check.status === 'ok').length,
@@ -449,6 +495,7 @@ export async function runDoctorV2(ctx: DoctorContext): Promise<DoctorReportV2> {
 /** Readable names for the terminal report (the app shows translated ones). */
 const CLI_LABEL: Record<string, string> = {
   'input-driver': 'Input driver',
+  'native-helpers': 'Native macOS helpers',
   'screen-capture': 'Screen capture',
   'permission-screen': 'Screen Recording permission',
   'permission-accessibility': 'Accessibility permission',

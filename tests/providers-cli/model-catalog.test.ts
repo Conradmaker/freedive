@@ -6,8 +6,10 @@ import {
   clearModelCatalogCacheForTests,
   claudeModelsForVersion,
   getCliModelCatalog,
-  parseAntigravityModelsOutput
+  parseAntigravityModelsOutput,
+  parseOpencodeModelsOutput
 } from '../../src/main/providers/cli/model-catalog'
+import { listCliModels, readAcpModels, readClaudeModels, readCodexModels } from '../../src/main/providers/cli/live-models'
 import { normalizeSettings } from '../../src/main/core/settings'
 
 const tempDirs: string[] = []
@@ -60,6 +62,13 @@ describe('parseAntigravityModelsOutput', () => {
   })
 })
 
+describe('parseOpencodeModelsOutput', () => {
+  it('lists provider/model lines, the OpenCode Go subscription first', () => {
+    const stdout = ['Fetching…', 'ollama-cloud/kimi-k3', 'opencode-go/gpt-6-luna', 'opencode/big-pickle', 'opencode-go/gpt-6-luna', 'ERROR  no/spaces here'].join('\n')
+    expect(parseOpencodeModelsOutput(stdout).map((model) => model.id)).toEqual(['opencode-go/gpt-6-luna', 'ollama-cloud/kimi-k3', 'opencode/big-pickle'])
+  })
+})
+
 describe('claudeModelsForVersion', () => {
   it('filters the curated manifest by minimum CLI version', () => {
     expect(claudeModelsForVersion(undefined).map((model) => model.id)).toEqual([
@@ -83,7 +92,66 @@ describe('claudeModelsForVersion', () => {
   })
 })
 
+describe('models asked of the CLI itself', () => {
+  it('reads each protocol: only what this brain can use, ids and names only', () => {
+    expect(
+      readCodexModels({
+        data: [
+          { model: 'gpt-a', displayName: 'GPT A', inputModalities: ['text', 'image'] },
+          { model: 'gpt-blind', inputModalities: ['text'] },
+          { model: 'gpt-hidden', hidden: true },
+          { id: 'gpt-b' }
+        ]
+      })
+    ).toEqual([{ id: 'gpt-a', label: 'GPT A' }, { id: 'gpt-b', label: 'gpt-b' }])
+    expect(readClaudeModels({ account: { email: 'someone@example.test' }, models: [{ value: 'default', displayName: 'Default' }, { value: 'sonnet', displayName: 'Sonnet 5.5', description: 'x' }] })).toEqual([
+      { id: 'sonnet', label: 'Sonnet 5.5' }
+    ])
+    expect(readAcpModels({ models: { availableModels: [{ modelId: 'auto', name: 'Auto' }] } })).toEqual([{ id: 'auto', label: 'Auto' }])
+    expect(readAcpModels({ configOptions: [{ category: 'thought_level', options: [{ value: 'low' }] }, { category: 'model', options: [{ name: 'Go', options: [{ value: 'opencode-go/x', name: 'Go / X' }] }] }] })).toEqual([
+      { id: 'opencode-go/x', label: 'Go / X' }
+    ])
+    for (const read of [readCodexModels, readClaudeModels, readAcpModels]) expect(read(undefined)).toEqual([])
+  })
+
+  it('asks a real process, and gives up on one that says nothing or stops', async () => {
+    const codex = writeScript(
+      'codex',
+      `const rl = require('node:readline').createInterface({ input: process.stdin })
+       rl.on('line', (line) => {
+         const message = JSON.parse(line)
+         if (message.method === 'initialize') console.log(JSON.stringify({ id: message.id, result: {} }))
+         if (message.method === 'model/list') console.log(JSON.stringify({ id: message.id, result: { data: [{ model: 'gpt-new', displayName: 'GPT New' }, { model: 'gpt-new' }] } }))
+       })`
+    )
+    expect(await listCliModels('cli-codex', codex)).toEqual([{ id: 'gpt-new', label: 'GPT New' }])
+    expect(await listCliModels('cli-codex', writeScript('codex', 'process.exit(3)'))).toEqual([])
+    expect(await listCliModels('cli-codex', writeScript('codex', 'process.stdin.resume()'), 150)).toEqual([])
+    expect(await listCliModels('cli-codex', '/missing/codex')).toEqual([])
+  })
+
+  it('OpenCode: names from its session, Go first; the `models` command when it gives none', async () => {
+    const base = { providerId: 'cli-opencode' as const, resolvedPath: '/x/opencode', version: '1' }
+    const runModels = async () => ({ ok: true, stdout: 'ollama-cloud/kimi-k3' })
+    const listed = await getCliModelCatalog({ ...base, runModels, listModels: async () => [{ id: 'stepfun-ai-step-plan/step-5', label: 'Step 5' }, { id: 'opencode-go/gpt-6-luna', label: 'Go / Luna' }] })
+    expect(listed.models.map((model) => model.label)).toEqual(['Go / Luna', 'Step 5'])
+    expect((await getCliModelCatalog({ ...base, refresh: true, runModels, listModels: async () => [] })).models).toEqual([{ id: 'ollama-cloud/kimi-k3', label: 'ollama-cloud/kimi-k3' }])
+  })
+})
+
 describe('getCliModelCatalog', () => {
+  it('asks Codex and Claude Code once a day; the curated Claude list and nothing for Codex when they do not answer', async () => {
+    let calls = 0
+    const listModels = async () => (calls++, [{ id: 'new-model', label: 'New' }])
+    const codex = { providerId: 'cli-codex' as const, resolvedPath: '/x/codex', version: '1' }
+    expect(await getCliModelCatalog({ ...codex, listModels })).toMatchObject({ models: [{ id: 'new-model' }], source: 'cli' })
+    await getCliModelCatalog({ ...codex, listModels })
+    expect(calls).toBe(1)
+    const silent = async () => []
+    expect(await getCliModelCatalog({ ...codex, version: '2', listModels: silent })).toEqual({ models: [] })
+    expect(await getCliModelCatalog({ providerId: 'cli-claude', resolvedPath: '/x/claude', version: '2', parsedVersion: [2, 1, 332], listModels: silent })).toMatchObject({ source: 'curated' })
+  })
+
   it('returns no fabricated models for codex and a curated list for claude', async () => {
     expect(await getCliModelCatalog({ providerId: 'cli-codex' })).toEqual({ models: [] })
     const claude = await getCliModelCatalog({

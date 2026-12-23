@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
 import { ErrorCard } from '../../src/renderer/src/components/session/ErrorCard'
-import { ModelPicker, buildModelGroups } from '../../src/renderer/src/components/session/ModelPicker'
 import { Timeline } from '../../src/renderer/src/components/Timeline'
 import { I18nProvider } from '../../src/renderer/src/i18n'
 import { applyBridgeEvent, initialSessionState } from '../../src/renderer/src/store/reducer'
@@ -82,15 +81,27 @@ describe('ApprovalCard keyboard + scopes', () => {
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-kb', allow: true, scope: 'once' })
   })
 
-  it('shows the effect under the title and target/undo as details', () => {
-    render(wrap(<ApprovalCard request={makeRequest()} onRespond={vi.fn()} />))
-    expect(screen.getByText('Target')).toBeInTheDocument()
-    expect(screen.getByText('Undo')).toBeInTheDocument()
+  it('says nothing twice: rows that repeat the title are left out', () => {
+    const said = makeRequest({ preview: ['Types 5 characters'], previewKeys: [{ key: 'hud.previewTypeChars', params: { count: 5 } }] })
+    const { container } = render(wrap(<ApprovalCard request={said} onRespond={vi.fn()} />))
+    expect(container.querySelector('.approval-body')).toBeNull()
+  })
+
+  it('shows a long text to type word for word, since the title only quotes its start', () => {
+    const text = `Hi Mina,\n${'It works for me. '.repeat(6)}`
+    render(wrap(<ApprovalCard request={makeRequest({ action: { type: 'type', text } })} onRespond={vi.fn()} />))
+    expect(screen.getByTestId('approval-typed').textContent).toBe(text)
+  })
+
+  it('can end the whole task where nothing else on screen does', () => {
+    const onStop = vi.fn()
+    render(wrap(<ApprovalCard compact request={makeRequest()} onRespond={vi.fn()} onStop={onStop} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(onStop).toHaveBeenCalled()
   })
 
   it('leaves the details out of the compact panel card instead of an empty strip', () => {
     const { container } = render(wrap(<ApprovalCard compact request={makeRequest({ preview: [] })} onRespond={vi.fn()} />))
-    expect(screen.queryByText('Target')).toBeNull()
     expect(container.querySelector('.approval-body')).toBeNull()
   })
 })
@@ -102,26 +113,32 @@ describe('ErrorCard', () => {
     })
     render(wrap(<ErrorCard message="Claude CLI timed out (Claude Code CLI)" code="provider-timeout" recoverable />))
     // The plain cause and next step, with the provider's own words kept quietly below.
-    expect(screen.getByTestId('error-card')).toHaveTextContent('The model didn’t answer in time. Try again, or pick a faster model.')
-    expect(screen.getByTestId('error-card-raw')).toHaveTextContent('Claude CLI timed out (Claude Code CLI)')
+    expect(screen.getByText('The model didn’t answer in time')).toBeVisible()
+    expect(screen.getByText('Try again, or pick a faster model.')).toBeVisible()
+    // The engine's own words wait behind Details.
+    const words = screen.getByTestId('error-card-raw')
+    expect(words).toHaveTextContent('Claude CLI timed out (Claude Code CLI)')
+    expect(words.parentElement).toHaveAttribute('hidden')
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    expect(words.parentElement).not.toHaveAttribute('hidden')
     expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument()
     // A provider error points at the provider, not at Settings as well.
-    expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open Models/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Open settings$/ })).toBeNull()
     expect(screen.getByRole('button', { name: /Run Doctor/ })).toBeInTheDocument()
   })
 
   it('says plainly when the model cannot read screenshots, and points at Providers', () => {
     render(wrap(<ErrorCard message="HTTP 400: Model does not support images. Please use a model that does. (LM Studio · gemma-3-1b)" code="provider-vision" recoverable />))
-    expect(screen.getByTestId('error-card')).toHaveTextContent('This model can’t read screenshots. Pick one that can in Providers.')
-    expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()
+    expect(screen.getByTestId('error-card')).toHaveTextContent('This model can’t see the screenPick one that can.')
+    expect(screen.getByRole('button', { name: /Open Models/ })).toBeInTheDocument()
   })
 
   it('says plainly when the model’s answer was not a plan it can run, and keeps the details', () => {
     render(wrap(<ErrorCard message="Model returned an invalid plan: actions[0].type is not allowed" code="invalid-plan" recoverable />))
-    expect(screen.getByTestId('error-card')).toHaveTextContent('The model’s answer wasn’t a plan Freedive can run.')
+    expect(screen.getByTestId('error-card')).toHaveTextContent('The model’s answer couldn’t be carried out')
     expect(screen.getByTestId('error-card-raw')).toHaveTextContent('actions[0].type is not allowed')
-    expect(screen.getByRole('button', { name: /Open provider settings/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open Models/ })).toBeInTheDocument()
   })
 
   it('points other errors at Settings', () => {
@@ -190,172 +207,6 @@ describe('Timeline error entries render ErrorCard actions', () => {
     )
     expect(screen.getByTestId('error-card')).toHaveTextContent('Model timed out')
     expect(screen.getByText(/provider-timeout|timeout/)).toBeInTheDocument()
-  })
-})
-
-describe('ModelPicker real data', () => {
-  const descriptors = [
-    {
-      id: 'openai',
-      label: 'OpenAI',
-      kind: 'turn' as const,
-      transport: 'http' as const,
-      description: '',
-      defaultModel: 'gpt-5.4',
-      models: ['gpt-5.4', 'gpt-5.4-mini'],
-      capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: true, requiresCli: false }
-    },
-    {
-      id: 'cli-codex',
-      label: 'Codex CLI',
-      kind: 'cli' as const,
-      transport: 'cli' as const,
-      description: '',
-      defaultModel: '',
-      models: [],
-      capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false, requiresCli: true }
-    }
-  ]
-
-  it('builds ready-only groups with CLI default + real catalog and probe models', () => {
-    const groups = buildModelGroups(descriptors, {
-      openai: {
-        health: 'ready',
-        models: [
-          { id: 'gpt-5.4', label: 'GPT-5.4' },
-          { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini' }
-        ]
-      },
-      'cli-codex': {
-        health: 'ready',
-        models: [{ id: 'gpt-5.4-codex', label: 'GPT-5.4 Codex', tested: true }]
-      }
-    } as never)
-    expect(groups).toHaveLength(2)
-    expect(groups[0]).toMatchObject({
-      providerId: 'openai',
-      kind: 'turn',
-      models: [
-        { id: 'gpt-5.4', label: 'GPT-5.4' },
-        { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini' }
-      ]
-    })
-    expect(groups[1]).toMatchObject({
-      providerId: 'cli-codex',
-      kind: 'cli',
-      models: [
-        { id: '', label: '' },
-        { id: 'gpt-5.4-codex', label: 'GPT-5.4 Codex', tested: true }
-      ]
-    })
-  })
-
-  it('excludes providers that are not ready when statuses are supplied', () => {
-    const groups = buildModelGroups(descriptors, {
-      openai: { health: 'needs-login' },
-      'cli-codex': { health: 'unverified', models: [{ id: 'gpt-5.4-codex', label: 'Codex' }] }
-    } as never)
-    expect(groups).toEqual([])
-  })
-
-  it('lists only the active provider and leaves switching to the setup link', () => {
-    const onOpenProviders = vi.fn()
-    render(
-      wrap(
-        <ModelPicker
-          value=""
-          activeProviderId="cli-codex"
-          onOpenProviders={onOpenProviders}
-          groups={[
-            {
-              providerId: 'cli-codex',
-              label: 'Codex CLI',
-              kind: 'cli',
-              models: [{ id: '', label: '' }]
-            },
-            {
-              providerId: 'openai',
-              label: 'OpenAI',
-              kind: 'turn',
-              models: [{ id: 'gpt-5.4', label: 'gpt-5.4' }]
-            }
-          ]}
-          onChange={vi.fn()}
-        />
-      )
-    )
-    fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
-    expect(screen.queryByRole('menuitemradio', { name: /gpt-5\.4/ })).toBeNull()
-    expect(screen.queryByText('OpenAI')).toBeNull()
-    expect(screen.getByRole('menuitemradio', { name: /CLI default/ })).toHaveFocus()
-    fireEvent.click(screen.getByRole('button', { name: /Set up or switch provider/ }))
-    expect(onOpenProviders).toHaveBeenCalledOnce()
-  })
-
-  it('folds untested models behind "Show all" like Paseo', () => {
-    render(
-      wrap(
-        <ModelPicker
-          value="gpt-5.4"
-          groups={[
-            {
-              providerId: 'openai',
-              label: 'OpenAI',
-              kind: 'turn',
-              models: [
-                { id: 'gpt-5.4', label: 'gpt-5.4' },
-                { id: 'gpt-5-mini', label: 'gpt-5-mini', tested: true },
-                { id: 'text-embedding-3', label: 'text-embedding-3' }
-              ]
-            }
-          ]}
-          onChange={vi.fn()}
-        />
-      )
-    )
-    fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: 'Show all 3 models' }))
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(3)
-  })
-
-  it('opens on the picked model and moves with the arrow keys', () => {
-    render(
-      wrap(
-        <ModelPicker
-          value="b"
-          groups={[{ providerId: 'openai', label: 'OpenAI', kind: 'turn', models: ['a', 'b', 'c'].map((id) => ({ id, label: id, tested: true })) }]}
-          onChange={vi.fn()}
-        />
-      )
-    )
-    fireEvent.click(screen.getByRole('button', { name: /Model:/ }))
-    const [a, b, c] = screen.getAllByRole('menuitemradio')
-    expect(b).toHaveFocus()
-    fireEvent.keyDown(b!, { key: 'ArrowDown' })
-    expect(c).toHaveFocus()
-    fireEvent.keyDown(c!, { key: 'ArrowDown' })
-    expect(a).toHaveFocus()
-    fireEvent.keyDown(a!, { key: 'End' })
-    expect(c).toHaveFocus()
-    fireEvent.keyDown(c!, { key: 'Escape' })
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(screen.getByRole('button', { name: /Model:/ })).toHaveFocus()
-  })
-
-  it('custom model can be submitted', () => {
-    const onChange = vi.fn()
-    render(
-      <ModelPicker
-        value="gpt-5.4"
-        groups={[{ providerId: 'openai', label: 'OpenAI', kind: 'turn', models: [{ id: 'gpt-5.4', label: 'gpt-5.4' }] }]}
-        onChange={onChange}
-      />
-    )
-    fireEvent.click(screen.getByRole('button', { name: /Model: gpt-5.4/ }))
-    fireEvent.change(screen.getByLabelText('Custom model'), { target: { value: 'my-model-x' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Use' }))
-    expect(onChange).toHaveBeenCalledWith('my-model-x')
   })
 })
 

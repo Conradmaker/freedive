@@ -9,15 +9,44 @@ import { CODEX_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { CODEX_CLI_DESCRIPTOR }
 import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { buildAntigravityAcpPrompt } from './antigravity'
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli, type CliRunResult } from './cli-runner'
 import { cliUsage, collectResponseTexts, findPlanObject, sanitizeCliError, withTempDir, writePrivateFile } from './common'
+import {
+  CodexAppServerUnavailableError,
+  codexAppServer,
+  drainCodexAppServer,
+  type CodexAppServerClient,
+  type CodexTurnResult
+} from './codex-app-server'
+
+/** CLI paths whose codex has no working `app-server`: one-shot `codex exec` for them. */
+const appServerUnavailable = new Set<string>()
+
+/** Start the resident app-server and prime a thread at session start. */
+export function prewarmCodex(config: { cliPath?: string; model?: string; serviceTier?: string }): void {
+  const cliPath = config.cliPath ?? 'codex'
+  if (appServerUnavailable.has(cliPath)) return
+  codexAppServer({ cliPath, model: normalizeCliModel(config.model), ...(config.serviceTier ? { serviceTier: config.serviceTier } : {}) }).warm()
+}
 
 
 export interface CodexConfig {
   cliPath?: string
   model?: string
+  /** ChatGPT service tier per turn ("priority" = Fast), when the plan's catalog offers it. */
+  serviceTier?: string
+  /** Reasoning effort per turn; `low` when absent. */
+  effort?: string
+  /**
+   * false: the plan through `outputSchema`. The default tells its shape in the prompt. Measured 2026-12-22 on
+   * gpt-6-luna, the same ten steps twice in turn: first action p50 2.23 s with the schema, 1.59 s without, as often right.
+   */
+  plainPlan?: boolean
   timeoutMs?: number
+  /** The resident app-server client (tests), or false for one-shot `codex exec` only. */
+  appServer?: CodexAppServerClient | false
 }
 
 export function buildCodexArgs(input: {
@@ -118,7 +147,68 @@ export class CodexCliProvider implements Provider {
     return { ...result, providerId: CODEX_CLI_DESCRIPTOR.id }
   }
 
+  /** Start the resident app-server and prime a thread while the person is still talking. */
+  warm(): void {
+    const client = this.appServerClient()
+    client?.warm()
+  }
+
   async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    const client = this.appServerClient()
+    if (client) {
+      try {
+        return await this.planOverAppServer(request, client)
+      } catch (error) {
+        if (!(error instanceof CodexAppServerUnavailableError)) throw error
+        // A codex without a working `app-server` (older build): one-shot runs from now on.
+        appServerUnavailable.add(this.cliPath)
+        if (!this.config.appServer) drainCodexAppServer()
+      }
+    }
+    return this.planOneShot(request)
+  }
+
+  private appServerClient(): CodexAppServerClient | undefined {
+    if (this.config.appServer === false || appServerUnavailable.has(this.cliPath)) return undefined
+    return (
+      this.config.appServer ??
+      codexAppServer({
+        cliPath: this.cliPath,
+        model: normalizeCliModel(this.config.model),
+        ...(this.config.serviceTier ? { serviceTier: this.config.serviceTier } : {}),
+        ...(this.config.effort ? { effort: this.config.effort } : {})
+      })
+    )
+  }
+
+  private async planOverAppServer(request: ProviderRequest, client: CodexAppServerClient): Promise<ProviderResponse> {
+    const started = Date.now()
+    const ask = (plain: boolean): Promise<CodexTurnResult> =>
+      client.turn({
+        text: plain ? buildAntigravityAcpPrompt(request.prompt, Boolean(request.frame)) : request.prompt,
+        systemPrompt: request.systemPrompt,
+        userPrompt: request.userPrompt,
+        frame: request.frame,
+        ...(plain ? {} : { outputSchema: toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA) }),
+        signal: request.signal,
+        timeoutMs: this.timeoutMs,
+        onText: request.onText
+      })
+    const plain = this.config.plainPlan !== false
+    let result = await ask(plain)
+    // Prose in place of the plan: once more, held to the schema.
+    if (plain && result.text.trim() && !result.text.includes('{')) result = await ask(false)
+    if (!result.text.trim()) throw new Error('Codex returned no action plan')
+    return toProviderResponse({
+      providerId: this.descriptor.id,
+      model: normalizeCliModel(this.config.model),
+      rawText: normalizePlanText(result.text),
+      latency: { inferenceMs: Date.now() - started },
+      usage: result.usage
+    })
+  }
+
+  private async planOneShot(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now()
     const outcome = await withTempDir('freedive-codex-', async (dir) => {
       const schemaPath = writePrivateFile(

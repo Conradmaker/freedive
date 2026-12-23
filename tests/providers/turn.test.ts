@@ -20,6 +20,8 @@ import {
   parseChatCompletionsResponse
 } from '../../src/main/providers/turn/openai-compatible'
 import { postJson, ProviderHttpError } from '../../src/main/providers/http'
+import { providerErrorCode, transientRetryWait } from '../../src/main/core/orchestrator'
+import { toProviderResponse } from '../../src/main/providers/plan'
 import { createProvider, PROVIDER_DESCRIPTORS } from '../../src/main/providers/registry'
 
 const frame = {
@@ -69,6 +71,49 @@ describe('request builders', () => {
     const parts = (body['contents'] as Array<{ parts: Array<Record<string, unknown>> }>)[0]!.parts
     expect(parts[0]).toEqual({ inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } })
     expect((body['generationConfig'] as Record<string, unknown>)['responseMimeType']).toBe('application/json')
+    // Without a schema gemini-3.5-flash-lite left out "type" in every action (measured 12-19).
+    const schema = (body['generationConfig'] as { responseSchema?: { properties: { actions: { items: { required: string[] } } } } })['responseSchema']
+    expect(schema?.properties.actions.items.required).toEqual(['type'])
+  })
+
+  it('takes a done written beside the actions as the last of them, once', () => {
+    const plan = (body: object): string[] => toProviderResponse({ providerId: 'cli-codex', rawText: JSON.stringify(body) }).actions.map((action) => action.type)
+    const click = { type: 'click', x: 1, y: 1, label: 'Next' }
+    expect(plan({ actions: [click], say: 'Next page.', done: { summary: 'Went to the next page.' } })).toEqual(['click', 'done'])
+    expect(plan({ actions: [click, { type: 'done', summary: 'x' }], done: { summary: 'x' } })).toEqual(['click', 'done'])
+    expect(plan({ actions: [click], done: false })).toEqual(['click'])
+  })
+
+  it('reads a used-up subscription as a limit, not as an unreadable plan', () => {
+    const said = (rawText: string): string => {
+      try {
+        toProviderResponse({ providerId: 'cli-antigravity', rawText })
+        return ''
+      } catch (error) {
+        return (error as Error).message
+      }
+    }
+    const limit = said('\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h44m43s.\n')
+    expect(limit).toContain('Individual quota reached')
+    expect(providerErrorCode(limit)).toBe('provider-rate')
+    // Asked again it would say the same.
+    expect(transientRetryWait(limit)).toBeUndefined()
+    expect(providerErrorCode(said("You've hit your session limit · resets 3pm"))).toBe('provider-rate')
+    // Prose that only talks about a screen stays what it was.
+    expect(providerErrorCode(said('I opened the storage page and it lists your plan.'))).toBe('invalid-plan')
+  })
+
+  it('reads a click written as only a control’s number', () => {
+    const read = (rawText: string) => toProviderResponse({ providerId: 'plan-ollama', rawText }).actions
+    expect(read('{"actions":[{"click":32}],"done":{"when":"String Methods"}}')).toMatchObject([{ type: 'click', element: 32 }, { type: 'done', when: 'String Methods' }])
+    // Only a click means a control by it.
+    expect(() => read('{"actions":[{"scroll":5}]}')).toThrow()
+    expect(read('{"actions":[{"wait":500}]}')).toMatchObject([{ type: 'wait', ms: 500 }])
+  })
+
+  it('reads an action named by its only key, as an unschema\'d Gemini writes it', () => {
+    const response = toProviderResponse({ providerId: 'gemini', rawText: '{"actions":[{"scroll":{"direction":"down","amount":5}}]}' })
+    expect(response.actions).toEqual([expect.objectContaining({ type: 'scroll', direction: 'down', amount: 5 })])
   })
 
   it('builds a chat-completions request with data URL image', () => {

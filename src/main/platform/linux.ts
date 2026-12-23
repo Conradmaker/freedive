@@ -1,4 +1,6 @@
+import { lookupTable } from '@shared/lookup-table'
 import { execFileSync, spawn } from 'node:child_process'
+import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
 import { normalizedToPhysical } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
@@ -82,7 +84,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-const LINUX_KEYSYMS: Record<string, string> = {
+const LINUX_KEYSYMS = lookupTable<string>({
   enter: 'Return',
   return: 'Return',
   escape: 'Escape',
@@ -108,7 +110,7 @@ const LINUX_KEYSYMS: Record<string, string> = {
   '/': 'slash',
   '.': 'period',
   ',': 'comma'
-}
+})
 
 export function toXdotoolKeySym(key: string): string {
   const lower = key.toLowerCase()
@@ -117,7 +119,7 @@ export function toXdotoolKeySym(key: string): string {
   return key
 }
 
-const LINUX_MODIFIERS: Record<string, string> = {
+const LINUX_MODIFIERS = lookupTable<string>({
   cmd: 'super',
   command: 'super',
   meta: 'super',
@@ -126,24 +128,21 @@ const LINUX_MODIFIERS: Record<string, string> = {
   alt: 'alt',
   option: 'alt',
   shift: 'shift'
-}
+})
 
 /**
  * xdotool arguments that glide the pointer from → to over glideMs in one call
  * (`mousemove … sleep … mousemove …`): one process per glide instead of one per
- * step, and Stop kills it mid-way. Same path as macOS: ≤24 even steps. With no
- * start point (ydotool, or no glide) it is a single jump.
+ * step, and Stop kills it mid-way. Same path as macOS (pointer-path.ts): fast out,
+ * slowing into the target. With no start point (ydotool, or no glide) it is a single jump.
  */
 export function glideArgs(from: { x: number; y: number } | null, to: { x: number; y: number }, glideMs: number): string[] {
-  const steps = from && glideMs > 0 ? Math.max(1, Math.min(24, Math.round(glideMs / 12))) : 1
+  const path = from && glideMs > 0 ? pointerPath(from, to, glideMs) : [{ ...to, waitMs: 0 }]
   const args: string[] = []
-  for (let i = 1; i <= steps; i += 1) {
-    const t = i / steps
-    const x = from ? Math.round(from.x + (to.x - from.x) * t) : to.x
-    const y = from ? Math.round(from.y + (to.y - from.y) * t) : to.y
-    args.push('mousemove', `${x}`, `${y}`)
-    if (i < steps) args.push('sleep', (glideMs / steps / 1000).toFixed(3))
-  }
+  path.forEach((step, i) => {
+    args.push('mousemove', `${Math.round(step.x)}`, `${Math.round(step.y)}`)
+    if (i < path.length - 1) args.push('sleep', (step.waitMs / 1000).toFixed(3))
+  })
   return args
 }
 
@@ -155,6 +154,7 @@ export class LinuxDriver implements PlatformDriver {
   private readonly xdotool: string | null
   private readonly ydotool: string | null
   private readonly appInventory = new AppInventory({ list: { platform: 'linux' } })
+  private activeAppCache: { value: { name: string; title?: string } | null; at: number } | null = null
 
   constructor() {
     this.xdotool = which('xdotool')
@@ -218,15 +218,29 @@ export class LinuxDriver implements PlatformDriver {
         }
         case 'click':
         case 'double-click':
+        case 'triple-click':
         case 'right-click': {
           const to = point(action.x, action.y)
           if (!(await this.glideTo(to, ctx))) return { ok: false, detail: 'Stopped' }
+          const mods = (action.modifiers ?? []).map((m) => LINUX_MODIFIERS[m.toLowerCase()] ?? m)
           const button = action.type === 'right-click' ? '3' : '1'
           const args =
-            action.type === 'double-click'
-              ? ['click', '--repeat', '2', '--delay', '60', button]
-              : ['click', button]
-          const result = await this.xdo(args, ctx.signal)
+            action.type === 'triple-click'
+              ? ['click', '--repeat', '3', '--delay', '50', button]
+              : action.type === 'double-click'
+                ? ['click', '--repeat', '2', '--delay', '60', button]
+                : ['click', button]
+          let result: { ok: boolean; stdout: string; detail?: string }
+          if (mods.length > 0 && this.xdotool) {
+            await this.xdo(['keydown', ...mods], ctx.signal)
+            try {
+              result = await this.xdo(args, ctx.signal)
+            } finally {
+              await this.xdo(['keyup', ...mods])
+            }
+          } else {
+            result = await this.xdo(args, ctx.signal)
+          }
           if (result.ok) ctx.onAnchor(to)
           return { ok: result.ok, detail: result.detail }
         }
@@ -287,6 +301,17 @@ export class LinuxDriver implements PlatformDriver {
         case 'open-app': {
           const trimmed = action.app.trim()
           const target = standardFolder(trimmed, 'linux') ?? (/^https?:\/\//i.test(trimmed) ? trimmed : undefined)
+          // A named browser opens the page itself (its Exec line, field codes dropped); otherwise xdg-open.
+          if (target === trimmed && action.browser) {
+            const browser = await this.resolveApp(action.browser)
+            const exec = browser.ok ? browser.app.exec?.filter((part) => !/^%[a-zA-Z]$/.test(part)) : undefined
+            if (exec && exec.length > 0) {
+              const own = spawn(exec[0]!, [...exec.slice(1), trimmed], { detached: true, stdio: 'ignore' })
+              own.on('error', () => undefined)
+              own.unref()
+              return { ok: true, detail: `Open requested: ${trimmed}` }
+            }
+          }
           if (target) {
             const child = spawn('xdg-open', [target], { detached: true, stdio: 'ignore' })
             child.on('error', () => undefined)
@@ -312,6 +337,7 @@ export class LinuxDriver implements PlatformDriver {
         }
         case 'say':
         case 'annotate':
+        case 'inspect':
         case 'ask':
         case 'done':
           return { ok: true, detail: 'Handled by the engine' }
@@ -329,11 +355,42 @@ export class LinuxDriver implements PlatformDriver {
     await this.xdo(['keyup', 'super', 'ctrl', 'alt', 'shift'])
   }
 
+  installedApps(): ReadonlyArray<{ name: string }> {
+    return this.appInventory.list()
+  }
+
   async resolveApp(query: string): Promise<AppResolution> {
     try {
       return this.appInventory.resolve(query)
     } catch {
       return { ok: true, app: { id: query, name: query, path: query, aliases: [] } }
+    }
+  }
+
+  activeApp(): { name: string; title?: string } | null {
+    if (!this.xdotool) return null
+    const now = Date.now()
+    if (this.activeAppCache && now - this.activeAppCache.at < 500) {
+      return this.activeAppCache.value
+    }
+    try {
+      const title = execFileSync(this.xdotool, ['getactivewindow', 'getwindowname'], {
+        encoding: 'utf8',
+        timeout: 400,
+        stdio: ['ignore', 'pipe', 'ignore']
+      }).trim()
+      if (!title) {
+        this.activeAppCache = { value: null, at: now }
+        return null
+      }
+      const segments = title.split(/\s+[-—–]\s+/).filter(Boolean)
+      const name = segments.length > 1 ? segments.at(-1)! : title
+      const value = title !== name ? { name, title } : { name }
+      this.activeAppCache = { value, at: now }
+      return value
+    } catch {
+      this.activeAppCache = { value: null, at: now }
+      return null
     }
   }
 

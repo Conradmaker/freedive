@@ -1,0 +1,864 @@
+/*
+ * Models screen (TASK-64). affectUI Clean: Settings / Models for the page and its "Defaults" card, Integrations for
+ * the two-column directory, Integration Settings for the dialog. One 760px column like Settings; the companies' marks
+ * are the only color.
+ */
+
+/* ---------- a company's mark ---------- */
+
+.provider-logo {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--fd-radius-control);
+  background: var(--fd-logo-tile, #ffffff);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--fd-logo-ink, rgba(0, 0, 0, 0.88));
+  font-weight: var(--fd-weight-medium);
+  line-height: 1;
+}
+
+.provider-logo[data-letter]::before {
+  content: attr(data-letter);
+}
+
+.provider-logo.is-bare {
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+.provider-logo.is-claude {
+  color: #d97757;
+}
+
+.provider-logo.is-gemini {
+  color: #3186ff;
+}
+
+.provider-logo.is-qwen {
+  color: #615ced;
+}
+
+.provider-logo.is-deepseek {
+  color: #4d6bfe;
+}
+
+.provider-logo.is-meta {
+  color: #0866ff;
+}
+
+:where(.dark, [data-theme='dark']) {
+  --fd-logo-tile: rgba(255, 255, 255, 0.08);
+  --fd-logo-ink: rgba(255, 255, 255, 0.92);
+}
+
+:where(.dark, [data-theme='dark']) .provider-logo.is-qwen {
+  color: #8f8bff;
+}
+
+:where(.dark, [data-theme='dark']) .provider-logo.is-deepseek {
+  color: #7b92ff;
+}
+
+/* ---------- what is in use ---------- */
+
+.models-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 60px;
+  padding: 10px 12px 10px 16px;
+}
+
+.models-choice-text {
+  display: grid;
+  min-width: 0;
+}
+
+.models-choice-text b {
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.models-choice-text small {
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+.models-choice .model-picker {
+  flex: 0 1 auto;
+  max-width: 300px;
+}
+
+.models-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+  padding: 10px 12px 10px 16px;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.models-note.is-warning {
+  color: var(--aui-warning);
+}
+
+.models-note .fd-btn {
+  flex: none;
+}
+
+/* What would fit better: the quiet foot of the card. */
+.models-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px 8px 16px;
+  background: var(--fd-subtle);
+  color: var(--aui-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.models-hint > svg {
+  flex: none;
+  color: var(--fd-agent);
+}
+
+.models-hint > span {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
+}
+
+.models-hint small {
+  margin-left: 8px;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- search ---------- */
+
+.models-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 36px;
+}
+
+.models-search {
+  position: relative;
+  flex: 0 1 254px;
+  min-width: 0;
+}
+
+.models-search > svg {
+  position: absolute;
+  top: 7px;
+  left: 9px;
+  z-index: 1;
+  color: var(--aui-muted);
+  pointer-events: none;
+}
+
+.models-search .ui-tfc,
+.models-search .ui-tfc__box {
+  width: 100%;
+}
+
+.models-search .ui-tfc__box {
+  height: var(--fd-control-sm);
+  padding-left: 28px;
+}
+
+.models-progress {
+  margin-left: auto;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.models-bar > .fd-icon-btn {
+  margin-left: auto;
+}
+
+.models-progress + .fd-icon-btn {
+  margin-left: 0;
+}
+
+.models-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--fd-radius-card);
+  background: var(--aui-danger-soft);
+  color: var(--aui-danger);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* ---------- groups ---------- */
+
+.models-add > .page-group {
+  margin-top: 36px;
+}
+
+.models-add {
+  scroll-margin-top: -12px;
+}
+
+.provider-select {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--aui-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fd-dur-hover) var(--fd-ease);
+}
+
+.provider-select:hover {
+  background: var(--fd-subtle);
+}
+
+.provider-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Connected: one card of rows. */
+.provider-card.is-row .provider-select {
+  min-height: 48px;
+  padding: 8px 12px 8px 12px;
+}
+
+.provider-card.is-row:first-child .provider-select {
+  border-radius: var(--fd-radius-panel) var(--fd-radius-panel) 0 0;
+}
+
+.provider-card.is-row:last-child .provider-select {
+  border-radius: 0 0 var(--fd-radius-panel) var(--fd-radius-panel);
+}
+
+.provider-card.is-row:only-child .provider-select {
+  border-radius: var(--fd-radius-panel);
+}
+
+.provider-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 1px 7px 1px 5px;
+  border-radius: var(--fd-radius-pill);
+  background: var(--fd-subtle);
+  color: var(--fd-text-secondary);
+  font-size: 11px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 18px;
+}
+
+.provider-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* To add: two columns of plain rows; the pointer finds the row, the plus turns dark. */
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+}
+
+.provider-grid .provider-select {
+  min-height: 54px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  width: calc(100% + 16px);
+  border-radius: var(--fd-radius-panel);
+}
+
+.provider-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.provider-desc {
+  overflow: hidden;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-desc.is-warning {
+  color: var(--aui-warning);
+}
+
+.provider-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--fd-radius-control);
+  background: var(--fd-surface);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--fd-text-secondary);
+  transition:
+    background-color var(--fd-dur-hover) var(--fd-ease),
+    color var(--fd-dur-hover) var(--fd-ease);
+}
+
+.provider-select:hover .provider-add,
+.provider-select:focus-visible .provider-add {
+  background: var(--aui-primary);
+  color: var(--aui-on-primary);
+}
+
+.models-loading {
+  display: grid;
+  gap: 8px;
+}
+
+.models-loading span {
+  height: 60px;
+  border-radius: var(--fd-radius-panel);
+  background: var(--fd-subtle);
+  animation: models-wait 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes models-wait {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.studio-mock-badge {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+/* ---------- one provider: affectUI Integration Settings in a dialog ---------- */
+
+.provider-dialog-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+
+.provider-dialog-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.24);
+  animation: models-fade 160ms var(--fd-ease) both;
+}
+
+.provider-detail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: min(720px, 100%);
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--aui-overlay);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--fd-shadow-modal);
+  animation: models-rise 200ms var(--fd-ease) both;
+}
+
+@keyframes models-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes models-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+.provider-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 16px 12px 16px 20px;
+  box-shadow: inset 0 -0.5px 0 var(--fd-hairline);
+}
+
+.provider-detail-head .provider-logo {
+  border-radius: var(--fd-radius-card);
+}
+
+.provider-detail-id {
+  flex: 1;
+  min-width: 0;
+}
+
+.provider-detail-id h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 16px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 24px;
+}
+
+.provider-detail:focus {
+  outline: none;
+}
+
+.provider-detail-id p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.provider-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+}
+
+.provider-detail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+  padding: 10px 20px;
+  background: var(--aui-subtle);
+  box-shadow: inset 0 0.5px 0 var(--fd-hairline);
+}
+
+.provider-detail-foot p {
+  margin: 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+.provider-docs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--fd-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-decoration: none;
+}
+
+.provider-docs-link:hover {
+  color: var(--aui-ink);
+  text-decoration: underline;
+}
+
+.provider-connected {
+  display: grid;
+  gap: 16px;
+  scroll-margin-top: 12px;
+}
+
+.provider-connected:empty {
+  display: none;
+}
+
+/* How it stands and the next step. Nothing wrong: one line with its button beside it. */
+.connect-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.connect-card.is-line {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.connect-card.is-line > :not(.connect-text, .connect-actions) {
+  grid-column: 1 / -1;
+}
+
+.connect-text {
+  min-width: 0;
+}
+
+.connect-text strong,
+.connect-confirm strong {
+  display: block;
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.connect-text p,
+.connect-confirm p,
+.connect-found p {
+  margin: 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.connect-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.connect-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--fd-radius-card);
+  background: var(--fd-code-bg);
+}
+
+.connect-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  color: var(--aui-ink);
+  font-family: var(--aui-font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.connect-command .fd-btn {
+  flex: none;
+}
+
+.connect-found {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--fd-radius-card);
+  background: var(--aui-subtle);
+}
+
+.connect-found code {
+  color: var(--aui-ink);
+  font-family: var(--aui-font-mono);
+}
+
+.connect-found .fd-btn {
+  flex: none;
+}
+
+.connect-confirm {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--fd-radius-card);
+  background: var(--aui-subtle);
+}
+
+.connect-confirm .connect-actions {
+  margin-top: 8px;
+}
+
+.connect-key-error,
+.connect-warning-list {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--fd-radius-control);
+  background: var(--aui-warning-soft);
+  color: var(--aui-warning);
+  font-size: 12px;
+  line-height: 16px;
+  list-style: none;
+}
+
+.connect-key-error {
+  background: var(--aui-danger-soft);
+  color: var(--aui-danger);
+}
+
+.connect-diagnostics {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.connect-diagnostics-body {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--fd-radius-card);
+  background: var(--fd-code-bg);
+}
+
+.connect-diagnostics-grid {
+  display: grid;
+  grid-template-columns: minmax(88px, max-content) minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.connect-diagnostics-grid dt {
+  color: var(--aui-muted);
+}
+
+.connect-diagnostics-grid dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--aui-ink);
+  overflow-wrap: anywhere;
+}
+
+.connect-diagnostics-grid dd.mono,
+.connect-candidate-list {
+  font-family: var(--aui-font-mono);
+  font-size: 11px;
+}
+
+.connect-diagnostics-grid dd a {
+  color: inherit;
+}
+
+.connect-candidate-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connect-candidate-list code {
+  font-family: inherit;
+}
+
+.connect-diagnostics-actions {
+  display: flex;
+}
+
+.provider-advanced-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--fd-text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.provider-advanced-toggle:hover {
+  color: var(--aui-ink);
+}
+
+.provider-advanced-toggle svg {
+  transition: transform 160ms var(--fd-ease);
+}
+
+.provider-advanced-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+
+.provider-advanced {
+  display: grid;
+  gap: 12px;
+}
+
+/* ---------- its fields ---------- */
+
+.provider-part {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.provider-part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.provider-part-head h3 {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.provider-part .field-hint {
+  margin: 0;
+}
+
+.provider-detail .input-row .ui-tfc,
+.provider-detail .input-row .fd-text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.provider-detail .input-row .fd-btn {
+  flex: none;
+}
+
+/* A key that works: what holds it, and the two things one can do with it. */
+.key-source-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
+  border-radius: var(--fd-radius-card);
+  background: var(--aui-subtle);
+  color: var(--fd-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.key-source-row > span {
+  display: inline-flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.provider-remove-confirm {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--fd-radius-card);
+  background: var(--aui-danger-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.provider-remove-confirm strong {
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.provider-remove-confirm p {
+  margin: 0 0 8px;
+  color: var(--fd-text-secondary);
+}
+
+/* ---------- its models ---------- */
+
+/* Lists the models as rows; only this box scrolls. */
+.provider-model-box {
+  --model-room: 300px;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--model-room);
+  overflow: hidden;
+  border-radius: var(--fd-radius-card);
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-card);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.provider-model-box .model-list-rows {
+  padding: 4px;
+}
+
+.provider-model-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: -4px -6px -4px 0;
+}
+
+/* ---------- room and motion ---------- */
+
+@media (max-height: 640px) {
+  .provider-dialog-layer {
+    padding: 16px;
+  }
+}
+
+html[data-motion='reduced'] :is(.provider-detail, .provider-dialog-scrim, .models-loading span),
+html[data-motion='reduced'] .provider-advanced-toggle svg {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .provider-detail,
+  .provider-dialog-scrim,
+  .models-loading span {
+    animation: none;
+  }
+
+  .provider-advanced-toggle svg {
+    transition: none;
+  }
+}

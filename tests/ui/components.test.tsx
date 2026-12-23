@@ -38,12 +38,13 @@ function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest 
 }
 
 describe('ApprovalCard', () => {
-  it('renders the risk, reason, preview rows and a remember checkbox', () => {
+  it('renders the action, reason, preview rows and a remember checkbox', () => {
     const onRespond = vi.fn<(decision: ApprovalDecision) => void>()
     render(<ApprovalCard request={makeRequest()} onRespond={onRespond} />)
     const dialog = screen.getByRole('alertdialog')
     expect(dialog).toHaveTextContent('Approval needed')
-    expect(dialog).toHaveTextContent('Risky')
+    // A card comes up only for what is risky: a badge that says so on each one says nothing.
+    expect(dialog).not.toHaveTextContent('Risky')
     expect(dialog).toHaveTextContent('Typing in an app outside this session')
     expect(dialog).toHaveTextContent('Click the message field')
     expect(dialog).toHaveTextContent('Types 11 characters')
@@ -82,10 +83,24 @@ describe('ApprovalCard', () => {
     )
     expect(screen.getByText('Can’t undo')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).toBeNull()
-    expect(screen.getByText('This asks every time.')).toBeInTheDocument()
+    expect(screen.getByText('Asks every time')).toBeInTheDocument()
     clock.advance(APPROVE_ARM_MS)
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'req-1', allow: true, scope: 'once' })
+  })
+
+  it('says on the button what happens, only in Freedive’s own words', () => {
+    const named = (over: Partial<ApprovalRequest>): string | null => {
+      const { container, unmount } = render(<ApprovalCard request={makeRequest(over)} onRespond={vi.fn()} />)
+      const said = [...container.querySelectorAll('.approval-btn.allow span')].at(-1)?.textContent ?? null
+      unmount()
+      return said
+    }
+    expect(named({ reasonKey: 'hud.reasonClickDeletes', risk: 'destructive' })).toBe('Delete')
+    expect(named({ action: { type: 'open-app', app: 'Calculator' } })).toBe('Open')
+    // A page can name its button anything, and what a click may do is not known: both stay "Allow".
+    expect(named({ reasonKey: 'hud.reasonClickSends', action: { type: 'click', x: 1, y: 1, label: 'Deny' } })).toBe('Allow')
+    expect(named({ reasonKey: 'hud.reasonQuitClose' })).toBe('Allow')
   })
 
   it('uses the compact layout variant for the overlay HUD', () => {
@@ -143,8 +158,8 @@ describe('Timeline', () => {
     expect(cards[0]).toHaveTextContent('Rehearsal: no input sent')
     expect(cards[0]).not.toHaveTextContent('Done')
     expect(cards[1]).toHaveAttribute('data-status', 'awaiting-approval')
-    // affectUI Tool Call Card: the row names its state; the risk lives on the approval card.
-    expect(cards[1]).toHaveTextContent('Awaiting approval')
+    // The line above the steps and the card below say what it waits for; the row itself only marks it.
+    expect(cards[1]).not.toHaveTextContent('Awaiting approval')
     expect(cards[1]).not.toHaveTextContent('Risky')
     expect(screen.getByTestId('timeline-error')).toHaveTextContent('Model timed out')
     expect(screen.getByText('Task finished.')).toBeInTheDocument()

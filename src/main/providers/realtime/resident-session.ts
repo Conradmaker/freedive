@@ -34,6 +34,8 @@ import { RealtimeAudioArbiter, type RealtimeAudioSink } from '../../audio/tts'
 export interface RealtimeResidentOptions {
   sessionId: string
   instructions?: string
+  outputModalities?: Array<'text' | 'audio'>
+  voice?: string
   onEvent: (event: RealtimeEvent) => void
   /** Audio sink for realtime-model speech (generation-gated). */
   audioSink?: RealtimeAudioSink
@@ -94,6 +96,15 @@ export class RealtimeResidentSession {
   } | null = null
   /** Drop assistant/speech/actions from the response cancelled by barge-in. */
   private dropResponse = false
+  /** True only after real mic audio has been streamed on this socket (blocks unsolicited server tool calls). */
+  private streamedAudio = false
+  private voiceTurnPending = false
+  /** True while a voice-initiated multi-step tool chain is actively exchanging tool results. */
+  private voiceChainActive = false
+  private lastUserTranscript: string | undefined
+  /** Accumulated non-final user transcript deltas (Gemini Live emits inputTranscription with final=false). */
+  private pendingUserTranscript = ''
+  private lastServerEventAt = 0
   private rounds = 0
   private seenCallIds = new Set<string>()
   private audioSeconds = 0
@@ -123,16 +134,43 @@ export class RealtimeResidentSession {
     return this.session !== null && !this.closed && !this.invalidated && !this.socketClosed
   }
 
+  get hasPendingTurn(): boolean {
+    return this.pendingTurn !== null
+  }
+
+  /**
+   * Claims a voice-initiated turn when mic audio was streamed and committed on
+   * this socket. Returns false for unsolicited server tool calls with no user speech.
+   */
+  consumeVoiceTurn(): boolean {
+    if (this.pendingTurn !== null || !this.voiceTurnPending) return false
+    this.voiceTurnPending = false
+    this.voiceChainActive = true
+    return true
+  }
+
+  /** True while a voice-initiated multi-step tool chain is still awaiting the next server step. */
+  get isVoiceChainActive(): boolean {
+    return this.voiceChainActive
+  }
+
+  /** Latest finalized or accumulated user speech transcript heard by the Realtime session (for scope checks). */
+  get latestUserTranscript(): string | undefined {
+    const trimmed = this.pendingUserTranscript.trim()
+    return this.lastUserTranscript ?? (trimmed || undefined)
+  }
+
   get sessionId(): string {
     return this.options.sessionId
   }
 
-  get stats(): { audioSeconds: number; framesSent: number; epoch: number; rounds: number } {
+  get stats(): { audioSeconds: number; framesSent: number; epoch: number; rounds: number; lastServerEventAt: number } {
     return {
       audioSeconds: this.audioSeconds,
       framesSent: this.framesSent,
       epoch: this.epoch,
-      rounds: this.rounds
+      rounds: this.rounds,
+      lastServerEventAt: this.lastServerEventAt
     }
   }
 
@@ -158,6 +196,8 @@ export class RealtimeResidentSession {
         sessionId: this.options.sessionId,
         turnId: `resident-${epochAtConnect}`,
         instructions: this.options.instructions,
+        ...(this.options.outputModalities ? { outputModalities: this.options.outputModalities } : {}),
+        ...(this.options.voice ? { voice: this.options.voice } : {}),
         signal: this.sessionAbort.signal,
         onEvent: (event) => this.handleServerEvent(event)
       } satisfies RealtimeConnectOptions)
@@ -201,6 +241,7 @@ export class RealtimeResidentSession {
 
   private handleServerEvent(event: RealtimeEvent): void {
     if (this.closed || this.invalidated) return
+    this.lastServerEventAt = this.now()
     if (this.dropResponse) {
       const fromCancelledResponse =
         event.type === 'speech' ||
@@ -256,6 +297,20 @@ export class RealtimeResidentSession {
         return
       }
       case 'transcript': {
+        if (event.role === 'user') {
+          if (event.final && event.text.trim()) {
+            this.lastUserTranscript = event.text.trim()
+            this.pendingUserTranscript = ''
+            // Opensky `gemini-wire.js`: Gemini Live may emit inputTranscription without a
+            // preceding voiceActivity frame; arm the voice turn whenever user speech arrived.
+            if (this.streamedAudio && !this.pendingTurn) this.voiceTurnPending = true
+          } else if (!event.final && event.text) {
+            this.pendingUserTranscript = `${this.pendingUserTranscript}${event.text}`
+            if (this.streamedAudio && !this.pendingTurn && event.text.trim()) {
+              this.voiceTurnPending = true
+            }
+          }
+        }
         if (event.role === 'assistant' && this.pendingTurn) {
           this.pendingAssistantText = event.final
             ? event.text
@@ -269,22 +324,29 @@ export class RealtimeResidentSession {
           // Interrupt any response in flight, then start the 350 ms prefetch
           // for the utterance that just began.
           this.bargeIn()
+          this.lastUserTranscript = undefined
+          this.pendingUserTranscript = ''
+          if (this.streamedAudio) this.voiceTurnPending = true
           this.startPrefetch()
         } else if (event.status === 'audio_committed') {
           // New utterance committed: stop discarding, flush the latest
           // prefetched frame, reset the tool-round counter, then ask for a
           // response because server VAD runs with create_response:false.
           this.dropResponse = false
+          if (this.streamedAudio) this.voiceTurnPending = true
           this.resetRoundGuards()
           this.flushPrefetch()
           this.session?.requestResponse?.()
         } else if (event.status === 'response_started') {
           this.dropResponse = false
           this.pendingAssistantText = ''
-          // Text turns never emit audio_committed, so reset per-response
-          // guards at response boundaries as well as on turn start.
-          this.resetRoundGuards()
+          // Preserve round/callId guards across steps of an active voice tool chain
+          // so the 20-round cap and duplicate call-ID guard cannot be defeated.
+          if (!this.voiceChainActive) this.resetRoundGuards()
           this.stopPrefetch()
+        } else if (event.status === 'tool_cancelled') {
+          this.voiceTurnPending = false
+          this.voiceChainActive = false
         } else if (event.status === 'idle') {
           // Text-only reply finished without calling the `act` tool: settle
           // immediately instead of waiting 30 s for a timeout.
@@ -299,6 +361,8 @@ export class RealtimeResidentSession {
           }
         } else if (event.status === 'closed') {
           this.socketClosed = true
+          this.voiceTurnPending = false
+          this.voiceChainActive = false
           this.rejectPending(new Error('Realtime connection closed'))
         }
         this.options.onEvent(event)
@@ -435,8 +499,26 @@ export class RealtimeResidentSession {
     if (!this.session || this.closed || this.invalidated || this.socketClosed) return false
     const send = this.session.sendToolResult
     if (typeof send !== 'function') return false
-    send.call(this.session, callId, result.summary, result.frame)
-    if (result.frame) {
+    const silent = result.continueResponse === false
+    if (silent) {
+      send.call(this.session, callId, result.summary, undefined, { silent: true })
+    } else {
+      send.call(this.session, callId, result.summary, result.frame)
+    }
+    // Allow multi-step voice tool continuation up to MAX_RESIDENT_ROUNDS while
+    // still keeping unsolicited calls (no prior user audio) strictly blocked.
+    if (silent) {
+      this.voiceChainActive = false
+      this.voiceTurnPending = false
+    } else if (this.voiceChainActive && this.streamedAudio && this.rounds < MAX_RESIDENT_ROUNDS) {
+      this.voiceTurnPending = true
+    }
+    if (result.continueResponse && this.voiceChainActive && this.rounds < MAX_RESIDENT_ROUNDS) {
+      // OpenAI Realtime omits automatic response.create inside sendToolResult; trigger it
+      // explicitly when an external voice chain has more steps to execute.
+      this.session.requestResponse?.()
+    }
+    if (result.frame && !silent) {
       this.lastFrameFingerprint = frameFingerprint(result.frame)
       this.lastFrameAt = this.now()
       this.framesSent += 1
@@ -453,15 +535,16 @@ export class RealtimeResidentSession {
   sendAudio(pcm16: ArrayBuffer, sampleRate: number): boolean {
     if (!this.session || this.closed || this.invalidated) return false
     const validRate = Number.isFinite(sampleRate) && sampleRate > 0
-    // The server session declares 24 kHz mono PCM16; renderer AudioContext
-    // chunks arrive at the device rate (usually 44.1/48 kHz), so normalize
-    // here before append instead of letting the server misread playback speed.
+    // Resample once directly to the provider's native rate (16 kHz for Gemini, 24 kHz for OpenAI)
+    // to avoid double-resampling degradation and extra CPU work.
+    const targetRate = this.session.inputRate ?? RESIDENT_AUDIO_RATE
     const aligned = pcm16.byteLength % 2 === 0 ? pcm16 : pcm16.slice(0, pcm16.byteLength - 1)
     const resampled =
-      validRate && sampleRate !== RESIDENT_AUDIO_RATE
-        ? resamplePcmBuffer(aligned, sampleRate, RESIDENT_AUDIO_RATE)
+      validRate && sampleRate !== targetRate
+        ? resamplePcmBuffer(aligned, sampleRate, targetRate)
         : aligned
-    this.session.sendAudio(resampled, validRate ? RESIDENT_AUDIO_RATE : sampleRate)
+    this.session.sendAudio(resampled, validRate ? targetRate : sampleRate)
+    this.streamedAudio = true
     const seconds = validRate ? pcm16.byteLength / 2 / sampleRate : 0
     this.audioSeconds += seconds
     if (seconds > 0) this.options.onEgress?.('audio', seconds)
@@ -507,6 +590,8 @@ export class RealtimeResidentSession {
   bargeIn(): void {
     this.epoch += 1
     this.dropResponse = true
+    this.voiceTurnPending = false
+    this.voiceChainActive = false
     this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
@@ -520,6 +605,11 @@ export class RealtimeResidentSession {
     this.epoch += 1
     this.invalidated = true
     this.dropResponse = false
+    this.streamedAudio = false
+    this.voiceTurnPending = false
+    this.voiceChainActive = false
+    this.lastUserTranscript = undefined
+    this.pendingUserTranscript = ''
     this.rejectPending(new Error('Realtime request cancelled'))
     this.stopPrefetch()
     this.currentResponseGeneration = null
@@ -530,6 +620,11 @@ export class RealtimeResidentSession {
   async close(): Promise<void> {
     this.closed = true
     this.epoch += 1
+    this.streamedAudio = false
+    this.voiceTurnPending = false
+    this.voiceChainActive = false
+    this.lastUserTranscript = undefined
+    this.pendingUserTranscript = ''
     this.sessionAbort.abort()
     this.rejectPending(new Error('Realtime session closed'))
     this.stopPrefetch()

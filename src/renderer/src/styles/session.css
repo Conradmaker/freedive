@@ -23,7 +23,6 @@
 .approval-compact .approval-body,
 .approval-compact .approval-actions {
   margin-top: 10px;
-  padding-top: 10px;
 }
 
 /* HUD annotation fade + capsule state kept compatible with TASK-17/18 axe fixes. */
@@ -112,19 +111,36 @@
   transform: scale(1);
 }
 
-.hud-pointer-beacon {
+/* Moved by a spring in OverlayHud, frame by frame: no transition of its own. */
+.hud-pointer {
   position: absolute;
+  left: 0;
+  top: 0;
   pointer-events: none;
-  /* affectUI glide curve, kept short so the cursor never trails fast actions. */
-  transition: left 260ms cubic-bezier(0.32, 0.72, 0.24, 1), top 260ms cubic-bezier(0.32, 0.72, 0.24, 1);
+  will-change: transform;
+  opacity: 1;
+  transition: opacity 280ms ease;
+  animation: hud-pointer-in 200ms ease both;
 }
 
-[data-motion='reduced'] .hud-pointer-beacon {
-  transition: none;
+.hud-pointer.is-leaving {
+  opacity: 0;
+}
+
+.hud-pointer-lean {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+@keyframes hud-pointer-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud-pointer-beacon,
   .hud-annotation-dismiss {
     transition: none;
   }
@@ -135,21 +151,22 @@
   position: absolute;
   left: -2.4px;
   top: -1px;
+  transform-origin: 2px 1px;
   filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.42));
 }
 
 /* A rehearsal only shows the target: a lighter ghost of the pointer, labeled as such. */
-.hud-pointer-beacon.is-rehearsal .hud-pointer-cursor {
+.hud-pointer.is-rehearsal .hud-pointer-cursor {
   opacity: 0.7;
 }
 
 .hud-pointer-pill {
-  /* affectUI Clean Computer Use cursor flag: dark fill, gradient rim, soft colored glow. */
+  /* affectUI Clean Computer Use cursor flag: dark fill, a colored lower edge, soft colored glow. It stays as long as the pointer does. */
   position: absolute;
   left: 12px;
   top: 17px;
   padding: 4px 9px;
-  border: 1px solid transparent;
+  border-bottom: 1px solid transparent;
   border-radius: 9px;
   background:
     linear-gradient(#141416, #141416) padding-box,
@@ -157,8 +174,8 @@
   color: #ffffff;
   font-family: var(--aui-font);
   font-size: 12px;
-  font-weight: 600;
-  line-height: 15px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
   white-space: nowrap;
   box-shadow:
     0 8px 18px -8px rgba(238, 62, 158, 0.5),
@@ -166,10 +183,20 @@
     0 2px 6px -2px rgba(0, 0, 0, 0.3);
 }
 
+/* At the edge of the screen it hangs on the side with room. */
+.hud-pointer-pill.is-left {
+  left: auto;
+  right: 6px;
+}
+
+.hud-pointer-pill.is-above {
+  top: auto;
+  bottom: 6px;
+}
+
 .hud-pointer-ring {
   position: absolute;
-  left: 0;
-  top: 0;
+  pointer-events: none;
   width: 34px;
   height: 34px;
   border-radius: 999px;
@@ -179,7 +206,7 @@
   animation: hud-pointer-ripple 900ms var(--fd-ease) forwards;
 }
 
-.hud-pointer-beacon.is-click .hud-pointer-ring {
+.hud-pointer-ring.is-click {
   width: 44px;
   height: 44px;
   border-width: 2.5px;

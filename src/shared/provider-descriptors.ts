@@ -1,3 +1,4 @@
+import { PLAN_DESCRIPTORS } from './plan-providers'
 import type { ProviderDescriptor } from './provider'
 
 /**
@@ -51,18 +52,19 @@ export const OPENAI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'turn',
   transport: 'http',
   description: 'OpenAI Responses API with structured JSON action plans. Bring your own API key.',
-  // gpt-6.1-terra is Skydive's model and OpenAI's replacement for gpt-5-mini.
+  // gpt-6.1-terra is what ChatGPT's computer use ran before Skydive, and OpenAI's replacement for gpt-5-mini.
   defaultModel: 'gpt-6.1-terra',
   models: ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-sol'],
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
     tools: false,
     requiresApiKey: true,
-    requiresCli: false
+    requiresCli: false,
+    closeUp: true
   },
   docsUrl: 'https://platform.openai.com/docs/api-reference/responses'
 }
@@ -73,18 +75,21 @@ export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
   kind: 'turn',
   transport: 'http',
   description: 'Anthropic Messages API with a JSON action plan response.',
-  defaultModel: 'claude-sonnet-5-5',
+  // The fastest Claude ("Fastest" in Anthropic's model table), as the Claude subscription path (`--model haiku`,
+  // TASK-51: 3.4 s -> 1.9-2.3 s, 5/5) and Freefall's Anthropic default (`first_model.py`). Takes effort low and images.
+  defaultModel: 'claude-haiku-5-5',
   // claude-sonnet-4-5 retired 2026-11-30.
-  models: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
+  models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
     tools: false,
     requiresApiKey: true,
-    requiresCli: false
+    requiresCli: false,
+    closeUp: true
   },
   docsUrl: 'https://docs.anthropic.com/en/api/messages'
 }
@@ -100,13 +105,14 @@ export const GEMINI_DESCRIPTOR: ProviderDescriptor = {
   models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'],
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
     tools: false,
     requiresApiKey: true,
-    requiresCli: false
+    requiresCli: false,
+    closeUp: true
   },
   docsUrl: 'https://ai.google.dev/api/generate-content'
 }
@@ -119,7 +125,7 @@ export const OPENAI_COMPATIBLE_DESCRIPTOR: ProviderDescriptor = {
   description: 'Any chat-completions compatible endpoint: OpenRouter, Ollama, vLLM, LM Studio and others. Models are probed from /models.',
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
@@ -156,13 +162,14 @@ export const GEMINI_LIVE_DESCRIPTOR: ProviderDescriptor = {
   kind: 'realtime',
   transport: 'websocket',
   description: 'Streams microphone audio and screen frames over the Gemini Live API.',
-  defaultModel: 'gemini-live-1',
-  models: ['gemini-live-1', 'gemini-4-live'],
+  // Measured 12-19 (Korean speech + screenshot): gemini-4-live 3/3 right in 0.98–1.33 s; gemini-live-1 2/3.
+  defaultModel: 'gemini-4-live',
+  models: ['gemini-4-live', 'gemini-live-duplex-1', 'gemini-live-1'],
   capabilities: {
     vision: true,
     streaming: true,
     voiceInput: true,
-    voiceOutput: false,
+    voiceOutput: true,
     structuredOutput: true,
     tools: true,
     requiresApiKey: true,
@@ -177,15 +184,18 @@ export const CODEX_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the installed codex CLI unchanged with read-only sandbox, ephemeral session and JSON schema output.',
+  // 12-20, two alternated runs of 5: without the frame the first action came 0.3–1.3 s sooner (click 2.3–3.0 → 1.7–2.0 s).
+  textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
     tools: false,
     requiresApiKey: false,
-    requiresCli: true
+    requiresCli: true,
+    closeUp: true
   }
 }
 
@@ -195,15 +205,19 @@ export const CLAUDE_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the installed claude CLI in print mode with tools disabled and a JSON schema response.',
+  textFirst: true,
+  // Stopping a step interrupts its turn and keeps the warm process (claude-resident.ts), so Claude plans at the
+  // pause too: no longer `abortDestructive`.
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
     tools: false,
     requiresApiKey: false,
-    requiresCli: true
+    requiresCli: true,
+    closeUp: true
   }
 }
 
@@ -213,12 +227,128 @@ export const ANTIGRAVITY_CLI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'cli',
   transport: 'cli',
   description: 'Runs the installed agy CLI in plan mode with JSON schema output.',
+  // 12-20: the 1280 px frame added 0.35 s to the median first action and 0.8 s to p90.
+  textFirst: true,
   capabilities: {
     vision: true,
-    streaming: false,
+    streaming: true,
     voiceInput: false,
     voiceOutput: false,
     structuredOutput: true,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const GEMINI_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-gemini',
+  label: 'Gemini CLI (Google account)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in gemini CLI over ACP with every tool declined.',
+  textFirst: true,
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const COPILOT_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-copilot',
+  label: 'Copilot CLI (GitHub Copilot plan)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in copilot CLI over ACP with shell and write tools denied.',
+  textFirst: true,
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const OPENCODE_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-opencode',
+  label: 'OpenCode (OpenCode Go and others)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs opencode over ACP with every permission denied, using your OpenCode Go subscription or the other providers you signed in to there.',
+  textFirst: true,
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const CURSOR_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-cursor',
+  label: 'Cursor CLI (Cursor plan)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in Cursor agent over ACP with every permission declined.',
+  textFirst: true,
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const KIMI_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-kimi',
+  label: 'Kimi Code (Kimi plan)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in Kimi Code CLI over ACP with every permission declined.',
+  textFirst: true,
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
+    tools: false,
+    requiresApiKey: false,
+    requiresCli: true
+  }
+}
+
+export const QWEN_CLI_DESCRIPTOR: ProviderDescriptor = {
+  id: 'cli-qwen',
+  label: 'Qwen Code (Qwen OAuth)',
+  kind: 'cli',
+  transport: 'cli',
+  description: 'Runs the signed-in Qwen Code CLI over ACP with every permission declined.',
+  textFirst: true,
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: false,
     tools: false,
     requiresApiKey: false,
     requiresCli: true
@@ -231,11 +361,18 @@ export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   ANTHROPIC_DESCRIPTOR,
   GEMINI_DESCRIPTOR,
   OPENAI_COMPATIBLE_DESCRIPTOR,
+  ...PLAN_DESCRIPTORS,
   OPENAI_REALTIME_DESCRIPTOR,
   GEMINI_LIVE_DESCRIPTOR,
   CODEX_CLI_DESCRIPTOR,
   CLAUDE_CLI_DESCRIPTOR,
-  ANTIGRAVITY_CLI_DESCRIPTOR
+  ANTIGRAVITY_CLI_DESCRIPTOR,
+  GEMINI_CLI_DESCRIPTOR,
+  COPILOT_CLI_DESCRIPTOR,
+  OPENCODE_CLI_DESCRIPTOR,
+  CURSOR_CLI_DESCRIPTOR,
+  KIMI_CLI_DESCRIPTOR,
+  QWEN_CLI_DESCRIPTOR
 ]
 
 /** Brains that keep one live socket for voice, frames and tool calls. */

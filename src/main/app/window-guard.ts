@@ -59,3 +59,67 @@ export function guardPermissions(session: Session): void {
     allowsPermission(permission, details.mediaType ? [details.mediaType] : [])
   )
 }
+
+export type PanelVisibilityState = 'shown' | 'parked' | 'hidden-by-user'
+
+/**
+ * Opensky-style panel visibility state machine:
+ * tracks whether Freedive itself parked the floating panel out of the way of an
+ * action target vs. whether the user explicitly hid it. `restore()` ONLY re-shows
+ * a panel that Freedive parked, never popping back up after a manual hide.
+ */
+export class PanelVisibilityGuard {
+  private _state: PanelVisibilityState
+  private parkedForPoint: { x: number; y: number } | null = null
+
+  constructor(initial: PanelVisibilityState = 'shown') {
+    this._state = initial
+  }
+
+  get state(): PanelVisibilityState {
+    return this._state
+  }
+
+  get parkedPoint(): { x: number; y: number } | null {
+    return this.parkedForPoint
+  }
+
+  /** Freedive moves/parks the panel aside for a click target; returns true when it actually parked. */
+  park(point: { x: number; y: number }): boolean {
+    if (this._state === 'hidden-by-user') return false
+    this._state = 'parked'
+    this.parkedForPoint = { x: point.x, y: point.y }
+    return true
+  }
+
+  /** User explicitly hid the panel (close/minimize/Esc): Freedive must respect this and not restore it. */
+  userHide(): void {
+    this._state = 'hidden-by-user'
+    this.parkedForPoint = null
+  }
+
+  /** User explicitly opened the panel again. */
+  userShow(): void {
+    this._state = 'shown'
+    this.parkedForPoint = null
+  }
+
+  /** Sync with observed OS window visibility without overriding a self-parked transition. */
+  review(currentlyVisible: boolean): PanelVisibilityState {
+    if (currentlyVisible) {
+      this._state = 'shown'
+      this.parkedForPoint = null
+    } else if (this._state === 'shown') {
+      this._state = 'hidden-by-user'
+    }
+    return this._state
+  }
+
+  /** Restore the panel ONLY if Freedive parked it itself. Returns true when caller should show the panel. */
+  restore(): boolean {
+    if (this._state !== 'parked') return false
+    this._state = 'shown'
+    this.parkedForPoint = null
+    return true
+  }
+}

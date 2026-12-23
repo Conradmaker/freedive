@@ -66,9 +66,11 @@ function makeHarness(options: HarnessOptions = {}) {
     localCommands: false,
     approvalMode: 'full-access'
   }
+  const calls: { prompt: string; aborted: () => boolean }[] = []
   const provider: Provider = {
     descriptor,
     plan: async (request: ProviderRequest): Promise<ProviderResponse> => {
+      calls.push({ prompt: request.prompt, aborted: () => request.signal.aborted })
       if (options.planDelayMs) {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, options.planDelayMs)
@@ -110,6 +112,7 @@ function makeHarness(options: HarnessOptions = {}) {
     orchestrator,
     driver,
     events,
+    calls,
     setMode(mode: FreediveSettings['mode']) {
       settings = { ...settings, mode }
     }
@@ -203,13 +206,32 @@ describe('early start in the orchestrator', () => {
     expect(h.driver.executed).toHaveLength(0)
   })
 
-  it('commits when the final transcript matches the partial', async () => {
+  it('commits when the final transcript matches the partial without duplicate execution or duplicate model call', async () => {
     const h = makeHarness({ earlyStart: true })
     await h.orchestrator.handlePartialTranscript('scroll down')
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+    expect(h.calls).toHaveLength(1)
     await h.orchestrator.sendText('scroll down')
     const phases = earlyEvents(h.events).map((e) => e.phase)
     expect(phases).toContain('started')
     expect(phases).toContain('committed')
+    // Already completed during early start: zero duplicate scroll and zero duplicate LLM call.
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+    expect(h.calls).toHaveLength(1)
+  })
+
+  it('skips already-executed reversible prefix when a mixed early plan commits', async () => {
+    const h = makeHarness({
+      earlyStart: true,
+      actions: [
+        { type: 'scroll', direction: 'down', amount: 3 },
+        { type: 'type', text: 'hello' }
+      ]
+    })
+    await h.orchestrator.handlePartialTranscript('scroll down and type hello')
+    expect(h.driver.executed.map((a) => a.type)).toEqual(['scroll'])
+    await h.orchestrator.sendText('scroll down and type hello')
+    expect(h.driver.executed.map((a) => a.type)).toEqual(['scroll', 'type'])
   })
 
   it('discards via epoch bump when the final transcript diverges', async () => {
@@ -251,5 +273,59 @@ describe('early start in the orchestrator', () => {
     await provisional
     // The provider call was aborted mid-flight; nothing may execute afterwards.
     expect(h.driver.executed).toHaveLength(0)
+  })
+})
+
+describe('planning at the pause before speech ends (prefetch)', () => {
+  it('starts the plan at the pause, and the turn for the same sentence takes it: one model call', async () => {
+    const h = makeHarness({ planDelayMs: 30 })
+    await h.orchestrator.startSession()
+    await h.orchestrator.prefetchPlan('scroll down')
+    expect(h.calls).toHaveLength(1)
+    await h.orchestrator.sendText('Scroll down.')
+    expect(h.calls).toHaveLength(1)
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+  })
+
+  it('drops it when the user goes on speaking or says something else', async () => {
+    const h = makeHarness({ planDelayMs: 30 })
+    await h.orchestrator.startSession()
+    await h.orchestrator.prefetchPlan('scroll down')
+    h.orchestrator.cancelPrefetch()
+    expect(h.calls[0]?.aborted()).toBe(true)
+    await h.orchestrator.sendText('scroll down')
+    expect(h.calls).toHaveLength(2)
+
+    await h.orchestrator.prefetchPlan('scroll down')
+    await h.orchestrator.sendText('scroll down to the comments')
+    expect(h.calls[2]?.aborted()).toBe(true)
+    expect(h.calls).toHaveLength(4)
+  })
+
+  it('the turn takes the plan started from the words heard while speaking, if the sentence ends there', async () => {
+    const h = makeHarness({ planDelayMs: 300, actions: [{ type: 'scroll', direction: 'down', amount: 3 }] })
+    await h.orchestrator.startSession()
+    // The plan is still on its way when the final transcript arrives.
+    const provisional = h.orchestrator.handlePartialTranscript('scroll down')
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1), { interval: 5 })
+    // The pause after it asks for the same words: no second request.
+    await h.orchestrator.prefetchPlan('scroll down.')
+    await h.orchestrator.sendText('Scroll down')
+    await provisional
+    expect(h.calls).toHaveLength(1)
+    expect(h.calls[0]?.aborted()).toBe(false)
+    // Done once, by the turn: not again by the provisional plan.
+    expect(h.driver.executed).toEqual([{ type: 'scroll', direction: 'down', amount: 3 }])
+  })
+
+  it('never prefetches with "start while speaking" off, or outside Drive', async () => {
+    const off = makeHarness({ earlyStart: false })
+    await off.orchestrator.startSession()
+    await off.orchestrator.prefetchPlan('scroll down')
+    expect(off.calls).toHaveLength(0)
+    const dry = makeHarness({ mode: 'dry-run' })
+    await dry.orchestrator.startSession()
+    await dry.orchestrator.prefetchPlan('scroll down')
+    expect(dry.calls).toHaveLength(0)
   })
 })

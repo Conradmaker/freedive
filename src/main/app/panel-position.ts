@@ -12,6 +12,26 @@ export interface PanelOffset {
 }
 
 const TOP_GAP = 12
+/** The card and room for its shadow. It never changes: the island folds and opens inside it, so nothing jumps sideways. */
+export const PANEL_WIDTH = 468
+const MIN_HEIGHT = 64
+const MAX_HEIGHT = 680
+
+export const panelHeight = (wanted: number): number => Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(wanted)))
+
+/** The parts of the panel window that show something, checked: they come from the page. Junk or nothing: the whole window. */
+export function seenParts(value: unknown): Area[] {
+  if (!Array.isArray(value) || value.length > 8) return []
+  const parts = value.map((one) => {
+    const { x, y, width, height } = (one ?? {}) as Record<string, unknown>
+    return { x: Number(x), y: Number(y), width: Number(width), height: Number(height) }
+  })
+  return parts.every((one) => Object.values(one).every((n) => Number.isFinite(n) && Math.abs(n) < 10_000) && one.width > 0 && one.height > 0) ? parts : []
+}
+
+/** Where those parts are on the screen; the whole window until the page has told. */
+export const seenOnScreen = (window: Area, seen: readonly Area[]): Area[] =>
+  seen.length === 0 ? [window] : seen.map((one) => ({ x: window.x + one.x, y: window.y + one.y, width: one.width, height: one.height }))
 
 /** Top-center by default; a dragged spot is kept, clamped inside the work area. */
 export function panelPosition(area: Area, size: { width: number; height: number }, offset?: PanelOffset): { x: number; y: number } {

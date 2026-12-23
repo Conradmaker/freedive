@@ -160,7 +160,7 @@ function parseVendorModels(vendor: CatalogVendor, json: unknown): CatalogModel[]
   return applyTested(vendor, models)
 }
 
-async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+export async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
   const lengthHeader = response.headers.get('content-length')
   if (lengthHeader) {
     const declared = Number(lengthHeader)

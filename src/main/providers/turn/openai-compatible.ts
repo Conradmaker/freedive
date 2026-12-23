@@ -1,10 +1,11 @@
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { picturesOf, type FramePayload, type Provider, type ProviderDescriptor, type ProviderRequest, type ProviderResponse, type ProviderUsage } from '@shared/provider'
 
 import { OPENAI_COMPATIBLE_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { OPENAI_COMPATIBLE_DESCRIPTOR }
-import { checkBaseUrl, postJson, type FetchLike } from '../http'
+import { checkBaseUrl, postJson, ProviderHttpError, warmHost, type FetchLike } from '../http'
 import { toProviderResponse } from '../plan'
+import { LeadingThoughts, withoutLeadingThoughts } from './leading-thoughts'
 
 /** How long a server on this computer may take to start answering (loading the model included). */
 const LOCAL_FIRST_ANSWER_MS = 180_000
@@ -15,7 +16,24 @@ export interface OpenAICompatibleConfig {
   baseUrl: string
   maxOutputTokens?: number
   fetchImpl?: FetchLike
+  /** A subscription that speaks this API under its own name (`shared/plan-providers.ts`). */
+  plan?: PlanRequestStyle
 }
+
+export interface PlanRequestStyle {
+  descriptor: ProviderDescriptor
+  /** Parameters for as little thinking as possible, best first; the next one is used when the plan refuses one. */
+  thinking: ReadonlyArray<Record<string, unknown>>
+  fixedTemperature?: boolean
+  /** False where the plan's models have no JSON mode; the prompt asks for JSON anyway. */
+  jsonMode?: boolean
+}
+
+/** A plan with nothing left says so with the same 429 as a short rush. Asking again only delays the next brain. */
+const PLAN_USED_UP = /(?<!rate or )\b(?:usage|session|hourly|daily|weekly|monthly|plan) (?:limit|quota|allowance)|\bquota\b|\binsufficient (?:balance|quota|credits?|funds)|\bbilling\b/i
+
+/** Thinking counts as output: a plan's model that cannot stop thinking needs room for both. */
+const THINKING_MAX_TOKENS = 8000
 
 function isLocalEndpoint(baseUrl?: string): boolean {
   if (!baseUrl) return false
@@ -37,35 +55,114 @@ function isOllamaEndpoint(baseUrl?: string): boolean {
   }
 }
 
+function isOpenRouterEndpoint(baseUrl?: string): boolean {
+  if (!baseUrl) return false
+  try {
+    const { hostname } = new URL(baseUrl)
+    return hostname === 'openrouter.ai' || hostname.endsWith('.openrouter.ai')
+  } catch {
+    return false
+  }
+}
+
+function isDeepSeekEndpoint(baseUrl?: string, model?: string): boolean {
+  if (model && /deepseek-reasoner/i.test(model)) return true
+  if (!baseUrl) return false
+  try {
+    const { hostname } = new URL(baseUrl)
+    return hostname === 'api.deepseek.com' || hostname.endsWith('.deepseek.com')
+  } catch {
+    return false
+  }
+}
+
 export function buildChatCompletionsRequest(input: {
   model: string
   prompt: string
+  systemPrompt?: string
+  userPrompt?: string
   frame?: FramePayload
   maxOutputTokens?: number
   baseUrl?: string
   useJsonFormat?: boolean
+  openRouterReasoning?: 'off' | 'low' | 'omit'
+  thinking?: Record<string, unknown>
+  fixedTemperature?: boolean
 }): Record<string, unknown> {
-  const content: unknown[] = [{ type: 'text', text: input.prompt }]
-  if (input.frame) {
+  const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
+  const content: unknown[] = [{ type: 'text', text: promptText }]
+  for (const picture of picturesOf(input.frame)) {
     content.push({
       type: 'image_url',
-      image_url: { url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` }
+      image_url: { url: `data:${picture.mimeType};base64,${picture.dataBase64}` }
     })
   }
+  const messages: unknown[] = []
+  if (input.systemPrompt) {
+    messages.push({ role: 'system', content: input.systemPrompt })
+  }
+  messages.push({ role: 'user', content })
   const local = isLocalEndpoint(input.baseUrl)
   const ollama = isOllamaEndpoint(input.baseUrl)
+  const openRouter = isOpenRouterEndpoint(input.baseUrl)
+  const deepSeek = isDeepSeekEndpoint(input.baseUrl, input.model)
   const includeJsonFormat = input.useJsonFormat ?? !local
+  const reasoningMode = input.openRouterReasoning ?? (openRouter ? 'off' : 'omit')
+  const openRouterReasoningBlock =
+    reasoningMode === 'off'
+      ? { reasoning: { enabled: false } }
+      : reasoningMode === 'low'
+        ? { reasoning: { effort: 'low', exclude: true } }
+        : {}
+  const thinks = input.thinking !== undefined && !/none|false|disabled/.test(JSON.stringify(input.thinking))
+  const maxTokens = thinks
+    ? Math.max(input.maxOutputTokens ?? 0, THINKING_MAX_TOKENS)
+    : reasoningMode === 'low'
+      ? Math.max(input.maxOutputTokens ?? 2400, 2400)
+      : (input.maxOutputTokens ?? 2400)
   return {
     model: input.model,
-    messages: [{ role: 'user', content }],
+    messages,
     ...(includeJsonFormat ? { response_format: { type: 'json_object' } } : {}),
-    ...(ollama ? { think: false } : {}),
-    temperature: 0,
-    max_tokens: input.maxOutputTokens ?? 2400
+    ...(ollama ? { think: false, keep_alive: '10m' } : {}),
+    ...openRouterReasoningBlock,
+    ...(deepSeek && !input.thinking ? { thinking: { type: 'disabled' } } : {}),
+    ...input.thinking,
+    ...(input.fixedTemperature ? {} : { temperature: 0 }),
+    max_tokens: maxTokens
   }
 }
 
-export function parseChatCompletionsResponse(json: unknown): { text: string; usage?: { inputTokens?: number; outputTokens?: number } } {
+/** MiniMax's own codes for what others say with an HTTP status. */
+const REFUSAL_STATUS: Record<number, number> = { 1002: 429, 1004: 401, 1008: 402, 1041: 429, 2013: 400, 2049: 401, 2056: 429 }
+
+/**
+ * A refusal sent as a normal answer (status 200, or in the middle of a stream): `{"error":{…}}`, or MiniMax's
+ * `base_resp`. Read as an answer it was only "did not include text", and nobody learned the reason.
+ */
+function refusalInside(data: unknown): ProviderHttpError | undefined {
+  const record = data as { error?: unknown; choices?: unknown[] | null; base_resp?: { status_code?: unknown; status_msg?: unknown } } | null
+  if (typeof record !== 'object' || record === null || (record.choices?.length ?? 0) > 0) return undefined
+  const code = record.base_resp?.status_code
+  if (typeof code === 'number' && code !== 0) {
+    const status = REFUSAL_STATUS[code] ?? 500
+    return new ProviderHttpError(status, `HTTP ${status}: ${String(record.base_resp?.status_msg ?? 'refused').slice(0, 200)} (${code})`)
+  }
+  if (!record.error) return undefined
+  const error = record.error as { message?: unknown; code?: unknown } | string
+  const said = typeof error === 'string' ? error : typeof error.message === 'string' ? error.message : 'refused'
+  const status = typeof error === 'object' && typeof error.code === 'number' && error.code >= 400 && error.code < 600 ? error.code : 500
+  return new ProviderHttpError(status, `HTTP ${status}: ${said.slice(0, 200)}`)
+}
+
+/** Tokens read from the plan's cache; Step writes them one level higher than the others. */
+function cachedTokens(usage: Record<string, unknown> | undefined): number | undefined {
+  const details = usage?.['prompt_tokens_details'] as Record<string, unknown> | undefined
+  const cached = details?.['cached_tokens'] ?? usage?.['cached_tokens']
+  return typeof cached === 'number' ? cached : undefined
+}
+
+export function parseChatCompletionsResponse(json: unknown): { text: string; usage?: ProviderUsage } {
   if (typeof json !== 'object' || json === null) throw new Error('Empty chat-completions response')
   const record = json as Record<string, unknown>
   const choices = Array.isArray(record['choices']) ? (record['choices'] as Array<Record<string, unknown>>) : []
@@ -77,14 +174,17 @@ export function parseChatCompletionsResponse(json: unknown): { text: string; usa
       .map((part) => (typeof part['text'] === 'string' ? part['text'] : ''))
       .join('\n')
   }
+  text = withoutLeadingThoughts(text)
   if (!text) throw new Error('Chat-completions response did not include text')
   const usageRaw = record['usage'] as Record<string, unknown> | undefined
+  const cachedInputTokens = cachedTokens(usageRaw)
   return {
     text,
     usage: usageRaw
       ? {
           inputTokens: typeof usageRaw['prompt_tokens'] === 'number' ? usageRaw['prompt_tokens'] : undefined,
-          outputTokens: typeof usageRaw['completion_tokens'] === 'number' ? usageRaw['completion_tokens'] : undefined
+          outputTokens: typeof usageRaw['completion_tokens'] === 'number' ? usageRaw['completion_tokens'] : undefined,
+          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
         }
       : undefined
   }
@@ -98,10 +198,17 @@ function chatDelta(data: unknown): string {
 }
 
 export class OpenAICompatibleProvider implements Provider {
-  readonly descriptor = OPENAI_COMPATIBLE_DESCRIPTOR
+  readonly descriptor: ProviderDescriptor
   private readonly model: string
   private readonly baseUrl: string
   private readonly timeoutMs: number | undefined
+  private readonly mandatoryReasoning = new Set<string>()
+  private includeStreamOptions = true
+  private useJsonFormat: boolean | undefined
+  /** Which of the plan's thinking parameters is in use; kept for later requests once one was refused. */
+  private thinkingStep = 0
+  private fixedTemperature: boolean
+  private warmedAt = -Infinity
 
   constructor(private readonly config: OpenAICompatibleConfig) {
     if (!config.baseUrl) throw new Error('OpenAI-compatible provider requires a base URL')
@@ -109,6 +216,9 @@ export class OpenAICompatibleProvider implements Provider {
     if (!check.ok) {
       throw new Error(`OpenAI-compatible base URL is invalid (${check.reason ?? 'invalid'})`)
     }
+    this.descriptor = config.plan?.descriptor ?? OPENAI_COMPATIBLE_DESCRIPTOR
+    this.useJsonFormat = config.plan?.jsonMode === false ? false : undefined
+    this.fixedTemperature = config.plan?.fixedTemperature === true
     this.model = config.model ?? OPENAI_COMPATIBLE_DESCRIPTOR.defaultModel ?? 'local-model'
     this.baseUrl = config.baseUrl.trim().replace(/\/$/, '')
     // Plain http is allowed only on this computer: a local server may first load the model (Ollama on
@@ -116,66 +226,135 @@ export class OpenAICompatibleProvider implements Provider {
     this.timeoutMs = /^http:/i.test(this.baseUrl) ? LOCAL_FIRST_ANSWER_MS : undefined
   }
 
-  async plan(request: ProviderRequest): Promise<ProviderResponse> {
-    const started = Date.now()
-    const body = buildChatCompletionsRequest({
-      model: this.model,
-      prompt: request.prompt,
-      frame: request.frame,
-      maxOutputTokens: this.config.maxOutputTokens,
-      baseUrl: this.baseUrl
-    })
+  /** Pre-warm TLS/TCP connection while the user is speaking (debounced to 3s). */
+  warm(): void {
+    const now = Date.now()
+    if (now - this.warmedAt < 3000) return
+    this.warmedAt = now
     const headers: Record<string, string> = {}
     if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
+    warmHost(`${this.baseUrl}/models`, headers, this.config.fetchImpl)
+  }
+
+  async plan(request: ProviderRequest): Promise<ProviderResponse> {
+    const started = Date.now()
+    const openRouter = isOpenRouterEndpoint(this.baseUrl)
+    const thinking = this.config.plan?.thinking
+    const buildBody = () => {
+      const currentReasoning = openRouter
+        ? this.mandatoryReasoning.has(this.model)
+          ? 'low'
+          : 'off'
+        : 'omit'
+      const b = buildChatCompletionsRequest({
+        model: this.model,
+        prompt: request.prompt,
+        systemPrompt: request.systemPrompt,
+        userPrompt: request.userPrompt,
+        frame: request.frame,
+        maxOutputTokens: this.config.maxOutputTokens,
+        baseUrl: this.baseUrl,
+        openRouterReasoning: currentReasoning,
+        ...(thinking ? { thinking: thinking[this.thinkingStep] ?? {} } : {}),
+        fixedTemperature: this.fixedTemperature,
+        ...(this.useJsonFormat !== undefined ? { useJsonFormat: this.useJsonFormat } : {})
+      })
+      if (onEvent) {
+        b['stream'] = true
+        if (!isLocalEndpoint(this.baseUrl) && this.includeStreamOptions) {
+          b['stream_options'] = { include_usage: true }
+        }
+      }
+      return b
+    }
+    const headers: Record<string, string> = {}
+    if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
+    if (openRouter) {
+      headers['HTTP-Referer'] = 'https://freedive.app'
+      headers['X-Title'] = 'Freedive'
+    }
     // Stream when the caller can act on partial plans; servers that ignore it answer as usual.
     let streamedText = ''
+    let thoughts = new LeadingThoughts()
+    let streamedUsage: ProviderUsage | undefined
+    let refusal: ProviderHttpError | undefined
     const onEvent = request.onText
       ? (data: unknown): void => {
-          const delta = chatDelta(data)
+          refusal ??= refusalInside(data)
+          const rec = data as { usage?: Record<string, unknown> } | null
+          if (rec?.usage) {
+            const cachedInputTokens = cachedTokens(rec.usage)
+            streamedUsage = {
+              inputTokens: typeof rec.usage['prompt_tokens'] === 'number' ? rec.usage['prompt_tokens'] : undefined,
+              outputTokens: typeof rec.usage['completion_tokens'] === 'number' ? rec.usage['completion_tokens'] : undefined,
+              ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {})
+            }
+          }
+          const delta = thoughts.push(chatDelta(data))
           if (!delta) return
           streamedText += delta
           request.onText?.(delta)
         }
       : undefined
-    if (onEvent) body['stream'] = true
     let response
-    try {
-      response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
-        signal: request.signal,
-        fetchImpl: this.config.fetchImpl,
-        timeoutMs: this.timeoutMs,
-        onEvent
-      })
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error)
-      if (body['response_format'] && /400|response_format|json_object/i.test(msg)) {
-        const retryBody = buildChatCompletionsRequest({
-          model: this.model,
-          prompt: request.prompt,
-          frame: request.frame,
-          maxOutputTokens: this.config.maxOutputTokens,
-          baseUrl: this.baseUrl,
-          useJsonFormat: false
-        })
-        if (onEvent) retryBody['stream'] = true
-        response = await postJson(`${this.baseUrl}/chat/completions`, headers, retryBody, {
+    const attempts = 4 + (thinking?.length ?? 0)
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      streamedText = ''
+      thoughts = new LeadingThoughts()
+      streamedUsage = undefined
+      refusal = undefined
+      const body = buildBody()
+      try {
+        response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
           signal: request.signal,
           fetchImpl: this.config.fetchImpl,
           timeoutMs: this.timeoutMs,
+          ...(this.config.plan ? { giveUpOn: PLAN_USED_UP } : {}),
           onEvent
         })
-      } else {
-        throw error
+        refusal ??= refusalInside(response.json)
+        if (refusal) throw refusal
+        break
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
+        let downgraded = false
+        if (body['stream_options'] && /stream_options/i.test(msg)) {
+          this.includeStreamOptions = false
+          downgraded = true
+        }
+        if (body['response_format'] && /response_format|json_object|json.?mode/i.test(msg)) {
+          this.useJsonFormat = false
+          downgraded = true
+        }
+        const refused = error instanceof ProviderHttpError && (error.status === 400 || error.status === 422)
+        if (refused && !downgraded && thinking && this.thinkingStep < thinking.length - 1 && /think|reason|effort/i.test(msg)) {
+          this.thinkingStep += 1
+          downgraded = true
+        }
+        if (refused && !downgraded && thinking && !this.fixedTemperature && /temperature/i.test(msg)) {
+          this.fixedTemperature = true
+          downgraded = true
+        }
+        if (
+          openRouter &&
+          !this.mandatoryReasoning.has(this.model) &&
+          /400|reasoning.*mandatory|cannot.*disable.*reasoning|reasoning/i.test(msg)
+        ) {
+          this.mandatoryReasoning.add(this.model)
+          downgraded = true
+        }
+        // Once some of the answer has been passed on, its actions may have run: never the same step again.
+        if (!downgraded || streamedText || attempt === attempts - 1) throw error
       }
     }
-    const parsed = response.json === undefined && streamedText
-      ? { text: streamedText, usage: undefined }
-      : parseChatCompletionsResponse(response.json)
+    const parsed = response!.json === undefined && streamedText
+      ? { text: streamedText, usage: streamedUsage }
+      : parseChatCompletionsResponse(response!.json)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,
       rawText: parsed.text,
-      usage: parsed.usage,
+      usage: parsed.usage ?? streamedUsage,
       latency: { inferenceMs: Date.now() - started }
     })
   }

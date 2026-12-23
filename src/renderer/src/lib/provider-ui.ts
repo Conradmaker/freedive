@@ -1,3 +1,4 @@
+import { planProvider } from '@shared/plan-providers'
 import type { ProviderHealth, ProviderStatusV2 } from '@shared/provider-status'
 import type { Tone } from '../components/ui'
 
@@ -103,7 +104,12 @@ const COMPANY: Record<string, string> = {
   'cli-claude': 'Anthropic',
   gemini: 'Google',
   'gemini-live': 'Google',
-  'cli-antigravity': 'Google'
+  'cli-antigravity': 'Google',
+  'cli-gemini': 'Google',
+  'cli-copilot': 'GitHub',
+  'cli-cursor': 'Cursor',
+  'cli-kimi': 'Moonshot AI',
+  'cli-qwen': 'Alibaba'
 }
 
 /**
@@ -114,6 +120,8 @@ export type ScreenRecipient = { kind: 'none' | 'local' } | { kind: 'company'; na
 
 export function screenRecipient(providerId: string, baseUrl?: string): ScreenRecipient | null {
   if (providerId === 'demo') return { kind: 'none' }
+  const plan = planProvider(providerId)
+  if (plan) return { kind: 'company', name: plan.company }
   let host = ''
   try {
     host = baseUrl ? new URL(baseUrl).hostname : ''

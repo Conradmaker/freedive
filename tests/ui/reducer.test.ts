@@ -69,6 +69,21 @@ describe('applyBridgeEvent', () => {
     expect(final?.id).not.toBe('assistant-interim')
   })
 
+  it('drops the last session\'s steps and summary when a new session starts (every window)', () => {
+    const old = reduce(initialSessionState, [
+      { type: 'session.state', sessionId: 's1', state: 'acting', at: 1 },
+      { type: 'action', sessionId: 's1', turnId: 't1', actionId: 'a1', action: clickAction, status: 'done', mode: 'drive', at: 2 },
+      { type: 'session.done', sessionId: 's1', summary: 'Opened YouTube', at: 3 }
+    ])
+    expect(old.timeline.length).toBeGreaterThan(0)
+    const next = applyBridgeEvent(old, { type: 'session.state', sessionId: 's2', state: 'idle', at: 4 })
+    expect(next.sessionId).toBe('s2')
+    expect(next.timeline).toEqual([])
+    expect(next.lastSummary).toBeUndefined()
+    // The same session keeps its steps.
+    expect(applyBridgeEvent(old, { type: 'session.state', sessionId: 's1', state: 'thinking', at: 5 }).timeline).toEqual(old.timeline)
+  })
+
   it('upserts action cards by actionId as their status changes', () => {
     let state = applyBridgeEvent(initialSessionState, {
       type: 'action',
@@ -308,10 +323,8 @@ describe('applyBridgeEvent', () => {
     const error = state.timeline.find((entry) => entry.kind === 'error')
     expect(error?.kind === 'error' && error.code).toBe('invalid-plan')
     expect(error?.kind === 'error' && error.recoverable).toBe(true)
-    const notes = state.timeline.filter((entry) => entry.kind === 'note')
-    expect(notes).toHaveLength(2)
-    expect(notes[0]?.kind === 'note' && notes[0].text).toContain('Instruction guard:')
-    expect(notes[1]?.kind === 'note' && notes[1].text).toContain('Instruction guard blocked:')
+    // The approval card says why in the user's language; no English 'Instruction guard' line in the steps.
+    expect(state.timeline.filter((entry) => entry.kind === 'note')).toHaveLength(0)
   })
 
   it('leaves a takeover pause to the paused notice instead of adding an error card', () => {
@@ -383,6 +396,16 @@ describe('resetForNewSession', () => {
     expect(state.budget?.level).toBe('warn')
     const next = applyBridgeEvent(state, { type: 'session.state', sessionId: 's2', state: 'thinking', at: 3 } as BridgeEvent)
     expect(next.budget).toBeUndefined()
+  })
+
+  it('keeps what a long request still has to do only while it runs', () => {
+    const progress = (left: string): BridgeEvent => ({ type: 'progress', sessionId: 's1', left, at: 1 })
+    const running = reduce(initialSessionState, [progress('save, archive the mail')])
+    expect(running.left).toBe('save, archive the mail')
+    expect(reduce(running, [progress('')]).left).toBeUndefined()
+    expect(reduce(running, [{ type: 'session.done', sessionId: 's1', summary: 'Done', verification: 'verified', at: 2 }]).left).toBeUndefined()
+    expect(reduce(running, [{ type: 'transcript', sessionId: 's1', role: 'user', text: 'open Notes', final: true, at: 2 }]).left).toBeUndefined()
+    expect(resetForNewSession(running).left).toBeUndefined()
   })
 
   it('tracks dictation mode, and keeps it when the timeline is cleared', () => {

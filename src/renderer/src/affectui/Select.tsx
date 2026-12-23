@@ -50,6 +50,7 @@ export type SelectProps = {
   className?: string;
   "aria-label"?: string;
   ref?: Ref<HTMLButtonElement>;
+  "data-testid"?: string;
 };
 
 export function Select({
@@ -69,6 +70,7 @@ export function Select({
   id,
   className,
   "aria-label": ariaLabel,
+  "data-testid": testId,
   ref,
 }: SelectProps) {
   const autoId = useId();
@@ -243,6 +245,7 @@ export function Select({
   return (
     <div
       className={["ui-selc", className].filter(Boolean).join(" ")}
+      data-testid={testId}
       data-size={scale}
       data-open={open || undefined}
       data-invalid={invalid || undefined}

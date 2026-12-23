@@ -21,6 +21,7 @@ import { currentRoute } from '../router'
 import { useSetupStore } from './setup-store'
 import { MicCapture } from '../lib/mic'
 import { playPcm16Base64, stopPcm16Playback } from '../lib/playback'
+import { rememberSpoken } from '../lib/recall'
 import {
   applyBridgeEvent,
   initialSessionState,
@@ -28,7 +29,7 @@ import {
   type SessionViewState
 } from './reducer'
 
-export type ScreenName = 'session' | 'providers' | 'settings' | 'doctor'
+export type ScreenName = 'session' | 'activity' | 'providers' | 'settings' | 'doctor'
 
 export interface Toast {
   id: string
@@ -83,7 +84,8 @@ export interface AppStore extends SessionViewState {
   setMode(mode: 'dry-run' | 'drive'): Promise<void>
   setApprovalMode(mode: 'risky-only' | 'ask' | 'full-access'): Promise<void>
   respondApproval(decision: ApprovalDecision): Promise<void>
-  startListening(): Promise<void>
+  /** `hold`: the mic button is held down; a pause does not end the request. */
+  startListening(hold?: boolean): Promise<void>
   /** Stop the mic and run what was heard; `discard` drops it instead. */
   stopListening(discard?: boolean): Promise<void>
   refreshProviders(): Promise<void>
@@ -106,6 +108,8 @@ export interface AppStore extends SessionViewState {
 }
 
 let mic: MicCapture | undefined
+/** Another app plays sound: the microphone takes it out of what it hears. */
+let musicPlays = false
 let fakeLevelTimer: ReturnType<typeof setInterval> | undefined
 let activityRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let toastCounter = 0
@@ -166,7 +170,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
           stopMic()
           get().pushToast(translate(activeLocale(), 'common', 'toastMicNoSound'), 'error')
           void getBridge().invoke('audio.stopListening').catch(() => undefined)
-        }
+        },
+        musicPlays
       )
       set({ micActive: true })
     } catch (error) {
@@ -195,7 +200,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
     if (getBridge().kind === 'studio') {
       if (shouldListen && fakeLevelTimer === undefined) {
         fakeLevelTimer = setInterval(() => {
-          set({ micLevel: 0.18 + Math.random() * 0.42 })
+          // Words and the breaths between them.
+          set({ micLevel: Math.random() * Math.max(0.01, Math.sin(Date.now() / 260)) ** 2 * 0.8 })
         }, 110)
       } else if (!shouldListen) {
         stopFakeLevel()
@@ -225,7 +231,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     // only when the user explicitly opted into a cloud voice.
     if (event.type === 'tts.audio') {
       if (ownsLocalAudio()) playPcm16Base64(event.pcm16Base64, event.sampleRate)
-      set({ ttsStatus: 'playing' })
+      if (get().ttsStatus !== 'playing') set({ ttsStatus: 'playing' })
       return
     }
     if (event.type === 'tts.state') {
@@ -233,11 +239,17 @@ export const useAppStore = create<AppStore>()((set, get) => {
     }
     if (event.type === 'mic') {
       set({ micOn: event.listening, micBlocked: event.blocked === true, micIdle: event.idle === true })
+      musicPlays = event.music === true
+      // A song began while the microphone was open the ordinary way: open it again without the song.
+      if (event.listening && musicPlays && mic?.active && !mic.withoutMusic) stopMic()
       syncMic()
       return
     }
-    // v0.2: engine-pushed mic level (preferred over local polling)
+    // v0.2: engine-pushed mic level (shallow delta guard avoids 50 Hz no-op re-renders)
     if (event.type === 'audio.level') {
+      const prev = get().micLevel
+      if (event.level !== 0 && Math.abs(event.level - prev) < 0.015) return
+      if (event.level === 0 && prev === 0) return
       set({ micLevel: event.level })
       return
     }
@@ -248,6 +260,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
     }
     if (event.type === 'settings.changed') {
       set({ settings: event.settings })
+      // The other window may have changed it: the brain and its model are read from the v2 view.
+      if (useSetupStore.getState().settingsV2) void useSetupStore.getState().refreshSettingsV2()
       return
     }
     // v0.2: permission readiness changed — re-read for the status banner
@@ -256,8 +270,13 @@ export const useAppStore = create<AppStore>()((set, get) => {
       return
     }
     if (event.type === 'tts') {
-      if (event.action === 'stop') stopPcm16Playback()
-      set({ ttsStatus: event.action === 'play' ? 'playing' : 'stopped', speaking: event.action === 'play' ? event.text : undefined })
+      // Natural stream EOF (`drain: true`) lets already-scheduled WebAudio PCM finish
+      // playing instead of hard-cutting speech mid-sentence; barge-in/stop cuts immediately.
+      if (event.action === 'stop' && !event.drain && ownsLocalAudio()) stopPcm16Playback()
+      set({
+        ttsStatus: event.action === 'play' ? 'playing' : 'stopped',
+        speaking: event.action === 'play' ? event.text : undefined
+      })
       return
     }
     if (event.type === 'provider.status') {
@@ -287,6 +306,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
       return
     }
     const previousPhase = get().phase
+    // An answer to an approval card is no request to come back to, nor is a dictated sentence.
+    if (event.type === 'transcript' && event.role === 'user' && event.final && !get().pendingApproval && !get().dictating) rememberSpoken(event.text)
     const next = applyBridgeEvent(sessionStateFrom(get()), event)
     set(sessionPatch(next))
     if (next.phase !== previousPhase) syncMic()
@@ -351,8 +372,12 @@ export const useAppStore = create<AppStore>()((set, get) => {
         )
         set({ ready: true })
       }
-      void get().refreshProviders()
-      void get().refreshActivity()
+      // Only the main window renders Providers and Activity; skip redundant 16-provider
+      // status + activity storms in the overlay and top QuickPanel windows.
+      if (ownsLocalAudio()) {
+        void get().refreshProviders()
+        void get().refreshActivity()
+      }
     },
 
     setScreen(screen) {
@@ -496,9 +521,9 @@ export const useAppStore = create<AppStore>()((set, get) => {
       }
     },
 
-    async startListening() {
+    async startListening(hold = false) {
       try {
-        await getBridge().invoke('audio.startListening')
+        await getBridge().invoke('audio.startListening', hold ? { hold } : undefined)
       } catch (error) {
         get().pushToast(
           translate(activeLocale(), 'common', 'toastListeningFailed', { error: errorMessage(error) }),
@@ -648,7 +673,8 @@ function sessionPatch(state: SessionViewState): SessionViewState {
     streamingFrame: state.streamingFrame,
     ttsStatus: state.ttsStatus,
     resolvedApprovalId: state.resolvedApprovalId,
-    dictating: state.dictating
+    dictating: state.dictating,
+    left: state.left
   }
 }
 
@@ -671,7 +697,8 @@ function sessionStateFrom(store: AppStore): SessionViewState {
     streamingFrame: store.streamingFrame,
     ttsStatus: store.ttsStatus,
     resolvedApprovalId: store.resolvedApprovalId,
-    dictating: store.dictating
+    dictating: store.dictating,
+    left: store.left
   }
 }
 

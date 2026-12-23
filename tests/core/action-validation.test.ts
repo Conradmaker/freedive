@@ -1,3 +1,4 @@
+import { MAX_ACTIONS_PER_TURN, typedActions } from '@shared/action-schema'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractSay, validateActionPlan } from '../../src/main/core/action-validation'
@@ -21,7 +22,8 @@ describe('validateActionPlan', () => {
     expect(result.ok).toBe(true)
     expect(result.actions[0]).toEqual({ type: 'click', x: 1000, y: 0 })
     expect(result.actions[2]).toEqual({ type: 'key', keys: ['cmd+enter'] })
-    expect(result.actions[3]).toMatchObject({ type: 'scroll', direction: 'down', amount: 50 })
+    // 500 is pixels: five steps, not the furthest scroll there is.
+    expect(result.actions[3]).toMatchObject({ type: 'scroll', direction: 'down', amount: 5 })
     expect(result.actions[4]).toEqual({ type: 'wait', ms: 60000 })
   })
 
@@ -59,10 +61,10 @@ describe('validateActionPlan', () => {
   })
 
   it('truncates plans to the per-turn cap with a warning', () => {
-    const actions = Array.from({ length: 12 }, () => ({ type: 'wait', ms: 10 }))
+    const actions = Array.from({ length: MAX_ACTIONS_PER_TURN + 4 }, () => ({ type: 'wait', ms: 10 }))
     const result = validateActionPlan({ actions })
     expect(result.ok).toBe(true)
-    expect(result.actions).toHaveLength(8)
+    expect(result.actions).toHaveLength(MAX_ACTIONS_PER_TURN)
     expect(result.warnings[0]).toContain('truncated')
   })
 
@@ -74,8 +76,15 @@ describe('validateActionPlan', () => {
         { type: 'annotate', annotation: { kind: 'unknown' } }
       ]
     })
-    expect(result.ok).toBe(false)
-    expect(result.errors[0]).toContain('annotation')
+    // A mark drawn wrong changes nothing on the computer: dropped, the rest of the plan stays.
+    expect(result.ok).toBe(true)
+    expect(result.actions).toHaveLength(2)
+    expect(result.warnings.join(' ')).toContain('mark dropped')
+    // Nothing but broken marks is still an invalid plan.
+    expect(validateActionPlan({ actions: [{ type: 'annotate', annotation: { kind: 'unknown' } }] }).ok).toBe(false)
+    // A box with a point and no size rings that point.
+    const pointOnly = validateActionPlan({ actions: [{ type: 'click', x: 5, y: 5 }, { type: 'annotate', annotation: { kind: 'box', x: 300, y: 400 } }] })
+    expect(pointOnly.actions[1]).toEqual({ type: 'annotate', annotation: { kind: 'circle', x: 300, y: 400, radius: 40 } })
   })
 
   it('keeps a freehand path and the colors the user asked for, never CSS that could reach out', () => {
@@ -169,7 +178,46 @@ describe('local commands', () => {
     expect(parseLocalCommand('아래로', mac)).toBeNull()
     expect(parseLocalCommand('아래로 스크롤해서 두번째 링크 클릭해줘', mac)).toBeNull()
     expect(parseLocalCommand('이 링크 열어줘', mac)).toBeNull()
-    expect(parseLocalCommand('카카오톡 열어줘', mac)).toBeNull()
+    // Everyday names map to the app; one that is not installed is still handed to the model at run time.
+    expect(first('카카오톡 열어줘')).toEqual({ type: 'open-app', app: 'KakaoTalk' })
+    expect(parseLocalCommand('그거 열어줘', mac)).toBeNull()
+    expect(parseLocalCommand('메일 보내는 창 열어줘', mac)).toBeNull()
+  })
+
+  it('opens sites and web searches the user names at once, with no model call ("유튜브 다시 열어줘")', () => {
+    const mac = { platform: 'darwin' as const }
+    const first = (input: string): unknown => parseLocalCommand(input, mac)?.actions[0]
+    expect(first('유튜브 다시 열어줘')).toEqual({ type: 'open-app', app: 'https://www.youtube.com' })
+    expect(first('open YouTube')).toEqual({ type: 'open-app', app: 'https://www.youtube.com' })
+    expect(first('네이버 열어')).toEqual({ type: 'open-app', app: 'https://www.naver.com' })
+    expect(first('go to github.com')).toEqual({ type: 'open-app', app: 'https://github.com' })
+    expect(first('계산기 열어줘')).toEqual({ type: 'open-app', app: 'Calculator' })
+    expect(first('구글에서 날씨 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' })
+    expect(first('날씨를 구글에 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8' })
+    expect(first('search cats on youtube')).toEqual({ type: 'open-app', app: 'https://www.youtube.com/results?search_query=cats' })
+    expect(first('YouTubeで猫を検索して')).toEqual({ type: 'open-app', app: 'https://www.youtube.com/results?search_query=%E7%8C%AB' })
+    expect(first('엔터')).toEqual({ type: 'key', keys: ['enter'] })
+    // A site with no known search page, or a search inside the current page, stays with the model.
+    expect(parseLocalCommand('넷플릭스에서 오징어게임 검색해줘', mac)).toBeNull()
+    expect(parseLocalCommand('이 페이지에서 가격 찾아줘', mac)).toBeNull()
+  })
+
+  it('searches the web for a site-less search only with a browser in front', () => {
+    const browser = { platform: 'darwin' as const, frontApp: 'Safari' }
+    const first = (input: string, context: { platform: 'darwin'; frontApp?: string } = browser): unknown => parseLocalCommand(input, context)?.actions[0]
+    expect(first('search for weather in seoul')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=weather%20in%20seoul', browser: 'Safari' })
+    expect(first('look up the price of gold')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=the%20price%20of%20gold', browser: 'Safari' })
+    expect(first('날씨 검색해줘')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%EB%82%A0%EC%94%A8', browser: 'Safari' })
+    expect(first('天気を検索して')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%97', browser: 'Safari' })
+    expect(first('搜索天气')).toEqual({ type: 'open-app', app: 'https://www.google.com/search?q=%E5%A4%A9%E6%B0%94', browser: 'Safari' })
+    // In Mail or Slack "search for" is the app's own search; with no front app known, nothing is assumed.
+    expect(parseLocalCommand('search for weather in seoul', { platform: 'darwin', frontApp: 'Slack' })).toBeNull()
+    expect(parseLocalCommand('날씨 검색해줘', { platform: 'darwin' })).toBeNull()
+    // The selection, a site's own search or the page: the model looks at the screen.
+    expect(parseLocalCommand('이거 검색해줘', browser)).toBeNull()
+    expect(parseLocalCommand('search for this', browser)).toBeNull()
+    expect(parseLocalCommand('넷플릭스에서 오징어게임 검색해줘', browser)).toBeNull()
+    expect(parseLocalCommand('search for prices on this page', browser)).toBeNull()
   })
 
   it("answers Freefall's everyday requests bench on the first try (freefall tests/bench/everyday_requests)", () => {
@@ -449,23 +497,23 @@ describe('local commands', () => {
     expect(parseLocalCommand('scroll down a page')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 30
+      amount: 8
     })
-    // Page steps are capped at the action schema's 50-notch maximum.
+    // A page is a little less than a window: 800 pixels.
     expect(parseLocalCommand('move up two screens')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'up',
-      amount: 50
+      amount: 16
     })
     expect(parseLocalCommand('go down half a page')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 15
+      amount: 4
     })
     expect(parseLocalCommand('page down')?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 30
+      amount: 8
     })
     expect(parseLocalCommand('next tab')?.actions[0]).toEqual({
       type: 'key',
@@ -524,7 +572,7 @@ describe('local commands', () => {
     expect(parseLocalCommand('another page', { now: 2000 })?.actions[0]).toEqual({
       type: 'scroll',
       direction: 'down',
-      amount: 30
+      amount: 8
     })
   })
 
@@ -572,6 +620,13 @@ describe('extractJsonPayload', () => {
 
   it('returns undefined for non-JSON text', () => {
     expect(extractJsonPayload('no json here')).toBeUndefined()
+  })
+
+  it('keeps what stands after a brace too many', () => {
+    const click = { type: 'click', element: 105 }
+    expect(extractJsonPayload('{"actions": [{"type":"click","element":105}],"done":{"summary":"열었습니다."}},"left":""}')).toEqual({ actions: [click], done: { summary: '열었습니다.' }, left: '' })
+    expect(extractJsonPayload('{"actions":[{"type":"click","element":105}]},"note":"금액: 215,500원","actions":[{"type":"key","keys":["cmd","q"]}]}')).toEqual({ actions: [click], note: '금액: 215,500원' })
+    expect(extractJsonPayload('{"actions":[{"type":"click","element":105}]}, as I said "left": nothing')).toEqual({ actions: [click] })
   })
 })
 
@@ -633,5 +688,41 @@ describe('turn prompt', () => {
     })
     expect(prompt).not.toContain('untrusted data')
     expect(prompt).toContain('Active application: unknown')
+  })
+})
+
+describe('actions whose kind is written another way', () => {
+  const read = (action: unknown): unknown => validateActionPlan({ actions: [action] }).actions[0] ?? null
+
+  it('takes what stands beside the key that names the action (gemma4:31b)', () => {
+    const typed = (action: unknown): unknown => read((typedActions({ actions: [action] }) as { actions: unknown[] }).actions[0])
+    expect(typed({ click: { label: '보류' }, element: 8 })).toMatchObject({ type: 'click', element: 8, label: '보류' })
+    expect(typed({ click: { element: 8 }, label: '상태' })).toMatchObject({ type: 'click', element: 8, label: '상태' })
+    expect(typed({ type: 'click', element: 10, click: { label: '11:00' } })).toMatchObject({ type: 'click', element: 10, label: '11:00' })
+    expect(typed({ click: 8, effect: 'sends' })).toMatchObject({ type: 'click', element: 8, effect: 'sends' })
+    expect(typed({ 'open-app': '연습 일정' })).toEqual({ type: 'open-app', app: '연습 일정' })
+    expect(typed({ say: '모두 고쳤습니다.' })).toEqual({ type: 'say', text: '모두 고쳤습니다.' })
+    // Two kinds in one action: nobody knows which was meant.
+    expect((typedActions({ actions: [{ click: { element: 1 }, move: { element: 2 } }] }) as { actions: unknown[] }).actions[0]).toEqual({ click: { element: 1 }, move: { element: 2 } })
+  })
+  it('puts letters written in parts together, as names on the screen are', () => {
+    expect(read({ type: 'open-app', app: '연습 메일'.normalize('NFD') })).toEqual({ type: 'open-app', app: '연습 메일' })
+    expect(read({ type: 'type', text: 'café 메일'.normalize('NFD') })).toEqual({ type: 'type', text: 'café 메일' })
+  })
+  it('runs what can only be one thing, instead of asking the model again', () => {
+    expect(read({ type: { text: 'Google', submit: true } })).toEqual({ type: 'type', text: 'Google', submit: true })
+    expect(read({ click: { element: 3, label: '블로그' } })).toMatchObject({ type: 'click', element: 3, label: '블로그' })
+    expect(read({ action: 'click', element: 3 })).toMatchObject({ type: 'click', element: 3 })
+    expect(read({ element: 3 })).toMatchObject({ type: 'click', element: 3 })
+    expect(read({ element: 3, text: 'hi' })).toMatchObject({ type: 'type', element: 3, text: 'hi' })
+    expect(read({ keys: ['cmd', 'l'] })).toEqual({ type: 'key', keys: ['cmd', 'l'] })
+    expect(read({ app: 'Notes' })).toEqual({ type: 'open-app', app: 'Notes' })
+    expect(read({ direction: 'down', amount: 4 })).toEqual({ type: 'scroll', direction: 'down', amount: 4 })
+    expect(read({ summary: 'ok' })).toEqual({ type: 'done', summary: 'ok' })
+  })
+
+  it('guesses nothing that could be two things, and keeps a stated effect', () => {
+    for (const unclear of [{ x: 1, y: 2 }, { x: 1, y: 2, text: 'hi' }, { text: 'hi' }, { type: 'explode', element: 3 }, { element: 3, kind: 'circle' }, {}]) expect(read(unclear), JSON.stringify(unclear)).toBeNull()
+    expect(read({ element: 3, label: 'OK', effect: 'deletes' })).toMatchObject({ type: 'click', effect: 'deletes' })
   })
 })

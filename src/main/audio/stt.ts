@@ -9,6 +9,7 @@ import {
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { matchSupportedLocale } from '@shared/locale'
+import type { Heard } from './apple-speech'
 import { int16ToFloat32, resamplePcm } from './vad'
 
 export type Transcriber = (
@@ -71,6 +72,24 @@ export interface SttOptions {
   consent?: SttConsent
   /** Test seam replacing the transformers.js pipeline loader. */
   loadPipeline?: SttPipelineLoader
+  /** Apple's on-device recognizer (apple-speech.ts), asked before Whisper while `engine` is 'auto'. */
+  onDevice?: OnDeviceSpeech
+  /** 'auto': the on-device recognizer when it answers, else Whisper. 'whisper': Whisper only. */
+  engine?: SttEngine
+  /** A transcription server the person picked (server-speech.ts), asked first while `engine` is 'server'. */
+  server?: OnDeviceSpeech | null
+}
+
+/** 'server': the picked transcription server, then Apple's recognizer, then Whisper. */
+export type SttEngine = 'auto' | 'whisper' | 'server'
+
+export interface OnDeviceSpeech {
+  readonly available: boolean
+  warm(language: string | undefined): void
+  /** null: cannot answer (no recognizer for the language, an error, too slow): Whisper answers instead. */
+  transcribe(pcm16k: Int16Array, language: string | undefined, also?: string): Promise<string | null>
+  /** The same with how sure it is, where the engine says. */
+  hear?(pcm16k: Int16Array, language: string | undefined, also?: string, finished?: boolean): Promise<Heard | null>
 }
 
 /** Default upgraded from whisper-tiny (v0.1) per promise R6. Verified to exist on the Xenova mirror. */
@@ -130,6 +149,13 @@ export interface SttCacheStatus {
   lastCacheAction?: 'cleaned-corrupt-cache' | 'cleaned-failed-download'
   /** Cache root directory currently in use. */
   cacheDir: string
+  /** Apple's on-device recognizer answers first (engine 'auto' and the helper is there). */
+  onDevice?: boolean
+  /** A transcription server the person picked answers first. */
+  server?: boolean
+  /** Most recent STT engine that produced a transcript and its duration in ms. */
+  lastEngine?: 'server' | 'apple-speech' | 'whisper'
+  lastLatencyMs?: number
 }
 
 export class SttConsentRequiredError extends Error {
@@ -345,6 +371,23 @@ export function resolveSttLanguage(
   return undefined
 }
 
+/** Loudest sample below this (of 32767) is quiet speech; it is lifted toward `LIFTED_PEAK`, at most `MAX_LIFT` times. */
+const QUIET_PEAK = 8000
+const LIFTED_PEAK = 16000
+const MAX_LIFT = 8
+
+/**
+ * Someone far from the mic or speaking softly (open-skydive lifts quiet audio before recognition). Measured
+ * 12-22 on 12 Korean requests at 2% volume: 4 right as recorded, 7 lifted; normal volume is left as it is.
+ */
+export function liftQuiet(pcm: Int16Array): Int16Array {
+  let peak = 0
+  for (const sample of pcm) peak = Math.max(peak, Math.abs(sample))
+  if (peak === 0 || peak >= QUIET_PEAK) return pcm
+  const gain = Math.min(MAX_LIFT, LIFTED_PEAK / peak)
+  return pcm.map((sample) => Math.round(sample * gain))
+}
+
 async function defaultLoadPipeline(
   model: string,
   options: { cacheDir: string; localOnly: boolean; onProgress?: (event: SttProgressEvent) => void }
@@ -373,6 +416,8 @@ async function defaultLoadPipeline(
     ): Promise<string> => {
       const args: Record<string, unknown> = { task: 'transcribe' }
       if (transcribeOptions.language) args['language'] = transcribeOptions.language
+      // Whisper hears 30 s at a time and drops the rest unless told to go on in windows.
+      if (pcm.length > 30 * 16000) Object.assign(args, { chunk_length_s: 30, stride_length_s: 5 })
       const result = (await pipe(pcm, args as never)) as
         | { text?: string }
         | Array<{ text?: string }>
@@ -413,6 +458,11 @@ export class LocalStt {
   private consentGranted: boolean
   private corruptCacheCleanups = 0
   private lastCacheAction: SttCacheStatus['lastCacheAction']
+  private lastEngine: SttCacheStatus['lastEngine']
+  private lastLatencyMs: number | undefined
+  private onDevice?: OnDeviceSpeech
+  private server: OnDeviceSpeech | null
+  private engine: SttEngine
 
   constructor(options: SttOptions = {}) {
     this.model = options.model ?? DEFAULT_STT_MODEL
@@ -424,6 +474,22 @@ export class LocalStt {
     this.consent = options.consent
     this.consentGranted = options.consent === true
     this.loadPipeline = options.loadPipeline ?? defaultLoadPipeline
+    this.onDevice = options.onDevice
+    this.server = options.server ?? null
+    this.engine = options.engine ?? 'auto'
+  }
+
+  private useServer(): boolean {
+    return !this.injected && this.engine === 'server' && Boolean(this.server?.available)
+  }
+
+  private useOnDevice(): boolean {
+    return !this.injected && (this.engine === 'auto' || this.engine === 'server') && Boolean(this.onDevice?.available)
+  }
+
+  /** On-device recognition answers, for free and fast enough to be asked several times a second. */
+  get quickAndFree(): boolean {
+    return this.useOnDevice() && !this.useServer()
   }
 
   get currentModel(): string {
@@ -437,6 +503,12 @@ export class LocalStt {
   /** Language code that will be used for the next transcription, if resolvable. */
   get resolvedLanguage(): string | undefined {
     return resolveSttLanguage(this.languageSetting, this.readOsLocale())
+  }
+
+  /** On a Mac in another language with the language on Auto, a request may well be English ("open Figma"). */
+  private get otherLanguage(): string | undefined {
+    const auto = !this.languageSetting || this.languageSetting.trim().toLowerCase() === 'auto'
+    return auto && this.resolvedLanguage !== undefined && this.resolvedLanguage !== 'en' ? 'en' : undefined
   }
 
   private readOsLocale(): string | undefined {
@@ -458,7 +530,10 @@ export class LocalStt {
   }
 
   /** Update model/language/consent at runtime. Changing the model drops the loaded pipeline. */
-  updateOptions(options: { model?: string; language?: string; consent?: SttConsent }): void {
+  updateOptions(options: { model?: string; language?: string; consent?: SttConsent; engine?: SttEngine; server?: OnDeviceSpeech | null; onDevice?: OnDeviceSpeech }): void {
+    if (options.onDevice !== undefined) this.onDevice = options.onDevice
+    if (options.engine !== undefined) this.engine = options.engine
+    if (options.server !== undefined) this.server = options.server
     if (options.language !== undefined) {
       this.languageSetting = options.language
     }
@@ -498,12 +573,37 @@ export class LocalStt {
       consentGranted: this.consentGranted,
       corruptCacheCleanups: this.corruptCacheCleanups,
       lastCacheAction: this.lastCacheAction,
-      cacheDir: this.cacheDir
+      cacheDir: this.cacheDir,
+      onDevice: this.useOnDevice(),
+      server: this.useServer(),
+      ...(this.lastEngine ? { lastEngine: this.lastEngine } : {}),
+      ...(this.lastLatencyMs !== undefined ? { lastLatencyMs: this.lastLatencyMs } : {})
+    }
+  }
+
+  getDiagnostics(): { lastEngine?: 'server' | 'apple-speech' | 'whisper'; lastLatencyMs?: number } {
+    return {
+      ...(this.lastEngine ? { lastEngine: this.lastEngine } : {}),
+      ...(this.lastLatencyMs !== undefined ? { lastLatencyMs: this.lastLatencyMs } : {})
     }
   }
 
   async load(): Promise<void> {
     await this.getTranscriber()
+  }
+
+  /**
+   * Load an already downloaded model in the background, so the first thing said does not wait
+   * for it (about 3 s for whisper-base on an M-series Mac). Never downloads: a missing model
+   * still waits for consent.
+   */
+  warm(): void {
+    // The on-device recognizer needs no Whisper in memory; Whisper still loads when it is first needed.
+    if (this.useServer()) this.server!.warm(this.resolvedLanguage)
+    if (this.useOnDevice()) return this.onDevice!.warm(this.resolvedLanguage)
+    if (this.injected || this.loadedTranscriber || this.loadPromise) return
+    if (inspectSttModelCache(this.model, this.cacheDir).state !== 'complete') return
+    this.load().catch(() => undefined)
   }
 
   private cleanModelCache(
@@ -657,13 +757,39 @@ export class LocalStt {
   }
 
   async transcribe(pcm16: Int16Array, sampleRate: number): Promise<string> {
-    if (pcm16.length === 0) return ''
+    return (await this.hear(pcm16, sampleRate)).text
+  }
+
+  /** The words, and how sure the engine is of them where it says (Apple's recognizer does). `finished`: not words on their way. */
+  async hear(pcm16: Int16Array, sampleRate: number, finished = false): Promise<Heard> {
+    if (pcm16.length === 0) return { text: '' }
+    const started = Date.now()
     const resampled =
-      sampleRate === this.targetRate ? pcm16 : resamplePcm(pcm16, sampleRate, this.targetRate)
+      liftQuiet(sampleRate === this.targetRate ? pcm16 : resamplePcm(pcm16, sampleRate, this.targetRate))
+    if (this.useServer() && this.targetRate === 16000) {
+      const heard = await this.server!.transcribe(resampled, this.resolvedLanguage)
+      if (heard !== null) {
+        this.lastEngine = 'server'
+        this.lastLatencyMs = Math.max(0, Date.now() - started)
+        return { text: heard }
+      }
+    }
+    if (this.useOnDevice() && this.targetRate === 16000) {
+      const onDevice = this.onDevice!
+      const text = onDevice.hear ? null : await onDevice.transcribe(resampled, this.resolvedLanguage, this.otherLanguage)
+      const heard = onDevice.hear ? await onDevice.hear(resampled, this.resolvedLanguage, this.otherLanguage, finished) : text === null ? null : { text }
+      if (heard !== null) {
+        this.lastEngine = 'apple-speech'
+        this.lastLatencyMs = Math.max(0, Date.now() - started)
+        return heard
+      }
+    }
     const transcriber = await this.getTranscriber()
     const text = await transcriber(int16ToFloat32(resampled), this.targetRate, {
       language: this.resolvedLanguage
     })
-    return text.trim()
+    this.lastEngine = 'whisper'
+    this.lastLatencyMs = Math.max(0, Date.now() - started)
+    return { text: text.trim() }
   }
 }

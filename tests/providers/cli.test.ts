@@ -12,6 +12,7 @@ import {
 } from '../../src/main/providers/cli/cli-runner'
 import {
   buildClaudeArgs,
+  CLAUDE_PLAN_MODEL,
   buildClaudeInput,
   ClaudeCliProvider,
   parseClaudeOutput,
@@ -19,6 +20,7 @@ import {
   prewarmClaudeCli
 } from '../../src/main/providers/cli/claude'
 import { drainCliPool } from '../../src/main/providers/cli/cli-pool'
+import { ClaudeResidentClient, drainClaudeResident } from '../../src/main/providers/cli/claude-resident'
 import { cliUsage } from '../../src/main/providers/cli/common'
 import {
   buildCodexArgs,
@@ -129,7 +131,7 @@ describe('codex bridge', () => {
       properties: Record<string, unknown>
       anyOf?: unknown
     }
-    expect(strict.required).toEqual(['say', 'actions'])
+    expect(strict.required).toEqual(['actions', 'note', 'left', 'say'])
     expect(strict.additionalProperties).toBe(false)
     expect(JSON.stringify(strict)).not.toContain('"oneOf"')
     const actions = strict.properties['actions'] as { items: { anyOf: unknown[] } }
@@ -235,8 +237,16 @@ describe('codex bridge', () => {
 })
 
 describe('claude bridge', () => {
-  it('builds argv with tools disabled and the JSON schema', () => {
-    const args = buildClaudeArgs()
+  it('asks for the plan as plain text: the schema tool made every first action a second later', () => {
+    const args = buildClaudeArgs({ effort: 'low' })
+    expect(args).not.toContain('--json-schema')
+    expect(args[args.indexOf('--system-prompt') + 1]).toMatch(/exactly one JSON object/)
+    expect(args[args.indexOf('--tools') + 1]).toBe('')
+    expect(args[args.indexOf('--effort') + 1]).toBe('low')
+  })
+
+  it('builds argv with tools disabled and, when asked for, the JSON schema', () => {
+    const args = buildClaudeArgs({ plainPlan: false })
     expect(args.slice(0, 3)).toEqual(['-p', '--verbose', '--setting-sources'])
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
     expect(args).toContain('--no-session-persistence')
@@ -253,11 +263,25 @@ describe('claude bridge', () => {
     expect(JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}')).toHaveProperty('properties.actions')
   })
 
+  it('plans at low effort unless one is chosen; Haiku is left as it is', () => {
+    const effort = (config: { model?: string; effort?: string }): string | undefined => {
+      const args = buildClaudeArgs(config)
+      return args.includes('--effort') ? args[args.indexOf('--effort') + 1] : undefined
+    }
+    expect(effort({})).toBe('low')
+    expect(effort({ model: 'opus' })).toBe('low')
+    expect(effort({ model: 'sonnet', effort: 'high' })).toBe('high')
+    expect(effort({ model: 'claude-haiku-5-5' })).toBeUndefined()
+  })
+
   it('passes custom models to claude and ignores legacy placeholders', () => {
     const custom = buildClaudeArgs({ model: 'claude-opus-5-5' })
     expect(custom[custom.indexOf('--model') + 1]).toBe('claude-opus-5-5')
-    expect(buildClaudeArgs({ model: 'claude-cli' })).not.toContain('--model')
-    expect(buildClaudeArgs({ model: '  ' })).not.toContain('--model')
+    // No model chosen (or a legacy placeholder): the fast planner, not Claude Code's own default.
+    for (const unset of [undefined, 'claude-cli', '  ']) {
+      const args = buildClaudeArgs({ model: unset })
+      expect(args[args.indexOf('--model') + 1]).toBe(CLAUDE_PLAN_MODEL)
+    }
   })
 
   it('inlines the image as a base64 content block in the stream-json input', () => {
@@ -294,7 +318,7 @@ describe('claude bridge', () => {
          process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: JSON.parse(plan) }) + '\\n');
        });`
     )
-    const provider = new ClaudeCliProvider({ cliPath: script })
+    const provider = new ClaudeCliProvider({ cliPath: script, resident: false })
     const response = await provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
     expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
   })
@@ -317,7 +341,72 @@ describe('claude bridge', () => {
     const provider = new ClaudeCliProvider({ cliPath: script })
     await expect(
       provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
-    ).rejects.toThrow(/Claude CLI failed \(exit 1\): You have hit your 5-hour limit/)
+    ).rejects.toThrow(/Claude CLI (failed \(exit 1\)|reported an error): You have hit your 5-hour limit/)
+  })
+
+  it('keeps one Claude process for several steps (each message answered on its own result), then moves to a primed one', async () => {
+    const log = join(tmp, 'resident-claude.log')
+    const script = makeScript(
+      'fake-claude-resident',
+      `const fs = require('node:fs');
+       const log = ${JSON.stringify(log)};
+       fs.appendFileSync(log, 'start ' + process.pid + '\\n');
+       let buffered = '';
+       process.stdin.setEncoding('utf8');
+       process.stdin.on('data', (chunk) => {
+         buffered += chunk;
+         const lines = buffered.split('\\n'); buffered = lines.pop();
+         for (const line of lines) {
+           const text = JSON.parse(line).message.content.at(-1).text;
+           fs.appendFileSync(log, 'msg ' + process.pid + ' ' + (text.includes('warm-up') ? 'primer' : 'step') + '\\n');
+           const payload = { say: 'pid-' + process.pid, actions: [{ type: 'done', summary: 'ok' }] };
+           process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init' }) + '\\n');
+           process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: payload }) + '\\n');
+         }
+       });`
+    )
+    const request = { sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal }
+    const pidOf = (say: string | undefined): number => Number(/pid-(\d+)/.exec(say ?? '')?.[1])
+    try {
+      const pids: number[] = []
+      for (let i = 0; i < 8; i += 1) {
+        const response = await new ClaudeCliProvider({ cliPath: script }).plan(request)
+        expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
+        pids.push(pidOf(response.say))
+      }
+      // Six steps on the first process, the rest on the next one, which was primed before it was needed.
+      expect(new Set(pids.slice(0, 6)).size).toBe(1)
+      expect(pids[6]).not.toBe(pids[0])
+      expect(pids[7]).toBe(pids[6])
+      const lines = readFileSync(log, 'utf8').split('\n')
+      expect(lines.filter((line) => line.startsWith('start '))).toHaveLength(2)
+      expect(lines).toContain(`msg ${pids[6]} primer`)
+      expect(lines.filter((line) => line.startsWith(`msg ${pids[0]} `))).toEqual(Array(6).fill(`msg ${pids[0]} step`))
+    } finally {
+      drainClaudeResident()
+    }
+  })
+
+  it('falls back to the one-shot path when the resident Claude cannot start, and never answers a step twice', async () => {
+    const script = makeScript(
+      'fake-claude-oneshot-only',
+      `process.stdin.resume();
+       process.stdin.on('data', () => {});
+       process.stdin.on('end', () => {
+         process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: { actions: [{ type: 'done', summary: 'ok' }] } }) + '\\n');
+       });`
+    )
+    const resident = new ClaudeResidentClient({
+      primerLine: (text) => text,
+      spawn: () => {
+        throw new Error('spawn ENOENT')
+      }
+    })
+    const response = await new ClaudeCliProvider({ cliPath: script, resident }).plan({
+      sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal
+    })
+    expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
+    resident.close()
   })
 
   it('reuses a warm spare across provider instances and prewarms on demand', async () => {
@@ -348,16 +437,16 @@ describe('claude bridge', () => {
     const pidOf = (say: string | undefined): number => Number(/pid-(\d+)/.exec(say ?? '')?.[1])
 
     try {
-      prewarmClaudeCli({ cliPath: script, model: 'claude-opus-5-5' })
+      prewarmClaudeCli({ cliPath: script, model: 'claude-opus-5-5', resident: false })
       await waitFor(() => readStarts().length >= 1)
 
-      const first = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5' }).plan(request)
+      const first = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5', resident: false }).plan(request)
       const firstPid = pidOf(first.say)
       expect(first.actions).toEqual([{ type: 'done', summary: 'ok' }])
       expect(readStarts()[0]).toBe(`start ${firstPid}`)
 
       await waitFor(() => readStarts().length >= 2)
-      const second = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5' }).plan(request)
+      const second = await new ClaudeCliProvider({ cliPath: script, model: 'claude-opus-5-5', resident: false }).plan(request)
       const secondPid = pidOf(second.say)
       expect(secondPid).not.toBe(firstPid)
       expect(readStarts()[1]).toBe(`start ${secondPid}`)
@@ -437,7 +526,7 @@ describe('antigravity bridge', () => {
          process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', structured_output: { actions: [{ type: 'done', summary: 'ok' }] } } }) + '\\n');
        });`
     )
-    const provider = new AntigravityCliProvider({ cliPath: script })
+    const provider = new AntigravityCliProvider({ cliPath: script, acp: false })
     const response = await provider.plan({
       sessionId: 's',
       turnId: 't',
@@ -466,7 +555,7 @@ describe('antigravity bridge', () => {
     ]
     const script = makeScript('fake-agy-stream', `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(lines.join('\n') + '\n')}));`)
     const seen: string[] = []
-    const response = await new AntigravityCliProvider({ cliPath: script }).plan({
+    const response = await new AntigravityCliProvider({ cliPath: script, acp: false }).plan({
       sessionId: 's',
       turnId: 't',
       prompt: 'wait',
@@ -499,7 +588,7 @@ describe('antigravity bridge', () => {
 
   it('runs the CLI and returns validated actions', async () => {
     const script = makeScript('fake-agy', `process.stdout.write(JSON.stringify({ response: ${JSON.stringify(plan)} }));`)
-    const provider = new AntigravityCliProvider({ cliPath: script })
+    const provider = new AntigravityCliProvider({ cliPath: script, acp: false })
     const response = await provider.plan({ sessionId: 's', turnId: 't', prompt: 'go', signal: new AbortController().signal })
     expect(response.actions).toEqual([{ type: 'done', summary: 'ok' }])
   })
@@ -653,5 +742,14 @@ describe('Claude CLI plan streaming', () => {
     push(text.slice(40))
     expect(seen).toEqual(['{"actions": [', '{"type":"wait","ms":1}'])
     expect(buildClaudeArgs()).toContain('--include-partial-messages')
+  })
+  it('does not stream a second message of the same request on top of the first (retry, TASK-54)', () => {
+    const seen: string[] = []
+    const push = planDeltas((delta) => seen.push(delta))
+    const start = JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: {} } })
+    const line = (partial: string): string =>
+      JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: partial } } })
+    push(`${start}\n${line('{"actions":[{"type":"click","x":1,')}\n${start}\n${line('{"actions":[{"type":"click","x":1,"y":2}]}')}\n`)
+    expect(seen).toEqual(['{"actions":[{"type":"click","x":1,'])
   })
 })

@@ -39,6 +39,13 @@ describe('utterance gate', () => {
     expect(cleanTranscript('Thank you, now send it')).toBe('Thank you, now send it')
     expect(cleanTranscript('reply thank you')).toBe('reply thank you')
     expect(cleanTranscript('♪ hello [noise] world *cough*')).toBe('hello world')
+    // A hesitation alone is no request; a sound that can mean yes may answer Freedive, and stays.
+    for (const line of ['음', '음...', '으음', '흠', 'Um.', 'uh', 'Hmm?', 'えーと', 'うーん', '嗯', '음 음']) {
+      expect(cleanTranscript(line), line).toBe('')
+    }
+    for (const line of ['어', '응', '네', 'ok', '음 그거 열어줘', 'um, open Safari', '음악 틀어줘', 'Umbrella']) {
+      expect(cleanTranscript(line), line).toBe(line)
+    }
     expect(cleanTranscript('').replace(/\s+/g, ' ').trim()).toBe('')
   })
 })
@@ -54,6 +61,18 @@ describe('stop phrases', () => {
       'never mind',
       '멈춰',
       '제발 그만해',
+      'Wait.',
+      'Hold on!',
+      'No, stop.',
+      'no no stop',
+      '잠깐만요',
+      '잠깐, 잠깐',
+      '기다려 봐',
+      '아니 멈춰',
+      '아니, 잠깐만',
+      '待って',
+      '等一下',
+      '不，停',
       '止めて',
       'やめてください',
       '停止',
@@ -73,6 +92,12 @@ describe('stop phrases', () => {
   it('does not treat a sentence containing a stop word as a stop phrase', () => {
     for (const phrase of [
       'stop the timer',
+      'no',
+      '아니',
+      'wait for the page to load',
+      '잠깐 메모 열어 줘',
+      '저장 버튼 나올 때까지 기다려',
+      'hold on to that tab',
       'cancel my meeting at noon',
       "don't stop the music",
       'scroll down',

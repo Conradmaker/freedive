@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DoctorReportV2, PermissionStatus, SettingsView } from '@shared/bridge'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
+import { PLAN_DESCRIPTORS } from '@shared/plan-providers'
 import { DEFAULT_SETTINGS_V2, type SettingsViewV2 } from '@shared/settings-v2'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { parseLocalCommand } from '../../src/main/core/local-commands'
@@ -161,9 +162,9 @@ describe('OnboardingScreen (Skydive-style first run)', () => {
     render(wrap(<OnboardingScreen />))
     expect(screen.getByRole('heading', { name: 'Set up Freedive' })).toBeInTheDocument()
     expect(screen.getByTestId('onboarding-permission-summary')).toHaveClass('is-done')
-    expect(screen.getByTestId('onboarding-provider-summary')).toHaveTextContent('Demo for now')
+    expect(screen.getByTestId('onboarding-provider-summary')).toHaveTextContent('Using the demo')
     expect(screen.getByTestId('onboarding-provider-summary')).not.toHaveClass('is-done')
-    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1')
     fireEvent.click(screen.getByTestId('onboarding-start'))
     await waitFor(() => expect(dismiss).toHaveBeenCalled())
   })
@@ -228,7 +229,7 @@ describe('OnboardingScreen (Skydive-style first run)', () => {
     expect(invoke).not.toHaveBeenCalledWith('session.start', expect.anything())
   })
 
-  it('Settings "Show onboarding again" reopens the wizard, and finishing it closes back to session (TASK-17 regression)', async () => {
+  it('Settings "Set up again" reopens the wizard, and finishing it closes back to session (TASK-17 regression)', async () => {
     // Start onboarded in both views, wired through the real stores against a
     // fake bridge so v1/v2 writes must stay consistent end to end.
     const persisted = { v1: { ...settingsV1, onboardingComplete: true }, v2OnboardingComplete: true }
@@ -287,7 +288,7 @@ describe('OnboardingScreen (Skydive-style first run)', () => {
     render(wrap(<SettingsPage />))
     // The button lives on the Advanced section (default is General).
     fireEvent.click(screen.getByRole('button', { name: /^Advanced$/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Show onboarding again/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Set up again/ }))
 
     await waitFor(() => {
       expect(useSetupStore.getState().settingsV2?.onboardingComplete).toBe(false)
@@ -321,30 +322,36 @@ describe('ReadinessBar + drive preflight', () => {
     })
     render(wrap(<ReadinessBar />))
     const bar = screen.getByTestId('readiness-bar')
-    expect(screen.getByText('Some permissions still need attention')).toBeInTheDocument()
-    // One denied permission reads in the singular, not "permission(s)".
-    expect(screen.getByTestId('readiness-permission-summary')).toHaveTextContent(/^1 permission needs attention/)
-    expect(bar).toHaveTextContent('Screen Recording')
-    expect(screen.getAllByRole('button', { name: /Open System Settings/ }).length).toBeGreaterThan(0)
+    // One card names what is missing and holds the one button that clears it.
+    expect(bar).toHaveTextContent('Permission needed')
+    expect(screen.getByTestId('readiness-permission-summary')).toHaveTextContent('Screen Recording · Accessibility')
+    expect(screen.getAllByRole('button', { name: /Open System Settings/ })).toHaveLength(1)
+    expect(screen.getByTestId('readiness-model')).toHaveTextContent('Demo')
     expect(bar).toHaveTextContent('Rehearsal')
-    expect(bar).toHaveTextContent('Ctrl')
+
+    // Nothing in the way: the row alone, and it opens Models.
+    act(() => useAppStore.setState({ permissions: deniedScreen.map((permission) => ({ ...permission, status: 'granted' as const })) }))
+    expect(screen.queryByTestId('readiness-permission-summary')).toBeNull()
+    fireEvent.click(screen.getByTestId('readiness-model'))
+    expect(useAppStore.getState().screen).toBe('providers')
+    useAppStore.setState({ screen: 'session' })
   })
 })
 
 describe('ProvidersScreen', () => {
-  it('groups providers, shows 3-layer pills and saves a key write-only with honest feedback', async () => {
+  it('groups what can be added and saves a key write-only with honest feedback', async () => {
     const updateSettingsV2 = vi.fn(async () => ({ warnings: [] as string[] }))
     const checkProviderV2 = vi.fn(async (id: string) => statusV2(id))
     render(wrap(<ProvidersScreen />))
-    expect(screen.getAllByText('Demo').length).toBeGreaterThan(0)
-    expect(screen.getByRole('radio', { name: 'API keys' })).toBeInTheDocument()
+    // In use, so it is with the connected ones and not among those to add.
+    expect(within(screen.getByTestId('providers-connected')).getByTestId('provider-demo')).toHaveTextContent('In use')
     expect(screen.getByRole('heading', { name: 'API keys' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('provider-openai').querySelector('.provider-select')!)
     useSetupStore.setState({ updateSettingsV2, checkProviderV2 })
     expect(screen.getByTestId('api-key-input')).toBeInTheDocument()
     fireEvent.change(screen.getByTestId('api-key-input'), { target: { value: 'sk-new' } })
-    fireEvent.click(screen.getByRole('button', { name: /Save key/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenCalled())
     const call = (updateSettingsV2.mock.calls.at(-1) as unknown[] | undefined)?.[0] as {
       apiKey?: string
@@ -357,12 +364,56 @@ describe('ProvidersScreen', () => {
     await waitFor(() => expect(useAppStore.getState().toasts.some((t) => t.tone === 'success')).toBe(true))
   })
 
-  it('names the brain in use and its model above the list', () => {
+  it('a subscription with its own key: region, key page and terms, and no way round through OpenCode', async () => {
+    const updateSettingsV2 = vi.fn(async () => ({ warnings: [] as string[] }))
+    useAppStore.setState({ providers: [...providers, ...PLAN_DESCRIPTORS] })
+    useSetupStore.setState({
+      updateSettingsV2,
+      checkProviderV2: vi.fn(async (id: string) => statusV2(id)),
+      statusesV2: { 'cli-opencode': statusV2('cli-opencode', { models: [{ id: 'alibaba-token-plan/qwen3.8-flash' }] }) }
+    })
+    render(wrap(<ProvidersScreen />))
+    expect(screen.getByRole('heading', { name: 'Subscriptions' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('provider-plan-minimax').querySelector('.provider-select')!)
+    expect(screen.getByTestId('plan-key-page')).toHaveAttribute('href', 'https://platform.minimax.io/console/plan')
+    expect(screen.queryByTestId('plan-interactive-only')).toBeNull()
+    expect(screen.queryByText(/Advanced/)).toBeNull()
+    // No key yet: it asks for that alone, and offers nothing that cannot work.
+    expect(document.activeElement).toBe(screen.getByTestId('api-key-input'))
+    expect(screen.queryByTestId('provider-models')).toBeNull()
+    expect(screen.queryByTestId('connect-check-plan-minimax')).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    fireEvent.click(screen.getByTestId('provider-plan-alibaba').querySelector('.provider-select')!)
+    expect(screen.getByTestId('plan-interactive-only')).toHaveTextContent('Alibaba')
+    // Signed in to in OpenCode as well: the key is still what connects it, and nothing switches to `cli-opencode`.
+    expect(document.querySelector('.detail-panel, main, body')!.textContent).not.toMatch(/OpenCode sign-in|through OpenCode/)
+    expect(updateSettingsV2).not.toHaveBeenCalled()
+  })
+
+  it('names both choices above the list, and says that the demo only rehearses', () => {
     render(wrap(<ProvidersScreen />))
     const inUse = screen.getByTestId('provider-in-use')
-    expect(inUse).toHaveTextContent('In use')
-    expect(inUse).toHaveTextContent('Demo')
-    expect(inUse).toHaveTextContent('Not set up')
+    expect(within(inUse).getByTestId('model-picker')).toHaveTextContent('Demo')
+    expect(within(inUse).getByTestId('quick-picker')).toHaveAccessibleName(/^Quick click: /)
+    expect(inUse).toHaveTextContent('The demo only rehearses')
+  })
+
+  it('the brain in use has a problem: it is said above the list, one click from its settings', async () => {
+    useAppStore.setState({ settings: { ...settingsV1, providerId: 'openai' } })
+    useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'openai', providers: {}, providerKeySource: { openai: { stored: true, active: 'stored' } } },
+      statusesV2: { openai: statusV2('openai', { health: 'unauthenticated', detailKey: 'errors.keyInvalid' }) },
+      refreshStatusesV2: vi.fn(async () => undefined),
+      refreshSettingsV2: vi.fn(async () => undefined)
+    })
+    render(wrap(<ProvidersScreen />))
+    const problem = screen.getByTestId('provider-in-use-problem')
+    fireEvent.click(within(problem).getByRole('button', { name: 'Fix' }))
+    expect(await screen.findByRole('dialog', { name: 'OpenAI (API key)' })).toBeInTheDocument()
+    // Refused, so the field for a new one is open.
+    expect(screen.getByTestId('api-key-input')).toBeInTheDocument()
   })
 
   it('unknown health shows "Not checked yet", not "Not set up"', () => {
@@ -380,10 +431,6 @@ describe('ProvidersScreen', () => {
     const bar = screen.getByTestId('readiness-bar')
     expect(bar).toHaveTextContent('Not checked yet')
     expect(bar).not.toHaveTextContent('Not set up')
-
-    cleanup()
-    render(wrap(<ProvidersScreen />))
-    expect(screen.getAllByText('Not checked yet').length).toBeGreaterThan(0)
   })
 
   it('a shortcut another app holds is one click from the shortcut field (Opensky HOME-3, FIX-1)', () => {
@@ -396,16 +443,23 @@ describe('ProvidersScreen', () => {
     useAppStore.setState({ settings })
   })
 
-  it('summary counts real problems, not providers that are simply not set up', () => {
+  it('tells what is connected from what is not: a broken one stays with its fix, a missing one is only to add', () => {
     useSetupStore.setState({
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providerId: 'demo', providers: {}, providerKeySource: { openai: { stored: true, active: 'stored' } } },
       statusesV2: {
         'cli-codex': statusV2('cli-codex', { health: 'ready' }),
-        openai: statusV2('openai', { health: 'not-configured' })
-      }
+        openai: statusV2('openai', { health: 'unauthenticated' }),
+        'openai-compatible': statusV2('openai-compatible', { health: 'not-configured' })
+      },
+      refreshStatusesV2: vi.fn(async () => undefined),
+      refreshSettingsV2: vi.fn(async () => undefined)
     })
     render(wrap(<ProvidersScreen />))
-    expect(screen.getByTestId('providers-summary')).toHaveTextContent('1 ready')
-    expect(screen.getByTestId('providers-summary')).not.toHaveTextContent('attention')
+    const connected = within(screen.getByTestId('providers-connected'))
+    expect(connected.getByTestId('provider-cli-codex')).toBeInTheDocument()
+    expect(connected.getByTestId('provider-openai')).toHaveTextContent('Sign-in needed')
+    expect(connected.queryByTestId('provider-openai-compatible')).toBeNull()
+    expect(screen.getByTestId('provider-openai-compatible')).not.toHaveTextContent('Not set up')
   })
 
   it('compatible provider exposes required baseUrl; CLI provider exposes path + browse', async () => {
@@ -415,23 +469,18 @@ describe('ProvidersScreen', () => {
     fireEvent.click(screen.getByTestId('provider-openai-compatible').querySelector('.provider-select')!)
     expect(screen.getByTestId('base-url-input')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('.provider-select')!)
-    expect(screen.getByTestId('cli-path-input')).toBeInTheDocument()
-  })
+    fireEvent.keyDown(window, { key: 'Escape' })
 
-  it('goal cards recommend a brain: a ready subscription CLI, local, or live', () => {
-    useSetupStore.setState({ statusesV2: { 'cli-claude': statusV2('cli-claude', { health: 'ready' }) } })
-    render(wrap(<ProvidersScreen />))
-    expect(screen.getByTestId('provider-goal-Plan')).toHaveTextContent('cli-claude')
-    fireEvent.click(screen.getByTestId('provider-goal-Local'))
-    expect(screen.getByTestId('base-url-input')).toBeInTheDocument()
-    fireEvent.change(screen.getByTestId('provider-search-input'), { target: { value: 'gem' } })
-    expect(screen.queryByTestId('provider-goals')).toBeNull()
+    // It works, so its path waits under Advanced.
+    fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('.provider-select')!)
+    expect(screen.queryByTestId('cli-path-input')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    expect(screen.getByTestId('cli-path-input')).toBeInTheDocument()
   })
 })
 
-describe('ProvidersScreen search and drawer', () => {
-  it('filters by query and category, and clears an empty result back to all providers', () => {
+describe('ProvidersScreen search and dialog', () => {
+  it('filters by name and by what it is, and clears an empty result back to all', () => {
     render(wrap(<ProvidersScreen />))
     expect(screen.getByTestId('provider-demo')).toBeInTheDocument()
     expect(screen.getByTestId('provider-openai')).toBeInTheDocument()
@@ -440,47 +489,33 @@ describe('ProvidersScreen search and drawer', () => {
     fireEvent.change(search, { target: { value: 'codex' } })
     expect(screen.getByTestId('provider-cli-codex')).toBeInTheDocument()
     expect(screen.queryByTestId('provider-demo')).toBeNull()
+    fireEvent.change(search, { target: { value: 'chatgpt' } })
+    expect(screen.getByTestId('provider-cli-codex')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
-    expect(screen.getByTestId('providers-empty')).toHaveTextContent('No providers match')
+    fireEvent.change(search, { target: { value: 'nothing like it' } })
+    expect(screen.getByTestId('providers-empty')).toHaveTextContent('Nothing found')
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
     expect(screen.getByTestId('provider-demo')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('radio', { name: 'API keys' }))
-    expect(screen.getByTestId('provider-openai')).toBeInTheDocument()
-    expect(screen.getByTestId('provider-openai-compatible')).toBeInTheDocument()
-    expect(screen.queryByTestId('provider-demo')).toBeNull()
-    expect(screen.queryByTestId('provider-cli-codex')).toBeNull()
   })
 
-  it('opens the detail drawer below 1440px, traps focus, and returns focus on Escape', async () => {
-    const originalMatchMedia = window.matchMedia
-    window.matchMedia = ((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(() => false)
-    })) as typeof window.matchMedia
-    try {
-      render(wrap(<ProvidersScreen />))
-      expect(document.querySelector('.provider-detail-wrap')).toBeNull()
-      const opener = screen.getByTestId('provider-openai').querySelector<HTMLButtonElement>('.provider-select')!
-      fireEvent.click(opener)
-      const drawer = await screen.findByRole('dialog', { name: 'OpenAI (API key)' })
-      expect(drawer).toHaveClass('provider-detail-wrap', 'is-drawer')
-      expect(document.querySelector('.provider-drawer-scrim')).not.toBeNull()
-      await waitFor(() => expect(document.activeElement).toBe(drawer.querySelector('.provider-detail-close')))
+  it('opens one provider in a dialog, keeps the focus in it, and gives it back on Escape', async () => {
+    render(wrap(<ProvidersScreen />))
+    const opener = screen.getByTestId('provider-openai').querySelector<HTMLButtonElement>('.provider-select')!
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog', { name: 'OpenAI (API key)' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(document.activeElement).toBe(screen.getByTestId('api-key-input'))
 
-      fireEvent.keyDown(window, { key: 'Escape' })
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      expect(document.activeElement).toBe(opener)
-    } finally {
-      window.matchMedia = originalMatchMedia
-    }
+    const stops = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input'))
+    stops.at(-1)!.focus()
+    fireEvent.keyDown(stops.at(-1)!, { key: 'Tab' })
+    expect(document.activeElement).toBe(stops[0])
+    fireEvent.keyDown(stops[0]!, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(stops.at(-1))
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(opener)
   })
 })
 
@@ -495,7 +530,7 @@ describe('ProvidersScreen connection state', () => {
     fireEvent.click(screen.getByTestId('provider-openai').querySelector('.provider-select')!)
     useSetupStore.setState({ updateSettingsV2 })
     fireEvent.change(screen.getByTestId('api-key-input'), { target: { value: 'sk-new' } })
-    fireEvent.click(screen.getByRole('button', { name: /Save key/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.getByTestId('key-save-error')).toBeInTheDocument())
     expect(screen.getByTestId('key-save-error')).toHaveTextContent(/secure storage/i)
     expect(screen.getByTestId('key-warnings')).toHaveTextContent(/refused to store the key/i)
@@ -515,10 +550,12 @@ describe('ProvidersScreen connection state', () => {
     })
     useAppStore.setState({ providerFocusId: 'openai' })
     render(wrapKo(<ProvidersScreen />))
-    const input = await screen.findByTestId('api-key-input')
+    // A key that is in place is one line; its field opens to replace it.
+    fireEvent.click(await screen.findByTestId('key-replace'))
+    const input = screen.getByTestId('api-key-input')
     expect(input).toHaveAttribute('placeholder', expect.stringContaining('키 교체'))
-    fireEvent.click(screen.getByRole('button', { name: '비밀번호 표시' }))
-    expect(screen.getByRole('button', { name: '비밀번호 숨기기' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '키 표시' }))
+    expect(screen.getByRole('button', { name: '키 숨기기' })).toBeInTheDocument()
   })
 
   it('shows env key source and stored-over-env hints', () => {
@@ -533,9 +570,9 @@ describe('ProvidersScreen connection state', () => {
       statusesV2: { openai: statusV2('openai', { health: 'unauthenticated', layers: { configured: true, connected: true, authenticated: false } }) }
     })
     useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
+    useAppStore.setState({ providerFocusId: 'openai' })
     render(wrap(<ProvidersScreen />))
-    expect(screen.getAllByText('Using OPENAI_API_KEY from environment').length).toBeGreaterThan(0)
-    expect(screen.getByText(/Environment fallback: OPENAI_API_KEY/)).toBeInTheDocument()
+    expect(screen.getByText('Using OPENAI_API_KEY from environment')).toBeInTheDocument()
 
     cleanup()
     useSetupStore.setState({
@@ -543,12 +580,13 @@ describe('ProvidersScreen connection state', () => {
         ...DEFAULT_SETTINGS_V2,
         providerId: 'openai',
         providers: {},
-        providerKeySource: { openai: { stored: true, active: 'stored' } },
+        providerKeySource: { openai: { stored: true, envVar: 'OPENAI_API_KEY', active: 'stored' } },
         apiKeyStored: { openai: true }
-      }
+      },
+      statusesV2: { openai: statusV2('openai') }
     })
     render(wrap(<ProvidersScreen />))
-    expect(screen.getAllByText('Stored in OS keychain').length).toBeGreaterThan(0)
+    expect(screen.getByText('In your keychain')).toBeInTheDocument()
     expect(screen.getByText(/The saved key is used instead of the environment variable/)).toBeInTheDocument()
   })
 
@@ -574,7 +612,7 @@ describe('ProvidersScreen connection state', () => {
     expect(useAnyway).toHaveTextContent(/Use anyway/)
     fireEvent.click(useAnyway)
     expect(updateSettingsV2).not.toHaveBeenCalled()
-    expect(screen.getByRole('alertdialog')).toHaveTextContent(/Use an unverified provider/)
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/Use it without checking/)
     fireEvent.click(screen.getByTestId('connect-use-anyway-confirm-cli-codex'))
     await waitFor(() =>
       expect(updateSettingsV2).toHaveBeenCalledWith({
@@ -598,19 +636,27 @@ describe('ProvidersScreen connection state', () => {
           modelsSource: 'probe'
         })
       },
-      checkProviderV2
+      checkProviderV2,
+      refreshStatusesV2: vi.fn(async () => undefined),
+      refreshSettingsV2: vi.fn(async () => undefined)
     })
     render(wrap(<ProvidersScreen />))
     fireEvent.click(screen.getByTestId('provider-openai-compatible').querySelector('.provider-select')!)
     useSetupStore.setState({ updateSettingsV2 })
     expect(screen.getAllByText(/llava isn’t on this server/).length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('custom-model-input')).toBeNull()
+    fireEvent.click(screen.getByTestId('custom-model-toggle'))
     const custom = screen.getByTestId('custom-model-input')
     fireEvent.change(custom, { target: { value: 'llama3.2' } })
     fireEvent.blur(custom)
     await waitFor(() => expect(checkProviderV2).toHaveBeenCalledWith('openai-compatible'))
+    fireEvent.click(screen.getByRole('option', { name: 'llama3.2:latest' }))
+    await waitFor(() =>
+      expect(updateSettingsV2).toHaveBeenLastCalledWith({ provider: { providerId: 'openai-compatible', model: 'llama3.2:latest' } })
+    )
   })
 
-  it('CLI model picker exposes catalog, saved model patch and manual refresh', async () => {
+  it('a CLI lists its models, saves the picked or typed one without switching to it, and can be refreshed', async () => {
     const updateSettingsV2 = vi.fn(async () => ({ warnings: [] }))
     const refreshModelsV2 = vi.fn(async (providerId: string) =>
       statusV2(providerId, {
@@ -638,10 +684,16 @@ describe('ProvidersScreen connection state', () => {
     render(wrap(<ProvidersScreen />))
     fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('button')!)
     useSetupStore.setState({ updateSettingsV2 })
-    expect(screen.getByText('Models from this CLI (0.172.0)')).toBeInTheDocument()
+    expect(screen.getByTestId('models-refresh')).toHaveAccessibleName(/^Refresh · updated /)
     fireEvent.click(screen.getByTestId('models-refresh'))
     await waitFor(() => expect(refreshModelsV2).toHaveBeenCalledWith('cli-codex'))
 
+    fireEvent.click(screen.getByRole('option', { name: /GPT-5\.4 Codex gpt-5\.4-codex$|GPT-5\.4 CodexRecommended/ }))
+    await waitFor(() =>
+      expect(updateSettingsV2).toHaveBeenCalledWith({ provider: { providerId: 'cli-codex', model: 'gpt-5.4-codex' } })
+    )
+
+    fireEvent.click(screen.getByTestId('custom-model-toggle'))
     const custom = screen.getByTestId('custom-model-input')
     fireEvent.change(custom, { target: { value: 'my-codex-model' } })
     fireEvent.blur(custom)
@@ -679,7 +731,9 @@ describe('ProvidersScreen connection state', () => {
     fireEvent.click(screen.getByTestId('provider-cli-codex').querySelector('button')!)
     expect(screen.getByTestId('connect-command-cli-codex')).toHaveTextContent('npm install -g @openai/codex')
     expect(screen.getByTestId('connect-use-path-cli-codex')).toBeInTheDocument()
-    expect(screen.getByTestId('provider-diagnostics-cli-codex')).toBeInTheDocument()
+    // What to do comes first; how it looked for the app waits behind one button.
+    expect(screen.queryByText('Login-shell PATH additions')).toBeNull()
+    fireEvent.click(screen.getByTestId('provider-details-toggle-cli-codex'))
     expect(screen.getByText('Login-shell PATH additions')).toBeInTheDocument()
     expect(screen.getByText('/Users/test/.local/bin')).toBeInTheDocument()
     expect(screen.getByTestId('provider-copy-report-cli-codex')).toBeInTheDocument()
@@ -720,11 +774,31 @@ describe('ProvidersScreen connection state', () => {
     useSetupStore.setState({ refreshStatusesV2: vi.fn(async () => undefined), refreshSettingsV2: vi.fn(async () => undefined) })
     render(wrap(<ProvidersScreen />))
     expect(screen.getByText('Studio mock')).toBeInTheDocument()
-    expect(screen.getByText(/No model list returned/)).toBeInTheDocument()
+    expect(screen.getByTestId('provider-in-use-problem')).toHaveTextContent(/gives no model list/)
   })
 })
 
 describe('SettingsScreen', () => {
+  it('keeps to the chosen model until the person lets another one take over, and says where the screen goes', async () => {
+    const updateSettingsV2 = vi.fn(async (patch: object) => {
+      useSetupStore.setState((state) => ({ settingsV2: { ...state.settingsV2!, ...patch } }))
+      return { warnings: [] as string[] }
+    })
+    useSetupStore.setState({
+      updateSettingsV2: updateSettingsV2 as never,
+      refreshSettingsV2: vi.fn(async () => undefined),
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined }
+    })
+    render(wrap(<SettingsPage />))
+    fireEvent.click(screen.getByTestId('settings-nav-speed'))
+    const field = screen.getByTestId('settings-brain-routing')
+    expect(screen.getByText(/Requests go only to the model you chose/)).toBeInTheDocument()
+    fireEvent.click(within(field).getByRole('combobox'))
+    fireEvent.click(screen.getByText('Hand over to another', { selector: '.ui-selc__option-label' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ brainRouting: 'backup' }))
+    expect(await screen.findByText(/then sent to that company/)).toBeInTheDocument()
+  })
+
   it('edits, forgets with Undo, adds and resets what Freedive remembers (Memory Panel)', async () => {
     // Saves land in the store, as the real bridge's would.
     const updateSettingsV2 = vi.fn(async (patch: { memory?: string[] }) => {
@@ -778,12 +852,12 @@ describe('SettingsScreen', () => {
     render(wrap(<SettingsPage />))
 
     fireEvent.click(screen.getByTestId('settings-nav-voice'))
-    fireEvent.click(screen.getByRole('radio', { name: 'Stop at voice start' }))
+    fireEvent.click(within(screen.getByTestId('settings-barge-in')).getByRole('combobox'))
+    fireEvent.click(screen.getByText('Stop at any sound', { selector: '.ui-selc__option-label' }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenCalledWith({ bargeInMode: 'always' }))
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Allow local speech model download' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Download the speech model' }))
     await waitFor(() => expect(updateSettingsV2).toHaveBeenCalledWith({ sttConsent: true }))
-    expect(screen.getByTestId('settings-barge-in-hint')).toBeInTheDocument()
   })
 
   it('renders sections, switches locale immediately and saves hotkey with rollback toast on warning', async () => {
@@ -793,7 +867,7 @@ describe('SettingsScreen', () => {
     useSetupStore.setState({ updateSettingsV2 })
     render(wrap(<SettingsPage />))
 
-    fireEvent.click(screen.getByTestId('settings-nav-language'))
+    fireEvent.click(screen.getByTestId('settings-nav-general'))
     const locale = screen.getByTestId('settings-locale')
     fireEvent.click(within(locale).getByRole('combobox'))
     fireEvent.click(screen.getByText('한국어', { selector: '.ui-selc__option-label' }))
@@ -803,8 +877,11 @@ describe('SettingsScreen', () => {
 
     fireEvent.click(screen.getByTestId('settings-nav-shortcuts'))
     const hotkey = screen.getByTestId('settings-hotkey')
-    fireEvent.change(hotkey, { target: { value: 'Alt+Space' } })
-    fireEvent.blur(hotkey)
+    fireEvent.click(hotkey)
+    fireEvent.keyDown(hotkey, { code: 'KeyK' })
+    expect(updateSettingsV2).not.toHaveBeenCalledWith(expect.objectContaining({ hotkey: expect.anything() }))
+    fireEvent.keyDown(hotkey, { code: 'Space', altKey: true })
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenCalledWith(expect.objectContaining({ hotkey: 'Alt+Space' })))
     await waitFor(() => expect(useAppStore.getState().toasts.some((t) => t.tone === 'error')).toBe(true))
   })
 
@@ -877,19 +954,19 @@ describe('DoctorScreen', () => {
     render(wrap(<DoctorScreen />))
 
     expect(screen.getByTestId('doctor-summary')).toBeInTheDocument()
-    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('Blocking issues found')
+    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('Something needs fixing')
     // One of each reads in the singular, in Hindi too (not "1 warnings").
-    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('3 passed · 1 warning · 1 error')
-    expect(screen.getByText('Screen Recording permission')).toBeInTheDocument()
+    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('1 passed · 1 warning · 1 error')
+    expect(screen.getByText('Screen Recording')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /Open System Settings/ }).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: /Review providers/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open Models/ })).toBeInTheDocument()
     expect(screen.getByTestId('doctor-run')).toBeInTheDocument()
     cleanup()
     render(<I18nProvider initialLocale="hi"><DoctorScreen /></I18nProvider>)
-    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('3 पास · 1 चेतावनी · 1 त्रुटि')
+    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('1 पास · 1 चेतावनी · 1 त्रुटि')
   })
 
-  it('folds optional providers that are not set up into one line', () => {
+  it('leaves out models nobody set up, in the list and in the count', () => {
     useSetupStore.setState({
       doctorV2: {
         ...report,
@@ -909,8 +986,8 @@ describe('DoctorScreen', () => {
     })
     render(wrap(<DoctorScreen />))
     expect(screen.queryByTestId('doctor-check-provider-anthropic')).toBeNull()
-    expect(screen.getByTestId('doctor-idle')).toHaveTextContent('Not set up')
-    expect(screen.getByTestId('doctor-idle')).toHaveTextContent('Anthropic')
+    expect(screen.queryByTestId('doctor-group-provider')).toBeNull()
+    expect(screen.getByTestId('doctor-summary')).toHaveTextContent('1 passed')
   })
 
   it('runs checks on mount when no report exists', async () => {
@@ -920,11 +997,15 @@ describe('DoctorScreen', () => {
     await waitFor(() => expect(runDoctorV2).toHaveBeenCalled())
   })
 
-  it('lists the groups that need fixing first, errors before warnings', () => {
+  it('lists what needs fixing first, errors before warnings, and folds what works', () => {
     useSetupStore.setState({ doctorV2: report })
     render(wrap(<DoctorScreen />))
     const ids = screen.getAllByTestId(/^doctor-check-/).map((row) => row.dataset.testid)
-    expect(ids).toEqual(['doctor-check-permission-screen', 'doctor-check-provider-openai', 'doctor-check-input-driver'])
+    expect(ids).toEqual(['doctor-check-permission-screen', 'doctor-check-provider-openai'])
+    const group = screen.getByTestId('doctor-group-input')
+    expect(group).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(group)
+    expect(screen.getByTestId('doctor-check-input-driver')).toHaveTextContent('fake driver ok')
   })
 
   it('localizes provider labels and STT detail keys, and copies the metadata row', async () => {
@@ -951,9 +1032,9 @@ describe('DoctorScreen', () => {
 
     const provider = screen.getByTestId('doctor-check-provider-openai')
     expect(provider).toHaveTextContent('OpenAI (API key)')
-    expect(provider).toHaveTextContent('API key rejected (HTTP 401) — replace key.')
+    expect(provider).toHaveTextContent('The key was not accepted (HTTP 401). Enter another one.')
     expect(screen.getByTestId('doctor-check-stt')).toHaveTextContent(
-      'Speech model Xenova/whisper-base needs your OK to download.'
+      'The speech model Xenova/whisper-base isn’t downloaded. Allow it in Settings.'
     )
 
     const meta = screen.getByTestId('doctor-meta')

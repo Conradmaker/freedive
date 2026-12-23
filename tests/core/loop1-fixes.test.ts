@@ -171,10 +171,10 @@ describe('Loop 1 runtime & provider fixes', () => {
     expect((req4['generationConfig'] as Record<string, unknown>)['thinkingConfig']).toEqual({
       thinkingLevel: 'low'
     })
-    // The default is a live model (2.5 Flash shut down on 2026-12-01) and gets the Gemini 3+ setting.
+    // Gemini 3.0–3.7 Flash (default gemini-3.5-flash-lite) uses thinkingLevel 'minimal' for lowest latency (Freefall).
     const reqDefault = buildGeminiRequest({ model: GEMINI_DESCRIPTOR.defaultModel, prompt: 'hi' })
     expect((reqDefault['generationConfig'] as Record<string, unknown>)['thinkingConfig']).toEqual({
-      thinkingLevel: 'low'
+      thinkingLevel: 'minimal'
     })
     const parsed = parseGeminiResponse({
       candidates: [

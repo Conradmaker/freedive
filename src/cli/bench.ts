@@ -10,7 +10,11 @@ import { SessionBudget } from '../main/core/budget'
 import { DemoProvider } from '../main/core/demo-provider'
 import { EgressTracker } from '../main/core/egress'
 import { EventLog, parseJsonl } from '../main/core/event-log'
+import { hitAt, rankElementsForPrompt } from '../main/core/element-table'
+import { diffGrayThumbs, type GrayThumb } from '../main/core/frame-compare'
 import { parseLocalCommand } from '../main/core/local-commands'
+import { buildSystemPrompt, buildTurnUserPrompt } from '../main/core/prompt'
+import { compileWorkflow, parseWorkflowCommand } from '../main/core/workflows'
 import {
   Orchestrator,
   type DispatchResult,
@@ -364,6 +368,74 @@ export async function runBenchmarks(options: BenchOptions = {}): Promise<BenchRe
       rmSync(dir, { recursive: true, force: true })
     }
   }
+
+  {
+    const a: GrayThumb = { width: 96, height: 64, data: new Uint8Array(96 * 64).fill(90) }
+    const bData = new Uint8Array(a.data)
+    for (let y = 16; y < 32; y += 1) {
+      for (let x = 24; x < 56; x += 1) bData[y * 96 + x] = 210
+    }
+    const b: GrayThumb = { width: 96, height: 64, data: bData }
+    metrics.push(
+      summarizeSamples(
+        'frame.changed-bbox',
+        sampleSync(iterations, () => {
+          diffGrayThumbs(a, b)
+        })
+      )
+    )
+  }
+
+  {
+    const dense = Array.from({ length: 150 }, (_, i) => ({
+      id: i + 1,
+      role: i % 5 === 0 ? 'Button' : 'StaticText',
+      label: `Control ${i + 1}`,
+      x: (i * 37) % 980,
+      y: (i * 53) % 980,
+      width: 80,
+      height: 28
+    }))
+    metrics.push(
+      summarizeSamples(
+        'element.hit-and-rank-150',
+        sampleSync(iterations, () => {
+          hitAt(500, 500, dense)
+          rankElementsForPrompt(dense, { x: 500, y: 500 }, 80)
+        })
+      )
+    )
+  }
+
+  metrics.push(
+    summarizeSamples(
+      'prompt.split-and-sanitize',
+      sampleSync(iterations, () => {
+        const input = {
+          userText: 'Click Save',
+          activeApp: { name: 'Google Chrome', title: 'Doc \u202Etitle' },
+          guard: true,
+          excludedApps: ['1Password'],
+          mode: 'drive' as const,
+          approvalMode: 'risky-only' as const
+        }
+        buildSystemPrompt(input)
+        buildTurnUserPrompt(input)
+      })
+    )
+  )
+
+  metrics.push(
+    summarizeSamples(
+      'workflow.parse-and-compile',
+      sampleSync(iterations, () => {
+        const cmd = parseWorkflowCommand('save workflow deploy: open Terminal then run {{cmd}}')
+        if (cmd?.kind === 'save') {
+          compileWorkflow({ name: cmd.name, params: ['cmd'], steps: cmd.steps }, { cmd: 'pnpm test' })
+        }
+      })
+    )
+  )
 
   {
     const orchestrator = makeOrchestrator()

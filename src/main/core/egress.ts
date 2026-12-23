@@ -15,6 +15,9 @@ export class EgressTracker {
   private textTurns = new Map<string, number>()
   private domains = new Set<string>()
   private tokens = 0
+  private inputTokens = 0
+  private outputTokens = 0
+  private cachedInputTokens = 0
   private startedAt: number
 
   constructor(startedAt: number) {
@@ -37,8 +40,14 @@ export class EgressTracker {
     for (const domain of extractDomains(text)) this.domains.add(domain)
   }
 
-  recordTokens(usage?: { inputTokens?: number; outputTokens?: number }): void {
-    this.tokens += (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0)
+  recordTokens(usage?: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }): void {
+    const input = usage?.inputTokens ?? 0
+    const output = usage?.outputTokens ?? 0
+    const cached = usage?.cachedInputTokens ?? 0
+    this.inputTokens += input
+    this.outputTokens += output
+    this.cachedInputTokens += cached
+    this.tokens += input + output
   }
 
   summary(sessionId: string): EgressSummary {
@@ -54,6 +63,9 @@ export class EgressTracker {
       totalAudioSeconds: Math.round(sum(this.audioSeconds) * 1000) / 1000,
       totalTextTurns: sum(this.textTurns),
       totalTokens: this.tokens,
+      ...(this.inputTokens > 0 ? { totalInputTokens: this.inputTokens } : {}),
+      ...(this.outputTokens > 0 ? { totalOutputTokens: this.outputTokens } : {}),
+      ...(this.cachedInputTokens > 0 ? { cachedInputTokens: this.cachedInputTokens } : {}),
       startedAt: this.startedAt
     }
   }

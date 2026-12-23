@@ -581,6 +581,116 @@ describe('AppController bridge', () => {
     expect(h.controller.getState().pendingApproval).toBeUndefined()
   })
 
+  describe('an approval card answered by voice', () => {
+    async function withCard(heard: () => string, sure = 1) {
+      let clock = 1000
+      const h = makeHarness(() => clock, { stt: { hear: vi.fn(async () => ({ text: heard(), sure })) } as unknown as LocalStt })
+      await h.controller.invoke('settings.update', [{ mode: 'drive', pushToTalk: false, autoListen: true }])
+      await h.controller.invoke('session.start', [{}])
+      await h.controller.invoke('audio.startListening', [])
+      const card = async (): Promise<void> => {
+        await h.controller.invoke('session.sendText', [{ text: 'send the email' }])
+        await vi.waitFor(() => expect(h.controller.getState().pendingApproval).toBeDefined(), { timeout: 5000 })
+      }
+      const answer = vi.spyOn(h.controller.orchestrator, 'respondToApproval')
+      const chunk = (data: string): Promise<unknown> => h.controller.audio.handleChunk(data, 16000)
+      return { h, card, answer, chunk, wait: (ms: number) => (clock += ms) }
+    }
+
+    it('"네" ends at the short pause, not after 0.9 s', async () => {
+      const { card, answer, chunk, wait } = await withCard(() => '네')
+      await card()
+      wait(500)
+      await chunk(speechChunk())
+      await chunk(silenceChunk(200))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await chunk(silenceChunk(100))
+      await vi.waitFor(() => expect(answer).toHaveBeenCalledWith(expect.objectContaining({ allow: true })))
+    })
+
+    it('is not approved by a "네" that was only half heard, but refused by one', async () => {
+      let words = '네'
+      const { h, card, answer, chunk, wait } = await withCard(() => words, 0.7)
+      await card()
+      wait(500)
+      await chunk(speechChunk())
+      await chunk(silenceChunk())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(answer).not.toHaveBeenCalled()
+      expect(h.controller.getState().pendingApproval).toBeDefined()
+      words = '아니'
+      await chunk(speechChunk())
+      await chunk(silenceChunk())
+      await vi.waitFor(() => expect(answer).toHaveBeenCalledWith(expect.objectContaining({ allow: false })))
+    })
+
+    it('stays open while the room talks, and closes on a correction', async () => {
+      let words = '그 식당 진짜 맛있더라'
+      const { h, card, answer, chunk, wait } = await withCard(() => words)
+      const steer = vi.spyOn(h.controller.orchestrator, 'steer')
+      await card()
+      steer.mockClear()
+      wait(500)
+      await chunk(speechChunk())
+      await chunk(silenceChunk())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(answer).not.toHaveBeenCalled()
+      expect(steer).not.toHaveBeenCalled()
+      expect(h.controller.getState().pendingApproval).toBeDefined()
+      words = '아니 그거 말고 저장 눌러줘'
+      await chunk(speechChunk())
+      await chunk(silenceChunk())
+      await vi.waitFor(() => expect(steer).toHaveBeenCalled())
+    })
+
+    it('is not approved by words begun before it came up', async () => {
+      const { h, card, answer, chunk, wait } = await withCard(() => '네')
+      await chunk(speechChunk())
+      wait(100)
+      await card()
+      wait(500)
+      await chunk(silenceChunk())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(answer).not.toHaveBeenCalled()
+      expect(h.controller.getState().pendingApproval).toBeDefined()
+    })
+  })
+
+  it('an answer typed under an open card answers it; anything else is what to do instead', async () => {
+    let clock = 1000
+    const h = makeHarness(() => clock)
+    await h.controller.invoke('settings.update', [{ mode: 'drive' }])
+    await h.controller.invoke('session.start', [{}])
+    const answer = vi.spyOn(h.controller.orchestrator, 'respondToApproval')
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer')
+    const card = async (): Promise<void> => {
+      await h.controller.invoke('session.sendText', [{ text: 'send the email' }])
+      await vi.waitFor(() => expect(h.controller.getState().pendingApproval).toBeDefined(), { timeout: 5000 })
+    }
+    const type = (text: string): Promise<unknown> => h.controller.invoke('session.steer', [{ text }])
+
+    await card()
+    // Sent the moment the card came up: written before it, so it allows nothing.
+    await type('네')
+    expect(answer).not.toHaveBeenCalled()
+    clock += 5000
+    await type('네')
+    expect(answer).toHaveBeenLastCalledWith(expect.objectContaining({ allow: true, scope: 'once' }))
+    expect(steer).not.toHaveBeenCalled()
+
+    await vi.waitFor(() => expect(h.controller.getState().pendingApproval).toBeDefined(), { timeout: 5000 })
+    clock += 5000
+    await type('취소')
+    expect(answer).toHaveBeenLastCalledWith(expect.objectContaining({ allow: false }))
+
+    await card()
+    clock += 5000
+    answer.mockClear()
+    await type('Say Friday instead')
+    expect(steer).toHaveBeenCalledWith('Say Friday instead')
+    expect(answer.mock.calls.some(([decision]) => decision.allow)).toBe(false)
+  })
+
   it('Stop drops what was being said instead of running it as the next task', async () => {
     const transcribe = vi.fn(async () => 'open Safari')
     const h = makeHarness(undefined, { stt: { transcribe } as unknown as LocalStt })
@@ -653,6 +763,7 @@ describe('AppController bridge', () => {
       transcribe: vi.fn(async () => 'scroll the page down')
     } as unknown as LocalStt
     const h = makeHarness(undefined, { stt })
+    await h.controller.invoke('settings.update', [{ autoListen: false }])
     const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
     await h.controller.invoke('session.start', [{}])
     h.controller.audio.startListening()
@@ -719,6 +830,109 @@ describe('AppController bridge', () => {
     await h.controller.audio.handleChunk(silenceChunk(), 16000)
     await vi.waitFor(() => expect(steer).toHaveBeenCalledWith('use the other account'))
     expect(h.controller.audio.isListening).toBe(true)
+  })
+
+  it('marks later words that sound like no request as overheard, never the first ones, a command or an answer', async () => {
+    let heard = '그 식당 진짜 맛있더라'
+    const h = makeHarness(undefined, { stt: { transcribe: vi.fn(async () => heard) } as unknown as LocalStt })
+    await h.controller.invoke('settings.update', [{ pushToTalk: false, autoListen: true }])
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    await h.controller.invoke('session.start', [{}])
+    const say = async (words: string): Promise<unknown> => {
+      heard = words
+      steer.mockClear()
+      await h.controller.audio.handleChunk(speechChunk(), 16000)
+      await h.controller.audio.handleChunk(silenceChunk(), 16000)
+      await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1))
+      return steer.mock.calls[0]?.[1]
+    }
+    await h.controller.invoke('audio.startListening', [])
+    expect(await say('그 식당 진짜 맛있더라')).toBeUndefined()
+    expect(await say('엄마 나 지금 회의 중이야')).toEqual({ overheard: true })
+    expect(await say('메일 앱 열어줘')).toBeUndefined()
+    // Opened again by hand: the first words are yours again.
+    await h.controller.invoke('audio.stopListening', [{}])
+    await h.controller.invoke('audio.startListening', [])
+    expect(await say('두 번째 거')).toBeUndefined()
+  })
+
+  describe('words heard over music', () => {
+    const hear = async (sure: number, words: string, more: { working?: boolean; dictating?: boolean } = {}) => {
+      const h = makeHarness(undefined, { stt: { hear: vi.fn(async () => ({ text: words, sure })) } as unknown as LocalStt })
+      await h.controller.invoke('settings.update', [{ pushToTalk: false, autoListen: true }])
+      const orchestrator = h.controller.orchestrator
+      const steer = vi.spyOn(orchestrator, 'steer').mockResolvedValue(undefined)
+      const sayUnclear = vi.spyOn(orchestrator, 'sayUnclear')
+      vi.spyOn(orchestrator, 'working', 'get').mockReturnValue(more.working ?? false)
+      vi.spyOn(orchestrator, 'inDictation', 'get').mockReturnValue(more.dictating ?? false)
+      await h.controller.invoke('session.start', [{}])
+      await h.controller.invoke('audio.startListening', [])
+      await h.controller.audio.handleChunk(speechChunk(), 16000)
+      await h.controller.audio.handleChunk(silenceChunk(), 16000)
+      await new Promise((done) => setTimeout(done, 20))
+      return { call: steer.mock.calls[0], saidSo: sayUnclear.mock.calls.length }
+    }
+
+    it('start nothing and stop nothing when they could not be made out', async () => {
+      expect(await hear(0.4, 'Take me e a')).toEqual({ call: undefined, saidSo: 1 })
+      expect(await hear(0.4, 'Take me e a', { working: true })).toEqual({ call: undefined, saidSo: 0 })
+      expect((await hear(0.95, 'T.', { working: true })).call).toBeUndefined()
+      // Half sure and not a request: a lyric does not interrupt the work.
+      expect((await hear(0.7, '다 사랑', { working: true })).call).toBeUndefined()
+    })
+
+    it('go to the brain with a warning when some may be wrong, and as they are when they are sure', async () => {
+      expect((await hear(0.7, '세상에서 다크 모드 켜줘')).call).toEqual(['세상에서 다크 모드 켜줘', { unclear: true }])
+      expect((await hear(0.95, '설정에서 다크 모드 켜줘')).call).toEqual(['설정에서 다크 모드 켜줘'])
+    })
+
+    it('are taken as they come while dictating, and an instant command is known by its words', async () => {
+      expect((await hear(0.4, '오늘은 비가 왔다', { dictating: true })).call?.[0]).toBe('오늘은 비가 왔다')
+      expect((await hear(0.5, '아래로 스크롤해줘', { working: true })).call?.[0]).toBe('아래로 스크롤해줘')
+    })
+  })
+
+  it('leaves the app that was worked in where it is after a spoken request, and hands the keyboard back after a typed one', async () => {
+    const returnFocus = vi.fn()
+    const h = makeHarness(undefined, { returnFocus, stt: { transcribe: vi.fn(async () => '아래로 스크롤해줘') } as unknown as LocalStt })
+    await h.controller.invoke('settings.update', [{ providerId: 'ollama', pushToTalk: false, autoListen: true, localCommands: true }])
+    await h.controller.invoke('session.start', [{}])
+    await h.controller.invoke('session.setMode', [{ mode: 'drive' }])
+    await h.controller.invoke('audio.startListening', [])
+    await h.controller.audio.handleChunk(speechChunk(), 16000)
+    await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    await vi.waitFor(() => expect(returnFocus).toHaveBeenCalledTimes(1), { timeout: 5000 })
+    expect(h.executed).toContain('scroll')
+    expect(returnFocus).toHaveBeenLastCalledWith(false)
+    await h.controller.invoke('session.sendText', [{ text: '아래로 스크롤해줘' }])
+    await vi.waitFor(() => expect(returnFocus).toHaveBeenCalledTimes(2), { timeout: 5000 })
+    expect(returnFocus).toHaveBeenLastCalledWith(true)
+  })
+
+  it('tells the microphone when another app plays sound, also when that starts later', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let music: boolean | null = false
+      const h = makeHarness(undefined, { soundPlaying: async () => music })
+      const mics = (): unknown[] => h.events.flatMap((e) => (e.type === 'mic' ? [[e.listening, e.music ?? false]] : []))
+      await h.controller.invoke('audio.startListening', [])
+      await vi.advanceTimersByTimeAsync(100)
+      expect(mics()).toEqual([[true, false]])
+      music = true
+      await vi.advanceTimersByTimeAsync(3100)
+      expect(mics()).toEqual([[true, false], [true, true]])
+      await h.controller.invoke('audio.stopListening', [{}])
+      await h.controller.invoke('audio.startListening', [])
+      await vi.advanceTimersByTimeAsync(100)
+      expect(mics().slice(2)).toEqual([[false, false], [true, true]])
+      // Closed before the answer came: it does not open again.
+      void h.controller.invoke('audio.startListening', [])
+      await h.controller.invoke('audio.stopListening', [{}])
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(mics().at(-1)).toEqual([false, false])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('routes the session.steer bridge command through orchestrator.steer', async () => {
@@ -966,10 +1180,36 @@ describe('AppController bridge', () => {
     expect(h.controller.orchestrator.currentPhase).not.toBe('paused')
   })
 
+  it('takes a new spoken request while paused, but still not its own voice', async () => {
+    let words = 'Clicking the main area and checking the result.'
+    const transcribe = vi.fn(async () => words)
+    const h = makeHarness(undefined, { stt: { transcribe } as unknown as LocalStt })
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    await h.controller.invoke('settings.update', [{ localCommands: false, ttsEnabled: true, approvalMode: 'full-access', actionSpeed: 'fast' }])
+    // Demo says that sentence aloud; the tail of its own voice is still in the room.
+    await h.controller.orchestrator.sendText('summarize this page')
+    await h.controller.invoke('session.pause', [{ reason: 'takeover' }])
+    vi.spyOn(h.controller.orchestrator, 'currentPhase', 'get').mockReturnValue('paused')
+    const say = async (text: string): Promise<void> => {
+      words = text
+      const before = transcribe.mock.calls.length
+      h.controller.audio.startListening()
+      await h.controller.audio.handleChunk(speechChunk(), 16000)
+      await h.controller.audio.handleChunk(silenceChunk(), 16000)
+      await vi.waitFor(() => expect(transcribe.mock.calls.length).toBeGreaterThan(before))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    await say(words)
+    expect(steer).not.toHaveBeenCalled()
+    await say('open the calendar instead')
+    expect(steer).toHaveBeenCalledWith('open the calendar instead')
+  })
+
   it('stops idle capture after 30s and resumes with invalidation on session or panel activity', async () => {
     vi.useFakeTimers()
     try {
       const h = makeHarness()
+      await h.controller.invoke('settings.update', [{ autoListen: false }])
       h.controller.start()
       expect(h.captureStart).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(IDLE_CAPTURE_STOP_MS - 1)

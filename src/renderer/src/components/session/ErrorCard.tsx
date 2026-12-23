@@ -1,18 +1,11 @@
-import {
-  IconAlertTriangle,
-  IconCircleCheck,
-  IconRotateClockwise,
-  IconSettings,
-  IconStethoscope,
-  IconTool
-} from '@tabler/icons-react'
+import { IconAlertTriangle, IconRotateClockwise } from '@tabler/icons-react'
 import { useState } from 'react'
 import { useOptionalT } from '../../i18n'
 import { useAppStore } from '../../store/app-store'
 import { useSetupStore } from '../../store/setup-store'
-import { cx } from '../ui'
-import { errorKey, localizeActivitySummary } from '../../lib/session-text'
-import { openSettings } from '../../screens/SettingsScreen'
+import { Button } from '../ui'
+import { errorKey, localizeActivitySummary, inTwo } from '../../lib/session-text'
+import { openSettings } from '../../store/settings-section'
 
 export function ErrorCard({
   message,
@@ -32,6 +25,7 @@ export function ErrorCard({
   const sendText = useAppStore((state) => state.sendText)
   const timeline = useAppStore((state) => state.timeline)
   const [resolved, setResolved] = useState(false)
+  const [open, setOpen] = useState(false)
   const lastUser = [...timeline].reverse().find((entry) => entry.kind === 'user')
   const codeKey = errorKey(code)
   // A spent budget or an excluded app is a setting at work, not a fault: name it, say what to do next,
@@ -46,13 +40,14 @@ export function ErrorCard({
       : codeKey
         ? t('errors', codeKey)
         : message
+  // A cause we know is said at once; for one we do not, a plain line comes before the engine's own words.
   const title = budget
     ? localizeActivitySummary(message, 'error', (key, params) => t('session', key, params))
     : excludedApp
       ? t('session', 'errorExcludedTitle', { app: excludedApp })
-      : !recoverable
-        ? t('session', 'errorFatalTitle')
-        : t('session', 'errorRecoverableTitle')
+      : codeKey
+        ? localizedMessage
+        : t('session', recoverable ? 'errorRecoverableTitle' : 'errorFatalTitle')
   // The provider or its model went wrong: the fix is in Providers.
   const aboutModel = code?.startsWith('provider') || code === 'invalid-plan'
   // The plain cause replaces the provider's own words; keep those, quietly, for whoever needs to dig in.
@@ -60,12 +55,12 @@ export function ErrorCard({
 
   if (resolved) {
     return (
-      <section className="done" role="status" data-testid="error-card-resolved" data-verification="verified">
+      <section className="done" role="status" data-testid="error-card-resolved">
         <p className="done-verdict">
-          <IconCircleCheck size={16} aria-hidden="true" />
-          {t('session', 'errorResolved')}
+          <IconRotateClockwise size={16} aria-hidden="true" />
+          <span>{t('session', 'errorResolved')}</span>
         </p>
-        <p className="done-summary">{localizedMessage}</p>
+        <p className="done-note">{title}</p>
       </section>
     )
   }
@@ -79,53 +74,49 @@ export function ErrorCard({
     void sendText(prompt)
   }
 
-  // Same plain answer as a finished run (affectUI AI Chat / Agents), with a red alert and next steps as chips:
-  // retry, then where to fix it (the provider when it was the provider, else settings), then Doctor for real faults.
-  const chips = [
+  // affectUI AI Chat / Fix Connection (Clean): what is wrong, one quiet line on what helps, one black button. The
+  // engine's own words are behind Details, for whoever has to dig in.
+  const buttons = [
     recoverable && { key: budget ? 'errorContinue' : 'errorRetry', icon: <IconRotateClockwise size={16} />, run: retry, testId: 'error-retry' },
     aboutModel
-      ? {
-          key: 'errorProviderSettings',
-          icon: <IconTool size={16} />,
-          run: () => openProvider(activeProviderId ?? fallbackProviderId),
-          testId: 'error-open-provider'
-        }
-      : { key: 'errorSettings', icon: <IconSettings size={16} />, run: () => (section ? openSettings(section) : setScreen('settings')) },
+      ? { key: 'errorProviderSettings', run: () => openProvider(activeProviderId ?? fallbackProviderId), testId: 'error-open-provider' }
+      : { key: 'errorSettings', run: () => (section ? openSettings(section) : setScreen('settings')) },
     !section && {
       key: 'errorDoctor',
-      icon: <IconStethoscope size={16} />,
       run: () => {
         setScreen('doctor')
         void runDoctorV2()
       }
     }
-  ].filter((chip) => chip !== false && chip !== undefined)
+  ].filter((button) => button !== false && button !== undefined)
+  const [cause, help] = title === localizedMessage ? inTwo(title) : [title, localizedMessage]
+  const words = (raw || code) && !section
 
   return (
-    <section className="done is-error" role="alert" data-testid="error-card">
-      <p className="done-verdict">
+    <section className="fault" role="alert" data-testid="error-card">
+      <p className="fault-cause">
         <IconAlertTriangle size={16} aria-hidden="true" />
-        {title}
-        {code && (
-          <code className="done-code" data-testid="error-card-code">
-            {code}
-          </code>
-        )}
+        <span>{cause}</span>
       </p>
-      <p className="done-summary">{localizedMessage}</p>
-      {raw && (
-        <p className="done-raw" data-testid="error-card-raw">
-          {raw}
+      {help && <p className="fault-help">{help}</p>}
+      <div className="fault-actions">
+        {buttons.map(({ key, icon, run, testId }, index) => (
+          <Button key={key} size="sm" variant={index === 0 ? 'primary' : 'secondary'} icon={icon} onClick={run} data-testid={testId}>
+            {t('session', key)}
+          </Button>
+        ))}
+        {words && (
+          <Button size="sm" variant="ghost" className="fault-more" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="error-details">
+            {t('providers', 'details')}
+          </Button>
+        )}
+      </div>
+      {words && (
+        <p className="fault-words" hidden={!open}>
+          {raw && <span data-testid="error-card-raw">{raw}</span>}
+          {code && <code data-testid="error-card-code">{code}</code>}
         </p>
       )}
-      <div className="done-actions">
-        {chips.map(({ key, icon, run, testId }, index) => (
-          <button key={key} type="button" className={cx('done-chip', index === 0 && 'is-primary')} onClick={run} data-testid={testId}>
-            {icon}
-            <span>{t('session', key)}</span>
-          </button>
-        ))}
-      </div>
     </section>
   )
 }

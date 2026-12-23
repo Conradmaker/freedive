@@ -1,24 +1,49 @@
 import { effectiveMode } from '@shared/settings-v2'
-import { IconArrowUp, IconCheck, IconHandStop, IconInfoCircle, IconMessageCircle, IconMicrophone, IconMinus, IconMicrophoneOff, IconPlayerPlay, IconPlayerStop, IconX } from '@tabler/icons-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { IconArrowUp, IconCheck, IconChevronDown, IconChevronUp, IconCircle, IconHandStop, IconInfoCircle, IconMessageCircle, IconMicrophone, IconMinus, IconMicrophoneOff, IconPlayerPlay, IconPlayerStop, IconRotateClockwise, IconX } from '@tabler/icons-react'
+import { useEffect, useRef, useState } from 'react'
 import { getBridge } from '../bridge'
+import { AnswerRows } from '../components/session/AnswerRows'
 import { ApprovalCard } from '../components/ApprovalCard'
 import { BrandMark } from '../components/brand/BrandMark'
+import { Buddy, type BuddyMood } from '../components/brand/Buddy'
+import { LineRoll, lineWidth, useSteadyLine, type Line } from '../components/island/Line'
+import { Shell, type Size } from '../components/island/Shell'
+import { ModelList, useCurrentModel } from '../components/ModelSwitcher'
 import { ModelPull } from '../components/ModelPull'
-import { WorkMark, cutShort, cutState } from '../components/session/ThinkingSteps'
+import { ProviderLogo } from '../components/ProviderLogo'
+import { cutShort, cutState } from '../components/session/ThinkingSteps'
+import { VoiceTrace } from '../components/session/VoiceTrace'
 import { Button, Kbd, Spinner, cx } from '../components/ui'
 import { useT } from '../i18n'
-import { PHASE_LABEL_KEY, describeAction, formatElapsed, keyLabel } from '../lib/format'
-import { shortProviderLabel } from '../lib/provider-ui'
+import { PHASE_LABEL_KEY, formatElapsed, keyLabel, stepText } from '../lib/format'
 import { useMotion, useTheme } from '../lib/theme'
-import { budgetNote, errorKey, localizeSessionText } from '../lib/session-text'
+import { budgetNote, errorKey, inTwo, localizeSessionText } from '../lib/session-text'
 import { useAppStore } from '../store/app-store'
+import { useSetupStore } from '../store/setup-store'
 import type { TimelineAction } from '../store/reducer'
 import '../styles/panel.css'
 import { recallKey, rememberRequest } from '../lib/recall'
 
-const SHADOW_PAD = 24
+/** The cloud above the shell, and the room around both for their shadows (`body.is-panel #root`). */
+const CLOUD = 68
+const CLOUD_ROOM = 59
+const PAD_TOP = 8
+const PAD = 24
+/**
+ * The folded island is as wide as what it has to say, between these: it grows with your words and draws in for a short
+ * step. Longer lines fade out at the edge. The card (`.sp`, 420) is only a little wider, so it opens downwards.
+ */
+const PILL_MIN = 260
+const PILL_MAX = 380
+const PILL_HEIGHT = 40
+/** How long a finished result stays open before it folds away, unless you are at it. */
+const RESULT_MS = 7000
+/** The shell's own time to shrink (panel.css): the window follows once it is there. */
+const SHRINK_MS = 620
 const RING = 2 * Math.PI * 6
+const RING_OUT = 2 * Math.PI * 12.5
+/** "Save the bill, archive the mail": how much is still to come, for the ring. */
+const partsOf = (left: string): number => left.split(/[,;·、，；]/).filter((part) => part.trim()).length
 
 /**
  * Agent Island's state mark: a ring that fills with the steps done, a check when done, a cross when it failed.
@@ -62,12 +87,34 @@ function invoke(channel: string, ...args: unknown[]): void {
   }
 }
 
+/** Between two steps it thinks for a moment: the cloud keeps its working face through that instead of flickering. */
+function useCalm(mood: BuddyMood): BuddyMood {
+  const [shown, setShown] = useState(mood)
+  useEffect(() => {
+    if (mood === shown) return
+    const timer = setTimeout(() => setShown(mood), shown === 'acting' && mood === 'thinking' ? 900 : 0)
+    return () => clearTimeout(timer)
+  }, [mood, shown])
+  return shown
+}
+
+/** Which way its own pointer is from this window, -1..1 each way; the pointer's place is in thousandths of the screen. */
+function lookAt(pointer: { x: number; y: number } | undefined): { x: number; y: number } | undefined {
+  if (!pointer) return undefined
+  const { availLeft = 0, availTop = 0, width, height } = window.screen as Screen & { availLeft?: number; availTop?: number }
+  if (!width || !height) return undefined
+  const dx = pointer.x / 1000 - (window.screenX + window.innerWidth / 2 - availLeft) / width
+  const dy = pointer.y / 1000 - (window.screenY - availTop) / height
+  const far = Math.max(0.12, Math.hypot(dx, dy))
+  return { x: dx / far, y: dy / far }
+}
+
 /**
- * The Skydive-style panel (`?panel=1`): one compact surface at the top of the
- * screen. A single input row (orb · ask/steer · mic), then — only while a
- * session runs — the current step with a clock, a progress ring, the last few
- * finished steps and Stop. Approvals morph into the same card. Layout follows
- * affectUI Command Menu (search row) + Agent Island (now, steps, acts).
+ * The Skydive-style panel (`?panel=1`): one compact surface at the top of the screen. A single input row (mark, ask or
+ * steer, mic), then, only while there is something to say, one line on what it does now with the last steps under it.
+ * The cloud on top shows the state with its face and tint. While it listens or works the card folds into an island one
+ * line high; a click on the line opens the steps. An approval takes the whole card. After affectUI Command Menu (search row), Agent Island (now, steps, acts) and Voice
+ * Capture (the bars).
  */
 export function QuickPanel(): React.JSX.Element {
   const t = useT()
@@ -75,13 +122,14 @@ export function QuickPanel(): React.JSX.Element {
   const init = useAppStore((s) => s.init)
   const phase = useAppStore((s) => s.phase)
   const settings = useAppStore((s) => s.settings)
-  const providers = useAppStore((s) => s.providers)
+  const inUse = useCurrentModel()
   const timeline = useAppStore((s) => s.timeline)
   const pendingApproval = useAppStore((s) => s.pendingApproval)
   const partialTranscript = useAppStore((s) => s.partialTranscript)
   const lastSummary = useAppStore((s) => s.lastSummary)
   const lastVerification = useAppStore((s) => s.lastVerification)
   const dictating = useAppStore((s) => s.dictating)
+  const left = useAppStore((s) => s.left)
   const micOn = useAppStore((s) => s.micOn)
   const sttDownload = useAppStore((s) => s.sttDownload)
   const micBlocked = useAppStore((s) => s.micBlocked)
@@ -99,18 +147,18 @@ export function QuickPanel(): React.JSX.Element {
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState('')
+  const [choosing, setChoosing] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [folded, setFolded] = useState(false)
+  const over = useRef(false)
+  const brainRef = useRef<HTMLButtonElement | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (!initialized) void init()
+    // Which model each provider is set to: this window has no setup screens that would have read it.
+    void useSetupStore.getState().refreshSettingsV2()
   }, [initialized, init])
-
-  // On open, and once an answered approval card leaves (it held focus), the next words go to the input.
-  useEffect(() => {
-    if (pendingApproval) return
-    const at = document.activeElement
-    if (!at || at === document.body) inputRef.current?.focus()
-  }, [pendingApproval])
 
   // The panel window has no AppShell: mirror the theme on the root.
   useTheme(settings?.theme)
@@ -121,15 +169,38 @@ export function QuickPanel(): React.JSX.Element {
   const micOpen = listening || micOn
   const running = !['idle', 'done', 'error', 'listening'].includes(phase)
   const active = running || listening
-  // Which brain answers, Opensky-style: "Codex CLI · gpt-5.4 · Rehearsal".
-  const brain = [
-    shortProviderLabel(providers.find((p) => p.id === settings?.providerId), t as never),
-    settings?.model,
-    settings && effectiveMode(settings) !== 'drive' ? t('session', 'dryRun') : undefined
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  // Which model answers, as in the sidebar: its logo and name, and whether it only rehearses.
+  const brain = settings
+    ? [inUse.model || inUse.provider, effectiveMode(settings) !== 'drive' ? t('session', 'dryRun') : undefined].filter(Boolean).join(' · ')
+    : ''
   const finished = phase === 'done' || phase === 'error'
+  // One line while it listens or works, and once a result was read; typing, a download or an approval needs the card.
+  const island = (active ? !open : finished && folded) && !pendingApproval && !draft && !failed && !sttDownload
+  // On open, and whenever the card is back (unfolded, or an answered approval left with focus), the next words go to the input.
+  useEffect(() => {
+    if (pendingApproval || island) return
+    const at = document.activeElement
+    if (!at || at === document.body) inputRef.current?.focus()
+  }, [pendingApproval, island])
+
+  // The model list gives way as soon as something runs or needs an answer.
+  const listOpen = choosing && !active && !pendingApproval
+  useEffect(() => {
+    if (active || pendingApproval) setChoosing(false)
+  }, [active, pendingApproval])
+  const closeList = (): void => {
+    setChoosing(false)
+    brainRef.current?.focus()
+  }
+  const openMain = (): void => {
+    setChoosing(false)
+    invoke('window.showMain')
+  }
+
+  const [listeningSince, setListeningSince] = useState(0)
+  useEffect(() => {
+    if (listening) setListeningSince(Date.now())
+  }, [listening])
 
   // Ticks while it works or listens, for the turn's clock and the budget note.
   useEffect(() => {
@@ -139,21 +210,50 @@ export function QuickPanel(): React.JSX.Element {
     return () => clearInterval(id)
   }, [active])
 
-  // Size the window to the card (main process clamps the height).
-  useLayoutEffect(() => {
-    const el = rootRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => invoke('panel.resize', el.offsetHeight + SHADOW_PAD))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
+  // A result opens by itself, stays while you are at it, then folds to one line. A question or a failure stays open.
+  const settles = phase === 'done' && lastVerification !== 'asked'
+  useEffect(() => {
+    setFolded(false)
+  }, [phase, lastSummary])
+  useEffect(() => {
+    if (!settles || folded) return
+    let since = Date.now()
+    const timer = setInterval(() => {
+      if (over.current || document.hasFocus()) since = Date.now()
+      else if (Date.now() - since >= RESULT_MS) setFolded(true)
+    }, 500)
+    return () => clearInterval(timer)
+  }, [settles, folded])
 
-  const steps = timeline.filter((e): e is TimelineAction => e.kind === 'action')
+  // The window makes room before the shell grows and gives it back after it shrank, so nothing is cut off on the way.
+  // It also learns where the shell is: everywhere else in the window, clicks go to what is under it.
+  const room = useRef<{ height: number; timer?: ReturnType<typeof setTimeout> }>({ height: 0 })
+  useEffect(() => () => clearTimeout(room.current.timer), [])
+  const onSize = (size: Size): void => {
+    const height = CLOUD_ROOM + size.height + PAD
+    const middle = window.innerWidth / 2
+    const seen = [
+      { x: middle - CLOUD / 2, y: PAD_TOP, width: CLOUD, height: CLOUD_ROOM },
+      { x: middle - size.width / 2, y: PAD_TOP + CLOUD_ROOM, width: size.width, height: size.height }
+    ]
+    clearTimeout(room.current.timer)
+    const shrinks = height < room.current.height
+    if (!shrinks) room.current.height = height
+    invoke('panel.resize', room.current.height, seen)
+    if (!shrinks) return
+    room.current.timer = setTimeout(() => {
+      room.current.height = height
+      invoke('panel.resize', height, seen)
+    }, SHRINK_MS)
+  }
+
+  const steps = timeline.filter((e): e is TimelineAction => e.kind === 'action' && e.action.type !== 'done')
   // A plan can queue several steps: the one running now, else the next one up (never the last one queued).
   const current = steps.find((s) => s.status === 'executing') ?? steps.find((s) => s.status === 'planned')
   const done = steps.filter((s) => s.status !== 'executing' && s.status !== 'planned' && s.status !== 'awaiting-approval')
+  // A step that did what it should needs no words, only its check.
   const stepResult = (s: (typeof steps)[number]): string | undefined => {
-    const key = s.postCheck === 'verified' ? 'postCheckVerified' : s.postCheck === 'unverified' ? 'postCheckUnverified' : cutState(s)
+    const key = s.postCheck === 'unverified' ? 'postCheckUnverified' : cutState(s)
     return key ? t('session', key as never) : undefined
   }
 
@@ -163,7 +263,7 @@ export function QuickPanel(): React.JSX.Element {
     rememberRequest(value)
     setDraft('')
     setFailed('')
-    if (running) {
+    if (running || pendingApproval) {
       void steer(value)
       return
     }
@@ -189,21 +289,31 @@ export function QuickPanel(): React.JSX.Element {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !active) {
+      if (event.key === 'Escape' && listOpen) {
+        if (event.isComposing) return
+        event.preventDefault()
+        setChoosing(false)
+        brainRef.current?.focus()
+      } else if (event.key === 'Escape' && !active) {
         event.preventDefault()
         invoke('panel.hide')
       } else if (event.key === 'Escape' && listening && !running) {
         event.preventDefault()
         void stopListening(true)
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !pendingApproval) {
+      } else if (event.key === 'Enter' && listening && !running && event.target === document.body) {
         event.preventDefault()
-        toggleMic()
+        void stopListening()
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
+        event.preventDefault()
+        if (micOpen) void stopListening()
+        else if (micBlocked) invoke('permissions.openSettings', 'microphone')
+        else void startListening()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [active, listOpen, listening, running, pendingApproval, micOpen, micBlocked, stopListening, startListening])
 
   const status = pendingApproval
     ? { tone: 'warning', text: t('hud', 'approvalNeeded') }
@@ -229,18 +339,24 @@ export function QuickPanel(): React.JSX.Element {
   const wellText = paused
     ? t('hud', 'pausedWell')
     : current
-      ? describeAction(current.action, t as never)
+      ? stepText(current.action, t as never)
       : (partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : lastAsk?.kind === 'user' ? lastAsk.text : t('hud', 'thinking')))
   // A failed run may end without a summary: show the error itself.
   const lastError = phase === 'error' ? [...timeline].reverse().find((e) => e.kind === 'error') : undefined
   const errorKeyName = lastError?.kind === 'error' ? errorKey(lastError.code) : undefined
+  // What failed or gave up can be asked again as it was.
+  const again = lastAsk?.kind === 'user' && (phase === 'error' || (phase === 'done' && lastVerification === 'stopped')) ? lastAsk.text : ''
   const errorText = errorKeyName ? t('errors', errorKeyName as never) : lastError?.kind === 'error' ? lastError.text : ''
   // Same verdict as the main window: a rehearsal's summary says what would have happened, so lead with what did;
   // only a checked result gets the check mark.
   const rehearsed = lastVerification === 'rehearsed'
   const summary =
-    (rehearsed ? t('session', 'doneSummaryRehearsed') : localizeSessionText(lastSummary, (key) => t('session', key as never))) ||
+    (rehearsed ? t('session', 'doneSummaryRehearsed') : localizeSessionText(lastSummary, (key, params) => t('session', key as never, params as never))) ||
     errorText
+  // An error of our own wording, as in the main window: the cause, then one quiet line on what helps.
+  const [cause, help] = errorKeyName && summary === errorText ? inTwo(errorText) : [summary]
+  const lastNote = timeline.at(-1)
+  const answers = finished && lastVerification === 'asked' && lastNote?.kind === 'note' ? lastNote.options : undefined
   // The turn's clock, as in the main window: from what you asked to its answer, or to now while it works.
   const lastAt = timeline.reduce((at, e) => ('at' in e ? e.at : at), 0)
   const turnMs = lastAsk?.kind === 'user' && (running || finished) ? (running ? now : lastAt) - lastAsk.at : 0
@@ -249,6 +365,8 @@ export function QuickPanel(): React.JSX.Element {
   // "Just start talking" only while the mic is open; otherwise ask for typing (⌘D voice sits below).
   const placeholder = dictating
     ? t('hud', 'dictatingPlaceholder')
+    : pendingApproval
+    ? t('session', 'composerWaitingPlaceholder')
     : running
     ? t('session', 'steerPlaceholder')
     : finished && lastVerification === 'asked'
@@ -260,6 +378,37 @@ export function QuickPanel(): React.JSX.Element {
         : micIdle
           ? t('hud', 'micIdlePlaceholder')
           : t('session', 'typePlaceholder')
+  const micLevel = useAppStore((s) => s.micLevel)
+  const pointer = useAppStore((s) => s.pointer)
+  const saying = useAppStore((s) => s.speaking)
+  const mood = useCalm(
+    pendingApproval
+      ? 'asking'
+      : failed || phase === 'error'
+        ? 'error'
+        : paused
+          ? 'paused'
+          : phase === 'speaking' || saying
+            ? 'speaking'
+            : listening
+              ? 'listening'
+              : phase === 'acting'
+                ? 'acting'
+                : running || sending || sttDownload
+                  ? 'thinking'
+                  : phase !== 'done'
+                    ? 'rest'
+                    : lastVerification === 'asked'
+                      ? 'asking'
+                      : lastVerification === 'stopped'
+                        ? 'paused'
+                        : !lastVerification || lastVerification === 'verified'
+                          ? 'done'
+                          : 'rest'
+  )
+  const share = steps.length > 0 ? done.length / (steps.length + (left ? partsOf(left) : 0)) : 0
+  // affectUI Voice Capture: while you speak, your voice takes the line. Typing takes it back.
+  const tracing = listening && !draft
   const micLabel = micOpen ? t('hud', 'muteMic') : micBlocked ? t('hud', 'micBlocked') : t('hud', 'unmuteMic')
   const mod = keyLabel(['cmd'])
   // What left this computer, then which brain got it (Skydive's top privacy question).
@@ -268,38 +417,148 @@ export function QuickPanel(): React.JSX.Element {
   const budgetText = active
     ? budgetNote(budget, settings?.sessionBudgetMinutes, now, (key, params) => t('session', key as never, params))
     : ''
-  const footMeta = active ? budgetText || sent : [brain, finished && sent].filter(Boolean).join(' · ')
+  const footMeta = active ? budgetText || sent : finished ? sent : ''
+
+  const cloud = <Buddy mood={mood} level={micOpen ? micLevel : 0} look={mood === 'acting' ? lookAt(pointer) : undefined} size={68} />
+  // Read out, not shown: the cloud and the line under it say the same.
+  const spoken = (
+    <span
+      className={cx('sr-only', `is-${status.tone}`)}
+      role="status"
+      aria-live="polite"
+      data-testid="quick-panel-status"
+      hidden={status.tone === 'neutral'}
+    >
+      {status.text}
+    </span>
+  )
+
+  const words = partialTranscript?.text && partialTranscript.role !== 'assistant' ? partialTranscript.text : ''
+  const stepLine = (one: (typeof done)[number], busy = false): Line => ({
+    id: `step:${one.id}`,
+    text: stepText(one.action, t as never),
+    mark: one.action.type,
+    busy
+  })
+  const line = useSteadyLine(
+    finished
+      ? {
+          id: 'result',
+          text: summary || status.text,
+          mark: phase === 'error' ? 'failed' : lastVerification === 'stopped' ? 'stopped' : !lastVerification || lastVerification === 'verified' ? 'check' : 'info'
+        }
+      : paused
+        ? { id: 'paused', text: t('hud', 'pausedShort'), mark: 'hand' }
+        : listening || (micOpen && words)
+          ? // Your words stay where they are when it starts on them: only the voice bars go and the light comes on.
+            { id: words ? 'ask' : 'listening', text: words || t('hud', 'quickHintListening'), mark: 'voice', live: true }
+          : current
+            ? stepLine(current, true)
+            : done.length === 0 && lastAsk?.kind === 'user'
+              ? { id: 'ask', text: lastAsk.text, busy: true }
+              : { id: 'thinking', text: t('hud', 'thinking'), busy: true, ...(done.length > 0 ? { after: stepLine(done.at(-1)!) } : {}) },
+    island
+  )
+  const measure = (inside: HTMLElement): Size | undefined => {
+    const card = inside.querySelector<HTMLElement>('.sp')
+    if (card) return { width: card.offsetWidth, height: card.offsetHeight }
+    const words = lineWidth(inside)
+    const end = inside.querySelector<HTMLElement>('.fl-end')
+    if (words === undefined || !end) return undefined
+    const wanted = Math.ceil(words + end.offsetWidth + 16)
+    // Only a line that does not fit fades at its edge (panel.css).
+    inside.toggleAttribute('data-long', wanted > PILL_MAX)
+    return { width: Math.max(PILL_MIN, Math.min(PILL_MAX, wanted)), height: PILL_HEIGHT }
+  }
+
+  // affectUI Agent Island, folded: what it does now, the time, and the one act that matters.
+  const pill = island && (
+    <div key="pill" className="fl-pill">
+      <button
+        type="button"
+        className="fl-now"
+        aria-expanded={false}
+        title={active ? t('hud', 'showSteps') : line.text}
+        onClick={() => (active ? setOpen(true) : setFolded(false))}
+        data-testid={finished ? 'panel-result' : 'panel-partial'}
+      >
+        <LineRoll line={line} level={micLevel} />
+      </button>
+      <span className="fl-end" data-size="end">
+        {elapsed && !listening && <span className="isl-time">{elapsed}</span>}
+        {paused && (
+          <button type="button" className="fl-act is-primary" aria-label={t('hud', 'handBack')} title={t('hud', 'handBack')} onClick={() => invoke('session.resume')}>
+            <IconPlayerPlay size={12} aria-hidden="true" />
+          </button>
+        )}
+        {listening && words && (
+          <button type="button" className="fl-act is-primary" aria-label={t('session', 'send')} title={`${t('session', 'send')} (↵)`} onClick={() => void stopListening()} data-testid="panel-done-talking">
+            <IconArrowUp size={14} aria-hidden="true" />
+          </button>
+        )}
+        {finished ? (
+          <button type="button" className="fl-act" aria-label={t('common', 'close')} title={t('common', 'close')} onClick={() => invoke('panel.hide')}>
+            <IconX size={14} aria-hidden="true" />
+          </button>
+        ) : running ? (
+          <button type="button" className="fl-stop" aria-label={t('session', 'stop')} title={`${t('session', 'stop')} (Esc Esc)`} onClick={() => void stopSession()}>
+            {/* The ring around Stop fills with the steps done. */}
+            <svg viewBox="0 0 28 28" aria-hidden="true" data-spin={(share === 0 && working) || undefined}>
+              <circle cx="14" cy="14" r="12.5" className="fl-track" />
+              <circle cx="14" cy="14" r="12.5" className="fl-arc" strokeDasharray={`${(share || 0.2) * RING_OUT} ${RING_OUT}`} transform="rotate(-90 14 14)" />
+            </svg>
+            <i aria-hidden="true" />
+          </button>
+        ) : (
+          <button type="button" className="fl-stop" aria-label={t('session', 'discard')} title={`${t('session', 'discard')} (Esc)`} onClick={() => void stopListening(true)} data-testid="panel-discard">
+            <i aria-hidden="true" />
+          </button>
+        )}
+      </span>
+    </div>
+  )
 
   return (
     <div
       ref={rootRef}
-      className={cx('sp', active && 'is-active', pendingApproval && 'is-review')}
+      className="fl"
+      data-shape={island ? 'line' : 'card'}
       data-testid="quick-panel"
       role="region"
       aria-label={t('hud', 'quickPanelTitle')}
+      onMouseEnter={() => (over.current = true)}
+      onMouseLeave={() => (over.current = false)}
     >
+    <span className="fl-cloud">{cloud}</span>
+    {spoken}
+    <Shell className={island ? 'is-line' : 'is-card'} radius={island ? PILL_HEIGHT / 2 : active ? 26 : 22} measure={measure} onSize={onSize}>
+    {pill || (
+    <div key="card" className={cx('sp', active && 'is-active', pendingApproval && 'is-review')} data-size="card">
       <div className="sp-bar">
-        {/* Agent Island: the agent's pixel mark leads; the live state is in the island below. */}
-        <span className="sp-mark">
-          <WorkMark working={false} />
+        <span className="sp-field">
+          <input
+            ref={inputRef}
+            className="sp-input"
+            value={draft}
+            placeholder={tracing ? '' : placeholder}
+            aria-label={placeholder}
+            onChange={(e) => {
+              const next = e.target.value
+              if (draft.length === 0 && next.length > 0) invoke('session.warm')
+              setDraft(next)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                if (tracing) void stopListening()
+                else void submit()
+                return
+              }
+              recallKey(e, draft, setDraft)
+            }}
+          />
+          {tracing && <VoiceTrace level={micLevel} wide />}
         </span>
-        <input
-          ref={inputRef}
-          className="sp-input"
-          value={draft}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          disabled={Boolean(pendingApproval)}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              void submit()
-              return
-            }
-            recallKey(e, draft, setDraft)
-          }}
-        />
         {draft.trim() ? (
           <button type="button" className="sp-icon is-send" aria-label={t('session', 'send')} onClick={() => void submit()}>
             {sending ? <Spinner size={14} /> : <IconArrowUp size={16} aria-hidden="true" />}
@@ -311,10 +570,14 @@ export function QuickPanel(): React.JSX.Element {
             aria-label={micLabel}
             aria-pressed={micOpen}
             title={micBlocked && !micOpen ? micLabel : `${micLabel} (${mod}D)`}
-            disabled={Boolean(pendingApproval)}
             onClick={toggleMic}
           >
             {micOpen ? <IconMicrophone size={16} aria-hidden="true" /> : <IconMicrophoneOff size={16} aria-hidden="true" />}
+          </button>
+        )}
+        {active && !pendingApproval && (
+          <button type="button" className="sp-icon" aria-label={t('hud', 'hideSteps')} title={t('hud', 'hideSteps')} aria-expanded onClick={() => { setDraft(''); setOpen(false) }}>
+            <IconChevronUp size={16} aria-hidden="true" />
           </button>
         )}
         {!active && (
@@ -345,23 +608,37 @@ export function QuickPanel(): React.JSX.Element {
         </div>
       )}
 
-      {showBody && (
+      {listOpen && (
+        <div className="sp-models" data-testid="panel-models">
+          <ModelList
+            onPicked={() => {
+              // The next thing is to say what to do with it.
+              setChoosing(false)
+              inputRef.current?.focus()
+            }}
+            onProviders={openMain}
+            onQuickSettings={openMain}
+          />
+        </div>
+      )}
+
+      {showBody && !listOpen && (
         <div className="sp-body">
           {pendingApproval ? (
-            <ApprovalCard request={pendingApproval} onRespond={(d) => void respondApproval(d)} compact />
+            <ApprovalCard request={pendingApproval} onRespond={(d) => void respondApproval(d)} onStop={() => void stopSession()} compact />
           ) : (
             // affectUI Agent Island: what it is doing now, the time and a ring; the last steps under it.
             <div className="isl" data-testid={finished ? 'panel-result' : 'panel-partial'} aria-live="polite">
               <div className={cx('isl-head', phase === 'error' && 'is-error')}>
-                {/* While you speak it is listening, not working yet. */}
-                {listening ? <IconMicrophone className="isl-mic" size={16} aria-hidden="true" /> : <WorkMark working={working} />}
+                {/* While you speak it is not working yet: the voice above and the red dot below say so. */}
+                {!listening && (
+                  <IslandState phase={phase} share={share} verification={lastVerification} />
+                )}
                 <span className={cx('isl-now', working && 'shimmer')} data-text={finished ? summary : wellText}>
-                  {finished ? summary : wellText}
+                  {finished ? cause : wellText}
+                  {finished && help && <> <span className="isl-help">{help}</span></>}
                 </span>
                 {elapsed && <span className="isl-time">{elapsed}</span>}
-                {!listening && (
-                  <IslandState phase={phase} share={steps.length > 0 ? done.length / steps.length : 0} verification={lastVerification} />
-                )}
               </div>
               {steps.length > 0 && (
                 <ol className="isl-steps">
@@ -374,31 +651,52 @@ export function QuickPanel(): React.JSX.Element {
                       ) : (
                         <IconX size={16} aria-hidden="true" />
                       )}
-                      <span className="isl-label">{describeAction(s.action, t as never)}</span>
-                      {/* affectUI's quiet result on the right: what the screen did after it. */}
+                      <span className="isl-label">{stepText(s.action, t as never)}</span>
                       {stepResult(s) && <span className="isl-detail">{stepResult(s)}</span>}
                     </li>
                   ))}
+                  {/* affectUI Agent Plan: a step to come has an empty mark and quieter words. */}
+                  {working && left && (
+                    <li className="isl-step is-left" data-testid="panel-left">
+                      <IconCircle size={16} aria-hidden="true" />
+                      <span className="isl-label" title={left}>
+                        {t('session', 'stepsLeft', { left })}
+                      </span>
+                    </li>
+                  )}
                 </ol>
               )}
+              {/* affectUI Decision Card: the box above takes any other answer. */}
+              {answers && <AnswerRows options={answers} />}
             </div>
           )}
         </div>
       )}
 
-      <div className="sp-foot">
-        <span
-          className={cx('sp-status', `is-${status.tone}`)}
-          role="status"
-          aria-live="polite"
-          data-testid="quick-panel-status"
-          hidden={Boolean(pendingApproval) || status.tone === 'neutral'}
-        >
-          <span className="sp-dot" aria-hidden="true" />
-          {status.text}
-        </span>
+      <div className="sp-foot" hidden={Boolean(pendingApproval)}>
+        {!pendingApproval && !active && brain && (
+          <button
+            ref={brainRef}
+            type="button"
+            className={cx('sp-brain', listOpen && 'is-open')}
+            aria-expanded={listOpen}
+            title={`${inUse.provider} · ${t('session', 'modelSwitchTitle')}`}
+            onClick={() => (listOpen ? closeList() : setChoosing(true))}
+            data-testid="panel-brain"
+          >
+            <ProviderLogo id={inUse.id} label={inUse.provider} size={14} bare />
+            <span>{brain}</span>
+            <IconChevronDown size={12} aria-hidden="true" />
+          </button>
+        )}
+        {listening && !running && (
+          <span className="sp-rec" data-testid="panel-listening-time">
+            <i aria-hidden="true" />
+            {formatElapsed(Math.max(0, now - listeningSince))}
+          </span>
+        )}
         {!pendingApproval && footMeta && (
-          <span className={cx('sp-mode', budgetText && 'is-warn')} data-testid="panel-brain">
+          <span className={cx('sp-mode', budgetText && 'is-warn')} data-testid="panel-meta">
             {footMeta}
           </span>
         )}
@@ -420,21 +718,37 @@ export function QuickPanel(): React.JSX.Element {
           <button type="button" className="sp-act is-stop" onClick={() => void stopSession()}>
             <IconPlayerStop size={12} aria-hidden="true" />
             {t('session', 'stop')}
-            <Kbd>Esc Esc</Kbd>
+            <span className="sp-twice">
+              <Kbd>Esc</Kbd>
+              <Kbd>Esc</Kbd>
+            </span>
           </button>
         ) : listening ? (
-          // Only talking so far: nothing runs yet, so this drops what was heard.
-          <button type="button" className="sp-act" onClick={() => void stopListening(true)} data-testid="panel-discard">
-            <IconX size={12} aria-hidden="true" />
-            {t('session', 'discard')}
-            <Kbd>Esc</Kbd>
+          // Only talking so far: nothing runs yet. One drops what was heard, the other sends it without waiting for the pause.
+          <>
+            <button type="button" className="sp-act is-quiet" onClick={() => void stopListening(true)} data-testid="panel-discard">
+              {t('session', 'discard')}
+              <Kbd>Esc</Kbd>
+            </button>
+            <button type="button" className="sp-act is-primary" onClick={() => void stopListening()} data-testid="panel-done-talking">
+              {t('session', 'send')}
+              <Kbd>↵</Kbd>
+            </button>
+          </>
+        ) : again ? (
+          <button type="button" className="sp-act" onClick={() => void sendText(again)} data-testid="panel-again">
+            <IconRotateClockwise size={12} aria-hidden="true" />
+            {t('session', 'errorRetry')}
           </button>
         ) : (
           <span className="sp-hint">
-            <Kbd>{`${mod}D`}</Kbd> {t('hud', 'voiceHint')}
+            {t('hud', 'voiceHint')} <Kbd>{`${mod}D`}</Kbd>
           </span>
         )}
       </div>
+    </div>
+    )}
+    </Shell>
     </div>
   )
 }

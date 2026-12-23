@@ -27,6 +27,7 @@ export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
   switch (action.type) {
     case 'click':
     case 'double-click':
+    case 'triple-click':
     case 'right-click':
       return <IconClick size={size} aria-hidden="true" />
     case 'move':
@@ -53,15 +54,17 @@ export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
       ) : (
         <IconCursorText size={size} aria-hidden="true" />
       )
+    case 'inspect':
+      return <IconRectangle size={size} aria-hidden="true" />
     case 'done':
       return <IconArrowBackUp size={size} aria-hidden="true" />
   }
 }
 
 /** The 3×3 pixel mark of affectUI Thinking State and Agent Island: it blinks while the agent works. */
-export function WorkMark({ working }: { working: boolean }): React.JSX.Element {
+export function WorkMark({ working, held }: { working: boolean; held?: boolean }): React.JSX.Element {
   return (
-    <span className="work-mark" data-working={working || undefined} aria-hidden="true">
+    <span className="work-mark" data-working={working || undefined} data-held={held || undefined} aria-hidden="true">
       {[0, 1, 2, 1, 2, 3, 2, 3, 4].map((wave, index) => (
         <i key={index} style={{ animationDelay: `${wave * 120}ms` }} />
       ))}
@@ -69,9 +72,10 @@ export function WorkMark({ working }: { working: boolean }): React.JSX.Element {
   )
 }
 
+export const QUIET = new Set(['done', 'planned', 'awaiting-approval'])
 const RUNNING = new Set(['planned', 'executing', 'awaiting-approval'])
 const ACTIVE = new Set(['executing', 'awaiting-approval'])
-const MISSED = new Set(['skipped', 'blocked', 'error'])
+export const MISSED = new Set(['skipped', 'blocked', 'error'])
 /** A step you cut off (Stop, a correction, taking over) did not fail: it never ran, or you stopped it while it ran. */
 const CUT_STATE: Record<string, string> = { 'cut-short': 'statusNotRun', interrupted: 'statusStopped' }
 /** The session key that names a cut-off step ("Not run", "Stopped"), or undefined for any other step. */
@@ -85,7 +89,7 @@ const RECENT = 3
 
 const NAMESPACES = new Set(['session', 'common', 'hud', 'errors'])
 
-function stepDetail(item: TimelineAction, t: T): string | undefined {
+export function stepDetail(item: TimelineAction, t: T): string | undefined {
   if (cutShort(item)) return undefined
   const dotted = item.detailKey ?? (item.detail ? DETAIL_KEY[item.detail] : undefined)
   if (dotted) {
@@ -96,6 +100,14 @@ function stepDetail(item: TimelineAction, t: T): string | undefined {
   }
   // Untranslated engine and driver text ("Opened: Safari", "Safe action") only explains a failure.
   return MISSED.has(item.status) ? item.detail : undefined
+}
+
+const APPS = 3
+/** The apps a run went to, in order: "Mail, Calendar". The folded line says where it worked, as Rico's run logs do. */
+export function appsVisited(items: readonly TimelineAction[]): string | undefined {
+  const names = [...new Set(items.flatMap(({ action, status }) => (action.type === 'open-app' && !MISSED.has(status) ? [action.app] : [])))]
+  if (names.length === 0) return undefined
+  return names.slice(0, APPS).join(', ') + (names.length > APPS ? ` +${names.length - APPS}` : '')
 }
 
 /** One step on the rail: a dot, what it does, and a quiet line when there is more to say. */
@@ -122,7 +134,8 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
         <span className="think-label" data-text={label}>
           {label}
         </span>
-        {item.status !== 'done' && (
+        {/* The head says what it waits for, and a step to come is faint: only a surprise gets a word. */}
+        {!QUIET.has(item.status) && (
           <span className="think-state"> · {t('session', (cutState(item) ?? STATUS_KEY[item.status]) as never)}</span>
         )}
         {/* A denied step already says so in its detail; an approved one keeps who allowed it and for how long. */}
@@ -151,13 +164,15 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
  * pixel mark and the time, and the steps on a thin rail under it. Open while the
  * steps run or when one went wrong, folded once all is done.
  */
-export function ThinkingSteps({ items, since }: { items: TimelineAction[]; since?: number }): React.JSX.Element {
+export function ThinkingSteps({ items, since, left }: { items: TimelineAction[]; since?: number; left?: string }): React.JSX.Element {
   const t = useOptionalT()
-  const running = items.some((item) => RUNNING.has(item.status))
+  // With work left, the time between two replies is still work.
+  const running = Boolean(left) || items.some((item) => RUNNING.has(item.status))
   // While it waits for you (you have the controls, or a step needs your OK) nothing runs: say so and stop
   // the motion (the clock goes on).
   const paused = useAppStore((state) => state.phase === 'paused')
-  const asking = items.some((item) => item.status === 'awaiting-approval')
+  const held = items.findIndex((item) => item.status === 'awaiting-approval')
+  const asking = held >= 0
   const working = running && !paused && !asking
   const missed = items.filter((item) => MISSED.has(item.status) && !cutShort(item)).length
   const [choice, setChoice] = useState<boolean>()
@@ -170,23 +185,29 @@ export function ThinkingSteps({ items, since }: { items: TimelineAction[]; since
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [running])
+  const apps = running ? undefined : appsVisited(items)
   const ms = (running ? now : items[items.length - 1]!.at) - (since ?? items[0]!.at)
   const title = !running
     ? t('session', 'stepsDone', { count: items.length })
     : paused
       ? t('session', 'paused')
       : asking
-        ? t('session', 'statusAwaitingApproval')
+        ? t('session', 'stepsHeld', { n: held + 1 })
         : t('session', 'stepsRunning')
 
   return (
     <div className="think" data-testid="action-group" data-running={running || undefined}>
       <button type="button" className="think-head" aria-expanded={open} onClick={() => setChoice(!open)}>
-        <WorkMark working={working} />
+        <WorkMark working={working} held={asking} />
         <span className="think-title">
           <span className={working ? 'shimmer' : undefined} data-text={title}>
             {title}
           </span>
+          {apps && (
+            <span className="think-apps" data-testid="steps-apps">
+              {apps}
+            </span>
+          )}
           {ms >= 1000 && <span className="think-time">{formatElapsed(ms)}</span>}
           {!running && missed > 0 && <span className="think-missed">{t('session', 'stepsMissed', { count: missed })}</span>}
         </span>
@@ -208,6 +229,15 @@ export function ThinkingSteps({ items, since }: { items: TimelineAction[]; since
             {items.slice(hidden).map((item) => (
               <Step key={item.id} item={item} t={t} />
             ))}
+            {/* affectUI Agent Plan: what is still to come has an empty mark and quieter words. */}
+            {left && (
+              <li className="think-item" data-left data-testid="steps-left">
+                <span className="think-node" aria-hidden="true">
+                  <span className="think-dot" />
+                </span>
+                <span className="think-label">{t('session', 'stepsLeft', { left })}</span>
+              </li>
+            )}
           </ol>
         </div>
       </div>
