@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RealtimeEvent } from '../../src/shared/provider'
 import {
   buildGeminiSetup,
@@ -188,7 +188,7 @@ describe('Gemini Live', () => {
     first.server({ sessionResumptionUpdate: { newHandle: 'h-1', resumable: true } })
     first.server({ sessionResumptionUpdate: { newHandle: 'h-2', resumable: true } })
     first.server({ goAway: { timeLeft: '10s' } })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await vi.waitFor(() => expect(first.closed).toBe(true))
     const second = sockets[1]!
     expect((second.sent[0]!['setup'] as Record<string, unknown>)['sessionResumption']).toEqual({ handle: 'h-2' })
     expect(first.closed).toBe(true)
@@ -202,7 +202,7 @@ describe('Gemini Live', () => {
     // Cut off without notice: resumed too.
     second.server({ sessionResumptionUpdate: { newHandle: 'h-3', resumable: true } })
     second.emit('close', {})
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await vi.waitFor(() => expect(sockets[2]?.sent[0]).toBeDefined())
     expect((sockets[2]!.sent[0]!['setup'] as Record<string, unknown>)['sessionResumption']).toEqual({ handle: 'h-3' })
 
     // Closed by Freedive: no resuming.

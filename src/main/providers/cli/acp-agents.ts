@@ -9,7 +9,7 @@
 // MoonshotAI/kimi-code, qwen-code-docs integration-zed). Kimi Code 2.10.1 and Qwen Code 0.30.8 were
 // installed in a scratch folder on 12-20: both answered initialize (0.7 s, 1.1 s) with image input
 // and asked for sign-in at session/new. Cursor was not installed, so not run.
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeCliModel } from '@shared/cli-providers'
@@ -26,6 +26,7 @@ import { toProviderResponse } from '../plan'
 import { AcpUnavailableError, AntigravityAcpClient, childAsAcp } from './antigravity-acp'
 import { buildAntigravityAcpPrompt } from './antigravity'
 import { checkCliBinary, spawnCliChild } from './cli-runner'
+import { dropTempDir } from './common'
 
 export type AcpAgentId = 'cli-gemini' | 'cli-copilot' | 'cli-opencode' | 'cli-cursor' | 'cli-kimi' | 'cli-qwen'
 
@@ -167,7 +168,7 @@ export function drainAcpAgent(id?: AcpAgentId): void {
     if (!current) continue
     current.client.close()
     try {
-      rmSync(current.dir, { recursive: true, force: true })
+      dropTempDir(current.dir)
     } catch {
       // ignore
     }

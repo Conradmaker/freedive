@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ControlPicker, PickedControl } from '../../core/quick-pick'
@@ -7,6 +7,7 @@ import { sanitizePromptValue } from '../../core/prompt'
 import { childAsAcp } from './antigravity-acp'
 import { spawnCliChild } from './cli-runner'
 import { ClaudeResidentClient, ClaudeResidentUnavailableError } from './claude-resident'
+import { dropTempDir } from './common'
 
 /**
  * The fast-click decision model on a Claude subscription, no API key: a second resident Claude Code process with the
@@ -124,7 +125,7 @@ export class ClaudeControlPicker implements ControlPicker {
   close(): void {
     this.closed = true
     this.client.close()
-    if (this.dir) rmSync(this.dir, { recursive: true, force: true })
+    if (this.dir) dropTempDir(this.dir)
   }
 }
 

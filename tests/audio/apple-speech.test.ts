@@ -126,6 +126,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
     const stt = new LocalStt({
       language: 'ko',
       engine: 'auto',
+      consent: true,
       onDevice: {
         available: true,
         warm: () => {

@@ -6,13 +6,13 @@
 // Measured on a ChatGPT plan, 1280 px JPEG: first turn on a fresh thread ~5.8 s (2026-12-20); later turns, first
 // action p50 1.6-1.8 s with gpt-6-luna on the normal tier (2026-12-22).
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { picturesOf, type FramePayload } from '@shared/provider'
 import { childAsAcp, type AcpChild } from './antigravity-acp'
 import { runCli, spawnCliChild } from './cli-runner'
-import { sanitizeCliError } from './common'
+import { dropTempDir, sanitizeCliError } from './common'
 
 /** A resident process stays this long after its last step, then exits. */
 export const CODEX_IDLE_TIMEOUT_MS = 30 * 60_000
@@ -727,7 +727,7 @@ export function drainCodexAppServer(): void {
   if (!current) return
   current.client.close()
   try {
-    rmSync(current.dir, { recursive: true, force: true })
+    dropTempDir(current.dir)
   } catch {
     // ignore
   }

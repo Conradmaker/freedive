@@ -26,11 +26,11 @@ describe('standardFolder', () => {
   })
 
   it('opens them by their Korean names, and folders that share a name with an app only when "folder" is said (TASK-57)', () => {
-    expect(standardFolder('다운로드 폴더', 'darwin', '/Users/a')).toBe('/Users/a/Downloads')
-    expect(standardFolder('바탕화면', 'darwin', '/Users/a')).toBe('/Users/a/Desktop')
-    expect(standardFolder('문서 폴더', 'darwin', '/Users/a')).toBe('/Users/a/Documents')
+    expect(standardFolder('다운로드 폴더', 'darwin', '/Users/a')).toBe(join('/Users/a', 'Downloads'))
+    expect(standardFolder('바탕화면', 'darwin', '/Users/a')).toBe(join('/Users/a', 'Desktop'))
+    expect(standardFolder('문서 폴더', 'darwin', '/Users/a')).toBe(join('/Users/a', 'Documents'))
     expect(standardFolder('문서', 'darwin', '/Users/a')).toBeUndefined()
-    expect(standardFolder('music folder', 'darwin', '/Users/a')).toBe('/Users/a/Music')
+    expect(standardFolder('music folder', 'darwin', '/Users/a')).toBe(join('/Users/a', 'Music'))
     expect(standardFolder('applications folder', 'darwin', '/Users/a')).toBe('/Applications')
     expect(standardFolder('applications folder', 'linux', '/home/a')).toBeUndefined()
   })

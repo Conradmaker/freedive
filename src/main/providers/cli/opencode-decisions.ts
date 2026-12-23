@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NOT_MEASURED, type DecisionModel } from '@shared/decision-models'
@@ -8,6 +8,7 @@ import { postJson, ProviderHttpError, type FetchLike } from '../http'
 import type { ChoiceAnswer, DecisionAsker } from '../turn/system-one-picker'
 import { childAsAcp } from './antigravity-acp'
 import { spawnCliChild } from './cli-runner'
+import { dropTempDir } from './common'
 
 /**
  * OpenCode Go's decision models with the sign-in OpenCode already has: no key to paste, and its credential file is
@@ -123,7 +124,7 @@ export class OpenCodeDecisions implements DecisionAsker {
     this.ready = undefined
     child?.stdin?.end()
     child?.kill('SIGTERM')
-    if (this.dir) rmSync(this.dir, { recursive: true, force: true })
+    if (this.dir) dropTempDir(this.dir)
     this.dir = undefined
   }
 

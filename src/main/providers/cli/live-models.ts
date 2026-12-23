@@ -1,11 +1,12 @@
 import type { ChildProcess } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CliModelEntry, CliProviderId } from '@shared/cli-providers'
 import { ACP_AGENT_SPECS, isAcpAgentId } from './acp-agents'
 import { buildCodexAppServerArgs } from './codex-app-server'
 import { spawnCliChild } from './cli-runner'
+import { dropTempDir } from './common'
 
 /**
  * The models a signed-in CLI offers this account right now, asked of the CLI itself. No model request, nothing
@@ -136,6 +137,6 @@ export async function listCliModels(providerId: CliProviderId, binary: string, t
     return []
   } finally {
     child?.kill()
-    rmSync(cwd, { recursive: true, force: true })
+    dropTempDir(cwd)
   }
 }

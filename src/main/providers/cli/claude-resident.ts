@@ -4,12 +4,12 @@
 // already answered once took 2.0-2.2 s, against 4.2-5.3 s for the warm one-shot spare (cli-pool.ts); the
 // first message on a process took ~5 s. So, like Codex's threads, a process serves 6 steps and the next
 // one is opened and primed with one tiny message while the fifth runs.
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { childAsAcp, type AcpChild } from './antigravity-acp'
 import { spawnCliChild } from './cli-runner'
-import { sanitizeCliError } from './common'
+import { dropTempDir, sanitizeCliError } from './common'
 
 export const CLAUDE_STEPS_PER_PROCESS = 6
 /**
@@ -389,7 +389,7 @@ export function drainClaudeResident(): void {
   if (!current) return
   current.client.close()
   try {
-    rmSync(current.dir, { recursive: true, force: true })
+    dropTempDir(current.dir)
   } catch {
     // ignore
   }

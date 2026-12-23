@@ -73,7 +73,8 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
     expect(key).not.toContain('sk-secret')
   })
 
-  it("sets Freedive's own first choice only while no model is chosen", async () => {
+  // The stand-in is started by its first line, which Windows does not read.
+  it.skipIf(process.platform === 'win32')("sets Freedive's own first choice only while no model is chosen", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fake-opencode-'))
     const [binary, log] = [join(dir, 'opencode'), join(dir, 'log')]
     // Offers what OpenCode Go does and writes down every option it is given.

@@ -65,7 +65,7 @@ describe('RunHistory', () => {
     const [last, first] = new RunHistory(dir).list()
     expect(last!.request).toBe('저장해 줘')
     expect(first!.steps.map((step) => step.chars)).toEqual([9, 1, undefined])
-    expect(statSync(join(dir, 'runs.json')).mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') expect(statSync(join(dir, 'runs.json')).mode & 0o777).toBe(0o600)
   })
 
   it('takes a correction as part of the request, and what comes after it as a new one', () => {

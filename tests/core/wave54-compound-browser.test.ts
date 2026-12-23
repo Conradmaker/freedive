@@ -59,7 +59,7 @@ describe('TASK-54: compound requests and the browser a page opens in', () => {
     ])
   })
 
-  it('macOS opens the page with the named browser, and the default one when it is unknown', async () => {
+  it.runIf(process.platform === 'darwin')('macOS opens the page with the named browser, and the default one when it is unknown', async () => {
     const driver = new MacOsDriver()
     vi.spyOn(driver, 'resolveApp').mockImplementation(async (query: string) =>
       query === 'Safari'

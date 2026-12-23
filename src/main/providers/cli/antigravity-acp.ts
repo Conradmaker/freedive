@@ -3,13 +3,13 @@
 // step no longer pays the ~4 s CLI start, and the screenshot goes inline as an
 // image block instead of a file the model has to open with an extra tool call.
 // Measured on agy 1.6.0, Gemini Helium (Low): ~2 s per step vs ~11 s one-shot.
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import type { FramePayload } from '@shared/provider'
 import { spawnCliChild } from './cli-runner'
-import { sanitizeCliError } from './common'
+import { dropTempDir, sanitizeCliError } from './common'
 
 /**
  * A resident process stays this long after its last step, then exits. Thirty minutes, not ten: a cold agy
@@ -466,7 +466,7 @@ export function drainAntigravityAcp(): void {
   if (!current) return
   current.client.close()
   try {
-    rmSync(current.dir, { recursive: true, force: true })
+    dropTempDir(current.dir)
   } catch {
     // ignore
   }

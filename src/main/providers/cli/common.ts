@@ -132,3 +132,18 @@ export function parseJsonLines(stdout: string): unknown[] {
   }
   return values
 }
+
+/** Windows keeps the folder of a process that is still ending: that must not cost its answer, so it is tried again a little later. */
+export function dropTempDir(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {
+    setTimeout(() => {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // The system clears its temporary folder itself.
+      }
+    }, 3000).unref()
+  }
+}
