@@ -7,11 +7,19 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
+/** Words heard, and how sure the recognizer is of them (0..1) when it says. */
+export interface Heard {
+  text: string
+  sure?: number
+}
+
 export type SpawnSpeech = (binary: string) => ChildProcessWithoutNullStreams
 
 const IDLE_MS = 10 * 60_000
 /** A request this long or longer is cut off and left to Whisper. */
 const ANSWER_MS = 4000
+/** After this many without an answer the helper is started anew. */
+const LATE_IN_A_ROW = 2
 /** While the model loads (about 1–3 s once), an utterance waits for it: a cold Whisper would be slower still. */
 const LOADING_ANSWER_MS = 20_000
 
@@ -55,7 +63,9 @@ export class AppleSpeech {
   private readonly unsupported = new Set<string>()
   private nextId = 1
   private buffer = ''
-  private readonly waiting = new Map<number, (text: string | null) => void>()
+  private readonly waiting = new Map<number, (heard: Heard | null) => void>()
+  /** Requests in a row that got no answer in time. */
+  private late = 0
   private idle: ReturnType<typeof setTimeout> | undefined
   private warmed = new Set<string>()
   /** Locales whose model has answered once (the warm-up or a transcription). */
@@ -63,7 +73,8 @@ export class AppleSpeech {
 
   constructor(
     private readonly binary: string,
-    private readonly spawn: SpawnSpeech = (path) => nodeSpawn(path, [], { stdio: 'pipe' })
+    private readonly spawn: SpawnSpeech = (path) => nodeSpawn(path, [], { stdio: 'pipe' }),
+    private readonly answerMs = ANSWER_MS
   ) {}
 
   /** False once the helper could not start (older macOS, no recognizer): Whisper only from then on. */
@@ -81,18 +92,26 @@ export class AppleSpeech {
 
   /**
    * The words in 16 kHz 16-bit mono audio; null when this recognizer cannot answer (no helper, a language
-   * it lacks, an error, too slow), so the caller can ask Whisper instead.
+   * it lacks, an error, too slow), so the caller can ask Whisper instead. `also`: another language the person
+   * may be speaking, tried when the first is heard doubtfully.
    */
-  async transcribe(pcm16k: Int16Array, language: string | undefined): Promise<string | null> {
+  async transcribe(pcm16k: Int16Array, language: string | undefined, also?: string): Promise<string | null> {
+    return (await this.hear(pcm16k, language, also))?.text ?? null
+  }
+
+  /** As `transcribe`, with how sure the recognizer is of the words (0..1). `finished`: read again when it is in doubt. */
+  async hear(pcm16k: Int16Array, language: string | undefined, also?: string, finished = false): Promise<Heard | null> {
     const locale = speechLocale(language)
     if (!locale || this.unavailable || this.unsupported.has(locale) || pcm16k.length === 0) return null
     const audio = Buffer.from(pcm16k.buffer, pcm16k.byteOffset, pcm16k.byteLength).toString('base64')
-    return this.ask({ locale, pcm: audio }, this.loaded.has(locale) ? ANSWER_MS : LOADING_ANSWER_MS)
+    const other = speechLocale(also)
+    return this.ask({ locale, pcm: audio, ...(other && other !== locale ? { also: other } : {}), ...(finished ? { again: true } : {}) }, this.loaded.has(locale) ? this.answerMs : LOADING_ANSWER_MS)
   }
 
   close(): void {
     if (this.idle) clearTimeout(this.idle)
     this.idle = undefined
+    this.late = 0
     for (const done of this.waiting.values()) done(null)
     this.waiting.clear()
     this.child?.kill()
@@ -102,31 +121,35 @@ export class AppleSpeech {
     this.loaded.clear()
   }
 
-  private async ask(request: { locale: string; pcm?: string; warm?: boolean }, timeoutMs: number): Promise<string | null> {
+  private async ask(request: { locale: string; pcm?: string; warm?: boolean; also?: string; again?: boolean }, timeoutMs: number): Promise<Heard | null> {
     if (!(await this.start())) return null
     const child = this.child
     if (!child) return null
     const id = this.nextId++
     this.touch()
-    return new Promise<string | null>((resolve) => {
+    return new Promise<Heard | null>((resolve) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id)
         resolve(null)
+        // It reads one clip after the other: a clip it hangs on would leave every later one unanswered as well.
+        this.late += 1
+        if (this.late >= LATE_IN_A_ROW && this.child === child) this.close()
       }, timeoutMs)
-      this.waiting.set(id, (text) => {
+      this.waiting.set(id, (heard) => {
         clearTimeout(timer)
-        resolve(text)
+        this.late = 0
+        resolve(heard)
       })
       child.stdin.write(`${JSON.stringify({ id, ...request })}\n`, (error) => {
         if (error) this.waiting.get(id)?.(null)
       })
-    }).then((text) => {
-      if (text === UNSUPPORTED) {
+    }).then((heard) => {
+      if (heard?.text === UNSUPPORTED) {
         this.unsupported.add(request.locale)
         return null
       }
-      if (text !== null) this.loaded.add(request.locale)
-      return text
+      if (heard !== null) this.loaded.add(request.locale)
+      return heard
     })
   }
 
@@ -158,7 +181,7 @@ export class AppleSpeech {
           const line = this.buffer.slice(0, newline)
           this.buffer = this.buffer.slice(newline + 1)
           newline = this.buffer.indexOf('\n')
-          let message: { ready?: boolean; id?: number; text?: unknown; error?: unknown }
+          let message: { ready?: boolean; id?: number; text?: unknown; sure?: unknown; error?: unknown }
           try {
             message = JSON.parse(line) as typeof message
           } catch {
@@ -166,11 +189,11 @@ export class AppleSpeech {
           }
           if (typeof message.ready === 'boolean') settle(message.ready)
           else if (typeof message.id === 'number') {
-            const answer =
+            const answer: Heard | null =
               typeof message.text === 'string'
-                ? message.text.trim()
+                ? { text: message.text.trim(), ...(typeof message.sure === 'number' ? { sure: message.sure } : {}) }
                 : message.error === 'unsupported language'
-                  ? UNSUPPORTED
+                  ? { text: UNSUPPORTED }
                   : null
             this.waiting.get(message.id)?.(answer)
             this.waiting.delete(message.id)

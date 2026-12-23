@@ -117,7 +117,8 @@ describe('voice approval & needsHandApproval guard (Iter 42)', () => {
     expect(VOICE_APPROVAL_ARM_MS).toBe(160)
     expect(parseVoiceApproval('yes')).toBe('approve')
     expect(parseVoiceApproval('확인')).toBe('approve')
-    expect(parseVoiceApproval('허용해 줘')).toBeNull() // extra wording stays cautious
+    // Was null "to stay cautious", but an unknown answer denies the card and starts a new request (TASK-57).
+    expect(parseVoiceApproval('허용해 줘')).toBe('approve')
     expect(parseVoiceApproval('허용')).toBe('approve')
     expect(parseVoiceApproval('はい')).toBe('approve')
     expect(parseVoiceApproval('no')).toBe('deny')

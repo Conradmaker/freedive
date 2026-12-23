@@ -9,6 +9,7 @@ import {
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { matchSupportedLocale } from '@shared/locale'
+import type { Heard } from './apple-speech'
 import { int16ToFloat32, resamplePcm } from './vad'
 
 export type Transcriber = (
@@ -86,7 +87,9 @@ export interface OnDeviceSpeech {
   readonly available: boolean
   warm(language: string | undefined): void
   /** null: cannot answer (no recognizer for the language, an error, too slow): Whisper answers instead. */
-  transcribe(pcm16k: Int16Array, language: string | undefined): Promise<string | null>
+  transcribe(pcm16k: Int16Array, language: string | undefined, also?: string): Promise<string | null>
+  /** The same with how sure it is, where the engine says. */
+  hear?(pcm16k: Int16Array, language: string | undefined, also?: string, finished?: boolean): Promise<Heard | null>
 }
 
 /** Default upgraded from whisper-tiny (v0.1) per promise R6. Verified to exist on the Xenova mirror. */
@@ -368,6 +371,23 @@ export function resolveSttLanguage(
   return undefined
 }
 
+/** Loudest sample below this (of 32767) is quiet speech; it is lifted toward `LIFTED_PEAK`, at most `MAX_LIFT` times. */
+const QUIET_PEAK = 8000
+const LIFTED_PEAK = 16000
+const MAX_LIFT = 8
+
+/**
+ * Someone far from the mic or speaking softly (open-skydive lifts quiet audio before recognition). Measured
+ * 12-22 on 12 Korean requests at 2% volume: 4 right as recorded, 7 lifted; normal volume is left as it is.
+ */
+export function liftQuiet(pcm: Int16Array): Int16Array {
+  let peak = 0
+  for (const sample of pcm) peak = Math.max(peak, Math.abs(sample))
+  if (peak === 0 || peak >= QUIET_PEAK) return pcm
+  const gain = Math.min(MAX_LIFT, LIFTED_PEAK / peak)
+  return pcm.map((sample) => Math.round(sample * gain))
+}
+
 async function defaultLoadPipeline(
   model: string,
   options: { cacheDir: string; localOnly: boolean; onProgress?: (event: SttProgressEvent) => void }
@@ -396,6 +416,8 @@ async function defaultLoadPipeline(
     ): Promise<string> => {
       const args: Record<string, unknown> = { task: 'transcribe' }
       if (transcribeOptions.language) args['language'] = transcribeOptions.language
+      // Whisper hears 30 s at a time and drops the rest unless told to go on in windows.
+      if (pcm.length > 30 * 16000) Object.assign(args, { chunk_length_s: 30, stride_length_s: 5 })
       const result = (await pipe(pcm, args as never)) as
         | { text?: string }
         | Array<{ text?: string }>
@@ -465,6 +487,11 @@ export class LocalStt {
     return !this.injected && (this.engine === 'auto' || this.engine === 'server') && Boolean(this.onDevice?.available)
   }
 
+  /** On-device recognition answers, for free and fast enough to be asked several times a second. */
+  get quickAndFree(): boolean {
+    return this.useOnDevice() && !this.useServer()
+  }
+
   get currentModel(): string {
     return this.model
   }
@@ -476,6 +503,12 @@ export class LocalStt {
   /** Language code that will be used for the next transcription, if resolvable. */
   get resolvedLanguage(): string | undefined {
     return resolveSttLanguage(this.languageSetting, this.readOsLocale())
+  }
+
+  /** On a Mac in another language with the language on Auto, a request may well be English ("open Figma"). */
+  private get otherLanguage(): string | undefined {
+    const auto = !this.languageSetting || this.languageSetting.trim().toLowerCase() === 'auto'
+    return auto && this.resolvedLanguage !== undefined && this.resolvedLanguage !== 'en' ? 'en' : undefined
   }
 
   private readOsLocale(): string | undefined {
@@ -724,20 +757,27 @@ export class LocalStt {
   }
 
   async transcribe(pcm16: Int16Array, sampleRate: number): Promise<string> {
-    if (pcm16.length === 0) return ''
+    return (await this.hear(pcm16, sampleRate)).text
+  }
+
+  /** The words, and how sure the engine is of them where it says (Apple's recognizer does). `finished`: not words on their way. */
+  async hear(pcm16: Int16Array, sampleRate: number, finished = false): Promise<Heard> {
+    if (pcm16.length === 0) return { text: '' }
     const started = Date.now()
     const resampled =
-      sampleRate === this.targetRate ? pcm16 : resamplePcm(pcm16, sampleRate, this.targetRate)
+      liftQuiet(sampleRate === this.targetRate ? pcm16 : resamplePcm(pcm16, sampleRate, this.targetRate))
     if (this.useServer() && this.targetRate === 16000) {
       const heard = await this.server!.transcribe(resampled, this.resolvedLanguage)
       if (heard !== null) {
         this.lastEngine = 'server'
         this.lastLatencyMs = Math.max(0, Date.now() - started)
-        return heard
+        return { text: heard }
       }
     }
     if (this.useOnDevice() && this.targetRate === 16000) {
-      const heard = await this.onDevice!.transcribe(resampled, this.resolvedLanguage)
+      const onDevice = this.onDevice!
+      const text = onDevice.hear ? null : await onDevice.transcribe(resampled, this.resolvedLanguage, this.otherLanguage)
+      const heard = onDevice.hear ? await onDevice.hear(resampled, this.resolvedLanguage, this.otherLanguage, finished) : text === null ? null : { text }
       if (heard !== null) {
         this.lastEngine = 'apple-speech'
         this.lastLatencyMs = Math.max(0, Date.now() - started)
@@ -750,6 +790,6 @@ export class LocalStt {
     })
     this.lastEngine = 'whisper'
     this.lastLatencyMs = Math.max(0, Date.now() - started)
-    return text.trim()
+    return { text: text.trim() }
   }
 }

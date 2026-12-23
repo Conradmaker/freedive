@@ -227,8 +227,19 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'never mind',
     'nevermind',
     'freeze',
+    // Said while something is going wrong (Freefall #2791): nothing more is done, and "go on" takes it up again.
+    'wait',
+    'wait a second',
+    'wait a minute',
+    'wait a moment',
+    'hold on',
+    'hang on',
+    'hold it',
     // Korean
     '멈춰',
+    // "Stop" said to a Korean Mac.
+    '스톱',
+    '스탑',
     '멈춰줘',
     '멈춰 주세요',
     '그만',
@@ -237,7 +248,21 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '정지',
     '중지',
     '취소',
-    '스톱',
+    '멈춰 봐',
+    '멈춰봐',
+    '그만 멈춰',
+    '잠깐',
+    '잠깐만',
+    '잠깐만요',
+    '잠시만',
+    '잠시만요',
+    '기다려',
+    '기다려 봐',
+    '기다려봐',
+    '기다려 줘',
+    '기다려줘',
+    '잠깐 기다려',
+    '잠깐만 기다려',
     // Japanese, Chinese
     '止めて',
     'やめて',
@@ -245,6 +270,9 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'ストップ',
     '止まれ',
     '止まって',
+    '待って',
+    'ちょっと待って',
+    '待った',
     '停止',
     '停止して',
     '停',
@@ -252,12 +280,18 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '停下吧',
     '停一下',
     '别动',
+    '等一下',
+    '等等',
+    '等一等',
+    '慢着',
     '取消',
     // Hindi, Arabic, Russian
     'रुको',
     'रोको',
     'बंद करो',
     'रुक जाओ',
+    'रुकिए',
+    'एक मिनट',
     'توقف',
     'وقف',
     'قف',
@@ -318,6 +352,8 @@ const POLITE_WORDS = [
 
 const POLITE_SET = new Set(POLITE_WORDS)
 
+const NO_WORDS = new Set(['no', 'nope', 'oh', '아니', '아니야', '아니요', '야', 'いや', 'いいえ', '不', '不是', 'नहीं'].map(normalizeForStop))
+
 function stripPolite(words: string[]): string[] {
   let start = 0
   let end = words.length
@@ -346,5 +382,7 @@ export function isStopPhrase(text: string): boolean {
   if (words.length === 0) return false
   const phrase = words.join(' ')
   if (STOP_WORDS.has(phrase)) return true
+  // "No, stop." "아니 멈춰." Never a "no" alone: that answers a question.
+  if (words.length > 1 && NO_WORDS.has(words[0] ?? '') && isStopPhrase(words.slice(1).join(' '))) return true
   return words.length <= 3 && words.length >= 2 && new Set(words).size === 1 && STOP_WORDS.has(words[0] ?? '')
 }
