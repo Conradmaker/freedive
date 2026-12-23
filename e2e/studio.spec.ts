@@ -82,7 +82,10 @@ test('hero, approval flow (Y key) and done state stay error-free (light, 1440x90
   await page.keyboard.press('y')
   await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 })
   // The second card is the sending itself, and its button says so.
-  await page.getByRole('alertdialog').getByRole('button', { name: /^Send/ }).click()
+  const send = page.getByRole('alertdialog').getByRole('button', { name: /^Send/ })
+  await expect(send).toBeVisible()
+  await page.waitForTimeout(600) // a click arms 500 ms after the card appears, like the keys
+  await send.click()
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('done-card')).toBeVisible()
   // The details stay out of the way until asked for; the log is the last of their folding sections.
