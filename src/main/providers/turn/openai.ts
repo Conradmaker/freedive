@@ -3,7 +3,7 @@ import {
   stripNullValues,
   toStrictJsonSchema
 } from '@shared/action-schema'
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
+import { picturesOf, type FramePayload, type Provider, type ProviderRequest, type ProviderResponse, type ProviderUsage } from '@shared/provider'
 
 import { OPENAI_DESCRIPTOR } from '@shared/provider-descriptors'
 
@@ -53,10 +53,10 @@ export function buildOpenAIResponsesRequest(input: {
 }): Record<string, unknown> {
   const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
   const content: unknown[] = [{ type: 'input_text', text: promptText }]
-  if (input.frame) {
+  for (const picture of picturesOf(input.frame)) {
     content.push({
       type: 'input_image',
-      image_url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}`
+      image_url: `data:${picture.mimeType};base64,${picture.dataBase64}`
     })
   }
   return {

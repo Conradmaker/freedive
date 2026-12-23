@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   AcpUnavailableError,
   AntigravityAcpClient,
+  sessionOption,
   type AcpChild
 } from '../../src/main/providers/cli/antigravity-acp'
 import { AntigravityCliProvider } from '../../src/main/providers/cli/antigravity'
@@ -68,6 +69,22 @@ function fakeAgent(options: { reply?: string; failInit?: boolean; exitAtStart?: 
 const frame = { mimeType: 'image/jpeg' as const, dataBase64: Buffer.from('jpeg').toString('base64'), width: 8, height: 8 }
 
 describe('Antigravity over ACP (resident process)', () => {
+  it('asks for the first wanted reasoning effort the model has, and for none it lacks or already uses', () => {
+    const session = (values: string[], currentValue = 'default') => ({
+      configOptions: [
+        { id: 'model', category: 'model', currentValue: 'none', options: [{ value: 'none' }] },
+        { id: 'effort', category: 'thought_level', currentValue, options: values.map((value) => ({ value })) }
+      ]
+    })
+    expect(sessionOption(session(['none', 'low', 'default']), 'thought_level', ['none', 'low'])).toEqual({ configId: 'effort', value: 'none' })
+    expect(sessionOption(session(['low', 'high', 'default']), 'thought_level', ['none', 'low'])).toEqual({ configId: 'effort', value: 'low' })
+    expect(sessionOption(session(['high']), 'thought_level', ['none', 'low'])).toBeUndefined()
+    expect(sessionOption(session(['none'], 'none'), 'thought_level', ['none'])).toBeUndefined()
+    expect(sessionOption({ sessionId: 's' }, 'thought_level', ['none'])).toBeUndefined()
+    expect(sessionOption(session(['none']), 'thought_level')).toBeUndefined()
+    expect(sessionOption(session([]), 'model', ['absent', 'none'])).toBeUndefined()
+  })
+
   it('picks the fast model when none is chosen, and only the chosen one when there is a choice', async () => {
     const agent = fakeAgent()
     const client = new AntigravityAcpClient({ spawn: agent.spawn, cwd: '/private/empty', fastModel: 'gemini-4-hydrogen-low' })

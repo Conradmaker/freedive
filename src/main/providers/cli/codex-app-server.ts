@@ -3,13 +3,13 @@
 // and opens a thread for every step: 7-18 s a step on codex-cli 0.172. Here one process
 // stays up while Codex is the active provider, with hooks and MCP servers off, and a thread
 // serves a few steps before the next one (already opened and primed) takes over.
-// Measured 2026-12-20, ChatGPT plan, 1280 px JPEG: first turn on a fresh thread ~5.8 s,
-// later turns 1.3-1.8 s.
+// Measured on a ChatGPT plan, 1280 px JPEG: first turn on a fresh thread ~5.8 s (2026-12-20); later turns, first
+// action p50 1.6-1.8 s with gpt-6-luna on the normal tier (2026-12-22).
 import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { FramePayload } from '@shared/provider'
+import { picturesOf, type FramePayload } from '@shared/provider'
 import { childAsAcp, type AcpChild } from './antigravity-acp'
 import { runCli, spawnCliChild } from './cli-runner'
 import { sanitizeCliError } from './common'
@@ -53,7 +53,7 @@ export interface CodexTurnInput {
   /** Dynamic per-step prompt used on turns 2..N of the same thread. */
   userPrompt?: string
   frame?: FramePayload
-  outputSchema: unknown
+  outputSchema?: unknown
   signal: AbortSignal
   timeoutMs: number
   onText?: (delta: string) => void
@@ -96,13 +96,14 @@ export interface CodexAppServerOptions {
    * usage; Opensky's Fast setting). Sent only when the live model catalog lists it for the model in use.
    */
   serviceTier?: string
-  /** The model to use when none is chosen, if the plan's live catalog lists it (else Codex's own default). */
-  fastModel?: string
+  /** When no model is chosen: the first of these the plan's live catalog lists (else Codex's own default). */
+  defaultModels?: readonly string[]
   /** MCP servers to turn off in every thread (from `codex mcp list --json`). */
   mcpServers?: () => Promise<McpServerEntry[]>
   idleTimeoutMs?: number
   initTimeoutMs?: number
   turnsPerThread?: number
+  secondAskMs?: number
 }
 
 interface Pending {
@@ -144,8 +145,20 @@ export const CODEX_INTERRUPT_DRAIN_MS = 1500
  */
 export const CODEX_SPARE_THREADS = 3
 
+/**
+ * With no word by now, the same step is asked on a primed spare too, and the first to speak is taken. Of 213 steps
+ * measured live, 95% had begun by 4.4 s and five had not by 6 s; two of those said nothing for 33-34 s (TASK-62), so it
+ * costs about one step in forty. Higher efforts think that long as a matter of course: they are left alone.
+ */
+export const CODEX_SECOND_ASK_MS = 6000
+/** Asked on this many threads at most, one more for each such silence. */
+const CODEX_MOST_ASKS = 3
+const SPARE_LOOK_MS = 500
+const QUICK_EFFORTS = new Set(['none', 'minimal', 'low', 'medium'])
+
 function frameHash(frame: FramePayload | undefined): string | undefined {
-  if (!frame?.dataBase64) return undefined
+  // With a close-up beside it the picture is never "the same as before".
+  if (!frame?.dataBase64 || frame.closeUp) return undefined
   const digest = createHash('sha1').update(frame.dataBase64).digest('base64url')
   return `${frame.mimeType}:${frame.width}x${frame.height}:${frame.dataBase64.length}:${digest}`
 }
@@ -198,6 +211,68 @@ export class CodexAppServerClient {
   async turn(input: CodexTurnInput): Promise<CodexTurnResult> {
     if (input.signal.aborted) throw new Error('Codex request was cancelled')
     const thread = await this.takeThread()
+    return QUICK_EFFORTS.has(this.options.effort ?? 'low') ? this.askAgainIfSilent(thread, input) : this.ask(thread, input)
+  }
+
+  /** The step on its thread, and on a primed spare as well once it has been silent for too long. */
+  private askAgainIfSilent(thread: ThreadSlot, input: CodexTurnInput): Promise<CodexTurnResult> {
+    return new Promise((resolve, reject) => {
+      const legs: AbortController[] = []
+      let chosen: AbortController | undefined
+      let open = 0
+      const stopAll = (): void => legs.forEach((leg) => leg.abort())
+      const settled = (): void => {
+        clearTimeout(timer)
+        input.signal.removeEventListener('abort', stopAll)
+      }
+      const start = (on: ThreadSlot): void => {
+        const mine = new AbortController()
+        legs.push(mine)
+        if (input.signal.aborted) mine.abort()
+        open += 1
+        // The first to speak is the reply; the other is stopped, and its words never mix with this one's.
+        const speaks = (): boolean => {
+          if (chosen) return chosen === mine
+          chosen = mine
+          clearTimeout(timer)
+          if (on !== thread && on.turns < this.turnsPerThread) this.current = on
+          for (const leg of legs) if (leg !== mine) leg.abort()
+          return true
+        }
+        this.ask(on, { ...input, signal: mine.signal, onText: (delta) => { if (speaks()) input.onText?.(delta) } }).then(
+          (result) => {
+            if (!speaks()) return
+            settled()
+            resolve(result)
+          },
+          (error: unknown) => {
+            open -= 1
+            if (chosen ? chosen !== mine : open > 0) return
+            settled()
+            reject(error instanceof Error ? error : new Error(String(error)))
+          }
+        )
+      }
+      const silentFor = this.options.secondAskMs ?? CODEX_SECOND_ASK_MS
+      const askSpare = (): void => {
+        if (chosen) return
+        const spare = this.spares.find((other) => other.ready)
+        // None was ready at the one moment it was looked for, and a reply took 18.6 s (TASK-65): look again until one is.
+        if (!spare?.ready) {
+          timer = setTimeout(askSpare, Math.min(SPARE_LOOK_MS, silentFor))
+          return
+        }
+        this.spares = this.spares.filter((other) => other !== spare)
+        start(spare.ready)
+        if (legs.length < CODEX_MOST_ASKS) timer = setTimeout(askSpare, silentFor)
+      }
+      let timer = setTimeout(askSpare, silentFor)
+      input.signal.addEventListener('abort', stopAll, { once: true })
+      start(thread)
+    })
+  }
+
+  private async ask(thread: ThreadSlot, input: CodexTurnInput): Promise<CodexTurnResult> {
     thread.turns += 1
     // A thread serves a few steps; primed spares wait meanwhile (topped up here if one failed to open).
     if (thread.turns >= this.turnsPerThread && this.current === thread) this.current = undefined
@@ -215,15 +290,15 @@ export class CodexAppServerClient {
     thread.interrupted = false
     const promptText = `${notes}${basePromptText}`
     const items: unknown[] = []
-    if (input.frame && !skipDuplicateFrame) {
-      items.push({ type: 'image', url: `data:${input.frame.mimeType};base64,${input.frame.dataBase64}` })
+    if (!skipDuplicateFrame) {
+      for (const picture of picturesOf(input.frame)) items.push({ type: 'image', url: `data:${picture.mimeType};base64,${picture.dataBase64}` })
     }
     items.push({ type: 'text', text: promptText })
     const sent = { value: false }
     try {
       const result = await this.runTurn(thread.id, items, input.outputSchema, input, sent)
       if (!useCompact && input.systemPrompt) thread.lastSystemPrompt = input.systemPrompt
-      if (nextFrameHash) thread.lastFrameHash = nextFrameHash
+      if (input.frame) thread.lastFrameHash = nextFrameHash
       return result
     } catch (error) {
       // A thread whose turn failed, or was stopped once sent (a plan dropped at a misheard pause, or because a
@@ -337,9 +412,9 @@ export class CodexAppServerClient {
   /** The chosen model; with none, the fast one when this plan offers it (Opensky checks the catalog too). */
   async chosenModel(): Promise<string | undefined> {
     if (this.options.model) return this.options.model
-    const fast = this.options.fastModel
-    if (!fast) return undefined
-    return codexCatalogHas(await this.modelCatalog(), fast) ? fast : undefined
+    if (!this.options.defaultModels?.length) return undefined
+    const catalog = await this.modelCatalog()
+    return this.options.defaultModels.find((model) => codexCatalogHas(catalog, model))
   }
 
   /** Whether the model in use offers the asked-for tier (checked once per process, from `model/list`). */
@@ -612,16 +687,16 @@ function errorText(error: unknown): string {
 
 let shared: { key: string; client: CodexAppServerClient; dir: string } | undefined
 
-/** The resident client for this CLI path and model; a different pair replaces it. */
 /**
- * The model when none is chosen, if the plan has it: the small one, like open-skydive's OpenAI default and
- * Freefall's decider. Measured 12-20 (five spoken clicks, Freedive's frame and numbered controls): 5/5 either
- * way; first action 1.5-1.9 s with the Fast tier (tests/live/brains-live.test.ts).
+ * The model when none is chosen, the first the plan has. Terra took the place of Luna on 2026-12-23: a single step is as quick
+ * (first action p50 1.7-1.8 s, normal tier, effort low), but whole requests end sooner, for it reads small text right and asks
+ * less often. Two-app requests on the same data: 9/9 in 41-46 s for three against 58-63 s, small-app ones 7.0 against 8.6 s.
  */
-export const CODEX_FAST_MODEL = 'gpt-6-luna'
+export const CODEX_DEFAULT_MODELS: readonly string[] = ['gpt-6.1-terra', 'gpt-6-luna']
 
-export function codexAppServer(config: { cliPath?: string; model?: string; serviceTier?: string }): CodexAppServerClient {
-  const key = JSON.stringify([config.cliPath ?? 'codex', config.model ?? '', config.serviceTier ?? ''])
+/** The resident client for this CLI path and model; a different pair replaces it. */
+export function codexAppServer(config: { cliPath?: string; model?: string; serviceTier?: string; effort?: string }): CodexAppServerClient {
+  const key = JSON.stringify([config.cliPath ?? 'codex', config.model ?? '', config.serviceTier ?? '', config.effort ?? ''])
   if (shared?.key === key) return shared.client
   drainCodexAppServer()
   // A private, empty workspace: nothing for the planner to read.
@@ -630,8 +705,9 @@ export function codexAppServer(config: { cliPath?: string; model?: string; servi
   const client = new CodexAppServerClient({
     cwd: dir,
     model: config.model,
-    fastModel: CODEX_FAST_MODEL,
+    defaultModels: CODEX_DEFAULT_MODELS,
     ...(config.serviceTier ? { serviceTier: config.serviceTier } : {}),
+    ...(config.effort ? { effort: config.effort } : {}),
     spawn: () => childAsAcp(spawnCliChild({ binary, args: buildCodexAppServerArgs(), cwd: dir }), 'Codex'),
     mcpServers: async () => {
       const result = await runCli({ binary, args: ['mcp', 'list', '--json'], cwd: dir, timeoutMs: 10_000 })

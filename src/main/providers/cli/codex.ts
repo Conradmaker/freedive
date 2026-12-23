@@ -9,6 +9,7 @@ import { CODEX_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { CODEX_CLI_DESCRIPTOR }
 import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import { buildAntigravityAcpPrompt } from './antigravity'
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli, type CliRunResult } from './cli-runner'
 import { cliUsage, collectResponseTexts, findPlanObject, sanitizeCliError, withTempDir, writePrivateFile } from './common'
@@ -16,7 +17,8 @@ import {
   CodexAppServerUnavailableError,
   codexAppServer,
   drainCodexAppServer,
-  type CodexAppServerClient
+  type CodexAppServerClient,
+  type CodexTurnResult
 } from './codex-app-server'
 
 /** CLI paths whose codex has no working `app-server`: one-shot `codex exec` for them. */
@@ -35,6 +37,13 @@ export interface CodexConfig {
   model?: string
   /** ChatGPT service tier per turn ("priority" = Fast), when the plan's catalog offers it. */
   serviceTier?: string
+  /** Reasoning effort per turn; `low` when absent. */
+  effort?: string
+  /**
+   * false: the plan through `outputSchema`. The default tells its shape in the prompt. Measured 2026-12-22 on
+   * gpt-6-luna, the same ten steps twice in turn: first action p50 2.23 s with the schema, 1.59 s without, as often right.
+   */
+  plainPlan?: boolean
   timeoutMs?: number
   /** The resident app-server client (tests), or false for one-shot `codex exec` only. */
   appServer?: CodexAppServerClient | false
@@ -166,23 +175,29 @@ export class CodexCliProvider implements Provider {
       codexAppServer({
         cliPath: this.cliPath,
         model: normalizeCliModel(this.config.model),
-        ...(this.config.serviceTier ? { serviceTier: this.config.serviceTier } : {})
+        ...(this.config.serviceTier ? { serviceTier: this.config.serviceTier } : {}),
+        ...(this.config.effort ? { effort: this.config.effort } : {})
       })
     )
   }
 
   private async planOverAppServer(request: ProviderRequest, client: CodexAppServerClient): Promise<ProviderResponse> {
     const started = Date.now()
-    const result = await client.turn({
-      text: request.prompt,
-      systemPrompt: request.systemPrompt,
-      userPrompt: request.userPrompt,
-      frame: request.frame,
-      outputSchema: toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA),
-      signal: request.signal,
-      timeoutMs: this.timeoutMs,
-      onText: request.onText
-    })
+    const ask = (plain: boolean): Promise<CodexTurnResult> =>
+      client.turn({
+        text: plain ? buildAntigravityAcpPrompt(request.prompt, Boolean(request.frame)) : request.prompt,
+        systemPrompt: request.systemPrompt,
+        userPrompt: request.userPrompt,
+        frame: request.frame,
+        ...(plain ? {} : { outputSchema: toCodexStrictSchema(ACTION_PLAN_JSON_SCHEMA) }),
+        signal: request.signal,
+        timeoutMs: this.timeoutMs,
+        onText: request.onText
+      })
+    const plain = this.config.plainPlan !== false
+    let result = await ask(plain)
+    // Prose in place of the plan: once more, held to the schema.
+    if (plain && result.text.trim() && !result.text.includes('{')) result = await ask(false)
     if (!result.text.trim()) throw new Error('Codex returned no action plan')
     return toProviderResponse({
       providerId: this.descriptor.id,

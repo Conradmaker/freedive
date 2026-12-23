@@ -1,4 +1,4 @@
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
+import { picturesOf, type FramePayload, type Provider, type ProviderRequest, type ProviderResponse, type ProviderUsage } from '@shared/provider'
 
 import { ANTHROPIC_DESCRIPTOR } from '@shared/provider-descriptors'
 
@@ -28,10 +28,10 @@ export function buildAnthropicRequest(input: {
   includeOutputConfig?: boolean
 }): Record<string, unknown> {
   const content: unknown[] = []
-  if (input.frame) {
+  for (const picture of picturesOf(input.frame)) {
     content.push({
       type: 'image',
-      source: { type: 'base64', media_type: input.frame.mimeType, data: input.frame.dataBase64 }
+      source: { type: 'base64', media_type: picture.mimeType, data: picture.dataBase64 }
     })
   }
   const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt

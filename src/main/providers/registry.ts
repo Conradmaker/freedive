@@ -33,6 +33,8 @@ import { OpenAIRealtimeProvider } from './realtime/openai-realtime'
 import { GeminiLiveProvider } from './realtime/gemini-live'
 import { GeminiDuplexProvider } from './realtime/gemini-duplex'
 import { checkBaseUrl, type FetchLike } from './http'
+import { cachedPlanModels, defaultPlanModel, leastThinking, offeredModels, planModelInfo, planModels } from './models-dev'
+import { planProvider, planRegion, type PlanProvider } from '@shared/plan-providers'
 
 import { getProviderDescriptor, PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
 
@@ -43,11 +45,38 @@ export interface CreateProviderContext {
   apiKey?: string
   env?: Record<string, string | undefined>
   fetchImpl?: FetchLike
+  /** Where the public model list is kept (settings dir). */
+  catalogDir?: string
+}
+
+function createPlanProvider(plan: PlanProvider, ctx: CreateProviderContext, apiKey: string | undefined): Provider {
+  if (!apiKey) throw new Error(`${plan.label} requires its own API key. Add one in Settings or set ${plan.keyEnv[0]}.`)
+  const { config } = ctx
+  const region = planRegion(plan, config.baseUrl)
+  const model = config.model?.trim() || defaultPlanModel(plan, offeredModels(plan, [], cachedPlanModels(ctx.catalogDir, region.catalog)))
+  const info = planModelInfo(plan, region.baseUrl, model, ctx.catalogDir)
+  const least = leastThinking(plan.thinkingOff, info)
+  return new OpenAICompatibleProvider({
+    apiKey,
+    model,
+    baseUrl: region.baseUrl,
+    fetchImpl: ctx.fetchImpl,
+    plan: {
+      descriptor: getProviderDescriptor(plan.id)!,
+      thinking: config.effort ? [{ reasoning_effort: config.effort }, ...least] : least,
+      ...(info?.fixedTemperature ? { fixedTemperature: true } : {}),
+      // "Cloud models do not support structured outputs" (docs.ollama.com/capabilities/structured-outputs), and MiniMax
+      // documents JSON mode for MiniMax-Text-01 only, which no plan has (platform.minimax.io, read 2026-12-23).
+      ...(plan.id === 'plan-ollama' || plan.id === 'plan-minimax' ? { jsonMode: false } : {})
+    }
+  })
 }
 
 export function createProvider(ctx: CreateProviderContext): Provider {
   const { config } = ctx
   const apiKey = config.apiKey ?? ctx.apiKey
+  const plan = planProvider(config.providerId)
+  if (plan) return createPlanProvider(plan, ctx, apiKey)
   switch (config.providerId) {
     case 'demo':
       return new DemoProvider()
@@ -92,10 +121,11 @@ export function createProvider(ctx: CreateProviderContext): Provider {
       return new CodexCliProvider({
         cliPath: config.cliPath,
         model: config.model,
-        ...(config.serviceTier ? { serviceTier: config.serviceTier } : {})
+        ...(config.serviceTier ? { serviceTier: config.serviceTier } : {}),
+        ...(config.effort ? { effort: config.effort } : {})
       })
     case 'cli-claude':
-      return new ClaudeCliProvider({ cliPath: config.cliPath, model: config.model })
+      return new ClaudeCliProvider({ cliPath: config.cliPath, model: config.model, ...(config.effort ? { effort: config.effort } : {}) })
     case 'cli-antigravity':
       return new AntigravityCliProvider({ cliPath: config.cliPath, model: config.model })
     case 'cli-gemini':
@@ -104,7 +134,7 @@ export function createProvider(ctx: CreateProviderContext): Provider {
     case 'cli-cursor':
     case 'cli-kimi':
     case 'cli-qwen':
-      return new AcpCliProvider(config.providerId, { cliPath: config.cliPath, model: config.model })
+      return new AcpCliProvider(config.providerId, { cliPath: config.cliPath, model: config.model, ...(config.effort ? { effort: config.effort } : {}) })
     default:
       throw new Error(`Unknown provider: ${config.providerId}`)
   }
@@ -370,14 +400,16 @@ async function probeModelsEndpoint(
   url: string,
   headers: Record<string, string>,
   fetchImpl: FetchLike,
-  timeoutMs = 8000
+  timeoutMs = 8000,
+  body?: unknown
 ): Promise<ModelsProbeResult> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetchImpl(url, {
-      method: 'GET',
-      headers,
+      method: body ? 'POST' : 'GET',
+      headers: body ? { ...headers, 'content-type': 'application/json' } : headers,
+      ...(body ? { body: JSON.stringify(body) } : {}),
       signal: controller.signal,
       redirect: 'error'
     })
@@ -410,6 +442,22 @@ async function probeModelsEndpoint(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * Whether the plan took the key. Two plans show their model list to anyone and one may have none, so those are asked
+ * for an answer from a model that does not exist: a wrong key is refused before the model is looked for (401 from
+ * both, tried 2026-12-22), and a right one gets "no such model". Nothing is generated or counted either way.
+ */
+async function checkPlanKey(plan: PlanProvider, baseUrl: string, ctx: StatusCheckV2Context, listed: ModelsProbeResult): Promise<ModelsProbeResult> {
+  if (listed.ok ? !plan.openList : listed.status !== 404) return listed
+  const asked = await probeModelsEndpoint(`${baseUrl}/chat/completions`, authHeaders(plan.id, ctx.apiKey), ctx.fetchImpl ?? fetch, 8000, {
+    model: 'freedive-key-check',
+    messages: [{ role: 'user', content: 'hi' }],
+    max_tokens: 1
+  })
+  const answered = asked.status !== undefined && asked.status < 500 && ![401, 403, 429].includes(asked.status)
+  return answered ? { ok: true, status: 200, models: listed.models } : { ...asked, ok: false }
 }
 
 /**
@@ -716,7 +764,8 @@ export async function checkProviderStatusV2(
   }
 
   const isCompatible = providerId === 'openai-compatible'
-  const baseUrl = ctx.config.baseUrl?.trim()
+  const plan = planProvider(providerId)
+  const baseUrl = plan ? planRegion(plan, ctx.config.baseUrl).baseUrl : ctx.config.baseUrl?.trim()
   const authSource = ctx.apiKey ? (ctx.authSource ?? 'stored') : 'none'
 
   if (isCompatible && !baseUrl) {
@@ -771,7 +820,7 @@ export async function checkProviderStatusV2(
       authSource: 'none'
     }
   }
-  const url = modelsUrl(providerId, baseUrl)
+  const url = plan ? `${baseUrl}/models` : modelsUrl(providerId, baseUrl)
   if (!url) {
     return {
       ...base,
@@ -782,11 +831,12 @@ export async function checkProviderStatusV2(
       authSource
     }
   }
-  const probe = await probeModelsEndpoint(
+  const listed = await probeModelsEndpoint(
     url,
     authHeaders(providerId, ctx.apiKey),
     ctx.fetchImpl ?? fetch
   )
+  const probe = plan ? await checkPlanKey(plan, baseUrl!, ctx, listed) : listed
   const diagnostics: ProviderDiagnostics = {
     ...(baseUrl ? { baseUrl } : {}),
     ...(probe.status !== undefined ? { httpStatus: probe.status } : {}),
@@ -853,7 +903,21 @@ export async function checkProviderStatusV2(
         diagnostics
       }
     }
-    const modelCount = probe.models.length
+    const models = plan
+      ? offeredModels(
+          plan,
+          probe.models,
+          ctx.skipModels
+            ? cachedPlanModels(ctx.catalogDir, planRegion(plan, baseUrl).catalog)
+            : await planModels(planRegion(plan, baseUrl).catalog, {
+                dir: ctx.catalogDir,
+                fetchImpl: ctx.fetchImpl,
+                now: ctx.now,
+                refresh: ctx.modelCatalogRefresh
+              })
+        )
+      : probe.models
+    const modelCount = models.length
     return {
       ...base,
       health: 'ready',
@@ -861,8 +925,9 @@ export async function checkProviderStatusV2(
       detailKey: modelCount > 0 ? 'errors.providerReadyModels' : 'errors.providerReady',
       detailParams: { provider: descriptor.label, count: modelCount },
       detail: modelCount > 0 ? `Key verified · ${modelCount} models` : 'Key verified',
-      models: probe.models,
-      modelsSource: 'probe',
+      models,
+      modelsSource: plan && probe.models.length === 0 ? 'catalog' : 'probe',
+      modelsFetchedAt: checkedAt,
       authSource,
       diagnostics
     }

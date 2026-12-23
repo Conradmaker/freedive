@@ -1,6 +1,6 @@
 /**
  * Deterministic model-tier recommender and speed classifier across providers.
- * Shared between main process, CLI diagnostics, and Studio UI ModelPicker so
+ * Shared between main process, CLI diagnostics, and the model list so
  * users immediately see which models deliver Skydive-grade sub-second response.
  */
 
@@ -18,7 +18,7 @@ export interface ModelAdvice {
 const CODEX_CLI_ADVICE: ModelAdvice = {
   providerId: 'cli-codex',
   fast: 'gpt-6-luna',
-  balanced: 'gpt-6.3-astra',
+  balanced: 'gpt-6.1-terra',
   accurate: 'gpt-6.2-sol',
   note: 'Resident codex app-server with text-first Step 1 and optional priority Fast tier.'
 }

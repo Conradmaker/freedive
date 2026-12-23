@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   checkCliAuthStatus,
+  parseOpencodeAuthStatus,
   parseAntigravityAuthStatus,
   parseClaudeAuthStatus,
   parseCodexAuthStatus,
@@ -281,5 +282,19 @@ describe('checkCliAuthStatus (official commands, providerId-keyed)', () => {
     )
     expect(missing.state).toBe('unknown')
     expect(missing.error).toBeTruthy()
+  })
+})
+
+describe('parseOpencodeAuthStatus', () => {
+  it('knows signed in, signed out and an older opencode, and keeps no account label', () => {
+    const list = JSON.stringify([
+      { id: 'opencode', name: 'OpenCode', connections: [{ type: 'credential', id: 'x', label: 'someone@example.com', method: 'oauth' }] },
+      { id: 'other', name: 'Other', connections: [] }
+    ])
+    const status = parseOpencodeAuthStatus(list)
+    expect(status).toMatchObject({ state: 'authenticated', detail: 'OpenCode' })
+    expect(JSON.stringify(status)).not.toContain('example.com')
+    expect(parseOpencodeAuthStatus('[]').state).toBe('unauthenticated')
+    expect(parseOpencodeAuthStatus('0 credentials').state).toBe('unknown')
   })
 })

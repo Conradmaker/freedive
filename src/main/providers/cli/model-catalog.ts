@@ -4,6 +4,7 @@ import {
   type CliModelEntry,
   type CliProviderId
 } from '@shared/cli-providers'
+import { listCliModels } from './live-models'
 import { compareCliVersions, parseCliVersion, redactCliOutput, runCli, stripAnsi } from './cli-runner'
 
 /**
@@ -13,10 +14,12 @@ import { compareCliVersions, parseCliVersion, redactCliOutput, runCli, stripAnsi
  *  - cli-antigravity: `agy models` (free, read-only), cached per resolved
  *    executable + version for 24h. On failure the last good list is kept and
  *    marked `incomplete`.
- *  - cli-claude: curated manifest filtered by the installed CLI version
- *    (Paseo-style; no prompt-like `supportedModels()` call in print mode).
- *  - cli-codex: no published list command in this release; the UI offers
- *    "CLI default" plus a custom model id. Never fabricate model ids.
+ *  - cli-opencode: its session's own choices, which carry names (`opencode models` when it gives none); every
+ *    subscription signed in to there is in it, OpenCode Go's models first.
+ *  - cli-codex, cli-claude and the ACP agents: asked of the CLI over its own protocol, without a model
+ *    request (`live-models.ts`), so a model shows up the day the account gets it. Cached the same way.
+ *    When Claude Code does not answer: a curated manifest filtered by the installed version (Paseo-style).
+ *    Never fabricate model ids.
  */
 
 export const ANTIGRAVITY_MODELS_TIMEOUT_MS = 20_000
@@ -70,6 +73,20 @@ export function parseAntigravityModelsOutput(stdout: string): CliModelEntry[] {
   return entries
 }
 
+export const OPENCODE_GO = 'opencode-go/'
+
+/** Parse `opencode models`: `provider/model` lines of every provider signed in to there, OpenCode Go's first. */
+export function parseOpencodeModelsOutput(stdout: string): CliModelEntry[] {
+  const ids = stripAnsi(stdout)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(line))
+  return goFirst([...new Set(ids)].map((id) => ({ id, label: id })))
+}
+
+const goFirst = (models: CliModelEntry[]): CliModelEntry[] =>
+  [...models.filter((model) => model.id.startsWith(OPENCODE_GO)), ...models.filter((model) => !model.id.startsWith(OPENCODE_GO))].slice(0, MAX_CATALOG_MODELS)
+
 export interface RunModelsCommandResult {
   ok: boolean
   stdout?: string
@@ -114,6 +131,8 @@ export interface GetCliModelCatalogInput {
   now?: () => number
   timeoutMs?: number
   runModels?: RunModelsCommand
+  /** Asks the CLI over its protocol (tests replace it). */
+  listModels?: typeof listCliModels
 }
 
 /** Curated Claude Code models filtered by the installed CLI version. */
@@ -132,19 +151,11 @@ export async function getCliModelCatalog(
   input: GetCliModelCatalogInput
 ): Promise<CliModelCatalog> {
   const now = input.now ?? Date.now
-  switch (input.providerId) {
-    case 'cli-claude':
-      return { models: claudeModelsForVersion(input.parsedVersion), source: 'curated' }
-    case 'cli-codex':
-      return { models: [] }
-    case 'cli-antigravity':
-      break
-    default:
-      return { models: [], incomplete: true, error: 'Unknown CLI provider' }
-  }
-
+  const byCommand = input.providerId === 'cli-antigravity' || input.providerId === 'cli-opencode'
+  const curated: CliModelCatalog | undefined =
+    input.providerId === 'cli-claude' ? { models: claudeModelsForVersion(input.parsedVersion), source: 'curated' } : undefined
   if (!input.resolvedPath) {
-    return { models: [], source: 'cli', incomplete: true, error: 'CLI path unavailable' }
+    return byCommand ? { models: [], source: 'cli', incomplete: true, error: 'CLI path unavailable' } : (curated ?? { models: [] })
   }
   const fetchNow = now()
   const cacheKey = `${input.resolvedPath}::${input.version ?? 'unknown'}`
@@ -154,9 +165,16 @@ export async function getCliModelCatalog(
   }
 
   const timeoutMs = input.timeoutMs ?? ANTIGRAVITY_MODELS_TIMEOUT_MS
-  const run = input.runModels ?? defaultRunModels
-  const outcome = await run(input.resolvedPath, timeoutMs)
-  const models = outcome.ok && outcome.stdout ? parseAntigravityModelsOutput(outcome.stdout) : []
+  let outcome: RunModelsCommandResult = { ok: true }
+  let models: CliModelEntry[] = []
+  if (input.providerId !== 'cli-antigravity') {
+    const listed = await (input.listModels ?? listCliModels)(input.providerId, input.resolvedPath)
+    models = input.providerId === 'cli-opencode' ? goFirst(listed) : listed.slice(0, MAX_CATALOG_MODELS)
+  }
+  if (byCommand && models.length === 0) {
+    outcome = await (input.runModels ?? defaultRunModels)(input.resolvedPath, timeoutMs)
+    if (outcome.ok && outcome.stdout) models = (input.providerId === 'cli-opencode' ? parseOpencodeModelsOutput : parseAntigravityModelsOutput)(outcome.stdout)
+  }
   if (outcome.ok && models.length > 0) {
     catalogCache.set(cacheKey, { models, fetchedAt: fetchNow })
     return { models, source: 'cli', fetchedAt: fetchNow }
@@ -174,5 +192,6 @@ export async function getCliModelCatalog(
       error
     }
   }
-  return { models: [], source: 'cli', incomplete: true, error }
+  // An agent without a list is not an error: its own default and a typed model still work.
+  return byCommand ? { models: [], source: 'cli', incomplete: true, error } : (curated ?? { models: [] })
 }

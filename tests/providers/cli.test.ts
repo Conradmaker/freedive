@@ -12,7 +12,7 @@ import {
 } from '../../src/main/providers/cli/cli-runner'
 import {
   buildClaudeArgs,
-  CLAUDE_FAST_MODEL,
+  CLAUDE_PLAN_MODEL,
   buildClaudeInput,
   ClaudeCliProvider,
   parseClaudeOutput,
@@ -131,7 +131,7 @@ describe('codex bridge', () => {
       properties: Record<string, unknown>
       anyOf?: unknown
     }
-    expect(strict.required).toEqual(['actions', 'say'])
+    expect(strict.required).toEqual(['actions', 'note', 'left', 'say'])
     expect(strict.additionalProperties).toBe(false)
     expect(JSON.stringify(strict)).not.toContain('"oneOf"')
     const actions = strict.properties['actions'] as { items: { anyOf: unknown[] } }
@@ -237,8 +237,16 @@ describe('codex bridge', () => {
 })
 
 describe('claude bridge', () => {
-  it('builds argv with tools disabled and the JSON schema', () => {
-    const args = buildClaudeArgs()
+  it('asks for the plan as plain text: the schema tool made every first action a second later', () => {
+    const args = buildClaudeArgs({ effort: 'low' })
+    expect(args).not.toContain('--json-schema')
+    expect(args[args.indexOf('--system-prompt') + 1]).toMatch(/exactly one JSON object/)
+    expect(args[args.indexOf('--tools') + 1]).toBe('')
+    expect(args[args.indexOf('--effort') + 1]).toBe('low')
+  })
+
+  it('builds argv with tools disabled and, when asked for, the JSON schema', () => {
+    const args = buildClaudeArgs({ plainPlan: false })
     expect(args.slice(0, 3)).toEqual(['-p', '--verbose', '--setting-sources'])
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
     expect(args).toContain('--no-session-persistence')
@@ -255,13 +263,24 @@ describe('claude bridge', () => {
     expect(JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}')).toHaveProperty('properties.actions')
   })
 
+  it('plans at low effort unless one is chosen; Haiku is left as it is', () => {
+    const effort = (config: { model?: string; effort?: string }): string | undefined => {
+      const args = buildClaudeArgs(config)
+      return args.includes('--effort') ? args[args.indexOf('--effort') + 1] : undefined
+    }
+    expect(effort({})).toBe('low')
+    expect(effort({ model: 'opus' })).toBe('low')
+    expect(effort({ model: 'sonnet', effort: 'high' })).toBe('high')
+    expect(effort({ model: 'claude-haiku-5-5' })).toBeUndefined()
+  })
+
   it('passes custom models to claude and ignores legacy placeholders', () => {
     const custom = buildClaudeArgs({ model: 'claude-opus-5-5' })
     expect(custom[custom.indexOf('--model') + 1]).toBe('claude-opus-5-5')
     // No model chosen (or a legacy placeholder): the fast planner, not Claude Code's own default.
     for (const unset of [undefined, 'claude-cli', '  ']) {
       const args = buildClaudeArgs({ model: unset })
-      expect(args[args.indexOf('--model') + 1]).toBe(CLAUDE_FAST_MODEL)
+      expect(args[args.indexOf('--model') + 1]).toBe(CLAUDE_PLAN_MODEL)
     }
   })
 

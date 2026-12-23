@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CodexAppServerClient,
   CodexAppServerUnavailableError,
+  CODEX_DEFAULT_MODELS,
   buildCodexAppServerArgs,
   codexCatalogHas,
   codexModelOffersTier,
@@ -33,6 +34,10 @@ function fakeCodex(
     startDelay?: number
     /** A thread's priming turn never ends (its spare is never ready). */
     primeHangs?: boolean
+    /** Milliseconds a thread's priming turn takes. */
+    primeDelay?: number
+    /** Threads whose turns never answer, once primed. */
+    silent?: readonly string[]
   } = {}
 ) {
   const sent: Sent[] = []
@@ -61,7 +66,8 @@ function fakeCodex(
         else push(started)
         const input = params['input'] as Array<{ type: string; text?: string }>
         if (options.primeHangs && input.some((item) => item.text?.startsWith('Reply'))) return
-        if (options.hang || (options.hangFirst && turns === 1)) return
+        const priming = input.some((item) => item.text?.startsWith('Reply'))
+        if (options.hang || (options.hangFirst && turns === 1) || (!priming && options.silent?.includes(threadId))) return
         const text = options.answer?.(input.find((item) => item.type === 'text')?.text ?? '') ?? '{"ok":true}'
         if (options.failedTry !== undefined) {
           // The connection drops part way through the reply and Codex asks the model again.
@@ -71,7 +77,9 @@ function fakeCodex(
         push({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'm', delta: text } })
         push({ method: 'item/completed', params: { threadId, turnId, item: { type: 'agentMessage', text } } })
         push({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage: { last: { inputTokens: 900, outputTokens: 40 } } } })
-        push({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } })
+        const ended = { method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } }
+        if (priming && options.primeDelay) setTimeout(() => push(ended), options.primeDelay)
+        else push(ended)
       } else if (message.method === 'turn/interrupt') {
         push({ id: message.id, result: {} })
         if (!options.interruptHangs) {
@@ -182,13 +190,21 @@ describe('resident Codex (codex app-server)', () => {
     client.close()
   })
 
-  it('uses the small model and the Fast tier only when the live catalog offers them', async () => {
+  it('takes the first of its default models that the plan has', async () => {
+    const fake = fakeCodex({ catalog: ['gpt-6.3-astra', 'gpt-6-luna', 'gpt-6.1-terra'].map((model, at) => ({ model, isDefault: at === 0, serviceTiers: [] })), answer: () => PLAN })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', defaultModels: CODEX_DEFAULT_MODELS })
+    await client.turn({ text: 'Click Save', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(fake.request('thread/start')[0]!.params).toMatchObject({ model: 'gpt-6.1-terra' })
+    client.close()
+  })
+
+  it('uses the next default model and the Fast tier only when the live catalog offers them', async () => {
     const catalog = [
       { model: 'gpt-6.2-sol', isDefault: true, serviceTiers: [{ id: 'priority' }] },
       { model: 'gpt-6-luna', isDefault: false, serviceTiers: [{ id: 'priority' }] }
     ]
     const fake = fakeCodex({ catalog, answer: () => PLAN })
-    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', fastModel: 'gpt-6-luna', serviceTier: 'priority' })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', defaultModels: ['gpt-6.1-terra', 'gpt-6-luna'], serviceTier: 'priority' })
     await client.turn({ text: 'Click Save', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
     expect(fake.request('thread/start')[0]!.params).toMatchObject({ model: 'gpt-6-luna' })
     expect(fake.request('turn/start').at(-1)!.params).toMatchObject({ serviceTierForTurn: 'priority', effort: 'low' })
@@ -199,7 +215,7 @@ describe('resident Codex (codex app-server)', () => {
 
     // A plan without the small model or the tier: Codex's own default, no tier asked for.
     const plain = fakeCodex({ catalog: [{ model: 'gpt-6.2-sol', isDefault: true, serviceTiers: [] }], answer: () => PLAN })
-    const other = new CodexAppServerClient({ spawn: () => plain.child, cwd: '/x', fastModel: 'gpt-6-luna', serviceTier: 'priority' })
+    const other = new CodexAppServerClient({ spawn: () => plain.child, cwd: '/x', defaultModels: ['gpt-6.1-terra', 'gpt-6-luna'], serviceTier: 'priority' })
     await other.turn({ text: 'Click Save', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
     expect(plain.request('thread/start')[0]!.params).not.toHaveProperty('model')
     expect(plain.request('turn/start').at(-1)!.params).not.toHaveProperty('serviceTierForTurn')
@@ -207,7 +223,7 @@ describe('resident Codex (codex app-server)', () => {
 
     // A chosen model always wins, and no tier is asked for unless the setting is on.
     const chosen = fakeCodex({ catalog, answer: () => PLAN })
-    const mine = new CodexAppServerClient({ spawn: () => chosen.child, cwd: '/x', model: 'gpt-6.2-sol', fastModel: 'gpt-6-luna' })
+    const mine = new CodexAppServerClient({ spawn: () => chosen.child, cwd: '/x', model: 'gpt-6.2-sol', defaultModels: ['gpt-6.1-terra', 'gpt-6-luna'] })
     await mine.turn({ text: 'Click Save', outputSchema: {}, signal: new AbortController().signal, timeoutMs: 1000 })
     expect(chosen.request('thread/start')[0]!.params).toMatchObject({ model: 'gpt-6.2-sol' })
     expect(chosen.request('turn/start').at(-1)!.params).not.toHaveProperty('serviceTierForTurn')
@@ -234,6 +250,68 @@ describe('resident Codex (codex app-server)', () => {
     await expect(pending).rejects.toThrow(/cancelled/)
     expect(fake.request('turn/interrupt')[0]!.params).toMatchObject({ threadId: 't1', turnId: 'turn1' })
     client.close()
+  })
+
+  describe('a step Codex says nothing to (34 s, TASK-62)', () => {
+    const textOf = (turn: Sent): string => (turn.params!['input'] as Array<{ text?: string }>).find((item) => item.text)!.text!
+    const step = (client: CodexAppServerClient, signal = new AbortController().signal, onText?: (delta: string) => void) =>
+      client.turn({ text: 'Click Apply', outputSchema: {}, signal, timeoutMs: 3000, frame: { mimeType: 'image/jpeg', dataBase64: 'AAAA', width: 10, height: 10 } as never, ...(onText ? { onText } : {}) })
+    const answer = (text: string): string => (text.startsWith('Reply') ? '{"ok":true}' : PLAN)
+
+    it('is asked on a primed spare too; the one that speaks is taken, the other stopped, and the spare goes on', async () => {
+      const fake = fakeCodex({ hangFirst: true, answer })
+      const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', secondAskMs: 30 })
+      const deltas: string[] = []
+      expect((await step(client, undefined, (delta) => deltas.push(delta))).text).toBe(PLAN)
+      expect(deltas.join('')).toBe(PLAN)
+      const asked = (): Sent[] => fake.request('turn/start').filter((turn) => !textOf(turn).startsWith('Reply'))
+      expect(asked().map((turn) => turn.params!['threadId'])).toEqual(['t1', 't2'])
+      // The spare has seen nothing yet: it gets the picture as well.
+      expect((asked()[1]!.params!['input'] as Array<{ type: string }>).map((item) => item.type)).toEqual(['image', 'text'])
+      expect(fake.request('turn/interrupt').map((turn) => turn.params!['threadId'])).toEqual(['t1'])
+      await step(client)
+      expect(asked().map((turn) => turn.params!['threadId'])).toEqual(['t1', 't2', 't2'])
+      client.close()
+    })
+
+    it('is asked once when it answers in time, when it thinks hard as a matter of course, and when no spare is ready', async () => {
+      for (const [options, extra, hangs] of [[{ answer }, {}, false], [{ answer, hang: true }, { effort: 'high' }, true], [{ answer, hangFirst: true, primeHangs: true }, {}, true]] as const) {
+        const fake = fakeCodex(options)
+        const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', secondAskMs: 20, ...extra })
+        const stop = new AbortController()
+        const pending = step(client, stop.signal).catch(() => undefined)
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        expect(fake.request('turn/start').filter((turn) => !textOf(turn).startsWith('Reply')), JSON.stringify(extra)).toHaveLength(1)
+        if (hangs) stop.abort()
+        await pending
+        client.close()
+      }
+    })
+
+    it('waits for a spare that is not ready yet, and asks a third time when the second is silent too (18.6 s, TASK-65)', async () => {
+      for (const [options, threads] of [[{ answer, silent: ['t1'], primeDelay: 70 }, 2], [{ answer, silent: ['t1', 't2'] }, 3], [{ answer, silent: ['t1', 't2', 't3', 't4'] }, 3]] as const) {
+        const fake = fakeCodex(options)
+        const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', secondAskMs: 20 })
+        const stop = new AbortController()
+        const pending = step(client, stop.signal).then((result) => result.text, () => 'stopped')
+        setTimeout(() => stop.abort(), 400)
+        expect(await pending).toBe(options.silent.length < 4 ? PLAN : 'stopped')
+        expect(fake.request('turn/start').filter((turn) => !textOf(turn).startsWith('Reply')), JSON.stringify(options)).toHaveLength(threads)
+        client.close()
+      }
+    })
+
+    it('stops both when the request is stopped', async () => {
+      const fake = fakeCodex({ answer: (text) => (text.startsWith('Reply') ? '{"ok":true}' : ''), hangFirst: true })
+      const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x', secondAskMs: 5000 })
+      const stop = new AbortController()
+      const pending = step(client, stop.signal)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      stop.abort()
+      await expect(pending).rejects.toThrow(/cancelled/)
+      expect(fake.request('turn/interrupt').map((turn) => turn.params!['threadId'])).toEqual(['t1'])
+      client.close()
+    })
   })
 
   it('after a stopped turn, asks on the primed spare at once and has the next spare ready (TASK-55)', async () => {
@@ -326,7 +404,24 @@ describe('resident Codex (codex app-server)', () => {
       signal: new AbortController().signal
     } as never)
     expect(response.actions[0]).toMatchObject({ type: 'click', x: 10, y: 20 })
-    const schema = fake.request('turn/start')[0]!.params!['outputSchema'] as { required?: string[] }
+    // The plan's shape goes in the prompt: held to a schema, every first action came about 0.6 s later.
+    // (The other turns prime the spare threads, with a small schema of their own.)
+    const asked = fake.request('turn/start').filter((turn) => JSON.stringify(turn.params).includes('Click Log in'))
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!.params!['outputSchema']).toBeUndefined()
+    client.close()
+  })
+
+  it('asks once more, held to the schema, when Codex answers in prose', async () => {
+    let prose = true
+    const fake = fakeCodex({ answer: (text) => (text.includes('Click Log in') && prose ? ((prose = false), 'I will click Log in.') : PLAN) })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/x' })
+    const provider = new CodexCliProvider({ appServer: client })
+    const response = await provider.plan({ prompt: 'Click Log in', signal: new AbortController().signal } as never)
+    expect(response.actions[0]).toMatchObject({ type: 'click', x: 10, y: 20 })
+    const asked = fake.request('turn/start').filter((turn) => JSON.stringify(turn.params).includes('Click Log in'))
+    expect(asked).toHaveLength(2)
+    const schema = asked[1]!.params!['outputSchema'] as { required?: string[] }
     expect(schema.required).toContain('actions')
     client.close()
   })

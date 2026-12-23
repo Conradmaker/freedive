@@ -37,6 +37,10 @@ export interface AcpAgentSpec {
   args: (model?: string) => string[]
   /** Fixed lock-down settings for the agent (never the person's secrets). */
   env?: (model?: string) => Record<string, string>
+  /** Models to ask for when none is chosen, best first (the ones the account does not have are skipped). */
+  preferredModels?: readonly string[]
+  /** Reasoning efforts to ask for when none is chosen, best first (the ones a model does not have are skipped). */
+  efforts?: readonly string[]
   /** What to do when the agent answers a session with "Authentication required". */
   signIn: string
   descriptor: ProviderDescriptor
@@ -79,6 +83,11 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     env: (model) => ({
       OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...(model ? { model } : {}), permission: { '*': 'deny' } })
     }),
+    // OpenCode Go, when that subscription is there. Measured 2026-12-22: Haiku starts sooner (ten steps, first action p50
+    // 1.10 s, this one 1.65 s) and ends a goal on a real site 0.6-1.2 s sooner, but missed the same two of 16 sites in every
+    // try; this one reached both. The other ten took 1.6-6.5 s a step. No `-fast` ids: they use up more of the plan.
+    preferredModels: ['opencode-go/gpt-6-luna', 'opencode-go/claude-haiku-5-5'],
+    efforts: ['none', 'minimal', 'low'],
     signIn: 'run `opencode auth login` in a terminal, then try again.',
     descriptor: OPENCODE_CLI_DESCRIPTOR
   },
@@ -120,10 +129,10 @@ export function isAcpAgentId(id: string): id is AcpAgentId {
 const shared = new Map<AcpAgentId, { key: string; client: AntigravityAcpClient; dir: string }>()
 
 /** The resident client for this agent, CLI path and model; a different pair replaces it. */
-export function acpAgent(id: AcpAgentId, config: { cliPath?: string; model?: string }): AntigravityAcpClient {
+export function acpAgent(id: AcpAgentId, config: { cliPath?: string; model?: string; effort?: string }): AntigravityAcpClient {
   const spec = ACP_AGENT_SPECS[id]
   const binary = config.cliPath ?? spec.binary
-  const key = JSON.stringify([binary, config.model ?? ''])
+  const key = JSON.stringify([binary, config.model ?? '', config.effort ?? ''])
   const current = shared.get(id)
   if (current?.key === key) return current.client
   drainAcpAgent(id)
@@ -132,6 +141,9 @@ export function acpAgent(id: AcpAgentId, config: { cliPath?: string; model?: str
   const client = new AntigravityAcpClient({
     cwd: dir,
     label: spec.label,
+    // Only while none was chosen: a chosen one goes in with the arguments or the environment, and this would replace it.
+    preferredModels: config.model ? undefined : spec.preferredModels,
+    efforts: config.effort ? [config.effort] : spec.efforts,
     spawn: () =>
       childAsAcp(
         spawnCliChild({
@@ -169,6 +181,8 @@ export function prewarmAcpAgent(id: AcpAgentId, config: { cliPath?: string; mode
 export interface AcpCliConfig {
   cliPath?: string
   model?: string
+  /** Reasoning effort, when the agent's session offers one; the agent's fast default when absent. */
+  effort?: string
   timeoutMs?: number
   /** The resident client (tests). */
   client?: AntigravityAcpClient
@@ -260,6 +274,6 @@ export class AcpCliProvider implements Provider {
   }
 
   private client(): AntigravityAcpClient {
-    return this.config.client ?? acpAgent(this.spec.id, { cliPath: this.config.cliPath, model: normalizeCliModel(this.config.model) })
+    return this.config.client ?? acpAgent(this.spec.id, { cliPath: this.config.cliPath, model: normalizeCliModel(this.config.model), ...(this.config.effort ? { effort: this.config.effort } : {}) })
   }
 }

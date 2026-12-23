@@ -39,6 +39,32 @@ const step = (client: ClaudeResidentClient, signal = new AbortController().signa
   client.step({ line: '{"type":"user"}', signal, timeoutMs: 1000 })
 
 describe('resident Claude Code process', () => {
+  it('sends nothing when stopped while the process is still opening, and keeps that process for the next step', async () => {
+    const written: string[] = []
+    let opened = (): void => undefined
+    let made = 0
+    const spawn = (): AcpChild => {
+      made += 1
+      let line: (text: string) => void = () => undefined
+      const answer = (): void => line(JSON.stringify({ type: 'result', structured_output: { actions: [] } }))
+      return { write: (text) => { written.push(text.trim()); if (text.startsWith('primer')) opened = answer; else queueMicrotask(answer) }, onLine: (listener) => (line = listener), onExit: () => undefined, kill: () => undefined }
+    }
+    const client = new ClaudeResidentClient({ spawn, primerLine: () => 'primer' })
+    client.warm()
+    const stop = new AbortController()
+    const from = Date.now()
+    const stopped = client.step({ line: 'first', signal: stop.signal, timeoutMs: 1000 })
+    setTimeout(() => stop.abort(), 5)
+    await expect(stopped).rejects.toThrow('cancelled')
+    expect(Date.now() - from).toBeLessThan(500)
+    const next = client.step({ line: 'second', signal: new AbortController().signal, timeoutMs: 1000 })
+    setTimeout(() => opened(), 5)
+    await next
+    expect(written).toEqual(['primer', 'second'])
+    expect(made).toBe(1)
+    client.close()
+  })
+
   it('stops a step by interrupting its turn and keeps the warm process for the next step (TASK-55)', async () => {
     const fake = fakeProcesses({ hang: true, interruptible: true })
     const client = new ClaudeResidentClient({ spawn: fake.spawn, primerLine: (text) => `primer:${text}` })
@@ -55,6 +81,36 @@ describe('resident Claude Code process', () => {
     expect(fake.made[0]!.killed).toBe(false)
     expect(fake.made[0]!.written.at(-1)).toBe('{"type":"user","n":2}\n')
     void next.catch(() => undefined)
+    client.close()
+  })
+
+  it('tells Claude that the request after a cut reply stands, without saying who cut it', async () => {
+    const fake = fakeProcesses({ hang: true, interruptible: true })
+    const client = new ClaudeResidentClient({ spawn: fake.spawn, primerLine: (text) => `primer:${text}` })
+    const line = (text: string): string => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'image' }, { type: 'text', text }] } })
+    const ask = async (text: string): Promise<string> => {
+      const stop = new AbortController()
+      const running = client.step({ line: line(text), signal: stop.signal, timeoutMs: 1000 })
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      const sent = JSON.parse(fake.made[0]!.written.at(-1)!) as { message: { content: Array<{ text?: string }> } }
+      stop.abort()
+      await expect(running).rejects.toThrow('cancelled')
+      return sent.message.content[1]!.text!
+    }
+    expect(await ask('rename the folder')).toBe('rename the folder')
+    const second = await ask('go on')
+    // The user may have been the one who said stop.
+    expect(second).not.toMatch(/not by the user|nobody asked/i)
+    expect(second).toMatch(/cut short.*request below.*stands.*\n\ngo on$/s)
+    client.close()
+  })
+
+  it('says nothing of the kind after a step that ended by itself', async () => {
+    const fake = fakeProcesses()
+    const client = new ClaudeResidentClient({ spawn: fake.spawn, primerLine: (text) => `primer:${text}` })
+    const line = JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'open it' }] } })
+    for (let i = 0; i < 2; i += 1) await client.step({ line, signal: new AbortController().signal, timeoutMs: 1000 })
+    expect(fake.made[0]!.written.join('')).not.toContain('cut short')
     client.close()
   })
 

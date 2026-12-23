@@ -1,3 +1,4 @@
+import { PLAN_DESCRIPTORS } from './plan-providers'
 import type { ProviderDescriptor } from './provider'
 
 /**
@@ -51,7 +52,7 @@ export const OPENAI_DESCRIPTOR: ProviderDescriptor = {
   kind: 'turn',
   transport: 'http',
   description: 'OpenAI Responses API with structured JSON action plans. Bring your own API key.',
-  // gpt-6.1-terra is Skydive's model and OpenAI's replacement for gpt-5-mini.
+  // gpt-6.1-terra is what ChatGPT's computer use ran before Skydive, and OpenAI's replacement for gpt-5-mini.
   defaultModel: 'gpt-6.1-terra',
   models: ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-sol'],
   capabilities: {
@@ -62,7 +63,8 @@ export const OPENAI_DESCRIPTOR: ProviderDescriptor = {
     structuredOutput: true,
     tools: false,
     requiresApiKey: true,
-    requiresCli: false
+    requiresCli: false,
+    closeUp: true
   },
   docsUrl: 'https://platform.openai.com/docs/api-reference/responses'
 }
@@ -86,7 +88,8 @@ export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
     structuredOutput: true,
     tools: false,
     requiresApiKey: true,
-    requiresCli: false
+    requiresCli: false,
+    closeUp: true
   },
   docsUrl: 'https://docs.anthropic.com/en/api/messages'
 }
@@ -108,7 +111,8 @@ export const GEMINI_DESCRIPTOR: ProviderDescriptor = {
     structuredOutput: true,
     tools: false,
     requiresApiKey: true,
-    requiresCli: false
+    requiresCli: false,
+    closeUp: true
   },
   docsUrl: 'https://ai.google.dev/api/generate-content'
 }
@@ -190,7 +194,8 @@ export const CODEX_CLI_DESCRIPTOR: ProviderDescriptor = {
     structuredOutput: true,
     tools: false,
     requiresApiKey: false,
-    requiresCli: true
+    requiresCli: true,
+    closeUp: true
   }
 }
 
@@ -211,7 +216,8 @@ export const CLAUDE_CLI_DESCRIPTOR: ProviderDescriptor = {
     structuredOutput: true,
     tools: false,
     requiresApiKey: false,
-    requiresCli: true
+    requiresCli: true,
+    closeUp: true
   }
 }
 
@@ -275,10 +281,10 @@ export const COPILOT_CLI_DESCRIPTOR: ProviderDescriptor = {
 
 export const OPENCODE_CLI_DESCRIPTOR: ProviderDescriptor = {
   id: 'cli-opencode',
-  label: 'OpenCode (its signed-in providers)',
+  label: 'OpenCode (OpenCode Go and others)',
   kind: 'cli',
   transport: 'cli',
-  description: 'Runs opencode over ACP with every permission denied, using the providers you signed in to there.',
+  description: 'Runs opencode over ACP with every permission denied, using your OpenCode Go subscription or the other providers you signed in to there.',
   textFirst: true,
   capabilities: {
     vision: true,
@@ -355,6 +361,7 @@ export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   ANTHROPIC_DESCRIPTOR,
   GEMINI_DESCRIPTOR,
   OPENAI_COMPATIBLE_DESCRIPTOR,
+  ...PLAN_DESCRIPTORS,
   OPENAI_REALTIME_DESCRIPTOR,
   GEMINI_LIVE_DESCRIPTOR,
   CODEX_CLI_DESCRIPTOR,

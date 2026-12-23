@@ -1,4 +1,4 @@
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
+import { picturesOf, type FramePayload, type Provider, type ProviderRequest, type ProviderResponse, type ProviderUsage } from '@shared/provider'
 
 import { GEMINI_DESCRIPTOR } from '@shared/provider-descriptors'
 
@@ -50,8 +50,8 @@ export function buildGeminiRequest(input: {
   thinkingConfigOverride?: Record<string, unknown>
 }): Record<string, unknown> {
   const parts: unknown[] = []
-  if (input.frame) {
-    parts.push({ inline_data: { mime_type: input.frame.mimeType, data: input.frame.dataBase64 } })
+  for (const picture of picturesOf(input.frame)) {
+    parts.push({ inline_data: { mime_type: picture.mimeType, data: picture.dataBase64 } })
   }
   const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
   parts.push({ text: promptText })

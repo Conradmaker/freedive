@@ -14,6 +14,30 @@ export function withScheme(raw: string): string {
   return `${local ? 'http' : 'https'}://${trimmed}`
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host === '::1' ||
+    /^::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^\[::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}\]$/.test(host) ||
+    // WHATWG URL canonicalizes IPv4-mapped IPv6 (127.x → 7fxx:xxxx).
+    /^\[::ffff:7f[0-9a-f]{0,2}:[0-9a-f]{1,4}\]$/.test(host)
+  )
+}
+
+/** The address is a server on this computer (Ollama, LM Studio): nothing sent there leaves it. */
+export function isLoopbackUrl(raw: string | undefined): boolean {
+  if (!raw) return false
+  try {
+    return isLoopbackHost(new URL(withScheme(raw)).hostname)
+  } catch {
+    return false
+  }
+}
+
 /**
  * Validate a user-supplied provider base URL (TASK-26 §6.1 P1-7).
  * HTTPS is the default. Cleartext HTTP is only accepted for loopback hosts
@@ -35,17 +59,7 @@ export function checkBaseUrl(raw: string, opts: { allowCleartextLoopback?: boole
   if (url.hash) return { ok: false, reason: 'fragment' }
   if (url.protocol === 'https:') return { ok: true }
   if (url.protocol === 'http:') {
-    const host = url.hostname.toLowerCase()
-    const loopback =
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '[::1]' ||
-      host === '::1' ||
-      /^::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
-      /^\[::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}\]$/.test(host) ||
-      // WHATWG URL canonicalizes IPv4-mapped IPv6 (127.x → 7fxx:xxxx).
-      /^\[::ffff:7f[0-9a-f]{0,2}:[0-9a-f]{1,4}\]$/.test(host)
-    if (opts.allowCleartextLoopback && loopback) return { ok: true }
+    if (opts.allowCleartextLoopback && isLoopbackHost(url.hostname)) return { ok: true }
     return { ok: false, reason: 'scheme' }
   }
   return { ok: false, reason: 'scheme' }

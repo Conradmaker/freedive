@@ -66,6 +66,10 @@ export interface AntigravityAcpOptions {
   model?: string
   /** Used when no model is chosen, if the agent accepts it (session/set_model); otherwise the agent's own. */
   fastModel?: string
+  /** Models to ask for when none is chosen, best first: the first one the session itself lists (ACP `model` option). */
+  preferredModels?: readonly string[]
+  /** Reasoning efforts to ask for, best first: the first one the model offers (ACP `thought_level` option) is set. */
+  efforts?: readonly string[]
   idleTimeoutMs?: number
   initTimeoutMs?: number
 }
@@ -219,6 +223,12 @@ export class AntigravityAcpClient {
         this.fastModelOk = false
       }
     }
+    // Each model has its own efforts, so the answer to the model change is what the effort is chosen from.
+    let session: unknown = result
+    const model = this.options.model ? undefined : sessionOption(result, 'model', this.options.preferredModels)
+    if (model) session = await this.request('session/set_config_option', { sessionId, ...model }).catch(() => result)
+    const effort = sessionOption(session, 'thought_level', this.options.efforts)
+    if (effort) await this.request('session/set_config_option', { sessionId, ...effort }).catch(() => undefined)
     return sessionId
   }
 
@@ -343,6 +353,17 @@ export class AntigravityAcpClient {
       this.reply(message['id'], { error: { code: -32601, message: 'Not supported by Freedive' } })
     }
   }
+}
+
+/** A setting the session offers (OpenCode: its model and `effort`), and the first wanted value it has. */
+export function sessionOption(session: unknown, category: 'model' | 'thought_level', wanted: readonly string[] = []): { configId: string; value: string } | undefined {
+  const options = (session as { configOptions?: unknown } | undefined)?.configOptions
+  if (!Array.isArray(options) || wanted.length === 0) return undefined
+  const option = options.find((o: { category?: unknown } | null) => o?.category === category) as { id?: unknown; currentValue?: unknown; options?: unknown } | undefined
+  if (typeof option?.id !== 'string' || !Array.isArray(option.options)) return undefined
+  const offered = option.options.flatMap((o: { value?: unknown; options?: Array<{ value?: unknown }> }) => (Array.isArray(o?.options) ? o.options : [o])).map((o) => o?.value)
+  const value = wanted.find((effort) => offered.includes(effort))
+  return value !== undefined && value !== option.currentValue ? { configId: option.id, value } : undefined
 }
 
 function readUsage(update: Record<string, unknown>): AcpPromptResult['usage'] | undefined {

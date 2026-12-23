@@ -43,16 +43,19 @@ export function warmHost(
 
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504])
 
+/** A server that asks for a longer wait than this is not asked again: somebody is waiting for the click. */
+const LONGEST_WAIT_ASKED_MS = 15_000
+
 function parseRetryAfterMs(headerValue: string | null): number | undefined {
   if (!headerValue) return undefined
   const seconds = Number(headerValue.trim())
   if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.min(4000, Math.round(seconds * 1000))
+    return Math.round(seconds * 1000)
   }
   const timestamp = Date.parse(headerValue)
   if (Number.isFinite(timestamp)) {
     const delta = timestamp - Date.now()
-    if (delta > 0) return Math.min(4000, delta)
+    if (delta > 0) return delta
   }
   return undefined
 }
@@ -90,6 +93,8 @@ export async function postJson(
     timeoutMs?: number
     maxRetries?: number
     retryBaseDelayMs?: number
+    /** Refusals that asking again cannot help, by their words: reported at once. */
+    giveUpOn?: RegExp
     /** Read a `text/event-stream` answer event by event (each `data:` line, parsed). */
     onEvent?: (data: unknown) => void
   } = {}
@@ -148,15 +153,16 @@ export async function postJson(
       }
       if (!response.ok) {
         const retryAfter = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null)
-        if (attempt < maxRetries && RETRYABLE_STATUSES.has(response.status) && !options.signal?.aborted) {
-          const delay = retryAfter ?? Math.min(4000, retryBaseDelayMs * 2 ** attempt)
-          await waitMs(delay, options.signal)
-          continue
-        }
         const detail =
           typeof json === 'object' && json !== null
             ? extractErrorMessage(json)
             : text.slice(0, 200)
+        const hopeless = (retryAfter ?? 0) > LONGEST_WAIT_ASKED_MS || (options.giveUpOn?.test(detail) ?? false)
+        if (!hopeless && attempt < maxRetries && RETRYABLE_STATUSES.has(response.status) && !options.signal?.aborted) {
+          const delay = Math.min(4000, retryAfter ?? retryBaseDelayMs * 2 ** attempt)
+          await waitMs(delay, options.signal)
+          continue
+        }
         throw new ProviderHttpError(
           response.status,
           `HTTP ${response.status}${detail ? `: ${detail}` : ''}`,

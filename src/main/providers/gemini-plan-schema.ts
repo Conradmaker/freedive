@@ -7,7 +7,7 @@ const STRING = { type: 'string' }
 export const GEMINI_PLAN_SCHEMA = {
   type: 'object',
   // Stream `actions` BEFORE `say` so ActionStream dispatches the first action while Gemini still streams.
-  propertyOrdering: ['actions', 'say'],
+  propertyOrdering: ['actions', 'note', 'left', 'say'],
   properties: {
     actions: {
       type: 'array',
@@ -25,6 +25,7 @@ export const GEMINI_PLAN_SCHEMA = {
           element: { type: 'integer', description: 'The number of a listed control to click or type into, instead of x and y.' },
           label: { type: 'string', description: 'The visible text of the control clicked.' },
           modifiers: { type: 'array', items: { type: 'string', enum: ['cmd', 'shift', 'alt', 'ctrl'] }, description: 'Optional modifier keys held during click.' },
+          effect: { type: 'string', enum: ['deletes', 'sends', 'pays', 'grants'], description: 'What a click brings about when its label does not say so.' },
           clear: { type: 'boolean', description: 'Select all and clear the field before typing.' },
           submit: { type: 'boolean', description: 'Press Enter after typing.' },
           direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
@@ -34,10 +35,12 @@ export const GEMINI_PLAN_SCHEMA = {
           keys: { type: 'array', items: STRING, description: 'Key combo, e.g. ["cmd","c"].' },
           app: { type: 'string', description: 'App name or https URL to open.' },
           ms: NUMBER,
-          from: { type: 'object', properties: { x: NUMBER, y: NUMBER } },
-          to: { type: 'object', properties: { x: NUMBER, y: NUMBER } },
+          from: { type: 'object', properties: { x: NUMBER, y: NUMBER, element: { type: 'integer' }, label: STRING } },
+          to: { type: 'object', properties: { x: NUMBER, y: NUMBER, element: { type: 'integer' }, label: STRING, side: { type: 'string', enum: ['above', 'below'] } } },
           question: STRING,
+          options: { type: 'array', items: STRING, description: 'With ask: two to four short answers to pick from.' },
           summary: STRING,
+          when: STRING,
           annotation: {
             type: 'object',
             properties: {
@@ -64,6 +67,8 @@ export const GEMINI_PLAN_SCHEMA = {
         required: ['type']
       }
     },
+    note: { type: 'string', description: 'Exact facts on this screen that a later screen needs; it will not be shown again.' },
+    left: { type: 'string', description: 'What of a request in several parts is still to do once these actions have run; empty when nothing is.' },
     say: { type: 'string', description: 'One short sentence to the user, in their language.' }
   },
   required: ['actions']
@@ -77,6 +82,11 @@ export const GEMINI_LIVE_ACT_SCHEMA = withoutElement(GEMINI_PLAN_SCHEMA)
 
 function withoutElement(schema: typeof GEMINI_PLAN_SCHEMA): typeof GEMINI_PLAN_SCHEMA {
   const copy = structuredClone(schema)
-  delete (copy.properties.actions.items.properties as Record<string, unknown>)['element']
+  const fields = copy.properties.actions.items.properties
+  for (const one of [fields, fields.from.properties, fields.to.properties]) delete (one as Record<string, unknown>)['element']
+  // A live session has seen every screen itself.
+  delete (copy.properties as Record<string, unknown>)['note']
+  delete (copy.properties as Record<string, unknown>)['left']
+  copy.propertyOrdering = copy.propertyOrdering.filter((name) => name !== 'note' && name !== 'left')
   return copy
 }

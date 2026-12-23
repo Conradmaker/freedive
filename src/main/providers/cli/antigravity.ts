@@ -51,6 +51,10 @@ export function buildAntigravityAcpPrompt(prompt: string, hasFrame: boolean): st
     // No --json-schema on this path: show the shape the schema would have enforced.
     'Put "actions" before "say" for streaming. Prefer numbered #N controls: click{element}, type{element,text,submit}.',
     'Example: {"actions":[{"type":"click","element":3},{"type":"type","element":4,"text":"hello","submit":true},{"type":"done","summary":"Done"}],"say":"Done."}',
+    // Without it Codex never gave `when`: 9 of its 29 calls on real sites only said "done" (2026-12-22).
+    'With a click that opens the page asked for: {"actions":[{"type":"click","element":3},{"type":"done","summary":"Opened the releases.","when":"Releases"}]}',
+    // This path opens a new session for every step: what it does not write down is gone.
+    'With a fact a later screen needs: {"actions":[{"type":"click","element":7}],"note":"Order number: 4417"}',
     '',
     prompt
   ].join('\n')

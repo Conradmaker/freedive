@@ -1,0 +1,232 @@
+import type { ProviderDescriptor } from './provider'
+
+/**
+ * Flat-rate model subscriptions that give their members an API key: one brain each, so several can be connected
+ * at once and hand over to each other. Addresses, key pages and terms come from each vendor's own documents
+ * (read 2026-12-22; each address answered that day). OpenCode, opencodex and oh-my-pi connect these the same way,
+ * by key: only their own apps have a browser sign-in, and Freedive does not borrow another app's client id.
+ * Freedive calls the plan itself, with the plan's key. It does not send people through OpenCode for these.
+ */
+export interface PlanRegion {
+  id: 'global' | 'china' | 'qwencloud'
+  baseUrl: string
+  /** Where a member makes the key. */
+  keyUrl: string
+  /** This plan's name on models.dev. */
+  catalog: string
+}
+
+/** How a plan's models are told not to think: the parameter that switches it off (`reasoning_effort` lowers it everywhere). */
+export type ThinkingSwitch = 'reasoning_effort' | 'enable_thinking' | 'thinking'
+
+export interface PlanProvider {
+  id: string
+  /** Read two pictures in one request in our own runs: the screen, and a part of it magnified. */
+  twoPictures?: true
+  label: string
+  company: string
+  description: string
+  /** The first is the default. A key belongs to one region. */
+  regions: readonly [PlanRegion, ...PlanRegion[]]
+  keyEnv: readonly string[]
+  /** Pay-as-you-go keys of the same company start differently and do not work here. */
+  keyPrefix?: string
+  /**
+   * Default model: the first of these the plan has. All see the screen; the order is the measured one (2026-12-23, six
+   * whole goals on public pages with the plan's own key, reached and median time to the end): Ollama gemma4:31b 6/6 3.9 s,
+   * deepseek-v4.1-flash 6/6 6.0 s, inkling-2-small 5/6 4.1 s, minimax-m3.1-flash 4/6; Step 5 6/6 5.8 s, 3.7 Flash 6/6
+   * 20.8 s; MiniMax DeepSeek-Flash 6/6 9.1 s, M3.1-Flash 5/6 8.3 s. The Alibaba plans
+   * forbid scripted use and Kimi was not signed in, so theirs are only the vendor's own quick models.
+   */
+  preferred: readonly [string, ...string[]]
+  thinkingOff: ThinkingSwitch
+  /** `/models` answers anyone, so it does not say whether the key is right. */
+  openList?: boolean
+  /** The plan's terms allow only use with a person in front of it, no scripts or batches. */
+  interactiveOnly?: boolean
+  docsUrl: string
+}
+
+export const PLAN_PROVIDERS: readonly PlanProvider[] = [
+  {
+    id: 'plan-step',
+    twoPictures: true,
+    label: 'StepFun Step Plan',
+    company: 'StepFun',
+    description: 'Your Step Plan subscription, with its own key.',
+    regions: [
+      {
+        id: 'global',
+        baseUrl: 'https://api.stepfun.ai/step_plan/v1',
+        keyUrl: 'https://platform.stepfun.ai/interface-key',
+        catalog: 'stepfun-ai-step-plan'
+      },
+      {
+        id: 'china',
+        baseUrl: 'https://api.stepfun.com/step_plan/v1',
+        keyUrl: 'https://platform.stepfun.com/interface-key',
+        catalog: 'stepfun-step-plan'
+      }
+    ],
+    keyEnv: ['STEPFUN_API_KEY'],
+    preferred: ['step-5', 'step-3.7-flash'],
+    thinkingOff: 'reasoning_effort',
+    docsUrl: 'https://platform.stepfun.ai/docs/en/step-plan/overview'
+  },
+  {
+    id: 'plan-alibaba',
+    label: 'Alibaba Token Plan',
+    company: 'Alibaba',
+    description: 'Your Token Plan subscription (Qwen, GLM, Kimi, DeepSeek), with its own key.',
+    regions: [
+      {
+        id: 'global',
+        baseUrl: 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1',
+        keyUrl: 'https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/token-plan',
+        catalog: 'alibaba-token-plan'
+      },
+      {
+        id: 'qwencloud',
+        baseUrl: 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1',
+        keyUrl: 'https://home.qwencloud.com/api-keys',
+        catalog: 'alibaba-token-plan'
+      },
+      {
+        id: 'china',
+        baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+        keyUrl: 'https://bailian.console.aliyun.com/cn-beijing?tab=plan',
+        catalog: 'alibaba-token-plan-cn'
+      }
+    ],
+    keyEnv: ['ALIBABA_TOKEN_PLAN_API_KEY'],
+    keyPrefix: 'sk-sp-',
+    preferred: ['qwen3.8-flash', 'qwen3.6-flash', 'qwen3.7-plus'],
+    thinkingOff: 'enable_thinking',
+    interactiveOnly: true,
+    docsUrl: 'https://www.alibabacloud.com/help/en/model-studio/token-plan-overview'
+  },
+  {
+    id: 'plan-alibaba-coding',
+    label: 'Alibaba Coding Plan',
+    company: 'Alibaba',
+    description: 'Your Coding Plan subscription, with its own key.',
+    regions: [
+      {
+        id: 'global',
+        baseUrl: 'https://coding-intl.dashscope.aliyuncs.com/v1',
+        keyUrl: 'https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/overview',
+        catalog: 'alibaba-coding-plan'
+      },
+      {
+        id: 'china',
+        baseUrl: 'https://coding.dashscope.aliyuncs.com/v1',
+        keyUrl: 'https://bailian.console.aliyun.com/cn-beijing?tab=plan',
+        catalog: 'alibaba-coding-plan-cn'
+      }
+    ],
+    keyEnv: ['ALIBABA_CODING_PLAN_API_KEY'],
+    keyPrefix: 'sk-sp-',
+    preferred: ['qwen3.7-plus', 'qwen3.6-plus'],
+    thinkingOff: 'enable_thinking',
+    openList: true,
+    interactiveOnly: true,
+    docsUrl: 'https://www.alibabacloud.com/help/en/model-studio/coding-plan'
+  },
+  {
+    id: 'plan-minimax',
+    twoPictures: true,
+    label: 'MiniMax M Plan',
+    company: 'MiniMax',
+    description: 'Your M Plan subscription, with its own key.',
+    regions: [
+      {
+        id: 'global',
+        baseUrl: 'https://api.minimax.io/v1',
+        keyUrl: 'https://platform.minimax.io/console/plan',
+        catalog: 'minimax-coding-plan'
+      },
+      {
+        id: 'china',
+        baseUrl: 'https://api.minimax.cn/v1',
+        keyUrl: 'https://platform.minimax.cn/console/plan',
+        catalog: 'minimax-cn-coding-plan'
+      }
+    ],
+    keyEnv: ['MINIMAX_API_KEY'],
+    keyPrefix: 'sk-cp-',
+    preferred: ['DeepSeek-Flash', 'MiniMax-M3.1-Flash', 'MiniMax-M4'],
+    thinkingOff: 'thinking',
+    docsUrl: 'https://platform.minimax.io/docs/m-plan/intro'
+  },
+  {
+    id: 'plan-ollama',
+    twoPictures: true,
+    label: 'Ollama Cloud',
+    company: 'Ollama',
+    description: "Ollama's cloud models with an ollama.com key, nothing to install.",
+    regions: [
+      { id: 'global', baseUrl: 'https://ollama.com/v1', keyUrl: 'https://ollama.com/settings/keys', catalog: 'ollama-cloud' }
+    ],
+    keyEnv: ['OLLAMA_API_KEY'],
+    preferred: ['gemma4:31b', 'deepseek-v4.1-flash:1214', 'deepseek-v4.1-flash', 'inkling-2-small'],
+    thinkingOff: 'reasoning_effort',
+    openList: true,
+    docsUrl: 'https://docs.ollama.com/cloud'
+  },
+  {
+    id: 'plan-kimi',
+    label: 'Kimi Code',
+    company: 'Moonshot AI',
+    description: 'Your Kimi membership, with a key from the Kimi Code console.',
+    regions: [
+      {
+        id: 'global',
+        baseUrl: 'https://api.kimi.ai/coding/v1',
+        keyUrl: 'https://www.kimi.ai/code/console',
+        catalog: 'kimi-code-plan-global'
+      },
+      {
+        id: 'china',
+        baseUrl: 'https://api.kimi.com/coding/v1',
+        keyUrl: 'https://www.kimi.com/code/console',
+        catalog: 'kimi-code-plan-cn'
+      }
+    ],
+    keyEnv: ['KIMI_API_KEY'],
+    preferred: ['kimi-for-coding', 'k3.2-flash'],
+    thinkingOff: 'reasoning_effort',
+    docsUrl: 'https://www.kimi.com/code/docs/en/kimi-code/models.html'
+  }
+]
+
+export function planProvider(id: string): PlanProvider | undefined {
+  return PLAN_PROVIDERS.find((plan) => plan.id === id)
+}
+
+/** The region in use. An address the plan does not list counts as none, so a plan's key only ever goes to its own hosts. */
+export function planRegion(plan: PlanProvider, baseUrl?: string): PlanRegion {
+  const wanted = baseUrl?.trim().replace(/\/+$/, '')
+  return plan.regions.find((region) => region.baseUrl === wanted) ?? plan.regions[0]
+}
+
+export const PLAN_DESCRIPTORS: readonly ProviderDescriptor[] = PLAN_PROVIDERS.map((plan) => ({
+  id: plan.id,
+  label: plan.label,
+  kind: 'turn',
+  transport: 'http',
+  description: plan.description,
+  defaultModel: plan.preferred[0],
+  models: [...plan.preferred],
+  capabilities: {
+    vision: true,
+    streaming: true,
+    voiceInput: false,
+    voiceOutput: false,
+    structuredOutput: true,
+    tools: false,
+    requiresApiKey: true,
+    requiresCli: false,
+    ...(plan.twoPictures ? { closeUp: true } : {})
+  },
+  docsUrl: plan.docsUrl
+}))

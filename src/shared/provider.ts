@@ -14,6 +14,8 @@ export interface ProviderCapabilities {
   tools: boolean
   requiresApiKey: boolean
   requiresCli: boolean
+  /** Takes a second, magnified picture beside the screen. */
+  closeUp?: boolean
 }
 
 export interface ProviderDescriptor {
@@ -43,6 +45,13 @@ export interface FramePayload {
   dataBase64: string
   width: number
   height: number
+  /** A part of the same screen, magnified: sent right after it by the providers that say they take one. */
+  closeUp?: Omit<FramePayload, 'closeUp'>
+}
+
+/** The pictures of a request, in the order they are sent. */
+export function picturesOf(frame: FramePayload | undefined): FramePayload[] {
+  return frame ? [frame, ...(frame.closeUp ? [frame.closeUp] : [])] : []
 }
 
 export interface TurnHistoryEntry {
@@ -81,6 +90,10 @@ export interface ProviderResponse {
   providerId: string
   model?: string
   say?: string
+  /** Facts the model read off this screen for the next steps of the same request (NOCA's step `facts`). */
+  note?: string
+  /** What of a request in several parts is still to do once these actions have run; '' when nothing is. */
+  left?: string
   actions: Action[]
   /** Realtime tool call id when the plan came from an `act` tool call. */
   callId?: string
@@ -110,6 +123,11 @@ export interface Provider {
    * Turn-based providers omit this (no persistent tool handshake).
    */
   submitToolResult?(callId: string, result: ToolResultInput): Promise<void>
+  /**
+   * Plain text for something nobody is waiting for, beside the requests and never in their way (its own process, no
+   * screenshot). Only brains that can do that have it.
+   */
+  write?(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }>
   /** Get ready for a request that is coming (start a resident process, open a session). Cheap; never throws. */
   warm?(): void
   dispose?(): Promise<void>
@@ -124,6 +142,8 @@ export interface ProviderConfig {
   maxOutputTokens?: number
   /** Codex on a ChatGPT plan: per-turn service tier ("priority" = Fast) when the plan offers it. */
   serviceTier?: string
+  /** Reasoning effort of a subscription brain (Codex per turn, Claude Code `--effort`); absent: the brain's own default here. */
+  effort?: string
 }
 
 /** Realtime (audio + frame streaming) provider contract. */

@@ -67,11 +67,45 @@ interface Slot {
   onDeath?: (reason: string) => void
   /** A stopped turn still ending: the next step waits for it. */
   draining?: Promise<void>
+  /** Its last turn was interrupted: the next message says that the request in it stands. */
+  cut?: boolean
+}
+
+/**
+ * Claude Code notes an interrupted turn in the conversation as "interrupted by user". When Freedive itself cut a
+ * reply short (the rest of it no longer fit the screen), Claude read that as "stop" and gave the request up:
+ * "Stopped as you asked" (goal bench 12-22, 3 requests). The user may as well have stopped it, so the note does not say
+ * who did, only that the request below stands and the cut one does not. The Codex thread gets a note like it.
+ */
+const CUT_NOTE =
+  'Your last reply was cut short, and a note above may call that an interruption by the user. It does not apply to the request below, which came after it and stands: carry out that one, and nothing left over from the reply that was cut.\n\n'
+
+/** The message line with the note before its first text; a line it cannot read goes as it is. */
+function withCutNote(line: string): string {
+  try {
+    const event = JSON.parse(line) as { message?: { content?: Array<{ type?: string; text?: string }> } }
+    const first = event.message?.content?.find((part) => part.type === 'text' && typeof part.text === 'string')
+    if (!first) return line
+    first.text = `${CUT_NOTE}${first.text}`
+    return `${JSON.stringify(event)}\n`
+  } catch {
+    return line
+  }
+}
+
+/** Stop pressed while the process is still opening: nothing is sent, and the caller hears at once. */
+function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stopped = (): void => reject(new Error('Claude CLI request was cancelled'))
+    signal.addEventListener('abort', stopped, { once: true })
+    work.then((value) => (signal.aborted ? stopped() : resolve(value)), reject).finally(() => signal.removeEventListener('abort', stopped))
+  })
 }
 
 export class ClaudeResidentClient {
   private current: Slot | undefined
   private spare: Promise<Slot> | undefined
+  private taking: Promise<Slot> | undefined
   private queue: Promise<unknown> = Promise.resolve()
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   private closed = false
@@ -118,7 +152,7 @@ export class ClaudeResidentClient {
     if (this.closed) throw new ClaudeResidentUnavailableError('Claude Code resident process was closed')
     if (input.signal.aborted) throw new Error('Claude CLI request was cancelled')
     this.touch()
-    const slot = await this.takeSlot()
+    const slot = await unlessStopped(this.takeSlot(), input.signal)
     // The next process opens and primes while this one serves its last steps.
     if (!this.spare && slot.steps >= this.stepsPerProcess - 2) this.prepareSpare()
     try {
@@ -137,7 +171,9 @@ export class ClaudeResidentClient {
         : useCompact
           ? input.compactLine!
           : input.line
-      const out = await this.send(slot, payloadLine, input)
+      const cut = slot.cut === true
+      slot.cut = false
+      const out = await this.send(slot, cut ? withCutNote(payloadLine) : payloadLine, input)
       if (!useCompact && input.systemPrompt) slot.lastSystemPrompt = input.systemPrompt
       if (input.frameHash) slot.lastFrameHash = input.frameHash
       return out
@@ -154,7 +190,13 @@ export class ClaudeResidentClient {
     }
   }
 
-  private async takeSlot(): Promise<Slot> {
+  /** One at a time: a step stopped while it waits leaves the process for the step after it. */
+  private takeSlot(): Promise<Slot> {
+    this.taking ??= this.nextSlot().finally(() => (this.taking = undefined))
+    return this.taking
+  }
+
+  private async nextSlot(): Promise<Slot> {
     if (this.current?.draining) await this.current.draining
     if (this.usable(this.current)) return this.current
     this.retire(this.current)
@@ -259,6 +301,7 @@ export class ClaudeResidentClient {
   /** Ask the process to stop its turn; end it if it has not within the grace time. */
   private interrupt(slot: Slot): void {
     if (slot.dead) return
+    slot.cut = true
     slot.draining = new Promise<void>((done) => {
       const end = (): void => {
         clearTimeout(grace)

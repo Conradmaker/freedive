@@ -1210,10 +1210,11 @@ export interface CliAuthStatus {
  * from the executable's filename.
  */
 export const CLI_AUTH_STATUS_COMMANDS: Partial<Record<CliProviderId, readonly string[]>> = {
+  'cli-opencode': ['auth', 'list', '--format', 'json'],
   'cli-codex': ['login', 'status'],
   'cli-claude': ['auth', 'status'],
   'cli-antigravity': ['login', '--status']
-  // Gemini CLI, Copilot CLI and OpenCode have no status command that answers in plain text:
+  // Gemini CLI and Copilot CLI have no status command that answers in plain text:
   // their sign-in is checked by the first step (an ACP session that needs it says so).
 }
 
@@ -1338,6 +1339,24 @@ export function parseAntigravityAuthStatus(exitCode: number | null, text: string
   }
 }
 
+/** `opencode auth list --format json`: who is signed in to, by service name; the account labels in it are dropped. */
+export function parseOpencodeAuthStatus(stdout: string): CliAuthStatus {
+  let listed: unknown
+  try {
+    listed = JSON.parse(stdout)
+  } catch {
+    // Before OpenCode 2 there was no JSON list.
+    return { state: 'unknown', account: 'unknown', error: 'Login state missing' }
+  }
+  if (!Array.isArray(listed)) return { state: 'unknown', account: 'unknown', error: 'Login state missing' }
+  const names = listed
+    .filter((one: { connections?: unknown } | null) => Array.isArray(one?.connections) && one.connections.length > 0)
+    .map((one: { name?: unknown }) => (typeof one.name === 'string' ? sanitizeAuthDetail(one.name) : undefined))
+    .filter((name): name is string => Boolean(name))
+  if (names.length === 0) return { state: 'unauthenticated', account: 'signed-out', detail: 'Not signed in' }
+  return { state: 'authenticated', account: 'chatgpt', method: 'opencode', detail: names.slice(0, 4).join(', ') }
+}
+
 /**
  * Detect subscription login state via the CLI's official status command.
  * Runs through runCli, so BYOK keys are sanitized from the child env exactly
@@ -1364,6 +1383,7 @@ export async function checkCliAuthStatus(
     const text = `${result.stdout}\n${result.stderr}`.trim()
     return parseAntigravityAuthStatus(result.code, text)
   }
+  if (providerId === 'cli-opencode') return parseOpencodeAuthStatus(stripAnsi(result.stdout).trim())
   if (providerId === 'cli-codex') {
     const text = `${result.stdout}\n${result.stderr}`.trim()
     if (!text) {

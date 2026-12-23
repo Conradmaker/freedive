@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { EventEmitter } from 'node:events'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess } from 'node:child_process'
 import { AntigravityAcpClient, childAsAcp, type AcpChild } from '../../src/main/providers/cli/antigravity-acp'
-import { clearAcpAccountRefusals, ACP_AGENT_SPECS, AcpCliProvider } from '../../src/main/providers/cli/acp-agents'
+import { acpAgent, clearAcpAccountRefusals, ACP_AGENT_SPECS, AcpCliProvider, drainAcpAgent } from '../../src/main/providers/cli/acp-agents'
 import { buildCliProcessKey } from '../../src/main/providers/cli/cli-runner'
 import { createProvider } from '../../src/main/providers/registry'
 import { PROVIDER_DESCRIPTORS } from '../../src/shared/provider-descriptors'
@@ -68,6 +71,38 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
     })
     expect(key).toContain('OPENCODE_CONFIG_CONTENT')
     expect(key).not.toContain('sk-secret')
+  })
+
+  it("sets Freedive's own first choice only while no model is chosen", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fake-opencode-'))
+    const [binary, log] = [join(dir, 'opencode'), join(dir, 'log')]
+    // Offers what OpenCode Go does and writes down every option it is given.
+    writeFileSync(binary, `#!${process.execPath}
+const { appendFileSync } = require('node:fs')
+const model = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).model ?? 'none'
+const configOptions = [{ id: 'm', category: 'model', currentValue: model, options: ['opencode-go/claude-haiku-5-5', 'opencode-go/gpt-6-luna'].map((value) => ({ value, name: value })) }]
+appendFileSync(${JSON.stringify(log)}, 'start ' + model + '\\n')
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line)
+  if (method === 'session/set_config_option') appendFileSync(${JSON.stringify(log)}, 'set ' + params.value + '\\n')
+  const result = method === 'initialize' ? { protocolVersion: 1 } : method === 'session/new' ? { sessionId: 's' + id, configOptions } : method === 'session/prompt' ? { stopReason: 'end_turn' } : {}
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n')
+})
+`)
+    chmodSync(binary, 0o755)
+    try {
+      for (const model of [undefined, 'opencode-go/claude-haiku-5-5']) {
+        await acpAgent('cli-opencode', { cliPath: binary, model }).prompt({ text: 'hi', signal: new AbortController().signal } as never).catch(() => undefined)
+        drainAcpAgent('cli-opencode')
+      }
+      const lines = readFileSync(log, 'utf8').trim().split('\n')
+      const chosen = lines.indexOf('start opencode-go/claude-haiku-5-5')
+      expect(lines.slice(0, chosen)).toContain('set opencode-go/gpt-6-luna')
+      expect(chosen).toBeGreaterThan(0)
+      expect(lines.slice(chosen + 1)).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('plans with the screenshot inline, declines every permission, and names the agent', async () => {
