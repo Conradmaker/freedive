@@ -7,7 +7,6 @@
 // first action request"), where Gemini Live through an API key took 1.31 s at the median and a ChatGPT
 // subscription 3.47 s. The clips come from the Mac's built-in voice, as Opensky's did.
 //   FREEDIVE_LIVE_VOICE=cli-antigravity,cli-claude pnpm vitest run tests/live/voice-e2e-live.test.ts
-import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +26,7 @@ import { drainAntigravityAcp } from '../../src/main/providers/cli/antigravity-ac
 import { drainClaudeResident } from '../../src/main/providers/cli/claude-resident'
 import { drainCodexAppServer } from '../../src/main/providers/cli/codex-app-server'
 import { SETTINGS_ELEMENTS } from '../fixtures/settings-screen'
+import { clip, lastVoicedBlock, speak } from './spoken'
 
 const brains = (process.env['FREEDIVE_LIVE_VOICE'] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 const ROUNDS = Number(process.env['FREEDIVE_LIVE_VOICE_ROUNDS'] ?? 3)
@@ -49,14 +49,24 @@ const near = (action: Action | undefined, label: string): boolean => {
 }
 
 type Scenario = { name: string; said: string; voice: string; language: string; check: (actions: Action[]) => boolean }
-const SCENARIOS: Scenario[] = [
+const only = (process.env['FREEDIVE_LIVE_VOICE_ONLY'] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+const ALL_SCENARIOS: Scenario[] = [
   { name: 'scroll (local, ko)', said: '아래로 스크롤해줘', voice: 'Yuna', language: 'ko', check: (a) => a[0]?.type === 'scroll' },
   { name: 'click (model, ko)', said: '움직임 효과 줄여줘', voice: 'Yuna', language: 'ko', check: (a) => near(a[0], 'Reduce motion') },
   { name: 'click (model, ko 2)', said: '밝은 테마로 바꿔줘', voice: 'Yuna', language: 'ko', check: (a) => near(a[0], 'Light') },
   { name: 'click (word pick, en)', said: 'Open the safety settings.', voice: 'Samantha', language: 'en', check: (a) => near(a[0], 'Safety') },
   { name: 'click (names, ko)', said: '안전 설정 열어줘', voice: 'Yuna', language: 'ko', check: (a) => near(a[0], 'Safety') },
-  { name: 'click (model, en)', said: 'Use the lighter look.', voice: 'Samantha', language: 'en', check: (a) => near(a[0], 'Light') }
+  { name: 'click (model, en)', said: 'Use the lighter look.', voice: 'Samantha', language: 'en', check: (a) => near(a[0], 'Light') },
+  // No model takes part in these (FREEDIVE_LIVE_VOICE=none FREEDIVE_LIVE_VOICE_ONLY=plain): how soon the end of a sentence is heard.
+  { name: 'plain (browser, ko)', said: '브라우저 열어줘', voice: 'Yuna', language: 'ko', check: (a) => a[0]?.type === 'open-app' },
+  { name: 'plain (search, ko)', said: '유튜브에서 고양이 영상 찾아 줘', voice: 'Yuna', language: 'ko', check: (a) => a[0]?.type === 'open-app' },
+  { name: 'plain (first page, ko)', said: '유튜브에서 아이유 검색해서 첫 번째 영상 틀어줘', voice: 'Yuna', language: 'ko', check: (a) => a[0]?.type === 'open-app' },
+  { name: 'plain (command, ko)', said: '파일 이름을 바꿔', voice: 'Yuna', language: 'ko', check: () => true },
+  { name: 'plain (question, ko)', said: '다음 회의가 언제야', voice: 'Yuna', language: 'ko', check: () => true },
+  { name: 'two parts (ko)', said: '안전 설정 열고 움직임 효과 줄여줘', voice: 'Yuna', language: 'ko', check: (a) => near(a[0], 'Safety') && near(a[1], 'Reduce motion') },
+  { name: 'two parts (en)', said: 'Open the safety settings and use the lighter look.', voice: 'Samantha', language: 'en', check: (a) => near(a[0], 'Safety') && near(a[1], 'Light') }
 ]
+const SCENARIOS = only.length > 0 ? ALL_SCENARIOS.filter((s) => only.some((o) => s.name.includes(o))) : ALL_SCENARIOS
 
 const work = live ? mkdtempSync(join(tmpdir(), 'freedive-voice-')) : ''
 // Apple's on-device model for "안전 설정" → "Safety Settings", as the app wires it (controller.ts), when built.
@@ -70,46 +80,6 @@ afterAll(() => {
   if (work) rmSync(work, { recursive: true, force: true })
 })
 
-/** 16 kHz 16-bit mono samples of the Mac's voice saying `text`, with room noise and silence around it. */
-function clip(text: string, voice: string, name: string): Int16Array {
-  const path = join(work, `${name}.wav`)
-  execFileSync('/usr/bin/say', ['-v', voice, '-o', path, '--file-format=WAVE', '--data-format=LEI16@16000', text])
-  const wav = readFileSync(path)
-  let offset = 12
-  let data: Buffer | undefined
-  while (offset + 8 <= wav.length) {
-    const id = wav.toString('ascii', offset, offset + 4)
-    const size = wav.readUInt32LE(offset + 4)
-    if (id === 'data') data = wav.subarray(offset + 8, offset + 8 + size)
-    offset += 8 + size + (size % 2)
-  }
-  if (!data) throw new Error('no audio')
-  const lead = 16000 * 0.6
-  const tail = 16000 * 2.5
-  const out = new Int16Array(lead + data.length / 2 + tail)
-  for (let i = 0; i < data.length / 2; i++) out[lead + i] = data.readInt16LE(i * 2)
-  // A quiet room (about -60 dBFS), so the end-of-speech detector has a noise floor as with a real microphone.
-  let seed = 7
-  for (let i = 0; i < out.length; i++) {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff
-    out[i] = Math.max(-32768, Math.min(32767, (out[i] ?? 0) + ((seed % 61) - 30)))
-  }
-  return out
-}
-
-const BLOCK = 320 // 20 ms
-/** Index of the last 20 ms block louder than -40 dBFS: the last voiced block. */
-function lastVoicedBlock(pcm: Int16Array): number {
-  let last = 0
-  for (let b = 0; b * BLOCK < pcm.length; b++) {
-    let sum = 0
-    const n = Math.min(BLOCK, pcm.length - b * BLOCK)
-    for (let i = 0; i < n; i++) sum += (pcm[b * BLOCK + i]! / 32768) ** 2
-    if (20 * Math.log10(Math.sqrt(sum / n) + 1e-9) > -40) last = b
-  }
-  return last
-}
-
 const pct = (xs: number[], p: number): number | undefined => {
   if (xs.length === 0) return undefined
   const s = [...xs].sort((a, b) => a - b)
@@ -119,7 +89,11 @@ const pct = (xs: number[], p: number): number | undefined => {
 describe.skipIf(!live)('last voiced block to first action, whole voice path (live)', () => {
   for (const providerId of brains) {
     it(`${providerId}`, async () => {
-      const real = createProvider({ config: { providerId, model: models[providerId] } })
+      // "none" answers "done" at once: what Freedive does by itself, and how soon, at no cost ("demo" only ever practises).
+      const real: Provider =
+        providerId === 'none'
+          ? { descriptor: { ...createProvider({ config: { providerId: 'demo' } }).descriptor, id: 'none' }, plan: async () => ({ providerId, actions: [{ type: 'done' }] }) }
+          : createProvider({ config: { providerId, model: models[providerId] } })
       // When the brain was first asked and first answered (debug: where the time goes).
       let asked: number | undefined
       let answered: number | undefined
@@ -183,7 +157,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
       }
       const sttLog: string[] = []
       let feedStart = 0
-      const clips = new Map(SCENARIOS.map((s, i) => [s.name, clip(s.said, s.voice, `c${i}`)]))
+      const clips = new Map(SCENARIOS.map((s, i) => [s.name, clip(work, s.said, s.voice, `c${i}`)]))
       const rows: Array<{ name: string; ms?: number; heard?: number; done?: number; calls: number; ok: boolean; text: string }> = []
       for (let round = 0; round <= ROUNDS; round++) {
         for (const scenario of SCENARIOS) {
@@ -210,18 +184,24 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
               isSecureFieldFocused: () => false,
               visibleElements: () => ELEMENTS,
               refreshElements: async () => ELEMENTS,
-              resolveApp: () => ({ ok: false as const, reason: 'not-found' as const, candidates: [] })
+              // Only a browser is installed: "open Notes" is no request of these.
+              resolveApp: (query) =>
+                /chrome|safari/i.test(query)
+                  ? { ok: true as const, app: { id: query, name: query, path: query, aliases: [] } }
+                  : { ok: false as const, reason: 'not-found' as const, candidates: [] }
             },
             frames: {
               snapshot: async () => ({
                 mimeType: 'image/png',
-                dataBase64: executed.some((e) => e.action.type !== 'done') ? frameAfter : frame,
+                // Every action changes the picture: the second of two parts as well as the first.
+                dataBase64: executed.filter((e) => e.action.type !== 'done').length % 2 === 1 ? frameAfter : frame,
                 width: 2880,
                 height: 1800,
                 display: DISPLAY,
                 capturedAt: Date.now()
               }),
-              diffFrames: async () => ({ score: 0.25, changedRatio: 0.3, frameScore: 0.25, frameChangedRatio: 0.3 })
+              diffFrames: async (a, b) =>
+                a.dataBase64 === b.dataBase64 ? { score: 0, changedRatio: 0, frameScore: 0, frameChangedRatio: 0 } : { score: 0.25, changedRatio: 0.3, frameScore: 0.25, frameChangedRatio: 0.3 }
             },
             ...(names ? { controlNames: (name: string) => names.english(name) } : {}),
             getProvider: () => provider,
@@ -230,7 +210,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
             // As in the app: "start while speaking" is on by default, and the session is open before you speak.
             earlyStart: () => true,
             // Two, as in the app's first step: a step planned without the screenshot can still fetch it.
-            maxSteps: 2
+            maxSteps: scenario.name.startsWith('two parts') ? 3 : 2
           })
           await orchestrator.startSession({ mode: 'drive' })
           asked = undefined
@@ -251,7 +231,7 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
             isInstant: (text) => {
               const command = parseLocalCommand(text)
               if (command) return endsEarly(command)
-              return orchestrator.wordPickReady(text)
+              return orchestrator.wordPickReady(text) || orchestrator.partsReady(text)
             },
             onTranscript: (text) => {
               heardAt = Date.now()
@@ -261,20 +241,9 @@ describe.skipIf(!live)('last voiced block to first action, whole voice path (liv
           })
           audio.startListening()
           const pcm = clips.get(scenario.name)!
-          const lastVoiced = lastVoicedBlock(pcm)
-          let lastVoicedAt = 0
-          const t0 = Date.now()
-          feedStart = t0 + lastVoiced * 20
+          feedStart = Date.now() + lastVoicedBlock(pcm) * 20
           sttLog.length = 0
-          for (let b = 0; b * BLOCK < pcm.length; b++) {
-            const due = t0 + b * 20
-            const wait = due - Date.now()
-            if (wait > 0) await new Promise((r) => setTimeout(r, wait))
-            const block = pcm.subarray(b * BLOCK, (b + 1) * BLOCK)
-            await audio.handleChunk(Buffer.from(block.buffer, block.byteOffset, block.byteLength).toString('base64'), 16000)
-            if (b === lastVoiced) lastVoicedAt = Date.now()
-            if (executed.length > 0 && b >= lastVoiced) break
-          }
+          const lastVoicedAt = await speak(audio, pcm, () => executed.length > 0)
           await turn
           const doneAt = Date.now()
           const first = executed.find((e) => e.action.type !== 'done')
