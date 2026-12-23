@@ -5177,6 +5177,8 @@ export class Orchestrator {
     const changedIn = new Set<string>()
     /** "Save" on a question about such a change: pressed next, without asking the brain. The done and the rest it wrote stay. */
     let keepNext: { name: string; done?: Action; left?: string } | undefined
+    /** What was listed when a control went away after such a change: the question that took its place may still be sliding in. */
+    let goneFrom: readonly ScreenElement[] | undefined
     /** Things were dragged one after another once: what a further drag did is looked at too. */
     let dragsHeld = false
     /** The first words of this request were spoken. */
@@ -5234,8 +5236,10 @@ export class Orchestrator {
         let planLeft: string | undefined
         // The last part of the request was found on the list as well: every part was one press.
         let partsDone = false
-        const keep = keepNext
+        let keep = keepNext
         keepNext = undefined
+        const wentFrom = goneFrom
+        goneFrom = undefined
         /** This step answers such a question. The next one in a row is the brain's: the press may not have worked. */
         let keeping = false
 
@@ -5411,7 +5415,12 @@ export class Orchestrator {
           const changed = stepIndex > 0 && turnActs.length > 0 ? whatChanged(lastList, stepElements, (name) => sanitizePromptValue(name, 40)) : undefined
           if (stepElements) lastList = stepElements
           if (stepIndex === 0 && stepElements && activeApp) firstSeen = { app: activeApp.name, elements: stepElements }
-          const keepButtons = keep && frame && !inspectFrame ? (stepElements ?? []).filter((one) => /button/i.test(one.role) && one.label.trim() === keep.name) : []
+          const cameLate = !keep && wentFrom && stepElements ? keepsChange(wentFrom, stepElements, turnGoalText) : undefined
+          if (cameLate) {
+            keep = { name: cameLate }
+            this.pushFeedback(keptFeedback(cameLate))
+          }
+          const keepButtons = keep && frame && !inspectFrame ? (stepElements ?? []).filter((one) => /button/i.test(one.role) && one.label.trim() === keep?.name) : []
           const inDialog = keepButtons.filter((one) => one.dialog !== undefined)
           const keepButton = inDialog.length === 1 ? inDialog[0] : keepButtons.length === 1 ? keepButtons[0] : undefined
           if (keep && keepButton && frame) {
@@ -6207,6 +6216,7 @@ export class Orchestrator {
             if (broughtUp) turnMoved = true
             const saves: string | undefined = over && !keepNext ? toKeep(onScreen) : undefined
             if (saves) keepNext = { name: saves }
+            else if (!over && plannedNumber !== undefined && !keeping && !local && !preplanned && executionMode === 'drive' && (changesHere() || changedIn.has(this.activeAppName() ?? ''))) goneFrom = plannedFrom
             this.pushFeedback(
               saves
                 ? keptFeedback(saves)

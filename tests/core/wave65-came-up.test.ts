@@ -23,6 +23,8 @@ async function run(options: {
   /** The answer to every approval card is yes; this happens while it is up. */
   approve?: (world: World) => void
   reaches?: boolean
+  /** Before each fresh reading of the list. */
+  look?: (world: World) => void
   places?: Record<string, { x: number; y: number }>
   /** What the window's own texts say; the part of the screen that changes with every action. */
   texts?: string[]
@@ -48,7 +50,7 @@ async function run(options: {
       activeApp: () => ({ name: 'Practice Lab', title: 'Practice Lab' }),
       isSecureFieldFocused: () => false,
       visibleElements: () => world.elements,
-      refreshElements: async () => world.elements,
+      refreshElements: async () => { options.look?.(world); return world.elements },
       pressElement: async (handle) => { act(`press ${handle}`); return true },
       reachesElement: async () => options.reaches ?? false,
       revealNamed: async () => false,
@@ -203,6 +205,18 @@ describe('a question whether to save what the request changed', () => {
     expect(ran.did.filter((what) => /Save/.test(what))).toHaveLength(1)
     expect(ran.calls).toBe(2)
     expect(ran.asked[1]?.userPrompt).toContain('Freedive answered it with "Save"')
+  })
+
+  it('is answered as well when it is still sliding in as the next control is looked for', async () => {
+    let looks = 0
+    const ran = await run({
+      said: 'Change the title of Hiring plan to Cedar notes and of Team lunch to Oak notes, then press Done', elements: notes,
+      replies: [[write('Cedar notes'), { type: 'click', x: 0, y: 0, element: 2 }, write('Oak notes'), done], [write('Oak notes'), click('Done'), done]],
+      act: (what, world) => { world.elements = what === 'press Team lunch' ? [] : notes; looks = what === 'press Team lunch' ? 1 : 0 },
+      look: (world) => { if (looks > 0 && (looks += 1) > 2 && world.elements.length === 0) world.elements = ask }
+    })
+    expect(ran.did.filter((what) => /Save/.test(what))).toHaveLength(1)
+    expect(ran.calls).toBe(2)
   })
 
   it('is the brain’s when the request changed nothing, and when the press did not close it', async () => {

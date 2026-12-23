@@ -75,11 +75,11 @@ function driverFor(which: number | (() => number)): MacOsDriver {
   return new MacOsDriver(clients[0], { menuClient: clients[1] })
 }
 
-/** The process of the app in front. */
+/** The process of the app in front. macOS 27.3 writes `pid = 1769` where earlier ones wrote `"pid"=1769`. */
 const frontPid = async (): Promise<number> => {
   const asn = (await run('/usr/bin/lsappinfo', ['front'])).stdout.trim()
   const info = asn && (await run('/usr/bin/lsappinfo', ['info', '-only', 'pid', asn])).stdout
-  return Number(/"pid"\s*=\s*(\d+)/.exec(info)?.[1])
+  return Number(/"?\bpid"?\s*=\s*(\d+)/.exec(info)?.[1])
 }
 /** Whether the app in front is this process (by number, not by name). */
 const isInFront = async (pid: number): Promise<boolean> => (await frontPid()) === pid
