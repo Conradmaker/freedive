@@ -1,0 +1,243 @@
+/*
+ * Doctor (TASK-64), affectUI AI Chat / Fix Connection: a 36px result tile, 60px rows with a 22px state badge for what
+ * needs a hand, 44px one-line rows for what works, and the computer's facts on a quiet fill.
+ */
+
+.doctor-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px 12px 12px;
+}
+
+.doctor-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--fd-user-bubble);
+  color: var(--aui-muted);
+}
+
+.doctor-tile > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.doctor-tile.is-ok {
+  background: var(--aui-success-soft);
+  color: var(--aui-success);
+}
+
+.doctor-tile.is-warn {
+  background: var(--aui-warning-soft);
+  color: var(--aui-warning);
+}
+
+.doctor-result-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.doctor-result-text h2 {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 14px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.doctor-result-text small {
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.doctor-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 14px 10px 16px;
+}
+
+.is-changed {
+  animation: doctor-flash 650ms var(--fd-ease);
+}
+
+@keyframes doctor-flash {
+  from {
+    background: var(--fd-hover);
+  }
+}
+
+.doctor-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--aui-warning-soft);
+  color: var(--aui-warning);
+}
+
+[data-state='error'] > .doctor-badge {
+  background: var(--aui-danger-soft);
+  color: var(--aui-danger);
+}
+
+.doctor-check-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.doctor-check-text b {
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 18px;
+}
+
+.doctor-check-text small {
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.doctor-check .fd-btn {
+  flex: none;
+}
+
+/* ---------- what works ---------- */
+
+.doctor-group > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px 0 16px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--aui-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fd-dur-hover) var(--fd-ease);
+}
+
+.doctor-group:first-child {
+  border-radius: var(--fd-radius-panel) var(--fd-radius-panel) 0 0;
+}
+
+.doctor-group:last-child {
+  border-radius: 0 0 var(--fd-radius-panel) var(--fd-radius-panel);
+}
+
+.doctor-group:only-child {
+  border-radius: var(--fd-radius-panel);
+}
+
+.doctor-group > button:hover {
+  background: var(--fd-subtle);
+}
+
+.doctor-group > button > svg:first-child {
+  flex: none;
+  color: var(--aui-success);
+}
+
+.doctor-group > button > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.doctor-group > button > small {
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.doctor-group > button > svg:last-child {
+  flex: none;
+  color: var(--aui-placeholder);
+  transition: rotate 200ms var(--fd-ease);
+}
+
+.doctor-group > button[aria-expanded='true'] > svg:last-child {
+  rotate: 180deg;
+}
+
+.doctor-group dl,
+.doctor-fields {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.doctor-group dl {
+  padding: 2px 16px 14px 40px;
+}
+
+.doctor-group dl > div,
+.doctor-fields > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.4fr) minmax(0, 1fr);
+  gap: 16px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.doctor-group dt,
+.doctor-fields dt {
+  color: var(--aui-muted);
+}
+
+.doctor-group dd,
+.doctor-fields dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--aui-ink);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- this computer ---------- */
+
+.doctor-fields {
+  padding: 14px 16px;
+  border-radius: var(--fd-radius-panel);
+  background: var(--aui-subtle);
+}
+
+.doctor-footnote {
+  margin: 10px 0 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.doctor-footnote code {
+  font-family: var(--aui-font-mono);
+  font-size: 11px;
+}
+
+html[data-motion='reduced'] .is-changed {
+  animation: none;
+}
+
+html[data-motion='reduced'] .doctor-group > button > svg:last-child {
+  transition: none;
+}

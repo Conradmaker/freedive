@@ -67,13 +67,18 @@ describe('ChatComposer (affectUI Chat Composer)', () => {
     expect(stopListening).toHaveBeenLastCalledWith()
   })
 
-  it('does not offer Enter while a card holds the field', () => {
-    useAppStore.setState({ phase: 'awaiting_approval' })
+  it('takes what to do instead while a card is open', () => {
+    const steer = vi.fn(async () => undefined)
+    useAppStore.setState({ phase: 'awaiting_approval', steer })
     const { container } = renderComposer()
-    expect(screen.getByTestId('composer-input')).toBeDisabled()
-    expect(screen.getByTestId('composer-input')).toHaveAttribute('placeholder', 'Waiting for your approval…')
-    // The placeholder says why; no second note under the field.
+    const field = screen.getByTestId('composer-input')
+    expect(field).toHaveAttribute('placeholder', 'Allow above, or say what to do instead…')
+    // The placeholder says what it is for; no second note under the field.
     expect(container.querySelector('.composer-status')).toBeNull()
+    expect(screen.getByTestId('mic-button')).toBeEnabled()
+    fireEvent.change(field, { target: { value: 'Say Friday instead' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(steer).toHaveBeenCalledWith('Say Friday instead')
   })
 
   it('says the shortcut is taken instead of showing keys that do nothing (Opensky HOME-3)', () => {

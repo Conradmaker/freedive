@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 
 // Renderer globals referenced inside page.evaluate callbacks (serialized
 // into the target page; this file typechecks under the node project).
@@ -39,24 +39,23 @@ import { join, resolve } from 'node:path'
 const SHOTS = resolve(process.cwd(), 'docs/screenshots')
 
 /**
- * D2.7 Inspector: Activity is a tab. At >=1240 the panel is docked and the
- * tab bar is already visible; at 960-1199 the Inspector starts closed and
- * opens as a 360px right drawer from the header Inspector button.
+ * The details are closed until the header button opens them: docked at >=1240, else a 360px drawer from the right.
+ * The log is their last folding section.
  */
 async function revealActivityFeed(page: Page): Promise<void> {
-  const activityTab = page.getByRole('tab', { name: /Activity|활동|活动|履歴|गतिविधि/ })
-  let openedDrawer = false
-  if (!(await activityTab.isVisible().catch(() => false))) {
-    await page.locator('.session-inspector-toggle').click()
-    await expect(page.locator('.session-inspector-drawer-panel')).toBeVisible()
-    openedDrawer = true
-  }
-  await activityTab.click()
+  const section = page.getByTestId('details-activity')
+  if (!(await section.isVisible().catch(() => false))) await page.locator('.session-inspector-toggle').click()
+  await unfold(section)
   await expect(page.getByTestId('activity-feed')).toBeVisible()
-  if (openedDrawer) {
+  if (await page.locator('.session-inspector-drawer-panel').count()) {
     await page.keyboard.press('Escape')
     await expect(page.locator('.session-inspector-drawer-panel')).toHaveCount(0)
   }
+}
+
+async function unfold(section: Locator): Promise<void> {
+  const head = section.locator('.details-head > button')
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click()
 }
 
 let app: ElectronApplication
@@ -122,7 +121,9 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   const approval = page.getByRole('alertdialog')
   await expect(approval).toBeVisible()
   await expect(page.locator('[data-testid="action-card"]')).toHaveCount(2)
-  await expect(approval.locator('.badge, [class*=risk]')).toBeVisible()
+  // The card itself says a step is risky; the badge is kept for what cannot be taken back (checked below).
+  await expect(approval.locator('.approval-risk')).toHaveCount(0)
+  await page.waitForTimeout(700) // the card and its buttons fade in
   await page.screenshot({ path: resolve(SHOTS, 'electron/approval.png'), scale: 'css' })
 
   // Keyboard Y allows the first action; the second asks separately.
@@ -133,8 +134,6 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   await page.keyboard.press('y')
   await expect(page.locator('[data-testid="action-card"][data-status="done"]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('done-card')).toBeVisible()
-  // D2.7: Inspector defaults to Overview; select Activity in the docked
-  // panel, or open the narrow drawer first so this stays width-independent.
   await revealActivityFeed(page)
   await page.waitForTimeout(500) // let the answer fade in and the tab indicator settle before the shot
   await page.screenshot({ path: resolve(SHOTS, 'electron/done.png'), scale: 'css' })
@@ -143,7 +142,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
   const composer = page.locator('.composer-input').first()
   await composer.fill('Delete the selected text')
   await composer.press('Enter')
-  await expect(page.getByRole('alertdialog').locator('.badge, [class*=risk]')).toBeVisible()
+  await expect(page.getByRole('alertdialog').locator('.approval-risk')).toBeVisible()
   await expect(page.getByRole('alertdialog').getByRole('checkbox')).toHaveCount(0)
 
   // HUD approval surface is covered by the studio HUD test (the packaged
@@ -167,7 +166,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
 
   // 4. Locale switch to Korean applies immediately (html lang + UI strings).
   await page.getByTestId('nav-settings').click()
-  await page.getByTestId('settings-nav-language').click()
+  await page.getByTestId('settings-nav-general').click()
   // affectUI Select is a custom combobox, not a native <select>.
   await page.getByTestId('settings-locale').getByRole('combobox').click()
   await page.getByRole('option', { name: '한국어' }).click()
@@ -179,7 +178,7 @@ test('onboarding wizard, demo approvals, HUD card, stop, ko switch', async () =>
 
   expect(pageErrors).toEqual([])
 })
-test('real overlay window stays hidden and click-through: approvals live in the panel and main window', async () => {
+test('real overlay window only draws the pointer and takes no input: approvals live in the panel and main window', async () => {
   test.setTimeout(120_000)
 
   // (1) Idle at boot: overlay window exists but is hidden + unfocusable,
@@ -205,12 +204,14 @@ test('real overlay window stays hidden and click-through: approvals live in the 
     await window.freedive.invoke('session.sendText', { text: 'Send the email' })
   })
   // Approvals are a control-surface concern (panel/main window). The overlay
-  // only draws the agent's cursor and annotations, so a pending approval
-  // must not show or focus the full-screen overlay.
+  // only draws the agent's cursor and annotations. The cursor stays where it
+  // is while the card waits (TASK-73), but the overlay never takes focus and
+  // never shows the card itself.
   const pending = async (): Promise<boolean> =>
     page.evaluate(async () => Boolean(((await window.freedive.invoke('app.getState')) as { pendingApproval?: unknown }).pendingApproval))
   await expect.poll(pending, { timeout: 10_000 }).toBe(true)
-  await expectOverlay((st) => st.visible === false && st.focusable === false, 'overlay hidden during approval')
+  await expectOverlay((st) => st.focusable === false, 'overlay takes no focus during approval')
+  await expect(ov.getByTestId('agent-pointer')).toHaveCount(1)
   await expect(ov.getByRole('alertdialog')).toHaveCount(0)
 
   await page.evaluate(async () => {
@@ -269,8 +270,8 @@ test('TASK-19 narrow window: header stays in main, Inspector opens as a 360px dr
     ).toBe(true)
   }
 
-  // The Activity tab is clickable inside the drawer and shows real rows.
-  await page.getByRole('tab', { name: /Activity|활동|活动|履歴|गतिविधि/ }).click()
+  // The log unfolds inside the drawer and shows real rows.
+  await unfold(page.getByTestId('details-activity'))
   await expect(page.getByTestId('activity-feed')).toBeVisible()
 
   // Esc closes the drawer and returns focus to the header Inspector button.
@@ -299,7 +300,7 @@ test('TASK-27 A5 ko 1240x820: composer stays inside viewport, header full, appro
   await composer.press('Enter')
   const dialog = page.getByRole('alertdialog')
   await expect(dialog).toBeVisible({ timeout: 10_000 })
-  await expect(dialog.locator('.approval-reason')).toContainText(/입력하면/)
+  await expect(dialog.locator('.approval-reason')).toContainText(/입력한 내용이/)
   // Short typing is quoted in full on the action line, so no size row.
   await expect(dialog.locator('.approval-preview')).toHaveCount(0)
   await page.waitForTimeout(600) // approve keys arm 500 ms after the card appears

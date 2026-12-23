@@ -11,7 +11,7 @@ describe('localizeSessionText', () => {
     expect(localizeSessionText('Stopped after 3 consecutive steps with no visible screen change.', ko)).toBe(
       '세 단계 연속 화면이 바뀌지 않았습니다.'
     )
-    expect(localizeSessionText('Stopped after reaching the 12-step limit.', ko)).toBe('요청당 단계 한도(12)에 닿았습니다.')
+    expect(localizeSessionText('Stopped after reaching the 12-step limit.', ko)).toBe('요청당 단계 한도(12)에 닿았습니다. “계속해”라고 하면 이어서 합니다.')
   })
 
   it('reads the same stop in the Activity log', () => {
@@ -40,5 +40,12 @@ describe('localizeSessionText', () => {
 
   it('leaves the model’s own words as they are', () => {
     expect(localizeSessionText('Sent the reply to Dana.', ko)).toBe('Sent the reply to Dana.')
+  })
+
+  it('words the engine’s own answers in the person’s language', () => {
+    const t = (key: string, params?: Record<string, string | number>): string => `${key}:${params?.['name'] ?? ''}`
+    expect(localizeSessionText('Pressed “길찾기”.', t)).toBe('pressedName:길찾기')
+    expect(localizeSessionText('“음소거” is already on.', t)).toBe('alreadyOn:음소거')
+    expect(localizeSessionText('“Wi-Fi” is already off.', t)).toBe('alreadyOff:Wi-Fi')
   })
 })

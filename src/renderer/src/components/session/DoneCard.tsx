@@ -43,8 +43,8 @@ const VERDICT_ICON: Record<SessionDoneVerification, React.JSX.Element> = {
   rehearsed: <IconInfoCircle size={16} aria-hidden="true" />
 }
 
-// The verdict answers "Did it work?" first; what the agent did comes second
-// (heyrico: users want to know whether they can trust it, not read it all).
+// The mark in front answers "Did it work?", so the line itself can be what was done. Words for the verdict only where
+// there is a doubt (not confirmed, stopped early) or nothing else to say.
 const VERDICT_KEY: Record<SessionDoneVerification, string> = {
   verified: 'doneSummaryVerified',
   unverified: 'doneSummaryUnverified',
@@ -90,19 +90,17 @@ export function DoneCard({
   const reading = useAppStore((state) => Boolean(detail.trim()) && state.speaking === detail.trim())
   const readLabel = reading ? t('doneStopReading') : t('doneReadAloud')
 
+  const doubt = summary && (verification === 'unverified' || verification === 'stopped') ? verdict : ''
+
   // affectUI AI Chat / Agents: the answer is plain text in the thread, its next steps quiet pill chips.
   return (
     <section className="done" data-testid="done-card" data-verification={verification} aria-label={label}>
       <p className="done-verdict">
         {VERDICT_ICON[verification ?? 'verified']}
-        <span>{verdict}</span>
+        {summary ? <span data-testid="completion-summary">{summary}</span> : <span>{verdict}</span>}
         {typeof elapsedMs === 'number' && elapsedMs >= 1000 && <span className="done-elapsed">{formatElapsed(elapsedMs)}</span>}
       </p>
-      {summary && (
-        <p className="done-summary" data-testid="completion-summary">
-          {summary}
-        </p>
-      )}
+      {doubt && <p className="done-note">{doubt}</p>}
       {correction && onRemember && (
         <div className="done-remember" data-testid="done-remember">
           <span className="done-remember-text">

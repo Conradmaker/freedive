@@ -398,6 +398,16 @@ describe('resetForNewSession', () => {
     expect(next.budget).toBeUndefined()
   })
 
+  it('keeps what a long request still has to do only while it runs', () => {
+    const progress = (left: string): BridgeEvent => ({ type: 'progress', sessionId: 's1', left, at: 1 })
+    const running = reduce(initialSessionState, [progress('save, archive the mail')])
+    expect(running.left).toBe('save, archive the mail')
+    expect(reduce(running, [progress('')]).left).toBeUndefined()
+    expect(reduce(running, [{ type: 'session.done', sessionId: 's1', summary: 'Done', verification: 'verified', at: 2 }]).left).toBeUndefined()
+    expect(reduce(running, [{ type: 'transcript', sessionId: 's1', role: 'user', text: 'open Notes', final: true, at: 2 }]).left).toBeUndefined()
+    expect(resetForNewSession(running).left).toBeUndefined()
+  })
+
   it('tracks dictation mode, and keeps it when the timeline is cleared', () => {
     const on = reduce(initialSessionState, [{ type: 'dictation', sessionId: 's1', on: true, at: 1 }])
     expect(on.dictating).toBe(true)

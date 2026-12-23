@@ -1,11 +1,11 @@
 import {
   IconAdjustments,
   IconAdjustmentsHorizontal,
+  IconBolt,
   IconChevronLeft,
   IconDeviceDesktop,
   IconEye,
   IconKeyboard,
-  IconLanguage,
   IconMoon,
   IconShieldLock,
   IconSun,
@@ -13,48 +13,40 @@ import {
 } from '@tabler/icons-react'
 import type { BargeInMode, LoginItem, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
-import { CLOUD_VOICES, cloudVoice, DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
-import { useEffect, useRef, useState } from 'react'
-import { create } from 'zustand'
+import { CLOUD_VOICES, cloudVoice, DEFAULT_MAX_STEPS, DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
-import { BrandTile, BrandWordmark } from '../components/brand/BrandMark'
+import { BrandTile } from '../components/brand/BrandMark'
+import { NumberField } from '../components/NumberField'
 import { Button, Field, Kbd, Segmented, Select, Spinner, Switch, TextArea, TextInput, cx } from '../components/ui'
 import { detectLocale, useI18n, useT } from '../i18n'
-import { APPROVAL_MODE_HINT_KEY, APPROVAL_MODE_KEY, formatDuration, isMac } from '../lib/format'
+import { formatDuration, isMac } from '../lib/format'
+import { DeciderFields } from '../components/DeciderFields'
+import { HotkeyField } from '../components/HotkeyField'
 import { MemoryPanel } from '../components/MemoryPanel'
+import { Page, PageGroup, PageRow } from '../components/Page'
+import { SessionDot } from '../components/SessionDot'
 import { ModelPull } from '../components/ModelPull'
-import { APPROVAL_ICON } from '../components/session/ChatComposer'
+import { AutonomyDial } from '../components/AutonomyDial'
 import { getBridge } from '../bridge'
 import { forgetRequests } from '../lib/recall'
 import { useAppStore } from '../store/app-store'
+import { useSection, type SectionId } from '../store/settings-section'
 import { useSetupStore, type SettingsUpdateOutcome } from '../store/setup-store'
 
-const APPROVAL_MODES = ['ask', 'risky-only', 'full-access'] as const
-
-type SectionId = 'general' | 'language' | 'voice' | 'safety' | 'privacy' | 'shortcuts' | 'advanced'
-
 const NAV_GROUPS = [
-  { id: 'preferences', labelKey: 'navGroupPreferences', items: ['general', 'language', 'voice'] },
+  { id: 'preferences', labelKey: 'navGroupPreferences', items: ['general', 'speed', 'voice'] },
   { id: 'system', labelKey: 'navGroupSystem', items: ['safety', 'privacy', 'shortcuts', 'advanced'] }
 ] as const
 
 const SECTION_META: Record<SectionId, { labelKey: string; icon: React.JSX.Element }> = {
   general: { labelKey: 'sectionGeneral', icon: <IconAdjustments size={16} aria-hidden="true" /> },
-  language: { labelKey: 'sectionLanguage', icon: <IconLanguage size={16} aria-hidden="true" /> },
+  speed: { labelKey: 'sectionSpeed', icon: <IconBolt size={16} aria-hidden="true" /> },
   voice: { labelKey: 'navVoice', icon: <IconVolume size={16} aria-hidden="true" /> },
   safety: { labelKey: 'sectionSafety', icon: <IconShieldLock size={16} aria-hidden="true" /> },
   privacy: { labelKey: 'sectionPrivacy', icon: <IconEye size={16} aria-hidden="true" /> },
   shortcuts: { labelKey: 'sectionShortcuts', icon: <IconKeyboard size={16} aria-hidden="true" /> },
   advanced: { labelKey: 'sectionAdvanced', icon: <IconAdjustmentsHorizontal size={16} aria-hidden="true" /> }
-}
-
-/** The open Settings section, shared by the sidebar nav and the page. */
-const useSection = create<{ section: SectionId }>(() => ({ section: 'general' }))
-
-/** Open Settings at one section, e.g. from an error that a setting can fix. */
-export function openSettings(section: SectionId): void {
-  useSection.setState({ section })
-  useAppStore.getState().setScreen('settings')
 }
 
 /**
@@ -65,12 +57,13 @@ export function SettingsNav(): React.JSX.Element {
   const t = useT()
   const setScreen = useAppStore((state) => state.setScreen)
   const section = useSection((state) => state.section)
+  const waiting = useAppStore((state) => Boolean(state.pendingApproval))
   return (
     <nav className="nav settings-nav" aria-label={t('settings', 'title')}>
       <button
         type="button"
         className="nav-back"
-        aria-label={`${t('common', 'back')} · ${t('settings', 'title')}`}
+        aria-label={[t('common', 'back'), t('settings', 'title'), ...(waiting ? [t('hud', 'approvalNeeded')] : [])].join(' · ')}
         onClick={() => {
           // Reset on the way out, not on unmount: StrictMode's dev remount would undo openSettings(section).
           useSection.setState({ section: 'general' })
@@ -80,6 +73,8 @@ export function SettingsNav(): React.JSX.Element {
       >
         <IconChevronLeft size={16} aria-hidden="true" />
         {t('settings', 'title')}
+        {/* The way back is where a session that waits for an answer shows from here. */}
+        <SessionDot />
       </button>
       {NAV_GROUPS.map((group) => (
         <div className="nav-group" role="group" aria-labelledby={`settings-nav-group-${group.id}`} key={group.id}>
@@ -105,7 +100,18 @@ export function SettingsNav(): React.JSX.Element {
   )
 }
 
-const STT_MODELS = ['Xenova/whisper-tiny', 'Xenova/whisper-base', 'Xenova/whisper-small']
+const STT_MODELS = [
+  ['Xenova/whisper-tiny', 'Tiny'],
+  ['Xenova/whisper-base', 'Base'],
+  ['Xenova/whisper-small', 'Small']
+] as const
+const LANGUAGE_NAME: Record<string, 'languageEn' | 'languageKo' | 'languageZh' | 'languageJa' | 'languageHi'> = {
+  en: 'languageEn',
+  ko: 'languageKo',
+  zh: 'languageZh',
+  ja: 'languageJa',
+  hi: 'languageHi'
+}
 const STT_LANGUAGES = ['auto', 'en', 'ko', 'zh', 'ja', 'hi']
 const COMMANDS_DOC = 'https://github.com/Conradmaker/freedive/blob/main/docs/commands.md'
 
@@ -128,47 +134,10 @@ function NumberSetting({
   suffix?: string
   onCommit: (value: number) => void
 }): React.JSX.Element {
-  const [draft, setDraft] = useState(String(value))
-  useEffect(() => {
-    setDraft(String(value))
-  }, [value])
-  const commit = (): void => {
-    const parsed = Number(draft)
-    if (!Number.isFinite(parsed)) {
-      setDraft(String(value))
-      return
-    }
-    const clamped = Math.min(max, Math.max(min, parsed))
-    setDraft(String(clamped))
-    if (clamped !== value) onCommit(clamped)
-  }
   return (
     <Field label={label} hint={hint}>
       {(control) => (
-        <div className="number-row">
-          <TextInput
-            id={control.id}
-            aria-describedby={control['aria-describedby']}
-            aria-invalid={control['aria-invalid']}
-            aria-required={control['aria-required']}
-            type="number"
-            inputMode="numeric"
-            min={min}
-            max={max}
-            step={step}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={commit}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                commit()
-              }
-            }}
-            aria-label={label}
-          />
-          {suffix && <span className="number-suffix">{suffix}</span>}
-        </div>
+        <NumberField id={control.id} aria-describedby={control['aria-describedby']} label={label} value={value} min={min} max={max} step={step} unit={suffix} onCommit={onCommit} />
       )}
     </Field>
   )
@@ -181,11 +150,9 @@ const BARGE_IN_DESC_KEY: Record<BargeInMode, 'bargeInAutoDesc' | 'bargeInAlwaysD
 }
 
 /**
- * Settings (TASK-33, design bible D4): sticky section nav + flat sections of
- * rows (title + subtitle, 12/16 and 13/20), minimal group panels. Language
- * switches immediately via I18nProvider + settings.updateV2; the hotkey
- * re-registers immediately in the main process and rolls back on warning.
- * Barge-in policy and local STT model download consent are honest opt-ins.
+ * Settings, as affectUI's Settings / Preferences: one page a section, its groups named over their cards, every row a name
+ * with one line and its control at the end. The language switches at once through I18nProvider and settings.updateV2; the
+ * shortcut is registered at once in the main process and rolls back when that fails.
  */
 const STT_SERVER_DEFAULTS = {
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini-transcribe', keyId: 'openai' },
@@ -323,12 +290,11 @@ export function SettingsScreen(): React.JSX.Element {
   const setScreen = useAppStore((state) => state.setScreen)
   const setApprovalMode = useAppStore((state) => state.setApprovalMode)
   const version = useAppStore((state) => state.version)
-  const platform = useAppStore((state) => state.state?.platform)
   const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const statusesV2 = useSetupStore((state) => state.statusesV2)
   const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
   const refreshSettingsV2 = useSetupStore((state) => state.refreshSettingsV2)
   const section = useSection((state) => state.section)
-  const [hotkeyDraft, setHotkeyDraft] = useState('')
   const [instructionsDraft, setInstructionsDraft] = useState('')
   const memory = settingsV2?.memory ?? []
   const sttDownload = useAppStore((state) => state.sttDownload)
@@ -344,10 +310,6 @@ export function SettingsScreen(): React.JSX.Element {
     void refreshSettingsV2()
     void getBridge().invoke('login.get').then(setLogin)
   }, [refreshSettingsV2])
-
-  useEffect(() => {
-    if (settings?.hotkey !== undefined) setHotkeyDraft(settings.hotkey)
-  }, [settings?.hotkey])
 
   useEffect(() => {
     if (settingsV2?.customInstructions !== undefined) setInstructionsDraft(settingsV2.customInstructions)
@@ -417,19 +379,19 @@ export function SettingsScreen(): React.JSX.Element {
 
   if (!settings) {
     return (
-      <div className="screen">
-        <div className="screen-body settings-shell">
-          <div className="settings-main" data-testid="settings-loading" aria-busy="true">
+      <Page title={t('settings', 'title')}>
+        <div data-testid="settings-loading" aria-busy="true">
+          <div className="page-card">
             {[0, 1, 2, 3].map((index) => (
               <div key={index} className="settings-row-skeleton" aria-hidden="true">
                 <span className="settings-skeleton-line is-title" />
                 <span className="settings-skeleton-line" />
               </div>
             ))}
-            <span className="sr-only">{t('common', 'loading')}</span>
           </div>
+          <span className="sr-only">{t('common', 'loading')}</span>
         </div>
-      </div>
+      </Page>
     )
   }
 
@@ -441,12 +403,7 @@ export function SettingsScreen(): React.JSX.Element {
     mode: 'platform' as const
   }
   const streamingIntent = settingsV2?.streamingIntent ?? { enabled: false }
-  const decider = settingsV2?.decider ?? 'auto'
-  const compatEntry = settingsV2?.providers?.['openai-compatible']
-  const compatModelReady = Boolean(compatEntry?.baseUrl?.trim() && compatEntry?.model?.trim())
-  const geminiKeyAvailable = Boolean(
-    settingsV2?.providerKeySource?.['gemini'] && settingsV2.providerKeySource['gemini'].active !== 'none'
-  )
+  const brainRouting = settingsV2?.brainRouting ?? 'fixed'
   const bargeInMode: BargeInMode = settingsV2?.bargeInMode ?? settings.bargeInMode ?? 'auto'
   const sttConsent = settingsV2?.sttConsent ?? settings.sttConsent ?? false
   // Cloud TTS is an explicit opt-in that bills the user's OpenAI key, so the
@@ -456,9 +413,8 @@ export function SettingsScreen(): React.JSX.Element {
       (settingsV2?.providerId === 'openai' ? settingsV2.hasApiKey : settings.hasApiKey && settings.providerId === 'openai')
   )
 
-  const saveHotkey = async (): Promise<void> => {
-    const value = hotkeyDraft.trim()
-    if (!value || value === settings.hotkey) return
+  const saveHotkey = async (value: string): Promise<void> => {
+    if (value === settings.hotkey) return
     const outcome = await runV2({ hotkey: value })
     if (!outcome) return
     const { warnings } = outcome
@@ -470,7 +426,6 @@ export function SettingsScreen(): React.JSX.Element {
       )
     ) {
       pushToast(t('settings', 'hotkeyFailedToast'), 'error')
-      setHotkeyDraft(settings.hotkey)
       return
     }
     useAppStore.setState((state) => (state.settings ? { settings: { ...state.settings, hotkey: value } } : state))
@@ -482,757 +437,578 @@ export function SettingsScreen(): React.JSX.Element {
     void runV2({ locale: value })
   }
 
-  return (
-    <div className="screen">
-      <div className="screen-body settings-shell">
-        <div className="settings-main">
-          <div className="settings-save-status" role="status" aria-live="polite" data-testid="settings-save-status">
-            {saveState === 'saving' && (
-              <>
-                <Spinner size={14} />
-                <span>{t('settings', 'savingLabel')}</span>
-              </>
-            )}
-            {saveState === 'saved' && <span className="settings-saved">{t('settings', 'savedLabel')}</span>}
-          </div>
-          {saveState === 'error' && (
-            <div className="settings-error-strip" role="alert" data-testid="settings-save-error">
-              <span>{t('settings', 'saveFailed')}</span>
-              <Button size="sm" variant="secondary" onClick={() => retryRef.current?.()}>
-                {t('common', 'retry')}
-              </Button>
-            </div>
-          )}
+  const keyReady = (id: string): boolean => Boolean(settingsV2?.providerKeySource?.[id] && settingsV2.providerKeySource[id]!.active !== 'none')
+  const saveKey = (id: string, apiKey: string): void => void runV2({ provider: { providerId: id }, apiKey })
+  const spokenLanguages = STT_LANGUAGES.map((language) => ({
+    value: language,
+    label: language === 'auto' ? t('settings', 'languageAuto') : t('common', LANGUAGE_NAME[language]!)
+  }))
 
-          {section === 'general' && (
-            <section className="settings-section" aria-labelledby="settings-section-general">
-              <header className="settings-section-head">
-                <h1 id="settings-section-general">{t('settings', 'sectionGeneral')}</h1>
-                <p>{t('settings', 'sectionGeneralDesc')}</p>
-              </header>
-              <div className="settings-card">
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('settings', 'themeLabel')}</span>
-                    <span className="setting-desc">{t('settings', 'themeDesc')}</span>
-                  </div>
-                  <Segmented
-                    ariaLabel={t('settings', 'themeLabel')}
-                    value={settings.theme as ThemeMode}
-                    onChange={(theme) => void syncV2({ theme }, { theme })}
-                    options={[
-                      { value: 'light', label: t('common', 'themeLight'), icon: <IconSun size={14} aria-hidden="true" /> },
-                      { value: 'dark', label: t('common', 'themeDark'), icon: <IconMoon size={14} aria-hidden="true" /> },
-                      {
-                        value: 'system',
-                        label: t('common', 'themeSystem'),
-                        icon: <IconDeviceDesktop size={14} aria-hidden="true" />
-                      }
-                    ]}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('settings', 'actionSpeedLabel')}</span>
-                    <span className="setting-desc">{t('settings', 'actionSpeedDesc')}</span>
-                  </div>
-                  <Segmented
-                    ariaLabel={t('settings', 'actionSpeedLabel')}
-                    value={settings.actionSpeed}
-                    onChange={(actionSpeed) => void syncV2({ actionSpeed }, { actionSpeed })}
-                    options={[
-                      { value: 'deliberate', label: t('settings', 'actionSpeedDeliberate'), title: `${formatDuration(700)}` },
-                      { value: 'balanced', label: t('settings', 'actionSpeedBalanced'), title: `${formatDuration(280)}` },
-                      { value: 'fast', label: t('settings', 'actionSpeedFast'), title: `${formatDuration(60)}` }
-                    ]}
-                  />
-                </div>
-                <Switch
-                  label={t('settings', 'keepFocusLabel')}
-                  description={t('settings', 'keepFocusDesc')}
-                  checked={settingsV2?.keepFocus ?? true}
-                  onChange={(keepFocus) => void runV2({ keepFocus })}
-                />
-                <Switch
-                  label={t('settings', 'fastRepliesLabel')}
-                  description={t('settings', 'fastRepliesDesc')}
-                  checked={settingsV2?.fastReplies ?? false}
-                  onChange={(fastReplies) => void runV2({ fastReplies })}
-                />
-                {/* Shown only where it works (Opensky SET-3); the system's login item is the record. */}
-                {login?.available && (
-                  <Switch
-                    label={t('settings', 'openAtLoginLabel')}
-                    description={
-                      login.blockedBy
-                        ? t('settings', 'openAtLoginBlocked', { path: login.blockedBy })
-                        : t('settings', 'openAtLoginDesc')
-                    }
-                    checked={login.enabled}
-                    onChange={(enabled) => void getBridge().invoke('login.set', enabled).then(setLogin)}
-                  />
-                )}
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('settings', 'reducedMotionLabel')}</span>
-                    <span className="setting-desc">{t('settings', 'reducedMotionDesc')}</span>
-                  </div>
-                  <Segmented
-                    ariaLabel={t('settings', 'reducedMotionLabel')}
-                    value={(settingsV2?.reducedMotion ?? 'system') as 'system' | 'full' | 'on'}
-                    onChange={(reducedMotion) => void runV2({ reducedMotion })}
-                    options={[
-                      { value: 'system', label: t('settings', 'reducedMotionSystem') },
-                      { value: 'full', label: t('settings', 'reducedMotionReduced') },
-                      { value: 'on', label: t('settings', 'reducedMotionFull') }
-                    ]}
-                  />
-                </div>
-              </div>
-              <div className="settings-card">
-                <div className="setting-row setting-row-field">
-                  <Field
-                    label={t('settings', 'customInstructionsLabel')}
-                    hint={t('settings', 'customInstructionsDesc')}
-                  >
-                    <TextArea
-                      value={instructionsDraft}
-                      onChange={(event) => setInstructionsDraft(event.target.value)}
-                      onBlur={() => {
-                        const trimmed = instructionsDraft.trim()
-                        if (trimmed !== (settingsV2?.customInstructions ?? '')) {
-                          void runV2({ customInstructions: trimmed })
-                        }
-                      }}
-                      placeholder={t('settings', 'customInstructionsPlaceholder')}
-                      maxLength={1000}
-                      minRows={3}
-                      maxRows={6}
-                      aria-label={t('settings', 'customInstructionsLabel')}
-                      data-testid="custom-instructions-input"
-                    />
-                  </Field>
-                </div>
-              </div>
-              {/* Skydive's Memory, as affectUI Memory Panel: each note edits or is forgotten in place, with Undo. */}
-              <MemoryPanel notes={memory} onChange={(next) => void runV2({ memory: next })} />
-            </section>
-          )}
-
-          {section === 'language' && (
-            <section className="settings-section" aria-labelledby="settings-section-language">
-              <header className="settings-section-head">
-                <h1 id="settings-section-language">{t('settings', 'language')}</h1>
-                <p>{t('settings', 'sectionLanguageSubtitle')}</p>
-              </header>
-              <div className="settings-card">
-                <div className="setting-row setting-row-field">
-                  <div data-testid="settings-locale">
-                    <Select
-                      label={t('settings', 'language')}
-                      value={localePref}
-                      onChange={(value) => changeLocale(value as LocalePreference)}
-                      options={[
-                        { value: 'auto', label: t('settings', 'languageAuto') },
-                        { value: 'en', label: t('common', 'languageEn') },
-                        { value: 'ko', label: t('common', 'languageKo') },
-                        { value: 'zh', label: t('common', 'languageZh') },
-                        { value: 'ja', label: t('common', 'languageJa') },
-                        { value: 'hi', label: t('common', 'languageHi') }
-                      ]}
-                    />
-                  </div>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {section === 'voice' && (
-            <section className="settings-section" aria-labelledby="settings-section-voice">
-              <header className="settings-section-head">
-                <h1 id="settings-section-voice">{t('settings', 'sectionVoice')}</h1>
-                <p>{t('settings', 'sectionVoiceDesc')}</p>
-              </header>
-              {/* Three groups, like affectUI Settings: how it listens, how speech becomes text, how it talks back. */}
-              <div className="settings-card">
-                <Switch
-                  label={t('settings', 'pushToTalkLabel')}
-                  description={t('settings', 'pushToTalkDesc')}
-                  checked={settings.pushToTalk}
-                  onChange={(pushToTalk) => setListening(pushToTalk ? { pushToTalk, autoListen: false } : { pushToTalk })}
-                />
-                <Switch
-                  label={t('settings', 'autoListenLabel')}
-                  description={t('settings', 'autoListenDesc')}
-                  checked={settings.autoListen}
-                  onChange={(autoListen) => setListening(autoListen ? { autoListen, pushToTalk: false } : { autoListen })}
-                />
-                <Switch
-                  label={t('settings', 'slowSpeechLabel')}
-                  description={t('settings', 'slowSpeechDesc')}
-                  checked={settingsV2?.slowSpeech ?? false}
-                  onChange={(slowSpeech) => void runV2({ slowSpeech })}
-                />
-                <div className="setting-row setting-row-column" data-testid="settings-barge-in">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('settings', 'bargeInLabel')}</span>
-                    <span className="setting-desc">{t('settings', 'bargeInDesc')}</span>
-                  </div>
-                  <Segmented
-                    ariaLabel={t('settings', 'bargeInLabel')}
-                    value={bargeInMode}
-                    onChange={(nextMode) => void syncV2({ bargeInMode: nextMode }, { bargeInMode: nextMode })}
-                    options={[
-                      { value: 'auto', label: t('settings', 'bargeInAuto') },
-                      { value: 'always', label: t('settings', 'bargeInAlways') },
-                      { value: 'off', label: t('settings', 'bargeInOff') }
-                    ]}
-                  />
-                  <p className="setting-hint" data-testid="settings-barge-in-hint">
-                    {t('settings', BARGE_IN_DESC_KEY[bargeInMode])}
-                  </p>
-                </div>
-                <Switch
-                  label={t('settings', 'streamingIntentLabel')}
-                  description={t('settings', 'streamingIntentDesc')}
-                  checked={streamingIntent.enabled}
-                  onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
-                />
-                <div className="setting-fields-grid">
-                  <Select
-                    data-testid="settings-decider"
-                    label={t('settings', 'deciderLabel')}
-                    hint={t(
-                      'settings',
-                      decider === 'gemini'
-                        ? geminiKeyAvailable
-                          ? 'deciderGeminiDesc'
-                          : 'deciderNoKey'
-                        : decider === 'openai'
-                          ? openAiKeyAvailable
-                            ? 'deciderOpenAiDesc'
-                            : 'deciderOpenAiNoKey'
-                          : decider === 'compat'
-                            ? compatModelReady
-                              ? 'deciderCompatDesc'
-                              : 'deciderCompatMissing'
-                            : decider === 'off'
-                              ? 'deciderOffDesc'
-                              : 'deciderAutoDesc'
-                    )}
-                    value={decider}
-                    onChange={(value) =>
-                      void runV2({
-                        decider:
-                          value === 'gemini' || value === 'openai' || value === 'compat' || value === 'off'
-                            ? value
-                            : 'auto'
-                      })
-                    }
-                    options={[
-                      { value: 'auto', label: t('settings', 'deciderAuto') },
-                      { value: 'gemini', label: t('settings', 'deciderGemini') },
-                      { value: 'openai', label: t('settings', 'deciderOpenAi') },
-                      { value: 'compat', label: t('settings', 'deciderCompat') },
-                      { value: 'off', label: t('settings', 'deciderOff') }
-                    ]}
-                  />
-                </div>
-              </div>
-              <header className="settings-group-head">
-                <h2>{t('settings', 'recognitionTitle')}</h2>
-                <p>{t('settings', 'recognitionDesc')}</p>
-              </header>
-              <div className="settings-card">
-                <Switch
-                  label={t('settings', 'sttConsentLabel')}
-                  description={t('settings', 'sttConsentDesc')}
-                  checked={sttConsent}
-                  onChange={(next) => void syncV2({ sttConsent: next }, { sttConsent: next })}
-                />
-                <div className="setting-fields-grid">
-                  <Select
-                    label={t('settings', 'sttEngineLabel')}
-                    hint={t('settings', 'sttEngineDesc')}
-                    value={stt.engine ?? 'auto'}
-                    onChange={(value) =>
-                      void runV2({ stt: { engine: value === 'whisper' || value === 'server' ? value : 'auto' } })
-                    }
-                    options={[
-                      { value: 'auto', label: t('settings', 'sttEngineAuto') },
-                      { value: 'whisper', label: t('settings', 'sttEngineWhisper') },
-                      { value: 'server', label: t('settings', 'sttEngineServer') }
-                    ]}
-                  />
-                  {stt.engine === 'server' ? (
-                    <SttServerFields
-                      server={stt.server ?? { preset: 'openai' }}
-                      keyReady={(id) => Boolean(settingsV2?.providerKeySource?.[id] && settingsV2.providerKeySource[id]!.active !== 'none')}
-                      onChange={(server) => void runV2({ stt: { server } })}
-                      onKey={(id, apiKey) => void runV2({ provider: { providerId: id }, apiKey })}
-                    />
-                  ) : null}
-                  <Select
-                    label={t('settings', 'sttModelLabel')}
-                    hint={t('settings', 'sttModelDesc')}
-                    value={stt.model}
-                    onChange={(value) => void runV2({ stt: { model: value } })}
-                    options={STT_MODELS.map((model) => ({ value: model, label: model }))}
-                  />
-                  <Select
-                    label={t('settings', 'sttLanguageLabel')}
-                    hint={t('settings', 'sttLanguageDesc')}
-                    value={stt.language}
-                    onChange={(value) => void runV2({ stt: { language: value } })}
-                    options={STT_LANGUAGES.map((language) => ({
-                      value: language,
-                      label: language === 'auto' ? t('settings', 'languageAuto') : language
-                    }))}
-                  />
-                </div>
-              </div>
-              {sttDownload && (
-                <div className="settings-pull">
-                  <ModelPull files={sttDownload.files} startedAt={sttDownload.startedAt} />
-                </div>
-              )}
-              <header className="settings-group-head">
-                <h2>{t('settings', 'spokenRepliesTitle')}</h2>
-                <p>{t('settings', 'spokenRepliesDesc')}</p>
-              </header>
-              <div className="settings-card">
-                <Switch
-                  label={t('settings', 'ttsEnabledLabel')}
-                  description={t('settings', 'ttsEnabledDesc')}
-                  checked={tts.enabled}
-                  onChange={(enabled) => void syncV2({ tts: { enabled } }, { ttsEnabled: enabled })}
-                />
-                <div className="setting-fields-grid">
-                  <Select
-                    data-testid="settings-tts-mode"
-                    label={t('settings', 'ttsModeLabel')}
-                    hint={openAiKeyAvailable ? t('settings', 'ttsModeDesc') : t('settings', 'ttsCloudNoKeyNote')}
-                    value={tts.mode}
-                    onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' | 'server' } })}
-                    options={[
-                      { value: 'platform', label: t('settings', 'ttsModePlatform') },
-                      { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable },
-                      { value: 'server', label: t('settings', 'ttsModeServer') }
-                    ]}
-                  />
-                  {tts.mode === 'server' ? (
-                    <TtsServerFields
-                      server={tts.server ?? {}}
-                      keyReady={(id) => Boolean(settingsV2?.providerKeySource?.[id] && settingsV2.providerKeySource[id]!.active !== 'none')}
-                      onChange={(server) => void runV2({ tts: { server } })}
-                      onKey={(id, apiKey) => void runV2({ provider: { providerId: id }, apiKey })}
-                    />
-                  ) : null}
-                  {tts.mode === 'cloud' && (
-                    <Select
-                      data-testid="settings-tts-cloud-voice"
-                      label={t('settings', 'ttsCloudVoiceLabel')}
-                      value={cloudVoice(tts.cloudVoice)}
-                      onChange={(value) => void runV2({ tts: { cloudVoice: value } })}
-                      options={CLOUD_VOICES.map((voice) => ({ value: voice, label: voice }))}
-                    />
-                  )}
-                  <Select
-                    label={t('settings', 'ttsLanguageLabel')}
-                    value={tts.language}
-                    onChange={(value) => void runV2({ tts: { language: value } })}
-                    options={STT_LANGUAGES.map((language) => ({
-                      value: language,
-                      label: language === 'auto' ? t('settings', 'languageAuto') : language
-                    }))}
-                  />
-                  <NumberSetting
-                    label={t('settings', 'ttsRateLabel')}
-                    value={tts.rate ?? 1}
-                    min={0.5}
-                    max={2}
-                    step={0.1}
-                    suffix="×"
-                    onCommit={(rate) => void runV2({ tts: { rate } })}
-                  />
-                </div>
-              </div>
-            </section>
-          )}
-
-          {section === 'safety' && (
-            <section className="settings-section" aria-labelledby="settings-section-safety">
-              <header className="settings-section-head">
-                <h1 id="settings-section-safety">{t('settings', 'sectionSafety')}</h1>
-                <p>{t('settings', 'sectionSafetyDesc')}</p>
-              </header>
-              <div className="settings-card">
-                <Switch
-                  label={t('settings', 'rehearsalLabel')}
-                  description={settings.providerId === 'demo' ? t('settings', 'rehearsalDemoDesc') : t('settings', 'rehearsalDesc')}
-                  checked={effectiveMode(settings) !== 'drive'}
-                  disabled={settings.providerId === 'demo'}
-                  onChange={(on) => void syncV2({ mode: on ? 'dry-run' : 'drive' }, { mode: on ? 'dry-run' : 'drive' })}
-                />
-                {isMac() && (
-                  <Switch
-                    label={t('settings', 'backgroundModeLabel')}
-                    description={t('settings', 'backgroundModeDesc')}
-                    checked={settings.backgroundMode === true}
-                    onChange={(backgroundMode) => void updateSettings({ backgroundMode })}
-                  />
-                )}
-                {/* affectUI Agent / Permissions: "how much it does on its own" as three tiles on a grey tray. */}
-                <div className="setting-row autonomy">
-                  <span className="setting-label" id="ask-when-label">
-                    {t('settings', 'askWhenLabel')}
-                  </span>
-                  <div
-                    className="autonomy-tiles"
-                    role="radiogroup"
-                    aria-labelledby="ask-when-label"
-                    style={{ '--at': APPROVAL_MODES.indexOf(settings.approvalMode) } as React.CSSProperties}
-                    onKeyDown={(event) => {
-                      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
-                      if (!step) return
-                      event.preventDefault()
-                      const next = (APPROVAL_MODES.indexOf(settings.approvalMode) + step + 3) % 3
-                      void setApprovalMode(APPROVAL_MODES[next] ?? settings.approvalMode)
-                      event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus()
-                    }}
-                  >
-                    <span className="autonomy-thumb" aria-hidden="true" />
-                    {APPROVAL_MODES.map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="radio"
-                        className="autonomy-tile"
-                        aria-checked={settings.approvalMode === mode}
-                        aria-label={t('session', APPROVAL_MODE_KEY[mode] as never)}
-                        aria-describedby={`ask-when-${mode}`}
-                        tabIndex={settings.approvalMode === mode ? 0 : -1}
-                        onClick={() => void setApprovalMode(mode)}
-                      >
-                        <span className="autonomy-tile-head" aria-hidden="true">
-                          {APPROVAL_ICON[mode]}
-                          {t('session', APPROVAL_MODE_KEY[mode] as never)}
-                        </span>
-                        <span className="autonomy-tile-text" id={`ask-when-${mode}`}>
-                          {t('session', APPROVAL_MODE_HINT_KEY[mode] as never)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <Switch
-                  label={t('settings', 'promptGuardLabel')}
-                  description={t('settings', 'promptGuardDesc')}
-                  checked={settings.promptInjectionGuard}
-                  onChange={(promptInjectionGuard) => void syncV2({ promptInjectionGuard }, { promptInjectionGuard })}
-                />
-                <Switch
-                  label={t('settings', 'localCommandsLabel')}
-                  description={
-                    <>
-                      {t('settings', 'localCommandsDesc')}{' '}
-                      <a href={COMMANDS_DOC} target="_blank" rel="noreferrer">
-                        {t('settings', 'localCommandsAll')}
-                      </a>
-                    </>
-                  }
-                  checked={settings.localCommands}
-                  onChange={(localCommands) => void syncV2({ localCommands }, { localCommands })}
-                />
-              </div>
-              {/* affectUI Settings group head: the numbers that make a session wait, warn or stop get their own card. */}
-              <header className="settings-group-head">
-                <h2>{t('settings', 'limitsTitle')}</h2>
-                <p>{t('settings', 'limitsDesc')}</p>
-              </header>
-              <div className="settings-card">
-                <div className="setting-fields-grid">
-                  <NumberSetting
-                    label={t('settings', 'approvalCountdownLabel')}
-                    hint={t('settings', 'approvalCountdownDesc')}
-                    value={settings.approvalCountdownSec}
-                    min={2}
-                    max={120}
-                    suffix={t('settings', 'unitSecondsShort')}
-                    onCommit={(approvalCountdownSec) => void syncV2({ approvalCountdownSec }, { approvalCountdownSec })}
-                  />
-                  <NumberSetting
-                    label={t('settings', 'sessionBudgetLabel')}
-                    hint={t('settings', 'sessionBudgetDesc')}
-                    value={settings.sessionBudgetMinutes}
-                    min={1}
-                    max={480}
-                    suffix={t('settings', 'unitMinutesShort')}
-                    onCommit={(sessionBudgetMinutes) => void syncV2({ sessionBudgetMinutes }, { sessionBudgetMinutes })}
-                  />
-                  <NumberSetting
-                    label={t('settings', 'warnAtLabel')}
-                    hint={t('settings', 'warnAtDesc')}
-                    value={settings.warnAtPercent}
-                    min={10}
-                    max={95}
-                    step={5}
-                    suffix="%"
-                    onCommit={(warnAtPercent) => void syncV2({ warnAtPercent }, { warnAtPercent })}
-                  />
-                  <NumberSetting
-                    label={t('settings', 'maxStepsLabel')}
-                    hint={t('settings', 'maxStepsDesc')}
-                    value={settingsV2?.maxStepsPerTurn ?? 10}
-                    min={1}
-                    max={25}
-                    onCommit={(maxStepsPerTurn) => void runV2({ maxStepsPerTurn })}
-                  />
-                </div>
-              </div>
-            </section>
-          )}
-
-          {section === 'privacy' && (
-            <section className="settings-section" aria-labelledby="settings-section-privacy">
-              <header className="settings-section-head">
-                <h1 id="settings-section-privacy">{t('settings', 'sectionPrivacy')}</h1>
-                <p>{t('settings', 'sectionPrivacyDesc')}</p>
-              </header>
-              <div className="settings-card">
-                {isMac() && (
-                  <Switch
-                    label={t('settings', 'captureFrontOnlyLabel')}
-                    description={t('settings', 'captureFrontOnlyDesc')}
-                    checked={settings.captureFrontOnly === true}
-                    onChange={(captureFrontOnly) => void updateSettings({ captureFrontOnly })}
-                  />
-                )}
-                <div className="setting-fields-grid">
-                  <Select
-                    label={t('settings', 'captureFpsLabel')}
-                    hint={t('settings', 'captureFpsDesc')}
-                    value={String(settings.captureFps)}
-                    onChange={(value) => {
-                      void updateSettings({ captureFps: Number(value) })
-                    }}
-                    options={[1, 2, 3, 4, 5].map((fps) => ({ value: String(fps), label: `${fps} fps` }))}
-                  />
-                  <NumberSetting
-                    label={t('settings', 'captureEdgeLabel')}
-                    hint={t('settings', 'captureEdgeDesc')}
-                    value={settings.captureMaxEdge}
-                    min={320}
-                    max={2560}
-                    step={160}
-                    suffix="px"
-                    onCommit={(captureMaxEdge) => {
-                      void updateSettings({ captureMaxEdge })
-                    }}
-                  />
-                </div>
-                <div className="setting-row setting-row-field">
-                  <Field label={t('settings', 'excludedAppsLabel')} hint={t('settings', 'excludedAppsDesc')}>
-                    <TagInput
-                      value={settings.excludedApps}
-                      max={50}
-                      placeholder={t('settings', 'excludedAppsPlaceholder')}
-                      morePlaceholder={t('settings', 'excludedAppsAddMore')}
-                      removeLabel={(app) => t('settings', 'excludedAppsRemove', { app })}
-                      limitMessage={(max) => t('settings', 'excludedAppsLimit', { max })}
-                      aria-label={t('settings', 'excludedAppsLabel')}
-                      onChange={(apps) => void syncV2({ excludedApps: apps }, { excludedApps: apps })}
-                    />
-                  </Field>
-                </div>
-              </div>
-              <div className="settings-panel settings-panel-row">
-                <div className="settings-panel-text">
-                  <span className="setting-label">{t('settings', 'historyLabel')}</span>
-                  <span className="setting-desc">{t('settings', 'historyDesc')}</span>
-                </div>
-                <Button
-                  variant="secondary"
-                  disabled={historyCleared}
-                  data-testid="settings-clear-history"
-                  onClick={() => {
-                    forgetRequests()
-                    void getBridge().invoke('history.clear').then(() => setHistoryCleared(true))
-                  }}
-                >
-                  {t('settings', historyCleared ? 'historyCleared' : 'historyClear')}
-                </Button>
-              </div>
-            </section>
-          )}
-
-          {section === 'shortcuts' && (
-            <section className="settings-section" aria-labelledby="settings-section-shortcuts">
-              <header className="settings-section-head">
-                <h1 id="settings-section-shortcuts">{t('settings', 'sectionShortcuts')}</h1>
-                <p>{t('settings', 'sectionShortcutsDesc')}</p>
-              </header>
-              <div className="settings-card">
-                <div className="setting-row setting-row-field">
-                  <TextInput
-                    label={t('settings', 'hotkeyLabel')}
-                    hint={t('settings', 'hotkeyDesc')}
-                    value={hotkeyDraft}
-                    onChange={(event) => setHotkeyDraft(event.target.value)}
-                    onBlur={() => void saveHotkey()}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') void saveHotkey()
-                    }}
-                    spellCheck={false}
-                    data-testid="settings-hotkey"
-                  />
-                </div>
-              </div>
-              <div className="settings-card">
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('session', 'stopSession')}</span>
-                    <span className="setting-desc">{t('session', 'cancelHint')}</span>
-                  </div>
-                  <span className="shortcut-keys">
-                    <Kbd>Esc</Kbd>
-                    <Kbd>Esc</Kbd>
-                  </span>
-                </div>
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('session', 'voiceToggleShortcut')}</span>
-                    <span className="setting-desc">{t('session', 'startListening')}</span>
-                  </div>
-                  <span className="shortcut-keys">
-                    <Kbd>{isMac() ? '⌘D' : 'Ctrl+D'}</Kbd>
-                  </span>
-                </div>
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('hud', 'allowOnce')}</span>
-                    <span className="setting-desc">{t('hud', 'approvalTitle')}</span>
-                  </div>
-                  <span className="shortcut-keys">
-                    <Kbd>{isMac() ? '⌘⇧↵' : 'Ctrl⇧↵'}</Kbd>
-                    <Kbd>Y</Kbd>
-                  </span>
-                </div>
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('hud', 'allowSession')} / {t('hud', 'deny')}</span>
-                    <span className="setting-desc">{t('hud', 'approvalTitle')}</span>
-                  </div>
-                  <span className="shortcut-keys">
-                    <Kbd>2</Kbd>
-                    <Kbd>N</Kbd>
-                  </span>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {section === 'advanced' && (
-            <section className="settings-section" aria-labelledby="settings-section-advanced">
-              <header className="settings-section-head">
-                <h1 id="settings-section-advanced">{t('settings', 'sectionAdvanced')}</h1>
-                <p>{t('settings', 'sectionAdvancedDesc')}</p>
-              </header>
-              <div className="settings-panel">
-                <div className="about-brand">
-                  <BrandTile size={40} />
-                  <div className="about-brand-copy">
-                    <span className="about-label">{t('settings', 'aboutTitle')}</span>
-                    <div className="about-brand-row">
-                      <BrandWordmark height={17} />
-                      <span className="about-brand-meta">v{version}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="about-grid">
-                  <div>
-                    <span className="about-label">{t('settings', 'aboutPlatform')}</span>
-                    <span className="about-value">
-                      {platform
-                        ? `${platform.os}${platform.os === 'windows' ? ' (alpha)' : ''} · ${platform.arch} · ${platform.release}`
-                        : t('common', 'unknown')}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="about-label">{t('settings', 'aboutInputDriver')}</span>
-                    <span className="about-value">{platform?.inputDriver ?? t('common', 'unknown')}</span>
-                  </div>
-                  <div>
-                    <span className="about-label">{t('settings', 'aboutCapture')}</span>
-                    <span className="about-value">
-                      {platform?.captureDriver ?? t('common', 'unknown')}
-                      {platform?.displays.length ? ` · ${platform.displays.length}` : ''}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="settings-card">
-                <div className="setting-row">
-                  <div className="setting-text">
-                    <span className="setting-label">{t('settings', 'updatesLabel')}</span>
-                    <span className="setting-desc" aria-live="polite" data-testid="update-result">
-                      {update === undefined || update === 'checking' ? (
-                        t('settings', 'updatesDesc')
-                      ) : update.status === 'available' ? (
-                        <>
-                          {t('settings', 'updatesAvailable', { version: update.version })}{' '}
-                          <a href={update.url} target="_blank" rel="noreferrer">
-                            {t('settings', 'updatesDownload')}
-                          </a>
-                        </>
-                      ) : (
-                        t('settings', update.status === 'current' ? 'updatesCurrent' : 'updatesFailed')
-                      )}
-                    </span>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    disabled={update === 'checking'}
-                    onClick={() => void checkUpdate()}
-                  >
-                    {t('settings', update === 'checking' ? 'updatesChecking' : 'updatesCheck')}
-                  </Button>
-                </div>
-                <Switch
-                  label={t('settings', 'updatesDailyLabel')}
-                  description={t('settings', 'updatesDailyDesc')}
-                  checked={settingsV2?.updateCheckDaily ?? false}
-                  onChange={(updateCheckDaily) => void runV2({ updateCheckDaily })}
-                />
-              </div>
-              <div className="settings-card">
-                <Switch
-                  label={t('settings', 'allowControlLabel')}
-                  description={t('settings', 'allowControlDesc')}
-                  checked={settingsV2?.allowControl ?? false}
-                  onChange={(allowControl) => void runV2({ allowControl })}
-                />
-              </div>
-              <div className="settings-panel settings-panel-row">
-                <div className="settings-panel-text">
-                  <span className="setting-label">{t('onboarding', 'title')}</span>
-                  <span className="setting-desc">{t('onboarding', 'reviewSubtitle')}</span>
-                </div>
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    void syncV2({ onboardingComplete: false }, { onboardingComplete: false }).then(() =>
-                      setScreen('session')
-                    )
-                  }}
-                >
-                  {t('settings', 'showOnboardingAgain')}
-                </Button>
-              </div>
-            </section>
+  const general = (
+    <>
+      <PageGroup title={t('settings', 'groupAppearance')}>
+        <div className="page-card">
+          <PageRow label={t('settings', 'themeLabel')} hint={t('settings', 'themeDesc')}>
+            <Segmented
+              ariaLabel={t('settings', 'themeLabel')}
+              value={settings.theme as ThemeMode}
+              onChange={(theme) => void syncV2({ theme }, { theme })}
+              options={[
+                { value: 'system', label: t('common', 'themeSystem'), icon: <IconDeviceDesktop size={14} aria-hidden="true" /> },
+                { value: 'light', label: t('common', 'themeLight'), icon: <IconSun size={14} aria-hidden="true" /> },
+                { value: 'dark', label: t('common', 'themeDark'), icon: <IconMoon size={14} aria-hidden="true" /> }
+              ]}
+            />
+          </PageRow>
+          <PageRow label={t('settings', 'reducedMotionLabel')} hint={t('settings', 'reducedMotionDesc')}>
+            <Segmented
+              ariaLabel={t('settings', 'reducedMotionLabel')}
+              value={(settingsV2?.reducedMotion ?? 'system') as 'system' | 'full' | 'on'}
+              onChange={(reducedMotion) => void runV2({ reducedMotion })}
+              options={[
+                { value: 'system', label: t('settings', 'reducedMotionSystem') },
+                { value: 'full', label: t('settings', 'reducedMotionReduced') },
+                { value: 'on', label: t('settings', 'reducedMotionFull') }
+              ]}
+            />
+          </PageRow>
+          <Select
+            data-testid="settings-locale"
+            label={t('settings', 'language')}
+            hint={t('settings', 'languageDesc')}
+            value={localePref}
+            onChange={(value) => changeLocale(value as LocalePreference)}
+            options={[
+              { value: 'auto', label: t('settings', 'languageAuto') },
+              ...Object.entries(LANGUAGE_NAME).map(([value, name]) => ({ value, label: t('common', name) }))
+            ]}
+          />
+        </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'groupBehavior')}>
+        <div className="page-card">
+          <Switch
+            label={t('settings', 'keepFocusLabel')}
+            description={t('settings', 'keepFocusDesc')}
+            checked={settingsV2?.keepFocus ?? true}
+            onChange={(keepFocus) => void runV2({ keepFocus })}
+          />
+          {/* Shown only where it works (Opensky SET-3); the system's login item is the record. */}
+          {login?.available && (
+            <Switch
+              label={t('settings', 'openAtLoginLabel')}
+              description={login.blockedBy ? t('settings', 'openAtLoginBlocked', { path: login.blockedBy }) : t('settings', 'openAtLoginDesc')}
+              checked={login.enabled}
+              onChange={(enabled) => void getBridge().invoke('login.set', enabled).then(setLogin)}
+            />
           )}
         </div>
-      </div>
-    </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'customInstructionsLabel')} sub={t('settings', 'customInstructionsDesc')}>
+        <TextArea
+          className="settings-instructions"
+          value={instructionsDraft}
+          onChange={(event) => setInstructionsDraft(event.target.value)}
+          onBlur={() => {
+            const trimmed = instructionsDraft.trim()
+            if (trimmed !== (settingsV2?.customInstructions ?? '')) void runV2({ customInstructions: trimmed })
+          }}
+          placeholder={t('settings', 'customInstructionsPlaceholder')}
+          maxLength={1000}
+          minRows={3}
+          maxRows={6}
+          aria-label={t('settings', 'customInstructionsLabel')}
+          data-testid="custom-instructions-input"
+        />
+      </PageGroup>
+      {/* Skydive's Memory, as affectUI Memory Panel: each note edits or is forgotten in place, with Undo. */}
+      <MemoryPanel notes={memory} onChange={(next) => void runV2({ memory: next })} />
+    </>
+  )
+
+  const speed = (
+    <>
+      <PageGroup title={t('settings', 'groupActions')}>
+        <div className="page-card">
+          <PageRow label={t('settings', 'actionSpeedLabel')} hint={t('settings', 'actionSpeedDesc')}>
+            <Segmented
+              ariaLabel={t('settings', 'actionSpeedLabel')}
+              value={settings.actionSpeed}
+              onChange={(actionSpeed) => void syncV2({ actionSpeed }, { actionSpeed })}
+              options={[
+                { value: 'deliberate', label: t('settings', 'actionSpeedDeliberate'), title: `${formatDuration(700)}` },
+                { value: 'balanced', label: t('settings', 'actionSpeedBalanced'), title: `${formatDuration(280)}` },
+                { value: 'fast', label: t('settings', 'actionSpeedFast'), title: `${formatDuration(60)}` }
+              ]}
+            />
+          </PageRow>
+          <Switch
+            label={t('settings', 'streamingIntentLabel')}
+            description={t('settings', 'streamingIntentDesc')}
+            checked={streamingIntent.enabled}
+            onChange={(enabled) => void runV2({ streamingIntent: { enabled } })}
+          />
+          <Switch
+            label={t('settings', 'localCommandsLabel')}
+            description={
+              <>
+                {t('settings', 'localCommandsDesc')}{' '}
+                <a href={COMMANDS_DOC} target="_blank" rel="noreferrer">
+                  {t('settings', 'localCommandsAll')}
+                </a>
+              </>
+            }
+            checked={settings.localCommands}
+            onChange={(localCommands) => void syncV2({ localCommands }, { localCommands })}
+          />
+          <Switch
+            label={t('settings', 'learnNamesLabel')}
+            description={t('settings', 'learnNamesDesc')}
+            checked={settings.learnNames !== false}
+            onChange={(learnNames) => void syncV2({ learnNames }, { learnNames })}
+          />
+        </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'groupModels')}>
+        <div className="page-card">
+          <DeciderFields settings={settingsV2} statuses={statusesV2} onChange={(patch) => void runV2(patch)} />
+          <Select
+            data-testid="settings-brain-routing"
+            label={t('settings', 'brainRoutingLabel')}
+            hint={t(
+              'settings',
+              brainRouting === 'backup' ? 'brainRoutingBackupDesc' : brainRouting === 'fastest' ? 'brainRoutingFastestDesc' : 'brainRoutingFixedDesc'
+            )}
+            value={brainRouting}
+            onChange={(value) => void runV2({ brainRouting: value === 'backup' || value === 'fastest' ? value : 'fixed' })}
+            options={[
+              { value: 'fixed', label: t('settings', 'brainRoutingFixed') },
+              { value: 'backup', label: t('settings', 'brainRoutingBackup') },
+              { value: 'fastest', label: t('settings', 'brainRoutingFastest') }
+            ]}
+          />
+          <Switch
+            label={t('settings', 'fastRepliesLabel')}
+            description={t('settings', 'fastRepliesDesc')}
+            checked={settingsV2?.fastReplies ?? false}
+            onChange={(fastReplies) => void runV2({ fastReplies })}
+          />
+        </div>
+      </PageGroup>
+    </>
+  )
+
+  const voice = (
+    <>
+      <PageGroup title={t('settings', 'groupListening')}>
+        <div className="page-card">
+          <Switch
+            label={t('settings', 'pushToTalkLabel')}
+            description={t('settings', 'pushToTalkDesc')}
+            checked={settings.pushToTalk}
+            onChange={(pushToTalk) => setListening(pushToTalk ? { pushToTalk, autoListen: false } : { pushToTalk })}
+          />
+          <Switch
+            label={t('settings', 'autoListenLabel')}
+            description={t('settings', 'autoListenDesc')}
+            checked={settings.autoListen}
+            onChange={(autoListen) => setListening(autoListen ? { autoListen, pushToTalk: false } : { autoListen })}
+          />
+          <Switch
+            label={t('settings', 'slowSpeechLabel')}
+            description={t('settings', 'slowSpeechDesc')}
+            checked={settingsV2?.slowSpeech ?? false}
+            onChange={(slowSpeech) => void runV2({ slowSpeech })}
+          />
+          <Select
+            data-testid="settings-barge-in"
+            label={t('settings', 'bargeInLabel')}
+            hint={t('settings', BARGE_IN_DESC_KEY[bargeInMode])}
+            value={bargeInMode}
+            onChange={(value) => {
+              const next: BargeInMode = value === 'always' || value === 'off' ? value : 'auto'
+              void syncV2({ bargeInMode: next }, { bargeInMode: next })
+            }}
+            options={[
+              { value: 'auto', label: t('settings', 'bargeInAuto') },
+              { value: 'always', label: t('settings', 'bargeInAlways') },
+              { value: 'off', label: t('settings', 'bargeInOff') }
+            ]}
+          />
+        </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'recognitionTitle')}>
+        <div className="page-card">
+          <Select
+            label={t('settings', 'sttLanguageLabel')}
+            hint={t('settings', 'sttLanguageDesc')}
+            value={stt.language}
+            onChange={(value) => void runV2({ stt: { language: value } })}
+            options={spokenLanguages}
+          />
+          <Select
+            label={t('settings', 'sttEngineLabel')}
+            hint={t('settings', 'sttEngineDesc')}
+            value={stt.engine ?? 'auto'}
+            onChange={(value) => void runV2({ stt: { engine: value === 'whisper' || value === 'server' ? value : 'auto' } })}
+            options={[
+              { value: 'auto', label: t('settings', 'sttEngineAuto') },
+              { value: 'whisper', label: t('settings', 'sttEngineWhisper') },
+              { value: 'server', label: t('settings', 'sttEngineServer') }
+            ]}
+          />
+          {stt.engine === 'server' && (
+            <SttServerFields server={stt.server ?? { preset: 'openai' }} keyReady={keyReady} onChange={(server) => void runV2({ stt: { server } })} onKey={saveKey} />
+          )}
+          <Switch
+            label={t('settings', 'sttConsentLabel')}
+            description={t('settings', 'sttConsentDesc')}
+            checked={sttConsent}
+            onChange={(next) => void syncV2({ sttConsent: next }, { sttConsent: next })}
+          />
+          <Select
+            label={t('settings', 'sttModelLabel')}
+            hint={t('settings', 'sttModelDesc')}
+            value={stt.model}
+            onChange={(value) => void runV2({ stt: { model: value } })}
+            options={STT_MODELS.map(([value, label]) => ({ value, label }))}
+          />
+        </div>
+        {sttDownload && <ModelPull files={sttDownload.files} startedAt={sttDownload.startedAt} />}
+      </PageGroup>
+      <PageGroup title={t('settings', 'spokenRepliesTitle')}>
+        <div className="page-card">
+          <Switch
+            label={t('settings', 'ttsEnabledLabel')}
+            description={t('settings', 'ttsEnabledDesc')}
+            checked={tts.enabled}
+            onChange={(enabled) => void syncV2({ tts: { enabled } }, { ttsEnabled: enabled })}
+          />
+          <Select
+            data-testid="settings-tts-mode"
+            label={t('settings', 'ttsModeLabel')}
+            hint={openAiKeyAvailable ? t('settings', 'ttsModeDesc') : t('settings', 'ttsCloudNoKeyNote')}
+            value={tts.mode}
+            onChange={(value) => void runV2({ tts: { mode: value as 'platform' | 'cloud' | 'server' } })}
+            options={[
+              { value: 'platform', label: t('settings', 'ttsModePlatform') },
+              { value: 'cloud', label: t('settings', 'ttsModeCloud'), disabled: !openAiKeyAvailable },
+              { value: 'server', label: t('settings', 'ttsModeServer') }
+            ]}
+          />
+          {tts.mode === 'server' && (
+            <TtsServerFields server={tts.server ?? {}} keyReady={keyReady} onChange={(server) => void runV2({ tts: { server } })} onKey={saveKey} />
+          )}
+          {tts.mode === 'cloud' && (
+            <Select
+              data-testid="settings-tts-cloud-voice"
+              label={t('settings', 'ttsCloudVoiceLabel')}
+              value={cloudVoice(tts.cloudVoice)}
+              onChange={(value) => void runV2({ tts: { cloudVoice: value } })}
+              options={CLOUD_VOICES.map((name) => ({ value: name, label: name.charAt(0).toUpperCase() + name.slice(1) }))}
+            />
+          )}
+          <Select
+            label={t('settings', 'ttsLanguageLabel')}
+            value={tts.language}
+            onChange={(value) => void runV2({ tts: { language: value } })}
+            options={spokenLanguages}
+          />
+          <NumberSetting
+            label={t('settings', 'ttsRateLabel')}
+            value={tts.rate ?? 1}
+            min={0.5}
+            max={2}
+            step={0.1}
+            suffix="×"
+            onCommit={(rate) => void runV2({ tts: { rate } })}
+          />
+        </div>
+      </PageGroup>
+    </>
+  )
+
+  const safety = (
+    <>
+      <PageGroup title={t('settings', 'askWhenLabel')}>
+        <AutonomyDial mode={settings.approvalMode} onChange={(mode) => void setApprovalMode(mode)} />
+      </PageGroup>
+      <PageGroup title={t('settings', 'groupControl')}>
+        <div className="page-card">
+          <Switch
+            label={t('settings', 'rehearsalLabel')}
+            description={settings.providerId === 'demo' ? t('settings', 'rehearsalDemoDesc') : t('settings', 'rehearsalDesc')}
+            checked={effectiveMode(settings) !== 'drive'}
+            disabled={settings.providerId === 'demo'}
+            onChange={(on) => void syncV2({ mode: on ? 'dry-run' : 'drive' }, { mode: on ? 'dry-run' : 'drive' })}
+          />
+          {isMac() && (
+            <Switch
+              label={t('settings', 'backgroundModeLabel')}
+              description={t('settings', 'backgroundModeDesc')}
+              checked={settings.backgroundMode === true}
+              onChange={(backgroundMode) => void updateSettings({ backgroundMode })}
+            />
+          )}
+          <Switch
+            label={t('settings', 'promptGuardLabel')}
+            description={t('settings', 'promptGuardDesc')}
+            checked={settings.promptInjectionGuard}
+            onChange={(promptInjectionGuard) => void syncV2({ promptInjectionGuard }, { promptInjectionGuard })}
+          />
+        </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'limitsTitle')}>
+        <div className="page-card">
+          <NumberSetting
+            label={t('settings', 'approvalCountdownLabel')}
+            hint={t('settings', 'approvalCountdownDesc')}
+            value={settings.approvalCountdownSec}
+            min={2}
+            max={120}
+            suffix={t('settings', 'unitSecondsShort')}
+            onCommit={(approvalCountdownSec) => void syncV2({ approvalCountdownSec }, { approvalCountdownSec })}
+          />
+          <NumberSetting
+            label={t('settings', 'maxStepsLabel')}
+            hint={t('settings', 'maxStepsDesc')}
+            value={settingsV2?.maxStepsPerTurn ?? DEFAULT_MAX_STEPS}
+            min={1}
+            max={25}
+            onCommit={(maxStepsPerTurn) => void runV2({ maxStepsPerTurn })}
+          />
+          <NumberSetting
+            label={t('settings', 'sessionBudgetLabel')}
+            hint={t('settings', 'sessionBudgetDesc')}
+            value={settings.sessionBudgetMinutes}
+            min={1}
+            max={480}
+            suffix={t('settings', 'unitMinutesShort')}
+            onCommit={(sessionBudgetMinutes) => void syncV2({ sessionBudgetMinutes }, { sessionBudgetMinutes })}
+          />
+          <NumberSetting
+            label={t('settings', 'warnAtLabel')}
+            hint={t('settings', 'warnAtDesc')}
+            value={settings.warnAtPercent}
+            min={10}
+            max={95}
+            step={5}
+            suffix="%"
+            onCommit={(warnAtPercent) => void syncV2({ warnAtPercent }, { warnAtPercent })}
+          />
+        </div>
+      </PageGroup>
+    </>
+  )
+
+  const privacy = (
+    <>
+      <PageGroup title={t('settings', 'groupScreen')}>
+        <div className="page-card">
+          {isMac() && (
+            <Switch
+              label={t('settings', 'captureFrontOnlyLabel')}
+              description={t('settings', 'captureFrontOnlyDesc')}
+              checked={settings.captureFrontOnly === true}
+              onChange={(captureFrontOnly) => void updateSettings({ captureFrontOnly })}
+            />
+          )}
+          <PageRow stack label={t('settings', 'excludedAppsLabel')} hint={t('settings', 'excludedAppsDesc')}>
+            <TagInput
+              value={settings.excludedApps}
+              max={50}
+              placeholder={t('settings', 'excludedAppsPlaceholder')}
+              morePlaceholder={t('settings', 'excludedAppsAddMore')}
+              removeLabel={(app) => t('settings', 'excludedAppsRemove', { app })}
+              limitMessage={(max) => t('settings', 'excludedAppsLimit', { max })}
+              aria-label={t('settings', 'excludedAppsLabel')}
+              onChange={(apps) => void syncV2({ excludedApps: apps }, { excludedApps: apps })}
+            />
+          </PageRow>
+          <NumberSetting
+            label={t('settings', 'captureEdgeLabel')}
+            hint={t('settings', 'captureEdgeDesc')}
+            value={settings.captureMaxEdge}
+            min={320}
+            max={2560}
+            step={160}
+            suffix="px"
+            onCommit={(captureMaxEdge) => void updateSettings({ captureMaxEdge })}
+          />
+          <NumberSetting
+            label={t('settings', 'captureFpsLabel')}
+            hint={t('settings', 'captureFpsDesc')}
+            value={settings.captureFps}
+            min={1}
+            max={5}
+            onCommit={(captureFps) => void updateSettings({ captureFps: Math.round(captureFps) })}
+          />
+        </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'historyLabel')} sub={t('settings', 'historyDesc')} aside={
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={historyCleared}
+          data-testid="settings-clear-history"
+          onClick={() => {
+            forgetRequests()
+            void getBridge().invoke('history.clear').then(() => setHistoryCleared(true))
+          }}
+        >
+          {t('settings', historyCleared ? 'historyCleared' : 'historyClear')}
+        </Button>
+      } />
+    </>
+  )
+
+  const shortcuts = (
+    <>
+      <PageGroup title={t('settings', 'groupAnywhere')}>
+        <div className="page-card">
+          <HotkeyField label={t('settings', 'hotkeyLabel')} value={settings.hotkey} onChange={(hotkey) => void saveHotkey(hotkey)} />
+          <PageRow label={t('session', 'stopSession')}>
+            <Keys keys={['Esc', 'Esc']} />
+          </PageRow>
+        </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'groupDuringTask')}>
+        <div className="page-card">
+          <PageRow label={t('session', 'voiceToggleShortcut')}>
+            <Keys keys={[isMac() ? '⌘D' : 'Ctrl+D']} />
+          </PageRow>
+          <PageRow label={t('hud', 'allowOnce')}>
+            <Keys keys={[isMac() ? '⌘⇧↵' : 'Ctrl+Shift+Enter', 'Y']} or />
+          </PageRow>
+          <PageRow label={t('hud', 'allowSession')}>
+            <Keys keys={['2']} />
+          </PageRow>
+          <PageRow label={t('hud', 'deny')}>
+            <Keys keys={['N']} />
+          </PageRow>
+        </div>
+      </PageGroup>
+    </>
+  )
+
+  const advanced = (
+    <>
+      <PageGroup title={t('settings', 'updatesLabel')}>
+        <div className="page-card">
+          <PageRow
+            live
+            label={
+              <span className="settings-version">
+                <BrandTile size={20} />
+                Freedive {version}
+              </span>
+            }
+            hint={
+              <span data-testid="update-result">
+                {update === undefined || update === 'checking' ? (
+                  t('settings', 'updatesDesc')
+                ) : update.status === 'available' ? (
+                  <>
+                    {t('settings', 'updatesAvailable', { version: update.version })}{' '}
+                    <a href={update.url} target="_blank" rel="noreferrer">
+                      {t('settings', 'updatesDownload')}
+                    </a>
+                  </>
+                ) : (
+                  t('settings', update.status === 'current' ? 'updatesCurrent' : 'updatesFailed')
+                )}
+              </span>
+            }
+          >
+            <Button variant="secondary" size="sm" disabled={update === 'checking'} onClick={() => void checkUpdate()}>
+              {t('settings', update === 'checking' ? 'updatesChecking' : 'updatesCheck')}
+            </Button>
+          </PageRow>
+          <Switch
+            label={t('settings', 'updatesDailyLabel')}
+            description={t('settings', 'updatesDailyDesc')}
+            checked={settingsV2?.updateCheckDaily ?? false}
+            onChange={(updateCheckDaily) => void runV2({ updateCheckDaily })}
+          />
+        </div>
+      </PageGroup>
+      <PageGroup title={t('settings', 'groupOtherApps')}>
+        <div className="page-card">
+          <Switch
+            label={t('settings', 'allowControlLabel')}
+            description={t('settings', 'allowControlDesc')}
+            checked={settingsV2?.allowControl ?? false}
+            onChange={(allowControl) => void runV2({ allowControl })}
+          />
+        </div>
+      </PageGroup>
+      <PageGroup
+        title={t('settings', 'setupTitle')}
+        sub={t('settings', 'setupDesc')}
+        aside={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              void syncV2({ onboardingComplete: false }, { onboardingComplete: false }).then(() => setScreen('session'))
+            }}
+          >
+            {t('settings', 'showOnboardingAgain')}
+          </Button>
+        }
+      />
+    </>
+  )
+
+  const pages: Record<SectionId, { title: string; subtitle: string; body: React.JSX.Element }> = {
+    general: { title: t('settings', 'sectionGeneral'), subtitle: t('settings', 'sectionGeneralDesc'), body: general },
+    speed: { title: t('settings', 'sectionSpeed'), subtitle: t('settings', 'sectionSpeedDesc'), body: speed },
+    voice: { title: t('settings', 'sectionVoice'), subtitle: t('settings', 'sectionVoiceDesc'), body: voice },
+    safety: { title: t('settings', 'sectionSafety'), subtitle: t('settings', 'sectionSafetyDesc'), body: safety },
+    privacy: { title: t('settings', 'sectionPrivacy'), subtitle: t('settings', 'sectionPrivacyDesc'), body: privacy },
+    shortcuts: { title: t('settings', 'sectionShortcuts'), subtitle: t('settings', 'sectionShortcutsDesc'), body: shortcuts },
+    advanced: { title: t('settings', 'sectionAdvanced'), subtitle: t('settings', 'sectionAdvancedDesc'), body: advanced }
+  }
+  const page = pages[section]
+  return (
+    // Its own page a section: a long one left scrolled down must not open the next one halfway.
+    <Page
+      key={section}
+      title={page.title}
+      subtitle={page.subtitle}
+      action={
+        <div className="settings-save-status" role="status" aria-live="polite" data-testid="settings-save-status">
+          {saveState === 'saving' && (
+            <>
+              <Spinner size={14} />
+              <span>{t('settings', 'savingLabel')}</span>
+            </>
+          )}
+          {saveState === 'saved' && <span className="settings-saved">{t('settings', 'savedLabel')}</span>}
+        </div>
+      }
+    >
+      {saveState === 'error' && (
+        <div className="settings-error-strip" role="alert" data-testid="settings-save-error">
+          <span>{t('settings', 'saveFailed')}</span>
+          <Button size="sm" variant="secondary" onClick={() => retryRef.current?.()}>
+            {t('common', 'retry')}
+          </Button>
+        </div>
+      )}
+      {page.body}
+    </Page>
   )
 }
+
+/** One after the other, or with `or` either of them. */
+const Keys = ({ keys, or }: { keys: string[]; or?: boolean }): React.JSX.Element => (
+  <span className="shortcut-keys">
+    {keys.map((key, index) => (
+      <Fragment key={index}>
+        {or && index > 0 && <span aria-hidden="true">/</span>}
+        <Kbd>{key}</Kbd>
+      </Fragment>
+    ))}
+  </span>
+)

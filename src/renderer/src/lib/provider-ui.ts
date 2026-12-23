@@ -1,3 +1,4 @@
+import { planProvider } from '@shared/plan-providers'
 import type { ProviderHealth, ProviderStatusV2 } from '@shared/provider-status'
 import type { Tone } from '../components/ui'
 
@@ -119,6 +120,8 @@ export type ScreenRecipient = { kind: 'none' | 'local' } | { kind: 'company'; na
 
 export function screenRecipient(providerId: string, baseUrl?: string): ScreenRecipient | null {
   if (providerId === 'demo') return { kind: 'none' }
+  const plan = planProvider(providerId)
+  if (plan) return { kind: 'company', name: plan.company }
   let host = ''
   try {
     host = baseUrl ? new URL(baseUrl).hostname : ''

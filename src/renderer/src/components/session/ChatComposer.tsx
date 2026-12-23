@@ -6,13 +6,11 @@ import { useT } from '../../i18n'
 import { APPROVAL_MODE_KEY, hotkeyParts, isMac } from '../../lib/format'
 import { getBridge } from '../../bridge'
 import { useAppStore } from '../../store/app-store'
-import { useSetupStore } from '../../store/setup-store'
-import { cx, IconButton, Kbd, Select } from '../ui'
-import { buildModelGroups, ModelPicker } from './ModelPicker'
-import { recallKey, rememberRequest } from '../../lib/recall'
+import { BUSY_PHASES } from '../../lib/run-state'
+import { ModelSwitcher } from '../ModelSwitcher'
+import { cx, IconButton, Kbd, KeyCombo, Select } from '../ui'
+import { recallKey, rememberRequest, takeReused } from '../../lib/recall'
 import { VoiceTrace } from './VoiceTrace'
-
-const BUSY_PHASES = new Set(['thinking', 'acting', 'awaiting_approval', 'transcribing', 'speaking'])
 
 // affectUI Chat Composer: when to ask sits on the left of the toolbar.
 export const APPROVAL_ICON: Record<ApprovalMode, React.JSX.Element> = {
@@ -24,7 +22,6 @@ export const APPROVAL_ICON: Record<ApprovalMode, React.JSX.Element> = {
 export function ChatComposer(): React.JSX.Element {
   const t = useT()
   const settings = useAppStore((state) => state.settings)
-  const providers = useAppStore((state) => state.providers)
   const phase = useAppStore((state) => state.phase)
   const sessionId = useAppStore((state) => state.sessionId)
   const timeline = useAppStore((state) => state.timeline)
@@ -32,11 +29,7 @@ export function ChatComposer(): React.JSX.Element {
   const asked = useAppStore((state) => state.lastVerification === 'asked')
   const partialTranscript = useAppStore((state) => state.partialTranscript)
   const sendText = useAppStore((state) => state.sendText)
-  const setScreen = useAppStore((state) => state.setScreen)
   const setApprovalMode = useAppStore((state) => state.setApprovalMode)
-  const statusesV2 = useSetupStore((state) => state.statusesV2)
-  const settingsV2 = useSetupStore((state) => state.settingsV2)
-  const updateSettingsV2 = useSetupStore((state) => state.updateSettingsV2)
   const startListening = useAppStore((state) => state.startListening)
   const stopListening = useAppStore((state) => state.stopListening)
   const steer = useAppStore((state) => state.steer)
@@ -60,14 +53,8 @@ export function ChatComposer(): React.JSX.Element {
   const heard = listening && !draft && partialTranscript?.role === 'user' ? partialTranscript.text : undefined
   const dictating = listening && !holding
   const pushToTalk = settings?.pushToTalk ?? false
-  const canSend = draft.trim().length > 0 && !awaitingApproval
+  const canSend = draft.trim().length > 0
   const controlsDisabled = busy || awaitingApproval
-  const activeProviderId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
-  const groups = buildModelGroups(providers, statusesV2)
-  const modelValue =
-    settingsV2?.providers?.[activeProviderId]?.model ??
-    (settings?.providerId === activeProviderId ? settings?.model : undefined) ??
-    ''
 
   useEffect(() => {
     // Autofocus the composer on first mount (hero / after onboarding), on a
@@ -93,7 +80,7 @@ export function ChatComposer(): React.JSX.Element {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         textareaRef.current?.focus()
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd' && !controlsDisabled) {
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
         event.preventDefault()
         if (listening) void stopListening()
         else void startListening()
@@ -107,7 +94,7 @@ export function ChatComposer(): React.JSX.Element {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [controlsDisabled, dictating, listening, startListening, stopListening])
+  }, [dictating, listening, startListening, stopListening])
 
   useEffect(() => {
     if (!holding) return
@@ -125,6 +112,15 @@ export function ChatComposer(): React.JSX.Element {
     }
   }, [holding, stopListening])
 
+  useEffect(
+    () =>
+      takeReused((text) => {
+        setDraft(text)
+        textareaRef.current?.focus({ preventScroll: true })
+      }),
+    []
+  )
+
   const resize = (): void => {
     const node = textareaRef.current
     if (!node) return
@@ -139,9 +135,9 @@ export function ChatComposer(): React.JSX.Element {
   const submit = (): void => {
     const text = draftRef.current.trim()
     if (!text) return
-    if (awaitingApproval) return
     rememberRequest(text)
-    if (busy) {
+    // With a card open, this is an answer to it, or what to do instead (affectUI Approval Gates, "Ask for changes").
+    if (busy || awaitingApproval) {
       setDraft('')
       void steer(text)
       return
@@ -161,14 +157,13 @@ export function ChatComposer(): React.JSX.Element {
 
   const onMicPointerDown = (event: PointerEvent<HTMLButtonElement>): void => {
     // Already listening: this press is ✓, and restarting would drop what was heard.
-    if (!pushToTalk || controlsDisabled || listening) return
+    if (!pushToTalk || listening) return
     if (event.button !== 0) return
     setHolding(true)
-    void startListening()
+    void startListening(true)
   }
 
   const onMicClick = (): void => {
-    if (controlsDisabled) return
     if (pushToTalk) {
       // Allow keyboard activation (Enter/Space) to toggle listening cleanly.
       if (holding) return
@@ -183,7 +178,7 @@ export function ChatComposer(): React.JSX.Element {
   if (!settings) return <div className="composer" />
 
   const mac = isMac()
-  const hotkey = hotkeyParts(settings.hotkey)
+  const hotkey = hotkeyParts(settings.hotkey).join(isMac() ? ' ' : '+')
   const placeholder = awaitingApproval
     ? t('session', 'composerWaitingPlaceholder')
     : listening
@@ -226,7 +221,6 @@ export function ChatComposer(): React.JSX.Element {
             }}
             onKeyDown={onKeyDown}
             placeholder={placeholder}
-            disabled={awaitingApproval}
             rows={1}
             aria-label={t('session', 'messageFreedive')}
             aria-describedby="composer-hint"
@@ -253,21 +247,7 @@ export function ChatComposer(): React.JSX.Element {
               {listening ? (
                 <VoiceTrace level={micLevel} />
               ) : (
-                <ModelPicker
-                  value={modelValue}
-                  groups={groups}
-                  activeProviderId={activeProviderId}
-                  disabled={controlsDisabled}
-                  onOpenProviders={() => setScreen('providers')}
-                  onChange={(model) => {
-                    void updateSettingsV2({
-                      provider: {
-                        providerId: activeProviderId,
-                        model: model.length > 0 ? model : null
-                      }
-                    })
-                  }}
-                />
+                <ModelSwitcher disabled={controlsDisabled} />
               )}
               {dictating && (
                 <IconButton
@@ -285,8 +265,8 @@ export function ChatComposer(): React.JSX.Element {
                   dictating
                     ? t('session', 'doneTalking')
                     : pushToTalk
-                      ? t('session', 'holdToTalkHotkey', { hotkey: settings.hotkey })
-                      : t('session', 'startListeningHotkey', { hotkey: settings.hotkey })
+                      ? t('session', 'holdToTalkHotkey', { hotkey })
+                      : t('session', 'startListeningHotkey', { hotkey })
                 }
                 variant={dictating ? 'solid' : 'ghost'}
                 size="md"
@@ -294,7 +274,6 @@ export function ChatComposer(): React.JSX.Element {
                 className={cx('mic-btn', holding && 'is-holding')}
                 onPointerDown={onMicPointerDown}
                 onClick={onMicClick}
-                disabled={controlsDisabled}
                 aria-pressed={dictating ? undefined : listening}
                 data-testid="mic-button"
               >
@@ -316,7 +295,7 @@ export function ChatComposer(): React.JSX.Element {
             </div>
           </div>
         </div>
-        {/* While it runs, Enter steers. A waiting card locks the field and its placeholder already says why. */}
+        {/* While it runs, Enter steers. With a card open the placeholder says what the field is for. */}
         {busy && !awaitingApproval && (
           <div className="composer-status" aria-hidden="true">
             <span className="composer-mode-hint">
@@ -331,9 +310,7 @@ export function ChatComposer(): React.JSX.Element {
         ) : (
           <span className="composer-hint">
             {pushToTalk ? t('session', 'hold') : t('session', 'press')}{' '}
-            {hotkey.map((part, index) => (
-              <Kbd key={`${part}-${index}`}>{part}</Kbd>
-            ))}{' '}
+            <KeyCombo hotkey={settings.hotkey} />{' '}
             {t('session', 'toTalk')}
           </span>
         )}

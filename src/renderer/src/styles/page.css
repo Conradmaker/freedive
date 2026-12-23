@@ -1,0 +1,241 @@
+/*
+ * The page the tool screens share (components/Page.tsx, TASK-64): affectUI Clean Settings / Models. One 760px column
+ * (696px of content), 46px from the top, groups 32px apart, and one kind of card.
+ */
+
+.screen-body.page-body {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  /* The column keeps its place whether or not the page scrolls. */
+  scrollbar-gutter: stable;
+  padding: 46px max(32px, calc((100% - 696px) / 2)) 56px;
+}
+
+.page-body > * {
+  flex-shrink: 0;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.page-group {
+  min-width: 0;
+  margin-top: 32px;
+}
+
+/* The first group is part of the opening: 36px under the title's line. */
+.page-head + .page-group {
+  margin-top: 12px;
+}
+
+.page-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  margin-bottom: 10px;
+}
+
+.page-group-title {
+  flex: none;
+  min-width: 0;
+}
+
+/* With a line under it, the title may take the row. */
+.page-group-title:has(p) {
+  flex: 1;
+}
+
+.page-group-title p {
+  margin: 2px 0 0;
+  color: var(--aui-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.page-group-head h2 {
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 14px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.page-group-head > span {
+  overflow: hidden;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-group-aside {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin: -4px 0 -4px auto;
+}
+
+.page-group-head:has(p) .page-group-aside {
+  align-self: flex-end;
+  margin: 0 0 0 auto;
+}
+
+.page-card {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--fd-radius-panel);
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
+  list-style: none;
+}
+
+.page-card > * + * {
+  box-shadow: inset 0 0.5px 0 var(--fd-hairline);
+}
+
+.page-card + .page-card {
+  margin-top: 8px;
+}
+
+/* ---------- Rows: a name and one line at the start, the control at the end (affectUI .ui-sg-row) ---------- */
+
+.page-row,
+.page-card > .fd-switch.ui-swc,
+.page-card > :is(.fd-field.ui-fldc, .fd-select.ui-selc, .fd-text-input.ui-tfc) {
+  min-height: 60px;
+  padding: 10px 12px 10px 16px;
+}
+
+.page-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.page-row.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+
+.page-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.page-row-text > b,
+.page-card > .fd-switch .ui-swc__label,
+.page-card > * > * > :is(.ui-fldc__label, .ui-selc__label, .ui-tfc__label) {
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.page-row-text > span,
+.page-card > .fd-switch .ui-swc__desc,
+.page-card > :is(.fd-field, .fd-select, .fd-text-input) :is(.ui-fldc__message, .ui-selc__message, .ui-tfc__message) {
+  max-width: 460px;
+  margin: 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+/* A link inside a sentence is underlined, faintly: color alone does not tell it from the words around it. */
+.page-row a,
+.page-card .ui-swc__desc a,
+.ui-tfc__message a {
+  color: var(--aui-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--fd-border-strong);
+  text-underline-offset: 2px;
+}
+
+:is(.page-row, .page-card .ui-swc__desc, .ui-tfc__message) a:hover {
+  text-decoration-color: currentColor;
+}
+
+.page-card > .fd-switch.ui-swc {
+  display: flex;
+  align-items: center;
+}
+
+.page-card > .fd-switch .ui-swc__row {
+  flex: 1;
+  align-items: center;
+  gap: 24px;
+}
+
+.page-card > .fd-switch .ui-swc__text {
+  gap: 0;
+}
+
+.page-card .fd-segmented.ui-segc[data-size='md'] {
+  flex: none;
+  --ui-segc-h: 28px;
+  --ui-segc-px: 10px;
+  --ui-segc-fs: 12px;
+  --ui-segc-lh: 16px;
+}
+
+.page-card > :is(.fd-field.ui-fldc, .fd-select.ui-selc, .fd-text-input.ui-tfc) {
+  --h: var(--fd-control-md);
+  --radius: var(--fd-radius-control);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head control'
+    'foot control';
+  align-content: center;
+  align-items: center;
+  gap: 0 24px;
+  width: auto;
+  max-width: none;
+}
+
+.page-card > .fd-text-input.ui-tfc {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 260px);
+}
+
+.page-card > .fd-text-input > * {
+  grid-area: foot;
+}
+
+.page-card > * > :is(.ui-fldc__head, .ui-selc__head, .ui-tfc__head) {
+  grid-area: head;
+  margin: 0;
+}
+
+.page-card > * > :is(.ui-fldc__foot, .ui-selc__message) {
+  grid-area: foot;
+  margin: 0;
+}
+
+.page-card > * > :is(.number-field, .ui-selc__trigger, .ui-tfc__box) {
+  grid-area: control;
+}
+
+.page-card > .fd-select > .ui-selc__trigger {
+  width: 200px;
+}
+
+/* Same column for every number, with or without a unit. */
+/* No line under the name: it stands in the middle of the row. */
+.page-card > :is(.fd-field, .fd-select, .fd-text-input):not(:has(.ui-fldc__message, .ui-selc__message, .ui-tfc__message)) {
+  grid-template-areas: 'head control';
+}

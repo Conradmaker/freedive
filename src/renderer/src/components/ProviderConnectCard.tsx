@@ -1,39 +1,13 @@
-import {
-  IconAlertTriangle,
-  IconCheck,
-  IconChevronDown,
-  IconCopy,
-  IconExternalLink,
-  IconFolderOpen,
-  IconKey,
-  IconPlugConnected,
-  IconRefresh,
-  IconTerminal2
-} from '@tabler/icons-react'
+import { IconChevronDown, IconCopy } from '@tabler/icons-react'
 import { getCliProviderMeta } from '@shared/cli-providers'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
-import type { ApiKeySaveResult, SettingsWarning } from '@shared/settings-v2'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useProviderConnection } from '../hooks/useProviderConnection'
 import { useFormat, useT } from '../i18n'
-import {
-  authLayerLabel,
-  detailTextFor,
-  healthLabel,
-  healthTone,
-  providerDescription,
-  providerLabel,
-  warningMessageFor
-} from '../lib/provider-ui'
+import { detailTextFor, providerDescription, providerLabel, shortProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
-import { Badge, Button, StatusDot, cx } from './ui'
-
-type ConnectTranslate = ReturnType<typeof useT>
-
-function cliDisplayName(provider: ProviderDescriptor, fallback: string): string {
-  return getCliProviderMeta(provider.id)?.cliName ?? fallback
-}
+import { Button, cx } from './ui'
 
 function diagnosticsReportText(provider: ProviderDescriptor, status: ProviderStatusV2 | undefined): string {
   const lines: string[] = [`provider: ${provider.id}`, `label: ${provider.label}`]
@@ -121,17 +95,15 @@ function CopyButton({
   )
 }
 
-export function ProviderDiagnosticsPanel({
+function ProviderDiagnosticsPanel({
   provider,
-  status,
-  defaultOpen = false
+  status
 }: {
   provider: ProviderDescriptor
   status: ProviderStatusV2 | undefined
-  defaultOpen?: boolean
 }): React.JSX.Element {
   const t = useT()
-  const [open, setOpen] = useState(defaultOpen)
+  const [open, setOpen] = useState(false)
   const d = status?.diagnostics
   const report = useMemo(() => diagnosticsReportText(provider, status), [provider, status])
   const sourceLabel = (source: string | undefined): string => {
@@ -266,473 +238,139 @@ export function ProviderDiagnosticsPanel({
   )
 }
 
-function saveFailureMessage(reason: ApiKeySaveResult['reason'], t: ConnectTranslate): string {
-  if (reason === 'encryption-failed') return t('providers', 'keyEncryptionFailed')
-  return t('errors', 'keyStorageUnavailable')
-}
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
 /**
- * Shared connection card + status/action machine for subscription CLIs and
- * BYOK providers. Used by the onboarding hub and the Providers detail header.
- * Saving fields never changes the active provider; only an explicit Use
- * action does, and an unverified provider requires a confirmation.
+ * How one provider stands and the next thing to do about it: use it, install it, sign in, check again. Only the
+ * explicit Use changes the active provider, and an unverified one asks first. Keys and paths have their own fields.
  */
-export function ProviderConnectCard({
-  provider,
-  variant = 'hub'
-}: {
-  provider: ProviderDescriptor
-  variant?: 'hub' | 'detail'
-}): React.JSX.Element {
+export function ProviderConnectCard({ provider }: { provider: ProviderDescriptor }): React.JSX.Element | null {
   const t = useT()
   const { formatDate } = useFormat()
   const pushToast = useAppStore((state) => state.pushToast)
   const conn = useProviderConnection(provider)
-  const status = conn.status
-  const phase = conn.phase
+  const { status, phase } = conn
   const meta = getCliProviderMeta(provider.id)
-  const providerName = providerLabel(provider, t as never)
-  const providerDesc = providerDescription(provider, t as never)
-  const cliName = cliDisplayName(provider, providerName)
+  const name = shortProviderLabel(provider, t as never)
+  const cliName = meta?.cliName ?? providerLabel(provider, t as never)
   const isCli = provider.kind === 'cli'
-  const isDemo = provider.kind === 'demo'
-  const isByok = provider.kind === 'turn' || provider.kind === 'realtime'
   const [checking, setChecking] = useState(false)
   const [activating, setActivating] = useState(false)
   const [confirmUnverified, setConfirmUnverified] = useState(false)
-  const [keyOpen, setKeyOpen] = useState(false)
-  const [keyDraft, setKeyDraft] = useState('')
-  const [keyBusy, setKeyBusy] = useState(false)
-  const [lastWarnings, setLastWarnings] = useState<Array<string | SettingsWarning>>([])
-  const [keyFailure, setKeyFailure] = useState<ApiKeySaveResult['reason'] | undefined>(undefined)
 
-  useEffect(() => {
-    setKeyOpen(false)
-    setKeyDraft('')
-    setLastWarnings([])
-    setKeyFailure(undefined)
-    setConfirmUnverified(false)
-  }, [provider.id])
-
-  const detail = detailTextFor(status, t as never)
-  const installCommand = meta?.installCommand
-  const loginCommand =
-    (typeof status?.detailParams?.loginCommand === 'string' && status.detailParams.loginCommand.trim()) ||
-    meta?.loginCommand ||
-    ''
-  const statusCommand = meta?.statusCommand || status?.diagnostics?.authCommand || ''
-  const suggestedPath = status?.diagnostics?.suggestedPath
   const isMissingCli = isCli && phase === 'needs-install'
   const isSignedOut = isCli && phase === 'needs-login'
   const isUnverified = phase === 'unverified'
   const isUnsupported = phase === 'unsupported-version'
-  const isUntrusted = isCli && status?.diagnostics?.errorCode === 'CLI_UNTRUSTED_PATH'
-  const isKeyRejected = isByok && !isCli && provider.id !== 'openai-compatible' && phase === 'needs-login'
-  const canUse = phase === 'ready'
-  const canUseAnyway = phase === 'unverified'
-  const needsKeyInput = isByok && provider.id !== 'openai-compatible'
-  const authSummary = status?.auth
-    ? [status.auth.plan, status.auth.method].filter(Boolean).join(' · ') || status.auth.account
-    : undefined
+  const isReady = phase === 'ready'
+  const minVersion = status?.diagnostics?.minVersion ?? meta?.minVersion ?? ''
+  const suggestedPath = isMissingCli ? status?.diagnostics?.suggestedPath : undefined
+  const account = status?.auth ? [status.auth.plan, status.auth.method].filter(Boolean).join(' · ') || status.auth.account : undefined
   // A CLI sign-in that ends within a week: say when, before a task fails on it.
   const signInEnds = isCli && status?.auth?.expiresAt ? Date.parse(status.auth.expiresAt) : NaN
-  const signInEndsSoon = signInEnds - Date.now() < 7 * 24 * 60 * 60 * 1000
+  const signInEndsSoon = signInEnds - Date.now() < WEEK_MS
 
-  const runCheck = async (): Promise<void> => {
+  const checkAfter = async (first?: Promise<unknown>): Promise<void> => {
     setChecking(true)
     try {
+      await first
       await conn.check()
     } finally {
       setChecking(false)
     }
   }
 
-  const useProvider = async (): Promise<void> => {
+  const activate = async (): Promise<void> => {
     setActivating(true)
     try {
       await conn.activate()
       setConfirmUnverified(false)
-      pushToast(t('providers', 'providerActivatedToast', { provider: cliName }), 'success')
+      pushToast(t('providers', 'providerActivatedToast', { provider: name }), 'success')
     } finally {
       setActivating(false)
     }
   }
 
-  const saveKey = async (): Promise<void> => {
-    const value = keyDraft.trim()
-    if (!value) return
-    setKeyBusy(true)
-    setKeyFailure(undefined)
-    try {
-      const outcome = await conn.saveKey(value)
-      setLastWarnings(outcome.warnings)
-      if (outcome.apiKey && !outcome.apiKey.saved) {
-        setKeyFailure(outcome.apiKey.reason ?? 'secure-storage-unavailable')
-        pushToast(t('providers', 'keySaveFailedToast'), 'error')
-        return
-      }
-      setKeyDraft('')
-      setKeyOpen(false)
-      pushToast(t('providers', 'keySavedToast'), 'success')
-      await conn.check()
-    } finally {
-      setKeyBusy(false)
-    }
-  }
+  const title = ((): string | undefined => {
+    if (isReady || phase === 'idle' || phase === 'checking' || phase === 'not-configured') return undefined
+    if (isMissingCli) return t('providers', 'cliNotFoundTitle', { cli: cliName })
+    if (isUnsupported) return t('providers', 'updateRequired', { version: minVersion })
+    if (isCli && status?.diagnostics?.errorCode === 'CLI_UNTRUSTED_PATH') return t('providers', 'cliUntrustedTitle')
+    if (isSignedOut) return t('providers', 'installedNotSignedIn')
+    if (isUnverified) return t('providers', 'unverified')
+    if (phase === 'needs-login') return t('providers', 'keyRejectedTitle')
+    if (status?.detailKey === 'errors.providerRateLimited') return t('providers', 'rateLimitedTitle')
+    return t('providers', 'checkFailedTitle', { provider: name })
+  })()
 
-  const useSuggestedPath = async (): Promise<void> => {
-    if (!suggestedPath) return
-    setChecking(true)
-    try {
-      await conn.saveEntry({ cliPath: suggestedPath })
-      await conn.check()
-    } finally {
-      setChecking(false)
-    }
-  }
+  // One line: what to do about it, else what went wrong, else what it is.
+  const line = ((): string => {
+    if (phase === 'idle' && isCli) return t('providers', 'layerUnknown')
+    if (isMissingCli) return t('providers', 'cliInstallHint')
+    if (isSignedOut) return t('providers', 'cliSignInHint')
+    if (isUnverified && isCli) return t('providers', 'cliAuthUnverifiedBody')
+    if (isUnsupported) return t('providers', 'cliVersionRequired', { min: minVersion })
+    if (isReady && signInEndsSoon) return t('providers', 'signInEnds', { date: formatDate(signInEnds, { month: 'short', day: 'numeric' }) })
+    if (isReady && account) return t('providers', 'readyUsesPlan', { account })
+    if (isReady && status?.authRequired === false) return t('providers', 'noKeyRequired')
+    return (title || status?.detailKey === 'errors.compatibleModelMissing' ? detailTextFor(status, t as never) : '') || providerDescription(provider, t as never)
+  })()
 
-  const warningsText = lastWarnings
-    .map((warning) => warningMessageFor(warning, t as never))
-    .filter((message) => message.length > 0)
+  const loginCommand =
+    (typeof status?.detailParams?.loginCommand === 'string' && status.detailParams.loginCommand.trim()) || meta?.loginCommand
+  const command = isMissingCli
+    ? { text: meta?.installCommand, label: t('providers', 'installCommandLabel') }
+    : isSignedOut || (isReady && signInEndsSoon)
+      ? { text: loginCommand, label: t('providers', 'loginCommandLabel') }
+      : isUnverified && isCli
+        ? { text: meta?.statusCommand || status?.diagnostics?.authCommand, label: t('providers', 'statusCommandLabel') }
+        : undefined
 
-  const diagnosticsNode = status?.diagnostics ? (
-    <ProviderDiagnosticsPanel provider={provider} status={status} defaultOpen={variant === 'detail'} />
-  ) : null
+  // The chosen model is gone from this server: the list below has the others.
+  const modelMissing = status?.detailKey === 'errors.compatibleModelMissing'
+  // Nothing to say beyond the dialog's own head: a missing key is asked for by its field.
+  if ((phase === 'not-configured' && !modelMissing) || (phase === 'idle' && !isCli && provider.kind !== 'demo')) return null
 
-  const commandBox =
-    isMissingCli && installCommand ? (
-      <div className="connect-command">
-        <div className="connect-command-head">{t('providers', 'installCommandLabel')}</div>
-        <div className="connect-command-row">
-          <code data-testid={`connect-command-${provider.id}`} tabIndex={0}>
-            {installCommand}
-          </code>
-          <CopyButton
-            text={installCommand}
-            label={t('providers', 'copyInstallCommand')}
-            compact
-            testId={`connect-copy-${provider.id}`}
-          />
-        </div>
-      </div>
-    ) : (isSignedOut || signInEndsSoon) && loginCommand ? (
-      <div className="connect-command">
-        <div className="connect-command-head">{t('providers', 'loginCommandLabel')}</div>
-        <div className="connect-command-row">
-          <code data-testid={`connect-command-${provider.id}`} tabIndex={0}>
-            {loginCommand}
-          </code>
-          <CopyButton text={loginCommand} label={t('providers', 'copyCommand')} compact testId={`connect-copy-${provider.id}`} />
-        </div>
-      </div>
-    ) : isUnverified && isCli && statusCommand ? (
-      <div className="connect-command">
-        <div className="connect-command-head">{t('providers', 'statusCommandLabel')}</div>
-        <div className="connect-command-row">
-          <code data-testid={`connect-command-${provider.id}`} tabIndex={0}>
-            {statusCommand}
-          </code>
-          <CopyButton text={statusCommand} label={t('providers', 'copyCommand')} compact testId={`connect-copy-${provider.id}`} />
-        </div>
-      </div>
-    ) : null
-
-  const headline = (): string => {
-    if (isCli) {
-      if (isMissingCli) return t('providers', 'cliNotFoundTitle', { cli: cliName })
-      if (isSignedOut) return t('providers', 'installedNotSignedIn')
-      if (isUnverified) return t('providers', 'cliAuthUnverifiedTitle')
-      if (isUnsupported) return t('providers', 'updateRequired', { version: status?.diagnostics?.minVersion ?? meta?.minVersion ?? '' })
-      if (isUntrusted) return t('providers', 'cliUntrustedTitle')
-      if (phase === 'idle') return t('providers', 'layerUnknown')
-      if (phase === 'error') return t('providers', 'checkFailedTitle', { provider: cliName })
-    }
-    if (isKeyRejected) return t('providers', 'keyRejectedTitle')
-    if (isByok && phase === 'error' && status?.detailKey === 'errors.providerRateLimited') {
-      return t('providers', 'rateLimitedTitle')
-    }
-    if (phase === 'unverified' && !isCli) return t('providers', 'unverified')
-    if (phase === 'idle') return t('providers', 'layerUnknown')
-    if (phase === 'error') return t('providers', 'checkFailedTitle', { provider: providerName })
-    return providerName
-  }
-
-  const body = status ? detail : providerDesc
-
-  const showUseButton = !conn.isActive && (canUse || canUseAnyway)
-  const showInstallActions = isMissingCli
-  const showSignedOutActions = isSignedOut
-  const showUnverifiedActions = isUnverified && isCli
-  const showErrorActions = phase === 'idle' || phase === 'error' || isUnsupported || isUntrusted
+  const canUse = !conn.isActive && (isReady || isUnverified || provider.kind === 'demo')
+  // A missing key is asked for by its field below; checking again would only repeat that.
+  const canCheck = !isReady && !modelMissing && provider.kind !== 'demo'
 
   return (
-    <div
-      className={cx('connect-card', conn.isActive && 'is-active', variant === 'detail' && 'is-detail')}
-      data-testid={`provider-connect-card-${provider.id}`}
-      data-provider-id={provider.id}
-    >
-      {variant === 'hub' && (
-        <div className="connect-card-head">
-          <div className="connect-card-title">
-            {isCli ? (
-              <IconTerminal2 size={16} aria-hidden="true" />
-            ) : (
-              <IconPlugConnected size={16} aria-hidden="true" />
-            )}
-            <strong>{providerName}</strong>
-          </div>
-          <div className="connect-card-badges">
-            {conn.isActive && (
-              <Badge size="sm" tone="azure" dot>
-                {t('providers', 'selected')}
-              </Badge>
-            )}
-            {status && (
-              <Badge size="sm" tone={healthTone(status.health)} dot>
-                {healthLabel(status.health, (ns, key, params) => t(ns, key as never, params))}
-              </Badge>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="connect-card-installed">
-        {isCli && status?.version && (
-          <span className="connect-meta-chip">
-            {t('providers', 'installedVersion', { version: status.version })}
-          </span>
-        )}
-        {isCli && authSummary && <span className="connect-meta-chip">{authSummary}</span>}
-        {status && variant === 'hub' && (
-          <span className="connect-layers" aria-label={t('providers', 'layersTitle')}>
-            <StatusDot tone={status.layers.configured ? 'success' : 'neutral'} />
-            <span>{t('providers', 'layerConfigured')}</span>
-            <StatusDot tone={status.layers.connected ? 'success' : 'neutral'} />
-            <span>{t('providers', 'layerConnected')}</span>
-            <StatusDot tone={status.layers.authenticated ? 'success' : 'neutral'} />
-            <span>{authLayerLabel(status, (ns, key) => t(ns, key as never))}</span>
-          </span>
-        )}
+    <div className={cx('connect-card', !title && 'is-line')} data-testid={`provider-connect-card-${provider.id}`} data-provider-id={provider.id}>
+      <div className="connect-text">
+        {title && <strong>{title}</strong>}
+        <p data-testid={isReady && signInEndsSoon ? `connect-signin-ends-${provider.id}` : undefined}>{line}</p>
       </div>
 
-      {phase === 'idle' && !status ? null : (
-        <div className="connect-card-status">
-          {phase !== 'ready' && (variant !== 'detail' || headline() !== providerName) && (
-            <strong>{headline()}</strong>
-          )}
-          <p>{body}</p>
-          {isCli && authSummary && status?.health === 'ready' && (
-            <p className="connect-plan-note">{t('providers', 'readyUsesPlan', { account: authSummary })}</p>
-          )}
-          {signInEndsSoon && (
-            <p className="connect-plan-note" data-testid={`connect-signin-ends-${provider.id}`}>
-              {t('providers', 'signInEnds', { date: formatDate(signInEnds, { month: 'short', day: 'numeric' }) })}
-            </p>
-          )}
-          {isCli && meta?.subscriptionOnly && (
-            <p className="connect-plan-note">{t('providers', 'cliSubscriptionOnly')}</p>
-          )}
+      {command?.text && (
+        <div className="connect-command">
+          <code data-testid={`connect-command-${provider.id}`} tabIndex={0} aria-label={command.label}>
+            {command.text}
+          </code>
+          <CopyButton text={command.text} label={t('providers', 'copyCommand')} compact testId={`connect-copy-${provider.id}`} />
         </div>
       )}
 
-      {suggestedPath && isMissingCli && (
-        <div className="connect-suggestion" role="status">
-          <strong>{t('providers', 'foundInLoginShell')}</strong>
+      {suggestedPath && (
+        <div className="connect-found" role="status">
           <p>{t('providers', 'foundInLoginShellBody', { path: suggestedPath })}</p>
-          <Button size="sm" variant="primary" onClick={() => void useSuggestedPath()} data-testid={`connect-use-path-${provider.id}`}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void checkAfter(conn.saveEntry({ cliPath: suggestedPath }))}
+            data-testid={`connect-use-path-${provider.id}`}
+          >
             {t('providers', 'useThisPath')}
           </Button>
         </div>
       )}
 
-      {isUnsupported && (
-        <p className="connect-warning">
-          {t('providers', 'cliVersionRequired', { min: status?.diagnostics?.minVersion ?? meta?.minVersion ?? '' })}
-        </p>
-      )}
-      {isUnverified && isCli && <p className="connect-hint">{t('providers', 'cliAuthUnverifiedBody')}</p>}
-      {isMissingCli && <p className="connect-hint">{t('providers', 'cliInstallHint')}</p>}
-      {isSignedOut && <p className="connect-hint">{t('providers', 'cliSignInHint')}</p>}
-
-      {commandBox}
-
-      {isByok && status?.authRequired === false && (
-        <p className="connect-hint">{t('providers', 'noKeyRequiredHint')}</p>
-      )}
-
-      {warningsText.length > 0 && (
-        <ul className="connect-warning-list" role="status">
-          {warningsText.map((message, index) => (
-            <li key={`${message}-${index}`}>{message}</li>
-          ))}
-        </ul>
-      )}
-
-      {needsKeyInput && variant === 'hub' && (
-        <div className="connect-key-area">
-          {keyOpen ? (
-            <div className="connect-key-form">
-              <input
-                className="fd-text-input"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={t('providers', 'apiKeyPlaceholder')}
-                aria-label={t('providers', 'apiKey')}
-                value={keyDraft}
-                onChange={(event) => setKeyDraft(event.target.value)}
-                data-testid={`connect-api-key-${provider.id}`}
-              />
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<IconKey size={14} aria-hidden="true" />}
-                loading={keyBusy}
-                disabled={!keyDraft.trim()}
-                onClick={() => void saveKey()}
-                data-testid={`connect-save-key-${provider.id}`}
-              >
-                {t('providers', 'saveAndVerify')}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setKeyOpen(false)}>
-                {t('common', 'cancel')}
-              </Button>
-            </div>
-          ) : (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<IconKey size={14} aria-hidden="true" />}
-              onClick={() => setKeyOpen(true)}
-              data-testid={`connect-open-key-${provider.id}`}
-            >
-              {status?.health === 'unauthenticated' ? t('providers', 'replaceKey') : t('providers', 'setupKey')}
-            </Button>
-          )}
-          {keyFailure && (
-            <p className="connect-key-error" role="alert" data-testid={`connect-key-error-${provider.id}`}>
-              {saveFailureMessage(keyFailure, t)}
-            </p>
-          )}
-        </div>
-      )}
-
-      <div className="connect-card-actions">
-        {showUseButton && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<IconCheck size={14} aria-hidden="true" />}
-            loading={activating}
-            onClick={() => {
-              if (canUseAnyway) setConfirmUnverified(true)
-              else void useProvider()
-            }}
-            data-testid={`connect-use-${provider.id}`}
-          >
-            {canUseAnyway
-              ? t('providers', 'useAnyway')
-              : t('providers', 'useProviderName', { provider: cliName })}
-          </Button>
-        )}
-
-        {showSignedOutActions && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<IconRefresh size={14} aria-hidden="true" />}
-            loading={checking}
-            onClick={() => void runCheck()}
-            data-testid={`connect-check-${provider.id}`}
-          >
-            {t('providers', 'signedInCheckAgain')}
-          </Button>
-        )}
-
-        {showInstallActions && (
-          <>
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<IconRefresh size={14} aria-hidden="true" />}
-              loading={checking}
-              onClick={() => void runCheck()}
-              data-testid={`connect-check-${provider.id}`}
-            >
-              {t('providers', 'checkAgain')}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<IconFolderOpen size={14} aria-hidden="true" />}
-              onClick={() => void conn.browse()}
-            >
-              {t('providers', 'browse')}
-            </Button>
-          </>
-        )}
-
-        {showUnverifiedActions && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<IconRefresh size={14} aria-hidden="true" />}
-            loading={checking}
-            onClick={() => void runCheck()}
-            data-testid={`connect-check-${provider.id}`}
-          >
-            {t('providers', 'checkAgain')}
-          </Button>
-        )}
-
-        {showErrorActions && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<IconRefresh size={14} aria-hidden="true" />}
-            loading={checking}
-            onClick={() => void runCheck()}
-            data-testid={`connect-check-${provider.id}`}
-          >
-            {phase === 'idle' ? t('providers', 'check') : t('providers', 'checkAgain')}
-          </Button>
-        )}
-
-        {isDemo && !conn.isActive && !showUseButton && (
-          <Button
-            size="sm"
-            variant="primary"
-            loading={activating}
-            onClick={() => void useProvider()}
-            data-testid={`connect-use-${provider.id}`}
-          >
-            {t('providers', 'useProviderName', { provider: providerName })}
-          </Button>
-        )}
-
-        {isByok && phase === 'ready' && conn.isActive && (
-          <span className="connect-connected">
-            <IconCheck size={14} aria-hidden="true" /> {t('providers', 'connected')}
-          </span>
-        )}
-
-        {(!provider.docsUrl || variant !== 'detail') && meta?.docsUrl && (isMissingCli || isUnsupported || isUntrusted) && (
-          <a className="provider-docs-link" href={meta.docsUrl} target="_blank" rel="noreferrer">
-            <IconExternalLink size={14} aria-hidden="true" /> {t('providers', 'docsLink')}
-          </a>
-        )}
-
-        {diagnosticsNode && <span className="connect-details-link">{diagnosticsNode}</span>}
-      </div>
-
-      {confirmUnverified && (
+      {confirmUnverified ? (
         <div className="connect-confirm" role="alertdialog" aria-label={t('providers', 'useAnywayTitle')}>
-          <strong>
-            <IconAlertTriangle size={14} aria-hidden="true" /> {t('providers', 'useAnywayTitle')}
-          </strong>
-          <p>{t('providers', 'useAnywayBody', { provider: providerName })}</p>
-          <div className="input-row">
-            <Button size="sm" variant="primary" loading={activating} onClick={() => void useProvider()} data-testid={`connect-use-anyway-confirm-${provider.id}`}>
+          <strong>{t('providers', 'useAnywayTitle')}</strong>
+          <p>{t('providers', 'useAnywayBody', { provider: name })}</p>
+          <div className="connect-actions">
+            <Button size="sm" variant="primary" loading={activating} onClick={() => void activate()} data-testid={`connect-use-anyway-confirm-${provider.id}`}>
               {t('providers', 'useAnywayConfirm')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setConfirmUnverified(false)}>
@@ -740,15 +378,30 @@ export function ProviderConnectCard({
             </Button>
           </div>
         </div>
+      ) : (
+        (canUse || canCheck) && (
+          <div className="connect-actions">
+            {canCheck && (
+              <Button size="sm" variant="primary" loading={checking} onClick={() => void checkAfter()} data-testid={`connect-check-${provider.id}`}>
+                {isSignedOut ? t('providers', 'signedInCheckAgain') : t('providers', phase === 'idle' ? 'check' : 'checkAgain')}
+              </Button>
+            )}
+            {canUse && (
+              <Button
+                size="sm"
+                variant={isUnverified ? 'secondary' : 'primary'}
+                loading={activating}
+                onClick={() => (isUnverified ? setConfirmUnverified(true) : void activate())}
+                data-testid={`connect-use-${provider.id}`}
+              >
+                {isUnverified ? t('providers', 'useAnyway') : t('providers', 'useProviderName', { provider: name })}
+              </Button>
+            )}
+          </div>
+        )
       )}
 
-      {variant !== 'detail' && !meta?.docsUrl && provider.docsUrl && phase !== 'ready' && (
-        <a className="provider-docs-link" href={provider.docsUrl} target="_blank" rel="noreferrer">
-          <IconExternalLink size={14} aria-hidden="true" /> {t('providers', 'docsLink')}
-        </a>
-      )}
+      {title && status?.diagnostics && <ProviderDiagnosticsPanel provider={provider} status={status} />}
     </div>
   )
 }
-
-export type { ConnectTranslate }

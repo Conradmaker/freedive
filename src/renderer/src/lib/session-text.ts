@@ -38,6 +38,12 @@ const STOP_REASON_KEYS: Record<string, string> = {
   locked: 'stopReasonLocked'
 }
 
+/** "The model didn’t answer in time. Try again.": what happened, and what helps. */
+export function inTwo(text: string): [string, string?] {
+  const [, first, rest] = /^(.+?)[.。।]\s*(.+)$/su.exec(text) ?? []
+  return first && rest ? [first, rest] : [text]
+}
+
 export function localizeSessionText(
   text: string | undefined,
   t: (key: string, params?: Record<string, string | number>) => string
@@ -48,6 +54,9 @@ export function localizeSessionText(
   if (demoKey) return t(demoKey)
   const limit = /^Stopped after reaching the (\d+)-step limit\.$/.exec(trimmed)
   if (limit) return t('stoppedStepLimit', { count: Number(limit[1]) })
+  // The engine's own answers, when no model wrote one.
+  const own = /^(?:Pressed “(.+)”|“(.+)” is already (on|off))\.$/s.exec(trimmed)
+  if (own) return own[1] ? t('pressedName', { name: own[1] }) : t(own[3] === 'on' ? 'alreadyOn' : 'alreadyOff', { name: own[2] ?? '' })
   const stopMatch = /^Stopped \((.+)\)$/.exec(trimmed)
   if (stopMatch) {
     const rawReason = stopMatch[1] ?? ''

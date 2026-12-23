@@ -37,6 +37,9 @@ function renderPanel() {
   )
 }
 
+/** While it listens or works the card is folded into one line; a click on the line opens it. */
+const openIsland = (): void => void fireEvent.click(document.querySelector('.fl-now')!)
+
 beforeEach(() => {
   invoke.mockClear()
   sendText.mockReset().mockResolvedValue(true)
@@ -107,7 +110,7 @@ describe('Skydive panel', () => {
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: 'Open Mail' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send — try again')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t send. Try again.')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(input).toHaveValue('Open Mail')
   })
@@ -141,6 +144,7 @@ describe('Skydive panel', () => {
   it('mic toggles listening; the island shows it is listening', () => {
     useAppStore.setState({ phase: 'listening' })
     renderPanel()
+    openIsland()
     const mic = screen.getByRole('button', { name: 'Mute mic' })
     expect(mic).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Listening')
@@ -165,7 +169,22 @@ describe('Skydive panel', () => {
     unmount()
     useAppStore.setState({ phase: 'listening' })
     renderPanel()
-    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or just start talking')
+    openIsland()
+    // The voice takes the line; typing takes it back.
+    const box = screen.getByRole('textbox', { name: 'Ask, or just start talking' })
+    expect(screen.getByTestId('voice-trace')).toHaveClass('is-wide')
+    fireEvent.change(box, { target: { value: 'open' } })
+    expect(screen.queryByTestId('voice-trace')).toBeNull()
+  })
+
+  it('sends what was said at once, with the button or Enter', () => {
+    useAppStore.setState({ phase: 'listening', partialTranscript: { role: 'user', text: 'open the calendar', at: 1 } })
+    renderPanel()
+    openIsland()
+    fireEvent.click(screen.getByTestId('panel-done-talking'))
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(stopListening.mock.calls).toEqual([[], [], []])
   })
 
   it('names the step running now, not the last one queued', () => {
@@ -174,6 +193,7 @@ describe('Skydive panel', () => {
       timeline: [step('a', 'done', 'One'), step('b', 'executing', 'Two'), step('c', 'planned', 'Three')] as never
     })
     renderPanel()
+    openIsland()
     expect(document.querySelector('.isl-now')).toHaveTextContent('Two')
   })
 
@@ -185,6 +205,7 @@ describe('Skydive panel', () => {
       ] as never
     })
     renderPanel()
+    openIsland()
     const now = screen.getByText("You have the controls. Hand back when you're done.")
     expect(now).not.toHaveClass('shimmer')
     expect(screen.getByRole('button', { name: /Hand back/ })).toBeInTheDocument()
@@ -194,7 +215,7 @@ describe('Skydive panel', () => {
     useAppStore.setState({ micBlocked: true })
     renderPanel()
     expect(screen.getByPlaceholderText('Mic is blocked. Type here, or click the mic to allow it…')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Microphone blocked. Open system settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Microphone blocked · Open system settings' }))
     expect(invoke).toHaveBeenCalledWith('permissions.openSettings', 'microphone')
     expect(startListening).not.toHaveBeenCalled()
   })
@@ -218,8 +239,11 @@ describe('Skydive panel', () => {
       budget: { level: 'warn', stats: { elapsedMs: 24 * 60_000, frames: 0, requests: 0 }, at: Date.now() } as never
     })
     renderPanel()
-    expect(screen.getByTestId('panel-brain')).toHaveClass('is-warn')
-    expect(screen.getByTestId('panel-brain')).toHaveTextContent('80% of 30 min used')
+    openIsland()
+    expect(screen.getByTestId('panel-meta')).toHaveClass('is-warn')
+    expect(screen.getByTestId('panel-meta')).toHaveTextContent('80% of 30 min used')
+    // A run is going on: the brain cannot be changed under it.
+    expect(screen.queryByTestId('panel-brain')).toBeNull()
   })
 
   it('idle: names the brain and model, and says when it only rehearses', () => {
@@ -228,12 +252,43 @@ describe('Skydive panel', () => {
       providers: [{ id: 'cli-codex', label: 'Codex CLI', kind: 'cli', transport: 'cli' }] as never
     })
     renderPanel()
-    expect(screen.getByTestId('panel-brain')).toHaveTextContent('Codex CLI · gpt-5.4-codex · Rehearsal')
+    expect(screen.getByTestId('panel-brain')).toHaveTextContent('gpt-5.4-codex · Rehearsal')
+  })
+
+  it('the brain opens the model list in the card; Escape closes the list first, then the panel', async () => {
+    useAppStore.setState({
+      settings: { mode: 'drive', providerId: 'cli-codex' } as never,
+      providers: [{ id: 'cli-codex', label: 'Codex CLI', kind: 'cli', transport: 'cli' }] as never
+    })
+    renderPanel()
+    const brain = screen.getByTestId('panel-brain')
+    expect(brain).toHaveTextContent('Default model')
+    expect(brain).toHaveAttribute('title', expect.stringContaining('Codex'))
+    fireEvent.click(brain)
+    expect(screen.getByTestId('panel-models')).toBeInTheDocument()
+    expect(screen.getByTestId('model-search')).toHaveFocus()
+    fireEvent.keyDown(screen.getByTestId('model-search'), { key: 'Escape' })
+    expect(screen.queryByTestId('panel-models')).toBeNull()
+    expect(brain).toHaveFocus()
+    expect(invoke).not.toHaveBeenCalledWith('panel.hide')
+    fireEvent.keyDown(brain, { key: 'Escape' })
+    expect(invoke).toHaveBeenCalledWith('panel.hide')
+  })
+
+  it('a run closes the model list', () => {
+    useAppStore.setState({ settings: { mode: 'drive', providerId: 'cli-codex' } as never, providers: [{ id: 'cli-codex', label: 'Codex CLI', kind: 'cli', transport: 'cli' }] as never })
+    renderPanel()
+    fireEvent.click(screen.getByTestId('panel-brain'))
+    act(() => useAppStore.setState({ phase: 'thinking' }))
+    expect(screen.queryByTestId('panel-models')).toBeNull()
+    act(() => useAppStore.setState({ phase: 'done' }))
+    expect(screen.queryByTestId('panel-models')).toBeNull()
   })
 
   it('shows the mic as on while a task runs and the engine is listening', () => {
     useAppStore.setState({ phase: 'acting', micOn: true, settings: { mode: 'drive' } as never })
     renderPanel()
+    openIsland()
     expect(screen.getByRole('button', { name: 'Mute mic' })).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -245,24 +300,26 @@ describe('Skydive panel', () => {
       egress: { sessionId: 's1', totalFrames: 9 } as never
     })
     renderPanel()
-    expect(screen.queryByTestId('panel-brain')).toBeNull()
+    openIsland()
+    expect(screen.queryByTestId('panel-meta')).toBeNull()
     act(() => useAppStore.setState({ egress: { sessionId: 's2', totalFrames: 3 } as never }))
-    expect(screen.getByTestId('panel-brain')).toHaveTextContent('Screens sent: 3')
+    expect(screen.getByTestId('panel-meta')).toHaveTextContent('Screens sent: 3')
   })
 
-  it('while it thinks, the island names the task as it was heard; the footer says Thinking', () => {
+  it('while it thinks, the island names the task as it was heard; screen readers hear Thinking', () => {
     useAppStore.setState({
       phase: 'thinking',
       settings: { mode: 'drive' } as never,
       timeline: [{ kind: 'user', id: 'u1', text: 'reply to Anna saying thanks', at: 1 }] as never
     })
     renderPanel()
+    openIsland()
     expect(screen.getByTestId('panel-partial')).toHaveTextContent('reply to Anna saying thanks')
     expect(screen.getByTestId('panel-partial')).not.toHaveTextContent('Thinking')
     expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Thinking')
   })
 
-  it("says on the right what each finished step did to the screen (Agent Island's step result)", () => {
+  it('says beside a finished step only what did not go as it should', () => {
     useAppStore.setState({
       phase: 'acting',
       settings: { mode: 'drive' } as never,
@@ -274,8 +331,9 @@ describe('Skydive panel', () => {
       ] as never
     })
     renderPanel()
+    openIsland()
     const results = [...document.querySelectorAll('.isl-step')].map((row) => row.querySelector('.isl-detail')?.textContent)
-    expect(results).toEqual(['Screen changed', 'No change on screen', 'Not run'])
+    expect(results).toEqual([undefined, 'No change on screen', 'Not run'])
   })
 
   it('running: shows the current step and finished steps, typing steers, Stop ends', () => {
@@ -285,6 +343,7 @@ describe('Skydive panel', () => {
       timeline: [step('a', 'done', 'hello'), step('b', 'executing', 'world')] as never
     })
     renderPanel()
+    openIsland()
     expect(screen.getByTestId('panel-partial')).toHaveTextContent('world')
     // Agent Island: a ring half full (one of two steps done), the finished step under it.
     expect(document.querySelector('.isl-arc')).toHaveAttribute('stroke-dasharray', expect.stringMatching(/^18\.8/))
@@ -328,16 +387,27 @@ describe('Skydive panel', () => {
     const pill = screen.getByTestId('quick-panel-status')
     expect(pill).toHaveTextContent('Approval needed')
     expect(pill).toHaveClass('is-warning')
-    expect(screen.getByRole('textbox')).toBeDisabled()
+    // Allow, deny, or say what to do instead (affectUI Approval Gates); the card itself can end the task.
+    const field = screen.getByRole('textbox')
+    expect(field).toHaveAttribute('placeholder', 'Allow above, or say what to do instead…')
+    expect(field).not.toHaveFocus()
+    fireEvent.change(field, { target: { value: 'Say Friday instead' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(steer).toHaveBeenCalledWith('Say Friday instead')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(stopSession).toHaveBeenCalled()
     expect(document.querySelector('.sp .approval-card')).not.toBeNull()
-    // Answered: the card leaves with focus, which goes back to the input for the next words.
+    // Answered: it folds and works on; unfolded, the next words go to the input.
     act(() => useAppStore.setState({ phase: 'acting', pendingApproval: undefined }))
+    expect(screen.queryByRole('textbox')).toBeNull()
+    openIsland()
     expect(screen.getByRole('textbox')).toHaveFocus()
   })
 
   it('running offers Take over, which pauses without stopping', () => {
     useAppStore.setState({ phase: 'acting' })
     renderPanel()
+    openIsland()
     fireEvent.click(screen.getByRole('button', { name: 'Take over' }))
     expect(invoke).toHaveBeenCalledWith('session.pause')
     expect(invoke).not.toHaveBeenCalledWith('session.stop', expect.anything())
@@ -346,6 +416,7 @@ describe('Skydive panel', () => {
   it('paused (user took over) offers Hand back', () => {
     useAppStore.setState({ phase: 'paused' })
     renderPanel()
+    openIsland()
     fireEvent.click(screen.getByRole('button', { name: 'Hand back' }))
     expect(invoke).toHaveBeenCalledWith('session.resume')
   })
@@ -362,8 +433,23 @@ describe('Skydive panel', () => {
       timeline: [{ kind: 'error', id: 'e1', text: 'HTTP 429: Rate limit reached (OpenAI (API key))', at: 1, code: 'provider-rate', recoverable: true }] as never
     })
     renderPanel()
-    // The plain cause and what to do, not the provider's own words.
-    expect(screen.getByTestId('panel-result')).toHaveTextContent('You’ve hit a rate or usage limit. Wait a moment, or check your plan.')
+    // The plain cause, then what to do on a line of its own; not the provider's own words.
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('You’ve hit a rate or usage limit Wait a moment, or check your plan.')
+    expect(screen.getByText('Wait a moment, or check your plan.')).toHaveClass('isl-help')
+    expect(screen.getByTestId('panel-result')).not.toHaveTextContent('HTTP 429')
+  })
+
+  it('asks again for what failed, in one click', () => {
+    useAppStore.setState({
+      phase: 'error',
+      timeline: [
+        { kind: 'user', id: 'u1', text: 'Send the email', at: 1 },
+        { kind: 'error', id: 'e1', text: 'timed out', at: 2, code: 'provider-timeout', recoverable: true }
+      ] as never
+    })
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(sendText).toHaveBeenCalledWith('Send the email')
   })
 
   it('shows engine errors in the interface language, like the session screen', () => {
@@ -372,14 +458,16 @@ describe('Skydive panel', () => {
       timeline: [{ kind: 'error', id: 'e1', text: 'Stopped after 3 failed steps in a row.', at: 1, code: 'stuck', recoverable: true }] as never
     })
     renderPanel()
-    expect(screen.getByTestId('panel-result')).toHaveTextContent('Its steps weren’t getting anywhere, so it stopped.')
+    expect(screen.getByTestId('panel-result')).toHaveTextContent('Its steps weren’t getting anywhere, so it stopped Try saying it another way.')
   })
 
-  it('shows a microphone, not a spinner, while it hears you', () => {
+  it('shows the voice and a running time, not a spinner, while it hears you', () => {
     useAppStore.setState({ phase: 'listening', partialTranscript: { text: 'Send the email', final: false } } as never)
     const { container } = renderPanel()
+    openIsland()
     expect(screen.getByTestId('panel-partial')).toHaveTextContent('Send the email')
-    expect(container.querySelector('.isl-head .tabler-icon-microphone')).not.toBeNull()
+    expect(container.querySelector('.isl-head svg')).toBeNull()
+    expect(screen.getByTestId('panel-listening-time')).toHaveTextContent('0:00')
   })
 
   it('turns the progress ring into a check once the run is finished', () => {
@@ -413,6 +501,73 @@ describe('Skydive panel', () => {
     expect(screen.getByTestId('quick-panel-status')).toHaveTextContent('Stopped')
     expect(screen.queryByText('Done')).toBeNull()
     expect(container.querySelector('.isl-state.is-done')).toBeNull()
+  })
+
+  it('folds into one line while it works, and covers less of the screen; a click opens the steps', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly tell: () => void) {}
+        observe(): void {
+          this.tell()
+        }
+        disconnect(): void {}
+      }
+    )
+    try {
+      useAppStore.setState({ phase: 'acting', settings: { mode: 'drive' } as never, timeline: [step('a', 'done', 'hello'), step('b', 'executing', 'world')] as never })
+      renderPanel()
+      expect(screen.queryByRole('textbox')).toBeNull()
+      expect(screen.getByTestId('panel-partial')).toHaveTextContent('world')
+      expect(document.querySelector('.isl-step')).toBeNull()
+      // The window hears where the cloud and the shell are: clicks beside them go to the app underneath.
+      const seen = (): Array<{ width: number; height: number }> =>
+        (invoke.mock.calls as unknown[][]).filter((call) => call[0] === 'panel.resize').at(-1)?.[2] as never
+      expect(seen()).toEqual([expect.objectContaining({ width: 68 }), expect.objectContaining({ width: 260, height: 40 })])
+      expect(screen.getByTestId('quick-panel')).toHaveAttribute('data-shape', 'line')
+      openIsland()
+      expect(screen.getByRole('textbox')).toBeInTheDocument()
+      expect(document.querySelectorAll('.isl-step')).toHaveLength(1)
+      expect(screen.getByTestId('quick-panel')).toHaveAttribute('data-shape', 'card')
+      fireEvent.click(screen.getByRole('button', { name: 'Hide steps' }))
+      expect(screen.queryByRole('textbox')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+      expect(stopSession).toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('the cloud shows the state with its face', () => {
+    vi.useFakeTimers()
+    try {
+      const mood = (): string | null | undefined => {
+        act(() => void vi.advanceTimersByTime(1))
+        return document.querySelector('.buddy')?.getAttribute('data-mood')
+      }
+      renderPanel()
+      expect(mood()).toBe('rest')
+      act(() => useAppStore.setState({ phase: 'listening', micLevel: 0.6 }))
+      expect(mood()).toBe('listening')
+      expect((document.querySelector('.buddy') as HTMLElement).style.getPropertyValue('--buddy-level')).toBe('0.60')
+      act(() => useAppStore.setState({ phase: 'acting' }))
+      expect(mood()).toBe('acting')
+      // A moment of thinking between two steps does not change its face; a long one does.
+      act(() => useAppStore.setState({ phase: 'thinking' }))
+      expect(mood()).toBe('acting')
+      act(() => void vi.advanceTimersByTime(900))
+      expect(mood()).toBe('thinking')
+      act(() => useAppStore.setState({ phase: 'awaiting_approval', pendingApproval }))
+      expect(mood()).toBe('asking')
+      act(() => useAppStore.setState({ phase: 'paused', pendingApproval: undefined }))
+      expect(mood()).toBe('paused')
+      act(() => useAppStore.setState({ phase: 'done', lastVerification: 'verified' }))
+      expect(mood()).toBe('done')
+      act(() => useAppStore.setState({ phase: 'error' }))
+      expect(mood()).toBe('error')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('brings back the last request with the up arrow', async () => {

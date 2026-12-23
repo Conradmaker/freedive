@@ -19,6 +19,7 @@ describe('shortProviderLabel', () => {
 describe('screenRecipient', () => {
   it('names who gets the screen for each kind of brain', () => {
     expect(screenRecipient('demo')).toEqual({ kind: 'none' })
+    expect(screenRecipient('plan-minimax', 'https://api.minimax.cn/v1')).toEqual({ kind: 'company', name: 'MiniMax' })
     expect(screenRecipient('cli-claude')).toEqual({ kind: 'company', name: 'Anthropic' })
     expect(screenRecipient('openai-realtime')).toEqual({ kind: 'company', name: 'OpenAI' })
     expect(screenRecipient('cli-antigravity')).toEqual({ kind: 'company', name: 'Google' })

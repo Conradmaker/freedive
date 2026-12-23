@@ -27,7 +27,7 @@ function templateAt(dict: unknown, dotted: string): string | undefined {
 describe('i18n dictionary parity', () => {
   it('en has the expected namespaces', () => {
     expect(Object.keys(en).sort()).toEqual(
-      ['common', 'doctor', 'errors', 'hud', 'onboarding', 'providers', 'session', 'settings'].sort()
+      ['activity', 'common', 'doctor', 'errors', 'hud', 'onboarding', 'providers', 'session', 'settings'].sort()
     )
   })
 

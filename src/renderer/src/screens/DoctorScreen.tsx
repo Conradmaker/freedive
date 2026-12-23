@@ -1,26 +1,23 @@
 import {
   IconAlertTriangle,
   IconCheck,
+  IconChevronDown,
   IconCircleCheck,
   IconCopy,
-  IconDeviceDesktop,
-  IconExternalLink,
-  IconEye,
-  IconKeyboard,
   IconRefresh,
-  IconSettings,
   IconStethoscope,
   IconX
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import type { DoctorCheckV2 } from '@shared/bridge'
 import type { PermissionKind } from '@shared/bridge'
-import { Button, cx } from '../components/ui'
+import { Page, PageGroup } from '../components/Page'
+import { Button, IconButton, cx } from '../components/ui'
 import { useT } from '../i18n'
 import { providerLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
-import { openSettings } from './SettingsScreen'
+import { openSettings } from '../store/settings-section'
 
 const GROUP_ORDER = ['platform', 'input', 'capture', 'permission', 'provider', 'audio', 'storage'] as const
 
@@ -31,7 +28,16 @@ const STATE_ICON = {
 }
 
 const SEVERITY = { ok: 0, warn: 1, error: 2 } as const
-const worst = (checks: DoctorCheckV2[]): number => Math.max(0, ...checks.map((check) => SEVERITY[check.status]))
+
+const GROUP_LABEL = {
+  platform: 'groupPlatform',
+  input: 'groupInput',
+  capture: 'groupCapture',
+  permission: 'groupPermissions',
+  provider: 'groupProviders',
+  audio: 'groupAudio',
+  storage: 'groupStorage'
+} as const
 
 function translateKey(key: string, t: ReturnType<typeof useT>, params?: Record<string, string | number>): string {
   const [ns, ...rest] = key.split('.')
@@ -102,10 +108,8 @@ function actionForCheck(
 }
 
 /**
- * Doctor (TASK-33), laid out as affectUI AI Chat / Fix Connection: a 640px column with the result and a recheck
- * button, the platform as a field card, then each group as a card of checks (22px state badge, name, one line,
- * a Fix action only on warnings/errors). Checks arrive pre-parallelized from the main process; re-running is one
- * click and flashes the rows.
+ * Doctor: what is wrong comes first, each line with the one button that fixes it (affectUI AI Chat / Fix Connection
+ * checks). What works is one line per area and opens on demand, so thirty passes never hide the one failure.
  */
 export function DoctorScreen(): React.JSX.Element {
   const t = useT()
@@ -119,6 +123,7 @@ export function DoctorScreen(): React.JSX.Element {
   const platform = doctor?.platform ?? appPlatform
   const [flashChanged, setFlashChanged] = useState(false)
   const [copiedMeta, setCopiedMeta] = useState(false)
+  const [openGroup, setOpenGroup] = useState<string>()
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -142,45 +147,30 @@ export function DoctorScreen(): React.JSX.Element {
     flashTimer.current = setTimeout(() => setFlashChanged(false), 650)
   }
 
-  const groups = GROUP_ORDER.map((group) => {
-    const all = (doctor?.checks ?? []).filter((check) => check.group === group)
-    const checks = all.filter((check) => !check.unconfigured)
-    const idle = all.filter((check) => check.unconfigured)
-    const label =
-      group === 'platform'
-        ? t('doctor', 'groupPlatform')
-        : group === 'permission'
-          ? t('doctor', 'groupPermissions')
-          : group === 'provider'
-            ? t('doctor', 'groupProviders')
-            : group === 'audio'
-              ? t('doctor', 'groupAudio')
-              : group === 'storage'
-                ? t('doctor', 'groupStorage')
-                : group === 'capture'
-                  ? t('doctor', 'groupCapture')
-                  : t('doctor', 'groupInput')
-    return { id: group, label, checks, idle }
-  })
-    .filter((group) => group.checks.length + group.idle.length > 0)
-    // What needs fixing comes first, errors before warnings, so it shows without scrolling past the passes.
-    .sort((a, b) => worst(b.checks) - worst(a.checks))
+  // A model nobody set up is not a finding: Models lists what can be added.
+  const checks = GROUP_ORDER.flatMap((group) => (doctor?.checks ?? []).filter((check) => check.group === group && !check.unconfigured))
+  const problems = checks.filter((check) => check.status !== 'ok').sort((a, b) => SEVERITY[b.status] - SEVERITY[a.status])
+  const passed = GROUP_ORDER.map((id) => ({ id, checks: checks.filter((check) => check.group === id && check.status === 'ok') })).filter(
+    (group) => group.checks.length > 0
+  )
 
   const summary = doctor?.summary
   const blocked = (summary?.blocking ?? 0) > 0 || (summary?.error ?? 0) > 0
-  const metaText = platform
+  const facts = platform
     ? [
-        t('doctor', 'metaOs', { os: platform.os, arch: platform.arch, release: platform.release }),
-        `${t('doctor', 'metaInput', { driver: platform.inputDriver })} · ${t('doctor', 'metaInputNoInject')}`,
-        `${t('doctor', 'metaCapture', { driver: platform.captureDriver })} · ${t('doctor', 'displayCount', {
-          count: platform.displays.length
-        })}`
-      ].join(' · ')
-    : ''
+        { id: 'os', label: t('doctor', 'platformOs'), value: t('doctor', 'metaOs', { os: platform.os, arch: platform.arch, release: platform.release }) },
+        { id: 'input', label: t('doctor', 'platformInputDriver'), value: platform.inputDriver },
+        {
+          id: 'capture',
+          label: t('doctor', 'platformCapture'),
+          value: `${platform.captureDriver} · ${t('doctor', 'displayCount', { count: platform.displays.length })}`
+        }
+      ]
+    : []
 
   const copyMeta = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(metaText)
+      await navigator.clipboard.writeText(facts.map((fact) => `${fact.label}: ${fact.value}`).join('\n'))
       setCopiedMeta(true)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopiedMeta(false), 1400)
@@ -189,34 +179,42 @@ export function DoctorScreen(): React.JSX.Element {
     }
   }
 
-  return (
-    <div className="screen">
-      <div className="screen-body doctor-layout">
-        <header className="doctor-head">
-          <h1 className="screen-title">{t('doctor', 'title')}</h1>
-          <p className="screen-subtitle">{t('doctor', 'subtitle')}</p>
-        </header>
+  const fixButton = (check: DoctorCheckV2): React.JSX.Element | null => {
+    const action = actionForCheck(check)
+    if (!action) return null
+    const [label, run] =
+      action.kind === 'openSettings'
+        ? [t('onboarding', 'openSettings'), () => void openPermissionSettings(action.permissionKind!).then(() => refreshPermissions())]
+        : action.kind === 'providers'
+          ? [t('doctor', 'reviewProvidersAction'), () => setScreen('providers')]
+          : [t('doctor', 'fix'), () => openSettings('voice')]
+    return (
+      <Button size="sm" variant="secondary" aria-describedby={`doctor-${check.id}-label`} onClick={run}>
+        {label}
+      </Button>
+    )
+  }
 
+  return (
+    <Page title={t('doctor', 'title')} subtitle={t('doctor', 'subtitle')}>
+      <div className="page-card">
         <div className="doctor-result">
           <span className={cx('doctor-tile', doctor && (blocked ? 'is-warn' : 'is-ok'))} aria-hidden="true">
             {!doctor ? <IconStethoscope /> : blocked ? <IconAlertTriangle /> : <IconCircleCheck />}
           </span>
           <span className="doctor-result-text" data-testid="doctor-summary" role="status" aria-live="polite">
             <h2>
-              {!doctor
-                ? running
-                  ? t('doctor', 'running')
-                  : t('doctor', 'summaryLabel')
-                : blocked
-                  ? t('doctor', 'blockedTitle')
-                  : t('doctor', 'readyTitle')}
+              {doctor ? t('doctor', blocked ? 'blockedTitle' : 'readyTitle') : t('doctor', running ? 'running' : 'summaryLabel')}
             </h2>
             {summary && (
-              <small>{t('doctor', 'summary', {
-                  ok: summary.ok,
-                  warn: t('doctor', 'summaryWarn', { count: summary.warn }),
-                  error: t('doctor', 'summaryError', { count: summary.error })
-                })}</small>
+              <small>
+                {t('doctor', 'summary', {
+                  // Counted from what is listed below, so the line and the list never disagree.
+                  ok: checks.length - problems.length,
+                  warn: t('doctor', 'summaryWarn', { count: problems.filter((check) => check.status === 'warn').length }),
+                  error: t('doctor', 'summaryError', { count: problems.filter((check) => check.status === 'error').length })
+                })}
+              </small>
             )}
           </span>
           <Button
@@ -227,160 +225,100 @@ export function DoctorScreen(): React.JSX.Element {
             onClick={() => void runChecks()}
             data-testid="doctor-run"
           >
-            {doctor ? t('doctor', 'runAgain') : t('doctor', 'runChecks')}
+            {t('doctor', doctor ? 'runAgain' : 'runChecks')}
           </Button>
         </div>
-
-        {platform && (
-          <section className="doctor-sec" aria-labelledby="doctor-platform">
-            <div className="doctor-sec-head">
-              <h3 id="doctor-platform">{t('doctor', 'groupPlatform')}</h3>
-              <button
-                type="button"
-                className="doctor-copy"
-                aria-label={copiedMeta ? t('common', 'copied') : t('common', 'copy')}
-                title={copiedMeta ? t('common', 'copied') : t('common', 'copy')}
-                onClick={() => void copyMeta()}
-                data-testid="doctor-meta-copy"
-              >
-                {copiedMeta ? <IconCheck size={14} aria-hidden="true" /> : <IconCopy size={14} aria-hidden="true" />}
-              </button>
-            </div>
-            <dl className="doctor-fields" data-testid="doctor-meta">
-              <div>
-                <dt>
-                  <IconDeviceDesktop size={14} aria-hidden="true" />
-                  {t('doctor', 'platformOs')}
-                </dt>
-                <dd>{t('doctor', 'metaOs', { os: platform.os, arch: platform.arch, release: platform.release })}</dd>
-              </div>
-              <div>
-                <dt>
-                  <IconKeyboard size={14} aria-hidden="true" />
-                  {t('doctor', 'platformInputDriver')}
-                </dt>
-                <dd>
-                  <code>{platform.inputDriver}</code> {t('doctor', 'metaInputNoInject')}
-                </dd>
-              </div>
-              <div>
-                <dt>
-                  <IconEye size={14} aria-hidden="true" />
-                  {t('doctor', 'platformCapture')}
-                </dt>
-                <dd>
-                  <code>{platform.captureDriver}</code> {t('doctor', 'displayCount', { count: platform.displays.length })}
-                </dd>
-              </div>
-            </dl>
-          </section>
-        )}
-
-        {doctor &&
-          groups.map((group) => (
-            <section key={group.id} className="doctor-sec" aria-labelledby={`doctor-${group.id}`}>
-              <div className="doctor-sec-head">
-                <h3 id={`doctor-${group.id}`}>{group.label}</h3>
-                {group.checks.length > 0 && (
-                  <small>
-                    {t('doctor', 'passedOf', {
-                      ok: group.checks.filter((check) => check.status === 'ok').length,
-                      count: group.checks.length
-                    })}
-                  </small>
-                )}
-              </div>
-              <ol className="doctor-checks">
-                {group.checks.map((check) => {
-                  const action = check.status === 'ok' ? undefined : actionForCheck(check)
-                  const detail = checkDetail(check, t)
-                  return (
-                    <li
-                      key={check.id}
-                      className={cx('doctor-check', flashChanged && 'is-changed')}
-                      data-state={check.status}
-                      data-blocking={check.blocking || undefined}
-                      data-testid={`doctor-check-${check.id}`}
-                    >
-                      <span className="doctor-badge" aria-hidden="true">
-                        {STATE_ICON[check.status]}
-                      </span>
-                      <span className="doctor-check-text">
-                        <b id={`doctor-${check.id}-label`}>{checkLabel(check, t)}</b>
-                        {detail && <small title={detail}>{detail}</small>}
-                        {check.status !== 'ok' && (
-                          <span className="sr-only">
-                            {check.status === 'warn' ? t('doctor', 'statusWarn') : t('doctor', 'statusError')}
-                            {check.blocking && ` · ${t('doctor', 'blocking')}`}
-                          </span>
-                        )}
-                      </span>
-                      {action?.kind === 'openSettings' && action.permissionKind && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          icon={<IconExternalLink size={14} aria-hidden="true" />}
-                          aria-describedby={`doctor-${check.id}-label`}
-                          onClick={() =>
-                            void openPermissionSettings(action.permissionKind!).then(() => refreshPermissions())
-                          }
-                        >
-                          {t('onboarding', 'openSettings')}
-                        </Button>
-                      )}
-                      {action?.kind === 'providers' && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          aria-describedby={`doctor-${check.id}-label`}
-                          onClick={() => setScreen('providers')}
-                        >
-                          {t('doctor', 'reviewProvidersAction')}
-                        </Button>
-                      )}
-                      {action?.kind === 'voice' && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<IconSettings size={14} aria-hidden="true" />}
-                          aria-describedby={`doctor-${check.id}-label`}
-                          onClick={() => openSettings('voice')}
-                        >
-                          {t('doctor', 'fix')}
-                        </Button>
-                      )}
-                    </li>
-                  )
-                })}
-                {group.idle.length > 0 && (
-                  <li className="doctor-check" data-state="idle" data-testid="doctor-idle">
-                    <span className="doctor-badge" aria-hidden="true" />
-                    <span className="doctor-check-text">
-                      <b>{t('doctor', 'notSetUp')}</b>
-                      <small>{group.idle.map((check) => checkLabel(check, t)).join(', ')}</small>
-                    </span>
-                    <Button size="sm" variant="ghost" onClick={() => setScreen('providers')}>
-                      {t('doctor', 'reviewProvidersAction')}
-                    </Button>
-                  </li>
-                )}
-              </ol>
-            </section>
-          ))}
-
-        <p className="doctor-footnote">
-          <IconStethoscope size={14} aria-hidden="true" />
-          <span>
-            {t('doctor', 'footnoteCli')}
-            <code>freedive --cli doctor</code>
-            {t('doctor', 'footnoteOr')}
-            <code>self-test</code>
-            {t('doctor', 'footnoteOr')}
-            <code>bench</code>
-            {t('doctor', 'footnoteFromTerminal')}
-          </span>
-        </p>
       </div>
-    </div>
+
+      {problems.length > 0 && (
+        <PageGroup title={t('doctor', 'toFix')} testId="doctor-problems">
+          <ol className="page-card">
+            {problems.map((check) => {
+              const detail = checkDetail(check, t)
+              return (
+                <li
+                  key={check.id}
+                  className={cx('doctor-check', flashChanged && 'is-changed')}
+                  data-state={check.status}
+                  data-blocking={check.blocking || undefined}
+                  data-testid={`doctor-check-${check.id}`}
+                >
+                  <span className="doctor-badge" aria-hidden="true">
+                    {STATE_ICON[check.status]}
+                  </span>
+                  <span className="doctor-check-text">
+                    <b id={`doctor-${check.id}-label`}>{checkLabel(check, t)}</b>
+                    {detail && <small>{detail}</small>}
+                    <span className="sr-only">
+                      {t('doctor', check.status === 'warn' ? 'statusWarn' : 'statusError')}
+                      {check.blocking && ` · ${t('doctor', 'blocking')}`}
+                    </span>
+                  </span>
+                  {fixButton(check)}
+                </li>
+              )
+            })}
+          </ol>
+        </PageGroup>
+      )}
+
+      {passed.length > 0 && (
+        <PageGroup title={t('doctor', 'working')} testId="doctor-passed">
+          <ul className="page-card">
+            {passed.map((group) => {
+              const open = openGroup === group.id
+              return (
+                <li key={group.id} className={cx('doctor-group', flashChanged && 'is-changed')}>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpenGroup(open ? undefined : group.id)}
+                    data-testid={`doctor-group-${group.id}`}
+                  >
+                    <IconCheck size={14} aria-hidden="true" />
+                    <span>{t('doctor', GROUP_LABEL[group.id])}</span>
+                    <small>{group.checks.length}</small>
+                    <IconChevronDown size={14} aria-hidden="true" />
+                  </button>
+                  {open && (
+                    <dl>
+                      {group.checks.map((check) => (
+                        <div key={check.id} data-testid={`doctor-check-${check.id}`}>
+                          <dt>{checkLabel(check, t)}</dt>
+                          <dd>{checkDetail(check, t)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </PageGroup>
+      )}
+
+      {platform && (
+        <PageGroup
+          title={t('doctor', 'thisComputer')}
+          aside={
+            <IconButton size="sm" label={t('common', copiedMeta ? 'copied' : 'copy')} onClick={() => void copyMeta()} data-testid="doctor-meta-copy">
+              {copiedMeta ? <IconCheck size={14} aria-hidden="true" /> : <IconCopy size={14} aria-hidden="true" />}
+            </IconButton>
+          }
+        >
+          <dl className="doctor-fields" data-testid="doctor-meta">
+            {facts.map((fact) => (
+              <div key={fact.id}>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="doctor-footnote">
+            {t('doctor', 'footnoteCli')} <code>freedive --cli doctor</code>
+          </p>
+        </PageGroup>
+      )}
+    </Page>
   )
 }

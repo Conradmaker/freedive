@@ -1,3 +1,4 @@
+import type { RunRecord, RunStep } from '@shared/runs'
 import type { Action, Annotation } from '@shared/actions'
 import type {
   ActivityEntry,
@@ -38,6 +39,29 @@ import { classifyDemoIntent } from '@shared/demo-intent'
 import { translate } from '../i18n'
 
 export const STUDIO_PROVIDERS: ProviderDescriptor[] = PROVIDER_DESCRIPTORS
+
+/** `?scenario=connected`: three CLIs and these key plans are ready; the names are what the plans listed on 2026-12-22. */
+const STUDIO_CONNECTED_CLIS = new Set(['cli-codex', 'cli-claude', 'cli-antigravity'])
+const STUDIO_CONNECTED_PLANS: Record<string, NonNullable<ProviderStatusV2['models']>> = {
+  'plan-step': [{ id: 'step-5', vision: true }, { id: 'step-3.7-flash', vision: true }],
+  'plan-minimax': [
+    { id: 'MiniMax-M3.1-Flash', vision: true },
+    { id: 'MiniMax-M3.1-Flash-highspeed', vision: true },
+    { id: 'MiniMax-M2.7', vision: false }
+  ],
+  'plan-ollama': [
+    ...['gemma4:31b', 'minimax-m3.1-flash', 'deepseek-v4.1-flash', 'kimi-k3', 'qwen3.7:397b', 'qwen3.5:397b', 'gemini-4-flash-preview', 'mistral-large-4:675b', 'ministral-4:14b', 'devstral-3:24b', 'gemma4:12b', 'llama5:109b'].map((id) => ({ id, vision: true })),
+    ...['gpt-oss:20b', 'gpt-oss:120b', 'deepseek-v4', 'deepseek-v4-terminus', 'glm-5.2', 'glm-5.1-air', 'kimi-k2-thinking', 'qwen3-coder:480b', 'qwen3-coder-next', 'cogito-2.1:671b', 'minimax-m2.7', 'nemotron-4-nano:30b', 'rnj-1:8b'].map((id) => ({ id, vision: false }))
+  ]
+}
+const STUDIO_CODEX_MODELS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
+const STUDIO_MODEL_SPEEDS: Record<string, number> = {
+  'plan-step/step-5': 1240,
+  'plan-minimax/MiniMax-M3.1-Flash': 1430,
+  'plan-ollama/gemma4:31b': 910,
+  'cli-claude/': 1650,
+  'cli-codex/': 1950
+}
 
 const STUDIO_READY_CLI: Record<
   string,
@@ -89,7 +113,7 @@ const STUDIO_READY_CLI: Record<
   'cli-opencode': {
     version: '2.5.1',
     resolvedPath: '/Users/demo/.opencode/bin/opencode',
-    auth: { account: 'chatgpt', method: 'opencode', detail: 'Signed in to opencode' }
+    auth: { account: 'chatgpt', method: 'opencode', detail: 'OpenCode Go' }
   },
   'cli-cursor': {
     version: '2026.12.10',
@@ -160,6 +184,7 @@ function defaultStudioSettings(): SettingsView {
     ttsEnabled: true,
     onboardingComplete: true,
     localCommands: true,
+    learnNames: true,
     promptInjectionGuard: true,
     excludedApps: ['Freedive', '1Password'],
     sessionBudgetMinutes: 30,
@@ -261,6 +286,11 @@ function seedStudioSettingsV2(persisted: PersistedStudioState | undefined): Sett
     if (params.get('theme') === 'dark') seeded.theme = 'dark'
     if (params.get('theme') === 'light') seeded.theme = 'light'
     const scenario = params.get('scenario')
+    if (scenario === 'connected') {
+      // Several subscriptions at once, as someone who set them all up has them.
+      seeded.apiKeyStored = { ...seeded.apiKeyStored, ...Object.fromEntries(Object.keys(STUDIO_CONNECTED_PLANS).map((id) => [id, true])) }
+      if (!persisted?.settingsV2) seeded.providerId = 'plan-step'
+    }
     if (scenario === 'provider-byok-401') {
       seeded.apiKeyStored = { ...seeded.apiKeyStored, openai: true }
       seeded.providerId = 'openai'
@@ -300,6 +330,7 @@ function v1SettingsFromV2(v2: SettingsViewV2, base: SettingsView): SettingsView 
     ttsEnabled: v2.tts.enabled,
     onboardingComplete: v2.onboardingComplete,
     localCommands: v2.localCommands,
+    learnNames: v2.learnNames,
     promptInjectionGuard: v2.promptInjectionGuard,
     excludedApps: [...v2.excludedApps],
     sessionBudgetMinutes: v2.sessionBudgetMinutes,
@@ -386,7 +417,7 @@ export class StudioBridge {
     // TASK-12 screenshot scenarios: ?scenario=partial|error|approval|complete|steer|mic-idle
     // Provider mock scenarios (C-11): ready, provider-missing, provider-signed-out,
     // provider-auth-unknown, provider-version-old, provider-gui-path,
-    // provider-checking, provider-byok-401, provider-byok-keyless.
+    // provider-checking, provider-byok-401, provider-byok-keyless; `connected` has several ready at once.
     const sessionScenarios = new Set([
       'stt-download',
       'partial',
@@ -399,8 +430,9 @@ export class StudioBridge {
       'done-asked',
       'done-stopped',
       'done-rehearsed',
-      'mic-idle'
-    ])
+      'mic-idle',
+      'long',
+      'long-done', 'glide'])
     if (this.scenario && sessionScenarios.has(this.scenario)) {
       setTimeout(() => this.scriptScenario(this.scenario!), 500)
     }
@@ -411,6 +443,45 @@ export class StudioBridge {
     if (scenario === 'mic-idle') {
       // The mic closed itself after 2 quiet minutes (IDLE_MIC_OFF_MS).
       this.emit({ type: 'mic', listening: false, idle: true, at: now() })
+      return
+    }
+    if (scenario === 'glide') {
+      // A quick run of steps across the screen, with a pause to think in the middle: the pointer's way (#overlay).
+      this.emitEngine({ type: 'transcript', sessionId, role: 'user', text: this.text('demoLongRequest'), final: true, at: now() })
+      this.setPhase(sessionId, 'acting')
+      const spots = [[220, 640, 'demoLongRow'], [470, 420, 'demoLongNew'], [520, 560, 'demoLongNew'], [800, 760, 'demoLongRow']] as const
+      spots.forEach(([x, y, key], index) => {
+        const at = index * 260 + (index === 3 ? 2400 : 0)
+        const action: Action = { type: 'click', x, y, label: this.text(key) }
+        setTimeout(() => {
+          this.setPhase(sessionId, 'acting')
+          const id = this.planAction(sessionId, action)
+          this.emitAction(sessionId, id, action, 'executing')
+          setTimeout(() => {
+            this.emitAction(sessionId, id, action, 'done')
+            if (index === 2) this.setPhase(sessionId, 'thinking')
+            if (index === 3) setTimeout(() => this.finishTurn(sessionId, this.text('demoLongDone')), 900)
+          }, 160)
+        }, at)
+      })
+      return
+    }
+    if (scenario === 'long' || scenario === 'long-done') {
+      // A request over two apps, partway: what is done, what is being done, and what the model says is left.
+      this.emitEngine({ type: 'transcript', sessionId, role: 'user', text: this.text('demoLongRequest'), final: true, at: now() })
+      this.setPhase(sessionId, 'acting')
+      const click = (key: string): Action => ({ type: 'click', x: 300, y: 300, label: this.text(key) })
+      const steps: Action[] = [click('demoLongRow'), { type: 'open-app', app: this.text('demoLongApp') }, click('demoLongNew')]
+      if (scenario === 'long-done') {
+        steps.push({ type: 'open-app', app: this.text('demoLongBack') })
+        for (const action of steps) this.emitAction(sessionId, this.planAction(sessionId, action), action, 'done')
+        const text = this.text('demoLongDone')
+        this.emitEngine({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: now() })
+        this.finishTurn(sessionId, text)
+        return
+      }
+      for (const [index, action] of steps.entries()) this.emitAction(sessionId, this.planAction(sessionId, action), action, index < 2 ? 'done' : 'executing')
+      this.emitEngine({ type: 'progress', sessionId, left: this.text('demoLongLeft'), at: now() })
       return
     }
     if (scenario === 'stt-download') {
@@ -479,7 +550,7 @@ export class StudioBridge {
         type: 'error',
         sessionId,
         code: 'provider-timeout',
-        message: 'Claude CLI timed out (Claude Code CLI (Claude subscription) · sonnet)',
+        message: 'Claude CLI timed out · Claude Code CLI (Claude subscription) · sonnet',
         recoverable: true,
         at: now()
       })
@@ -513,7 +584,7 @@ export class StudioBridge {
       const text = this.text(verification === 'asked' ? 'demoQuestion' : 'demoFinished')
       this.emitEngine({ type: 'transcript', sessionId, role: 'assistant', text, final: true, at: now() })
       this.recordActivity({ sessionId, type: 'transcript', summary: text })
-      this.finishTurn(sessionId, text, verification)
+      this.finishTurn(sessionId, text, verification, verification === 'asked' ? [this.text('demoAnswerWork'), this.text('demoAnswerPersonal')] : undefined)
       return
     }
   }
@@ -570,6 +641,35 @@ export class StudioBridge {
     })
     this.recordActivity({ sessionId, type: 'transcript', summary: steerText })
     this.finishTurn(sessionId, 'Held the draft after your steer.', 'unverified')
+  }
+
+  private readonly forgotten = new Set<string>()
+
+  /** Two days of finished requests for ?scenario=activity: what went ahead by itself, what was allowed, what failed. */
+  private demoRuns(): RunRecord[] {
+    if (this.scenario !== 'activity') return []
+    const [ledger, mail] = [this.text('demoLongApp'), this.text('demoLongBack')]
+    const click = (key: string, app: string): RunStep => ({ action: { type: 'click', x: 0, y: 0, label: this.text(key) }, app })
+    const open = (app: string): RunStep => ({ action: { type: 'open-app', app }, app })
+    const type = (chars: number, app: string): RunStep => ({ action: { type: 'type', text: '' }, chars, app })
+    const minute = 60_000
+    const run = (ago: number, ms: number, request: string, rest: Partial<RunRecord>): RunRecord => ({
+      id: `demo-${ago}`, at: now() - ago * minute, ms, request: this.text(request), end: 'verified', allowed: 0, refused: 0, apps: [], ...rest,
+      // Strides to the end; opening an app takes longest, a click least.
+      steps: (rest.steps ?? []).map((step, index, all) => {
+        const to = Math.round(((index + 1 + (index % 2 ? 0.28 : -0.12)) / (all.length + 0.6)) * ms)
+        return { ...step, from: to - (step.action.type === 'open-app' ? 620 : step.chars ? 90 + step.chars * 4 : 140), to }
+      })
+    })
+    const day = 24 * 60
+    return [
+      run(1, 12_400, 'demoLongRequest', { apps: [mail, ledger], steps: [click('demoLongRow', mail), open(ledger), click('demoLongNew', ledger), type(34, ledger), open(mail)] }),
+      run(3, 1_900, 'suggestionCalculator', { apps: ['Calculator'], steps: [open('Calculator')], result: 'Opened Calculator.' }),
+      run(6, 18_200, 'suggestionEmail', { allowed: 1, waited: 2_900, apps: [mail, 'Calendar'], steps: [click('demoLongRow', mail), open('Calendar'), type(21, 'Calendar'), open(mail), type(64, mail)], result: 'Reply drafted and sent.' }),
+      run(day + 40, 2_600, 'suggestionCircle', { result: 'Marked the control on screen.' }),
+      run(day + 55, 24_000, 'demoLongRequest', { end: 'failed', error: 'provider-timeout', apps: [mail], steps: [click('demoLongRow', mail)] }),
+      run(day + 90, 700, 'suggestionScroll', { apps: ['Safari'], steps: [{ action: { type: 'scroll', direction: 'down', amount: 4 }, app: 'Safari' }], result: 'Scrolled down.' })
+    ].filter((one) => !this.forgotten.has(one.id))
   }
 
   private text(key: string): string {
@@ -644,7 +744,8 @@ export class StudioBridge {
       model: this.settings.model,
       onboardingComplete: this.settings.onboardingComplete,
       settings: { ...this.settings },
-      activeProvider: provider
+      activeProvider: provider,
+      ...(this.scenario === 'connected' ? { modelSpeeds: STUDIO_MODEL_SPEEDS } : {})
     }
     if (this.pendingApproval) state.pendingApproval = this.pendingApproval
     return state
@@ -834,10 +935,11 @@ export class StudioBridge {
             dataUrl:
               'data:image/svg+xml;utf8,' +
               encodeURIComponent(
-                '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="108"><rect width="240" height="108" fill="#1d2733"/><rect x="16" y="20" width="208" height="20" rx="4" fill="#2f3d4e"/><rect x="16" y="52" width="132" height="12" rx="3" fill="#40536a"/><rect x="16" y="74" width="84" height="12" rx="3" fill="#40536a"/></svg>'
+                '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="264" font-family="Inter,system-ui,sans-serif"><rect width="960" height="264" fill="#fff"/><rect width="150" height="264" fill="#f6f6f6"/><g fill="#e6e6e6"><rect x="28" y="40" width="96" height="14" rx="7"/><rect x="28" y="84" width="72" height="14" rx="7"/><rect x="28" y="128" width="88" height="14" rx="7"/><rect x="28" y="172" width="60" height="14" rx="7"/></g><g font-size="24"><text x="190" y="62" fill="#3a3a3a" font-weight="500">Mia Chen</text><text x="190" y="102" fill="#7a7a7a">Can you check the draft before noon?</text><text x="190" y="190" fill="#a8a8a8">Reply to Mia</text></g><rect x="150" y="136" width="810" height="2" fill="#ececec"/><rect x="790" y="156" width="96" height="52" rx="12" fill="#1f1f1f"/><text x="811" y="190" font-size="24" fill="#fff">Send</text></svg>'
               ),
-            width: 240,
-            height: 108
+            width: 960,
+            height: 264,
+            at: { x: 0.27, y: 0.69 }
           }
         : undefined
     const request: ApprovalRequest = {
@@ -1170,14 +1272,14 @@ export class StudioBridge {
     return effectiveMode(this.settings) === 'dry-run' ? 'rehearsed' : 'verified'
   }
 
-  private finishTurn(sessionId: string, summary: string, verification: SessionDoneVerification = 'verified'): void {
+  private finishTurn(sessionId: string, summary: string, verification: SessionDoneVerification = 'verified', options?: string[]): void {
     this.phase = 'done'
     // As the engine logs it: a turn with no words of its own (an instant command) still ends a line.
     this.recordActivity({ sessionId, type: 'session', summary: summary || 'Session ended' })
     // Always emit the done state before session.done so the reducer/renderer
     // transitions out of Acting (TASK-27 D-02).
     this.setPhase(sessionId, 'done')
-    this.emitEngine({ type: 'session.done', sessionId, ...(summary ? { summary } : {}), verification, at: now() })
+    this.emitEngine({ type: 'session.done', sessionId, ...(summary ? { summary } : {}), ...(options ? { options } : {}), verification, at: now() })
   }
 
   private scriptOverlayScene(): void {
@@ -1270,10 +1372,11 @@ export class StudioBridge {
   private viewV2(): SettingsViewV2 {
     const active = this.settingsV2.providers[this.settingsV2.providerId]
     const providerKeySource = Object.fromEntries(
-      STUDIO_PROVIDERS.map((descriptor) => {
-        const stored = this.settingsV2.apiKeyStored[descriptor.id] ?? false
+      // The keys that are no brain's too: speech and decision services.
+      [...new Set([...STUDIO_PROVIDERS.map((descriptor) => descriptor.id), ...Object.keys(this.settingsV2.apiKeyStored)])].map((id) => {
+        const stored = this.settingsV2.apiKeyStored[id] ?? false
         return [
-          descriptor.id,
+          id,
           { stored, active: stored ? ('stored' as const) : ('none' as const) }
         ]
       })
@@ -1318,6 +1421,7 @@ export class StudioBridge {
       approvalCountdownSec,
       onboardingComplete,
       localCommands,
+      learnNames,
       promptInjectionGuard,
       excludedApps,
       sessionBudgetMinutes,
@@ -1328,7 +1432,10 @@ export class StudioBridge {
       keepFocus,
       updateCheckDaily,
       allowControl,
-      slowSpeech
+      slowSpeech,
+      brainRouting,
+      decider,
+      deciderServices
     } = input
     if (theme !== undefined) next.theme = theme
     if (locale !== undefined) next.locale = locale
@@ -1348,6 +1455,7 @@ export class StudioBridge {
     if (approvalCountdownSec !== undefined) next.approvalCountdownSec = approvalCountdownSec
     if (onboardingComplete !== undefined) next.onboardingComplete = onboardingComplete
     if (localCommands !== undefined) next.localCommands = localCommands
+    if (learnNames !== undefined) next.learnNames = learnNames
     if (promptInjectionGuard !== undefined) next.promptInjectionGuard = promptInjectionGuard
     if (excludedApps !== undefined) next.excludedApps = [...excludedApps]
     if (sessionBudgetMinutes !== undefined) next.sessionBudgetMinutes = sessionBudgetMinutes
@@ -1359,6 +1467,9 @@ export class StudioBridge {
     if (updateCheckDaily !== undefined) next.updateCheckDaily = updateCheckDaily
     if (allowControl !== undefined) next.allowControl = allowControl
     if (slowSpeech !== undefined) next.slowSpeech = slowSpeech
+    if (brainRouting !== undefined) next.brainRouting = brainRouting
+    if (decider !== undefined) next.decider = decider
+    if (deciderServices !== undefined) next.deciderServices = { ...next.deciderServices, ...deciderServices }
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider
       const current = next.providers[pid] ?? {}
@@ -1417,6 +1528,7 @@ export class StudioBridge {
       ttsEnabled: next.tts.enabled,
       onboardingComplete: next.onboardingComplete,
       localCommands: next.localCommands,
+      learnNames: next.learnNames,
       promptInjectionGuard: next.promptInjectionGuard,
       excludedApps: [...next.excludedApps],
       sessionBudgetMinutes: next.sessionBudgetMinutes,
@@ -1497,8 +1609,15 @@ export class StudioBridge {
         (scenario === 'provider-gui-path' && id === 'cli-claude') ||
         (scenario === 'provider-auth-unknown' && id === 'cli-antigravity') ||
         (scenario === 'provider-version-old' && id === 'cli-antigravity')
-      if (scenario === 'ready' || (scenario === 'provider-checking' && this.checkedProviders.has(id))) {
-        return this.readyCliStatus(descriptor, base)
+      if (
+        scenario === 'ready' ||
+        (scenario === 'connected' && STUDIO_CONNECTED_CLIS.has(id)) ||
+        (scenario === 'provider-checking' && this.checkedProviders.has(id))
+      ) {
+        const status = this.readyCliStatus(descriptor, base)
+        return scenario === 'connected' && id === 'cli-codex'
+          ? { ...status, models: STUDIO_CODEX_MODELS.map((model) => ({ id: model, vision: true })), modelsSource: 'cli', modelsFetchedAt: now() - 60_000 }
+          : status
       }
       if (scenario === 'provider-checking') {
         return {
@@ -1736,12 +1855,14 @@ export class StudioBridge {
           authSource: 'none'
         }
       }
-      const probeModels = (descriptor.models ?? []).map((modelId) => ({
-        id: modelId,
-        label: modelId,
-        vision: descriptor.capabilities.vision,
-        tools: descriptor.capabilities.tools
-      }))
+      const probeModels =
+        (scenario === 'connected' ? STUDIO_CONNECTED_PLANS[id] : undefined) ??
+        (descriptor.models ?? []).map((modelId) => ({
+          id: modelId,
+          label: modelId,
+          vision: descriptor.capabilities.vision,
+          tools: descriptor.capabilities.tools
+        }))
       const count = probeModels.length
       return {
         ...base,
@@ -2103,6 +2224,13 @@ export class StudioBridge {
       }
       case 'history.clear':
         return undefined
+      case 'runs.list':
+        return this.demoRuns()
+      case 'runs.forget':
+        this.forgotten.add(String(args[0]))
+        return undefined
+      case 'apps.icon':
+        return null
       case 'activity.list':
         return [...this.activity].reverse().map((entry, index) => ({
           ...entry,

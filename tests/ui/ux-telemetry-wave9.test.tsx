@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest } from '../../src/shared/events'
 import { nativeHelpersCheck } from '../../src/main/app/doctor'
 import { ApprovalCard, canApproveByVoice } from '../../src/renderer/src/components/ApprovalCard'
-import { ModelPicker } from '../../src/renderer/src/components/session/ModelPicker'
+import { ModelRows } from '../../src/renderer/src/components/ModelRows'
+import { I18nProvider } from '../../src/renderer/src/i18n'
+import { brainRows } from '../../src/renderer/src/lib/model-list'
 import { en } from '../../src/renderer/src/i18n/locales/en'
 import { hi, ja, ko, zh } from '../../src/renderer/src/i18n/locales'
 import { formatCacheHitRate } from '../../src/renderer/src/lib/format'
@@ -68,36 +70,42 @@ describe('Wave 9: Studio UX, telemetry, native doctor & i18n parity', () => {
     expect(canApproveByVoice(numberPick)).toBe(false)
 
     const { rerender } = render(<ApprovalCard request={labeledRisky} onRespond={vi.fn()} />)
-    expect(screen.getByTestId('approval-voice-hint').textContent).toContain('Say Yes / No')
+    expect(screen.getByTestId('approval-voice-hint').textContent).toContain('Say yes or no')
 
     rerender(<ApprovalCard request={destructive} onRespond={vi.fn()} />)
-    expect(screen.getByTestId('approval-voice-hint').textContent).toContain('Click required')
+    expect(screen.getByTestId('approval-voice-hint').textContent).toContain('Needs a click')
   })
 
-  it('shows model speed-tier badges in ModelPicker dropdown rows', () => {
+  it('says how quick a model is: the time measured here, else what its name tells', () => {
+    const provider = { id: 'gemini', label: 'Gemini', kind: 'turn', transport: 'http' } as never
+    const models = [
+      { id: 'gemini-3.8-flash' },
+      { id: 'gemini-3.5-flash-lite' },
+      { id: 'gemini-live-duplex-1' },
+      { id: 'gemini-4.0-pro' },
+      { id: 'gemini-next' }
+    ]
+    const rows = brainRows({
+      provider,
+      status: { providerId: 'gemini', health: 'ready', models } as never,
+      saved: 'gemini-3.8-flash',
+      speeds: { 'gemini/gemini-3.8-flash': 1240 },
+      cliDefaultName: 'CLI default',
+      switches: true,
+      inUse: true
+    })
     render(
-      <ModelPicker
-        value="gemini-3.5-flash-lite"
-        activeProviderId="gemini"
-        groups={[
-          {
-            providerId: 'gemini',
-            label: 'Gemini',
-            kind: 'turn',
-            models: [
-              { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', tested: true },
-              { id: 'gemini-live-duplex-1', label: 'Gemini Live Duplex', tested: true },
-              { id: 'gemini-4.0-pro', label: 'Gemini 4.0 Pro', tested: true }
-            ]
-          }
-        ]}
-        onChange={vi.fn()}
-      />
+      <I18nProvider initialLocale="en">
+        <ModelRows groups={[{ key: 'gemini', label: 'Gemini', words: '', rows }]} label="Models" onPick={vi.fn()} />
+      </I18nProvider>
     )
-    fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByText(/Ultra-fast/)).toBeTruthy()
-    expect(screen.getByText(/Realtime/)).toBeTruthy()
-    expect(screen.getByText(/Deep/)).toBeTruthy()
+    const said = (name: string): string => screen.getByRole('option', { name: new RegExp(`^${name}`) }).textContent ?? ''
+    expect(said('gemini-3.8-flash')).toContain('usually 1.2 s')
+    expect(said('gemini-3.5-flash-lite')).toContain('Very fast')
+    expect(said('gemini-live-duplex-1')).toContain('Realtime')
+    expect(said('gemini-4.0-pro')).toContain('Thorough')
+    // Nothing is known of this one, so nothing is said.
+    expect(said('gemini-next')).toBe('gemini-next')
   })
 
   it('checks all 3 macOS native helpers in Doctor and skips on non-macOS', () => {
@@ -118,7 +126,6 @@ describe('Wave 9: Studio UX, telemetry, native doctor & i18n parity', () => {
     const bundles = { en, ko, ja, zh, hi } as const
     for (const locale of ['en', 'ko', 'ja', 'zh', 'hi'] as const) {
       const bundle = bundles[locale]
-      expect(bundle.hud.voiceApprovalLabel, `${locale}.hud.voiceApprovalLabel`).toBeTruthy()
       expect(bundle.hud.voiceApprovalAllowed, `${locale}.hud.voiceApprovalAllowed`).toBeTruthy()
       expect(bundle.hud.voiceApprovalClickOnly, `${locale}.hud.voiceApprovalClickOnly`).toBeTruthy()
       expect(bundle.doctor.nativeHelpers, `${locale}.doctor.nativeHelpers`).toBeTruthy()

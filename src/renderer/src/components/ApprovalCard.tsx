@@ -1,4 +1,4 @@
-import { IconCheck, IconX } from '@tabler/icons-react'
+import { IconCheck, IconPlayerStop, IconX } from '@tabler/icons-react'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
 import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -30,7 +30,27 @@ export function canApproveByVoice(request: ApprovalRequest): boolean {
   return true
 }
 
-const RISK_KEY = { safe: 'riskSafe', risky: 'riskRisky', destructive: 'riskDestructive' } as const
+/** Rows that only say the title or the reason again. What will be typed is shown itself, not its length. */
+const SAID = /^hud\.preview(?:Type|Clicks|DoubleClicks|RightClicks|MovesPointer|DragsScreen|Scrolls|OpensApp|MayDelete|SendsMessage)/
+/** The title quotes this much of what is typed. */
+const QUOTED = 48
+
+/**
+ * What the button that lets it happen says (Ace's Conduit: "Send to all 28"): the outcome where Freedive's own check
+ * knows it, else "Allow". Never a word from the screen: a page could name its button "Deny".
+ */
+const OUTCOME: Record<string, 'approveDelete' | 'approveSend' | 'approveRun'> = {
+  'hud.reasonClickDeletes': 'approveDelete',
+  'hud.reasonDeleteAll': 'approveDelete',
+  'hud.reasonDeleteCannotUndo': 'approveDelete',
+  'hud.reasonSendingRisky': 'approveSend',
+  'hud.reasonMenuRuns': 'approveRun'
+}
+
+export function approveKey(request: Pick<ApprovalRequest, 'action' | 'reasonKey'>): 'approve' | 'approveOpen' | (typeof OUTCOME)[string] {
+  if (request.action.type === 'open-app') return 'approveOpen'
+  return OUTCOME[request.reasonKey ?? ''] ?? 'approve'
+}
 
 /** 40h resolved row used by the 300ms morph in SessionScreen and standalone cards. */
 export function ApprovalResolvedRow({
@@ -69,10 +89,13 @@ export function ApprovalResolvedRow({
 export function ApprovalCard({
   request,
   onRespond,
+  onStop,
   compact = false
 }: {
   request: ApprovalRequest
   onRespond: (decision: ApprovalDecision) => void
+  /** Where nothing else on screen ends the whole task (the quick panel), the card itself can. */
+  onStop?: () => void
   compact?: boolean
 }): React.JSX.Element {
   const t = useOptionalT()
@@ -117,6 +140,9 @@ export function ApprovalCard({
   }, [request.id, paused])
 
   useEffect(() => {
+    // Someone in the middle of a sentence keeps the field: taken away, their next "y" or "n" would answer the card.
+    const field = document.activeElement
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value.trim()) return
     // Focus the card without scrolling overlay / panel scroll containers.
     cardRef.current?.focus({ preventScroll: true })
   }, [request.id])
@@ -145,11 +171,12 @@ export function ApprovalCard({
   const reasonText = request.reasonKey
     ? translateRef({ key: request.reasonKey, params: request.reasonParams }, request.reason)
     : request.reason
-  const preview = request.preview.map((row, index) => {
+  const preview = request.preview.flatMap((row, index) => {
     const ref = request.previewKeys?.[index]
-    return ref ? translateRef(ref, row) : row
+    if (!ref) return [row]
+    return SAID.test(ref.key) ? [] : [translateRef(ref, row)]
   })
-  const riskLabel = t('hud', RISK_KEY[request.risk])
+  const typed = request.action.type === 'type' && (request.action.text.length > QUOTED || request.action.text.includes('\n')) ? request.action.text : ''
 
   const respond = useCallback(
     (allow: boolean, scope?: ApprovalDecision['scope']): void => {
@@ -241,30 +268,7 @@ export function ApprovalCard({
     )
   }
 
-  const modEnter = isMac() ? '⌘⇧↵' : 'Ctrl⇧↵'
-  const targetBrief = (() => {
-    const a = request.action
-    switch (a.type) {
-      case 'click':
-      case 'double-click':
-      case 'triple-click':
-      case 'right-click':
-        return a.label ?? `${Math.round(a.x)}, ${Math.round(a.y)}`
-      case 'move':
-        return `${Math.round(a.x)}, ${Math.round(a.y)}`
-      case 'drag':
-        return `${Math.round(a.from.x)}, ${Math.round(a.from.y)} → ${Math.round(a.to.x)}, ${Math.round(a.to.y)}`
-      case 'type':
-        return t('hud', 'focusedField') !== 'hud.focusedField' ? t('hud', 'focusedField') : 'Focused field'
-      case 'key':
-        return a.keys.join(' + ')
-      case 'open-app':
-        return a.app
-      default:
-        return a.type
-    }
-  })()
-
+  const modEnter = isMac() ? '⌘⇧↵' : 'Ctrl+Shift+Enter'
   return (
     <motion.div
       key={request.id}
@@ -301,12 +305,18 @@ export function ApprovalCard({
           </h2>
           <p id={`approval-reason-${request.id}`} className="approval-reason">
             {reasonText}
+            <span className="approval-voice" data-testid="approval-voice-hint">
+              {t('hud', canApproveByVoice(request) ? 'voiceApprovalAllowed' : 'voiceApprovalClickOnly')}
+            </span>
           </p>
         </div>
         <div className="approval-side">
-          <Badge tone={tone} className="approval-risk">
-            {riskLabel}
-          </Badge>
+          {/* The card itself says "risky"; a badge only when there is no way back. */}
+          {request.risk === 'destructive' && (
+            <Badge tone="danger" className="approval-risk">
+              {t('hud', 'riskDestructive')}
+            </Badge>
+          )}
           <span
             className={cx('approval-countdown', paused && 'is-paused', low && 'is-low')}
             title={paused ? t('hud', 'countdownPaused') : t('hud', 'autoDeniesIn', { seconds })}
@@ -314,31 +324,26 @@ export function ApprovalCard({
           >
             {t('common', 'durationSeconds', { count: seconds })}
           </span>
+          {onStop && (
+            <button
+              type="button"
+              className="approval-stop"
+              aria-label={t('session', 'stop')}
+              title={`${t('session', 'stop')} (Esc Esc)`}
+              onClick={onStop}
+            >
+              <IconPlayerStop size={14} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </header>
 
-      {/* The panel's compact card skips the target/undo list; the body shows only when it has something. */}
-      {(!compact || request.targetCrop || preview.length > 0) && (
+      {(typed || request.targetCrop || preview.length > 0) && (
         <div className="approval-body">
-          {!compact && (
-            <dl className="approval-meta">
-              <div>
-                <dt>{t('hud', 'targetLabel')}</dt>
-                <dd>{targetBrief}</dd>
-              </div>
-              <div>
-                <dt>{t('hud', 'undoLabel')}</dt>
-                <dd>{request.risk === 'destructive' ? t('hud', 'undoNone') : t('session', 'undoNextInstruction')}</dd>
-              </div>
-              <div data-testid="approval-voice-hint">
-                <dt>{t('hud', 'voiceApprovalLabel') !== 'hud.voiceApprovalLabel' ? t('hud', 'voiceApprovalLabel') : 'Voice'}</dt>
-                <dd>
-                  {canApproveByVoice(request)
-                    ? (t('hud', 'voiceApprovalAllowed') !== 'hud.voiceApprovalAllowed' ? t('hud', 'voiceApprovalAllowed') : 'Say Yes / No')
-                    : (t('hud', 'voiceApprovalClickOnly') !== 'hud.voiceApprovalClickOnly' ? t('hud', 'voiceApprovalClickOnly') : 'Click required')}
-                </dd>
-              </div>
-            </dl>
+          {typed && (
+            <pre className="approval-typed" tabIndex={0} data-testid="approval-typed">
+              {typed}
+            </pre>
           )}
           {request.targetCrop && (
             <figure className="approval-crop" data-testid="approval-crop">
@@ -348,6 +353,10 @@ export function ApprovalCard({
                 width={request.targetCrop.width}
                 height={request.targetCrop.height}
               />
+              {/* Where it will press, as the overlay's cursor would show it. */}
+              {request.targetCrop.at && (
+                <span className="approval-at" aria-hidden="true" style={{ left: `${request.targetCrop.at.x * 100}%`, top: `${request.targetCrop.at.y * 100}%` }} />
+              )}
             </figure>
           )}
           {preview.length > 0 && (
@@ -378,7 +387,7 @@ export function ApprovalCard({
           <Kbd aria-hidden="true">Esc</Kbd>
         </Button>
         <Button
-          variant="primary"
+          variant={request.risk === 'destructive' ? 'danger' : 'primary'}
           size="sm"
           className="approval-btn allow"
           onClick={() => {
@@ -386,7 +395,7 @@ export function ApprovalCard({
           }}
           aria-keyshortcuts="y 1 Control+Shift+Enter Meta+Shift+Enter"
         >
-          <span>{t('hud', 'approve')}</span>
+          <span>{t('hud', approveKey(request))}</span>
           <Kbd aria-hidden="true">{modEnter}</Kbd>
         </Button>
       </footer>

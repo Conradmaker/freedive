@@ -1,0 +1,265 @@
+/* The cloud's tints, one set per mood. Its core is the saturated end, its edge nearly white (affectUI Glow Cloud). */
+.buddy {
+  --buddy-core: #1f8bff;
+  --buddy-mid: #5cbcff;
+  --buddy-edge: #cfeaff;
+  --buddy-glow: rgba(40, 140, 255, 0.45);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  pointer-events: none;
+  filter: drop-shadow(0 0 0.5px rgba(16, 60, 130, 0.5)) drop-shadow(0 6px 10px var(--buddy-glow));
+}
+
+.buddy svg {
+  display: block;
+}
+
+.buddy[data-mood='thinking'] {
+  --buddy-core: #6d6bff;
+  --buddy-mid: #96a4ff;
+  --buddy-edge: #dfe2ff;
+  --buddy-glow: rgba(104, 104, 255, 0.42);
+}
+
+.buddy[data-mood='asking'] {
+  --buddy-core: #ff9d1f;
+  --buddy-mid: #ffc061;
+  --buddy-edge: #ffeccd;
+  --buddy-glow: rgba(240, 150, 30, 0.42);
+}
+
+.buddy[data-mood='paused'] {
+  --buddy-core: #8f9bb0;
+  --buddy-mid: #b7c0cf;
+  --buddy-edge: #e8ecf2;
+  --buddy-glow: rgba(90, 105, 130, 0.32);
+}
+
+.buddy[data-mood='done'] {
+  --buddy-core: #14b88a;
+  --buddy-mid: #5fd9b3;
+  --buddy-edge: #d3f7ea;
+  --buddy-glow: rgba(20, 175, 130, 0.4);
+}
+
+.buddy[data-mood='error'] {
+  --buddy-core: #ff5630;
+  --buddy-mid: #ff9268;
+  --buddy-edge: #ffe0d1;
+  --buddy-glow: rgba(245, 90, 50, 0.4);
+}
+
+.buddy-core,
+.buddy-mid,
+.buddy-edge {
+  transition: stop-color 480ms ease;
+}
+
+.buddy-core {
+  stop-color: var(--buddy-core);
+}
+
+.buddy-mid {
+  stop-color: var(--buddy-mid);
+}
+
+.buddy-edge {
+  stop-color: var(--buddy-edge);
+}
+
+.buddy-shape {
+  transition: d 520ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+.buddy-rim {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 9;
+}
+
+.buddy-shine {
+  fill: #ffffff;
+  opacity: 0.55;
+}
+
+.buddy-float,
+.buddy-body,
+.buddy-eyes,
+.buddy-eye,
+.buddy-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.buddy-float {
+  animation: buddy-float 4.2s ease-in-out infinite;
+}
+
+/* The voice makes it bigger; each new word is a small push. */
+.buddy-body {
+  transform: scale(calc(1 + var(--buddy-level) * 0.14));
+  transition: transform 110ms ease-out;
+}
+
+/* Its face turns toward what it looks at. */
+.buddy-face {
+  transform: translate(calc(var(--buddy-x) * 9px), calc(var(--buddy-y) * 6px));
+  transition: transform 360ms cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+
+.buddy-eye {
+  fill: #ffffff;
+  transition: transform 220ms var(--aui-ease), opacity 160ms ease;
+  animation: buddy-blink 4.6s linear infinite;
+}
+
+.buddy-line {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 5.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.buddy-mouth {
+  fill: #ffffff;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.buddy[data-mood='listening'] .buddy-eyes {
+  transform: scale(1.1);
+}
+
+.buddy[data-mood='thinking'] .buddy-eyes {
+  animation: buddy-ponder 2.6s ease-in-out infinite;
+}
+
+.buddy[data-mood='acting'] .buddy-float {
+  animation-duration: 2.2s;
+}
+
+/* Busy hands, narrowed eyes. */
+.buddy[data-mood='acting'] .buddy-eyes {
+  transform: scale(1, 0.8);
+}
+
+.buddy[data-mood='speaking'] .buddy-eyes {
+  transform: translateY(-5px);
+}
+
+.buddy[data-mood='speaking'] .buddy-mouth {
+  opacity: 1;
+  animation: buddy-talk 420ms ease-in-out infinite alternate;
+}
+
+.buddy[data-mood='asking'] .buddy-float {
+  animation: buddy-hop 1.8s ease-in-out infinite;
+}
+
+.buddy[data-mood='done'] .buddy-float {
+  animation: buddy-cheer 760ms cubic-bezier(0.34, 1.4, 0.5, 1) 1, buddy-float 4.2s ease-in-out 760ms infinite;
+}
+
+.buddy[data-mood='error'] .buddy-float {
+  animation: buddy-shake 420ms ease-in-out 1;
+}
+
+.buddy:is([data-mood='done'], [data-mood='error'], [data-mood='paused']) .buddy-eye {
+  opacity: 0;
+}
+
+.buddy[data-mood='done'] .is-glad,
+.buddy[data-mood='error'] .is-sorry,
+.buddy[data-mood='paused'] .is-shut {
+  opacity: 1;
+}
+
+@keyframes buddy-float {
+  50% {
+    transform: translateY(-3.5px) rotate(-2deg);
+  }
+}
+
+@keyframes buddy-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes buddy-ponder {
+  0%,
+  100% {
+    transform: translate(-6px, -5px);
+  }
+  50% {
+    transform: translate(6px, -5px);
+  }
+}
+
+@keyframes buddy-talk {
+  from {
+    transform: scale(0.8, 0.45);
+  }
+  to {
+    transform: scale(1, 1.15);
+  }
+}
+
+@keyframes buddy-hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  15% {
+    transform: translateY(-9px) rotate(-7deg);
+  }
+  30% {
+    transform: translateY(0) rotate(0);
+  }
+  42% {
+    transform: translateY(-5px) rotate(6deg);
+  }
+}
+
+@keyframes buddy-cheer {
+  35% {
+    transform: translateY(-12px) scale(1.08, 1.02);
+  }
+  70% {
+    transform: translateY(1px) scale(1.04, 0.95);
+  }
+}
+
+@keyframes buddy-shake {
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+  40%,
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+/* No motion: the face and the tint still tell the state. */
+@media (prefers-reduced-motion: reduce) {
+  .buddy * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+[data-motion='reduced'] .buddy * {
+  animation: none !important;
+  transition: none !important;
+}

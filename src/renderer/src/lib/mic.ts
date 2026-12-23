@@ -63,6 +63,31 @@ function int16ToBase64(pcm: Int16Array): string {
 /** A quiet room still hisses; this long of exact zeros is a muted or stalled input (Opensky VOICE-8). */
 export const DEAD_MIC_MS = 5000
 
+/** Taking the Mac's own sound out was refused, or did not work here: the ordinary microphone for the rest of this run. */
+let plainOnly = false
+/** A refused permission ends the track within moments; later than this it is the device that left. */
+const REFUSED_WITHIN_MS = 15_000
+
+/**
+ * `true` takes out only what Freedive itself plays. `'all'` takes out everything the Mac plays (Chromium 156 taps the
+ * system's sound for it, macOS 14.2+, and asks once for "System Audio Recording"), at the price of about 170 ms, so it is
+ * asked for only while another app plays something.
+ */
+async function openMic(music: boolean): Promise<{ stream: MediaStream; all: boolean }> {
+  const audio = { channelCount: 1, noiseSuppression: true }
+  if (music && !plainOnly) {
+    try {
+      const echoCancellation = { exact: 'all' } as unknown as ConstrainBoolean
+      return { stream: await navigator.mediaDevices.getUserMedia({ audio: { ...audio, echoCancellation } }), all: true }
+    } catch (error) {
+      // Refused the microphone itself: the caller says so. Anything else: this Mac cannot do it.
+      if (error instanceof DOMException && error.name === 'NotAllowedError') throw error
+      plainOnly = true
+    }
+  }
+  return { stream: await navigator.mediaDevices.getUserMedia({ audio: { ...audio, echoCancellation: true } }), all: false }
+}
+
 export class MicCapture {
   private context: AudioContext | undefined
   private stream: MediaStream | undefined
@@ -77,6 +102,9 @@ export class MicCapture {
   private startSeq = 0
   private silentSince: number | undefined
 
+  /** What the Mac plays is taken out of what is heard. */
+  withoutMusic = false
+
   get active(): boolean {
     return this.context !== undefined
   }
@@ -85,7 +113,7 @@ export class MicCapture {
    * `onEnded`: the input went away mid-capture (a headset unplugged), not stopped by us.
    * `onDead`: the input is still there but sends nothing at all (a mute switch, a stalled headset).
    */
-  async start(onChunk: ChunkHandler, onLevel: LevelHandler, onEnded?: () => void, onDead?: () => void): Promise<void> {
+  async start(onChunk: ChunkHandler, onLevel: LevelHandler, onEnded?: () => void, onDead?: () => void, music = false): Promise<void> {
     if (this.context) return
     const seq = ++this.startSeq
     this.chunkHandler = onChunk
@@ -93,13 +121,10 @@ export class MicCapture {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       throw new Error('Microphone capture is not available in this environment')
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true
-      }
-    })
+    const { stream, all } = await openMic(music)
+    this.withoutMusic = all
+    const openedAt = performance.now()
+    let heardAny = false
     // If stop() ran while getUserMedia was pending, release tracks immediately.
     if (seq !== this.startSeq) {
       for (const track of stream.getTracks()) track.stop()
@@ -108,7 +133,9 @@ export class MicCapture {
     this.stream = stream
     // track.stop() fires no 'ended', so this is only ever the device leaving.
     stream.getAudioTracks()[0]?.addEventListener('ended', () => {
-      if (seq === this.startSeq) onEnded?.()
+      if (seq !== this.startSeq) return
+      if (all && performance.now() - openedAt < REFUSED_WITHIN_MS) plainOnly = true
+      onEnded?.()
     })
     const context = new AudioContext()
     this.context = context
@@ -120,11 +147,16 @@ export class MicCapture {
       const pcm = floatToInt16(input)
       const peak = computePeak(input)
       const now = performance.now()
+      if (peak > 0) heardAny = true
       if (peak > 0) this.silentSince = undefined
       else this.silentSince ??= now
       if (this.silentSince !== undefined && now - this.silentSince >= DEAD_MIC_MS) {
         this.silentSince = undefined
-        onDead?.()
+        // Nothing at all since it opened this way: permission not given yet, not a muted microphone.
+        if (all && !heardAny) {
+          plainOnly = true
+          onEnded?.()
+        } else onDead?.()
         return
       }
       const smoothed = Math.max(peak, this.lastLevel * 0.72)

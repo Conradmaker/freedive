@@ -107,9 +107,9 @@ describe('reduced-motion CSS coverage (real stylesheets)', () => {
     expect(css('base.css')).toContain('@media (prefers-reduced-motion: reduce)')
   })
 
-  it('session and setup stylesheets scope overrides under data-motion=reduced', () => {
+  it('session and models stylesheets scope overrides under data-motion=reduced', () => {
     expect(css('session.css')).toContain("[data-motion='reduced']")
-    expect(css('setup.css')).toContain("html[data-motion='reduced']")
+    expect(css('models.css')).toContain("html[data-motion='reduced']")
   })
 
   it('a global :focus-visible ring token exists (R2 accessibility)', () => {

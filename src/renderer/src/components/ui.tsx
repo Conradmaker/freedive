@@ -17,6 +17,7 @@ import { Select as AuiSelect, type SelectOption, type SelectProps } from '../aff
 import { Switch as AuiSwitch } from '../affectui/Switch'
 import { TextField, type TextFieldProps } from '../affectui/TextField'
 import { ThinkingLoader as AuiThinkingLoader } from '../affectui/ThinkingLoader'
+import { hotkeyParts, isMac } from '../lib/format'
 
 /*
  * Freedive UI surface. Everything that affectUI Clean provides is imported
@@ -258,8 +259,26 @@ export function Select({ className, ...rest }: SelectProps): React.JSX.Element {
 export function Kbd({ children, className, ...rest }: AuiKbdProps): React.JSX.Element | null {
   return (
     <AuiKbd size="md" className={cx('fd-kbd', className)} {...rest}>
-      {children}
+      {/* The font draws ⌃ at the top of its line. */}
+      {children === '⌃' ? <span className="kbd-ctrl">⌃</span> : children}
     </AuiKbd>
+  )
+}
+
+/** Keys pressed together are one cap, as in affectUI's Command Menu; two presses in a row are two caps. */
+export function KeyCombo({ hotkey }: { hotkey: string }): React.JSX.Element | null {
+  const parts = hotkeyParts(hotkey)
+  if (!isMac()) return <Kbd>{parts.join('+')}</Kbd>
+  return (
+    <Kbd>
+      <span className="ui-kbdc__keys">
+        {parts.map((part) => (
+          <span key={part} className={cx('ui-kbdc__key', part === '⌃' && 'kbd-ctrl')}>
+            {part}
+          </span>
+        ))}
+      </span>
+    </Kbd>
   )
 }
 

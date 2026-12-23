@@ -10,6 +10,7 @@
  * tests/i18n/parity.test.tsx).
  */
 import { common } from './en/common'
+import { activity } from './en/activity'
 import { session } from './en/session'
 import { providers } from './en/providers'
 import { settings } from './en/settings'
@@ -20,6 +21,7 @@ import { errors } from './en/errors'
 
 export const en = {
   common,
+  activity,
   session,
   providers,
   settings,

@@ -78,3 +78,63 @@ describe('MicCapture', () => {
     expect(track.stop).toHaveBeenCalled()
   })
 })
+
+describe('while another app plays music', () => {
+  const asked = (): unknown[] => vi.mocked(navigator.mediaDevices.getUserMedia).mock.calls.map(([wanted]) => (wanted?.audio as MediaTrackConstraints | undefined)?.echoCancellation)
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('takes out all the Mac plays, and only then', async () => {
+    const { MicCapture: Mic } = await import('../../src/renderer/src/lib/mic')
+    install(fakeTrack().track)
+    const plain = new Mic()
+    await plain.start(vi.fn(), vi.fn())
+    const music = new Mic()
+    await music.start(vi.fn(), vi.fn(), undefined, undefined, true)
+    expect(asked()).toEqual([true, { exact: 'all' }])
+    expect([plain.withoutMusic, music.withoutMusic]).toEqual([false, true])
+  })
+
+  it('goes back to the ordinary microphone when the permission is refused, and asks no more', async () => {
+    vi.resetModules()
+    const { MicCapture: Mic } = await import('../../src/renderer/src/lib/mic')
+    const { track, leave } = fakeTrack()
+    install(track)
+    const onEnded = vi.fn()
+    await new Mic().start(vi.fn(), vi.fn(), onEnded, undefined, true)
+    leave()
+    expect(onEnded).toHaveBeenCalledOnce()
+    await new Mic().start(vi.fn(), vi.fn(), onEnded, undefined, true)
+    expect(asked()).toEqual([{ exact: 'all' }, true])
+  })
+
+  it('is not called a broken microphone while the permission is still open', async () => {
+    vi.resetModules()
+    const clock = { now: 0 }
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.now)
+    const { MicCapture: Mic } = await import('../../src/renderer/src/lib/mic')
+    const node = install(fakeTrack().track)
+    const onEnded = vi.fn()
+    const onDead = vi.fn()
+    await new Mic().start(vi.fn(), vi.fn(), onEnded, onDead, true)
+    feed(node, 0, DEAD_MIC_MS + 200, clock)
+    expect(onDead).not.toHaveBeenCalled()
+    expect(onEnded).toHaveBeenCalledOnce()
+    vi.restoreAllMocks()
+  })
+
+  it('falls back where the Mac cannot do it', async () => {
+    vi.resetModules()
+    const { MicCapture: Mic } = await import('../../src/renderer/src/lib/mic')
+    const { track } = fakeTrack()
+    install(track)
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new Error('OverconstrainedError'))
+    const mic = new Mic()
+    await mic.start(vi.fn(), vi.fn(), undefined, undefined, true)
+    expect(mic.withoutMusic).toBe(false)
+    expect(asked()).toEqual([{ exact: 'all' }, true])
+  })
+})

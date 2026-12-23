@@ -1,9 +1,10 @@
 import type { Annotation } from '@shared/actions'
 import { IconX } from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBridge, isStudioBridge } from '../bridge'
 import { cx } from '../components/ui'
 import { useT } from '../i18n'
+import { arrived, glideStep, type Glide } from '../lib/spring'
 import { useMotion } from '../lib/theme'
 import { useAppStore } from '../store/app-store'
 import type { PointerBeacon } from '../store/reducer'
@@ -150,30 +151,91 @@ function AnnotationLayer({ onRegisterRects }: { onRegisterRects?: (nodes: Array<
   )
 }
 
-function PointerBeaconLayer({ pointer }: { pointer: PointerBeacon }): React.JSX.Element {
+/** This near the spot the arrow gives with the press, as affectUI's does (300 ms, down to 0.8). */
+const PRESS_WITHIN = 6
+const PRESS = [{ transform: 'scale(1)' }, { transform: 'scale(0.8)', offset: 0.4 }, { transform: 'scale(1)' }]
+/** Room its name needs to the right of the point and below it; where there is less, it hangs on the other side. */
+const NAME_ROOM = { x: 92, y: 46 }
+/** After the task: long enough to see where it ended. */
+const LEAVE_MS = 700
+
+/**
+ * Freedive's own pointer. It is there from the first step to the end of the task: it glides from spot to spot on a
+ * spring (however fast the steps come, a new target bends the way), rests in between, and goes when the task is over.
+ */
+function AgentPointer({ pointer, leaving }: { pointer: PointerBeacon; leaving: boolean }): React.JSX.Element {
   const t = useT()
+  const ref = useRef<HTMLSpanElement | null>(null)
+  const arrow = useRef<HTMLSpanElement | null>(null)
+  const glide = useRef<Glide | null>(null)
+  const drawn = useRef<SVGSVGElement | null>(null)
+  const atRight = (1 - pointer.x / 1000) * window.innerWidth < NAME_ROOM.x
+  const atBottom = (1 - pointer.y / 1000) * window.innerHeight < NAME_ROOM.y
+
+  useLayoutEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const target = (): { x: number; y: number } => ({ x: (pointer.x / 1000) * window.innerWidth, y: (pointer.y / 1000) * window.innerHeight })
+    const place = (now: Glide): void => {
+      root.style.transform = `translate3d(${now.at.x.toFixed(2)}px, ${now.at.y.toFixed(2)}px, 0)`
+      // It leans into a fast move, like a hand's.
+      if (arrow.current) arrow.current.style.transform = `rotate(${Math.max(-14, Math.min(14, now.speed.x / 130)).toFixed(1)}deg)`
+    }
+    const still = document.documentElement.dataset.motion === 'reduced' || (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
+    if (still || typeof requestAnimationFrame !== 'function') {
+      glide.current = { at: target(), speed: { x: 0, y: 0 } }
+      place(glide.current)
+      return
+    }
+    // The first one comes out of the cloud at the top of the screen.
+    glide.current ??= { at: { x: window.innerWidth / 2, y: 64 }, speed: { x: 0, y: 0 } }
+    place(glide.current)
+    let frame = 0
+    let last = performance.now()
+    let pressed = !pointer.click
+    const tick = (at: number): void => {
+      const to = target()
+      const now = glideStep(glide.current!, to, Math.max(0, at - last) / 1000)
+      last = at
+      glide.current = arrived(now, to) ? { at: to, speed: { x: 0, y: 0 } } : now
+      place(glide.current)
+      if (!pressed && Math.hypot(to.x - now.at.x, to.y - now.at.y) < PRESS_WITHIN) {
+        pressed = true
+        drawn.current?.animate?.(PRESS, { duration: 300, easing: 'ease' })
+      }
+      if (glide.current !== now) return
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [pointer.at, pointer.x, pointer.y, pointer.click])
+
   return (
     <div className="hud-annotations" aria-hidden="true">
+      {/* The ring marks the spot itself, the moment it is pressed. */}
       <span
-        className={cx('hud-pointer-beacon', pointer.click && 'is-click', pointer.rehearsal && 'is-rehearsal')}
-        style={{
-          left: `${pointer.x / 10}%`,
-          top: `${pointer.y / 10}%`,
-          ...(pointer.glideMs !== undefined ? { transitionDuration: `${pointer.glideMs}ms` } : {})
-        }}
+        key={pointer.at}
+        className={cx('hud-pointer-ring', pointer.click && 'is-click')}
+        style={{ left: `${pointer.x / 10}%`, top: `${pointer.y / 10}%` }}
+      />
+      <span
+        ref={ref}
+        className={cx('hud-pointer', leaving && 'is-leaving', pointer.rehearsal && 'is-rehearsal')}
+        data-testid="agent-pointer"
       >
-        <span key={pointer.at} className="hud-pointer-ring" />
-        {/* affectUI Computer Use pointer: a rounded arrow turned 21.37°, its tip on the point. */}
-        <svg className="hud-pointer-cursor" width="18" height="22" viewBox="-2.186 -0.256 18.514 22.277">
-          <path
-            transform="rotate(21.37)"
-            d="M13.92 4.07c1.69.66 3.03 1.18 3.94 1.68.46.25.87.53 1.16.86.31.35.51.79.48 1.29-.03.51-.27.92-.62 1.23-.33.3-.77.53-1.25.74-.96.4-2.36.78-4.12 1.26-.56.15-.98.27-1.26.37-.26.1-.38.18-.47.27-.09.09-.17.21-.27.47-.1.28-.22.7-.37 1.26-.48 1.76-.86 3.16-1.26 4.12-.2.49-.44.93-.74 1.25-.32.35-.72.6-1.23.62-.51.03-.94-.17-1.29-.48-.33-.29-.61-.7-.86-1.16-.5-.91-1.02-2.25-1.68-3.94L1.66 7.76C.96 5.99.41 4.59.16 3.51-.09 2.44-.12 1.39.63.63 1.39-.12 2.44-.09 3.51.16c1.08.25 2.48.8 4.25 1.5l6.16 2.41Z"
-            fill="#111112"
-            stroke="#ffffff"
-            strokeWidth="1.4"
-          />
-        </svg>
-        <span className="hud-pointer-pill">{pointer.rehearsal ? t('session', 'dryRun') : 'Freedive'}</span>
+        <span ref={arrow} className="hud-pointer-lean">
+          {/* affectUI Computer Use pointer: a rounded arrow turned 21.37°, its tip on the point. */}
+          <svg ref={drawn} className="hud-pointer-cursor" width="18" height="22" viewBox="-2.186 -0.256 18.514 22.277">
+            <path
+              transform="rotate(21.37)"
+              d="M13.92 4.07c1.69.66 3.03 1.18 3.94 1.68.46.25.87.53 1.16.86.31.35.51.79.48 1.29-.03.51-.27.92-.62 1.23-.33.3-.77.53-1.25.74-.96.4-2.36.78-4.12 1.26-.56.15-.98.27-1.26.37-.26.1-.38.18-.47.27-.09.09-.17.21-.27.47-.1.28-.22.7-.37 1.26-.48 1.76-.86 3.16-1.26 4.12-.2.49-.44.93-.74 1.25-.32.35-.72.6-1.23.62-.51.03-.94-.17-1.29-.48-.33-.29-.61-.7-.86-1.16-.5-.91-1.02-2.25-1.68-3.94L1.66 7.76C.96 5.99.41 4.59.16 3.51-.09 2.44-.12 1.39.63.63 1.39-.12 2.44-.09 3.51.16c1.08.25 2.48.8 4.25 1.5l6.16 2.41Z"
+              fill="#111112"
+              stroke="#ffffff"
+              strokeWidth="1.4"
+            />
+          </svg>
+        </span>
+        <span className={cx('hud-pointer-pill', atRight && 'is-left', atBottom && 'is-above')}>{pointer.rehearsal ? t('session', 'dryRun') : 'Freedive'}</span>
       </span>
     </div>
   )
@@ -189,8 +251,11 @@ export function OverlayHud(): React.JSX.Element | null {
   const init = useAppStore((state) => state.init)
   const annotations = useAppStore((state) => state.annotations)
   const pointer = useAppStore((state) => state.pointer)
-  // The pointer shows for 1.6 s after each move; the window hides with it.
-  const [pointerAt, setPointerAt] = useState<number | null>(null)
+  const phase = useAppStore((state) => state.phase)
+  // A task's pointer stays until the task is over, or you take the mouse yourself.
+  const working = !['idle', 'done', 'error', 'listening', 'paused'].includes(phase)
+  const [shown, setShown] = useState<PointerBeacon | null>(null)
+  const [leaving, setLeaving] = useState(false)
   useMotion(useAppStore((state) => state.settings?.reducedMotion))
   const annotationNodesRef = useRef<Array<HTMLElement | null>>([])
   const interactiveRef = useRef(false)
@@ -199,16 +264,34 @@ export function OverlayHud(): React.JSX.Element | null {
     if (!initialized) void init()
   }, [initialized, init])
 
+  // Which pointer was already there when the last task ended: the next one starts without it.
+  const spent = useRef<number | undefined>(undefined)
   useEffect(() => {
-    if (!pointer) return
-    setPointerAt(pointer.at)
-    const timer = setTimeout(() => setPointerAt((current) => (current === pointer.at ? null : current)), 1600)
-    return () => clearTimeout(timer)
+    if (pointer && pointer.at !== spent.current) {
+      setShown(pointer)
+      setLeaving(false)
+    }
   }, [pointer])
+  useEffect(() => {
+    if (!shown) return
+    if (working) {
+      setLeaving(false)
+      return
+    }
+    // The last step may still be on its way to the spot.
+    const fade = setTimeout(() => setLeaving(true), LEAVE_MS)
+    const gone = setTimeout(() => {
+      spent.current = shown.at
+      setShown(null)
+    }, LEAVE_MS + 300)
+    return () => {
+      clearTimeout(fade)
+      clearTimeout(gone)
+    }
+  }, [working, shown])
 
   const studio = isStudioBridge()
-  const shownPointer = pointer && pointerAt === pointer.at ? pointer : undefined
-  const visible = studio || annotations.length > 0 || shownPointer != null
+  const visible = studio || annotations.length > 0 || shown !== null
 
   useEffect(() => {
     if (studio) return
@@ -243,7 +326,7 @@ export function OverlayHud(): React.JSX.Element | null {
   return (
     <div className={cx('hud-root', studio && 'is-studio')}>
       <AnnotationLayer onRegisterRects={(nodes) => { annotationNodesRef.current = nodes }} />
-      {shownPointer && <PointerBeaconLayer pointer={shownPointer} />}
+      {shown && <AgentPointer pointer={shown} leaving={leaving} />}
     </div>
   )
 }

@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ThinkingSteps } from '../../src/renderer/src/components/session/ThinkingSteps'
+import { appsVisited, ThinkingSteps } from '../../src/renderer/src/components/session/ThinkingSteps'
 import { I18nProvider } from '../../src/renderer/src/i18n'
 import '../../src/renderer/src/i18n/locales'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
@@ -29,6 +29,24 @@ afterEach(() => {
   useAppStore.setState({ phase: 'idle' })
 })
 
+describe('the folded line of a finished run', () => {
+  const open = (app: string, status = 'done') => ({ kind: 'action', id: app + status, actionId: app, action: { type: 'open-app', app }, status, at: 0 })
+
+  it('says which apps it went to, each once, in order', () => {
+    expect(appsVisited([open('Ledger'), open('Mail'), open('Ledger')] as never)).toBe('Ledger, Mail')
+    expect(appsVisited([open('A'), open('B'), open('C'), open('D'), open('E')] as never)).toBe('A, B, C +2')
+    expect(appsVisited([open('Ledger', 'error')] as never)).toBeUndefined()
+  })
+
+  it('shows them only once the run is over', () => {
+    group([open('Ledger'), open('Mail', 'executing')] as never)
+    expect(screen.queryByTestId('steps-apps')).toBeNull()
+    cleanup()
+    group([open('Ledger'), open('Mail')] as never)
+    expect(screen.getByTestId('steps-apps')).toHaveTextContent('Ledger, Mail')
+  })
+})
+
 describe('thinking steps while running', () => {
   it('keeps the latest three steps in view and folds the rest', () => {
     group(steps(7, 'executing'))
@@ -47,9 +65,10 @@ describe('thinking steps while running', () => {
 
   it('says it is waiting for you, without the working motion, while a step needs your OK', () => {
     group(steps(2, 'awaiting-approval'))
-    const title = screen.getByText('Awaiting approval', { selector: '.think-title span' })
+    const title = screen.getByText('Waiting at step 2', { selector: '.think-title span' })
     expect(title).not.toHaveClass('shimmer')
     expect(document.querySelector('.work-mark')).not.toHaveAttribute('data-working')
+    expect(document.querySelector('.work-mark')).toHaveAttribute('data-held')
   })
 
   it('shows every step once the turn is over', () => {

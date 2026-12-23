@@ -1,24 +1,14 @@
-import { IconHistory } from '@tabler/icons-react'
 import { useT } from '../../i18n'
 import { formatClock } from '../../lib/format'
 import { localizeActivitySummary } from '../../lib/session-text'
 import { useAppStore } from '../../store/app-store'
-import { EmptyState } from '../ui'
 
 export function ActivityLog(): React.JSX.Element {
   const t = useT()
   const activity = useAppStore((state) => state.activity)
   const refreshActivity = useAppStore((state) => state.refreshActivity)
   if (activity.length === 0) {
-    return (
-      <EmptyState
-        bare
-        className="inspector-empty"
-        icon={<IconHistory size={18} aria-hidden="true" />}
-        title={t('session', 'activityEmpty')}
-        description={t('session', 'activityEmptyText')}
-      />
-    )
+    return <p className="details-none">{t('session', 'activityEmptyText')}</p>
   }
   return (
     <ul className="activity-list" data-testid="activity-feed">

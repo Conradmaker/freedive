@@ -27,7 +27,7 @@ export default defineConfig({
   projects: [
     {
       name: 'studio',
-      testMatch: /studio\.spec\.ts/,
+      testMatch: /(?:studio|desktop-sizes)\.spec\.ts/,
       use: {
         baseURL: 'http://127.0.0.1:4173',
         viewport: { width: 1440, height: 900 },

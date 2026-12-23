@@ -2,8 +2,10 @@ import { IconShield } from '@tabler/icons-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { localizeSessionText } from '../lib/session-text'
 import { useOptionalT } from '../i18n'
+import { useAppStore } from '../store/app-store'
 import type { TimelineAction, TimelineEntry } from '../store/reducer'
 import { cx } from './ui'
+import { DecisionCard } from './session/AnswerRows'
 import { DoneCard } from './session/DoneCard'
 import { ErrorCard } from './session/ErrorCard'
 import { ThinkingSteps } from './session/ThinkingSteps'
@@ -70,7 +72,7 @@ function Entry({
   instruction
 }: { entry: TimelineEntry; isLast: boolean; correction?: string; instruction?: string; elapsedMs?: number } & Omit<TimelineProps, 'entries'>): React.JSX.Element | null {
   const tr = useOptionalT()
-  const t = (key: string): string => tr('session', key)
+  const t = (key: string, params?: Record<string, string | number>): string => tr('session', key, params)
   switch (entry.kind) {
     case 'user':
       return (
@@ -82,7 +84,7 @@ function Entry({
     case 'assistant':
       return (
         <div className="tl-assistant" data-testid="timeline-assistant">
-          <p>{localizeSessionText(entry.text, (key) => t(key))}</p>
+          <p>{localizeSessionText(entry.text, t)}</p>
         </div>
       )
     case 'action':
@@ -97,6 +99,8 @@ function Entry({
     case 'note': {
       const isSummary = entry.id.startsWith('summary-')
       if (isSummary) {
+        // Once it is answered, the question is a line like any other.
+        if (isLast && entry.options) return <DecisionCard question={entry.text} options={entry.options} />
         return (
           <DoneCard
             text={entry.text}
@@ -129,6 +133,7 @@ export function Timeline({
 }: TimelineProps): React.JSX.Element {
   const t = useOptionalT()
   const reduced = useReducedMotion()
+  const left = useAppStore((state) => state.left)
   const repeated = repeatedBySummary(entries)
   const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation' && !repeated.has(entry.id)))
   const corrections = correctionsBySummary(entries)
@@ -148,6 +153,7 @@ export function Timeline({
       if (!stepped) took.set(entry.id, entry.at - asked.at)
     }
   }
+  const lastSteps = visible.findLast((entry) => entry.kind === 'actions')?.id
   return (
     <div className="timeline" role="log" aria-live="polite" aria-label={t('common', 'timelineLabel')}>
       {visible.map((entry, index) => (
@@ -162,7 +168,7 @@ export function Timeline({
             delay: reduced ? 0 : Math.min(index, 6) * 0.02
           }}
         >
-          {entry.kind === 'actions' ? <ThinkingSteps items={entry.items} since={entry.since} /> : <Entry
+          {entry.kind === 'actions' ? <ThinkingSteps items={entry.items} since={entry.since} left={entry.id === lastSteps ? left : undefined} /> : <Entry
             entry={entry}
             isLast={index === visible.length - 1}
             elapsedMs={took.get(entry.id)}
