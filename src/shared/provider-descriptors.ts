@@ -79,7 +79,7 @@ export const ANTHROPIC_DESCRIPTOR: ProviderDescriptor = {
   // TASK-51: 3.4 s -> 1.9-2.3 s, 5/5) and Freefall's Anthropic default (`first_model.py`). Takes effort low and images.
   defaultModel: 'claude-haiku-5-5',
   // claude-sonnet-4-5 retired 2026-11-30.
-  models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
+  models: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5'],
   capabilities: {
     vision: true,
     streaming: true,
@@ -241,119 +241,42 @@ export const ANTIGRAVITY_CLI_DESCRIPTOR: ProviderDescriptor = {
   }
 }
 
-export const GEMINI_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-gemini',
-  label: 'Gemini CLI (Google account)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the signed-in gemini CLI over ACP with every tool declined.',
-  textFirst: true,
-  capabilities: {
-    vision: true,
-    streaming: true,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: false,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
+/** A coding agent run over ACP with everything it could do itself declined: it sees the screen and answers, Freedive acts. */
+function acpDescriptor(id: string, label: string, description: string): ProviderDescriptor {
+  return {
+    id,
+    label,
+    kind: 'cli',
+    transport: 'cli',
+    description,
+    textFirst: true,
+    capabilities: {
+      vision: true,
+      streaming: true,
+      voiceInput: false,
+      voiceOutput: false,
+      structuredOutput: false,
+      tools: false,
+      requiresApiKey: false,
+      requiresCli: true
+    }
   }
 }
 
-export const COPILOT_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-copilot',
-  label: 'Copilot CLI (GitHub Copilot plan)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the signed-in copilot CLI over ACP with shell and write tools denied.',
-  textFirst: true,
-  capabilities: {
-    vision: true,
-    streaming: true,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: false,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
-
-export const OPENCODE_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-opencode',
-  label: 'OpenCode (OpenCode Go and others)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs opencode over ACP with every permission denied, using your OpenCode Go subscription or the other providers you signed in to there.',
-  textFirst: true,
-  capabilities: {
-    vision: true,
-    streaming: true,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: false,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
-
-export const CURSOR_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-cursor',
-  label: 'Cursor CLI (Cursor plan)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the signed-in Cursor agent over ACP with every permission declined.',
-  textFirst: true,
-  capabilities: {
-    vision: true,
-    streaming: true,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: false,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
-
-export const KIMI_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-kimi',
-  label: 'Kimi Code (Kimi plan)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the signed-in Kimi Code CLI over ACP with every permission declined.',
-  textFirst: true,
-  capabilities: {
-    vision: true,
-    streaming: true,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: false,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
-
-export const QWEN_CLI_DESCRIPTOR: ProviderDescriptor = {
-  id: 'cli-qwen',
-  label: 'Qwen Code (Qwen OAuth)',
-  kind: 'cli',
-  transport: 'cli',
-  description: 'Runs the signed-in Qwen Code CLI over ACP with every permission declined.',
-  textFirst: true,
-  capabilities: {
-    vision: true,
-    streaming: true,
-    voiceInput: false,
-    voiceOutput: false,
-    structuredOutput: false,
-    tools: false,
-    requiresApiKey: false,
-    requiresCli: true
-  }
-}
+export const GEMINI_CLI_DESCRIPTOR = acpDescriptor('cli-gemini', 'Gemini CLI (Google account)', 'Runs the signed-in gemini CLI over ACP with every tool declined.')
+export const COPILOT_CLI_DESCRIPTOR = acpDescriptor('cli-copilot', 'Copilot CLI (GitHub Copilot plan)', 'Runs the signed-in copilot CLI over ACP with shell and write tools denied.')
+export const OPENCODE_CLI_DESCRIPTOR = acpDescriptor(
+  'cli-opencode',
+  'OpenCode (OpenCode Go and others)',
+  'Runs opencode over ACP with every permission denied, using your OpenCode Go subscription or the other providers you signed in to there.'
+)
+export const CURSOR_CLI_DESCRIPTOR = acpDescriptor('cli-cursor', 'Cursor CLI (Cursor plan)', 'Runs the signed-in Cursor agent over ACP with every permission declined.')
+export const KIMI_CLI_DESCRIPTOR = acpDescriptor('cli-kimi', 'Kimi Code (Kimi plan)', 'Runs the signed-in Kimi Code CLI over ACP with every permission declined.')
+export const QWEN_CLI_DESCRIPTOR = acpDescriptor('cli-qwen', 'Qwen Code (Qwen OAuth)', 'Runs the signed-in Qwen Code CLI over ACP with every permission declined.')
+export const GROK_CLI_DESCRIPTOR = acpDescriptor('cli-grok', 'Grok Build (SuperGrok, X Premium+)', 'Runs the signed-in grok CLI over ACP with every permission declined.')
+export const KIRO_CLI_DESCRIPTOR = acpDescriptor('cli-kiro', 'Kiro (Kiro plan)', 'Runs the signed-in Kiro CLI over ACP with every permission declined.')
+export const DEVIN_CLI_DESCRIPTOR = acpDescriptor('cli-devin', 'Devin (Devin plan)', 'Runs the signed-in Devin CLI over ACP with every permission declined.')
+export const MUSE_CLI_DESCRIPTOR = acpDescriptor('cli-muse', 'Muse Code (Meta account)', 'Runs the signed-in Muse Code CLI over ACP with every permission declined.')
 
 export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   DEMO_DESCRIPTOR,
@@ -372,7 +295,11 @@ export const PROVIDER_DESCRIPTORS: ProviderDescriptor[] = [
   OPENCODE_CLI_DESCRIPTOR,
   CURSOR_CLI_DESCRIPTOR,
   KIMI_CLI_DESCRIPTOR,
-  QWEN_CLI_DESCRIPTOR
+  QWEN_CLI_DESCRIPTOR,
+  GROK_CLI_DESCRIPTOR,
+  KIRO_CLI_DESCRIPTOR,
+  DEVIN_CLI_DESCRIPTOR,
+  MUSE_CLI_DESCRIPTOR
 ]
 
 /** Brains that keep one live socket for voice, frames and tool calls. */

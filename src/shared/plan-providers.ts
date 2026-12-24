@@ -1,8 +1,8 @@
 import type { ProviderDescriptor } from './provider'
 
 /**
- * Flat-rate model subscriptions that give their members an API key: one brain each, so several can be connected
- * at once and hand over to each other. Addresses, key pages and terms come from each vendor's own documents
+ * Services Freedive calls itself with their own key, one brain each, so several can be connected at once and hand over
+ * to each other: flat-rate subscriptions that give their members a key first, then the popular APIs paid by use (`metered`). Addresses, key pages and terms come from each vendor's own documents
  * (read 2026-12-22; each address answered that day). OpenCode, opencodex and oh-my-pi connect these the same way,
  * by key: only their own apps have a browser sign-in, and Freedive does not borrow another app's client id.
  * Freedive calls the plan itself, with the plan's key. It does not send people through OpenCode for these.
@@ -39,9 +39,14 @@ export interface PlanProvider {
    * forbid scripted use and Kimi was not signed in, so theirs are only the vendor's own quick models.
    */
   preferred: readonly [string, ...string[]]
-  thinkingOff: ThinkingSwitch
+  /** 'openrouter': its own `reasoning` parameter, which the adapter sends by the address. */
+  thinkingOff: ThinkingSwitch | 'openrouter'
   /** `/models` answers anyone, so it does not say whether the key is right. */
   openList?: boolean
+  /** Asked with one word to check the key, where a model that does not exist is refused before the key is looked at. */
+  keyCheckModel?: string
+  /** Paid by use, or free within a limit: no subscription. */
+  metered?: true
   /** The plan's terms allow only use with a person in front of it, no scripts or batches. */
   interactiveOnly?: boolean
   docsUrl: string
@@ -196,8 +201,133 @@ export const PLAN_PROVIDERS: readonly PlanProvider[] = [
     preferred: ['kimi-for-coding', 'k3.2-flash'],
     thinkingOff: 'reasoning_effort',
     docsUrl: 'https://www.kimi.com/code/docs/en/kimi-code/models.html'
-  }
+  },
+  // Paid by use (addresses, and how each refuses a wrong key, tried 2026-12-24; models from models.dev that day). The order
+  // of `preferred` is by our runs with the same models elsewhere; none of these was run with a key of its own.
+  metered({
+    id: 'api-openrouter',
+    label: 'OpenRouter',
+    description: 'Hundreds of models with one key, some of them free.',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    keyUrl: 'https://openrouter.ai/settings/keys',
+    catalog: 'openrouter',
+    keyEnv: ['OPENROUTER_API_KEY'],
+    keyPrefix: 'sk-or-',
+    preferred: ['google/gemma-4-31b-it', 'deepseek/deepseek-v4.1-flash-1214', 'openai/gpt-6-luna'],
+    thinkingOff: 'openrouter',
+    openList: true,
+    docsUrl: 'https://openrouter.ai/docs/quickstart'
+  }),
+  metered({
+    id: 'api-deepseek',
+    label: 'DeepSeek',
+    description: 'DeepSeek Flash on your own key.',
+    baseUrl: 'https://api.deepseek.com/v1',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    catalog: 'deepseek',
+    keyEnv: ['DEEPSEEK_API_KEY'],
+    preferred: ['deepseek-flash'],
+    thinkingOff: 'thinking',
+    docsUrl: 'https://api-docs.deepseek.com'
+  }),
+  metered({
+    id: 'api-xai',
+    label: 'xAI',
+    description: 'Grok on your own key.',
+    baseUrl: 'https://api.x.ai/v1',
+    keyUrl: 'https://console.x.ai',
+    catalog: 'xai',
+    keyEnv: ['XAI_API_KEY'],
+    keyPrefix: 'xai-',
+    preferred: ['grok-4.7'],
+    thinkingOff: 'reasoning_effort',
+    docsUrl: 'https://docs.x.ai'
+  }),
+  metered({
+    id: 'api-meta',
+    label: 'Meta',
+    description: 'Muse on your own key.',
+    baseUrl: 'https://api.meta.ai/v1',
+    keyUrl: 'https://dev.meta.ai/api-keys',
+    catalog: 'meta',
+    keyEnv: ['META_MODEL_API_KEY'],
+    preferred: ['muse-ember-1.1', 'muse-ember-1.0'],
+    thinkingOff: 'reasoning_effort',
+    docsUrl: 'https://dev.meta.ai/docs'
+  }),
+  metered({
+    // The pay-as-you-go API. Z.ai's Coding Plan allows only the tools it names, so its address is not offered.
+    id: 'api-zai',
+    label: 'Z.ai',
+    description: 'GLM on your own key.',
+    baseUrl: 'https://api.z.ai/api/paas/v4',
+    keyUrl: 'https://z.ai/manage-apikey/apikey-list',
+    catalog: 'zai',
+    keyEnv: ['ZAI_API_KEY', 'ZHIPU_API_KEY'],
+    preferred: ['glm-5.3-flash', 'glm-5.4'],
+    thinkingOff: 'thinking',
+    docsUrl: 'https://docs.z.ai'
+  }),
+  metered({
+    id: 'api-mistral',
+    label: 'Mistral',
+    description: 'Mistral on your own key.',
+    baseUrl: 'https://api.mistral.ai/v1',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    catalog: 'mistral',
+    keyEnv: ['MISTRAL_API_KEY'],
+    preferred: ['mistral-5-flash', 'mistral-5-nano'],
+    thinkingOff: 'reasoning_effort',
+    docsUrl: 'https://docs.mistral.ai'
+  }),
+  metered({
+    id: 'api-groq',
+    label: 'Groq',
+    description: 'Open models on very fast chips.',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    keyUrl: 'https://console.groq.com/keys',
+    catalog: 'groq',
+    keyEnv: ['GROQ_API_KEY'],
+    keyPrefix: 'gsk_',
+    preferred: ['qwen/qwen3.8-27b'],
+    thinkingOff: 'reasoning_effort',
+    docsUrl: 'https://console.groq.com/docs'
+  }),
+  metered({
+    id: 'api-cerebras',
+    label: 'Cerebras',
+    description: 'Open models on very fast chips.',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    keyUrl: 'https://cloud.cerebras.ai',
+    catalog: 'cerebras',
+    keyEnv: ['CEREBRAS_API_KEY'],
+    keyPrefix: 'csk-',
+    preferred: ['inkling-2-small', 'qwen-3.8-27b'],
+    thinkingOff: 'reasoning_effort',
+    docsUrl: 'https://inference-docs.cerebras.ai'
+  }),
+  metered({
+    id: 'api-nvidia',
+    label: 'NVIDIA',
+    description: 'Open models, free to try.',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    keyUrl: 'https://build.nvidia.com/settings/api-keys',
+    catalog: 'nvidia',
+    keyEnv: ['NVIDIA_API_KEY'],
+    keyPrefix: 'nvapi-',
+    preferred: ['thinkingmachines/inkling-2-small', 'qwen/qwen4-35b-a3b', 'z-ai/glm-5.3-flash'],
+    thinkingOff: 'reasoning_effort',
+    openList: true,
+    // It answers 404 for an unknown model whatever the key, and 403 for a wrong key once the model exists.
+    keyCheckModel: 'qwen/qwen4-35b-a3b',
+    docsUrl: 'https://docs.api.nvidia.com/nim/'
+  })
 ]
+
+/** A service with one address, named after its company. */
+function metered({ baseUrl, keyUrl, catalog, ...service }: Omit<PlanProvider, 'company' | 'regions' | 'metered'> & Omit<PlanRegion, 'id'>): PlanProvider {
+  return { ...service, company: service.label, regions: [{ id: 'global', baseUrl, keyUrl, catalog }], metered: true }
+}
 
 export function planProvider(id: string): PlanProvider | undefined {
   return PLAN_PROVIDERS.find((plan) => plan.id === id)

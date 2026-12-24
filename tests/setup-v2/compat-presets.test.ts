@@ -8,7 +8,7 @@ import { SettingsStore } from '../../src/main/settings/store'
 describe('OpenAI-compatible services one click away', () => {
   it('knows the cloud gateways and local servers the other open-source agents ship', () => {
     const ids = COMPAT_PRESETS.map((preset) => preset.id)
-    for (const id of ['openrouter', 'vercel', 'groq', 'deepseek', 'xai', 'mistral', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'ollama-cloud', 'gemini-openai', 'moonshot', 'dashscope', 'zai']) {
+    for (const id of ['openrouter', 'vercel', 'groq', 'deepseek', 'xai', 'mistral', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'ollama-cloud', 'gemini-openai', 'moonshot', 'dashscope', 'zai', 'huggingface', 'deepinfra', 'siliconflow', 'novita', 'sambanova', 'stepfun', 'xiaomi']) {
       expect(ids).toContain(id)
     }
     for (const preset of COMPAT_PRESETS) {

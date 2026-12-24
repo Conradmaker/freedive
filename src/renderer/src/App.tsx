@@ -7,6 +7,7 @@ import {
   IconLayoutSidebar,
   IconListCheck,
   IconMessageCircle,
+  IconSparkles,
   IconStethoscope
 } from '@tabler/icons-react'
 import { useEffect, useRef } from 'react'
@@ -31,22 +32,24 @@ import { ActivityScreen } from './screens/ActivityScreen'
 import { DoctorScreen } from './screens/DoctorScreen'
 import { OnboardingScreen } from './screens/OnboardingScreen'
 import { ProvidersScreen } from './screens/ProvidersScreen'
+import { RecommendedScreen } from './screens/RecommendedScreen'
 import { SessionScreen } from './screens/SessionScreen'
 import { SettingsNav, SettingsScreen } from './screens/SettingsScreen'
 import { useAppStore, type ScreenName } from './store/app-store'
 import { useSetupStore } from './store/setup-store'
 
-type NavItem = { id: ScreenName; labelKey: 'session' | 'activity' | 'providers' | 'settings' | 'doctor'; icon: React.JSX.Element }
+type NavItem = { id: ScreenName; icon: React.JSX.Element }
 
 // Where the work happens on top, what keeps it running at the foot (affectUI Platform Sidebar).
 const NAV_TOP: NavItem[] = [
-  { id: 'session', labelKey: 'session', icon: <IconMessageCircle size={16} aria-hidden="true" /> },
-  { id: 'activity', labelKey: 'activity', icon: <IconListCheck size={16} aria-hidden="true" /> },
-  { id: 'providers', labelKey: 'providers', icon: <IconBrain size={16} aria-hidden="true" /> }
+  { id: 'session', icon: <IconMessageCircle size={16} aria-hidden="true" /> },
+  { id: 'activity', icon: <IconListCheck size={16} aria-hidden="true" /> },
+  { id: 'providers', icon: <IconBrain size={16} aria-hidden="true" /> },
+  { id: 'recommended', icon: <IconSparkles size={16} aria-hidden="true" /> }
 ]
 const NAV_FOOT: NavItem[] = [
-  { id: 'settings', labelKey: 'settings', icon: <IconAdjustments size={16} aria-hidden="true" /> },
-  { id: 'doctor', labelKey: 'doctor', icon: <IconStethoscope size={16} aria-hidden="true" /> }
+  { id: 'settings', icon: <IconAdjustments size={16} aria-hidden="true" /> },
+  { id: 'doctor', icon: <IconStethoscope size={16} aria-hidden="true" /> }
 ]
 
 const ACTIVE_PHASES = new Set(['listening', 'thinking', 'acting', 'awaiting_approval', 'speaking'])
@@ -64,11 +67,11 @@ function NavList({ items, className, folded }: { items: NavItem[]; className?: s
           className={cx('nav-item', screen === item.id && 'is-active')}
           aria-current={screen === item.id ? 'page' : undefined}
           onClick={() => setScreen(item.id)}
-          title={folded ? t('common', item.labelKey) : undefined}
+          title={folded ? t('common', item.id) : undefined}
           data-testid={`nav-${item.id}`}
         >
           {item.icon}
-          <span className={folded ? 'sr-only' : undefined}>{t('common', item.labelKey)}</span>
+          <span className={folded ? 'sr-only' : undefined}>{t('common', item.id)}</span>
           {item.id === 'session' && <SessionDot />}
         </button>
       ))}
@@ -345,7 +348,7 @@ export function App(): React.JSX.Element {
   // already painted Settings, mounting the wizard over it (TASK-17).
   const onboardingComplete = settingsV2 ? settingsV2.onboardingComplete : settings?.onboardingComplete
   const showOnboarding =
-    settings && onboardingComplete === false && screen !== 'providers' && screen !== 'doctor'
+    settings && onboardingComplete === false && screen !== 'providers' && screen !== 'recommended' && screen !== 'doctor'
 
   return (
     <div className={cx('app-shell', showOnboarding ? 'app-shell--onboarding' : folded && 'app-shell--folded')}>
@@ -357,6 +360,7 @@ export function App(): React.JSX.Element {
           {screen === 'session' && <SessionScreen />}
           {screen === 'activity' && <ActivityScreen />}
           {screen === 'providers' && <ProvidersScreen />}
+          {screen === 'recommended' && <RecommendedScreen />}
           {screen === 'settings' && <SettingsScreen />}
           {screen === 'doctor' && <DoctorScreen />}
         </main>

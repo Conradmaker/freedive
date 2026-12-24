@@ -1,6 +1,6 @@
 /**
- * Photographs the app for the page: five languages, two themes, four screens, into public/app/.
- * Start the studio first (`pnpm dev:studio` in the repository), then `pnpm shots` here.
+ * Photographs the app for the page and the READMEs: five languages, two themes, five screens, into public/app/.
+ * Start the studio first (`pnpm dev:studio` in the repository), then `pnpm shots` here, or `pnpm shots models` for one screen.
  */
 import { mkdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -20,8 +20,9 @@ const SCREENS = [
   { id: 'session', scenario: 'long', connected: true },
   { id: 'activity', scenario: 'activity', connected: true, open: ['nav-activity'], first: true },
   { id: 'models', scenario: 'connected', open: ['nav-providers'] },
+  { id: 'recommended', scenario: 'connected', open: ['nav-recommended'] },
   { id: 'settings', scenario: 'connected', open: ['nav-settings', 'settings-nav-safety'] }
-]
+].filter(({ id }) => process.argv.length < 3 || process.argv.includes(id))
 
 const browser = await chromium.launch()
 for (const locale of ['en', 'ko', 'ja', 'zh', 'hi']) {

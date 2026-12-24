@@ -79,8 +79,8 @@ export const zh: Dict = {
     text: '想做什么，你心里早就清楚。剩下的只是点来点去：打开、查找、抄过去、按下发送。这些点击，交给 Freedive。',
     stats: [
       { value: 3.5, decimals: 1, unit: ' 秒', label: '最快的组合完成一件日常小事的平均用时¹' },
-      { value: 5, decimals: 0, unit: '/5', label: '我们推荐的六种组合，各自完成的任务数¹' },
-      { value: 21, decimals: 0, unit: ' 种', label: '接入模型的方式：订阅、API 密钥和本地服务' },
+      { value: 5, decimals: 0, unit: '/5', label: '我们测过的 14 个模型，各自完成的任务数¹' },
+      { value: 34, decimals: 0, unit: ' 种', label: '接入模型的方式：订阅、API 密钥和本地服务' },
       { value: 0, decimals: 0, unit: ' 张', label: '保存的屏幕截图，录音也不留' }
     ],
     note: '¹ 五个练习任务，例如整理九个文件、填写订单，在 M2 Pro 上各运行一次（2026 年 12 月 24 日）。只是一台 Mac 上的小样本，你的结果会有所不同。',
@@ -170,12 +170,12 @@ export const zh: Dict = {
     time: '每个任务的平均用时',
     seconds: '{n} 秒',
     rows: [
-      { want: '动作最快', brain: 'gemma4:31b', maker: 'Ollama', quick: '', need: 'Ollama Cloud 密钥', seconds: 3.5 },
-      { want: '又快又准', brain: 'Claude Sonnet', maker: 'Claude', quick: 'clef', need: 'Claude 订阅、Ollama 密钥', seconds: 5.7 },
-      { want: '一次登录，两个都有', brain: 'muse-ember-1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
-      { want: '长任务也稳', brain: 'gpt-6.1-terra', maker: 'Codex', quick: 'clef', need: 'ChatGPT 订阅、Ollama 密钥', seconds: 6.5 },
-      { want: '各方面均衡', brain: 'step-5', maker: 'Step', quick: 'clef', need: 'Step Plan、Ollama 密钥', seconds: 6.5 },
-      { want: '不急，但做到底', brain: 'DeepSeek-Flash', maker: 'MiniMax', quick: 'clef', need: 'MiniMax 订阅、Ollama 密钥', seconds: 9.3 }
+      { want: '动作最快', brain: 'Gemma 4 31B', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud 密钥', seconds: 3.5 },
+      { want: '轻快省事', brain: 'GLM-5.3 Flash', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud 密钥', seconds: 4.7 },
+      { want: '又快又准', brain: 'Claude Sonnet 5.6', maker: 'Claude', quick: 'clef', need: 'Claude 订阅、Ollama 密钥', seconds: 5.7 },
+      { want: '一次登录，两个都有', brain: 'Muse Ember 1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
+      { want: '长任务也稳', brain: 'GPT-6.1 Terra', maker: 'ChatGPT', quick: 'clef', need: 'ChatGPT 订阅、Ollama 密钥', seconds: 6.5 },
+      { want: '各方面均衡', brain: 'Step 5', maker: 'Step', quick: 'clef', need: 'Step Plan、Ollama 密钥', seconds: 6.5 }
     ],
     local: '不想让任何内容离开电脑？用 Ollama 或 LM Studio 的本地模型。',
     link: '查看全部测试'

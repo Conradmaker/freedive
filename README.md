@@ -96,25 +96,80 @@ The loop runs until the job is done or you say stop. More in [Architecture](docs
 
 Freedive runs the official ChatGPT, Claude and Google tools as they are and never copies their sign-in. The brain does the work; a small *decision model* beside it finds the button you named, so the first click doesn’t wait for a plan.
 
-### Combinations that work well
+<a href="site/public/app/en/recommended-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/app/en/recommended-dark.webp" /><img src="site/public/app/en/recommended-light.webp" width="100%" alt="Recommended: plans that go well together, and how long each model takes" /></picture></a>
 
-The app recommends the pair that fits the plans you have connected (the model button › **Combos**), and one click sets both. Each of these finished all five of our practice errands.
+### Quick picks
 
-| You want | Brain | Quick click | You need | Mean time¹ |
-| --- | --- | --- | --- | ---: |
-| Quickest to move | **Ollama** `gemma4:31b` | – | Ollama Cloud key | 3.5 s |
-| Fast and sure | **Claude Sonnet** | `clef` | Claude plan, Ollama key | 5.7 s |
-| One sign-in for both | **OpenCode Go** `muse-ember-1.1` | `jev-1.16` | OpenCode Go | 5.9 s |
-| Steady on long jobs | **Codex** `gpt-6.1-terra` | `clef` | ChatGPT plan, Ollama key | 6.5 s |
-| Good all-round | **Step** `step-5` | `clef` | Step Plan, Ollama key | 6.5 s |
-| Unhurried but thorough | **MiniMax** `DeepSeek-Flash` | `clef` | MiniMax plan, Ollama key | 9.3 s |
+| You want | Pick | Connect | Time¹ · Score² |
+| --- | --- | --- | ---: |
+| To use your Claude plan | **Claude Sonnet 5.6** + `clef` | Claude, Ollama Cloud | 5.7&nbsp;s · 89.1 |
+| To use your ChatGPT plan | **GPT-6.1 Terra** + `clef` | ChatGPT, Ollama Cloud | 6.5&nbsp;s · 74.2 |
+| The quickest, from one plan | **Gemma 4 31B** + `clef` | Ollama Cloud | 3.5&nbsp;s |
+| The highest score | **Claude Opus 5.6** + `jev-1.16` | Claude, OpenCode Go | 5.8&nbsp;s · 89.9 |
+| Nothing to leave your computer | **Qwen 3.5 4B** | Ollama or LM Studio | not timed yet |
 
+### Recommended plans
+
+One subscription is enough, two are plenty. The app shows these under **Recommended** and behind the model button, those you have first; one click sets the main model and the quick click together.
+
+**With a decision model**
+
+| Subscription | Main model | Decision&nbsp;model | Good for |
+| --- | --- | --- | --- |
+| **Claude** + **Ollama Cloud** | Claude Sonnet 5.6, Gemma 4 31B, Claude Opus 5.6 | `clef` | Our first choice: sure, and quick to start |
+| **ChatGPT** + **Ollama Cloud** | GPT-6.1 Terra, Gemma 4 31B, GPT-6.2 Sol | `clef` | If you already pay for ChatGPT |
+| **OpenCode Go** | Muse Ember 1.1, Kimi K3.2 Flash, Hy4 Flash | `jev-1.16` | One plan has both models |
+| **Ollama Cloud** | Gemma 4 31B, GLM-5.3 Flash, DeepSeek V4.1 Flash | `clef` | One key for both, and the quickest in our runs |
+| **Claude** + **OpenCode Go** | Claude Sonnet 5.6, Muse Ember 1.1, Claude Opus 5.6 | `jev-1.16` | Claude with the decision model that was right most often |
+| **Step Plan** + **Ollama Cloud** | Step 5, Gemma 4 31B | `clef` | Your Step Plan with a decision model beside it |
+
+**LLM only**, the second best: no decision model in the plan
+
+| Subscription | Main model | Good for |
+| --- | --- | --- |
+| **Claude** | Claude Sonnet 5.6, Claude Opus 5.6 | Claude Haiku finds the buttons instead |
+| **ChatGPT** | GPT-6.1 Terra, GPT-6.2 Sol | The main model finds the buttons |
+| **Claude** + **ChatGPT** | Claude Sonnet 5.6, GPT-6.1 Terra | Two strong models, for when one plan runs out |
+| **MiniMax** | DeepSeek V4.1 Flash, MiniMax M3.1 Flash | One key, two models: slower, but they finish |
+
+### Recommended models
+
+Popular models that are easy to get, whichever plan or key you use. Each one we timed finished all five of our practice tasks¹. OSWorld&nbsp;2.1² is a published score, not ours.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-en-dark.svg" /><img src="docs/readme/models-en-light.svg" width="100%" alt="Average time per task and OSWorld 2.1 score of 14 models. Quickest: Gemma 4 31B, 3.5 s. Highest score: Claude Opus 5.6, 89.9." /></picture>
+
+<details>
+<summary><b>Where to get each model, and which decision model goes with it</b></summary>
+
+| Model | Decision&nbsp;model | Time¹ | OSWorld&nbsp;2.1² | Get it from |
+| --- | --- | ---: | ---: | --- |
+| **Gemma 4 31B** | `clef` | 3.5&nbsp;s | – | Ollama Cloud, OpenRouter |
+| **GLM-5.3 Flash** | `clef` | 4.7&nbsp;s | – | Ollama Cloud, Z.ai, OpenCode Go, OpenRouter |
+| **DeepSeek V4.1 Flash** | `clef` | 5.4&nbsp;s | – | Ollama Cloud, MiniMax, DeepSeek, OpenCode Go |
+| **Claude Sonnet 5.6** | `jev-1.16` | 5.7&nbsp;s | 89.1 | Claude, Anthropic API, OpenRouter |
+| **Claude Opus 5.6** | `jev-1.16` | 5.8&nbsp;s | 89.9 | Claude, Anthropic API, OpenRouter |
+| **Muse Ember 1.1** | `jev-1.16` | 5.9&nbsp;s | 75.7 | OpenCode Go, Meta API, Muse Code, OpenRouter |
+| **GPT-6.1 Terra** | `jev-1.16` | 6.5&nbsp;s | 74.2 | ChatGPT, OpenAI API, OpenRouter |
+| **Step 5** | `jev-1.16` | 6.5&nbsp;s | – | Step Plan, OpenCode Go, OpenRouter |
+| **Claude Haiku 5.5** | `jev-1.16` | 8.0&nbsp;s | 72.4 | Claude, Anthropic API, OpenCode Go, OpenRouter |
+| **Kimi K3.2 Flash** | `jev-1.16` | 10.0&nbsp;s | – | OpenCode Go, Kimi Code |
+| **Hy4 Flash** | `jev-1.16` | 10.2&nbsp;s | 68.1 | OpenCode Go, OpenRouter |
+| **GPT-6.2 Sol** | `jev-1.16` | 11.9&nbsp;s | – | ChatGPT, OpenAI API, OpenRouter |
+| **Gemini 4 Argon** | `gemini-decision-2` | 13.8&nbsp;s | 74.7 | OpenCode Go, Gemini API, OpenRouter |
+| **MiniMax M3.1 Flash** | `jev-1.16` | 15.5&nbsp;s | – | OpenCode Go, MiniMax, Ollama Cloud, OpenRouter |
+| **Qwen 3.5 4B** | – | – | – | This computer: Ollama, LM Studio |
+
+</details>
+
+- **Works without a decision model, too**: choose **LLM only**. The main model then finds the buttons itself.
 - **Never stops at a limit**: With two brains connected, another one takes over. It gets your screen too.
-- **Stays on this computer**: A local model such as `qwen3.5:4b` needs 16 GB of memory. We have not run the errands with it.
+- **Stays on this computer**: A local model such as `qwen3.5:4b` needs 16 GB of memory. We have not run the tasks with it.
+- **Sooner to the first click**: Where the decision model is sure, the first click comes in 1.2 s instead of 2.7 with `jev-1.16`, and in 1.4 s instead of 3.0 with `clef`. A whole request gets 0.4–0.75 s shorter.
+- **The decision model never sees your screen**: It gets your words and the names of the controls on screen, never the picture; if it comes from another company than your brain, that company gets those too.
 
-Where the decision model is sure, the first click comes in 1.2 s instead of 2.7 with `jev-1.16`, and in 1.4 s instead of 3.0 with `clef`. A whole request gets 0.4–0.75 s shorter. It receives your words and the names of the controls on screen, never the picture; if it comes from another company than your brain, that company gets those too. More in [Benchmarks](docs/benchmarks.md).
+More in [Benchmarks](docs/benchmarks.md).
 
-<sub>¹ Take the VAT off a price, sort nine files, fill in an order form, find the fastest-growing city in a table, copy an invoice total. Practice apps, Korean requests, M2 Pro, normal speed tier, lowest reasoning, one run each, 2026-12-24. A small sample from one Mac: expect yours to differ.</sub>
+<sub>¹ Take the VAT off a price, sort nine files, fill in an order form, find the fastest-growing city in a table, copy an invoice total. Practice apps, Korean requests, M2 Pro, normal speed tier, lowest reasoning, no decision model, one run each, 2026-12-24. A small sample from one Mac: expect yours to differ.<br>² Published scores in percent, partial credit, not all for the same part of the test: [Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember), and [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4).</sub>
 
 <details>
 <summary><b>All the ways to connect a model</b></summary>
@@ -126,11 +181,13 @@ Where the decision model is sure, the first click comes in 1.2 s instead of 2.7 
 | **Antigravity CLI** | Official `agy` CLI | A Google account, signed in |
 | **Gemini CLI** · **Copilot CLI** · **OpenCode** | Official CLIs over ACP | Their own sign-in (Google, GitHub Copilot, opencode’s providers) |
 | **Cursor** · **Kimi Code** · **Qwen Code** | Official CLIs over ACP | A Cursor, Kimi or Qwen sign-in |
+| **Grok Build** · **Kiro** · **Devin** · **Muse Code** | Official CLIs over ACP | A SuperGrok, Kiro, Devin or Meta sign-in |
 | **Step Plan** · **Alibaba Token / Coding Plan** · **MiniMax M Plan** · **Ollama Cloud** · **Kimi Code** | The plan’s API | The subscription’s own key |
 | **OpenAI** · **Realtime** | API | `OPENAI_API_KEY` |
 | **Anthropic** | API | `ANTHROPIC_API_KEY` |
 | **Gemini** · **Gemini Live** | API | `GEMINI_API_KEY` |
-| **Local / compatible** | Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, Vercel AI Gateway, Groq, DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras, Ollama Cloud, Gemini, Moonshot (Kimi), Alibaba (Qwen), Z.ai (GLM) | Nothing for local servers, which are found automatically; the service’s key otherwise |
+| **OpenRouter** · **DeepSeek** · **xAI** · **Meta** · **Z.ai** · **Mistral** · **Groq** · **Cerebras** · **NVIDIA** | API | The service’s own key |
+| **Local / compatible** | Ollama, LM Studio, llama.cpp, vLLM, Vercel AI Gateway, Together, Fireworks, Hugging Face, DeepInfra, SiliconFlow, Novita, SambaNova, StepFun, Xiaomi MiMo, Gemini, Moonshot (Kimi), Alibaba (Qwen) | Nothing for local servers, which are found automatically; the service’s key otherwise |
 
 Details: [Providers](docs/providers.md).
 

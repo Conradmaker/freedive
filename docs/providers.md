@@ -22,12 +22,17 @@ Provider descriptors live in `src/shared/provider-descriptors.ts` and are shared
 | `cli-cursor` | cli | resident ACP (`cursor-agent acp`) | existing Cursor sign-in | CLI default |
 | `cli-kimi` | cli | resident ACP (`kimi acp`) | existing Kimi Code sign-in | Kimi Code's own choice |
 | `cli-qwen` | cli | resident ACP (`qwen --acp`) | existing Qwen Code sign-in | CLI default |
+| `cli-grok` | cli | resident ACP (`grok agent stdio`) | existing Grok Build sign-in | CLI default |
+| `cli-kiro` | cli | resident ACP (`kiro-cli acp`) | existing Kiro sign-in | CLI default; takes no pictures |
+| `cli-devin` | cli | resident ACP (`devin acp`) | existing Devin sign-in | `swe-1-6-slow`, which sees the screen |
+| `cli-muse` | cli | resident ACP (`muse acp`) | existing Muse Code sign-in | `muse-ember-1.1`, contributor mode off |
 | `plan-step` | turn | HTTPS | Step Plan key (`STEPFUN_API_KEY`) | `step-5` |
 | `plan-alibaba` | turn | HTTPS | Token Plan key, `sk-sp-…` | `qwen3.8-flash` |
 | `plan-alibaba-coding` | turn | HTTPS | Coding Plan key, `sk-sp-…` | `qwen3.7-plus` |
 | `plan-minimax` | turn | HTTPS | M Plan key, `sk-cp-…` | `DeepSeek-Flash` |
 | `plan-ollama` | turn | HTTPS | ollama.com key (`OLLAMA_API_KEY`) | `gemma4:31b` |
 | `plan-kimi` | turn | HTTPS | Kimi Code console key | `kimi-for-coding` |
+| `api-openrouter`, `api-deepseek`, `api-xai`, `api-meta`, `api-zai`, `api-mistral`, `api-groq`, `api-cerebras`, `api-nvidia` | turn | HTTPS | the service's own key, paid by use | the first of its `preferred` list in `src/shared/plan-providers.ts` that the account has |
 
 Model, base URL and CLI path are per-provider settings (`providers[id] = { model?, baseUrl?, cliPath? }`, migrated from the v0.1 single fields); API keys are write-only from the UI. Saving a field updates only that provider's entry and never changes the active provider — only an explicit **Use** action changes `providerId`.
 
@@ -44,7 +49,14 @@ Speed is the point: a turn is one screenshot, one plan, then actions, so a fast 
 | Nothing leaves the Mac | Ollama with `qwen3.5:4b` or `gemma4:e4b` (16 GB), `qwen3.5:0.8b` (8 GB) | Passed localdive's plan and point tests; see OpenAI-compatible below |
 | Avoid for now | `gemini-3.1-flash-lite` | Freefall's bench: 67% success and 67% of safety checks |
 
-**Recommended combinations** are in the app (the model button › *Combos*, `src/shared/model-combos.ts`) and, with their numbers, in the [README](../README.md#combinations-that-work-well). The first row is the one for what is connected: brains in the order of what finished most of all our runs, then the quicker, each with the best measured decision model there is a key for (`jev-1.16`, then `clef`, else *Automatic*). A connected brain we have not measured is offered as such, without numbers. Plans not connected come last, at most three; with none connected, first. Measured 2026-12-23 on five errands ([the table](research/skydive-alternatives.md)): the smallest models were neither the quickest nor the surest. Claude Haiku finished 3 of 5 where Sonnet finished 5 in 4.7 s on average, and `gpt-6-luna` took 9.4 s where `gpt-6.1-terra` took 5.2 s. The figures in the table are from the evening of the same day, on a later build.
+**Recommendations** (`src/shared/model-combos.ts`) have their own screen, *Recommended*; Models shows the one that fits best and leads there. They are also behind the model button and in the [README](../README.md#recommended-models), in two parts, each *with a decision model* or *LLM only*:
+
+- **Plans**: ten sets of one subscription or two, each with up to three pairs that need nothing else. Those that are connected come first, then those that lack one plan. One click sets the main model and the quick click.
+- **Models**: fifteen popular ones, whichever plan or key they come from, with our own time, errand by errand, and, where there is one, the published OSWorld 2.1 score; by time or by score. The first connected way in the model's list is used; a model that is not connected leads to where it can be.
+
+Which models are popular was read from OpenRouter's use in December 2026 and from what the large plans serve. A model is on the list only if it finished all five of our errands. Left out: GPT-6 Luna (4 of 5, twice), Inkling 2 Small (3 of 5), Qwen3.8 Flash (1 of 5), and Grok 4.7, which finished but was the slowest (26.1 s). Our times and the sources of the scores: [benchmarks](benchmarks.md). The chart in the README is drawn from the same list (`pnpm vitest run tests/ui/readme-chart.test.ts -u` after a change).
+
+**A company's mark** beside a model or a service is one color, that of the text (`components/ProviderLogo.tsx`, files in `src/renderer/src/assets/brands/`). A service without one gets a neutral sign.
 
 **When the AI model fails or is slow** (Settings) decides whether the other connected models help: *Only the one I chose* (default), *Another connected one takes over* (usage limit, signed out, no answer in 12–30 s; the request goes on where it was, and the model you chose is back with the first request after its rest), or *Always the fastest connected one* (by the replies measured on this computer). The last two send the screen and your words to the company of the model that takes over, so they are off until you turn them on. An API key found only in the environment is never used this way.
 
@@ -101,6 +113,10 @@ First run shows three steps: screen permission, connect a model, try ⌃Space. *
 - **Refusals:** a plan with nothing left (HTTP 402, or a 429 that names the usage limit or asks for more than 15 s) is reported at once, so the next connected brain can take over; a short rush is still asked again. Refusals sent as a normal answer (`{"error":…}`, MiniMax's `base_resp`) are read as what they are.
 - **What the vendors write (read 2026-12-23):** Step counts `step-5` twice on weekdays 09:00–12:00 and 14:00–18:00 Beijing time, and sends screenshots at low detail unless asked otherwise. MiniMax documents no JSON mode for its plan models, so none is asked for; use beyond the plan's window is charged to the account's credits by default. Ollama's cloud models have no structured outputs.
 - Ollama Cloud was run with a real key from Freedive itself (TASK-61). So were Step and MiniMax (TASK-70). All three take two pictures in one request, the screen and a part of it magnified (`closeUp`); the Alibaba and Kimi plans are sent one, because that was never tried there. Every address was checked to refuse a made-up key.
+
+### Services paid by use — `api-*`
+
+Nine services that people use most, each with a row of its own instead of an address to type in: OpenRouter, DeepSeek, xAI, Meta, Z.ai, Mistral, Groq, Cerebras and NVIDIA. They are entries of the same `plan-providers.ts` and share the adapter, the fixed address, the model list and the handling of thinking with the plans. The difference is in the words: a key paid by use, not a subscription. The other services stay presets of *OpenAI-compatible* (`src/shared/compat-presets.ts`). An OpenRouter key also serves the decision models that OpenRouter offers.
 
 ### Key storage and source
 
@@ -238,9 +254,18 @@ agy --input-format stream-json --output-format stream-json --print= --json-schem
 - **Subscription only:** `sanitizeCliEnv` strips `GEMINI_API_KEY`/`GOOGLE_API_KEY` and other BYOK credentials from every CLI child, so Antigravity cannot silently fall back to API-key billing. Antigravity API-key sign-in is deliberately not supported; for Google API billing use the separate `gemini` BYOK provider. The connection card states this boundary.
 - Tested live with agy 1.5.32 (v0.3 smoke: 37.1 s, `["done"]`): it read the synthetic screenshot and returned `say` + a single `done` action.
 
-### Other subscription agents over ACP — `cli-gemini`, `cli-copilot`, `cli-opencode`, `cli-cursor`, `cli-kimi`, `cli-qwen`
+### Other subscription agents over ACP — `cli-gemini`, `cli-copilot`, `cli-opencode`, `cli-cursor`, `cli-kimi`, `cli-qwen`, `cli-grok`, `cli-kiro`, `cli-devin`, `cli-muse`
 
 `providers/cli/acp-agents.ts` runs each with the same resident ACP client as Antigravity (one process, a fresh session per step in an empty private folder, the next session opened ahead, every `session/request_permission` answered `cancelled`, any other agent request answered "not supported"). Launch lines follow divemakeup's and DeskDive's tables and each vendor's ACP docs: `gemini --experimental-acp [--model M]`, `copilot --acp --disable-builtin-mcps --deny-tool shell --deny-tool write` plus `--model auto --reasoning-effort none` (or `--model M --reasoning-effort low` when a model is saved; otherwise Copilot takes the model and effort from `~/.copilot/settings.json`, which can name a model the plan no longer offers), `opencode acp` with `OPENCODE_CONFIG_CONTENT={"permission":{"*":"deny"}}` (checked on 2.5.1: the model then has no tools at all), `cursor-agent [--model M] acp`, `kimi acp`, `qwen --acp [--model M]`. The model goes in at launch, since not every agent answers `session/set_model`. The screenshot goes only to an agent whose `initialize` says `promptCapabilities.image: true` (all four installed here do); otherwise the step goes as text with the listed controls. Measured 2026-12-20: OpenCode 2.5.1 answered a step in 0.95–1.6 s; Copilot 1.0.112 and Gemini CLI 0.4.0 started and opened sessions, then needed a model choice or a Google Cloud project for the account. Kimi Code 2.10.1 and Qwen Code 0.30.8 (official npm packages, installed in a scratch folder on 12-20 with an empty home) answered `initialize` in 0.7 s and 1.1 s, both with `promptCapabilities.image: true`, and answered `session/new` with "Authentication required" until signed in; Freedive then says how to sign in to that agent (`kimi login`, a device code; `qwen`, then `/auth` with a Qwen account or an API key; Qwen's ACP offers no sign-in of its own). A signed-in step was not run (no accounts here). Cursor was not installed and has not been run. Copilot with `auto` answered a click request in 10.2 s, then 4.7 s; that account's `session/new` lists `auto` as its only model, so no faster model can be chosen. Gemini CLI: a Workspace / Code Assist Standard account needs `GOOGLE_CLOUD_PROJECT` in `~/.gemini/.env` (Freedive says so when the CLI's log reports it; the log itself is never kept), and Google no longer serves Gemini CLI to personal Code Assist accounts (it points them to Antigravity).
+
+**Added 2026-12-24.** Launch lines from each vendor's own docs:
+
+- **Grok Build**: `grok --no-auto-update [--model M] agent stdio`; the kept sign-in is named before the first session (`authenticate` with `cached_token`). Not installed here, not run.
+- **Kiro**: `kiro-cli acp [--model M]`. It takes no pictures, so it gets the words on screen and the names of the controls. Installed but not signed in here, not run.
+- **Devin**: `devin acp [--model M]`. Its default, SWE-2 Flash, did not see a picture (12 and 40 s, wrong), so Freedive asks for `swe-1-6-slow`, which read one right in 4.3–5.2 s.
+- **Muse Code**: `muse acp --no-session-log --contributor-mode off [--model M]`. Its own default is a contributor model, whose requests Meta may learn from: that is used only when you pick one by name. The session opened here; the answer was refused for a billing check on the account (402), so no step has been run.
+
+`kiro-cli whoami` and `devin auth status` say whether somebody is signed in. Grok Build and Muse Code have no such command: they show *unverified* until the first session.
 
 **OpenCode Go.** Sign in once with `opencode auth login`; Freedive then shows who is signed in to (`opencode auth list --format json`, names only) and lists its models, Go's first. The default is `gpt-6-luna`: Haiku starts about half a second sooner (1.10 s against 1.65 s) but missed the same two of 16 real sites in every try, and `gpt-6-luna` reached both. It runs through `opencode` itself: the Go docs describe the plan as meant for OpenCode and coding agents like it, so Freedive has no direct path for the brain with a Go key (its decision models are open to any client: see below). Efforts are set per session (ACP `thought_level`): `none`, else `minimal`, else `low`.
 

@@ -21,7 +21,7 @@ export function deciderConnected(
   if (!service) return false
   const own = settings?.deciderServices?.[mode] ?? {}
   const model = own.model?.trim() || service.models[0]?.id
-  return Boolean(model && decisionUrl(service, model, own)) && (service.id === 'systemone' || hasKey(service.keyId))
+  return Boolean(model && decisionUrl(service, model, own)) && (service.id === 'systemone' || hasKey(service.keyId) || (service.brainKeyId !== undefined && hasKey(service.brainKeyId)))
 }
 
 /** The one 'connected' would ask first. */

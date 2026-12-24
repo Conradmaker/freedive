@@ -88,7 +88,7 @@ export function Shift({ t, locale }: { t: Dict['shift']; locale: string }): Reac
         </dl>
         <p className="mt-6 max-w-[820px] text-[13px] leading-relaxed text-white/60">
           {t.note}{' '}
-          <a className="text-white/90 underline decoration-white/30 underline-offset-4 hover:decoration-white" href={`${REPO}#combinations-that-work-well`}>
+          <a className="text-white/90 underline decoration-white/30 underline-offset-4 hover:decoration-white" href={`${REPO}#recommended-models`}>
             {t.link}
           </a>
         </p>

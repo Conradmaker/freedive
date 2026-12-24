@@ -75,6 +75,11 @@ html[data-theme-switching]::view-transition-new(root) {
   animation: marquee var(--marquee, 48s) linear infinite;
 }
 
+.marquee > ul {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
 
 .marquee-lane:hover .marquee {
   animation-play-state: paused;

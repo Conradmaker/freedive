@@ -9,6 +9,9 @@
 // MoonshotAI/kimi-code, qwen-code-docs integration-zed). Kimi Code 2.10.1 and Qwen Code 0.30.8 were
 // installed in a scratch folder on 12-20: both answered initialize (0.7 s, 1.1 s) with image input
 // and asked for sign-in at session/new. Cursor was not installed, so not run.
+// 2026-12-24, from the ACP registry and each vendor's docs: Devin 3000.18 and Muse Code 1.5.5 opened a session here; Kiro CLI 2.37
+// answered initialize and asked for a sign-in; Grok Build was not installed, so not run. Cline was left out: its
+// accounts and plan end on 2027-01-15 (docs.cline.bot/joining-replit).
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,8 +20,12 @@ import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } 
 import {
   COPILOT_CLI_DESCRIPTOR,
   CURSOR_CLI_DESCRIPTOR,
+  DEVIN_CLI_DESCRIPTOR,
   GEMINI_CLI_DESCRIPTOR,
+  GROK_CLI_DESCRIPTOR,
   KIMI_CLI_DESCRIPTOR,
+  KIRO_CLI_DESCRIPTOR,
+  MUSE_CLI_DESCRIPTOR,
   OPENCODE_CLI_DESCRIPTOR,
   QWEN_CLI_DESCRIPTOR
 } from '@shared/provider-descriptors'
@@ -28,7 +35,17 @@ import { buildAntigravityAcpPrompt } from './antigravity'
 import { checkCliBinary, spawnCliChild } from './cli-runner'
 import { dropTempDir } from './common'
 
-export type AcpAgentId = 'cli-gemini' | 'cli-copilot' | 'cli-opencode' | 'cli-cursor' | 'cli-kimi' | 'cli-qwen'
+export type AcpAgentId =
+  | 'cli-gemini'
+  | 'cli-copilot'
+  | 'cli-opencode'
+  | 'cli-cursor'
+  | 'cli-kimi'
+  | 'cli-qwen'
+  | 'cli-grok'
+  | 'cli-kiro'
+  | 'cli-devin'
+  | 'cli-muse'
 
 export interface AcpAgentSpec {
   id: AcpAgentId
@@ -42,6 +59,8 @@ export interface AcpAgentSpec {
   preferredModels?: readonly string[]
   /** Reasoning efforts to ask for when none is chosen, best first (the ones a model does not have are skipped). */
   efforts?: readonly string[]
+  /** The sign-in the agent already keeps, when it wants to be told to use it before the first session. */
+  authMethod?: string
   /** What to do when the agent answers a session with "Authentication required". */
   signIn: string
   descriptor: ProviderDescriptor
@@ -120,6 +139,50 @@ export const ACP_AGENT_SPECS: Record<AcpAgentId, AcpAgentSpec> = {
     // Qwen Code 0.30.8 has no sign-in over ACP: /auth in its own terminal UI (Qwen subscription or an API key).
     signIn: 'run `qwen` in a terminal, type /auth and sign in with your Qwen account (or set up an API key there), then try again.',
     descriptor: QWEN_CLI_DESCRIPTOR
+  },
+  'cli-grok': {
+    id: 'cli-grok',
+    label: 'Grok Build',
+    binary: 'grok',
+    args: (model) => ['--no-auto-update', ...(model ? ['--model', model] : []), 'agent', 'stdio'],
+    authMethod: 'cached_token',
+    efforts: ['none', 'low'],
+    signIn: 'run `grok login` in a terminal, then try again.',
+    descriptor: GROK_CLI_DESCRIPTOR
+  },
+  'cli-kiro': {
+    id: 'cli-kiro',
+    label: 'Kiro',
+    binary: 'kiro-cli',
+    // It takes no pictures: the words on the screen and the names of the controls go to it.
+    args: (model) => ['acp', ...(model ? ['--model', model] : [])],
+    efforts: ['none', 'low'],
+    signIn: 'run `kiro-cli login` in a terminal, then try again.',
+    descriptor: KIRO_CLI_DESCRIPTOR
+  },
+  'cli-devin': {
+    id: 'cli-devin',
+    label: 'Devin',
+    binary: 'devin',
+    args: (model) => ['acp', ...(model ? ['--model', model] : [])],
+    // Its default (SWE-2 Flash) takes no pictures: asked about one it took 12 and 40 s and did not know; this one 4-5 s, right (12-24).
+    preferredModels: ['swe-1-6-slow'],
+    efforts: ['none', 'low'],
+    signIn: 'run `devin auth login` in a terminal, then try again.',
+    descriptor: DEVIN_CLI_DESCRIPTOR
+  },
+  'cli-muse': {
+    id: 'cli-muse',
+    label: 'Muse Code',
+    binary: 'muse',
+    // Its own default is a "contributor" model, whose requests Meta may learn from: for a picture of the screen only when the
+    // person picks one by name.
+    args: (model) => ['acp', '--no-session-log', ...(model?.endsWith('-contributor') ? [] : ['--contributor-mode', 'off']), ...(model ? ['--model', model] : [])],
+    env: () => ({ MUSE_EXPERIMENTAL_ACP: 'on' }),
+    preferredModels: ['muse-ember-1.1', 'muse-ember-1.0'],
+    efforts: ['none', 'minimal', 'low'],
+    signIn: 'run `muse login` in a terminal, then try again.',
+    descriptor: MUSE_CLI_DESCRIPTOR
   }
 }
 
@@ -145,6 +208,7 @@ export function acpAgent(id: AcpAgentId, config: { cliPath?: string; model?: str
     // Only while none was chosen: a chosen one goes in with the arguments or the environment, and this would replace it.
     preferredModels: config.model ? undefined : spec.preferredModels,
     efforts: config.effort ? [config.effort] : spec.efforts,
+    authMethod: spec.authMethod,
     spawn: () =>
       childAsAcp(
         spawnCliChild({

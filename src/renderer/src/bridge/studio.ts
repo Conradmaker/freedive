@@ -21,7 +21,7 @@ import type {
 import { DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateResultV2, type SettingsWarning } from '@shared/settings-v2'
 import { UNKNOWN_LAYERS, type ProviderStatusV2 } from '@shared/provider-status'
 import { PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
-import { CLAUDE_CLI_CURATED_MODELS, CLI_PROVIDER_META, isCliProviderId } from '@shared/cli-providers'
+import { CLI_PROVIDER_META, isCliProviderId } from '@shared/cli-providers'
 import type {
   ActionStatus,
   ApprovalDecision,
@@ -50,7 +50,7 @@ const STUDIO_CONNECTED_PLANS: Record<string, NonNullable<ProviderStatusV2['model
     { id: 'MiniMax-M2.7', vision: false }
   ],
   'plan-ollama': [
-    ...['gemma4:31b', 'minimax-m3.1-flash', 'deepseek-v4.1-flash', 'kimi-k3', 'qwen3.7:397b', 'qwen3.5:397b', 'gemini-4-flash-preview', 'mistral-large-4:675b', 'ministral-4:14b', 'devstral-3:24b', 'gemma4:12b', 'llama5:109b'].map((id) => ({ id, vision: true })),
+    ...['gemma4:31b', 'minimax-m3.1-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'kimi-k3', 'qwen3.7:397b', 'qwen3.5:397b', 'gemini-4-flash-preview', 'mistral-large-4:675b', 'ministral-4:14b', 'devstral-3:24b', 'gemma4:12b', 'llama5:109b'].map((id) => ({ id, vision: true })),
     ...['gpt-oss:20b', 'gpt-oss:120b', 'deepseek-v4', 'deepseek-v4-terminus', 'glm-5.2', 'glm-5.1-air', 'kimi-k2-thinking', 'qwen3-coder:480b', 'qwen3-coder-next', 'cogito-2.1:671b', 'minimax-m2.7', 'nemotron-4-nano:30b', 'rnj-1:8b'].map((id) => ({ id, vision: false }))
   ]
 }
@@ -82,13 +82,13 @@ const STUDIO_READY_CLI: Record<
     version: '2.1.332',
     resolvedPath: '/Users/demo/.local/bin/claude',
     auth: { account: 'chatgpt', method: 'claude.ai', plan: 'Claude Pro', detail: 'Claude Pro · claude.ai' },
-    models: CLAUDE_CLI_CURATED_MODELS.map((entry) => ({
-      id: entry.id,
-      label: entry.label,
-      vision: true,
-      tools: true
-    })),
-    modelsSource: 'curated'
+    models: [
+      { id: 'opus', label: 'Opus 5.6', vision: true, tools: true },
+      { id: 'fable', label: 'Fable 5.2', vision: true, tools: true },
+      { id: 'sonnet', label: 'Sonnet 5.6', vision: true, tools: true },
+      { id: 'haiku', label: 'Haiku 5.5', vision: true, tools: true }
+    ],
+    modelsSource: 'cli'
   },
   'cli-antigravity': {
     version: '1.5.31',
@@ -129,6 +129,26 @@ const STUDIO_READY_CLI: Record<
     version: '0.28.7',
     resolvedPath: '/usr/local/bin/qwen',
     auth: { account: 'chatgpt', method: 'Qwen OAuth', detail: 'Qwen OAuth' }
+  },
+  'cli-grok': {
+    version: '1.4.0',
+    resolvedPath: '/usr/local/bin/grok',
+    auth: { account: 'chatgpt', method: 'xAI', detail: 'SuperGrok' }
+  },
+  'cli-kiro': {
+    version: '2.37.0',
+    resolvedPath: '/usr/local/bin/kiro-cli',
+    auth: { account: 'chatgpt', method: 'Kiro', detail: 'Signed in' }
+  },
+  'cli-devin': {
+    version: '3000.18.0',
+    resolvedPath: '/Users/demo/.local/bin/devin',
+    auth: { account: 'chatgpt', method: 'Devin', detail: 'Signed in' }
+  },
+  'cli-muse': {
+    version: '1.5.5',
+    resolvedPath: '/Users/demo/.local/bin/muse',
+    auth: { account: 'chatgpt', method: 'Meta', detail: 'Signed in' }
   }
 }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -41,7 +41,7 @@ function fakeAgent(reply: string, images = true) {
 
 describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () => {
   it('lists each as a provider of its own', () => {
-    for (const id of ['cli-gemini', 'cli-copilot', 'cli-opencode', 'cli-cursor', 'cli-kimi', 'cli-qwen']) {
+    for (const id of ['cli-gemini', 'cli-copilot', 'cli-opencode', 'cli-cursor', 'cli-kimi', 'cli-qwen', 'cli-grok', 'cli-kiro', 'cli-devin', 'cli-muse']) {
       expect(PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.id)).toContain(id)
       expect(isCliProviderId(id)).toBe(true)
       expect(createProvider({ config: { providerId: id } } as never)).toBeInstanceOf(AcpCliProvider)
@@ -60,6 +60,45 @@ describe('subscription agents over ACP (Gemini CLI, Copilot CLI, OpenCode)', () 
     expect(ACP_AGENT_SPECS['cli-cursor'].args('gpt-5')).toEqual(['--model', 'gpt-5', 'acp'])
     expect(ACP_AGENT_SPECS['cli-kimi'].args('anything')).toEqual(['acp'])
     expect(ACP_AGENT_SPECS['cli-qwen'].args('qwen3-coder-plus')).toEqual(['--acp', '--model', 'qwen3-coder-plus'])
+    expect(ACP_AGENT_SPECS['cli-grok'].args('grok-4.7')).toEqual(['--no-auto-update', '--model', 'grok-4.7', 'agent', 'stdio'])
+    expect(ACP_AGENT_SPECS['cli-kiro'].args()).toEqual(['acp'])
+    expect(ACP_AGENT_SPECS['cli-devin'].args('swe-1-6-slow')).toEqual(['acp', '--model', 'swe-1-6-slow'])
+  })
+
+  it('keeps the screen out of Meta\'s training unless a contributor model was picked by name', () => {
+    expect(ACP_AGENT_SPECS['cli-muse'].args()).toEqual(['acp', '--no-session-log', '--contributor-mode', 'off'])
+    expect(ACP_AGENT_SPECS['cli-muse'].args('muse-ember-1.1')).toEqual(expect.arrayContaining(['--contributor-mode', 'off']))
+    expect(ACP_AGENT_SPECS['cli-muse'].args('muse-ember-1.1-contributor')).not.toContain('--contributor-mode')
+    expect(ACP_AGENT_SPECS['cli-muse'].env!()).toEqual({ MUSE_EXPERIMENTAL_ACP: 'on' })
+  })
+
+  it('names the kept sign-in before the first session, only when the agent has it (Grok Build)', async () => {
+    for (const [authMethods, expected] of [
+      [[{ id: 'xai.api_key' }, { id: 'cached_token' }], ['initialize', 'authenticate', 'session/new']],
+      [[{ id: 'xai.api_key' }], ['initialize', 'session/new']]
+    ] as const) {
+      const asked: string[] = []
+      let answer: (line: string) => void = () => undefined
+      const child = {
+        write: (data: string) => {
+          const { id, method } = JSON.parse(data) as { id?: number; method: string }
+          if (id === undefined) return
+          asked.push(method)
+          const result = method === 'initialize' ? { protocolVersion: 1, authMethods } : method === 'session/new' ? { sessionId: 's' } : {}
+          queueMicrotask(() => answer(JSON.stringify({ jsonrpc: '2.0', id, result })))
+        },
+        onLine: (listener: (line: string) => void) => {
+          answer = listener
+        },
+        onExit: () => undefined,
+        kill: () => undefined
+      }
+      const client = new AntigravityAcpClient({ spawn: () => child, cwd: '/private/empty', label: 'Grok Build', authMethod: 'cached_token' })
+      client.warm()
+      await vi.waitFor(() => expect(asked).toEqual(expect.arrayContaining([...expected])))
+      expect(asked.slice(0, expected.length)).toEqual(expected)
+      client.close()
+    }
   })
 
   it("keeps the agent's fixed lock-down settings through the trimmed environment, and drops the person's keys", () => {

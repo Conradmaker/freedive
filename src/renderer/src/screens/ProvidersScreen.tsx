@@ -1,19 +1,19 @@
 import { planProvider } from '@shared/plan-providers'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderHealth, ProviderStatusV2 } from '@shared/provider-status'
-import { IconCheck, IconChevronRight, IconPlus, IconRefresh, IconSearch, IconSparkles } from '@tabler/icons-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { IconCheck, IconChevronRight, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { TextField } from '../affectui/TextField'
-import { ModelSwitcher, useSaveModel } from '../components/ModelSwitcher'
+import { ModelSwitcher } from '../components/ModelSwitcher'
 import { Page, PageGroup } from '../components/Page'
-import { ProviderDialog } from '../components/ProviderDialog'
 import { ProviderLogo } from '../components/ProviderLogo'
+import { RecommendedCard } from '../components/Recommendations'
 import { Badge, Button, EmptyState, IconButton, cx } from '../components/ui'
+import { useProviderDialog } from '../components/use-provider-dialog'
 import { useT } from '../i18n'
 import { connectedProviders } from '../lib/model-list'
 import { detailTextFor, healthLabel, healthTone, providerDescription, providerLabel, shortProviderLabel } from '../lib/provider-ui'
 import { useRunBusy } from '../lib/run-state'
-import { useCombos } from '../lib/use-combos'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 
@@ -27,7 +27,8 @@ const GROUPS = [
 ] as const satisfies ReadonlyArray<{ id: GroupId; title: string; hint: string }>
 
 function groupOf(provider: ProviderDescriptor): GroupId {
-  if (provider.kind === 'cli' || planProvider(provider.id)) return 'plan'
+  const plan = planProvider(provider.id)
+  if (provider.kind === 'cli' || (plan && !plan.metered)) return 'plan'
   if (provider.kind === 'realtime') return 'live'
   return provider.kind === 'demo' || provider.id === 'openai-compatible' ? 'own' : 'api'
 }
@@ -55,18 +56,14 @@ export function ProvidersScreen(): React.JSX.Element {
   const progress = useSetupStore((state) => state.checkingProgress)
   const running = useRunBusy()
 
-  const [openId, setOpenId] = useState<string>()
   const [query, setQuery] = useState('')
-  const [checking, setChecking] = useState<string>()
   const [checkingAll, setCheckingAll] = useState(false)
   /** What to try again: one provider, or all of them. */
   const [failedCheck, setFailedCheck] = useState<{ id?: string }>()
-  const opener = useRef<HTMLElement | null>(null)
   const addRef = useRef<HTMLElement>(null)
 
   const activeId = settingsV2?.providerId ?? settings?.providerId ?? 'demo'
   const active = providers.find((provider) => provider.id === activeId)
-  const opened = providers.find((provider) => provider.id === openId)
 
   useEffect(() => {
     void refreshSettingsV2()
@@ -78,27 +75,23 @@ export function ProvidersScreen(): React.JSX.Element {
     void prepareModels(providers)
   }, [prepareModels, providers])
 
+  const check = async (id?: string): Promise<void> => {
+    setFailedCheck(undefined)
+    if (!id) setCheckingAll(true)
+    try {
+      await (id ? checkProviderV2(id) : checkAllProvidersV2())
+    } catch {
+      setFailedCheck(id ? { id } : {})
+    } finally {
+      if (!id) setCheckingAll(false)
+    }
+  }
+  const { open, dialog } = useProviderDialog(check)
+
   // Sent here for one provider ("Fix" elsewhere in the app): its settings are open already.
   useEffect(() => {
-    if (providerFocusId && providers.some((provider) => provider.id === providerFocusId)) setOpenId(providerFocusId)
-  }, [providerFocusId, providers])
-
-  const save = useSaveModel()
-  // What fits these subscriptions best, for as long as it is not what is in use.
-  const best = useCombos().find((group) => group.key === 'best')?.rows[0]
-  const hint = best && !best.current && best.result ? best : undefined
-
-  const close = useCallback(() => {
-    setOpenId(undefined)
-    const back = opener.current
-    opener.current = null
-    if (back && document.contains(back)) back.focus()
-  }, [])
-
-  const open = (id: string, from: HTMLElement): void => {
-    opener.current = from
-    setOpenId(id)
-  }
+    if (providerFocusId && providers.some((provider) => provider.id === providerFocusId)) open(providerFocusId)
+  }, [open, providerFocusId, providers])
 
   const { connected, groups } = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -132,20 +125,6 @@ export function ProvidersScreen(): React.JSX.Element {
           </div>
       </Page>
     )
-  }
-
-  const check = async (id?: string): Promise<void> => {
-    setFailedCheck(undefined)
-    if (id) setChecking(id)
-    else setCheckingAll(true)
-    try {
-      await (id ? checkProviderV2(id) : checkAllProvidersV2())
-    } catch {
-      setFailedCheck(id ? { id } : {})
-    } finally {
-      if (id) setChecking(undefined)
-      else setCheckingAll(false)
-    }
   }
 
   const health = (status: ProviderStatusV2 | undefined): string => healthLabel(status?.health, (ns, key, params) => t(ns, key as never, params))
@@ -196,20 +175,9 @@ export function ProvidersScreen(): React.JSX.Element {
             </span>
             <ModelSwitcher look="field" view="quick" disabled={running} />
           </div>
-          {/* affectUI Smart Recommendation, in one line. */}
-          {hint && (
-            <div className="models-hint" data-testid="combo-hint">
-              <IconSparkles size={16} aria-hidden="true" />
-              <span>
-                {t('session', 'comboHint', { pair: hint.id ?? hint.name })}
-                <small title={t('session', 'modelComboTitle')}>{hint.result}</small>
-              </span>
-              <Button size="sm" variant="secondary" disabled={running} onClick={() => void save(hint)}>
-                {t('session', 'comboUse')}
-              </Button>
-            </div>
-          )}
         </section>
+
+        <RecommendedCard disabled={running} />
 
         <div className="models-bar">
           <div className="models-search">
@@ -325,7 +293,7 @@ export function ProvidersScreen(): React.JSX.Element {
           ))}
         </section>
       </Page>
-      {opened && <ProviderDialog key={opened.id} provider={opened} checking={checking === opened.id} onCheck={() => void check(opened.id)} onClose={close} />}
+      {dialog}
     </>
   )
 }

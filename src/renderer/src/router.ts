@@ -2,7 +2,7 @@ import type { ScreenName } from './store/app-store'
 
 /**
  * Renderer routing (TASK-7).
- * - Main window: hash routes (#session, #activity, #providers, #settings, #doctor, #overlay).
+ * - Main window: hash routes (#session, #activity, #providers, #recommended, #settings, #doctor, #overlay).
  * - Quick panel window: `?panel=1` query (also accepts #panel).
  * Screen state itself lives in the app store; this module only parses the
  * initial location so the shell and the panel can agree on the entry screen.
@@ -10,7 +10,7 @@ import type { ScreenName } from './store/app-store'
 
 export type AppRoute = ScreenName | 'panel' | 'overlay'
 
-const SCREEN_ROUTES: ScreenName[] = ['session', 'activity', 'providers', 'settings', 'doctor']
+const SCREEN_ROUTES: ScreenName[] = ['session', 'activity', 'providers', 'recommended', 'settings', 'doctor']
 
 export interface ParsedLocation {
   route: AppRoute

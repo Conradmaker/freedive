@@ -2,7 +2,8 @@ import { IconChevronDown } from '@tabler/icons-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { deciderName, quickestDecider } from '../lib/deciders'
-import { useCombos } from '../lib/use-combos'
+import { comboGroups } from '../lib/model-combos'
+import { useComboInput } from '../lib/use-combos'
 import { brainGroups, chosenModel, quickGroups, type ModelRow } from '../lib/model-list'
 import { providerLabel, shortProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
@@ -69,12 +70,13 @@ function useCurrentQuick(): string {
 
 /**
  * Every model of every connected provider in one searchable list. "Brain" plans and carries out the task; "Quick click"
- * is the decision model beside it; "Combos" sets both to a pair that did well in our own runs. Picking a row saves at once.
+ * is the decision model beside it; "Recommended" sets both, by plan or by model. Picking a row saves at once.
  */
 export function ModelList({
   start = 'brain',
   onPicked,
   onProviders,
+  onRecommended,
   onQuickSettings
 }: {
   /** The view it opens with. */
@@ -82,6 +84,8 @@ export function ModelList({
   onPicked: () => void
   /** Leaves for the Providers screen, to connect more. */
   onProviders: () => void
+  /** Leaves for the Recommended screen, where there is one to go to. */
+  onRecommended?: () => void
   /** Leaves for the quick click's settings (keys and accounts of its services). */
   onQuickSettings: () => void
 }): React.JSX.Element {
@@ -129,7 +133,8 @@ export function ModelList({
       }),
     [settingsV2, statuses, t]
   )
-  const comboRows = useCombos()
+  const combos = useComboInput()
+  const comboRows = useMemo(() => comboGroups(combos), [combos])
   const onlyDemo = brains.every((group) => group.key === 'demo')
   const quickest = quickestDecider(settingsV2, statuses)
 
@@ -172,16 +177,15 @@ export function ModelList({
         groups={view === 'combos' ? comboRows : view === 'brain' ? brains : quickRows}
         label={t('session', VIEW_LABEL[view])}
         onPick={pick}
-        // Eight rows need no search; the list itself takes the arrow keys.
-        search={view !== 'combos'}
+        search
         autoFocus={byPointer.current}
       />
       {!asking && (view === 'brain' ? onlyDemo : view === 'quick' && !quickest) && (
         <p className="model-list-empty">{t('session', 'modelNoneConnected')}</p>
       )}
       <div className="model-list-foot">
-        <button type="button" className="model-list-link" onClick={view === 'quick' ? onQuickSettings : onProviders}>
-          {t('session', view === 'quick' ? 'modelQuickMore' : 'modelConnectMore')}
+        <button type="button" className="model-list-link" onClick={view === 'quick' ? onQuickSettings : view === 'combos' && onRecommended ? onRecommended : onProviders}>
+          {t('session', view === 'quick' ? 'modelQuickMore' : view === 'combos' && onRecommended ? 'comboMore' : 'modelConnectMore')}
         </button>
         {asking ? (
           <span className="model-list-asking" role="status">
@@ -335,6 +339,10 @@ export function ModelSwitcher({
               close(false)
               if (onProviders) onProviders()
               else setScreen('providers')
+            }}
+            onRecommended={() => {
+              close(false)
+              setScreen('recommended')
             }}
             onQuickSettings={() => {
               close(false)

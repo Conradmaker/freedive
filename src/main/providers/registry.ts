@@ -63,7 +63,7 @@ function createPlanProvider(plan: PlanProvider, ctx: CreateProviderContext, apiK
     fetchImpl: ctx.fetchImpl,
     plan: {
       descriptor: getProviderDescriptor(plan.id)!,
-      thinking: config.effort ? [{ reasoning_effort: config.effort }, ...least] : least,
+      ...(least ? { thinking: config.effort ? [{ reasoning_effort: config.effort }, ...least] : least } : {}),
       ...(info?.fixedTemperature ? { fixedTemperature: true } : {}),
       // "Cloud models do not support structured outputs" (docs.ollama.com/capabilities/structured-outputs), and MiniMax
       // documents JSON mode for MiniMax-Text-01 only, which no plan has (platform.minimax.io, read 2026-12-23).
@@ -134,6 +134,10 @@ export function createProvider(ctx: CreateProviderContext): Provider {
     case 'cli-cursor':
     case 'cli-kimi':
     case 'cli-qwen':
+    case 'cli-grok':
+    case 'cli-kiro':
+    case 'cli-devin':
+    case 'cli-muse':
       return new AcpCliProvider(config.providerId, { cliPath: config.cliPath, model: config.model, ...(config.effort ? { effort: config.effort } : {}) })
     default:
       throw new Error(`Unknown provider: ${config.providerId}`)
@@ -445,14 +449,17 @@ async function probeModelsEndpoint(
 }
 
 /**
- * Whether the plan took the key. Two plans show their model list to anyone and one may have none, so those are asked
- * for an answer from a model that does not exist: a wrong key is refused before the model is looked for (401 from
- * both, tried 2026-12-22), and a right one gets "no such model". Nothing is generated or counted either way.
+ * Whether the plan took the key. Some show their model list to anyone and one may have none, so those are asked
+ * for an answer from a model that does not exist: a wrong key is refused before the model is looked for (401, tried
+ * 2026-12-22 and 24), and a right one gets "no such model". Nothing is generated or counted either way. NVIDIA looks for the
+ * model first, so it is asked for one word from a free one (`keyCheckModel`).
  */
 async function checkPlanKey(plan: PlanProvider, baseUrl: string, ctx: StatusCheckV2Context, listed: ModelsProbeResult): Promise<ModelsProbeResult> {
+  // xAI says a wrong key with a 400 (tried 2026-12-24).
+  if (listed.status === 400 && /\bapi key\b/i.test(listed.detail ?? '')) return { ...listed, status: 401 }
   if (listed.ok ? !plan.openList : listed.status !== 404) return listed
   const asked = await probeModelsEndpoint(`${baseUrl}/chat/completions`, authHeaders(plan.id, ctx.apiKey), ctx.fetchImpl ?? fetch, 8000, {
-    model: 'freedive-key-check',
+    model: plan.keyCheckModel ?? 'freedive-key-check',
     messages: [{ role: 'user', content: 'hi' }],
     max_tokens: 1
   })

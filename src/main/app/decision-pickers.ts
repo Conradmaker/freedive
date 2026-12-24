@@ -117,7 +117,8 @@ export class DecisionPickers {
       const apiKey = key('openai-compatible')
       return this.keep(source, [baseUrl, model, apiKey], () => new CompatControlPicker({ baseUrl, model, ...(apiKey ? { apiKey } : {}), fetchImpl }))
     }
-    return this.systemOne(source, this.deps.settings().deciderServices?.[source] ?? {}, key(decisionService(source)!.keyId))
+    const { keyId, brainKeyId } = decisionService(source)!
+    return this.systemOne(source, this.deps.settings().deciderServices?.[source] ?? {}, key(keyId) ?? (brainKeyId ? key(brainKeyId) : undefined))
   }
 
   private systemOne(source: DecisionServiceId, settings: { model?: string; accountId?: string; baseUrl?: string }, apiKey: string | undefined, as: Source = source): Picker | undefined {

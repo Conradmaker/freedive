@@ -19,6 +19,10 @@ export type CliProviderId =
   | 'cli-cursor'
   | 'cli-kimi'
   | 'cli-qwen'
+  | 'cli-grok'
+  | 'cli-kiro'
+  | 'cli-devin'
+  | 'cli-muse'
 
 export interface CliProviderMeta {
   id: CliProviderId
@@ -125,6 +129,44 @@ export const CLI_PROVIDER_META: Record<CliProviderId, CliProviderMeta> = {
     statusCommand: 'qwen',
     installCommand: 'npm install -g @qwen-code/qwen-code',
     docsUrl: 'https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed',
+    subscriptionOnly: false
+  },
+  // Commands from each vendor's own pages (read 2026-12-24).
+  'cli-grok': {
+    id: 'cli-grok',
+    binary: 'grok',
+    cliName: 'Grok Build',
+    loginCommand: 'grok login',
+    statusCommand: 'grok',
+    installCommand: 'npm install -g @xai-official/grok',
+    docsUrl: 'https://docs.x.ai/build/cli/headless-scripting',
+    subscriptionOnly: false
+  },
+  'cli-kiro': {
+    id: 'cli-kiro',
+    binary: 'kiro-cli',
+    cliName: 'Kiro CLI',
+    loginCommand: 'kiro-cli login',
+    statusCommand: 'kiro-cli whoami',
+    docsUrl: 'https://kiro.dev/docs/cli/acp/',
+    subscriptionOnly: true
+  },
+  'cli-devin': {
+    id: 'cli-devin',
+    binary: 'devin',
+    cliName: 'Devin CLI',
+    loginCommand: 'devin auth login',
+    statusCommand: 'devin auth status',
+    docsUrl: 'https://docs.devin.ai/cli',
+    subscriptionOnly: true
+  },
+  'cli-muse': {
+    id: 'cli-muse',
+    binary: 'muse',
+    cliName: 'Muse Code',
+    loginCommand: 'muse login',
+    statusCommand: 'muse',
+    docsUrl: 'https://dev.meta.ai/docs/muse-code',
     subscriptionOnly: false
   }
 }

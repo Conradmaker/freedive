@@ -45,6 +45,13 @@ describe('which decision model answers beside the brain', () => {
     expect(pickers({ settings: { decider: 'typesafe' }, env: { 'decider-typesafe': 'k' } }).for('cli-codex')?.id).toBe('typesafe:jev-1.16.0')
   })
 
+  it('uses the OpenRouter key of the brain when OpenRouter was chosen by name', () => {
+    expect(pickers({ settings: { decider: 'openrouter' }, saved: { 'api-openrouter': 'k' } }).for('cli-codex')?.id).toMatch(/^openrouter:/)
+    expect(pickers({ settings: { decider: 'openrouter' } }).for('cli-codex')).toBeUndefined()
+    // A key saved for the brain does not put OpenRouter beside another company's brain unasked.
+    expect(pickers({ saved: { 'api-openrouter': 'k' } }).for('cli-codex')).toBeUndefined()
+  })
+
   it('takes the quickest connected one when asked to, and the next while that one cannot answer', async () => {
     const all = pickers({ settings: { decider: 'connected' }, saved: { 'plan-ollama': 'k', gemini: 'g' }, connected: ['cli-claude'], status: 402 })
     const first = all.for('cli-codex')

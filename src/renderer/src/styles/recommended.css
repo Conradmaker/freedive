@@ -1,0 +1,806 @@
+/*
+ * Recommended (TASK-84), and the way to it on the Models screen. affectUI Clean: Card "Replies" for the choice on top,
+ * Integration Picker for the plans, Agent / Model Usage for the table, Latency Range for the card on Models.
+ * One hue for every bar; the one in use is the only strong one.
+ */
+
+/* ---------- shared: a bar, a pair's name, "Use" ---------- */
+
+.rec-meter {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  width: 64px;
+  height: 4px;
+  border-radius: var(--fd-radius-pill);
+  background: var(--fd-hover);
+}
+
+.rec-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--fd-accent) 60%, var(--fd-surface));
+  transform-origin: left;
+  animation: rec-grow 500ms var(--fd-ease) backwards;
+}
+
+.rec-meter.is-strong > i {
+  background: var(--fd-agent);
+}
+
+@keyframes rec-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.rec-name {
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.rec-name > span {
+  display: inline-block;
+  color: var(--aui-muted);
+  font-weight: var(--fd-weight-regular);
+}
+
+.rec-note {
+  margin: 8px 0 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+.rec-use.fd-btn {
+  flex: none;
+}
+
+.rec-use.is-current.fd-btn {
+  color: var(--fd-text-secondary);
+  cursor: default;
+}
+
+/* ---------- with a decision model, or without ---------- */
+
+.rec-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rec-mode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  grid-template-rows: auto 1fr;
+  position: relative;
+  padding: 12px 14px 14px 16px;
+  border-radius: var(--fd-radius-panel);
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
+  cursor: pointer;
+  transition: background-color var(--fd-dur-hover) var(--fd-ease), box-shadow var(--fd-dur-hover) var(--fd-ease);
+}
+
+/* The whole card is the choice. */
+.rec-mode > input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rec-mode:hover {
+  background: var(--fd-subtle);
+}
+
+.rec-mode.is-on {
+  background: var(--fd-hover);
+  box-shadow: inset 0 0 0 1px var(--fd-border-strong);
+}
+
+.rec-mode:has(:focus-visible) {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 2px;
+}
+
+.rec-mode > b {
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.rec-mode > i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--fd-border-strong);
+  color: var(--aui-on-primary);
+}
+
+.rec-mode.is-on > i {
+  background: var(--aui-primary);
+  box-shadow: none;
+}
+
+.rec-mode > span {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  gap: 12px;
+}
+
+.rec-mode small {
+  flex: 1;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+.rec-mode-time {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--aui-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.rec-mode-time .rec-meter {
+  flex: 1;
+  width: auto;
+}
+
+/* ---------- plans: the list, and the one chosen ---------- */
+
+.page-card.rec-plans {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
+.rec-plans > [role='tablist'] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+
+.rec-plans [role='tab'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--fd-radius-control);
+  background: transparent;
+  color: var(--aui-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fd-dur-hover) var(--fd-ease);
+}
+
+.rec-plans [role='tab']:hover {
+  background: var(--fd-subtle);
+}
+
+.rec-plans [role='tab'][aria-selected='true'] {
+  background: var(--fd-hover);
+}
+
+.rec-plans [role='tab'] > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.rec-plans [role='tab'] b {
+  font-size: 13px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.rec-plans [role='tab'] small {
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rec-plans [role='tab'] small.is-ready {
+  color: var(--aui-success);
+}
+
+/* Two marks stand as one, and all names begin on one line. */
+.rec-marks {
+  display: flex;
+  flex: none;
+  width: 44px;
+}
+
+.rec-marks > .provider-logo {
+  --fd-logo-tile: color-mix(in srgb, #ffffff 8%, var(--fd-surface));
+}
+
+:where(html:not(.dark, [data-theme='dark'])) .rec-marks > .provider-logo {
+  --fd-logo-tile: #ffffff;
+}
+
+.rec-marks > .provider-logo + .provider-logo {
+  margin-left: -4px;
+}
+
+.page-card > .rec-plan {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 8px;
+  box-shadow: inset 0.5px 0 0 var(--fd-hairline);
+}
+
+.rec-stage {
+  display: flex;
+  position: relative;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px;
+  overflow: hidden;
+  padding: 18px 12px 14px;
+  border-radius: var(--fd-radius-control);
+  background: var(--fd-subtle);
+  box-shadow: inset 0 0 0 0.5px var(--fd-hairline);
+  animation: rec-in var(--fd-dur-enter) var(--fd-ease);
+}
+
+/* Faint rings behind the marks. */
+.rec-rings {
+  position: absolute;
+  inset: 0;
+  background: repeating-radial-gradient(circle at 50% 40px, transparent 0 39px, var(--fd-hairline) 39px 40px);
+  -webkit-mask-image: radial-gradient(ellipse 200px 72px at 50% 40px, #000, transparent);
+  mask-image: radial-gradient(ellipse 200px 72px at 50% 40px, #000, transparent);
+}
+
+.rec-stage > div {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  width: 128px;
+  text-align: center;
+}
+
+.rec-stage > svg {
+  position: relative;
+  flex: none;
+  margin-top: 15px;
+  color: var(--aui-muted);
+}
+
+.rec-stage .provider-logo {
+  --fd-logo-tile: color-mix(in srgb, #ffffff 10%, var(--fd-surface));
+  margin-bottom: 8px;
+  border-radius: var(--fd-radius-card);
+}
+
+.rec-stage b {
+  color: var(--aui-ink);
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.rec-stage small {
+  color: var(--aui-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.rec-plan > p {
+  margin: 0;
+  padding: 12px 8px 8px;
+  color: var(--aui-ink);
+  font-size: 13px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+
+.rec-plan > ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* "Use" and "In use" take the same room, so all the bars end on one line. */
+.rec-plan > ul > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 16px;
+  min-height: 48px;
+  padding: 6px 8px;
+}
+
+.rec-plan > ul > li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.rec-plan li b {
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fd-weight-regular);
+  line-height: 20px;
+}
+
+.rec-plan li .rec-meter {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.rec-plan .rec-use.fd-btn {
+  width: 100%;
+  min-width: 72px;
+}
+
+/* Not connected yet: no buttons, and the bars take their room. */
+.rec-plan > ul:not(:has(.rec-use)) > li {
+  column-gap: 0;
+}
+
+.rec-connect {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 8px 8px;
+}
+
+/* ---------- models: two numbers each ---------- */
+
+.rec-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.rec-table thead :is(th, td) {
+  height: 36px;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-weight: var(--fd-weight-regular);
+  line-height: 16px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.rec-table thead th[aria-sort] {
+  color: var(--aui-ink);
+}
+
+.rec-table :is(th, td) {
+  padding: 0 8px;
+}
+
+.rec-table :is(th, td):first-child {
+  padding-left: 12px;
+}
+
+.rec-table :is(th, td):last-child {
+  padding-right: 12px;
+}
+
+.rec-table thead th:first-child {
+  width: 100%;
+}
+
+.rec-group th {
+  height: 32px;
+  padding-top: 8px;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-weight: var(--fd-weight-regular);
+  line-height: 16px;
+  text-align: left;
+}
+
+.rec-group,
+.rec-row {
+  box-shadow: inset 0 0.5px 0 var(--fd-hairline);
+}
+
+.rec-group + .rec-row {
+  box-shadow: none;
+}
+
+.rec-row {
+  position: relative;
+  height: 52px;
+  transition: background-color var(--fd-dur-hover) var(--fd-ease);
+}
+
+.rec-row:hover,
+.rec-row.is-open {
+  background: var(--fd-subtle);
+}
+
+.rec-row > th {
+  font-weight: var(--fd-weight-regular);
+  text-align: left;
+}
+
+.rec-row > th > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+/* The name unfolds the row, wherever it is pressed; its own button lies above. */
+.rec-row > th button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--aui-muted);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rec-row > th button::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.rec-row > th button:focus-visible {
+  outline: none;
+}
+
+.rec-row > th button:focus-visible::after {
+  border-radius: var(--fd-radius-control);
+  box-shadow: inset 0 0 0 2px var(--aui-focus);
+}
+
+.rec-row > th button > svg {
+  flex: none;
+  opacity: 0.6;
+  transition: transform var(--fd-dur-hover) var(--fd-ease);
+}
+
+.rec-row.is-open > th button > svg {
+  transform: rotate(180deg);
+}
+
+.rec-row > th small {
+  display: block;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+.rec-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 118px;
+  white-space: nowrap;
+}
+
+.rec-value > b {
+  min-width: 44px;
+  color: var(--aui-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fd-weight-regular);
+  line-height: 20px;
+  text-align: right;
+}
+
+/* No number: under the numbers of the others. */
+.rec-row > td:nth-child(n + 2):not(:last-child) {
+  color: var(--aui-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.rec-row > td:nth-child(n + 2):not(:last-child, :has(.rec-value)) {
+  padding-right: 24px;
+  text-align: right;
+}
+
+/* A word at rest, a button where the pointer or the focus is: fifteen buttons in a column would be all one sees. */
+.rec-row > td:last-child {
+  text-align: right;
+}
+
+.rec-row > td:last-child .fd-btn {
+  position: relative;
+  min-width: 56px;
+  white-space: nowrap;
+}
+
+.rec-row:not(:hover, .is-open) > td:last-child .fd-btn:not(:focus-visible) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--fd-text-secondary);
+}
+
+/* ---------- what is behind a model's numbers ---------- */
+
+.rec-table tr:has(> td > .rec-details) {
+  background: var(--fd-subtle);
+}
+
+.rec-table td:has(> .rec-details) {
+  padding: 0 12px 16px 52px;
+}
+
+.rec-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 232px;
+  gap: 12px 40px;
+  padding-top: 8px;
+  animation: rec-in var(--fd-dur-enter) var(--fd-ease);
+}
+
+/* Without errands of its own there is one list only. */
+.rec-details > div:first-child:has(> .rec-from) {
+  grid-column: 1 / -1;
+  max-width: 232px;
+}
+
+.rec-details h3 {
+  margin: 0 0 4px;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-weight: var(--fd-weight-regular);
+  line-height: 16px;
+}
+
+.rec-details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rec-details li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--aui-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rec-errands span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.rec-errands .rec-meter {
+  width: 88px;
+}
+
+.rec-errands b {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fd-weight-regular);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rec-from li > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.rec-from small {
+  color: var(--aui-success);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rec-from button {
+  margin-right: -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--fd-radius-chip);
+  background: transparent;
+  color: var(--fd-text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.rec-from button:hover {
+  background: var(--fd-hover);
+  color: var(--aui-ink);
+}
+
+.rec-details > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+/* ---------- on the Models screen: what fits best, and the way to the rest ---------- */
+
+.rec-card {
+  margin-top: 12px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--fd-subtle);
+  box-shadow: inset 0 0 0 0.5px var(--fd-hairline);
+}
+
+.rec-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 10px 0 12px;
+}
+
+.rec-card-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--fd-radius-control);
+  background: var(--fd-logo-tile, #ffffff);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--fd-agent);
+}
+
+.rec-card-head h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--aui-ink);
+  font-size: 14px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 20px;
+}
+
+.rec-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  border-radius: 10px;
+  background: var(--fd-surface);
+  box-shadow: 0 0 0 0.5px var(--fd-hairline), var(--aui-shadow-card);
+}
+
+.rec-card-say {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  padding: 16px;
+}
+
+.rec-card-say small,
+.rec-card-chart small {
+  color: var(--aui-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rec-card-say strong {
+  margin-top: 4px;
+  color: var(--aui-ink);
+  font-size: 16px;
+  font-weight: var(--fd-weight-medium);
+  line-height: 24px;
+  text-wrap: balance;
+}
+
+.rec-card-say > span {
+  color: var(--aui-muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+
+.rec-card-say .rec-use.fd-btn {
+  margin-top: 12px;
+}
+
+.rec-card-chart {
+  min-width: 0;
+  padding: 16px;
+  box-shadow: inset 0.5px 0 0 var(--fd-hairline);
+}
+
+.rec-card-chart ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rec-card-chart li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  color: var(--fd-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.rec-card-chart li.is-own {
+  color: var(--aui-ink);
+}
+
+.rec-card-chart li > span:nth-child(2) {
+  flex: 0 0 152px;
+  white-space: nowrap;
+}
+
+.rec-card-chart .rec-meter {
+  flex: 1;
+  width: auto;
+}
+
+.rec-card-chart b {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fd-weight-regular);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---------- motion ---------- */
+
+@keyframes rec-in {
+  from {
+    opacity: 0;
+  }
+}
+
+html[data-motion='reduced'] :is(.rec-meter > i, .rec-stage, .rec-details) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.rec-meter > i, .rec-stage, .rec-details) {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .rec-meter > i {
+    background: CanvasText;
+  }
+}

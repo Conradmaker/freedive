@@ -78,8 +78,8 @@ export const en = {
     text: 'You already know what you want done. The rest is clicking: open this, find that, copy it over, press send. Freedive does the clicking.',
     stats: [
       { value: 3.5, decimals: 1, unit: ' s', label: 'average for an everyday errand, with the quickest pair¹' },
-      { value: 5, decimals: 0, unit: '/5', label: 'errands finished by each of the six pairs we recommend¹' },
-      { value: 21, decimals: 0, unit: '', label: 'ways to connect a model: plans, keys and local servers' },
+      { value: 5, decimals: 0, unit: '/5', label: 'errands finished by each of the 14 models we timed¹' },
+      { value: 34, decimals: 0, unit: '', label: 'ways to connect a model: plans, keys and local servers' },
       { value: 0, decimals: 0, unit: '', label: 'screenshots or recordings kept' }
     ],
     note: '¹ Five practice errands, such as sorting nine files or filling in an order form. One run each on an M2 Pro, 24 December 2026. A small sample from one Mac: expect yours to differ.',
@@ -169,12 +169,12 @@ export const en = {
     time: 'Average time per errand',
     seconds: '{n} s',
     rows: [
-      { want: 'Quickest to move', brain: 'gemma4:31b', maker: 'Ollama', quick: '', need: 'Ollama Cloud key', seconds: 3.5 },
-      { want: 'Fast and sure', brain: 'Claude Sonnet', maker: 'Claude', quick: 'clef', need: 'Claude plan, Ollama key', seconds: 5.7 },
-      { want: 'One sign-in for both', brain: 'muse-ember-1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
-      { want: 'Steady on long jobs', brain: 'gpt-6.1-terra', maker: 'Codex', quick: 'clef', need: 'ChatGPT plan, Ollama key', seconds: 6.5 },
-      { want: 'Good all-round', brain: 'step-5', maker: 'Step', quick: 'clef', need: 'Step Plan, Ollama key', seconds: 6.5 },
-      { want: 'Unhurried but thorough', brain: 'DeepSeek-Flash', maker: 'MiniMax', quick: 'clef', need: 'MiniMax plan, Ollama key', seconds: 9.3 }
+      { want: 'Quickest to move', brain: 'Gemma 4 31B', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud key', seconds: 3.5 },
+      { want: 'Light and quick', brain: 'GLM-5.3 Flash', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud key', seconds: 4.7 },
+      { want: 'Fast and sure', brain: 'Claude Sonnet 5.6', maker: 'Claude', quick: 'clef', need: 'Claude plan, Ollama key', seconds: 5.7 },
+      { want: 'One sign-in for both', brain: 'Muse Ember 1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
+      { want: 'Steady on long jobs', brain: 'GPT-6.1 Terra', maker: 'ChatGPT', quick: 'clef', need: 'ChatGPT plan, Ollama key', seconds: 6.5 },
+      { want: 'Good all-round', brain: 'Step 5', maker: 'Step', quick: 'clef', need: 'Step Plan, Ollama key', seconds: 6.5 }
     ],
     local: 'Want nothing to leave your computer? Use a local model with Ollama or LM Studio.',
     link: 'All benchmarks'

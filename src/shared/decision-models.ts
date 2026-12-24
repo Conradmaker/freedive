@@ -42,6 +42,8 @@ export interface DecisionService {
   url: string
   /** The saved key it uses: Ollama Cloud's is the plan's own, the rest are kept for deciding only. */
   keyId: string
+  /** A brain's key for the same service, used when none was saved for deciding. */
+  brainKeyId?: string
   keyEnv: readonly string[]
   keyUrl: string
   /** The first is the default. */
@@ -119,6 +121,7 @@ export const DECISION_SERVICES: readonly DecisionService[] = [
     label: 'OpenRouter',
     url: 'https://openrouter.ai/api/v1/systemone',
     keyId: 'decider-openrouter',
+    brainKeyId: 'api-openrouter',
     keyEnv: ['OPENROUTER_API_KEY'],
     keyUrl: 'https://openrouter.ai/settings/keys',
     models: [

@@ -1213,7 +1213,9 @@ export const CLI_AUTH_STATUS_COMMANDS: Partial<Record<CliProviderId, readonly st
   'cli-opencode': ['auth', 'list', '--format', 'json'],
   'cli-codex': ['login', 'status'],
   'cli-claude': ['auth', 'status'],
-  'cli-antigravity': ['login', '--status']
+  'cli-antigravity': ['login', '--status'],
+  'cli-devin': ['auth', 'status'],
+  'cli-kiro': ['whoami']
   // Gemini CLI and Copilot CLI have no status command that answers in plain text:
   // their sign-in is checked by the first step (an ACP session that needs it says so).
 }
@@ -1357,6 +1359,13 @@ export function parseOpencodeAuthStatus(stdout: string): CliAuthStatus {
   return { state: 'authenticated', account: 'chatgpt', method: 'opencode', detail: names.slice(0, 4).join(', ') }
 }
 
+/** Devin and Kiro say it in words, with the person's name and address after it: only whether is read. */
+export function parsePlainAuthStatus(text: string): CliAuthStatus {
+  if (/\bnot (?:logged|signed) in\b/i.test(text)) return { state: 'unauthenticated', account: 'signed-out', detail: 'Not signed in' }
+  if (/\b(?:logged|signed) in\b/i.test(text)) return { state: 'authenticated', account: 'chatgpt', detail: 'Signed in' }
+  return { state: 'unknown', account: 'unknown', error: 'Unrecognized login status output' }
+}
+
 /**
  * Detect subscription login state via the CLI's official status command.
  * Runs through runCli, so BYOK keys are sanitized from the child env exactly
@@ -1384,6 +1393,7 @@ export async function checkCliAuthStatus(
     return parseAntigravityAuthStatus(result.code, text)
   }
   if (providerId === 'cli-opencode') return parseOpencodeAuthStatus(stripAnsi(result.stdout).trim())
+  if (providerId === 'cli-devin' || providerId === 'cli-kiro') return parsePlainAuthStatus(stripAnsi(`${result.stdout}\n${result.stderr}`))
   if (providerId === 'cli-codex') {
     const text = `${result.stdout}\n${result.stderr}`.trim()
     if (!text) {

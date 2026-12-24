@@ -79,8 +79,8 @@ export const hi: Dict = {
     text: 'क्या करना है, यह आप पहले से जानते हैं। बाकी सब क्लिक है: यह खोलो, वह ढूँढो, यहाँ से वहाँ लिखो, भेजें दबाओ। वे क्लिक Freedive करता है।',
     stats: [
       { value: 3.5, decimals: 1, unit: ' से.', label: 'सबसे तेज़ जोड़ी से रोज़ का एक काम निपटाने का औसत समय¹' },
-      { value: 5, decimals: 0, unit: '/5', label: 'काम पूरे किए, हमारी सुझाई छह जोड़ियों में से हर एक ने¹' },
-      { value: 21, decimals: 0, unit: '', label: 'तरीके मॉडल जोड़ने के: प्लान, API की और लोकल सर्वर' },
+      { value: 5, decimals: 0, unit: '/5', label: 'काम पूरे किए, हमारे जाँचे 14 मॉडलों में से हर एक ने¹' },
+      { value: 34, decimals: 0, unit: '', label: 'तरीके मॉडल जोड़ने के: प्लान, API की और लोकल सर्वर' },
       { value: 0, decimals: 0, unit: '', label: 'स्क्रीनशॉट या रिकॉर्डिंग रखी जाती हैं' }
     ],
     note: '¹ पाँच अभ्यास के काम, जैसे नौ फ़ाइलें छाँटना या ऑर्डर फ़ॉर्म भरना। M2 Pro पर हर काम एक बार, 24 दिसंबर 2026। एक Mac का छोटा नमूना है, आपके नतीजे अलग हो सकते हैं।',
@@ -170,12 +170,12 @@ export const hi: Dict = {
     time: 'हर काम का औसत समय',
     seconds: '{n} से.',
     rows: [
-      { want: 'सबसे तेज़ शुरुआत', brain: 'gemma4:31b', maker: 'Ollama', quick: '', need: 'Ollama Cloud की', seconds: 3.5 },
-      { want: 'तेज़ और सटीक', brain: 'Claude Sonnet', maker: 'Claude', quick: 'clef', need: 'Claude प्लान, Ollama की', seconds: 5.7 },
-      { want: 'एक साइन-इन में दोनों', brain: 'muse-ember-1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
-      { want: 'लंबे कामों में स्थिर', brain: 'gpt-6.1-terra', maker: 'Codex', quick: 'clef', need: 'ChatGPT प्लान, Ollama की', seconds: 6.5 },
-      { want: 'हर काम में ठीक', brain: 'step-5', maker: 'Step', quick: 'clef', need: 'Step Plan, Ollama की', seconds: 6.5 },
-      { want: 'आराम से, पर पूरा', brain: 'DeepSeek-Flash', maker: 'MiniMax', quick: 'clef', need: 'MiniMax प्लान, Ollama की', seconds: 9.3 }
+      { want: 'सबसे तेज़ शुरुआत', brain: 'Gemma 4 31B', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud की', seconds: 3.5 },
+      { want: 'हल्का और तेज़', brain: 'GLM-5.3 Flash', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud की', seconds: 4.7 },
+      { want: 'तेज़ और सटीक', brain: 'Claude Sonnet 5.6', maker: 'Claude', quick: 'clef', need: 'Claude प्लान, Ollama की', seconds: 5.7 },
+      { want: 'एक साइन-इन में दोनों', brain: 'Muse Ember 1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
+      { want: 'लंबे कामों में स्थिर', brain: 'GPT-6.1 Terra', maker: 'ChatGPT', quick: 'clef', need: 'ChatGPT प्लान, Ollama की', seconds: 6.5 },
+      { want: 'हर काम में ठीक', brain: 'Step 5', maker: 'Step', quick: 'clef', need: 'Step Plan, Ollama की', seconds: 6.5 }
     ],
     local: 'चाहते हैं कि कुछ भी कंप्यूटर से बाहर न जाए? Ollama या LM Studio का लोकल मॉडल लगाइए।',
     link: 'सारे बेंचमार्क'

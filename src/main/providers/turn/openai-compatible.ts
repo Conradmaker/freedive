@@ -22,8 +22,8 @@ export interface OpenAICompatibleConfig {
 
 export interface PlanRequestStyle {
   descriptor: ProviderDescriptor
-  /** Parameters for as little thinking as possible, best first; the next one is used when the plan refuses one. */
-  thinking: ReadonlyArray<Record<string, unknown>>
+  /** Parameters for as little thinking as possible, best first; the next one is used when the plan refuses one. None: by the address. */
+  thinking?: ReadonlyArray<Record<string, unknown>>
   fixedTemperature?: boolean
   /** False where the plan's models have no JSON mode; the prompt asks for JSON anyway. */
   jsonMode?: boolean

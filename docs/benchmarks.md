@@ -1,8 +1,56 @@
 # Benchmarks
 
-Small samples from one Mac (M2 Pro), normal speed tier, lowest reasoning. Expect yours to differ. The recommended pairs are in the [README](../README.md#combinations-that-work-well).
+Small samples from one Mac (M2 Pro), normal speed tier, lowest reasoning. Expect yours to differ. The recommended plans and models are in the [README](../README.md#recommended-plans).
 
 **No ranking against Skydive.** It has not been run on the same Mac with the same tasks. `pnpm race Skydive` does that on yours.
+
+## The five errands
+
+Every model we considered recommending, on the same five errands¹, without a decision model. Scores are OSWorld 2.1 in percent, partial credit, as published; they were measured by others, on other tasks, and *offline* means only the tasks that need no internet.
+
+| Model | Through | Reached | Mean time | OSWorld 2.1 |
+| --- | --- | ---: | ---: | --- |
+| Gemma 4 31B | Ollama Cloud | 5/5 | 3.5 s | – |
+| GLM-5.3 Flash | Ollama Cloud | 5/5 | 4.7 s | – |
+| DeepSeek V4.1 Flash | Ollama Cloud | 5/5 | 5.4 s | – |
+| Claude Sonnet 5.6 | Claude plan | 5/5 | 5.7 s | 89.1 offline, [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) |
+| Claude Opus 5.6 | Claude plan | 5/5 | 5.8 s | 89.9 offline, [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) |
+| Muse Ember 1.1 | OpenCode Go | 5/5 | 5.9 s | 75.7, [Meta](https://research.meta.ai/blog/muse-ember-1.1) |
+| GPT-6.1 Terra | ChatGPT plan | 5/5 | 6.5 s | 74.2 offline, [Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) |
+| Step 5 | Step Plan | 5/5 | 6.5 s | – |
+| Claude Haiku 5.5 | Claude plan | 5/5 | 8.0 s | 72.4 offline, [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) |
+| DeepSeek V4.1 Flash | MiniMax plan | 5/5 | 9.3 s | – |
+| Kimi K3.2 Flash | OpenCode Go | 5/5 | 10.0 s | – |
+| Hy4 Flash | OpenCode Go | 5/5 | 10.2 s | 68.1, [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) |
+| GPT-6.2 Sol | ChatGPT plan | 5/5 | 11.9 s | – |
+| Gemini 4 Argon | OpenCode Go | 5/5 | 13.8 s | 74.7 offline, [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) |
+| MiniMax M3.1 Flash | OpenCode Go | 5/5 | 15.5 s | – |
+| Grok 4.7 | OpenCode Go | 5/5 | 26.1 s | – |
+| GPT-6 Luna | OpenCode Go | 4/5 | 11.4 s | 48.9 offline, [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) |
+| GPT-6 Luna | ChatGPT plan | 4/5 | 21.9 s | as above |
+| Inkling 2 Small | Ollama Cloud | 3/5 | – | – |
+| Qwen3.8 Flash | OpenCode Go | 1/5 | – | – |
+
+Not recommended: what missed one, and Grok 4.7, the slowest. The Mac was in use beside the Luna run on the ChatGPT plan, so its time says little; the errand it missed, taking off the VAT, it called done. Where a score comes from llm-stats.com, the maker's own page with the number could not be opened.
+
+Errand by errand, in seconds. Sorting nine files is most of the difference: it takes many steps, and a model that plans several at once needs fewer rounds.
+
+| Model | VAT off a price | Nine files | Order form | Fastest-growing city | Invoice total | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gemma 4 31B | 1.3 | 8.1 | 2.9 | 2.0 | 3.3 | 3.5 |
+| GLM-5.3 Flash | 1.3 | 13.0 | 2.6 | 3.4 | 3.3 | 4.7 |
+| DeepSeek V4.1 Flash | 1.8 | 16.0 | 2.6 | 4.0 | 2.8 | 5.4 |
+| Claude Sonnet 5.6 | 2.7 | 13.9 | 3.7 | 4.1 | 3.9 | 5.7 |
+| Claude Opus 5.6 | 2.2 | 13.4 | 4.1 | 4.5 | 4.6 | 5.8 |
+| Muse Ember 1.1 | 2.9 | 12.6 | 4.2 | 5.0 | 5.0 | 5.9 |
+| GPT-6.1 Terra | 2.8 | 14.2 | 4.2 | 6.4 | 4.9 | 6.5 |
+| Step 5 | 3.4 | 12.6 | 4.6 | 6.8 | 4.9 | 6.5 |
+| Claude Haiku 5.5 | 3.2 | 22.6 | 4.0 | 4.5 | 5.7 | 8.0 |
+| Kimi K3.2 Flash | 11.0 | 21.1 | 5.3 | 7.8 | 4.7 | 10.0 |
+| Hy4 Flash | 8.9 | 19.0 | 4.4 | 9.4 | 9.3 | 10.2 |
+| GPT-6.2 Sol | 9.4 | 17.8 | 9.7 | 11.7 | 10.8 | 11.9 |
+| Gemini 4 Argon | 8.7 | 23.1 | 15.8 | 13.0 | 8.4 | 13.8 |
+| MiniMax M3.1 Flash | 11.5 | 28.6 | 5.6 | 9.3 | 22.8 | 15.5 |
 
 ## Longer work
 

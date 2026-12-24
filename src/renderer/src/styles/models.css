@@ -1,7 +1,7 @@
 /*
  * Models screen (TASK-64). affectUI Clean: Settings / Models for the page and its "Defaults" card, Integrations for
  * the two-column directory, Integration Settings for the dialog. One 760px column like Settings; the companies' marks
- * are the only color.
+ * are drawn in the color of the text.
  */
 
 /* ---------- a company's mark ---------- */
@@ -28,37 +28,26 @@
   color: inherit;
 }
 
-.provider-logo.is-claude {
-  color: #d97757;
+.provider-logo > span {
+  display: block;
+  width: var(--glyph);
+  height: var(--glyph);
 }
 
-.provider-logo.is-gemini {
-  color: #3186ff;
+.provider-logo > span > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
-.provider-logo.is-qwen {
-  color: #615ced;
-}
-
-.provider-logo.is-deepseek {
-  color: #4d6bfe;
-}
-
-.provider-logo.is-meta {
-  color: #0866ff;
+/* A wordmark in two lines: as large as the tile lets it be. */
+.provider-logo.is-wide:not(.is-bare) {
+  --glyph: 86% !important;
 }
 
 :where(.dark, [data-theme='dark']) {
   --fd-logo-tile: rgba(255, 255, 255, 0.08);
   --fd-logo-ink: rgba(255, 255, 255, 0.92);
-}
-
-:where(.dark, [data-theme='dark']) .provider-logo.is-qwen {
-  color: #8f8bff;
-}
-
-:where(.dark, [data-theme='dark']) .provider-logo.is-deepseek {
-  color: #7b92ff;
 }
 
 /* ---------- what is in use ---------- */
@@ -114,38 +103,6 @@
 
 .models-note .fd-btn {
   flex: none;
-}
-
-/* What would fit better: the quiet foot of the card. */
-.models-hint {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 8px 12px 8px 16px;
-  background: var(--fd-subtle);
-  color: var(--aui-ink);
-  font-size: 13px;
-  line-height: 18px;
-}
-
-.models-hint > svg {
-  flex: none;
-  color: var(--fd-agent);
-}
-
-.models-hint > span {
-  flex: 1;
-  min-width: 0;
-  text-wrap: pretty;
-}
-
-.models-hint small {
-  margin-left: 8px;
-  color: var(--aui-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /* ---------- search ---------- */
