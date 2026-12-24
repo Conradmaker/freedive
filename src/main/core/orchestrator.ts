@@ -138,11 +138,11 @@ import { NOTHING_LISTED, whatChanged } from './what-changed'
 import { dialogsCameUp, keepsChange, placedAt, goesOut, skippedTyping, stillUntyped, typedNow, type CameUp, type Untyped, withoutClosed } from './came-up'
 import { choiceNamed, isMenuItem, itemFor, itemMeant, menuItems, passesMenuBy } from './menu-choice'
 import { asItWasLeft, buttonsToKnow, closesUnasked, leftToDo, NOTHING_LEFT_NOTE, openPart, openPartNote, requestShape, SHORT_REQUEST, type RequestShape } from './long-request'
-import { besideNamed, closeUpArea, cutName, openedArea, endedWithReturn, notPressed, notWhatItShows, shownAnswer, wantsOnlyTheAnswer, SUM_NOT_SHOWN_FEEDBACK, onlyClosed, holdsNumber, misnoted, misnotedNote, type Misnoted, orderNow, aboutATime, putsAway, cutNumber, rightSums, sentAlready, type SentWords, dateFromNowhere, notOffered, readOffPicture, setsTo } from './typing-checks'
+import { besideNamed, closeUpArea, cutName, openedArea, endedWithReturn, notPressed, notWhatItShows, shownAnswer, wantsOnlyTheAnswer, SUM_NOT_SHOWN_FEEDBACK, onlyClosed, holdsNumber, misnoted, misnotedNote, type Misnoted, orderNow, standsAsListed, aboutATime, putsAway, cutNumber, rightSums, sentAlready, type SentWords, dateFromNowhere, notOffered, readOffPicture, setsTo } from './typing-checks'
 import { nextPress, standsFor, unaskedLimit, UNASKED_LIMIT_FEEDBACK } from './next-press'
 import { askedChoice, leftWasMoved, onlySearched, opensFind, pressedTheAsked, ONLY_SEARCHED_FEEDBACK, claimsUndone, NOTHING_DONE_FEEDBACK, nowNames, aboutThisScreen, ALREADY_ASKED_FEEDBACK, ANSWER_FIRST_FEEDBACK, asksLeave, BOX_NOT_SAVED_FEEDBACK, askedOnScreen, asksToKnow, asksToLook, DONE_TOO_SOON_FEEDBACK, doneTooSoon, leftOutPeople, leftUnchosen, leftUnmarked, leftUntyped, hasSaveButton, BOX_SCROLLED_FEEDBACK, isCostlyClick, listGoesOn, looksFurther, LOOK_AROUND_FEEDBACK, inTheWay, LOOK_YOURSELF_FEEDBACK, NOT_THERE_YET_FEEDBACK, PLANNED_UNSEEN_FEEDBACK, provenBy, titleHas, titleNowShows, linkFits, lastClause, newlyWritten, STEP_TAKEN_FEEDBACK, tookTheStep, saysItWill, saysNotSeen, skippedDeeds, WHOLE_LIST_FEEDBACK } from './done-check'
 import { chosenAnswer, spokenQuestion } from './answers'
-import { answeredService, playsNothing, NOT_PLAYING_FEEDBACK, titleToWatch, watchNote, watchSites } from './watching'
+import { answeredService, playsNothing, NOT_PLAYING_FEEDBACK, ON_SERVICE_NOTE, titleOnService, titleToWatch, watchNote, watchSites } from './watching'
 import { INSTALL_NOTE, INSTALLED, NO_SUCH_APP, type AppInstaller, type Installable, appToInstall, installsOnTheWay } from './installing'
 import { asksForRows } from './rows'
 import { asksToTell, pageWords } from './telling'
@@ -820,6 +820,7 @@ function nearArea(at: { x: number; y: number } | null, control?: { width?: numbe
 }
 
 /** An end of a drag given by what stands there, not yet by its place. */
+const ontoItself = (action: Extract<Action, { type: 'drag' }>): boolean => action.to.side === undefined && (action.from.element !== undefined ? action.from.element === action.to.element : isNamedEnd(action.from) && action.to.element === undefined && isNamedEnd(action.to) && action.from.label === action.to.label)
 const isNamedEnd = (end: DragEnd): boolean => end.element !== undefined || (end.label !== undefined && end.x === 0 && end.y === 0)
 
 function keptFeedback(name: string): string {
@@ -910,6 +911,8 @@ export function stalledRepeat(
   return undefined
 }
 
+const SEARCHED_FEEDBACK =
+  'You searched for exactly those words already, and the page in front shows what came of it: they were not typed again. If it says that nothing was found, search with fewer words: only the one that names the thing best, without brand, colour or kind. If it is there, go on with it.'
 const RETYPED_FEEDBACK =
   'You typed those very words there with Return twice, and it is still the same page: Return does nothing there, or that box only opens another one. Do not type them again. Look at the screen: click the search button beside the field, pick a suggestion, or click the field that opened. For a search page on the web you can also use open-app with its full address.'
 
@@ -4612,7 +4615,7 @@ export class Orchestrator {
     const title = firstStep && settings.mode === 'drive' && request === stepGoalText ? titleToWatch(request) : undefined
     const installing = this.deps.installer && installsOnTheWay(request) ? [INSTALL_NOTE] : []
     const ahead = this.ahead && !stepGoalText.includes(`"${this.ahead}"`) ? [`For the part about YouTube, when you come to it, open-app "${this.ahead}" goes straight to that page.`] : []
-    const feedback = [...this.turnFeedback, ...copy, ...installing, ...ahead, ...(title ? [watchNote(sanitizePromptValue(title, 80), settings.memory ?? [], requestLanguage(request) === 'Korean')] : []), ...(again ? [SAID_AGAIN_NOTE] : []), ...(listed ? [namesakesNote(listed.map((label) => sanitizePromptValue(label, 60)))] : [])]
+    const feedback = [...this.turnFeedback, ...copy, ...installing, ...ahead, ...(title ? [watchNote(sanitizePromptValue(title, 80), settings.memory ?? [], requestLanguage(request) === 'Korean')] : settings.mode === 'drive' && titleOnService(request) ? [ON_SERVICE_NOTE] : []), ...(again ? [SAID_AGAIN_NOTE] : []), ...(listed ? [namesakesNote(listed.map((label) => sanitizePromptValue(label, 60)))] : [])]
     const input = {
       userText: stepGoalText,
       activeApp,
@@ -6257,9 +6260,22 @@ export class Orchestrator {
           const now = await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)
           return Boolean(now?.length) && !now!.some((element) => names.includes(element.label))
         }
+        // Read off the list, not off the picture: with the order in words the brain has only to compare (7 replies for one list).
+        const rowsNow = async (listed: ScreenElement[] | null): Promise<string[] | undefined> => {
+          const lastDrag = acts.findLast((act) => act?.action.type === 'drag')?.action
+          const name = lastDrag?.type === 'drag' ? lastDrag.from.label : undefined
+          return name ? orderNow((await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)) ?? listed ?? [], name) : undefined
+        }
+        const asListed = async (): Promise<boolean> => standsAsListed(turnGoalText, (await rowsNow(null)) ?? [])
+        const orderInWords = async (listed: ScreenElement[] | null): Promise<string> => {
+          const rows = await rowsNow(listed)
+          return rows ? ` The order now, top to bottom: ${rows.map((row, at) => `${at + 1}. "${sanitizePromptValue(row, 40)}"`).join(', ')}.` : ''
+        }
         for (let index = 0; index < planActions.length || (stopBrokenStream(), await (leads !== undefined && index === 1 ? afterLead(leads) : livePlan?.has(index))); index += 1) {
           const written = planActions[index]
           if (!written) continue
+          // "청구서" onto "청구서" among nine files put away: nothing to do, and it made the drags look like a reordering.
+          if (written.type === 'drag' && ontoItself(written)) continue
           if (written.type === 'ask' && !toldToLook && !local && !preplanned && executionMode === 'drive' && (asksToLook(written.question) || (!overheard && (saysNotSeen(written.question) || asksLeave(written.question))))) {
             toldToLook = true
             looksInstead = true
@@ -6269,7 +6285,7 @@ export class Orchestrator {
           }
           // The second drag was aimed at places the first one had changed, and "Done" was pressed on whatever came of it
           // (three of fourteen runs of gpt-6-luna, TASK-62): the arrangement is looked at before anything is built on it.
-          if (dragsRun >= (dragsHeld ? 1 : 2) && canVerify && !local && !preplanned && executionMode === 'drive' && !['drag', 'say', 'wait', 'move'].includes(written.type) && !(await wentInside())) {
+          if (dragsRun >= (dragsHeld ? 1 : 2) && canVerify && !local && !preplanned && executionMode === 'drive' && !['drag', 'say', 'wait', 'move'].includes(written.type) && !(await wentInside()) && !(await asListed())) {
             heldForLook = true
             dragsHeld = true
             cutPlan?.()
@@ -6282,12 +6298,9 @@ export class Orchestrator {
               acts[results.length] = { action: label ? ({ ...rest, label } as Action) : rest }
               results.push(`skipped: not run yet (${rest.type})`)
             }
-            // Read off the list, not off the picture: with the order in words the brain has only to compare (7 replies for one list).
-            const lastDrag = acts.findLast((act) => act?.action.type === 'drag')?.action
-            const draggedName = lastDrag?.type === 'drag' ? lastDrag.from.label : undefined
-            const rowsNow = draggedName ? orderNow((await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)) ?? listedNow ?? [], draggedName) : undefined
+            const order = await orderInWords(listedNow)
             if (this.epoch !== epochAtStart || signal.aborted) return
-            this.pushFeedback(`${DRAGGED_FEEDBACK}${rowsNow ? ` The order now, top to bottom: ${rowsNow.map((name, at) => `${at + 1}. "${sanitizePromptValue(name, 40)}"`).join(', ')}.` : ''}`)
+            this.pushFeedback(`${DRAGGED_FEEDBACK}${order}`)
             break
           }
           let planned = nextByName(written, planActions[index - 1])
@@ -7089,6 +7102,15 @@ export class Orchestrator {
           const key = `${action.text}|${axTarget?.label ?? ''}`
           const title = this.activeAppSignature(activeAppNow) ?? ''
           const same = retyped?.key === key && retyped.title === title
+          // "소리샘 이어폰" found nothing and was searched for three times more, 5 s (gemma4:31b, TASK-85). The title says whose results these are.
+          const words = action.text.trim()
+          if (retyped?.key === key && words.length >= 2 && SEARCH_FIELD_LABEL.test(axTarget?.label ?? '') && activeAppNow?.title?.includes(words) && !SEVERAL_TIMES.test(turnGoalText)) {
+            hadFailure = true
+            this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'repeat-no-change')
+            results.push('skipped: searched for before (type)')
+            this.pushFeedback(SEARCHED_FEEDBACK)
+            continue
+          }
           if (same && retyped!.count >= 2 && !SEVERAL_TIMES.test(turnGoalText)) {
             hadFailure = true
             this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'repeat-no-change')
@@ -8155,6 +8177,15 @@ export class Orchestrator {
       const drags = acts.flatMap((act) => (act?.action.type === 'drag' ? [act.action] : []))
       const picked = acts.filter((act, index) => act?.action.type === 'click' && (act.action.modifiers?.length || acts[index + 1]?.action.type === 'drag')).length
       if (planLeft && drags.length > 0 && !hadFailure && leftWasMoved(planLeft, picked || drags.length, [...new Set(drags.flatMap((drag) => drag.to.label ?? []))]) && (await wentInside())) planLeft = ''
+      // The reply ended with its drags and left "Press Done" to do: the decision model pressed it on a list in the wrong
+      // order (gemma4:31b, 3 of 12, 12-24). With the order told, the brain compares first and nobody presses before.
+      else if (dragsRun >= (dragsHeld ? 1 : 2) && !heldForLook && canVerify && !local && !preplanned && !blindLook && executionMode === 'drive' && !hadFailure && !(await wentInside()) && !(await asListed())) {
+        // A single drag that puts one of them right is looked at too.
+        dragsHeld = true
+        const order = await orderInWords(null)
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        if (order) this.pushFeedback(`${DRAGGED_FEEDBACK}${order}`)
+      }
       const nothingLeft = shape.parts && planLeft !== undefined && leftToDo(planLeft, turnGoalText) === '' && !asksToKnow(turnGoalText)
       // The very name the last part of the request gives was pressed, and nothing was typed that could have gone wrong.
       const namedAsked =

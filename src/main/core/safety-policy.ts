@@ -81,7 +81,7 @@ const SERVICE_NAMES: ReadonlyArray<[string, RegExp]> = [
   ['google.com', /google|구글|グーグル|谷歌|गूगल|gmail|지메일/i],
   ['naver.com', /naver|네이버/i],
   ['github.com', /github|깃허브|깃헙/i],
-  ['netflix.com', /netflix|넷플릭스|ネットフリックス/i],
+  ['netflix.com', /netflix|넷플릭스|ネットフリックス|नेटफ्लिक्स|网飞|奈飞/i],
   ['tving.com', /tving|티빙/i],
   ['wavve.com', /wavve|웨이브/i],
   ['watcha.com', /watcha|왓챠|왓차/i],

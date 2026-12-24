@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import type { Action } from '@shared/actions'
 import { isCostlyClick, newlyWritten } from '../../src/main/core/done-check'
 import { placeUrl, searchUrl } from '../../src/main/core/known-names'
 import { pageFirst, placeAhead } from '../../src/main/core/page-first'
-import { answeredService, titleToWatch, watchNote, watchSites } from '../../src/main/core/watching'
+import { answeredService, playsNothing, titleOnService, titleToWatch, watchNote, watchSites } from '../../src/main/core/watching'
 
 const mac = { now: 0, platform: 'darwin' as const, lastScroll: null }
 const opens = (text: string): string | undefined => {
@@ -68,6 +69,33 @@ describe('what to watch, and where (TASK-85)', () => {
     for (const [goal, said] of [['귀멸의 칼날 틀어줘', '아무것도 없어'], ['귀멸의 칼날 틀어줘', '그냥 유튜브에서 봐'], ['메일 지워줘', '넷플릭스']] as const) expect(answeredService(goal, said, 'Korean'), said).toBeNull()
     // What is kept says the same thing back when it is read.
     for (const language of ['Korean', 'English', 'Japanese', 'Chinese', 'Hindi', undefined]) expect(watchSites([answeredService('play Demon Slayer', 'Netflix', language)!.note]), String(language)).toEqual(['www.netflix.com'])
+  })
+})
+
+describe('a title and the service it is on (TASK-85)', () => {
+  it('goes to that service and searches there, in any of the five languages', () => {
+    for (const [said, title] of [
+      ['넷플릭스에서 오징어 게임 틀어줘', '오징어 게임'],
+      ['아 그거 말고 넷플릭스 열어서 오징어 게임 틀어줘', '오징어 게임'],
+      ['play Squid Game on Netflix', 'Squid Game'],
+      ['在Netflix上播放鱿鱼游戏', '鱿鱼游戏'],
+      ['打开网飞播放鱿鱼游戏', '鱿鱼游戏'],
+      ['Netflixでイカゲームを再生して', 'イカゲーム'],
+      ['नेटफ्लिक्स पर स्क्विड गेम चलाओ', 'स्क्विड गेम']
+    ] as const) {
+      expect(titleOnService(said)?.title, said).toBe(title)
+      expect(pageFirst(said)?.action.app, said).toBe(`https://www.netflix.com/search?q=${encodeURIComponent(title)}`)
+    }
+  })
+
+  it('leaves alone what names no title, or two services', () => {
+    for (const said of ['넷플릭스에서 아무거나 틀어줘', '넷플릭스에서 이어서 재생해줘', 'watch something on Netflix', '넷플릭스 구독 해지해줘', '넷플릭스랑 티빙에서 무빙 틀어줘', '유튜브에서 고양이 영상 틀어줘']) expect(titleOnService(said), said).toBeUndefined()
+  })
+
+  it('is not playing once the title was only chosen', () => {
+    const chosen: Action = { type: 'click', x: 1, y: 1, label: '오징어 게임' }
+    expect(playsNothing('在Netflix上播放 오징어 게임', [chosen])).toBe(true)
+    expect(playsNothing('在Netflix上播放 오징어 게임', [chosen, { type: 'click', x: 1, y: 1, label: '재생' }])).toBe(false)
   })
 })
 

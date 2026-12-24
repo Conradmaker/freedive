@@ -1,5 +1,6 @@
 import type { Action } from '@shared/actions'
 import { knownTarget, placeUrl, searchUrl } from './known-names'
+import { titleOnService } from './watching'
 import { asksToBeShown, isChained, parseLocalCommand, plainWords, type LocalCommandContext } from './local-commands'
 
 // "유튜브에서 아이유 검색해서 첫 번째 영상 틀어줘": where the first part leads is known without a model, and so is the page a
@@ -33,7 +34,7 @@ const HOW_TO = /방법|하는\s*법|\bhow\s+to\b|やり方|方法/i
 export function pageFirst(input: string, context?: LocalCommandContext): { action: Opening; rest: string } | null {
   const text = plainWords(input)
   if (text.length < 8 || text.length > 400 || asksToBeShown(text) || HOW_TO.test(text)) return null
-  const playing = playOn(text, context) ?? placeIn(text) ?? blogsAbout(text)
+  const playing = playOn(text, context) ?? watchOn(input) ?? placeIn(text) ?? blogsAbout(text)
   if (playing) return playing
   const cuts: Array<{ head: string; rest: string }> = []
   const cut = (at: number, length: number, end: string): void => {
@@ -89,6 +90,12 @@ function blogsAbout(text: string): { action: Opening; rest: string } | null {
   const about = WHO_WROTE.test(topic) ? `${topic.replace(WHO_WROTE, '')} 후기` : topic
   const app = about.length > 3 || !/후기$/.test(about) ? searchUrl('naver', `${about.replace(/\s*후기$/, '')} 블로그 후기`) : undefined
   return app ? { action: { type: 'open-app', app }, rest: text } : null
+}
+
+/** "넷플릭스에서 오징어 게임 틀어줘": that service's search for the title. */
+function watchOn(said: string): { action: Opening; rest: string } | null {
+  const asked = titleOnService(said)
+  return asked ? { action: { type: 'open-app', app: asked.url }, rest: said } : null
 }
 
 const YOUTUBE = /유튜브|유투브|\byoutube\b|ユーチューブ|油管|यूट्यूब/i

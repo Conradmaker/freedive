@@ -35,6 +35,9 @@ const WATCH = [
 const NO_TITLE =
   /노래|음악|뮤직|앨범|플레이리스트|라디오|재생\s*목록|영상|동영상|유튜브|볼륨|소리|자막|이어서|다음|이전|처음부터|아까|방금|다시|첫|마지막|\d+\s*번|번째|^(?:이|그|저)(?:거|것|\s)|^(?:계속|좀|빨리)$|\b(?:songs?|music|album|playlist|radio|video|youtube|spotify|volume|sound|it|this|that|again|next|previous|last|first|second|out|outside)\b|音楽|曲|動画|これ|それ|次|前|歌|音乐|视频|这个|那个|下一|गाना|संगीत|वीडियो|यह/i
 
+/** Not a title to look for: something of theirs, or whatever is good. */
+const NOT_ONE = /^(?:아무|추천|재미|재밌|인기|신작|최신|볼\s*만한|내가|내\s|찜)|(?:목록|리스트|거)$|^(?:something|anything|a|an|any|some|my)\b|何か|なにか|おすすめ|人気の|随便|推荐|热门|कुछ|कोई/i
+
 const plain = (text: string): string => text.toLowerCase().replace(/\s+/g, '')
 const namesOf = ({ site }: Service): readonly string[] => SITE_NAMES.find((one) => one.names[0] === site)?.names ?? []
 /** "넷플릭스랑 티빙": the services a sentence names, in the order said. */
@@ -51,6 +54,32 @@ export function titleToWatch(said: string): string | undefined {
   const title = WATCH.map((pattern) => pattern.exec(text)?.[1]?.trim()).find(Boolean)
   return title && title.length >= 2 && !NO_TITLE.test(title) && servicesIn(title).length === 0 ? title : undefined
 }
+
+const FILLER = /^(?:(?:아니야?|아|어|음|그래|그럼|그냥|no|oh|well|ok(?:ay)?)[\s,]+)*(?:(?:그거|이거|그건|이건|저거)\s*말고[\s,]*)?/i
+/**
+ * The service said with the title: "넷플릭스에서 오징어 게임 틀어줘", "play Squid Game on Netflix", "在Netflix上播放鱿鱼游戏". Its search
+ * page opens at once, and a title that was only chosen does not count as playing there either.
+ */
+export function titleOnService(said: string): { title: string; url: string } | undefined {
+  const text = said.trim().replace(FILLER, '')
+  if (text.length > 80) return undefined
+  const services = servicesIn(text)
+  if (services.length !== 1) return undefined
+  const service = services[0]!
+  const name = `(?:${namesOf(service).map((one) => [...one].map((letter) => letter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*')).sort((a, b) => b.length - a.length).join('|')})`
+  const rest = [
+    new RegExp(`^${name}\\s*(?:앱\\s*)?(?:에서|으로|로|열어서|열고|들어가서|켜서|켜고|가서)\\s+(.+)$`, 'i'),
+    new RegExp(`^(?:open|go\\s+to|start)\\s+${name}(?:\\s+and(?:\\s+then)?|,?\\s+then)\\s+(.+)$`, 'i'),
+    new RegExp(`^(.+?)\\s+(?:on|in|from)\\s+${name}[.!]*$`, 'i'),
+    new RegExp(`^${name}\\s*(?:で|を開いて)[、,\\s]*(.+)$`, 'i'),
+    new RegExp(`^(?:请|帮我)?(?:在|用|打开|去)\\s*${name}\\s*(?:上面|上|里)?[，,\\s]*(.+)$`, 'i'),
+    new RegExp(`^${name}\\s+(?:पर|में|खोलकर)\\s+(.+)$`, 'i')
+  ].map((pattern) => pattern.exec(text)?.[1]?.trim()).find(Boolean)
+  const asked = rest?.replace(/^看(?!看)/, '我想看')
+  const title = asked && WATCH.map((pattern) => pattern.exec(asked)?.[1]?.trim()).find(Boolean)
+  return title && title.length >= 2 && !NO_TITLE.test(title) && !NOT_ONE.test(title) ? { title, url: address(service, title) } : undefined
+}
+export const ON_SERVICE_NOTE = 'On a streaming service, choosing a title only opens its page: then press the play button there. Say it is playing only after that.'
 
 /** Said of a service they do not have, or left. */
 const NOT_THIS = /안\s*(?:봐|본|써|쓴|함)|않|해지|끊|없|\b(?:not|no|never|don'?t|cancel\w*|without)\b|ない|解約|不|没|नहीं/i
@@ -77,7 +106,7 @@ export function watchNote(title: string, memory: readonly string[], korean: bool
 /** A title that was chosen, or a profile, starts nothing: its page has a play button. On YouTube the video itself does. */
 const STARTS = /재생|이어\s*보기|바로\s*보기|시청|감상|\d+\s*화|\b(?:play|resume|watch|episode)\b|再生|見る|播放|观看|चलाएँ|प्ले/i
 export const playsNothing = (goal: string, acts: readonly Action[]): boolean =>
-  titleToWatch(goal) !== undefined &&
+  (titleToWatch(goal) ?? titleOnService(goal)) !== undefined &&
   !acts.some((act) => (act.type === 'open-app' ? /youtube\.com|music/i.test(act.app) : (act.type === 'click' || act.type === 'double-click') && STARTS.test(act.label ?? '')))
 export const NOT_PLAYING_FEEDBACK =
   'You wrote done, but no play button was pressed for this request: choosing a title only opens its page. Look at the screen: if it is playing, reply with done alone; if not, press its play button.'

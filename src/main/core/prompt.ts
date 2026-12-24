@@ -5,7 +5,7 @@ import { rankElementsForPrompt } from './element-table'
 import { NAME_SHOWN, NAME_SHOWN_LONG, spokenOf } from './typing-checks'
 import { ROWS_NOTE, asksForRows } from './rows'
 import { SUMS_NOTE, asksForSums } from './sums'
-import { TELL_NOTE, asksToTell } from './telling'
+import { COUNT_NOTE, TELL_NOTE, asksHowMany, asksToTell } from './telling'
 
 export interface UiElementGrounding {
   role: string
@@ -524,7 +524,7 @@ function buildDynamicTurnBody(
   if (language) lines.push(`Write say, ask and done in ${language}.`)
   if (input.shape?.parts) lines.push(LEFT_NOTE)
   if (input.shape?.compares) lines.push(COMPARE_NOTE)
-  if (input.mode === 'drive' && input.shape && asksToTell(input.userText)) lines.push(TELL_NOTE)
+  if (input.mode === 'drive' && input.shape && asksToTell(input.userText)) lines.push(asksHowMany(input.userText) ? `${TELL_NOTE} ${COUNT_NOTE}` : TELL_NOTE)
   if (input.shape && asksForSums(input.userText)) lines.push(SUMS_NOTE)
   if (input.mode === 'drive' && input.shape && asksForRows(input.userText)) lines.push(ROWS_NOTE)
   lines.push('USER REQUEST:')

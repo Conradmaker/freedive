@@ -108,6 +108,13 @@ describe('sorting files into new folders', () => {
     expect(asked).toHaveLength(1)
   })
 
+  it('takes no notice of a folder dragged onto itself: the rest still counts as put away (TASK-85)', async () => {
+    const itself = { type: 'drag', from: { label: 'Invoices' }, to: { label: 'Invoices' } } as Action
+    const { asked, ran } = await work(desk(['Invoices', 'Photos', 'Notes']).world, 'Move the 4 files into the matching folders', [[itself, ...files.map(drag), { type: 'done' }]])
+    expect(ran.filter((one) => one.type === 'drag')).toHaveLength(4)
+    expect(asked).toHaveLength(1)
+  })
+
   it('makes and names folders without a card, and may then pick a file the request does not name', async () => {
     const { world } = desk()
     const make = (name: string): Action[] => [{ type: 'key', keys: ['cmd', 'shift', 'n'] }, { type: 'type', text: name, submit: true }] as Action[]

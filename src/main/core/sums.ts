@@ -7,7 +7,11 @@ import { rightSums } from './typing-checks'
 const SUMS =
   /합계|총합|총액|총\s*얼마|(?:다|모두|전부|싹)\s*(?:더|합)|더하면|더해\s*(?:줘|봐|서)|합치면|합해서|평균|차이(?:가|는)?\s*(?:얼마|몇)|(?:모두|전부|다)\s*(?:해서\s*)?얼마|\b(?:total|sum|add(?:ed)?\s+(?:(?:it|them|these|those|all|everything)\s+)*up|altogether|in\s+all|average|difference\s+between)\b|合計|全部で|足すと|平均|差は|总共|总计|合计|一共|加起来|कुल|जोड़|औसत/i
 
-export const asksForSums = (said: string): boolean => SUMS.test(said)
+/** "청구서의 합계 금액을 메모에 적어 줘": a total that is written there, to be copied. Told how sums are worked out, a reply more was needed. */
+const COPIED = /(?:합계|총합|총액|합계\s*금액)(?:\s*금액)?(?:을|를|만)?\s.{0,30}(?:적|써|쓰고|입력|복사|옮|붙)|\b(?:copy|enter|write|put|type)\b.{0,20}\b(?:the\s+)?total\b/i
+const ADDS = /더하|더해|합치|합해|평균|차이|\badd|\bsum\b|average|altogether/i
+
+export const asksForSums = (said: string): boolean => SUMS.test(said) && (!COPIED.test(said) || ADDS.test(said))
 
 export const SUMS_NOTE =
   'Never work a number out yourself, not even an easy one. Write the working in double braces, with numbers, + - * / and ( ) only, and Freedive puts the result there: "합계는 {{12600+17800+32000}}원입니다.", "{{(80+95)/2}} on average". In say, in done and in what you type alike. Take every number that belongs to it, each once.'

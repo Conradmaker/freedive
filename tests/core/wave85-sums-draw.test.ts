@@ -7,8 +7,8 @@ import type { Action } from '../../src/shared/actions'
 
 describe('sums are worked out by Freedive, not by the brain (TASK-85)', () => {
   it('knows a request that needs one', () => {
-    for (const said of ['이 주문들 금액 다 더하면 얼마야?', '이번 달 지출 합계 알려줘', '전부 얼마야', 'add them up for me', 'what is the total?', '合計はいくら？', '一共多少钱', 'कुल कितना है']) expect(asksForSums(said), said).toBe(true)
-    for (const said of ['이 후기 읽고 주차 어떤지 알려줘', 'open the calendar', '이 주문 취소해줘', '이거 얼마야?']) expect(asksForSums(said), said).toBe(false)
+    for (const said of ['이 주문들 금액 다 더하면 얼마야?', '이번 달 지출 합계 알려줘', '세 금액을 더해서 합계를 메모에 적어 줘', '전부 얼마야', 'add them up for me', 'what is the total?', '合計はいくら？', '一共多少钱', 'कुल कितना है']) expect(asksForSums(said), said).toBe(true)
+    for (const said of ['연습 청구서의 합계 금액을 연습 메모에 적고 저장해 줘.', 'copy the total into the note', '이 후기 읽고 주차 어떤지 알려줘', 'open the calendar', '이 주문 취소해줘', '이거 얼마야?']) expect(asksForSums(said), said).toBe(false)
   })
 
   it('reads arithmetic and nothing else', () => {

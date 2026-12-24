@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { copyNote, copyWanted, designApp, pageToCopy } from '../../src/main/core/page-to-design'
 import { buildTurnUserPrompt } from '../../src/main/core/prompt'
 import { asksForRows } from '../../src/main/core/rows'
-import { PAGE_TEXT_MAX, asksToTell, pageWords } from '../../src/main/core/telling'
+import { PAGE_TEXT_MAX, asksHowMany, asksToTell, pageWords } from '../../src/main/core/telling'
 import { playsNothing } from '../../src/main/core/watching'
 import { publicPage } from '../../src/main/browser/page-copy'
 import { pageSvg } from '../../src/main/browser/page-svg'
@@ -11,7 +11,15 @@ import { goesInWhole, isDrawing, keepAll, pastePreservingClipboard } from '../..
 describe('requests to tell what is there (TASK-85)', () => {
   it('knows them from things to press', () => {
     for (const said of ['내 구독 목록 확인해봐', '이 후기 끝까지 읽고 주차 어떤지 알려줘', '이 페이지 요약해줘', 'summarize this page', 'tell me the price', 'この記事を要約して']) expect(asksToTell(said), said).toBe(true)
+    for (const said of ['how much is it?', 'what is the price here', 'open it and tell me who wrote it', 'open the shop, which one is cheapest?', 'see when the office opens']) expect(asksToTell(said), said).toBe(true)
+    // A condition or a deed asks for no answer; told to give one, the brain split its work in two.
+    for (const said of ['When the order is right, press the Done button below the list.', 'Close the tab which is open', 'when both are saved, close the window', '바탕화면 파일 좀 정리해줘', '민수한테 십 분 늦는다고 알려줘', 'check out with the saved address']) expect(asksToTell(said), said).toBe(false)
     for (const said of ['확인 버튼 눌러줘', '피그마 깔아줘', '스크롤 내려줘', 'check the box', '무선 이어폰 장바구니에 담아줘']) expect(asksToTell(said), said).toBe(false)
+  })
+
+  it('knows a question for a number of things', () => {
+    for (const said of ['3만원 넘는 주문이 몇 건이야?', 'How many orders are over 30,000 won?', '3万ウォンを超える注文は何件？', '有几个订单超过三万？']) expect(asksHowMany(said) && asksToTell(said), said).toBe(true)
+    for (const said of ['내 구독 목록 확인해봐', '몇 시에 열어?', 'how much is it?']) expect(asksHowMany(said), said).toBe(false)
   })
 
   it('cuts a long page at a line and drops repeats', () => {

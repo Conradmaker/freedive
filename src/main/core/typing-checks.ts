@@ -111,6 +111,16 @@ export function orderNow(listed: ReadonlyArray<{ role: string; label: string; x:
   return rows.length >= 3 ? rows.slice(0, 12).map((one) => one.label.trim()) : undefined
 }
 
+/** Said of the order it is in, not of the one that is wanted. */
+const TURNED = /거꾸로|반대로|역순|뒤집|\b(?:revers\w*|backwards|upside|opposite|instead\s+of)\b|逆|反対|倒序|颠倒|उल्टा/i
+/** The request lists every row once, and the list stands in that very order: nobody has to compare the two again. */
+export function standsAsListed(said: string, rows: readonly string[]): boolean {
+  if (rows.length < 3 || rows.length >= 12 || TURNED.test(said)) return false
+  const text = said.normalize('NFC').toLowerCase()
+  const places = rows.map((row) => text.indexOf(row.normalize('NFC').toLowerCase()))
+  return places.every((at, index) => at >= 0 && at > (places[index - 1] ?? -1) && text.indexOf(rows[index]!.normalize('NFC').toLowerCase(), at + 1) < 0)
+}
+
 const squeezed = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[\s\-_–—]+/g, '')
 
 /**

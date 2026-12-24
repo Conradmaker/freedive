@@ -36,7 +36,7 @@ const SITES: readonly Site[] = [
   { url: 'https://papago.naver.com', names: ['papago', '파파고'] },
   { url: 'https://mail.google.com', names: ['gmail', '지메일'] },
   { url: 'https://github.com', names: ['github', '깃허브', '깃헙'], search: 'https://github.com/search?q=' },
-  { url: 'https://www.netflix.com', names: ['netflix', '넷플릭스', 'ネットフリックス'], search: 'https://www.netflix.com/search?q=' },
+  { url: 'https://www.netflix.com', names: ['netflix', '넷플릭스', 'ネットフリックス', 'नेटफ्लिक्स', '网飞', '奈飞'], search: 'https://www.netflix.com/search?q=' },
   { url: 'https://www.tving.com', names: ['tving', '티빙'], search: 'https://www.tving.com/search?keyword=' },
   { url: 'https://www.wavve.com', names: ['wavve', '웨이브'], search: 'https://www.wavve.com/search?searchWord=' },
   { url: 'https://watcha.com', names: ['watcha', '왓챠', '왓차'], search: 'https://watcha.com/search?query=' },
