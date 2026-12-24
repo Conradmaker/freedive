@@ -72,6 +72,9 @@ interface RawHelperReply {
   text?: unknown
   /** "reveal": what can be pressed itself. */
   press?: unknown
+  /** "links": where each of them leads. */
+  to?: unknown
+  rows?: unknown
   /** "followed": the link led to another place on the same page. */
   within?: boolean
   /** "press": sent, but the app had not answered yet. */
@@ -115,6 +118,8 @@ const IDLE_MS = 10 * 60_000
 const STARTUP_MS = 2000
 const ACTIVE_TIMEOUT_MS = 250
 const QUERY_TIMEOUT_MS = 600
+
+const wordsOf = (given: unknown): string[] | null => (Array.isArray(given) ? given.filter((one): one is string => typeof one === 'string') : null)
 const ACTION_TIMEOUT_MS = 250
 
 function middleOf(at: unknown): { x: number; y: number } | null {
@@ -289,9 +294,21 @@ export class MacOsAxClient {
     return reply?.ok ? { within: reply.within === true } : null
   }
 
-  /** Scrolls the one control of this name into view, wherever in the front window it is. */
-  async reveal(label: string, target: { pid?: number; excludePid?: number }): Promise<boolean | { handle: string; role: string; to: { x: number; y: number } }> {
-    const reply = await this.ask({ cmd: 'reveal', label, ...target }, REVEAL_TIMEOUT_MS)
+  /** Where these links of the page in front lead, first those by handle; null for what is no link. For `page-read.ts` alone. */
+  async linkTargets(handles: readonly string[], labels: readonly string[], target: { pid?: number; excludePid?: number }): Promise<Array<string | string[] | null> | null> {
+    const reply = await this.ask({ cmd: 'links', handles, labels, ...target }, REVEAL_TIMEOUT_MS)
+    return reply?.ok && Array.isArray(reply.to) ? reply.to.map((one: unknown) => (typeof one === 'string' ? one : wordsOf(one))) : null
+  }
+
+  /** The first words of the row each of these controls stands in, for names that several have. */
+  async rowTexts(handles: readonly string[], labels: readonly string[], target: { pid?: number; excludePid?: number }): Promise<Array<string[] | null> | null> {
+    const reply = await this.ask({ cmd: 'rows', handles, labels, ...target }, QUERY_TIMEOUT_MS)
+    return reply?.ok && Array.isArray(reply.rows) && reply.rows.length === handles.length ? reply.rows.map(wordsOf) : null
+  }
+
+  /** Scrolls the one control of this name into view, wherever in the front window it is; `near`: the one in the row with these words. */
+  async reveal(label: string, target: { pid?: number; excludePid?: number }, near?: string): Promise<boolean | { handle: string; role: string; to: { x: number; y: number } }> {
+    const reply = await this.ask({ cmd: 'reveal', label, ...(near ? { near } : {}), ...target }, REVEAL_TIMEOUT_MS)
     const press = reply?.ok ? (reply.press as { handle?: unknown; role?: unknown; to?: unknown } | undefined) : undefined
     const [x, y] = Array.isArray(press?.to) ? (press.to as unknown[]) : []
     return typeof press?.handle === 'string' && typeof press.role === 'string' && typeof x === 'number' && typeof y === 'number'

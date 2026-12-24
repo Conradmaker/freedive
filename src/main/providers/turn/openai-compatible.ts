@@ -1,3 +1,4 @@
+import { PlanWatch } from './plan-watch'
 import { picturesOf, type FramePayload, type Provider, type ProviderDescriptor, type ProviderRequest, type ProviderResponse, type ProviderUsage } from '@shared/provider'
 
 import { OPENAI_COMPATIBLE_DESCRIPTOR } from '@shared/provider-descriptors'
@@ -27,6 +28,8 @@ export interface PlanRequestStyle {
   fixedTemperature?: boolean
   /** False where the plan's models have no JSON mode; the prompt asks for JSON anyway. */
   jsonMode?: boolean
+  /** JSON mode is only left out so that the answer streams: a reply that turns out to be no plan is asked for once more in it. */
+  jsonWhenLost?: boolean
 }
 
 /** A plan with nothing left says so with the same 429 as a short rush. Asking again only delays the next brain. */
@@ -240,6 +243,7 @@ export class OpenAICompatibleProvider implements Provider {
     const started = Date.now()
     const openRouter = isOpenRouterEndpoint(this.baseUrl)
     const thinking = this.config.plan?.thinking
+    let inJson = this.config.plan?.jsonWhenLost === true && request.strict === true
     const buildBody = () => {
       const currentReasoning = openRouter
         ? this.mandatoryReasoning.has(this.model)
@@ -255,7 +259,7 @@ export class OpenAICompatibleProvider implements Provider {
         maxOutputTokens: this.config.maxOutputTokens,
         baseUrl: this.baseUrl,
         openRouterReasoning: currentReasoning,
-        ...(thinking ? { thinking: thinking[this.thinkingStep] ?? {} } : {}),
+        ...(thinking ? { thinking: thinking[inJson ? Math.min(this.thinkingStep + 1, thinking.length - 1) : this.thinkingStep] ?? {} } : {}),
         fixedTemperature: this.fixedTemperature,
         ...(this.useJsonFormat !== undefined ? { useJsonFormat: this.useJsonFormat } : {})
       })
@@ -278,6 +282,11 @@ export class OpenAICompatibleProvider implements Provider {
     let thoughts = new LeadingThoughts()
     let streamedUsage: ProviderUsage | undefined
     let refusal: ProviderHttpError | undefined
+    const watches = this.config.plan?.jsonWhenLost === true && request.onText !== undefined
+    let watch: PlanWatch | undefined
+    let lost: 'no plan' | 'broken' | undefined
+    let cameEmpty = false
+    let hangUp = new AbortController()
     const onEvent = request.onText
       ? (data: unknown): void => {
           refusal ??= refusalInside(data)
@@ -291,8 +300,17 @@ export class OpenAICompatibleProvider implements Provider {
             }
           }
           const delta = thoughts.push(chatDelta(data))
-          if (!delta) return
+          if (!delta || lost) return
+          const heard = watch?.push(delta)
+          if (heard === 'no plan' || heard === 'broken') {
+            // Its first actions may have run already; what is left of it is not worth waiting for.
+            lost = heard
+            if (heard === 'broken') streamedText += delta
+            hangUp.abort()
+            return
+          }
           streamedText += delta
+          if (heard === 'waiting') return
           request.onText?.(delta)
         }
       : undefined
@@ -303,19 +321,36 @@ export class OpenAICompatibleProvider implements Provider {
       thoughts = new LeadingThoughts()
       streamedUsage = undefined
       refusal = undefined
+      lost = undefined
+      watch = watches && !inJson ? new PlanWatch() : undefined
+      hangUp = new AbortController()
       const body = buildBody()
+      if (inJson) Object.assign(body, { response_format: { type: 'json_object' } })
       try {
         response = await postJson(`${this.baseUrl}/chat/completions`, headers, body, {
-          signal: request.signal,
+          signal: watch ? (request.signal ? AbortSignal.any([request.signal, hangUp.signal]) : hangUp.signal) : request.signal,
           fetchImpl: this.config.fetchImpl,
           timeoutMs: this.timeoutMs,
           ...(this.config.plan ? { giveUpOn: PLAN_USED_UP } : {}),
           onEvent
         })
+        // All of it had come in one piece, so there was nothing left to hang up on.
+        if (lost) throw new Error(`the reply is ${lost}`)
         refusal ??= refusalInside(response.json)
         if (refusal) throw refusal
+        // Nothing at all came, once in some hundred replies, and the whole request ended there (step-5, 12-25). Nothing ran, so it is asked again.
+        if (onEvent && response.json === undefined && !streamedText && !cameEmpty && !request.signal?.aborted) {
+          cameEmpty = true
+          inJson ||= this.config.plan?.jsonWhenLost === true
+          continue
+        }
         break
       } catch (error) {
+        if (lost && !request.signal?.aborted) {
+          if (lost === 'broken') break
+          inJson = true
+          continue
+        }
         const msg = error instanceof Error ? error.message : String(error)
         let downgraded = false
         if (body['stream_options'] && /stream_options/i.test(msg)) {
@@ -347,9 +382,9 @@ export class OpenAICompatibleProvider implements Provider {
         if (!downgraded || streamedText || attempt === attempts - 1) throw error
       }
     }
-    const parsed = response!.json === undefined && streamedText
+    const parsed = response?.json === undefined && streamedText
       ? { text: streamedText, usage: streamedUsage }
-      : parseChatCompletionsResponse(response!.json)
+      : parseChatCompletionsResponse(response?.json)
     return toProviderResponse({
       providerId: this.descriptor.id,
       model: this.model,

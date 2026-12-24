@@ -46,7 +46,7 @@ async function run(options: {
   }
   const orchestrator: Orchestrator = new Orchestrator({
     platform: {
-      driver: { id: 'fake', execute: async (a) => { if (a.type !== 'done') act('label' in a && a.label ? `${a.type} ${a.label} ${a.x},${a.y}` : a.type === 'type' ? `type ${a.text}` : a.type); return { ok: true } }, releaseKeys: async () => undefined },
+      driver: { id: 'fake', execute: async (a) => { if (a.type !== 'done') act('x' in a && 'label' in a && a.label ? `${a.type} ${a.label} ${a.x},${a.y}` : a.type === 'type' ? `type ${a.text}` : a.type); return { ok: true } }, releaseKeys: async () => undefined },
       activeApp: () => ({ name: 'Practice Lab', title: 'Practice Lab' }),
       isSecureFieldFocused: () => false,
       visibleElements: () => world.elements,

@@ -25,18 +25,19 @@ export function publicPage(raw: string): string | null {
   return port === '' && /\.[a-z][a-z-]+$/i.test(hostname) && !/\.(?:local|localhost|internal|lan|home|corp|intranet|test|arpa)$/i.test(hostname) ? url : null
 }
 
-const after = (ms: number, signal: AbortSignal): Promise<void> =>
+export const after = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
     const timer = setTimeout(resolve, ms)
     signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true })
   })
 
-function hiddenWindow({ BrowserWindow, session }: BrowserElectron): { win: ElectronBrowserWindow; isolated: Session } {
+/** `textOnly`: no pictures, films or fonts are fetched. */
+export function hiddenWindow({ BrowserWindow, session }: BrowserElectron, textOnly = false): { win: ElectronBrowserWindow; isolated: Session } {
   const isolated = session.fromPartition(`page-copy-${randomUUID()}`, { cache: false })
   closeOff(isolated)
   // The page as any browser gets it: which app reads it is nobody's business.
   isolated.setUserAgent(isolated.getUserAgent().replace(/\s(?:Electron|[Ff]reedive)\/\S+/g, ''))
-  isolated.webRequest.onBeforeRequest(({ url }, callback) => callback({ cancel: !/^(?:data|blob):/i.test(url) && publicPage(url) === null }))
+  isolated.webRequest.onBeforeRequest(({ url, resourceType }, callback) => callback({ cancel: (textOnly && /^(?:image|media|font|ping|cspReport)$/.test(resourceType)) || (!/^(?:data|blob):/i.test(url) && publicPage(url) === null) }))
   const win = new BrowserWindow({
     show: false, width: WIDTH, height: HEIGHT, useContentSize: true, enableLargerThanScreen: true, focusable: false, skipTaskbar: true,
     webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, devTools: false, disableDialogs: true, backgroundThrottling: false, webSecurity: true }

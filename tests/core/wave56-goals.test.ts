@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/set
 import { askedOnScreen, asksToKnow, asksToLook, doneTooSoon, leftOutPeople, saysNotSeen } from '../../src/main/core/done-check'
 import { requestParts } from '../../src/main/core/request-parts'
 import { pickControl } from '../../src/main/core/word-pick'
-import { backAndForth, onlyLooks, addStepNote, interruptedRequests, stepBrief, stepGoal } from '../../src/main/core/step-ledger'
+import { backAndForth, goesRound, onlyLooks, addStepNote, interruptedRequests, stepBrief, stepGoal } from '../../src/main/core/step-ledger'
 
 // TASK-56: what kept whole goals from being reached in the closed-loop bench (tests/live/goal-bench-live.test.ts).
 
@@ -255,6 +255,17 @@ describe('Wave 1: the next step knows what the last ones did', () => {
     expect(backAndForth([at('Ann', 100), at('Back', 900), at('Bob', 200), at('Back', 900)])).toBeNull()
     expect(backAndForth([{ type: 'type', text: 'milk' }, at('Add'), { type: 'type', text: 'bread' }, at('Add')])).toBeNull()
     expect(backAndForth([at('Menu'), { type: 'key', keys: ['esc'] }, at('Menu'), { type: 'key', keys: ['Esc'] }])).not.toBeNull()
+  })
+
+  it('ends a request that goes round in a circle (TASK-88)', () => {
+    const at = (label: string, x = 100): Action => ({ type: 'click', x, y: 100, label })
+    const typed: Action = { type: 'type', text: 'fee: 80,000' }
+    const cell = at('A1')
+    expect(goesRound([typed, typed, typed, cell, typed, typed, cell, typed, cell, typed])).toBe(true)
+    expect(goesRound(Array.from({ length: 10 }, () => typed))).toBe(true)
+    expect(goesRound(Array.from({ length: 12 }, () => at('+')))).toBe(false)
+    expect(goesRound([typed, cell, typed, cell])).toBe(false)
+    expect(goesRound(Array.from({ length: 5 }, (_, row) => [at(`row ${row}`, 100 + row * 40), typed]).flat())).toBe(false)
   })
 
   it('writes one line a step: state read back, what was not seen, what did not run', () => {

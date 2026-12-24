@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Action } from '@shared/actions'
 import type { Provider, ProviderRequest } from '@shared/provider'
 import type { ScreenElement } from '../../src/main/core/element-table'
-import { itemMeant, passesMenuBy } from '../../src/main/core/menu-choice'
+import { buttonMeant, countsAs, itemMeant, passesMenuBy } from '../../src/main/core/menu-choice'
 import { Orchestrator, type ObservedFrame } from '../../src/main/core/orchestrator'
 import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
 import { toProviderResponse } from '../../src/main/providers/plan'
@@ -20,8 +20,35 @@ describe('the item of the open menu that was meant', () => {
     ['Priority: Urgent', ['Low', 'High', 'Urgent'], 'Urgent'],
     // Less was asked for than the item does.
     ['Delete', ['Delete all', 'Rename'], undefined],
-    ['Highest', ['High'], undefined]
+    ['Highest', ['High'], undefined],
+    ['2023', ['2022년', '2023년', '2024년'], '2023년'],
+    ['3명', ['1', '2', '3'], '3'],
+    ['3', ['3개월', '3년'], undefined],
+    ['2,500만 원 이하', ['2,000만원 이하', '2,500만원 이하'], '2,500만원 이하'],
+    ['2022년', ['2021년 이후', '2022년 이후'], undefined],
+    ['2022년식 이상', ['2021년 이후', '2022년 이후'], '2022년 이후'],
+    ['2천5백만 원 이하', ['2,000만원 이하', '2,500만원 이하'], '2,500만원 이하'],
+    ['2022년 이전', ['2021년 이후', '2022년 이후'], undefined],
+    ['Under $30', ['$20 or less', '$30 or less'], '$30 or less']
   ])('%s', (asked, list, meant) => expect(itemMeant(asked, list)).toBe(meant))
+  it('takes the item the request itself names', () => {
+    const years = ['2021년 이후', '2022년 이후', '2023년 이후']
+    expect(itemMeant('2022년', years, '2022년 이후에 나온 하이브리드')).toBe('2022년 이후')
+    expect(itemMeant('2022년', years, '2022년에 나온 하이브리드')).toBeUndefined()
+  })
+  it('knows the button that a name made up beforehand can only mean', () => {
+    expect(buttonMeant('장바구니 담기', ['담기', '수량 늘리기', '장바구니 6'])).toBe('담기')
+    expect(buttonMeant('Add', ['Add to cart', 'Details'])).toBe('Add to cart')
+    expect(buttonMeant('담기', ['찜하기', '선물하기'])).toBeUndefined()
+    expect(buttonMeant('담기', ['장바구니 담기', '선물함 담기'])).toBeUndefined()
+    expect(buttonMeant('Delete', ['Delete all'])).toBeUndefined()
+    expect(buttonMeant('수량 증가', ['수량 줄이기', '수량 늘리기', '담기'])).toBe('수량 늘리기')
+    expect(buttonMeant('Increase quantity', ['−', '+', 'Add'])).toBe('+')
+    expect(buttonMeant('수량 증가', ['담기', '찜하기'])).toBeUndefined()
+  })
+  it('knows a counter from the button that puts it in', () => {
+    expect(['수량 증가', '수량 줄이기', '장바구니 담기', '초대', 'Quantity', '+', '−'].map(countsAs)).toEqual(['more', 'fewer', 'puts', undefined, undefined, 'more', 'fewer'])
+  })
   it('tells what an open menu would swallow', () => {
     const click: Action = { type: 'click', x: 1, y: 1 }
     expect(passesMenuBy(click, 'Row')).toBe(true)

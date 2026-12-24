@@ -105,8 +105,15 @@ export interface PlatformDriver extends InputDriver {
   readTexts?(): Promise<string[] | null>
   /** The text of the web page in front, in view or not; null for an app without a page. */
   readPageText?(): Promise<string | null>
-  /** Scrolls the one control of this name in the front window into view; false when there is none, or several. */
-  revealNamed?(label: string, displayBounds?: { x: number; y: number; width: number; height: number }): Promise<boolean | Revealed>
+  /**
+   * Where these links of the page in front lead, first those by handle, then those by name; null for what is no link, all of them
+   * where several have the name. Never shown or sent.
+   */
+  linkTargets?(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null>
+  /** The first words of the row each of these controls stands in, given with its name: only for names that several have. */
+  rowTexts?(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null>
+  /** Scrolls the one control of this name in the front window into view; false when there is none, or several. `near`: words of its row. */
+  revealNamed?(label: string, displayBounds?: { x: number; y: number; width: number; height: number }, near?: string): Promise<boolean | Revealed>
   /** The middle of the one thing of this name in view, a plain text included, in 0-1000 of the display; null when there is none, or several. */
   placeNamed?(label: string, displayBounds?: { x: number; y: number; width: number; height: number }): Promise<{ x: number; y: number } | null>
   /** Where this listed control is now, in 0-1000 of the display; 'gone' when the page has taken it away, null when unknown. */

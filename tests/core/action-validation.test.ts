@@ -726,3 +726,16 @@ describe('actions whose kind is written another way', () => {
     expect(read({ element: 3, label: 'OK', effect: 'deletes' })).toMatchObject({ type: 'click', effect: 'deletes' })
   })
 })
+
+describe('what is plain though it stands elsewhere (TASK-88)', () => {
+  it('reads the links asked for beside an empty plan', () => {
+    expect(validateActionPlan({ actions: [], _requested_read_links: [3, 4, '2쪽'] }).actions).toEqual([{ type: 'read', links: [3, 4, '2쪽'] }])
+    expect(validateActionPlan({ actions: [], read: 'nothing' }).actions).toEqual([])
+  })
+  it('takes keys with their modifiers beside them', () => {
+    expect(validateActionPlan({ actions: [{ modifiers: ['cmd'], keys: ['a'] }] }).actions).toEqual([{ type: 'key', keys: ['cmd', 'a'] }])
+  })
+  it('goes by the row, not by the number beside it', () => {
+    expect(validateActionPlan({ actions: [{ type: 'click', element: 4, label: '팔로우', row: '맹가을' }] }).actions).toEqual([{ type: 'click', x: 0, y: 0, label: '팔로우', byName: true, row: '맹가을' }])
+  })
+})

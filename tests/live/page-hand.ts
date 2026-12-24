@@ -31,7 +31,48 @@ export type Focused = { role: string; label?: string; editable: boolean; secure:
 /** The helper's "texts": the short texts in view, never what a field holds. */
 export const SHORT_TEXTS = `(() => { const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), out = []; while (walk.nextNode() && out.length < 400) { const text = walk.currentNode.textContent.trim(), at = walk.currentNode.parentElement?.getBoundingClientRect(); if (text && text.length <= 200 && at && at.bottom > 0 && at.top < innerHeight && !/^(?:SCRIPT|STYLE|OPTION)$/.test(walk.currentNode.parentElement.tagName)) out.push(text) } return out })()`
 
-export function pageFrames(page: () => Page, display: DisplaySnapshot, W: number, H: number, onShot: (jpeg: Buffer, at: number) => void = () => undefined): FrameSource {
+/** The helper's "page-text": every text of the page, in view or not, what stands on one line joined to one line. */
+export const PAGE_LINES = `(() => {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), lines = []
+  let last
+  while (walk.nextNode()) {
+    const node = walk.currentNode, plain = node.textContent.replace(/\\s+/g, ' ').trim(), said = plain && /\\d/.test(plain) && plain.length <= 80 && node.parentElement.closest('s, del, strike') ? '[struck out: ' + plain + ']' : plain
+    if (!said || /^(?:SCRIPT|STYLE|OPTION|NOSCRIPT)$/.test(node.parentElement.tagName)) continue
+    const range = document.createRange(); range.selectNodeContents(node)
+    const at = range.getBoundingClientRect()
+    if (!at.width || !at.height) continue
+    if (last && lines.length && Math.abs(at.y + at.height / 2 - last.y - last.height / 2) < 4 && at.left >= last.right - 1) lines[lines.length - 1] += (at.left - last.right > 12 ? ' | ' : ' ') + said
+    else lines.push(said)
+    last = at
+  }
+  return lines.join('\\n')
+})()`
+
+/** A <select> opens as in Chrome on a Mac: a menu of its choices, which headless Chromium does not draw. */
+export const MAC_PICKERS = `(() => {
+  let open
+  const shut = () => { open?.remove(); open = undefined }
+  addEventListener('mousedown', (event) => {
+    if (open) {
+      const item = event.composedPath().find((one) => one.dataset?.pick !== undefined)
+      const select = open.select
+      shut(); event.preventDefault(); event.stopPropagation()
+      if (item && select.selectedIndex !== Number(item.dataset.pick)) { select.selectedIndex = Number(item.dataset.pick); for (const kind of ['input', 'change']) select.dispatchEvent(new Event(kind, { bubbles: true })) }
+      return
+    }
+    const select = event.target.closest?.('select')
+    if (!select || select.multiple || select.size > 1 || select.disabled) return
+    event.preventDefault(); select.focus()
+    const at = select.getBoundingClientRect()
+    open = document.createElement('div'); open.select = select; open.setAttribute('role', 'menu')
+    open.style.cssText = 'position:fixed;z-index:99999;background:#fff;border:1px solid #888;border-radius:6px;left:' + at.left + 'px;top:' + at.top + 'px;min-width:' + at.width + 'px'
+    ;[...select.options].forEach((option, i) => { const item = document.createElement('div'); item.setAttribute('role', 'menuitem'); item.dataset.pick = i; item.textContent = option.textContent; item.style.cssText = 'padding:4px 12px;font:14px sans-serif;color:#111'; open.append(item) })
+    document.body.append(open)
+  }, true)
+  addEventListener('keydown', (event) => { if (open && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); shut() } }, true)
+})()`
+
+export function pageFrames(page: () => Page, display: DisplaySnapshot, W: number, H: number, onShot: (jpeg: Buffer, at: number) => void = () => undefined, ahead = 0): FrameSource {
   const image = sharp()
   const thumbs = new WeakMap<ObservedFrame, GrayThumb>()
   const bitmaps = new WeakMap<ObservedFrame, MotionBitmap>()
@@ -51,7 +92,7 @@ export function pageFrames(page: () => Page, display: DisplaySnapshot, W: number
       const shoot = (timeout: number): Promise<Buffer> => page().screenshot({ type: 'jpeg', quality: 72, scale: 'css', timeout })
       const jpeg = await shoot(1500).catch(() => shoot(3000))
       onShot(jpeg, at)
-      const frame: ObservedFrame = { mimeType: 'image/jpeg', dataBase64: jpeg.toString('base64'), width: W, height: H, display, capturedAt: at }
+      const frame: ObservedFrame = { mimeType: 'image/jpeg', dataBase64: jpeg.toString('base64'), width: W, height: H, display, capturedAt: at + ahead }
       thumbs.set(frame, bitmapToGray(await image(jpeg).resize(64, 40).ensureAlpha().raw().toBuffer(), 64, 40))
       bitmaps.set(frame, { width: W, height: H, bytes: await image(jpeg).ensureAlpha().raw().toBuffer() })
       return frame

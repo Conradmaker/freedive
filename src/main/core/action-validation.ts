@@ -230,7 +230,7 @@ function withType(value: Record<string, unknown>): Record<string, unknown> {
   const just = (...names: string[]): boolean => fields.every((name) => names.includes(name))
   if (has('element') && just('element', 'label', 'effect', 'modifiers')) return { ...value, type: 'click' }
   if (has('element', 'text') && just('element', 'text', 'label', 'clear', 'submit')) return { ...value, type: 'type' }
-  if (has('keys') && just('keys')) return { ...value, type: 'key' }
+  if (has('keys') && just('keys', 'modifiers')) return { ...value, type: 'key' }
   if (has('app') && just('app', 'browser')) return { ...value, type: 'open-app' }
   if (has('direction') && just('direction', 'amount', 'x', 'y')) return { ...value, type: 'scroll' }
   if (has('question') && just('question', 'options')) return { ...value, type: 'ask' }
@@ -256,13 +256,15 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
     case 'triple-click':
     case 'right-click':
     case 'move': {
-      const element = type === 'move' ? undefined : elementNumber(value['element'])
+      // The row it says is what it means; the number beside it was often another row's (follow bench 12-25).
+      const row = type === 'click' && typeof value['label'] === 'string' && value['label'].trim() && typeof value['row'] === 'string' ? value['row'].trim().slice(0, 80) : ''
+      const element = type === 'move' || row ? undefined : elementNumber(value['element'])
       // A listed control needs no coordinates: Freedive fills in its own (0, 0 until then, never clicked).
       const text = typeof value['label'] === 'string' ? value['label'].trim().slice(0, type === 'click' && isMenuPath(value['label']) ? 120 : 60) : ''
       const given = gridPoint(value['x'], value['y'])
       // A label alone names a control that comes up with the click before it: looked for when its turn comes.
       // Plans are checked more than once: the mark stays, or its placeholder would be clicked as the point (0, 0).
-      const byName = (type === 'click' || type === 'move') && element === undefined && text.length > 0 && (!given || (given.x === 0 && given.y === 0) || value['byName'] === true)
+      const byName = (type === 'click' || type === 'move') && element === undefined && text.length > 0 && (row !== '' || !given || (given.x === 0 && given.y === 0) || value['byName'] === true)
       const point = byName ? { x: 0, y: 0 } : (given ?? (element !== undefined ? { x: 0, y: 0 } : undefined))
       if (!point) {
         errors.push(`${label}: ${type} needs numeric x and y`)
@@ -283,7 +285,8 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
         ...(element !== undefined ? { element } : {}),
         ...(modifiers ? { modifiers } : {}),
         ...(type === 'click' && effect ? { effect } : {}),
-        ...(byName ? { byName } : {})
+        ...(byName ? { byName } : {}),
+        ...(byName && row ? { row } : {})
       } as Action
     }
     case 'drag': {
@@ -319,12 +322,14 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
         return undefined
       }
       const element = elementNumber(value['element'])
+      // {"element":"이름"}: the field by its name.
+      const field = [value['label'], value['field'], value['element']].find((one): one is string => typeof one === 'string' && one.trim() !== '')?.trim().slice(0, 60)
       const clear = value['clear'] === true ? true : undefined
       const submit = value['submit'] === true ? true : undefined
       return {
         type: 'type',
         text,
-        ...(element !== undefined ? { element } : {}),
+        ...(element !== undefined ? { element } : field ? { label: field } : {}),
         ...(clear ? { clear: true } : {}),
         ...(submit ? { submit: true } : {})
       }
@@ -340,7 +345,9 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: key needs keys`)
         return undefined
       }
-      return { type: 'key', keys: normalized.slice(0, 6) }
+      // {"modifiers":["cmd"],"keys":["a"]} is cmd+a.
+      const held = Array.isArray(value['modifiers']) ? value['modifiers'].filter((k): k is string => typeof k === 'string' && k.trim().length > 0 && !normalized.includes(k)) : []
+      return { type: 'key', keys: [...held, ...normalized].slice(0, 6) }
     }
     case 'open-app': {
       const app = value['app']
@@ -398,6 +405,19 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
       const height = clampNumber(rawH, 20, COORDINATE_SPACE)!
       return { type: 'inspect', x: origin.x, y: origin.y, width, height }
     }
+    case 'read': {
+      const given = value['links'] ?? value['elements'] ?? value['link'] ?? value['element'] ?? value['label']
+      const links = (Array.isArray(given) ? given : [given]).flatMap((one): Array<number | string> => {
+        const named = isRecord(one) ? (one['element'] ?? one['label']) : one
+        const number = elementNumber(named)
+        return number !== undefined ? [number] : typeof named === 'string' && named.trim() ? [named.trim().slice(0, 120)] : []
+      })
+      if (links.length === 0) {
+        errors.push(`${label}: read needs links`)
+        return undefined
+      }
+      return { type: 'read', links: [...new Set(links)].slice(0, 10) }
+    }
     case 'ask': {
       if (typeof value['question'] !== 'string') {
         errors.push(`${label}: ask needs question`)
@@ -453,6 +473,12 @@ export function validateActionPlan(input: unknown): ActionPlanValidation {
     rawActions = input
   } else if (isRecord(input)) {
     rawActions = input['actions']
+  }
+
+  // {"actions":[],"_requested_read_links":[3,4,5]}: what it wants is plain, and it stood nowhere among the actions (step-5, 12-25).
+  if (Array.isArray(rawActions) && rawActions.length === 0 && isRecord(input)) {
+    const links = Object.entries(input).find(([key, value]) => /read/i.test(key) && Array.isArray(value) && value.length > 0 && value.every((one) => typeof one === 'number' || typeof one === 'string'))
+    if (links) rawActions = [{ type: 'read', links: links[1] }]
   }
 
   if (!Array.isArray(rawActions)) {

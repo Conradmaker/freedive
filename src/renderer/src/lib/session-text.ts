@@ -20,6 +20,7 @@ const DEMO_SUMMARY_KEYS: Record<string, string> = {
   'Held the draft after your steer.': 'demoHeldDraft',
   // The engine's own stops: the verdict already says "Stopped", so these name the cause.
   'Stopped after 3 failed steps in a row.': 'stoppedFailures',
+  'Stopped: the same steps were repeated and changed nothing.': 'stoppedRound',
   'Stopped: no answer to the question.': 'stoppedNoAnswer',
   'Stopped after 3 consecutive steps with no visible screen change.': 'stoppedNoChange'
 }

@@ -1,7 +1,7 @@
 // Guard and verification logic adapted from Opensky `controls/guard.js` and
 // Freefall `server/dispatch.py`, `brain/loop.py` (MIT) — see THIRD_PARTY_NOTICES.md.
 import { glideDuration } from './pointer-path'
-import { alikeNames, ElementTable, hitAt, expectedControl, namedControl, type NumberedElement, type ScreenElement } from './element-table'
+import { kinOf, mixedUp, alikeNames, ElementTable, hitAt, expectedControl, namedControl, type NumberedElement, type ScreenElement } from './element-table'
 import { pickedAction, quickPickAction, quickPickable, quickPickPrompt, type ControlPicker, type PickedControl } from './quick-pick'
 import { BLIND_LOOK_FEEDBACK, blindReady, blindStepRequest, comparesAll, groundedWithoutScreen, picksByValue } from './blind-step'
 import type { ScrollAt, ScrollMotion } from './scroll-motion'
@@ -135,22 +135,34 @@ import { LivePlan } from './action-stream'
 import { sanitizePromptValue, stripFenceMarkers } from './prompt'
 import { isNewOnPage, elsewhereOnPage, pageSpeaksOf, type PageName } from './page-names'
 import { NOTHING_LISTED, whatChanged } from './what-changed'
-import { dialogsCameUp, keepsChange, placedAt, goesOut, skippedTyping, stillUntyped, typedNow, type CameUp, type Untyped, withoutClosed } from './came-up'
-import { choiceNamed, isMenuItem, itemFor, itemMeant, menuItems, passesMenuBy } from './menu-choice'
+import { dialogsCameUp, keepsChange, placedAt, goesOut, SAVES_IT, skippedTyping, stillUntyped, typedNow, type CameUp, type Untyped, withoutClosed } from './came-up'
+import { buttonMeant, countsAs, choiceNamed, isMenuItem, itemFor, itemMeant, menuItems, passesMenuBy } from './menu-choice'
 import { asItWasLeft, buttonsToKnow, closesUnasked, leftToDo, NOTHING_LEFT_NOTE, openPart, openPartNote, requestShape, SHORT_REQUEST, type RequestShape } from './long-request'
 import { besideNamed, closeUpArea, cutName, openedArea, endedWithReturn, notPressed, notWhatItShows, shownAnswer, wantsOnlyTheAnswer, SUM_NOT_SHOWN_FEEDBACK, onlyClosed, holdsNumber, misnoted, misnotedNote, type Misnoted, orderNow, standsAsListed, aboutATime, putsAway, cutNumber, rightSums, sentAlready, type SentWords, dateFromNowhere, notOffered, readOffPicture, setsTo } from './typing-checks'
 import { nextPress, standsFor, unaskedLimit, UNASKED_LIMIT_FEEDBACK } from './next-press'
-import { askedChoice, leftWasMoved, onlySearched, opensFind, pressedTheAsked, ONLY_SEARCHED_FEEDBACK, claimsUndone, NOTHING_DONE_FEEDBACK, nowNames, aboutThisScreen, ALREADY_ASKED_FEEDBACK, ANSWER_FIRST_FEEDBACK, asksLeave, BOX_NOT_SAVED_FEEDBACK, askedOnScreen, asksToKnow, asksToLook, DONE_TOO_SOON_FEEDBACK, doneTooSoon, leftOutPeople, leftUnchosen, leftUnmarked, leftUntyped, hasSaveButton, BOX_SCROLLED_FEEDBACK, isCostlyClick, listGoesOn, looksFurther, LOOK_AROUND_FEEDBACK, inTheWay, LOOK_YOURSELF_FEEDBACK, NOT_THERE_YET_FEEDBACK, PLANNED_UNSEEN_FEEDBACK, provenBy, titleHas, titleNowShows, linkFits, lastClause, newlyWritten, STEP_TAKEN_FEEDBACK, tookTheStep, saysItWill, saysNotSeen, skippedDeeds, WHOLE_LIST_FEEDBACK } from './done-check'
+import { addsMore, announcesMore, GOES_ON_FEEDBACK, saysItGoesOn, firstOfNewOrder, wordsChanged, listGoesFurther, askedChoice, leftWasMoved, onlySearched, opensFind, pressedTheAsked, ONLY_SEARCHED_FEEDBACK, claimsUndone, NOTHING_DONE_FEEDBACK, nowNames, aboutThisScreen, ALREADY_ASKED_FEEDBACK, ANSWER_FIRST_FEEDBACK, WORDLESS_FEEDBACK, asksLeave, BOX_NOT_SAVED_FEEDBACK, askedOnScreen, asksToKnow, asksToLook, DONE_TOO_SOON_FEEDBACK, doneTooSoon, leftOutPeople, leftUnchosen, leftUnmarked, leftUntyped, hasSaveButton, BOX_SCROLLED_FEEDBACK, isCostlyClick, listGoesOn, looksFurther, LOOK_AROUND_FEEDBACK, inTheWay, LOOK_YOURSELF_FEEDBACK, NOT_THERE_YET_FEEDBACK, PLANNED_UNSEEN_FEEDBACK, provenBy, titleHas, titleNowShows, linkFits, lastClause, newlyWritten, STEP_TAKEN_FEEDBACK, tookTheStep, saysItWill, saysNotSeen, skippedDeeds, WHOLE_LIST_FEEDBACK } from './done-check'
 import { chosenAnswer, spokenQuestion } from './answers'
 import { answeredService, playsNothing, NOT_PLAYING_FEEDBACK, ON_SERVICE_NOTE, titleOnService, titleToWatch, watchNote, watchSites } from './watching'
 import { INSTALL_NOTE, INSTALLED, NO_SUCH_APP, type AppInstaller, type Installable, appToInstall, installsOnTheWay } from './installing'
 import { asksForRows } from './rows'
 import { asksToTell, pageWords } from './telling'
+import type { PageText } from '../browser/page-text'
+import { wouldUndo, leftOutByDay, asksForAll, asManyAs, counterIn, howMany, oddOneOut, putSoFar, sameRow, soldOut, linkNames, namedExactly, opensQuietly, pagesForPrompt, readPageCalled, READ_AT_ONCE, rowAgainst, rowNames, rowPieces, rowsLeftOut, rowsPicked, READ_THEM_FEEDBACK, sameKind, saysBehind, saysWait, stateAsked, unseenOfKind, withPage, type PageRead } from './reading'
+import { twiceOn } from './twice'
+import { asksForSome, misread, namedNotPicked, settledIn, settlePrompt, withoutPartner, againstCheck, inWords, picksByCondition, rowCheckPrompt, sameList, type Verdict, verdictOf, verdictsIn } from './row-check'
 import { copyNote, copyWanted, designApp, designToDraw, DRAW_NOTE, DRAWN_NOTE, pageToCopy } from './page-to-design'
 import { asksForSums, sumsWorkedOut } from './sums'
-import { bestBy, betterOne, candidatesIn, goodsOn } from './best-one'
+import { asksForOverlap, overlapsOn } from './overlaps'
+import { answerCheckPrompt, answerWrong, saidOnlyBehind } from './answer-check'
+import { detailsIn, isEntry, namedAlike } from './entries'
+import { plainly } from './plain-page'
+import { listOn } from './rows-on-page'
+import { asksForSideBySide, sideBySide } from './side-by-side'
+import { asksForMost, beyondOrder, comparedAgainst, comparedInWords, comparedLeft, comparedOn, comparedPressed, comparesNumbers, orderedOn, type Compared } from './compared'
+import { answerBeaten, bestBy, betterOne, betterPage, candidatesIn, goodsOn } from './best-one'
+import { hourTooMany, otherHours, canPage, dayIn, dayShown, monthsAway, plainDays, turnsMonth } from './calendar'
 import { namesakes, namesakesNote } from './namesakes'
-import { addStepNote, ANSWER_MS, backAndForth, backAndForthNote, CARRY_ON_MS, type Unfinished, interruptedRequests, looksSince, onlyLooks, onlyLooksNote, saidThen, stepBrief, stepGoal, type StepAct } from './step-ledger'
+import { addStepNote, ANSWER_MS, backAndForth, backAndForthNote, goesRound, CARRY_ON_MS, type Unfinished, interruptedRequests, looksSince, onlyLooks, onlyLooksNote, saidThen, stepBrief, stepGoal, type StepAct } from './step-ledger'
 import { browserCommand, browserMessage, type BrowserCommand } from '../browser/commands'
 import type { BrowserApproval, BrowserControl } from '../browser/browser'
 
@@ -277,8 +289,11 @@ export interface PlatformAdapter {
   readTexts?(): Promise<string[] | null>
   /** The text of the web page in front, in view or not; null for an app without a page. */
   readPageText?(): Promise<string | null>
-  /** Scrolls the one control of this name in the front window into view; false when there is none, or several. */
-  revealNamed?(label: string, displayBounds?: Bounds): Promise<boolean | { handle: string; role: string; x: number; y: number }>
+  /** Where these links of the page in front lead, first those by handle, then those by name; null for what is no link. Never shown or sent. */
+  linkTargets?(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null>
+  rowTexts?(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null>
+  /** Scrolls the one control of this name in the front window into view; false when there is none, or several. `near`: words of its row. */
+  revealNamed?(label: string, displayBounds?: Bounds, near?: string): Promise<boolean | { handle: string; role: string; x: number; y: number }>
   /** The middle of the one thing of this name in view, a plain text included; null when there is none, or several. */
   placeNamed?(label: string, displayBounds?: Bounds): Promise<{ x: number; y: number } | null>
   /** Where this listed control is now, in 0-1000 of the display; 'gone' when the page has taken it away, null when unknown. */
@@ -402,6 +417,8 @@ export interface OrchestratorDeps {
   browser?: () => BrowserControl | undefined
   /** A public web page as an SVG, for "clone this page into Figma" (`page-to-design.ts`). */
   copyPage?: (url: string, signal: AbortSignal) => Promise<string>
+  /** The main text of public pages, read all at once in windows nobody sees; null for one that could not be read. */
+  readPages?: (urls: readonly string[], signal: AbortSignal) => Promise<Array<PageText | null>>
   /** Puts an app into Applications (`install-app.ts`), each time after a card. Absent where nothing can be installed. */
   installer?: AppInstaller
 }
@@ -529,6 +546,15 @@ const UP_LOOKS = 40
  * 900 ms), instead of always waiting 150 ms. A still screen goes on at once.
  */
 const SETTLE_LOOK_MS = 150
+/** A list is made whole by its "more" button: so often, and for so long. */
+const MORE_PRESSES = 12
+/** A counter is raised so many times at most. */
+const COUNTER_PRESSES = 20
+const WHOLE_LIST_MS = 5000
+const MORE_LOOKS = 12
+const MORE_LOOK_MS = 100
+/** So long a page that says it is loading is waited for before the brain is asked. */
+const PAGE_ARRIVES_MS = 2500
 const SETTLE_LOOKS = 4
 /** A web page still loading after a click or Return is waited for this long: a brain that sees half a page waits or presses again (2-3 s). */
 const PAGE_LOAD_MS = 1500
@@ -546,9 +572,12 @@ const WAIT_ONLY_STEPS = 5
 /** Controls a click always turns over; a radio button or a tab that is on stays on. */
 /** A control named ahead of its menu or dialog: looked for this often, this far apart. */
 const EXPECTED_LOOKS = 7
+/** So long is a word on the items of a list waited for, from when it was asked: 1.7 s at the median for 8 to 25 of them, 4.1 s at most. */
+const ROW_CHECK_MS = 6000
 const EXPECTED_LOOK_MS = 150
 /** Just scrolled to: it is on its way into view, and a long wait between looks is time lost (0.3 s a click, real window 2026-12-22). */
 const REVEALED_LOOKS = 12
+const MONTHS_AT_MOST = 15
 const REVEALED_LOOK_MS = 50
 const GLIDE_LOOKS = 10
 /** This many presses of one button in a reply set a value that is looked at before the next action. */
@@ -584,6 +613,12 @@ const HOVER_WAITS_MS = [120, 200, 300, 400, 500, 500] as const
 const SAID_WAITS_MS = [0, 120, 200] as const
 /** Looks for something that changes by itself: over a second in all, so a clock with seconds shows. */
 const BY_ITSELF_WAITS_MS = [500, 650]
+const CHOOSES_ROLE = /popup|radio/i
+const within = (count: number, least: number, most: number): boolean => count >= least && count <= most
+/** Items of a list opened one after the other for one `read`. */
+const ENTRIES_AT_ONCE = 12
+const ENTRY_LOOKS = 8
+const ENTRY_LOOK_MS = 60
 const FLIPS_ROLE = /^(?:ax)?(?:switch|checkbox|toggle)/i
 const TRY_ANOTHER_WAY_FEEDBACK =
   'You stopped after one way did not work. Try another now (open the item and edit it there, a menu, a keyboard shortcut, search). Only when no way is left, say in one sentence what you tried and what is in the way.'
@@ -640,6 +675,7 @@ function isMutatingAction(action: Action): boolean {
     action.type !== 'say' &&
     action.type !== 'annotate' &&
     action.type !== 'inspect' &&
+    action.type !== 'read' &&
     action.type !== 'done' &&
     action.type !== 'ask' &&
     action.type !== 'wait'
@@ -823,6 +859,13 @@ function nearArea(at: { x: number; y: number } | null, control?: { width?: numbe
 const ontoItself = (action: Extract<Action, { type: 'drag' }>): boolean => action.to.side === undefined && (action.from.element !== undefined ? action.from.element === action.to.element : isNamedEnd(action.from) && action.to.element === undefined && isNamedEnd(action.to) && action.from.label === action.to.label)
 const isNamedEnd = (end: DragEnd): boolean => end.element !== undefined || (end.label !== undefined && end.x === 0 && end.y === 0)
 
+/** `reply`: what has come so far, of which the first items can be read already. */
+interface RowCheck { request: string; provider: Provider; page: string; text: string; items: Verdict[] | null; reply: string; since: number; ready: Promise<void> }
+
+function rowsInWords(left: readonly Verdict[], wrong: readonly Verdict[]): string {
+  return [...(left.length > 0 ? [`these fit and were not picked: ${inWords(left)}`] : []), ...(wrong.length > 0 ? [`these were picked and do not fit: ${inWords(wrong)}`] : [])].join('; ')
+}
+
 function keptFeedback(name: string): string {
   return `A question came up about the change made for this request, and Freedive answered it with "${sanitizePromptValue(name, 40)}". What was planned after it did not run: do it from the screen as it is now.`
 }
@@ -866,7 +909,7 @@ function isThatClick(action: Action, control: NumberedElement): boolean {
 function samePress(a: { action: Action; element?: number }, b: { action: Action; element?: number }): boolean {
   if (a.action.type !== 'click' || b.action.type !== 'click') return false
   if (a.element !== undefined && b.element !== undefined) return a.element === b.element
-  return (a.action.label ?? '') === (b.action.label ?? '') && Math.hypot(a.action.x - b.action.x, a.action.y - b.action.y) <= SAME_CONTROL
+  return (a.action.label ?? '') === (b.action.label ?? '') && (a.action.row ?? '') === (b.action.row ?? '') && Math.hypot(a.action.x - b.action.x, a.action.y - b.action.y) <= SAME_CONTROL
 }
 
 /** An action that showed no visible change earlier in this request (Opensky ACT-16 stall memory). */
@@ -932,6 +975,8 @@ function describeGuardAction(action: Action): string {
     case 'triple-click':
     case 'right-click':
       return `${action.type}${action.label ? ` "${action.label}"` : ''} ${Math.round(action.x)},${Math.round(action.y)}`
+    case 'read':
+      return `read ${action.links.length} pages`
     case 'inspect':
       return `inspect ${Math.round(action.x)},${Math.round(action.y)} ${Math.round(action.width)}×${Math.round(action.height)}`
     case 'move':
@@ -1260,6 +1305,8 @@ export class Orchestrator {
   private page: { window: string; names: PageName[] | null } | null = null
   /** The title of a page that did not come to rest while it was waited for. */
   private restlessPage = ''
+  /** The window whose "more" button added nothing. */
+  private moreInVain = ''
   /** The control last pressed through something that lay over it. */
   private pressedUnder = ''
   /** The spot of the last such press, until its check says whether anything came of it. */
@@ -1494,11 +1541,13 @@ export class Orchestrator {
   /**
    * The control with this number, unless the name given with it is exactly another one's: a number is looked up and a
    * name is copied, so the name is right ("#83, Ænglisc" on a list where 83 was Afrikaans, step-5, real window 2026-12-22).
+   * Alike is not the same either: "마루실 15시" with the number of "마루실 12시" booked the wrong hours (step-5, 12-25).
    */
   private numberedTarget(element: number, label: string | undefined, onScreen: readonly ScreenElement[] | null): ScreenElement | undefined {
     const target = this.elementTable.resolve(element, onScreen)
-    if (!target || !label || alikeNames(label, target.label)) return target
-    const same = (onScreen ?? []).filter((one) => one.label.trim().toLowerCase() === label.trim().toLowerCase())
+    const own = label?.trim().toLowerCase()
+    if (!target || !own || target.label.trim().toLowerCase() === own) return target
+    const same = (onScreen ?? []).filter((one) => one.label.trim().toLowerCase() === own)
     return same.length === 1 ? same[0] : target
   }
 
@@ -1758,7 +1807,9 @@ export class Orchestrator {
       // It would not be pressed that way: once the page stands still, where it is then.
       if (action.type === 'click' && axTarget?.revealed && !ctx.dryRun) {
         await this.stoodStill(ctx.signal ?? new AbortController().signal)
-        const now = expectedControl(axTarget.label, (await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)) ?? null, true)
+        // Itself first: of ten "Follow" the name alone says nothing, and another person's was pressed (bench 12-25).
+        const itself = axTarget.axHandle ? await this.deps.platform.placeNow?.(axTarget.axHandle, this.lastDisplay?.bounds).catch(() => null) : null
+        const now = itself && itself !== 'gone' ? { ...axTarget, ...itself } : action.row !== undefined ? undefined : expectedControl(axTarget.label, (await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)) ?? null, true)
         if (!now || ctx.signal?.aborted) return { ok: false, detail: `"${axTarget.label}" could not be pressed` }
         axTarget = now
         action = { ...action, x: now.x, y: now.y }
@@ -1773,6 +1824,8 @@ export class Orchestrator {
       // "음량 70으로": a slider or stepper takes the number itself (NOCA `set_value`), not keys and not a drag by eye.
       if (action.type === 'type' && !ctx.dryRun && axTarget && NUMBER_ROLE.test(axTarget.role)) {
         const set = axTarget.axHandle && NUMBER_TEXT.test(action.text) ? await this.deps.platform.setElement?.(axTarget.axHandle, action.text.trim()).catch(() => undefined) : undefined
+        const typed = set === undefined && !preferAxPress ? await this.typeNumber(axTarget, action.text.trim(), ctx) : undefined
+        if (typed !== undefined) return { ok: true, detail: `"${axTarget.label}" now reads ${typed}` }
         return set !== undefined
           ? { ok: true, detail: `"${axTarget.label}" now reads ${set || action.text.trim()}` }
           : { ok: false, detail: `"${axTarget.label}" does not take a typed number. Drag its handle, or click it and press the arrow keys.` }
@@ -1843,6 +1896,30 @@ export class Orchestrator {
       // user movement from where the agent left the pointer.
       this.anchorDetectorToCurrentPointer()
     }
+  }
+
+  /**
+   * The year, the month and the day of a date field are steppers of their own in a browser, and take no number from outside: clicked and
+   * typed into, as a person does it (12-25: six steps over one date, and given up). What it reads afterwards, or undefined.
+   */
+  private async typeNumber(target: ScreenElement, text: string, ctx: DispatchContext): Promise<string | undefined> {
+    const { platform } = this.deps
+    if (target.role.replace(/^AX/, '') !== 'Incrementor' || !/^\d{1,6}$/.test(text) || !platform.refreshElements) return undefined
+    const own = (list: readonly ScreenElement[] | null | undefined): ScreenElement | undefined => {
+      const alike = (list ?? []).filter((one) => one.role.replace(/^AX/, '') === 'Incrementor' && one.label === target.label && one.inPage !== false)
+      return alike.length === 1 ? alike[0] : undefined
+    }
+    const here = own(await platform.refreshElements(this.lastDisplay?.bounds).catch(() => null))
+    if (!here || ctx.signal?.aborted) return undefined
+    const click: Action = { type: 'click', x: here.x, y: here.y, label: target.label }
+    if (!(await platform.driver.execute(click, { glideMs: this.glideFor(click, ctx.display), ...ctx })).ok || ctx.signal?.aborted) return undefined
+    if (!(await platform.driver.execute({ type: 'type', text }, ctx)).ok) return undefined
+    for (let look = 0; look < 4 && !ctx.signal?.aborted; look += 1) {
+      const now = own(await platform.refreshElements(this.lastDisplay?.bounds).catch(() => null))?.value
+      if (now !== undefined && Number(now) === Number(text)) return now
+      await this.sleep(60, ctx.signal).catch(() => undefined)
+    }
+    return undefined
   }
 
   private emit(event: EngineEvent): void {
@@ -2115,6 +2192,27 @@ export class Orchestrator {
     }
   }
 
+  /** The one field or picker of this name: waited for like a control of that name, and scrolled to when it is further down. */
+  private async fieldNamed(label: string, moved: boolean, signal: AbortSignal): Promise<NumberedElement | undefined> {
+    const platform = this.deps.platform
+    const find = (): NumberedElement | undefined => {
+      const fields = (platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).filter((one) => !one.disabled && /^(?:ax)?(?:text ?field|search ?field|text ?area|combo ?box|popup ?button)/i.test(one.role))
+      const alike = fields.filter((one) => alikeNames(label, one.label))
+      const one = expectedControl(label, fields) ?? namedControl(label, fields) ?? (alike.length === 1 ? alike[0] : undefined)
+      return one ? this.elementTable.number([one])[0] : undefined
+    }
+    for (let look = 0; look < (moved ? EXPECTED_LOOKS : 1) && !signal.aborted; look += 1) {
+      if (look > 0) await this.sleep(EXPECTED_LOOK_MS, signal)
+      if (look > 0 || moved) await platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)
+      const found = find()
+      if (found) return found
+    }
+    if (signal.aborted || !platform.revealNamed || this.deps.settings().approvalMode === 'ask' || !(await platform.revealNamed(label, this.lastDisplay?.bounds).catch(() => false))) return undefined
+    if (isBrowserApp(platform.activeApp?.()?.name)) await this.stoodStill(signal)
+    await platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)
+    return find()
+  }
+
   /** Scrolling to a control that nobody has seen yet, to click it at once: nothing that would need a card, and not when every step is asked about. */
   private mayReveal(action: Action): boolean {
     if (this.deps.settings().approvalMode === 'ask') return false
@@ -2214,14 +2312,14 @@ export class Orchestrator {
   }
 
   /** The item of the menu that was just opened that this name means, when it is not the item's exact name. */
-  private async choiceMeant(asked: string, signal: AbortSignal): Promise<string | undefined> {
+  private async choiceMeant(asked: string, request: string, signal: AbortSignal): Promise<string | undefined> {
     for (const wait of [0, 60, 120]) {
       if (wait) await this.sleep(wait, signal)
       if (signal.aborted) return undefined
       const listed = wait && this.deps.platform.refreshElements ? await this.deps.platform.refreshElements(this.lastDisplay?.bounds).catch(() => null) : this.deps.platform.visibleElements?.(this.lastDisplay?.bounds)
       const items = menuItems(listed)
       if (items.length === 0) continue
-      const meant = itemMeant(asked, items)
+      const meant = itemMeant(asked, items, request)
       return meant && assessAction({ type: 'click', x: 0, y: 0, label: meant }).risk === 'safe' ? meant : undefined
     }
     return undefined
@@ -2232,9 +2330,10 @@ export class Orchestrator {
    * choice three times running and never the picker, and the request stopped there (two-app bench 2026-12-23). Opening a list
    * changes nothing; one without that name is shut again.
    */
-  private async openPickerFor(named: string, onScreen: readonly ScreenElement[] | null, signal: AbortSignal): Promise<{ popup: { label: string; x: number; y: number; was: string }; item: string; items: string[] } | undefined> {
+  private async openPickerFor(named: string, request: string, onScreen: readonly ScreenElement[] | null, signal: AbortSignal): Promise<{ popup: { label: string; x: number; y: number; was: string }; item: string; items: string[] } | undefined> {
     const pickers = (onScreen ?? []).filter((one) => /^(?:ax)?popup ?button/i.test(one.role) && one.value !== undefined && !one.disabled)
     const [picker] = pickers
+    // Of several any could have "10:00", the start and the end alike: which one is meant is the brain's to say.
     if (!picker || pickers.length > 1 || menuItems(onScreen).length > 0 || !this.lastDisplay || !this.deps.platform.refreshElements) return undefined
     const press = (action: Action) => this.deps.platform.driver.execute(action, { dryRun: false, display: this.lastDisplay!, signal, onAnchor: () => undefined })
     if (!(await press({ type: 'click', x: picker.x, y: picker.y, label: picker.label }).catch(() => ({ ok: false }))).ok) return undefined
@@ -2243,7 +2342,7 @@ export class Orchestrator {
       const now = await this.deps.platform.refreshElements(this.lastDisplay.bounds).catch(() => null)
       const items = menuItems(now)
       if (items.length === 0) continue
-      const item = itemFor(named, items)
+      const item = itemFor(named, items, request)
       if (item && assessAction({ type: 'click', x: 0, y: 0, label: item }).risk === 'safe') return { popup: { label: picker.label, x: picker.x, y: picker.y, was: picker.value! }, item, items }
       break
     }
@@ -2310,7 +2409,23 @@ export class Orchestrator {
   }
 
   /** The words of the page in front, read afresh for every step of a request to tell what is there. */
-  private words: { window: string; words: { text: string; cut: boolean } } | null = null
+  private words: { window: string; words: { text: string; cut: boolean }; whole: string } | null = null
+  /** The other pages this request has seen or read ahead, for what has to be put together from several. */
+  private pagesRead: PageRead[] = []
+  /** The row of each listed control whose name others have too, by its number. */
+  private rowOf: ReadonlyMap<number, string> = new Map()
+  /** All the words of that row, to know which item it is: its name may be a date only. */
+  private rowWords: ReadonlyMap<number, string> = new Map()
+  /** What was pressed in which row for this request. */
+  private pressedRows: Array<{ label: string; row: string; step: number }> = []
+  /** What was said of every item of the lists of this request (`row-check.ts`), asked beside the plan. */
+  private rowChecks: RowCheck[] = []
+  /** The one of the list in front. */
+  private checkHere: RowCheck | undefined
+  /** The item of a list that was opened last: "Approve" beside the list is about that one. */
+  private openEntry: string | undefined
+  /** The items picked for this request, and whether by a switch or picker, which a later button has to save or send. */
+  private pickedItems: Array<{ name: string; state: boolean }> = []
   /** The page a later part of the request is about. */
   private ahead: string | undefined
   /** Apps looked up for installing, by name. */
@@ -2319,19 +2434,369 @@ export class Orchestrator {
   /** Words were just looked up on a page: when, and what it had before. */
   private sentSearch: { at: number; seen: readonly ScreenElement[] } | undefined
   private async primeWords(): Promise<void> {
-    if (!this.wantsWords) this.words = null
+    if (!this.wantsWords) {
+      this.words = null
+      this.pagesRead = []
+    }
     const app = this.deps.platform.activeApp?.() ?? null
     const settings = this.deps.settings()
     if (!this.wantsWords || !this.deps.platform.readPageText || settings.mode !== 'drive' || !isBrowserApp(app?.name) || this.sensitiveTitleActive() || matchExcludedApp(app, settings.excludedApps)) return
-    this.words = null
     const window = this.windowKey()
+    // The page it came from is kept: what is on it may be needed with what stands here.
+    if (this.words && this.words.window !== window) this.pagesRead = withPage(this.pagesRead, { name: this.words.window.slice(this.words.window.indexOf('|') + 1), text: this.words.whole, seen: true })
+    this.words = null
     const reading = this.deps.platform.readPageText().then((text) => {
-      const words = text ? pageWords(maskSecrets(text)) : undefined
-      this.words = words ? { window, words } : null
+      const whole = text ? maskSecrets(text) : ''
+      const words = whole ? pageWords(whole) : undefined
+      this.words = words ? { window, words, whole: whole.slice(0, 40_000) } : null
     }, () => undefined)
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([reading, new Promise((resolve) => (timer = setTimeout(resolve, WORDS_WAIT_MS)))])
     clearTimeout(timer)
+  }
+
+  /** The one button of a row that raises its counter, or puts what it shows in; undefined when there is none. */
+  private async buttonsOfRow(does: 'more' | 'puts', row: string): Promise<{ label: string; handle: string } | undefined> {
+    const { platform } = this.deps
+    const names = [...(platform.visibleElements?.(this.lastDisplay?.bounds) ?? []), ...(this.pageHas() ?? [])].filter((one) => /button$/i.test(one.role) && countsAs(one.label) === does).map((one) => one.label)
+    for (const label of [...new Set(names)].slice(0, 3)) {
+      for (const piece of rowPieces(row)) {
+        const found = await platform.revealNamed?.(label, this.lastDisplay?.bounds, piece).catch(() => false)
+        if (typeof found === 'object' && found) return { label, handle: found.handle }
+      }
+    }
+    return undefined
+  }
+
+  /** Whether these words are an item of the list in front with its own "담기" or "+", and no control themselves. The page may still be drawing. */
+  private async itemInFront(item: string, signal: AbortSignal): Promise<boolean> {
+    for (let look = 0; look < EXPECTED_LOOKS && !signal.aborted; look += 1) {
+      if (look > 0) await this.sleep(EXPECTED_LOOK_MS, signal)
+      await Promise.all([this.primePage(), look > 0 ? this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null) : undefined])
+      if (signal.aborted || this.pageHas()?.some((one) => one.label === item) || expectedControl(item, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)) return false
+      if ((await this.buttonsOfRow('puts', item)) ?? (await this.buttonsOfRow('more', item))) return true
+    }
+    return false
+  }
+
+  /**
+   * Has every item of the list in front, and of the pages read for this request, judged by itself, while the brain writes its plan. Only
+   * for a request that picks by what the items are, on a page that has something to press for each of them; not where the pick
+   * depends on other pages (the cheapest two), and not with a CLI, where a second question takes a process of its own.
+   */
+  private checkRows(request: string, provider: Provider, elements: readonly NumberedElement[], ids: { sessionId: string; turnId: string }, signal: AbortSignal): void {
+    const { platform } = this.deps
+    const settings = this.deps.settings()
+    const app = platform.activeApp?.() ?? null
+    if (provider.descriptor.kind !== 'turn' || settings.mode !== 'drive' || !platform.readPageText || !isBrowserApp(app?.name) || this.sensitiveTitleActive() || matchExcludedApp(app, settings.excludedApps)) return
+    if (asksToKnow(request) || !picksByCondition(request) || asksForMost(request) || bestBy(request).length > 0) return
+    const controls = elements.filter((one) => one.inPage !== false && (FLIPS_ROLE.test(one.role) || POPUP_ROLE.test(one.role)))
+    // A form sets one thing with each of its controls ("제품", "증상", "방문 일시"): nothing in it is an item to pick.
+    const kinds = new Map<string, number>()
+    for (const one of controls) { const kind = POPUP_ROLE.test(one.role) ? one.label.split(/\s/)[0]! : one.role; kinds.set(kind, (kinds.get(kind) ?? 0) + 1) }
+    const fields = elements.filter((one) => one.inPage !== false && /^(?:ax)?text ?(?:field|area)/i.test(one.role)).length
+    const alike = this.rowOf.size >= 3 || within(namedAlike(elements.filter((one) => one.inPage !== false && /button$/i.test(one.role) && !CHOOSES_ROLE.test(one.role)).map((one) => one.label)), 4, 40) || (fields < 3 && [...kinds.values()].some((many) => many >= 4))
+    const window = this.windowKey()
+    const names = [...new Set([...elements, ...(this.pageHas() ?? [])].filter((one) => /button$|checkbox|switch|toggle|radio/i.test(one.role)).map((one) => one.label))]
+    const states = controls.flatMap((one) => {
+      const now = one.value ?? (one.on === undefined ? undefined : one.on ? 'on' : 'off')
+      const row = this.rowOf.get(one.id)
+      return now === undefined ? [] : [`${row ? `${row}: ` : ''}${one.label} is ${now}`]
+    })
+    // Tabs are radio buttons in Chrome: "1월 14일" is chosen, and the request is about the 15th.
+    const tabs = elements.filter((one) => one.inPage !== false && /tab|radio/i.test(one.role) && !this.rowOf.has(one.id))
+    const chosen = tabs.filter((one) => one.on || one.selected)
+    // The page shows another day than they asked about: nothing on it is meant.
+    const [asked, shown] = [dayIn(request), chosen.length === 1 ? dayIn(chosen[0]!.label) : undefined]
+    if (asked && shown && (asked.month !== shown.month || asked.day !== shown.day)) return
+    if (chosen.length > 0) states.unshift(`chosen: ${chosen.map((one) => one.label).join(', ')}${tabs.length > chosen.length ? ` (not chosen: ${tabs.filter((one) => !chosen.includes(one)).slice(0, 12).map((one) => one.label).join(', ')})` : ''}`)
+    const ask = (page: string, text: string, buttons: readonly string[], set: readonly string[]): void => {
+      const before = this.rowChecks.findLast((one) => sameList(one, text, this.pickedItems.map((item) => item.name)))
+      if (before) {
+        if (page === window) this.checkHere = before
+        return
+      }
+      // Each button by a name of its own ("마루실 14시"): the lines of a table are judged ("마루실 10인 | 사용 중"). A table with nothing to
+      // press in it is there to be read or copied, and "not picked" would send the brain back to a sheet it had filled in (12-25).
+      const rows = text.split('\n').map((line) => line.split(' | ')).filter((cells) => cells.length >= 3).flatMap((cells) => cells[0]!.trim().split(/\s/)[0] || [])
+      if (!alike && rows.filter((row) => row.length > 1 && names.some((name) => name.includes(row))).length < 3) {
+        if (page === window) this.checkHere = undefined
+        return
+      }
+      const check: RowCheck = { request, provider, page, text, items: null, reply: '', since: this.now(), ready: Promise.resolve() }
+      this.rowChecks.push(check)
+      if (page === window) this.checkHere = check
+      const { system, user } = rowCheckPrompt(request, text, new Date(this.now()), buttons, set, [twiceOn(request, text), overlapsOn(request, text)].flatMap((fact) => fact ?? []))
+      this.budget?.recordRequest()
+      this.egress?.recordText(provider.descriptor.id, user)
+      check.ready = provider
+        .plan({ sessionId: ids.sessionId, turnId: `${ids.turnId}-rows`, prompt: `${system}\n\n${user}`, systemPrompt: system, userPrompt: user, signal, onText: (more) => { check.reply += more } })
+        .then((response) => {
+          this.egress?.recordTokens(response.usage)
+          this.budget?.recordTokens(response.usage)
+          const found = withoutPartner(request, verdictsIn(check.reply || (response.rawText ?? ''))).filter((item) => !misread(request, text, item))
+          check.items = namedNotPicked(request, found) ? [] : found
+          // The same rooms on the day that is meant: what was said of them on the other day holds no more.
+          const names = new Set(check.items.map((one) => one.name))
+          this.rowChecks = this.rowChecks.filter((one) => one === check || one.page !== check.page || !one.items || one.items.filter((item) => names.has(item.name)).length * 2 < one.items.length)
+        })
+        .catch(() => { check.items = [] })
+    }
+    const here = this.words?.window === window ? Promise.resolve(this.words.whole) : platform.readPageText().then((text) => (text ? maskSecrets(text) : ''), () => '')
+    // What the items show once they are opened, and the pages the request sends one to ("within our policy"), belong to what is judged.
+    const details = this.pagesRead.filter((one) => one.shown)
+    const beside = new Set(details.flatMap((one) => one.text.split('\n')))
+    const more = this.pagesRead.filter((one) => one.address && one.text.split('\n').filter((line) => line.includes(' | ')).length < 3).slice(-2)
+    void here.then((text) => {
+      if (!text || signal.aborted) return
+      const list = details.length === 0 ? text : text.split('\n').filter((line) => !beside.has(line)).join('\n')
+      ask(window, [list, ...details.map((one) => `=== What "${one.name}" shows:\n${one.text}`), ...(details.length > 0 ? more.map((one) => `=== Also read, "${one.name}":\n${one.text.slice(0, 2500)}`) : [])].join('\n'), names, states)
+    })
+    for (const one of this.pagesRead.filter((read) => read.address && read.text !== this.words?.whole && read.text.split('\n').filter((line) => line.includes(' | ')).length >= 3).slice(0, 3)) ask(one.name, one.text, [...names, ...(one.buttons ?? [])], [])
+  }
+
+  /** What was said of this item, by the row it stands in or its own name. Waited for while it is still being asked. */
+  private async rowSaid(row: string, signal: AbortSignal): Promise<Verdict | undefined> {
+    for (;;) {
+      const check = this.checkHere
+      const said = check && verdictOf(check.items ?? withoutPartner(check.request, verdictsIn(check.reply)).filter((item) => !misread(check.request, check.text, item)), row, check.items !== null)
+      // Held for an item, the brain needs to know which fit instead: "nothing fits" was said while the list still came in, and it pressed
+      // the same one again (step-5, 12-25). Whom somebody swaps with is known once all are here, too.
+      if ((said && said.fits !== 'no') || !check || check.items !== null || signal.aborted || check.since + ROW_CHECK_MS <= this.now()) return said
+      await this.sleep(50, signal).catch(() => undefined)
+    }
+  }
+
+  /** A question beside the request, text only, of the same brain. Nothing comes back when it takes too long. */
+  private async askAside(provider: Provider, { system, user }: { system: string; user: string }, ids: { sessionId: string; turnId: string }, signal: AbortSignal): Promise<string | undefined> {
+    this.budget?.recordRequest()
+    this.egress?.recordText(provider.descriptor.id, user)
+    let reply = ''
+    const asked = provider
+      .plan({ sessionId: ids.sessionId, turnId: `${ids.turnId}-aside`, prompt: `${system}\n\n${user}`, systemPrompt: system, userPrompt: user, signal, onText: (more) => { reply += more } })
+      .then((response) => {
+        this.egress?.recordTokens(response.usage)
+        this.budget?.recordTokens(response.usage)
+        return reply || response.rawText
+      })
+      // "actions":["토요일 선택"] is no plan, and the verdict before it stands.
+      .catch(() => reply || undefined)
+    return Promise.race([asked, this.sleep(ROW_CHECK_MS, signal).then(() => undefined, () => undefined)])
+  }
+
+  /** One item, asked about alone, where the check and the brain do not agree. */
+  private async settle(said: Verdict, wants: string, ids: { sessionId: string; turnId: string }, signal: AbortSignal): Promise<{ fits: boolean; why: string } | undefined> {
+    const check = this.rowChecks.find((one) => one.items?.includes(said))
+    const reply = check && (await this.askAside(check.provider, settlePrompt(check.request, check.text, said, wants), ids, signal))
+    const settled = reply ? settledIn(reply) : undefined
+    return check && settled && misread(check.request, check.text, { name: said.name, fits: settled.fits ? 'yes' : 'no', why: settled.why }) ? undefined : settled
+  }
+
+  private async rowsJudged(signal: AbortSignal): Promise<void> {
+    const open = this.rowChecks.filter((one) => one.items === null)
+    if (open.length === 0) return
+    const left = Math.max(...open.map((one) => one.since)) + ROW_CHECK_MS - this.now()
+    if (left > 0 && !signal.aborted) await Promise.race([Promise.all(open.map((one) => one.ready)), this.sleep(left, signal).catch(() => undefined)])
+  }
+
+  private isEntryHere(control: ScreenElement): boolean {
+    const all = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []
+    return isEntry(all.find((one) => one.label === control.label && Math.abs(one.y - control.y) < 4) ?? control, all)
+  }
+
+  /** A picker, a switch or a filter: it sets something, and saves nothing. */
+  private setsSomething(element: number): boolean {
+    const control = (this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).find((one) => one.label === this.elementTable.name(element))
+    return control !== undefined && (control.on !== undefined || FLIPS_ROLE.test(control.role) || POPUP_ROLE.test(control.role) || /link/i.test(control.role))
+  }
+
+  /** What fits instead, from the same list. */
+  private whatFits(said: Verdict): string {
+    const fit = this.rowChecks.find((one) => one.items?.includes(said))?.items?.filter((one) => one.fits === 'yes') ?? []
+    if (fit.length > 0) return `On this list these fit: ${inWords(fit)}.`
+    return this.rowChecks.some((one) => one.items?.includes(said)) ? 'Nothing on this list fits: what is meant may be on another page, day or week of it.' : ''
+  }
+
+  /**
+   * The items that fit and were not picked, and those picked that do not: over all the lists that were checked. `wrote`: something was
+   * written. With nothing picked, the items were then copied to another place, and none of them was to be pressed.
+   */
+  private rowsAgainst(all: boolean, wrote = false): { left: Verdict[]; wrong: Verdict[]; fit: number } {
+    const picked = this.pickedItems.map((one) => one.name)
+    if (wrote && !this.rowChecks.some((one) => one.items && picked.some((name) => verdictOf(one.items!, name)))) return { left: [], wrong: [], fit: 0 }
+    const each = this.rowChecks.flatMap((one) => (one.items ? [{ ...againstCheck(one.items, picked), fit: one.items.filter((item) => item.fits === 'yes').length }] : []))
+    const fit = each.reduce((sum, one) => sum + one.fit, 0)
+    const left = each.flatMap((one) => one.left)
+    // "One room for ten": of those that fit, one is enough. With two of them picked, all were meant: "the claims that have a receipt".
+    const took = new Set(this.rowChecks.flatMap((one) => picked.flatMap((name) => { const item = one.items ? verdictOf(one.items, name) : undefined; return item && item.fits !== 'no' ? [item.name] : [] })))
+    const several = took.size >= 2 && !this.rowChecks.some((one) => asksForSome(one.request))
+    return { left: all || several || left.length === fit ? left : [], wrong: each.flatMap((one) => one.wrong), fit }
+  }
+
+  /** "목록에는 게시일만 있습니다. 본문을 읽어 볼까요?", with the pages one `read` away (step-5, 12-25). */
+  private pointsBehind(...said: Array<string | undefined>): boolean {
+    return !this.pagesRead.some((one) => one.address) && saysBehind(said.filter(Boolean).join(' ')) && this.readsAhead()
+  }
+
+  /** Pages behind links can be read for this step: a request that has to know what stands there, in a browser, and not when every step is asked about. */
+  private readsAhead(): boolean {
+    const settings = this.deps.settings()
+    const app = this.deps.platform.activeApp?.() ?? null
+    return this.wantsWords && this.deps.readPages !== undefined && this.deps.platform.linkTargets !== undefined && settings.mode === 'drive' && settings.approvalMode !== 'ask' && isBrowserApp(app?.name) && !this.sensitiveTitleActive() && !matchExcludedApp(app, settings.excludedApps)
+  }
+
+  /**
+   * The pages behind these links of the page in front, read at once and kept for the next step. Where a link leads is asked of
+   * the browser itself, so an address the brain made up is never opened; nor one that may do something by being opened.
+   */
+  private async lookThrough(items: readonly ScreenElement[], after: number, signal: AbortSignal): Promise<number> {
+    const { platform } = this.deps
+    const read = async (): Promise<string> => maskSecrets((await platform.readPageText?.().catch(() => null)) ?? '')
+    const window = this.windowKey()
+    const base = await read()
+    let last = base
+    let shown = 0
+    for (const item of items.slice(0, ENTRIES_AT_ONCE)) {
+      if (signal.aborted) return shown
+      const here = expectedControl(item.label, (await platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)) ?? null) ?? item
+      if (!here.axHandle || !(await platform.pressElement?.(here.axHandle).catch(() => false))) break
+      let now = last
+      for (let look = 0; look < ENTRY_LOOKS && !signal.aborted; look += 1) {
+        await this.sleep(ENTRY_LOOK_MS, signal).catch(() => undefined)
+        const text = await read()
+        if (text !== last && text === now) break
+        now = text
+      }
+      // It led to another page after all: the rest of the list is not in front any more.
+      if (this.windowKey() !== window || (now === last && item !== items[0])) break
+      const details = detailsIn(base, now)
+      last = now
+      if (!details) continue
+      shown += 1
+      this.openEntry = item.whole ?? item.label
+      this.pagesRead = withPage(this.pagesRead, { name: item.whole ?? item.label, text: details, after, shown: true })
+    }
+    return shown
+  }
+
+  /** The pages of the items an answer compares are read, and what the question asks about that only they say is given back. */
+  private async behindCompared(request: string, compared: string, signal: AbortSignal): Promise<string[]> {
+    const list = this.words?.whole ?? ''
+    const said = compared.toLowerCase()
+    const links = (this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).filter((one) => /link/i.test(one.role) && one.inPage !== false && one.label.trim().length > 1).map((one) => one.label)
+    const items = [...new Set(links)].filter((label) => said.includes(label.toLowerCase()))
+    if (!list || !within(items.length, 2, 8)) return []
+    const before = this.pagesRead
+    await this.readBehind(items, 0, signal)
+    const words = saidOnlyBehind(request, list, this.pagesRead.filter((one) => one.address !== undefined).map((one) => one.text))
+    // Nothing new in them: the answer stands as it is.
+    if (words.length === 0) this.pagesRead = before
+    return words
+  }
+
+  private async readBehind(links: ReadonlyArray<number | string>, after: number, signal: AbortSignal): Promise<{ read: number; again?: number; told: string }> {
+    if (!this.readsAhead()) return { read: 0, told: 'Pages cannot be read ahead here. Open the one you need.' }
+    const onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
+    const wanted = links.flatMap((link): Array<{ name: string; handle?: string }> => {
+      let target = typeof link === 'number' ? this.elementTable.resolve(link, onScreen) : expectedControl(link, onScreen)
+      // Pages 2 and 3 of a list, by the names of their links and not by their numbers here.
+      if (typeof link === 'number' && !/link/i.test(target?.role ?? '')) target = (onScreen ?? []).find((one) => /link/i.test(one.role) && one.label.trim() === String(link)) ?? target
+      if (target) return [{ name: target.whole ?? target.label, ...(target.axHandle ? { handle: target.axHandle } : {}) }]
+      return typeof link === 'string' ? [{ name: link }] : []
+    })
+    const listed = wanted.filter((one) => one.handle !== undefined)
+    const named = wanted.filter((one) => one.handle === undefined)
+    const to = await this.deps.platform.linkTargets!(listed.map((one) => one.handle!), named.map((one) => one.name)).catch(() => null)
+    if (signal.aborted) return { read: 0, told: '' }
+    // Named as the pages read before are ("동네 지도 만들기 강의 계획서 - 한결대학교"), not as the link or its row.
+    const links_ = (onScreen ?? []).filter((one) => /link/i.test(one.role)).map((one) => one.label)
+    const others = named.flatMap((one, at) => (to?.[listed.length + at] ? [] : linkNames(one.name, links_).map((name) => ({ at: listed.length + at, name }))))
+    if (to && others.length > 0) {
+      const found = await this.deps.platform.linkTargets!([], others.map((one) => one.name)).catch(() => null)
+      if (signal.aborted) return { read: 0, told: '' }
+      others.forEach((one, index) => { if (typeof found?.[index] === 'string') to[one.at] ??= found[index] })
+    }
+    const missing: string[] = []
+    const entries = (onScreen ?? []).filter((one) => listed.some((own) => own.handle === one.axHandle) && !/link/i.test(one.role) && isEntry(one, onScreen ?? []))
+    const inPlace: ScreenElement[] = []
+    const pages = new Map<string, string>()
+    ;[...listed, ...named].forEach((one, at) => {
+      const address = to?.[at]
+      if (Array.isArray(address)) {
+        // One name for all of them ("강의 계획서" under each course): all of them are meant.
+        for (const each of address) if (opensQuietly(one.name, each) && !pages.has(each)) pages.set(each, one.name)
+        return
+      }
+      const entry = address ? undefined : entries.find((each) => each.axHandle === one.handle)
+      if (entry) inPlace.push(entry)
+      else if (!address) missing.push(`"${sanitizePromptValue(one.name, 60)}" is no link, or not a single one`)
+      else if (!opensQuietly(one.name, address)) missing.push(`"${sanitizePromptValue(one.name, 60)}" may do something when it is opened: click it if the request calls for that`)
+      else if (!pages.has(address)) pages.set(address, one.name)
+    })
+    let again = 0
+    for (const address of pages.keys()) {
+      if (!this.pagesRead.some((one) => one.address === address && one.after === after)) continue
+      pages.delete(address)
+      again += 1
+    }
+    const rest = Math.max(0, pages.size - READ_AT_ONCE)
+    for (const address of [...pages.keys()].slice(READ_AT_ONCE)) pages.delete(address)
+    if (rest > 0) missing.push(`${rest} more of them: ask for them again to read those too`)
+    const names = [...pages.values()]
+    const texts = pages.size > 0 ? await this.deps.readPages!([...pages.keys()], signal).catch(() => []) : []
+    if (signal.aborted) return { read: 0, told: '' }
+    let read = 0
+    ;[...pages].forEach(([address, name], at) => {
+      const page = texts[at]
+      if (!page || page.text.trim().length === 0) missing.push(`"${sanitizePromptValue(name, 60)}" could not be read from here: open it if you need it`)
+      else {
+        read += 1
+        // Of several links "강의 계획서" each page is called by its own title.
+        const alike = names.filter((one) => one === name).length > 1 || this.pagesRead.some((one) => one.name === name && one.address !== address)
+        this.pagesRead = withPage(this.pagesRead, { name: alike && page.title ? page.title : name, address, after, text: maskSecrets(page.title && !page.text.includes(page.title) ? `${page.title}\n${page.text}` : page.text), ...(page.buttons ? { buttons: page.buttons.map((one) => maskSecrets(one)) } : {}) })
+        if (page.locked) missing.push(`"${sanitizePromptValue(name, 60)}" asks to sign in: open it in the browser if you need it`)
+      }
+    })
+    const shown = inPlace.length > 0 ? await this.lookThrough(inPlace, after, signal) : 0
+    if (signal.aborted) return { read: 0, told: '' }
+    if (inPlace.length > shown) missing.push(`${inPlace.length - shown} items of the list did not show anything beside it: open them one by one`)
+    if (shown > 0) return { read: read + shown, told: [`${shown} items were opened in turn, and what each shows is given here under "Shown on this page for". The window still shows the last of them: to do something with another one, click it first, then its button, in one reply for all of them.`, ...(read > 0 ? [`${read} pages were read as well.`] : []), ...(missing.length > 0 ? [`Not read: ${missing.join('; ')}.`] : [])].join(' ') }
+    if (read === 0 && again > 0 && missing.length === 0) return { read, again, told: `You have read ${again === 1 ? 'that page' : `those ${again} pages`} already, and the text is given here under "Other pages read". Do not read them again: answer or act by what they say now.` }
+    return { read, again, told: [read > 0 ? `${read === 1 ? 'The page you asked for was' : `${read} pages were`} read, and the text is given here. The browser still shows the page it showed.` : 'None of those pages could be read.', ...(missing.length > 0 ? [`Not read: ${missing.join('; ')}.`] : [])].join(' ') }
+  }
+
+  /**
+   * "3월 14일" in a calendar that shows December: its own button is pressed until that month is there. What the day is called
+   * there comes back, or nothing where no calendar can be read.
+   */
+  private async pageToDay(wanted: string, opening: boolean, ctx: DispatchContext): Promise<string | undefined> {
+    const { signal } = ctx
+    const bounds = this.lastDisplay?.bounds
+    const usable = (): ScreenElement[] => (this.deps.platform.visibleElements?.(bounds) ?? []).filter((one) => !one.disabled)
+    const names = (): string[] => usable().map((one) => one.label)
+    let turns = monthsAway(wanted, names())
+    for (let look = 0; look < EXPECTED_LOOKS && opening && !turns && !dayShown(wanted, names()) && !plainDays(names()) && !signal.aborted; look += 1) {
+      await this.sleep(EXPECTED_LOOK_MS, signal)
+      await this.deps.platform.refreshElements?.(bounds).catch(() => null)
+      turns = monthsAway(wanted, names())
+    }
+    for (let turn = 0; turn < MONTHS_AT_MOST && !signal.aborted; turn += 1) {
+      const shown = dayShown(wanted, names())
+      if (shown || !turns) return shown
+      const button = expectedControl(turns.button, usable())
+      if (!button) return undefined
+      const before = names().join('|')
+      this.anchorDetectorToCurrentPointer()
+      const ran = await this.executeDriverAction({ type: 'click', x: button.x, y: button.y, label: button.label }, ctx, button)
+      if (!ran.ok) return undefined
+      for (let look = 0; look < EXPECTED_LOOKS && names().join('|') === before && !signal.aborted; look += 1) {
+        await this.sleep(REVEALED_LOOK_MS, signal)
+        await this.deps.platform.refreshElements?.(bounds).catch(() => null)
+      }
+      if (names().join('|') === before) return undefined
+      turns = monthsAway(wanted, names())
+    }
+    return undefined
   }
 
   /** An app just came to the front: its menus, for the step about to be planned. A slow app is not waited for. */
@@ -2557,6 +3022,19 @@ export class Orchestrator {
       // Read while the next look is waited for, not before it.
       if (still === 0 || thin || old || waiting) reading = this.deps.platform.refreshElements?.(look.display.bounds).then(() => undefined, () => undefined)
     }
+    // "찾는 중…": nothing moved, so the page looked finished, and the brain was asked only to say that it waits (3 of 7 calls, 12-25).
+    {
+      let waited = false
+      while (!signal.aborted && this.now() < until && ((await this.deps.platform.readTexts?.().catch(() => null)) ?? []).some(saysWait)) {
+        waited = true
+        await this.sleep(SETTLE_LOOK_MS, signal)
+      }
+      if (waited) {
+        if (this.now() >= until) this.restlessPage = page
+        grew = true
+        await Promise.all([this.deps.platform.refreshElements?.(last.display.bounds).catch(() => null), this.safeSnapshot({ fresh: true, diffOnly: true }).then((look) => (last = look ?? last))])
+      }
+    }
     // Its words were read with the first look, before the results were there: the brain chose by the empty page (step-5, TASK-85).
     await Promise.all([reading, grew && this.wantsWords && !signal.aborted ? this.primeWords() : undefined])
     return this.ensureEncodedFrame(last)
@@ -2639,6 +3117,19 @@ export class Orchestrator {
       if (now !== '' && now !== before && (other += 1) >= 3) break
     }
     return { before, now, followed: there !== null && !inTheWay(now) && link!.fits(before, now) }
+  }
+
+  /** The button that was pressed goes by these words now, in the same place: "발주" became "발주 취소". */
+  private async namedNowAt(pressed: Action, wanted: string, signal: AbortSignal): Promise<boolean> {
+    const words = normalizeSaid(wanted)
+    if (pressed.type !== 'click' || !words || !pressed.label || normalizeSaid(pressed.label).includes(words)) return false
+    for (const wait of [0, 80, 160]) {
+      if (wait) await this.sleep(wait, signal)
+      if (signal.aborted) return false
+      const now = await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)
+      if (now?.some((one) => Math.abs(one.x - pressed.x) <= 40 && Math.abs(one.y - pressed.y) <= 12 && normalizeSaid(one.label).includes(words))) return true
+    }
+    return false
   }
 
   /** The control that opened a menu, read again until it names what was picked from it. */
@@ -4427,6 +4918,84 @@ export class Orchestrator {
     return this.deps.platform.visibleElements?.(bounds) ?? null
   }
 
+  /** What the request means by comparing numbers, on the page in front and on those read ahead. */
+  private comparedPages(request: string): Array<{ page?: string; found: Compared }> {
+    if (!comparesNumbers(request)) return []
+    const here = this.words?.window === this.windowKey() ? comparedOn(request, this.words.whole) : undefined
+    const behind = this.pagesRead.flatMap((one) => { const found = one.text === this.words?.whole ? undefined : comparedOn(request, one.text); return found ? [{ page: one.name, found }] : [] })
+    return [...(here ? [{ found: here }] : []), ...behind]
+  }
+
+  /**
+   * "매물 더 보기" pressed until the list is whole, for a request that compares what is on it: from the first six of eighteen the
+   * wrong ones were chosen three times of three (step-5, 12-25). Only where the list in front has what is compared, and where one
+   * button adds to it. True when there is more on the page than before.
+   */
+  private async wholeList(request: string, signal: AbortSignal, pressed: (label: string) => void): Promise<boolean> {
+    const settings = this.deps.settings()
+    const window = this.windowKey()
+    const { platform } = this.deps
+    if (settings.mode !== 'drive' || settings.approvalMode === 'ask' || !platform.pressElement || !platform.revealNamed || !isBrowserApp(platform.activeApp?.()?.name) || this.moreInVain === window || this.sensitiveTitleActive()) return false
+    // "All the studios up to 10 million": cards, no table. Each of them has the same button.
+    const each = asksForAll(request) && picksByCondition(request) && (this.pageHas() ?? []).some((one) => one.several && /button$|checkbox|switch/i.test(one.role))
+    const rows = (): number => {
+      if (this.words?.window !== window) return 0
+      const { whole } = this.words
+      if (orderedOn(request, whole) !== undefined || comparedOn(request, whole)) return listOn(whole)!.rows.length
+      // The heart on a card is a picture: the lines tell that there are more cards, and one more is only "loading".
+      return each ? Math.floor(whole.split('\n').length / 3) : 0
+    }
+    const until = this.now() + WHOLE_LIST_MS
+    let grew = false
+    for (let times = 0; times < MORE_PRESSES && this.now() < until; times += 1) {
+      const before = rows()
+      if (before === 0) return grew
+      const all = [...(platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).map((one) => ({ label: one.label, role: one.role, several: undefined })), ...(this.pageHas() ?? [])].filter((one) => /button$/i.test(one.role) && addsMore(one.label))
+      const [label, ...others] = new Set(all.map((one) => one.label))
+      if (label === undefined || others.length > 0 || all.some((one) => one.several) || assessAction({ type: 'click', x: 0, y: 0, label }).risk !== 'safe') return grew
+      const inView = (): string | undefined => (platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).find((one) => one.label === label && /button$/i.test(one.role))?.axHandle
+      let handle = inView()
+      if (handle === undefined) {
+        const shown = await platform.revealNamed(label, this.lastDisplay?.bounds).catch(() => false)
+        if (shown === true) await platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)
+        handle = typeof shown === 'object' ? shown.handle : shown ? inView() : undefined
+      }
+      if (signal.aborted || handle === undefined || (await platform.pressElement(handle).catch(() => false)) === false) return grew
+      pressed(label)
+      for (let look = 0; look < MORE_LOOKS && rows() <= before && !signal.aborted; look += 1) {
+        await this.sleep(MORE_LOOK_MS, signal)
+        await this.primeWords()
+      }
+      if (signal.aborted) return grew
+      if (rows() <= before) {
+        this.moreInVain = window
+        return grew
+      }
+      grew = true
+      await Promise.all([this.primePage(), platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)])
+    }
+    return grew
+  }
+
+  /** The controls that share a name, told apart by the row they stand in. */
+  private async withRows(elements: NumberedElement[] | undefined): Promise<NumberedElement[] | undefined> {
+    const rowTexts = this.deps.platform.rowTexts
+    if (!elements || !rowTexts || this.sensitiveTitleActive() || !isBrowserApp(this.deps.platform.activeApp?.()?.name)) return elements
+    const often = new Map<string, number>()
+    for (const one of elements) if (one.axHandle && one.inPage !== false) often.set(one.label, (often.get(one.label) ?? 0) + 1)
+    const alike = elements.filter((one) => one.axHandle && one.inPage !== false && often.get(one.label)! > 1).slice(0, 80)
+    if (alike.length === 0) return elements
+    const rows = await rowTexts.call(this.deps.platform, alike.map((one) => one.axHandle!), alike.map((one) => one.label)).catch(() => null)
+    if (!rows) return elements
+    const names = rowNames(alike.map((one) => one.label), rows)
+    const of = new Map(alike.flatMap((one, at) => (names[at] ? [[one.id, maskSecrets(names[at])]] : [])))
+    this.rowOf = of
+    this.rowWords = new Map(alike.flatMap((one, at) => (rows[at] ? [[one.id, maskSecrets(rows[at].join(' | '))]] : [])))
+    // Pressed once by a name made up before the page was seen, the milk was added twice more: three for two (step-5, 12-25).
+    const pressed = (label: string, row: string): number => this.pressedRows.filter((one) => one.label === label && sameRow(one.row, row)).length
+    return of.size > 0 ? elements.map((one) => (of.has(one.id) ? { ...one, row: of.get(one.id)!, ...(pressed(one.label, of.get(one.id)!) > 0 ? { pressed: pressed(one.label, of.get(one.id)!) } : {}) } : one)) : elements
+  }
+
   private numberedElements(frame: ObservedFrame | null): NumberedElement[] | undefined {
     if (this.sensitiveTitleActive()) return undefined
     const visible = this.deps.platform.visibleElements?.(frame?.display.bounds)
@@ -4548,6 +5117,32 @@ export class Orchestrator {
     await Promise.all([refresh(frame.display.bounds).catch(() => null), this.primeMenu(), this.primePage(), this.primeWords()])
   }
 
+  /**
+   * "매물을 불러오는 중입니다…" on the first look: there is nothing to choose from yet, and the brain could only answer that it
+   * waits (1.2 to 2.2 s a time, step-5 12-25). True when it was waited for and the page has to be read anew.
+   */
+  private async pageArrives(): Promise<boolean> {
+    const settings = this.deps.settings()
+    const page = this.windowKey()
+    if (settings.mode !== 'drive' || !isBrowserApp(this.deps.platform.activeApp?.()?.name) || this.restlessPage === page) return false
+    const loads = async (): Promise<boolean> => ((this.wantsWords ? this.words?.whole.split('\n') : await this.readWindowTexts()) ?? []).some(saysWait)
+    if (!(await loads())) return false
+    const [epoch, until] = [this.epoch, this.now() + PAGE_ARRIVES_MS]
+    while (this.epoch === epoch && this.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_LOOK_MS))
+      if (this.wantsWords) await this.primeWords()
+      if (!(await loads())) return true
+    }
+    this.restlessPage = page
+    return true
+  }
+
+  private async observeAgain(): Promise<ObservedFrame | null> {
+    const frame = await this.safeSnapshot({ fresh: true })
+    await this.readControls(frame)
+    return frame
+  }
+
   private async observeWithElements(
     frameTask: Promise<ObservedFrame | null>,
     options?: { afterSettle?: boolean; skipAxRefresh?: boolean }
@@ -4566,6 +5161,7 @@ export class Orchestrator {
         ? refresh(knownBounds).catch(() => null)
         : null
     const [frame] = await Promise.all([frameTask, parallelAx, this.primeMenu(), this.pageHas() ? undefined : this.primePage(), this.primeWords()])
+    if (frame && (await this.pageArrives())) return this.observeAgain()
     if (frame && refresh && !this.sensitiveTitleActive()) {
       const sameBounds =
         knownBounds &&
@@ -4626,8 +5222,21 @@ export class Orchestrator {
     const installing = this.deps.installer && installsOnTheWay(request) ? [INSTALL_NOTE] : []
     const ahead = this.ahead && !stepGoalText.includes(`"${this.ahead}"`) ? [`For the part about YouTube, when you come to it, open-app "${this.ahead}" goes straight to that page.`] : []
     const feedback = [...this.turnFeedback, ...copy, ...installing, ...ahead, ...(title ? [watchNote(sanitizePromptValue(title, 80), settings.memory ?? [], requestLanguage(request) === 'Korean')] : settings.mode === 'drive' && titleOnService(request) ? [ON_SERVICE_NOTE] : []), ...(again ? [SAID_AGAIN_NOTE] : []), ...(listed ? [namesakesNote(listed.map((label) => sanitizePromptValue(label, 60)))] : [])]
+    const asked = request || stepGoalText
+    const picked = settings.mode === 'drive' && this.words?.window === this.windowKey() && asksForAll(asked) ? rowsPicked(asked, this.words.whole) : undefined
+    const compared = settings.mode === 'drive' ? this.comparedPages(asked) : []
+    const ordered = settings.mode === 'drive' && this.words?.window === this.windowKey() ? orderedOn(asked, this.words.whole) : undefined
+    const overlaps = this.words?.window === this.windowKey() ? overlapsOn(asked, this.words.whole) : undefined
+    const twice = this.words?.window === this.windowKey() ? twiceOn(asked, this.words.whole) : undefined
+    const sides = settings.mode === 'drive' ? sideBySide(asked, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []) : undefined
     const input = {
+      ...(overlaps ? { overlaps } : {}),
+      ...(sides ? { sides: sides.says } : {}),
+      ...(twice ? { twice } : {}),
+      ...(ordered ? { ordered } : {}),
+      ...(compared.length > 0 ? { compared: compared.map(({ page, found }) => ({ ...(page === undefined ? {} : { page }), says: comparedInWords(found) })) } : {}),
       userText: stepGoalText,
+      request: asked,
       activeApp,
       guard: settings.promptInjectionGuard,
       excludedApps: settings.excludedApps,
@@ -4641,7 +5250,11 @@ export class Orchestrator {
       ...(appKind(activeApp) === 'calculator' && !this.typedInVain ? { typesSums: true } : {}),
       ...(settings.mode === 'drive' && settings.approvalMode !== 'ask' && this.deps.platform.revealNamed ? { canReveal: true, elsewhere: elsewhereOnPage(this.pageHas(), uiElements ?? [], stepGoalText) } : {}),
       ...(settings.mode === 'drive' && this.deps.platform.pressMenu ? { menuCommands: menuLines(this.menu(), stepGoalText) } : {}),
-      ...(this.words ? { pageText: { ...this.words.words, ...(this.words.window === this.windowKey() ? {} : { earlier: true }) } } : {}),
+      ...(this.words ? { pageText: { ...this.words.words, text: plainly(this.words.words.text, this.words.whole), ...(this.words.window === this.windowKey() ? {} : { earlier: true }) } } : {}),
+      ...(this.pagesRead.length > 0 ? { otherPages: pagesForPrompt(this.pagesRead.filter((one) => !one.seen || !this.words || one.name !== this.words.window.slice(this.words.window.indexOf('|') + 1)).map((one) => ({ ...one, text: plainly(one.text) })), request || stepGoalText) } : {}),
+      ...(this.readsAhead() ? { readsAhead: true } : {}),
+      ...(picked ? { picked } : {}),
+      ...(canPage((uiElements ?? []).map((element) => element.label)) ? { calendar: true } : {}),
       ...(correctionContext.length > 0 ? { correctionContext } : {}),
       // Only before Freedive moves the pointer itself: then it is still the user's.
       ...pointer,
@@ -4701,10 +5314,13 @@ export class Orchestrator {
     const activeApp = this.deps.platform.activeApp?.() ?? null
     if (matchExcludedApp(activeApp, settings.excludedApps)) return
     await this.clearView()
-    this.wantsWords = asksToTell(trimmed) || asksForRows(trimmed) || bestBy(trimmed).length > 0
+    this.pagesRead = []
+    this.wantsWords = asksToTell(trimmed) || asksForRows(trimmed) || asksForAll(trimmed) || bestBy(trimmed).length > 0 || asksForOverlap(trimmed) || comparesNumbers(trimmed) || asksForMost(trimmed) || picksByCondition(trimmed)
     const frame = await this.observeWithElements(this.safeSnapshot())
     if (this.epoch !== epoch || this.turnRunning) return
-    this.prefetch = this.startPrefetch(trimmed, frame, activeApp, settings, epoch)
+    const elements = await this.withRows(this.numberedElements(frame))
+    if (this.epoch !== epoch || this.turnRunning) return
+    this.prefetch = this.startPrefetch(trimmed, frame, activeApp, settings, epoch, elements)
   }
 
   /** Send the planning request for `text` on `frame` now, and keep it for the turn that says the same. */
@@ -4713,11 +5329,11 @@ export class Orchestrator {
     frame: ObservedFrame | null,
     activeApp: { name: string; title?: string } | null,
     settings: FreediveSettings,
-    epoch: number
+    epoch: number,
+    elements = this.numberedElements(frame)
   ): Prefetch {
     const provider = this.deps.getProvider(settings.providerId)
     const abort = new AbortController()
-    const elements = this.numberedElements(frame)
     const blind = this.textFirst(text, provider, elements, settings)
     const prompts = this.stepPrompts(text, frame, activeApp, settings, [], true, elements, blind)
     if (this.words) this.egress?.recordText(settings.providerId, this.words.words.text)
@@ -5071,6 +5687,15 @@ export class Orchestrator {
       // The first action this step that was blocked, failed or lost its target: what follows was planned on
       // top of it, so no later input runs (Freefall dispatch stops the turn; Opensky Guard refuses the rest).
       let chainBroken: string | undefined
+      // A press in a row that was held or not found: presses in other rows go on, anything else would leave this page.
+      let heldRow: string | undefined
+      /** Rows that a press was held in by this very reply: the other presses in them are held as well. */
+      const heldNow = new Set<string>()
+      /** The item of the list in front that this reply is at (see `itemInFront`). */
+      let itemNow: string | undefined
+      /** "장바구니 담기" is called "담기" on this page: found out once, not at every press. And the rows found sold out. */
+      const calledHere = new Map<string, string>()
+      const goneHere = new Map<string, string>()
       // An action earlier in this reply visibly changed the screen: later coordinates were read off the old one.
       let batchMoved = false
       // An app this reply opened, not yet seen in front: keys and typing wait for it (Freefall `_app_check`).
@@ -5306,8 +5931,17 @@ export class Orchestrator {
       if (here || app === 'Figma') opensFirst = { type: 'open-app', app: here ? app : 'https://figma.new' }
     }
     this.ahead = !preplanned && !local ? placeAhead(turnGoalText) : undefined
-    this.wantsWords = !preplanned && !local && !page && (asksToTell(turnGoalText) || asksForRows(turnGoalText) || bestBy(turnGoalText).length > 0)
-    const worked = !preplanned && !local && asksForSums(turnGoalText) ? sumsWorkedOut() : undefined
+    if (!goingOn) {
+      this.pagesRead = []
+      this.pressedRows = []
+      this.rowChecks = []
+      this.checkHere = undefined
+      this.pickedItems = []
+      this.openEntry = undefined
+    }
+    const wantsAll = !preplanned && !local && settings.mode === 'drive' && asksForAll(turnGoalText)
+    this.wantsWords = !preplanned && !local && !page && (asksToTell(turnGoalText) || asksForRows(turnGoalText) || wantsAll || bestBy(turnGoalText).length > 0 || asksForOverlap(turnGoalText) || comparesNumbers(turnGoalText) || asksForMost(turnGoalText) || picksByCondition(turnGoalText))
+    const worked = !preplanned && !local && (asksForSums(turnGoalText) || bestBy(turnGoalText).length > 0) ? sumsWorkedOut() : undefined
     const teaching = !preplanned && !local && asksToBeShown(turnGoalText)
     // "소리 설정 열고 음소거 켜줘": parts done from the list of controls, with no brain, until one is not on it.
     const parts = preplanned || local || goingOn || !settings.localCommands || settings.mode !== 'drive' || opensFirst ? [] : requestParts(turnGoalText)
@@ -5355,6 +5989,17 @@ export class Orchestrator {
     let lastStepKeyOrTypeOnly = false
     let lastStepMoved = false
     let pendingInspectFrame: ObservedFrame | null = null
+    /** The last reply only had pages read: nothing on screen moved, and what counts is text. */
+    let justRead = false
+    let askedOfAll = false
+    let toldOfRows = 0
+    let toldAnswer = false
+    let lookedBehind = false
+    let toldSides = 0
+    let toldHours = false
+    let toldBeaten = false
+    /** Rows held back once for being of another kind than the request names. */
+    const toldAgainst = new Set<string>()
     let stepNotes: string[] = goingOn ? [...goingOn.notes] : []
     const shape = local || preplanned || answering ? SHORT_REQUEST : this.shapeOf(turnGoalText)
     /** What the brain wrote is still to do, and how often a done was held because of that. */
@@ -5373,6 +6018,7 @@ export class Orchestrator {
     const namesIn = new Map<string, readonly string[]>()
     const answer = answering && goingOn ? { question: sanitizePromptValue(answering.question ?? '', 300), said: sanitizePromptValue(chosen ?? text, 600) } : undefined
     let waitOnlyStreak = 0
+    let readInVain = 0
     let emptyReplies = 0
     /** The last reply only told what it would do next, and was sent back once. */
     let announced = false
@@ -5426,11 +6072,16 @@ export class Orchestrator {
     // Pressed before the whole list was seen, and held back. Another one bought since took its place: told that the first
     // "never ran", gemma4:31b put the right lamp in the cart twice (TASK-85).
     let heldBack: string | undefined
-    let toldBetter = false
+    let toldBetter = 0
+    let toldSlot = false
+    let toldOrder = false
+    let heldSave: { label: string; window: string } | undefined
     /** It was told once that what it was about to send has no text yet. */
     let toldUnwritten = false
     /** It was told once that it claims a deed and did nothing. */
     let toldIdle = false
+    let toldWordless = false
+    let toldOnward = false
     /** Text that was skipped and not typed since. */
     let notTyped: Untyped[] = []
     /** Every text it did type, so that one held back as said twice is not called missing. */
@@ -5486,6 +6137,8 @@ export class Orchestrator {
         repeatBlockedCount = 0
         unverified = undefined
         chainBroken = undefined
+        heldRow = undefined
+        heldNow.clear()
         batchMoved = false
         justOpened = undefined
         pendingFront = null
@@ -5611,7 +6264,7 @@ export class Orchestrator {
           // skip screen capture, AX probing, and image upload (Opensky `app/conversation.js`).
           const screenFree = stepIndex === 0 && !prelaunchedLedger && !goingOn && isScreenFreeFollowUp(turnGoalText, this.history)
           // Planning may already be under way from the pause before speech ended: same words, same screen.
-          const prefetched = stepIndex === 0 && !screenFree && !prelaunchedLedger && !goingOn ? this.takePrefetch(turnGoalText, providerId) : undefined
+          let prefetched = stepIndex === 0 && !screenFree && !prelaunchedLedger && !goingOn ? this.takePrefetch(turnGoalText, providerId) : undefined
           const canReuseVerifiedFastFrame: boolean =
             stepIndex > 0 &&
             lastStepKeyOrTypeOnly &&
@@ -5637,7 +6290,7 @@ export class Orchestrator {
                   : loads
                     ? await this.safeSnapshot({ fresh: true, diffOnly: true }) // loadedPage does the waiting: once, not twice
                   : await this.observeWithElements(
-                      stepIndex > 0
+                      stepIndex > 0 && !justRead
                         ? this.settledSnapshot(lastLook, signal, lastStepFastOnly ? 2 : SETTLE_LOOKS)
                         : this.safeSnapshot({ reuseWithinMs: 200 }),
                       stepIndex > 0
@@ -5655,6 +6308,21 @@ export class Orchestrator {
             frame = await this.loadedPage(frame, sent?.seen ?? seenBefore, lastLink, signal, awaited && { link: awaited.link !== undefined, up: () => this.cameUp(awaited!, signal) }, sent && sent.at + RESULTS_MS)
             if (this.epoch !== epochAtStart || signal.aborted) return
           }
+          if (frame && !screenFree && !inspectFrame && (asksForMost(turnGoalText) || comparesNumbers(turnGoalText) || (wantsAll && picksByCondition(turnGoalText))) && !(awaited && lastStepLoads)) {
+            const whole = await this.wholeList(turnGoalText, signal, (label) => {
+              const pressed: Action = { type: 'click', x: 0, y: 0, label }
+              this.emitAction(sessionId, turnId, this.newId('action'), pressed, 'done', executionMode)
+              turnHistoryActions.push(pressed)
+            })
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            if (whole) {
+              // What was planned ahead was planned on half of the list.
+              prefetched?.abort.abort()
+              prefetched = undefined
+              frame = (await this.observeAgain()) ?? frame
+              if (this.epoch !== epochAtStart || signal.aborted) return
+            }
+          }
           // The page came up while this step was got ready: the click before it did what was asked.
           const cameUp = awaited && frame ? await this.cameUp(awaited, signal) : false
           if (this.epoch !== epochAtStart || signal.aborted) return
@@ -5669,7 +6337,8 @@ export class Orchestrator {
             responseReadyAt = this.now()
             break brain
           }
-          const stepElements = screenFree ? undefined : this.numberedElements(frame)
+          const stepElements = screenFree ? undefined : await this.withRows(this.numberedElements(frame))
+          if (this.epoch !== epochAtStart || signal.aborted) return
           if (shape.parts) {
             if (activeApp) fronts.add(activeApp.name)
             if (activeApp && stepElements) {
@@ -5745,6 +6414,10 @@ export class Orchestrator {
             !screenFree &&
             !inspectFrame &&
             (prefetched ? prefetched.blind : this.textFirst(turnGoalText, this.deps.getProvider(providerId), stepElements, currentSettings))
+          // Only pages were read since the last look: the picture is the one it has seen, and what counts now is text.
+          const textOnly: boolean = justRead && !inspectFrame && this.deps.getProvider(providerId).descriptor.textFirst === true
+          justRead = false
+          if (textOnly) this.pushFeedback('No screenshot this time, as nothing on screen has changed: answer from the texts, or act through the listed controls and names.')
           if (frame) {
             this.lastDisplay = frame.display
             // Keep the full-screen frame as referenceFrame when sending an inspect zoom crop,
@@ -5752,7 +6425,7 @@ export class Orchestrator {
             referenceFrame = inspectFrame ? (lastLook ?? frame) : frame
             turnBaseline = referenceFrame
             clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
-            if (!prefetched && !blindStep) {
+            if (!prefetched && !blindStep && !textOnly) {
               this.egress?.recordFrame(providerId)
               this.budget?.recordFrame()
             }
@@ -5789,7 +6462,7 @@ export class Orchestrator {
           magnifyWindow = false
           const spot = underPointer ? closeUpArea(underPointer) : wholeWindow ? wholeWindow : readAt && (openedRow || misreadNumber) && readAt.app === front ? readAt : undefined
           const closeUp: ObservedFrame | null =
-            spot && frame && !inspectFrame && !blindStep && (!underPointer || changed === undefined || changed === NOTHING_LISTED) && this.deps.frames.cropRegion && this.deps.getProvider(providerId).descriptor.capabilities.closeUp
+            spot && frame && !inspectFrame && !blindStep && !textOnly && (!underPointer || changed === undefined || changed === NOTHING_LISTED) && this.deps.frames.cropRegion && this.deps.getProvider(providerId).descriptor.capabilities.closeUp
               ? await this.deps.frames.cropRegion(frame, spot).catch(() => null)
               : null
           if (this.epoch !== epochAtStart || signal.aborted) return
@@ -5830,6 +6503,7 @@ export class Orchestrator {
             this.egress?.recordText(providerId, stepGoalText)
             if (this.words) this.egress?.recordText(providerId, this.words.words.text)
           }
+          if (!local && !preplanned && executionMode === 'drive' && stepElements && !goingOn) this.checkRows(turnGoalText, provider, stepElements, { sessionId, turnId: stepTurnId }, signal)
           // One click on a listed control may be the whole request: ask that short question beside the plan.
           // Skip quick pick when a prefetched stream has already started delivering deltas.
           // Later on, the part of a longer request that comes next: the decision model alone, the brain has its plan to write.
@@ -5912,7 +6586,7 @@ export class Orchestrator {
               prompt: provider.descriptor.kind === 'realtime' ? use.userPrompt : use.prompt,
               systemPrompt: use.systemPrompt,
               userPrompt: use.userPrompt,
-              frame: frame && !blindStep
+              frame: frame && !blindStep && !textOnly
                 ? {
                     mimeType: frame.mimeType,
                     dataBase64: frame.dataBase64,
@@ -5930,6 +6604,7 @@ export class Orchestrator {
                 : undefined,
               history: [...this.history],
               signal: thisCall.signal,
+              ...(use !== prompts ? { strict: true } : {}),
               onText: (delta) => {
                 heard = true
                 into.push(delta)
@@ -6282,15 +6957,16 @@ export class Orchestrator {
           return rows ? ` The order now, top to bottom: ${rows.map((row, at) => `${at + 1}. "${sanitizePromptValue(row, 40)}"`).join(', ')}.` : ''
         }
         for (let index = 0; index < planActions.length || (stopBrokenStream(), await (leads !== undefined && index === 1 ? afterLead(leads) : livePlan?.has(index))); index += 1) {
-          const written = planActions[index]
+          let written = planActions[index]
           if (!written) continue
+          let pickerChoice: string | undefined
           // "청구서" onto "청구서" among nine files put away: nothing to do, and it made the drags look like a reordering.
           if (written.type === 'drag' && ontoItself(written)) continue
-          if (written.type === 'ask' && !toldToLook && !local && !preplanned && executionMode === 'drive' && (asksToLook(written.question) || (!overheard && (saysNotSeen(written.question) || asksLeave(written.question))))) {
+          if (written.type === 'ask' && !toldToLook && !local && !preplanned && executionMode === 'drive' && (asksToLook(written.question) || (!overheard && (saysNotSeen(written.question) || asksLeave(written.question) || this.pointsBehind(written.question, assistantSay))))) {
             toldToLook = true
             looksInstead = true
             results.push('skipped: look first (ask)')
-            this.pushFeedback(asksToLook(written.question) ? LOOK_YOURSELF_FEEDBACK : saysNotSeen(written.question) ? LOOK_AROUND_FEEDBACK : ALREADY_ASKED_FEEDBACK)
+            this.pushFeedback(this.pointsBehind(written.question, assistantSay) ? READ_THEM_FEEDBACK : asksToLook(written.question) ? LOOK_YOURSELF_FEEDBACK : saysNotSeen(written.question) ? LOOK_AROUND_FEEDBACK : ALREADY_ASKED_FEEDBACK)
             continue
           }
           // The second drag was aimed at places the first one had changed, and "Done" was pressed on whatever came of it
@@ -6336,13 +7012,85 @@ export class Orchestrator {
           if (batchMoved && (('element' in planned && planned.element !== undefined) || (planned.type === 'click' && Boolean(planned.label)) || (planned.type === 'drag' && (isNamedEnd(planned.from) || isNamedEnd(planned.to)))) && this.deps.platform.refreshElements) {
             await this.deps.platform.refreshElements(this.lastDisplay?.bounds).catch(() => null)
           }
+          // A field by its name: one that the click before brings up, or one further down the form.
+          if (planned.type === 'type' && planned.label !== undefined && planned.element === undefined) {
+            const { label: fieldName, ...rest } = planned
+            const field: NumberedElement | undefined = chainBroken || executionMode !== 'drive' ? undefined : await this.fieldNamed(fieldName, batchMoved, signal)
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            const cursor = this.deps.platform.focusedField?.()
+            if (!field && !chainBroken && executionMode === 'drive' && cursor?.label && !alikeNames(fieldName, cursor.label)) {
+              chainBroken ??= `the field "${fieldName}" did not come up`
+              hadFailure = true
+              this.emitAction(sessionId, turnId, this.newId('action'), rest, 'skipped', executionMode, undefined, 'stale-target')
+              results.push('skipped: stale-target (type)')
+              this.pushFeedback(`No single field named "${sanitizePromptValue(fieldName, 60)}" is here, so nothing was typed. Pick the field from the list as it is now.`)
+              continue
+            }
+            planned = { ...rest, ...(field ? { element: field.id } : {}) }
+          }
+          // Words for a picker are the choice in it: it is opened, and the choice clicked.
+          if (planned.type === 'type' && planned.element !== undefined && !chainBroken && executionMode === 'drive') {
+            const picker = this.elementTable.resolve(planned.element, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
+            if (picker && /popup ?button/i.test(picker.role) && picker.value !== undefined) {
+              if (normalizeSaid(picker.value) === normalizeSaid(planned.text)) {
+                results.push(`ok: type (it says "${sanitizePromptValue(picker.value, 40)}" already)`)
+                continue
+              }
+              planned = { type: 'click', x: 0, y: 0, element: planned.element, label: planned.text }
+              written = planned
+            }
+          }
+          // {"label":"2022년","row":"연식"}, where "연식" is a picker: the choice in it.
+          if (planned.type === 'click' && planned.byName === true && planned.label && planned.row !== undefined && !chainBroken && executionMode === 'drive') {
+            const whose = normalizeSaid(planned.row)
+            const list = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []
+            const pickers = list.filter((one) => /popup ?button/i.test(one.role) && one.value !== undefined && !one.disabled && normalizeSaid(one.label) === whose)
+            if (pickers.length === 1 && !expectedControl(planned.label, list)) {
+              pickerChoice = planned.label
+              planned = { type: 'click', x: 0, y: 0, label: pickers[0]!.label, byName: true }
+              written = planned
+            }
+          }
           if (openedPopup && !chainBroken && planned.type === 'click' && planned.byName === true && planned.label && executionMode === 'drive') {
-            const meant = await this.choiceMeant(planned.label, signal)
+            // {"label":"Can view","row":"Priya Nair"} right after her picker: the choice in the menu that is open, not something in her row.
+            const button: string = planned.label
+            if (planned.row !== undefined && this.pageHas()?.some((one) => one.label === button && /button$/i.test(one.role)) !== true) planned = { type: 'click', x: 0, y: 0, label: button, byName: true }
+            const meant: string | undefined = await this.choiceMeant(button, turnGoalText, signal)
             if (this.epoch !== epochAtStart || signal.aborted) return
             if (meant) planned = { ...planned, label: meant }
           }
+          // "우유", then "담기": an item of the list in front, which is no control. It cannot be opened and need not be: the button is in its
+          // row. Looked for, it broke off all that came after it, two calls of nine (step-5, real window 12-25).
+          if (planned.type === 'click' && planned.byName === true && planned.label && !openedPopup && !chainBroken && !local && !preplanned && executionMode === 'drive') {
+            if (countsAs(planned.label)) {
+              if (planned.row === undefined && itemNow !== undefined && !expectedControl(planned.label, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)) planned = { ...planned, row: itemNow }
+            } else {
+              itemNow = undefined
+              const item = planned.label
+              const isItem = (row: string | undefined): boolean => row === undefined || sameRow(row, item) || row.includes(item) || item.includes(row)
+              if (isItem(planned.row) && this.deps.platform.revealNamed && isBrowserApp(this.activeAppName()) && !expectedControl(item, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)) {
+                await livePlan?.has(index + 1)
+                const next = planActions[index + 1]
+                if (next?.type === 'click' && next.label && countsAs(next.label) && isItem(next.row) && (await this.itemInFront(item, signal))) itemNow = item
+              }
+              if (this.epoch !== epochAtStart || signal.aborted) return
+              if (itemNow !== undefined) {
+                results.push(`ok: click "${sanitizePromptValue(item, 40)}" (not needed: it is no control, and its row is on this page)`)
+                continue
+              }
+            }
+          }
+          // The other rows do not hang on one that was not pressed. The next page does: from there it cannot be pressed any more.
+          if (heldRow && isMutatingAction(planned) && !(planned.type === 'click' && (planned.row !== undefined || (planned.element !== undefined && this.rowOf.has(planned.element))))) chainBroken ??= heldRow
+          // The day was changed in this reply, and the hours of the new one are still coming: waited for by name.
+          if (planned.type === 'click' && planned.element !== undefined && planned.label && !planned.effect && !chainBroken && !local && executionMode === 'drive' && planned.label.trim() === this.elementTable.name(planned.element)?.trim() && planActions.slice(0, index).some(isMutatingAction) && assessAction({ type: 'click', x: 0, y: 0, label: planned.label }).risk === 'safe') {
+            const now = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
+            if (now && !this.elementTable.resolve(planned.element, now) && !dialogsCameUp(plannedFrom && withoutClosed(plannedFrom, now), now)) {
+              planned = { type: 'click', x: 0, y: 0, label: planned.label, byName: true, ...(planned.row ? { row: planned.row } : {}) }
+            }
+          }
           // The menu or dialog the last click opened may still be drawing.
-          let named = planned.type === 'click' && planned.byName === true ? planned.label : undefined
+          let named: string | undefined = planned.type === 'click' && planned.byName === true ? planned.label : undefined
           // A new folder's name is written straight into its field, and Return keeps it. Step looks for a "새로운 폴더" to click
           // first and a "만들기" after it: the one ran the menu command a second time, the other cost 1.4 s of waiting (TASK-72).
           if (named !== undefined && !chainBroken && index > 0 && executionMode === 'drive' && !local && this.deps.platform.focusedField?.()?.editable === true && !expectedControl(named, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)) {
@@ -6364,21 +7112,353 @@ export class Orchestrator {
           if (named !== undefined && !chainBroken && pendingFront && executionMode !== 'dry-run' && this.deps.platform.pressMenu) await this.waitForFrontApp(pendingFront.app, pendingFront.before, signal)
           let command: Pick<MenuCommand, 'path' | 'disabled'> | undefined =
             planned.type === 'click' && planned.menu ? { path: planned.menu } : named !== undefined && !chainBroken && isMenuPath(named) ? await this.namedCommand(named) : undefined
-          const canReveal = named !== undefined && !command && !chainBroken && executionMode === 'drive' && this.deps.platform.revealNamed !== undefined && this.mayReveal(planned)
+          // "안슬기 | 개발팀" for "디자인팀 사람들 전부": the page's own column is asked before the press, and said once.
+          if (wantsAll && planned.type === 'click' && !command && !chainBroken && !local && executionMode === 'drive' && this.words?.window === this.windowKey()) {
+            const whose = planned.row ?? (planned.element !== undefined ? this.rowOf.get(planned.element) : undefined) ?? planned.label ?? (planned.element !== undefined ? this.elementTable.name(planned.element) : undefined)
+            const against = whose ? rowAgainst(turnGoalText, this.words.whole, whose) : undefined
+            if (against && !toldAgainst.has(against.name)) {
+              toldAgainst.add(against.name)
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push(`skipped: that row says "${sanitizePromptValue(against.has, 40)}" ("${sanitizePromptValue(against.name, 40)}")`)
+              this.pushFeedback(`"${sanitizePromptValue(against.name, 40)}" was not pressed: that row says "${sanitizePromptValue(against.has, 40)}", and they asked for "${sanitizePromptValue(against.wants, 40)}". Press it again only if it belongs to the request all the same.`)
+              heldRow ??= 'a press before it was held'
+              hadFailure = true
+              continue
+            }
+          }
+          // "Leave out the ones I wrote to today", and that row says so.
+          if (planned.type === 'click' && !command && !chainBroken && !local && !preplanned && executionMode === 'drive' && this.words?.window === this.windowKey()) {
+            const pressed: string | undefined = planned.row ?? (planned.element !== undefined ? this.rowOf.get(planned.element) : undefined) ?? planned.label ?? (planned.element !== undefined ? this.elementTable.name(planned.element) : undefined)
+            const out = pressed ? leftOutByDay(turnGoalText, this.words.whole, pressed) : undefined
+            if (out && !toldAgainst.has(out.name)) {
+              toldAgainst.add(out.name)
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push(`skipped: enough of "${sanitizePromptValue(out.name, 40)}" (that row says "${sanitizePromptValue(out.has, 40)}")`)
+              this.pushFeedback(`"${sanitizePromptValue(out.name, 40)}" was not pressed: that row says "${sanitizePromptValue(out.has, 40)}", and they asked to leave those out. The others went on without it.`)
+              hadFailure = true
+              continue
+            }
+          }
+          if (planned.type === 'click' && planned.element !== undefined && !command && !chainBroken && !local && !preplanned && executionMode === 'drive') {
+            const now: readonly ScreenElement[] | null = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
+            const own: string | undefined = this.elementTable.name(planned.element)
+            const target: ScreenElement | undefined = this.numberedTarget(planned.element, planned.label, now)
+            if (planned.label && own && target?.label === own && mixedUp(planned.label, own, now)) {
+              const wanted = planned.label.trim()
+              const grey = now?.some((one) => one.disabled && one.label.trim() === wanted)
+              chainBroken ??= `there is no "${sanitizePromptValue(planned.label, 40)}" to press`
+              hadFailure = true
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'stale-target')
+              results.push('skipped: stale-target (click)')
+              this.pushFeedback(`Nothing was pressed: #${planned.element} is "${sanitizePromptValue(own, 60)}", not "${sanitizePromptValue(planned.label, 60)}", and ${grey ? 'that one is greyed out' : 'no control in view is called that: it is taken or not on offer'}. Choose one that is there${kinOf(wanted, now).length > 0 ? `; now there are, ${sanitizePromptValue(kinOf(wanted, now).join('; '), 500)}` : ''}.`)
+              continue
+            }
+            // Pressed again, "되돌리기" took back the cancellation three times over (step-5, 12-25).
+            const before = target ? [...doneInTurn, ...acts.flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].flatMap((did) => (did.type === 'click' ? [did] : [])).findLast((did) => Math.hypot(did.x - target.x, did.y - target.y) <= 12) : undefined
+            const item: string | undefined = this.rowWords.get(planned.element)
+            if (target && before?.label && wouldUndo(target.label, before.label) && !toldAgainst.has(`<${item ?? target.label}`) && !(item && this.rowChecks.some((one) => one.items && verdictOf(one.items, item)?.fits === 'no'))) {
+              toldAgainst.add(`<${item ?? target.label}`)
+              hadFailure = true
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push(`skipped: it would take back "${sanitizePromptValue(before.label, 40)}"`)
+              this.pushFeedback(`"${sanitizePromptValue(target.label, 40)}"${item ? ` of "${sanitizePromptValue(this.rowOf.get(planned.element) ?? item, 60)}"` : ''} was not pressed: "${sanitizePromptValue(before.label, 40)}" was pressed there before and worked, and this would take it back. If that was right, leave it and go on, or reply with done. Press it only if that was the wrong one.`)
+              chainBroken ??= 'a press before it would have taken back what was done'
+              continue
+            }
+          }
+          // Three seats "side by side" with the aisle in the middle, although the prompt had the ones that are (step-5, 12-25).
+          if (planned.type === 'click' && !command && !chainBroken && !local && !preplanned && executionMode === 'drive' && toldSides < 2 && asksForSideBySide(turnGoalText)) {
+            const label = planned.label ?? (planned.element !== undefined ? this.elementTable.name(planned.element) : undefined)
+            const sides = sideBySide(turnGoalText, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? [])
+            if (label && sides?.alone.has(label)) {
+              toldSides += 1
+              hadFailure = true
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push('skipped: not next to the others (click)')
+              this.pushFeedback(`"${sanitizePromptValue(label, 40)}" was not pressed: it does not stand with enough free ones next to it. By where they are on the page: ${sanitizePromptValue(sides.says, 1200)}. Take one group of these if it is what was asked for in every other way too (its kind, price or place). If none is, go on with what the request says for that case: another day, time or page.`)
+              chainBroken ??= 'a place before it was not next to the others'
+              continue
+            }
+          }
+          // Judged item by item beside the plan: the two disagree, so nothing is pressed until the brain has looked at that item again.
+          if (planned.type === 'click' && !command && !chainBroken && !local && !preplanned && executionMode === 'drive' && this.rowChecks.length > 0 && !openedPopup) {
+            const label: string | undefined = planned.label ?? (planned.element !== undefined ? this.elementTable.name(planned.element) : undefined)
+            const control = (this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).find((one) => one.label === label)
+            const opens = control !== undefined && this.isEntryHere(control)
+            const row: string | undefined = (planned.element !== undefined ? this.rowWords.get(planned.element) : undefined) ?? planned.row
+            // "Approve" beside the list is about the claim that is open; to open one is to look at it.
+            const item: string | undefined = opens ? undefined : row ?? (this.openEntry && label && control && /button$/i.test(control.role) && !verdictOf(this.checkHere?.items ?? [], label) ? this.openEntry : label)
+            const saves = item === label && !(planned.element !== undefined && this.setsSomething(planned.element)) && this.pickedItems.some((one) => one.state && this.rowChecks.some((check) => check.items && verdictOf(check.items, one.name)))
+            const said: Verdict | undefined = item ? await this.rowSaid(item, signal) : undefined
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            const judgedHere: readonly Verdict[] = this.checkHere?.items ?? (said ? [said] : [])
+            const takesBack = said !== undefined && this.pickedItems.some((one) => verdictOf(judgedHere, one.name)?.name === said.name)
+            // It was told, looked again and presses all the same: it says no to that reason, also for the next one with it. One by one, five
+            // people reminded on another day took three failed steps, and the request was given up (step-5, 12-25).
+            if (said && toldAgainst.has(`?${said.name}`) && !toldAgainst.has(`!${said.why}`)) {
+              // Neither is right by being asked twice: "두유" went in for milk each time, and a check misread who was reminded today. A third look, at this one alone.
+              const settled = said.fits === 'no' && !takesBack && !toldAgainst.has(`=${said.name}`) ? await this.settle(said, planNote ?? '', { sessionId, turnId }, signal) : undefined
+              if (this.epoch !== epochAtStart || signal.aborted) return
+              if (settled && !settled.fits) {
+                toldAgainst.add(`=${said.name}`)
+                this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+                results.push(`skipped: "${sanitizePromptValue(said.name, 40)}" does not fit (looked at twice)`)
+                this.pushFeedback(`"${sanitizePromptValue(said.name, 60)}" was looked at once more by itself, and it does not fit: ${sanitizePromptValue(settled.why || said.why, 200)}. Leave it out and go on with the others. ${this.whatFits(said)}`)
+                heldRow ??= 'a press before it was held'
+                hadFailure = true
+                continue
+              }
+              toldAgainst.add(`!${said.why}`)
+              // The check was the one that misread: nothing else it said for that reason counts, now or when it is done.
+              if (settled?.fits) for (const one of this.rowChecks) if (one.items) one.items = one.items.filter((item) => item.fits !== 'no' || (item.name !== said.name && item.why !== said.why))
+            }
+            if (said && said.fits !== 'yes' && !takesBack && !toldAgainst.has(`?${said.name}`) && !toldAgainst.has(`!${said.why}`)) {
+              toldAgainst.add(`?${said.name}`)
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push(`skipped: enough of "${sanitizePromptValue(said.name, 40)}" (checked: ${sanitizePromptValue(said.why, 60)})`)
+              this.pushFeedback(`Nothing was pressed for "${sanitizePromptValue(said.name, 60)}": checked item by item, ${said.fits === 'already' ? 'it is done already' : 'it does not fit what they asked for'} (${sanitizePromptValue(said.why, 140)}). ${this.whatFits(said)} Press it only if that is wrong, and correct your note.`)
+              heldRow ??= 'a press before it was held'
+              hadFailure = true
+              continue
+            }
+            // "Save", with one of the people left as they were.
+            const { left, wrong } = saves && !said ? this.rowsAgainst(wantsAll) : { left: [], wrong: [] }
+            if (left.length + wrong.length > 0 && toldOfRows < 2) {
+              toldOfRows += 1
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push(`skipped: ${left.length + wrong.length} of the items to put right first (${sanitizePromptValue(label ?? '', 40)})`)
+              this.pushFeedback(`"${sanitizePromptValue(label ?? '', 40)}" was not pressed yet. Checked item by item: ${rowsInWords(left, wrong)}. Look at these again, put right what is wrong, then go on.`)
+              chainBroken ??= 'some of the items are to be put right first'
+              hadFailure = true
+              continue
+            }
+          }
+          // "채소", then "수량 늘리기" of the leek, in one reply: the words in hand are of the page before, and a counter that begins at one
+          // was raised once for one of it (real window, step-5, 12-25).
+          if (planned.type === 'click' && planned.row !== undefined && !command && !chainBroken && !local && !preplanned && executionMode === 'drive' && this.wantsWords && this.words?.window !== this.windowKey() && countsAs(planned.label ?? '')) {
+            await this.primeWords()
+            if (this.epoch !== epochAtStart || signal.aborted) return
+          }
+          // "무농약 콩나물" for "콩나물", which stands on this page too: said once, with what the page says of it.
+          const inItsRow = planned.type === 'click' && !command && !chainBroken && !local && !preplanned && executionMode === 'drive' && this.words?.window === this.windowKey() ? (planned.row ?? (planned.element !== undefined ? this.rowOf.get(planned.element) : undefined)) : undefined
+          const unfit = inItsRow && comparesNumbers(turnGoalText) ? comparedOn(turnGoalText, this.words!.whole) : undefined
+          const unfitRow = unfit ? comparedAgainst(unfit, inItsRow!) : undefined
+          if (unfit && unfitRow && (!toldAgainst.has(unfitRow) || heldNow.has(unfitRow))) {
+            toldAgainst.add(unfitRow)
+            heldNow.add(unfitRow)
+            this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+            results.push(`skipped: ${sanitizePromptValue(unfit.by, 60)} does not hold for "${sanitizePromptValue(unfitRow, 40)}"`)
+            this.pushFeedback(`"${sanitizePromptValue(unfitRow, 40)}" was not pressed: ${sanitizePromptValue(comparedInWords(unfit), 600)}.`)
+            heldRow ??= 'a press before it was held'
+            hadFailure = true
+            continue
+          }
+          const beyond = inItsRow && asksForMost(turnGoalText) ? beyondOrder(turnGoalText, this.words!.whole, inItsRow) : undefined
+          if (beyond && (!toldAgainst.has(beyond.name) || heldNow.has(beyond.name))) {
+            toldAgainst.add(beyond.name)
+            heldNow.add(beyond.name)
+            this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+            results.push(`skipped: "${sanitizePromptValue(beyond.name, 60)}" is not one of the first ${beyond.first.length}`)
+            // The others in the same reply do not wait for it: what is told here is enough to put it right.
+            this.pushFeedback(`"${sanitizePromptValue(beyond.name, 60)}" was not pressed. Worked out from the numbers on this page, those they asked for are: ${beyond.first.map((one) => `"${sanitizePromptValue(one, 60)}"`).join(', ')}. Press the ones of these that were not pressed yet.`)
+            hadFailure = true
+            continue
+          }
+          const exactly = inItsRow ? rowPieces(inItsRow).flatMap((piece) => { const one = namedExactly([turnGoalText, ...this.pagesRead.map((read) => read.text), ...stepNotes], this.words!.whole, piece); return one ? [{ ...one, piece }] : [] })[0] : undefined
+          if (exactly && (!toldAgainst.has(exactly.piece) || heldNow.has(exactly.piece))) {
+            toldAgainst.add(exactly.piece)
+            heldNow.add(exactly.piece)
+            this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+            results.push(`skipped: "${sanitizePromptValue(exactly.piece, 40)}" is not "${sanitizePromptValue(exactly.name, 40)}"`)
+            this.pushFeedback(`"${sanitizePromptValue(exactly.piece, 40)}" was not pressed: this page has "${sanitizePromptValue(exactly.name, 40)}" itself${exactly.says ? `, and says "${sanitizePromptValue(exactly.says, 40)}" there` : ''}. Take that one, or leave it out and say why if it cannot be had. Press the other only if they asked for it.`)
+            heldRow ??= 'a press before it was held'
+            hadFailure = true
+            continue
+          }
+          // As many as they asked for are in, or this press would make it more: it is left out, and the rest goes on.
+          const pressing = inItsRow && planned.type === 'click' ? countsAs(planned.label ?? (planned.element !== undefined ? this.elementTable.name(planned.element) : undefined) ?? '') : undefined
+          const before = pressing === 'puts' || pressing === 'more' ? this.pressedRows.filter((one) => sameRow(one.row, inItsRow!)) : []
+          const { put, next } = putSoFar(before.map((one) => one.label))
+          const wanted = pressing === 'puts' || pressing === 'more' ? howMany([turnGoalText, ...this.pagesRead.map((read) => read.text), ...stepNotes], inItsRow!) : undefined
+          // Where nothing in the row puts it in, the counter is the basket's own: that number is the brain's to judge.
+          if (wanted !== undefined && (pressing === 'puts' || (await this.buttonsOfRow('puts', inItsRow!)))) {
+            await this.primeWords()
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            const shown = this.words ? counterIn(this.words.whole, inItsRow!) : undefined
+            if (pressing === 'puts' ? put >= wanted : put + (shown ?? next) >= wanted) {
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push(`skipped: enough of "${sanitizePromptValue(inItsRow!, 40)}" (${pressing === 'puts' ? `${put} of ${wanted} in before` : `with it ${put + (shown ?? next) + 1}, and they want ${wanted}`})`)
+              continue
+            }
+            // "담기, 수량 늘리기, 수량 늘리기" for three: one was in the basket, and the counter beside it stood at three.
+            if (pressing === 'puts' && shown !== undefined && put + shown < wanted) {
+              const more = await this.buttonsOfRow('more', inItsRow!)
+              for (let times = put + shown; more && times < wanted && times < put + shown + COUNTER_PRESSES; times += 1) {
+                if (signal.aborted || (await this.deps.platform.pressElement?.(more.handle).catch(() => false)) === false) break
+                const raised: Action = { type: 'click', x: 0, y: 0, label: more.label, row: inItsRow! }
+                this.emitAction(sessionId, turnId, this.newId('action'), raised, 'done', executionMode)
+                this.pressedRows.push({ label: more.label, row: inItsRow!, step: stepIndex })
+                turnHistoryActions.push(raised)
+              }
+              if (more) await this.primeWords()
+              if (this.epoch !== epochAtStart || signal.aborted) return
+              const now = more && this.words ? counterIn(this.words.whole, inItsRow!) : undefined
+              if (more && now !== wanted - put) {
+                this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+                results.push(`skipped: the counter of "${sanitizePromptValue(inItsRow!, 40)}" is at ${now ?? 'an unknown number'}`)
+                this.pushFeedback(`They want ${wanted} of "${sanitizePromptValue(inItsRow!, 60)}", and ${put > 0 ? `${put} went in before, but the` : 'the'} counter there shows ${now ?? 'no number that can be read'}. Look at it, put it right and go on.`)
+                heldRow ??= 'a press before it was held'
+                hadFailure = true
+                continue
+              }
+            }
+          }
+          // The number is not known: "담기" for the milk ran in an earlier reply, and this one starts on the milk again.
+          const added = put > 0 && wanted === undefined ? before.find((one) => one.step !== stepIndex && countsAs(one.label) === 'puts') : undefined
+          const addedRow = added ? `+${added.row}` : ''
+          if (added && (!toldAgainst.has(addedRow) || heldNow.has(addedRow))) {
+            toldAgainst.add(addedRow)
+            heldNow.add(addedRow)
+            this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+            results.push(`skipped: "${sanitizePromptValue(added.label, 40)}" ran for "${sanitizePromptValue(added.row, 40)}" before`)
+            this.pushFeedback(`Nothing was pressed for "${sanitizePromptValue(added.row, 60)}": you pressed "${sanitizePromptValue(added.label, 40)}" there in an earlier step, and it counts. Only if that did not take, or if more of it is still missing, press for just what is missing. Otherwise go on with the rest.`)
+            heldRow ??= 'a press before it was held'
+            hadFailure = true
+            continue
+          }
+          // "選択した人にリマインドを送る", with one who said no among five who did not answer.
+          if (planned.type === 'click' && wantsAll && !command && !chainBroken && !local && !preplanned && executionMode === 'drive' && this.words?.window === this.windowKey()) {
+            const rowsNow = [...doneInTurn, ...acts.slice(0, results.length).flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].flatMap((did) => (did.type === 'click' ? [did.row ?? did.label ?? ''] : [])).filter(Boolean)
+            // Pressed twice, it is out again.
+            const chosen = [...new Set(rowsNow)].filter((name) => rowsNow.filter((one) => one === name).length % 2 === 1)
+            const pressed = planned.row ?? planned.label ?? (planned.element !== undefined ? (this.rowOf.get(planned.element) ?? this.elementTable.name(planned.element)) : undefined) ?? ''
+            const odd = chosen.includes(pressed) ? undefined : oddOneOut(this.words.whole, chosen, pressed)
+            if (odd && !toldAgainst.has(`!${odd.name}`)) {
+              toldAgainst.add(`!${odd.name}`)
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'cut-short')
+              results.push(`skipped: one of those picked says "${sanitizePromptValue(odd.has, 40)}" ("${sanitizePromptValue(odd.name, 40)}")`)
+              this.pushFeedback(`"${sanitizePromptValue(pressed, 60)}" was not pressed yet: of those you picked, "${sanitizePromptValue(odd.name, 40)}" says "${sanitizePromptValue(odd.has, 40)}", and all the others say "${sanitizePromptValue(odd.others, 40)}". If it does not belong to what they asked for, press it once more to take it out. Then go on.`)
+              heldRow ??= 'a press before it was held'
+              hadFailure = true
+              continue
+            }
+          }
+          // A day months away from the one in view.
+          if (named !== undefined && planned.type === 'click' && !command && !chainBroken && !local && executionMode === 'drive' && dayIn(named) && !expectedControl(named, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)) {
+            const day = await this.pageToDay(named, batchMoved, { dryRun: false, display: this.lastDisplay ?? DEFAULT_DISPLAY, signal, onAnchor: (point) => { if (point) this.detector.anchorAt(this.lastOwnAnchor = point) } })
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            if (day) planned = { ...planned, label: (named = day) }
+          }
+          // The link of one shop, with another the cheapest by the note that is written along with it: that one is opened.
+          if (planned.type === 'click' && !chainBroken && !local && executionMode === 'drive' && bestBy(turnGoalText).length > 0 && this.pagesRead.some((one) => one.address)) {
+            const link: string | undefined = planned.label ?? (planned.element !== undefined ? this.elementTable.name(planned.element) : undefined)
+            const own: string | undefined = link ? readPageCalled(this.pagesRead, link) : undefined
+            // One picked with the note written already was picked by it.
+            const note: string | undefined = own && livePlan && !livePlan.noteFirst ? await livePlan.noted() : undefined
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            const better: string | undefined = note ? betterPage(turnGoalText, candidatesIn((worked ?? sumsWorkedOut()).text(note)), link!) : undefined
+            const there: string | undefined = better ? readPageCalled(this.pagesRead, better) : undefined
+            if (there && there !== own) {
+              this.sessionDomains.add(new URL(there).hostname)
+              planned = { type: 'open-app', app: there }
+              named = undefined
+            }
+          }
+          // A page that was read ahead, called from another one than its link is on.
+          const readBefore: string | undefined = named !== undefined && planned.type === 'click' && !command && !chainBroken && !local && executionMode === 'drive' && !planned.row && !expectedControl(named, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null) && this.pageHas()?.some((name) => name.label === named) !== true ? readPageCalled(this.pagesRead, named) : undefined
+          if (readBefore) {
+            // Its address came from a link of the page itself, and a click on that link would have gone there.
+            this.sessionDomains.add(new URL(readBefore).hostname)
+            planned = { type: 'open-app', app: readBefore }
+            named = undefined
+          }
+          // The one in that row, of all the controls called so: nothing is guessed when there is none.
+          const row: string | undefined = planned.type === 'click' && named !== undefined && !command && !chainBroken && executionMode === 'drive' && this.deps.platform.revealNamed ? planned.row : undefined
+          const goneBefore = row !== undefined ? goneHere.get(row) : undefined
+          if (goneBefore !== undefined) {
+            hadFailure = true
+            acts[results.length] = { action: planned }
+            this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'stale-target')
+            results.push(`skipped: sold out ("${sanitizePromptValue(row!, 40)}": "${sanitizePromptValue(goneBefore, 30)}")`)
+            continue
+          }
+          const called: string | undefined = row !== undefined ? calledHere.get(named!) : undefined
+          if (called !== undefined && planned.type === 'click') {
+            named = called
+            planned = { ...planned, label: called }
+          }
+          let inRow: Awaited<ReturnType<NonNullable<typeof this.deps.platform.revealNamed>>> | undefined = row !== undefined ? false : undefined
+          for (const piece of row !== undefined ? rowPieces(row) : []) {
+            inRow = (await this.deps.platform.revealNamed!(named!, this.lastDisplay?.bounds, piece).catch(() => false)) ?? false
+            if (typeof inRow === 'object' || this.epoch !== epochAtStart || signal.aborted) break
+          }
+          if (row !== undefined && typeof inRow !== 'object' && !signal.aborted && this.epoch === epochAtStart) {
+            // The name was made up before the page was seen: the button in that row that it can only mean.
+            await this.primePage()
+            const names: string[] = [...(this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []), ...(this.pageHas() ?? [])].filter((one) => /button$/i.test(one.role)).map((one) => one.label)
+            const meant: string | undefined = names.includes(named!) ? undefined : buttonMeant(named!, names)
+            for (const piece of meant !== undefined && assessAction({ type: 'click', x: 0, y: 0, label: meant }).risk === 'safe' ? rowPieces(row) : []) {
+              inRow = (await this.deps.platform.revealNamed!(meant!, this.lastDisplay?.bounds, piece).catch(() => false)) ?? false
+              if (typeof inRow === 'object' || this.epoch !== epochAtStart || signal.aborted) break
+            }
+            if (typeof inRow === 'object' && planned.type === 'click') {
+              calledHere.set(named!, meant!)
+              named = meant
+              planned = { ...planned, label: meant! }
+            }
+          }
+          if (this.epoch !== epochAtStart || signal.aborted) return
+          if (inRow !== undefined && typeof inRow !== 'object' && this.pressedRows.some((one) => one.label === named && sameRow(one.row, row!))) {
+            // "찜하기" is "찜 해제" there by now: it was asked for again, and three steps went by with nothing pressed (step-5, 12-25).
+            this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'already-done')
+            results.push(`skipped: "${sanitizePromptValue(named!, 40)}" ran for "${sanitizePromptValue(row!, 40)}" before`)
+            this.pushFeedback(`"${sanitizePromptValue(named!, 40)}" was pressed for "${sanitizePromptValue(row!, 60)}" in an earlier step, and it counts: that button is not there any more.`)
+            continue
+          }
+          if (inRow !== undefined && typeof inRow !== 'object') {
+            hadFailure = true
+            acts[results.length] = { action: planned }
+            await this.primeWords()
+            const gone = this.words ? soldOut(this.words.whole, row!) : undefined
+            if (gone) {
+              // There is nothing to press in that row, now or later: the rest does not wait for it.
+              goneHere.set(row!, gone)
+              this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'stale-target')
+              results.push(`skipped: sold out ("${sanitizePromptValue(row!, 40)}": "${sanitizePromptValue(gone, 30)}")`)
+              this.pushFeedback(`"${sanitizePromptValue(row!, 60)}" could not be pressed: the page says "${sanitizePromptValue(gone, 30)}" of it. Tell the user so. The other presses went on without it.`)
+              continue
+            }
+            this.emitAction(sessionId, turnId, this.newId('action'), planned, 'skipped', executionMode, undefined, 'stale-target')
+            results.push(`skipped: stale-target ("${sanitizePromptValue(named!, 40)}" of "${sanitizePromptValue(row!, 40)}")`)
+            this.pushFeedback(`No single "${sanitizePromptValue(named!, 60)}" stands in a row with "${sanitizePromptValue(row!, 60)}", so it was not pressed. Copy the words of that row exactly as the page has them.`)
+            heldRow ??= `"${named}" was not found in that row`
+            continue
+          }
+          // One more of a kind that was pressed in this request ("김하늘 초대", then "한여울 초대"): it is no surprise what it does.
+          const likePressed = named !== undefined && [...doneInTurn, ...acts.slice(0, results.length).flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].some((did) => did.type === 'click' && did.label !== undefined && sameKind(did.label, named!))
+          const canReveal = named !== undefined && !command && !chainBroken && inRow === undefined && executionMode === 'drive' && this.deps.platform.revealNamed !== undefined && (this.mayReveal(planned) || (likePressed && this.deps.settings().approvalMode !== 'ask'))
           // "[click 282 languages, click English]": a name the page did not have before belongs to what that click opened,
           // in view or not, so it may be scrolled to as well.
           const cameWithClick = named !== undefined && canReveal && batchMoved && isNewOnPage(named, this.pageHas())
           // Read a moment ago as further down this page: looking for it in view first finds nothing.
           const furtherDown = canReveal && !batchMoved && !planActions.slice(0, index).some(isMutatingAction) && this.pageHas()?.some((name) => name.label === named) === true && !expectedControl(named, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
+          // Going through a list, the next one is on this same page as before, wherever the last press scrolled it to.
+          const onThisPage: boolean = canReveal && batchMoved && !cameWithClick && !openedPopup && (wantsAll || likePressed) && this.pageHas()?.some((name) => name.label === named && !name.several) === true && !expectedControl(named, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)
           // Typing opens nothing a "저장" could be waited for in: with none in the window, the menu's own is meant. It was
           // looked for in the window for 1.4 s first (12-24). A page may still draw its button, so not in a browser.
           if (named !== undefined && !command && !chainBroken && executionMode === 'drive' && ['type', 'key'].includes(planActions[index - 1]?.type ?? '') && !isBrowserApp(this.activeAppName()) && !expectedControl(named, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)) {
             const ofMenu = await this.namedCommand(named)
             if (ofMenu && !ofMenu.disabled) command = ofMenu
           }
-          if (named !== undefined && !command && !chainBroken && !furtherDown && !choicesSeen.includes(named) && executionMode !== 'dry-run') await this.waitForNamed(named, batchMoved, signal, false, cameWithClick ? 3 : EXPECTED_LOOKS)
+          if (named !== undefined && !command && !chainBroken && !furtherDown && !onThisPage && inRow === undefined && !choicesSeen.includes(named) && executionMode !== 'dry-run') await this.waitForNamed(named, batchMoved, signal, false, cameWithClick ? 3 : EXPECTED_LOOKS)
           // Named after the control under it, so the card and the safety check both see "Send".
           let onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
+          const brought = (shown: { handle: string; role: string; x: number; y: number }): ScreenElement[] => [...(onScreen ?? []).filter((one) => one.label !== named), { role: shown.role, label: named!, x: shown.x, y: shown.y, axHandle: shown.handle, pressable: true, inPage: true, revealed: true }]
+          if (typeof inRow === 'object') {
+            // "Cancel Fitloop?" had come up over the page, and the next plan's "Manage" was pressed beneath it (step-5, 12-25).
+            if (batchMoved && (await this.deps.platform.reachesElement?.(inRow.handle).catch(() => true)) === false) onScreen = (await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)) ?? onScreen
+            onScreen = brought(inRow)
+          }
           // "Duplicate" with no such control on screen is the command of that name.
           if (named !== undefined && !command && !chainBroken && !choicesSeen.includes(named) && !expectedControl(named, onScreen)) command = await this.namedCommand(named)
           let wordInView: { x: number; y: number } | null | undefined
@@ -6388,7 +7468,7 @@ export class Orchestrator {
             // second time around the list has its turn ("Shipped" may be a word in a row and a choice in the list).
             if (onScreen?.some((one) => one.inPage) && !wordsClicked.has(named)) wordInView = await this.deps.platform.placeNamed?.(named, this.lastDisplay?.bounds).catch(() => null)
             if (wordInView) wordsClicked.add(named)
-            const chosen = wordInView ? undefined : await this.openPickerFor(named, onScreen, signal)
+            const chosen = wordInView ? undefined : await this.openPickerFor(named, turnGoalText, onScreen, signal)
             if (this.epoch !== epochAtStart || signal.aborted) return
             if (chosen && planned.type === 'click') {
               openedPopup = chosen.popup
@@ -6405,19 +7485,19 @@ export class Orchestrator {
           // reply does and for a harmless name: after a click, "Delete" is the one in the dialog that opened, not one further down.
           // Shown by the helper, every control of that name on the page leads to the same place: with two in view, either will do.
           let onePlace = false
-          if (named !== undefined && byName && canReveal && !wordInView && (cameWithClick || !planActions.slice(0, index).some(isMutatingAction)) && !expectedControl(named, onScreen)) {
+          if (named !== undefined && byName && canReveal && !wordInView && (cameWithClick || onThisPage || !planActions.slice(0, index).some(isMutatingAction)) && !expectedControl(named, onScreen)) {
             const shown = (await this.deps.platform.revealNamed?.(named, this.lastDisplay?.bounds).catch(() => false)) ?? false
             onePlace = shown !== false
             if (typeof shown === 'object' && planned.type === 'click' && !planned.modifiers?.length && this.deps.platform.pressElement) {
               // github.com glides for 1.2 s and tells its places 0.4 s late: "Releases" was pressed where it no longer was (12-24).
-              onScreen = [...(onScreen ?? []).filter((one) => one.label !== named), { role: shown.role, label: named, x: shown.x, y: shown.y, axHandle: shown.handle, pressable: true, inPage: true, revealed: true }]
+              onScreen = brought(shown)
             } else if (onePlace || cameWithClick) {
               // Not there yet either: it gets the rest of its looks.
               // A box or a menu is pressed by its place, which holds only once the page has stopped gliding.
               if (onePlace && canVerify && isBrowserApp(this.deps.platform.activeApp?.()?.name)) await this.stoodStill(signal)
               await this.waitForNamed(named, true, signal, onePlace)
               onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
-            } else if (furtherDown) {
+            } else if (furtherDown || onThisPage) {
               // It could not be scrolled to: it may have come into view by itself meanwhile.
               await this.waitForNamed(named, false, signal)
               onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
@@ -6450,14 +7530,15 @@ export class Orchestrator {
           // One that did not come up has no place yet: it is not whatever lies at 0, 0.
           // An open menu lies over the form: its item is what is pressed, not the "Cancel" under it ("취소 (소모품)", 2026-12-23).
           const overForm = axTarget && isMenuItem(axTarget.role) ? [axTarget] : onScreen
-          const aimed = inMenuBar ?? (listed === null && byName ? planned : withTargetLabel(listed ?? planned, overForm))
+          const aimed = inMenuBar ?? (listed === null && byName ? planned : axTarget?.revealed ? (listed ?? planned) : withTargetLabel(listed ?? planned, overForm))
           // "Change Status to Archived" and a type without clear left "OpenArchived" there (TASK-65).
           const action: Action =
             aimed.type === 'type' && !aimed.clear && axTarget && /^(?:textfield|combobox)$/i.test(axTarget.role) && setsTo(turnGoalText, aimed.text)
               ? { ...aimed, clear: true }
               : aimed
           const field = action.type === 'type' ? (axTarget?.label ?? lastClickedLabel) : undefined
-          acts[results.length] = { action, ...(axTarget && action.type === 'click' && OPENS_CONTENT_ROLE.test(axTarget.role) ? { opened: axTarget } : {}), ...(field ? { field } : {}), ...(axTarget && (axTarget.on !== undefined || DEED_ROLE.test(axTarget.role)) ? { option: true } : {}), ...(axTarget && WRITTEN_FIELD_ROLE.test(axTarget.role) ? { intoField: true } : {}), ...(axTarget && /^checkbox$/i.test(axTarget.role) ? { box: true } : {}), ...(axTarget && /popup|combobox|menubutton/i.test(axTarget.role) ? { popup: true } : {}), ...(plannedNumber !== undefined && axTarget && !/menuitem/i.test(axTarget.role) ? { listed: true } : {}), ...(axTarget && /^link$/i.test(axTarget.role) ? { link: this.deps.platform.activeApp?.()?.title ?? '' } : {}) }
+          const inOwnRow = action.type === 'click' && action.row === undefined && plannedNumber !== undefined ? this.rowOf.get(plannedNumber) : undefined
+          acts[results.length] = { action: inOwnRow ? ({ ...action, row: inOwnRow } as Action) : action, ...(axTarget && action.type === 'click' && OPENS_CONTENT_ROLE.test(axTarget.role) ? { opened: axTarget } : {}), ...(field ? { field } : {}), ...(axTarget && (axTarget.on !== undefined || DEED_ROLE.test(axTarget.role)) ? { option: true } : {}), ...(axTarget && WRITTEN_FIELD_ROLE.test(axTarget.role) ? { intoField: true } : {}), ...(axTarget && /^checkbox$/i.test(axTarget.role) ? { box: true } : {}), ...(axTarget && /popup|combobox|menubutton/i.test(axTarget.role) ? { popup: true } : {}), ...(plannedNumber !== undefined && axTarget && !/menuitem/i.test(axTarget.role) ? { listed: true } : {}), ...(axTarget && /^link$/i.test(axTarget.role) ? { link: this.deps.platform.activeApp?.()?.title ?? '' } : {}) }
           lastClickedLabel = action.type === 'click' ? action.label : undefined
           if (stepIndex === 0 && skipEarlySignatures.length > 0) {
             const earlyIdx = skipEarlySignatures.indexOf(guardSignature(action))
@@ -6472,6 +7553,7 @@ export class Orchestrator {
           // "[open-app Missing, type hello]" typed into the app in front; "[click Delete (blocked), click OK]" pressed OK.
           if (chainBroken && isMutatingAction(action)) {
             hadFailure = true
+            if (action.type === 'click' && SAVES_IT.test(action.label?.trim() ?? '') && acts.some((act) => act && isMutatingAction(act.action))) heldSave = { label: action.label!, window: this.windowKey() }
             this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, undefined, 'after-failure')
             results.push(`skipped: after-failure (${action.type})`)
             continue
@@ -6648,7 +7730,7 @@ export class Orchestrator {
             this.pushFeedback(`Held back once: the date "${sanitizePromptValue(madeUp, 30)}" was neither asked for nor on any screen of this request, and other dates were. Go back to where the date stands and read it there. If you worked it out yourself and it is right, type it as before.`)
             continue
           }
-          if (!toldLimit && action.type === 'click' && !local && !preplanned && executionMode === 'drive' && isBrowserApp(this.deps.platform.activeApp?.()?.name) && unaskedLimit(axTarget?.label ?? action.label ?? '', turnWords)) {
+          if (!toldLimit && action.type === 'click' && !local && !preplanned && executionMode === 'drive' && isBrowserApp(this.deps.platform.activeApp?.()?.name) && unaskedLimit(axTarget?.label ?? action.label ?? '', [turnGoalText, ...this.history.map((entry) => entry.text)].join('\n'))) {
             toldLimit = true
             chainBroken ??= 'nobody asked for that limit'
             hadFailure = true
@@ -7002,7 +8084,9 @@ export class Orchestrator {
           // By its number a click has no name in the plan: the one on "낮은 가격순" has it in what ran (gemma4:31b, TASK-85).
           ![...turnHistoryActions, ...planActions.slice(0, index), ...acts.flatMap((act) => (act ? [act.action] : []))].some(looksFurther) &&
           isCostlyClick(action) &&
-          comparesAll(turnGoalText)
+          comparesAll(turnGoalText) &&
+          // The text of the whole page went with this very step, what is out of view included, and there is no next page.
+          !(this.words !== null && this.words.window === this.windowKey() && !this.words.words.cut && !(this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).some((element) => listGoesFurther(element.label)) && !(this.pageHas() ?? []).some((one) => listGoesFurther(one.label)))
         ) {
           askedWholeList = true
           // Told to look further, Codex took another file instead, unseen (goal bench 12-22): Freedive scrolls itself.
@@ -7026,23 +8110,62 @@ export class Orchestrator {
           }
         }
 
-        if (!toldBetter && !local && !preplanned && executionMode === 'drive' && action.type === 'click' && action.label && isCostlyClick(action) && bestBy(turnGoalText).length > 0) {
+        // Two of three settings were made, the third was held, and Save with it: the next click was the next page (step-5, 12-25).
+        if (heldSave && executionMode === 'drive' && action.type === 'click') {
+          const unsaved = heldSave.window === this.windowKey() && !SAVES_IT.test(action.label?.trim() ?? '') && /link/i.test(axTarget?.role ?? '')
+          if (unsaved || heldSave.window !== this.windowKey() || SAVES_IT.test(action.label?.trim() ?? '')) {
+            const { label } = heldSave
+            heldSave = undefined
+            if (unsaved) {
+              chainBroken ??= 'what was set here is not saved yet'
+              this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'cut-short')
+              results.push(`skipped: not saved yet (${action.type})`)
+              this.pushFeedback(`"${sanitizePromptValue(label, 40)}" was held back here and never pressed, and what you set on this page is lost when you leave it. Press it first, then go on.`)
+              hadFailure = true
+              continue
+            }
+          }
+        }
+
+        const pressedNow = acts.flatMap((act) => (act?.action.type === 'click' && act.action.label ? [act.action.label] : []))
+        const pressedEarlier = turnActs.flatMap((act) => (act.type === 'click' && act.label ? [act.label] : []))
+        const tooManyHours = !toldSlot && !local && !preplanned && executionMode === 'drive' && action.type === 'click' && action.label ? hourTooMany(turnGoalText, action.label, [...pressedEarlier, ...pressedNow]) : undefined
+        const reordered = !toldOrder && !local && !preplanned && executionMode === 'drive' && action.type === 'click' && !(axTarget && isMenuItem(axTarget.role)) && firstOfNewOrder(turnGoalText, pressedNow.at(-1))
+        if (action.type === 'click' && (tooManyHours || reordered)) {
+          if (tooManyHours) toldSlot = true
+          else toldOrder = true
+          heldBack = action.label
+          heldForLook = true
+          chainBroken ??= tooManyHours ? 'that hour is too many' : 'the list has another order now'
+          this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'cut-short')
+          results.push(`skipped: ${chainBroken} (${action.type})`)
+          this.pushFeedback(tooManyHours
+            ? `"${sanitizePromptValue(action.label ?? '', 40)}" was not pressed: each of these is the hour that begins then, and those picked already make up "${sanitizePromptValue(tooManyHours, 40)}". Go on without it.`
+            : `"${sanitizePromptValue(action.label ?? '', 60)}" was not pressed: you put the list in another order just before, and chose it from the old one. Look which stands first now.`)
+          continue
+        }
+
+        if (toldBetter < 2 && !local && !preplanned && executionMode === 'drive' && action.type === 'click' && action.label && isCostlyClick(action) && bestBy(turnGoalText).length > 0) {
           // The page's own list first: it is there already, and whole (step-5 left the cheapest out of its note, TASK-85).
-          const page = this.words && this.words.window === this.windowKey() && !acts.some((act) => act && isMutatingAction(act.action) && act.action !== action) ? betterOne(turnGoalText, goodsOn(this.words.words.text), action.label) : undefined
-          const written = page ? undefined : livePlan ? await livePlan.noted() : planNote
+          const page = toldBetter === 0 && this.words && this.words.window === this.windowKey() && !acts.some((act) => act && isMutatingAction(act.action) && act.action !== action) ? betterOne(turnGoalText, goodsOn(this.words.words.text), action.label) : undefined
+          const now = page ? undefined : livePlan ? await livePlan.noted() : planNote
+          // What it wrote down on the way counts as well: three shops were compared two steps before the button of one is pressed.
+          // Pressed again: only when what it wrote with that still says so.
+          const written = page ? undefined : (worked ?? sumsWorkedOut()).text((toldBetter > 0 ? [now ?? ''] : [...stepNotes, now ?? '']).join('\n').trim())
           if (this.epoch !== epochAtStart || signal.aborted) {
             skipAll('cut-short', index)
             break
           }
-          const other = page ?? (written ? betterOne(turnGoalText, candidatesIn(written), action.label) : undefined)
+          const title = this.deps.platform.activeApp?.()?.title ?? ''
+          const other = page ?? (written ? (betterOne(turnGoalText, candidatesIn(written), action.label) ?? betterOne(turnGoalText, candidatesIn(written), `${title} ${action.label}`)) : undefined)
           if (other) {
-            toldBetter = true
+            toldBetter += 1
             heldBack = action.label
             heldForLook = true
             chainBroken ??= 'another one is better by the note'
             this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'cut-short')
             results.push(`skipped: another one is better (${action.type})`)
-            this.pushFeedback(`Not pressed: ${page ? 'this page' : 'your own note'} has ${sanitizePromptValue(other.better, 200)}, and you chose ${sanitizePromptValue(other.pressed, 90)}. Press the one that fits the request, then do the rest. Only if the better one is ruled out by the request, press yours again.`)
+            this.pushFeedback(`Not pressed: ${page ? 'this page' : 'your own note'} has ${sanitizePromptValue(other.better, 200)}, and you chose ${sanitizePromptValue(other.pressed, 90)}. ${toldBetter > 1 ? 'You wrote both numbers yourself, and nothing about why the better one is out. Go to that one and press it there.' : 'Press the one that fits the request, then do the rest. Only if the better one is ruled out by the request, press yours again.'}`)
             continue
           }
         }
@@ -7052,10 +8175,12 @@ export class Orchestrator {
         if (
           samePresses >= PRESSES_TO_CHECK &&
           justRan?.action.type === 'click' &&
+          !turnsMonth(justRan.action.label ?? '') &&
           isMutatingAction(action) &&
           !local &&
           !preplanned &&
           canVerify &&
+          !(justRan.action.row !== undefined && asManyAs([turnGoalText, ...stepNotes, ...this.pagesRead.map((one) => one.text)], justRan.action.row, samePresses)) &&
           !samePress(justRan, { action, ...(plannedNumber !== undefined ? { element: plannedNumber } : {}) })
         ) {
           heldForLook = true
@@ -7092,6 +8217,12 @@ export class Orchestrator {
           planActions = [{ type: 'done' }]
           results.push('ok: the step asked for was taken before')
           break
+        }
+
+        // "문자 이벤트 초대" was off already, and "전부 끄고" switched it on (step-5, 12-25).
+        if (wantsAll && action.type === 'click' && !local && executionMode === 'drive' && axTarget?.on !== undefined && axTarget.on === stateAsked(turnGoalText)) {
+          results.push(`ok: click "${sanitizePromptValue(axTarget.label, 60)}" (it is ${axTarget.on ? 'on' : 'off'} already, so it was not pressed)`)
+          continue
         }
 
         // The same press twice in a row is meant for a stepper ("＋" four times), never for a switch, which would be
@@ -7538,13 +8669,24 @@ export class Orchestrator {
         const linkNoted = linkHandle ? this.deps.platform.noteLink?.(linkHandle).catch(() => false) : undefined
         const frontBeforeOpen = action.type === 'open-app' ? this.activeAppName() : undefined
         const display = this.lastDisplay ?? DEFAULT_DISPLAY
+        let wordsBefore: readonly string[] | null = null
         try {
           if (isMutatingAction(action)) {
             mutatingExecuted += 1
             const ran = { action, ...(plannedNumber !== undefined ? { element: plannedNumber } : {}) }
             samePresses = justRan && samePress(justRan, ran) ? samePresses + 1 : 1
-            valueToCheck = samePresses >= PRESSES_TO_CHECK && action.type === 'click' ? (action.label ?? 'the button') : undefined
+            valueToCheck = samePresses >= PRESSES_TO_CHECK && action.type === 'click' && !(action.row !== undefined && asManyAs([turnGoalText, ...stepNotes, ...this.pagesRead.map((one) => one.text)], action.row, samePresses)) ? (action.label ?? 'the button') : undefined
             justRan = ran
+            const mine = action.type === 'click' ? action.row ?? (plannedNumber !== undefined ? this.rowOf.get(plannedNumber) : undefined) : undefined
+            // The second press of "+" or "담기" changes one digit, too little to see in a picture: each was looked at for 2 s (real window 12-25).
+            const pressedAgain = action.type === 'click' && action.label !== undefined && (samePresses > 1 || (mine !== undefined && this.pressedRows.some((one) => one.label === action.label && sameRow(one.row, mine))))
+            if (pressedAgain && canVerify && executionMode === 'drive') wordsBefore = (await this.readWindowTexts()) ?? null
+            if (action.type === 'click' && mine !== undefined && action.label) this.pressedRows.push({ label: action.label, row: mine, step: stepIndex })
+            const itemOf = action.type === 'click' ? (plannedNumber !== undefined ? this.rowWords.get(plannedNumber) : undefined) ?? mine ?? action.label : undefined
+            const opened = action.type === 'click' && axTarget !== undefined && this.isEntryHere(axTarget)
+            const about = action.type === 'click' && itemOf === action.label && this.openEntry && axTarget && /button$/i.test(axTarget.role) && !this.rowChecks.some((one) => one.items && itemOf && verdictOf(one.items, itemOf)) ? this.openEntry : itemOf
+            if (opened && action.type === 'click') this.openEntry = axTarget?.whole ?? action.label
+            else if (about && this.rowChecks.length > 0 && !(axTarget && isMenuItem(axTarget.role))) this.pickedItems.push({ name: about, state: axTarget !== undefined && (axTarget.on !== undefined || FLIPS_ROLE.test(axTarget.role) || POPUP_ROLE.test(axTarget.role)) })
           }
           this.anchorDetectorToCurrentPointer()
           this.emitPointer(sessionId, turnId, actionId, action, executionMode)
@@ -7662,6 +8804,10 @@ export class Orchestrator {
                         far = pixelChanged && !(own && (await this.detailChanged(preActionFrame, after, point, own)))
                       }
                     }
+                    if ((!pixelChanged || far) && wordsBefore && wordsChanged(wordsBefore, (await this.readWindowTexts()) ?? wordsBefore)) {
+                      pixelChanged = true
+                      far = false
+                    }
                   }
                   if (
                     beforeToggleOn !== undefined &&
@@ -7708,6 +8854,8 @@ export class Orchestrator {
                   skipAll('cut-short', index + 1)
                   break
                 }
+                // Its list is a window of its own and may miss in the picture: "제품" had opened, and eleven presses after it were dropped (real window 12-25).
+                if (!changed && action.type === 'click' && axTarget && POPUP_ROLE.test(axTarget.role) && (await this.openItems(signal)).length > 0) changed = true
                 postCheck = changed ? 'verified' : 'unverified'
                 if (changed && far && !toggleFlipped) farOnly = true
                 else if (changed) nearMoved = true
@@ -7800,7 +8948,7 @@ export class Orchestrator {
             if (action.type === 'click' && canVerify && executionMode === 'drive') {
               const popup = openedPopup
               openedPopup = axTarget && POPUP_ROLE.test(axTarget.role) && axTarget.value !== undefined ? { label: axTarget.label, x: axTarget.x, y: axTarget.y, was: axTarget.value } : undefined
-              const choice = openedPopup && axTarget && written.type === 'click' && written.element !== undefined ? choiceNamed(written.label, axTarget) : undefined
+              const choice = openedPopup && axTarget && written.type === 'click' ? pickerChoice ?? (written.element !== undefined ? choiceNamed(written.label, axTarget) : undefined) : undefined
               if (openedPopup && choice) {
                 // The list opened, and nothing was picked: the next click shut it and "Save" kept the default day (gemma4:31b, 2026-12-23).
                 await livePlan?.has(index + 1)
@@ -7810,7 +8958,7 @@ export class Orchestrator {
                   skipAll('cut-short', index + 1)
                   break
                 }
-                const item = itemFor(choice, items)
+                const item = itemFor(choice, items, turnGoalText)
                 if (item) planActions.splice(index + 1, 0, { type: 'click', x: 0, y: 0, label: item, byName: true })
                 else if (items.length > 0) {
                   hadFailure = true
@@ -7928,6 +9076,28 @@ export class Orchestrator {
         }
         if (action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)) {
           this.recentTyped = null
+        }
+        if (action.type === 'read') {
+          const behind = await this.readBehind(action.links, doneInTurn.length, signal)
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('cut-short', index + 1)
+            break
+          }
+          justRead = behind.read > 0
+          readInVain = behind.read > 0 ? 0 : readInVain + 1
+          results[results.length - 1] = behind.read > 0 ? `ok: read ${behind.read} pages` : behind.again ? 'skipped: those pages were read before (read)' : 'skipped: nothing could be read (read)'
+          this.pushFeedback(behind.told)
+          // What was planned after it was planned without knowing what they say.
+          await livePlan?.has(index + 1)
+          if (planActions.length > index + 1) {
+            heldForLook = true
+            cutPlan?.()
+            for (const rest of planActions.slice(index + 1)) {
+              this.emitAction(sessionId, turnId, this.newId('action'), rest, 'skipped', executionMode, undefined, 'cut-short')
+              if (isMutatingAction(rest)) results.push(`skipped: not run yet (${rest.type})`)
+            }
+            break
+          }
         }
         if (action.type === 'inspect') {
           this.emit({
@@ -8166,8 +9336,13 @@ export class Orchestrator {
       // A text-first step that did nothing never ends the turn ("done" unseen is a guess): it looks, then acts.
       if (blindStep && mutatingExecuted === 0 && !hasAsk && !userDenied) blindLook = true
       if (blindLook) this.pushFeedback(BLIND_LOOK_FEEDBACK)
+      // "Approved the two that qualify", nothing left on its own list and nothing more to press: that is a done, and is looked over like one.
+      // Taken for a question, it closed the request with two claims forgotten (step-5, 12-25).
+      const toldDone =
+        !local && !preplanned && executionMode === 'drive' && !hadFailure && shape.parts && planLeft === '' && !!assistantSay && doneInTurn.length > 0 &&
+        planActions.every((action) => action.type === 'say') && !/[?？]\s*$/.test(assistantSay) && !saysItWill(assistantSay)
       const wroteDone =
-        !blindLook && !brokenPlan && !heldForLook && (planActions.some((action) => action.type === 'done') || (Boolean(local) && !hadFailure))
+        !blindLook && !brokenPlan && !heldForLook && (planActions.some((action) => action.type === 'done') || toldDone || (Boolean(local) && !hadFailure))
       // Honest completion: mutating plans need an explicit done plus visible
       // post-check evidence when frame comparison is available.
       const verifiedEffects = canVerify
@@ -8206,7 +9381,15 @@ export class Orchestrator {
       const choice = nothingLeft && !hasSaveButton(this.deps.platform.visibleElements?.(this.lastDisplay?.bounds)) ? askedChoice(turnGoalText, pressedLink) : undefined
       // Then the words a done was to be known by are not waited for: "정렬된 상품 목록" stands on no page (gemma4:31b, 2.2 s, 12-24).
       const promise = lastDone?.type === 'done' ? lastDone.when : undefined
-      const promised = namedAsked || choice !== undefined ? undefined : promise
+      // Every row the request picks was pressed, by the page's own columns: "초대 11명" had to be looked for up the page, 1.5 to 4 s.
+      const rowsAsked = wantsAll && wroteDone && !hadFailure && verifiedEffects && executionMode === 'drive' && this.words?.window === this.windowKey() ? rowsPicked(turnGoalText, this.words.whole) : undefined
+      const wentThrough = rowsAsked !== undefined && rowsLeftOut(turnGoalText, this.words!.whole, [...doneInTurn, ...acts.flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].flatMap((did) => (did.type === 'click' ? [did.row ?? did.label ?? ''] : [])).filter(Boolean)).length === 0 && results.filter((result) => result.startsWith('ok: click')).length >= rowsAsked.names.length
+      // The rows it means were worked out, here and on the pages read ahead, and each of them was pressed.
+      const comparedAll = executionMode === 'drive' && !local && !preplanned ? this.comparedPages(turnGoalText) : []
+      const rowsPressed = comparedAll.length > 0 ? [...doneInTurn, ...acts.flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].flatMap((did) => (did.type === 'click' && did.label ? [{ row: did.row ?? did.label, label: did.label }] : [])) : []
+      const stillCompared = wantsAll && !askedOfAll && rowsPressed.length > 0 ? [...new Set(comparedAll.flatMap(({ found }) => comparedLeft(found, rowsPressed)))] : []
+      const comparedThrough = wantsAll && wroteDone && !hadFailure && verifiedEffects && mutatingExecuted > 0 && !comparedAll.some(({ found }) => comparedLeft(found, rowsPressed).length > 0) && comparedAll.some(({ found }) => comparedPressed(found, rowsPressed))
+      const promised = namedAsked || choice !== undefined || wentThrough || comparedThrough ? undefined : promise
       const lastOfAll = nothingLeft ? lastClause(turnGoalText) : undefined
       const proofs = provable && !namedAsked ? provenBy(lastOfAll ?? turnGoalText, lastAct.action, lastDone && promised === undefined && lastDone.type === 'done' ? { ...lastDone, when: undefined } : lastDone) : undefined
       const link = proofs && lastAct?.noted ? { handle: lastAct.noted, fits: (before: string, now: string) => linkFits(lastOfAll ?? turnGoalText, pressedLink, promised, before, now, lastDone?.type === 'done' ? lastDone.summary : undefined) } : undefined
@@ -8220,10 +9403,15 @@ export class Orchestrator {
         lastAct?.action.type === 'click' && !hadFailure && verifiedEffects && (finalPress || wroteDone || nothingLeft)
           ? this.windowSays(textsBefore, [turnWords, ...acts.map((act) => (act?.action.type === 'type' ? act.action.text : ''))].join(' '), nothingLeft || (wroteDone && (finalPress || told)), problemsSeen, signal, promised)
           : undefined
+      // "발주" pressed, and a "발주 취소" stands in its place: no title ever says so, and asked again the brain pressed four rows more (step-5, 12-25).
+      const renaming = told && provable && lastAct?.action.type === 'click' ? this.namedNowAt(lastAct.action, promised, signal) : undefined
+      void renaming?.then((yes) => yes && enough.abort(), () => undefined)
       if (told) void saying?.then((says) => says === 'done' && enough.abort(), () => undefined)
       const title = provable && (proofs?.length || promised || link) ? await this.titleAfter(lastAct.from!, [...(proofs ?? []), ...(promised ? [promised] : [])], link, AbortSignal.any([signal, enough.signal])) : undefined
       if (this.epoch !== epochAtStart || signal.aborted) return
-      const proven = title !== undefined && proofs !== undefined && (title.followed || proofs.some((words) => titleNowShows(words, title.before, title.now)))
+      const renamed = (await renaming?.catch(() => false)) ?? false
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      const proven = wentThrough || comparedThrough || renamed || title !== undefined && proofs !== undefined && (title.followed || proofs.some((words) => titleNowShows(words, title.before, title.now)))
       // A sort or filter picked from the menu the click before opened: the control names the choice now, and no title ever will.
       const openedMenu = [...turnActs, ...acts.flatMap((act) => (act && isMutatingAction(act.action) ? [act.action] : []))].at(-2)
       const wanted = choice ?? promised
@@ -8312,13 +9500,15 @@ export class Orchestrator {
       // A question is answered from the screen the last action brought up, not together with that action.
       const silent = !toldSilent && playsNothing(firstGoal ?? text, turnActs)
       const unread = mutatingExecuted > 0 && asksToKnow(turnGoalText) && answered === undefined
+      // A note is for itself: it counts where nothing was answered yet.
+      const behind = this.pointsBehind(doneSummary, assistantSay)
       // "This list shows only dates, so I can't tell", with the times one click away.
       const unlooked =
         !toldToLook &&
         !overheard &&
         // A deed is not done when its button "is not visible on this screen".
         (!asksToKnow(turnGoalText) || (!aboutThisScreen(turnGoalText) && ![...turnHistoryActions, ...planActions].some(isMutatingAction))) &&
-        saysNotSeen(doneSummary ?? assistantSay ?? '')
+        (saysNotSeen(doneSummary ?? assistantSay ?? '') || behind)
       // A long plan made from the list of controls alone: the right names, perhaps on the wrong list.
       const unseen = blindStep && mutatingExecuted >= 3 && !checkedUnseen
       // The box may have been ticked in the step before, with the done written after a look at the same view.
@@ -8329,11 +9519,24 @@ export class Orchestrator {
       // It stays open until that button is clicked: skipped in step 1, forgotten in step 2, "done" in step 3 (TASK-62).
       const madeNow = new Set(acts.flatMap((act, index) => (act?.action.type === 'click' && act.action.label && results[index]?.startsWith('ok') ? [act.action.label] : [])))
       const choseNow = heldBack !== undefined && acts.some((act, index) => act !== undefined && results[index]?.startsWith('ok') === true && isCostlyClick(act.action))
-      const unmade = notMade.filter((label) => !madeNow.has(label) && !(choseNow && label === heldBack))
+      const rowsMade = acts.flatMap((act, index) => (act?.action.type === 'click' && act.action.row !== undefined && results[index]?.startsWith('ok') ? [act.action.row] : []))
+      const madeInRow = (label: string): boolean => { const row = /\((.+)\)$/.exec(label)?.[1]; return row !== undefined && rowsMade.some((one) => sameRow(one, row)) }
+      const unmade = notMade.filter((label) => !madeNow.has(label) && !madeInRow(label) && !(choseNow && label === heldBack))
       // The same field written to since is that text put right: a name first cut short, then whole (longname, 2026-12-23).
       const untypedStill = stillUntyped(notTyped, results, acts)
       for (const text of typedNow(results, acts)) typedEver.add(text)
       // Wrote to one of the two people it was told to write to. The ledger has what was done before "carry on".
+      // "All of the design team": rows of the page that fit like those pressed, and were not.
+      const pressedNow = wantsAll && !askedOfAll && seemsDone && executionMode === 'drive' ? [...doneInTurn, ...acts.flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].flatMap((did) => (did.type === 'click' ? [did.row ?? did.label ?? ''] : [])).filter(Boolean) : []
+      if (seemsDone && wroteDone && toldOfRows < 2 && executionMode === 'drive') await this.rowsJudged(signal)
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      const judged = seemsDone && executionMode === 'drive' && this.rowChecks.some((one) => one.items && one.items.length > 0)
+      const against = judged && toldOfRows < 2 ? this.rowsAgainst(wantsAll, [...doneInTurn, ...acts.flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].some((did) => did.type === 'type')) : { left: [], wrong: [], fit: 0 }
+      const rowsWrong = against.left.length + against.wrong.length > 0
+      // Every item was judged and each that fits is picked: "on the 8th there is no milk" in its words admits nothing (step-5, 12-25: all days
+      // were right, it was told that they were not, and took three more).
+      const rowsRight = judged && !rowsWrong && toldOfRows < 2 && against.fit > 0 && this.pickedItems.length > 0
+      const leftRows = judged ? [] : comparedAll.length > 0 ? stillCompared : pressedNow.length < 2 ? [] : this.words && this.words.window === this.windowKey() ? rowsLeftOut(turnGoalText, this.words.whole, pressedNow) : unseenOfKind(pressedNow, this.pageHas() ?? [], new Set([...(firstSeen?.elements ?? []), ...(lastList ?? []), ...(this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? [])].map((one) => one.label)))
       const leftOut = askedOfPeople ? [] : leftOutPeople(turnGoalText, `${stepLedger.join(' ')} ${turnWords}`)
       // Asked once about a press: a second one was the model's considered answer.
       // The same press as a step ago: the first one did not do it (a pop-up took it), so the second may not have either.
@@ -8389,16 +9592,36 @@ export class Orchestrator {
         seemsDone && !question && !local && !preplanned && executionMode === 'drive' && !askedOfSum && appKind(this.deps.platform.activeApp?.()) === 'calculator' &&
         notWhatItShows(`${doneSummary ?? ''} ${assistantSay ?? ''}`, turnGoalText, (await this.readWindowTexts()) ?? [])
       if (this.epoch !== epochAtStart || signal.aborted) return
+      const hours = seemsDone && wroteDone && !toldHours && !local && !preplanned && executionMode === 'drive' && !asksToKnow(turnGoalText) && mutatingExecuted + turnActs.length > 0 ? otherHours(turnGoalText, `${doneSummary ?? ''} ${assistantSay ?? ''}`) : undefined
+      // Compared by what a list says of them, while each has a page of its own that says what was asked about.
+      const compares = seemsDone && wroteDone && !lookedBehind && !local && !preplanned && executionMode === 'drive' && mutatingExecuted + doneInTurn.length === 0 && this.pagesRead.every((one) => one.address === undefined) && asksToKnow(turnGoalText) && bestBy(turnGoalText).length > 0 && this.readsAhead()
+      const behindIt = compares ? await this.behindCompared(turnGoalText, `${planNote ?? ''} ${assistantSay ?? ''} ${doneSummary ?? ''}`, signal) : []
+      if (compares) lookedBehind = true
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      // Told from several pages that were read: worked out once more before it is said.
+      const telling = `${assistantSay ?? ''} ${doneSummary ?? ''}`.trim()
+      const from = this.pagesRead.filter((one) => one.address !== undefined)
+      const recheck = seemsDone && wroteDone && !toldAnswer && !local && !preplanned && executionMode === 'drive' && telling.length > 1 && from.length >= 2 && behindIt.length === 0 && mutatingExecuted + doneInTurn.length === 0 && asksToKnow(turnGoalText)
+      if (recheck) toldAnswer = true
+      const recheckedBy = recheck ? this.deps.getProvider(currentSettings.providerId) : undefined
+      const checked = recheckedBy?.descriptor.kind === 'turn' ? await this.askAside(recheckedBy, answerCheckPrompt(turnGoalText, from.slice(-12), telling), { sessionId, turnId }, signal) : undefined
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      const misread = checked ? answerWrong(checked) : undefined
+      const beaten = seemsDone && wroteDone && !toldBeaten && !local && !preplanned && executionMode === 'drive' ? answerBeaten(turnGoalText, `${assistantSay ?? ''}\n${doneSummary ?? ''}`) : undefined
       const searchedOnly = seemsDone && wroteDone && !proven && !local && !preplanned && executionMode === 'drive' && !askedOfSearch && isBrowserApp(this.activeAppName()) ? onlySearched(turnGoalText, turnActs) : undefined
       const onlyPressed = seemsDone && !proven && !local && !preplanned && executionMode === 'drive' && !askedWhatElse ? onlyClosed(turnGoalText, turnActs) : undefined
       const idle = wroteDone && !local && !preplanned && executionMode === 'drive' && mutatingExecuted === 0 && !stepLedger.some((line) => /\bok: /.test(line)) && claimsUndone(turnGoalText, `${doneSummary ?? ''} ${assistantSay ?? ''}`)
+      // "뭐가 품절인지만 알려줘", all put in the basket, and done with an empty summary (step-5, 12-25: two of six).
+      const wordless = seemsDone && wroteDone && !toldWordless && !local && !preplanned && executionMode === 'drive' && `${doneSummary ?? ''}${assistantSay ?? ''}`.trim() === '' && (asksToTell(turnGoalText) || asksToKnow(turnGoalText))
+      // With more than one thing done in this reply, what it goes on with is likely among them.
+      const onward = seemsDone && wroteDone && !toldOnward && !local && !preplanned && executionMode === 'drive' && mutatingExecuted <= 1 && (saysItGoesOn(assistantSay) || announcesMore(turnGoalText, assistantSay, [doneSummary ?? '', ...doneInTurn.concat(acts.flatMap((act) => (act ? [act.action] : []))).map((did) => ('label' in did && did.label ? did.label : did.type === 'type' ? did.text : ''))].join(' ')))
       const tooSoon =
         seemsDone &&
         !question &&
         !local &&
         !preplanned &&
         executionMode === 'drive' &&
-        (sumWrong || silent || searchedOnly !== undefined || open !== undefined || unread || unlooked || unseen || unsaved || unmade.length > 0 || untypedStill.length > 0 || leftOut.length > 0 || valueToCheck !== undefined || unpressed !== undefined || onlyPressed !== undefined || tooEarly || trouble || (idle && !toldIdle) || (admitted && !toldAdmitted))
+        (sumWrong || wordless || onward || silent || searchedOnly !== undefined || open !== undefined || rowsWrong || hours !== undefined || beaten !== undefined || misread !== undefined || behindIt.length > 0 || leftRows.length > 0 || unread || unlooked || unseen || unsaved || unmade.length > 0 || untypedStill.length > 0 || leftOut.length > 0 || valueToCheck !== undefined || unpressed !== undefined || onlyPressed !== undefined || tooEarly || trouble || (idle && !toldIdle) || (admitted && !rowsRight && !toldAdmitted))
       if (!hasDone && mutatingExecuted > 0 && !hadFailure && verifiedEffects && tookTheStep(turnGoalText, lastAct?.action)) {
         stepTakenIn = stepIndex
         this.pushFeedback(STEP_TAKEN_FEEDBACK)
@@ -8407,15 +9630,21 @@ export class Orchestrator {
       }
       if (tooSoon) {
         if (leftOut.length > 0) askedOfPeople = true
+        if (leftRows.length > 0) askedOfAll = true
+        if (rowsWrong) toldOfRows += 1
+        else if (hours) toldHours = true
+        else if (beaten) toldBeaten = true
         if (onlyPressed !== undefined) askedWhatElse = true
         if (sumWrong) askedOfSum = true
+        if (wordless) toldWordless = true
+        if (onward) toldOnward = true
         if (silent) toldSilent = true
         if (searchedOnly !== undefined) askedOfSearch = true
         if (unseen) checkedUnseen = true
         if (unlooked) toldToLook = true
         if (unsaved) checkedBox = true
         if (trouble) toldTrouble += 1
-        const own = admitted && !toldAdmitted
+        const own = admitted && !rowsRight && !toldAdmitted
         const none = idle && !toldIdle
         if (none) toldIdle = true
         if (own) toldAdmitted = true
@@ -8432,6 +9661,18 @@ export class Orchestrator {
             ? SUM_NOT_SHOWN_FEEDBACK
             : silent
             ? NOT_PLAYING_FEEDBACK
+            : rowsWrong
+            ? `You wrote done. Checked item by item: ${rowsInWords(against.left, against.wrong)}. Look at these again: put right what is wrong, on its own page if need be. If the check is wrong, reply with done alone.`
+            : hours
+            ? `You wrote done with "${sanitizePromptValue(hours.says, 40)}", and they asked for "${sanitizePromptValue(hours.asked, 40)}". That is not done yet: take back what is wrong first, and then choose one that is free for all of the time asked for. If nothing here takes it back, or none is free, send nothing more: reply with done and say what was sent and what is wrong with it.`
+            : behindIt.length > 0
+            ? `Your answer compares by what the list says, and the list says nothing about ${behindIt.slice(0, 4).map((word) => `"${sanitizePromptValue(word, 30)}"`).join(', ')}. Each one's own page does: its text is given here now. Work it out from there.`
+            : misread
+            ? `Your answer was worked out once more from the pages, and something else came out: ${sanitizePromptValue(misread.result, 600)}. How: ${sanitizePromptValue(misread.work, 1500)}. Compare the two with the text of the pages, value by value, and give the right answer with every part they asked for.`
+            : beaten
+            ? `Your answer gives ${sanitizePromptValue(beaten.told, 30)} as the best, and has "${sanitizePromptValue(beaten.better, 60)}" in it. Compare the amounts one by one, and put the answer right${mutatingExecuted > 0 ? ', and what was done with it' : ''}: every part they asked to know, for the right one.`
+            : leftRows.length > 0
+            ? `You wrote done, but they asked for all of them, and on this page these look like the ones you pressed and were not pressed: ${leftRows.slice(0, 20).map((name) => `"${sanitizePromptValue(name, 40)}"`).join(', ')}. Do every one that fits now, in one reply. If none of them fits, reply with done alone.`
             : searchedOnly !== undefined
             ? ONLY_SEARCHED_FEEDBACK
             : open !== undefined
@@ -8449,7 +9690,7 @@ export class Orchestrator {
             : unread
               ? ANSWER_FIRST_FEEDBACK
               : unlooked
-              ? LOOK_AROUND_FEEDBACK
+              ? behind ? READ_THEM_FEEDBACK : LOOK_AROUND_FEEDBACK
               : valueToCheck !== undefined
                 ? `You pressed "${sanitizePromptValue(valueToCheck, 40)}" several times. Read the value it shows now: if it is right, reply with done alone; if not, put it right.`
                 : unsaved
@@ -8458,11 +9699,15 @@ export class Orchestrator {
                     ? PLANNED_UNSEEN_FEEDBACK
                     : promiseBroken
                       ? NOT_THERE_YET_FEEDBACK
-                      : DONE_TOO_SOON_FEEDBACK
+                      : onward
+                        ? GOES_ON_FEEDBACK
+                      : wordless
+                        ? WORDLESS_FEEDBACK
+                        : DONE_TOO_SOON_FEEDBACK
         )
       }
       if (tooSoon && tooEarly && justRan) askedAbout = { ...justRan, step: stepIndex }
-      notMade = tooSoon && unmade.length > 0 ? [] : [...new Set([...unmade, ...skippedDeeds(turnGoalText, results, acts).filter((label) => !madeNow.has(label) && !(makesFolder(label) && [...doneInTurn, ...stepsRun()].some(asksForName)))])].slice(0, 3)
+      notMade = tooSoon && unmade.length > 0 ? [] : [...new Set([...unmade, ...skippedDeeds(turnGoalText, results, acts).filter((label) => !madeNow.has(label) && !madeInRow(label) && !(makesFolder(label) && [...doneInTurn, ...stepsRun()].some(asksForName)))])].slice(0, 3)
       notTyped = tooSoon && untypedStill.length > 0 ? [] : [...untypedStill, ...skippedTyping(results, acts)].slice(-3)
       const untyped = seemsDone && !question && !local && !preplanned && executionMode === 'drive' ? leftUntyped(acts) : undefined
       if (untyped !== undefined) {
@@ -8545,6 +9790,10 @@ export class Orchestrator {
         toldIdle = true
         this.pushFeedback(NOTHING_DONE_FEEDBACK)
       }
+      else if (!local && !preplanned && !blindLook && !toldToLook && executionMode === 'drive' && hasSay && planActions.every((action) => action.type === 'say') && this.pointsBehind(assistantSay, planNote)) {
+        toldToLook = true
+        this.pushFeedback(READ_THEM_FEEDBACK)
+      }
       if (mutatingPlanned > 0) announced = false
       if (canVerify && mutatingPlanned > 0) {
         noChangeStreak = turnMoved ? 0 : noChangeStreak + 1
@@ -8572,7 +9821,9 @@ export class Orchestrator {
       }
       // localdive: three failing steps in a row means retrying will not help.
       // One action left out of a step that went through to its end is no failed step.
-      failStreak = hadFailure && !hasDone && !(postCheckVerifiedCount > 0 && !chainBroken) ? failStreak + 1 : 0
+      // One that got something done before it failed is on its way, and gets twice as long.
+      // Held back once by Freedive itself: that says nothing of whether the press works.
+      failStreak = heldForLook ? failStreak : hadFailure && !hasDone && !(postCheckVerifiedCount > 0 && !chainBroken) ? failStreak + (postCheckVerifiedCount > 0 ? 0.5 : 1) : 0
       lastStepFailed = hadFailure
       if (failStreak >= 3 && !stuckTriggered) {
         stuckTriggered = true
@@ -8593,7 +9844,9 @@ export class Orchestrator {
         ? 'Stopped: the screen was still loading after several waits.'
         : !local && !preplanned && !blindLook && planActions.length === 0 && !hasSay && emptyReplies > 1
           ? 'Stopped: the AI model answered twice with nothing to do.'
-          : undefined
+          : !confirmedDone && !hasAsk && (readInVain >= 4 || goesRound(doneInTurn))
+            ? 'Stopped: the same steps were repeated and changed nothing.'
+            : undefined
       if (gaveUp && !stuckTriggered) {
         stuckTriggered = true
         lastSummary = gaveUp
@@ -8620,11 +9873,11 @@ export class Orchestrator {
         : mutating
         ? executionMode === 'dry-run'
           ? 'rehearsed'
-          : hasDone && !hadFailure && verifiedEffects && !admitted && !misreadNumber && says !== 'problem'
+          : hasDone && !hadFailure && verifiedEffects && (!admitted || rowsRight) && !misreadNumber && says !== 'problem'
           ? 'verified'
           : 'unverified'
         : hasDone && !hasAsk
-          ? admitted || misreadNumber || idle ? 'unverified' : 'verified'
+          ? (admitted && !rowsRight) || misreadNumber || idle ? 'unverified' : 'verified'
           : hasAsk || hasSay
             ? 'asked'
             : 'unverified'

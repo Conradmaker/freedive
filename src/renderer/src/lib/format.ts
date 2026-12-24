@@ -154,6 +154,8 @@ export function describeAction(action: Action, t?: TranslateFn): string {
       const text = mark.kind === 'label' ? mark.text : 'label' in mark ? mark.label : undefined
       return text ? fmt('actionAnnotate', { text: truncate(text) }) : fmt('actionAnnotatePlain', {})
     }
+    case 'read':
+      return fmt('actionRead', { count: action.links.length })
     case 'inspect':
       return `Inspect (${Math.round(action.x)}, ${Math.round(action.y)})`
     case 'ask':
@@ -194,6 +196,8 @@ function defaultDescribe(key: string, params?: Record<string, string | number>):
       return `Press ${p['keys']}`
     case 'actionOpenApp':
       return `Open ${p['app']}`
+    case 'actionRead':
+      return `Read ${p['count']} pages`
     case 'actionWait':
       return `Wait ${p['ms']} ms`
     case 'actionSay':

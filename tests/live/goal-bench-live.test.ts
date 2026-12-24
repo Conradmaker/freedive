@@ -61,6 +61,14 @@ import { drainCliPool } from '../../src/main/providers/cli/cli-pool'
 import { canBuildSwift, startWalk } from '../native/walk'
 import { CHAIN_SITE_TASKS, FRESH_SITE_TASKS, HELD_OUT_SITE_TASKS, SITE_TASKS, type SiteTask } from '../fixtures/site-tasks'
 import { CONTROL_TASKS, serveControls, withNumbers } from '../fixtures/control-page'
+import { longPage } from '../fixtures/long-sites'
+import { LONG_TASKS } from '../fixtures/long-tasks'
+import { blindPage } from '../fixtures/blind-sites'
+import { BLIND_TASKS } from '../fixtures/blind-tasks'
+import { unseenPage } from '../fixtures/unseen-sites'
+import { UNSEEN_TASKS as NEW_TASKS } from '../fixtures/unseen-tasks'
+import type { Outcome } from '../fixtures/complex-tasks'
+import { MAIN_TEXT, type PageText } from '../../src/main/browser/page-text'
 import { pageNames } from '../../src/main/core/page-names'
 import { AudioController } from '../../src/main/audio/audio-controller'
 import { AppleSpeech, appleSpeechBinary } from '../../src/main/audio/apple-speech'
@@ -90,7 +98,11 @@ const only = (process.env['FREEDIVE_LIVE_GOALS_ONLY'] ?? '').split(',').map((s) 
 // Eight requests for one place on a page, four of them with its very name: what a decision model is for (TASK-72).
 const ONE_PLACE = ['python docs section', 'bbc sport', 'github releases', 'hugging face filter', 'gutenberg top', 'vue guide', 'postgres index', 'rust install']
 const PLACE_SITES = [...FRESH_SITE_TASKS, ...HELD_OUT_SITE_TASKS].filter((task) => ONE_PLACE.includes(task.name))
-const SETS: Record<string, readonly (typeof GOAL_TASKS)[number][]> = { 'place-sites': PLACE_SITES, sites: SITE_TASKS, 'control-sites': CONTROL_TASKS, 'fresh-sites': FRESH_SITE_TASKS, 'chain-sites': CHAIN_SITE_TASKS, 'held-out-sites': HELD_OUT_SITE_TASKS, lab: LAB_TASKS, desk: DESK_TASKS, review: REVIEW_TASKS, new: HELD_OUT_TASKS, fresh: FRESH_TASKS, unseen: UNSEEN_TASKS, again: REPEATED_TASKS, parts: PART_TASKS }
+/** The long requests of `complex-bench-live` that need no second app (TASK-88), for a real window: FREEDIVE_LIVE_GOALS_SET=long-sites with REAL=1. */
+interface LongSite extends SiteTask { missing(end: Outcome): string | undefined }
+const longSites = (tasks: typeof LONG_TASKS): LongSite[] => tasks.flatMap((task): LongSite[] => (task.start && !task.apps ? [{ name: task.name, url: task.start, said: task.said, script: '', check: 'false', missing: task.missing }] : []))
+const LONG_SITES = longSites(LONG_TASKS)
+const SETS: Record<string, readonly (typeof GOAL_TASKS)[number][]> = { 'long-sites': LONG_SITES, 'unseen-sites': longSites(NEW_TASKS), 'blind-sites': longSites(BLIND_TASKS), 'place-sites': PLACE_SITES, sites: SITE_TASKS, 'control-sites': CONTROL_TASKS, 'fresh-sites': FRESH_SITE_TASKS, 'chain-sites': CHAIN_SITE_TASKS, 'held-out-sites': HELD_OUT_SITE_TASKS, lab: LAB_TASKS, desk: DESK_TASKS, review: REVIEW_TASKS, new: HELD_OUT_TASKS, fresh: FRESH_TASKS, unseen: UNSEEN_TASKS, again: REPEATED_TASKS, parts: PART_TASKS }
 const TASKS = SETS[process.env['FREEDIVE_LIVE_GOALS_SET'] ?? ''] ?? GOAL_TASKS
 const listBefore = process.env['FREEDIVE_LIVE_GOALS_LIST'] === 'before'
 const onDesk = ['desk', 'review'].includes(process.env['FREEDIVE_LIVE_GOALS_SET'] ?? '')
@@ -346,9 +358,22 @@ describe.skipIf(brains.length === 0)('whole goals in a closed loop, real brain (
           const page = window?.page ?? (await browser.newPage({ viewport: { width: W, height: H }, ...(site ? { locale: 'ko-KR' } : {}) }))
           const mac = window?.driver
           const display = window ? { ...DISPLAY, bounds: window.content, scaleFactor: 1 } : DISPLAY
+          const long = site && 'missing' in site ? (site as LongSite) : undefined
+          const kept: Record<string, unknown> = {}
+          const serve = (to: Page): Promise<unknown> =>
+            to.route('**/*', (route) => {
+              const { hostname, pathname, searchParams } = new URL(route.request().url())
+              if (pathname === '/__keep') {
+                kept[searchParams.get('key')!] = JSON.parse(searchParams.get('value')!)
+                return route.fulfill({ status: 204 })
+              }
+              const body = hostname.endsWith('.practice.kr') && route.request().resourceType() === 'document' ? (longPage(route.request().url()) ?? unseenPage(route.request().url()) ?? blindPage(route.request().url())) : undefined
+              return body === undefined ? route.abort() : route.fulfill({ contentType: 'text/html; charset=utf-8', body })
+            })
+          if (long) await serve(page)
           if (site) {
             await page.goto(site.url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
-            await page.waitForTimeout(5000)
+            await page.waitForTimeout(long ? 1000 : 5000)
             if (site.scroll) {
               await page.mouse.move(W / 2, H / 2)
               await page.mouse.wheel(0, site.scroll)
@@ -379,7 +404,8 @@ describe.skipIf(brains.length === 0)('whole goals in a closed loop, real brain (
               // Between two pages there is nothing to list: the helper reads an empty window then, too.
               try {
                 const { tree, elements: named } = await pageTree(page, cdp, W, H)
-                elements = named(swift ? (await swift.walk(tree)).listed : walkBefore(tree))
+                const walked = swift ? await swift.walk(tree) : { listed: walkBefore(tree), dialogs: {} }
+                elements = named(walked.listed, walked.dialogs)
                 focused = (await page.evaluate(FOCUSED)) as Focused
                 title = await page.title()
               } catch {
@@ -470,6 +496,25 @@ describe.skipIf(brains.length === 0)('whole goals in a closed loop, real brain (
           const spans: Span[] = []
           const thinking: Span[] = []
           const orchestrator: Orchestrator = new Orchestrator({
+            ...(long
+              ? {
+                  // The app's hidden windows (`page-read.ts`): here pages of the headless browser.
+                  readPages: async (urls: readonly string[]) =>
+                    Promise.all(urls.map(async (url): Promise<PageText | null> => {
+                      const hidden = await browser.newPage()
+                      try {
+                        await serve(hidden)
+                        await hidden.goto(url, { waitUntil: 'domcontentloaded' })
+                        await hidden.waitForTimeout(150)
+                        return (await hidden.evaluate(MAIN_TEXT)) as PageText
+                      } catch {
+                        return null
+                      } finally {
+                        await hidden.close()
+                      }
+                    }))
+                }
+              : {}),
             ...(deciderNames.length > 0 ? { controlPicker: () => decider(besideBrain.name) } : {}),
             platform: onScreen ? traced(onScreen, spans) : {
               driver: (() => {
@@ -674,8 +719,10 @@ describe.skipIf(brains.length === 0)('whole goals in a closed loop, real brain (
               if (span.name === 'model' || span.name.startsWith('*') || (!thinking.some((t) => span.from >= t.from && span.to <= t.to) && span.to - span.from >= 5))
                 console.log(`  trace ${((span.from - started) / 1000).toFixed(2).padStart(6)} ${String(span.to - span.from).padStart(5)} ms ${span.name}`)
           }
-          if (site) await page.waitForTimeout(2500)
-          const ok = Boolean(await page.evaluate(task.check)) && (!task.answer || task.answer.test(said.join('\n')))
+          if (site) await page.waitForTimeout(long ? 500 : 2500)
+          const missing = long?.missing({ kept, said: said.join('\n'), answer: said.at(-1) ?? '', cells: {} } as unknown as Outcome)
+          if (missing) console.log(`  missing: ${missing}`)
+          const ok = long ? missing === undefined : Boolean(await page.evaluate(task.check)) && (!task.answer || task.answer.test(said.join('\n')))
           const first = log.find((e) => e.action.type !== 'done')
           rows.push({ name: task.name, ok, said: verification === 'verified', calls, ms, think, cards, beside, picked: besideBrain.picked.length, ...(ok && metAt ? { metMs: metAt - started } : {}), ...(first ? { firstMs: first.at - started } : {}) })
           console.log(`${brain}${paired ? (beside ? ` + ${beside}` : ' alone') : ''} | ${task.name.padEnd(26)} | ${ok ? 'reached' : 'MISSED '} | Freedive said ${verification ?? '-'} | brain calls ${calls} | ${(ms / 1000).toFixed(1)} s (brain ${(think / 1000).toFixed(1)} s)${ok && metAt ? `, met at ${((metAt - started) / 1000).toFixed(1)} s` : ''} | ${log.length} actions${cards.length > 0 ? ` | cards ${cards.length}: ${cards.join(', ')}` : ''}`)

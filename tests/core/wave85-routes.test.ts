@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Action } from '@shared/actions'
-import { isCostlyClick, newlyWritten } from '../../src/main/core/done-check'
+import { isCostlyClick, newlyWritten, wordsChanged } from '../../src/main/core/done-check'
 import { placeUrl, searchUrl } from '../../src/main/core/known-names'
 import { pageFirst, placeAhead } from '../../src/main/core/page-first'
 import { answeredService, playsNothing, titleOnService, titleToWatch, watchNote, watchSites } from '../../src/main/core/watching'
@@ -118,6 +118,15 @@ describe('words a done is to be known by, written in the window (TASK-85)', () =
     expect(newlyWritten('장바구니 1', ['장바구니 0'], ['장바구니 10'])).toBe(false)
     expect(newlyWritten('장바구니', ['장바구니 0'], ['장바구니 1'])).toBe(false)
     expect(newlyWritten('Added', ['Add'], [`${'long text '.repeat(12)} Added`])).toBe(false)
+  })
+
+  it('one digit in the window is a change, a clock is not', () => {
+    expect(wordsChanged(['담기', '1개 있음'], ['담기', '2개 있음'])).toBe(true)
+    expect(wordsChanged(['1', '1', '2'], ['1', '2', '2'])).toBe(true)
+    expect(wordsChanged(['담기', '1개 있음'], ['1개 있음', '담기'])).toBe(false)
+    expect(wordsChanged(['오후 3:41', '배터리 81%', '3초 전'], ['오후 3:42', '배터리 80%', '4초 전'])).toBe(false)
+    // Something went away: nothing new is said.
+    expect(wordsChanged(['담기', '저장됨'], ['담기'])).toBe(false)
   })
 })
 

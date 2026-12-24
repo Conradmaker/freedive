@@ -249,6 +249,7 @@ export function learnWorkflowSteps(
       case 'done':
       case 'wait':
       case 'inspect':
+      case 'read':
       case 'annotate':
       case 'move':
         continue

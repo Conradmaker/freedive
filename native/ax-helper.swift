@@ -21,6 +21,11 @@ struct HelperRequest: Decodable {
   let maxNodes: Int?
   /** "reveal": what the control is called. */
   let label: String?
+  /** "reveal": words of the row it stands in, where every row has a control of that name. */
+  let near: String?
+  /** "links": the listed ones asked about by handle, and those out of view by name. */
+  let handles: [String]?
+  let labels: [String]?
   /** "press": only when something else lies over the middle of the control. */
   let onlyCovered: Bool?
   /** "press": not after this (ms since 1970): by then a click was made instead. */
@@ -528,12 +533,13 @@ func withoutWrappers(_ listed: [[String: Any]]) -> [[String: Any]] {
 
 /// A checkbox or a switch with no name at all (a to-do list on the web): the text on its line, which is what a person calls it.
 func textBeside(_ el: AXUIElement) -> String? {
-  guard let own = frameOf(el) else { return nil }
+  // Out of view a browser gives no place: then it is the first text of the line it is alone in.
+  let own = frameOf(el)
   var holder = el
   for _ in 0..<3 {
     guard let parent = parentOf(holder) else { return nil }
     let children = childrenAttr(parent)
-    if children.count > 8 { return nil }
+    if children.count > 8 { return CFEqual(holder, el) ? own.flatMap { textAfter(el, $0, children) } : nil }
     var stack = children.reversed() as [AXUIElement]
     var toggles = 0
     var found: String?
@@ -544,7 +550,7 @@ func textBeside(_ el: AXUIElement) -> String? {
       if textEntryRoles.contains(role) || role == "AXSecureTextField" { continue }
       if toggleRoles.contains(role) { toggles += 1; continue }
       if role == "AXStaticText" {
-        if found == nil, let place = frameOf(one), place.maxY > own.minY, place.minY < own.maxY { found = stringAttr(one, kAXValueAttribute as String) }
+        if found == nil, own.map({ own in frameOf(one).map { $0.maxY > own.minY && $0.minY < own.maxY } ?? false }) ?? true { found = stringAttr(one, kAXValueAttribute as String) }
         continue
       }
       stack.append(contentsOf: childrenAttr(one).reversed())
@@ -552,6 +558,57 @@ func textBeside(_ el: AXUIElement) -> String? {
     // Two of them share this text: it names neither.
     if toggles > 1 { return nil }
     if let found = found { return found }
+    holder = parent
+  }
+  return nil
+}
+
+/// The same in a long run of boxes and words, with no line of the list around them: what comes right after the box, on its line.
+func textAfter(_ el: AXUIElement, _ own: CGRect, _ around: [AXUIElement]) -> String? {
+  guard let at = around.firstIndex(where: { CFEqual($0, el) }) else { return nil }
+  for next in around[(at + 1)...].prefix(2) {
+    var stack = [next]
+    while let one = stack.popLast() {
+      let role = stringAttr(one, kAXRoleAttribute as String) ?? ""
+      if role == "AXStaticText" {
+        guard let said = stringAttr(one, kAXValueAttribute as String), said.contains(where: { $0.isLetter }), said.count <= 80 else { continue }
+        guard let place = frameOf(one), place.maxY > own.minY, place.minY < own.maxY, place.minX >= own.maxX - 1 else { return nil }
+        return said
+      }
+      if interactiveRoles.contains(role) { return nil }
+      stack.append(contentsOf: childrenAttr(one).prefix(4).reversed())
+    }
+  }
+  return nil
+}
+
+/// The words before a text field that carries no name of its own ("이름 | [    ]" in a table, a line above the box): on its line to
+/// the left, or right above it, with no other control between them. Without it the row was pressed in its middle, beside the box.
+func fieldBeside(_ el: AXUIElement) -> String? {
+  guard let own = frameOf(el) else { return nil }
+  var holder = el
+  for _ in 0..<4 {
+    guard let parent = parentOf(holder) else { return nil }
+    let around = childrenAttr(parent)
+    guard let at = around.firstIndex(where: { CFEqual($0, holder) }) else { return nil }
+    for before in around[..<at].reversed().prefix(3) {
+      // From its end: what stands nearest to the field first.
+      var stack = [before]
+      var seen = 0
+      while let one = stack.popLast(), seen < 12 {
+        seen += 1
+        let role = stringAttr(one, kAXRoleAttribute as String) ?? ""
+        if interactiveRoles.contains(role) || role == "AXSecureTextField" { return nil }
+        if role == "AXStaticText" {
+          guard let said = stringAttr(one, kAXValueAttribute as String), said.contains(where: { $0.isLetter }) else { continue }
+          guard said.count <= 40, let place = frameOf(one) else { return nil }
+          let left = place.maxX <= own.minX + 4 && place.maxY > own.minY && place.minY < own.maxY
+          let above = place.maxY <= own.minY + 4 && own.minY - place.maxY < 30 && place.minX < own.maxX && place.maxX > own.minX
+          return left || above ? said : nil
+        }
+        stack.append(contentsOf: childrenAttr(one))
+      }
+    }
     holder = parent
   }
   return nil
@@ -695,7 +752,7 @@ func walkElements(appEl: AXUIElement, maxControls: Int, maxNodes: Int) -> [[Stri
     guard interactiveRoles.contains(node.role) || node.role == "AXRow" else { return false }
     let pressable = hasPressAction(el)
     // The window's own close, minimize and zoom buttons have a subrole and stay out of the list, as before.
-    guard let rawLabel = node.title ?? node.about ?? labelFor(el, role: node.role) ?? (toggleRoles.contains(node.role) ? textBeside(el) : nil) ?? (pressable && node.subrole.isEmpty ? identifierName(el) : nil) else { return false }
+    guard let rawLabel = node.title ?? node.about ?? labelFor(el, role: node.role) ?? (toggleRoles.contains(node.role) ? textBeside(el) : textEntryRoles.contains(node.role) ? fieldBeside(el) : nil) ?? (pressable && node.subrole.isEmpty ? identifierName(el) : nil) else { return false }
     let cleanRole = node.subrole == "AXSwitch" ? "Switch" : node.role.hasPrefix("AX") ? String(node.role.dropFirst(2)) : node.role
     let label = String(rawLabel.prefix(64))
     let handle = "\(handleGen):\(results.count)"
@@ -853,6 +910,52 @@ func searchWords(_ page: AXUIElement, _ words: String) -> [AXUIElement] {
   }
 }
 
+/// Of several controls of one name, the one that belongs to these words: what holds both of them and no other row, a line of
+/// a list or a card. Two in one such place: the one on the line of the words.
+func inRow(_ found: [AxRef], _ near: String, _ pages: [AXUIElement], label: String? = nil) -> [AxRef] {
+  let above = found.map { ref -> [AxRef] in
+    var chain = [ref]
+    while chain.count < 16, let up = parentOf(chain[chain.count - 1].el) { chain.append(AxRef(el: up)) }
+    return chain
+  }
+  let query: [String: Any] = ["AXSearchKey": "AXStaticTextSearchKey", "AXSearchText": near, "AXResultsLimit": 12, "AXDirection": "AXDirectionNext"]
+  let middle = { (el: AXUIElement) in frameFrom(copyAttr(el, kAXPositionAttribute as String) as Any, copyAttr(el, kAXSizeAttribute as String) as Any, flat: true)?.midY }
+  var own: [AxRef] = []
+  var runs: [AxRef: [AxRef: [AXUIElement]]] = [:]
+  let end = Date().addingTimeInterval(0.4)
+  for page in pages {
+    var texts: CFTypeRef?
+    guard AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &texts) == .success else { continue }
+    let all = texts as? [AXUIElement] ?? []
+    // "우유 1L" is not "저지방 우유 1L" when a row is called just that.
+    let exact = all.filter { stringAttr($0, kAXValueAttribute as String).map(plainName) == plainName(near) }
+    for text in exact.isEmpty ? all : exact {
+      var at: AXUIElement? = text
+      var below = AxRef(el: text)
+      for _ in 0..<16 {
+        guard let one = at else { break }
+        let inside = above.indices.filter { above[$0].contains(AxRef(el: one)) }
+        if inside.count == 1 { own.append(found[inside[0]]) }
+        // Cards with nothing around them but the whole list: the one these words belong to, or none of them.
+        if inside.count > 1, let label = label, let cards = runs[AxRef(el: one)] ?? cardsIn(one, label, until: end) {
+          runs[AxRef(el: one)] = cards
+          let holds = cards.first { $0.value.contains { CFEqual($0, below.el) } }?.key
+          if let holds = holds, let index = inside.first(where: { above[$0].contains(holds) }) { own.append(found[index]) }
+          break
+        }
+        if inside.count > 1, let line = middle(text) {
+          let level = inside.filter { middle(found[$0].el).map { abs($0 - line) < 14 } ?? false }
+          if level.count == 1 { own.append(found[level[0]]) }
+        }
+        if !inside.isEmpty { break }
+        below = AxRef(el: one)
+        at = parentOf(one)
+      }
+    }
+  }
+  return Array(Set(own))
+}
+
 /// Scrolls the one control of this name into view, wherever in the front window it is. Presses nothing.
 func reveal(req: HelperRequest) -> [String: Any] {
   let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
@@ -865,7 +968,7 @@ func reveal(req: HelperRequest) -> [String: Any] {
     label, roots: childrenAttr(window).map(AxRef.init), until: { Date() > end },
     read: { readNode($0, inPage: false, flat: true) },
     name: { ref, node in
-      interactiveRoles.contains(node.role) || node.role == "AXRow" ? node.title ?? node.about ?? labelFor(ref.el, role: node.role) : nil
+      interactiveRoles.contains(node.role) || node.role == "AXRow" ? node.title ?? node.about ?? labelFor(ref.el, role: node.role) ?? (toggleRoles.contains(node.role) ? textBeside(ref.el) : nil) : nil
     },
     // An empty answer may only mean the browser does not search this way: then the walk goes in.
     search: { ref, node in
@@ -875,6 +978,7 @@ func reveal(req: HelperRequest) -> [String: Any] {
     }
   )
   if found.isEmpty { found = pages.flatMap { searchWords($0, label) }.map(AxRef.init) }
+  if let near = req.near { found = inRow(found, near, pages, label: label) }
   // The same link twice (in the header and in the footer) is one place to go.
   let places = Set(found.map { ref in copyAttr(ref.el, "AXURL").map { "\($0)" } ?? UUID().uuidString })
   guard let first = found.first, places.count == 1 else { return ["id": req.id, "ok": false, "error": found.isEmpty ? "not-found" : "several"] }
@@ -894,7 +998,8 @@ func reveal(req: HelperRequest) -> [String: Any] {
   // pressed itself, wherever it is by then. `to`: about where it ends up.
   elementHandles[revealedHandle] = nil
   let role = stringAttr(first.el, kAXRoleAttribute as String) ?? ""
-  if err == .success, role == "AXLink" || role == "AXButton", let r = at, let page = pages.first.flatMap(frameOf), let within = frameOf(window)?.intersection(page), !within.isEmpty, hasPressAction(first.el) {
+  // By its place a box could be the one of another row.
+  if err == .success, role == "AXLink" || role == "AXButton" || (req.near != nil && role != "AXPopUpButton"), let r = at, let page = pages.first.flatMap(frameOf), let within = frameOf(window)?.intersection(page), !within.isEmpty, hasPressAction(first.el) {
     elementHandles[revealedHandle] = first.el
     reply["press"] = ["handle": revealedHandle, "role": String(role.dropFirst(2)), "to": [r.midX, within.midY]]
   }
@@ -918,7 +1023,7 @@ func pageControls(req: HelperRequest) -> [String: Any] {
     search: { ref, node in node.role == "AXWebArea" ? searchPage(ref.el, nil).flatMap { $0.isEmpty ? nil : $0.map(AxRef.init) } : nil }
   ) { ref, node in
     guard interactiveRoles.contains(node.role), !textEntryRoles.contains(node.role), node.enabled, let frame = node.frame, hasSize(frame),
-          let label = node.title ?? node.about ?? labelFor(ref.el, role: node.role), label.count <= 80 else { return }
+          let label = node.title ?? node.about ?? labelFor(ref.el, role: node.role) ?? (toggleRoles.contains(node.role) ? textBeside(ref.el) : nil), label.count <= 80 else { return }
     let name = plainName(label)
     if found[name] == nil { order.append(name) }
     found[name, default: (label, String(node.role.dropFirst(2)), [])].elements.append(ref.el)
@@ -941,20 +1046,40 @@ func pageText(req: HelperRequest) -> [String: Any] {
     childrenAttr(window).map(AxRef.init), reads: 400, until: { Date() > end }, read: { readNode($0, inPage: false) },
     search: { _, node in node.role == "AXWebArea" ? [] : nil }, take: { ref, node in if node.role == "AXWebArea" { pages.append(ref.el) } }
   )
-  let query: [String: Any] = ["AXSearchKey": "AXStaticTextSearchKey", "AXResultsLimit": 3000, "AXDirection": "AXDirectionNext"]
-  let wanted = [kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute] as CFArray
+  // Both in one search come in the order of the page; out of view a browser says of all of them that they are at its edge.
+  let query: [String: Any] = ["AXSearchKey": ["AXStaticTextSearchKey", "AXButtonSearchKey"], "AXResultsLimit": 3000, "AXDirection": "AXDirectionNext"]
+  let plain: [String: Any] = query.merging(["AXSearchKey": "AXStaticTextSearchKey"]) { $1 }
+  let wanted = [kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXParentAttribute] as CFArray
+  // A price or a date that was struck out reads like one that holds. Asked of those with a number only: each costs a question.
+  var asked = 0
+  func struckOut(_ said: String, _ parent: Any) -> Bool {
+    guard asked < 300, said.count <= 80, said.contains(where: { $0.isNumber }), CFGetTypeID(parent as CFTypeRef) == AXUIElementGetTypeID() else { return false }
+    asked += 1
+    return stringAttr(parent as! AXUIElement, kAXSubroleAttribute as String) == "AXDeleteStyleGroup"
+  }
   var lines: [String] = []
   var last: CGRect?
   var length = 0
-  for page in pages {
+  func search(_ page: AXUIElement, _ query: [String: Any]) -> [AXUIElement]? {
     var found: CFTypeRef?
-    guard AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &found) == .success else { continue }
-    for part in found as? [AXUIElement] ?? [] {
+    guard AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &found) == .success else { return nil }
+    return found as? [AXUIElement]
+  }
+  for page in pages {
+    guard let parts = search(page, query).flatMap({ $0.isEmpty ? nil : $0 }) ?? search(page, plain) else { continue }
+    for part in parts {
       if Date() > end || length > 20_000 { break }
-      guard let got = attributesOf(part, wanted), let said = text(got[0])?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { continue }
+      guard let got = attributesOf(part, wanted) else { continue }
+      // A row without the word on its button ("Follow") does not say what can be done with it.
+      let button = text(got[3]) == "AXButton"
+      guard let plain = (button ? [got[4], got[5]] : [got[0]]).compactMap({ text($0)?.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }), !button || plain.count <= 40 else { continue }
+      let said = !button && struckOut(plain, got[6]) ? "[struck out: \(plain)]" : plain
       let at = frameFrom(got[1], got[2], flat: true)
-      if let at = at, let before = last, !lines.isEmpty, abs(at.midY - before.midY) < 4, at.minX >= before.maxX - 1 {
-        lines[lines.count - 1] += (at.minX - before.maxX > 12 ? " | " : " ") + said
+      if let at = at, let before = last, !lines.isEmpty, abs(at.midY - before.midY) < (button ? 8 : 4), at.minX >= before.maxX - 1 {
+        lines[lines.count - 1] += (button || at.minX - before.maxX > 12 ? " | " : " ") + said
+      } else if button {
+        // One by itself is listed with the controls.
+        continue
       } else {
         lines.append(said)
       }
@@ -1106,6 +1231,152 @@ func noteLink(req: HelperRequest) -> [String: Any] {
   return ["id": req.id, "ok": notedLink != nil]
 }
 
+/// Where a listed control leads, itself or what it stands in; nil for one that opens something on the page.
+func linkOf(_ el: AXUIElement) -> String? {
+  var at = el
+  for _ in 0..<4 {
+    let role = stringAttr(at, kAXRoleAttribute as String)
+    if role == "AXWebArea" { return nil }
+    if role != "AXImage", let value = copyAttr(at, "AXURL"), CFGetTypeID(value) == CFURLGetTypeID() {
+      let to = ((value as! CFURL) as URL).absoluteString
+      return to.hasPrefix("http") && !to.hasSuffix("#") ? to : nil
+    }
+    guard let up = parentOf(at) else { return nil }
+    at = up
+  }
+  return nil
+}
+
+/// The first words in these parts of a page, from the top: never what a field holds, nor the names of buttons.
+func wordsOf(_ parts: [AXUIElement], without label: String) -> [String] {
+  var stack = Array(parts.reversed())
+  var said: [String] = []
+  var seen = 0
+  while let one = stack.popLast(), seen < 32, said.count < 6 {
+    seen += 1
+    let role = stringAttr(one, kAXRoleAttribute as String) ?? ""
+    if role == "AXStaticText" {
+      if let text = stringAttr(one, kAXValueAttribute as String)?.trimmingCharacters(in: .whitespacesAndNewlines), text != label, text.contains(where: { $0.isLetter || $0.isNumber }) { said.append(String(text.prefix(80))) }
+      continue
+    }
+    if role == "AXSecureTextField" || (interactiveRoles.contains(role) && role != "AXLink") { continue }
+    stack.append(contentsOf: childrenAttr(one).reversed())
+  }
+  return said
+}
+
+/// The controls of this name right in `parent`, or alone in a box in it, each with what else its card has (`cardsAround`).
+func cardsIn(_ parent: AXUIElement, _ label: String, until end: Date) -> [AxRef: [AXUIElement]]? {
+  let children = childrenAttr(parent)
+  guard children.count > 3, children.count <= 1500 else { return nil }
+  let wanted = plainName(label)
+  let names = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute] as CFArray
+  var shapes: [String] = []
+  var marks: [Int] = []
+  for (index, child) in children.enumerated() {
+    guard Date() < end, let got = attributesOf(child, names) else { return nil }
+    let role = got[0] as? String ?? ""
+    var shape = role
+    func isNamed(_ title: Any, _ about: Any, _ el: AXUIElement, _ role: String) -> Bool { (text(title) ?? text(about) ?? labelFor(el, role: role)).map { plainName($0) == wanted } ?? false }
+    if interactiveRoles.contains(role) {
+      if isNamed(got[1], got[2], child, role) { marks.append(index) }
+    } else if !childlessRoles.contains(role) {
+      let inside = childrenAttr(child).prefix(4)
+      let own = inside.map { one in (one, stringAttr(one, kAXRoleAttribute as String) ?? "") }
+      shape += "(" + own.map(\.1).joined(separator: ",") + ")"
+      if inside.count == 1, let (one, inner) = own.first, interactiveRoles.contains(inner), isNamed(copyAttr(one, kAXTitleAttribute as String) as Any, copyAttr(one, kAXDescriptionAttribute as String) as Any, one, inner) { marks.append(index) }
+    }
+    shapes.append(shape)
+  }
+  return cardsAround(marks, shapes: shapes, places: { frameOf(children[$0]) }).map { cards in
+    Dictionary(cards.map { (AxRef(el: children[$0.key]), Array(children[$0.value])) }, uniquingKeysWith: { one, _ in one })
+  }
+}
+
+/// Where these links of the page in front lead: `to`, one for each handle and then for each label, null for what is no link
+/// or leads to several places. For reading the pages behind them (`page-read.ts`); the addresses stay on this Mac.
+/// The first words of the row each of these controls stands in, where several have one name ("거절" beside every meeting): the row
+/// is the largest thing around the control that holds none of the others.
+func rowTexts(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let handles = req.handles, let labels = req.labels, handles.count == labels.count else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let end = Date().addingTimeInterval(0.35)
+  var rows = [Any](repeating: NSNull(), count: handles.count)
+  for (label, all) in Dictionary(grouping: handles.indices, by: { labels[$0] }) where all.count > 1 {
+    var chains: [Int: [AxRef]] = [:]
+    var owner: [AxRef: Int] = [:]
+    var shared: Set<AxRef> = []
+    for index in all where Date() < end {
+      guard var at = elementHandles[handles[index]] else { continue }
+      var chain: [AxRef] = []
+      for _ in 0..<14 {
+        let one = AxRef(el: at)
+        if owner[one] != nil { shared.insert(one); break }
+        owner[one] = index
+        chain.append(one)
+        guard let up = parentOf(at) else { break }
+        at = up
+      }
+      chains[index] = chain
+    }
+    for (index, chain) in chains where Date() < end {
+      // One that ran into another's way up ends right below it; the first one goes on past it.
+      let cut = chain.firstIndex(where: shared.contains) ?? chain.count
+      guard cut > 1, !shared.isEmpty else { continue }
+      let said = wordsOf([chain[cut - 1].el], without: label)
+      if !said.isEmpty { rows[index] = said }
+    }
+    // Nothing of their own around them: cards in one long run.
+    var runs: [AxRef: [AxRef: [AXUIElement]]] = [:]
+    for (index, chain) in chains where rows[index] is NSNull && Date() < end {
+      let cut = chain.firstIndex(where: shared.contains) ?? chain.count
+      guard cut > 0, let parent = cut < chain.count ? chain[cut].el : parentOf(chain[cut - 1].el) else { continue }
+      let cards = runs[AxRef(el: parent)] ?? cardsIn(parent, label, until: end) ?? [:]
+      runs[AxRef(el: parent)] = cards
+      let own = cards[chain[cut - 1]].map { wordsOf($0, without: label) } ?? []
+      if !own.isEmpty { rows[index] = own }
+    }
+  }
+  return ["id": req.id, "ok": true, "rows": rows]
+}
+
+func linkTargets(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let listed = (req.handles ?? []).map { handle -> Any in elementHandles[handle].flatMap(linkOf) ?? NSNull() }
+  let wanted = Set((req.labels ?? []).map(plainName))
+  var found: [String: [String]] = [:]
+  // Links that all have one name ("강의 계획서" under every course) are called by the row they stand in.
+  var alike: [String: [AxRef]] = [:]
+  var pages: [AXUIElement] = []
+  if !wanted.isEmpty {
+    let end = Date().addingTimeInterval(0.9)
+    _ = searchTree(
+      childrenAttr(window).map(AxRef.init), reads: 400, until: { Date() > end }, read: { readNode($0, inPage: false) },
+      search: { _, node in node.role == "AXWebArea" ? [] : nil }, take: { ref, node in if node.role == "AXWebArea" { pages.append(ref.el) } }
+    )
+    _ = searchTree(
+      pages.map(AxRef.init), until: { Date() > end }, read: { readNode($0, inPage: true, flat: true) },
+      search: { ref, node in node.role == "AXWebArea" ? searchPage(ref.el, nil).flatMap { $0.isEmpty ? nil : $0.map(AxRef.init) } : nil }
+    ) { ref, node in
+      guard interactiveRoles.contains(node.role), !textEntryRoles.contains(node.role), let label = node.title ?? node.about ?? labelFor(ref.el, role: node.role) else { return }
+      let name = plainName(label)
+      if wanted.contains(name), let to = linkOf(ref.el), found[name]?.contains(to) != true { found[name, default: []].append(to) }
+      if node.role == "AXLink" { alike[name, default: []].append(ref) }
+    }
+    let many = alike.values.filter { (3...60).contains($0.count) }.sorted { $0.count > $1.count }.prefix(3)
+    for label in req.labels ?? [] where found[plainName(label)] == nil && Date() < end {
+      for links in many {
+        let own = Set(inRow(links, label, pages).compactMap { linkOf($0.el) })
+        if own.count == 1 { found[plainName(label)] = Array(own); break }
+      }
+    }
+  }
+  // Several links of one name: all of them, in the order of the page.
+  let named = (req.labels ?? []).map { label -> Any in found[plainName(label)].map { $0.count == 1 ? $0[0] as Any : Array($0.prefix(40)) as Any } ?? NSNull() }
+  return ["id": req.id, "ok": true, "to": listed + named]
+}
+
 /// Whether a page in front is now at the address of the noted link. `within`: it was only another place on the same page.
 func followedLink(req: HelperRequest) -> [String: Any] {
   let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
@@ -1178,7 +1449,8 @@ func setValue(req: HelperRequest) -> [String: Any] {
   guard err == .success else { return ["id": req.id, "ok": false, "error": "not-settable"] }
   // Some report success and keep the old value; a slider with ticks lands on the nearest one.
   let got = numberAttr(el, kAXValueAttribute as String)
-  let near = max(abs((high ?? 0) - (low ?? 0)) * 0.06, 0.5)
+  // A stepper lands on the number or it does not: the year of a date field runs to 275760, and 0 passed for 2027.
+  let near = role == "AXIncrementor" ? 0.5 : max(abs((high ?? 0) - (low ?? 0)) * 0.06, 0.5)
   let moved = got.map { abs($0 - wanted) <= ((high ?? 100) - (low ?? 0) <= 1 ? 0.06 : near) } ?? false
   return ["id": req.id, "ok": moved, "value": settingValue(el) ?? ""]
 }
@@ -1367,6 +1639,10 @@ struct FreediveAxHelper {
         writeJson(reveal(req: req))
       case "link":
         writeJson(noteLink(req: req))
+      case "rows":
+        writeJson(rowTexts(req: req))
+      case "links":
+        writeJson(linkTargets(req: req))
       case "followed":
         writeJson(followedLink(req: req))
       case "windows-at":

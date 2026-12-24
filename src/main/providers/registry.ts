@@ -55,7 +55,8 @@ function createPlanProvider(plan: PlanProvider, ctx: CreateProviderContext, apiK
   const region = planRegion(plan, config.baseUrl)
   const model = config.model?.trim() || defaultPlanModel(plan, offeredModels(plan, [], cachedPlanModels(ctx.catalogDir, region.catalog)))
   const info = planModelInfo(plan, region.baseUrl, model, ctx.catalogDir)
-  const least = leastThinking(plan.thinkingOff, info)
+  const off = leastThinking(plan.thinkingOff, info)
+  const least = plan.streamsAt && off ? [{ reasoning_effort: plan.streamsAt }, ...off] : off
   return new OpenAICompatibleProvider({
     apiKey,
     model,
@@ -67,7 +68,8 @@ function createPlanProvider(plan: PlanProvider, ctx: CreateProviderContext, apiK
       ...(info?.fixedTemperature ? { fixedTemperature: true } : {}),
       // "Cloud models do not support structured outputs" (docs.ollama.com/capabilities/structured-outputs), and MiniMax
       // documents JSON mode for MiniMax-Text-01 only, which no plan has (platform.minimax.io, read 2026-12-23).
-      ...(plan.id === 'plan-ollama' || plan.id === 'plan-minimax' ? { jsonMode: false } : {})
+      ...(plan.streamsAt || plan.id === 'plan-ollama' || plan.id === 'plan-minimax' ? { jsonMode: false } : {}),
+      ...(plan.streamsAt ? { jsonWhenLost: true } : {})
     }
   })
 }

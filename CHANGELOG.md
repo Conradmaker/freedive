@@ -5,6 +5,26 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Added
+
+- **Lists are checked item by item.** "Approve every claim that has a receipt": while the model plans, the same model judges each item of the list by itself. A press that does not agree is held and looked at again, and it is not called done while an item is missing.
+- **Several pages read at once.** To compare or to look something up, Freedive reads up to ten pages behind the links in front of it side by side, without opening them one after the other. In a list that shows its details beside it, it goes through the items by itself.
+- **Date and time fields in browsers.** The day, month and year of a date field are filled in; before, Freedive gave up on them.
+
+### Changed
+
+- **Step Plan answers sooner.** The first words come after about half a second, because they arrive while they are written. A reply that is no plan is noticed at once and asked for again.
+- **What can be worked out is not left to the model:** which values are out of their range, what the numbers under a menu mean, which days overlap, which seats are side by side, and prices or dates that are struck out.
+- An answer taken from several pages is worked out a second time before you get it. This costs one to two seconds.
+
+### Fixed
+
+- "Install Figma" did not notice that Figma was already there.
+- A price or star limit you had asked for was held back once before it was set.
+- A right "done" was sometimes refused because the model wrote it in another form.
+- "Sort by rating and take the first one" could take the one that was first before sorting.
+- Settings could be lost when the save was held back and the next page was opened.
+
 ## 0.6.0 - 2026-12-25
 
 ### Added

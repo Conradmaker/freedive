@@ -338,6 +338,7 @@ export class LinuxDriver implements PlatformDriver {
         case 'say':
         case 'annotate':
         case 'inspect':
+        case 'read':
         case 'ask':
         case 'done':
           return { ok: true, detail: 'Handled by the engine' }

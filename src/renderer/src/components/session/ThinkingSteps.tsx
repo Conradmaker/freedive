@@ -9,6 +9,7 @@ import {
   IconClock,
   IconCursorText,
   IconDownload,
+  IconFileText,
   IconHandMove,
   IconKeyboard,
   IconMessageCircle,
@@ -57,6 +58,8 @@ export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
       ) : (
         <IconCursorText size={size} aria-hidden="true" />
       )
+    case 'read':
+      return <IconFileText size={size} aria-hidden="true" />
     case 'inspect':
       return <IconRectangle size={size} aria-hidden="true" />
     case 'done':

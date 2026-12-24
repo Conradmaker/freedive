@@ -1,3 +1,4 @@
+import { isEntry } from './entries'
 import { accounted, contentWords } from './said-words'
 import { sameUnit, units } from './ui-words'
 /** Everywhere else a filler word ("소리 설정" is "사운드"), so it is looked for by itself. */
@@ -43,6 +44,10 @@ export interface ScreenElement {
   value?: string
   /** The dialog or sheet it is in: its number in this list. */
   dialog?: number
+  /** What tells its row from the others, when several controls have its name. */
+  row?: string
+  /** So often it was pressed in that row for this request. */
+  pressed?: number
 }
 
 const SECRET_LABEL_PATTERN =
@@ -81,11 +86,13 @@ const keyOf = (element: ScreenElement): string => `${element.role.toLowerCase()}
 export class ElementTable {
   private next = 1
   private readonly known: NumberedElement[] = []
+  /** The list as it was numbered last. */
+  private latest: readonly NumberedElement[] = []
 
   /** Number the controls on screen now, reusing the number of a control already seen. */
   number(elements: readonly ScreenElement[]): NumberedElement[] {
     const used = new Set<number>()
-    return elements.map((element) => {
+    return (this.latest = elements.map((element) => {
       const key = keyOf(element)
       const match = this.known
         .filter((old) => !used.has(old.id) && keyOf(old) === key && Math.hypot(old.x - element.x, old.y - element.y) <= SAME_PLACE)
@@ -101,7 +108,7 @@ export class ElementTable {
       used.add(numbered.id)
       if (this.known.length > MAX_REMEMBERED) this.known.splice(0, this.known.length - MAX_REMEMBERED)
       return numbered
-    })
+    }))
   }
 
   /**
@@ -120,7 +127,9 @@ export class ElementTable {
     if (
       same.length === 1 &&
       Math.abs(same[0]!.x - known.x) <= SAME_PLACE &&
-      this.known.filter((element) => keyOf(element) === key).length === 1
+      // Seen elsewhere before as well, it is still the only one of the list it was picked from: a calendar opened above the
+      // button and shut again.
+      (this.known.filter((element) => keyOf(element) === key).length === 1 || (this.latest.some((element) => element.id === id) && this.latest.filter((element) => keyOf(element) === key).length === 1))
     ) {
       return same[0]
     }
@@ -138,6 +147,7 @@ export class ElementTable {
 
   reset(): void {
     this.known.length = 0
+    this.latest = []
     this.next = 1
   }
 }
@@ -175,6 +185,30 @@ export function alikeNames(a: string, b: string): boolean {
   return plain(a) === plain(b) || contentWords(a).some((word) => accounted(word, own, own.join(' '))) || units(b).some((unit) => wanted.some((want) => sameUnit(want, unit)))
 }
 
+/**
+ * A number and a name that belong to two controls of one family: "마루실 15시" was taken and so on no list, and its number was that of
+ * "누리실 15시", which was booked (step-5, 12-25). Not a paraphrase ("Search button" for "Search"): each has a word the other has
+ * not, and the one asked for stands in the name of another control too.
+ */
+export function mixedUp(label: string, own: string, onScreen: readonly ScreenElement[] | null): boolean {
+  const [said, is] = [plain(label).split(' '), plain(own).split(' ')]
+  const missing = said.filter((word) => !is.includes(word))
+  if (missing.length === 0 || missing.length === said.length) return false
+  // "Send message" for "Send" is one button. "마루실 15시" is not the row "마루실".
+  if (is.every((word) => said.includes(word)) && !missing.some((word) => /\d/.test(word))) return false
+  if ((onScreen ?? []).some((one) => !one.disabled && plain(one.label) === plain(label))) return false
+  return missing.some((word) => (onScreen ?? []).some((one) => plain(one.label).split(' ').includes(word)))
+}
+
+/** What is there instead: the free hours of that room, and the rooms free at that hour. */
+export function kinOf(label: string, onScreen: readonly ScreenElement[] | null): string[] {
+  const words = plain(label).split(' ')
+  return words.flatMap((word) => {
+    const names = [...new Set((onScreen ?? []).filter((one) => !one.disabled && plain(one.label).split(' ').includes(word)).map((one) => one.label))]
+    return words.length > 1 && names.length > 0 && names.length <= 12 ? [`with "${word}": ${names.map((name) => `"${name}"`).join(', ')}`] : []
+  })
+}
+
 /** A row is called by the text in it: next to the link or button of that name in it, it is not a second one (Hacker News "More"). */
 const withoutRows = (elements: readonly ScreenElement[]): readonly ScreenElement[] => {
   const inside = elements.filter((element) => !/^row$/i.test(element.role))
@@ -204,7 +238,10 @@ export function expectedControl(label: string | undefined, elements: readonly Sc
         (element.label.includes('. ') && plain(element.label.slice(0, element.label.indexOf('. '))) === said)
     )
   )
-  return counted.length === 1 ? counted[0] : undefined
+  if (counted.length > 0 || said.length < 8) return counted.length === 1 ? counted[0] : undefined
+  // An item of a list is named with all that stands in it: "Taxi to the trade fair" is "Taxi to the trade fair $58.75 Ben Achterberg Waiting".
+  const begun = usable.filter((element) => plain(element.label).startsWith(`${said} `))
+  return begun.length === 1 && isEntry(begun[0]!, usable) ? begun[0] : undefined
 }
 
 /**

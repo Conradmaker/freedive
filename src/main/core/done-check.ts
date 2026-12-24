@@ -98,6 +98,14 @@ export function asksToKnow(request: string): boolean {
   return ASKS.test(request)
 }
 
+const ORDINAL = /첫\s?번째|첫째|맨\s?(?:위|앞)|제일\s?(?:위|앞)|\b(?:first|top)\b|最初|一番上|先頭|第一|最上面|पहल/i
+const ORDER = /순(?:서)?(?:으로)?$|(?:높은|낮은|최신|인기)\s?순|\b(?:low to high|high to low|newest|oldest|best rated|top rated|sort(?:ed)? by)\b|順$|(?:从低到高|从高到低|优先|排序)/i
+/** "후기 좋은 순으로 정렬해서 첫 번째 거": which is the first is not known until the list stands in the new order. */
+export const firstOfNewOrder = (request: string, chosen: string | undefined): boolean => chosen !== undefined && ORDER.test(chosen.trim()) && ORDINAL.test(request)
+
+export const WORDLESS_FEEDBACK =
+  'They asked to be told something, and your done says nothing. Reply with done alone, with the answer itself in its summary, from what you noted and what is on screen.'
+
 export const ANSWER_FIRST_FEEDBACK =
   'The user asked a question, and you wrote done before seeing the screen your last action brought up. This is that screen: read the answer off it and give it (done with the answer itself in summary), or do the next step.'
 
@@ -191,6 +199,14 @@ export function looksFurther(action: Action): boolean {
   return action.type === 'click' && FURTHER.test(action.label ?? '')
 }
 
+/** There is more of the list than the page holds now. Sorting shows nothing that is not there already. */
+export const listGoesFurther = (label: string): boolean => MORE.test(label)
+const MORE = /\b(?:next|more|page \d+|show all|see all)\b|다음|더 ?보기|모두 보기|전체 보기|次|もっと見る|下一页|更多/i
+
+/** A button that adds the rest of a list to the page it stands on. No next page. */
+export const addsMore = (label: string): boolean =>
+  label.length <= 24 && /더\s?(?:보기|불러오기)|\b(?:show|load|see|view) more\b|もっと(?:見る|表示)|さらに表示|加载更多|显示更多|查看更多|और (?:देखें|दिखाएँ)/i.test(label)
+
 export const WHOLE_LIST_FEEDBACK =
   'Held back once: the request is about the most or least of something, and you chose from what is on screen without looking further. If the list goes on (a cut-off row, a scroll bar, more pages), go to its end first and note the candidates. If everything is already in view, do it now.'
 
@@ -256,7 +272,12 @@ export function skippedDeeds(request: string, results: readonly string[], acts: 
   results.forEach((result, index) => {
     const action = acts[index]?.action
     // Left out because it had run already: told that it "never ran", gemma4:31b submitted a form twice (2026-12-23).
-    if (!/^(?:skipped|error)/.test(result) || /^skipped: (?:it ran in the step before|look at the value first)/.test(result) || action?.type !== 'click' || !action.label) return
+    if (!/^(?:skipped|error)/.test(result) || /^skipped: (?:it ran in the step before|look at the value first|sold out|enough of)/.test(result) || action?.type !== 'click' || !action.label) return
+    // A press in one named row is no slip: "담기" ran for four of five, and the done was taken without the fifth (step-5, 12-25).
+    if (action.row !== undefined) {
+      labels.push(`${action.label} (${action.row})`)
+      return
+    }
     const own = words(action.label)
     if (COMMITS.test(action.label) || own.some((word) => word.length > 1 && said.some((other) => other.startsWith(word) || (other.length > 1 && word.startsWith(other))))) labels.push(action.label)
   })
@@ -269,6 +290,22 @@ const WILL_DO = /(?:겠습니다|겠어요|(?:할|볼|을|를|열|누를|고를|
 
 /** Says what it does next, as a last sentence, and asks nothing: "언어 선택에서 영어판을 다시 선택하겠습니다." */
 export const saysItWill = (say: string | undefined): boolean => say !== undefined && WILL_DO.test(say.trim()) && !ASKS_FIRST.test(say)
+
+const AND_THEN = /(?:이어서|그\s?다음에?|그리고\s?나서|다음으로|계속해서)(?=[\s,])|\b(?:then|next)\b|続けて|その後|次に|接着|然后|然後|इसके बाद|फिर/i
+/** "가장 싼 이어폰을 담고, 이어서 선크림 후기를 찾겠습니다", and done written with it: the second half was never begun (step-5, 12-25). */
+export const saysItGoesOn = (say: string | undefined): boolean => {
+  const last = say?.trim().split(/(?<=[.!。])\s+/).at(-1)
+  return last !== undefined && AND_THEN.test(last) && (saysItWill(last) || /\b(?:i['’]ll|i will|i am going to|i['’]m going to)\b/i.test(last)) && !ASKS_FIRST.test(last)
+}
+/** The same without the "then": "…을 담고, 선크림 후기를 찾아보겠습니다", with the sunscreen in the request and in nothing that was done. */
+export function announcesMore(request: string, say: string | undefined, deeds: string): boolean {
+  const last = say?.trim().split(/(?<=[.!。])\s+/).at(-1)
+  const clause = last?.split(/[,，、]\s*|(?<=\S고)\s/).at(-1)
+  if (!last || !clause || clause === last || !saysItWill(clause)) return false
+  const done = deeds.toLowerCase()
+  return request.toLowerCase().split(/[\s,.!?]+/).some((word) => word.length >= 3 && clause.toLowerCase().includes(word) && !done.includes(word))
+}
+export const GOES_ON_FEEDBACK = 'You wrote done, and in the same reply that you go on with something else for this request. Look at the screen: do that part now. If every part of the request is there already, reply with done alone.'
 
 const GOES =
   /(?:^|\s)(?:가|이동|열어|보여|들어가|넘어가|펼쳐)\s*(?:해|줘|주세요|줄래|줘요|봐|보자)?\s*(?:줘|주세요|줄래)?[.!~\s]*$|^\W*(?:please\s+)?(?:go to|open|show(?: me)?|take me to|jump to)\b/i
@@ -395,6 +432,22 @@ export function newlyWritten(when: string, before: readonly string[], now: reado
   const has = (texts: readonly string[]): boolean => texts.some((text) => text.length <= 80 && titleHas(text, when))
   return has(now) && !has(before)
 }
+
+/**
+ * A window says something else than a moment ago: "2개 있음" for "1개 있음", which is a few points of one digit in a picture. What
+ * counts by itself (a clock, a percentage, "3초 전") says nothing.
+ */
+export function wordsChanged(before: readonly string[], now: readonly string[]): boolean {
+  const own = (texts: readonly string[]): string[] => texts.map((text) => text.trim()).filter((text) => text !== '' && !RUNS_BY_ITSELF.test(text))
+  const left = new Map<string, number>()
+  for (const text of own(before)) left.set(text, (left.get(text) ?? 0) + 1)
+  return own(now).some((text) => {
+    const count = left.get(text) ?? 0
+    left.set(text, count - 1)
+    return count <= 0
+  })
+}
+const RUNS_BY_ITSELF = /\d{1,2}:\d{2}|\d\s?%|\d+\s?(?:s|sec|seconds?|m|min|minutes?|초|분|秒|分钟?|सेकंड|मिनट)(?:\s?(?:ago|전|前|पहले))?$/i
 
 /** The window's title shows these words now and did not before the click. */
 export function titleNowShows(when: string, before: string, now: string): boolean {

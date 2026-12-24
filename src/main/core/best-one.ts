@@ -17,24 +17,31 @@ interface Candidate {
 }
 const PRICE = /(?:[₩$€£¥]\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:원|円|元|₩|€|won\b|krw\b|usd\b|dollars?\b))/i
 const STARS = /(?:별점|평점|후기|리뷰|★|⭐|\brat(?:ed|ing)|\bstars?|評価|评分|\()\s*:?\s*([0-5]\.\d)(?!\d)|(?<![\d.])([0-5]\.\d)\s*(?:점|stars?\b|\/\s*5)/i
+const TOTAL = /=|→|\b(?:total|in all)\b|합계|합쳐|총\s?(?:액|합)?|合計|合计|总[计共]/i
 const number = (text: string): number => Number(text.replace(/,/g, ''))
 
 /** "소리샘 A1 검은색 39,000원(4.1), 바람결 …": each with its price and rating, as the brain wrote them down. */
 export function candidatesIn(note: string): Candidate[] {
+  // "하나상회: 14800+3000=17800원": the sum it was worked out from is no name of anything (step-5, 12-25).
+  note = note.replace(/(?<![\d.,])\d[\d.,]*(?:\s*[+\-−×*]\s*\d[\d.,]*)+\s*(?:원|円|元)?\s*=\s*/g, '')
   const found: Candidate[] = []
   for (const part of note.split(/,(?!\d{3}(?!\d))|[;\n|]/)) {
     const price = PRICE.exec(part)
+    // "14,800원 + 배송비 3,000원 = 17,800원": what it comes to is what counts.
+    const sum = TOTAL.exec(part)
+    const total = sum ? PRICE.exec(part.slice(sum.index + sum[0].length)) : null
     const stars = STARS.exec(part)
     const rating = stars ? Number(stars[1] ?? stars[2]) : undefined
-    const until = Math.min(price?.index ?? Infinity, stars?.index ?? Infinity)
+    // "하나상회 14,800+3,000=17,800원": the name ends where the first number that looks like an amount begins.
+    const until = Math.min(price?.index ?? Infinity, stars?.index ?? Infinity, price ? (/(?<![\d.])\d{1,3}(?:,\d{3})+/.exec(part)?.index ?? Infinity) : Infinity)
     if (until === Infinity) continue
-    const name = part.slice(0, until).replace(/^.*[:：]\s*(?=\S)/, '').replace(/[-–—=:：("'\s]+$/, '').replace(/^[-*•\d.)\s"']+(?=\D)/, '').trim()
+    const name = part.slice(0, until).replace(/^.*(?:：|:(?!\d\d(?!\d)))\s*(?=\S)/, '').replace(/[-–—=:：("'\s]+$/, '').replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim()
     const last = found.at(-1)
     if (name.length < 2) {
       if (last && !price && rating !== undefined) last.stars ??= rating
       continue
     }
-    found.push({ name, ...(price ? { price: number(price[1] ?? price[2]!) } : {}), ...(rating !== undefined ? { stars: rating } : {}) })
+    found.push({ name, ...(price ? { price: number((total ?? price)[1] ?? (total ?? price)[2]!) } : {}), ...(rating !== undefined ? { stars: rating } : {}) })
   }
   return found
 }
@@ -76,7 +83,32 @@ const plain = (text: string): string => text.toLowerCase().replace(/[\s"'’“�
 function meantBy(label: string, all: readonly Candidate[]): Candidate | undefined {
   const button = plain(label)
   const fits = all.filter((one) => one.name.split(/\s+/).map(plain).filter(Boolean).every((word) => button.includes(word)))
-  return fits.length === 1 ? fits[0] : undefined
+  // Written down twice at the same price is one.
+  return fits.length > 0 && new Set(fits.map((one) => `${one.price}|${one.stars ?? fits.find((other) => other.stars !== undefined)?.stars}`)).size === 1 ? fits[0] : undefined
+}
+
+/** The best of them by what the request asks for, when the page about to be opened is another one's: "세모스토어 선크림" with 두리마트 the cheapest. */
+export function betterPage(said: string, known: readonly Candidate[], label: string): string | undefined {
+  const [measure] = bestBy(said)
+  if (!measure || bestBy(said).length > 1) return undefined
+  const names = known.map((one) => plain(one.name))
+  // What every one of them is called tells none apart.
+  const words = label.split(/\s+/).map(plain).filter((word) => word.length > 1 && !names.every((name) => name.includes(word)))
+  const mine = known.filter((one) => words.some((word) => plain(one.name).includes(word)))
+  const value = (one: Candidate): number | undefined => (measure === 'liked' ? one.stars : one.price === undefined ? undefined : measure === 'cheap' ? -one.price : one.price)
+  const values = new Set(mine.map(value))
+  const [own] = values
+  if (values.size !== 1 || own === undefined) return undefined
+  const best = known.reduce((top, one) => ((value(one) ?? -Infinity) > (value(top) ?? -Infinity) ? one : top))
+  return value(best)! > own ? best.name : undefined
+}
+
+/** "오전 중에 제일 싼 거": the one at 13:20 costs less and is none of them. */
+function inTime(said: string, name: string): boolean {
+  const at = /(?<!\d)([01]?\d|2[0-3]):[0-5]\d(?!\d)/.exec(name)
+  if (!at) return true
+  const [early, late] = [/오전|아침|\bmorning\b|\bbefore noon\b|午前|朝|上午|早上|सुबह/i.test(said), /오후|저녁|밤|\b(?:afternoon|evening|tonight)\b|午後|夕方|夜|下午|晚上|दोपहर|शाम/i.test(said)]
+  return early === late || (/\bpm\b|오후|午後|下午/i.test(name) ? late : Number(at[1]) < 12 === early)
 }
 
 /** One that beats what is about to be pressed, in every way the request asks for. */
@@ -87,7 +119,7 @@ export function betterOne(said: string, known: readonly Candidate[], label: stri
   if (!pressed) return undefined
   // "흰색 중에 제일 싼 거": a black one that costs less is no better.
   const asked = said.split(/[\s,.]+/).map(plain).filter((word) => word.length > 1 && plain(pressed.name).includes(word))
-  const all = known.filter((one) => asked.every((word) => plain(one.name).includes(word)))
+  const all = known.filter((one) => asked.every((word) => plain(one.name).includes(word)) && inTime(said, one.name))
   const beaten: Candidate[] = []
   for (const measure of measures) {
     const value = (one: Candidate): number | undefined => (measure === 'liked' ? one.stars : one.price === undefined ? undefined : measure === 'cheap' ? -one.price : one.price)
@@ -99,4 +131,24 @@ export function betterOne(said: string, known: readonly Candidate[], label: stri
   }
   const told = (one: Candidate): string => `"${one.name}"${one.price !== undefined ? ` at ${one.price.toLocaleString('en-US')}` : ''}${one.stars !== undefined ? ` rated ${one.stars}` : ''}`
   return { better: beaten.map(told).join(' and '), pressed: told(pressed) }
+}
+
+const LEFT_OUT = /(?:없|안 되|안되|불가|못|미제공|제외|않|아니|초과)|\b(?:no|not|without|except|but|isn't|doesn't|can't)\b|(?:ない|ません|なし|不可|除く)|(?:没有|不含|不能|除外)|नहीं/i
+
+/**
+ * An answer that beats itself: "점심이 나오는 것은 동굴과 폭포(64,000원), 귤밭과 돌담길(58,000원)입니다. 가장 싼 것은 동굴과 폭포로 64,000원"
+ * (step-5, 12-25). Only what the answer itself lists, and not what it says is left out.
+ */
+export function answerBeaten(said: string, answer: string): { better: string; told: string } | undefined {
+  const [measure] = bestBy(said)
+  if (!measure || measure === 'liked' || bestBy(said).length > 1) return undefined
+  const best = ASKS.find(([one]) => one === measure)![1].exec(answer)
+  const price = best ? PRICE.exec(answer.slice(best.index, best.index + 120)) : null
+  if (!best || !price) return undefined
+  const own = number(price[1] ?? price[2]!)
+  const beats = (one: number): boolean => (measure === 'cheap' ? one < own : one > own)
+  // Named side by side with the one it chose: a fee or a saving stands in a sentence of its own.
+  const listed = answer.split(/(?<=[.!?。])\s+/).map((part) => part.split('\n').filter((line) => !LEFT_OUT.test(line)).flatMap(candidatesIn)).filter((some) => some.some((one) => one.price === own)).flat()
+  const better = listed.filter((one) => one.price !== undefined && beats(one.price)).sort((a, b) => (beats(a.price!) && a.price! < b.price! === (measure === 'cheap') ? -1 : 1))[0]
+  return better ? { better: `${better.name} ${better.price!.toLocaleString('en-US')}`, told: price[0].trim() } : undefined
 }

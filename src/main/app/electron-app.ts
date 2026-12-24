@@ -1,6 +1,7 @@
 import { ControlNames, controlNamesBinary } from '../platform/control-names'
 import { createBrowser, isBrowserSession } from '../browser/browser'
 import { copyPage } from '../browser/page-copy'
+import { readPages } from '../browser/page-read'
 import { createInstaller } from '../platform/install-app'
 import { AppleSpeech, appleSpeechBinary } from '../audio/apple-speech'
 import {
@@ -501,6 +502,7 @@ export async function launchElectronApp(): Promise<void> {
     ...(namesBinary ? { controlNames: new ControlNames(namesBinary) } : {}),
     browser: () => createBrowser({ BrowserWindow, session }),
     copyPage: (url, signal) => copyPage({ BrowserWindow, session, nativeImage }, url, signal),
+    readPages: (urls, signal) => readPages({ BrowserWindow, session }, urls, signal),
     ...(process.platform === 'darwin' ? { installer: createInstaller() } : {}),
     ...(onDeviceSpeech ? { onDeviceSpeech } : {}),
     driver: guardedDriver,

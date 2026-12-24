@@ -10,7 +10,7 @@ const KEPT = 100
 const STEPS = 60
 const WORDS = 400
 /** Looking, waiting and talking change nothing on the screen. */
-const NO_STEP = new Set<Action['type']>(['say', 'ask', 'done', 'wait', 'inspect', 'move'])
+const NO_STEP = new Set<Action['type']>(['say', 'ask', 'done', 'wait', 'inspect', 'read', 'move'])
 
 const BUSY = new Set<SessionPhase>(['thinking', 'acting', 'awaiting_approval', 'paused'])
 

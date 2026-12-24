@@ -5,7 +5,7 @@ import { rightSums } from './typing-checks'
 // The brain writes what is to be worked out, Freedive works it out.
 
 const SUMS =
-  /합계|총합|총액|총\s*얼마|(?:다|모두|전부|싹)\s*(?:더|합)|더하면|더해\s*(?:줘|봐|서)|합치면|합해서|평균|차이(?:가|는)?\s*(?:얼마|몇)|(?:모두|전부|다)\s*(?:해서\s*)?얼마|\b(?:total|sum|add(?:ed)?\s+(?:(?:it|them|these|those|all|everything)\s+)*up|altogether|in\s+all|average|difference\s+between)\b|合計|全部で|足すと|平均|差は|总共|总计|合计|一共|加起来|कुल|जोड़|औसत/i
+  /배송비.{0,4}(?:까지|포함|합)|送料(?:込|含)|含运费|\b(?:including|with|plus)\s+(?:shipping|delivery|postage)\b|합계|총합|총액|총\s*얼마|(?:다|모두|전부|싹)\s*(?:더|합)|더하면|더해\s*(?:줘|봐|서)|합치면|합해서|평균|차이(?:가|는)?\s*(?:얼마|몇)|(?:모두|전부|다)\s*(?:해서\s*)?얼마|\b(?:total|sum|add(?:ed)?\s+(?:(?:it|them|these|those|all|everything)\s+)*up|altogether|in\s+all|average|difference\s+between)\b|合計|全部で|足すと|平均|差は|总共|总计|合计|一共|加起来|कुल|जोड़|औसत/i
 
 /** "청구서의 합계 금액을 메모에 적어 줘": a total that is written there, to be copied. Told how sums are worked out, a reply more was needed. */
 const COPIED = /(?:합계|총합|총액|합계\s*금액)(?:\s*금액)?(?:을|를|만)?\s.{0,30}(?:적|써|쓰고|입력|복사|옮|붙)|\b(?:copy|enter|write|put|type)\b.{0,20}\b(?:the\s+)?total\b/i

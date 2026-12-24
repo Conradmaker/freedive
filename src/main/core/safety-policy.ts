@@ -272,7 +272,7 @@ interface ScopeReason {
 }
 
 // Steps that change nothing on screen never need an OK.
-const HARMLESS = new Set(['move', 'wait', 'say', 'annotate', 'inspect', 'ask', 'done'])
+const HARMLESS = new Set(['move', 'wait', 'say', 'annotate', 'inspect', 'read', 'ask', 'done'])
 
 /**
  * Decide what must happen before an action runs. Safety invariants:

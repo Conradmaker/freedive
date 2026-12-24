@@ -95,6 +95,7 @@ export const hud = {
     previewWaitsMs: 'Waits {ms} ms',
     previewSpeaks: 'Speaks to the user',
     previewDraws: 'Draws on the screen',
+    previewReads: 'Reads the pages behind these links',
     previewAsks: 'Asks the user a question',
     previewFinishes: 'Finishes the turn',
     previewUnknownAction: 'Unknown action',

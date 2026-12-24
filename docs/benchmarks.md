@@ -83,6 +83,40 @@ The earlier tasks did not get slower. Run in turn with 0.5.0 on the same evening
 
 Runs in which the Dock lay over the practice window are left out. All four misses in the second row are the same task: a list put in order by dragging, called done while it was still wrong. The two in the right column came before that was fixed; since then it was right 8 times out of 8, and takes about a second longer because the order is checked.
 
+## Picking the right ones
+
+Work that needs care more than clicks, on practice sites: "approve the claims that have a receipt", "which swimming class in the evening costs the two of us least", "put the paper on hold while we are away". Each has something to trip over: a name that is nearly the same, one that is done already, a number on another page. Measured on 2026-12-25 with Step 5 (Step Plan) and `clef-2`, in a headless browser.
+
+**Requests nobody had tuned for.** Four sets of ten were written before the engine had seen them and run once on each version. This is what to expect of a new request:
+
+| Set | 0.6.0 | The engine at that time |
+| --- | --- | --- |
+| Unseen | 5 of 10, 4 wrongly called done, 188 s | 6 of 10, 1 wrongly, 150 s |
+| Final | 3 of 10, 7 wrongly, 94 s | 5 of 10, 5 wrongly, 82 s |
+| Closing | 2 of 10, 7 wrongly, 167 s | 3 of 10, 5 wrongly, 115 s |
+| Blind, on nearly the version released | 3 of 10, 4 wrongly, 89 s | **7 of 10, 2 wrongly, 110 s** |
+
+The blind set was written by another agent and not read before it was run. More came out right and it took longer: the median went from 6.2 to 10.4 s, because pages are read and items checked where 0.6.0 answered at once. Ten tasks run once each are few; take a difference of one or two for chance.
+
+**The same tasks after their faults were fixed**, one round each, just before release; two small fixes came after it:
+
+| Set | Right | Wrongly called done | Median | All of it | Model calls |
+| --- | --- | --- | --- | --- | --- |
+| Basic | 13 of 13 | 0 | 5.0 s | 52.4 s | 34 |
+| Held-out | 8 of 9 | 0 | 6.8 s | 46.2 s | 30 |
+| Fresh | 8 of 9 | 1 | 4.0 s | 38.9 s | 18 |
+| Last | 9 of 9 | 0 | 4.7 s | 41.5 s | 23 |
+| Long | 11 of 11 | 0 | 6.6 s | 70.2 s | 34 |
+| Unseen | 9 of 10 | 1 | 9.5 s | 108.5 s | 56 |
+| Final | 10 of 10 | 0 | 8.3 s | 77.7 s | 42 |
+| Closing | 7 of 10 | 3 | 6.8 s | 96.8 s | 51 |
+| Blind | 8 of 10 | 2 | 7.0 s | 85.9 s | 45 |
+| **Together** | **83 of 91** | **7** | | | |
+
+What still goes wrong is mostly a table read wrongly: who works which shift, or who changed their order in a chat. Other brains were hardly measured with this version, and the check of each item does not run with subscription tools such as Codex or Claude Code.
+
+A date field in a real Chrome window: given up after 35.6 s before, filled in now, 17.1 s for the whole task (one run each).
+
 ## Talking over it
 
 What happens when people talk while Freedive works, and while it talks. The Mac's voices are mixed into one microphone signal, played in real time into the real voice path and Apple's recognizer, while a brain that answers every 0.7 s stars fourteen photos one by one. Freedive's own sentences come back into the microphone 25, 15 or 6 dB below the person's voice. Forty cases in Korean and English, two rounds each on 2026-12-25, against 0.5.0 (`tests/live/voice-overlap-live.test.ts`, no key needed).

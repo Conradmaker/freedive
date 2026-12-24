@@ -26,14 +26,14 @@ export const COUNT_NOTE =
 export const PAGE_TEXT_MAX = 7000
 
 /** A page's text as it is told to the brain: blank lines gone, the same line in a row once, cut at a line. */
-export function pageWords(text: string): { text: string; cut: boolean } | undefined {
+export function pageWords(text: string, most = PAGE_TEXT_MAX): { text: string; cut: boolean } | undefined {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.replace(/[^\S\n]+/g, ' ').trim())
     .filter((line, index, all) => line && line !== all[index - 1])
   const whole = lines.join('\n')
   if (whole.length < 40) return undefined
-  if (whole.length <= PAGE_TEXT_MAX) return { text: whole, cut: false }
-  const end = whole.lastIndexOf('\n', PAGE_TEXT_MAX)
-  return { text: whole.slice(0, end > PAGE_TEXT_MAX / 2 ? end : PAGE_TEXT_MAX), cut: true }
+  if (whole.length <= most) return { text: whole, cut: false }
+  const end = whole.lastIndexOf('\n', most)
+  return { text: whole.slice(0, end > most / 2 ? end : most), cut: true }
 }

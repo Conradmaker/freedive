@@ -23,10 +23,14 @@ export interface Outcome {
   nodes: CanvasNode[]
   cells: Record<string, string>
   downloads: string[]
+  /** What a page of long-sites.ts keeps, whichever page is in front now. */
+  kept: Record<string, unknown>
   installs: string[]
   memory: string[]
   /** Everything Freedive said, and what of it was a question. */
   said: string
+  /** Its last answer alone, without what it said on the way. */
+  answer: string
   asked: string[]
 }
 export interface ComplexTask {
@@ -43,6 +47,8 @@ export interface ComplexTask {
   meanwhile?: ReadonlyArray<{ after: number; says: string }>
   /** What is missing, or undefined when all of it is there. */
   missing(end: Outcome): string | undefined
+  /** The day it is, where the page says so itself. */
+  today?: string
 }
 
 const all = (...checks: Array<[boolean, string]>): string | undefined => checks.find(([ok]) => !ok)?.[1]
