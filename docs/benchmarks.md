@@ -59,6 +59,30 @@ Errand by errand, in seconds. Sorting nine files is most of the difference: it t
 | Ollama `gemma4:31b` | 6/6, 35.9 s | 34/35, median 4.9 s |
 | Codex `gpt-6.1-terra` | 6/6, 40.1 s | 14/14, median 6.7 s |
 
+## Long requests
+
+Requests over several pages and apps, with what a person does meanwhile: "네이버 들어가서 진관사 블로그 후기 찾아줘", "귀멸의 칼날 틀어줘" (which service?), "피그마 깔아줘", "피그마에 네이버 메인페이지 클론해서 프레임 만들어줘", a table moved into a sheet, the cheapest one into the cart, and "아 그리고 흰색으로" said halfway. One round each on 2026-12-24, on practice pages⁵:
+
+| Set | Tasks | Gemma 4 31B (Ollama Cloud) | Step 5 (Step Plan) | GPT-6.1 Terra (ChatGPT plan) |
+| --- | ---: | ---: | ---: | ---: |
+| Main | 13 | **13/13**, median 3.2 s | **13/13**, 5.8 s | **13/13**, 11.6 s |
+| Held out | 9 | **9/9**, 3.3 s | **9/9**, 4.7 s | – |
+| Fresh | 9 | **9/9**, 3.3 s | **9/9**, 5.8 s | – |
+| Last | 9 | **9/9**, 3.3 s | **9/9**, 5.5 s | – |
+
+None of these runs said it was done when it was not. With 0.5.0 Gemma reached 5 of the 13 main tasks, called 6 of the others done, and took 169 s for all of them, against 50 s now.
+
+**What to expect of a request nobody tried before is lower.** Three sets were written after the engine and run once before anything was changed for them: Gemma reached 6/9 each time. Step came after what Gemma had brought up was fixed, and reached 7/9, 7/9 and 8/9 at its first try. The table shows all of them after those faults were fixed (one of the last nine was the bench's own, another partly).
+
+The earlier tasks did not get slower. Run in turn with 0.5.0 on the same evening (Gemma with `clef-2`; the number of rounds differs):
+
+| Earlier tasks | 0.5.0 | Now |
+| --- | ---: | ---: |
+| The five errands, all five together | 5/5 in each of 10 rounds, mean 16.0 s | 5/5 in each of 6 rounds, mean 15.5 s |
+| Seven small Mac app tasks, all seven together | 24/26, mean 30.6 s | 40/42, mean 30.0 s |
+
+Runs in which the Dock lay over the practice window are left out. All four misses in the second row are the same task: a list put in order by dragging, called done while it was still wrong. The two in the right column came before that was fixed; since then it was right 8 times out of 8, and takes about a second longer because the order is checked.
+
 ## Decision models
 
 The same eight requests on public websites with twelve brains, each without and with a decision model in turn. What it speeds up is the first click, where it was sure which control was meant (half of these with `jev-1.16` and `clef`, a third with `clef-2`):
@@ -91,4 +115,4 @@ Eight small goals on practice screens and eight public websites three times over
 
 For comparison, Ollama `gemma4:31b` did the small goals 8/8 in 0.6 s and 3.1 s. Beam Contributor is free because it [trains on what you send](https://opencode.ai/docs/go/): not for your own screen.
 
-<sub>¹ Take the VAT off a price, sort nine files into folders, fill in an order form, find the fastest-growing city in a table, copy an invoice total. Practice apps already open, Korean requests, M2 Pro, normal speed tier, lowest reasoning, one run each, 2026-12-24; the time until Freedive said it was done (before 2026-12-24 this table gave the time until the goal was met, which is shorter). The decision model is not asked in these. ² Requests that name a control, none of them used to set the marks for the last 14; Haiku did the first 22. Small samples from one Mac: expect yours to differ. How it was measured: [the errands](dev/records/TASK-72.md), [the models](dev/records/TASK-75.md), [these times](dev/records/TASK-76.md). ³ Time of all six together. ⁴ Seven kinds of task in a practice window: [TASK-77](dev/records/TASK-77.md).</sub>
+<sub>¹ Take the VAT off a price, sort nine files into folders, fill in an order form, find the fastest-growing city in a table, copy an invoice total. Practice apps already open, Korean requests, M2 Pro, normal speed tier, lowest reasoning, one run each, 2026-12-24; the time until Freedive said it was done (before 2026-12-24 this table gave the time until the goal was met, which is shorter). The decision model is not asked in these. ² Requests that name a control, none of them used to set the marks for the last 14; Haiku did the first 22. Small samples from one Mac: expect yours to differ. How it was measured: [the errands](dev/records/TASK-72.md), [the models](dev/records/TASK-75.md), [these times](dev/records/TASK-76.md). ³ Time of all six together. ⁴ Seven kinds of task in a practice window: [TASK-77](dev/records/TASK-77.md). ⁵ Our own pages under the names of the real sites, in a hidden browser: nothing is bought, played or installed, and the person's part is scripted (`tests/live/complex-bench-live.test.ts`). Real sites are slower and change; pasting into the real Figma and installing a real app were not tried.</sub>

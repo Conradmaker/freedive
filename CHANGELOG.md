@@ -5,6 +5,24 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Added
+
+- **Longer requests, carried through.** Reading a page and answering, moving a table into a sheet, finding the cheapest one and putting it in the cart: Freedive now reads the page's text, does the sums itself and checks prices before it clicks.
+- **"Play Demon Slayer."** Freedive asks once which service you watch on, remembers it, and goes straight there next time.
+- **"Install Figma."** Apps in Homebrew's list are downloaded from their maker, checked and put in Applications, after one card (macOS).
+- **A web page as a design (new, little tested in the real Figma).** "Clone the Naver front page in Figma" pastes the page as layers you can edit; "design a login screen" draws one.
+- **Shortcuts to the right page:** blog reviews on Naver, your YouTube subscriptions, and searches on streaming services.
+
+### Changed
+
+- **Talk while it works.** Add something, change your mind or ask how far it is: the work goes on with it. "Okay, good" no longer interrupts anything.
+
+### Fixed
+
+- A search was taken for empty when its results came a moment later.
+- An address meant for the browser's address bar was typed into the page's search box.
+- Work was sometimes called done although the last click had been held back, or a list was still in the wrong order.
+
 ## 0.5.0 - 2026-12-24
 
 ### Added

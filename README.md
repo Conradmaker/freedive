@@ -86,7 +86,7 @@ pnpm dev
 
 ## How it works
 
-1. **See.** One screenshot of the display you’re on, and the names of its controls.
+1. **See.** One screenshot of the display you’re on, and the names of its controls. When you ask about a web page, its text too.
 2. **Plan.** The model streams its next steps, so the first click starts before the plan is done.
 3. **Act.** Each step runs through native input and is checked against the screen, then Freedive carries on or tries again.
 
