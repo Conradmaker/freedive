@@ -16,6 +16,7 @@
     "icons": "node scripts/icons.ts",
     "race": "node scripts/race.mjs",
     "dev:studio": "vite --config vite.studio.config.ts",
+    "dev:site": "pnpm --dir site dev",
     "cli": "electron-vite build && electron . --cli",
     "e2e": "electron-vite build && playwright test",
     "e2e:studio": "playwright test --project=studio",

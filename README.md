@@ -130,6 +130,7 @@ Where the desktop won't give an app a global shortcut (GNOME on Wayland, some ti
 pnpm verify      # typecheck, lint, unit tests, build
 pnpm e2e         # Playwright: Studio UI + real Electron window
 pnpm dev:studio  # the UI in a browser with a mock engine
+pnpm dev:site    # the landing page (site/, a package of its own: run pnpm install --ignore-workspace there once)
 pnpm cli -- doctor
 pnpm race Skydive # time Freedive and another app on the same tasks, on your Mac
 ```
