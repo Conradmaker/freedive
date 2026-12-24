@@ -1,0 +1,40 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const FILES = { en: 'README.md', ko: 'README.ko.md', ja: 'README.ja.md', zh: 'README.zh.md', hi: 'README.hi.md' }
+const read = (file: string): string => readFileSync(file, 'utf8')
+/** Files of this repository a README links to or shows. */
+const targets = (text: string): string[] =>
+  [...text.matchAll(/\]\(([^)]+)\)|(?:href|src|srcset)="([^"]+)"/g)].map((m) => m[1] ?? m[2]!).filter((to) => !/^https?:/.test(to))
+/** What has to be the same in every language: headings, table rows, list items, code and measured times. */
+const shape = (text: string): Record<string, unknown> => {
+  const lines = text.split('\n')
+  return {
+    headings: lines.flatMap((line) => /^#+(?= )/.exec(line)?.[0] ?? []),
+    rows: lines.filter((line) => line.startsWith('|')).length,
+    items: lines.filter((line) => /^(?:- |\d\. )/.test(line)).length,
+    models: lines.flatMap((line) => /^\|.*?(`[^`]+`|Claude Sonnet).* (\d+\.\d)\D*\|$/.exec(line)?.slice(1).join(' ') ?? []),
+    commands: lines.filter((line) => /^(?:pnpm|git|cd) /.test(line)).map((line) => line.split(' #')[0]!.trim()),
+    web: [...text.matchAll(/https?:[^)"\s]+/g)].map((m) => m[0])
+  }
+}
+
+describe('the README in five languages', () => {
+  const english = read(FILES.en)
+
+  it.each(Object.entries(FILES))('%s leads to the others and to files that exist', (locale, file) => {
+    const to = targets(read(file))
+    for (const other of Object.values(FILES)) expect(to.includes(other), `${file} → ${other}`).toBe(other !== file)
+    expect(to.filter((path) => !existsSync(path.split('#')[0]!))).toEqual([])
+    expect(to).toContain(`docs/readme/${locale}.webp`)
+    expect(to.filter((path) => path.startsWith('site/public/app/') && !path.startsWith(`site/public/app/${locale}/`))).toEqual([])
+  })
+
+  it.each(Object.values(FILES).slice(1))('%s says what the English one says', (file) => {
+    const own = read(file)
+    expect(shape(own)).toEqual(shape(english))
+    expect(shape(own).models).toHaveLength(6)
+    const docs = (text: string): string[] => targets(text).filter((path) => path.endsWith('.md') && !path.startsWith('README'))
+    expect(docs(own)).toEqual(docs(english))
+  })
+})

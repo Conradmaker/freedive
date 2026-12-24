@@ -2,6 +2,7 @@ import { IconArrowUpRight, IconBrandApple, IconBrandUbuntu, IconBrandWindows, Ic
 import { LinkButton } from '@/components/ui/Button'
 import { Reveal } from '@/components/ui/Reveal'
 import type { Dict } from '@/i18n'
+import type { Locale } from '@/i18n/config'
 import { fill } from '@/lib/fill'
 import type { Platform, Release } from '@/lib/release'
 import { doc, REPO } from '@/lib/site'
@@ -15,7 +16,7 @@ const SYSTEMS: Array<[Platform, string, typeof IconBrandApple]> = [
 ]
 
 /** Installers as soon as a release has them (src/lib/release.ts), the four commands until then and beside them. */
-export function Start({ t, release }: { t: Dict['start']; release: Release }): React.JSX.Element {
+export function Start({ t, locale, release }: { t: Dict['start']; locale: Locale; release: Release }): React.JSX.Element {
   const ready = SYSTEMS.filter(([id]) => release.files[id])
   return (
     <section id="start" className="panel shore">
@@ -59,7 +60,7 @@ export function Start({ t, release }: { t: Dict['start']; release: Release }): R
               </li>
             ))}
           </ol>
-          <a className="more mt-6" href={doc('README.md')}>
+          <a className="more mt-6" href={doc(locale === 'en' ? 'README.md' : `README.${locale}.md`)}>
             {t.guide}
             <IconArrowUpRight size={16} aria-hidden="true" />
           </a>

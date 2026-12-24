@@ -14,7 +14,8 @@
     "test": "node --test tests/*.test.ts",
     "check": "node scripts/check.mjs",
     "shots": "node scripts/shots.mjs",
-    "og": "node scripts/og.mjs"
+    "og": "node scripts/og.mjs",
+    "readme": "node scripts/readme.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
