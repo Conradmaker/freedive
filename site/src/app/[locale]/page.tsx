@@ -61,7 +61,7 @@ export default async function Page({ params }: { params: Promise<{ locale: strin
         <Brains t={t.brains} locale={tag} />
         <Safety t={t.safety} />
         <Compare t={t.compare} />
-        <Start t={t.start} release={release} />
+        <Start t={t.start} locale={locale} release={release} />
         <Faq t={t.faq} />
       </main>
       <Close t={t} locale={locale} release={release} />

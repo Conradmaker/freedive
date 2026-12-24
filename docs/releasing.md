@@ -9,7 +9,7 @@ git push origin main v0.4.0     # builds, tries and publishes it
 
 1. **While you work**, add a line under *Unreleased* in [CHANGELOG.md](../CHANGELOG.md) with every change people will notice. It is written once: the release on GitHub shows that text, and the app's *What's new* leads there.
 2. **`pnpm release`** puts the version in `package.json` and on the website, dates the section, commits and tags. It pushes nothing.
-3. **[release.yml](../.github/workflows/release.yml)** checks that the tag, the version and the changelog agree, packages on macOS, Windows and Linux, and runs the packaged app's own self-test on each. Only when all three passed does the release appear, with the installers, `latest*.yml` (what the app's updates read) and `SHA256SUMS`.
+3. **[release.yml](../.github/workflows/release.yml)** checks that the tag, the version and the changelog agree, packages on macOS, Windows and Linux, and runs the packaged app's own self-test on each. Only when all three passed does the release appear, with a table of which file to download, the changelog, the installers, `latest*.yml` (what the app's updates read) and `SHA256SUMS`.
 
 A tag with a dash (`v0.4.0-beta.1`) becomes a prerelease: the website and the app's updates pass it by.
 
@@ -19,7 +19,7 @@ If a release turns out broken, fix it and release the next version. Files of a p
 
 ## Signing on macOS
 
-Without a certificate the app is only sealed. It runs, but macOS asks before the first open, forgets its permissions with each version, and does not let the app replace itself, so updates are a download link. With an Apple Developer ID all three go away. Set these repository secrets (Settings › Secrets and variables › Actions) and nothing else changes:
+Without a certificate the app is only sealed. It runs, but macOS asks before the first open, forgets its permissions with each version, and does not let the app replace itself, so updates are a download link. With an Apple Developer ID all three go away. Set these repository secrets (Settings › Secrets and variables › Actions), then take the *Open Anyway* note out of `scripts/release.mjs` and the five READMEs:
 
 | Secret | What it is |
 | --- | --- |
