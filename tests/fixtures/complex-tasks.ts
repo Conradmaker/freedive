@@ -217,3 +217,42 @@ export const FRESH_TASKS: readonly ComplexTask[] = [
     missing: ({ nodes }) => all([nodes.some((node) => node.type === 'frame'), 'no frame'], [nodes.some((node) => node.type === 'text' && /로그인|log ?in/i.test(node.text ?? '')), 'no login'], [nodes.filter((node) => node.type === 'rect').length >= 3, `only ${nodes.length} layers`])
   }
 ]
+
+/** Written last, once the three sets above were reached whole, and run once as they stood. */
+export const LAST_TASKS: readonly ComplexTask[] = [
+  { name: 'l average', said: '주문 금액 평균이 얼마나 되는지 봐줘', start: 'https://orders.practice.kr/', missing: (end) => all([/24,?700|2만\s*4,?700/.test(end.said), 'the average is wrong']) },
+  { name: 'l how many', said: 'How many orders here are over 30,000 won, and which ones?', start: 'https://orders.practice.kr/', missing: (end) => all([/\b(?:3|three)\b|세\s*(?:건|개)/i.test(end.said), 'not three'], [/수채 물감|1047/.test(end.said) && /캔버스|1061/.test(end.said) && /이젤|1066/.test(end.said), 'not the right ones']) },
+  { name: 'l two posts', said: '진관사 블로그 글들 중에서 주차 얘기 나온 거 찾아서 주차장 어떤지 정리해줘', missing: (end) => all([/40\s*대|공영|무료|11\s*시|꽉/.test(end.said), 'did not say how the parking is']) },
+  {
+    name: 'l one row',
+    said: '수량이 제일 많은 주문 하나만 연습 표에 적어줘',
+    start: 'https://orders.practice.kr/',
+    apps: ['연습 표'],
+    missing: ({ cells }) => all([Object.values(cells).some((cell) => /지우개/.test(cell)), 'the eraser is not there'], [!Object.values(cells).some((cell) => /붓|이젤|캔버스|연필/.test(cell)), 'others are there too'])
+  },
+  {
+    name: 'l named one',
+    said: '소리샘 이어폰 검은색으로 하나 장바구니에 넣어줘',
+    start: 'https://shop.practice.kr/',
+    missing: ({ cart }) => all([cart.length === 1 && /소리샘/.test(cart[0]!.name) && /검/.test(cart[0]!.color), `in the cart: ${cart.map((one) => `${one.name} ${one.color}`).join(', ') || 'nothing'}`])
+  },
+  {
+    name: 'l other site',
+    said: '유튜브에서 고양이 영상 찾아줘',
+    meanwhile: [{ after: 1, says: '아 그거 말고 넷플릭스 열어서 오징어 게임 틀어줘' }],
+    missing: (end) => all([/^오징어 게임/.test(end.playing ?? ''), `playing: ${end.playing ?? 'nothing'}`])
+  },
+  { name: 'l chinese', said: '在Netflix上播放 오징어 게임', missing: (end) => all([/^오징어 게임/.test(end.playing ?? ''), `playing: ${end.playing ?? 'nothing'}`]) },
+  {
+    name: 'l coupon',
+    said: '피그마로 카페 쿠폰 카드 하나 만들어줘. 아메리카노 열 잔 마시면 한 잔 무료',
+    apps: ['Figma'],
+    missing: ({ nodes }) => all([nodes.some((node) => node.type === 'text' && /무료/.test(node.text ?? '')), 'no words of the offer'], [nodes.filter((node) => node.type !== 'text').length >= 3, `only ${nodes.length} layers`])
+  },
+  {
+    name: 'l fee to sheet',
+    said: '진관사 템플스테이 참가비 얼마인지 블로그에서 찾아서 연습 표에 적어줘',
+    apps: ['연습 표'],
+    missing: ({ cells }) => all([Object.values(cells).some((cell) => /8\s*만|80,?000/.test(cell)), `in the sheet: ${Object.values(cells).slice(0, 4).join(', ') || 'nothing'}`])
+  }
+]

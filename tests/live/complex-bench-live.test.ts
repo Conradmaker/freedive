@@ -25,7 +25,7 @@ import { drainCodexAppServer } from '../../src/main/providers/cli/codex-app-serv
 import { SystemOnePicker, systemOneHttp } from '../../src/main/providers/turn/system-one-picker'
 import { DECISION_SERVICES } from '../../src/shared/decision-models'
 import { CANVAS_APP, practicePage, SHEET_APP } from '../fixtures/complex-sites'
-import { COMPLEX_TASKS, FRESH_TASKS, HELD_OUT_TASKS, type CanvasNode, type ComplexTask, type Outcome } from '../fixtures/complex-tasks'
+import { COMPLEX_TASKS, FRESH_TASKS, HELD_OUT_TASKS, LAST_TASKS, type CanvasNode, type ComplexTask, type Outcome } from '../fixtures/complex-tasks'
 import { canBuildSwift, startWalk } from '../native/walk'
 import { FOCUSED, type Focused, pageFrames, pressKeys, SHORT_TEXTS } from './page-hand'
 import { pageTree, placesOf, pressCovered, revealIn } from './page-tree'
@@ -39,7 +39,7 @@ const only = env('_ONLY').split(',').map((one) => one.trim()).filter(Boolean)
 const ROUNDS = Number(env('_ROUNDS') || 1)
 const debug = env('_DEBUG')
 const approvalMode: FreediveSettings['approvalMode'] = env('_APPROVAL') === 'risky-only' ? 'risky-only' : 'full-access'
-const SETS: Record<string, readonly ComplexTask[]> = { '': COMPLEX_TASKS, 'held-out': HELD_OUT_TASKS, fresh: FRESH_TASKS }
+const SETS: Record<string, readonly ComplexTask[]> = { '': COMPLEX_TASKS, 'held-out': HELD_OUT_TASKS, fresh: FRESH_TASKS, last: LAST_TASKS }
 const TASKS = (SETS[env('_SET')] ?? COMPLEX_TASKS).filter((task) => only.length === 0 || only.some((name) => task.name.includes(name)))
 
 const W = 1280
@@ -302,11 +302,12 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
                   if (next && log.length >= next.after) {
                     steers.shift()
                     // As from the microphone that stays open: said over the work, heard a moment later.
-                    setTimeout(() => {
+                    steering.push(new Promise((heard) => setTimeout(heard, 350)).then(() => {
                       if (debug) console.log(`  SAID (${clock()}) ${next.says}`)
                       steered.push({ at: Date.now(), from: log.length })
-                      steering.push(orchestrator.steer(next.says, { overheard: localAddressed({ text: next.says }) === null }))
-                    }, 350)
+                      // Said once the work is over, it is the next request.
+                      return orchestrator.working ? orchestrator.steer(next.says, { overheard: localAddressed({ text: next.says }) === null }) : orchestrator.sendText(next.says)
+                    }))
                   }
                   return result
                 }
@@ -378,7 +379,8 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
           if (debug) console.log(`\n=== ${task.name}: ${task.said}`)
           started = Date.now()
           await orchestrator.sendText(task.said)
-          await Promise.all(steering)
+          // One of them may bring up the next.
+          for (let heard = 0; heard < steering.length; heard += 1) await steering[heard]
           for (let answers = 0; toAnswer !== undefined && answers < 3; answers += 1) {
             const says = task.answers?.find(([about]) => about.test(toAnswer!))?.[1]
             if (says === undefined) break

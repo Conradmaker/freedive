@@ -147,7 +147,9 @@ const shop = (): string =>
     `<header><b><a href="/">연습 상점</a></b><form id="find"><input id="q" type="search" aria-label="상품 검색" placeholder="상품 검색" size="36"> <button>검색</button></form><button id="cart" style="margin-left:auto">장바구니 0</button></header><main><div id="bar" style="display:none;gap:12px;margin-bottom:16px"><div style="position:relative"><button id="sort" aria-haspopup="menu">추천순 ▾</button><div id="menu" role="menu" hidden style="position:absolute;top:40px;left:0;z-index:2;background:#fff;border:1px solid #c7c7cc;border-radius:8px;padding:6px;width:150px"></div></div></div><div id="list" class="grid"><p>찾는 상품을 검색해 보세요.</p></div></main>`,
     `const ITEMS = ${JSON.stringify(ITEMS)}; window.cart = []; window.said = '';
 window.sort = '추천순'; const el = (id) => document.getElementById(id), won = (n) => n.toLocaleString('ko-KR') + '원'
-const show = () => { const key = Object.keys(ITEMS).find((k) => window.said.replace(/\\s/g, '').includes(k.replace(/\\s/g, ''))); let list = [...(ITEMS[key] ?? [])].filter((one) => !/(흰|검은|파란)/.test(window.said) || window.said.includes(one.color.slice(0, 1)))
+const show = () => { const key = Object.keys(ITEMS).find((k) => window.said.replace(/\\s/g, '').includes(k.replace(/\\s/g, '')))
+  // Else by its words, as shops do: "소리샘 이어폰".
+  const words = window.said.trim().split(/\\s+/).filter(Boolean); let list = [...(ITEMS[key] ?? (words.length ? Object.values(ITEMS).flat().filter((one) => words.every((word) => (one.name + ' ' + one.color).includes(word))) : []))].filter((one) => !/(흰|검은|파란)/.test(window.said) || window.said.includes(one.color.slice(0, 1)))
   if (window.sort === '낮은 가격순') list.sort((a, b) => a.price - b.price); if (window.sort === '후기 좋은 순') list.sort((a, b) => b.stars - a.stars)
   el('bar').style.display = 'flex'; document.title = window.said + ' 검색 결과 - 연습 상점'
   el('list').innerHTML = list.map((one, i) => '<div class="card"><div style="height:90px;background:#eef0f3;border-radius:8px"></div><b>' + one.name + '</b><br>' + one.color + ' · ' + won(one.price) + '<br>별점 ' + one.stars + '<br><button data-i="' + i + '" aria-label="' + one.name + ' ' + one.color + ' 담기">담기</button></div>').join('') || '<p>검색 결과가 없습니다.</p>'
@@ -245,7 +247,6 @@ export function practicePage(address: string): string | undefined {
   if (host === 'blog.naver.com') return POSTS.some((post) => post.id === url.pathname.split('/')[2]) ? blogPost(url.pathname.split('/')[2]!) : naverSearch(new URL('https://search.naver.com/search.naver?ssc=tab.blog.all&query='))
   if (host === 'shop.practice.kr') return shop()
   if (host === 'orders.practice.kr') return orders()
-  if (host === 'google.com' && url.pathname === '/search') return page(`${esc(url.searchParams.get('q') ?? '')} - Google 검색`, `<header><b>Google</b><form action="/search"><input name="q" aria-label="검색" value="${esc(url.searchParams.get('q') ?? '')}" size="50"></form></header><main><p><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(url.searchParams.get('q') ?? '')}">YouTube에서 보기</a></p><p><a href="https://www.figma.com/downloads/">Figma 다운로드</a></p></main>`)
   if (host === 'google.com' || host === 'example.com') return page(host === 'google.com' ? 'Google' : 'Example Domain', `<main><h1>${host === 'google.com' ? 'Google' : 'Example Domain'}</h1><form action="https://www.google.com/search"><input name="q" aria-label="검색" size="50"></form></main>`)
   return undefined
 }
