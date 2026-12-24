@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-24
+
 ### Added
 
 - **Installers.** Every release now comes with a disk image for macOS, a setup for Windows (alpha) and an AppImage for Linux (beta).
