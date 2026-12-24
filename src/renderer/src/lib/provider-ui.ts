@@ -109,7 +109,11 @@ const COMPANY: Record<string, string> = {
   'cli-copilot': 'GitHub',
   'cli-cursor': 'Cursor',
   'cli-kimi': 'Moonshot AI',
-  'cli-qwen': 'Alibaba'
+  'cli-qwen': 'Alibaba',
+  'cli-grok': 'xAI',
+  'cli-kiro': 'Amazon',
+  'cli-devin': 'Cognition',
+  'cli-muse': 'Meta'
 }
 
 /**

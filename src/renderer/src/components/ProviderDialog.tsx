@@ -278,7 +278,7 @@ export function ProviderDialog({
         data-testid="provider-dialog"
       >
         <header className="provider-detail-head">
-          <ProviderLogo id={focused.id} label={focused.label} size={40} />
+          <ProviderLogo id={focused.id} label={focused.label} baseUrl={entry.baseUrl} size={40} />
           <div className="provider-detail-id">
             <h2>
               {name}
@@ -344,7 +344,11 @@ export function ProviderDialog({
                   aria-label={t('providers', 'compatPresets')}
                   options={[
                     { value: 'own', label: t('providers', 'compatOwn') },
-                    ...COMPAT_PRESETS.map((candidate) => ({ value: candidate.id, label: candidate.label }))
+                    ...COMPAT_PRESETS.filter((candidate) => !candidate.row || candidate.id === preset?.id).map((candidate) => ({
+                      value: candidate.id,
+                      label: candidate.label,
+                      icon: <ProviderLogo id="openai-compatible" label={candidate.label} baseUrl={candidate.baseUrl} size={16} bare />
+                    }))
                   ]}
                 />
               </Part>

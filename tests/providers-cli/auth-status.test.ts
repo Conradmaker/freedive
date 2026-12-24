@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   checkCliAuthStatus,
   parseOpencodeAuthStatus,
+  parsePlainAuthStatus,
   parseAntigravityAuthStatus,
   parseClaudeAuthStatus,
   parseCodexAuthStatus,
@@ -296,5 +297,16 @@ describe('parseOpencodeAuthStatus', () => {
     expect(JSON.stringify(status)).not.toContain('example.com')
     expect(parseOpencodeAuthStatus('[]').state).toBe('unauthenticated')
     expect(parseOpencodeAuthStatus('0 credentials').state).toBe('unknown')
+  })
+})
+
+describe('parsePlainAuthStatus (Devin, Kiro)', () => {
+  it('reads one line of plain text, and keeps nothing of it', () => {
+    const signedIn = parsePlainAuthStatus('Logged in as someone@example.com (Team plan)')
+    expect(signedIn).toMatchObject({ state: 'authenticated', detail: 'Signed in' })
+    expect(JSON.stringify(signedIn)).not.toContain('example.com')
+    expect(parsePlainAuthStatus('Not logged in').state).toBe('unauthenticated')
+    expect(parsePlainAuthStatus('You are not signed in. Run login first.').state).toBe('unauthenticated')
+    expect(parsePlainAuthStatus('command not found').state).toBe('unknown')
   })
 })

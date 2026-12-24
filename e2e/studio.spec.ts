@@ -228,8 +228,8 @@ test('model switcher: search every connected provider from the session, switch t
 
   // By hand, on another provider.
   await button.click()
-  await list.getByRole('group', { name: /Claude Code/ }).getByRole('option', { name: /^Opus 5\.5/ }).click()
-  await expect(button).toHaveAttribute('aria-label', /^Model: Opus 5\.5 Claude Code/)
+  await list.getByRole('group', { name: /Claude Code/ }).getByRole('option', { name: /^Opus 5\.6/ }).click()
+  await expect(button).toHaveAttribute('aria-label', /^Model: Opus 5\.6 Claude Code/)
 
   // The quick click has its own list and leaves the brain alone.
   await button.click()
@@ -241,11 +241,11 @@ test('model switcher: search every connected provider from the session, switch t
   await expect(list.getByRole('option', { name: /^clef-2/ })).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Escape')
   await expect(list).toHaveCount(0)
-  await expect(button).toHaveAttribute('aria-label', /^Model: Opus 5\.5/)
+  await expect(button).toHaveAttribute('aria-label', /^Model: Opus 5\.6/)
 
   // The Models screen has the same button on the card in use.
   await page.getByTestId('nav-providers').click()
-  await expect(page.getByTestId('provider-in-use').getByTestId('model-picker')).toHaveAttribute('aria-label', /^Model: Opus 5\.5/)
+  await expect(page.getByTestId('provider-in-use').getByTestId('model-picker')).toHaveAttribute('aria-label', /^Model: Opus 5\.6/)
   expect(errors).toEqual([])
 })
 
@@ -255,25 +255,62 @@ test('recommended combinations: one click sets the brain and the quick click, an
   const button = page.getByTestId('model-picker')
   await button.click()
   const list = page.getByTestId('model-switcher')
-  await list.getByRole('radio', { name: 'Combos' }).click()
-  await expect(list.getByTestId('model-search')).toHaveCount(0)
-  // What fits the connected plans best comes by itself, first.
-  await expect(list.getByRole('group').first()).toHaveAttribute('data-group', 'best')
-  await expect(list.locator('[data-group=best]').getByRole('option')).toHaveCount(1)
+  await list.getByRole('radio', { name: 'Recommended' }).click()
+  // Two sections: subscriptions that go together, then popular models.
+  await expect(list.getByRole('group')).toHaveCount(2)
+  const plans = list.locator('[data-group=plans]')
+  await expect(plans.getByRole('option').first()).toContainText('Claude + Ollama Cloud')
   await expectNoSeriousAxeViolations(page, 'recommended combinations')
   await page.screenshot({ path: 'docs/screenshots/model-combos-light-1440.png' })
-  await list.locator('[data-group=best]').getByRole('option', { name: /^Fast and sure/ }).click()
+  await plans.getByRole('option').first().click()
   await expect(list).toHaveCount(0)
   await expect(button).toHaveAttribute('aria-label', /Claude/)
   // Open again: it is the one in use, and the quick click went with it.
   await button.click()
-  await list.getByRole('radio', { name: 'Combos' }).click()
-  await expect(list.getByRole('option', { selected: true })).toContainText('Fast and sure')
+  await list.getByRole('radio', { name: 'Recommended' }).click()
+  await expect(plans.getByRole('option', { selected: true })).toContainText('Claude + Ollama Cloud')
   await list.getByRole('radio', { name: 'Quick click' }).click()
   await expect(list.getByRole('option', { selected: true })).toContainText('clef')
-  await list.getByRole('radio', { name: 'Combos' }).click()
-  await list.locator('[data-group=subscribe]').getByRole('option').first().click()
+  await list.getByRole('radio', { name: 'Recommended' }).click()
+  await plans.getByRole('option', { name: /OpenCode Go/ }).click()
   await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('Models: plans unfold to their pairs, a row is its button, and both sections work without a decision model', async ({ page }) => {
+  const errors = trackErrors(page)
+  await page.goto('/studio.html?scenario=connected')
+  await page.getByTestId('nav-providers').click()
+  const plans = page.getByTestId('recommended-plans')
+  const pairs = page.getByTestId('recommended-pairs')
+  // One set is open at a time, the best one first.
+  await expect(plans.locator('[aria-expanded=true]')).toHaveCount(1)
+  await expect(page.getByTestId('plan-set-claude-ollama').getByRole('button', { name: /Claude Sonnet 5\.6 \+ clef/ })).toBeVisible()
+  const go = page.getByTestId('plan-set-claude-go')
+  await go.getByRole('button', { name: /Claude \+ OpenCode Go/ }).click()
+  await expect(plans.locator('[aria-expanded=true]')).toHaveCount(1)
+  await expect(go.getByRole('button', { name: /Muse Ember/ })).toBeDisabled()
+  await expectNoSeriousAxeViolations(page, 'recommended plans and models')
+
+  // Anywhere on the row.
+  await expect(pairs.getByRole('row')).toHaveCount(7)
+  await pairs.getByRole('button', { name: 'Show all 15' }).click()
+  await expect(pairs.getByRole('row')).toHaveCount(16)
+  const terra = pairs.getByRole('row', { name: /GPT-6\.1 Terra/ })
+  await terra.scrollIntoViewIfNeeded()
+  const score = (await terra.getByRole('cell', { name: '74.2' }).boundingBox())!
+  await page.mouse.click(score.x + score.width / 2, score.y + score.height / 2)
+  await expect(terra.getByRole('button')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('provider-in-use').getByTestId('model-picker').first()).toHaveAttribute('aria-label', /gpt-6\.1-terra/)
+
+  // The second best: no decision model.
+  await page.getByRole('radio', { name: 'LLM only' }).click()
+  await expect(pairs).not.toContainText('clef')
+  await expect(page.getByTestId('plan-set-chatgpt')).toBeVisible()
+
+  // Not connected: the row leads to where it is connected.
+  await pairs.getByRole('button', { name: 'Hy4 Flash' }).click()
+  await expect(page.getByRole('dialog', { name: /OpenCode/ })).toBeVisible()
   expect(errors).toEqual([])
 })
 

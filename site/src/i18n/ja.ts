@@ -79,8 +79,8 @@ export const ja: Dict = {
     text: 'やりたいことは、もう決まっている。残りはクリックだけ。開いて、探して、書き写して、送信を押す。そのクリックは Freedive がやります。',
     stats: [
       { value: 3.5, decimals: 1, unit: '秒', label: '最速の組み合わせで日常の作業を1つ終える平均時間¹' },
-      { value: 5, decimals: 0, unit: '/5', label: 'おすすめの6組が、それぞれやり遂げた課題の数¹' },
-      { value: 21, decimals: 0, unit: '通り', label: 'モデルのつなぎ方。プラン、API キー、ローカルサーバー' },
+      { value: 5, decimals: 0, unit: '/5', label: '測定した14のモデルが、それぞれやり遂げた課題の数¹' },
+      { value: 34, decimals: 0, unit: '通り', label: 'モデルのつなぎ方。プラン、API キー、ローカルサーバー' },
       { value: 0, decimals: 0, unit: '枚', label: '保存する画面。音声も残しません' }
     ],
     note: '¹ ファイル9個の整理や注文フォームの入力など、練習用の課題5つを M2 Pro で1回ずつ測定（2026年12月24日）。Mac 1台での小さなサンプルなので、環境によって変わります。',
@@ -170,12 +170,12 @@ export const ja: Dict = {
     time: '課題1つの平均時間',
     seconds: '{n}秒',
     rows: [
-      { want: '動き出しが最速', brain: 'gemma4:31b', maker: 'Ollama', quick: '', need: 'Ollama Cloud のキー', seconds: 3.5 },
-      { want: '速くて確実', brain: 'Claude Sonnet', maker: 'Claude', quick: 'clef', need: 'Claude プラン、Ollama のキー', seconds: 5.7 },
-      { want: 'サインイン一つで両方', brain: 'muse-ember-1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
-      { want: '長い作業も着実に', brain: 'gpt-6.1-terra', maker: 'Codex', quick: 'clef', need: 'ChatGPT プラン、Ollama のキー', seconds: 6.5 },
-      { want: '何でもそつなく', brain: 'step-5', maker: 'Step', quick: 'clef', need: 'Step Plan、Ollama のキー', seconds: 6.5 },
-      { want: 'ゆっくりでも最後まで', brain: 'DeepSeek-Flash', maker: 'MiniMax', quick: 'clef', need: 'MiniMax プラン、Ollama のキー', seconds: 9.3 }
+      { want: '動き出しが最速', brain: 'Gemma 4 31B', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud のキー', seconds: 3.5 },
+      { want: '軽くて速い', brain: 'GLM-5.3 Flash', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud のキー', seconds: 4.7 },
+      { want: '速くて確実', brain: 'Claude Sonnet 5.6', maker: 'Claude', quick: 'clef', need: 'Claude プラン、Ollama のキー', seconds: 5.7 },
+      { want: 'サインイン一つで両方', brain: 'Muse Ember 1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
+      { want: '長い作業も着実に', brain: 'GPT-6.1 Terra', maker: 'ChatGPT', quick: 'clef', need: 'ChatGPT プラン、Ollama のキー', seconds: 6.5 },
+      { want: '何でもそつなく', brain: 'Step 5', maker: 'Step', quick: 'clef', need: 'Step Plan、Ollama のキー', seconds: 6.5 }
     ],
     local: '何も外に出したくないなら、Ollama や LM Studio のローカルモデルをどうぞ。',
     link: 'すべてのベンチマーク'

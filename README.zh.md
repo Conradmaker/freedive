@@ -96,25 +96,58 @@ pnpm dev
 
 Freedive 原样运行 ChatGPT、Claude 和 Google 的官方工具，从不复制登录信息。大模型负责干活，旁边的小型*决策模型*负责找到你说的那个按钮，所以第一次点击不用等计划写完。
 
-### 推荐组合
+### 推荐订阅
 
-应用会根据你接入的订阅推荐合适的组合（模型按钮 › **推荐组合**），点一下就能同时设好两个模型。下面每种组合都完成了全部五个练习任务。
+一个订阅就够，最多两个。应用的**模型**页面和模型按钮里会先列出适合你现有订阅的组合，点一下，主模型和快速点击一起切换。
 
-| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;你&#8288;想&#8288;要&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | 模型 | 决策模型 | 你需要 | 平均用时¹ |
-| --- | --- | --- | --- | ---: |
-| 动作最快 | **Ollama** `gemma4:31b` | – | Ollama Cloud 密钥 | 3.5 秒 |
-| 又快又准 | **Claude Sonnet** | `clef` | Claude 订阅、Ollama 密钥 | 5.7 秒 |
-| 一次登录，两个都有 | **OpenCode Go** `muse-ember-1.1` | `jev-1.16` | OpenCode Go | 5.9 秒 |
-| 长任务也稳 | **Codex** `gpt-6.1-terra` | `clef` | ChatGPT 订阅、Ollama 密钥 | 6.5 秒 |
-| 各方面均衡 | **Step** `step-5` | `clef` | Step Plan、Ollama 密钥 | 6.5 秒 |
-| 不急，但做到底 | **MiniMax** `DeepSeek-Flash` | `clef` | MiniMax 订阅、Ollama 密钥 | 9.3 秒 |
+**搭配决策模型**
+
+| 订阅 | 主模型 | 决&#8288;策&#8288;模&#8288;型 | 适合 |
+| --- | --- | --- | --- |
+| **Claude** + **Ollama Cloud** | Claude Sonnet 5.6、Gemma 4 31B、Claude Opus 5.6 | `clef` | 首选：准确，起手也快 |
+| **ChatGPT** + **Ollama Cloud** | GPT-6.1 Terra、Gemma 4 31B、GPT-6.2 Sol | `clef` | 已经在用 ChatGPT 的话 |
+| **OpenCode Go** | Muse Ember 1.1、Kimi K3.2 Flash、Hy4 Flash | `jev-1.16` | 一个订阅包含两种模型 |
+| **Ollama Cloud** | Gemma 4 31B、GLM-5.3 Flash、DeepSeek V4.1 Flash | `clef` | 一个密钥两者都有，实测最快 |
+| **Claude** + **OpenCode Go** | Claude Sonnet 5.6、Muse Ember 1.1、Claude Opus 5.6 | `jev-1.16` | Claude 搭配答对最多的决策模型 |
+| **Step Plan** + **Ollama Cloud** | Step 5、Gemma 4 31B | `clef` | 给正在用的 Step Plan 加上决策模型 |
+
+**仅 LLM**，次选：订阅里没有决策模型时
+
+| 订阅 | 主模型 | 适合 |
+| --- | --- | --- |
+| **Claude** | Claude Sonnet 5.6、Claude Opus 5.6 | 由 Claude Haiku 代替决策模型找按钮 |
+| **ChatGPT** | GPT-6.1 Terra、GPT-6.2 Sol | 主模型自己找按钮 |
+| **Claude** + **ChatGPT** | Claude Sonnet 5.6、GPT-6.1 Terra | 一边用完额度，就换另一边 |
+| **MiniMax** | DeepSeek V4.1 Flash、MiniMax M3.1 Flash | 一个密钥两个模型，慢一些但能做完 |
+
+### 推荐模型组合
+
+不论用哪种订阅或密钥，这些都是常用又容易用上的模型。测过的模型都完成了全部五个练习任务。不带决策模型也能用（**仅 LLM**）。
+
+| 模型 | 决&#8288;策&#8288;模&#8288;型 | 用时¹ | OSWorld&nbsp;2.1² | 从哪里用 |
+| --- | --- | ---: | ---: | --- |
+| **Gemma 4 31B** | `clef` | 3.5&nbsp;秒 | – | Ollama Cloud、OpenRouter |
+| **GLM-5.3 Flash** | `clef` | 4.7&nbsp;秒 | – | Ollama Cloud、Z.ai、OpenCode Go、OpenRouter |
+| **DeepSeek V4.1 Flash** | `clef` | 5.4&nbsp;秒 | – | Ollama Cloud、MiniMax、DeepSeek、OpenCode Go |
+| **Claude Sonnet 5.6** | `jev-1.16` | 5.7&nbsp;秒 | 89.1 | Claude、Anthropic API、OpenRouter |
+| **Claude Opus 5.6** | `jev-1.16` | 5.8&nbsp;秒 | 89.9 | Claude、Anthropic API、OpenRouter |
+| **Muse Ember 1.1** | `jev-1.16` | 5.9&nbsp;秒 | 75.7 | OpenCode Go、Meta API、Muse Code、OpenRouter |
+| **GPT-6.1 Terra** | `jev-1.16` | 6.5&nbsp;秒 | 74.2 | ChatGPT、OpenAI API、OpenRouter |
+| **Step 5** | `jev-1.16` | 6.5&nbsp;秒 | – | Step Plan、OpenCode Go、OpenRouter |
+| **Claude Haiku 5.5** | `jev-1.16` | 8.0&nbsp;秒 | 72.4 | Claude、Anthropic API、OpenCode Go、OpenRouter |
+| **Kimi K3.2 Flash** | `jev-1.16` | 10.0&nbsp;秒 | – | OpenCode Go、Kimi Code |
+| **Hy4 Flash** | `jev-1.16` | 10.2&nbsp;秒 | 68.1 | OpenCode Go、OpenRouter |
+| **GPT-6.2 Sol** | `jev-1.16` | 11.9&nbsp;秒 | – | ChatGPT、OpenAI API、OpenRouter |
+| **Gemini 4 Argon** | `gemini-decision-2` | 13.8&nbsp;秒 | 74.7 | OpenCode Go、Gemini API、OpenRouter |
+| **MiniMax M3.1 Flash** | `jev-1.16` | 15.5&nbsp;秒 | – | OpenCode Go、MiniMax、Ollama Cloud、OpenRouter |
+| **Qwen 3.5 4B** | – | – | – | 这台电脑：Ollama、LM Studio |
 
 - **到达限额也不中断**：接入两个模型后，另一个会接手，屏幕内容也会发给那家公司。
 - **只在这台电脑上**：`qwen3.5:4b` 这样的本地模型需要 16 GB 内存。我们还没有用它跑过这些任务。
 
 决策模型有把握时，第一次点击的等待时间用 `jev-1.16` 从 2.7 秒缩短到 1.2 秒，用 `clef` 从 3.0 秒缩短到 1.4 秒；整个请求快 0.4–0.75 秒。它只会收到你的话和屏幕上控件的名称，收不到画面。如果它和干活的模型不是同一家公司，那家公司也会收到这些内容。详见[性能测试](docs/benchmarks.md)。
 
-<sub>¹ 从价格中扣除增值税、整理九个文件、填写订单、在表格里找出增长最快的城市、抄录账单总额。在练习应用里用韩语提出请求，M2 Pro，普通速度，最低推理级别，各运行一次（2026-12-24）。只是一台 Mac 上的小样本，你的结果会有所不同。</sub>
+<sub>¹ 从价格中扣除增值税、整理九个文件、填写订单、在表格里找出增长最快的城市、抄录账单总额。在练习应用里用韩语提出请求，M2 Pro，普通速度，最低推理级别，各运行一次（2026-12-24）。只是一台 Mac 上的小样本，你的结果会有所不同。<br>² 已公布的分数（%，含部分得分），测试范围略有不同。来源：[Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember)、[llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4)。</sub>
 
 <details>
 <summary><b>接入模型的所有方式</b></summary>
@@ -126,11 +159,13 @@ Freedive 原样运行 ChatGPT、Claude 和 Google 的官方工具，从不复制
 | **Antigravity CLI** | 官方 `agy` CLI | 已登录的 Google 账号 |
 | **Gemini CLI** · **Copilot CLI** · **OpenCode** | 官方 CLI（ACP） | 各工具自己的登录（Google、GitHub Copilot、opencode 的服务商） |
 | **Cursor** · **Kimi Code** · **Qwen Code** | 官方 CLI（ACP） | Cursor、Kimi 或 Qwen 登录 |
+| **Grok Build** · **Kiro** · **Devin** · **Muse Code** | 官方 CLI（ACP） | SuperGrok、Kiro、Devin 或 Meta 登录 |
 | **Step Plan** · **Alibaba Token / Coding Plan** · **MiniMax M Plan** · **Ollama Cloud** · **Kimi Code** | 订阅专用 API | 订阅自带的密钥 |
 | **OpenAI** · **Realtime** | API | `OPENAI_API_KEY` |
 | **Anthropic** | API | `ANTHROPIC_API_KEY` |
 | **Gemini** · **Gemini Live** | API | `GEMINI_API_KEY` |
-| **本地 / 兼容服务** | Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, Vercel AI Gateway, Groq, DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras, Ollama Cloud, Gemini, Moonshot (Kimi), Alibaba (Qwen), Z.ai (GLM) | 本地服务会自动找到，不需要密钥；其他服务需要各自的密钥 |
+| **OpenRouter** · **DeepSeek** · **xAI** · **Meta** · **Z.ai** · **Mistral** · **Groq** · **Cerebras** · **NVIDIA** | API | 各服务自己的密钥 |
+| **本地 / 兼容服务** | Ollama, LM Studio, llama.cpp, vLLM, Vercel AI Gateway, Together, Fireworks, Hugging Face, DeepInfra, SiliconFlow, Novita, SambaNova, StepFun, Xiaomi MiMo, Gemini, Moonshot (Kimi), Alibaba (Qwen) | 本地服务会自动找到，不需要密钥；其他服务需要各自的密钥 |
 
 详见[模型与订阅](docs/providers.md)。
 

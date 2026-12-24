@@ -120,7 +120,8 @@ export function connectedProviders(providers: readonly ProviderDescriptor[], sta
   const rank = (provider: ProviderDescriptor): number => {
     if (provider.id === activeId) return 0
     if (provider.kind === 'cli') return 1
-    if (planProvider(provider.id)) return 2
+    const plan = planProvider(provider.id)
+    if (plan && !plan.metered) return 2
     return provider.kind === 'realtime' ? 4 : 3
   }
   return providers

@@ -8,12 +8,14 @@ import { ModelSwitcher, useSaveModel } from '../components/ModelSwitcher'
 import { Page, PageGroup } from '../components/Page'
 import { ProviderDialog } from '../components/ProviderDialog'
 import { ProviderLogo } from '../components/ProviderLogo'
+import { Recommendations } from '../components/Recommendations'
 import { Badge, Button, EmptyState, IconButton, cx } from '../components/ui'
 import { useT } from '../i18n'
+import { bestPair } from '../lib/model-combos'
 import { connectedProviders } from '../lib/model-list'
 import { detailTextFor, healthLabel, healthTone, providerDescription, providerLabel, shortProviderLabel } from '../lib/provider-ui'
 import { useRunBusy } from '../lib/run-state'
-import { useCombos } from '../lib/use-combos'
+import { useComboInput } from '../lib/use-combos'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
 
@@ -27,7 +29,8 @@ const GROUPS = [
 ] as const satisfies ReadonlyArray<{ id: GroupId; title: string; hint: string }>
 
 function groupOf(provider: ProviderDescriptor): GroupId {
-  if (provider.kind === 'cli' || planProvider(provider.id)) return 'plan'
+  const plan = planProvider(provider.id)
+  if (provider.kind === 'cli' || (plan && !plan.metered)) return 'plan'
   if (provider.kind === 'realtime') return 'live'
   return provider.kind === 'demo' || provider.id === 'openai-compatible' ? 'own' : 'api'
 }
@@ -84,9 +87,9 @@ export function ProvidersScreen(): React.JSX.Element {
   }, [providerFocusId, providers])
 
   const save = useSaveModel()
-  // What fits these subscriptions best, for as long as it is not what is in use.
-  const best = useCombos().find((group) => group.key === 'best')?.rows[0]
-  const hint = best && !best.current && best.result ? best : undefined
+  const combos = useComboInput()
+  // What fits these subscriptions best, for as long as none of the recommended pairs is in use.
+  const hint = useMemo(() => bestPair(combos), [combos])
 
   const close = useCallback(() => {
     setOpenId(undefined)
@@ -200,10 +203,7 @@ export function ProvidersScreen(): React.JSX.Element {
           {hint && (
             <div className="models-hint" data-testid="combo-hint">
               <IconSparkles size={16} aria-hidden="true" />
-              <span>
-                {t('session', 'comboHint', { pair: hint.id ?? hint.name })}
-                <small title={t('session', 'modelComboTitle')}>{hint.result}</small>
-              </span>
+              <span>{t('session', 'comboHint', { pair: hint.name })}</span>
               <Button size="sm" variant="secondary" disabled={running} onClick={() => void save(hint)}>
                 {t('session', 'comboUse')}
               </Button>
@@ -293,6 +293,8 @@ export function ProvidersScreen(): React.JSX.Element {
             </div>
           </PageGroup>
         )}
+
+        {!query.trim() && <Recommendations disabled={running} onUse={(row) => void save(row)} onConnect={open} />}
 
         {/* affectUI Integrations: two columns of plain rows, a mark, a name, one line and a plus. */}
         <section ref={addRef} className="models-add" aria-label={t('providers', 'addTitle')}>

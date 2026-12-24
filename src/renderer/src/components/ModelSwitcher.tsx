@@ -2,7 +2,8 @@ import { IconChevronDown } from '@tabler/icons-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { deciderName, quickestDecider } from '../lib/deciders'
-import { useCombos } from '../lib/use-combos'
+import { comboGroups } from '../lib/model-combos'
+import { useComboInput } from '../lib/use-combos'
 import { brainGroups, chosenModel, quickGroups, type ModelRow } from '../lib/model-list'
 import { providerLabel, shortProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
@@ -69,7 +70,7 @@ function useCurrentQuick(): string {
 
 /**
  * Every model of every connected provider in one searchable list. "Brain" plans and carries out the task; "Quick click"
- * is the decision model beside it; "Combos" sets both to a pair that did well in our own runs. Picking a row saves at once.
+ * is the decision model beside it; "Recommended" sets both, by plan or by model. Picking a row saves at once.
  */
 export function ModelList({
   start = 'brain',
@@ -129,7 +130,8 @@ export function ModelList({
       }),
     [settingsV2, statuses, t]
   )
-  const comboRows = useCombos()
+  const combos = useComboInput()
+  const comboRows = useMemo(() => comboGroups(combos), [combos])
   const onlyDemo = brains.every((group) => group.key === 'demo')
   const quickest = quickestDecider(settingsV2, statuses)
 
@@ -172,8 +174,7 @@ export function ModelList({
         groups={view === 'combos' ? comboRows : view === 'brain' ? brains : quickRows}
         label={t('session', VIEW_LABEL[view])}
         onPick={pick}
-        // Eight rows need no search; the list itself takes the arrow keys.
-        search={view !== 'combos'}
+        search
         autoFocus={byPointer.current}
       />
       {!asking && (view === 'brain' ? onlyDemo : view === 'quick' && !quickest) && (

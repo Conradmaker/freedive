@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ProviderModelInfo } from '@shared/provider-status'
-import { PLAN_PROVIDERS, planRegion, type PlanProvider, type ThinkingSwitch } from '@shared/plan-providers'
+import { PLAN_PROVIDERS, planRegion, type PlanProvider } from '@shared/plan-providers'
 import { CATALOG_MAX_BYTES, CATALOG_TIMEOUT_MS, CATALOG_TTL_MS, readBoundedText } from './catalog'
 import type { FetchLike } from './http'
 
@@ -173,7 +173,8 @@ export function defaultPlanModel(plan: PlanProvider, offered: readonly ProviderM
  * Request parameters for as little thinking as the model takes, best first: off, then its weakest level, then nothing.
  * The first is right when models.dev knows the model; a plan that refuses one gets the next.
  */
-export function leastThinking(off: ThinkingSwitch, info?: PlanModel): Array<Record<string, unknown>> {
+export function leastThinking(off: PlanProvider['thinkingOff'], info?: PlanModel): Array<Record<string, unknown>> | undefined {
+  if (off === 'openrouter') return undefined
   const none = { reasoning_effort: 'none' }
   const stop = off === 'enable_thinking' ? { enable_thinking: false } : off === 'thinking' ? { thinking: { type: 'disabled' } } : none
   if (!info) return [stop, { reasoning_effort: 'low' }, {}]

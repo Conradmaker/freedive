@@ -79,8 +79,8 @@ export const ko: Dict = {
     text: '무엇을 할지는 이미 알고 있습니다. 나머지는 클릭입니다. 열고, 찾고, 옮겨 적고, 보내기를 누르는 일. 그 클릭을 Freedive가 합니다.',
     stats: [
       { value: 3.5, decimals: 1, unit: '초', label: '가장 빠른 조합으로 일상 과제 하나를 끝낸 평균 시간¹' },
-      { value: 5, decimals: 0, unit: '/5', label: '추천 조합 여섯 가지가 저마다 끝낸 과제 수¹' },
-      { value: 21, decimals: 0, unit: '가지', label: '모델 연결 방법. 구독, API 키, 로컬 서버' },
+      { value: 5, decimals: 0, unit: '/5', label: '직접 잰 모델 14개가 저마다 끝낸 과제 수¹' },
+      { value: 34, decimals: 0, unit: '가지', label: '모델 연결 방법. 구독, API 키, 로컬 서버' },
       { value: 0, decimals: 0, unit: '장', label: '저장하는 화면. 음성도 남기지 않습니다' }
     ],
     note: '¹ 파일 아홉 개 정리, 주문서 채우기 같은 연습 과제 다섯 개를 M2 Pro에서 한 번씩 잰 값입니다(2026년 12월 24일). Mac 한 대로 잰 작은 표본이라 환경에 따라 다릅니다.',
@@ -170,12 +170,12 @@ export const ko: Dict = {
     time: '과제당 평균 시간',
     seconds: '{n}초',
     rows: [
-      { want: '가장 먼저 움직이게', brain: 'gemma4:31b', maker: 'Ollama', quick: '', need: 'Ollama Cloud 키', seconds: 3.5 },
-      { want: '빠르고 정확하게', brain: 'Claude Sonnet', maker: 'Claude', quick: 'clef', need: 'Claude 구독, Ollama 키', seconds: 5.7 },
-      { want: '로그인 하나로 둘 다', brain: 'muse-ember-1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
-      { want: '긴 일도 꾸준하게', brain: 'gpt-6.1-terra', maker: 'Codex', quick: 'clef', need: 'ChatGPT 구독, Ollama 키', seconds: 6.5 },
-      { want: '두루 무난하게', brain: 'step-5', maker: 'Step', quick: 'clef', need: 'Step Plan, Ollama 키', seconds: 6.5 },
-      { want: '느긋하지만 끝까지', brain: 'DeepSeek-Flash', maker: 'MiniMax', quick: 'clef', need: 'MiniMax 구독, Ollama 키', seconds: 9.3 }
+      { want: '가장 먼저 움직이게', brain: 'Gemma 4 31B', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud 키', seconds: 3.5 },
+      { want: '가볍고 빠르게', brain: 'GLM-5.3 Flash', maker: 'Ollama', quick: 'clef', need: 'Ollama Cloud 키', seconds: 4.7 },
+      { want: '빠르고 정확하게', brain: 'Claude Sonnet 5.6', maker: 'Claude', quick: 'clef', need: 'Claude 구독, Ollama 키', seconds: 5.7 },
+      { want: '로그인 하나로 둘 다', brain: 'Muse Ember 1.1', maker: 'OpenCode Go', quick: 'jev-1.16', need: 'OpenCode Go', seconds: 5.9 },
+      { want: '긴 일도 꾸준하게', brain: 'GPT-6.1 Terra', maker: 'ChatGPT', quick: 'clef', need: 'ChatGPT 구독, Ollama 키', seconds: 6.5 },
+      { want: '두루 무난하게', brain: 'Step 5', maker: 'Step', quick: 'clef', need: 'Step Plan, Ollama 키', seconds: 6.5 }
     ],
     local: '아무것도 밖으로 내보내고 싶지 않다면 Ollama나 LM Studio의 로컬 모델을 쓰세요.',
     link: '전체 벤치마크'

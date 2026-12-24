@@ -70,6 +70,8 @@ export interface AntigravityAcpOptions {
   preferredModels?: readonly string[]
   /** Reasoning efforts to ask for, best first: the first one the model offers (ACP `thought_level` option) is set. */
   efforts?: readonly string[]
+  /** A sign-in to name before the first session, if the agent says it has it (Grok Build). */
+  authMethod?: string
   idleTimeoutMs?: number
   initTimeoutMs?: number
 }
@@ -259,11 +261,14 @@ export class AntigravityAcpClient {
       }),
       initTimeout
     ]).then(
-      (result) => {
+      async (result) => {
         clearTimeout(initTimer)
-        const capabilities = (result as { agentCapabilities?: { promptCapabilities?: { image?: unknown } } } | undefined)
-          ?.agentCapabilities?.promptCapabilities
-        this.imageInput = capabilities?.image === true
+        const answer = result as { agentCapabilities?: { promptCapabilities?: { image?: unknown } }; authMethods?: unknown } | undefined
+        this.imageInput = answer?.agentCapabilities?.promptCapabilities?.image === true
+        const { authMethod } = this.options
+        if (!authMethod || !Array.isArray(answer?.authMethods) || !answer.authMethods.some((one: { id?: unknown } | null) => one?.id === authMethod)) return
+        // Refused: opening the session says so, with what to do.
+        await this.request('authenticate', { methodId: authMethod, _meta: { headless: true } }).catch(() => undefined)
       },
       (error: unknown) => {
         clearTimeout(initTimer)

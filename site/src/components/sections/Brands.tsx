@@ -1,25 +1,31 @@
-import { IconBrandClaude, IconBrandDeepseek, IconBrandGithubCopilot, IconBrandGoogle, IconBrandGoogleGemini, IconBrandGrok, IconBrandOpenai, IconBrandQwen } from '@tabler/icons-react'
 import type { Dict } from '@/i18n'
 
-/** Everything the app connects to (docs/providers.md). Those without a mark in the app's icon set get their first letter, as there. */
+/** What the app connects to (docs/providers.md), with the app's own one-color marks (public/brands, THIRD_PARTY_NOTICES.md). */
 const NAMES = [
-  ['ChatGPT', IconBrandOpenai],
-  ['Claude', IconBrandClaude],
-  ['Google Antigravity', IconBrandGoogle],
-  ['Gemini', IconBrandGoogleGemini],
-  ['GitHub Copilot', IconBrandGithubCopilot],
-  ['Cursor', null],
-  ['Ollama', null],
-  ['Qwen', IconBrandQwen],
-  ['Kimi', null],
-  ['LM Studio', null],
-  ['OpenRouter', null],
-  ['DeepSeek', IconBrandDeepseek],
-  ['OpenCode', null],
-  ['MiniMax', null],
-  ['Mistral', null],
-  ['Groq', null],
-  ['xAI', IconBrandGrok]
+  ['ChatGPT', 'openai'],
+  ['Claude', 'claude'],
+  ['Gemini', 'gemini'],
+  ['GitHub Copilot', 'copilot'],
+  ['Cursor', 'cursor'],
+  ['Ollama', 'ollama'],
+  ['OpenCode', 'opencode'],
+  ['OpenRouter', 'openrouter'],
+  ['DeepSeek', 'deepseek'],
+  ['Grok', 'grok'],
+  ['Kimi', 'kimi'],
+  ['Qwen', 'qwen'],
+  ['Z.ai', 'zai'],
+  ['MiniMax', 'minimax'],
+  ['Google Antigravity', 'antigravity'],
+  ['StepFun', 'stepfun'],
+  ['Muse Code', 'muse'],
+  ['Kiro', 'kiro'],
+  ['Devin', 'devin'],
+  ['Mistral', 'mistral'],
+  ['Groq', 'groq'],
+  ['Cerebras', 'cerebras'],
+  ['NVIDIA', 'nvidia'],
+  ['LM Studio', 'lmstudio']
 ] as const
 
 export function Brands({ t }: { t: Dict['brands'] }): React.JSX.Element {
@@ -29,10 +35,10 @@ export function Brands({ t }: { t: Dict['brands'] }): React.JSX.Element {
       <div className="marquee-lane mt-8">
         <div className="marquee">
           {[0, 1].map((half) => (
-            <ul key={half} className="flex flex-none items-center" aria-hidden={half === 1 || undefined}>
-              {NAMES.map(([name, Icon]) => (
+            <ul key={half} aria-hidden={half === 1 || undefined}>
+              {NAMES.map(([name, mark]) => (
                 <li key={name} className="flex items-center gap-2.5 px-6 text-[19px] font-medium tracking-[-0.02em] text-soft">
-                  {Icon ? <Icon size={24} stroke={1.7} aria-hidden="true" /> : <span className="grid size-6 place-items-center rounded-md bg-subtle text-[13px]">{name[0]}</span>}
+                  <span aria-hidden="true" className="size-6 flex-none bg-current" style={{ mask: `url(/brands/${mark}.svg) center / contain no-repeat` }} />
                   <span className="whitespace-nowrap">{name}</span>
                 </li>
               ))}

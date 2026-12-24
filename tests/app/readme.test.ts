@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { COMBO_BRAINS, COMBO_DECIDERS, MODEL_PAIRS, PLAN_NAMES, PLAN_SETS, type ComboBrain } from '../../src/shared/model-combos'
 
 const FILES = { en: 'README.md', ko: 'README.ko.md', ja: 'README.ja.md', zh: 'README.zh.md', hi: 'README.hi.md' }
 // Git gives Windows its own line ends.
@@ -14,7 +15,10 @@ const shape = (text: string): Record<string, unknown> => {
     headings: lines.flatMap((line) => /^#+(?= )/.exec(line)?.[0] ?? []),
     rows: lines.filter((line) => line.startsWith('|')).length,
     items: lines.filter((line) => /^(?:- |\d\. )/.test(line)).length,
-    models: lines.flatMap((line) => /^\|.*?(`[^`]+`|Claude Sonnet).* (\d+\.\d)\D*\|$/.exec(line)?.slice(1).join(' ') ?? []),
+    models: lines.flatMap((line) => /^\| (\*\*[^|]+\*\*) \| (`[^`]+`|–) \| (–|\d+\.\d)[^|]* \| (–|\d+\.\d) \|/.exec(line)?.slice(1).join(' ') ?? []),
+    plans: (text.split(/^### /m).find((part) => part.includes('| **Claude** + **Ollama Cloud** |')) ?? '').split('\n').flatMap(
+      (line) => /^\| (\*\*[^|]+\*\*) \| ([^|`]+) \| (?:(`[^`]+`) \| )?[^|`]+ \|$/.exec(line)?.slice(1, 4).join(' ').replaceAll('、', ', ') ?? []
+    ),
     commands: lines.filter((line) => /^(?:pnpm|git|cd) /.test(line)).map((line) => line.split(' #')[0]!.trim()),
     web: [...text.matchAll(/https?:[^)"\s]+/g)].map((m) => m[0])
   }
@@ -34,8 +38,25 @@ describe('the README in five languages', () => {
   it.each(Object.values(FILES).slice(1))('%s says what the English one says', (file) => {
     const own = read(file)
     expect(shape(own)).toEqual(shape(english))
-    expect(shape(own).models).toHaveLength(6)
+    expect(shape(own).models).toHaveLength(MODEL_PAIRS.length)
     const docs = (text: string): string[] => targets(text).filter((path) => path.endsWith('.md') && !path.startsWith('README'))
     expect(docs(own)).toEqual(docs(english))
+  })
+
+  it('recommends what the app recommends, with the same numbers', () => {
+    const { models, plans } = shape(english) as { models: string[]; plans: string[] }
+    const number = (n?: number): string => n?.toFixed(1) ?? '–'
+    expect(models).toEqual(
+      MODEL_PAIRS.map(({ brain, decider }) => {
+        const { name, errands, osworld }: ComboBrain = COMBO_BRAINS[brain]
+        return `**${name}** ${decider ? `\`${COMBO_DECIDERS[decider].name}\`` : '–'} ${number(errands?.seconds)} ${number(osworld?.score)}`
+      })
+    )
+    const sets = PLAN_SETS.map((set) => {
+      const names = set.pairs.map(({ brain }) => COMBO_BRAINS[brain].name).join(', ')
+      const decider = set.alone ? '' : `\`${COMBO_DECIDERS[set.pairs[0]!.decider!].name}\``
+      return `${set.plans.map((id) => `**${PLAN_NAMES[id]}**`).join(' + ')} ${names} ${decider}`
+    })
+    expect(plans).toEqual(sets)
   })
 })

@@ -5,6 +5,16 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Added
+
+- **Recommended plans and recommended models.** Models now shows which one or two subscriptions are enough, with two or three pairs inside each, and 15 popular models with our own times and published scores. Both come with a decision model or without one, and one click sets them up.
+- **Nine services with a row of their own:** OpenRouter, DeepSeek, xAI, Meta, Z.ai, Mistral, Groq, Cerebras and NVIDIA. More ready-made settings, too: Hugging Face, DeepInfra, SiliconFlow, Novita, SambaNova, StepFun and Xiaomi MiMo.
+- **Four more plans through their own tools (new, little tested):** Grok Build, Kiro, Devin and Muse Code.
+
+### Changed
+
+- Every model and service has its own mark, in one color.
+
 ## 0.4.0 - 2026-12-24
 
 ### Added

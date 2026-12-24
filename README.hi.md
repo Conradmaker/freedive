@@ -96,25 +96,58 @@ pnpm dev
 
 Freedive ChatGPT, Claude और Google के आधिकारिक टूल ज्यों के त्यों चलाता है और उनका साइन-इन कभी कॉपी नहीं करता। बड़ा मॉडल काम करता है, और साथ का छोटा *निर्णय मॉडल* आपका बताया बटन ढूँढता है, इसलिए पहला क्लिक योजना का इंतज़ार नहीं करता।
 
-### सुझाई गई जोड़ियाँ
+### सुझाए गए प्लान
 
-आपके जोड़े हुए प्लान के हिसाब से ऐप सही जोड़ी सुझाता है (मॉडल बटन › **सुझाव**)। एक क्लिक में दोनों सेट हो जाते हैं। नीचे की हर जोड़ी ने अभ्यास के पाँचों काम पूरे किए।
+एक प्लान काफ़ी है, ज़्यादा से ज़्यादा दो। ऐप की **मॉडल** स्क्रीन और मॉडल बटन में पहले वे दिखते हैं जो आपके प्लान से मेल खाते हैं। एक क्लिक में मुख्य मॉडल और त्वरित क्लिक साथ बदलते हैं।
 
-| आपको चाहिए | मॉडल | निर्णय मॉडल | क्या लगेगा | औसत समय¹ |
-| --- | --- | --- | --- | ---: |
-| सबसे तेज़ शुरुआत | **Ollama** `gemma4:31b` | – | Ollama Cloud की | 3.5 से. |
-| तेज़ और सटीक | **Claude Sonnet** | `clef` | Claude प्लान, Ollama की | 5.7 से. |
-| एक साइन-इन में दोनों | **OpenCode Go** `muse-ember-1.1` | `jev-1.16` | OpenCode Go | 5.9 से. |
-| लंबे कामों में स्थिर | **Codex** `gpt-6.1-terra` | `clef` | ChatGPT प्लान, Ollama की | 6.5 से. |
-| हर काम में ठीक | **Step** `step-5` | `clef` | Step Plan, Ollama की | 6.5 से. |
-| आराम से, पर पूरा | **MiniMax** `DeepSeek-Flash` | `clef` | MiniMax प्लान, Ollama की | 9.3 से. |
+**निर्णय मॉडल के साथ**
+
+| प्लान | मुख्य मॉडल | निर्णय&nbsp;मॉडल | कब |
+| --- | --- | --- | --- |
+| **Claude** + **Ollama Cloud** | Claude Sonnet 5.6, Gemma 4 31B, Claude Opus 5.6 | `clef` | हमारी पहली पसंद: सटीक, और जल्दी शुरू |
+| **ChatGPT** + **Ollama Cloud** | GPT-6.1 Terra, Gemma 4 31B, GPT-6.2 Sol | `clef` | अगर आप ChatGPT पहले से लेते हैं |
+| **OpenCode Go** | Muse Ember 1.1, Kimi K3.2 Flash, Hy4 Flash | `jev-1.16` | एक ही प्लान में दोनों मॉडल |
+| **Ollama Cloud** | Gemma 4 31B, GLM-5.3 Flash, DeepSeek V4.1 Flash | `clef` | एक कुंजी से दोनों, और हमारी जाँच में सबसे तेज़ |
+| **Claude** + **OpenCode Go** | Claude Sonnet 5.6, Muse Ember 1.1, Claude Opus 5.6 | `jev-1.16` | Claude के साथ सबसे ज़्यादा सही निकला निर्णय मॉडल |
+| **Step Plan** + **Ollama Cloud** | Step 5, Gemma 4 31B | `clef` | आपके Step Plan के साथ एक निर्णय मॉडल |
+
+**सिर्फ़ LLM**, दूसरा विकल्प: जब प्लान में निर्णय मॉडल न हो
+
+| प्लान | मुख्य मॉडल | कब |
+| --- | --- | --- |
+| **Claude** | Claude Sonnet 5.6, Claude Opus 5.6 | निर्णय मॉडल की जगह Claude Haiku बटन ढूँढता है |
+| **ChatGPT** | GPT-6.1 Terra, GPT-6.2 Sol | मुख्य मॉडल ही बटन भी ढूँढता है |
+| **Claude** + **ChatGPT** | Claude Sonnet 5.6, GPT-6.1 Terra | एक की सीमा आए तो दूसरा मॉडल चुन लें |
+| **MiniMax** | DeepSeek V4.1 Flash, MiniMax M3.1 Flash | एक कुंजी, दो मॉडल: धीमे, पर काम पूरा |
+
+### सुझाई गई मॉडल जोड़ियाँ
+
+लोकप्रिय और आसानी से मिलने वाले मॉडल, चाहे कोई भी प्लान या कुंजी हो। जाँचे गए हर मॉडल ने अभ्यास के पाँचों काम पूरे किए। ये निर्णय मॉडल के बिना भी चलते हैं (**सिर्फ़ LLM**)।
+
+| मॉडल | निर्णय&nbsp;मॉडल | समय¹ | OSWorld&nbsp;2.1² | कहाँ से |
+| --- | --- | ---: | ---: | --- |
+| **Gemma 4 31B** | `clef` | 3.5&nbsp;से. | – | Ollama Cloud, OpenRouter |
+| **GLM-5.3 Flash** | `clef` | 4.7&nbsp;से. | – | Ollama Cloud, Z.ai, OpenCode Go, OpenRouter |
+| **DeepSeek V4.1 Flash** | `clef` | 5.4&nbsp;से. | – | Ollama Cloud, MiniMax, DeepSeek, OpenCode Go |
+| **Claude Sonnet 5.6** | `jev-1.16` | 5.7&nbsp;से. | 89.1 | Claude, Anthropic API, OpenRouter |
+| **Claude Opus 5.6** | `jev-1.16` | 5.8&nbsp;से. | 89.9 | Claude, Anthropic API, OpenRouter |
+| **Muse Ember 1.1** | `jev-1.16` | 5.9&nbsp;से. | 75.7 | OpenCode Go, Meta API, Muse Code, OpenRouter |
+| **GPT-6.1 Terra** | `jev-1.16` | 6.5&nbsp;से. | 74.2 | ChatGPT, OpenAI API, OpenRouter |
+| **Step 5** | `jev-1.16` | 6.5&nbsp;से. | – | Step Plan, OpenCode Go, OpenRouter |
+| **Claude Haiku 5.5** | `jev-1.16` | 8.0&nbsp;से. | 72.4 | Claude, Anthropic API, OpenCode Go, OpenRouter |
+| **Kimi K3.2 Flash** | `jev-1.16` | 10.0&nbsp;से. | – | OpenCode Go, Kimi Code |
+| **Hy4 Flash** | `jev-1.16` | 10.2&nbsp;से. | 68.1 | OpenCode Go, OpenRouter |
+| **GPT-6.2 Sol** | `jev-1.16` | 11.9&nbsp;से. | – | ChatGPT, OpenAI API, OpenRouter |
+| **Gemini 4 Argon** | `gemini-decision-2` | 13.8&nbsp;से. | 74.7 | OpenCode Go, Gemini API, OpenRouter |
+| **MiniMax M3.1 Flash** | `jev-1.16` | 15.5&nbsp;से. | – | OpenCode Go, MiniMax, Ollama Cloud, OpenRouter |
+| **Qwen 3.5 4B** | – | – | – | यह कंप्यूटर: Ollama, LM Studio |
 
 - **सीमा आने पर भी जारी**: दो मॉडल जोड़े हों तो दूसरा काम सँभाल लेता है। स्क्रीन उस कंपनी को भी जाती है।
 - **इसी कंप्यूटर पर**: `qwen3.5:4b` जैसे लोकल मॉडल को 16 GB मेमोरी चाहिए। इन कामों पर हमने इसे अभी नहीं परखा।
 
 जहाँ निर्णय मॉडल को पक्का पता होता है, वहाँ पहला क्लिक `jev-1.16` के साथ 2.7 की जगह 1.2 सेकंड में और `clef` के साथ 3.0 की जगह 1.4 सेकंड में आता है। पूरा अनुरोध 0.4–0.75 सेकंड जल्दी निपटता है। उसे सिर्फ़ आपके शब्द और स्क्रीन के बटनों के नाम मिलते हैं, तस्वीर कभी नहीं। वह किसी और कंपनी का हो तो ये बातें उस कंपनी को भी जाती हैं। और जानकारी [बेंचमार्क](docs/benchmarks.md) में है।
 
-<sub>¹ कीमत से VAT घटाना, नौ फ़ाइलें छाँटना, ऑर्डर फ़ॉर्म भरना, तालिका में सबसे तेज़ी से बढ़ता शहर ढूँढना, इनवॉइस का कुल जोड़ लिखना। अभ्यास ऐप, कोरियाई में अनुरोध, M2 Pro, सामान्य गति, सबसे कम रीज़निंग, हर काम एक बार, 2026-12-24। एक Mac का छोटा नमूना है, आपके नतीजे अलग हो सकते हैं।</sub>
+<sub>¹ कीमत से VAT घटाना, नौ फ़ाइलें छाँटना, ऑर्डर फ़ॉर्म भरना, तालिका में सबसे तेज़ी से बढ़ता शहर ढूँढना, इनवॉइस का कुल जोड़ लिखना। अभ्यास ऐप, कोरियाई में अनुरोध, M2 Pro, सामान्य गति, सबसे कम रीज़निंग, हर काम एक बार, 2026-12-24। एक Mac का छोटा नमूना है, आपके नतीजे अलग हो सकते हैं।<br>² प्रकाशित अंक (%), आंशिक अंकों सहित, और सब एक ही हिस्से के नहीं। स्रोत: [Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember), [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4)।</sub>
 
 <details>
 <summary><b>मॉडल जोड़ने के सभी तरीके</b></summary>
@@ -126,11 +159,13 @@ Freedive ChatGPT, Claude और Google के आधिकारिक टूल
 | **Antigravity CLI** | आधिकारिक `agy` CLI | साइन-इन किया हुआ Google अकाउंट |
 | **Gemini CLI** · **Copilot CLI** · **OpenCode** | आधिकारिक CLI (ACP) | उनका अपना साइन-इन (Google, GitHub Copilot, opencode की सेवाएँ) |
 | **Cursor** · **Kimi Code** · **Qwen Code** | आधिकारिक CLI (ACP) | Cursor, Kimi या Qwen का साइन-इन |
+| **Grok Build** · **Kiro** · **Devin** · **Muse Code** | आधिकारिक CLI (ACP) | SuperGrok, Kiro, Devin या Meta का साइन-इन |
 | **Step Plan** · **Alibaba Token / Coding Plan** · **MiniMax M Plan** · **Ollama Cloud** · **Kimi Code** | प्लान का API | प्लान की अपनी की |
 | **OpenAI** · **Realtime** | API | `OPENAI_API_KEY` |
 | **Anthropic** | API | `ANTHROPIC_API_KEY` |
 | **Gemini** · **Gemini Live** | API | `GEMINI_API_KEY` |
-| **लोकल / संगत सर्वर** | Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, Vercel AI Gateway, Groq, DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras, Ollama Cloud, Gemini, Moonshot (Kimi), Alibaba (Qwen), Z.ai (GLM) | लोकल सर्वर अपने आप मिल जाते हैं, कुछ नहीं चाहिए; बाकी के लिए सेवा की की |
+| **OpenRouter** · **DeepSeek** · **xAI** · **Meta** · **Z.ai** · **Mistral** · **Groq** · **Cerebras** · **NVIDIA** | API | सेवा की अपनी की |
+| **लोकल / संगत सर्वर** | Ollama, LM Studio, llama.cpp, vLLM, Vercel AI Gateway, Together, Fireworks, Hugging Face, DeepInfra, SiliconFlow, Novita, SambaNova, StepFun, Xiaomi MiMo, Gemini, Moonshot (Kimi), Alibaba (Qwen) | लोकल सर्वर अपने आप मिल जाते हैं, कुछ नहीं चाहिए; बाकी के लिए सेवा की की |
 
 विस्तार से: [मॉडल और प्लान](docs/providers.md)।
 

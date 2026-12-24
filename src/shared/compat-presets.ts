@@ -12,10 +12,23 @@ export interface CompatPreset {
   keyEnv: string[]
   /** Runs on this computer (no key, nothing leaves the machine). */
   local?: boolean
+  /** Its mark in assets/brands, when that is not named like the id. */
+  brand?: string
+  /** This service has a row of its own by now (plan-providers.ts): offered here only to whoever set it up here. */
+  row?: string
 }
 
 export const COMPAT_PRESETS: readonly CompatPreset[] = [
-  { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: ['OPENROUTER_API_KEY'] },
+  { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: ['OPENROUTER_API_KEY'], row: 'api-openrouter' },
+  { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', keyEnv: ['GROQ_API_KEY'], row: 'api-groq' },
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', keyEnv: ['DEEPSEEK_API_KEY'], row: 'api-deepseek' },
+  { id: 'xai', label: 'xAI', baseUrl: 'https://api.x.ai/v1', keyEnv: ['XAI_API_KEY'], row: 'api-xai' },
+  { id: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', keyEnv: ['MISTRAL_API_KEY'], row: 'api-mistral' },
+  { id: 'cerebras', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', keyEnv: ['CEREBRAS_API_KEY'], row: 'api-cerebras' },
+  { id: 'zai', label: 'Z.ai (GLM)', baseUrl: 'https://api.z.ai/api/paas/v4', keyEnv: ['ZAI_API_KEY'], row: 'api-zai' },
+  // Ollama's own cloud models (kimi, qwen, gpt-oss, deepseek …) with an ollama.com key, no local install.
+  { id: 'ollama-cloud', label: 'Ollama Cloud', baseUrl: 'https://ollama.com/v1', keyEnv: ['OLLAMA_API_KEY'], brand: 'ollama', row: 'plan-ollama' },
+  // Addresses checked 2026-12-20 and 24: each answered /models, with its list or by asking for a key.
   {
     id: 'trustedrouter',
     label: 'TrustedRouter',
@@ -28,31 +41,31 @@ export const COMPAT_PRESETS: readonly CompatPreset[] = [
     baseUrl: 'https://ai-gateway.vercel.sh/v1',
     keyEnv: ['AI_GATEWAY_API_KEY', 'VERCEL_AI_GATEWAY_API_KEY']
   },
-  { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', keyEnv: ['GROQ_API_KEY'] },
-  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', keyEnv: ['DEEPSEEK_API_KEY'] },
-  { id: 'xai', label: 'xAI', baseUrl: 'https://api.x.ai/v1', keyEnv: ['XAI_API_KEY'] },
-  { id: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', keyEnv: ['MISTRAL_API_KEY'] },
+  { id: 'huggingface', label: 'Hugging Face', baseUrl: 'https://router.huggingface.co/v1', keyEnv: ['HF_TOKEN'] },
   { id: 'together', label: 'Together', baseUrl: 'https://api.together.xyz/v1', keyEnv: ['TOGETHER_API_KEY'] },
   { id: 'fireworks', label: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1', keyEnv: ['FIREWORKS_API_KEY'] },
-  { id: 'cerebras', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', keyEnv: ['CEREBRAS_API_KEY'] },
-  // Addresses checked 2026-12-20 (each answered /models: Ollama Cloud with its model list, the rest asking for a key).
-  // Ollama's own cloud models (kimi, qwen, gpt-oss, deepseek …) with an ollama.com key, no local install.
-  { id: 'ollama-cloud', label: 'Ollama Cloud', baseUrl: 'https://ollama.com/v1', keyEnv: ['OLLAMA_API_KEY'] },
+  { id: 'deepinfra', label: 'DeepInfra', baseUrl: 'https://api.deepinfra.com/v1/openai', keyEnv: ['DEEPINFRA_API_KEY'] },
+  { id: 'siliconflow', label: 'SiliconFlow', baseUrl: 'https://api.siliconflow.com/v1', keyEnv: ['SILICONFLOW_API_KEY'] },
+  { id: 'novita', label: 'Novita', baseUrl: 'https://api.novita.ai/openai/v1', keyEnv: ['NOVITA_API_KEY'] },
+  { id: 'sambanova', label: 'SambaNova', baseUrl: 'https://api.sambanova.ai/v1', keyEnv: ['SAMBANOVA_API_KEY'] },
   // Google's OpenAI-compatible Gemini endpoint (the same AI Studio key as the Gemini brain).
   {
     id: 'gemini-openai',
     label: 'Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    keyEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
+    keyEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
+    brand: 'gemini'
   },
-  { id: 'moonshot', label: 'Moonshot (Kimi)', baseUrl: 'https://api.moonshot.ai/v1', keyEnv: ['MOONSHOT_API_KEY'] },
+  { id: 'moonshot', label: 'Moonshot (Kimi)', baseUrl: 'https://api.moonshot.ai/v1', keyEnv: ['MOONSHOT_API_KEY'], brand: 'kimi' },
   {
     id: 'dashscope',
     label: 'Alibaba (Qwen)',
     baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-    keyEnv: ['DASHSCOPE_API_KEY']
+    keyEnv: ['DASHSCOPE_API_KEY'],
+    brand: 'alibaba'
   },
-  { id: 'zai', label: 'Z.ai (GLM)', baseUrl: 'https://api.z.ai/api/paas/v4', keyEnv: ['ZAI_API_KEY'] },
+  { id: 'stepfun', label: 'StepFun', baseUrl: 'https://api.stepfun.ai/v1', keyEnv: ['STEPFUN_API_KEY'] },
+  { id: 'xiaomi', label: 'Xiaomi (MiMo)', baseUrl: 'https://api.xiaomimimo.com/v1', keyEnv: ['XIAOMI_API_KEY'], brand: 'xiaomimimo' },
   { id: 'ollama', label: 'Ollama', baseUrl: 'http://localhost:11434/v1', keyEnv: [], local: true },
   { id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1', keyEnv: [], local: true },
   { id: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1', keyEnv: [], local: true },

@@ -66,7 +66,8 @@ const request = { sessionId: 's', turnId: 't', prompt: 'p', signal: new AbortCon
 
 describe('subscriptions connected with their own key', () => {
   it('has the plans asked for, each with its own key slot, https addresses and key pages', () => {
-    expect(PLAN_PROVIDERS.map((plan) => plan.id)).toEqual(['plan-step', 'plan-alibaba', 'plan-alibaba-coding', 'plan-minimax', 'plan-ollama', 'plan-kimi'])
+    expect(PLAN_PROVIDERS.filter((plan) => !plan.metered).map((plan) => plan.id)).toEqual(['plan-step', 'plan-alibaba', 'plan-alibaba-coding', 'plan-minimax', 'plan-ollama', 'plan-kimi'])
+    expect(PLAN_PROVIDERS.filter((plan) => plan.metered).map((plan) => plan.id)).toEqual(['api-openrouter', 'api-deepseek', 'api-xai', 'api-meta', 'api-zai', 'api-mistral', 'api-groq', 'api-cerebras', 'api-nvidia'])
     for (const plan of PLAN_PROVIDERS) {
       expect(getProviderDescriptor(plan.id)?.defaultModel).toBe(plan.preferred[0])
       expect(envKeyNamesFor(plan.id)).toEqual([...plan.keyEnv])
@@ -173,7 +174,9 @@ describe('asking a plan with as little thinking as it takes', () => {
     expect(leastThinking('enable_thinking', { id: 'q', sees: true, thinkingOff: true })).toEqual([{ enable_thinking: false }, {}])
     expect(leastThinking('enable_thinking', { id: 'g', sees: true, efforts: ['low', 'high', 'max'] })).toEqual([{ reasoning_effort: 'low' }, {}])
     expect(leastThinking('enable_thinking', { id: 'm', sees: true, efforts: ['none', 'low'] })).toEqual([{ reasoning_effort: 'none' }, { reasoning_effort: 'low' }, {}])
-    expect(leastThinking('thinking')[0]).toEqual({ thinking: { type: 'disabled' } })
+    expect(leastThinking('thinking')![0]).toEqual({ thinking: { type: 'disabled' } })
+    // OpenRouter has a parameter of its own, which goes by the address.
+    expect(leastThinking('openrouter')).toBeUndefined()
   })
 
   it('uses what models.dev says about the model: its own temperature, room for thinking, no JSON mode on Ollama', async () => {

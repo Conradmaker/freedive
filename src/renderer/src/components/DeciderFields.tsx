@@ -66,7 +66,7 @@ export function DeciderFields({
           service={service}
           name={name(service.id)}
           saved={own(service.id)}
-          keyReady={hasKey(service.keyId)}
+          keyReady={hasKey(service.keyId) || (service.brainKeyId !== undefined && hasKey(service.brainKeyId))}
           onSave={(patch) => onChange({ deciderServices: { [service.id]: { ...own(service.id), ...patch } } })}
           onKey={(apiKey) => onChange({ provider: { providerId: service.keyId }, apiKey })}
         />
