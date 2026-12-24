@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-25
+
 ### Added
 
 - **Longer requests, carried through.** Reading a page and answering, moving a table into a sheet, finding the cheapest one and putting it in the cart: Freedive now reads the page's text, does the sums itself and checks prices before it clicks.
