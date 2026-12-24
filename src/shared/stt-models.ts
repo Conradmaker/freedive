@@ -29,7 +29,7 @@ export const WHISPER_BASE = 'Xenova/whisper-base'
 
 const SENSE_VOICE: SttModel = {
   id: 'onnx-community/SenseVoiceSmall-ONNX',
-  name: 'SenseVoice Small',
+  name: 'SenseVoice',
   mb: 240,
   languages: ['en', 'ko', 'zh', 'ja', 'yue'],
   kind: 'sensevoice',
