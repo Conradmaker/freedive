@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-24
+
 ### Added
 
 - **A *Recommended* screen.** It shows which one or two subscriptions are enough and what each of them gives, and compares 15 popular models by our own times, task by task, and published scores. Both come with a decision model or without one, and one click sets them up. Models shows the pair that fits what you have and leads there.
