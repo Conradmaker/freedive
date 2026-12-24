@@ -31,6 +31,6 @@
 
 ## 남은 일
 
-- 확인 못 함: 태그로 공개까지 가는 단계, Windows·Linux에서 교체 설치, 서명된 macOS의 교체 설치.
-- 사람이 할 일: Apple Developer ID와 저장소 비밀([releasing.md](../../releasing.md)), 태그 push.
+- 확인 못 함: Windows·Linux에서 교체 설치(0.4.0 다음 버전에서 처음 볼 수 있다), 서명된 macOS의 교체 설치. 태그로 공개까지는 0.4.0에서 확인했다([TASK-81](TASK-81.md)).
+- 사람이 할 일: Apple Developer ID와 저장소 비밀([releasing.md](../../releasing.md)).
 - 정할 것: "매일 확인"을 기본으로 켤지.
