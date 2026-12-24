@@ -96,13 +96,25 @@ pnpm dev
 
 ChatGPT, Claude, Google의 공식 도구를 그대로 실행하고 로그인 정보는 복사하지 않습니다. 큰 모델이 일을 하고, 옆에 붙은 작은 *결정 모델*이 말한 버튼을 찾습니다. 그래서 계획이 다 서기 전에 첫 클릭이 나옵니다.
 
+<a href="site/public/app/ko/recommended-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/app/ko/recommended-dark.webp" /><img src="site/public/app/ko/recommended-light.webp" width="100%" alt="추천 조합: 함께 쓰기 좋은 구독과 모델별 시간" /></picture></a>
+
+### 빠른 선택
+
+| 이럴 때 | 고를 것 | 연결할 것 | 시간¹ · 점수² |
+| --- | --- | --- | ---: |
+| Claude 구독이 있다면 | **Claude Sonnet 5.6** + `clef` | Claude, Ollama Cloud | 5.7&#8288;초 · 89.1 |
+| ChatGPT 구독이 있다면 | **GPT-6.1 Terra** + `clef` | ChatGPT, Ollama Cloud | 6.5&#8288;초 · 74.2 |
+| 구독 하나로 가장 빠르게 | **Gemma 4 31B** + `clef` | Ollama Cloud | 3.5&#8288;초 |
+| 점수가 가장 높은 것 | **Claude Opus 5.6** + `jev-1.16` | Claude, OpenCode Go | 5.8&#8288;초 · 89.9 |
+| 내 컴퓨터 안에서만 | **Qwen 3.5 4B** | Ollama 또는 LM Studio | 아직 재지 않음 |
+
 ### 추천 구독
 
-구독은 하나로 충분하고, 많아야 둘이면 됩니다. 앱의 **모델** 화면과 모델 버튼에서 이미 가진 구독에 맞는 것부터 보여 줍니다. 한 번 누르면 주 모델과 빠른 클릭이 함께 바뀝니다.
+구독은 하나로 충분하고, 많아야 둘이면 됩니다. 앱의 **추천 조합** 화면과 모델 버튼에서 이미 가진 구독에 맞는 것부터 보여 줍니다. 한 번 누르면 주 모델과 빠른 클릭이 함께 바뀝니다.
 
 **결정 모델과 함께**
 
-| 구독 | 주 모델 | 결정&nbsp;모&#8288;델 | 이럴 때 |
+| 구독 | 주 모델 | &nbsp;결&#8288;정&nbsp;모&#8288;델&nbsp; | 이럴 때 |
 | --- | --- | --- | --- |
 | **Claude** + **Ollama Cloud** | Claude Sonnet 5.6, Gemma 4 31B, Claude Opus 5.6 | `clef` | 가장 먼저 추천, 정확하고 시작도 빠름 |
 | **ChatGPT** + **Ollama Cloud** | GPT-6.1 Terra, Gemma 4 31B, GPT-6.2 Sol | `clef` | ChatGPT를 이미 쓰고 있다면 |
@@ -122,9 +134,14 @@ ChatGPT, Claude, Google의 공식 도구를 그대로 실행하고 로그인 정
 
 ### 추천 모델 조합
 
-구독이나 키 종류와 상관없이, 많이 쓰이고 구하기 쉬운 모델입니다. 직접 재 본 모델은 모두 연습 과제 다섯 개를 끝까지 해냈습니다. 결정 모델 없이도 쓸 수 있습니다(**LLM만**).
+구독이나 키 종류와 상관없이, 많이 쓰이고 구하기 쉬운 모델입니다. 직접 재 본 모델은 모두 연습 과제 다섯 개¹를 끝까지 해냈습니다. OSWorld&nbsp;2.1²은 직접 잰 값이 아니라 발표된 점수입니다.
 
-| 모델 | 결정&nbsp;모&#8288;델 | 시간¹ | OSWorld&nbsp;2.1² | 쓸 수 있는 곳 |
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-ko-dark.svg" /><img src="docs/readme/models-ko-light.svg" width="100%" alt="모델 14개의 과제당 평균 시간과 OSWorld 2.1 점수. 가장 빠른 모델은 Gemma 4 31B로 3.5초, 점수가 가장 높은 모델은 Claude Opus 5.6으로 89.9." /></picture>
+
+<details>
+<summary><b>모델별로 쓸 수 있는 곳과 어울리는 결정 모델</b></summary>
+
+| 모델 | 결&#8288;정&nbsp;모&#8288;델 | 시간¹ | OSWorld&nbsp;2.1² | 쓸 수 있는 곳 |
 | --- | --- | ---: | ---: | --- |
 | **Gemma 4 31B** | `clef` | 3.5&#8288;초 | – | Ollama Cloud, OpenRouter |
 | **GLM-5.3 Flash** | `clef` | 4.7&#8288;초 | – | Ollama Cloud, Z.ai, OpenCode Go, OpenRouter |
@@ -142,12 +159,17 @@ ChatGPT, Claude, Google의 공식 도구를 그대로 실행하고 로그인 정
 | **MiniMax M3.1 Flash** | `jev-1.16` | 15.5&#8288;초 | – | OpenCode Go, MiniMax, Ollama Cloud, OpenRouter |
 | **Qwen 3.5 4B** | – | – | – | 내 컴퓨터: Ollama, LM Studio |
 
+</details>
+
+- **결정 모델 없이도 됩니다**: **LLM만**을 고르면 주 모델이 버튼까지 찾습니다.
 - **한도에 걸려도 계속**: 모델을 두 개 연결해 두면 다른 모델이 이어받습니다. 화면도 그 회사로 갑니다.
 - **내 컴퓨터 안에서만**: `qwen3.5:4b` 같은 로컬 모델에는 메모리 16GB가 필요합니다. 이 과제로는 아직 재 보지 않았습니다.
+- **첫 클릭이 빨라집니다**: 결정 모델이 확신한 자리에서는 첫 클릭이 `jev-1.16`은 2.7초에서 1.2초로, `clef`는 3.0초에서 1.4초로 빨라졌습니다. 요청 하나가 끝나는 시간은 0.4–0.75초 줄었습니다.
+- **결정 모델은 화면을 보지 않습니다**: 요청한 말과 화면의 버튼 이름만 가고 화면 그림은 가지 않습니다. 일하는 모델과 다른 회사 것이면 그 회사에도 이 내용이 갑니다.
 
-결정 모델이 확신한 자리에서는 첫 클릭이 `jev-1.16`은 2.7초에서 1.2초로, `clef`는 3.0초에서 1.4초로 빨라졌습니다. 요청 하나가 끝나는 시간은 0.4–0.75초 줄었습니다. 결정 모델에는 요청한 말과 화면의 버튼 이름만 가고 화면 그림은 가지 않습니다. 일하는 모델과 다른 회사 것이면 그 회사에도 이 내용이 갑니다. 자세한 측정값은 [벤치마크](docs/benchmarks.md)에 있습니다.
+자세한 측정값은 [벤치마크](docs/benchmarks.md)에 있습니다.
 
-<sub>¹ 가격에서 부가세 빼기, 파일 아홉 개 정리, 주문서 채우기, 표에서 가장 빨리 큰 도시 찾기, 청구서 합계 옮겨 적기. 연습용 앱에서 한국어로 요청했고, M2 Pro, 보통 속도, 가장 낮은 추론 단계로 한 번씩 쟀습니다(2026-12-24). Mac 한 대로 잰 작은 표본이라 환경에 따라 다릅니다.<br>² 발표된 점수(%), 부분 점수 기준이며 시험 범위는 조금씩 다릅니다. 출처: [Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember), [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4).</sub>
+<sub>¹ 가격에서 부가세 빼기, 파일 아홉 개 정리, 주문서 채우기, 표에서 가장 빨리 큰 도시 찾기, 청구서 합계 옮겨 적기. 연습용 앱에서 한국어로 요청했고, M2 Pro, 보통 속도, 가장 낮은 추론 단계로, 결정 모델 없이 한 번씩 쟀습니다(2026-12-24). Mac 한 대로 잰 작은 표본이라 환경에 따라 다릅니다.<br>² 발표된 점수(%), 부분 점수 기준이며 시험 범위는 조금씩 다릅니다. 출처: [Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember), [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4).</sub>
 
 <details>
 <summary><b>모델을 연결하는 모든 방법</b></summary>

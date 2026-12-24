@@ -76,6 +76,7 @@ export function ModelList({
   start = 'brain',
   onPicked,
   onProviders,
+  onRecommended,
   onQuickSettings
 }: {
   /** The view it opens with. */
@@ -83,6 +84,8 @@ export function ModelList({
   onPicked: () => void
   /** Leaves for the Providers screen, to connect more. */
   onProviders: () => void
+  /** Leaves for the Recommended screen, where there is one to go to. */
+  onRecommended?: () => void
   /** Leaves for the quick click's settings (keys and accounts of its services). */
   onQuickSettings: () => void
 }): React.JSX.Element {
@@ -181,8 +184,8 @@ export function ModelList({
         <p className="model-list-empty">{t('session', 'modelNoneConnected')}</p>
       )}
       <div className="model-list-foot">
-        <button type="button" className="model-list-link" onClick={view === 'quick' ? onQuickSettings : onProviders}>
-          {t('session', view === 'quick' ? 'modelQuickMore' : 'modelConnectMore')}
+        <button type="button" className="model-list-link" onClick={view === 'quick' ? onQuickSettings : view === 'combos' && onRecommended ? onRecommended : onProviders}>
+          {t('session', view === 'quick' ? 'modelQuickMore' : view === 'combos' && onRecommended ? 'comboMore' : 'modelConnectMore')}
         </button>
         {asking ? (
           <span className="model-list-asking" role="status">
@@ -336,6 +339,10 @@ export function ModelSwitcher({
               close(false)
               if (onProviders) onProviders()
               else setScreen('providers')
+            }}
+            onRecommended={() => {
+              close(false)
+              setScreen('recommended')
             }}
             onQuickSettings={() => {
               close(false)

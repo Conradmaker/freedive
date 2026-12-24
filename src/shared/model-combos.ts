@@ -11,7 +11,18 @@ export interface ComboRun {
   reached: number
   of: number
   seconds: number
+  /** Seconds of each errand, in the order of ERRANDS. */
+  each?: readonly [number, number, number, number, number]
 }
+
+/** The five errands: taking the VAT off, sorting nine files, six fields of a form, the fastest growth, an invoice total. */
+export const ERRANDS = ['vat', 'files', 'six', 'growth', 'total'] as const
+
+/**
+ * What a decision model saves: seconds to the first click where `jev-1.16` was sure which control was meant, against the
+ * same requests without one, and the median gain over a whole request (docs/benchmarks.md, "Decision models").
+ */
+export const FIRST_CLICK = { model: 'jev-1.16', beside: 1.2, alone: 2.7, pairs: 47, whole: 0.4 } as const
 
 /** OSWorld 2.1, percent, partial credit. */
 export interface PublicScore {
@@ -58,24 +69,24 @@ export const COMBO_BRAINS = {
     name: 'Claude Sonnet 5.6',
     // Claude Code's own default here is Sonnet (cli/claude.ts).
     ways: [{ providerId: 'cli-claude' }, { providerId: 'anthropic', models: ['claude-sonnet-5-6'] }, openrouter('anthropic/claude-sonnet-5.6')],
-    errands: { reached: 5, of: 5, seconds: 5.7 },
+    errands: { reached: 5, of: 5, seconds: 5.7, each: [2.7, 13.9, 3.7, 4.1, 3.9] },
     osworld: { score: 89.1, by: 'llm-stats.com', part: 'offline' }
   },
   terra: {
     name: 'GPT-6.1 Terra',
     ways: [{ providerId: 'cli-codex', models: ['gpt-6.1-terra'] }, { providerId: 'openai', models: ['gpt-6.1-terra'] }, openrouter('openai/gpt-6.1-terra')],
-    errands: { reached: 5, of: 5, seconds: 6.5 },
+    errands: { reached: 5, of: 5, seconds: 6.5, each: [2.8, 14.2, 4.2, 6.4, 4.9] },
     osworld: { score: 74.2, by: 'Google', part: 'offline' }
   },
   gemma: {
     name: 'Gemma 4 31B',
     ways: [ollama('gemma4:31b'), openrouter('google/gemma-4-31b-it')],
-    errands: { reached: 5, of: 5, seconds: 3.5 }
+    errands: { reached: 5, of: 5, seconds: 3.5, each: [1.3, 8.1, 2.9, 2, 3.3] }
   },
   glmFlash: {
     name: 'GLM-5.3 Flash',
     ways: [ollama('glm-5.3-flash'), { providerId: 'api-zai', models: ['glm-5.3-flash'] }, go('glm-5.3-flash'), openrouter('z-ai/glm-5.3-flash'), { providerId: 'api-nvidia', models: ['z-ai/glm-5.3-flash'] }],
-    errands: { reached: 5, of: 5, seconds: 4.7 }
+    errands: { reached: 5, of: 5, seconds: 4.7, each: [1.3, 13, 2.6, 3.4, 3.3] }
   },
   deepseek: {
     name: 'DeepSeek V4.1 Flash',
@@ -86,57 +97,57 @@ export const COMBO_BRAINS = {
       go('deepseek-v4.1-flash'),
       openrouter('deepseek/deepseek-v4.1-flash-1214', 'deepseek/deepseek-v4.1-flash')
     ],
-    errands: { reached: 5, of: 5, seconds: 5.4 }
+    errands: { reached: 5, of: 5, seconds: 5.4, each: [1.8, 16, 2.6, 4, 2.8] }
   },
   ember: {
     name: 'Muse Ember 1.1',
     ways: [go('muse-ember-1.1'), { providerId: 'api-meta', models: ['muse-ember-1.1'] }, { providerId: 'cli-muse', models: ['muse-ember-1.1'] }, openrouter('meta/muse-ember-1.1')],
-    errands: { reached: 5, of: 5, seconds: 5.9 },
+    errands: { reached: 5, of: 5, seconds: 5.9, each: [2.9, 12.6, 4.2, 5, 5] },
     osworld: { score: 75.7, by: 'Meta' }
   },
   step: {
     name: 'Step 5',
     ways: [{ providerId: 'plan-step', models: ['step-5'] }, go('step-5'), openrouter('stepfun/step-5')],
-    errands: { reached: 5, of: 5, seconds: 6.5 }
+    errands: { reached: 5, of: 5, seconds: 6.5, each: [3.4, 12.6, 4.6, 6.8, 4.9] }
   },
   opus: {
     name: 'Claude Opus 5.6',
     ways: [{ providerId: 'cli-claude', models: ['opus', 'claude-opus-5-6'] }, { providerId: 'anthropic', models: ['claude-opus-5-6'] }, openrouter('anthropic/claude-opus-5.6')],
-    errands: { reached: 5, of: 5, seconds: 5.8 },
+    errands: { reached: 5, of: 5, seconds: 5.8, each: [2.2, 13.4, 4.1, 4.5, 4.6] },
     osworld: { score: 89.9, by: 'llm-stats.com', part: 'offline' }
   },
   haiku: {
     name: 'Claude Haiku 5.5',
     ways: [{ providerId: 'cli-claude', models: ['haiku', 'claude-haiku-5-5'] }, { providerId: 'anthropic', models: ['claude-haiku-5-5'] }, go('claude-haiku-5-5'), openrouter('anthropic/claude-haiku-5.5')],
-    errands: { reached: 5, of: 5, seconds: 8 },
+    errands: { reached: 5, of: 5, seconds: 8, each: [3.2, 22.6, 4, 4.5, 5.7] },
     osworld: { score: 72.4, by: 'Anthropic', part: 'offline' }
   },
   sol: {
     name: 'GPT-6.2 Sol',
     ways: [{ providerId: 'cli-codex', models: ['gpt-6.2-sol'] }, { providerId: 'openai', models: ['gpt-6.2-sol'] }, openrouter('openai/gpt-6.2-sol')],
-    errands: { reached: 5, of: 5, seconds: 11.9 }
+    errands: { reached: 5, of: 5, seconds: 11.9, each: [9.4, 17.8, 9.7, 11.7, 10.8] }
   },
   argon: {
     name: 'Gemini 4 Argon',
     ways: [go('gemini-4-argon'), { providerId: 'gemini', models: ['gemini-4-argon'] }, openrouter('google/gemini-4-argon')],
-    errands: { reached: 5, of: 5, seconds: 13.8 },
+    errands: { reached: 5, of: 5, seconds: 13.8, each: [8.7, 23.1, 15.8, 13, 8.4] },
     osworld: { score: 74.7, by: 'Google', part: 'offline' }
   },
   kimi: {
     name: 'Kimi K3.2 Flash',
     ways: [go('kimi-k3.2-flash'), { providerId: 'plan-kimi', models: ['k3.2-flash'] }],
-    errands: { reached: 5, of: 5, seconds: 10 }
+    errands: { reached: 5, of: 5, seconds: 10, each: [11, 21.1, 5.3, 7.8, 4.7] }
   },
   hy: {
     name: 'Hy4 Flash',
     ways: [go('hy4-flash'), openrouter('tencent/hy4-flash')],
-    errands: { reached: 5, of: 5, seconds: 10.2 },
+    errands: { reached: 5, of: 5, seconds: 10.2, each: [8.9, 19, 4.4, 9.4, 9.3] },
     osworld: { score: 68.1, by: 'llm-stats.com' }
   },
   minimax: {
     name: 'MiniMax M3.1 Flash',
     ways: [go('minimax-m3.1-flash'), { providerId: 'plan-minimax', models: ['MiniMax-M3.1-Flash'] }, ollama('minimax-m3.1-flash'), openrouter('minimax/minimax-m3.1-flash')],
-    errands: { reached: 5, of: 5, seconds: 15.5 }
+    errands: { reached: 5, of: 5, seconds: 15.5, each: [11.5, 28.6, 5.6, 9.3, 22.8] }
   },
   local: {
     name: 'Qwen 3.5 4B',

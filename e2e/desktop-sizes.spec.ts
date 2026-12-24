@@ -17,6 +17,8 @@ const SCREENS: Array<{ name: string; query: string; open?: string; settle?: numb
   { name: 'error', query: 'scenario=error', settle: 1500 },
   { name: 'activity', query: 'scenario=activity&screen=activity' },
   { name: 'models', query: 'scenario=connected&screen=providers' },
+  { name: 'recommended', query: 'scenario=connected&screen=recommended' },
+  { name: 'recommended, nothing connected', query: 'screen=recommended' },
   { name: 'doctor', query: 'screen=doctor', settle: 1200 },
   ...SETTINGS.map((id) => ({ name: `settings ${id}`, query: 'scenario=connected&screen=settings', open: `settings-nav-${id}` }))
 ]

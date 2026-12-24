@@ -1,14 +1,14 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { COMPAT_PRESETS } from '@shared/compat-presets'
 import { decisionService } from '@shared/decision-models'
-import { COMBO_BRAINS, COMBO_DECIDERS, MODEL_PAIRS, PLAN_SETS, type ComboBrain, type ComboDecider } from '@shared/model-combos'
+import { COMBO_BRAINS, COMBO_DECIDERS, FIRST_CLICK, MODEL_PAIRS, PLAN_SETS, type ComboBrain, type ComboDecider } from '@shared/model-combos'
 import { PROVIDER_DESCRIPTORS } from '@shared/provider-descriptors'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { DEFAULT_SETTINGS_V2, type SettingsViewV2 } from '@shared/settings-v2'
 import { brandOf } from '../../src/renderer/src/components/ProviderLogo'
-import { bestPair, comboGroups, modelPairs, planCards, type ComboInput, type ComboNames } from '../../src/renderer/src/lib/model-combos'
+import { comboGroups, comboHighlight, modelPairs, planCards, type ComboInput, type ComboNames } from '../../src/renderer/src/lib/model-combos'
 
 const names: ComboNames = {
   plans: 'Plans',
@@ -81,6 +81,20 @@ describe('what is recommended', () => {
     }
   })
 
+  it('shows the numbers of docs/benchmarks.md, and the five errands add up to their mean', () => {
+    const page = readFileSync('docs/benchmarks.md', 'utf8')
+    for (const { name, errands, osworld } of brains) {
+      if (!errands) continue
+      const line = page.split('\n').find((one) => one.startsWith(`| ${name} |`) && one.includes(`| ${errands.reached}/${errands.of} | ${errands.seconds.toFixed(1)} s |`))
+      expect(line, name).toBeDefined()
+      if (osworld) expect(line, name).toContain(`| ${osworld.score.toFixed(1)}${osworld.part ? ' offline' : ''}, [${osworld.by}]`)
+      expect(errands.each, name).toHaveLength(errands.of)
+      expect(page, name).toContain(`| ${name} | ${errands.each!.map((one) => one.toFixed(1)).join(' | ')} | ${errands.seconds.toFixed(1)} |`)
+      expect(Math.abs(errands.each!.reduce((sum, one) => sum + one, 0) / errands.of - errands.seconds), name).toBeLessThan(0.1)
+    }
+    expect(page).toContain(`| ${FIRST_CLICK.alone} → **${FIRST_CLICK.beside} s** (${FIRST_CLICK.pairs} pairs, sooner in 43) | ${FIRST_CLICK.whole} s |`)
+  })
+
   it('has the mark of every provider, service and recommended model', () => {
     const file = (brand: string | undefined): boolean => brand !== undefined && existsSync(join('src/renderer/src/assets/brands', `${brand}.svg`))
     for (const { id } of PROVIDER_DESCRIPTORS) if (id !== 'demo' && id !== 'openai-compatible') expect(file(brandOf(id)), id).toBe(true)
@@ -125,6 +139,15 @@ describe('recommended plans', () => {
     expect(cards[0]!.rows.map((row) => row.patch.decider)).toEqual(['claude', 'off'])
   })
 
+  it('say which plan gives what, and leave none of them out', () => {
+    const gives = (id: string, withDecider: boolean) => planCards(input([]), withDecider).find((card) => card.id === id)!.gives.map(({ provider, model, as }) => `${provider.id}: ${model} (${as})`)
+    expect(gives('claude-ollama', true)).toEqual(['cli-claude: Claude Sonnet 5.6 (brain)', 'plan-ollama: clef (quick)'])
+    expect(gives('go', true)).toEqual(['cli-opencode: Muse Ember 1.1 (brain)', 'cli-opencode: jev-1.16 (quick)'])
+    expect(gives('claude', false)).toEqual(['cli-claude: Claude Sonnet 5.6 (brain)', 'cli-claude: Claude Haiku (quick)'])
+    expect(gives('claude-chatgpt', false)).toEqual(['cli-claude: Claude Sonnet 5.6 (brain)', 'cli-codex: GPT-6.1 Terra (brain)'])
+    expect(gives('chatgpt', false)).toEqual(['cli-codex: GPT-6.1 Terra (brain)'])
+  })
+
   it('know OpenCode without its Go plan', () => {
     const free = planCards(input([ready('cli-opencode', ['opencode/big-pickle'])])).find((card) => card.id === 'go')!
     expect(free.ready).toBe(false)
@@ -136,13 +159,24 @@ describe('recommended model pairs', () => {
   const row = (brain: string, ...args: Parameters<typeof input>) => modelPairs(input(...args)).find((one) => one.key === `models/${brain}`)!
 
   it('say where to get a model that is not there', () => {
-    expect(row('sonnet', [])).toMatchObject({ name: 'Claude Sonnet 5.6 + jev-1.16', id: 'Claude or anthropic or api-openrouter', ready: false, connect: 'cli-claude', result: '5/5 5.7', osworld: { by: 'llm-stats.com' }, patch: {} })
+    expect(row('sonnet', [])).toMatchObject({ name: 'Claude Sonnet 5.6 + jev-1.16', id: 'Claude or anthropic', from: [{ name: 'Claude', ready: false }, { name: 'anthropic' }, { name: 'api-openrouter' }], ready: false, connect: 'cli-claude', result: '5/5 5.7', osworld: { by: 'llm-stats.com' }, patch: {} })
   })
 
   it('put those that work right now first', () => {
     const rows = modelPairs(input([codex]))
     expect(rows.slice(0, 2).map((one) => one.key)).toEqual(['models/terra', 'models/sol'])
     expect(rows.slice(2).some((one) => one.ready)).toBe(false)
+  })
+
+  it('go by time or by score, and what has no number comes last', () => {
+    const order = (by: 'time' | 'score') => modelPairs(input([]), true, by).map((one) => one.key.replace('models/', ''))
+    expect(order('time').slice(0, 3)).toEqual(['gemma', 'glmFlash', 'deepseek'])
+    expect(order('score').slice(0, 4)).toEqual(['opus', 'sonnet', 'ember', 'argon'])
+    // Without a score: the quicker first.
+    expect(order('score').slice(7, 9)).toEqual(['gemma', 'glmFlash'])
+    for (const by of ['time', 'score'] as const) expect(order(by).at(-1)).toBe('local')
+    // What works right now stays on top.
+    expect(modelPairs(input([codex]), true, 'score').slice(0, 2).map((one) => one.key)).toEqual(['models/terra', 'models/sol'])
   })
 
   it('take the decision model asked for, else the best one connected, else none, and say so', () => {
@@ -189,13 +223,13 @@ describe('recommended model pairs', () => {
   })
 })
 
-describe('the one line of advice, and the short list', () => {
-  it('advises the best set that is there, and nothing once a recommended pair is in use', () => {
-    expect(bestPair(input([]))).toBeUndefined()
-    expect(bestPair(input([codex, ollama], withOllama))?.name).toBe('GPT-6.1 Terra + clef')
-    expect(bestPair(input([codex]))?.name).toBe('GPT-6.1 Terra')
+describe('the one thing to say elsewhere, and the short list', () => {
+  it('is the recommended pair in use, else the best one that is there, else the plans to begin with', () => {
+    expect(comboHighlight(input([]))).toMatchObject({ kind: 'start', card: { id: 'claude-ollama' } })
+    expect(comboHighlight(input([codex, ollama], withOllama))).toMatchObject({ kind: 'best', row: { name: 'GPT-6.1 Terra + clef' } })
+    expect(comboHighlight(input([codex]))).toMatchObject({ kind: 'best', row: { name: 'GPT-6.1 Terra' } })
     const using = { ...withOllama, providerId: 'plan-ollama', providers: { 'plan-ollama': { model: 'gemma4:31b' } }, decider: 'clef' } as Partial<SettingsViewV2>
-    expect(bestPair(input([codex, ollama], using))).toBeUndefined()
+    expect(comboHighlight(input([codex, ollama], using))).toMatchObject({ kind: 'current', row: { name: 'Gemma 4 31B + clef' } })
   })
 
   it('has the same two sections', () => {

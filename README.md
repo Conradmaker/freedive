@@ -96,9 +96,21 @@ The loop runs until the job is done or you say stop. More in [Architecture](docs
 
 Freedive runs the official ChatGPT, Claude and Google tools as they are and never copies their sign-in. The brain does the work; a small *decision model* beside it finds the button you named, so the first click doesn’t wait for a plan.
 
+<a href="site/public/app/en/recommended-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/app/en/recommended-dark.webp" /><img src="site/public/app/en/recommended-light.webp" width="100%" alt="Recommended: plans that go well together, and how long each model takes" /></picture></a>
+
+### Quick picks
+
+| You want | Pick | Connect | Time¹ · Score² |
+| --- | --- | --- | ---: |
+| To use your Claude plan | **Claude Sonnet 5.6** + `clef` | Claude, Ollama Cloud | 5.7&nbsp;s · 89.1 |
+| To use your ChatGPT plan | **GPT-6.1 Terra** + `clef` | ChatGPT, Ollama Cloud | 6.5&nbsp;s · 74.2 |
+| The quickest, from one plan | **Gemma 4 31B** + `clef` | Ollama Cloud | 3.5&nbsp;s |
+| The highest score | **Claude Opus 5.6** + `jev-1.16` | Claude, OpenCode Go | 5.8&nbsp;s · 89.9 |
+| Nothing to leave your computer | **Qwen 3.5 4B** | Ollama or LM Studio | not timed yet |
+
 ### Recommended plans
 
-One subscription is enough, two are plenty. The app shows these under **Models** and behind the model button, those you have first; one click sets the main model and the quick click together.
+One subscription is enough, two are plenty. The app shows these under **Recommended** and behind the model button, those you have first; one click sets the main model and the quick click together.
 
 **With a decision model**
 
@@ -122,7 +134,12 @@ One subscription is enough, two are plenty. The app shows these under **Models**
 
 ### Recommended models
 
-Popular models that are easy to get, whichever plan or key you use. Each one we timed finished all five of our practice tasks. They also work without the decision model: choose **LLM only**.
+Popular models that are easy to get, whichever plan or key you use. Each one we timed finished all five of our practice tasks¹. OSWorld&nbsp;2.1² is a published score, not ours.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-en-dark.svg" /><img src="docs/readme/models-en-light.svg" width="100%" alt="Average time per task and OSWorld 2.1 score of 14 models. Quickest: Gemma 4 31B, 3.5 s. Highest score: Claude Opus 5.6, 89.9." /></picture>
+
+<details>
+<summary><b>Where to get each model, and which decision model goes with it</b></summary>
 
 | Model | Decision&nbsp;model | Time¹ | OSWorld&nbsp;2.1² | Get it from |
 | --- | --- | ---: | ---: | --- |
@@ -142,12 +159,17 @@ Popular models that are easy to get, whichever plan or key you use. Each one we 
 | **MiniMax M3.1 Flash** | `jev-1.16` | 15.5&nbsp;s | – | OpenCode Go, MiniMax, Ollama Cloud, OpenRouter |
 | **Qwen 3.5 4B** | – | – | – | This computer: Ollama, LM Studio |
 
+</details>
+
+- **Works without a decision model, too**: choose **LLM only**. The main model then finds the buttons itself.
 - **Never stops at a limit**: With two brains connected, another one takes over. It gets your screen too.
 - **Stays on this computer**: A local model such as `qwen3.5:4b` needs 16 GB of memory. We have not run the tasks with it.
+- **Sooner to the first click**: Where the decision model is sure, the first click comes in 1.2 s instead of 2.7 with `jev-1.16`, and in 1.4 s instead of 3.0 with `clef`. A whole request gets 0.4–0.75 s shorter.
+- **The decision model never sees your screen**: It gets your words and the names of the controls on screen, never the picture; if it comes from another company than your brain, that company gets those too.
 
-Where the decision model is sure, the first click comes in 1.2 s instead of 2.7 with `jev-1.16`, and in 1.4 s instead of 3.0 with `clef`. A whole request gets 0.4–0.75 s shorter. It receives your words and the names of the controls on screen, never the picture; if it comes from another company than your brain, that company gets those too. More in [Benchmarks](docs/benchmarks.md).
+More in [Benchmarks](docs/benchmarks.md).
 
-<sub>¹ Take the VAT off a price, sort nine files, fill in an order form, find the fastest-growing city in a table, copy an invoice total. Practice apps, Korean requests, M2 Pro, normal speed tier, lowest reasoning, one run each, 2026-12-24. A small sample from one Mac: expect yours to differ.<br>² Published scores in percent, partial credit, not all for the same part of the test: [Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember), and [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4).</sub>
+<sub>¹ Take the VAT off a price, sort nine files, fill in an order form, find the fastest-growing city in a table, copy an invoice total. Practice apps, Korean requests, M2 Pro, normal speed tier, lowest reasoning, no decision model, one run each, 2026-12-24. A small sample from one Mac: expect yours to differ.<br>² Published scores in percent, partial credit, not all for the same part of the test: [Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember), and [llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4).</sub>
 
 <details>
 <summary><b>All the ways to connect a model</b></summary>

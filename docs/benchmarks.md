@@ -33,6 +33,25 @@ Every model we considered recommending, on the same five errands¹, without a de
 
 Not recommended: what missed one, and Grok 4.7, the slowest. The Mac was in use beside the Luna run on the ChatGPT plan, so its time says little; the errand it missed, taking off the VAT, it called done. Where a score comes from llm-stats.com, the maker's own page with the number could not be opened.
 
+Errand by errand, in seconds. Sorting nine files is most of the difference: it takes many steps, and a model that plans several at once needs fewer rounds.
+
+| Model | VAT off a price | Nine files | Order form | Fastest-growing city | Invoice total | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gemma 4 31B | 1.3 | 8.1 | 2.9 | 2.0 | 3.3 | 3.5 |
+| GLM-5.3 Flash | 1.3 | 13.0 | 2.6 | 3.4 | 3.3 | 4.7 |
+| DeepSeek V4.1 Flash | 1.8 | 16.0 | 2.6 | 4.0 | 2.8 | 5.4 |
+| Claude Sonnet 5.6 | 2.7 | 13.9 | 3.7 | 4.1 | 3.9 | 5.7 |
+| Claude Opus 5.6 | 2.2 | 13.4 | 4.1 | 4.5 | 4.6 | 5.8 |
+| Muse Ember 1.1 | 2.9 | 12.6 | 4.2 | 5.0 | 5.0 | 5.9 |
+| GPT-6.1 Terra | 2.8 | 14.2 | 4.2 | 6.4 | 4.9 | 6.5 |
+| Step 5 | 3.4 | 12.6 | 4.6 | 6.8 | 4.9 | 6.5 |
+| Claude Haiku 5.5 | 3.2 | 22.6 | 4.0 | 4.5 | 5.7 | 8.0 |
+| Kimi K3.2 Flash | 11.0 | 21.1 | 5.3 | 7.8 | 4.7 | 10.0 |
+| Hy4 Flash | 8.9 | 19.0 | 4.4 | 9.4 | 9.3 | 10.2 |
+| GPT-6.2 Sol | 9.4 | 17.8 | 9.7 | 11.7 | 10.8 | 11.9 |
+| Gemini 4 Argon | 8.7 | 23.1 | 15.8 | 13.0 | 8.4 | 13.8 |
+| MiniMax M3.1 Flash | 11.5 | 28.6 | 5.6 | 9.3 | 22.8 | 15.5 |
+
 ## Longer work
 
 | Brain | Six web tasks in a row³ | Small Mac app tasks⁴ |

@@ -29,7 +29,7 @@ import {
   type SessionViewState
 } from './reducer'
 
-export type ScreenName = 'session' | 'activity' | 'providers' | 'settings' | 'doctor'
+export type ScreenName = 'session' | 'activity' | 'providers' | 'recommended' | 'settings' | 'doctor'
 
 export interface Toast {
   id: string

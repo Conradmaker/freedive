@@ -96,13 +96,25 @@ pnpm dev
 
 Freedive 原样运行 ChatGPT、Claude 和 Google 的官方工具，从不复制登录信息。大模型负责干活，旁边的小型*决策模型*负责找到你说的那个按钮，所以第一次点击不用等计划写完。
 
+<a href="site/public/app/zh/recommended-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/app/zh/recommended-dark.webp" /><img src="site/public/app/zh/recommended-light.webp" width="100%" alt="推荐搭配：合用的订阅，以及每个模型的用时" /></picture></a>
+
+### 快速选择
+
+| 你想要 | 选择 | 接入 | 用时¹ · 分数² |
+| --- | --- | --- | ---: |
+| 用上 Claude 订阅 | **Claude Sonnet 5.6** + `clef` | Claude、Ollama Cloud | 5.7&nbsp;秒 · 89.1 |
+| 用上 ChatGPT 订阅 | **GPT-6.1 Terra** + `clef` | ChatGPT、Ollama Cloud | 6.5&nbsp;秒 · 74.2 |
+| 一个订阅，速度最快 | **Gemma 4 31B** + `clef` | Ollama Cloud | 3.5&nbsp;秒 |
+| 分数最高 | **Claude Opus 5.6** + `jev-1.16` | Claude、OpenCode Go | 5.8&nbsp;秒 · 89.9 |
+| 内容不离开这台电脑 | **Qwen 3.5 4B** | Ollama 或 LM Studio | 尚未测过 |
+
 ### 推荐订阅
 
-一个订阅就够，最多两个。应用的**模型**页面和模型按钮里会先列出适合你现有订阅的组合，点一下，主模型和快速点击一起切换。
+一个订阅就够，最多两个。应用的**推荐搭配**页面和模型按钮里会先列出适合你现有订阅的组合，点一下，主模型和快速点击一起切换。
 
 **搭配决策模型**
 
-| 订阅 | 主模型 | 决&#8288;策&#8288;模&#8288;型 | 适合 |
+| 订阅 | 主模型 | &nbsp;决&#8288;策&#8288;模&#8288;型&nbsp; | 适合 |
 | --- | --- | --- | --- |
 | **Claude** + **Ollama Cloud** | Claude Sonnet 5.6、Gemma 4 31B、Claude Opus 5.6 | `clef` | 首选：准确，起手也快 |
 | **ChatGPT** + **Ollama Cloud** | GPT-6.1 Terra、Gemma 4 31B、GPT-6.2 Sol | `clef` | 已经在用 ChatGPT 的话 |
@@ -111,7 +123,7 @@ Freedive 原样运行 ChatGPT、Claude 和 Google 的官方工具，从不复制
 | **Claude** + **OpenCode Go** | Claude Sonnet 5.6、Muse Ember 1.1、Claude Opus 5.6 | `jev-1.16` | Claude 搭配答对最多的决策模型 |
 | **Step Plan** + **Ollama Cloud** | Step 5、Gemma 4 31B | `clef` | 给正在用的 Step Plan 加上决策模型 |
 
-**仅 LLM**，次选：订阅里没有决策模型时
+**仅用 LLM**，次选：订阅里没有决策模型时
 
 | 订阅 | 主模型 | 适合 |
 | --- | --- | --- |
@@ -122,7 +134,12 @@ Freedive 原样运行 ChatGPT、Claude 和 Google 的官方工具，从不复制
 
 ### 推荐模型组合
 
-不论用哪种订阅或密钥，这些都是常用又容易用上的模型。测过的模型都完成了全部五个练习任务。不带决策模型也能用（**仅 LLM**）。
+不论用哪种订阅或密钥，这些都是常用又容易用上的模型。测过的模型都完成了全部五个练习任务¹。OSWorld&nbsp;2.1² 是已公布的分数，不是我们测的。
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-zh-dark.svg" /><img src="docs/readme/models-zh-light.svg" width="100%" alt="14 个模型平均每项任务的用时和 OSWorld 2.1 分数。最快的是 Gemma 4 31B，3.5 秒；分数最高的是 Claude Opus 5.6，89.9。" /></picture>
+
+<details>
+<summary><b>每个模型从哪里用，搭配哪个决策模型</b></summary>
 
 | 模型 | 决&#8288;策&#8288;模&#8288;型 | 用时¹ | OSWorld&nbsp;2.1² | 从哪里用 |
 | --- | --- | ---: | ---: | --- |
@@ -142,12 +159,17 @@ Freedive 原样运行 ChatGPT、Claude 和 Google 的官方工具，从不复制
 | **MiniMax M3.1 Flash** | `jev-1.16` | 15.5&nbsp;秒 | – | OpenCode Go、MiniMax、Ollama Cloud、OpenRouter |
 | **Qwen 3.5 4B** | – | – | – | 这台电脑：Ollama、LM Studio |
 
+</details>
+
+- **没有决策模型也能用**：选择**仅用 LLM**，由主模型自己找按钮。
 - **到达限额也不中断**：接入两个模型后，另一个会接手，屏幕内容也会发给那家公司。
 - **只在这台电脑上**：`qwen3.5:4b` 这样的本地模型需要 16 GB 内存。我们还没有用它跑过这些任务。
+- **第一次点击更快**：决策模型有把握时，第一次点击的等待时间用 `jev-1.16` 从 2.7 秒缩短到 1.2 秒，用 `clef` 从 3.0 秒缩短到 1.4 秒；整个请求快 0.4–0.75 秒。
+- **决策模型看不到画面**：它只会收到你的话和屏幕上控件的名称，收不到画面。如果它和干活的模型不是同一家公司，那家公司也会收到这些内容。
 
-决策模型有把握时，第一次点击的等待时间用 `jev-1.16` 从 2.7 秒缩短到 1.2 秒，用 `clef` 从 3.0 秒缩短到 1.4 秒；整个请求快 0.4–0.75 秒。它只会收到你的话和屏幕上控件的名称，收不到画面。如果它和干活的模型不是同一家公司，那家公司也会收到这些内容。详见[性能测试](docs/benchmarks.md)。
+详见[性能测试](docs/benchmarks.md)。
 
-<sub>¹ 从价格中扣除增值税、整理九个文件、填写订单、在表格里找出增长最快的城市、抄录账单总额。在练习应用里用韩语提出请求，M2 Pro，普通速度，最低推理级别，各运行一次（2026-12-24）。只是一台 Mac 上的小样本，你的结果会有所不同。<br>² 已公布的分数（%，含部分得分），测试范围略有不同。来源：[Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember)、[llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4)。</sub>
+<sub>¹ 从价格中扣除增值税、整理九个文件、填写订单、在表格里找出增长最快的城市、抄录账单总额。在练习应用里用韩语提出请求，M2 Pro，普通速度，最低推理级别，不带决策模型，各运行一次（2026-12-24）。只是一台 Mac 上的小样本，你的结果会有所不同。<br>² 已公布的分数（%，含部分得分），测试范围略有不同。来源：[Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember)、[llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4)。</sub>
 
 <details>
 <summary><b>接入模型的所有方式</b></summary>

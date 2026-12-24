@@ -49,12 +49,12 @@ Speed is the point: a turn is one screenshot, one plan, then actions, so a fast 
 | Nothing leaves the Mac | Ollama with `qwen3.5:4b` or `gemma4:e4b` (16 GB), `qwen3.5:0.8b` (8 GB) | Passed localdive's plan and point tests; see OpenAI-compatible below |
 | Avoid for now | `gemini-3.1-flash-lite` | Freefall's bench: 67% success and 67% of safety checks |
 
-**Recommendations** (`src/shared/model-combos.ts`) are on the Models screen, behind the model button and in the [README](../README.md#recommended-models), in two parts, each *with a decision model* or *LLM only*:
+**Recommendations** (`src/shared/model-combos.ts`) have their own screen, *Recommended*; Models shows the one that fits best and leads there. They are also behind the model button and in the [README](../README.md#recommended-models), in two parts, each *with a decision model* or *LLM only*:
 
-- **Plans**: ten sets of one subscription or two, each with two or three pairs that need nothing else. Those that are connected come first, then those that lack one plan. One click sets the main model and the quick click.
-- **Models**: fifteen popular ones, whichever plan or key they come from, with our own time and, where there is one, the published OSWorld 2.1 score. The first connected way in the model's list is used; a model that is not connected leads to where it can be.
+- **Plans**: ten sets of one subscription or two, each with up to three pairs that need nothing else. Those that are connected come first, then those that lack one plan. One click sets the main model and the quick click.
+- **Models**: fifteen popular ones, whichever plan or key they come from, with our own time, errand by errand, and, where there is one, the published OSWorld 2.1 score; by time or by score. The first connected way in the model's list is used; a model that is not connected leads to where it can be.
 
-Which models are popular was read from OpenRouter's use in December 2026 and from what the large plans serve. A model is on the list only if it finished all five of our errands. Left out: GPT-6 Luna (4 of 5, twice), Inkling 2 Small (3 of 5), Qwen3.8 Flash (1 of 5), and Grok 4.7, which finished but was the slowest (26.1 s). Our times and the sources of the scores: [benchmarks](benchmarks.md).
+Which models are popular was read from OpenRouter's use in December 2026 and from what the large plans serve. A model is on the list only if it finished all five of our errands. Left out: GPT-6 Luna (4 of 5, twice), Inkling 2 Small (3 of 5), Qwen3.8 Flash (1 of 5), and Grok 4.7, which finished but was the slowest (26.1 s). Our times and the sources of the scores: [benchmarks](benchmarks.md). The chart in the README is drawn from the same list (`pnpm vitest run tests/ui/readme-chart.test.ts -u` after a change).
 
 **A company's mark** beside a model or a service is one color, that of the text (`components/ProviderLogo.tsx`, files in `src/renderer/src/assets/brands/`). A service without one gets a neutral sign.
 

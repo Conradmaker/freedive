@@ -19,6 +19,7 @@ const shape = (text: string): Record<string, unknown> => {
     plans: (text.split(/^### /m).find((part) => part.includes('| **Claude** + **Ollama Cloud** |')) ?? '').split('\n').flatMap(
       (line) => /^\| (\*\*[^|]+\*\*) \| ([^|`]+) \| (?:(`[^`]+`) \| )?[^|`]+ \|$/.exec(line)?.slice(1, 4).join(' ').replaceAll('、', ', ') ?? []
     ),
+    picks: lines.flatMap((line) => /^\| [^|*]+ \| \*\*([^*|]+)\*\*(?: \+ `([^`]+)`)? \| ([^|]+) \| (?:(\d+\.\d)[^|·]*(?:· (\d+\.\d) )?|[^|\d]+)\|$/.exec(line)?.slice(1).filter((_, at) => at !== 2).map((one) => one ?? '–').join(' ') ?? []),
     commands: lines.filter((line) => /^(?:pnpm|git|cd) /.test(line)).map((line) => line.split(' #')[0]!.trim()),
     web: [...text.matchAll(/https?:[^)"\s]+/g)].map((m) => m[0])
   }
@@ -58,5 +59,15 @@ describe('the README in five languages', () => {
       return `${set.plans.map((id) => `**${PLAN_NAMES[id]}**`).join(' + ')} ${names} ${decider}`
     })
     expect(plans).toEqual(sets)
+  })
+
+  it('starts with quick picks that are what they say', () => {
+    const { picks } = shape(english) as { picks: string[] }
+    const timed = Object.values<ComboBrain>(COMBO_BRAINS).filter((brain) => brain.errands)
+    const line = ({ name, errands, osworld }: ComboBrain, decider: keyof typeof COMBO_DECIDERS): string =>
+      [name, COMBO_DECIDERS[decider].name, errands!.seconds.toFixed(1), osworld?.score.toFixed(1) ?? '–'].join(' ')
+    const [quickest] = timed.toSorted((a, b) => a.errands!.seconds - b.errands!.seconds)
+    const [best] = timed.toSorted((a, b) => (b.osworld?.score ?? 0) - (a.osworld?.score ?? 0))
+    expect(picks).toEqual([line(COMBO_BRAINS.sonnet, 'clef'), line(COMBO_BRAINS.terra, 'clef'), line(quickest!, 'clef'), line(best!, 'jev'), `${COMBO_BRAINS.local.name} – – –`])
   })
 })

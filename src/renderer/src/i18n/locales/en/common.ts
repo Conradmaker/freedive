@@ -14,6 +14,7 @@ export const common = {
     continue: 'Continue',
     settings: 'Settings',
     providers: 'Models',
+    recommended: 'Recommended',
     doctor: 'Doctor',
     session: 'Session',
     loading: 'Loading…',

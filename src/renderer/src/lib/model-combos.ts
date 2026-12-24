@@ -62,8 +62,8 @@ export interface PairRow extends ModelRow {
   /** The connection those errands ran through. */
   ranOn?: string
   osworld?: PublicScore
-  /** Where to get the brain, best first. */
-  from: string[]
+  /** Where to get the brain, best first, and which of these are connected. */
+  from: Array<{ id: string; name: string; ready: boolean }>
   /** Everything it needs is there. */
   ready: boolean
 }
@@ -73,6 +73,8 @@ export interface PlanCard {
   line: string
   plans: Array<{ provider: ProviderDescriptor; name: string; ready: boolean }>
   ready: boolean
+  /** Which plan gives what. */
+  gives: Array<{ provider: ProviderDescriptor; model: string; as: 'brain' | 'quick' }>
   rows: PairRow[]
 }
 
@@ -159,7 +161,11 @@ function pairRow(key: string, pair: ComboPair, input: Filled, plans?: PlanSet['p
     const provider = providers.find((one) => one.id === id)
     return provider && nameOf(provider, names)
   }
-  const from = brain.ways.flatMap((way) => label(way.providerId) ?? []).filter((name, at, all) => all.indexOf(name) === at)
+  const connected = connectedProviders(providers, input.statuses, '')
+  const from = brain.ways.flatMap(({ providerId: id }) => {
+    const name = label(id)
+    return name ? [{ id, name, ready: connected.some((one) => one.id === id) }] : []
+  })
   const isLocal = found?.provider.id === 'openai-compatible'
   // Our numbers are of one connection: this one's own, else that of the first.
   const way = found?.way ?? brain.ways.find((one) => plans?.some((id) => id === one.providerId))
@@ -179,7 +185,7 @@ function pairRow(key: string, pair: ComboPair, input: Filled, plans?: PlanSet['p
   }
   // Inside a set of plans both have to be there; elsewhere the brain is enough and the quick click chooses for itself.
   if (!found || (plans && wanted && !quick)) {
-    return { ...facts, id: names.either(from.slice(0, 3)), ready: false, current: false, connect: brain.ways[0]!.providerId, patch: {} }
+    return { ...facts, id: names.either(from.slice(0, 2).map((one) => one.name)), ready: false, current: false, connect: brain.ways[0]!.providerId, patch: {} }
   }
   const mode: DeciderMode = quick?.mode ?? (wanted ? 'auto' : 'off')
   // Who hears of the work: the brain's company, and the decision model's when it is another.
@@ -204,8 +210,20 @@ export function planCards(input: ComboInput, withDecider = true): PlanCard[] {
       return provider ? [{ provider, name: PLAN_NAMES[id], ready: has(provider) }] : []
     })
     if (plans.length < set.plans.length) return []
+    // Its best pair, plan by plan; where that leaves one of the plans out, the main model each of them brings.
+    const planOf = ({ ways }: ComboBrain): PlanCard['plans'][number] | undefined => plans.find((plan) => ways.some((way) => way.providerId === plan.provider.id))
+    const brains = set.pairs.flatMap(({ brain }) => {
+      const plan = planOf(COMBO_BRAINS[brain])
+      return plan ? [{ provider: plan.provider, model: COMBO_BRAINS[brain].name, as: 'brain' as const }] : []
+    })
+    const decider: ComboDecider | undefined = set.pairs[0]!.decider && COMBO_DECIDERS[set.pairs[0]!.decider]
+    const quick = decider && plans.find((plan) => decider.ways.some((way) => way.mode === OWN_QUICK[plan.provider.id]))
+    const best: PlanCard['gives'] = [...brains.slice(0, 1), ...(decider && quick ? [{ provider: quick.provider, model: decider.name, as: 'quick' as const }] : [])]
+    const gives = plans.every((plan) => best.some((one) => one.provider === plan.provider))
+      ? best
+      : plans.flatMap((plan) => brains.find((one) => one.provider === plan.provider) ?? [])
     const rows = set.pairs.map((pair) => pairRow(`plans/${set.id}/${pair.brain}${pair.decider ? `+${pair.decider}` : ''}`, pair, { ...input, settings }, set.plans))
-    return [{ id: set.id, line: names.set(set.id), plans, ready: plans.every((plan) => plan.ready), rows }]
+    return [{ id: set.id, line: names.set(set.id), plans, ready: plans.every((plan) => plan.ready), gives, rows }]
   })
   const inside = (card: PlanCard): boolean =>
     cards.some((other) => other.ready && other.plans.length > card.plans.length && card.plans.every((plan) => other.plans.some((one) => one.provider.id === plan.provider.id)))
@@ -213,11 +231,18 @@ export function planCards(input: ComboInput, withDecider = true): PlanCard[] {
   return cards.map((card, at) => ({ card, at })).sort((a, b) => lacks(a.card) - lacks(b.card) || a.at - b.at).map(({ card }) => card)
 }
 
+/** By how soon they finish our errands, or by the published score. What has no number comes last. */
+export type PairOrder = 'time' | 'score'
+
 /** The popular models, each with its decision model or by itself: those that work right now first. */
-export function modelPairs(input: ComboInput, withDecider = true): PairRow[] {
+export function modelPairs(input: ComboInput, withDecider = true, order: PairOrder = 'time'): PairRow[] {
   const { settings } = input
   if (!settings) return []
-  const rows = MODEL_PAIRS.map((pair) => pairRow(`models/${pair.brain}`, withDecider ? pair : { brain: pair.brain }, { ...input, settings }))
+  const seconds = (row: PairRow): number => row.errands?.seconds ?? Infinity
+  const less = (a: number, b: number): number => (a === b ? 0 : a - b)
+  const rows = MODEL_PAIRS.map((pair) => pairRow(`models/${pair.brain}`, withDecider ? pair : { brain: pair.brain }, { ...input, settings })).sort(
+    (a, b) => (order === 'score' ? less(-(a.osworld?.score ?? -Infinity), -(b.osworld?.score ?? -Infinity)) : 0) || less(seconds(a), seconds(b))
+  )
   return [...rows.filter((row) => row.ready), ...rows.filter((row) => !row.ready)]
 }
 
@@ -233,10 +258,17 @@ function ownRow(input: Filled): ModelRow | undefined {
   return { key: `own/${provider.id}`, name: names.provider(provider), id: names.parts(brain, quick?.name), note: names.untried, ...choice({ provider, model }, quick?.mode ?? 'auto', quick?.model, input) }
 }
 
-/** What fits best what is connected, unless one of the recommended pairs is in use already. */
-export function bestPair(input: ComboInput): PairRow | undefined {
-  const ready = [...[...planCards(input), ...planCards(input, false)].flatMap((card) => (card.ready ? card.rows : [])), ...modelPairs(input)].filter((row) => row.ready)
-  return ready.some((row) => row.current) ? undefined : ready[0]
+/**
+ * The one thing to say about it elsewhere: the recommended pair in use, else what fits best what is connected, else the
+ * plans to begin with.
+ */
+export function comboHighlight(input: ComboInput): { kind: 'current' | 'best'; row: PairRow } | { kind: 'start'; card: PlanCard } | undefined {
+  const cards = planCards(input)
+  const ready = [...[...cards, ...planCards(input, false)].flatMap((card) => (card.ready ? card.rows : [])), ...modelPairs(input)].filter((row) => row.ready)
+  const current = ready.find((row) => row.current)
+  if (current) return { kind: 'current', row: current }
+  if (ready[0]) return { kind: 'best', row: ready[0] }
+  return cards[0] && { kind: 'start', card: cards[0] }
 }
 
 /** In the short list: as many sets of plans as fit above the models. */

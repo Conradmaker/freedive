@@ -96,9 +96,21 @@ pnpm dev
 
 ChatGPT、Claude、Google の公式ツールをそのまま動かし、ログイン情報はコピーしません。大きなモデルが作業し、隣の小さな*判断モデル*が指定のボタンを探すので、計画が終わる前に最初のクリックができます。
 
+<a href="site/public/app/ja/recommended-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/app/ja/recommended-dark.webp" /><img src="site/public/app/ja/recommended-light.webp" width="100%" alt="おすすめ：相性のよいプランと、モデルごとの時間" /></picture></a>
+
+### すぐ選ぶなら
+
+| やりたいこと | 選ぶもの | つなぐもの | 時間¹・点数² |
+| --- | --- | --- | ---: |
+| Claude のプランを使いたい | **Claude Sonnet 5.6** + `clef` | Claude、Ollama Cloud | 5.7&#8288;秒 · 89.1 |
+| ChatGPT のプランを使いたい | **GPT-6.1 Terra** + `clef` | ChatGPT、Ollama Cloud | 6.5&#8288;秒 · 74.2 |
+| プラン一つで最も速く | **Gemma 4 31B** + `clef` | Ollama Cloud | 3.5&#8288;秒 |
+| 点数が最も高いもの | **Claude Opus 5.6** + `jev-1.16` | Claude、OpenCode Go | 5.8&#8288;秒 · 89.9 |
+| このコンピュータの中だけで | **Qwen 3.5 4B** | Ollama または LM Studio | 未測定 |
+
 ### おすすめのプラン
 
-プランは一つで十分、多くても二つです。アプリの**モデル**画面とモデルのボタンに、お持ちのプランに合うものから並びます。ワンクリックでメインのモデルとクイッククリックが一緒に変わります。
+プランは一つで十分、多くても二つです。アプリの**おすすめ**画面とモデルのボタンに、お持ちのプランに合うものから並びます。ワンクリックでメインのモデルとクイッククリックが一緒に変わります。
 
 **判断モデルと一緒に**
 
@@ -111,7 +123,7 @@ ChatGPT、Claude、Google の公式ツールをそのまま動かし、ログイ
 | **Claude** + **OpenCode Go** | Claude Sonnet 5.6、Muse Ember 1.1、Claude Opus 5.6 | `jev-1.16` | 一番よく当てた判断モデルを Claude と一緒に |
 | **Step Plan** + **Ollama Cloud** | Step 5、Gemma 4 31B | `clef` | お使いの Step Plan に判断モデルを追加 |
 
-**LLM のみ**、次の候補：プランに判断モデルがないとき
+**LLM だけ**、次の候補：プランに判断モデルがないとき
 
 | プラン | メインのモデル | こんなときに |
 | --- | --- | --- |
@@ -122,7 +134,12 @@ ChatGPT、Claude、Google の公式ツールをそのまま動かし、ログイ
 
 ### おすすめのモデル
 
-プランやキーを問わず、よく使われていて手に入れやすいモデルです。測定したモデルは、どれも練習用の課題5つをすべてやり遂げました。判断モデルなしでも使えます（**LLM のみ**）。
+プランやキーを問わず、よく使われていて手に入れやすいモデルです。測定したモデルは、どれも練習用の課題5つ¹をすべてやり遂げました。OSWorld&nbsp;2.1² は発表された点数で、こちらで測ったものではありません。
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-ja-dark.svg" /><img src="docs/readme/models-ja-light.svg" width="100%" alt="14 モデルの課題ごとの平均時間と OSWorld 2.1 の点数。最も速いのは Gemma 4 31B で 3.5 秒、点数が最も高いのは Claude Opus 5.6 で 89.9。" /></picture>
+
+<details>
+<summary><b>各モデルを使える場所と、組み合わせる判断モデル</b></summary>
 
 | モデル | 判&#8288;断&#8288;モ&#8288;デ&#8288;ル | 時間¹ | OSWorld&nbsp;2.1² | 使える場所 |
 | --- | --- | ---: | ---: | --- |
@@ -142,12 +159,17 @@ ChatGPT、Claude、Google の公式ツールをそのまま動かし、ログイ
 | **MiniMax M3.1 Flash** | `jev-1.16` | 15.5&#8288;秒 | – | OpenCode Go、MiniMax、Ollama Cloud、OpenRouter |
 | **Qwen 3.5 4B** | – | – | – | このパソコン：Ollama、LM Studio |
 
+</details>
+
+- **判断モデルなしでも使えます**：**LLM だけ**を選ぶと、メインのモデルがボタンも探します。
 - **上限に達しても続ける**：モデルを2つつないでおくと、別のモデルが引き継ぎます。画面もその会社に送られます。
 - **このコンピュータの中だけ**：`qwen3.5:4b` などのローカルモデルには 16 GB のメモリが必要です。この課題ではまだ測定していません。
+- **最初のクリックが速くなります**：判断モデルに確信があるとき、最初のクリックまでの時間は `jev-1.16` で 2.7 秒から 1.2 秒に、`clef` で 3.0 秒から 1.4 秒に縮まりました。依頼全体では 0.4–0.75 秒短くなります。
+- **判断モデルは画面を見ません**：届くのは言葉と画面のボタンの名前だけで、画面そのものは送られません。作業するモデルと別の会社のものなら、その会社にもこの内容が届きます。
 
-判断モデルに確信があるとき、最初のクリックまでの時間は `jev-1.16` で 2.7 秒から 1.2 秒に、`clef` で 3.0 秒から 1.4 秒に縮まりました。依頼全体では 0.4–0.75 秒短くなります。判断モデルに届くのは言葉と画面のボタンの名前だけで、画面そのものは送られません。作業するモデルと別の会社のものなら、その会社にもこの内容が届きます。詳しくは[ベンチマーク](docs/benchmarks.md)をご覧ください。
+詳しくは[ベンチマーク](docs/benchmarks.md)をご覧ください。
 
-<sub>¹ 価格から消費税を引く、ファイル9個を整理する、注文フォームに入力する、表から最も伸びた都市を探す、請求書の合計を書き写す。練習用アプリに韓国語で依頼し、M2 Pro、通常の速度、最も低い推論レベルで1回ずつ測定（2026-12-24）。Mac 1台での小さなサンプルなので、環境によって変わります。<br>² 発表された点数（%、部分点）で、テストの範囲は少しずつ違います。出典：[Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember)、[llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4)。</sub>
+<sub>¹ 価格から消費税を引く、ファイル9個を整理する、注文フォームに入力する、表から最も伸びた都市を探す、請求書の合計を書き写す。練習用アプリに韓国語で依頼し、M2 Pro、通常の速度、最も低い推論レベル、判断モデルなしで1回ずつ測定（2026-12-24）。Mac 1台での小さなサンプルなので、環境によって変わります。<br>² 発表された点数（%、部分点）で、テストの範囲は少しずつ違います。出典：[Google](https://deepmind.google/models/model-cards/gemini-4-hydrogen/) (Terra), [Google](https://deepmind.google/models/model-cards/gemini-4-carbon/) (Argon), [Anthropic](https://www.anthropic.com/news/claude-haiku-5-5) (Haiku), [Meta](https://research.meta.ai/blog/muse-ember-1.1) (Muse Ember)、[llm-stats.com](https://llm-stats.com/benchmarks/osworld-2.1-partial) (Sonnet, Opus, Hy4)。</sub>
 
 <details>
 <summary><b>モデルをつなぐ方法のすべて</b></summary>
