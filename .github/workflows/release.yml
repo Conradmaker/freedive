@@ -120,7 +120,7 @@ jobs:
       - name: Checksums and text
         run: |
           (cd files && sha256sum -- *.dmg *.zip *.exe *.AppImage > SHA256SUMS && cat SHA256SUMS)
-          node scripts/release.mjs notes "$TAG" > notes.md
+          node scripts/release.mjs page "$TAG" files > notes.md
       - name: Upload to a draft, then publish
         run: |
           pre=()

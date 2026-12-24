@@ -1,6 +1,6 @@
 # Changelog
 
-What changed for people who use Freedive, newest first. The text of a version here is also the text of its
+What changed for people who use Freedive, newest first. The text of a version here is also the *What's new* of its
 [GitHub release](https://github.com/Conradmaker/freedive/releases). Write new lines under *Unreleased*, in the change that brings them.
 
 ## Unreleased
