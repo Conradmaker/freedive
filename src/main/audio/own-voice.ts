@@ -95,6 +95,11 @@ export function likeOwnVoice(heard: string, spoken: readonly string[]): number {
   return line.length === 0 ? 0 : likest(line, letters(all, korean, latin)).score / line.length
 }
 
+/** How alike two sentences sound (0..1), whichever way round. */
+export function soundsAlike(a: string, b: string): number {
+  return Math.min(likeOwnVoice(a, [b]), likeOwnVoice(b, [a]))
+}
+
 /**
  * What was heard, without what Freedive was just saying. `own` tells whether any of it was; the rest is the person's,
  * and empty when nobody else spoke.

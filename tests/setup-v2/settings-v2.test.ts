@@ -191,15 +191,15 @@ describe('SettingsStore v2', () => {
     })
     expect(warnings).toEqual([])
     // Apple's on-device recognizer first unless the person picks Whisper only.
-    expect(view.stt).toEqual({ model: 'Xenova/whisper-small', language: 'ko', engine: 'auto', server: { preset: 'openai' } })
+    expect(view.stt).toEqual({ model: 'Xenova/whisper-small', language: 'ko', engine: 'auto', server: { preset: 'openai', when: 'doubt' } })
     expect(view.tts).toEqual({ enabled: true, language: 'ja', voiceId: 'VoiceX', rate: 1.5, mode: 'platform', server: {} })
     const { view: whisperOnly } = await store.updateV2({ stt: { model: 'Xenova/whisper-small', language: 'ko', engine: 'whisper' } })
     expect(whisperOnly.stt.engine).toBe('whisper')
-    // A transcription server: Groq's by default address, or one's own.
+    // A service, or a server of one's own.
     const { view: groq } = await store.updateV2({ stt: { engine: 'server', server: { preset: 'custom', baseUrl: ' http://127.0.0.1:8000/v1 ', model: 'Systran/faster-whisper-small' } } })
     expect(groq.stt).toMatchObject({ engine: 'server', server: { preset: 'custom', baseUrl: 'http://127.0.0.1:8000/v1', model: 'Systran/faster-whisper-small' } })
     const { view: cleared } = await store.updateV2({ stt: { server: { preset: 'groq', baseUrl: '', model: '' } } })
-    expect(cleared.stt.server).toEqual({ preset: 'groq' })
+    expect(cleared.stt.server).toEqual({ preset: 'groq', when: 'doubt' })
     expect(view.streamingIntent).toEqual({ enabled: true })
     expect(view.locale).toBe('hi')
     expect(store.settings.streamingIntentEnabled).toBe(true)
@@ -487,6 +487,6 @@ describe('SettingsStore v2', () => {
     expect(view.stt.language).toBe('ko')
     expect(view.tts).toEqual({ enabled: true, language: 'auto', voiceId: 'V1', rate: 1.25, mode: 'platform', server: {} })
     expect(view.streamingIntent.enabled).toBe(true)
-    expect(view.stt.model).toBe('Xenova/whisper-base')
+    expect(view.stt.model).toBe('auto')
   })
 })

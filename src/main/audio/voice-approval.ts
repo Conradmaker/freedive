@@ -12,16 +12,16 @@ const APPROVE_SESSION_PATTERN =
   /^(?:(?:allow|approve|confirm|yes)\s+(?:for\s+)?(?:this\s+|the\s+)?session|allow\s+all\s+(?:for\s+)?(?:this\s+)?session|이번\s*세션\s*(?:동안\s*)?(?:허용|승인)|이\s*세션에서\s*(?:허용|승인)|세션\s*(?:동안\s*)?(?:허용|승인)|セッション中(?:は)?許可|本次(?:会话|會話)(?:允许|允許))[.!。！,\s]*$/i
 
 const APPROVE_PATTERN =
-  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|approve|allow|confirm|go\s+ahead|do\s+it|proceed|네|예|예스|오케이|응|어|좋아|좋아요|확인|허용|승인|진행해(?:요)?|해\s*(?:줘|주세요)|그래(?:요)?|はい|うん|いいよ|許可|承認|進めて|好的|好|允许|允許|同意|确认|確認|हां|हाँ|ठीक\s+है)[.!。！,\s]*$/i
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|approve|allow|confirm|go\s+ahead|do\s+it|proceed|네|예|예스|오케이|응|어|좋아|좋아요|확인|허용|승인|진행해(?:요)?|해\s*(?:줘|주세요)|그래(?:요)?|はい|うん|いいよ|許可|承認|進めて|好的|好|允许|允許|同意|确认|確認|हां|हाँ|ठीक\s+है|haan(?:\s+ji)?|th[ie]+k\s+hai)[.!。！,\s]*$/i
 
 const DENY_PATTERN =
-  /^(?:no|nope|nah|deny|cancel|reject|don'?t(?:\s+do\s+(?:that|it))?|stop|never\s*mind|abort|아니|아니요|아니오|안\s*돼|안돼|거절|취소|하지\s*마(?:세요)?|멈춰|스톱|스탑|캔슬|いいえ|だめ|ダメ|キャンセル|拒否|やめて|不要|不|取消|拒绝|拒絕|別|别|नहीं|रद्द)[.!。！,\s]*$/i
+  /^(?:no|nope|nah|deny|cancel|reject|don'?t(?:\s+do\s+(?:that|it))?|stop|never\s*mind|abort|아니|아니요|아니오|안\s*돼|안돼|거절|취소|하지\s*마(?:세요)?|멈춰|스톱|스탑|캔슬|いいえ|だめ|ダメ|キャンセル|拒否|やめて|不要|不|取消|拒绝|拒絕|別|别|नहीं|रद्द|nahi+n?|mat\s+karo|radd(?:\s+karo)?)[.!。！,\s]*$/i
 
 export type VoiceApprovalAnswer = 'approve' | 'approve-session' | 'deny'
 
 // "네 진행해", "yes please", "허용해줘": a yes with the words people put around it. The bare patterns above took only
 // the shortest forms, and anything else denied the card and went to the brain as a new request (TASK-57).
-const YES = '(?:yes|yeah|yep|yup|sure|ok(?:ay)?|네|넵|예|예스|오케이|응|어|그래(?:요)?|좋아(?:요)?|はい|うん|いいよ|好的|好|可以|हां|हाँ)'
+const YES = '(?:yes|yeah|yep|yup|sure|ok(?:ay)?|네|넵|예|예스|오케이|응|어|그래(?:요)?|좋아(?:요)?|はい|うん|いいよ|好的|好|可以|हां|हाँ|haan)'
 const GO =
   '(?:please(?:\\s+do)?|go\\s+ahead|go\\s+for\\s+it|do\\s+(?:it|that)|proceed|continue|allow\\s+(?:it|that|this)|approve\\s+(?:it|that|this)|that\'?s\\s+(?:fine|ok(?:ay)?|right)|' +
   '(?:그렇게\\s*)?(?:해|진행해|계속해|허용해|승인해|확인해)(?:요|\\s*줘요?|\\s*주세요|도\\s*돼요?|도\\s*됩니다)?|그렇게\\s*해|부탁해(?:요)?|맞아(?:요)?|' +

@@ -1,3 +1,4 @@
+import { WHISPER_BASE } from '@shared/stt-models'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +7,7 @@ import type { PlatformInfo } from '@shared/bridge'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { runDoctorV2, type DoctorContext } from '../../src/main/app/doctor'
 import type { SttCacheStatus } from '../../src/main/audio/stt'
-import { DEFAULT_STT_MODEL, modelCachePath } from '../../src/main/audio/stt'
+import { modelCachePath } from '../../src/main/audio/stt'
 import type { PlatformDriver } from '../../src/main/platform/types'
 import { SettingsStore } from '../../src/main/settings/store'
 
@@ -78,7 +79,7 @@ function makeContext(cacheDir: string, overrides: Partial<DoctorContext> = {}): 
 
 function fullStatus(overrides: Partial<SttCacheStatus> = {}): SttCacheStatus {
   return {
-    model: DEFAULT_STT_MODEL,
+    model: WHISPER_BASE,
     loaded: false,
     loading: false,
     cacheState: 'missing',
@@ -100,7 +101,7 @@ describe('doctor STT consent and cache state', () => {
     const stt = report.checks.find((check) => check.id === 'stt')!
     expect(stt.status).toBe('warn')
     expect(stt.detailKey).toBe('doctor.sttNotDownloaded')
-    expect(stt.detailParams).toEqual({ model: DEFAULT_STT_MODEL })
+    expect(stt.detailParams).toEqual({ model: 'Whisper Base' })
     expect(stt.detail).toContain('not downloaded')
     expect(stt.detail).toContain('explicit consent')
     expect(stt.detail).toContain('Audio stays local')
@@ -125,7 +126,7 @@ describe('doctor STT consent and cache state', () => {
 
   it('reports a complete local cache as cached and offline-ready', async () => {
     const cacheDir = makeTempDir('freedive-doctor-cache-')
-    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    const modelDir = modelCachePath(WHISPER_BASE, cacheDir)!
     mkdirSync(join(modelDir, 'onnx'), { recursive: true })
     writeFileSync(join(modelDir, 'config.json'), JSON.stringify({ model_type: 'whisper' }))
     writeFileSync(join(modelDir, 'tokenizer.json'), JSON.stringify({ version: '1.0' }))
@@ -144,7 +145,7 @@ describe('doctor STT consent and cache state', () => {
 
   it('reports corrupt or incomplete caches without claiming they are ready', async () => {
     const cacheDir = makeTempDir('freedive-doctor-cache-')
-    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    const modelDir = modelCachePath(WHISPER_BASE, cacheDir)!
     mkdirSync(modelDir, { recursive: true })
     writeFileSync(join(modelDir, 'config.json'), '{broken')
 
@@ -152,7 +153,7 @@ describe('doctor STT consent and cache state', () => {
     const stt = report.checks.find((check) => check.id === 'stt')!
     expect(stt.status).toBe('warn')
     expect(stt.detailKey).toBe('doctor.sttCacheIncomplete')
-    expect(stt.detailParams).toEqual({ model: DEFAULT_STT_MODEL, cacheState: 'corrupt' })
+    expect(stt.detailParams).toEqual({ model: 'Whisper Base', cacheState: 'corrupt' })
     expect(stt.detail).toContain('corrupt local cache')
     expect(stt.detail).toContain('explicit consent')
   })
@@ -217,7 +218,7 @@ describe('doctor STT consent and cache state', () => {
     expect(failedCheck.detailKey).toBe('doctor.sttError')
     expect(failedCheck.detail).toContain('network interrupted')
     expect(failedCheck.detailParams).toEqual({
-      model: DEFAULT_STT_MODEL,
+      model: 'Whisper Base',
       error: 'network interrupted'
     })
   })

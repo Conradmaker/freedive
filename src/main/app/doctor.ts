@@ -9,6 +9,8 @@ import {
   inspectSttModelCache,
   type SttCacheStatus
 } from '../audio/stt'
+import { resolveSttLanguage } from '../audio/stt'
+import { sttModelFor, sttModelInfo } from '@shared/stt-models'
 import type { PlatformDriver } from '../platform/types'
 import type { SettingsStore } from '../settings/store'
 
@@ -32,8 +34,10 @@ export interface DoctorContext {
   sttConsent?: boolean
 }
 
+const localModel = ({ store: { settings } }: DoctorContext): string => sttModelFor(settings.sttModel, resolveSttLanguage(settings.sttLanguage))
+
 function resolveSttStatus(ctx: DoctorContext): SttCacheStatus {
-  const model = ctx.store.settings.sttModel
+  const model = localModel(ctx)
   const cacheDir = ctx.sttCacheDir ?? defaultSttCacheDir()
   if (ctx.sttStatus) {
     try {
@@ -86,7 +90,7 @@ export function nativeHelpersCheck(ctx: DoctorContext): DoctorReportV2['checks']
 }
 
 function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
-  const model = ctx.store.settings.sttModel
+  const model = localModel(ctx)
   let status: SttCacheStatus
   try {
     status = resolveSttStatus(ctx)
@@ -99,10 +103,10 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'warn',
       detailKey: 'doctor.sttError',
       detailParams: { model, error: message },
-      detail: `Transformers.js Whisper (${model}) status could not be read: ${message}`
+      detail: `The speech model ${model} status could not be read: ${message}`
     }
   }
-  const effectiveModel = status.model || model
+  const effectiveModel = sttModelInfo(status.model || model)?.name ?? (status.model || model)
   const recoveryNote =
     status.corruptCacheCleanups > 0
       ? ' A corrupt/partial local cache was cleaned and is re-downloaded only after consent.'
@@ -112,9 +116,9 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
     return {
       ...base,
       status: 'ok',
-      detailKey: 'doctor.sttServer',
+      detailKey: status.onDevice ? 'doctor.sttServer' : 'doctor.sttServerOnly',
       detailParams: { model: effectiveModel },
-      detail: `A transcription server you picked answers first; this Mac (Apple, then Whisper ${effectiveModel}) when it cannot.`
+      detail: status.onDevice ? 'This computer reads first; the service you picked when it is unsure.' : `The service you picked answers first; ${effectiveModel} when it cannot.`
     }
   }
   if (status.onDevice) {
@@ -123,7 +127,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'ok',
       detailKey: 'doctor.sttOnDevice',
       detailParams: { model: effectiveModel },
-      detail: `Apple on-device speech recognition answers first; Whisper (${effectiveModel}) only when it cannot. Audio stays on this Mac.`
+      detail: `Apple on-device speech recognition answers first; ${effectiveModel} only when it cannot. Audio stays on this Mac.`
     }
   }
 
@@ -133,7 +137,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'warn',
       detailKey: 'doctor.sttConsentRequired',
       detailParams: { model: effectiveModel },
-      detail: `Transformers.js Whisper (${effectiveModel}) is not downloaded. Explicit consent is required before the first download; audio stays local.${recoveryNote}`
+      detail: `The speech model ${effectiveModel} is not downloaded. Explicit consent is required before the first download; audio stays local.${recoveryNote}`
     }
   }
   if (status.lastError) {
@@ -142,7 +146,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'warn',
       detailKey: 'doctor.sttError',
       detailParams: { model: effectiveModel, error: status.lastError },
-      detail: `Transformers.js Whisper (${effectiveModel}) failed to load: ${status.lastError}.${recoveryNote}`
+      detail: `The speech model ${effectiveModel} failed to load: ${status.lastError}.${recoveryNote}`
     }
   }
   if (status.loading) {
@@ -151,7 +155,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'ok',
       detailKey: 'doctor.sttLoading',
       detailParams: { model: effectiveModel },
-      detail: `Transformers.js Whisper (${effectiveModel}) is loading. Audio stays local.`
+      detail: `The speech model ${effectiveModel} is loading. Audio stays local.`
     }
   }
   if (status.loadedOffline || status.cacheState === 'complete') {
@@ -160,7 +164,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'ok',
       detailKey: 'doctor.sttCached',
       detailParams: { model: effectiveModel },
-      detail: `Transformers.js Whisper (${effectiveModel}) is cached locally${status.loadedOffline ? ' and loaded offline' : ''}; no download is needed. Audio stays local.${recoveryNote}`
+      detail: `The speech model ${effectiveModel} is cached locally${status.loadedOffline ? ' and loaded offline' : ''}; no download is needed. Audio stays local.${recoveryNote}`
     }
   }
   if (status.loaded) {
@@ -169,7 +173,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'ok',
       detailKey: 'doctor.sttLoaded',
       detailParams: { model: effectiveModel },
-      detail: `Transformers.js Whisper (${effectiveModel}) is loaded without a local model cache. Audio stays local.`
+      detail: `The speech model ${effectiveModel} is loaded without a local model cache. Audio stays local.`
     }
   }
   if (status.cacheState === 'corrupt' || status.cacheState === 'incomplete') {
@@ -178,7 +182,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'warn',
       detailKey: 'doctor.sttCacheIncomplete',
       detailParams: { model: effectiveModel, cacheState: status.cacheState },
-      detail: `Transformers.js Whisper (${effectiveModel}) has a ${status.cacheState} local cache; it is cleaned before the next download, which requires explicit consent. Audio stays local.`
+      detail: `The speech model ${effectiveModel} has a ${status.cacheState} local cache; it is cleaned before the next download, which requires explicit consent. Audio stays local.`
     }
   }
   if (status.consentGranted) {
@@ -187,7 +191,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
       status: 'warn',
       detailKey: 'doctor.sttNotDownloadedConsented',
       detailParams: { model: effectiveModel },
-      detail: `Transformers.js Whisper (${effectiveModel}) is not downloaded yet; download consent is granted and the model downloads on first use. Audio stays local.${recoveryNote}`
+      detail: `The speech model ${effectiveModel} is not downloaded yet; download consent is granted and the model downloads on first use. Audio stays local.${recoveryNote}`
     }
   }
   return {
@@ -195,7 +199,7 @@ function sttCheckFor(ctx: DoctorContext): DoctorReportV2['checks'][number] {
     status: 'warn',
     detailKey: 'doctor.sttNotDownloaded',
     detailParams: { model: effectiveModel },
-    detail: `Transformers.js Whisper (${effectiveModel}) is not downloaded yet; it downloads only after explicit consent. Audio stays local.${recoveryNote}`
+    detail: `The speech model ${effectiveModel} is not downloaded yet; it downloads only after explicit consent. Audio stays local.${recoveryNote}`
   }
 }
 

@@ -100,6 +100,26 @@ A request in a quiet room is as quick as before: from the last sound to the fina
 
 What is left: with its own voice only 6 dB below the person's, which is half as loud, an English "Stop" was never heard, and once in two rounds at 15 dB. A Korean 하트 comes out as 카트 or 파트 when another voice nearly as loud lies over it. The faults were found with these same cases, so expect less of new ones. These are synthetic voices mixed by a computer; a real room, speaker and microphone were not measured.
 
+## Hearing the words
+
+Which recognizer makes the fewest mistakes on a computer. Twenty short sentences per language read aloud by people ([FLEURS](https://huggingface.co/datasets/google/fleurs), CC BY 4.0), once in a quiet room and once with another person talking 10 dB lower. A cell shows the share of letters that were wrong, quiet and with talk; below it the median time for one sentence. MacBook with 16 GB, 2026-12-25 (`tests/live/stt-compare-live.test.ts`).
+
+| | Korean | English | Japanese | Chinese | Hindi | Size |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Apple, macOS 26 (asked first) | **3.9 / 8.3%**<br>139 ms | 4.7 / 13.9%<br>152 ms | **6.0** / 15.2%<br>201 ms | 8.7 / 26.0%<br>200 ms | 6.7 / **9.6%**\*<br>220 ms | in macOS |
+| **SenseVoice Small** | 6.4 / 12.0%<br>295 ms | **3.6 / 8.8%**<br>198 ms | 9.5 / 16.4%<br>326 ms | **7.3 / 24.3%**<br>257 ms | – | 240 MB |
+| **ReazonSpeech** | – | – | 8.4 / **13.7%**<br>230 ms | – | – | 169 MB |
+| **IndicWav2Vec** | – | – | – | – | **2.4** / 22.9%<br>1,088 ms | 197 MB |
+| Whisper Base (used before) | 13.4 / 24.7%<br>622 ms | 6.6 / 15.1%<br>673 ms | 26.5 / 37.1%<br>695 ms | 20.2 / 39.8%<br>580 ms | 54.0 / 62.5%<br>644 ms | 280 MB |
+
+\* Apple writes Hindi in Latin letters; compared by consonants, so not the same measure as the others.
+
+The bold models are what *Auto* takes when Apple's recognizer cannot answer: an older macOS, Windows, Linux, or *Only the model below*. SenseVoice holds 0.5 GB of memory and opens in 1.9 s, Whisper Base 1.5 GB and 3.4 s. Speed on Windows and Linux was not measured.
+
+- **Tried and left out:** a Korean Zipformer (85 MB; 25.6 / 31.8%), Moonshine Base for English (67 MB; 7.1 / 18.5%), and SenseVoice as a second opinion on sentences Apple was unsure of, which helped about as often as it hurt.
+- **Step Plan as the second ear**, six of the same sentences per language: English 0.0 / 6.3%, Japanese 4.6 / 3.9%, Chinese 6.8 / 7.7%, about 0.6 s. It is weak in Korean (one of three) and writes Hindi in English. On the same six Apple had 5.2 / 9.8%, 5.2 / 20.0% and 10.1 / 23.3%. The other services were not measured.
+- These are read sentences, not commands, and few of them: a difference of one or two points means nothing.
+
 ## Decision models
 
 The same eight requests on public websites with twelve brains, each without and with a decision model in turn. What it speeds up is the first click, where it was sure which control was meant (half of these with `jev-1.16` and `clef`, a third with `clef-2`):

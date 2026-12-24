@@ -1,5 +1,6 @@
 import { join } from 'node:path'
-import { ServerSpeech, ServerTts, STT_SERVER_PRESETS, TTS_SERVER_DEFAULTS } from '../audio/server-speech'
+import { sttModel, sttService, sttWeakAt } from '@shared/stt-services'
+import { ServerSpeech, ServerTts, TTS_SERVER_DEFAULTS } from '../audio/server-speech'
 import { isLoopbackUrl } from '@shared/base-url'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
@@ -43,7 +44,7 @@ import type {
 } from '@shared/provider'
 import { AudioController, MISHEARD_BELOW } from '../audio/audio-controller'
 import { seenParts } from './panel-position'
-import { LocalStt, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
+import { LocalStt, resolveSttLanguage, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type StreamingTts, type TtsVoiceOptions } from '../audio/tts'
 import { likeOwnVoice, withoutOwnVoice } from '../audio/own-voice'
 import { saysGoOn } from '../core/mid-task'
@@ -782,6 +783,7 @@ export class AppController {
         consent: this.resolveSttConsent(),
         engine: this.store.settings.sttEngine ?? 'auto',
         server: this.sttServer(this.store.settings),
+        serverWhen: this.store.settings.sttServerWhen ?? 'doubt',
         ...(deps.onDeviceSpeech ? { onDevice: deps.onDeviceSpeech } : {})
       })
     // When callers pass a pre-built LocalStt (Electron main wires doctorReport to it),
@@ -791,6 +793,7 @@ export class AppController {
       stt.updateOptions({
         engine: this.store.settings.sttEngine ?? 'auto',
         server: this.sttServer(this.store.settings),
+        serverWhen: this.store.settings.sttServerWhen ?? 'doubt',
         ...(deps.onDeviceSpeech ? { onDevice: deps.onDeviceSpeech } : {})
       })
     }
@@ -1285,14 +1288,18 @@ export class AppController {
   /** The transcription server the person picked, or null; the same one while nothing about it changed. */
   private sttServer(settings: FreediveSettings): ServerSpeech | null {
     if (settings.sttEngine !== 'server') return null
-    const preset = STT_SERVER_PRESETS[settings.sttServerPreset ?? 'openai']
-    const baseUrl = settings.sttServerBaseUrl || preset.baseUrl
-    const model = settings.sttServerModel || preset.model
-    const apiKey = preset.keyId ? this.store.resolveApiKey(preset.keyId) : undefined
-    const key = JSON.stringify([baseUrl, model, apiKey ?? ''])
+    const service = sttService(settings.sttServerPreset)
+    // Good English is no help to someone speaking Korean: this Mac hears them better.
+    if (sttWeakAt(service, resolveSttLanguage(settings.sttLanguage, this.deps.getOsLocale?.()))) return null
+    const keyId = service.keyIds.find((id) => this.store.resolveApiKey(id) !== undefined) ?? service.keyIds[0]
+    const apiKey = this.store.resolveApiKey(keyId)
+    // A key goes where it was saved for: a plan's region, or the person's own gateway.
+    const baseUrl = settings.sttServerBaseUrl || settings.providers?.[keyId]?.baseUrl || service.baseUrl
+    const model = sttModel(service, settings.sttServerModel)
+    const key = JSON.stringify([service.id, baseUrl, model, apiKey ?? ''])
     if (key !== this.sttServerKey || !this.sttServerCache) {
       this.sttServerKey = key
-      this.sttServerCache = new ServerSpeech({ baseUrl, model, ...(apiKey ? { apiKey } : {}) })
+      this.sttServerCache = new ServerSpeech({ baseUrl, model, service, ...(apiKey ? { apiKey } : {}) })
     }
     return this.sttServerCache
   }
@@ -1306,7 +1313,8 @@ export class AppController {
         language: settings.sttLanguage ?? 'auto',
         consent: this.resolveSttConsent(),
         engine: settings.sttEngine ?? 'auto',
-        server: this.sttServer(settings)
+        server: this.sttServer(settings),
+        serverWhen: settings.sttServerWhen ?? 'doubt'
       })
     } catch {
       // STT option application must never break settings persistence.

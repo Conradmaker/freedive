@@ -1,32 +1,17 @@
-// Speech to text on a server that speaks OpenAI's `POST /audio/transcriptions`: OpenAI itself
-// (gpt-4o-mini-transcribe, Freefall's default engine), Groq (whisper-large-v3-turbo), or one on this
-// machine or network (whisper.cpp `whisper-server --inference-path /v1/audio/transcriptions`, the
-// Opensky route; speaches / faster-whisper-server; LocalAI). Only when the person picks it: with a cloud
-// server, what they say leaves the Mac. Any failure answers null, and Apple's recognizer or Whisper
+// Speech to text by a service the person has a key or a plan for (shared/stt-services.ts), or by a server of their own
+// that speaks OpenAI's `POST /audio/transcriptions` (whisper.cpp `whisper-server --inference-path
+// /v1/audio/transcriptions`, the Opensky route; speaches / faster-whisper-server; LocalAI). Only when the person picks
+// it: with a cloud service, what they say leaves the Mac. Any failure answers null, and Apple's recognizer or Whisper
 // on this Mac takes the utterance instead.
-import type { OnDeviceSpeech } from './stt'
-
-export type SttServerPreset = 'openai' | 'groq' | 'custom'
-
-export interface SttServerPresetInfo {
-  baseUrl: string
-  model: string
-  /** Where its key is kept (SettingsStore.getApiKey id); none for a server on this machine. */
-  keyId?: string
-}
-
-export const STT_SERVER_PRESETS: Record<SttServerPreset, SttServerPresetInfo> = {
-  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini-transcribe', keyId: 'openai' },
-  groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3-turbo', keyId: 'groq' },
-  // whisper.cpp's server and speaches both default to a port on this machine; the model name is the
-  // server's (speaches: "Systran/faster-whisper-small"; whisper.cpp ignores it).
-  custom: { baseUrl: 'http://127.0.0.1:8080/v1', model: 'whisper-1', keyId: 'stt-server' }
-}
+import type { SttService } from '@shared/stt-services'
+import type { SpeechService } from './stt'
 
 export interface ServerSpeechConfig {
   baseUrl: string
   model: string
   apiKey?: string
+  /** How this service is asked; OpenAI's way unless given. */
+  service?: Pick<SttService, 'wire' | 'path' | 'languageField' | 'whisper'>
   fetchImpl?: typeof fetch
   /** Longest wait for one answer before this Mac answers instead. */
   timeoutMs?: number
@@ -62,7 +47,21 @@ export function transcriptionLanguage(language: string | undefined): string | un
   return code && /^[a-z]{2,3}$/.test(code) ? code : undefined
 }
 
-export class ServerSpeech implements OnDeviceSpeech {
+/** What the closing event of Step's answer carries; nothing when it broke off or said an error. */
+function lastEvent(stream: string): { text?: unknown } {
+  for (const line of stream.split('\n')) {
+    if (!line.startsWith('data:')) continue
+    try {
+      const event = JSON.parse(line.slice(5)) as { type?: string; text?: unknown }
+      if (event.type === 'transcript.text.done') return event
+    } catch {
+      // Not an event of ours ("[DONE]").
+    }
+  }
+  return {}
+}
+
+export class ServerSpeech implements SpeechService {
   private warmedAt = -Infinity
   /** The last answer was a refusal (bad key, unknown model): not asked again until settings change. */
   private refused = false
@@ -95,27 +94,46 @@ export class ServerSpeech implements OnDeviceSpeech {
       .catch(() => undefined)
   }
 
-  async transcribe(pcm16k: Int16Array, language: string | undefined): Promise<string | null> {
-    if (!this.available || pcm16k.length === 0) return null
-    const code = transcriptionLanguage(language)
-    const buildForm = (): FormData => {
-      const form = new FormData()
-      form.append('file', new Blob([wavFile(pcm16k)], { type: 'audio/wav' }), 'speech.wav')
-      form.append('model', this.config.model)
+  /** The clip as this service takes it: a form as OpenAI's, or Step's JSON. */
+  private body(pcm16k: Int16Array, code: string | undefined): FormData | string {
+    const { service, model } = this.config
+    if (service?.wire === 'step') {
+      return JSON.stringify({
+        audio: {
+          data: wavFile(pcm16k).toString('base64'),
+          input: { transcription: { model, ...(code ? { language: code } : {}), enable_itn: true }, format: { type: 'wav' } }
+        }
+      })
+    }
+    const form = new FormData()
+    form.append('model', model)
+    const field = service ? service.languageField : 'language'
+    if (code && field) form.append(field, code)
+    // Whisper's own; the others do not document them.
+    if (!service || service.whisper) {
       form.append('response_format', 'json')
       form.append('temperature', '0')
-      if (code) form.append('language', code)
-      return form
     }
+    // xAI reads the file only as the last field.
+    form.append('file', new Blob([wavFile(pcm16k)], { type: 'audio/wav' }), 'speech.wav')
+    return form
+  }
+
+  /** `waitMs`: longest wait for the answer, where one from this Mac is already in hand. */
+  async transcribe(pcm16k: Int16Array, language: string | undefined, waitMs?: number): Promise<string | null> {
+    if (!this.available || pcm16k.length === 0) return null
+    const code = transcriptionLanguage(language)
+    const step = this.config.service?.wire === 'step'
+    const signal = AbortSignal.timeout(waitMs ?? this.config.timeoutMs ?? ANSWER_MS)
     const fetchImpl = this.config.fetchImpl ?? fetch
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const response = await fetchImpl(`${this.base}/audio/transcriptions`, {
+        const response = await fetchImpl(`${this.base}${this.config.service?.path ?? '/audio/transcriptions'}`, {
           method: 'POST',
-          headers: this.headers(),
-          body: buildForm(),
+          headers: { ...this.headers(), ...(step ? { 'content-type': 'application/json', accept: 'text/event-stream' } : {}) },
+          body: this.body(pcm16k, code),
           redirect: 'error',
-          signal: AbortSignal.timeout(this.config.timeoutMs ?? ANSWER_MS)
+          signal
         })
         if (!response.ok) {
           // Refused or unknown: this Mac answers from now on.
@@ -130,7 +148,7 @@ export class ServerSpeech implements OnDeviceSpeech {
           }
           return null
         }
-        const body = (await response.json()) as { text?: unknown }
+        const body = (step ? lastEvent(await response.text()) : await response.json()) as { text?: unknown }
         return typeof body.text === 'string' ? body.text.trim() : null
       } catch {
         return null

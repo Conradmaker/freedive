@@ -142,6 +142,8 @@ describe('Wave 5: Voice precision, hallucination filters, smart barge-in & local
     expect(parseVoiceApproval('セッション中許可')).toBe('approve-session')
     expect(parseVoiceApproval('yes')).toBe('approve')
     expect(parseVoiceApproval('아니요')).toBe('deny')
+    // Apple's recognizer writes Hindi in Latin letters.
+    expect(['Haan ji.', 'theek hai', 'Nahin', 'mat karo'].map((said) => parseVoiceApproval(said))).toEqual(['approve', 'approve', 'deny', 'deny'])
   })
 
   it('supports instant window/folder commands and pointer-aware click here commands', () => {

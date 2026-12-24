@@ -80,6 +80,8 @@ describe('stop phrases', () => {
       '停止',
       '停下',
       'रुको',
+      'Ruko.',
+      'band karo',
       'توقف',
       'стоп',
       'arrête',

@@ -201,6 +201,14 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'रुक जाओ',
     'रुकिए',
     'एक मिनट',
+    // Apple's recognizer writes Hindi in Latin letters.
+    'ruko',
+    'roko',
+    'ruk jao',
+    'ruk jaao',
+    'rukiye',
+    'band karo',
+    'ek minat',
     'توقف',
     'وقف',
     'قف',
@@ -270,7 +278,7 @@ const POLITE_WORDS = [
 
 const POLITE_SET = new Set(POLITE_WORDS)
 
-const NO_WORDS = new Set(['no', 'nope', 'oh', '아니', '아니야', '아니요', '야', 'いや', 'いいえ', '不', '不是', 'नहीं'].map(normalizeForStop))
+const NO_WORDS = new Set(['no', 'nope', 'oh', '아니', '아니야', '아니요', '야', 'いや', 'いいえ', '不', '不是', 'नहीं', 'nahin', 'nahi'].map(normalizeForStop))
 
 function stripPolite(words: string[]): string[] {
   let start = 0

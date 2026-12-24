@@ -1,7 +1,7 @@
 import { soundsFinished, soundsUnfinished } from './sentence-end'
 import { int16ToFloat32, resamplePcm, rmsEnergy, VadDetector } from './vad'
 import type { Heard } from './apple-speech'
-import type { LocalStt } from './stt'
+import { MISHEARD_BELOW, UNSURE_BELOW, type LocalStt } from './stt'
 import type { FreediveSettings } from '../core/settings'
 import { cleanTranscript, heardSpeech, isStopPhrase } from './utterance'
 
@@ -127,11 +127,7 @@ const SETTLED_FINISHED_MS = 500
 /** Only sound and no words for this long: music. The clip is cut to its last second, so the request is not read behind it. */
 const WORDLESS_SAMPLES = 16000 * 3
 const WORDLESS_KEEP_SAMPLES = 16000
-/** A preview less sure than this is not taken for the finished sentence: it is read once more (native/speech.swift). */
-const UNSURE_BELOW = 0.88
-
-/** Less sure than this and it is mostly music or noise: 23 of 55 misheard clips, none of 57 heard right (12-23). */
-export const MISHEARD_BELOW = 0.6
+export { MISHEARD_BELOW }
 
 /** Strict-quiet margin (Freefall `audio/early.py`): soft speech 6 dB over noise floor invalidates an early snapshot. */
 const EARLY_QUIET_MARGIN_DB = 6
@@ -258,7 +254,7 @@ export class AudioController {
     if (!callback) return
     // Avoid paid 1 Hz cloud STT uploads when streaming early-start is disabled.
     const settings = this.deps.getSettings()
-    if (settings.sttEngine === 'server' && !settings.streamingIntentEnabled) return
+    if (settings.sttEngine === 'server' && !settings.streamingIntentEnabled && this.deps.previewIntervalMs?.() === undefined) return
     // Once a pause begins (or early final transcription is already in flight),
     // do not launch a competing partial STT job on the same CPU/device.
     if (this.early || this.vad.trailingSilenceSamples >= EARLY_COMMAND_PAUSE_SAMPLES) return
@@ -303,7 +299,7 @@ export class AudioController {
   /** `finished`: the sentence is over, so a doubtful one is worth reading once more. */
   private async read(pcm: Int16Array, finished = false): Promise<Heard> {
     const stt = this.deps.stt as Partial<Pick<LocalStt, 'hear'>> & Pick<LocalStt, 'transcribe'>
-    return stt.hear ? stt.hear(pcm, 16000, finished) : { text: await stt.transcribe(pcm, 16000) }
+    return stt.hear ? stt.hear(pcm, 16000, finished, this.held) : { text: await stt.transcribe(pcm, 16000) }
   }
 
   /** A preview's words taken for the finished sentence; read once more when they are in doubt. */
