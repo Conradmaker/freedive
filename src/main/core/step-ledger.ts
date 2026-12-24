@@ -30,7 +30,7 @@ function aim(action: Action, field?: string): string {
     case 'double-click':
     case 'triple-click':
     case 'right-click':
-      return action.label ? quoted(action.label, LABEL_MAX) : `at ${Math.round(action.x)},${Math.round(action.y)}`
+      return action.label ? `${quoted(action.label, LABEL_MAX)}${action.type === 'click' && action.row ? ` of ${quoted(action.row, LABEL_MAX)}` : ''}` : `at ${Math.round(action.x)},${Math.round(action.y)}`
     case 'type': {
       const text = quoted(maskSecrets(action.text), TYPED_MAX)
       return `${text}${field ? ` into ${quoted(field, LABEL_MAX)}` : ''}${action.submit ? ' + Return' : ''}`
@@ -117,8 +117,10 @@ function again(a: Action, b: Action): boolean {
   if (a.type === 'scroll' && b.type === 'scroll') return a.direction === b.direction
   if (a.type === 'open-app' && b.type === 'open-app') return sameWords(a.app, b.app)
   if (a.type === 'type' && b.type === 'type') return a.text === b.text
-  const at = a as { x?: number; y?: number; label?: string }
-  const to = b as { x?: number; y?: number; label?: string }
+  const at = a as { x?: number; y?: number; label?: string; row?: string }
+  const to = b as { x?: number; y?: number; label?: string; row?: string }
+  // The heart of another room, after "show more" once more.
+  if (at.row !== undefined && to.row !== undefined && at.row !== to.row) return false
   if (at.x === undefined || at.y === undefined || to.x === undefined || to.y === undefined) return false
   return sameWords(at.label, to.label) || (Math.abs(at.x - to.x) <= NEAR && Math.abs(at.y - to.y) <= NEAR)
 }
@@ -127,6 +129,22 @@ function again(a: Action, b: Action): boolean {
 export function backAndForth(done: readonly Action[]): readonly [Action, Action] | null {
   const [a, b, c, d] = done.slice(-4)
   return a && b && c && d && again(a, c) && again(b, d) && !again(a, b) ? [c, d] : null
+}
+
+/**
+ * Told twice that it goes round in a circle, step-5 went on to the twentieth step, 36 s (12-25). The last ten things done
+ * are only two, in turn, or one text typed again and again. "+" pressed ten times is what somebody asked for.
+ */
+export function goesRound(done: readonly Action[]): boolean {
+  const last = done.slice(-10)
+  if (last.length < 10) return false
+  const kinds: Action[] = []
+  const order = last.map((action) => {
+    const at = kinds.findIndex((one) => again(one, action))
+    return at >= 0 ? at : kinds.push(action) - 1
+  })
+  if (kinds.length === 1) return kinds[0]!.type === 'type'
+  return kinds.length === 2 && order.filter((kind, index) => index > 0 && kind !== order[index - 1]).length >= 4
 }
 
 /** Scrolling on and on after the step that did it (the same model, once it no longer reopened the filter). */

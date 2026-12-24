@@ -16,7 +16,7 @@ export const GEMINI_PLAN_SCHEMA = {
         properties: {
           type: {
             type: 'string',
-            enum: ['click', 'double-click', 'triple-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app', 'wait', 'say', 'annotate', 'inspect', 'ask', 'done']
+            enum: ['click', 'double-click', 'triple-click', 'right-click', 'move', 'drag', 'scroll', 'type', 'key', 'open-app', 'wait', 'say', 'annotate', 'inspect', 'read', 'ask', 'done']
           },
           x: NUMBER,
           y: NUMBER,
@@ -24,6 +24,8 @@ export const GEMINI_PLAN_SCHEMA = {
           height: NUMBER,
           element: { type: 'integer', description: 'The number of a listed control to click or type into, instead of x and y.' },
           label: { type: 'string', description: 'The visible text of the control clicked.' },
+          row: { type: 'string', description: 'With a label many rows have: the name of its own row.' },
+          links: { type: 'array', items: STRING, description: 'With read: the numbers or names of the links whose pages are to be read.' },
           modifiers: { type: 'array', items: { type: 'string', enum: ['cmd', 'shift', 'alt', 'ctrl'] }, description: 'Optional modifier keys held during click.' },
           effect: { type: 'string', enum: ['deletes', 'sends', 'pays', 'grants'], description: 'What a click brings about when its label does not say so.' },
           clear: { type: 'boolean', description: 'Select all and clear the field before typing.' },

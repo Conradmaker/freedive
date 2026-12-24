@@ -86,6 +86,7 @@ const MARKS = {
   'install-app': [IconDownload, 'open'],
   wait: [IconClock, 'look'],
   inspect: [IconEye, 'look'],
+  read: [IconEye, 'look'],
   say: [IconMessageCircle, 'look'],
   annotate: [IconEye, 'look'],
   check: [IconCheck, 'good'],

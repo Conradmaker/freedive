@@ -109,6 +109,8 @@ export function classifyEarlyAction(action: Action): EarlyActionClassification {
       return { reversible: false, reason: 'clicks may activate send/delete controls' }
     case 'inspect':
       return { reversible: true, reason: 'read-only zoom inspection' }
+    case 'read':
+      return { reversible: false, reason: 'reading ahead waits for the whole request' }
     case 'drag':
       return { reversible: false, reason: 'drag may move or delete items' }
     default:

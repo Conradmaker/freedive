@@ -254,6 +254,28 @@ export const ACTION_PLAN_JSON_SCHEMA = {
               annotation: annotationSchema
             }
           },
+          // Branches of their own: under a strict schema every field of a branch is written out, null or not.
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['type', 'label', 'row'],
+            properties: { type: { const: 'click' }, label, row: { type: 'string', minLength: 1, maxLength: 80 } }
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['type', 'label', 'text'],
+            properties: { type: { const: 'type' }, label, text: { type: 'string', maxLength: 4000 }, clear: { type: 'boolean' }, submit: { type: 'boolean' } }
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['type', 'links'],
+            properties: {
+              type: { const: 'read' },
+              links: { type: 'array', minItems: 1, maxItems: 10, items: { anyOf: [{ type: 'integer', minimum: 1, maximum: 99999 }, { type: 'string', minLength: 1, maxLength: 120 }] } }
+            }
+          },
           {
             type: 'object',
             additionalProperties: false,
@@ -320,7 +342,8 @@ export function stripElementFromActionSchema(schema: unknown): unknown {
   return copy
 }
 
-export const MAX_ACTIONS_PER_TURN = 12
+/** More than the prompt asks for (12): inviting eleven people or filling a form five times is one reply (TASK-88). */
+export const MAX_ACTIONS_PER_TURN = 40
 
 /**
  * Convert a standard JSON Schema into the OpenAI strict `response_format`
@@ -416,11 +439,16 @@ function typedAction(action: unknown): unknown {
 }
 
 export function typedActions(payload: unknown): unknown {
-  if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { actions?: unknown }).actions)) return payload
+  if (!payload || typeof payload !== 'object') return payload
+  // {"note":"…","say":"모두 초대했습니다","done":{…}}, with nothing more to press and so no list at all (step-5, 12-25: refused, and asked for again).
+  const { actions: listed, done: over, say } = payload as { actions?: unknown; done?: unknown; say?: unknown }
+  if (listed === undefined && ((over !== undefined && over !== null && over !== false) || (typeof say === 'string' && say.trim()))) return typedActions({ ...payload, actions: [] })
+  if (!Array.isArray(listed)) return payload
   const actions = (payload as { actions: unknown[] }).actions.map((action) => dragEnds(typedAction(action)))
   // {"actions":[…],"done":{"summary":"…"}}: the done of the plan, put beside it (gpt-6-luna without a schema, 2026-12-22).
   const done = (payload as { done?: unknown }).done
-  const ended = done === true || (typeof done === 'object' && done !== null && !Array.isArray(done))
-  if (ended && !actions.some((action) => (action as { type?: unknown } | null)?.type === 'done')) actions.push({ type: 'done', ...(done === true ? {} : (done as Record<string, unknown>)) })
+  const told = typeof done === 'string' && done.trim().length > 1 && !/^(?:false|no|none|null)$/i.test(done.trim())
+  const ended = done === true || told || (typeof done === 'object' && done !== null && !Array.isArray(done))
+  if (ended && !actions.some((action) => (action as { type?: unknown } | null)?.type === 'done')) actions.push({ type: 'done', ...(done === true ? {} : told ? (/^(?:true|yes)$/i.test(done.trim()) ? {} : { summary: done }) : (done as Record<string, unknown>)) })
   return { ...(payload as Record<string, unknown>), actions }
 }

@@ -116,4 +116,48 @@ describe.skipIf(!canBuildSwift())('the walk over a page (native/ax-walk.swift)',
     expect(await find('Release history', [button(long, 9000), button('Release history', 9100)])).toEqual(['Release history'])
     expect(await find('Release', [button(long, 9000)])).toEqual([])
   })
+
+  // A shop of plain boxes, as Chrome tells it: name, price, "−", "1", "+", "Add", and the next card right after it.
+  describe('cards in one long run', () => {
+    const run = (said: string, mark: string, place?: (item: string, at: number) => [number, number]): Promise<string[] | undefined> => {
+      const items = said.split(' ')
+      const marks = items.flatMap((item, at) => (item === mark ? [at] : []))
+      const shapes = items.map((item) => (item === 'add' || /^[-+x]/.test(item) ? 'AXButton' : /^\d/.test(item) ? 'AXStaticText' : /^h/.test(item) ? 'AXHeading' : 'AXGroup(AXStaticText)'))
+      return swift.cards({ shapes, marks, ...(place ? { places: items.map((item, at) => [...place(item, at), 40, 20]) } : {}) }).then((cards) => cards && marks.map((at) => (cards[at] ? items.slice(...cards[at]).join(' ') : '-')))
+    }
+    const shop = 'menu hTitle milk 2850 - 1 + add egg 4200 - 1 + add tofu 1800 - 1 + add'
+    const cards = ['milk 2850 - 1 + add', 'egg 4200 - 1 + add', 'tofu 1800 - 1 + add']
+    it('are told apart by what repeats, wherever in the card the button is', async () => {
+      expect(await run(`${shop} hEnd`, 'add')).toEqual(cards)
+      expect(await run(`${shop} hEnd`, '+')).toEqual(cards)
+      expect(await run(`${shop} hEnd`, '-')).toEqual(cards)
+      expect(await run('hTitle add milk 2850 add egg 4200 add tofu 1800 hEnd', 'add')).toEqual(['add milk 2850', 'add egg 4200', 'add tofu 1800'])
+    })
+    // Two in a row of a grid, each card three lines high.
+    const grid = (names: string[]) => (item: string, at: number): [number, number] => {
+      const card = Math.max(0, Math.floor((at - names.indexOf('milk')) / 6))
+      const line = item === '-' ? [0, 60] : item === '1' ? [45, 60] : item === '+' ? [90, 60] : item === 'add' ? [300, 60] : /^\d/.test(item) ? [0, 24] : [0, 0]
+      return [(card % 2) * 400 + line[0]!, 100 + Math.floor(card / 2) * 160 + line[1]!]
+    }
+    it('are cut by their places where what follows looks like one more card', async () => {
+      const said = `${shop} bean 0 x`
+      expect(await run(said, '+')).toBeUndefined()
+      expect(await run(said, '+', grid(said.split(' ')))).toEqual(cards)
+      expect(await run(said, 'add', grid(said.split(' ')))).toEqual(cards)
+    })
+    it('take the button at the far end of a line for one with its name', async () => {
+      const said = 'menu 5 add milk 2850 add egg 4200 add tofu 1800'
+      const line = (at: number): number => 100 + Math.floor((at - 2) / 3) * 40
+      expect(await run(said, 'add', (item, at) => [item === 'add' ? 0 : /^\d/.test(item) ? 500 : 60, line(at)])).toEqual(['add milk 2850', 'add egg 4200', 'add tofu 1800'])
+      const last = 'milk 2850 add egg 4200 add bean 0 x'
+      expect(await run(last, 'add', (item, at) => [item === 'add' || item === 'x' ? 700 : /^\d/.test(item) ? 300 : 0, 100 + Math.floor(at / 3) * 40])).toEqual(['milk 2850 add', 'egg 4200 add'])
+    })
+    it('leave out what one of them has more', async () => {
+      expect(await run('hTitle milk 2850 - 1 + add egg 0 x tofu 1800 - 1 + add leek 2700 - 1 + add', 'add')).toEqual(['milk 2850 - 1 + add', 'tofu 1800 - 1 + add', 'leek 2700 - 1 + add'])
+    })
+    it('are no run when nothing repeats, or nothing is between', async () => {
+      expect(await run('milk add add add', 'add')).toBeUndefined()
+      expect(await run('hOne add milk 2850 - add', 'add')).toBeUndefined()
+    })
+  })
 })

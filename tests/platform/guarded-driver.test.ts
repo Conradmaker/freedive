@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DisplaySnapshot, PlatformInfo } from '@shared/bridge'
+import { abilitiesOf } from '../../src/main/platform/abilities'
 import { wrapDriverWithEscapeGuard } from '../../src/main/platform/guarded-driver'
 import { MacOsAxClient } from '../../src/main/platform/macos-ax'
 import type { PlatformDriver } from '../../src/main/platform/types'
@@ -216,5 +217,28 @@ describe('Wave 1 production wiring: wrapDriverWithEscapeGuard + AppController + 
     expect(fake.sent[0]).toMatchObject({ cmd: 'active', excludePid: 9999 })
     expect(fake.sent[1]).toMatchObject({ cmd: 'query', excludePid: 9999 })
     client.close()
+  })
+})
+
+describe('what the driver can do reaches the engine whole (TASK-88)', () => {
+  it('hands on every ability with all it is given, and none that is not there', async () => {
+    const calls: unknown[][] = []
+    const driver = {
+      id: 'macos',
+      label: 'Fake',
+      available: true,
+      execute: async () => ({ ok: true }),
+      releaseKeys: async () => undefined,
+      revealNamed: async (...given: unknown[]) => (calls.push(given), true),
+      linkTargets: async (...given: unknown[]) => (calls.push(given), ['https://a.example/']),
+      resolveApp: async (...given: unknown[]) => (calls.push(given), { ok: false, reason: 'not-found', candidates: [] })
+    } as unknown as PlatformDriver
+    const handed = abilitiesOf(wrapDriverWithEscapeGuard(driver, { suppress: () => undefined, restore: () => undefined }))
+    const bounds = { x: 0, y: 0, width: 10, height: 10 }
+    await handed.revealNamed!('Follow', bounds, 'Ann')
+    await handed.linkTargets!(['a1'], ['News'])
+    await handed.resolveApp!('Figma', true)
+    expect(calls).toEqual([['Follow', bounds, 'Ann'], [['a1'], ['News']], ['Figma', true]])
+    expect(Object.keys(handed).sort()).toEqual(['linkTargets', 'resolveApp', 'revealNamed'])
   })
 })

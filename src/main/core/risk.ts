@@ -525,6 +525,14 @@ export function assessAction(action: Action): RiskAssessment {
         preview: ['Zooms into a screen region'],
         previewKeys: [{ key: 'hud.previewDraws' }]
       }
+    case 'read':
+      return {
+        risk: 'safe',
+        pinned: false,
+        reasons: [],
+        preview: ['Reads the pages behind these links'],
+        previewKeys: [{ key: 'hud.previewReads' }]
+      }
     case 'ask':
       return {
         risk: 'safe',
@@ -585,6 +593,8 @@ export function actionSignature(action: Action): string {
       return `annotate:${action.annotation.kind}`
     case 'inspect':
       return `inspect:${Math.round(action.x / 50)}:${Math.round(action.y / 50)}:${Math.round(action.width / 50)}:${Math.round(action.height / 50)}`
+    case 'read':
+      return `read:${action.links.join('|')}`
     case 'ask':
       return 'ask'
     case 'done':

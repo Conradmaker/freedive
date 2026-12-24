@@ -283,8 +283,15 @@ export class LivePlan {
     this.wake()
   }
 
+  /** The note stood before the first action: what is done was chosen with it in mind. */
+  get noteFirst(): boolean {
+    return this.thought
+  }
+  private thought = false
+
   private take(written: Action): void {
     if (this.shut) return
+    if (this.actions.length === 0) this.thought = this.note !== undefined
     const action = this.settle(written)
     if (!this.opening) {
       this.actions.push(action)

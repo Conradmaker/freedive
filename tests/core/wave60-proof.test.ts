@@ -141,7 +141,8 @@ describe('a click proven by the window title', () => {
     // After another click it may be one step too far ("more", then "101-200").
     const second = await run('다음 목록으로 넘겨 줘', [[click('Sort')], [click('Next')], [{ type: 'done' }]], ['List', 'List'])
     expect(second.calls).toBe(3)
-    expect((await step('다음 회의가 언제야?')).calls).toBe(2)
+    // A question that ends without a word is asked about once more.
+    expect((await step('다음 회의가 언제야?')).calls).toBe(3)
   })
 
   it('ends when the brain, told that the step was taken, would take another', async () => {

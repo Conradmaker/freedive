@@ -179,6 +179,13 @@ describe('asking a plan with as little thinking as it takes', () => {
     expect(leastThinking('openrouter')).toBeUndefined()
   })
 
+  it('lets Step send its answer as it writes it: no JSON mode, and the effort that starts writing at once', async () => {
+    const { calls, fetchImpl } = internet(() => reply(PLAN_TEXT))
+    await createProvider({ config: { providerId: 'plan-step' }, apiKey: 'k', fetchImpl, catalogDir: tempDir() }).plan(request)
+    expect(calls.at(-1)?.body).toMatchObject({ reasoning_effort: 'low' })
+    expect(calls.at(-1)?.body).not.toHaveProperty('response_format')
+  })
+
   it('uses what models.dev says about the model: its own temperature, room for thinking, no JSON mode on Ollama', async () => {
     const dir = tempDir()
     const { calls, fetchImpl } = internet(() => reply(PLAN_TEXT))
@@ -243,6 +250,26 @@ describe('a plan that thinks aloud or has nothing left', () => {
     expect((await ask(() => stream(...typed))).actions).toMatchObject([{ type: 'type', text: '<think>a</think>b' }])
   })
 
+  it('hangs up on a reply that is no plan by its first letter, and asks once more in JSON mode', async () => {
+    let heard = ''
+    const { calls, fetchImpl } = internet((call) => ('response_format' in call.body! ? stream(PLAN_TEXT) : stream('<tool', '_call_1>\nclick{element:3}', ' and so on')))
+    const got = await createProvider({ config: { providerId: 'plan-step' }, apiKey: 'k', fetchImpl }).plan({ ...request, onText: (delta) => (heard += delta) })
+    expect(got.actions).toMatchObject([{ type: 'click', element: 3 }])
+    expect(heard).toBe(PLAN_TEXT)
+    expect(calls.map((call) => 'response_format' in call.body!)).toEqual([false, true])
+    // The next step streams again.
+    await createProvider({ config: { providerId: 'plan-step' }, apiKey: 'k', fetchImpl }).plan({ ...request, onText: () => undefined })
+    expect(calls.map((call) => 'response_format' in call.body!)).toEqual([false, true, false, true])
+  })
+
+  it('stops reading where the JSON breaks off, with what came before passed on', async () => {
+    let heard = ''
+    const { calls, fetchImpl } = internet(() => stream('{"actions":[{"type":"click","element":3},', '{"{"type":"click"', ',"element":4}'))
+    await expect(createProvider({ config: { providerId: 'plan-step' }, apiKey: 'k', fetchImpl }).plan({ ...request, onText: (delta) => (heard += delta) })).rejects.toThrow()
+    expect(heard).toBe('{"actions":[{"type":"click","element":3},')
+    expect(calls).toHaveLength(1)
+  })
+
   it('reports a used-up plan at once, so the next brain can take over, and asks again after a short rush', async () => {
     const tries = async (message: string, headers: Record<string, string> = {}): Promise<number> => {
       const { calls, fetchImpl } = internet(() => new Response(JSON.stringify({ error: { message } }), { status: 429, headers: { 'content-type': 'application/json', ...headers } }))
@@ -276,6 +303,28 @@ describe('a plan that thinks aloud or has nothing left', () => {
     const cut = internet(() => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: PLAN_TEXT } }] })}\n\ndata: ${JSON.stringify(adaptive)}\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } }))
     await expect(createProvider({ config: { providerId: 'plan-minimax' }, apiKey: 'k', fetchImpl: cut.fetchImpl }).plan({ ...request, onText: () => undefined })).rejects.toThrow('2013')
     expect(cut.calls).toHaveLength(1)
+  })
+
+  it('asks once more when nothing at all came, and holds Step to JSON then', async () => {
+    const asked = async (answers: Array<() => Response>) => {
+      const { calls, fetchImpl } = internet(() => answers.shift()!())
+      const got = createProvider({ config: { providerId: 'plan-step' }, apiKey: 'k', fetchImpl }).plan({ ...request, onText: () => undefined })
+      return { got, calls }
+    }
+    const second = await asked([() => stream(), () => stream(PLAN_TEXT)])
+    expect((await second.got).actions).toMatchObject([{ type: 'click', element: 3 }])
+    expect(second.calls).toHaveLength(2)
+    expect(second.calls[0]!.body).not.toHaveProperty('response_format')
+    expect(second.calls[1]!.body).toMatchObject({ response_format: { type: 'json_object' } })
+    const never = await asked([() => stream(), () => stream()])
+    await expect(never.got).rejects.toThrow('Empty')
+    expect(never.calls).toHaveLength(2)
+  })
+
+  it('holds Step to JSON at once after a reply that could not be read', async () => {
+    const { calls, fetchImpl } = internet(() => reply(PLAN_TEXT))
+    await createProvider({ config: { providerId: 'plan-step' }, apiKey: 'k', fetchImpl }).plan({ ...request, strict: true })
+    expect(calls[0]!.body).toMatchObject({ response_format: { type: 'json_object' } })
   })
 
   it('counts what Step read from its cache', async () => {

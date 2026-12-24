@@ -36,6 +36,7 @@ export { default as IconCursorText } from '@tabler/icons-react/icons/IconCursorT
 export { default as IconDeviceDesktop } from '@tabler/icons-react/icons/IconDeviceDesktop'
 export { default as IconExternalLink } from '@tabler/icons-react/icons/IconExternalLink'
 export { default as IconEye } from '@tabler/icons-react/icons/IconEye'
+export { default as IconFileText } from '@tabler/icons-react/icons/IconFileText'
 export { default as IconFolderOpen } from '@tabler/icons-react/icons/IconFolderOpen'
 export { default as IconHandMove } from '@tabler/icons-react/icons/IconHandMove'
 export { default as IconHandStop } from '@tabler/icons-react/icons/IconHandStop'

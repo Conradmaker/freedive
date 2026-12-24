@@ -41,6 +41,12 @@ export interface PlanProvider {
   preferred: readonly [string, ...string[]]
   /** 'openrouter': its own `reasoning` parameter, which the adapter sends by the address. */
   thinkingOff: ThinkingSwitch | 'openrouter'
+  /**
+   * Asked for JSON, the plan writes the whole answer before it sends a word of it. Without that it streams, and this effort is its
+   * least: Step 5 sends its first words after 0.4–0.5 s and not after 1.6–2.9 s, and is through at the same time (2026-12-25).
+   * There "none" means nothing outside JSON mode: it thinks for two to four seconds.
+   */
+  streamsAt?: string
   /** `/models` answers anyone, so it does not say whether the key is right. */
   openList?: boolean
   /** Asked with one word to check the key, where a model that does not exist is refused before the key is looked at. */
@@ -76,6 +82,7 @@ export const PLAN_PROVIDERS: readonly PlanProvider[] = [
     keyEnv: ['STEPFUN_API_KEY'],
     preferred: ['step-5', 'step-3.7-flash'],
     thinkingOff: 'reasoning_effort',
+    streamsAt: 'low',
     docsUrl: 'https://platform.stepfun.ai/docs/en/step-plan/overview'
   },
   {

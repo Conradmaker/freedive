@@ -44,7 +44,7 @@ export function withoutClosed<T extends Listed>(before: readonly T[], now: reado
   return before.some((element) => element.dialog !== undefined && !open.has(element.dialog)) ? before.filter((element) => element.dialog === undefined || open.has(element.dialog)) : before
 }
 
-const SAVES_IT = /^(?:save(?: changes)?|저장|변경\s*(?:내용|사항)\s*저장|保存|変更を保存|保存更改|सहेजें)$/i
+export const SAVES_IT = /^(?:save(?: changes)?|저장|변경\s*(?:내용|사항)\s*저장|保存|変更を保存|保存更改|सहेजें)$/i
 const DROPS_IT = /^(?:don['’]?t save|discard(?: changes)?|저장\s*안\s*함|저장하지\s*않(?:음|기)|변경\s*(?:내용|사항)\s*(?:취소|버리기)|버리기|保存しない|(?:変更を)?破棄|不保存|放弃(?:更改)?|न सहेजें|सहेजें नहीं)$/i
 const NOT_TO_BE_SAVED = /without saving|(?:do not|don['’]?t|never) save|discard|저장\s*(?:은\s*)?(?:하지\s*(?:말|않|마)|안\s*하|말고|없이)|버리|保存せず|保存しない|破棄|不(?:要|用)?保存|放弃|बिना सहेजे|मत सहेज/i
 

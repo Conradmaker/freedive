@@ -372,9 +372,17 @@ export class MacOsDriver implements PlatformDriver {
     return this.axClient?.available ? this.axClient.reached(handle) : false
   }
 
-  async revealNamed(label: string, bounds?: { x: number; y: number; width: number; height: number }): Promise<boolean | Revealed> {
+  async linkTargets(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null> {
+    return this.axClient?.available ? this.axClient.linkTargets(handles, labels, this.menuTarget()) : null
+  }
+
+  async rowTexts(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null> {
+    return this.axClient?.available ? this.axClient.rowTexts(handles, labels, this.menuTarget()) : null
+  }
+
+  async revealNamed(label: string, bounds?: { x: number; y: number; width: number; height: number }, near?: string): Promise<boolean | Revealed> {
     if (!this.axClient?.available) return false
-    const shown = await this.axClient.reveal(label, this.menuTarget())
+    const shown = await this.axClient.reveal(label, this.menuTarget(), near)
     if (shown) this.invalidateElements()
     const at = typeof shown === 'object' && bounds ? inGrid(shown.to, bounds) : null
     return typeof shown === 'object' && at ? { handle: shown.handle, role: shown.role, ...at } : Boolean(shown)
@@ -833,6 +841,7 @@ export class MacOsDriver implements PlatformDriver {
         case 'say':
         case 'annotate':
         case 'inspect':
+        case 'read':
         case 'ask':
         case 'done':
           return { ok: true, detail: 'Handled by the engine' }

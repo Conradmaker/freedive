@@ -256,3 +256,62 @@ func findNamed<Element: Hashable>(
   let inside = found.filter { !rows.contains($0) }
   return inside.isEmpty ? found : inside
 }
+
+/**
+ * How much of a break there is between two things that follow each other on a page: a new card of a grid goes up again, one of a list
+ * begins some way below. On one line things belong together, however far apart (the name on the left, its button on the right).
+ */
+func breakBetween(_ one: CGRect, _ next: CGRect) -> CGFloat {
+  if next.maxY <= one.minY + 4, next.minX > one.minX { return 1000 }
+  if next.minY >= one.maxY - 4 { return max(0, next.minY - one.maxY) + 1 }
+  return max(0, next.minX - one.maxX) * 0.02
+}
+
+/**
+ * A browser leaves out boxes that say nothing by themselves, so the cards of a shop come as one long run: name, price, "−", "1", "+",
+ * "Add", name, price, … Which of these belong to each `mark`, the control all cards have ("+"): `shapes` is what kind of thing each
+ * one is. What stands between two marks most often is the end of one card and the beginning of the next; where it is cut is told by
+ * the first card, which has nothing like it before, and the last one, with nothing like it after. When that leaves a choice, by the
+ * places on the page (`places`). A card with something missing or added (sold out, a badge) is cut where a usual one would begin.
+ * Nil when it is no such run: then nothing is guessed.
+ */
+func cardsAround(_ marks: [Int], shapes: [String], places: (Int) -> CGRect? = { _ in nil }) -> [Int: Range<Int>]? {
+  guard marks.count > 1, let first = marks.first, let last = marks.last else { return nil }
+  var often: [[String]: [Int]] = [:]
+  for (one, next) in zip(marks, marks.dropFirst()) where next - one > 1 { often[Array(shapes[(one + 1)..<next]), default: []].append(one) }
+  guard let (usual, regular) = often.min(by: { ($1.value.count, $0.key.count) < ($0.value.count, $1.key.count) }), usual.count <= 40 else { return nil }
+  let size = usual.count
+  var before = 0
+  while before < size, first - before > 0, shapes[first - before - 1] == usual[size - before - 1] { before += 1 }
+  var after = 0
+  while after < size, last + after + 1 < shapes.count, shapes[last + after + 1] == usual[after] { after += 1 }
+  guard before + after >= size else { return nil }
+  // So many of a card stand before its mark.
+  var ahead = before
+  if before + after > size {
+    var best: (ahead: Int, gap: CGFloat)?
+    for count in (size - after)...before {
+      let cut = regular.compactMap { mark -> CGFloat? in
+        guard let one = places(mark + size - count), let next = places(mark + size - count + 1) else { return nil }
+        return breakBetween(one, next)
+      }
+      guard !cut.isEmpty else { continue }
+      let gap = cut.reduce(0, +) / CGFloat(cut.count)
+      if best.map({ gap > $0.gap }) ?? true { best = (count, gap) }
+    }
+    guard let found = best, found.gap > 1 else { return nil }
+    ahead = found.ahead
+  }
+  let (start, rest) = (Array(usual.suffix(ahead)), Array(usual.prefix(size - ahead)))
+  var cards: [Int: Range<Int>] = [:]
+  for (index, mark) in marks.enumerated() {
+    let from = index == 0 ? 0 : marks[index - 1] + 1
+    let end = index == marks.count - 1 ? shapes.count : marks[index + 1]
+    var to = mark + 1
+    while to < end, to - mark - 1 < rest.count, shapes[to] == rest[to - mark - 1] { to += 1 }
+    if ahead == 0 { cards[mark] = mark..<to; continue }
+    if mark - from >= ahead, Array(shapes[(mark - ahead)..<mark]) == start { cards[mark] = (mark - ahead)..<to; continue }
+    if let at = (from..<mark).last(where: { shapes[$0] == start[0] && (ahead == 1 || ($0 + 1 < mark && shapes[$0 + 1] == start[1])) }) { cards[mark] = at..<to }
+  }
+  return cards
+}

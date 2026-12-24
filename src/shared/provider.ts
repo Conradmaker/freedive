@@ -77,6 +77,8 @@ export interface ProviderRequest {
   signal: AbortSignal
   /** Streaming providers pass the plan text as it arrives, so actions can start early. */
   onText?: (delta: string) => void
+  /** The last reply to this could not be read: a service that can hold its model to JSON does it now. */
+  strict?: boolean
 }
 
 export interface ProviderUsage {

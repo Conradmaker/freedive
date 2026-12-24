@@ -65,6 +65,7 @@ import { BrainRouter } from '../core/brain-router'
 import { ModelSpeeds } from './model-speeds'
 import { RunHistory } from './run-history'
 import { InputMonitor } from '../platform/monitor'
+import { abilitiesOf } from '../platform/abilities'
 import type { PlatformDriver } from '../platform/types'
 import { RealtimeResidentSession } from '../providers/realtime/resident-session'
 import {
@@ -90,6 +91,7 @@ import type { AppInstaller } from '../core/installing'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
+import type { PageText } from '../browser/page-text'
 import { addNote, forgetNotes, forgetWorkflowNote, withMemory } from '../core/memory'
 import { asksToClearMarks, asksToContinue, asksToHideNumbers, asksToRepeat, dictationSwitch, endsEarly, markColorRequest, parseLocalCommand } from '../core/local-commands'
 import { startControlServer, type ControlServer } from './control-server'
@@ -157,6 +159,7 @@ export interface AppControllerDeps {
   browser?: () => BrowserControl
   /** A public web page as an SVG, for a design app. */
   copyPage?: (url: string, signal: AbortSignal) => Promise<string>
+  readPages?: (urls: readonly string[], signal: AbortSignal) => Promise<Array<PageText | null>>
   installer?: AppInstaller
   /** Current download-consent policy for LocalStt (saved opt-in or native prompt hook). */
   getSttConsent?: () => SttConsent
@@ -641,39 +644,18 @@ export class AppController {
     this.cloudTts = cloudTts
     this.orchestrator = new Orchestrator({
       platform: {
+        ...abilitiesOf(deps.driver),
         driver: deps.driver,
         pointerPosition: () => deps.driver.pointerPosition?.() ?? null,
         isSecureFieldFocused: () => deps.driver.isSecureFieldFocused?.() ?? false,
         focusedField: () => deps.driver.focusedField?.() ?? null,
         activeApp: () => deps.driver.activeApp?.() ?? null,
-        ...(deps.driver.refreshActiveApp ? { refreshActiveApp: () => deps.driver.refreshActiveApp!() } : {}),
-        ...(deps.driver.frontWindowBounds ? { frontWindowBounds: () => deps.driver.frontWindowBounds!() } : {}),
-        ...(deps.driver.appBehindFreedive ? { appBehindFreedive: () => deps.driver.appBehindFreedive!() } : {}),
         visibleElements: (bounds) => deps.driver.visibleElements?.(bounds) ?? null,
-        ...(deps.driver.refreshElements ? { refreshElements: (bounds) => deps.driver.refreshElements!(bounds) } : {}),
-        ...(deps.driver.invalidateElements ? { invalidateElements: () => deps.driver.invalidateElements!() } : {}),
-        ...(deps.driver.pressElement ? { pressElement: (handle) => deps.driver.pressElement!(handle) } : {}),
-        ...(deps.driver.pressIfCovered ? { pressIfCovered: (handle) => deps.driver.pressIfCovered!(handle) } : {}),
-        ...(deps.driver.noteLink && deps.driver.followedLink ? { noteLink: (handle) => deps.driver.noteLink!(handle), followedLink: (handle) => deps.driver.followedLink!(handle) } : {}),
-        ...(deps.driver.readPageNames ? { readPageNames: () => deps.driver.readPageNames!() } : {}),
-        ...(deps.driver.readPageText ? { readPageText: () => deps.driver.readPageText!() } : {}),
-        ...(deps.driver.readTexts ? { readTexts: () => deps.driver.readTexts!() } : {}),
-        ...(deps.driver.revealNamed ? { revealNamed: (label, bounds) => deps.driver.revealNamed!(label, bounds) } : {}),
-        ...(deps.driver.placeNamed ? { placeNamed: (label, bounds) => deps.driver.placeNamed!(label, bounds) } : {}),
-        ...(deps.driver.placeNow ? { placeNow: (handle, bounds) => deps.driver.placeNow!(handle, bounds) } : {}),
-        ...(deps.driver.reachesElement ? { reachesElement: (handle) => deps.driver.reachesElement!(handle) } : {}),
-        ...(deps.driver.focusElement ? { focusElement: (handle) => deps.driver.focusElement!(handle) } : {}),
-        ...(deps.driver.setElement ? { setElement: (handle, value) => deps.driver.setElement!(handle, value) } : {}),
-        ...(deps.driver.menuCommands ? { menuCommands: () => deps.driver.menuCommands!() } : {}),
-        ...(deps.driver.refreshMenu ? { refreshMenu: () => deps.driver.refreshMenu!() } : {}),
-        ...(deps.driver.pressMenu ? { pressMenu: (path) => deps.driver.pressMenu!(path) } : {}),
         lockTarget: async (on) => deps.driver.lockTarget?.(on),
         inBackground: () => Boolean(deps.driver.backgroundTarget?.()),
         ...(deps.ownUiRects ? { ownUiRects: () => deps.ownUiRects!() } : {}),
         ...(deps.movePanelAside ? { movePanelAside: (point) => deps.movePanelAside!(point) } : {}),
         ...(deps.defaultBrowser ? { defaultBrowser: () => deps.defaultBrowser!() } : {}),
-        ...(deps.driver.hasApp ? { hasApp: (name: string) => deps.driver.hasApp!(name) } : {}),
-        ...(deps.driver.installedApps ? { installedApps: () => deps.driver.installedApps!() } : {}),
         ...(deps.clearView ? { clearView: () => deps.clearView!() } : {}),
         ...(deps.reaches ? { reaches: (points) => deps.reaches!(points) } : {}),
         ...(deps.refocusTarget ? { refocusTarget: () => deps.refocusTarget!() } : {})
@@ -730,6 +712,7 @@ export class AppController {
       ...(deps.controlNames ? { controlNames: (name: string) => deps.controlNames!.english(name) } : {}),
       ...(deps.browser ? { browser: () => this.browserWindow() } : {}),
       ...(deps.copyPage ? { copyPage: deps.copyPage } : {}),
+      ...(deps.readPages ? { readPages: deps.readPages } : {}),
       ...(deps.installer ? { installer: deps.installer } : {}),
       maxSteps: () => this.store.settings.maxStepsPerTurn ?? DEFAULT_MAX_STEPS,
       remember: (note) => {
@@ -1796,6 +1779,8 @@ export class AppController {
         return `Annotate (${action.annotation.kind})`
       case 'inspect':
         return `Inspect region (${Math.round(action.x)},${Math.round(action.y)} ${Math.round(action.width)}×${Math.round(action.height)})`
+      case 'read':
+        return `Read ${action.links.length} pages`
       case 'ask':
         return `Ask: ${action.question.slice(0, 80)}`
       case 'done':
@@ -1847,7 +1832,7 @@ export class AppController {
         }
         break
       case 'action':
-        if (event.status === 'done' && event.mode === 'drive' && !['say', 'ask', 'done', 'wait', 'annotate', 'inspect'].includes(event.action.type)) this.acted = true
+        if (event.status === 'done' && event.mode === 'drive' && !['say', 'ask', 'done', 'wait', 'annotate', 'inspect', 'read'].includes(event.action.type)) this.acted = true
         if (['done', 'blocked', 'error', 'skipped'].includes(event.status)) {
           this.pushActivity({
             sessionId: event.sessionId,

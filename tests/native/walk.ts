@@ -33,7 +33,7 @@ export function canBuildSwift(): boolean {
 }
 
 /** The helper's own walk (native/ax-walk.swift), built with a reader of JSON trees instead of the Accessibility API. */
-export function startWalk(): { walk(tree: Tree): Promise<{ listed: string[]; dialogs: Record<string, number>; reads: number }>; close(): void } {
+export function startWalk(): { walk(tree: Tree): Promise<{ listed: string[]; dialogs: Record<string, number>; reads: number }>; cards(run: { shapes: string[]; marks: number[]; places?: number[][] }): Promise<Record<string, [number, number]> | undefined>; close(): void } {
   const binary = join(mkdtempSync(join(tmpdir(), 'freedive-walk-')), 'walk')
   const file = (name: string): string => join(process.cwd(), 'native', name)
   execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', file('ax-walk.swift'), file('ax-walk-json.swift'), '-o', binary], { stdio: 'pipe' })
@@ -41,6 +41,11 @@ export function startWalk(): { walk(tree: Tree): Promise<{ listed: string[]; dia
   const waiting: Array<(line: string) => void> = []
   createInterface({ input: child.stdout }).on('line', (line) => waiting.shift()?.(line))
   return {
+    cards: (run) =>
+      new Promise((resolve) => {
+        waiting.push((line) => resolve((JSON.parse(line) as { cards?: Record<string, [number, number]> }).cards))
+        child.stdin.write(`${JSON.stringify(run)}\n`)
+      }),
     walk: (tree) =>
       new Promise((resolve) => {
         waiting.push((line) => resolve(JSON.parse(line) as { listed: string[]; dialogs: Record<string, number>; reads: number }))
