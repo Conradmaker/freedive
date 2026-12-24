@@ -45,6 +45,10 @@
 - 겹치는 목소리는 `voice-overlap-live.test.ts`로 40가지를 두 번씩 쟀다: 0.5.0 60/80, 지금 73/80([benchmarks.md](../../benchmarks.md#talking-over-it)). 구독을 쓰지 않는다.
 - 쓴 구독: Ollama Cloud(gemma4:31b), Step Plan(step-5), ChatGPT(gpt-6.1-terra, 기본 세트 한 번).
 
+## 공개
+
+- 0.6.0(2026-12-24T18:28Z). 확인한 내용은 [TASK-87](TASK-87.md#공개).
+
 ## 확인하지 못한 것
 
 - 실제 Figma에 붙여 넣기와 실제 앱 설치. 연습 화면과 가짜 명령으로만 확인했다.
