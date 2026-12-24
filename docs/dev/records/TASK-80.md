@@ -1,6 +1,6 @@
 # TASK-80 · 설치 파일, 릴리스 자동화, 앱 업데이트
 
-- 상태: 완료(태그를 올린 적 없음) · 2026-12-24
+- 상태: 완료, `main`에 병합(PR 3, 4). 태그를 올린 적은 없음 · 2026-12-24
 - 의도: 태그 하나로 세 OS용 설치 파일이 GitHub 릴리스에 올라가고, 앱이 새 버전을 찾아 스스로 설치한다.
 - 질문: 다운로드 파일과 릴리스를 올릴 때 체인지로그도 GitHub에 같이 써야 하나? 잘 나가는 오픈소스를 참고해서.
 - 참고: Cherry Studio, Mattermost, LobeHub, Ferdium, Hyper(electron-builder + electron-updater), Jan(Tauri). 공통점은 `v*` 태그, OS별 빌드, 초안에 모두 올린 뒤 공개, 릴리스 본문에 바뀐 점.
@@ -26,10 +26,11 @@
 - 이 맥에서 `pnpm package`: 자체 점검 통과, 서명 봉인 확인, 패키지 안에서 onnxruntime 추론 실행.
 - 업데이트 엔진: 로컬 가짜 릴리스로 찾기·받기(100%)·체크섬이 다른 파일 거절을 확인, 헤더가 `0`인 것 확인. 지금의 v0.3.0처럼 파일이 없는 릴리스에서는 확인이 실패하고, 이때 링크로 돌아가는 것은 단위 테스트로 확인.
 - 설정 › 고급의 상태 네 가지를 한·영·일·힌디어와 어두운 화면에서 눈으로 확인.
-- 맥에서 Linux AppImage와 Windows 설치 파일이 만들어지는 것까지 확인(실행은 못 함).
+- GitHub에서 `release.yml` 시험 실행: 세 OS 모두 패키징과 패키지된 앱의 자체 점검 통과. 이때 Linux 파일이 369MB여서 보니 onnxruntime 설치 스크립트가 NVIDIA용 라이브러리를 받아 넣고 있었다. 패키지에서 뺐다.
+- Windows CI가 맥 경로 계산(드라이브 문자)을, Ubuntu CI가 한 번만 재던 속도 테스트를 잡아냈다. 둘 다 고쳤다.
 
 ## 남은 일
 
-- 확인 못 함: `release.yml`의 실제 실행, Windows·Linux에서 교체 설치, 서명된 macOS의 교체 설치. 첫 태그 전에 손으로 한 번 돌려 본다(Actions › Release › Run workflow).
+- 확인 못 함: 태그로 공개까지 가는 단계, Windows·Linux에서 교체 설치, 서명된 macOS의 교체 설치.
 - 사람이 할 일: Apple Developer ID와 저장소 비밀([releasing.md](../../releasing.md)), 태그 push.
 - 정할 것: "매일 확인"을 기본으로 켤지.
