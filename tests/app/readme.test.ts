@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const FILES = { en: 'README.md', ko: 'README.ko.md', ja: 'README.ja.md', zh: 'README.zh.md', hi: 'README.hi.md' }
-const read = (file: string): string => readFileSync(file, 'utf8')
+// Git gives Windows its own line ends.
+const read = (file: string): string => readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
 /** Files of this repository a README links to or shows. */
 const targets = (text: string): string[] =>
   [...text.matchAll(/\]\(([^)]+)\)|(?:href|src|srcset)="([^"]+)"/g)].map((m) => m[1] ?? m[2]!).filter((to) => !/^https?:/.test(to))
