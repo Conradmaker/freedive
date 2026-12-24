@@ -16,9 +16,11 @@ What changed for people who use Freedive, newest first. The text of a version he
 ### Changed
 
 - **Talk while it works.** Add something, change your mind or ask how far it is: the work goes on with it. "Okay, good" no longer interrupts anything.
+- **Talk over it.** It no longer stops at its own voice from the speakers, hears "stop" through it more often, holds the next step while you change your mind, and works on when people in the room talk to each other.
 
 ### Fixed
 
+- After two slow answers, speech recognition could stay silent until Freedive was restarted.
 - A search was taken for empty when its results came a moment later.
 - An address meant for the browser's address bar was typed into the page's search box.
 - Work was sometimes called done although the last click had been held back, or a list was still in the wrong order.

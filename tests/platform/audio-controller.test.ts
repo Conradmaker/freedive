@@ -24,7 +24,7 @@ function makeAudio(
   options: {
     settings?: Partial<FreediveSettings>
     transcript?: string | ((pcm: Int16Array, rate: number) => Promise<string> | string)
-    shouldIgnoreTranscript?: (text: string) => boolean
+    personsWords?: (text: string, sure: number) => { words: string; enough: boolean }
     isInstant?: (text: string) => boolean
     onPausedTranscript?: (text: string) => void
     onPauseResumed?: () => void
@@ -47,7 +47,7 @@ function makeAudio(
   const audio = new AudioController({
     stt: { transcribe } as unknown as LocalStt,
     getSettings: () => settings,
-    shouldIgnoreTranscript: options.shouldIgnoreTranscript,
+    personsWords: options.personsWords,
     isInstant: options.isInstant,
     onPausedTranscript: options.onPausedTranscript,
     onPauseResumed: options.onPauseResumed,
@@ -317,7 +317,7 @@ describe('AudioController', () => {
   it('drops ignored echo transcripts before stop-phrase handling and callbacks', async () => {
     const echo = makeAudio({
       transcript: 'stop',
-      shouldIgnoreTranscript: () => true
+      personsWords: () => ({ words: '', enough: false })
     })
     echo.audio.holdStart()
     await echo.audio.handleChunk(speechChunk(300), 16000)
@@ -342,7 +342,7 @@ describe('AudioController', () => {
         transcribe: async () => 'echo of the assistant speech'
       } as unknown as LocalStt,
       getSettings: () => settings,
-      shouldIgnoreTranscript: () => true,
+      personsWords: () => ({ words: '', enough: false }),
       onTranscript: () => undefined,
       onPartialTranscript: (text) => {
         partials.push(text)

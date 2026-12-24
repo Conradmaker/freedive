@@ -45,7 +45,9 @@ import { AudioController, MISHEARD_BELOW } from '../audio/audio-controller'
 import { seenParts } from './panel-position'
 import { LocalStt, type OnDeviceSpeech, type SttConsent } from '../audio/stt'
 import { CloudTts, PlatformTts, TieredTts, type StreamingTts, type TtsVoiceOptions } from '../audio/tts'
-import { isEchoTranscript, isStopPhrase } from '../audio/utterance'
+import { likeOwnVoice, withoutOwnVoice } from '../audio/own-voice'
+import { saysGoOn } from '../core/mid-task'
+import { isStopPhrase } from '../audio/utterance'
 import { rmsEnergy } from '../audio/vad'
 import { TYPED_ANSWER_ARM_MS, leavesCardOpen, needsHandApproval, parseVoiceApproval, VOICE_APPROVAL_ARM_MS } from '../audio/voice-approval'
 import type { Bounds } from '../core/coordinates'
@@ -106,6 +108,25 @@ const MUSIC_ASK_MS = 60
 const MUSIC_LOOK_MS = 3000
 /** Less sure than this, the brain is told that words may be wrong; an approval needs more (12-23: 39 of 55 misheard, 2 of 57 right). */
 const UNCLEAR_BELOW = 0.8
+/** Over Freedive's own voice: how sure a "stop" must be, or a whole phrase the first time it is read. */
+const OVER_STOP_SURE = 0.7
+const OVER_HUSH_SURE = 0.4
+const OVER_PHRASE_SURE = 0.75
+const OVER_PHRASE_LETTERS = 14
+/** Otherwise two readings, this far apart, must begin with the same words. */
+const OVER_AGAIN_FROM_MS = 250
+const OVER_AGAIN_TO_MS = 1500
+/** How a line of a song begins as often as a correction does: not enough when the words are in doubt. */
+const SUNG = /^(?:and|so|also|그리고)(?![\p{L}])/iu
+/** So many words that are neither a request nor about the work are the room's. */
+const ELSEWHERE_WORDS = 3
+/** Words, two letters to one where nothing sets them apart. */
+function wordCount(text: string): number {
+  const joined = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length ?? 0
+  return Math.floor(joined / 2) + (text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, ' ').match(/[\p{L}\p{M}\p{N}']+/gu)?.length ?? 0)
+}
+/** Its letters, a Korean syllable by its parts. */
+const spelt = (text: string): string => text.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 /** Stop idle screen capture/JPEG encoding after this much no user activity. */
 export const IDLE_CAPTURE_STOP_MS = 30_000
 /** "Keep listening" closes the mic after this long with no speech and no task: idle listening still costs (Skydive). */
@@ -786,26 +807,22 @@ export class AppController {
         // to a provider (forwardResidentAudio). Local STT/BYOK text turns
         // never send microphone audio off-device.
       },
-      shouldIgnoreTranscript: (text) => this.shouldIgnoreVoiceTranscript(text),
+      personsWords: (text, sure) => this.personsWords(text, sure),
+      onWordsSoFar: (text, sure, enough) => this.heardSoFar(text, sure, enough),
       // At the first pause, planning starts; the turn takes that plan if the sentence ends there.
       // Also trigger crisp non-echo barge-in in `auto` mode instead of waiting out the full 900ms silence.
       onPausedTranscript: (text) => {
         if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
           void this.stopSpeaking()
         }
-        this.orchestrator.voiceHeard(VOICE_READ_MS)
+        if (!this.saidElsewhere) this.orchestrator.voiceHeard(VOICE_READ_MS)
         void this.orchestrator.prefetchPlan(text).catch(() => undefined)
       },
       onPauseResumed: () => this.orchestrator.cancelPrefetch(),
       isInstant: (text) => this.instantWords(text),
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
-      // Non-echo partial transcripts also cut TTS immediately in `auto` barge-in mode.
       onPartialTranscript: (text) => {
-        if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
-          void this.stopSpeaking()
-        }
-        this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
         void this.orchestrator.handlePartialTranscript(text)
       },
       // Between those, only the words on screen move, and only while recognition runs on this Mac.
@@ -816,6 +833,7 @@ export class AppController {
       // filter on transcripts and skips warming/AX probes on its own TTS echo.
       onSpeechStart: () => {
         this.speechStartedAt = this.now()
+        this.saidElsewhere = false
         this.armIdleMic(true)
         const bargeMode = this.store.settings.bargeInMode ?? 'auto'
         if (bargeMode === 'always') {
@@ -827,7 +845,7 @@ export class AppController {
         this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
       },
       onSpeechEnd: () => {
-        if (!this.isTtsWindowActive()) this.orchestrator.voiceHeard(VOICE_READ_MS)
+        if (!this.isTtsWindowActive() && !this.saidElsewhere) this.orchestrator.voiceHeard(VOICE_READ_MS)
       },
       onNothingSaid: () => this.orchestrator.voiceWasNothing(),
       // Smart barge-in on sustained clear voice (~180 ms above noise floor):
@@ -843,7 +861,7 @@ export class AppController {
         const working = this.orchestrator.working
         const mumbled = sure < MISHEARD_BELOW || /^\P{L}*[a-z]\P{L}*$/iu.test(text)
         // Music, or a word that was not one ("T."): it must neither start anything nor stop the work under way.
-        if (!quick && !this.micHeld && !this.orchestrator.inDictation && (mumbled || (sure < UNCLEAR_BELOW && working && localAddressed({ text }) === null))) {
+        if (!quick && !this.micHeld && !this.orchestrator.inDictation && (mumbled || (sure < UNCLEAR_BELOW && working && localAddressed({ text }) === null && !(this.orchestrator.isAboutTheWork(text) && !SUNG.test(text))))) {
           this.orchestrator.voiceWasNothing()
           if (!working && !this.openCard()) this.orchestrator.sayUnclear(text)
           return
@@ -1056,14 +1074,55 @@ export class AppController {
     return [...recent, ...this.activeTtsTexts]
   }
 
-  private shouldIgnoreVoiceTranscript(text: string): boolean {
-    // Paused by a nudge of the mouse, a new spoken request is as good as a typed one: it used to vanish without a
-    // word (Opensky: any new request replaces the paused one). Only Freedive's own voice is dropped, as always.
-    if (!this.isTtsWindowActive()) return false
+  /**
+   * What a person said, without Freedive's own voice in it. Paused by a nudge of the mouse, a new spoken request is as
+   * good as a typed one (Opensky: any new request replaces the paused one): only its own voice is dropped, as always.
+   */
+  private personsWords(text: string, sure: number): { words: string; enough: boolean } {
     const mode = this.store.settings.bargeInMode ?? 'auto'
-    if (mode === 'off') return !isStopPhrase(text)
-    if (mode === 'always') return false
-    return isEchoTranscript(text, this.recentSpokenTexts())
+    if (!this.isTtsWindowActive() || mode === 'always') return { words: text, enough: true }
+    const { rest, own } = withoutOwnVoice(text, this.recentSpokenTexts())
+    if (!rest) return { words: '', enough: false }
+    const stop = own ? rest.replace(/^(?:and|as|the|a)\s+/i, '') : rest
+    if (isStopPhrase(stop)) return { words: stop, enough: !own || sure >= OVER_STOP_SURE }
+    if (mode === 'off') return { words: '', enough: false }
+    // Said on its own it is judged as ever; a word or two beside its own sentence may be that sentence misread.
+    if (!own) return { words: rest, enough: true }
+    return { words: rest, enough: sure >= MISHEARD_BELOW && (wordCount(rest) >= 2 || localAddressed({ text: rest }) !== null) }
+  }
+
+  /** What was read over Freedive's voice a moment ago. */
+  private overBefore = { first: '', at: -Infinity }
+  /** What is being said now is the room's talk. */
+  private saidElsewhere = false
+
+  /** The words so far, at every reading: the next step waits while they may be for Freedive, and its own voice gives way. */
+  private heardSoFar(words: string, sure: number, enough: boolean): void {
+    const now = this.now()
+    if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
+      const count = wordCount(words)
+      const letters = spelt(words).length
+      const first = spelt(words.split(/\s+/)[0] ?? '')
+      // "Stop" costs least when wrong here: it falls silent, and what is left is read again.
+      const misread = count >= 2 && likeOwnVoice(words, this.recentSpokenTexts()) >= 0.5
+      const surely = isStopPhrase(words) ? sure >= OVER_HUSH_SURE : !misread && sure >= OVER_PHRASE_SURE && count >= 2 && letters >= OVER_PHRASE_LETTERS
+      // One word must be plain, and one that changes something ("아니", "wait"); a longer beginning may be doubtful, as
+      // two voices at once are.
+      const plausible = count >= 2 ? !misread && sure >= (count >= 3 ? 0.3 : 0.4) : enough && sure >= MISHEARD_BELOW && this.orchestrator.isAboutTheWork(words)
+      const since = now - this.overBefore.at
+      const again = plausible && first === this.overBefore.first && since >= OVER_AGAIN_FROM_MS && since <= OVER_AGAIN_TO_MS
+      if (!plausible) this.overBefore = { first: '', at: -Infinity }
+      else if (first !== this.overBefore.first || since > OVER_AGAIN_TO_MS) this.overBefore = { first, at: now }
+      if (!surely && !again) return
+      void this.stopSpeaking()
+    }
+    if (!this.orchestrator.working) return
+    // "Good, go on" changes nothing either.
+    this.saidElsewhere =
+      saysGoOn(words) ||
+      (sure >= MISHEARD_BELOW && this.heardSinceOpen && !this.micHeld && wordCount(words) >= ELSEWHERE_WORDS && localAddressed({ text: words }) === null && !this.orchestrator.isAboutTheWork(words))
+    if (this.saidElsewhere) this.orchestrator.voiceIsElsewhere()
+    else this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
   }
 
   private ttsVoiceOptions(settings: FreediveSettings): TtsVoiceOptions {

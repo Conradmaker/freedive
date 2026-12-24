@@ -3001,6 +3001,11 @@ export class Orchestrator {
     this.voice.until = Math.min(Math.max(this.voice.until, now + ms), this.voice.since + VOICE_HOLD_MAX_MS)
   }
 
+  /** What is being said does not sound like it is for Freedive: go on without hearing it out. */
+  voiceIsElsewhere(): void {
+    this.voice.until = Math.min(this.voice.until, this.now())
+  }
+
   /** It was noise, an echo, or the room's talk: go on at once. */
   voiceWasNothing(): void {
     if (this.voice.until === -Infinity) return
@@ -3011,6 +3016,11 @@ export class Orchestrator {
   /** Waits until it is clear what is being said; the turn that a new request replaces never gets past here. */
   private async hearThemOut(signal: AbortSignal): Promise<void> {
     while (!signal.aborted && this.voice.epoch === this.epoch && this.now() < this.voice.until) await this.sleep(VOICE_LOOK_MS, signal)
+  }
+
+  /** Said about what is being worked on ("no, the white one"), and no talk of the room. */
+  isAboutTheWork(text: string): boolean {
+    return this.working && aboutTheWork(text, this.lastRequest ?? '')
   }
 
   /** A request is being worked on, or about to be. */

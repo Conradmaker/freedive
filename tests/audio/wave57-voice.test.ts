@@ -248,6 +248,68 @@ describe('music in the room', () => {
     expect(asked.indexOf(true)).toBeGreaterThan(1)
   })
 
+  it('does not end a doubtful request on a reading that stood still while the words went on (TASK-85)', async () => {
+    // Two people at once: the growing clip read the same for a second, and the full reading held the request behind it.
+    const { said } = await play(song(6000), () => ({ text: '' }), {
+      stt: {
+        hear: async (clip: Int16Array, _rate: number, finished = false) => {
+          if (clip.length > size(3000)) return { text: '어제 그 아니 하트로 해 줘', sure: 0.9 }
+          return finished ? { text: '어제 그 아니', sure: 0.62 } : { text: '어제 그', sure: 0.6 }
+        }
+      } as unknown as LocalStt
+    })
+    expect(said[0]?.[0]).toBe('어제 그 아니 하트로 해 줘')
+  })
+
+  it('never has two readings of a pause under way (TASK-85)', async () => {
+    // Pauses of 150 ms come and go while a slow reading runs.
+    let running = 0
+    let most = 0
+    const stutter = over(noise(4000, -50)).map((value, i) => (i % size(400) < size(200) ? Math.round(value * 0.001) : value))
+    const controller = new AudioController({
+      stt: {
+        hear: async () => {
+          most = Math.max(most, (running += 1))
+          await new Promise((done) => setTimeout(done, 40))
+          running -= 1
+          return { text: '아니 별표 말고', sure: 0.7 }
+        }
+      } as unknown as LocalStt,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, autoListen: true, pushToTalk: false }),
+      onTranscript: () => undefined
+    })
+    controller.startListening()
+    for (const chunk of chunks(stutter, 20)) {
+      await controller.handleChunk(b64(chunk), RATE)
+      await new Promise((done) => setTimeout(done, 1))
+    }
+    expect(most).toBe(1)
+    await new Promise((done) => setTimeout(done, 60))
+  })
+
+  it('remembers a stop that the rest of the clip drowned (TASK-85)', async () => {
+    const stopped = vi.fn()
+    const own = 'Photo 2 and star now.'
+    const clip = new Int16Array([...song(1500), ...new Int16Array(size(1500))])
+    const hears = (sure: number) =>
+      play(clip, (at) => (at < size(900) ? { text: 'Stop.', sure } : { text: own, sure: 0.55 }), {
+        personsWords: (text) => (text === own ? { words: '', enough: false } : { words: text, enough: true }),
+        onStopPhrase: stopped
+      })
+    expect((await hears(0.62)).said).toEqual([])
+    await new Promise((done) => setTimeout(done, 20))
+    expect(stopped).not.toHaveBeenCalled()
+    expect((await hears(0.78)).said).toEqual([])
+    await vi.waitFor(() => expect(stopped).toHaveBeenCalledTimes(1))
+    // The last reading, in doubt, made another word of it; a sentence that only begins so is no stop.
+    const ends = (text: string, sure: number) => play(clip, (at) => (at < size(900) ? { text: 'Stop.', sure: 0.79 } : { text, sure }), { onStopPhrase: stopped })
+    expect((await ends('Stock.', 0.71)).said).toEqual([])
+    await vi.waitFor(() => expect(stopped).toHaveBeenCalledTimes(2))
+    const { said } = await ends('Stop by the shop page.', 0.75)
+    await vi.waitFor(() => expect(said).toHaveLength(1))
+    expect(stopped).toHaveBeenCalledTimes(2)
+  })
+
   it('waits longer after words that promise more, and not at all while the button is held', async () => {
     const more = (): { text: string } => ({ text: '메모장을 열고' })
     expect((await play(song(2000), more)).said).toEqual([])

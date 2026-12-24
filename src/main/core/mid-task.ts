@@ -18,10 +18,10 @@ export const saysGoOn = (said: string): boolean => said.length <= 40 && GO_ON.so
 
 /** "How far are you?": answered from what is known, while the work goes on. */
 const HOW_FAR = [
-  /^(?:(?:지금|이제|아직|혹시)\s*)*(?:(?:어디\s*까지|얼마나|어느\s*정도)\s*(?:했|됐|됬|왔|갔|진행|하고|끝)\S*(?:\s*(?:됐|했|있)\S*)?|(?:뭐|무엇을?|뭘)\s*(?:하고\s*있|하는\s*중|해)\S*|(?:다|아직)\s*(?:됐|했|끝났|멀었|안\s*[됐끝]|이야|하는\s*중)\S*|진행\s*상황\S*(?:\s*(?:알려|어때|말해)\s*\S*)?)[\s?？!.~]*$/,
-  /^(?:so,?\s+)?(?:how\s+(?:far(?:\s+along)?\s+are\s+you|far\s+did\s+you\s+get|is\s+it\s+going|much\s+(?:is\s+left|longer))|how's\s+it\s+going|what\s+are\s+you\s+doing(?:\s+now)?|are\s+(?:you|we)\s+(?:done|finished)(?:\s+yet)?|is\s+it\s+(?:done|finished)(?:\s+yet)?|what's\s+left|(?:any\s+)?progress)[\s?.!]*$/i,
-  /^(?:今\s*)?(?:どこまで(?:できた|進んだ|やった|いった)|何(?:を)?して(?:る|いる)|もう(?:できた|終わった)|まだ(?:かかる|終わらない)?|進み具合は?)(?:の|んですか|ですか|か)?[\s?？。]*$/,
-  /^(?:现在|現在)?(?:做到哪(?:里|儿|了)*了?|进度(?:怎么样|如何)|在做什么|在干什么|(?:做|弄)?(?:完|好)了(?:吗|没有?)|还要多久)[\s?？。]*$/,
+  /^(?:(?:지금|이제|아직|혹시)\s*)*(?:(?:어디\s*까지|얼마나|어느\s*정도)\s*(?:했|됐|됬|왔|갔|진행|하고|끝)\S*(?:\s*(?:됐|했|있)\S*)?|(?:뭐|무엇을?|뭘)\s*(?:하고\s*있|하는\s*중|해)\S*|(?:다|아직)\s*(?:됐|했|끝났|멀었|안\s*[됐끝]|이야|하는\s*중)\S*|(?:얼마나|뭐가?|몇\s*개나?|많이|아직)\s*(?:더\s*)?(?:남았|남은\s*거|걸려|걸릴)\S*|진행\s*상황\S*(?:\s*(?:알려|어때|말해)\s*\S*)?)[\s?？!.~]*$/,
+  /^(?:so,?\s+)?(?:how\s+(?:far(?:\s+along)?\s+are\s+you|far\s+did\s+you\s+get|is\s+it\s+going|(?:much|many)\s+(?:is\s+left|are\s+left|left|longer|more|to\s+go)|long\s+(?:left|to\s+go|will\s+(?:it|this)\s+take))|how's\s+it\s+going|what\s+are\s+you\s+doing(?:\s+now)?|are\s+(?:you|we)\s+(?:done|finished)(?:\s+yet)?|is\s+it\s+(?:done|finished)(?:\s+yet)?|what's\s+left|(?:any\s+)?progress)[\s?.!]*$/i,
+  /^(?:今\s*)?(?:どこまで(?:できた|進んだ|やった|いった)|何(?:を)?して(?:る|いる)|もう(?:できた|終わった)|まだ(?:かかる|終わらない)?|進み具合は?|あと(?:どの?くらい|どれくらい|いくつ|何分)(?:かかる|残ってる)?)(?:の|んですか|ですか|か)?[\s?？。]*$/,
+  /^(?:现在|現在)?(?:做到哪(?:里|儿|了)*了?|进度(?:怎么样|如何)|在做什么|在干什么|(?:做|弄)?(?:完|好)了(?:吗|没有?)|还(?:要|剩|有)(?:多久|多少|几个))[\s?？。]*$/,
   /^(?:अभी\s+)?(?:कहाँ\s+तक\s+(?:हुआ|पहुँचे)|कितना\s+(?:हुआ|बाकी\s+है)|क्या\s+कर\s+रहे\s+हो|हो\s+गया(?:\s+क्या)?)[\s?？।]*$/
 ]
 export const asksHowFar = (said: string): boolean => said.length <= 60 && HOW_FAR.some((pattern) => pattern.test(said.trim()))

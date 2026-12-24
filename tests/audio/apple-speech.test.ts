@@ -52,6 +52,23 @@ describe('Apple on-device speech recognition', () => {
     expect((await helper.hear(new Int16Array(10), 'ko', 'en', true))?.text).toContain('ko-KR ko-KR+en-US!)')
   })
 
+  it('works after being started again in the middle of an answer (TASK-85)', async () => {
+    // The first helper hangs with half a line written; the half line used to spoil the "ready" of the next one, and
+    // speech recognition stayed off until Freedive was opened again.
+    let started = 0
+    const hangs = fakeHelper(`
+process.stdout.write(JSON.stringify({ ready: true }) + '\\n')
+require('readline').createInterface({ input: process.stdin }).on('line', () => process.stdout.write('{"id":1,"te'))
+`)
+    const helper = new AppleSpeech('', () => spawn(process.execPath, [started++ === 0 ? hangs : HEARS], { stdio: 'pipe' }), 150)
+    opened.push(helper)
+    ;(helper as unknown as { loaded: Set<string> }).loaded.add('ko-KR')
+    expect(await Promise.all([helper.transcribe(new Int16Array(10), 'ko'), helper.transcribe(new Int16Array(10), 'ko')])).toEqual([null, null])
+    expect(await helper.transcribe(new Int16Array(10), 'ko')).toContain('이슈 탭 열어줘')
+    expect(helper.available).toBe(true)
+    expect(started).toBe(2)
+  }, 20_000)
+
   it('transcribes 16 kHz audio through the resident helper, warming the language once', async () => {
     const helper = speech(HEARS)
     helper.warm('ko')

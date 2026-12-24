@@ -83,6 +83,23 @@ The earlier tasks did not get slower. Run in turn with 0.5.0 on the same evening
 
 Runs in which the Dock lay over the practice window are left out. All four misses in the second row are the same task: a list put in order by dragging, called done while it was still wrong. The two in the right column came before that was fixed; since then it was right 8 times out of 8, and takes about a second longer because the order is checked.
 
+## Talking over it
+
+What happens when people talk while Freedive works, and while it talks. The Mac's voices are mixed into one microphone signal, played in real time into the real voice path and Apple's recognizer, while a brain that answers every 0.7 s stars fourteen photos one by one. Freedive's own sentences come back into the microphone 25, 15 or 6 dB below the person's voice. Forty cases in Korean and English, two rounds each on 2026-12-25, against 0.5.0 (`tests/live/voice-overlap-live.test.ts`, no key needed).
+
+| | 0.5.0 | Now |
+| --- | ---: | ---: |
+| All cases | 60/80 | **73/80** |
+| "No, a heart instead" and additions reach the brain | 32/36 | 32/36 |
+| … steps still pressed the old way while the person spoke | 125 | **19** |
+| "Stop" stops the work | 10/16 | **13/16** |
+| It goes on when nobody spoke to it (its own echo, talk in the room, "good, go on") | 18/24 | **24/24** |
+| "How far are you?" is answered while it works | 0/4 | **4/4** |
+
+A request in a quiet room is as quick as before: from the last sound to the final words 260 ms, against 259 ms.
+
+What is left: with its own voice only 6 dB below the person's, which is half as loud, an English "Stop" was never heard, and once in two rounds at 15 dB. A Korean 하트 comes out as 카트 or 파트 when another voice nearly as loud lies over it. The faults were found with these same cases, so expect less of new ones. These are synthetic voices mixed by a computer; a real room, speaker and microphone were not measured.
+
 ## Decision models
 
 The same eight requests on public websites with twelve brains, each without and with a decision model in turn. What it speeds up is the first click, where it was sure which control was meant (half of these with `jev-1.16` and `clef`, a third with `clef-2`):

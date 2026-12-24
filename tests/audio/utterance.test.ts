@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   cleanTranscript,
-  echoTokens,
   heardSpeech,
-  isEchoTranscript,
   isStopPhrase,
-  normalizeForStop,
-  speechOverlapRatio
+  normalizeForStop
 } from '../../src/main/audio/utterance'
 
 function sine(amplitude: number, samples: number, sampleRate = 16000): Int16Array {
@@ -116,42 +113,5 @@ describe('stop phrases', () => {
 
   it('normalizes accents, punctuation and case for comparison', () => {
     expect(normalizeForStop("S'il te plaît, ARRÊTE !")).toBe("s'il te plait arrete")
-  })
-})
-
-describe('TTS echo overlap detection', () => {
-  it('tokenizes words and CJK bigrams across punctuation/spaces', () => {
-    expect(echoTokens('Open, the MAILBOX!')).toEqual(['open', 'the', 'mailbox'])
-    expect(echoTokens('설정을 열어줘')).toEqual(['설정', '정을', '을열', '열어', '어줘'])
-    expect(echoTokens('打开设置')).toEqual(['打开', '开设', '设置'])
-    expect(echoTokens('設定を開いて')).toEqual(['設定', '定を', 'を開', '開い', 'いて'])
-    expect(echoTokens('Open 설정을 열어줘')).toEqual(['open', '설정', '정을', '을열', '열어', '어줘'])
-    expect(echoTokens('...')).toEqual([])
-  })
-
-  it('measures overlap ratio and applies the 0.6 threshold inclusively', () => {
-    const spoken = 'alpha beta gamma delta epsilon'
-    expect(speechOverlapRatio('alpha beta gamma x y', spoken)).toBeCloseTo(0.6)
-    expect(speechOverlapRatio('alpha beta x y z', spoken)).toBeCloseTo(0.4)
-    expect(isEchoTranscript('alpha beta gamma x y', spoken)).toBe(true)
-    expect(isEchoTranscript('alpha beta x y z', spoken)).toBe(false)
-    // A custom stricter threshold can reject the exact 0.6 boundary.
-    expect(isEchoTranscript('alpha beta gamma x y', spoken, 0.61)).toBe(false)
-    expect(speechOverlapRatio('', spoken)).toBe(0)
-    expect(speechOverlapRatio('alpha', '')).toBe(0)
-  })
-
-  it('detects multilingual and short TTS repeats but not new requests', () => {
-    expect(isEchoTranscript('Open, the MAILBOX settings!', 'Open the mailbox settings')).toBe(true)
-    expect(isEchoTranscript('설정을 열어', '설정을 열어줘')).toBe(true)
-    expect(isEchoTranscript('메일을 보내줘', '설정을 열어줘')).toBe(false)
-    expect(isEchoTranscript('打开设置', '打开设置窗口')).toBe(true)
-    expect(isEchoTranscript('关闭窗口', '打开设置窗口')).toBe(false)
-    expect(isEchoTranscript('設定を開いて', '設定を開いてください')).toBe(true)
-    expect(isEchoTranscript('メールを送って', '設定を開いてください')).toBe(false)
-    expect(isEchoTranscript('scroll', 'scroll')).toBe(true)
-    // Recent TTS sentence lists are pooled for overlap.
-    expect(isEchoTranscript('설정을 열어줘', ['first sentence', '설정을 열어줘'])).toBe(true)
-    expect(isEchoTranscript('...', 'anything')).toBe(false)
   })
 })
