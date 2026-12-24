@@ -283,7 +283,7 @@ export function App(): React.JSX.Element {
 
   useTheme(settings?.theme)
 
-  useDailyUpdateCheck(settingsV2?.updateCheckDaily === true)
+  useDailyUpdateCheck(settingsV2?.updateCheckDaily === true, settingsV2?.updateInstall === true)
 
   // Reduced motion: the v2 view answers first in this window; the v1 mirror is what the panel and overlay see.
   useMotion(settingsV2?.reducedMotion ?? settings?.reducedMotion)

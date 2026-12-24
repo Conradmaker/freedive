@@ -53,7 +53,19 @@ That loop repeats until the task is done or you say stop. More in [docs/architec
 | Listening | Counts against your plan | Free: speech is recognized on your computer |
 | Taking over | Moving the mouse pauses; some actions may continue | Moving the mouse or typing pauses it at once, even mid-word; nothing keeps running |
 
-## Quick start
+## Install
+
+Each release from the one after 0.3.0 comes with installers: [**Releases**](https://github.com/Conradmaker/freedive/releases/latest).
+
+| | File | First open |
+| --- | --- | --- |
+| macOS 13+ (Apple silicon) | `.dmg` | Not signed by Apple yet: open it once, then allow it in *System Settings › Privacy & Security › Open Anyway* |
+| Windows 10/11 (alpha) | `.exe` | SmartScreen: *More info › Run anyway* |
+| Linux X11, 64-bit (beta) | `.AppImage` | Make it executable |
+
+*Settings › Advanced › Check for updates* finds the next version. What changed: [CHANGELOG.md](CHANGELOG.md).
+
+## From source
 
 Requires Node.js 24+ and pnpm.
 
@@ -116,7 +128,7 @@ A decision model gets your words and the names of the controls on screen, never 
 
 | | Status |
 | --- | --- |
-| macOS 12+ | Primary — native input, Accessibility grounding |
+| macOS 13+ | Primary — native input, Accessibility grounding |
 | Linux (X11, 64-bit) | Beta — Wayland rehearses only |
 | Windows 10/11 | Alpha |
 
@@ -133,9 +145,10 @@ pnpm dev:studio  # the UI in a browser with a mock engine
 pnpm dev:site    # the landing page (site/, a package of its own: run pnpm install --ignore-workspace there once)
 pnpm cli -- doctor
 pnpm race Skydive # time Freedive and another app on the same tasks, on your Mac
+pnpm release 0.4.0 # version, changelog date, commit and tag; see docs/releasing.md
 ```
 
-[Architecture](docs/architecture.md) · [Design system](docs/design-system.md) · [Benchmarks](docs/benchmarks.md) · [Validation](docs/validation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Architecture](docs/architecture.md) · [Design system](docs/design-system.md) · [Benchmarks](docs/benchmarks.md) · [Validation](docs/validation.md) · [Releasing](docs/releasing.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## 한국어
 

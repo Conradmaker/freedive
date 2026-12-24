@@ -59,6 +59,7 @@ import { runDoctor, runDoctorV2 } from './doctor'
 import { inheritLoginShellEnv } from './login-shell-env'
 import { guardPermissions, guardWebContents } from './window-guard'
 import { loginItem } from './login-item'
+import { updateEngine } from './update-engine'
 import { rememberBrowser } from '../core/browsers'
 import {
   appVersion,
@@ -101,7 +102,10 @@ const COMMAND_NAMES: Array<BridgeCommandName | BridgeCommandNameV2> = [
   'window.showMain',
   'login.get',
   'login.set',
+  'updates.state',
   'updates.check',
+  'updates.download',
+  'updates.restart',
   'doctor.run',
   // v2 surface (TASK-13)
   'settings.getV2',
@@ -486,6 +490,7 @@ export async function launchElectronApp(): Promise<void> {
   })
 
   const namesBinary = controlNamesBinary()
+  let engine: ReturnType<typeof updateEngine> | undefined
   controller = new AppController({
     version,
     store,
@@ -590,6 +595,7 @@ export async function launchElectronApp(): Promise<void> {
     ...(e2e ? {} : { controlFile: join(homeDir, 'control.json') }),
     registerHotkey: (hotkey) => registerHotkeyNow(hotkey),
     loginItem: login,
+    updateEngine: () => (engine ??= updateEngine(app, () => (isQuitting = true))),
     setOverlayInteractive: (interactive) => {
       if (overlayWindow && !overlayWindow.isDestroyed()) {
         overlayWindow.setIgnoreMouseEvents(!interactive, { forward: true })

@@ -13,6 +13,11 @@ const speechOut = join(root, 'resources', 'bin', 'freedive-speech')
 // Native macOS Accessibility grounding & fast AXPress/app-activation helper (native/ax-helper.swift, with its walk in native/ax-walk.swift).
 const axOut = join(root, 'resources', 'bin', 'freedive-ax')
 
+// Without a target a helper only starts on the macOS it was built on, or a later one. 13 is Electron's own minimum; the
+// other two use what came with macOS 26.
+const arch = process.arch === 'x64' ? 'x86_64' : 'arm64'
+const target = (version) => ['-target', `${arch}-apple-macos${version}`]
+
 if (process.platform !== 'darwin') {
   console.log('build-native: skipped (not macOS)')
   process.exit(0)
@@ -25,20 +30,20 @@ try {
 }
 mkdirSync(dirname(out), { recursive: true })
 try {
-  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', join(root, 'native', 'ax-walk.swift'), join(root, 'native', 'ax-helper.swift'), '-o', axOut], { stdio: 'inherit' })
+  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', ...target('13.0'), join(root, 'native', 'ax-walk.swift'), join(root, 'native', 'ax-helper.swift'), '-o', axOut], { stdio: 'inherit' })
   console.log(`build-native: ${axOut}`)
 } catch {
   console.log('build-native: ax helper skipped (could not compile ax-helper.swift)')
 }
 try {
-  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', join(root, 'native', 'control-names.swift'), '-o', out], { stdio: 'inherit' })
+  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', ...target('26.0'), join(root, 'native', 'control-names.swift'), '-o', out], { stdio: 'inherit' })
   console.log(`build-native: ${out}`)
 } catch {
   // An older SDK has no FoundationModels: the app still works without the helper.
   console.log('build-native: skipped (this SDK has no FoundationModels)')
 }
 try {
-  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', join(root, 'native', 'speech.swift'), '-o', speechOut], { stdio: 'inherit' })
+  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', ...target('26.0'), join(root, 'native', 'speech.swift'), '-o', speechOut], { stdio: 'inherit' })
   console.log(`build-native: ${speechOut}`)
 } catch {
   // An older SDK has no SpeechAnalyzer: the mic uses local Whisper only.

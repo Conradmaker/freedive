@@ -302,6 +302,7 @@ export function SettingsScreen(): React.JSX.Element {
   const [login, setLogin] = useState<LoginItem>()
   const update = useAppStore((state) => state.update)
   const checkUpdate = useAppStore((state) => state.checkUpdate)
+  const canInstallUpdate = useAppStore((state) => state.canInstallUpdate)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryRef = useRef<(() => void) | null>(null)
@@ -309,6 +310,9 @@ export function SettingsScreen(): React.JSX.Element {
   useEffect(() => {
     void refreshSettingsV2()
     void getBridge().invoke('login.get').then(setLogin)
+    void getBridge()
+      .invoke('updates.state')
+      .then((state) => useAppStore.setState({ canInstallUpdate: state.canInstall, ...(state.update ? { update: state.update } : {}) }))
   }, [refreshSettingsV2])
 
   useEffect(() => {
@@ -907,11 +911,11 @@ export function SettingsScreen(): React.JSX.Element {
               <span data-testid="update-result">
                 {update === undefined || update === 'checking' ? (
                   t('settings', 'updatesDesc')
-                ) : update.status === 'available' ? (
+                ) : 'version' in update ? (
                   <>
-                    {t('settings', 'updatesAvailable', { version: update.version })}{' '}
+                    {t('settings', update.status === 'ready' ? 'updatesReady' : 'updatesAvailable', { version: update.version })}{' '}
                     <a href={update.url} target="_blank" rel="noreferrer">
-                      {t('settings', 'updatesDownload')}
+                      {t('settings', update.status === 'available' && !update.installable ? 'updatesDownload' : 'updatesNotes')}
                     </a>
                   </>
                 ) : (
@@ -920,9 +924,21 @@ export function SettingsScreen(): React.JSX.Element {
               </span>
             }
           >
-            <Button variant="secondary" size="sm" disabled={update === 'checking'} onClick={() => void checkUpdate()}>
-              {t('settings', update === 'checking' ? 'updatesChecking' : 'updatesCheck')}
-            </Button>
+            {typeof update === 'object' && update.status === 'ready' ? (
+              <Button variant="primary" size="sm" onClick={() => void getBridge().invoke('updates.restart')}>
+                {t('settings', 'updatesRestart')}
+              </Button>
+            ) : typeof update === 'object' && update.status === 'downloading' ? (
+              <span className="page-row-status">{t('settings', 'updatesDownloading', { percent: update.percent })}</span>
+            ) : typeof update === 'object' && update.status === 'available' && update.installable ? (
+              <Button variant="primary" size="sm" onClick={() => void getBridge().invoke('updates.download')}>
+                {t('settings', 'updatesInstall')}
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" disabled={update === 'checking'} onClick={() => void checkUpdate()}>
+                {t('settings', update === 'checking' ? 'updatesChecking' : 'updatesCheck')}
+              </Button>
+            )}
           </PageRow>
           <Switch
             label={t('settings', 'updatesDailyLabel')}
@@ -930,6 +946,14 @@ export function SettingsScreen(): React.JSX.Element {
             checked={settingsV2?.updateCheckDaily ?? false}
             onChange={(updateCheckDaily) => void runV2({ updateCheckDaily })}
           />
+          {canInstallUpdate && settingsV2?.updateCheckDaily && (
+            <Switch
+              label={t('settings', 'updatesInstallLabel')}
+              description={t('settings', 'updatesInstallDesc')}
+              checked={settingsV2.updateInstall ?? false}
+              onChange={(updateInstall) => void runV2({ updateInstall })}
+            />
+          )}
         </div>
       </PageGroup>
       <PageGroup title={t('settings', 'groupOtherApps')}>

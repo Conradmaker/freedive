@@ -229,6 +229,33 @@ describe('OnboardingScreen (Skydive-style first run)', () => {
     expect(invoke).not.toHaveBeenCalledWith('session.start', expect.anything())
   })
 
+  it('Settings › Advanced updates in place where it can, and links to the release where it cannot', async () => {
+    const invoke = vi.fn(async (channel: string) => (channel === 'updates.state' ? { canInstall: true } : undefined))
+    __setBridgeForTests({ kind: 'electron', invoke, onEvent: () => () => undefined } as never)
+    useAppStore.setState({ settings: settingsV1, permissions: granted, screen: 'settings', update: undefined })
+    useSetupStore.setState({ settingsV2: { ...DEFAULT_SETTINGS_V2, updateCheckDaily: true, providers: {}, model: undefined }, settingsV2Hydrated: true, refreshSettingsV2: vi.fn(async () => undefined) } as never)
+    render(wrap(<SettingsPage />))
+    fireEvent.click(screen.getByRole('button', { name: /^Advanced$/ }))
+    expect(await screen.findByRole('switch', { name: /Install new versions by itself/ })).toBeTruthy()
+
+    const found = { version: '0.4.0', url: 'https://github.com/Conradmaker/freedive/releases/tag/v0.4.0' }
+    act(() => useAppStore.setState({ update: { status: 'available', ...found, installable: true } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+    expect(invoke).toHaveBeenCalledWith('updates.download')
+    act(() => useAppStore.setState({ update: { status: 'downloading', ...found, percent: 41 } }))
+    expect(screen.getByText('Downloading 41%')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Update|Check for updates/ })).toBeNull()
+    act(() => useAppStore.setState({ update: { status: 'ready', ...found } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
+    expect(invoke).toHaveBeenCalledWith('updates.restart')
+    expect(screen.getByRole('link', { name: 'What’s new' }).getAttribute('href')).toBe(found.url)
+
+    act(() => useAppStore.setState({ canInstallUpdate: false, update: { status: 'available', ...found } }))
+    expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe(found.url)
+    expect(screen.queryByRole('switch', { name: /Install new versions/ })).toBeNull()
+    act(() => useAppStore.setState({ update: undefined }))
+  })
+
   it('Settings "Set up again" reopens the wizard, and finishing it closes back to session (TASK-17 regression)', async () => {
     // Start onboarded in both views, wired through the real stores against a
     // fake bridge so v1/v2 writes must stay consistent end to end.
@@ -253,6 +280,7 @@ describe('OnboardingScreen (Skydive-style first run)', () => {
           }
           return { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined, onboardingComplete: persisted.v2OnboardingComplete }
         }
+        if (channel === 'updates.state') return { canInstall: false }
         return undefined
       }
     }

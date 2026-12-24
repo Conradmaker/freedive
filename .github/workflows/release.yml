@@ -1,0 +1,131 @@
+# A pushed tag (v0.4.0) becomes a GitHub release: installers for the three systems, each tried before anyone can download
+# it, with the text of CHANGELOG.md. Run by hand it only builds; the installers stay with the run. See docs/releasing.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  check:
+    name: Version and changelog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: github.event_name == 'push'
+        run: node scripts/release.mjs check "$GITHUB_REF_NAME"
+
+  package:
+    name: ${{ matrix.name }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      # Each system packages itself: the native libraries that go in are those of the machine it runs on.
+      matrix:
+        include:
+          # 26 has the SDK that the on-device speech and names helpers need.
+          - { name: macOS, os: macos-26, app: dist/mac-arm64/Freedive.app/Contents/MacOS/Freedive }
+          - { name: Windows, os: windows-latest, app: dist/win-unpacked/Freedive.exe }
+          - { name: Linux, os: ubuntu-latest, app: dist/linux-unpacked/freedive }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Build the macOS helpers
+        if: runner.os == 'macOS'
+        run: |
+          node scripts/build-native.mjs
+          # The script goes on without a helper it can't build; a release may not.
+          ls resources/bin/freedive-ax resources/bin/freedive-names resources/bin/freedive-speech
+      - name: Package
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          signing=()
+          if [ "$RUNNER_OS" = macOS ] && [ -n "$CSC_LINK" ]; then
+            signing=(-c.mac.identity="$APPLE_TEAM_ID" -c.mac.notarize=true)
+          else
+            unset CSC_LINK CSC_KEY_PASSWORD
+          fi
+          pnpm exec electron-builder --publish never "${signing[@]}"
+      - name: Try the packaged app
+        env:
+          APP: ${{ matrix.app }}
+          # Unpacked on a runner, Chromium's sandbox helper has no root owner.
+          ELECTRON_DISABLE_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: |
+          # The libraries for speech and input are there, for this system.
+          find dist -path '*onnxruntime-node/bin*' -name '*.node' | grep .
+          find dist -path '*koffi*' -name 'koffi.node' | grep .
+          if [ "$RUNNER_OS" = macOS ]; then codesign --verify --deep --strict "${APP%/Contents/*}"; fi
+          if [ "$RUNNER_OS" = Linux ]; then run='xvfb-run -a'; else run=''; fi
+          $run "$APP" --cli self-test --json | tee self-test.json
+          grep -q '"ok": true' self-test.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.blockmap
+            dist/latest*.yml
+
+  publish:
+    name: Publish
+    if: github.event_name == 'push'
+    # All three or none: the app and the website read the latest release.
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Checksums and text
+        run: |
+          (cd files && sha256sum -- *.dmg *.zip *.exe *.AppImage > SHA256SUMS && cat SHA256SUMS)
+          node scripts/release.mjs notes "$TAG" > notes.md
+      - name: Upload to a draft, then publish
+        run: |
+          pre=()
+          case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          # A run that stopped halfway leaves a draft; a release that is out is never touched.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then gh release delete "$TAG" --yes; fi
+          gh release create "$TAG" --verify-tag --draft --title "Freedive ${TAG#v}" --notes-file notes.md "${pre[@]}" files/*
+          gh release edit "$TAG" --draft=false

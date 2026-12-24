@@ -170,6 +170,14 @@
   text-decoration-color: currentColor;
 }
 
+/* How far something is, where the row's button was. */
+.page-row-status {
+  flex: none;
+  color: var(--aui-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 .page-card > .fd-switch.ui-swc {
   display: flex;
   align-items: center;

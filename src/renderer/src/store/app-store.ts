@@ -99,6 +99,8 @@ export interface AppStore extends SessionViewState {
   pushToast(message: string, tone?: Toast['tone']): void
   /** The last update check, shared by Settings › Advanced and the daily check. */
   update?: UpdateCheck | 'checking'
+  /** Whether this copy can replace itself; without it an update is a link. */
+  canInstallUpdate: boolean
   checkUpdate(): Promise<UpdateCheck>
   dismissOnboarding(): Promise<void>
   /** v0.2: steer the running session with a mid-flight instruction (barge-in). */
@@ -258,6 +260,10 @@ export const useAppStore = create<AppStore>()((set, get) => {
       set({ sttDownload: event.files ? { files: event.files, startedAt } : null })
       return
     }
+    if (event.type === 'updates.changed') {
+      set({ canInstallUpdate: event.state.canInstall, update: event.state.update })
+      return
+    }
     if (event.type === 'settings.changed') {
       set({ settings: event.settings })
       // The other window may have changed it: the brain and its model are read from the v2 view.
@@ -321,6 +327,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
   return {
     ...initialSessionState,
+    canInstallUpdate: false,
     initialized: false,
     ready: false,
     bridgeKind: getBridge().kind,

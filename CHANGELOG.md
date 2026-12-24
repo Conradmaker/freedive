@@ -1,0 +1,55 @@
+# Changelog
+
+What changed for people who use Freedive, newest first. The text of a version here is also the text of its
+[GitHub release](https://github.com/Conradmaker/freedive/releases). Write new lines under *Unreleased*, in the change that brings them.
+
+## Unreleased
+
+### Added
+
+- **Installers.** Every release now comes with a disk image for macOS, a setup for Windows (alpha) and an AppImage for Linux (beta).
+- **Updates inside the app.** Settings › Advanced finds a new version and, where the copy can replace itself, downloads it and installs it when you quit. *Check daily* and *Install new versions by itself* are off until you turn them on.
+- **One panel for everything.** `⌃Space` opens a small panel at the top of the screen that listens, shows each step and asks before what can't be undone.
+- **Many more brains.** Gemini CLI, Copilot CLI, OpenCode, Cursor, Kimi Code and Qwen Code with their own sign-in; Step Plan, Alibaba, MiniMax and Ollama Cloud with a subscription key; Gemini Live; and ready-made settings for compatible services.
+- **Quick clicks.** A small decision model finds a button you named while the brain is still planning. *Combos* recommends the pair that fits the plans you have.
+- **Commands without a model.** Opening apps, scrolling, tabs, copy and paste, web searches and naming a button run at once, in five languages.
+- **Speech recognized on your Mac** with Apple's own recognizer on macOS 26, and with local Whisper elsewhere. Music that is playing no longer drowns you out.
+- **Workflows.** Say "save what you just did as a workflow" and replay it later, step by step.
+- **Its own browser window** for web tasks, driven by voice or text.
+- **Activity.** What Freedive did, how long it took and what it cost, with one click to clear it.
+- **Work in the background (experimental, macOS)** and starting tasks from other AI tools over MCP.
+
+### Changed
+
+- Everyday steps you can undo no longer ask. Sending, deleting, paying and granting access still do.
+- Subscription brains stay connected between steps, which takes seconds off each one.
+- Every screen is redrawn, with shorter wording in all five languages.
+- The app takes about half the space it did (334 MB on macOS).
+- macOS 13 or later is needed, as Electron asks for.
+
+### Fixed
+
+- Clicks in Chrome and Safari no longer get lost, and menus and dragging work there.
+- On Windows a leftover temporary folder no longer empties the model list.
+
+## 0.3.0 - 2026-12-16
+
+Source only.
+
+- Every screen follows one design, and native dialogs speak all five languages.
+- Setup takes two screens, and one Providers screen connects them all.
+- You can change direction while it works, and moving the mouse hands control back.
+- Freedive no longer hears its own voice, and never clicks its own windows.
+- The first download of the speech model asks you first.
+
+## 0.2.0 - 2026-12-15
+
+Source only.
+
+- The interface in English, Korean, Japanese, Chinese and Hindi.
+- Guided setup for permissions, and provider status that says "Not checked yet" until it has checked.
+- A floating panel on `⌃Space` with live transcripts.
+
+## 0.1.0 - 2026-12-15
+
+First public version, source only: your own API keys or the subscriptions you already pay for, a Stop that stops at once, approval before risky steps, push-to-talk, and nothing stored of your screen or voice.
