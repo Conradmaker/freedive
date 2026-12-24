@@ -92,6 +92,7 @@ export const FreediveSettingsSchema = Type.Object({
   /** Skydive's Keep focus: hand the keyboard back to the panel when a run ends (default on). */
   keepFocus: Type.Optional(Type.Boolean()),
   updateCheckDaily: Type.Optional(Type.Boolean()),
+  updateInstall: Type.Optional(Type.Boolean()),
   /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
   allowControl: Type.Optional(Type.Boolean()),
   /** Wait longer before a sentence is over, for people who speak slowly or pause to find words. */
@@ -202,6 +203,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   memory: FreediveSettingsSchema.properties.memory,
   keepFocus: FreediveSettingsSchema.properties.keepFocus,
   updateCheckDaily: FreediveSettingsSchema.properties.updateCheckDaily,
+  updateInstall: FreediveSettingsSchema.properties.updateInstall,
   allowControl: FreediveSettingsSchema.properties.allowControl,
   slowSpeech: FreediveSettingsSchema.properties.slowSpeech,
   fastReplies: FreediveSettingsSchema.properties.fastReplies,
@@ -517,6 +519,7 @@ export function toSettingsViewV2(
     memory: [...(settings.memory ?? [])],
     keepFocus: settings.keepFocus ?? true,
     updateCheckDaily: settings.updateCheckDaily ?? false,
+    updateInstall: settings.updateInstall ?? false,
     allowControl: settings.allowControl ?? false,
     slowSpeech: settings.slowSpeech ?? false,
     fastReplies: settings.fastReplies ?? false

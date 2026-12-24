@@ -36,6 +36,34 @@ jobs:
       - name: Build
         run: pnpm build
 
+  site:
+    name: Landing page
+    # site/ is a package of its own: it has its own lockfile and leaves the app's dependencies alone.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --ignore-workspace --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Unit tests
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+
   e2e-studio:
     name: Studio E2E (Chromium)
     # Pinned to 24.04: `playwright install --with-deps` fails on 26.04 runners

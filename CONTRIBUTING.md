@@ -91,6 +91,8 @@ See [docs/providers.md](docs/providers.md#adding-a-provider). CLI bridges must:
 
 ## Documentation
 
+A change that people using Freedive will notice gets a line under *Unreleased* in [CHANGELOG.md](CHANGELOG.md), in their words. That line becomes the release text; see [docs/releasing.md](docs/releasing.md).
+
 Keep [README.md](README.md) and [docs/validation.md](docs/validation.md) honest: state what was verified, on which platform, and what was not. Screenshots for docs are produced by the studio E2E suite into `docs/screenshots/`.
 
 Task intent, decisions and verification history live in [docs/dev/README.md](docs/dev/README.md): agents and contributors read the index first, then only the relevant record under `docs/dev/records/`.

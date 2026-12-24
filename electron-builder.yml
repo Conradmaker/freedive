@@ -8,6 +8,15 @@ files:
   - resources/**/*
   - package.json
   - '!**/*.map'
+  # The app runs models through onnxruntime-node: the browser builds stay out, and so do the files of other
+  # systems. (`platform` is the machine that packages, so each system is packaged on itself; release.yml does.)
+  - '!node_modules/onnxruntime-web/**'
+  - '!node_modules/@huggingface/transformers/{src,types}/**'
+  - '!node_modules/@huggingface/transformers/dist/{transformers.js,*.min.*,*.web.js,ort-wasm*}'
+  - '!node_modules/onnxruntime-node/bin/napi-v*/!(${platform})/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v*/${platform}/!(${arch})/**'
+  # The same library twice; the binding loads libonnxruntime.1.dylib.
+  - '!node_modules/onnxruntime-node/bin/napi-v*/darwin/*/libonnxruntime.1.*.dylib'
 asarUnpack:
   - resources/**
 extraResources:
@@ -19,15 +28,29 @@ extraResources:
     to: THIRD_PARTY_NOTICES.md
   - from: LICENSE
     to: LICENSE
+# The website's download buttons and the app's updates go by these names.
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+publish:
+  provider: github
+  owner: Conradmaker
+  repo: freedive
 mac:
   category: public.app-category.productivity
-  identity: null
-  hardenedRuntime: false
+  # Without a certificate the app is only sealed (ad-hoc): it runs, but macOS asks before the first open and it can't
+  # replace itself. release.yml puts the Developer ID here when the repository has one.
+  identity: '-'
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: false
+  minimumSystemVersion: '13.0'
   icon: build/icon.icns
   target:
-    - target: dir
-      arch:
-        - arm64
+    - target: dmg
+      arch: [arm64]
+    # Updates come from the zip.
+    - target: zip
+      arch: [arm64]
   extendInfo:
     # The languages of the app: without them macOS takes it for English only, and gives it English menus and dialogs.
     CFBundleLocalizations: [en, ko, ja, zh-Hans, hi]
@@ -37,9 +60,13 @@ mac:
 win:
   icon: build/icon.ico
   target:
-    - nsis
+    - target: nsis
+      arch: [x64]
 linux:
   icon: build/icons
   target:
-    - AppImage
+    - target: AppImage
+      arch: [x64]
   category: Utility
+  # The window and its launcher are one app to the desktop (package.json's desktopName).
+  syncDesktopName: true

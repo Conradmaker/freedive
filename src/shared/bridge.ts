@@ -184,7 +184,12 @@ export interface SettingsChangedBridgeEvent {
   at: number
 }
 
-export type BridgeEvent = EngineEvent | RealtimeAudioBridgeEvent | TtsBridgeEvent | SettingsChangedBridgeEvent
+export interface UpdateBridgeEvent {
+  type: 'updates.changed'
+  state: UpdateState
+}
+
+export type BridgeEvent = UpdateBridgeEvent | EngineEvent | RealtimeAudioBridgeEvent | TtsBridgeEvent | SettingsChangedBridgeEvent
 
 export interface BridgeCommands {
   'app.getState': { args: []; result: AppState }
@@ -242,8 +247,20 @@ export interface LoginItem {
   blockedBy?: string
 }
 
-/** A newer release is a link to its page: Freedive never replaces itself or restarts. */
-export type UpdateCheck = { status: 'current' } | { status: 'failed' } | { status: 'available'; version: string; url: string }
+/** `url` is the release's page. A copy that can't replace itself (`installable` absent) links there. */
+export type UpdateCheck =
+  | { status: 'current' }
+  | { status: 'failed' }
+  | { status: 'available'; version: string; url: string; installable?: boolean }
+  | { status: 'downloading'; version: string; url: string; percent: number }
+  /** Installed when Freedive quits, or right away with a restart. */
+  | { status: 'ready'; version: string; url: string }
+
+export interface UpdateState {
+  /** Whether this copy can put a newer version in its own place. */
+  canInstall: boolean
+  update?: UpdateCheck
+}
 
 import type { ProviderStatusV2 } from './provider-status'
 import type {
@@ -307,7 +324,10 @@ export interface BridgeCommandsV2 {
   'doctor.runV2': { args: []; result: DoctorReportV2 }
   'login.get': { args: []; result: LoginItem }
   'login.set': { args: [enabled: boolean]; result: LoginItem }
+  'updates.state': { args: []; result: UpdateState }
   'updates.check': { args: []; result: UpdateCheck }
+  'updates.download': { args: []; result: UpdateCheck }
+  'updates.restart': { args: []; result: void }
 }
 
 export type BridgeCommandNameV2 = keyof BridgeCommandsV2

@@ -355,6 +355,7 @@ export class SettingsStore {
     assign('memory', input.memory)
     assign('keepFocus', input.keepFocus)
     assign('updateCheckDaily', input.updateCheckDaily)
+    assign('updateInstall', input.updateInstall)
     assign('allowControl', input.allowControl)
     assign('slowSpeech', input.slowSpeech)
     assign('fastReplies', input.fastReplies)

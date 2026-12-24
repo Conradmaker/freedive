@@ -1431,6 +1431,7 @@ export class StudioBridge {
       memory,
       keepFocus,
       updateCheckDaily,
+      updateInstall,
       allowControl,
       slowSpeech,
       brainRouting,
@@ -1465,6 +1466,7 @@ export class StudioBridge {
     if (memory !== undefined) next.memory = [...memory]
     if (keepFocus !== undefined) next.keepFocus = keepFocus
     if (updateCheckDaily !== undefined) next.updateCheckDaily = updateCheckDaily
+    if (updateInstall !== undefined) next.updateInstall = updateInstall
     if (allowControl !== undefined) next.allowControl = allowControl
     if (slowSpeech !== undefined) next.slowSpeech = slowSpeech
     if (brainRouting !== undefined) next.brainRouting = brainRouting
@@ -2241,8 +2243,13 @@ export class StudioBridge {
       case 'overlay.setVisible':
       case 'window.showMain':
         return undefined
+      case 'updates.state':
+        return { canInstall: false }
       case 'updates.check':
+      case 'updates.download':
         return { status: 'current' }
+      case 'updates.restart':
+        return undefined
       case 'login.get':
         return { available: true, enabled: this.openAtLogin }
       case 'login.set':

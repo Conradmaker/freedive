@@ -1,0 +1,191 @@
+@import 'tailwindcss';
+/* The desktop app's tokens and its cloud, read from the app itself: one source for both. */
+@import '../../../src/renderer/src/styles/tokens.css' layer(base);
+@import '../../../src/renderer/src/components/brand/buddy.css' layer(components);
+@import './motion.css' layer(components);
+@import './desktop.css' layer(components);
+@import './sections.css' layer(components);
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme inline {
+  --color-ink: var(--aui-ink);
+  --color-soft: var(--fd-text-secondary);
+  --color-muted: var(--aui-muted);
+  --color-faint: var(--fd-text-tertiary);
+  --color-page: var(--fd-bg);
+  --color-panel: var(--fd-chrome);
+  --color-card: var(--site-card);
+  --color-subtle: var(--fd-subtle);
+  --color-hover: var(--fd-hover);
+  --color-line: var(--fd-border);
+  --color-line-strong: var(--fd-border-strong);
+  --color-primary: var(--aui-primary);
+  --color-on-primary: var(--aui-on-primary);
+  --color-accent: var(--fd-accent);
+  --color-agent: var(--fd-agent);
+  --color-good: var(--aui-success);
+  --color-warn: var(--aui-warning);
+  --color-bad: var(--aui-danger);
+  --font-sans: var(--site-font);
+  --font-mono: var(--aui-font-mono);
+  --shadow-card: var(--aui-shadow-card);
+  --shadow-pop: var(--aui-shadow-popover);
+  --radius-card: 24px;
+  --radius-panel: 36px;
+  --ease-fd: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  :root {
+    --site-font: var(--font-inter), var(--aui-font);
+    --site-card: #ffffff;
+    --site-tracking: -0.045em;
+    --site-leading: 1.02;
+  }
+
+  [data-theme='dark'] {
+    --site-card: #1f1f21;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 88px;
+    background: var(--fd-bg);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--site-font);
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--aui-ink);
+    background: var(--fd-bg);
+    overflow-x: clip;
+    overflow-wrap: break-word;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* The app's list has the Korean fonts first, and those have some Han and kana too: a Chinese line came out in three
+     fonts. So every language gets its own fonts before that list. */
+  :lang(ko) {
+    --site-font: var(--font-inter), 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR', var(--aui-font);
+  }
+
+  :lang(ja) {
+    --site-font: var(--font-inter), 'Hiragino Sans', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', 'Noto Sans JP', 'Noto Sans CJK JP', var(--aui-font);
+  }
+
+  :lang(zh) {
+    --site-font: var(--font-inter), 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', var(--aui-font);
+  }
+
+  :lang(hi) {
+    --site-font: var(--font-inter), 'Kohinoor Devanagari', 'Nirmala UI', 'Noto Sans Devanagari', 'Mangal', var(--aui-font);
+  }
+
+  /* A name written in its own language, such as in the language menu. */
+  [lang] {
+    font-family: var(--site-font);
+  }
+
+  /* Hangul, Han, kana and Devanagari fill their box more than Latin does: looser lines, less squeeze. */
+  :lang(ko) {
+    word-break: keep-all;
+    --site-tracking: -0.04em;
+    --site-leading: 1.14;
+  }
+
+  :lang(ja),
+  :lang(zh) {
+    --site-tracking: -0.02em;
+    --site-leading: 1.16;
+  }
+
+  /* No browser finds Chinese words when it wraps: short lines turn at the punctuation instead of inside a word. */
+  :lang(zh) :is(h1, h2, h3, .text-balance) {
+    word-break: keep-all;
+  }
+
+  :lang(ja) {
+    word-break: auto-phrase;
+    line-break: strict;
+  }
+
+  :lang(hi) {
+    --site-tracking: -0.01em;
+    --site-leading: 1.28;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 500;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: rgb(1 144 254 / 0.22);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--aui-focus);
+    outline-offset: 3px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+@utility display-1 {
+  font-size: clamp(min(2.6rem, 10.8vw), 6.6vw, 5.5rem);
+  font-weight: 500;
+  line-height: var(--site-leading);
+  letter-spacing: var(--site-tracking);
+}
+
+@utility display-2 {
+  font-size: clamp(2rem, 4.4vw, 3.5rem);
+  font-weight: 500;
+  line-height: calc(var(--site-leading) + 0.04);
+  letter-spacing: calc(var(--site-tracking) * 0.9);
+}
+
+@utility display-3 {
+  font-size: clamp(1.25rem, 1.7vw, 1.5rem);
+  font-weight: 500;
+  line-height: calc(var(--site-leading) + 0.18);
+  letter-spacing: calc(var(--site-tracking) * 0.5);
+}
+
+@utility lead {
+  font-size: clamp(1.0625rem, 1.35vw, 1.25rem);
+  line-height: 1.5;
+  letter-spacing: calc(var(--site-tracking) * 0.3);
+  color: var(--fd-text-secondary);
+  text-wrap: balance;
+}
+
+@utility wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 4vw, 40px);
+}
+
+@utility section {
+  padding-block: clamp(88px, 12vw, 168px);
+}

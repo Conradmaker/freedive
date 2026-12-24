@@ -186,6 +186,8 @@ export interface SettingsViewV2 {
   keepFocus?: boolean
   /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
   updateCheckDaily?: boolean
+  /** Fetch what the daily check finds and install it on quit, where this copy can; off until you turn it on. */
+  updateInstall?: boolean
   /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
   allowControl?: boolean
   /** Wait longer before a sentence is over, for people who speak slowly. */
@@ -239,6 +241,8 @@ export interface SettingsUpdateInputV2 {
   keepFocus?: boolean
   /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
   updateCheckDaily?: boolean
+  /** Fetch what the daily check finds and install it on quit, where this copy can; off until you turn it on. */
+  updateInstall?: boolean
   /** Let other apps on this computer (MCP) start tasks; off until you turn it on. */
   allowControl?: boolean
   /** Wait longer before a sentence is over, for people who speak slowly. */
@@ -289,6 +293,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   memory: [],
   keepFocus: true,
   updateCheckDaily: false,
+  updateInstall: false,
   allowControl: false,
   slowSpeech: false,
   fastReplies: false

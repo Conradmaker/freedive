@@ -4,7 +4,7 @@ import { isLoopbackUrl } from '@shared/base-url'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import type { Action } from '@shared/actions'
 import { DecisionPickers } from './decision-pickers'
-import { checkForUpdate } from './updates'
+import { Updates, type UpdateEngine } from './updates'
 import type {
   ActivityEntry,
   AppState,
@@ -153,6 +153,8 @@ export interface AppControllerDeps {
   registerHotkey?: (hotkey: string) => void
   /** Opening at login (macOS, Windows); absent in tests and where it can't work. */
   loginItem?: { status(): LoginItem; set(enabled: boolean): LoginItem }
+  /** What installs a newer version; resolves to nothing where this copy can't replace itself. Absent in tests. */
+  updateEngine?: () => Promise<UpdateEngine | undefined>
   /** Structured official login-status probe (TASK-25); absent => `unverified`. */
   cliLoginProbe?: (providerId: string, cliPath: string) => Promise<CliAuthStatus>
   /** Fired after any successful settings update (e.g. tray locale rebuild). */
@@ -562,6 +564,7 @@ export class AppController {
   private readonly logger: EventLog
   private readonly modelSpeeds: ModelSpeeds
   private readonly runs: RunHistory
+  private readonly updates: Updates
   private activity: ActivityEntry[] = []
   private lastEgress: EgressSummary | undefined
   private budget: BudgetView = { level: 'ok' }
@@ -590,6 +593,11 @@ export class AppController {
     this.store = deps.store
     this.logger = new EventLog(join(deps.store.dir, 'events.jsonl'))
     this.modelSpeeds = new ModelSpeeds(deps.store.dir)
+    this.updates = new Updates({
+      version: deps.version,
+      engine: async () => deps.updateEngine?.(),
+      changed: (state) => deps.broadcast({ type: 'updates.changed', state })
+    })
     this.runs = new RunHistory(deps.store.dir, () => deps.driver.activeApp?.()?.name)
     // TTS chain: platform voices from settings by default. The cloud tier is
     // constructed ONLY on explicit opt-in (settings.ttsMode === 'cloud') with
@@ -2391,8 +2399,14 @@ export class AppController {
       case 'overlay.setVisible':
         this.deps.setOverlayVisible?.(Boolean(args[0]))
         return undefined
+      case 'updates.state':
+        return this.updates.state()
       case 'updates.check':
-        return checkForUpdate(this.deps.version)
+        return this.updates.check()
+      case 'updates.download':
+        return this.updates.download()
+      case 'updates.restart':
+        return this.updates.restart()
       case 'login.get':
         return this.deps.loginItem?.status() ?? { available: false, enabled: false }
       case 'login.set':
