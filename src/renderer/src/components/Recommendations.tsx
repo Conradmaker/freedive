@@ -31,7 +31,7 @@ function PairName({ row }: { row: PairRow }): React.JSX.Element {
 }
 
 /** One subscription or two in one line; the pairs they are good for unfold under it (affectUI Settings / Models). */
-function PlanSetRow({ card, open, onToggle, disabled, onUse, onConnect }: { card: PlanCard; open: boolean; onToggle: () => void } & Actions): React.JSX.Element {
+function PlanSetRow({ card, open, some, onToggle, disabled, onUse, onConnect }: { card: PlanCard; open: boolean; some: boolean; onToggle: () => void } & Actions): React.JSX.Element {
   const t = useT()
   const id = useId()
   const missing = card.plans.filter((plan) => !plan.ready)
@@ -54,8 +54,8 @@ function PlanSetRow({ card, open, onToggle, disabled, onUse, onConnect }: { card
               {t('session', 'comboInUse')}
             </span>
           ) : (
-            // Worth a word only when the other half is there already.
-            missing.length > 0 && missing.length < card.plans.length && t('session', 'comboNeeds', { name: missing[0]!.name })
+            // With nothing connected yet, saying so on every line tells nobody anything.
+            some && missing.length > 0 && (missing.length < card.plans.length ? t('session', 'comboNeeds', { name: missing[0]!.name }) : t('session', 'modelNotConnected'))
           )}
           <IconChevronDown size={14} aria-hidden="true" />
         </span>
@@ -88,11 +88,12 @@ function RecommendedPlans({ cards, ...actions }: { cards: PlanCard[] } & Actions
   const [chosen, setChosen] = useState<string | null>()
   const first = cards.find((card) => card.rows.some((row) => row.current)) ?? cards[0]
   const open = chosen === undefined ? first?.id : chosen
+  const some = cards.some((card) => card.plans.some((plan) => plan.ready))
   return (
     <PageGroup title={t('session', 'comboPlans')} hint={t('session', 'comboPlansHint')} testId="recommended-plans">
       <div className="page-card" role="list">
         {cards.map((card) => (
-          <PlanSetRow key={card.id} card={card} open={card.id === open} onToggle={() => setChosen(card.id === open ? null : card.id)} {...actions} />
+          <PlanSetRow key={card.id} card={card} open={card.id === open} some={some} onToggle={() => setChosen(card.id === open ? null : card.id)} {...actions} />
         ))}
       </div>
     </PageGroup>

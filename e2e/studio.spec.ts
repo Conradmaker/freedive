@@ -290,6 +290,8 @@ test('Models: plans unfold to their pairs, a row is its button, and both section
   await go.getByRole('button', { name: /Claude \+ OpenCode Go/ }).click()
   await expect(plans.locator('[aria-expanded=true]')).toHaveCount(1)
   await expect(go.getByRole('button', { name: /Muse Ember/ })).toBeDisabled()
+  await expect(go).toContainText('Needs OpenCode Go')
+  await expect(page.getByTestId('plan-set-go')).toContainText('Not connected')
   await expectNoSeriousAxeViolations(page, 'recommended plans and models')
 
   // Anywhere on the row.
