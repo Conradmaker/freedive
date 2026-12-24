@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import type { App } from 'electron'
 import type { UpdateEngine } from './updates'
 
@@ -20,7 +20,7 @@ export async function canReplaceItself(
   exists: (path: string) => boolean = existsSync
 ): Promise<boolean> {
   if (!copy.packaged) return false
-  if (copy.platform === 'darwin') return signed(resolve(dirname(copy.exe), '..', '..'))
+  if (copy.platform === 'darwin') return signed(posix.join(copy.exe, '../../..'))
   // The setup leaves its uninstaller next to the app; a copied folder has none.
   if (copy.platform === 'win32') return exists(join(dirname(copy.exe), 'Uninstall Freedive.exe'))
   return copy.platform === 'linux' && Boolean(copy.env['APPIMAGE'])
