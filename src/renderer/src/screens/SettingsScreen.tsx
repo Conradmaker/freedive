@@ -13,7 +13,9 @@ import {
 } from '@tabler/icons-react'
 import type { BargeInMode, LoginItem, SettingsView, ThemeMode } from '@shared/bridge'
 import type { LocalePreference, SupportedLocale } from '@shared/locale'
-import { CLOUD_VOICES, cloudVoice, DEFAULT_MAX_STEPS, DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2 } from '@shared/settings-v2'
+import { CLOUD_VOICES, cloudVoice, DEFAULT_MAX_STEPS, DEFAULT_SETTINGS_V2, effectiveMode, type SettingsUpdateInputV2, type SttServerSettings } from '@shared/settings-v2'
+import { AUTO_STT_MODEL, knowsLanguage, STT_MODELS, sttModelFor, sttModelInfo, WHISPER_BASE } from '@shared/stt-models'
+import { STT_SERVICES, sttService, sttWeakAt, type SttService, type SttServiceId } from '@shared/stt-services'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { TagInput } from '../affectui/TagInput'
 import { BrandTile } from '../components/brand/BrandMark'
@@ -100,11 +102,6 @@ export function SettingsNav(): React.JSX.Element {
   )
 }
 
-const STT_MODELS = [
-  ['Xenova/whisper-tiny', 'Tiny'],
-  ['Xenova/whisper-base', 'Base'],
-  ['Xenova/whisper-small', 'Small']
-] as const
 const LANGUAGE_NAME: Record<string, 'languageEn' | 'languageKo' | 'languageZh' | 'languageJa' | 'languageHi'> = {
   en: 'languageEn',
   ko: 'languageKo',
@@ -154,12 +151,6 @@ const BARGE_IN_DESC_KEY: Record<BargeInMode, 'bargeInAutoDesc' | 'bargeInAlwaysD
  * with one line and its control at the end. The language switches at once through I18nProvider and settings.updateV2; the
  * shortcut is registered at once in the main process and rolls back when that fails.
  */
-const STT_SERVER_DEFAULTS = {
-  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini-transcribe', keyId: 'openai' },
-  groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3-turbo', keyId: 'groq' },
-  custom: { baseUrl: 'http://127.0.0.1:8080/v1', model: 'whisper-1', keyId: 'stt-server' }
-} as const
-
 const TTS_SERVER_DEFAULTS = { baseUrl: 'http://127.0.0.1:8880/v1', model: 'kokoro', voice: 'af_heart', keyId: 'tts-server' } as const
 
 type TtsServerValue = { baseUrl?: string; model?: string; voice?: string }
@@ -215,20 +206,25 @@ function TtsServerFields({
   )
 }
 
-/** Where speech goes when the person picks a transcription server: OpenAI, Groq, or one of their own. */
+/** Who writes down what this Mac is unsure of: a service with a key or a plan here already, those first, or a server of their own. */
 function SttServerFields({
   server,
+  language,
   keyReady,
   onChange,
   onKey
 }: {
-  server: { preset: 'openai' | 'groq' | 'custom'; baseUrl?: string; model?: string }
+  server: SttServerSettings
+  /** The language spoken; 'auto' where it follows the system. */
+  language: string
   keyReady: (keyId: string) => boolean
-  onChange: (server: { preset: 'openai' | 'groq' | 'custom'; baseUrl?: string; model?: string }) => void
+  onChange: (server: SttServerSettings) => void
   onKey: (keyId: string, key: string) => void
 }): React.JSX.Element {
   const t = useT()
-  const defaults = STT_SERVER_DEFAULTS[server.preset]
+  const defaults = sttService(server.preset)
+  const connected = (service: SttService): boolean => service.keyIds.some(keyReady)
+  const services = STT_SERVICES.filter((service) => service.id !== 'custom').sort((a, b) => Number(connected(b)) - Number(connected(a)))
   const [baseUrl, setBaseUrl] = useState(server.baseUrl ?? '')
   const [model, setModel] = useState(server.model ?? '')
   const [key, setKey] = useState('')
@@ -236,19 +232,30 @@ function SttServerFields({
     setBaseUrl(server.baseUrl ?? '')
     setModel(server.model ?? '')
   }, [server.preset, server.baseUrl, server.model])
-  const ready = keyReady(defaults.keyId)
+  const ready = connected(defaults)
+  const names = (codes: readonly string[]): string => codes.map((code) => t('common', LANGUAGE_NAME[code]!)).join(', ')
   return (
     <>
       <Select
+        data-testid="settings-stt-service"
         label={t('settings', 'sttServerLabel')}
-        hint={server.preset === 'custom' ? t('settings', 'sttServerCustomDesc') : t('settings', 'sttServerCloudDesc')}
-        value={server.preset}
-        onChange={(value) => onChange({ preset: value === 'groq' || value === 'custom' ? value : 'openai', baseUrl: '', model: '' })}
+        hint={
+          defaults.goodFor
+            ? t('settings', sttWeakAt(defaults, language) ? 'sttServerWeak' : 'sttServerGoodFor', { languages: names(defaults.goodFor) })
+            : t('settings', defaults.id === 'custom' ? 'sttServerCustomDesc' : 'sttServerCloudDesc')
+        }
+        value={defaults.id}
+        onChange={(value) => onChange({ ...(server.when ? { when: server.when } : {}), preset: value as SttServiceId, baseUrl: '', model: '' })}
         options={[
-          { value: 'openai', label: 'OpenAI (gpt-4o-mini-transcribe)' },
-          { value: 'groq', label: 'Groq (whisper-large-v3-turbo)' },
+          ...services.map((service) => ({ value: service.id, label: t('settings', connected(service) ? 'sttServerConnected' : 'sttServerNoKey', { service: service.label }) })),
           { value: 'custom', label: t('settings', 'sttServerCustom') }
         ]}
+      />
+      <Switch
+        label={t('settings', 'sttServerDoubtLabel')}
+        description={t('settings', 'sttServerDoubtDesc')}
+        checked={server.when !== 'always'}
+        onChange={(only) => onChange({ ...server, when: only ? 'doubt' : 'always' })}
       />
       <TextInput
         label={t('settings', 'sttServerUrlLabel')}
@@ -273,7 +280,7 @@ function SttServerFields({
         onChange={(event) => setKey(event.target.value)}
         onBlur={() => {
           if (!key.trim()) return
-          onKey(defaults.keyId, key.trim())
+          onKey(defaults.keyIds[0], key.trim())
           setKey('')
         }}
       />
@@ -401,6 +408,10 @@ export function SettingsScreen(): React.JSX.Element {
 
   const localePref: LocalePreference = settingsV2?.locale ?? 'auto'
   const stt = settingsV2?.stt ?? DEFAULT_SETTINGS_V2.stt
+  const spoken = stt.language === 'auto' ? detectLocale() : stt.language
+  const bestModel = sttModelInfo(sttModelFor(AUTO_STT_MODEL, spoken))!
+  const sttModels = STT_MODELS.filter((model) => model.id !== WHISPER_BASE && knowsLanguage(model, spoken))
+  const pickedModel = sttModels.find((model) => model.id === stt.model)
   const tts = settingsV2?.tts ?? {
     enabled: settings.ttsEnabled,
     language: 'auto',
@@ -662,20 +673,24 @@ export function SettingsScreen(): React.JSX.Element {
             ]}
           />
           {stt.engine === 'server' && (
-            <SttServerFields server={stt.server ?? { preset: 'openai' }} keyReady={keyReady} onChange={(server) => void runV2({ stt: { server } })} onKey={saveKey} />
+            <SttServerFields server={stt.server ?? { preset: 'openai' }} language={spoken} keyReady={keyReady} onChange={(server) => void runV2({ stt: { server } })} onKey={saveKey} />
           )}
           <Switch
             label={t('settings', 'sttConsentLabel')}
-            description={t('settings', 'sttConsentDesc')}
+            description={t('settings', 'sttConsentDesc', { mb: (pickedModel ?? bestModel).mb })}
             checked={sttConsent}
             onChange={(next) => void syncV2({ sttConsent: next }, { sttConsent: next })}
           />
           <Select
             label={t('settings', 'sttModelLabel')}
             hint={t('settings', 'sttModelDesc')}
-            value={stt.model}
+            value={pickedModel?.id ?? AUTO_STT_MODEL}
             onChange={(value) => void runV2({ stt: { model: value } })}
-            options={STT_MODELS.map(([value, label]) => ({ value, label }))}
+            options={[
+              { value: AUTO_STT_MODEL, label: `${t('settings', 'sttEngineAuto')} · ${bestModel.name}` },
+              // The size of the picked one is in the row above, and would not fit.
+              ...sttModels.map(({ id, name, mb }) => ({ value: id, label: id === pickedModel?.id ? name : `${name} (${mb} MB)` }))
+            ]}
           />
         </div>
         {sttDownload && <ModelPull files={sttDownload.files} startedAt={sttDownload.startedAt} />}

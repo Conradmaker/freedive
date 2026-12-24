@@ -231,7 +231,8 @@ export class LivePlan {
   private waiters: Array<() => void> = []
   private markStarted!: () => void
 
-  constructor(onSay?: (say: string) => void) {
+  /** `settle`: what a reply leaves to Freedive (a sum) is put in as an action comes in. */
+  constructor(onSay?: (say: string) => void, private readonly settle: (action: Action) => Action = (action) => action) {
     this.parser = new ActionStream((action) => {
       if (!this.guard.accept(action)) return
       this.take(action)
@@ -282,8 +283,9 @@ export class LivePlan {
     this.wake()
   }
 
-  private take(action: Action): void {
+  private take(written: Action): void {
     if (this.shut) return
+    const action = this.settle(written)
     if (!this.opening) {
       this.actions.push(action)
       return
@@ -303,6 +305,12 @@ export class LivePlan {
     for (const action of tail) this.take(action)
     this.ended = true
     this.wake()
+  }
+
+  /** The reply's note, waited for to its end when it was not written first. */
+  async noted(): Promise<string | undefined> {
+    while (this.note === undefined && !this.ended) await new Promise<void>((resolve) => this.waiters.push(resolve))
+    return this.note
   }
 
   async has(index: number): Promise<boolean> {

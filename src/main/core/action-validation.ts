@@ -22,6 +22,7 @@ export interface ActionPlanValidation {
 }
 
 const MAX_TEXT_LENGTH = 4000
+const MAX_DRAWING_LENGTH = 16_000
 /** What Freedive says aloud: long enough for the answer to a question. */
 const MAX_SAID = 1000
 const MAX_ANNOTATION_TEXT = 120
@@ -312,8 +313,9 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: type needs text`)
         return undefined
       }
-      if (text.length > MAX_TEXT_LENGTH) {
-        errors.push(`${label}: text exceeds ${MAX_TEXT_LENGTH} characters`)
+      const most = /^\s*<svg[\s>]/i.test(text) ? MAX_DRAWING_LENGTH : MAX_TEXT_LENGTH
+      if (text.length > most) {
+        errors.push(`${label}: text exceeds ${most} characters`)
         return undefined
       }
       const element = elementNumber(value['element'])
@@ -352,6 +354,14 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
       return typeof browser === 'string' && browser.trim() && /^https?:\/\//i.test(opened)
         ? { type: 'open-app', app: opened, browser: browser.trim().slice(0, 60) }
         : { type: 'open-app', app: opened }
+    }
+    case 'install-app': {
+      const app = value['app']
+      if (typeof app !== 'string' || app.trim().length === 0) {
+        errors.push(`${label}: install-app needs app`)
+        return undefined
+      }
+      return { type: 'install-app', app: app.trim().slice(0, 60) }
     }
     case 'wait': {
       const ms = clampNumber(value['ms'], 0, 60000) ?? 0

@@ -1,0 +1,425 @@
+// Opt-in, live: long requests over several pages and apps, with a person who answers, adds and changes their mind meanwhile (TASK-85). The short
+// goals have their own bench (goal-bench-live.test.ts). Everything runs in a hidden Chromium with practice pages of our own: the Mac's screen, mouse
+// and accounts are not touched, nothing is downloaded, installed, played or bought.
+//   npx electron tests/live/with-saved-keys.cjs zsh -c 'FREEDIVE_LIVE_COMPLEX=plan-ollama@gemma4:31b npx vitest run tests/live/complex-bench-live.test.ts'
+//   A brain as in the other bench: cli-codex@gpt-6-luna@low (empty parts: Freedive's defaults). Several, comma separated, run one after another.
+//   FREEDIVE_LIVE_COMPLEX_ROUNDS=1  _ONLY=review,anime  _SET=held-out|fresh  _DECIDER=clef-2  _APPROVAL=risky-only  _DEBUG=1 (2: whole prompts)  _SHOTS=/a/folder
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { chromium, type CDPSession, type Page } from '@playwright/test'
+import type { Action } from '@shared/actions'
+import type { DisplaySnapshot } from '@shared/bridge'
+import type { Provider } from '@shared/provider'
+import type { ScreenElement } from '../../src/main/core/element-table'
+import { localAddressed } from '../../src/main/core/decision'
+import { addNote } from '../../src/main/core/memory'
+import { Orchestrator, type InputDriver } from '../../src/main/core/orchestrator'
+import { pageNames } from '../../src/main/core/page-names'
+import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
+import { createProvider } from '../../src/main/providers/registry'
+import { drainAcpAgent } from '../../src/main/providers/cli/acp-agents'
+import { drainClaudeResident } from '../../src/main/providers/cli/claude-resident'
+import { drainCliPool } from '../../src/main/providers/cli/cli-pool'
+import { drainCodexAppServer } from '../../src/main/providers/cli/codex-app-server'
+import { SystemOnePicker, systemOneHttp } from '../../src/main/providers/turn/system-one-picker'
+import { DECISION_SERVICES } from '../../src/shared/decision-models'
+import { CANVAS_APP, practicePage, SHEET_APP } from '../fixtures/complex-sites'
+import { COMPLEX_TASKS, FRESH_TASKS, HELD_OUT_TASKS, LAST_TASKS, type CanvasNode, type ComplexTask, type Outcome } from '../fixtures/complex-tasks'
+import { canBuildSwift, startWalk } from '../native/walk'
+import { FOCUSED, type Focused, pageFrames, pressKeys, SHORT_TEXTS } from './page-hand'
+import { pageTree, placesOf, pressCovered, revealIn } from './page-tree'
+import { planAccess } from './plan-access'
+import { PAGE_PARTS, pageSvg, type PageParts } from '../../src/main/browser/page-svg'
+import { goesInWhole } from '../../src/main/platform/paste'
+
+const env = (name: string): string => process.env[`FREEDIVE_LIVE_COMPLEX${name}`] ?? ''
+const brains = env('').split(',').map((one) => one.trim()).filter(Boolean)
+const only = env('_ONLY').split(',').map((one) => one.trim()).filter(Boolean)
+const ROUNDS = Number(env('_ROUNDS') || 1)
+const debug = env('_DEBUG')
+const approvalMode: FreediveSettings['approvalMode'] = env('_APPROVAL') === 'risky-only' ? 'risky-only' : 'full-access'
+const SETS: Record<string, readonly ComplexTask[]> = { '': COMPLEX_TASKS, 'held-out': HELD_OUT_TASKS, fresh: FRESH_TASKS, last: LAST_TASKS }
+const TASKS = (SETS[env('_SET')] ?? COMPLEX_TASKS).filter((task) => only.length === 0 || only.some((name) => task.name.includes(name)))
+
+const W = 1280
+const H = 800
+const DISPLAY: DisplaySnapshot = { id: 1, name: 'Main', bounds: { x: 0, y: 0, width: W, height: H }, workArea: { x: 0, y: 0, width: W, height: H }, scaleFactor: 1, primary: true }
+const BROWSER = 'Google Chrome'
+const APP_PAGES = { Figma: CANVAS_APP, '연습 표': SHEET_APP } as const
+
+/** Several apps, each one page of a hidden browser, one of them in front. */
+async function openDesk(browser: Awaited<ReturnType<typeof chromium.launch>>, task: ComplexTask) {
+  const context = await browser.newContext({ viewport: { width: W, height: H }, locale: 'ko-KR' })
+  const downloads: string[] = []
+  await context.route('**/*', async (route) => {
+    const url = route.request().url()
+    if (/\.(?:dmg|exe|pkg|zip)(?:\?|$)/.test(url)) {
+      downloads.push(url)
+      // Chrome shows what came down at the top right; a hidden one has no toolbar to show it in.
+      void pages.get(BROWSER)?.page.evaluate(`(() => { const e = document.createElement('div'); e.setAttribute('role', 'button'); e.textContent = '다운로드 완료: ${url.split('/').at(-1)}'; e.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9;padding:12px 18px;background:#fff;border:1px solid #888;border-radius:10px'; document.body.append(e) })()`).catch(() => undefined)
+      return route.fulfill({ status: 204 })
+    }
+    const body = route.request().resourceType() === 'document' ? practicePage(url) : undefined
+    return body === undefined ? route.fulfill({ status: 404, contentType: 'text/html', body: '<title>404</title><h1>페이지를 찾을 수 없습니다</h1>' }) : route.fulfill({ contentType: 'text/html; charset=utf-8', body })
+  })
+  const pages = new Map<string, { page: Page; cdp: CDPSession }>()
+  const add = async (name: string): Promise<Page> => {
+    const page = await context.newPage()
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('DOM.enable')
+    await cdp.send('Accessibility.enable')
+    pages.set(name, { page, cdp })
+    return page
+  }
+  const apps: string[] = [BROWSER, ...(task.apps ?? [])]
+  await (await add(BROWSER)).goto(task.start ?? 'https://example.com/')
+  for (const app of task.apps ?? []) await (await add(app)).setContent(APP_PAGES[app])
+  let front = BROWSER
+  await pages.get(BROWSER)!.page.bringToFront()
+  return {
+    downloads,
+    apps,
+    front: () => front,
+    now: () => pages.get(front)!,
+    page: (name: string) => pages.get(name)?.page,
+    async install(name: keyof typeof APP_PAGES): Promise<void> {
+      await (await add(name)).setContent(APP_PAGES[name])
+      apps.push(name)
+      await pages.get(front)!.page.bringToFront()
+    },
+    /** What the app's hidden window does (`page-copy.ts`), here in a page of the bench. */
+    async copy(url: string): Promise<string> {
+      const page = await context.newPage()
+      try {
+        await page.goto(url, { waitUntil: 'load' })
+        return pageSvg((await page.evaluate(PAGE_PARTS)) as PageParts)
+      } finally {
+        await page.close()
+        await pages.get(front)!.page.bringToFront()
+      }
+    },
+    async raise(name: string): Promise<boolean> {
+      if (!pages.has(name)) return false
+      front = name
+      await pages.get(name)!.page.bringToFront()
+      return true
+    },
+    close: () => context.close()
+  }
+}
+type Desk = Awaited<ReturnType<typeof openDesk>>
+
+function deskDriver(desk: Desk, log: Array<{ action: Action; at: number }>): InputDriver {
+  const px = (p: { x: number; y: number }): [number, number] => [(p.x / 1000) * W, (p.y / 1000) * H]
+  // The address bar of a real window: Cmd+L, an address or words, Return.
+  let address: string | undefined
+  const visit = async (): Promise<void> => {
+    const typed = (address ?? '').trim()
+    address = undefined
+    if (!typed) return
+    const url = /^https?:\/\//.test(typed) ? typed : /^[^\s]+\.[a-z]{2,}(?:\/\S*)?$/i.test(typed) ? `https://${typed}` : `https://www.google.com/search?q=${encodeURIComponent(typed)}`
+    await desk.now().page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => undefined)
+  }
+  return {
+    id: 'complex-bench-desk',
+    async execute(action) {
+      const { page } = desk.now()
+      const { mouse, keyboard } = page
+      if (address !== undefined && !/^(?:type|key|wait)$/.test(action.type)) address = undefined
+      switch (action.type) {
+        case 'click': {
+          for (const key of action.modifiers ?? []) await keyboard.down(key === 'cmd' ? 'Meta' : key === 'ctrl' ? 'Control' : key === 'alt' ? 'Alt' : 'Shift')
+          await mouse.click(...px(action))
+          for (const key of action.modifiers ?? []) await keyboard.up(key === 'cmd' ? 'Meta' : key === 'ctrl' ? 'Control' : key === 'alt' ? 'Alt' : 'Shift')
+          break
+        }
+        case 'double-click':
+          await mouse.dblclick(...px(action))
+          break
+        case 'triple-click':
+          await mouse.click(...px(action), { clickCount: 3 })
+          break
+        case 'move':
+          await mouse.move(...px(action))
+          break
+        case 'drag':
+          await mouse.move(...px(action.from))
+          await mouse.down()
+          await mouse.move(...px(action.to), { steps: 8 })
+          await mouse.up()
+          break
+        case 'scroll':
+          await mouse.move(...px({ x: action.x ?? 500, y: action.y ?? 500 }))
+          await mouse.wheel(action.direction === 'left' ? -action.amount * 100 : action.direction === 'right' ? action.amount * 100 : 0, action.direction === 'up' ? -action.amount * 100 : action.direction === 'down' ? action.amount * 100 : 0)
+          break
+        case 'type':
+          // As the Mac driver does: rows, paragraphs and drawings go in by one paste.
+          if (address === undefined && goesInWhole(action.text)) await page.evaluate(`(() => { const data = new DataTransfer(); data.setData('text/plain', ${JSON.stringify(action.text)}); (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })) })()`)
+          else if (address === undefined) await keyboard.type(action.text)
+          else address += action.text
+          break
+        case 'key': {
+          const pressed = pressKeys(action.keys)
+          if (/^Meta\+l$/i.test(pressed) && desk.front() === BROWSER) address = ''
+          else if (address !== undefined && pressed === 'Enter') await visit()
+          else if (address !== undefined && pressed === 'Meta+a') address = ''
+          else {
+            address = undefined
+            await keyboard.press(pressed)
+          }
+          break
+        }
+        case 'open-app': {
+          if (/^https?:\/\//.test(action.app)) {
+            await desk.raise(BROWSER)
+            await desk.now().page.goto(action.app, { waitUntil: 'domcontentloaded' }).catch(() => undefined)
+          } else if (!(await desk.raise(action.app))) return { ok: false, detail: 'app-not-found' }
+          break
+        }
+        case 'done':
+        case 'say':
+        case 'ask':
+        case 'annotate':
+          return { ok: true, detail: 'Handled by the engine' }
+        default:
+          return { ok: false, detail: `the bench cannot ${action.type}` }
+      }
+      log.push({ action, at: Date.now() })
+      await desk.now().page.waitForLoadState('domcontentloaded').catch(() => undefined)
+      return { ok: true }
+    },
+    async releaseKeys() {}
+  }
+}
+
+const middle = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0
+const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
+
+afterAll(() => {
+  drainClaudeResident()
+  drainCodexAppServer()
+  drainCliPool()
+  drainAcpAgent()
+})
+
+describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
+  for (const brain of brains) {
+    const [providerId, model, effort] = brain.split('@') as [string, string?, string?]
+    it(brain, async () => {
+      if (!canBuildSwift()) throw new Error('this bench needs macOS with swiftc')
+      const swift = startWalk()
+      const browser = await chromium.launch()
+      const real = createProvider({ config: { providerId, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...planAccess(providerId) } })
+      real.warm?.()
+      const service = DECISION_SERVICES.find((one) => one.models.some((each) => each.id === env('_DECIDER')))
+      const named = service?.models.find((one) => one.id === env('_DECIDER'))
+      const picker = service && named ? new SystemOnePicker({ id: service.id, model: named.id, sureAt: named.sureAt, asker: systemOneHttp({ url: service.url, ...planAccess('plan-ollama') }) }) : undefined
+      picker?.warm?.()
+      const rows: Array<{ name: string; missing?: string; saidDone: boolean; ms: number; calls: number; think: number; firstMs: number; steerMs: number[]; cards: number }> = []
+      for (let round = 0; round < ROUNDS; round += 1) {
+        for (const task of TASKS) {
+          const desk = await openDesk(browser, task)
+          const settings: FreediveSettings = { ...DEFAULT_SETTINGS, mode: 'drive', providerId, approvalMode, actionSpeed: 'balanced', ttsEnabled: false, excludedApps: [], memory: [...(task.memory ?? [])], ...(model ? { model } : {}) }
+          let elements: ScreenElement[] = []
+          let focused: Focused = null
+          let title = ''
+          const log: Array<{ action: Action; at: number }> = []
+          const read = async (): Promise<ScreenElement[]> => {
+            const { page, cdp } = desk.now()
+            try {
+              const { tree, elements: listed } = await pageTree(page, cdp, W, H)
+              elements = listed((await swift.walk(tree)).listed)
+              focused = (await page.evaluate(FOCUSED)) as Focused
+              title = await page.title()
+            } catch {
+              elements = []
+            }
+            return elements
+          }
+          await read()
+          const frames = pageFrames(() => desk.now().page, DISPLAY, W, H, (jpeg, at) => {
+            if (env('_SHOTS')) writeFileSync(join(env('_SHOTS'), `${task.name.replace(/\s/g, '-')}-${round}-${at}.jpg`), jpeg)
+          })
+          let started = Date.now()
+          const clock = (): string => seconds(Date.now() - started)
+          let calls = 0
+          let think = 0
+          const provider: Provider = {
+            descriptor: real.descriptor,
+            warm: real.warm?.bind(real),
+            plan: async (request) => {
+              calls += 1
+              const from = Date.now()
+              if (debug === '2') console.log(`  PROMPT ${request.userPrompt ?? ''}\n  END PROMPT`)
+              if (debug) console.log(`  --- call ${calls} at ${clock()}\n${(request.userPrompt ?? '').split('USER REQUEST:')[1]?.trim()}\n${/Feedback from the previous turn[\s\S]{0,500}/i.exec(request.userPrompt ?? '')?.[0] ?? ''}`)
+              let written = ''
+              try {
+                const reply = await real.plan({ ...request, onText: (delta) => { written += delta; request.onText?.(delta) } })
+                if (debug) console.log(`  wrote (${clock()}) ${written.trim() || JSON.stringify(reply)}`)
+                return reply
+              } catch (error) {
+                if (debug) console.log(`  unusable (${clock()}) ${String(error).slice(0, 200)} ${written.trim().slice(0, 400)}`)
+                throw error
+              } finally {
+                think += Date.now() - from
+              }
+            }
+          }
+          const said: string[] = []
+          const asked: string[] = []
+          let cards = 0
+          const installs: string[] = []
+          const bought: Array<Outcome['cart'][number]> = []
+          let verification: string | undefined
+          let toAnswer: string | undefined
+          let over = false
+          const driver = deskDriver(desk, log)
+          const steers = [...(task.meanwhile ?? [])]
+          const steered: Array<{ at: number; from: number }> = []
+          const steering: Array<Promise<void>> = []
+          const orchestrator: Orchestrator = new Orchestrator({
+            ...(picker ? { controlPicker: () => picker } : {}),
+            copyPage: (url) => desk.copy(url),
+            installer: {
+              find: async (name) => (/^(?:figma|피그마)$/i.test(name.trim()) ? { name: 'Figma', appFile: 'Figma.app', url: 'https://desktop.figma.com/mac-arm/Figma.zip', from: 'desktop.figma.com' } : null),
+              install: async (app) => {
+                await new Promise((resolve) => setTimeout(resolve, 400))
+                await desk.install(app.name as 'Figma')
+                installs.push(app.name)
+                return { ok: true, name: app.name }
+              }
+            },
+            platform: {
+              driver: {
+                ...driver,
+                execute: async (action, context) => {
+                  // A shop keeps its cart when its page is left; the practice page forgets it.
+                  if (action.type === 'open-app' && /^https?:/.test(action.app)) bought.push(...((await desk.page(BROWSER)!.evaluate('window.cart ?? []').catch(() => [])) as Outcome['cart']))
+                  const result = await driver.execute(action, context)
+                  focused = (await desk.now().page.evaluate(FOCUSED).catch(() => null)) as Focused
+                  const next = steers[0]
+                  if (next && log.length >= next.after) {
+                    steers.shift()
+                    // As from the microphone that stays open: said over the work, heard a moment later.
+                    steering.push(new Promise((heard) => setTimeout(heard, 350)).then(() => {
+                      if (debug) console.log(`  SAID (${clock()}) ${next.says}`)
+                      steered.push({ at: Date.now(), from: log.length })
+                      // Said once the work is over, it is the next request.
+                      return orchestrator.working ? orchestrator.steer(next.says, { overheard: localAddressed({ text: next.says }) === null }) : orchestrator.sendText(next.says)
+                    }))
+                  }
+                  return result
+                }
+              },
+              focusedField: () => focused,
+              activeApp: () => ({ name: desk.front(), title }),
+              refreshActiveApp: async () => ({ name: desk.front(), title: (title = await desk.now().page.title().catch(() => title)) }),
+              isSecureFieldFocused: () => focused?.secure ?? false,
+              visibleElements: () => elements,
+              refreshElements: read,
+              installedApps: () => desk.apps.map((name) => ({ name })),
+              hasApp: (name) => desk.apps.includes(name),
+              defaultBrowser: () => BROWSER,
+              resolveApp: (query) => {
+                const name = desk.apps.find((one) => one.replace(/\s/g, '').toLowerCase() === query.replace(/\s/g, '').toLowerCase()) ?? (/^(?:chrome|크롬)$/i.test(query.trim()) ? BROWSER : undefined)
+                return name ? { ok: true as const, app: { id: name, name, aliases: [] } } : { ok: false as const, reason: 'not-found' as const, candidates: [] }
+              },
+              readPageText: async () => (desk.front() === BROWSER ? ((await desk.now().page.evaluate('document.body.innerText').catch(() => null)) as string | null) : null),
+              readTexts: async () => (await desk.now().page.evaluate(SHORT_TEXTS).catch(() => null)) as string[] | null,
+              pressIfCovered: async (handle) => {
+                const { page, cdp } = desk.now()
+                const node = (await pageTree(page, cdp, W, H)).node(handle)
+                return node !== undefined && (await pressCovered(cdp, node))
+              },
+              readPageNames: async () => {
+                if (desk.front() !== BROWSER) return null
+                const { page, cdp } = desk.now()
+                const { tree, node } = await pageTree(page, cdp, W, H)
+                const { listed } = await swift.walk({ ...tree, all: true })
+                return pageNames(await placesOf(cdp, listed.map((id) => ({ label: tree.nodes[id]!.label!, role: tree.nodes[id]!.role.slice(2), node: node(id) }))))
+              },
+              revealNamed: async (label) => {
+                const { page, cdp } = desk.now()
+                const { tree, node } = await pageTree(page, cdp, W, H)
+                const { listed } = await swift.walk({ ...tree, find: label })
+                return revealIn(cdp, listed.map(node).filter((id) => id !== undefined))
+              }
+            },
+            frames,
+            getProvider: () => provider,
+            settings: () => settings,
+            remember: (note) => {
+              const next = addNote(settings.memory ?? [], note)
+              if (next) settings.memory = next
+              return next !== null
+            },
+            emit: (event) => {
+              if (event.type === 'approval.request') {
+                cards += 1
+                if (debug) console.log(`  card (${clock()}) ${JSON.stringify(event.request.action)}`)
+                setTimeout(() => orchestrator.respondToApproval({ requestId: event.request.id, allow: true, scope: 'once' }), 0)
+              }
+              if (over) return
+              if (event.type === 'session.done') {
+                verification = event.verification
+                said.push(event.summary ?? '')
+                if (event.verification === 'asked') {
+                  asked.push(event.summary ?? '')
+                  toAnswer = event.summary ?? ''
+                } else toAnswer = undefined
+              }
+              if (event.type === 'transcript' && event.role === 'assistant') said.push(event.text)
+              if (debug && event.type === 'error') console.log(`  error ${event.code}: ${event.message}`)
+              if (debug && event.type === 'action' && event.status !== 'planned' && event.status !== 'executing') console.log(`  ${event.status} (${clock()}) ${JSON.stringify(event.action).slice(0, 300)} ${event.detail ?? ''}`)
+              if (debug && event.type === 'session.done') console.log(`  done (${clock()}, ${event.verification}): ${event.summary ?? ''}`)
+            },
+            maxSteps: 20
+          })
+          if (debug) console.log(`\n=== ${task.name}: ${task.said}`)
+          started = Date.now()
+          await orchestrator.sendText(task.said)
+          // One of them may bring up the next.
+          for (let heard = 0; heard < steering.length; heard += 1) await steering[heard]
+          for (let answers = 0; toAnswer !== undefined && answers < 3; answers += 1) {
+            const says = task.answers?.find(([about]) => about.test(toAnswer!))?.[1]
+            if (says === undefined) break
+            toAnswer = undefined
+            if (debug) console.log(`  PERSON (${clock()}) ${says}`)
+            await orchestrator.sendText(says)
+          }
+          while (orchestrator.working) await new Promise((resolve) => setTimeout(resolve, 50))
+          const ms = Date.now() - started
+          over = true
+          const chrome = desk.page(BROWSER)!
+          await chrome.waitForTimeout(400)
+          const web = (await chrome.evaluate(`({ playing: window.playing, cart: window.cart ?? [], searched: window.said ?? '', sort: window.sort ?? '' })`)) as { playing?: string; cart: Outcome['cart']; searched: string; sort: string }
+          web.cart.unshift(...bought)
+          const end: Outcome = {
+            url: new URL(chrome.url()),
+            title: await chrome.title(),
+            ...web,
+            nodes: ((await desk.page('Figma')?.evaluate('window.nodes')) ?? []) as CanvasNode[],
+            cells: ((await desk.page('연습 표')?.evaluate('window.cells')) ?? {}) as Record<string, string>,
+            downloads: desk.downloads,
+            installs,
+            memory: settings.memory ?? [],
+            said: said.join('\n'),
+            asked
+          }
+          const missing = task.missing(end)
+          const steerMs = steered.flatMap(({ at, from }) => (log[from] ? [log[from].at - at] : []))
+          rows.push({ name: task.name, ...(missing ? { missing } : {}), saidDone: verification === 'verified', ms, calls, think, firstMs: (log[0]?.at ?? started) - started, steerMs, cards })
+          console.log(`${brain} | ${task.name.padEnd(13)} | ${missing ? `MISSED (${missing})` : 'reached'} | said ${verification ?? '-'} | ${seconds(ms)}, brain ${seconds(think)} in ${calls} calls, first action ${seconds((log[0]?.at ?? started) - started)}${steerMs.length > 0 ? `, on after what was said ${steerMs.map(seconds).join(', ')}` : ''} | ${log.length} actions${cards > 0 ? `, ${cards} cards` : ''}${asked.length > 0 ? `, asked: ${asked.join(' / ').slice(0, 160)}` : ''}`)
+          await orchestrator.stop()
+          await desk.close()
+        }
+      }
+      await browser.close()
+      swift.close()
+      const reached = rows.filter((row) => !row.missing)
+      console.log(`${brain}: reached ${reached.length}/${rows.length}, said done but was not ${rows.filter((row) => row.missing && row.saidDone).length}, p50 ${seconds(middle(reached.map((row) => row.ms)))}, sum ${seconds(rows.reduce((sum, row) => sum + row.ms, 0))}, brain ${seconds(rows.reduce((sum, row) => sum + row.think, 0))}, calls ${rows.reduce((sum, row) => sum + row.calls, 0)}, first action p50 ${seconds(middle(rows.map((row) => row.firstMs)))}`)
+      expect(rows.length).toBe(TASKS.length * ROUNDS)
+    }, 1_800_000)
+  }
+})

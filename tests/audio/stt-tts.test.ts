@@ -2,11 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WHISPER_BASE } from '@shared/stt-models'
 import { AudioController } from '../../src/main/audio/audio-controller'
 import {
-  DEFAULT_STT_MODEL,
   LocalStt,
-  STT_MODEL_OPTIONS,
   SttConsentRequiredError,
   clearSttModelCache,
   defaultSttCacheDir,
@@ -84,20 +83,18 @@ describe('STT language resolution', () => {
     expect(resolveSttLanguage('auto', undefined)).toBeUndefined()
   })
 
-  it('passes the resolved language to the transcriber and defaults to whisper-base', async () => {
+  it('passes the resolved language to the transcriber and takes the best model for it', async () => {
     const seen: Array<string | undefined> = []
     const stt = new LocalStt({
       language: 'auto',
       osLocale: 'ko-KR',
+      cacheDir: join(tmpdir(), 'freedive-no-models'),
       transcriber: async (_pcm, _rate, options) => {
         seen.push(options?.language)
         return '안녕하세요'
       }
     })
-    expect(stt.currentModel).toBe(DEFAULT_STT_MODEL)
-    expect(DEFAULT_STT_MODEL).toBe('Xenova/whisper-base')
-    expect(STT_MODEL_OPTIONS).toContain('Xenova/whisper-tiny')
-    expect(STT_MODEL_OPTIONS).toContain('Xenova/whisper-small')
+    expect(stt.currentModel).toBe('onnx-community/SenseVoiceSmall-ONNX')
     const text = await stt.transcribe(new Int16Array([100, -100, 100]), 16000)
     expect(text).toBe('안녕하세요')
     expect(seen).toEqual(['ko'])
@@ -375,7 +372,7 @@ afterEach(() => {
   }
 })
 
-function writeCompleteModelCache(cacheDir: string, model = DEFAULT_STT_MODEL): string {
+function writeCompleteModelCache(cacheDir: string, model = WHISPER_BASE): string {
   const dir = modelCachePath(model, cacheDir)!
   mkdirSync(join(dir, 'onnx'), { recursive: true })
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ model_type: 'whisper' }))
@@ -405,7 +402,7 @@ describe('LocalStt consent and cache integrity', () => {
       SttConsentRequiredError
     )
     expect(loadPipeline).not.toHaveBeenCalled()
-    expect(existsSync(modelCachePath(DEFAULT_STT_MODEL, cacheDir)!)).toBe(false)
+    expect(existsSync(modelCachePath(WHISPER_BASE, cacheDir)!)).toBe(false)
     const status = stt.cacheStatus()
     expect(status).toMatchObject({
       loaded: false,
@@ -431,7 +428,7 @@ describe('LocalStt consent and cache integrity', () => {
     )
     expect(hook).toHaveBeenCalledTimes(1)
     expect(hook).toHaveBeenCalledWith({
-      model: DEFAULT_STT_MODEL,
+      model: WHISPER_BASE,
       cacheDir,
       reason: 'download'
     })
@@ -469,7 +466,7 @@ describe('LocalStt consent and cache integrity', () => {
     expect(await stt.transcribe(samplePcm(), 16000)).toBe('hello')
     expect(await stt.transcribe(samplePcm(), 16000)).toBe('hello')
     expect(calls).toEqual([
-      { model: DEFAULT_STT_MODEL, cacheDir, localOnly: false }
+      { model: WHISPER_BASE, cacheDir, localOnly: false }
     ])
     expect(stt.cacheStatus()).toMatchObject({
       loaded: true,
@@ -486,7 +483,7 @@ describe('LocalStt consent and cache integrity', () => {
     const viaHook = new LocalStt({ cacheDir: hookCacheDir, consent: hook, loadPipeline: hookLoader })
     expect(await viaHook.transcribe(samplePcm(), 16000)).toBe('via-hook')
     expect(hook).toHaveBeenCalledWith({
-      model: DEFAULT_STT_MODEL,
+      model: WHISPER_BASE,
       cacheDir: hookCacheDir,
       reason: 'download'
     })
@@ -497,7 +494,7 @@ describe('LocalStt consent and cache integrity', () => {
   it('loads a complete local cache offline without consent or network', async () => {
     const cacheDir = makeSttCacheDir()
     writeCompleteModelCache(cacheDir)
-    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir)).toMatchObject({
+    expect(inspectSttModelCache(WHISPER_BASE, cacheDir)).toMatchObject({
       state: 'complete',
       missing: [],
       corrupt: []
@@ -555,7 +552,7 @@ describe('LocalStt consent and cache integrity', () => {
     await expect(stt.transcribe(samplePcm(), 16000)).rejects.toSatisfy((error: unknown) => {
       return (
         error instanceof SttConsentRequiredError &&
-        error.model === DEFAULT_STT_MODEL &&
+        error.model === WHISPER_BASE &&
         error.reason === 'recover'
       )
     })
@@ -575,7 +572,7 @@ describe('LocalStt consent and cache integrity', () => {
 
   it('detects a corrupt cache, removes it, and downloads after consent', async () => {
     const cacheDir = makeSttCacheDir()
-    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    const modelDir = modelCachePath(WHISPER_BASE, cacheDir)!
     mkdirSync(join(modelDir, 'onnx'), { recursive: true })
     writeFileSync(join(modelDir, 'config.json'), '{not-json')
     writeFileSync(join(modelDir, 'tokenizer.json'), '{}')
@@ -583,8 +580,8 @@ describe('LocalStt consent and cache integrity', () => {
     writeFileSync(join(modelDir, 'preprocessor_config.json'), '{}')
     writeFileSync(join(modelDir, 'onnx', 'encoder_model.onnx'), Buffer.alloc(0))
     writeFileSync(join(modelDir, 'onnx', 'decoder_model_merged.onnx'), Buffer.from('decoder'))
-    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir)).toMatchObject({ state: 'corrupt' })
-    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir).corrupt).toEqual(
+    expect(inspectSttModelCache(WHISPER_BASE, cacheDir)).toMatchObject({ state: 'corrupt' })
+    expect(inspectSttModelCache(WHISPER_BASE, cacheDir).corrupt).toEqual(
       expect.arrayContaining(['config.json', 'onnx/encoder_model.onnx'])
     )
 
@@ -612,7 +609,7 @@ describe('LocalStt consent and cache integrity', () => {
     const cacheDir = makeSttCacheDir()
     const modelDir = writeCompleteModelCache(cacheDir)
     rmSync(join(modelDir, 'onnx', 'decoder_model_merged.onnx'))
-    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir)).toMatchObject({
+    expect(inspectSttModelCache(WHISPER_BASE, cacheDir)).toMatchObject({
       state: 'incomplete'
     })
     const loadPipeline = vi.fn<SttPipelineLoader>(async (_model, options) => {
@@ -629,7 +626,7 @@ describe('LocalStt consent and cache integrity', () => {
 
   it('cleans a partial download and retries once', async () => {
     const cacheDir = makeSttCacheDir()
-    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    const modelDir = modelCachePath(WHISPER_BASE, cacheDir)!
     let attempts = 0
     const loadPipeline: SttPipelineLoader = async (_model, options) => {
       attempts += 1
@@ -657,7 +654,7 @@ describe('LocalStt consent and cache integrity', () => {
 
   it('surfaces the last download error after both attempts fail and allows a later retry', async () => {
     const cacheDir = makeSttCacheDir()
-    const modelDir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+    const modelDir = modelCachePath(WHISPER_BASE, cacheDir)!
     let attempts = 0
     const loadPipeline: SttPipelineLoader = async () => {
       attempts += 1
@@ -709,10 +706,10 @@ describe('LocalStt consent and cache integrity', () => {
       state: 'missing'
     })
     writeCompleteModelCache(cacheDir)
-    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir).state).toBe('complete')
-    const cleanup = clearSttModelCache(DEFAULT_STT_MODEL, cacheDir)
+    expect(inspectSttModelCache(WHISPER_BASE, cacheDir).state).toBe('complete')
+    const cleanup = clearSttModelCache(WHISPER_BASE, cacheDir)
     expect(cleanup).toMatchObject({ existed: true, removed: true })
-    expect(inspectSttModelCache(DEFAULT_STT_MODEL, cacheDir).state).toBe('missing')
+    expect(inspectSttModelCache(WHISPER_BASE, cacheDir).state).toBe('missing')
     expect(clearSttModelCache('../escape', cacheDir)).toMatchObject({
       path: null,
       existed: false,

@@ -1,6 +1,7 @@
 import type { DeciderMode, DecisionServiceSettings } from './decision-models'
 import type { ActionSpeed, ApprovalMode, ExecutionMode } from './events'
 import type { LocalePreference } from './locale'
+import type { SttServiceId } from './stt-services'
 
 /** Voice barge-in policy while TTS is playing (default: heuristic echo filter). */
 export type BargeInMode = 'auto' | 'always' | 'off'
@@ -65,12 +66,12 @@ export interface SettingsUpdateResultV2 {
 
 /** STT (local Whisper) preferences. `language: 'auto'` defers to the UI locale. */
 export interface SttSettings {
-  /** Local Whisper model id, e.g. 'Xenova/whisper-tiny'. */
+  /** A model of shared/stt-models.ts, or 'auto': the best one for the language. */
   model: string
   /** BCP-47 language tag, supported locale, or 'auto'. Replaces the v0.1 hard-coded 'en'. */
   language: string
   /**
-   * 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only.
+   * 'auto': Apple's on-device recognizer when it answers (macOS 26), else the model. 'whisper': the model only.
    * 'server': a transcription server the person picked (OpenAI, Groq, or one of their own), then the above.
    */
   engine?: 'auto' | 'whisper' | 'server'
@@ -86,7 +87,9 @@ export type BrainRouting = 'fixed' | 'backup' | 'fastest'
 export type { DeciderMode, DecisionServiceSettings } from './decision-models'
 
 export interface SttServerSettings {
-  preset: 'openai' | 'groq' | 'custom'
+  preset: SttServiceId
+  /** 'doubt': only finished sentences this Mac is unsure of. 'always': every finished one. */
+  when?: 'doubt' | 'always'
   /** For 'custom' (or to point a preset elsewhere); OpenAI-compatible, ending in /v1. */
   baseUrl?: string
   model?: string
@@ -277,7 +280,7 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   pushToTalk: false,
   autoListen: true,
   streamingIntent: { enabled: true },
-  stt: { model: 'Xenova/whisper-base', language: 'auto', engine: 'auto' },
+  stt: { model: 'auto', language: 'auto', engine: 'auto' },
   tts: { enabled: true, language: 'auto', rate: 1.2, mode: 'platform' },
   reducedMotion: 'system',
   approvalCountdownSec: 20,

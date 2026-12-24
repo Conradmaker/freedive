@@ -13,6 +13,9 @@ dependencies:
   koffi:
     specifier: ^3.5.0
     version: 3.5.0
+  onnxruntime-node:
+    specifier: 1.30.0
+    version: 1.30.0
 
 devDependencies:
   '@axe-core/playwright':

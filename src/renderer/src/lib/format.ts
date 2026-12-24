@@ -137,11 +137,14 @@ export function describeAction(action: Action, t?: TranslateFn): string {
     case 'scroll':
       return fmt('actionScroll', { direction: localizedDirection(action.direction, t), amount: action.amount })
     case 'type':
+      if (/^\s*<svg[\s>]/i.test(action.text)) return fmt('actionDraws', {})
       return fmt('actionType', { text: truncate(showHidden(action.text)) })
     case 'key':
       return fmt('actionKey', { keys: keyLabel(action.keys) })
     case 'open-app':
       return fmt('actionOpenApp', { app: action.app })
+    case 'install-app':
+      return fmt('actionInstallApp', { app: action.app })
     case 'wait':
       return fmt('actionWait', { ms: action.ms })
     case 'say':

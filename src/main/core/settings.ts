@@ -1,3 +1,4 @@
+import { AUTO_STT_MODEL, WHISPER_BASE } from '@shared/stt-models'
 import { DECIDER_MODES, DECISION_SERVICES } from '@shared/decision-models'
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
@@ -5,6 +6,7 @@ import { withScheme } from '@shared/base-url'
 import type { SettingsView } from '@shared/bridge'
 import { isCliProviderId, normalizeCliModel } from '@shared/cli-providers'
 import { isLocalePreference, type LocalePreference } from '@shared/locale'
+import { STT_SERVICE_IDS } from '@shared/stt-services'
 import { RETIRED_MODELS } from '@shared/provider-descriptors'
 import type {
   BargeInMode,
@@ -103,10 +105,12 @@ export const FreediveSettingsSchema = Type.Object({
   maxRequestsPerSession: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
   sttModel: Type.String({ minLength: 1, maxLength: 200 }),
   sttConsent: Type.Optional(Type.Boolean()),
-  /** 'auto': Apple's on-device recognizer when it answers (macOS 26), else Whisper. 'whisper': Whisper only. */
+  /** 'auto': Apple's on-device recognizer when it answers (macOS 26), else the model. 'whisper': the model only. */
   sttEngine: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('whisper'), Type.Literal('server')])),
-  /** The transcription server for sttEngine 'server' (server-speech.ts presets). */
-  sttServerPreset: Type.Optional(Type.Union([Type.Literal('openai'), Type.Literal('groq'), Type.Literal('custom')])),
+  /** The transcription server for sttEngine 'server' (shared/stt-services.ts). */
+  sttServerPreset: Type.Optional(Type.Union(STT_SERVICE_IDS.map((id) => Type.Literal(id)))),
+  /** What that service hears: finished sentences this Mac is unsure of (unset), or all of them. */
+  sttServerWhen: Type.Optional(Type.Union([Type.Literal('doubt'), Type.Literal('always')])),
   sttServerBaseUrl: Type.Optional(Type.String({ maxLength: 300 })),
   sttServerModel: Type.Optional(Type.String({ maxLength: 120 })),
   // v2 (TASK-13): per-provider map + locale + voice prefs. Optional so a v1
@@ -158,7 +162,7 @@ export const DEFAULT_SETTINGS: FreediveSettings = {
   excludedApps: ['Freedive'],
   sessionBudgetMinutes: 30,
   warnAtPercent: 80,
-  sttModel: 'Xenova/whisper-base',
+  sttModel: AUTO_STT_MODEL,
   providers: {},
   locale: 'auto',
   sttLanguage: 'auto',
@@ -213,6 +217,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   sttConsent: FreediveSettingsSchema.properties.sttConsent,
   sttEngine: FreediveSettingsSchema.properties.sttEngine,
   sttServerPreset: FreediveSettingsSchema.properties.sttServerPreset,
+  sttServerWhen: FreediveSettingsSchema.properties.sttServerWhen,
   sttServerBaseUrl: FreediveSettingsSchema.properties.sttServerBaseUrl,
   sttServerModel: FreediveSettingsSchema.properties.sttServerModel,
   providers: FreediveSettingsSchema.properties.providers,
@@ -291,6 +296,8 @@ export function normalizeSettings(input: unknown): SettingsNormalization {
   settings.reducedMotion ??= 'system'
   settings.bargeInMode ??= 'auto'
   if (typeof settings.sttConsent !== 'boolean') delete settings.sttConsent
+  // The default until 0.5, saved without anyone picking it. Automatic goes on using it where it is already downloaded.
+  if (settings.sttModel === WHISPER_BASE) settings.sttModel = AUTO_STT_MODEL
   const activeEntry = settings.providers[settings.providerId] ?? {}
   const legacyModel = currentModel(settings.providerId, settings.model)
   if (legacyModel !== undefined && activeEntry.model === undefined) {
@@ -424,7 +431,7 @@ export function applyProviderPatch(
   return next
 }
 
-/** Keys kept for voice services, beside the providers' own (server-speech.ts presets). */
+/** Keys kept for voice services, beside the providers' own (shared/stt-services.ts). */
 export const VOICE_KEY_IDS = ['groq', 'stt-server', 'tts-server'] as const
 
 export function toSettingsViewV2(
@@ -488,6 +495,7 @@ export function toSettingsViewV2(
       engine: settings.sttEngine ?? 'auto',
       server: {
         preset: settings.sttServerPreset ?? 'openai',
+        when: settings.sttServerWhen ?? 'doubt',
         ...(settings.sttServerBaseUrl ? { baseUrl: settings.sttServerBaseUrl } : {}),
         ...(settings.sttServerModel ? { model: settings.sttServerModel } : {})
       }

@@ -6,98 +6,6 @@
 
 export const SILENCE_DBFS = -55
 const WINDOW_SECONDS = 0.03
-export const ECHO_OVERLAP_THRESHOLD = 0.6
-
-const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-const WORD_CHAR = /[\p{L}\p{N}]/u
-
-function normalizeEchoText(text: string): string {
-  return text
-    .normalize('NFKD')
-    .replace(/\p{Mn}/gu, '')
-    .normalize('NFKC')
-    .toLowerCase()
-}
-
-/**
- * Tokens used for TTS echo comparison: words for alphabetic languages and
- * overlapping character bigrams for CJK (Korean/Chinese/Japanese), where
- * whitespace tokenization would hide partial echoes.
- */
-export function echoTokens(text: string): string[] {
-  const tokens: string[] = []
-  let word = ''
-  let cjk: string[] = []
-  const flushWord = (): void => {
-    if (word) {
-      tokens.push(word)
-      word = ''
-    }
-  }
-  const flushCjk = (): void => {
-    if (cjk.length === 1) tokens.push(cjk[0]!)
-    else if (cjk.length > 1) {
-      for (let i = 0; i < cjk.length - 1; i += 1) tokens.push(`${cjk[i]}${cjk[i + 1]}`)
-    }
-    cjk = []
-  }
-  for (const ch of normalizeEchoText(text)) {
-    if (CJK_CHAR.test(ch)) {
-      flushWord()
-      cjk.push(ch)
-    } else if (WORD_CHAR.test(ch)) {
-      // CJK spaces/punctuation are ignored so bigrams still span word
-      // boundaries; a non-CJK word ends the current CJK run.
-      flushCjk()
-      word += ch
-    } else {
-      flushWord()
-    }
-  }
-  flushWord()
-  flushCjk()
-  return tokens
-}
-
-/**
- * Fraction of transcript tokens present in the recent spoken TTS text
- * (multiset overlap, 0..1). Uses tokens + CJK bigrams, punctuation-insensitive.
- */
-export function speechOverlapRatio(
-  transcript: string,
-  spoken: string | readonly string[]
-): number {
-  const source = echoTokens(transcript)
-  if (source.length === 0) return 0
-  const spokenTexts = typeof spoken === 'string' ? [spoken] : spoken
-  const pool = new Map<string, number>()
-  for (const text of spokenTexts) {
-    for (const token of echoTokens(text)) {
-      pool.set(token, (pool.get(token) ?? 0) + 1)
-    }
-  }
-  if (pool.size === 0) return 0
-  let matched = 0
-  for (const token of source) {
-    const available = pool.get(token) ?? 0
-    if (available > 0) {
-      matched += 1
-      pool.set(token, available - 1)
-    }
-  }
-  return matched / source.length
-}
-
-/** True when the transcript is mostly a repeat of what TTS just spoke. */
-export function isEchoTranscript(
-  transcript: string,
-  spoken: string | readonly string[],
-  threshold = ECHO_OVERLAP_THRESHOLD
-): boolean {
-  const cleaned = cleanTranscript(transcript)
-  if (!cleaned) return false
-  return speechOverlapRatio(cleaned, spoken) >= threshold
-}
 
 /**
  * True when at least one 30 ms window is louder than -55 dBFS. Quieter
@@ -241,6 +149,7 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '스톱',
     '스탑',
     '멈춰줘',
+    '멈춰 줘',
     '멈춰 주세요',
     '그만',
     '그만해',
@@ -292,6 +201,14 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'रुक जाओ',
     'रुकिए',
     'एक मिनट',
+    // Apple's recognizer writes Hindi in Latin letters.
+    'ruko',
+    'roko',
+    'ruk jao',
+    'ruk jaao',
+    'rukiye',
+    'band karo',
+    'ek minat',
     'توقف',
     'وقف',
     'قف',
@@ -347,12 +264,21 @@ const POLITE_WORDS = [
   '제발',
   '부탁해',
   '부탁해요',
-  '프리다이브'
+  '프리다이브',
+  // "이제 그만", "거기서 멈춰", "just stop": the same words, said with a little more.
+  '이제',
+  '일단',
+  '지금',
+  '거기서',
+  '좀',
+  'just',
+  'now',
+  'もう'
 ].map(normalizeForStop)
 
 const POLITE_SET = new Set(POLITE_WORDS)
 
-const NO_WORDS = new Set(['no', 'nope', 'oh', '아니', '아니야', '아니요', '야', 'いや', 'いいえ', '不', '不是', 'नहीं'].map(normalizeForStop))
+const NO_WORDS = new Set(['no', 'nope', 'oh', '아니', '아니야', '아니요', '야', 'いや', 'いいえ', '不', '不是', 'नहीं', 'nahin', 'nahi'].map(normalizeForStop))
 
 function stripPolite(words: string[]): string[] {
   let start = 0
@@ -384,5 +310,7 @@ export function isStopPhrase(text: string): boolean {
   if (STOP_WORDS.has(phrase)) return true
   // "No, stop." "아니 멈춰." Never a "no" alone: that answers a question.
   if (words.length > 1 && NO_WORDS.has(words[0] ?? '') && isStopPhrase(words.slice(1).join(' '))) return true
+  // "잠깐 멈춰", "wait, stop": two of them, one after the other. It went on working through that (TASK-85).
+  if (words.length <= 6 && words.some((_, at) => at > 0 && STOP_WORDS.has(words.slice(0, at).join(' ')) && STOP_WORDS.has(words.slice(at).join(' ')))) return true
   return words.length <= 3 && words.length >= 2 && new Set(words).size === 1 && STOP_WORDS.has(words[0] ?? '')
 }

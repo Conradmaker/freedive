@@ -76,6 +76,8 @@ export type Action =
   | { type: 'key'; keys: string[] }
   /** `browser` (local commands only, for an http(s) `app`): open the page in that browser, not the default one. */
   | { type: 'open-app'; app: string; browser?: string }
+  /** `from`: the address it is downloaded from, looked up by Freedive and never taken from a reply. Always asked about. */
+  | { type: 'install-app'; app: string; from?: string }
   | { type: 'wait'; ms: number }
   | { type: 'say'; text: string }
   /** `element`: point at a listed control; Freedive places the annotation on it before it is shown. */
@@ -100,6 +102,7 @@ export const ACTION_TYPES: readonly ActionType[] = [
   'type',
   'key',
   'open-app',
+  'install-app',
   'wait',
   'say',
   'annotate',

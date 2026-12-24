@@ -38,6 +38,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Speech models
+
+Not part of Freedive: each is downloaded from Hugging Face to your computer after
+you allow it, unchanged, and under its own license.
+
+- **SenseVoice Small** by FunAudioLLM (Alibaba Group), from
+  https://huggingface.co/onnx-community/SenseVoiceSmall-ONNX, a conversion of
+  https://huggingface.co/FunAudioLLM/SenseVoiceSmall. FunASR Model License 1.1:
+  https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE
+- **ReazonSpeech k2 v2** by Reazon Human Interaction Lab, from
+  https://huggingface.co/reazon-research/reazonspeech-k2-v2. Apache License 2.0.
+- **IndicWav2Vec Hindi** by AI4Bharat, from
+  https://huggingface.co/onnx-community/indicwav2vec-hindi-ONNX. Apache License 2.0.
+- **Whisper** Tiny, Base and Small by OpenAI, converted by Xenova, from
+  https://huggingface.co/Xenova. Apache License 2.0.
+
 ## Opensky
 
 Portions adapted from Opensky (https://github.com/saadkamal/opensky)

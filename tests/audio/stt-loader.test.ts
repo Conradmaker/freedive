@@ -1,8 +1,9 @@
+import { WHISPER_BASE } from '@shared/stt-models'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_STT_MODEL, LocalStt, SttConsentRequiredError, modelCachePath } from '../../src/main/audio/stt'
+import { LocalStt, SttConsentRequiredError, modelCachePath } from '../../src/main/audio/stt'
 
 interface PipelineCall {
   task: string
@@ -49,7 +50,7 @@ function makeCacheDir(): string {
 }
 
 function writeCompleteModelCache(cacheDir: string): string {
-  const dir = modelCachePath(DEFAULT_STT_MODEL, cacheDir)!
+  const dir = modelCachePath(WHISPER_BASE, cacheDir)!
   mkdirSync(join(dir, 'onnx'), { recursive: true })
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ model_type: 'whisper' }))
   writeFileSync(join(dir, 'tokenizer.json'), JSON.stringify({ version: '1.0' }))
@@ -93,7 +94,7 @@ describe('default transformers loader', () => {
     expect(mockState.calls).toHaveLength(1)
     const call = mockState.calls[0]!
     expect(call.task).toBe('automatic-speech-recognition')
-    expect(call.model).toBe(DEFAULT_STT_MODEL)
+    expect(call.model).toBe(WHISPER_BASE)
     expect(call.options).toEqual({ cache_dir: cacheDir, local_files_only: true })
     expect(call.env).toEqual({
       cacheDir,

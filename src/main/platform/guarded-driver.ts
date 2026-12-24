@@ -53,6 +53,7 @@ export function wrapDriverWithEscapeGuard(
     ...(driver.pressIfCovered ? { pressIfCovered: (h) => driver.pressIfCovered!(h) } : {}),
     ...(driver.noteLink && driver.followedLink ? { noteLink: (h) => driver.noteLink!(h), followedLink: (h) => driver.followedLink!(h) } : {}),
     ...(driver.readPageNames ? { readPageNames: () => driver.readPageNames!() } : {}),
+    ...(driver.readPageText ? { readPageText: () => driver.readPageText!() } : {}),
     ...(driver.readTexts ? { readTexts: () => driver.readTexts!() } : {}),
     ...(driver.revealNamed ? { revealNamed: (label, bounds) => driver.revealNamed!(label, bounds) } : {}),
     ...(driver.placeNamed ? { placeNamed: (label, bounds) => driver.placeNamed!(label, bounds) } : {}),

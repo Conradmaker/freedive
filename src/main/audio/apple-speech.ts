@@ -117,6 +117,8 @@ export class AppleSpeech {
     this.child?.kill()
     this.child = undefined
     this.ready = undefined
+    // Half a line of the old helper would spoil the first line of the next one.
+    this.buffer = ''
     this.warmed.clear()
     this.loaded.clear()
   }
@@ -175,6 +177,7 @@ export class AppleSpeech {
       }
       child.stdout.setEncoding('utf8')
       child.stdout.on('data', (chunk: string) => {
+        if (this.child !== child) return
         this.buffer += chunk
         let newline = this.buffer.indexOf('\n')
         while (newline >= 0) {
@@ -204,9 +207,10 @@ export class AppleSpeech {
       child.on('error', () => settle(false))
       child.on('exit', () => {
         settle(false)
-        for (const done of this.waiting.values()) done(null)
-        this.waiting.clear()
         if (this.child === child) {
+          for (const done of this.waiting.values()) done(null)
+          this.waiting.clear()
+          this.buffer = ''
           this.child = undefined
           this.warmed.clear()
           this.loaded.clear()

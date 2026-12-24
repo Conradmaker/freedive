@@ -22,7 +22,7 @@ interface Page {
   words?: { x: number; y: number }
   /** Where the cursor is, by how long ago the last click was. */
   field?: (sinceClick: number, clicks: number) => FocusedFieldInfo | null
-  title?: () => string
+  title?: (did: readonly string[]) => string
 }
 
 async function run(replies: Action[][], page: Page) {
@@ -53,8 +53,8 @@ async function run(replies: Action[][], page: Page) {
         },
         releaseKeys: async () => undefined
       },
-      activeApp: () => ({ name: 'Google Chrome', title: page.title?.() ?? 'Shop' }),
-      refreshActiveApp: async () => ({ name: 'Google Chrome', title: page.title?.() ?? 'Shop' }),
+      activeApp: () => ({ name: 'Google Chrome', title: page.title?.(did) ?? 'Shop' }),
+      refreshActiveApp: async () => ({ name: 'Google Chrome', title: page.title?.(did) ?? 'Shop' }),
       isSecureFieldFocused: () => false,
       focusedField: field,
       visibleElements: () => view,
@@ -134,6 +134,12 @@ describe('the same words with Return into the same field', () => {
     expect(typed(did)).toBe(2)
     expect(prompts.some((prompt) => prompt.includes('typed those very words there with Return twice'))).toBe(true)
     expect(prompts.some((prompt) => prompt.includes('was never typed'))).toBe(false)
+  })
+
+  it('are not searched for again on the page of their results: fewer words may find it (TASK-85)', async () => {
+    const { did, prompts } = await run([again(), again()], { controls: [field], field: cursor, title: (so) => (typed([...so]) > 0 ? '러그 검색 결과 - Shop' : 'Shop') })
+    expect(typed(did)).toBe(1)
+    expect(prompts.some((prompt) => prompt.includes('search with fewer words'))).toBe(true)
   })
 
   it('are typed as often as was asked, or on each new page', async () => {

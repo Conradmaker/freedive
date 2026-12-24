@@ -24,6 +24,7 @@ function kept(action: Action): Pick<RunStep, 'action' | 'chars'> {
     return !combo.hasModifier && [...combo.key].length <= 1 ? { action: { type: 'type', text: '' }, chars: 1 } : { action }
   }
   if (action.type === 'open-app') return { action: { type: 'open-app', app: words(action.app, 200) } }
+  if (action.type === 'install-app') return { action: { type: 'install-app', app: words(action.app, 60), ...(action.from ? { from: words(action.from, 80) } : {}) } }
   if (action.type === 'annotate') return { action: { type: 'annotate', annotation: { ...action.annotation, ...('label' in action.annotation && action.annotation.label ? { label: words(action.annotation.label, 80) } : {}), ...('text' in action.annotation ? { text: words(action.annotation.text, 80) } : {}) } } as Action }
   return { action: 'label' in action && action.label ? { ...action, label: words(action.label, 80) } : action }
 }

@@ -68,6 +68,8 @@ interface RawFocusedInfo {
 }
 
 interface RawHelperReply {
+  /** What a page says (`page-text`). */
+  text?: unknown
   /** "reveal": what can be pressed itself. */
   press?: unknown
   /** "followed": the link led to another place on the same page. */
@@ -330,6 +332,12 @@ export class MacOsAxClient {
   async pageControls(target: { pid?: number; excludePid?: number }): Promise<unknown[] | null> {
     const reply = await this.ask({ cmd: 'page', ...target }, REVEAL_TIMEOUT_MS)
     return reply?.ok && Array.isArray(reply.names) ? reply.names : null
+  }
+
+  /** The text of the web page in front, in view or not; null for an app without a page. */
+  async pageText(target: { pid?: number; excludePid?: number }): Promise<string | null> {
+    const reply = await this.ask({ cmd: 'page-text', ...target }, REVEAL_TIMEOUT_MS)
+    return reply?.ok && typeof reply.text === 'string' ? reply.text : null
   }
 
   /** The short texts in the front window; null when it has more than could be read in a moment. */

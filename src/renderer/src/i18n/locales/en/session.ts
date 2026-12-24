@@ -129,6 +129,8 @@ export const session = {
     actionType: 'Type “{text}”',
     actionKey: 'Press {keys}',
     actionOpenApp: 'Open {app}',
+    actionDraws: 'Paste the drawing',
+    actionInstallApp: 'Install {app}',
     actionWait: 'Wait {ms} ms',
     actionSay: 'Say “{text}”',
     actionAnnotate: 'Point out “{text}”',

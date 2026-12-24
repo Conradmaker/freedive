@@ -85,6 +85,8 @@ export function classifyEarlyAction(action: Action): EarlyActionClassification {
       return { reversible: true, reason: 'done only ends the provisional plan' }
     case 'open-app':
       return { reversible: true, reason: 'opening an app is closable; policy scope rules still apply' }
+    case 'install-app':
+      return { reversible: false, reason: 'installing an app is asked about first' }
     case 'key': {
       const combo = parseKeyCombo(action.keys)
       if (combo.hasModifier) {

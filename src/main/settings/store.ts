@@ -365,6 +365,7 @@ export class SettingsStore {
       assign('sttEngine', input.stt.engine)
       if (input.stt.server !== undefined) {
         assign('sttServerPreset', input.stt.server.preset)
+        assign('sttServerWhen', input.stt.server.when)
         // '' clears back to the preset's own.
         assign('sttServerBaseUrl', input.stt.server.baseUrl?.trim())
         assign('sttServerModel', input.stt.server.model?.trim())

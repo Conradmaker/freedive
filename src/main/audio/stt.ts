@@ -9,13 +9,17 @@ import {
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { matchSupportedLocale } from '@shared/locale'
+import { AUTO_STT_MODEL, sttModelFor, sttModelInfo, WHISPER_BASE } from '@shared/stt-models'
 import type { Heard } from './apple-speech'
+import { soundsAlike } from './own-voice'
+import { isStopPhrase } from './utterance'
 import { int16ToFloat32, resamplePcm } from './vad'
 
 export type Transcriber = (
   pcm: Float32Array,
   sampleRate: number,
-  options: { language?: string }
+  /** `guessed`: the language is the computer's, not one the person set. */
+  options: { language?: string; guessed?: boolean }
 ) => Promise<string>
 
 export interface SttConsentRequest {
@@ -77,11 +81,24 @@ export interface SttOptions {
   /** 'auto': the on-device recognizer when it answers, else Whisper. 'whisper': Whisper only. */
   engine?: SttEngine
   /** A transcription server the person picked (server-speech.ts), asked first while `engine` is 'server'. */
-  server?: OnDeviceSpeech | null
+  server?: SpeechService | null
+  serverWhen?: SttServerWhen
 }
 
-/** 'server': the picked transcription server, then Apple's recognizer, then Whisper. */
+/** 'server': the picked service with Apple's recognizer before it, or alone, then Whisper. */
 export type SttEngine = 'auto' | 'whisper' | 'server'
+
+/** What the picked service hears: only finished sentences this Mac is unsure of, or every finished one. */
+export type SttServerWhen = 'doubt' | 'always'
+
+/** A preview less sure than this is not taken for the finished sentence: it is read once more (native/speech.swift, or the picked service). */
+export const UNSURE_BELOW = 0.88
+/** Less sure than this and it is mostly music or noise: 23 of 55 misheard clips, none of 57 heard right (12-23). It goes to no service. */
+export const MISHEARD_BELOW = 0.6
+/** With this Mac's words in hand, the service has this long to better them. */
+const SECOND_OPINION_MS = 1500
+/** Two readings this alike are of the same sentence. */
+const SAME_SENTENCE = 0.6
 
 export interface OnDeviceSpeech {
   readonly available: boolean
@@ -92,15 +109,14 @@ export interface OnDeviceSpeech {
   hear?(pcm16k: Int16Array, language: string | undefined, also?: string, finished?: boolean): Promise<Heard | null>
 }
 
-/** Default upgraded from whisper-tiny (v0.1) per promise R6. Verified to exist on the Xenova mirror. */
-export const DEFAULT_STT_MODEL = 'Xenova/whisper-base'
+/** A service that writes down speech (server-speech.ts). */
+export interface SpeechService {
+  readonly available: boolean
+  warm(language: string | undefined): void
+  transcribe(pcm16k: Int16Array, language: string | undefined, waitMs?: number): Promise<string | null>
+}
 
-/** Selectable local Whisper models (tiny = fastest, small = most accurate). */
-export const STT_MODEL_OPTIONS = [
-  'Xenova/whisper-tiny',
-  'Xenova/whisper-base',
-  'Xenova/whisper-small'
-] as const
+export const DEFAULT_STT_MODEL = AUTO_STT_MODEL
 
 export type SttCacheState = 'missing' | 'incomplete' | 'corrupt' | 'complete'
 
@@ -262,6 +278,17 @@ export function inspectSttModelCache(
   const path = modelCachePath(model, cacheDir)
   const missing: string[] = []
   const corrupt: string[] = []
+  const files = sttModelInfo(model)?.files
+  if (path && files) {
+    const size = (file: string): number | undefined => statSync(join(path, file), { throwIfNoEntry: false })?.size
+    for (const file of files) {
+      const bytes = size(file.path)
+      if (bytes === undefined) missing.push(file.path)
+      else if (bytes !== file.bytes) corrupt.push(file.path)
+    }
+    const state: SttCacheState = corrupt.length > 0 ? 'corrupt' : missing.length === files.length ? 'missing' : missing.length > 0 ? 'incomplete' : 'complete'
+    return { model, cacheDir: root, path, state, missing, corrupt }
+  }
   if (!path) {
     return {
       model,
@@ -392,6 +419,13 @@ async function defaultLoadPipeline(
   model: string,
   options: { cacheDir: string; localOnly: boolean; onProgress?: (event: SttProgressEvent) => void }
 ): Promise<Transcriber> {
+  const small = sttModelInfo(model)
+  if (small?.files) {
+    const { downloadSmallModel, openSmallModel } = await import('./small-speech')
+    const dir = modelCachePath(model, options.cacheDir)!
+    if (!options.localOnly) await downloadSmallModel(small, dir, options.onProgress)
+    return openSmallModel(small, dir)
+  }
   const transformers = await import('@huggingface/transformers')
   // transformers.js metadata probes (tokenizer/processor detection) ignore
   // per-call cache_dir/local_files_only and use env instead. Point env at our
@@ -431,7 +465,8 @@ async function defaultLoadPipeline(
 }
 
 /**
- * Local speech-to-text using Transformers.js Whisper ONNX. A complete local
+ * Local speech-to-text: Apple's recognizer where there is one, else a model of our own (shared/stt-models.ts: one
+ * made for the language, or Whisper through Transformers.js). A complete local
  * cache loads offline with no consent or network; otherwise the first model
  * download requires explicit consent (`consent` flag/hook). Corrupt or partial
  * caches are detected, cleaned and retried. Language and model are
@@ -442,8 +477,12 @@ export class LocalStt {
   private loadPromise: Promise<Transcriber> | null = null
   private loadedTranscriber: Transcriber | null = null
   private loading = false
+  private movingUp = false
   /** The first model download as it comes in (affectUI Model Pull); null when it ends. */
   onDownload?: (files: SttDownloadFile[] | null) => void
+  /** What the person picked, or 'auto'. */
+  private picked: string
+  /** The one that is used. */
   private model: string
   private languageSetting: string | undefined
   private readonly osLocale: SttOptions['osLocale']
@@ -461,11 +500,12 @@ export class LocalStt {
   private lastEngine: SttCacheStatus['lastEngine']
   private lastLatencyMs: number | undefined
   private onDevice?: OnDeviceSpeech
-  private server: OnDeviceSpeech | null
+  private server: SpeechService | null
+  private serverWhen: SttServerWhen
   private engine: SttEngine
 
   constructor(options: SttOptions = {}) {
-    this.model = options.model ?? DEFAULT_STT_MODEL
+    this.picked = options.model ?? DEFAULT_STT_MODEL
     this.languageSetting = options.language
     this.osLocale = options.osLocale
     this.injected = options.transcriber
@@ -476,7 +516,35 @@ export class LocalStt {
     this.loadPipeline = options.loadPipeline ?? defaultLoadPipeline
     this.onDevice = options.onDevice
     this.server = options.server ?? null
+    this.serverWhen = options.serverWhen ?? 'doubt'
     this.engine = options.engine ?? 'auto'
+    this.model = this.choose()
+  }
+
+  /** The best for the language, or the Whisper that is already here until the better one is. */
+  private choose(): string {
+    const best = sttModelFor(this.picked, this.resolvedLanguage)
+    const has = (model: string): boolean => inspectSttModelCache(model, this.cacheDir).state === 'complete'
+    return this.picked === AUTO_STT_MODEL && !has(best) && has(WHISPER_BASE) ? WHISPER_BASE : best
+  }
+
+  /** With downloads allowed, fetch the better model while Whisper goes on answering, then change over. */
+  private async moveUp(): Promise<void> {
+    const best = sttModelFor(this.picked, this.resolvedLanguage)
+    if (best === this.model || this.consent !== true || this.movingUp) return
+    this.movingUp = true
+    try {
+      const transcriber = await this.loadPipeline(best, { cacheDir: this.cacheDir, localOnly: false })
+      if (sttModelFor(this.picked, this.resolvedLanguage) !== best) return
+      this.model = best
+      this.loadPromise = null
+      this.loadedTranscriber = transcriber
+      this.loading = false
+    } catch {
+      // Whisper stays; the next time the mic opens it is tried again.
+    } finally {
+      this.movingUp = false
+    }
   }
 
   private useServer(): boolean {
@@ -487,9 +555,9 @@ export class LocalStt {
     return !this.injected && (this.engine === 'auto' || this.engine === 'server') && Boolean(this.onDevice?.available)
   }
 
-  /** On-device recognition answers, for free and fast enough to be asked several times a second. */
+  /** On-device recognition reads the words on their way, for free and fast enough to be asked several times a second. */
   get quickAndFree(): boolean {
-    return this.useOnDevice() && !this.useServer()
+    return this.useOnDevice()
   }
 
   get currentModel(): string {
@@ -505,10 +573,13 @@ export class LocalStt {
     return resolveSttLanguage(this.languageSetting, this.readOsLocale())
   }
 
+  private get languageGuessed(): boolean {
+    return !this.languageSetting || this.languageSetting.trim().toLowerCase() === 'auto'
+  }
+
   /** On a Mac in another language with the language on Auto, a request may well be English ("open Figma"). */
   private get otherLanguage(): string | undefined {
-    const auto = !this.languageSetting || this.languageSetting.trim().toLowerCase() === 'auto'
-    return auto && this.resolvedLanguage !== undefined && this.resolvedLanguage !== 'en' ? 'en' : undefined
+    return this.languageGuessed && this.resolvedLanguage !== undefined && this.resolvedLanguage !== 'en' ? 'en' : undefined
   }
 
   private readOsLocale(): string | undefined {
@@ -530,18 +601,21 @@ export class LocalStt {
   }
 
   /** Update model/language/consent at runtime. Changing the model drops the loaded pipeline. */
-  updateOptions(options: { model?: string; language?: string; consent?: SttConsent; engine?: SttEngine; server?: OnDeviceSpeech | null; onDevice?: OnDeviceSpeech }): void {
+  updateOptions(options: { model?: string; language?: string; consent?: SttConsent; engine?: SttEngine; server?: SpeechService | null; serverWhen?: SttServerWhen; onDevice?: OnDeviceSpeech }): void {
     if (options.onDevice !== undefined) this.onDevice = options.onDevice
     if (options.engine !== undefined) this.engine = options.engine
     if (options.server !== undefined) this.server = options.server
+    if (options.serverWhen !== undefined) this.serverWhen = options.serverWhen
     if (options.language !== undefined) {
       this.languageSetting = options.language
     }
     if (options.consent !== undefined) {
       this.setConsent(options.consent)
     }
-    if (options.model && options.model !== this.model) {
-      this.model = options.model
+    if (options.model) this.picked = options.model
+    const model = this.choose()
+    if (model !== this.model) {
+      this.model = model
       this.loadPromise = null
       this.loadedTranscriber = null
       this.loading = false
@@ -594,14 +668,16 @@ export class LocalStt {
 
   /**
    * Load an already downloaded model in the background, so the first thing said does not wait
-   * for it (about 3 s for whisper-base on an M-series Mac). Never downloads: a missing model
+   * for it (1 to 3 s on an M-series Mac). Never downloads: a missing model
    * still waits for consent.
    */
   warm(): void {
-    // The on-device recognizer needs no Whisper in memory; Whisper still loads when it is first needed.
+    // Apple's recognizer needs no other model in memory; one still loads when it is first needed.
     if (this.useServer()) this.server!.warm(this.resolvedLanguage)
     if (this.useOnDevice()) return this.onDevice!.warm(this.resolvedLanguage)
-    if (this.injected || this.loadedTranscriber || this.loadPromise) return
+    if (this.injected) return
+    void this.moveUp()
+    if (this.loadedTranscriber || this.loadPromise) return
     if (inspectSttModelCache(this.model, this.cacheDir).state !== 'complete') return
     this.load().catch(() => undefined)
   }
@@ -760,33 +836,56 @@ export class LocalStt {
     return (await this.hear(pcm16, sampleRate)).text
   }
 
-  /** The words, and how sure the engine is of them where it says (Apple's recognizer does). `finished`: not words on their way. */
-  async hear(pcm16: Int16Array, sampleRate: number, finished = false): Promise<Heard> {
+  /**
+   * The words, and how sure the engine is of them where it says (Apple's recognizer does). `finished`: not words on
+   * their way. `meant`: the button is held, so it is for Freedive however doubtful.
+   *
+   * With a service picked, this Mac still reads first: it takes 0.1 s and says how sure it is. Of 205 whole sentences
+   * read in noise (TASK-87) it was sure of 106 of the 152 it got right, and unsure of 38 of the 53 it got wrong.
+   */
+  async hear(pcm16: Int16Array, sampleRate: number, finished = false, meant = false): Promise<Heard> {
     if (pcm16.length === 0) return { text: '' }
     const started = Date.now()
     const resampled =
       liftQuiet(sampleRate === this.targetRate ? pcm16 : resamplePcm(pcm16, sampleRate, this.targetRate))
-    if (this.useServer() && this.targetRate === 16000) {
-      const heard = await this.server!.transcribe(resampled, this.resolvedLanguage)
-      if (heard !== null) {
-        this.lastEngine = 'server'
-        this.lastLatencyMs = Math.max(0, Date.now() - started)
-        return { text: heard }
-      }
+    const byService = async (first?: Heard): Promise<Heard | null> => {
+      const text = await this.server!.transcribe(resampled, this.resolvedLanguage, first && SECOND_OPINION_MS)
+      if (text === null || (first && !text)) return null
+      this.lastEngine = 'server'
+      this.lastLatencyMs = Math.max(0, Date.now() - started)
+      if (first?.sure === undefined) return { text }
+      // Two that heard nearly the same can be trusted; a song written out neatly is still a song.
+      return { text, sure: soundsAlike(text, first.text) >= SAME_SENTENCE ? Math.max(first.sure, UNSURE_BELOW) : first.sure }
+    }
+    if (this.useServer() && !this.useOnDevice() && this.targetRate === 16000) {
+      const heard = await byService()
+      if (heard !== null) return heard
     }
     if (this.useOnDevice() && this.targetRate === 16000) {
       const onDevice = this.onDevice!
       const text = onDevice.hear ? null : await onDevice.transcribe(resampled, this.resolvedLanguage, this.otherLanguage)
       const heard = onDevice.hear ? await onDevice.hear(resampled, this.resolvedLanguage, this.otherLanguage, finished) : text === null ? null : { text }
       if (heard !== null) {
+        const sure = heard.sure ?? 1
+        // A stop waits for nobody.
+        const forFreedive = heard.text !== '' && (sure >= MISHEARD_BELOW || meant) && !isStopPhrase(heard.text)
+        if (finished && forFreedive && this.useServer() && (sure < UNSURE_BELOW || this.serverWhen === 'always')) {
+          const better = await byService(heard)
+          if (better !== null) return better
+        }
         this.lastEngine = 'apple-speech'
         this.lastLatencyMs = Math.max(0, Date.now() - started)
         return heard
       }
+      if (this.useServer()) {
+        const instead = await byService()
+        if (instead !== null) return instead
+      }
     }
     const transcriber = await this.getTranscriber()
     const text = await transcriber(int16ToFloat32(resampled), this.targetRate, {
-      language: this.resolvedLanguage
+      language: this.resolvedLanguage,
+      guessed: this.languageGuessed
     })
     this.lastEngine = 'whisper'
     this.lastLatencyMs = Math.max(0, Date.now() - started)

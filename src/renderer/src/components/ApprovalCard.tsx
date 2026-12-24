@@ -47,8 +47,9 @@ const OUTCOME: Record<string, 'approveDelete' | 'approveSend' | 'approveRun'> = 
   'hud.reasonMenuRuns': 'approveRun'
 }
 
-export function approveKey(request: Pick<ApprovalRequest, 'action' | 'reasonKey'>): 'approve' | 'approveOpen' | (typeof OUTCOME)[string] {
+export function approveKey(request: Pick<ApprovalRequest, 'action' | 'reasonKey'>): 'approve' | 'approveOpen' | 'approveInstall' | (typeof OUTCOME)[string] {
   if (request.action.type === 'open-app') return 'approveOpen'
+  if (request.action.type === 'install-app') return 'approveInstall'
   return OUTCOME[request.reasonKey ?? ''] ?? 'approve'
 }
 

@@ -1,5 +1,7 @@
 import { ControlNames, controlNamesBinary } from '../platform/control-names'
 import { createBrowser, isBrowserSession } from '../browser/browser'
+import { copyPage } from '../browser/page-copy'
+import { createInstaller } from '../platform/install-app'
 import { AppleSpeech, appleSpeechBinary } from '../audio/apple-speech'
 import {
   app,
@@ -24,6 +26,7 @@ import { secondLaunchAction } from './second-launch'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sttModelInfo } from '@shared/stt-models'
 import type {
   BridgeCommandName,
   BridgeCommandNameV2,
@@ -300,6 +303,7 @@ export async function launchElectronApp(): Promise<void> {
   // first download (audio itself never leaves the device).
   const sttConsentHook: SttConsentHook = async ({ model, cacheDir, reason }) => {
     const strings = currentDialogStrings()
+    const known = sttModelInfo(model)
     const recover =
       reason === 'recover'
         ? `${formatDialogString(strings.sttConsentRecoverDetail, { cacheDir })}\n`
@@ -310,7 +314,7 @@ export async function launchElectronApp(): Promise<void> {
       defaultId: 0,
       cancelId: 0,
       title: strings.sttConsentTitle,
-      message: formatDialogString(strings.sttConsentMessage, { model }),
+      message: formatDialogString(strings.sttConsentMessage, { model: known ? `${known.name} (${known.mb} MB)` : model }),
       detail: recover + strings.sttConsentDetail
     })
     return response === 1
@@ -496,6 +500,8 @@ export async function launchElectronApp(): Promise<void> {
     store,
     ...(namesBinary ? { controlNames: new ControlNames(namesBinary) } : {}),
     browser: () => createBrowser({ BrowserWindow, session }),
+    copyPage: (url, signal) => copyPage({ BrowserWindow, session, nativeImage }, url, signal),
+    ...(process.platform === 'darwin' ? { installer: createInstaller() } : {}),
     ...(onDeviceSpeech ? { onDeviceSpeech } : {}),
     driver: guardedDriver,
     frames,

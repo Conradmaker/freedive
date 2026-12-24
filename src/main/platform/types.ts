@@ -103,6 +103,8 @@ export interface PlatformDriver extends InputDriver {
   followedLink?(handle: string): Promise<{ within: boolean } | null>
   /** The short texts drawn in the front window (never what a field holds); null when it has too many. They stay on this Mac. */
   readTexts?(): Promise<string[] | null>
+  /** The text of the web page in front, in view or not; null for an app without a page. */
+  readPageText?(): Promise<string | null>
   /** Scrolls the one control of this name in the front window into view; false when there is none, or several. */
   revealNamed?(label: string, displayBounds?: { x: number; y: number; width: number; height: number }): Promise<boolean | Revealed>
   /** The middle of the one thing of this name in view, a plain text included, in 0-1000 of the display; null when there is none, or several. */

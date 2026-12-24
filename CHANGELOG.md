@@ -5,6 +5,31 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Added
+
+- **Longer requests, carried through.** Reading a page and answering, moving a table into a sheet, finding the cheapest one and putting it in the cart: Freedive now reads the page's text, does the sums itself and checks prices before it clicks.
+- **"Play Demon Slayer."** Freedive asks once which service you watch on, remembers it, and goes straight there next time.
+- **"Install Figma."** Apps in Homebrew's list are downloaded from their maker, checked and put in Applications, after one card (macOS).
+- **A web page as a design (new, little tested in the real Figma).** "Clone the Naver front page in Figma" pastes the page as layers you can edit; "design a login screen" draws one.
+- **Speech models that fit the language.** Where Apple's recognizer is missing, SenseVoice hears Korean, English and Chinese, ReazonSpeech Japanese and IndicWav2Vec Hindi. Each is smaller than the Whisper used before and makes fewer mistakes; all but the Hindi one are also two to five times as quick.
+- **A second ear you already pay for.** OpenAI, Groq, OpenRouter, Mistral, xAI, Z.ai or Step Plan can write down only the sentences your Mac was unsure of. Off until you pick one in Settings › Voice.
+- **Shortcuts to the right page:** blog reviews on Naver, your YouTube subscriptions, and searches on streaming services.
+
+### Changed
+
+- **Talk while it works.** Add something, change your mind or ask how far it is: the work goes on with it. "Okay, good" no longer interrupts anything.
+- If you had the first Whisper model, it stays in use until the better one is downloaded.
+- **Talk over it.** It no longer stops at its own voice from the speakers, hears "stop" through it more often, holds the next step while you change your mind, and works on when people in the room talk to each other.
+
+### Fixed
+
+- A saved Groq key was never used for speech, and choosing a cloud service sent every word and turned off the live preview.
+- In Hindi, "stop", "yes" and "no" also work when Apple's recognizer writes them in Latin letters.
+- After two slow answers, speech recognition could stay silent until Freedive was restarted.
+- A search was taken for empty when its results came a moment later.
+- An address meant for the browser's address bar was typed into the page's search box.
+- Work was sometimes called done although the last click had been held back, or a list was still in the wrong order.
+
 ## 0.5.0 - 2026-12-24
 
 ### Added

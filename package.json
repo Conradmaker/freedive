@@ -31,7 +31,8 @@
     "@huggingface/transformers": "^4.3.2",
     "@sinclair/typebox": "^0.34.52",
     "electron-updater": "^6.8.11",
-    "koffi": "^3.5.0"
+    "koffi": "^3.5.0",
+    "onnxruntime-node": "1.30.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

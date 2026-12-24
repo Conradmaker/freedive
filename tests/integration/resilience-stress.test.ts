@@ -72,7 +72,8 @@ describe('Wave 10 Stress: Steering storms, dense AX ranking & rapid audio chunks
           )
         })
         const userSection = req.prompt.split('USER REQUEST:').at(-1) ?? req.prompt
-        const match = /target-(\d+)/.exec(userSection)
+        // What was asked first and what was said since come together; the last word counts (TASK-85).
+        const match = [...userSection.matchAll(/target-(\d+)/g)].at(-1)
         return {
           providerId: 'openai',
           actions: [{ type: 'open-app', app: `App-${match?.[1] ?? '0'}` }, { type: 'done' }]
