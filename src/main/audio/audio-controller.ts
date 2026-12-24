@@ -17,6 +17,8 @@ export interface AudioControllerDeps {
   /** Sustained clear voice above the echo floor (~180 ms): triggers crisp auto barge-in without false positives. */
   onSustainedVoice?: () => void
   onSpeechEnd?: () => void
+  /** What began as speech was noise, or held no words for Freedive. */
+  onNothingSaid?: () => void
   /** Whole-utterance stop word ("stop", "정지", "やめて", ...) arrived. */
   onStopPhrase?: () => void
   onError?: (message: string) => void
@@ -397,6 +399,7 @@ export class AudioController {
         this.instant = false
         this.partial = null
         this.sustainedVoiceMs = 0
+        this.deps.onNothingSaid?.()
       }
       if (event.type === 'speech-end' || event.type === 'forced-end') {
         ended = true
@@ -506,7 +509,7 @@ export class AudioController {
     this.early = null
     // Silence gate: nothing quieter than -55 dBFS in every 30 ms window is
     // transcribed or forwarded to a cloud speech service.
-    if (!heardSpeech(utterance, 16000)) return
+    if (!heardSpeech(utterance, 16000)) return this.deps.onNothingSaid?.()
     // Preserve every utterance: a transcription already in flight must not
     // make the next finished utterance disappear.
     // Opensky PR #565 voice-request recovery: if the speculative early transcription threw
@@ -537,8 +540,10 @@ export class AudioController {
         try {
           const heard = await job()
           const text = cleanTranscript(heard.text)
-          if (!text || discards !== this.discards) continue
-          if (this.deps.shouldIgnoreTranscript?.(text)) continue
+          if (!text || discards !== this.discards || this.deps.shouldIgnoreTranscript?.(text)) {
+            this.deps.onNothingSaid?.()
+            continue
+          }
           if (isStopPhrase(text)) {
             this.deps.onStopPhrase?.()
             continue

@@ -16,7 +16,7 @@ import {
 } from './apps'
 import { axHelperBinary, MacOsAxClient, type AxAppInfo } from './macos-ax'
 import { withBorrowedCursor } from './cursor-borrow'
-import { createMacOsClipboardDeps, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
+import { createMacOsClipboardDeps, goesInWhole, isDrawing, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
 import type { FocusedFieldInfo, PlatformDriver, Pressed, Revealed, UiElementHint, WindowAt } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
@@ -252,6 +252,8 @@ function inGrid(at: { x: number; y: number }, bounds: { x: number; y: number; wi
 const displayKey = (b: { x: number; y: number; width: number; height: number }): string => `${b.x},${b.y},${b.width},${b.height}`
 
 const PASTE_FROM = 300
+/** A drawing or a table is read off the clipboard a moment after ⌘V. */
+const WHOLE_SETTLE_MS = 350
 
 export class MacOsDriver implements PlatformDriver {
   readonly id = 'macos-cgevent'
@@ -343,6 +345,10 @@ export class MacOsDriver implements PlatformDriver {
     if (!this.menuClient?.available) return null
     const names = await this.menuClient.pageControls(this.menuTarget())
     return names ? pageNames(names) : null
+  }
+
+  async readPageText(): Promise<string | null> {
+    return this.menuClient?.available ? this.menuClient.pageText(this.menuTarget()) : null
   }
 
   /** By the menu's helper process as well. */
@@ -744,13 +750,15 @@ export class MacOsDriver implements PlatformDriver {
           // Typing takes 40 ms for 21 characters, a paste 180 ms whatever the length (measured 2026-12-23), and a paste
           // borrows the person's clipboard: only for long texts, and only when it can be put back as it was.
           let pasted = false
-          if (!this.target && shouldUseClipboardPaste(action.text, { minLength: PASTE_FROM })) {
+          const whole = goesInWhole(action.text)
+          if (whole || (!this.target && shouldUseClipboardPaste(action.text, { minLength: PASTE_FROM }))) {
             const deps = createMacOsClipboardDeps(
               () => this.pressCombo(['cmd', 'v'], ctx.signal),
               delay
             )
-            pasted = await pastePreservingClipboard(action.text, deps, { signal: ctx.signal })
+            pasted = await pastePreservingClipboard(action.text, deps, { signal: ctx.signal, ...(whole ? { settleMs: WHOLE_SETTLE_MS } : {}) })
           }
+          if (!pasted && isDrawing(action.text)) return { ok: false, detail: 'the clipboard holds something that cannot be put back, so the drawing was not pasted' }
           if (!pasted) {
             await this.typeUnicode(action.text, ctx.signal)
           }

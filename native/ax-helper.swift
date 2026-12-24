@@ -931,6 +931,40 @@ func pageControls(req: HelperRequest) -> [String: Any] {
   return ["id": req.id, "ok": !pages.isEmpty, "names": names]
 }
 
+/// The text of the web page in front from top to bottom, in view or not: a line of the page is a line here. Never what a field holds.
+func pageText(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let end = Date().addingTimeInterval(1.0)
+  var pages: [AXUIElement] = []
+  _ = searchTree(
+    childrenAttr(window).map(AxRef.init), reads: 400, until: { Date() > end }, read: { readNode($0, inPage: false) },
+    search: { _, node in node.role == "AXWebArea" ? [] : nil }, take: { ref, node in if node.role == "AXWebArea" { pages.append(ref.el) } }
+  )
+  let query: [String: Any] = ["AXSearchKey": "AXStaticTextSearchKey", "AXResultsLimit": 3000, "AXDirection": "AXDirectionNext"]
+  let wanted = [kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute] as CFArray
+  var lines: [String] = []
+  var last: CGRect?
+  var length = 0
+  for page in pages {
+    var found: CFTypeRef?
+    guard AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &found) == .success else { continue }
+    for part in found as? [AXUIElement] ?? [] {
+      if Date() > end || length > 20_000 { break }
+      guard let got = attributesOf(part, wanted), let said = text(got[0])?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { continue }
+      let at = frameFrom(got[1], got[2], flat: true)
+      if let at = at, let before = last, !lines.isEmpty, abs(at.midY - before.midY) < 4, at.minX >= before.maxX - 1 {
+        lines[lines.count - 1] += (at.minX - before.maxX > 12 ? " | " : " ") + said
+      } else {
+        lines.append(said)
+      }
+      last = at
+      length += said.count
+    }
+  }
+  return ["id": req.id, "ok": !pages.isEmpty, "text": lines.joined(separator: "\n")]
+}
+
 /// The short texts drawn in the front window and what floats over it ("Saved", "Email is required"): never what a field holds.
 /// `whole` is false when the window has more than can be read in a moment, and then nothing can be said about what is new.
 func windowTexts(req: HelperRequest) -> [String: Any] {
@@ -1325,6 +1359,8 @@ struct FreediveAxHelper {
         writeJson(activateApp(req: req))
       case "page":
         writeJson(pageControls(req: req))
+      case "page-text":
+        writeJson(pageText(req: req))
       case "texts":
         writeJson(windowTexts(req: req))
       case "reveal":

@@ -53,16 +53,19 @@ import {
 import { appKind, asksForName, KEEPS_NAME, makesFolder, wroteName } from './everyday-steps'
 import { normalizedToDip, resolveActionPoint, type Bounds } from './coordinates'
 import { isLikelyUrlOrDomain, standardFolder, type AppResolution } from '../platform/apps'
+import { isDrawing } from '../platform/paste'
 import { EgressTracker } from './egress'
 import { JUST_TYPED, JUST_TYPED_KEY, maskSecrets, type EventLog } from './event-log'
 import { hasVisiblePatchChange, isFrameChanged, isStalePatch, type DetailArea, type NormalizedRect } from './frame-compare'
 import { isBrowserApp } from './browsers'
 import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLaunchFirst, parseLocalCommand, type LocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
+import { aboutTheWork, asksHowFar, besideTheWork, howFar, saysGoOn } from './mid-task'
 import { asksMemoryList, parseForget, parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { browserMeant } from './open-browser'
 import { hitsOwnUi } from './own-ui'
-import { pageFirst, pageSoFar } from './page-first'
+import { pageFirst, pageSoFar, placeAhead } from './page-first'
 import { soundsUnfinished } from '../audio/sentence-end'
+import { isStopPhrase } from '../audio/utterance'
 import { isScreenFreeFollowUp } from './conversation'
 import { buildSystemPrompt, buildTurnUserPrompt, HAS_DEICTIC, POINTS_WITH_MOUSE, requestLanguage } from './prompt'
 import { assessAction, isSensitiveWindowTitle, parseKeyCombo } from './risk'
@@ -129,7 +132,7 @@ import { getProviderDescriptor } from '@shared/provider-descriptors'
 import { withScheme } from '@shared/base-url'
 import { TakeoverDetector } from './takeover'
 import { LivePlan } from './action-stream'
-import { sanitizePromptValue } from './prompt'
+import { sanitizePromptValue, stripFenceMarkers } from './prompt'
 import { isNewOnPage, elsewhereOnPage, pageSpeaksOf, type PageName } from './page-names'
 import { NOTHING_LISTED, whatChanged } from './what-changed'
 import { dialogsCameUp, keepsChange, placedAt, goesOut, skippedTyping, stillUntyped, typedNow, type CameUp, type Untyped, withoutClosed } from './came-up'
@@ -137,10 +140,17 @@ import { choiceNamed, isMenuItem, itemFor, itemMeant, menuItems, passesMenuBy } 
 import { asItWasLeft, buttonsToKnow, closesUnasked, leftToDo, NOTHING_LEFT_NOTE, openPart, openPartNote, requestShape, SHORT_REQUEST, type RequestShape } from './long-request'
 import { besideNamed, closeUpArea, cutName, openedArea, endedWithReturn, notPressed, notWhatItShows, shownAnswer, wantsOnlyTheAnswer, SUM_NOT_SHOWN_FEEDBACK, onlyClosed, holdsNumber, misnoted, misnotedNote, type Misnoted, orderNow, aboutATime, putsAway, cutNumber, rightSums, sentAlready, type SentWords, dateFromNowhere, notOffered, readOffPicture, setsTo } from './typing-checks'
 import { nextPress, standsFor, unaskedLimit, UNASKED_LIMIT_FEEDBACK } from './next-press'
-import { askedChoice, leftWasMoved, onlySearched, opensFind, pressedTheAsked, ONLY_SEARCHED_FEEDBACK, claimsUndone, NOTHING_DONE_FEEDBACK, nowNames, aboutThisScreen, ALREADY_ASKED_FEEDBACK, ANSWER_FIRST_FEEDBACK, asksLeave, BOX_NOT_SAVED_FEEDBACK, askedOnScreen, asksToKnow, asksToLook, DONE_TOO_SOON_FEEDBACK, doneTooSoon, leftOutPeople, leftUnchosen, leftUnmarked, leftUntyped, hasSaveButton, BOX_SCROLLED_FEEDBACK, isCostlyClick, listGoesOn, looksFurther, LOOK_AROUND_FEEDBACK, inTheWay, LOOK_YOURSELF_FEEDBACK, NOT_THERE_YET_FEEDBACK, PLANNED_UNSEEN_FEEDBACK, provenBy, titleHas, titleNowShows, linkFits, lastClause, STEP_TAKEN_FEEDBACK, tookTheStep, saysItWill, saysNotSeen, skippedDeeds, WHOLE_LIST_FEEDBACK } from './done-check'
+import { askedChoice, leftWasMoved, onlySearched, opensFind, pressedTheAsked, ONLY_SEARCHED_FEEDBACK, claimsUndone, NOTHING_DONE_FEEDBACK, nowNames, aboutThisScreen, ALREADY_ASKED_FEEDBACK, ANSWER_FIRST_FEEDBACK, asksLeave, BOX_NOT_SAVED_FEEDBACK, askedOnScreen, asksToKnow, asksToLook, DONE_TOO_SOON_FEEDBACK, doneTooSoon, leftOutPeople, leftUnchosen, leftUnmarked, leftUntyped, hasSaveButton, BOX_SCROLLED_FEEDBACK, isCostlyClick, listGoesOn, looksFurther, LOOK_AROUND_FEEDBACK, inTheWay, LOOK_YOURSELF_FEEDBACK, NOT_THERE_YET_FEEDBACK, PLANNED_UNSEEN_FEEDBACK, provenBy, titleHas, titleNowShows, linkFits, lastClause, newlyWritten, STEP_TAKEN_FEEDBACK, tookTheStep, saysItWill, saysNotSeen, skippedDeeds, WHOLE_LIST_FEEDBACK } from './done-check'
 import { chosenAnswer, spokenQuestion } from './answers'
+import { answeredService, playsNothing, NOT_PLAYING_FEEDBACK, titleToWatch, watchNote, watchSites } from './watching'
+import { INSTALL_NOTE, INSTALLED, NO_SUCH_APP, type AppInstaller, type Installable, appToInstall, installsOnTheWay } from './installing'
+import { asksForRows } from './rows'
+import { asksToTell, pageWords } from './telling'
+import { copyNote, copyWanted, designApp, designToDraw, DRAW_NOTE, DRAWN_NOTE, pageToCopy } from './page-to-design'
+import { asksForSums, sumsWorkedOut } from './sums'
+import { bestBy, betterOne, candidatesIn, goodsOn } from './best-one'
 import { namesakes, namesakesNote } from './namesakes'
-import { addStepNote, ANSWER_MS, backAndForth, backAndForthNote, CARRY_ON_MS, type Unfinished, interruptedRequests, onlyLooks, onlyLooksNote, saidThen, stepBrief, stepGoal, type StepAct } from './step-ledger'
+import { addStepNote, ANSWER_MS, backAndForth, backAndForthNote, CARRY_ON_MS, type Unfinished, interruptedRequests, looksSince, onlyLooks, onlyLooksNote, saidThen, stepBrief, stepGoal, type StepAct } from './step-ledger'
 import { browserCommand, browserMessage, type BrowserCommand } from '../browser/commands'
 import type { BrowserApproval, BrowserControl } from '../browser/browser'
 
@@ -265,6 +275,8 @@ export interface PlatformAdapter {
   followedLink?(handle: string): Promise<{ within: boolean } | null>
   /** The short texts drawn in the front window (never what a field holds); null when it has too many. They stay on this Mac. */
   readTexts?(): Promise<string[] | null>
+  /** The text of the web page in front, in view or not; null for an app without a page. */
+  readPageText?(): Promise<string | null>
   /** Scrolls the one control of this name in the front window into view; false when there is none, or several. */
   revealNamed?(label: string, displayBounds?: Bounds): Promise<boolean | { handle: string; role: string; x: number; y: number }>
   /** The middle of the one thing of this name in view, a plain text included; null when there is none, or several. */
@@ -388,6 +400,10 @@ export interface OrchestratorDeps {
    * control shown on an approval card first. Absent where there is no window to open (CLI, tests).
    */
   browser?: () => BrowserControl | undefined
+  /** A public web page as an SVG, for "clone this page into Figma" (`page-to-design.ts`). */
+  copyPage?: (url: string, signal: AbortSignal) => Promise<string>
+  /** Puts an app into Applications (`install-app.ts`), each time after a card. Absent where nothing can be installed. */
+  installer?: AppInstaller
 }
 
 export interface OrchestratorSnapshot {
@@ -429,6 +445,8 @@ interface PendingTurnRequest {
   preplanned?: ExternalPlanInput
   /** Picked up by a microphone left open, and nothing in it sounds like a request (see `OVERHEARD_NOTE`). */
   overheard?: boolean
+  /** Said while a request was worked on: that request goes on with these words. The earlier ones nobody has seen yet. */
+  steer?: readonly string[]
   resolve: () => void
 }
 
@@ -454,8 +472,14 @@ const APPROVAL_SETTLE_MS = 85
 // Names for a screen's controls are asked for once it has been quiet this long, for this many screens a day (TASK-57).
 /** Reading an app's menus takes 40-150 ms. */
 const MENU_WAIT_MS = 250
+/** A whole page is read in 0.1 to 0.4 s, and a request to tell what is there is worth that. */
+const WORDS_WAIT_MS = 900
 /** Looks for the menus of an app that was just started, 100 ms apart. */
 const NEW_APP_MENU_LOOKS = 12
+/** How long a voice may hold up the next step in all, how often it is looked at, and when voices that said nothing are forgotten. */
+const VOICE_HOLD_MAX_MS = 5_000
+const VOICE_LOOK_MS = 40
+const VOICE_FORGET_MS = 60_000
 const NAMING_WAIT_MS = 3_000
 const NAMING_A_DAY = 20
 // "아니, 그거 말고" right after a press: the words did not mean that control.
@@ -508,6 +532,8 @@ const SETTLE_LOOK_MS = 150
 const SETTLE_LOOKS = 4
 /** A web page still loading after a click or Return is waited for this long: a brain that sees half a page waits or presses again (2-3 s). */
 const PAGE_LOAD_MS = 1500
+/** What was searched for takes this long to come up at most, where the page stays the same meanwhile. */
+const RESULTS_MS = 900
 /** Fewer controls than half of before for this many still looks: the page simply has fewer. */
 const THIN_PAGE_LOOKS = 4
 /** Looks in a row with the very same controls: what still moves is a banner or a video. */
@@ -630,6 +656,18 @@ function showsNothing(action: Action): boolean {
   return /^[cla]$/.test(combo.key) && combo.modifiers.length === 1 && /^(?:cmd|meta|super|ctrl|control)$/.test(combo.modifiers[0]!)
 }
 
+const opensAddressBar = (action: Action | undefined): boolean => action?.type === 'key' && parseKeyCombo(action.keys).key === 'l' && showsNothing(action)
+
+/** Words went into a search box and were sent: Return, or a press on what stands beside it. */
+function lookedUp(acts: readonly (StepAct | undefined)[]): boolean {
+  const ran = acts.flatMap((act) => (act && isMutatingAction(act.action) ? [act] : []))
+  const at = ran.findLastIndex((act) => act.action.type === 'type')
+  const typed = ran[at]
+  if (typed?.action.type !== 'type' || !SEARCH_FIELD_LABEL.test(typed.field ?? '') || opensAddressBar(ran[at - 1]?.action)) return false
+  const after = ran.slice(at + 1).map((act) => act.action)
+  return after.length === 0 ? typed.action.submit === true : after.length === 1 && (after[0]!.type === 'click' || (after[0]!.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(after[0]!.keys).key)))
+}
+
 /** A click on a plain, harmless push button of the app's own window: not a switch, not a page's, not one that sends or deletes. */
 function onButtons(action: Action, target: ScreenElement | undefined): boolean {
   return action.type === 'click' && target !== undefined && target.inPage === false && target.on === undefined && /^(?:ax)?button$/i.test(target.role) && assessAction(action).risk === 'safe'
@@ -654,6 +692,10 @@ function movesFocus(action: Action): boolean {
       return false
   }
 }
+
+const SORTS = /정렬|순으로|순서대로|\b(?:sort|order(?:ed)?\s+by)\b|並べ替え|順に|排序|क्रम/i
+
+const installWords = (said: string): (typeof INSTALLED)[string] => INSTALLED[requestLanguage(said) ?? 'English'] ?? INSTALLED.English!
 
 /** A menu command has no place on screen. */
 const inMenu = (action: Action): boolean => action.type === 'click' && action.menu !== undefined
@@ -899,6 +941,8 @@ function describeGuardAction(action: Action): string {
       return `key ${action.keys.join('+')}`
     case 'open-app':
       return `open ${action.app}`
+    case 'install-app':
+      return `install ${action.app}`
     default:
       return action.type
   }
@@ -1392,7 +1436,13 @@ export class Orchestrator {
     const speak = this.deps.speak
     if (!speak) return Promise.resolve()
     const sentence = (this.sentences += 1)
-    this.speech = this.speech.then(() => (sentence === this.sentences ? speak(text, signal) : undefined)).catch(() => undefined)
+    this.speech = this.speech
+      .then(async () => {
+        // Never over the person: what they say may make the sentence moot.
+        if (this.now() < this.voice.until) await this.hearThemOut(signal)
+        return sentence === this.sentences && !signal.aborted ? speak(text, signal) : undefined
+      })
+      .catch(() => undefined)
     return this.speech
   }
 
@@ -1592,11 +1642,54 @@ export class Orchestrator {
     return now && Math.hypot(now.x - target.x, now.y - target.y) > 1.5 ? now : undefined
   }
 
+  /** The page being copied for this request: begun at once, as it takes a few seconds and the design app has to open anyway. */
+  private copying: { url: string; svg: Promise<string | null>; uses: number } | undefined
+
+  /** A design the brain draws as one SVG, and how often it was pasted. */
+  private drawing: { pasted: number } | undefined
+
+  /** What the list has under that name, and whether it is on this computer already. */
+  private async lookUpApp(name: string, signal: AbortSignal): Promise<{ app: Installable; here: boolean } | null> {
+    const app = await this.deps.installer?.find(name, signal).catch(() => null)
+    if (!app) return null
+    this.installables.set(app.name, app)
+    const file = app.appFile?.split('/').at(-1)?.replace(/\.app$/, '')
+    const known = this.deps.platform.resolveApp !== undefined
+    return { app, here: known && ((await this.checkInstalledApp(file ?? app.name)).ok || (file !== undefined && file !== app.name && (await this.checkInstalledApp(app.name)).ok)) }
+  }
+
+  /** "이미 깔려 있어요", "내려받는 중이에요": said as it happens, since a download takes a while. */
+  private tell(text: string, signal: AbortSignal): void {
+    if (this.sessionId) this.emit({ type: 'transcript', sessionId: this.sessionId, role: 'assistant', text, final: true, at: this.now() })
+    if (this.deps.settings().ttsEnabled) void this.say(text, signal)
+  }
+
+  private async installApp(name: string, signal: AbortSignal): Promise<DispatchResult> {
+    const app = this.installables.get(name)
+    if (!app || !this.deps.installer) return { ok: false, detail: `"${name}" ${NO_SUCH_APP}` }
+    const words = installWords(this.sessionRequestText)
+    this.tell(words.begun(app.name), signal)
+    const result = await this.deps.installer.install(app, { signal })
+    if (!result.ok) return { ok: false, detail: `${app.name} was not installed: ${result.detail}` }
+    this.tell(result.opened ? words.opened(app.name) : words.done(app.name), signal)
+    return { ok: true, detail: result.opened ? 'its installer is open; the user types the password' : 'it is in Applications now' }
+  }
+
   private async executeDriverAction(
     action: Action,
     ctx: DispatchContext,
     axTarget?: ScreenElement
   ): Promise<DispatchResult> {
+    const wanted = action.type === 'type' ? copyWanted(action.text) : undefined
+    if (action.type === 'type' && wanted) {
+      const svg = this.copying?.url === wanted ? await this.copying.svg : null
+      if (ctx.signal.aborted) return { ok: false, detail: 'stopped' }
+      if (this.copying) this.copying.uses += svg ? 1 : 2
+      if (!svg) return { ok: false, detail: 'that page could not be copied: draw its main parts yourself, as one <svg> with sizes in pixels, typed in one action' }
+      action = { ...action, text: svg }
+    }
+    if (action.type === 'type' && this.drawing && !ctx.dryRun && isDrawing(action.text)) this.drawing.pasted += 1
+    if (action.type === 'install-app') return ctx.dryRun ? { ok: true } : this.installApp(action.app, ctx.signal)
     // Every path resolves a listed control first; its placeholder (0, 0) must never be clicked.
     if ('element' in action && action.element !== undefined) {
       return { ok: false, detail: `control #${action.element} was not resolved` }
@@ -2162,7 +2255,7 @@ export class Orchestrator {
   }
 
   /** Whether the window says since `before` that the press worked, or that something is wrong. */
-  private async windowSays(before: Promise<readonly string[] | null>, typed: string, patient: boolean, known: Set<string>, signal: AbortSignal): Promise<'done' | 'problem' | undefined> {
+  private async windowSays(before: Promise<readonly string[] | null>, typed: string, patient: boolean, known: Set<string>, signal: AbortSignal, promised?: string): Promise<'done' | 'problem' | undefined> {
     const was = await before
     if (!was) return undefined
     let now: readonly string[] | null | undefined
@@ -2173,6 +2266,8 @@ export class Orchestrator {
       const says = screenSays(was, now, typed)
       if (says === 'problem') for (const text of problemTexts(was, now ?? [], typed)) known.add(text)
       if (says) return says
+      // "when":"장바구니 1" stands in the window, not in its title: waited for there 5 s, it was put in the cart twice (TASK-85).
+      if (promised !== undefined && newlyWritten(promised, was, now ?? [])) return 'done'
     }
     // "Email is required" from the press before, and still there: that is no news, but it is not done either.
     return now?.some((text) => known.has(text.trim())) ? 'problem' : undefined
@@ -2208,6 +2303,31 @@ export class Orchestrator {
     }, () => undefined)
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([reading, new Promise((resolve) => (timer = setTimeout(resolve, MENU_WAIT_MS)))])
+    clearTimeout(timer)
+  }
+
+  /** The words of the page in front, read afresh for every step of a request to tell what is there. */
+  private words: { window: string; words: { text: string; cut: boolean } } | null = null
+  /** The page a later part of the request is about. */
+  private ahead: string | undefined
+  /** Apps looked up for installing, by name. */
+  private readonly installables = new Map<string, Installable>()
+  private wantsWords = false
+  /** Words were just looked up on a page: when, and what it had before. */
+  private sentSearch: { at: number; seen: readonly ScreenElement[] } | undefined
+  private async primeWords(): Promise<void> {
+    if (!this.wantsWords) this.words = null
+    const app = this.deps.platform.activeApp?.() ?? null
+    const settings = this.deps.settings()
+    if (!this.wantsWords || !this.deps.platform.readPageText || settings.mode !== 'drive' || !isBrowserApp(app?.name) || this.sensitiveTitleActive() || matchExcludedApp(app, settings.excludedApps)) return
+    this.words = null
+    const window = this.windowKey()
+    const reading = this.deps.platform.readPageText().then((text) => {
+      const words = text ? pageWords(maskSecrets(text)) : undefined
+      this.words = words ? { window, words } : null
+    }, () => undefined)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([reading, new Promise((resolve) => (timer = setTimeout(resolve, WORDS_WAIT_MS)))])
     clearTimeout(timer)
   }
 
@@ -2375,9 +2495,12 @@ export class Orchestrator {
    * A web page that is still loading: something small keeps turning, or most of the controls are gone and their place is
    * empty. Looks again until neither is so. Measured 12-22: GitHub, OpenStreetMap and YouTube need 0.4-1.6 s.
    */
-  private async loadedPage(frame: ObservedFrame | null, seen: readonly { label: string }[], followed: { title: string } | undefined, signal: AbortSignal, awaited?: { link: boolean; up: () => Promise<boolean> }): Promise<ObservedFrame | null> {
+  private async loadedPage(frame: ObservedFrame | null, seen: readonly { label: string }[], followed: { title: string } | undefined, signal: AbortSignal, awaited?: { link: boolean; up: () => Promise<boolean> }, resultsBy?: number): Promise<ObservedFrame | null> {
     const before = seen.length
     const known = new Set(seen.map((element) => element.label))
+    // "Cart 1" for "Cart 0" is nothing new.
+    const plain = (label: string): string => label.replace(/\d+/g, '#')
+    const knownPlain = new Set(seen.map((element) => plain(element.label)))
     const page = this.deps.platform.activeApp?.()?.title ?? ''
     let reading: Promise<void> | undefined = this.readControls(frame)
     // A page that never stands still (a playing video) is waited for once.
@@ -2390,20 +2513,23 @@ export class Orchestrator {
       (this.deps.platform.visibleElements?.(look.display.bounds) ?? []).map((one) => `${one.role}|${one.label}|${Math.round(one.x)},${Math.round(one.y)}`).join('\n')
     let list = ''
     let sameList = 0
-    const now = (look: ObservedFrame): { thin: boolean; old: boolean } => {
+    const now = (look: ObservedFrame): { thin: boolean; old: boolean; waiting: boolean } => {
       const listed = this.deps.platform.visibleElements?.(look.display.bounds) ?? seen
       return {
         thin: before >= 16 && listed.length < before / 2,
         // A link was followed and this is still the page it was on: the new one is on its way.
-        old: followed !== undefined && (before >= 16 || awaited?.link === true) && (this.deps.platform.activeApp?.()?.title ?? '') === followed.title && listed.filter((element) => known.has(element.label)).length >= before * 0.9
+        old: followed !== undefined && (before >= 16 || awaited?.link === true) && (this.deps.platform.activeApp?.()?.title ?? '') === followed.title && listed.filter((element) => known.has(element.label)).length >= before * 0.9,
+        // The button looked pressed and nothing else had come: the empty page was read as "no results" and searched again, twice in nine (step-5, TASK-85).
+        waiting: resultsBy !== undefined && this.now() < resultsBy && listed.every((element) => knownPlain.has(plain(element.label)))
       }
     }
     const until = this.now() + PAGE_LOAD_MS
     let last = frame
     let still = 0
+    let grew = false
     while (!signal.aborted && !(awaited && (await awaited.up()))) {
-      let { thin, old } = reading ? { thin: false, old: false } : now(last)
-      if (!reading && !old && (thin ? still >= THIN_PAGE_LOOKS : still >= 1)) break
+      let { thin, old, waiting } = reading ? { thin: false, old: false, waiting: false } : now(last)
+      if (!reading && !old && !waiting && (thin ? still >= THIN_PAGE_LOOKS : still >= 1)) break
       if (this.now() >= until) {
         if (!old) this.restlessPage = page
         break
@@ -2412,22 +2538,24 @@ export class Orchestrator {
       const look = await this.safeSnapshot({ fresh: true, diffOnly: true })
       if (!look || signal.aborted) break
       if (reading) {
-        ;({ thin, old } = now(last))
+        ;({ thin, old, waiting } = now(last))
         const next = listedNow(last)
         sameList = next !== '' && next === list ? sameList + 1 : 0
         list = next
       }
       reading = undefined
       still = (await this.frameChanged(last, look, null)) || (await this.detailChanged(last, look, null)) ? 0 : still + 1
+      if (still === 0) grew = true
       last = look
-      if (sameList >= SAME_LIST_LOOKS && !thin && !old && list.split('\n').length >= 16) {
+      if (sameList >= SAME_LIST_LOOKS && !thin && !old && !waiting && list.split('\n').length >= 16) {
         if (still === 0) this.restlessPage = page
         break
       }
       // Read while the next look is waited for, not before it.
-      if (still === 0 || thin || old) reading = this.deps.platform.refreshElements?.(look.display.bounds).then(() => undefined, () => undefined)
+      if (still === 0 || thin || old || waiting) reading = this.deps.platform.refreshElements?.(look.display.bounds).then(() => undefined, () => undefined)
     }
-    await reading
+    // Its words were read with the first look, before the results were there: the brain chose by the empty page (step-5, TASK-85).
+    await Promise.all([reading, grew && this.wantsWords && !signal.aborted ? this.primeWords() : undefined])
     return this.ensureEncodedFrame(last)
   }
 
@@ -2835,6 +2963,12 @@ export class Orchestrator {
   /** Mid-turn correction: abort/replan instead of rejecting with turn-in-progress. */
   async steer(text: string, heard: { overheard?: boolean; unclear?: boolean } = {}): Promise<void> {
     this.unclear = heard.unclear ? text.trim() : undefined
+    if (heard.overheard) this.voiceWasNothing()
+    else {
+      this.idleVoices.count = 0
+      // What was running stops within this call; the hold only covers the moment until then.
+      this.voice.until = this.working ? Math.min(this.voice.until, this.now() + VOICE_LOOK_MS * 3) : -Infinity
+    }
     await this.dispatchUserText(text, heard.overheard === true)
   }
 
@@ -2843,6 +2977,38 @@ export class Orchestrator {
   private unclearSaidAt = -Infinity
   /** Words from the room heard mid-work, for the next look to weigh. */
   private aside: string | undefined
+  /** How far the request under way is, for "how far are you?". */
+  private progress: { steps: number; last?: string; left?: string } | undefined
+  /** When the work was last interrupted by something said. */
+  private steeredAt = -Infinity
+  /** The request to go back to once the scroll or the volume asked for meanwhile is done. */
+  private backTo: string | undefined
+
+  /** Someone is talking over the work: until it is clear what they say, no new step starts (at most `until`). */
+  private voice = { since: -Infinity, until: -Infinity, epoch: -1 }
+  /** Voices in a row that said nothing to Freedive: with a television on, the work is not held up each time. */
+  private idleVoices = { count: 0, at: -Infinity }
+
+  /** A voice was heard, or goes on: hold the next step for that long. Thinking goes on meanwhile, so it costs next to nothing. */
+  voiceHeard(ms: number): void {
+    const now = this.now()
+    if (now - this.idleVoices.at > VOICE_FORGET_MS) this.idleVoices.count = 0
+    if (this.idleVoices.count >= 2) return
+    if (this.voice.until < now) this.voice = { since: now, until: now, epoch: this.epoch }
+    this.voice.until = Math.min(Math.max(this.voice.until, now + ms), this.voice.since + VOICE_HOLD_MAX_MS)
+  }
+
+  /** It was noise, an echo, or the room's talk: go on at once. */
+  voiceWasNothing(): void {
+    if (this.voice.until === -Infinity) return
+    this.voice.until = -Infinity
+    this.idleVoices = { count: this.idleVoices.count + 1, at: this.now() }
+  }
+
+  /** Waits until it is clear what is being said; the turn that a new request replaces never gets past here. */
+  private async hearThemOut(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted && this.voice.epoch === this.epoch && this.now() < this.voice.until) await this.sleep(VOICE_LOOK_MS, signal)
+  }
 
   /** A request is being worked on, or about to be. */
   get working(): boolean {
@@ -2912,6 +3078,8 @@ export class Orchestrator {
   private async dispatchUserText(text: string, overheard = false): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return
+    // "멈춰" typed while it works: the same Stop as said aloud. "계속해" takes it up again.
+    if (this.working && !this.dictating && isStopPhrase(trimmed)) return this.stop()
     this.userTextSeq += 1
     this.stopNaming()
     if (NOT_THAT_ONE.test(trimmed)) this.learned.forgetLast()
@@ -2985,6 +3153,17 @@ export class Orchestrator {
       this.lastRequest = stopped.goal
       await this.submitTurn(stopped.goal, [])
       return
+    }
+    // "Good, go on" changes nothing, and "how far are you?" is answered while the work goes on (mid-task.ts).
+    const busy = (this.turnRunning || this.pendingTurn !== undefined) && !this.pendingApproval && this.phase !== 'paused'
+    if (busy && this.deps.settings().localCommands) {
+      if (saysGoOn(trimmed)) return
+      if (asksHowFar(trimmed)) {
+        const said = howFar(requestLanguage(trimmed), this.progress ?? { steps: 0 })
+        this.emit({ type: 'transcript', sessionId, role: 'assistant', text: said, final: true, at: this.now() })
+        if (this.deps.settings().ttsEnabled) void this.say(said, this.abort.signal)
+        return
+      }
     }
     // Skydive's Memory: "remember that …" (or a routine, "when I say …"), plus hands-free list & forget.
     const remember = this.deps.remember
@@ -3147,7 +3326,7 @@ export class Orchestrator {
     }
     // A routine's phrase runs what was saved with it.
     const request = workflowGoal ?? ((local && routineFor(this.deps.settings().memory ?? [], trimmed)) || trimmed)
-    if (overheard && this.turnRunning && !this.pendingApproval && !this.pendingTurn && this.phase !== 'paused') {
+    if (overheard && this.turnRunning && !this.pendingApproval && !this.pendingTurn && this.phase !== 'paused' && !aboutTheWork(request, this.lastRequest ?? '')) {
       this.aside = request
       return
     }
@@ -3344,10 +3523,14 @@ export class Orchestrator {
       context.push(`interrupted request: ${this.activeTurn.text}`)
     }
     const previous = this.pendingTurn
+    const steer = previous ? previous.steer && [...previous.steer, previous.text] : this.activeTurn ? [] : undefined
+    // While the volume is turned down, the request to go back to is the one cut off before that.
+    if (!previous && this.backTo === undefined) this.steeredAt = this.now()
     this.pendingTurn = undefined
     if (previous) previous.resolve()
     const request: PendingTurnRequest = {
       text,
+      ...(steer ? { steer } : {}),
       correctionContext: context.slice(-8),
       ...(overheard ? { overheard } : {}),
       resolve: () => undefined
@@ -3393,7 +3576,7 @@ export class Orchestrator {
           this.pendingTurn = undefined
           this.activeTurn = { text: next.text, correctionContext: next.correctionContext }
           try {
-            await this.runTurn(next.text, next.correctionContext, next.preplanned, next.overheard === true)
+            await this.runTurn(next.text, next.correctionContext, next.preplanned, next.overheard === true, next.steer)
           } catch {
             // Individual turns emit their own errors; a turn must not stall the queue.
           } finally {
@@ -3403,7 +3586,11 @@ export class Orchestrator {
           // Heard while the last step ran, so no look has weighed it yet.
           const aside = this.aside
           this.aside = undefined
-          if (aside !== undefined && !this.pendingTurn && this.sessionId) this.pendingTurn = { text: aside, correctionContext: [], overheard: true, resolve: () => undefined }
+          const back = this.backTo
+          this.backTo = undefined
+          if (this.pendingTurn || !this.sessionId) continue
+          if (back !== undefined) this.pendingTurn = { text: back, correctionContext: [], resolve: () => undefined }
+          else if (aside !== undefined) this.pendingTurn = { text: aside, correctionContext: [], overheard: true, resolve: () => undefined }
         }
       } finally {
         this.turnLoop = undefined
@@ -3433,6 +3620,7 @@ export class Orchestrator {
     const sessionId = this.sessionId
     if (this.dictating && sessionId) this.emit({ type: 'dictation', sessionId, on: false, at: this.now() })
     this.dictating = undefined
+    this.backTo = undefined
     this.cancelPrefetch()
     this.epoch += 1
     this.discardEarlyStartSilent()
@@ -3543,7 +3731,8 @@ export class Orchestrator {
     try {
       const sessionId = this.sessionId
       const cut = this.pendingTurn ?? this.activeTurn
-      this.interrupted = cut && { text: cut.text, correctionContext: cut.correctionContext }
+      this.interrupted = cut && { text: this.backTo ?? cut.text, correctionContext: cut.correctionContext }
+      this.backTo = undefined
       this.epoch += 1
       this.discardEarlyStartSilent()
       this.clearPendingTurn()
@@ -4343,7 +4532,7 @@ export class Orchestrator {
   private async readControls(frame: ObservedFrame | null): Promise<void> {
     const refresh = this.deps.platform.refreshElements
     if (!frame || !refresh || this.sensitiveTitleActive()) return
-    await Promise.all([refresh(frame.display.bounds).catch(() => null), this.primeMenu(), this.primePage()])
+    await Promise.all([refresh(frame.display.bounds).catch(() => null), this.primeMenu(), this.primePage(), this.primeWords()])
   }
 
   private async observeWithElements(
@@ -4363,7 +4552,7 @@ export class Orchestrator {
       !options?.skipAxRefresh && refresh && knownBounds && !this.sensitiveTitleActive()
         ? refresh(knownBounds).catch(() => null)
         : null
-    const [frame] = await Promise.all([frameTask, parallelAx, this.primeMenu(), this.pageHas() ? undefined : this.primePage()])
+    const [frame] = await Promise.all([frameTask, parallelAx, this.primeMenu(), this.pageHas() ? undefined : this.primePage(), this.primeWords()])
     if (frame && refresh && !this.sensitiveTitleActive()) {
       const sameBounds =
         knownBounds &&
@@ -4418,7 +4607,12 @@ export class Orchestrator {
       correctionContext.length === 0 &&
       this.history.some((entry) => entry.role === 'user' && normalizeSaid(entry.text) === normalizeSaid(stepGoalText))
     const listed = settings.mode === 'drive' && request ? namesakes(request, (uiElements ?? []).map((element) => element.label)) : undefined
-    const feedback = [...this.turnFeedback, ...(again ? [SAID_AGAIN_NOTE] : []), ...(listed ? [namesakesNote(listed.map((label) => sanitizePromptValue(label, 60)))] : [])]
+    // "Open Spotify and play lo-fi" has said where: that app is open by now, and the goal tells of it.
+    const copy = this.copying && this.copying.uses < 2 ? [copyNote(this.copying.url, this.copying.uses > 0)] : this.drawing && this.drawing.pasted < 2 ? [this.drawing.pasted > 0 ? DRAWN_NOTE : DRAW_NOTE] : []
+    const title = firstStep && settings.mode === 'drive' && request === stepGoalText ? titleToWatch(request) : undefined
+    const installing = this.deps.installer && installsOnTheWay(request) ? [INSTALL_NOTE] : []
+    const ahead = this.ahead && !stepGoalText.includes(`"${this.ahead}"`) ? [`For the part about YouTube, when you come to it, open-app "${this.ahead}" goes straight to that page.`] : []
+    const feedback = [...this.turnFeedback, ...copy, ...installing, ...ahead, ...(title ? [watchNote(sanitizePromptValue(title, 80), settings.memory ?? [], requestLanguage(request) === 'Korean')] : []), ...(again ? [SAID_AGAIN_NOTE] : []), ...(listed ? [namesakesNote(listed.map((label) => sanitizePromptValue(label, 60)))] : [])]
     const input = {
       userText: stepGoalText,
       activeApp,
@@ -4434,6 +4628,7 @@ export class Orchestrator {
       ...(appKind(activeApp) === 'calculator' && !this.typedInVain ? { typesSums: true } : {}),
       ...(settings.mode === 'drive' && settings.approvalMode !== 'ask' && this.deps.platform.revealNamed ? { canReveal: true, elsewhere: elsewhereOnPage(this.pageHas(), uiElements ?? [], stepGoalText) } : {}),
       ...(settings.mode === 'drive' && this.deps.platform.pressMenu ? { menuCommands: menuLines(this.menu(), stepGoalText) } : {}),
+      ...(this.words ? { pageText: { ...this.words.words, ...(this.words.window === this.windowKey() ? {} : { earlier: true }) } } : {}),
       ...(correctionContext.length > 0 ? { correctionContext } : {}),
       // Only before Freedive moves the pointer itself: then it is still the user's.
       ...pointer,
@@ -4493,6 +4688,7 @@ export class Orchestrator {
     const activeApp = this.deps.platform.activeApp?.() ?? null
     if (matchExcludedApp(activeApp, settings.excludedApps)) return
     await this.clearView()
+    this.wantsWords = asksToTell(trimmed) || asksForRows(trimmed) || bestBy(trimmed).length > 0
     const frame = await this.observeWithElements(this.safeSnapshot())
     if (this.epoch !== epoch || this.turnRunning) return
     this.prefetch = this.startPrefetch(trimmed, frame, activeApp, settings, epoch)
@@ -4511,6 +4707,7 @@ export class Orchestrator {
     const elements = this.numberedElements(frame)
     const blind = this.textFirst(text, provider, elements, settings)
     const prompts = this.stepPrompts(text, frame, activeApp, settings, [], true, elements, blind)
+    if (this.words) this.egress?.recordText(settings.providerId, this.words.words.text)
     const sent = blind ? null : frame
     const entry: Prefetch = { text: normalizeSaid(text), providerId: settings.providerId, frame, blind, epoch, at: this.now(), abort, deltas: [], listeners: new Set(), promise: Promise.resolve(undefined as never) }
     entry.promise = provider.plan({
@@ -4681,7 +4878,8 @@ export class Orchestrator {
     text: string,
     correctionContext: readonly string[] = [],
     preplanned?: ExternalPlanInput,
-    overheard = false
+    overheard = false,
+    steer?: readonly string[]
   ): Promise<void> {
     // The queue guarantees a single active turn; treat an unexpected nested
     // call as a no-op rather than rejecting a legitimate steering request.
@@ -4741,6 +4939,11 @@ export class Orchestrator {
     const age = before ? this.now() - before.at : 0
     const answering = before?.question !== undefined && age < ANSWER_MS && correctionContext.length === 0 ? before : undefined
     const resumed = answering ?? (before?.question === undefined && before && age < CARRY_ON_MS && [before.goal, before.said].some((words) => words !== undefined && normalizeSaid(words) === normalizeSaid(text)) ? before : undefined)
+    /** Said while a request was worked on: that one goes on, with what was done and noted for it. */
+    const steered = steer && before && before.question === undefined && before.at >= this.steeredAt && !resumed ? before : undefined
+    this.progress = undefined
+    /** What the step under way has done, for the ledger if it is cut off. */
+    let midStep: { results: string[]; acts: Array<StepAct | undefined> } | undefined
     /** What is left if this turn ends here; undefined when there is nothing to go back to. */
     let leftOff: Unfinished | undefined
     let finished = false
@@ -4888,7 +5091,9 @@ export class Orchestrator {
       let reachedStepLimit = false
     // "두 번째" to a question with answers to pick from is that answer, not the second control on the screen.
     const chosen = answering ? chosenAnswer(answering.options, text) : undefined
-    const instant = settings.localCommands && !chosen
+    // "넷플릭스 구독하고 있어" to "which service?": its page for the title opens with no model, and the next time nobody asks.
+    const service = answering && !preplanned && settings.mode === 'drive' ? answeredService(answering.goal, chosen ?? text, requestLanguage(answering.goal)) : null
+    const instant = settings.localCommands && !chosen && !service
     let local = !preplanned && instant && (!resumed || answering)
       ? parseLocalCommand(text, {
           now: this.now(),
@@ -4897,8 +5102,12 @@ export class Orchestrator {
           ...this.screenContext()
         })
       : null
+    // Scrolled or turned down meanwhile: the work goes on afterwards. Any other command is what is wanted now.
+    if (steered && local && besideTheWork(local.actions)) this.backTo = steered.said ?? steered.goal
+    // Words about the work under way are weighed with it by the brain, not matched against the screen by themselves.
+    const alone = instant && !steered
     // "마이크 눌러줘" with "Microphone" on screen: the on-device model names it, Freedive matches the label.
-    if (!preplanned && !local && instant && this.deps.controlNames && !this.wordPickReady(text)) {
+    if (!preplanned && !local && alone && this.deps.controlNames && !this.wordPickReady(text)) {
       const context = this.screenContext()
       const name = clickTargetName(text, context)
       if (name && context.elements) {
@@ -4919,7 +5128,7 @@ export class Orchestrator {
     // "switch to the light theme" with "Light" listed: one click, no model (Freefall/open-skydive Live resolvers
     // match the accessibility table first). Only when exactly one control fits; "show" and teaching stay with the model.
     let step0ElementsFreshAt = 0
-    if (!preplanned && !local && instant && (meaningRequest(text) || this.learned.size > 0)) {
+    if (!preplanned && !local && alone && (meaningRequest(text) || this.learned.size > 0)) {
       const elements = await this.freshElements(settings.excludedApps)
       if (this.epoch !== epochAtStart || signal.aborted) return
       if (elements) step0ElementsFreshAt = this.now()
@@ -4951,10 +5160,23 @@ export class Orchestrator {
       }
     }
     // "PDF로 내보내줘", "make it full screen": a command in the menu bar, run without opening the menu and without the model.
-    if (!preplanned && !local && instant && settings.mode === 'drive') {
+    if (!preplanned && !local && alone && settings.mode === 'drive') {
       local = await this.menuRequest(text)
       if (this.epoch !== epochAtStart || signal.aborted) return
       if (local) this.cancelPrefetch()
+    }
+    // "피그마 깔아줘": one card and one download, with no model and no web page (TASK-85).
+    const newApp = !preplanned && !local && alone && !resumed && settings.mode === 'drive' && this.deps.installer ? appToInstall(text) : undefined
+    if (newApp) {
+      const found = await this.lookUpApp(newApp, signal)
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      if (found) {
+        const words = installWords(text)
+        local = found.here
+          ? { actions: [{ type: 'say', text: words.there(found.app.name) }], description: words.there(found.app.name) }
+          : { actions: [{ type: 'install-app', app: found.app.name, from: found.app.from }], description: `Install ${found.app.name} (local command)` }
+        this.cancelPrefetch()
+      } else this.pushFeedback(`"${sanitizePromptValue(newApp, 40)}" ${NO_SUCH_APP}`)
     }
     // Compound "open <App> and <rest>" fast pre-launch (Open-Skydive `launch_first`):
     // opens the verified app immediately without spending a full 2-3 s LLM round-trip just to launch it.
@@ -4964,7 +5186,8 @@ export class Orchestrator {
     let opensFirst: Action | undefined
     /** What is still to do on that page, in the person's words. */
     let onFirstPage: string | undefined
-    if (!preplanned && !local && instant && settings.mode === 'drive') {
+    // Taken up again, a request is past its first page.
+    if (!preplanned && !local && alone && !resumed && settings.mode === 'drive') {
       const page = pageFirst(text, this.screenContext())
       ;[opensFirst, onFirstPage] = [page?.action, page?.rest]
       if (opensFirst && !(await this.checkInstalledApp(opensFirst.browser ?? opensFirst.app)).ok) opensFirst = undefined
@@ -5043,12 +5266,35 @@ export class Orchestrator {
       }
     }
     // An answer that is a command of its own ("open Safari") runs as that; the question stays open.
-    const goingOn = local ? undefined : resumed
+    const goingOn = local ? undefined : (resumed ?? steered)
+    const steers = goingOn ? [...(goingOn.steers ?? []), ...(steered ? [...(steer ?? []), text] : [])] : []
+    /** The goal in its first words; the checks below weigh what was said since along with them. */
+    const firstGoal = goingOn?.goal
     if (goingOn) {
-      turnGoalText = goingOn.goal
+      turnGoalText = [goingOn.goal, ...steers].join('. ')
       this.cancelPrefetch()
     }
+    if (service && goingOn) {
+      opensFirst = { type: 'open-app', app: service.url }
+      this.sessionDomains.add(new URL(service.url).hostname)
+      if (this.deps.remember?.(service.note)) {
+        this.emit({ type: 'transcript', sessionId, role: 'assistant', text: service.said, final: true, at: this.now() })
+        if (settings.ttsEnabled) void this.say(service.said, signal)
+      }
+    } else if (!goingOn && titleToWatch(text) !== undefined) for (const site of watchSites(settings.memory ?? [])) this.sessionDomains.add(site)
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
+    const page = !preplanned && !local && settings.mode === 'drive' && this.deps.copyPage ? pageToCopy(turnGoalText) : undefined
+    this.copying = page ? { url: page, uses: 0, svg: this.deps.copyPage!(page, signal).catch(() => null) } : undefined
+    this.drawing = !page && !preplanned && !local && settings.mode === 'drive' && designToDraw(turnGoalText) ? { pasted: 0 } : undefined
+    if ((page || this.drawing) && !goingOn && designApp(turnGoalText)) {
+      const app = designApp(turnGoalText)!
+      const here = (await this.checkInstalledApp(app)).ok
+      if (this.epoch !== epochAtStart || signal.aborted) return
+      if (here || app === 'Figma') opensFirst = { type: 'open-app', app: here ? app : 'https://figma.new' }
+    }
+    this.ahead = !preplanned && !local ? placeAhead(turnGoalText) : undefined
+    this.wantsWords = !preplanned && !local && !page && (asksToTell(turnGoalText) || asksForRows(turnGoalText) || bestBy(turnGoalText).length > 0)
+    const worked = !preplanned && !local && asksForSums(turnGoalText) ? sumsWorkedOut() : undefined
     const teaching = !preplanned && !local && asksToBeShown(turnGoalText)
     // "소리 설정 열고 음소거 켜줘": parts done from the list of controls, with no brain, until one is not on it.
     const parts = preplanned || local || goingOn || !settings.localCommands || settings.mode !== 'drive' || opensFirst ? [] : requestParts(turnGoalText)
@@ -5064,6 +5310,7 @@ export class Orchestrator {
     /** Everything done on screen for this request, in order. */
     const doneInTurn: Action[] = []
     let askedWhichRow = false
+    let toldSilent = false
     let askedOfSum = false
     let askedOfSearch = false
     this.typedInVain = false
@@ -5163,6 +5410,10 @@ export class Orchestrator {
     this.pressedUnder = ''
     /** Clicks that were skipped although the request needs them, and not made since. */
     let notMade: string[] = []
+    // Pressed before the whole list was seen, and held back. Another one bought since took its place: told that the first
+    // "never ran", gemma4:31b put the right lamp in the cart twice (TASK-85).
+    let heldBack: string | undefined
+    let toldBetter = false
     /** It was told once that what it was about to send has no text yet. */
     let toldUnwritten = false
     /** It was told once that it claims a deed and did nothing. */
@@ -5188,13 +5439,16 @@ export class Orchestrator {
     /** Brains that failed since the last complete reply: two that hang must not pass one step back and forth. */
     let failedBrains: string[] = []
     let farOnlyStreak = 0
-    const interrupted = interruptedRequests(correctionContext).map((entry) => sanitizePromptValue(entry, 300))
+    const interrupted = steered ? [] : interruptedRequests(correctionContext).map((entry) => sanitizePromptValue(entry, 300))
+    if (goingOn?.left) [stillLeft, leftIsOld] = [goingOn.left, true]
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         if (this.epoch !== epochAtStart || signal.aborted) return
         const currentSettings = this.deps.settings()
         executionMode = currentSettings.mode
         if (!local && !preplanned && executionMode === 'drive') {
-          leftOff = { goal: answer ? `${turnGoalText} (asked "${answer.question}", the user said "${answer.said}")` : turnGoalText, said: text, ledger: stepLedger, notes: stepNotes, at: 0 }
+          const goal = firstGoal ?? turnGoalText
+          leftOff = { goal: answer ? `${goal} (asked "${answer.question}", the user said "${answer.said}")` : goal, said: text, ledger: stepLedger, notes: stepNotes, ...(steers.length > 0 ? { steers } : {}), ...(stillLeft ? { left: stillLeft } : {}), at: 0 }
+          this.progress = { steps: stepLedger.length, ...(assistantSay ? { last: assistantSay } : {}), ...(stillLeft ? { left: stillLeft } : {}) }
         }
         const stepTurnId = stepIndex === 0 ? turnId : this.newId('turn')
         assistantSay = undefined
@@ -5353,7 +5607,9 @@ export class Orchestrator {
             this.now() - lastLook.capturedAt <= 180
           const seenBefore = lastList ?? []
           // The page may still be loading: its controls are read while it is watched, not before.
-          const loads: boolean = stepIndex > 0 && lastStepLoads && lastStepMoved && !inspectFrame && !screenFree && activeApp !== null && isBrowserApp(activeApp.name) && !this.sensitiveTitleActive()
+          // Words said right after a search start a new turn: its results may still be on their way (step-5, TASK-85).
+          const sent = (stepIndex > 0 || goingOn) && this.sentSearch && this.now() - this.sentSearch.at < RESULTS_MS ? this.sentSearch : undefined
+          const loads: boolean = (sent !== undefined || (stepIndex > 0 && lastStepLoads && lastStepMoved)) && !inspectFrame && !screenFree && activeApp !== null && isBrowserApp(activeApp.name) && !this.sensitiveTitleActive()
           let frame: ObservedFrame | null = screenFree
             ? null
             : inspectFrame
@@ -5383,7 +5639,7 @@ export class Orchestrator {
             return
           }
           if (loads) {
-            frame = await this.loadedPage(frame, seenBefore, lastLink, signal, awaited && { link: awaited.link !== undefined, up: () => this.cameUp(awaited!, signal) })
+            frame = await this.loadedPage(frame, sent?.seen ?? seenBefore, lastLink, signal, awaited && { link: awaited.link !== undefined, up: () => this.cameUp(awaited!, signal) }, sent && sent.at + RESULTS_MS)
             if (this.epoch !== epochAtStart || signal.aborted) return
           }
           // The page came up while this step was got ready: the click before it did what was asked.
@@ -5492,11 +5748,12 @@ export class Orchestrator {
           }
           const ledgerTail = compactStepLedger(stepLedger, 8)
           const stepGoalText =
-            stepIndex === 0 && !ledgerTail && !answer
+            stepIndex === 0 && !ledgerTail && !answer && steers.length === 0
               ? turnGoalText
               : stepGoal({
-                  goal: turnGoalText,
+                  goal: firstGoal === undefined ? turnGoalText : stripFenceMarkers(firstGoal),
                   ...(answer ? { answer } : {}),
+                  ...(steers.length > 0 ? { steers: steers.map((words) => sanitizePromptValue(words, 600)) } : {}),
                   ledger: ledgerTail,
                   notes: stepNotes,
                   ...(stillLeft ? { left: sanitizePromptValue(maskSecrets(stillLeft), 300), leftIsOld } : {}),
@@ -5558,6 +5815,7 @@ export class Orchestrator {
           if (!prefetched) {
             this.budget?.recordRequest()
             this.egress?.recordText(providerId, stepGoalText)
+            if (this.words) this.egress?.recordText(providerId, this.words.words.text)
           }
           // One click on a listed control may be the whole request: ask that short question beside the plan.
           // Skip quick pick when a prefetched stream has already started delivering deltas.
@@ -5623,7 +5881,7 @@ export class Orchestrator {
           silent.catch(() => undefined)
           try {
             let retried = false
-            let live = new LivePlan()
+            let live = new LivePlan(undefined, worked?.action)
             // The speculative plan: replay what it has written so far, then follow it live.
             const fromPrefetch = (into: LivePlan, entry: Prefetch): Promise<ProviderResponse> => {
               heard ||= entry.deltas.length > 0
@@ -5737,7 +5995,7 @@ export class Orchestrator {
               // The second call has its own time: the first one's timer would end it.
               clearTimeout(silenceTimer)
               thisCall = new AbortController()
-              live = new LivePlan()
+              live = new LivePlan(undefined, worked?.action)
               const wrong = /invalid action plan: ([\s\S]+)/.exec(failure)?.[1]
               planning = ask(live, wrong ? corrected(sanitizePromptValue(wrong, 300)) : prompts)
               first = await Promise.race([planning, live.started.then(() => undefined), tooSlow])
@@ -5747,7 +6005,7 @@ export class Orchestrator {
             const firstCheck = first ? validateActionPlan({ actions: first.actions, say: first.say }) : undefined
             if (first && firstCheck && !firstCheck.ok && !signal.aborted) {
               retried = true
-              live = new LivePlan()
+              live = new LivePlan(undefined, worked?.action)
               planning = ask(live, corrected(firstCheck.errors.slice(0, 3).join('; ')))
               first = await Promise.race([planning, live.started.then(() => undefined), tooSlow])
             }
@@ -5860,8 +6118,9 @@ export class Orchestrator {
             this.setPhase('idle', sessionId)
             return
           }
-          planActions = livePlan ? livePlan.actions : validation.actions
+          planActions = livePlan ? livePlan.actions : worked ? validation.actions.map(worked.action) : validation.actions
           assistantSay = response.say ?? extractSay({ say: response.say })
+          if (worked && assistantSay) assistantSay = worked.text(assistantSay)
           planNote = response.note
           planLeft = response.left
           this.showLeft(sessionId, shape, planLeft)
@@ -5922,6 +6181,7 @@ export class Orchestrator {
         const results: string[] = []
         /** What each entry of `results` was about, for the step ledger. */
         const acts: Array<StepAct | undefined> = []
+        midStep = { results, acts }
         let lastClickedLabel: string | undefined
         let dispatchTotal = 0
         let doneSummary: string | undefined
@@ -6032,6 +6292,20 @@ export class Orchestrator {
           }
           let planned = nextByName(written, planActions[index - 1])
           if (planned.type === 'open-app') planned = { ...planned, app: browserMeant(planned.app, this.screenContext()) }
+          // [cmd+l, an address into "#1 Search"]: #1 is the page's own box, and the address was looked up there (step-5, TASK-85).
+          if (planned.type === 'type' && planned.element !== undefined && isLikelyUrlOrDomain(planned.text.trim()) && opensAddressBar(stepsRun().at(-1)) && isBrowserApp(this.deps.platform.activeApp?.()?.name)) {
+            const { element: _box, ...rest } = planned
+            planned = rest
+          }
+          if (planned.type === 'install-app' && planned.from === undefined && executionMode === 'drive') {
+            const found = await this.lookUpApp(planned.app, signal)
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            if (found?.here) {
+              results.push(`ok: install-app "${sanitizePromptValue(found.app.name, 40)}" (it is installed already)`)
+              continue
+            }
+            if (found) planned = { type: 'install-app', app: found.app.name, from: found.app.from }
+          }
           // An earlier action in this reply moved things (a menu closed, a row went away): #7 is where it is now,
           // not where the cached list last saw it. ~10-15 ms with the native helper.
           // The same for a control given by name and place only: "New item" had moved down a row (goal bench 12-22).
@@ -6237,7 +6511,7 @@ export class Orchestrator {
                     : `No single control named "${sanitizePromptValue(named ?? '', 80)}" came up. What ran before it stands: pick from the list as it is now.${asksForName(stepsRun().at(-1)) ? ' The field that did come up has the cursor and takes the name: write it with type{text, submit:true}, with no click before it and no button after it.' : ''}`
                   : planActions[index - 1]?.type === 'move'
                   ? `"${sanitizePromptValue(named ?? '', 80)}" did not come up where you pointed. Point by the words that stand there: {"type":"move","label":"<exact words>"}, then click it in the same reply.`
-                  : `No single control named "${sanitizePromptValue(named ?? '', 80)}" is on this page, in view or not: use a listed one, or scroll and look.`
+                  : `No single control named "${sanitizePromptValue(named ?? '', 80)}" is on this page, in view or not: do not send that name again. When you see those words in the screenshot, they are no listed control: click the middle of them with x, y and label. Otherwise use a listed one, or scroll and look.${SORTS.test(turnGoalText) ? ' What changes the order of a list is called by the order it has now ("추천순", "Relevance"), often at its top right; "Price" among the filters is a range.' : ''}`
                 : `Control #${(planned as { element?: number }).element} is no longer on screen. Look at the new list before acting.`
             )
             continue
@@ -6702,7 +6976,8 @@ export class Orchestrator {
           !local &&
           !preplanned &&
           executionMode === 'drive' &&
-          ![...turnHistoryActions, ...planActions.slice(0, index)].some(looksFurther) &&
+          // By its number a click has no name in the plan: the one on "낮은 가격순" has it in what ran (gemma4:31b, TASK-85).
+          ![...turnHistoryActions, ...planActions.slice(0, index), ...acts.flatMap((act) => (act ? [act.action] : []))].some(looksFurther) &&
           isCostlyClick(action) &&
           comparesAll(turnGoalText)
         ) {
@@ -6717,10 +6992,34 @@ export class Orchestrator {
           const pages = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds)?.some((element) => looksFurther({ type: 'click', x: element.x, y: element.y, label: element.label })) === true
           // Nothing moved and there is no next page: everything is in view, and the click goes ahead.
           if (below !== 'end' || pages) {
+            if (action.type === 'click') heldBack = action.label
+            // A done in the same reply counted on this click: it was taken, with nothing in the cart (gemma4:31b, TASK-85).
+            heldForLook = true
             chainBroken ??= 'the whole list has to be seen first'
             this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'cut-short')
             results.push(`skipped: see the whole list first (${action.type})`)
             this.pushFeedback(below === 'more' ? listGoesOn(sanitizePromptValue((action.type === 'click' ? action.label : undefined) ?? '', 60)) : WHOLE_LIST_FEEDBACK)
+            continue
+          }
+        }
+
+        if (!toldBetter && !local && !preplanned && executionMode === 'drive' && action.type === 'click' && action.label && isCostlyClick(action) && bestBy(turnGoalText).length > 0) {
+          // The page's own list first: it is there already, and whole (step-5 left the cheapest out of its note, TASK-85).
+          const page = this.words && this.words.window === this.windowKey() && !acts.some((act) => act && isMutatingAction(act.action) && act.action !== action) ? betterOne(turnGoalText, goodsOn(this.words.words.text), action.label) : undefined
+          const written = page ? undefined : livePlan ? await livePlan.noted() : planNote
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('cut-short', index)
+            break
+          }
+          const other = page ?? (written ? betterOne(turnGoalText, candidatesIn(written), action.label) : undefined)
+          if (other) {
+            toldBetter = true
+            heldBack = action.label
+            heldForLook = true
+            chainBroken ??= 'another one is better by the note'
+            this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'cut-short')
+            results.push(`skipped: another one is better (${action.type})`)
+            this.pushFeedback(`Not pressed: ${page ? 'this page' : 'your own note'} has ${sanitizePromptValue(other.better, 200)}, and you chose ${sanitizePromptValue(other.pressed, 90)}. Press the one that fits the request, then do the rest. Only if the better one is ruled out by the request, press yours again.`)
             continue
           }
         }
@@ -6736,6 +7035,7 @@ export class Orchestrator {
           canVerify &&
           !samePress(justRan, { action, ...(plannedNumber !== undefined ? { element: plannedNumber } : {}) })
         ) {
+          heldForLook = true
           chainBroken ??= 'a value has to be checked first'
           this.emitAction(sessionId, turnId, actionId, action, 'skipped', executionMode, decision.risk, 'cut-short')
           results.push(`skipped: look at the value first (${action.type})`)
@@ -7148,6 +7448,14 @@ export class Orchestrator {
           }
         }
 
+        if (executionMode === 'drive' && isMutatingAction(action) && this.now() < this.voice.until) {
+          await this.hearThemOut(signal)
+          if (this.epoch !== epochAtStart || signal.aborted) {
+            skipAll('cut-short')
+            break
+          }
+        }
+
         // A menu left open by an earlier step: it goes first, or it takes this click for itself.
         if (executionMode === 'drive' && openedPopup && this.lastDisplay && passesMenuBy(action, axTarget?.role) && menuItems(this.deps.platform.visibleElements?.(this.lastDisplay?.bounds)).length > 0) {
           openedPopup = undefined
@@ -7225,6 +7533,7 @@ export class Orchestrator {
             }
           }, axTarget)
           if (about && linkHandle && (await linkNoted)) about.noted = linkHandle
+          if (isMutatingAction(action)) this.sentSearch = result.ok && executionMode === 'drive' && isBrowserApp(this.deps.platform.activeApp?.()?.name) && lookedUp(acts) ? { at: this.now(), seen: onScreen ?? [] } : undefined
           dispatchTotal += Math.max(0, this.now() - dispatchStart)
           if (this.epoch !== epochAtStart || signal.aborted) {
             this.emitAction(
@@ -7251,6 +7560,11 @@ export class Orchestrator {
             const inARun = result.detail === 'ax-press' && onButtons(action, axTarget) && planActions[index + 1] !== undefined && this.nextIsButton(planActions[index + 1]!, onScreen)
             if (inARun) {
               batchMoved = true
+              turnMoved = true
+            } else if (action.type === 'install-app') {
+              // It happens on the disk, not on the screen, and was checked there.
+              postCheck = 'verified'
+              postCheckVerifiedCount += 1
               turnMoved = true
             } else if (canVerify && isMutatingAction(action)) {
               const point = guardTargetPoint(action)
@@ -7376,6 +7690,8 @@ export class Orchestrator {
               if (after) referenceFrame = after
               // Such a key says nothing about the click after it (longname, 2026-12-23).
               if (postCheck === 'unverified' && showsNothing(action)) postCheck = undefined
+              // Nor does writing over a box what stands in it: the search after it was held back (step-5, TASK-85).
+              if (postCheck === 'unverified' && action.type === 'type' && action.clear && !action.submit && doneInTurn.findLast((did) => did.type === 'type')?.text === action.text) postCheck = undefined
               // Nor does choosing the row that was chosen already: "On hold" for that order was held back, and never set (gemma4:31b, 2026-12-23).
               if (postCheck === 'unverified' && action.type === 'click' && axTarget?.selected) postCheck = undefined
               // "AC" on a calculator that is clear already: the button took its press, and what follows is another button that was
@@ -7683,9 +7999,10 @@ export class Orchestrator {
           this.showLeft(sessionId, shape, planLeft)
           // Some models write `say` after the actions; voice it now.
           if (!assistantSay && full.say) {
-            assistantSay = full.say
-            this.emit({ type: 'transcript', sessionId, role: 'assistant', text: full.say, final: true, at: this.now() })
-            if (currentSettings.ttsEnabled && this.deps.speak && aloud()) void this.say(full.say, signal)
+            const said = worked ? worked.text(full.say) : full.say
+            assistantSay = said
+            this.emit({ type: 'transcript', sessionId, role: 'assistant', text: said, final: true, at: this.now() })
+            if (currentSettings.ttsEnabled && this.deps.speak && aloud()) void this.say(said, signal)
           }
         } catch (error) {
           if (this.epoch !== epochAtStart || signal.aborted) return
@@ -7860,7 +8177,7 @@ export class Orchestrator {
       const saying =
         textsBefore && !local && !preplanned && !blindLook && !hasAsk && !userDenied && executionMode === 'drive' &&
         lastAct?.action.type === 'click' && !hadFailure && verifiedEffects && (finalPress || wroteDone || nothingLeft)
-          ? this.windowSays(textsBefore, [turnWords, ...acts.map((act) => (act?.action.type === 'type' ? act.action.text : ''))].join(' '), nothingLeft || (wroteDone && (finalPress || told)), problemsSeen, signal)
+          ? this.windowSays(textsBefore, [turnWords, ...acts.map((act) => (act?.action.type === 'type' ? act.action.text : ''))].join(' '), nothingLeft || (wroteDone && (finalPress || told)), problemsSeen, signal, promised)
           : undefined
       if (told) void saying?.then((says) => says === 'done' && enough.abort(), () => undefined)
       const title = provable && (proofs?.length || promised || link) ? await this.titleAfter(lastAct.from!, [...(proofs ?? []), ...(promised ? [promised] : [])], link, AbortSignal.any([signal, enough.signal])) : undefined
@@ -7952,6 +8269,7 @@ export class Orchestrator {
         else if (act && 'label' in act.action) turnWords += ` ${act.action.label ?? ''}`
       }
       // A question is answered from the screen the last action brought up, not together with that action.
+      const silent = !toldSilent && playsNothing(firstGoal ?? text, turnActs)
       const unread = mutatingExecuted > 0 && asksToKnow(turnGoalText) && answered === undefined
       // "This list shows only dates, so I can't tell", with the times one click away.
       const unlooked =
@@ -7969,7 +8287,8 @@ export class Orchestrator {
       // Done on its own, although a click it needed was skipped in the step before.
       // It stays open until that button is clicked: skipped in step 1, forgotten in step 2, "done" in step 3 (TASK-62).
       const madeNow = new Set(acts.flatMap((act, index) => (act?.action.type === 'click' && act.action.label && results[index]?.startsWith('ok') ? [act.action.label] : [])))
-      const unmade = notMade.filter((label) => !madeNow.has(label))
+      const choseNow = heldBack !== undefined && acts.some((act, index) => act !== undefined && results[index]?.startsWith('ok') === true && isCostlyClick(act.action))
+      const unmade = notMade.filter((label) => !madeNow.has(label) && !(choseNow && label === heldBack))
       // The same field written to since is that text put right: a name first cut short, then whole (longname, 2026-12-23).
       const untypedStill = stillUntyped(notTyped, results, acts)
       for (const text of typedNow(results, acts)) typedEver.add(text)
@@ -8038,7 +8357,7 @@ export class Orchestrator {
         !local &&
         !preplanned &&
         executionMode === 'drive' &&
-        (sumWrong || searchedOnly !== undefined || open !== undefined || unread || unlooked || unseen || unsaved || unmade.length > 0 || untypedStill.length > 0 || leftOut.length > 0 || valueToCheck !== undefined || unpressed !== undefined || onlyPressed !== undefined || tooEarly || trouble || (idle && !toldIdle) || (admitted && !toldAdmitted))
+        (sumWrong || silent || searchedOnly !== undefined || open !== undefined || unread || unlooked || unseen || unsaved || unmade.length > 0 || untypedStill.length > 0 || leftOut.length > 0 || valueToCheck !== undefined || unpressed !== undefined || onlyPressed !== undefined || tooEarly || trouble || (idle && !toldIdle) || (admitted && !toldAdmitted))
       if (!hasDone && mutatingExecuted > 0 && !hadFailure && verifiedEffects && tookTheStep(turnGoalText, lastAct?.action)) {
         stepTakenIn = stepIndex
         this.pushFeedback(STEP_TAKEN_FEEDBACK)
@@ -8049,6 +8368,7 @@ export class Orchestrator {
         if (leftOut.length > 0) askedOfPeople = true
         if (onlyPressed !== undefined) askedWhatElse = true
         if (sumWrong) askedOfSum = true
+        if (silent) toldSilent = true
         if (searchedOnly !== undefined) askedOfSearch = true
         if (unseen) checkedUnseen = true
         if (unlooked) toldToLook = true
@@ -8069,6 +8389,8 @@ export class Orchestrator {
             ? ADMITTED_FEEDBACK
             : sumWrong
             ? SUM_NOT_SHOWN_FEEDBACK
+            : silent
+            ? NOT_PLAYING_FEEDBACK
             : searchedOnly !== undefined
             ? ONLY_SEARCHED_FEEDBACK
             : open !== undefined
@@ -8145,6 +8467,7 @@ export class Orchestrator {
       openedRow = shape.parts && turnMoved ? acts[lastOk]?.opened : undefined
       // A first step without the screenshot that did nothing is no step of the request.
       if (!blindLook || results.length > 0) stepLedger.push(`- Step ${stepIndex + 1}: ${stepBrief(results, acts)}${changeSuffix}${local || preplanned || planNote || /\d/.test(assistantSay ?? '') ? '' : saidThen(assistantSay)}`)
+      midStep = undefined
       acts.forEach((act, index) => {
         if (act && isMutatingAction(act.action) && results[index]?.startsWith('ok:')) doneInTurn.push(act.action)
       })
@@ -8152,7 +8475,7 @@ export class Orchestrator {
         const loop = backAndForth(doneInTurn)
         const deed = onlyLooks(doneInTurn)
         if (loop) this.pushFeedback(backAndForthNote(loop))
-        else if (deed) this.pushFeedback(onlyLooksNote(deed))
+        else if (deed) this.pushFeedback(onlyLooksNote(deed, looksSince(doneInTurn)))
       }
       // "The invoice number is INV-48213" said aloud and not noted was lost on the next screen (goal bench 12-22).
       if (left !== undefined && shape.parts) [stillLeft, leftIsOld] = [left, false]
@@ -8366,6 +8689,8 @@ export class Orchestrator {
       if (this.ran?.seq === this.userTextSeq && (turnFailed || reachedStepLimit || lastVerification === 'stopped')) this.ran.failed = true
       // Several steps went by without a word: how it ended is said, whoever forgot to.
       if (finalSummary && !endSaid && !local && !preplanned && turnActs.length > 1 && this.deps.settings().ttsEnabled) void this.say(finalSummary, signal)
+      // The volume is down; the work it was asked beside goes on.
+      if (this.backTo !== undefined && !this.pendingTurn) return
       this.setPhase('done', sessionId)
       this.emit({
         type: 'session.done',
@@ -8379,6 +8704,7 @@ export class Orchestrator {
     } finally {
       flushTurnHistory()
       // Not into a session started meanwhile: its "carry on" is not about this.
+      if (leftOff && midStep && midStep.results.length > 0) leftOff = { ...leftOff, ledger: [...leftOff.ledger, `- Then, cut off by what the user said: ${stepBrief(midStep.results, midStep.acts)}`] }
       if (leftOff && (this.sessionId === undefined || this.sessionId === ownSession)) this.unfinished = finished ? undefined : { ...leftOff, ledger: [...leftOff.ledger], at: this.now() }
       const submitFn = externalSubmitToolResult ?? toolProvider?.submitToolResult?.bind(toolProvider)
       if (submitFn && toolCallId) {

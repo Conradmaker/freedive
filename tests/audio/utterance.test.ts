@@ -17,6 +17,11 @@ function sine(amplitude: number, samples: number, sampleRate = 16000): Int16Arra
   return out
 }
 
+describe('stop, said in more than one word (TASK-85)', () => {
+  it.each(['잠깐 멈춰', '잠깐만 멈춰 줘', '이제 그만', '거기서 멈춰', '아니 잠깐 멈춰', 'wait, stop', 'just stop', 'ちょっと待って、止めて', '等一下，停'])('"%s" stops', (said) => expect(isStopPhrase(said)).toBe(true))
+  it.each(['잠깐 기다렸다가 눌러줘', '타이머 멈춰', '음악 정지', '지금', '이제 메일 열어줘', 'stop the timer', 'wait for the page', 'now'])('"%s" does not', (said) => expect(isStopPhrase(said)).toBe(false))
+})
+
 describe('utterance gate', () => {
   it('rejects silence below -55 dBFS', () => {
     const silence = new Int16Array(1600)

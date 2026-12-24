@@ -13,7 +13,7 @@ import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
 const display = { id: 1, name: 'd', bounds: { x: 0, y: 0, width: 1000, height: 1000 }, workArea: { x: 0, y: 0, width: 1000, height: 1000 }, scaleFactor: 1, primary: true }
 const control = (label: string, y = 500, more: Partial<ScreenElement> = {}): ScreenElement => ({ role: 'Button', label, x: 500, y, width: 80, height: 30, axHandle: `h:${label}`, pressable: true, ...more })
 
-async function run(replies: Action[][], options: { said?: string; inView?: ScreenElement[]; below?: ScreenElement[]; twin?: ScreenElement; names?: PageName[]; covered?: string[]; approval?: ApprovalMode; speed?: 'fast' | 'balanced'; app?: string; loads?: { looks: number; meanwhile: ScreenElement[]; then: ScreenElement[] }; arrives?: number } = {}) {
+async function run(replies: Action[][], options: { said?: string; inView?: ScreenElement[]; below?: ScreenElement[]; twin?: ScreenElement; names?: PageName[]; covered?: string[]; approval?: ApprovalMode; speed?: 'fast' | 'balanced'; app?: string; loads?: { looks: number; meanwhile: ScreenElement[]; then: ScreenElement[]; quiet?: boolean }; text?: () => string; arrives?: number } = {}) {
   let view = options.inView ?? [control('Sort')]
   let frame = 0
   let looksLeft = 0
@@ -51,6 +51,7 @@ async function run(replies: Action[][], options: { said?: string; inView?: Scree
       pressElement: async (handle) => { did.push(`press ${handle}`); frame += 1; return true },
       pressIfCovered: async (handle) => { if (!options.covered?.includes(handle)) return false; did.push(`press ${handle}`); return true },
       ...(options.names ? { readPageNames: async () => options.names! } : {}),
+      ...(options.text ? { readPageText: async () => (options.loads && view === options.loads.then ? options.text!() : 'Nothing was looked for yet: write what you want in the box above') } : {}),
       revealNamed: async (label) => {
         revealed.push(label)
         order.push('reveal')
@@ -62,7 +63,7 @@ async function run(replies: Action[][], options: { said?: string; inView?: Scree
     },
     frames: {
       // While it loads every look differs from the one before by something small: a spinner.
-      snapshot: async () => { if (looksLeft > 0) { looksLeft -= 1; if (looksLeft === 0 && options.loads) view = options.loads.then } return ({ mimeType: 'image/jpeg', dataBase64: `f${frame}.${looksLeft}`, width: 640, height: 640, display, capturedAt: Date.now() }) },
+      snapshot: async () => { if (looksLeft > 0) { looksLeft -= 1; if (looksLeft === 0 && options.loads) view = options.loads.then } return ({ mimeType: 'image/jpeg', dataBase64: `f${frame}.${options.loads?.quiet && looksLeft > 0 ? 'q' : looksLeft}`, width: 640, height: 640, display, capturedAt: Date.now() }) },
       detailChange: async (a, b) => a.dataBase64 !== b.dataBase64,
       diffFrames: async (a, b) => (a.dataBase64.split('.')[0] === b.dataBase64.split('.')[0] ? { score: 0, changedRatio: 0 } : { score: 9, changedRatio: 0.2, frameScore: 9, frameChangedRatio: 0.2 })
     },
@@ -178,6 +179,34 @@ describe('a page that is still loading', () => {
     expect(seen[1]).toContain('Result 0')
     const from = order.lastIndexOf('click') // -1 when the harness does not note it: then every wait counts
     expect(order.slice(from + 1).filter((one) => one === 'sleep 150').length).toBeLessThanOrEqual(5)
+  })
+
+  it('after a search nothing has come up yet: the button looking pressed is no result', async () => {
+    const box = control('상품 검색', 40, { role: 'SearchField' })
+    const search = (field: string): Action[][] => [[{ type: 'click', x: 500, y: 40, label: field }, { type: 'type', text: '무선 이어폰', submit: true }], [{ type: 'done' }]]
+    // The harness starts loading with the first click: the box itself.
+    const loads = { looks: 14, meanwhile: [box, ...page], then: [box, ...page, control('이어폰 A 담기', 800)], quiet: true }
+    expect((await run(search('상품 검색'), { inView: [box, ...page], loads })).seen[1]).toContain('이어폰 A 담기')
+    // What was typed elsewhere is not a search: the next look is the usual one.
+    const note = control('Note', 40, { role: 'TextField' })
+    expect((await run(search('Note'), { inView: [note, ...page], loads: { ...loads, looks: 60, meanwhile: [note, ...page] } })).seen[1]).not.toContain('이어폰 A 담기')
+  })
+
+  it('its words are read again once it is there, and what is pressed is held against them', async () => {
+    const goods = [['바람결', '31,500', '4.6'], ['한결 미니', '27,900', '3.9'], ['파도 프로', '89,000', '4.8']] as const
+    const pick = (name: string): ScreenElement => control(`${name} 담기`, 300)
+    const box = control('상품 검색', 40, { role: 'SearchField' })
+    const shown = [box, ...page, ...goods.map(([name]) => pick(name))]
+    const press = (name: string): Action => ({ type: 'click', x: 500, y: 300, label: `${name} 담기` })
+    const search: Action[] = [{ type: 'click', x: 500, y: 40, label: '상품 검색' }, { type: 'type', text: '이어폰', submit: true }]
+    const { prompts, did } = await run([search, [{ type: 'scroll', direction: 'down', amount: 3 }], [press('바람결'), { type: 'done' }], [press('한결 미니'), { type: 'done' }]], {
+      said: '이어폰 검색해서 제일 싼 거 장바구니에 담아줘', inView: [box, ...page],
+      loads: { looks: 14, meanwhile: [box, ...page], then: shown, quiet: true },
+      text: () => goods.flatMap(([name, price, stars]) => [name, `${price}원`, `별점 ${stars}`, '담기']).join('\n')
+    })
+    expect(prompts[1]).toContain('27,900원')
+    expect(did.filter((one) => one.includes('담기'))).toEqual([expect.stringContaining('한결 미니 담기')])
+    expect(prompts[3]).toContain('this page has "한결 미니" at 27,900')
   })
 
   it('in another app the next look is the usual one', async () => {
@@ -327,5 +356,15 @@ describe('which controls of a long page the model is shown', () => {
     expect(shown('배송 조회해 줘')).toContain('배송 조회')
     expect(shown('설정 열어 줘')).toContain('Preferences')
     expect(shown('배송 조회해 줘')).toHaveLength(80)
+  })
+})
+
+describe('an address written after the address bar was opened (TASK-85)', () => {
+  const box = control('검색', 300, { role: 'SearchField' })
+  const steps = (text: string): Action[][] => [[{ type: 'key', keys: ['cmd', 'l'] }, { type: 'type', text, element: 1, clear: true, submit: true }], [{ type: 'done' }]]
+  it('goes there, not into the page’s own search box', async () => {
+    expect((await run(steps('https://www.youtube.com/feed/channels'), { inView: [box] })).did.filter((one) => one.startsWith('click'))).toEqual([])
+    // Words for that box still go into it.
+    expect((await run(steps('무선 이어폰'), { inView: [box] })).did).toContain('click 검색@300')
   })
 })

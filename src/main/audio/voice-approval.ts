@@ -45,6 +45,10 @@ const DOES_IT: ReadonlyArray<{ about: (request: ApprovalRequest) => boolean; sai
       said: '(?:type|enter|write)\\s+(?:it|that|this)|(?:입력해|써|적어)(?:요|\\s*줘요?|\\s*주세요)?|入力して(?:ください)?|(?:输入|輸入)吧?'
     },
     {
+      about: (r) => r.action.type === 'install-app',
+      said: '(?:install|download)\\s+(?:it|that|this)|(?:깔아|설치해)(?:요|\\s*줘요?|\\s*주세요)?|(?:インストールして|入れて)(?:ください)?|(?:安装|安裝)吧?'
+    },
+    {
       about: (r) => r.action.type === 'open-app',
       said: '(?:open|launch)\\s+(?:it|that|this)|(?:열어|실행해)(?:요|\\s*줘요?|\\s*주세요)?|開いて(?:ください)?|(?:打开|打開)吧?'
     }

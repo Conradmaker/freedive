@@ -174,7 +174,7 @@ export const LOOK_AROUND_FEEDBACK =
 
 // What is hard to take back, by the button's own name, and the choice that leads to it ("Choose Pro", then "Switch").
 const COSTLY =
-  /\b(?:choose|select|delete|remove|trash|bin|discard|buy|order|pay|purchase|checkout|send|submit|cancel|add to (?:cart|bag|basket))\b|삭제|휴지통|제거|지우기|버리기|구매|주문|결제|담기|보내기|전송|취소|해지|선택|選択|选择|削除|ゴミ箱|購入|注文|カート|送信|删除|废纸篓|回收站|购买|下单|支付|发送|हटाएँ|खरीदें|भेजें/i
+  /\b(?:choose|select|delete|remove|trash|bin|discard|buy|order|pay|purchase|checkout|send|submit|cancel|add (?:\S+ ){0,8}to (?:the |my |your )?(?:cart|bag|basket))\b|장바구니에 (?:추가|넣)|加入购物车|삭제|휴지통|제거|지우기|버리기|구매|주문|결제|담기|보내기|전송|취소|해지|선택|選択|选择|削除|ゴミ箱|購入|注文|カート|送信|删除|废纸篓|回收站|购买|下单|支付|发送|हटाएँ|खरीदें|भेजें/i
 
 /** A click that deletes, buys or sends: worth one more look when which one it should be is still a guess. */
 export function isCostlyClick(action: Action): boolean {
@@ -388,6 +388,12 @@ export function titleHas(title: string, when: string): boolean {
   const words = titleWords(title)
   const run = words.join(' ')
   return wanted.length > 0 && wanted.every((word) => (/^[a-z0-9]+$/.test(word) ? words.some((own) => own === word || (word.length >= 4 && own.length >= 4 && Math.abs(own.length - word.length) <= 2 && (own.startsWith(word) || word.startsWith(own)))) : run.includes(word)))
+}
+
+/** One short text of the window has these words now, and none had them before the press. */
+export function newlyWritten(when: string, before: readonly string[], now: readonly string[]): boolean {
+  const has = (texts: readonly string[]): boolean => texts.some((text) => text.length <= 80 && titleHas(text, when))
+  return has(now) && !has(before)
 }
 
 /** The window's title shows these words now and did not before the click. */

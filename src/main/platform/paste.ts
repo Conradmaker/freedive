@@ -3,6 +3,8 @@ import { execFile } from 'node:child_process'
 export interface ClipboardPasteDeps {
   /** Null when it cannot be put back as it was: a picture, a file or formatted text is on it. */
   readClipboard(): Promise<string | null>
+  /** Keeps all of what is on it and gives back how to put it back; null when some of it would be lost. */
+  keepClipboard?(): Promise<(() => Promise<boolean>) | null>
   writeClipboard(text: string): Promise<boolean>
   pressPaste(): Promise<void>
   delay(ms: number, signal?: AbortSignal): Promise<void>
@@ -30,6 +32,15 @@ function hasControlChar(text: string): boolean {
   return false
 }
 
+/** A drawing is only ever pasted: typed into a design app, its letters are shortcuts. */
+export const isDrawing = (text: string): boolean => /^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)
+
+/**
+ * Rows, columns, paragraphs and drawings go in whole: typed, a line break sends the first line of a chat message, and a table
+ * goes in key by key (36 cells: 40 s, TASK-85).
+ */
+export const goesInWhole = (text: string): boolean => !hasControlChar(text) && (isDrawing(text) || /[^\s][\t\r\n]+[^\s]/.test(text))
+
 /**
  * True when typing `text` is faster and cleaner via non-destructive clipboard paste
  * than chunked synthetic keyboard events (Opensky `app/paste.js`).
@@ -56,7 +67,8 @@ export async function pastePreservingClipboard(
   options: ClipboardPasteOptions = {}
 ): Promise<boolean> {
   const saved = await deps.readClipboard().catch(() => null)
-  if (saved === null) return false
+  const putBack = saved !== null ? () => deps.writeClipboard(saved) : await deps.keepClipboard?.().catch(() => null)
+  if (!putBack) return false
   const wrote = await deps.writeClipboard(text).catch(() => false)
   if (!wrote) return false
   try {
@@ -68,7 +80,7 @@ export async function pastePreservingClipboard(
   } finally {
     // Only restore if nobody replaced the clipboard while we pasted.
     const current = await deps.readClipboard().catch(() => null)
-    if (current === text) await deps.writeClipboard(saved).catch(() => undefined)
+    if (current === text) await putBack().catch(() => undefined)
   }
 }
 
@@ -96,6 +108,28 @@ interface ElectronClipboard {
   readText(): string
   writeText(text: string): void
   availableFormats(): string[]
+  readHTML?(): string
+  readRTF?(): string
+  readImage?(): { isEmpty(): boolean }
+  write?(data: { text?: string; html?: string; rtf?: string; image?: unknown }): void
+}
+
+const KEEPS = new Set(['text/plain', 'text/html', 'text/rtf', 'image/png'])
+/** Formatted text and a picture can be put back whole; a copied file, or an app's own format, cannot. */
+export function keepAll(clipboard: ElectronClipboard): (() => Promise<boolean>) | null {
+  const formats = clipboard.availableFormats()
+  if (!clipboard.write || !formats.every((format) => KEEPS.has(format))) return null
+  const image = formats.includes('image/png') ? clipboard.readImage?.() : undefined
+  const data = {
+    ...(formats.includes('text/plain') ? { text: clipboard.readText() } : {}),
+    ...(formats.includes('text/html') && clipboard.readHTML ? { html: clipboard.readHTML() } : {}),
+    ...(formats.includes('text/rtf') && clipboard.readRTF ? { rtf: clipboard.readRTF() } : {}),
+    ...(image && !image.isEmpty() ? { image } : {})
+  }
+  return async () => {
+    clipboard.write!(data)
+    return true
+  }
 }
 
 /** The clipboard's plain text; null when there is more on it than that, which writing it back would lose. */
@@ -136,6 +170,10 @@ export function createClipboardDeps(
         (await runClipboardRead('xsel', ['--clipboard', '--output'])) ??
         (await runClipboardRead('wl-paste', ['--no-newline']))
       )
+    },
+    keepClipboard: async () => {
+      const cb = readElectronClipboard()
+      return cb ? keepAll(cb) : null
     },
     writeClipboard: async (text) => {
       const cb = readElectronClipboard()

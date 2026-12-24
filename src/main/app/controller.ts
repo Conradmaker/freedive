@@ -83,6 +83,7 @@ import { drainAcpAgent, clearAcpAccountRefusals, isAcpAgentId, prewarmAcpAgent }
 import { prewarmCodex } from '../providers/cli/codex'
 import type { ControlNames } from '../platform/control-names'
 import type { BrowserControl } from '../browser/browser'
+import type { AppInstaller } from '../core/installing'
 import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
@@ -97,6 +98,9 @@ export const TTS_ECHO_TAIL_MS = 1500
 
 /** How often the words so far are read again for the screen while someone speaks (Opensky: 300 ms). */
 const VOICE_PREVIEW_MS = 350
+/** The next step waits this long for a voice that has just begun, or goes on, and for words being read. */
+const VOICE_BEGUN_MS = 1_500
+const VOICE_READ_MS = 1_200
 /** How long the mic waits to hear whether music plays, and how often that is looked at while it is open. */
 const MUSIC_ASK_MS = 60
 const MUSIC_LOOK_MS = 3000
@@ -129,6 +133,9 @@ export interface AppControllerDeps {
   controlNames?: ControlNames
   /** The separate browser window for "browser click …" commands, made when first used. */
   browser?: () => BrowserControl
+  /** A public web page as an SVG, for a design app. */
+  copyPage?: (url: string, signal: AbortSignal) => Promise<string>
+  installer?: AppInstaller
   /** Current download-consent policy for LocalStt (saved opt-in or native prompt hook). */
   getSttConsent?: () => SttConsent
   /** OS locale provider (BCP-47) for 'auto' STT language resolution; Electron supplies app.getLocale(). */
@@ -627,6 +634,7 @@ export class AppController {
         ...(deps.driver.pressIfCovered ? { pressIfCovered: (handle) => deps.driver.pressIfCovered!(handle) } : {}),
         ...(deps.driver.noteLink && deps.driver.followedLink ? { noteLink: (handle) => deps.driver.noteLink!(handle), followedLink: (handle) => deps.driver.followedLink!(handle) } : {}),
         ...(deps.driver.readPageNames ? { readPageNames: () => deps.driver.readPageNames!() } : {}),
+        ...(deps.driver.readPageText ? { readPageText: () => deps.driver.readPageText!() } : {}),
         ...(deps.driver.readTexts ? { readTexts: () => deps.driver.readTexts!() } : {}),
         ...(deps.driver.revealNamed ? { revealNamed: (label, bounds) => deps.driver.revealNamed!(label, bounds) } : {}),
         ...(deps.driver.placeNamed ? { placeNamed: (label, bounds) => deps.driver.placeNamed!(label, bounds) } : {}),
@@ -699,6 +707,8 @@ export class AppController {
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
       ...(deps.controlNames ? { controlNames: (name: string) => deps.controlNames!.english(name) } : {}),
       ...(deps.browser ? { browser: () => this.browserWindow() } : {}),
+      ...(deps.copyPage ? { copyPage: deps.copyPage } : {}),
+      ...(deps.installer ? { installer: deps.installer } : {}),
       maxSteps: () => this.store.settings.maxStepsPerTurn ?? DEFAULT_MAX_STEPS,
       remember: (note) => {
         const memory = this.store.settings.memory ?? []
@@ -783,6 +793,7 @@ export class AppController {
         if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
           void this.stopSpeaking()
         }
+        this.orchestrator.voiceHeard(VOICE_READ_MS)
         void this.orchestrator.prefetchPlan(text).catch(() => undefined)
       },
       onPauseResumed: () => this.orchestrator.cancelPrefetch(),
@@ -794,6 +805,7 @@ export class AppController {
         if (this.isTtsWindowActive() && (this.store.settings.bargeInMode ?? 'auto') !== 'off') {
           void this.stopSpeaking()
         }
+        this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
         void this.orchestrator.handlePartialTranscript(text)
       },
       // Between those, only the words on screen move, and only while recognition runs on this Mac.
@@ -811,8 +823,13 @@ export class AppController {
           this.orchestrator.speechStarted()
         } else if (!this.isTtsWindowActive()) {
           this.orchestrator.speechStarted()
-        }
+        } else return
+        this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
       },
+      onSpeechEnd: () => {
+        if (!this.isTtsWindowActive()) this.orchestrator.voiceHeard(VOICE_READ_MS)
+      },
+      onNothingSaid: () => this.orchestrator.voiceWasNothing(),
       // Smart barge-in on sustained clear voice (~180 ms above noise floor):
       // active in `always` mode (auto mode intentionally waits for transcript
       // echo-overlap filtering so loudspeaker TTS never self-interrupts).
@@ -827,6 +844,7 @@ export class AppController {
         const mumbled = sure < MISHEARD_BELOW || /^\P{L}*[a-z]\P{L}*$/iu.test(text)
         // Music, or a word that was not one ("T."): it must neither start anything nor stop the work under way.
         if (!quick && !this.micHeld && !this.orchestrator.inDictation && (mumbled || (sure < UNCLEAR_BELOW && working && localAddressed({ text }) === null))) {
+          this.orchestrator.voiceWasNothing()
           if (!working && !this.openCard()) this.orchestrator.sayUnclear(text)
           return
         }
@@ -1690,6 +1708,8 @@ export class AppController {
         return `Key ${action.keys.join('+')}`
       case 'open-app':
         return `Open ${action.app}`
+      case 'install-app':
+        return `Install ${action.app}`
       case 'click':
       case 'double-click':
       case 'triple-click':

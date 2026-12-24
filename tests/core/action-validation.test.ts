@@ -198,7 +198,7 @@ describe('local commands', () => {
     expect(first('YouTubeで猫を検索して')).toEqual({ type: 'open-app', app: 'https://www.youtube.com/results?search_query=%E7%8C%AB' })
     expect(first('엔터')).toEqual({ type: 'key', keys: ['enter'] })
     // A site with no known search page, or a search inside the current page, stays with the model.
-    expect(parseLocalCommand('넷플릭스에서 오징어게임 검색해줘', mac)).toBeNull()
+    expect(parseLocalCommand('디즈니플러스에서 무빙 검색해줘', mac)).toBeNull()
     expect(parseLocalCommand('이 페이지에서 가격 찾아줘', mac)).toBeNull()
   })
 
@@ -216,7 +216,7 @@ describe('local commands', () => {
     // The selection, a site's own search or the page: the model looks at the screen.
     expect(parseLocalCommand('이거 검색해줘', browser)).toBeNull()
     expect(parseLocalCommand('search for this', browser)).toBeNull()
-    expect(parseLocalCommand('넷플릭스에서 오징어게임 검색해줘', browser)).toBeNull()
+    expect(parseLocalCommand('디즈니플러스에서 무빙 검색해줘', browser)).toBeNull()
     expect(parseLocalCommand('search for prices on this page', browser)).toBeNull()
   })
 

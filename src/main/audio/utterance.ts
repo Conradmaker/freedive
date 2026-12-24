@@ -241,6 +241,7 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '스톱',
     '스탑',
     '멈춰줘',
+    '멈춰 줘',
     '멈춰 주세요',
     '그만',
     '그만해',
@@ -347,7 +348,16 @@ const POLITE_WORDS = [
   '제발',
   '부탁해',
   '부탁해요',
-  '프리다이브'
+  '프리다이브',
+  // "이제 그만", "거기서 멈춰", "just stop": the same words, said with a little more.
+  '이제',
+  '일단',
+  '지금',
+  '거기서',
+  '좀',
+  'just',
+  'now',
+  'もう'
 ].map(normalizeForStop)
 
 const POLITE_SET = new Set(POLITE_WORDS)
@@ -384,5 +394,7 @@ export function isStopPhrase(text: string): boolean {
   if (STOP_WORDS.has(phrase)) return true
   // "No, stop." "아니 멈춰." Never a "no" alone: that answers a question.
   if (words.length > 1 && NO_WORDS.has(words[0] ?? '') && isStopPhrase(words.slice(1).join(' '))) return true
+  // "잠깐 멈춰", "wait, stop": two of them, one after the other. It went on working through that (TASK-85).
+  if (words.length <= 6 && words.some((_, at) => at > 0 && STOP_WORDS.has(words.slice(0, at).join(' ')) && STOP_WORDS.has(words.slice(at).join(' ')))) return true
   return words.length <= 3 && words.length >= 2 && new Set(words).size === 1 && STOP_WORDS.has(words[0] ?? '')
 }

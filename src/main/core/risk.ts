@@ -483,6 +483,16 @@ export function assessAction(action: Action): RiskAssessment {
         preview: [`Opens ${action.app}`],
         previewKeys: [{ key: 'hud.previewOpensApp', params: { app: action.app } }]
       }
+    // New software on the computer: shown with where it comes from, every time, whatever was allowed before.
+    case 'install-app':
+      return {
+        risk: 'destructive',
+        pinned: true,
+        reasons: ['Installs an app'],
+        reasonKey: 'hud.reasonInstall',
+        preview: [`Downloads ${action.app} from ${action.from ?? 'its maker'} and puts it into Applications`],
+        previewKeys: [action.from ? { key: 'hud.previewInstallsFrom', params: { app: action.app, from: action.from } } : { key: 'hud.previewInstalls', params: { app: action.app } }]
+      }
     case 'wait':
       return {
         risk: 'safe',
@@ -552,6 +562,8 @@ export function actionSignature(action: Action): string {
       return `key:${parseKeyCombo(action.keys).modifiers.sort().join('+')}:${parseKeyCombo(action.keys).key}`
     case 'open-app':
       return `open-app:${action.app.trim().toLowerCase()}`
+    case 'install-app':
+      return `install-app:${action.app.trim().toLowerCase()}:${action.from ?? ''}`
     case 'click':
     case 'double-click':
     case 'triple-click':

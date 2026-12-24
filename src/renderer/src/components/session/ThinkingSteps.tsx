@@ -8,6 +8,7 @@ import {
   IconClick,
   IconClock,
   IconCursorText,
+  IconDownload,
   IconHandMove,
   IconKeyboard,
   IconMessageCircle,
@@ -41,6 +42,8 @@ export function ActionIcon({ action }: { action: Action }): React.JSX.Element {
       return <IconKeyboard size={size} aria-hidden="true" />
     case 'open-app':
       return <IconApps size={size} aria-hidden="true" />
+    case 'install-app':
+      return <IconDownload size={size} aria-hidden="true" />
     case 'wait':
       return <IconClock size={size} aria-hidden="true" />
     case 'say':

@@ -540,6 +540,14 @@ describe('Wave 1: done means done', () => {
     const paged = await run([{ actions: [trash('a.zip'), { type: 'done' }] }, { actions: [{ type: 'done' }] }], { act: still, said, elements: [button('Next page', 900, 950)] })
     expect(names(paged.executed)).toEqual(['scroll'])
     expect(paged.requests[1]?.userPrompt).toContain('Held back once')
+    // The first guess was held back, the right one is on the next page: nobody asks for the guess again (TASK-85).
+    const add = (label: string): Action => ({ type: 'click', x: 280, y: 350, label: `Add ${label} to cart` })
+    const lamps = await run(
+      [{ actions: [add('Clip Light')], left: 'the next page' }, { actions: [{ type: 'click', x: 160, y: 640, label: 'Next page' }], left: 'add the cheapest' }, { actions: [add('Mini Glow'), { type: 'done', summary: 'Added the Mini Glow.' }], left: '' }, { actions: [{ type: 'done' }] }, { actions: [{ type: 'done' }] }],
+      { act, said: 'Look through all the desk lamps and add the cheapest one to the cart', elements: [button('Next page', 160, 640)] }
+    )
+    expect(names(lamps.executed).filter((one) => one !== 'scroll')).toEqual(['Next page', 'Add Mini Glow to cart'])
+    expect(lamps.requests.map((request) => request.userPrompt).join('\n')).not.toContain('never ran')
     // Opening the folder is not looking through it.
     const opened: Reply = { actions: [{ type: 'click', x: 60, y: 100, label: '다운로드' }] }
     expect((await run([opened, { actions: [trash('a.zip'), { type: 'done' }] }, { actions: [trash('a.zip'), { type: 'done' }] }], { act, said })).requests).toHaveLength(3)

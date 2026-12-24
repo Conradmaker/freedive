@@ -70,14 +70,19 @@ export function isBrowserSession(session: object | undefined): boolean {
   return session !== undefined && browserSessions.has(session)
 }
 
-function windowFor({ BrowserWindow, session }: BrowserElectron, origin: string): ElectronBrowserWindow {
-  const isolated = session.fromPartition(`browser-${randomUUID()}`, { cache: false })
+/** No permissions, no devices, no downloads; and the window guard leaves it alone. */
+export function closeOff(isolated: Session): void {
   browserSessions.add(isolated)
   isolated.setPermissionCheckHandler(() => false)
   isolated.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
   isolated.setDevicePermissionHandler(() => false)
   isolated.setDisplayMediaRequestHandler((_request, callback) => callback({}))
   isolated.on('will-download', (event) => event.preventDefault())
+}
+
+function windowFor({ BrowserWindow, session }: BrowserElectron, origin: string): ElectronBrowserWindow {
+  const isolated = session.fromPartition(`browser-${randomUUID()}`, { cache: false })
+  closeOff(isolated)
   isolated.webRequest.onBeforeRequest(({ url, resourceType }, callback) => {
     callback({ cancel: resourceType === 'subFrame' || !sameOrigin(url, origin) })
   })

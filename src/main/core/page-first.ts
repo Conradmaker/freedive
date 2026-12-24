@@ -1,5 +1,5 @@
 import type { Action } from '@shared/actions'
-import { searchUrl } from './known-names'
+import { knownTarget, placeUrl, searchUrl } from './known-names'
 import { asksToBeShown, isChained, parseLocalCommand, plainWords, type LocalCommandContext } from './local-commands'
 
 // "유튜브에서 아이유 검색해서 첫 번째 영상 틀어줘": where the first part leads is known without a model, and so is the page a
@@ -33,7 +33,7 @@ const HOW_TO = /방법|하는\s*법|\bhow\s+to\b|やり方|方法/i
 export function pageFirst(input: string, context?: LocalCommandContext): { action: Opening; rest: string } | null {
   const text = plainWords(input)
   if (text.length < 8 || text.length > 400 || asksToBeShown(text) || HOW_TO.test(text)) return null
-  const playing = playOn(text, context)
+  const playing = playOn(text, context) ?? placeIn(text) ?? blogsAbout(text)
   if (playing) return playing
   const cuts: Array<{ head: string; rest: string }> = []
   const cut = (at: number, length: number, end: string): void => {
@@ -59,7 +59,7 @@ export function pageFirst(input: string, context?: LocalCommandContext): { actio
 export function pageSoFar(input: string, context?: LocalCommandContext): Opening | null {
   const text = plainWords(input)
   // Any word does for what is not said yet.
-  return (pageFirst(text, context) ?? (/고$/.test(text) ? null : pageFirst(`${text} 계속`, context)))?.action ?? null
+  return (pageFirst(text, context) ?? (text.endsWith('고') ? null : pageFirst(`${text} 계속`, context)))?.action ?? null
 }
 
 /** "유튜브에서 아이유 노래 틀어줘", "play lofi on YouTube": its search page, and the model chooses there. */
@@ -72,6 +72,43 @@ const PLAY = [
 /** Something on the page or in the player, not what to look for. */
 const ON_THE_PAGE =
   /첫|두\s*번째|\d\s*번|번째|마지막|구독|재생\s*목록|목록|이어|탭|볼륨|소리|최근|시청|기록|쇼츠|이거|그거|저거|이\s*영상|다음|이전|아무|추천|인기|댓글|자막|설정|\b(?:first|second|last|next|previous|this|that|it|subscriptions?|playlists?|history|shorts|volume|something|anything|trending|comments?)\b|最初|次の|これ|それ|チャンネル登録|履歴/i
+
+/** "유튜브 들어가서 내 구독 목록 확인해봐", "show my YouTube subscriptions": that page, not the front page to look for it on. */
+function placeIn(text: string): { action: Opening; rest: string } | null {
+  const url = placeNamed(text)
+  return url && !url.later ? { action: { type: 'open-app', app: url.at }, rest: text } : null
+}
+
+/** "진관사 템플스테이 다녀온 사람 블로그 찾아서 …": no site was named, and in Korean the blogs are Naver's. Not one's own, not a site's. */
+const BLOGS_ABOUT = /^(.{2,60}?)\s*블로그\s*(?:에\s*)?(?:글|후기|리뷰|포스팅|포스트)?(?:들)?\s*(?:을|를|에서|로)?\s*(?:좀\s*)?(?:찾아|검색|읽어|읽고|봐|보고|보여|알려)/
+const NOT_A_TOPIC = /에서|들어가|열고|켜고|네이버|티스토리|구글|다음|브런치|미디엄|벨로그|^(?:이|그|저|내|제|우리|저희|나의|저의)(?:\s|$)|(?:^|\s)(?:내|제|우리)$|[,.]|\b(?:naver|tistory|google|medium|velog)\b/i
+const WHO_WROTE = /\s*(?:다녀온|갔다\s*온|가\s*본|먹어\s*본|써\s*본|사용해\s*본|해\s*본|간|산|쓴)\s*(?:사람|분)(?:들)?(?:이|의|이\s*쓴)?$/
+function blogsAbout(text: string): { action: Opening; rest: string } | null {
+  const topic = BLOGS_ABOUT.exec(text)?.[1]?.trim()
+  if (!topic || NOT_A_TOPIC.test(topic)) return null
+  const about = WHO_WROTE.test(topic) ? `${topic.replace(WHO_WROTE, '')} 후기` : topic
+  const app = about.length > 3 || !/후기$/.test(about) ? searchUrl('naver', `${about.replace(/\s*후기$/, '')} 블로그 후기`) : undefined
+  return app ? { action: { type: 'open-app', app }, rest: text } : null
+}
+
+const YOUTUBE = /유튜브|유투브|\byoutube\b|ユーチューブ|油管|यूट्यूब/i
+/** Something is done before the site is named: "선크림 장바구니에 담고 유튜브 …", "add it to the cart and open my YouTube …". */
+const DEED_BEFORE = /(?:고|서|다음에?|뒤에?|후에?|,)\s|\b(?:and|then)\b|(?:して|って|んで|たら)[、,\s]?|然后|然後|，|और|फिर/i
+
+function placeNamed(text: string): { at: string; later: boolean } | undefined {
+  const named = YOUTUBE.exec(text)
+  if (!named) return undefined
+  const before = text.slice(0, named.index)
+  const later = DEED_BEFORE.test(before)
+  const at = placeUrl(knownTarget('youtube')!, later ? text.slice(named.index) : text)
+  return at ? { at, later } : undefined
+}
+
+/** A page that a later part of the request is about, so that part goes straight to it. */
+export function placeAhead(input: string): string | undefined {
+  const named = placeNamed(plainWords(input))
+  return named?.later ? named.at : undefined
+}
 
 function playOn(text: string, context?: LocalCommandContext): { action: Opening; rest: string } | null {
   for (const pattern of PLAY) {

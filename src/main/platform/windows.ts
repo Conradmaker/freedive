@@ -10,7 +10,7 @@ import {
   standardFolder,
   type AppResolution
 } from './apps'
-import { createClipboardDeps, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
+import { createClipboardDeps, goesInWhole, isDrawing, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
 import type { PlatformDriver } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
@@ -385,7 +385,7 @@ export class WindowsDriver implements PlatformDriver {
         }
         case 'type': {
           // Fast non-destructive clipboard paste for long single-line text (Opensky paste.js).
-          if (shouldUseClipboardPaste(action.text)) {
+          if (goesInWhole(action.text) || shouldUseClipboardPaste(action.text)) {
             const pasted = await pastePreservingClipboard(
               action.text,
               createClipboardDeps(
@@ -402,6 +402,7 @@ export class WindowsDriver implements PlatformDriver {
               { signal: ctx.signal }
             )
             if (pasted) return { ok: true, detail: 'clipboard-paste' }
+            if (isDrawing(action.text)) return { ok: false, detail: 'the clipboard holds something that cannot be put back, so the drawing was not pasted' }
           }
           for (const step of planUnicodeTyping(action.text)) {
             if (ctx.signal.aborted) break

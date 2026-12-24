@@ -135,7 +135,12 @@ export function onlyLooks(done: readonly Action[]): Action | null {
   return deed >= 0 && done.length - 1 - deed >= 2 ? (done[deed] ?? null) : null
 }
 
-export function onlyLooksNote(deed: Action): string {
+/** How often it scrolled since it last did something else. */
+export const looksSince = (done: readonly Action[]): number => done.length - 1 - done.findLastIndex((action) => action.type !== 'scroll')
+
+export function onlyLooksNote(deed: Action, looks = 0): string {
+  // Told the gentler words fifteen times, gemma4:31b scrolled up and down an empty results page until its steps ran out (TASK-85).
+  if (looks >= 5) return `You have scrolled ${looks} times since ${`${deed.type} ${aim(deed)}`.trim()} and what you look for has not come up: it is not on this page. Do not scroll again. Go where it is: open one of the results or another page, search in other words, or search on a site that has it. If you did find it, reply with done.`
   return `Since ${`${deed.type} ${aim(deed)}`.trim()} you have only scrolled. If that is to check that it worked, stop: a step marked ok was done. When the request is finished, reply with done alone now. Go on only if the request still needs something you have not found.`
 }
 
@@ -154,6 +159,10 @@ export function addStepNote(notes: readonly string[], note: string | undefined):
 /** A request that ended before it was finished: out of steps, stuck, the brain failed, Stop, or a question back. */
 export interface Unfinished {
   goal: string
+  /** What the user said while it was worked on, in order: changes and additions to the goal. */
+  steers?: readonly string[]
+  /** What was still to do, in the brain's words. */
+  left?: string
   /** The words of the turn that stopped: an answer ("three on Friday") is run again as those, not as the goal. */
   said?: string
   ledger: readonly string[]
@@ -173,6 +182,8 @@ export interface StepGoalInput {
   goal: string
   /** The question Freedive asked about this goal, and what the user said to it. */
   answer?: { question: string; said: string }
+  /** What the user said while the goal was worked on, in order. */
+  steers?: readonly string[]
   /** Compacted step ledger; empty before the first action. */
   ledger: string
   notes: readonly string[]
@@ -191,6 +202,11 @@ export function stepGoal(input: StepGoalInput): string {
   if (input.answer) {
     lines.push(
       `You asked the user ${quoted(input.answer.question, 300)} and they said: ${quoted(input.answer.said, 600)}. Go on with that answer. If it is not an answer but a new request, do only the new request.`
+    )
+  }
+  if (input.steers && input.steers.length > 0) {
+    lines.push(
+      `While you worked on it the user said: ${input.steers.map((text) => quoted(text, 600)).join(', then ')}. The goal now is what these words make of it: they change or add to it, the last word counts, and what they do not touch stays asked for. Go on from the screen as it is; do again only what no longer fits. If the last of them is a request of its own that replaces the goal, do only that.`
     )
   }
   if (input.interrupted.length > 0) {
