@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-25
+
 ### Added
 
 - **Lists are checked item by item.** "Approve every claim that has a receipt": while the model plans, the same model judges each item of the list by itself. A press that does not agree is held and looked at again, and it is not called done while an item is missing.
