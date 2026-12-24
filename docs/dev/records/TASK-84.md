@@ -1,6 +1,6 @@
 # TASK-84: 추천 조합 화면 분리, 모델 화면의 바로가기, README 추천 다시 짜기
 
-- 상태: 완료 (`feat/recommendations`, 병합 전)
+- 상태: 완료 ([PR 6](https://github.com/Conradmaker/freedive/pull/6), [0.5.0](https://github.com/Conradmaker/freedive/releases/tag/v0.5.0))
 - 날짜: 2026-12-24
 - 관련: [TASK-83](TASK-83.md) 추천 자료와 제공자, [TASK-76](TASK-76.md) 다섯 과제, [TASK-75](TASK-75.md) 결정 모델 실측
 
@@ -28,6 +28,7 @@
 - `pnpm typecheck`·`lint`(새 경고 없음)·`test` 2355 통과, 랜딩페이지 테스트 12개.
 - studio E2E 33개: 새 화면을 다섯 언어의 모든 창 크기에서(연결이 있을 때와 없을 때), 키보드로 구독 목록 옮기기, 없는 구독 연결로 가기, 줄 펼치기, *사용* 뒤에도 초점이 남는지, 접근성 검사(axe).
 - README 다섯 개를 GitHub 렌더러로 그려 표·그림·굵은 글씨 확인.
+- 0.5.0 공개: CI 여섯 개와 세 OS의 패키지 자체 점검 통과, 설치 파일 셋의 링크, 파일 넷의 체크섬(GitHub가 계산한 값과 비교), `latest*.yml`이 가리키는 파일 확인. 0.4.0에서 0.5.0으로 앱 안에서 올리는 것은 아직 해 보지 않았다.
 
 ## 남은 일
 

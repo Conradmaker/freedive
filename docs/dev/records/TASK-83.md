@@ -1,6 +1,6 @@
 # TASK-83: 추천 구독과 추천 모델, 제공자·CLI 추가, 흑백 아이콘
 
-- 상태: 완료 (`feat/recommendations`, 병합 전)
+- 상태: 완료 ([PR 6](https://github.com/Conradmaker/freedive/pull/6), [0.5.0](https://github.com/Conradmaker/freedive/releases/tag/v0.5.0))
 - 날짜: 2026-12-24
 - 관련: [TASK-75](TASK-75.md) 결정 모델 실측, [TASK-72](TASK-72.md) 다섯 과제, [TASK-81](TASK-81.md) README
 
