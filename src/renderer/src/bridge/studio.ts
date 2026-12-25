@@ -690,14 +690,15 @@ export class StudioBridge {
         return { ...step, from: to - (step.action.type === 'open-app' ? 620 : step.chars ? 90 + step.chars * 4 : 140), to }
       })
     })
-    const day = 24 * 60
+    // Counted back from last midnight: a day and 40 minutes ago is the day before yesterday until 0:40 (CI, 2026-12-25 0:06 UTC).
+    const today = Math.ceil((now() - new Date(now()).setHours(0, 0, 0, 0)) / minute)
     return [
       run(1, 12_400, 'demoLongRequest', { apps: [mail, ledger], steps: [click('demoLongRow', mail), open(ledger), click('demoLongNew', ledger), type(34, ledger), open(mail)] }),
       run(3, 1_900, 'suggestionCalculator', { apps: ['Calculator'], steps: [open('Calculator')], result: 'Opened Calculator.' }),
       run(6, 18_200, 'suggestionEmail', { allowed: 1, waited: 2_900, apps: [mail, 'Calendar'], steps: [click('demoLongRow', mail), open('Calendar'), type(21, 'Calendar'), open(mail), type(64, mail)], result: 'Reply drafted and sent.' }),
-      run(day + 40, 2_600, 'suggestionCircle', { result: 'Marked the control on screen.' }),
-      run(day + 55, 24_000, 'demoLongRequest', { end: 'failed', error: 'provider-timeout', apps: [mail], steps: [click('demoLongRow', mail)] }),
-      run(day + 90, 700, 'suggestionScroll', { apps: ['Safari'], steps: [{ action: { type: 'scroll', direction: 'down', amount: 4 }, app: 'Safari' }], result: 'Scrolled down.' })
+      run(today + 40, 2_600, 'suggestionCircle', { result: 'Marked the control on screen.' }),
+      run(today + 55, 24_000, 'demoLongRequest', { end: 'failed', error: 'provider-timeout', apps: [mail], steps: [click('demoLongRow', mail)] }),
+      run(today + 90, 700, 'suggestionScroll', { apps: ['Safari'], steps: [{ action: { type: 'scroll', direction: 'down', amount: 4 }, app: 'Safari' }], result: 'Scrolled down.' })
     ].filter((one) => !this.forgotten.has(one.id))
   }
 
