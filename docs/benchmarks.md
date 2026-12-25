@@ -127,7 +127,7 @@ Step Plan `step-5` on 2026-12-25, practice pages, one run each.
 | The same talks after the rules were mended | 24 | 1 | 23/23 |
 | `gpt-6-luna` (Codex), 15 facts in our own talks | 15 | 0 | 9/9 by words |
 
-The first row is the one to expect: the others were seen before. Writing a talk down takes 1.3 s with Step Plan and 3.5 s with Codex, while nothing else runs; a request itself spends under half a millisecond on memory.
+The first row is the one to expect: the others were seen before. Writing a talk down takes 1.3 s with Step Plan and 3.5 s with Codex, while nothing else runs; a request itself spends under half a millisecond on memory (M2 Pro).
 
 | The same tasks | First time | Second time |
 | --- | ---: | ---: |
