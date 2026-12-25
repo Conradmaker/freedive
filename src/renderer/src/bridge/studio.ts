@@ -43,7 +43,7 @@ export const STUDIO_PROVIDERS: ProviderDescriptor[] = PROVIDER_DESCRIPTORS
 /** `?scenario=connected`: three CLIs and these key plans are ready; the names are what the plans listed on 2026-12-22. */
 const STUDIO_CONNECTED_CLIS = new Set(['cli-codex', 'cli-claude', 'cli-antigravity'])
 const STUDIO_CONNECTED_PLANS: Record<string, NonNullable<ProviderStatusV2['models']>> = {
-  'plan-step': [{ id: 'step-5', vision: true }, { id: 'step-3.7-flash', vision: true }],
+  'plan-step': [{ id: 'step-5', vision: true }, { id: 'step-3.7-flash', vision: true }, { id: 'deepseek-v4.1-flash', vision: true }],
   'plan-minimax': [
     { id: 'MiniMax-M3.1-Flash', vision: true },
     { id: 'MiniMax-M3.1-Flash-highspeed', vision: true },
@@ -1468,7 +1468,8 @@ export class StudioBridge {
       slowSpeech,
       brainRouting,
       decider,
-      deciderServices
+      deciderServices,
+      sideModel
     } = input
     if (theme !== undefined) next.theme = theme
     if (locale !== undefined) next.locale = locale
@@ -1505,6 +1506,7 @@ export class StudioBridge {
     if (slowSpeech !== undefined) next.slowSpeech = slowSpeech
     if (brainRouting !== undefined) next.brainRouting = brainRouting
     if (decider !== undefined) next.decider = decider
+    if (sideModel !== undefined) next.sideModel = sideModel
     if (deciderServices !== undefined) next.deciderServices = { ...next.deciderServices, ...deciderServices }
     if (provider !== undefined) {
       const { providerId: pid, ...entry } = provider

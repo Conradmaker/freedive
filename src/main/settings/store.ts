@@ -337,6 +337,7 @@ export class SettingsStore {
     assign('brainRouting', input.brainRouting)
     assign('decider', input.decider)
     if (input.deciderServices) assign('deciderServices', { ...this.loaded.deciderServices, ...input.deciderServices })
+    assign('sideModel', input.sideModel)
     assign('sttConsent', input.sttConsent)
     assign('hotkey', input.hotkey)
     assign('pushToTalk', input.pushToTalk)

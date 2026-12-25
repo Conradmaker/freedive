@@ -184,6 +184,7 @@ export const settingsExt = {
     memoryHabit: 'Habit',
     learnFactsLabel: 'Remember from what I say',
     learnFactsDesc: 'Notes things worth knowing next time, like your subscriptions, usual apps and tastes, while no task is running. Never saves passwords or card numbers.',
+    learnFactsModel: 'Model that takes the notes',
     customInstructionsPlaceholder: 'E.g. Use Apple Mail for email',
 } as const
 

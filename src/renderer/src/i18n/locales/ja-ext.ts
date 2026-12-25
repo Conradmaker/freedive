@@ -180,6 +180,7 @@ export const settingsExt = {
     memoryHabit: '習慣',
     learnFactsLabel: '会話から覚える',
     learnFactsDesc: '契約中のサービス、よく使うアプリ、好みなど、次も役立つことを、作業がないときに整理します。パスワードやカード番号は保存しません。',
+    learnFactsModel: '整理するモデル',
     customInstructionsPlaceholder: '例：メールは Apple Mail を使う',
 } as const
 

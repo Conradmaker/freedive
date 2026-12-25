@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS_V2, type SettingsViewV2 } from '@shared/settings-v2'
 import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { ModelSwitcher } from '../../src/renderer/src/components/ModelSwitcher'
 import { I18nProvider } from '../../src/renderer/src/i18n'
-import { brainGroups, foldRows, quickGroups, searchModels, type QuickNames } from '../../src/renderer/src/lib/model-list'
+import { brainGroups, foldRows, quickGroups, searchModels, sideGroups, type QuickNames } from '../../src/renderer/src/lib/model-list'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
 import { useSetupStore } from '../../src/renderer/src/store/setup-store'
 
@@ -146,6 +146,64 @@ describe('quick click list', () => {
   })
 })
 
+describe('side jobs list', () => {
+  const list = (patch: Partial<SettingsViewV2> = {}, known = statuses) =>
+    sideGroups({
+      providers: PROVIDER_DESCRIPTORS,
+      statuses: known,
+      settings: settings(patch),
+      activeId: patch.providerId ?? 'plan-step',
+      names: {
+        howToChoose: 'How',
+        auto: 'Automatic',
+        now: (model) => `cheap: ${model}`,
+        itself: 'itself',
+        brain: 'Same',
+        none: 'nobody',
+        result: ({ kept, of }) => `${kept}/${of}`,
+        resultTitle: 'kept',
+        notConnected: 'Not connected',
+        cliDefault: 'CLI default',
+        label: (provider) => provider.label
+      }
+    })
+
+  it('says who does them now, then has each connected provider with its cheap model first', () => {
+    const known = { ...statuses, 'plan-step': ready('plan-step', [{ id: 'step-5' }, { id: 'step-3.7-flash' }, { id: 'deepseek-v4.1-flash' }]) }
+    const [how, step, claude] = list({}, known)
+    expect(how!.rows.map((row) => [row.name, row.note, row.current])).toEqual([
+      ['Automatic', 'cheap: deepseek-v4.1-flash', true],
+      ['Same', undefined, false]
+    ])
+    expect(step!.rows.map((row) => [row.name, Boolean(row.recommended), row.result])).toEqual([
+      ['deepseek-v4.1-flash', true, '39/39'],
+      ['step-5', false, '38/39'],
+      ['step-3.7-flash', false, '15/15']
+    ])
+    expect(step!.rows[0]!.patch).toEqual({ sideModel: 'plan-step/deepseek-v4.1-flash' })
+    // Claude Code takes the family's name, whatever its list has.
+    expect(claude!.rows[0]).toMatchObject({ name: 'haiku', recommended: true, patch: { sideModel: 'cli-claude/haiku' } })
+    expect(claude!.rows.find((row) => row.name === 'CLI default')!.patch).toEqual({ sideModel: 'cli-claude/' })
+  })
+
+  it('without a cheap one the main model does it; a live voice and a server on this computer have nobody', () => {
+    expect(list()[0]!.rows[0]!.note).toBe('itself')
+    const live = list({ providerId: 'openai-realtime' })
+    expect(live[0]!.rows.map((row) => row.note)).toEqual(['nobody', 'nobody'])
+    expect(live.map((group) => group.key)).not.toContain('openai-realtime')
+    const local = { providerId: 'openai-compatible', providers: { 'openai-compatible': { baseUrl: 'http://localhost:11434/v1', model: 'local' } } }
+    const known = { ...statuses, 'openai-compatible': ready('openai-compatible', [{ id: 'local' }]) }
+    expect(list(local, known)[0]!.rows[0]!.note).toBe('nobody')
+    expect(list(local, known).map((group) => group.key)).not.toContain('openai-compatible')
+    expect(list({ ...local, providerId: 'plan-step' }, known).map((group) => group.key)).toContain('openai-compatible')
+  })
+
+  it('still shows the chosen one when it is no longer connected, and says so', () => {
+    const gone = list({ sideModel: 'cli-codex/gpt-6-luna' }).find((group) => group.key === 'cli-codex')!
+    expect(gone.rows.find((row) => row.current)).toMatchObject({ name: 'gpt-6-luna', note: 'Not connected' })
+  })
+})
+
 describe('ModelSwitcher', () => {
   const invoke = vi.fn()
   const updateSettingsV2 = vi.fn(async () => ({ view: settings(), warnings: [] }))
@@ -237,6 +295,15 @@ describe('ModelSwitcher', () => {
     expect(screen.getByText(/It never sees the screen/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /^clef-2/ }))
     expect(updateSettingsV2).toHaveBeenCalledWith({ decider: 'clef', deciderServices: { clef: { model: 'clef-2' } } })
+  })
+
+  it('the side jobs have their own list, and picking one leaves the main model alone', () => {
+    show()
+    fireEvent.click(screen.getByTestId('model-picker'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Background' }))
+    expect(screen.getByText(/not screenshots/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: /^step-3\.7-flash/ }))
+    expect(updateSettingsV2).toHaveBeenCalledWith({ sideModel: 'plan-step/step-3.7-flash' })
   })
 
   it('leads to Providers to connect more', () => {

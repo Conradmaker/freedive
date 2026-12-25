@@ -74,6 +74,8 @@ export interface AntigravityAcpOptions {
   authMethod?: string
   idleTimeoutMs?: number
   initTimeoutMs?: number
+  /** For one question: no session is opened for a next one. */
+  once?: boolean
 }
 
 interface Pending {
@@ -122,7 +124,7 @@ export class AntigravityAcpClient {
     if (input.signal.aborted) throw new Error(`${this.label} request was cancelled`)
     const sessionId = await this.takeSession()
     // The next step's session opens now, in parallel with this one.
-    this.warm()
+    if (!this.options.once) this.warm()
     let text = ''
     let usage: AcpPromptResult['usage']
     this.sessions.set(sessionId, (update) => {
@@ -172,7 +174,7 @@ export class AntigravityAcpClient {
       if (onAbort) input.signal.removeEventListener('abort', onAbort)
       this.sessions.delete(sessionId)
       this.request('session/close', { sessionId }).catch(() => undefined)
-      if (!this.spare && this.child) this.warm()
+      if (!this.spare && this.child && !this.options.once) this.warm()
       this.touch()
     }
   }
@@ -431,9 +433,34 @@ export function childAsAcp(child: ChildProcess, label = 'Antigravity'): AcpChild
   }
 }
 
+/**
+ * One question to an agent in a process of its own, for something nobody waits for: the resident one answers in turn, and the
+ * person's next request must not wait behind this. Ends with the answer, or at once when the person speaks.
+ */
+export async function askAcpOnce(
+  prefix: string,
+  options: (dir: string) => AntigravityAcpOptions,
+  input: { prompt: string; signal: AbortSignal; timeoutMs: number }
+): Promise<AcpPromptResult> {
+  if (input.signal.aborted) throw new Error('The question was called off')
+  // A private, empty workspace: the agent has nothing to read or change.
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  const client = new AntigravityAcpClient({ ...options(dir), once: true })
+  const stop = (): void => client.close()
+  input.signal.addEventListener('abort', stop, { once: true })
+  try {
+    const answer = await client.prompt({ text: `Do not use any tools, read files or run commands.\n\n${input.prompt}`, signal: input.signal, timeoutMs: input.timeoutMs })
+    if (!answer.text.trim()) throw new Error('No answer')
+    return answer
+  } finally {
+    input.signal.removeEventListener('abort', stop)
+    client.close()
+    dropTempDir(dir)
+  }
+}
+
 let shared: { key: string; client: AntigravityAcpClient; dir: string } | undefined
 
-/** The resident client for this CLI path and model; a different pair replaces it. */
 /**
  * The model when none is chosen. Measured 12-20 over ACP with a screenshot and three click requests:
  * agy's own default 4.6-5.4 s a step, gemini-4-hydrogen-low 2.6-3.3 s and gemini-helium-low 2.6-3.8 s,
@@ -441,25 +468,21 @@ let shared: { key: string; client: AntigravityAcpClient; dir: string } | undefin
  */
 export const ANTIGRAVITY_FAST_MODEL = 'gemini-4-hydrogen-low'
 
+export const antigravityOptions = (config: { cliPath?: string; model?: string }, dir: string): AntigravityAcpOptions => ({
+  cwd: dir,
+  model: config.model,
+  fastModel: ANTIGRAVITY_FAST_MODEL,
+  spawn: () => childAsAcp(spawnCliChild({ binary: config.cliPath ?? 'agy', args: ['acp', '--sandbox', '--disable-telemetry'], cwd: dir }))
+})
+
+/** The resident client for this CLI path and model; a different pair replaces it. */
 export function antigravityAcp(config: { cliPath?: string; model?: string }): AntigravityAcpClient {
   const key = JSON.stringify([config.cliPath ?? 'agy', config.model ?? ''])
   if (shared?.key === key) return shared.client
   drainAntigravityAcp()
   // A private, empty workspace: the agent has nothing to read or change.
   const dir = mkdtempSync(join(tmpdir(), 'freedive-agy-'))
-  const client = new AntigravityAcpClient({
-    cwd: dir,
-    model: config.model,
-    fastModel: ANTIGRAVITY_FAST_MODEL,
-    spawn: () =>
-      childAsAcp(
-        spawnCliChild({
-          binary: config.cliPath ?? 'agy',
-          args: ['acp', '--sandbox', '--disable-telemetry'],
-          cwd: dir
-        })
-      )
-  })
+  const client = new AntigravityAcpClient(antigravityOptions(config, dir))
   shared = { key, client, dir }
   return client
 }

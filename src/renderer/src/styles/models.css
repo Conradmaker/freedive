@@ -81,8 +81,8 @@
 }
 
 .models-choice .model-picker {
-  flex: 0 1 auto;
-  max-width: 300px;
+  flex: none;
+  max-width: min(300px, 50%);
 }
 
 .models-note {

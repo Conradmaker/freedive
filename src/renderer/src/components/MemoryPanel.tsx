@@ -1,7 +1,8 @@
 import { FACT_MAX, type MemoryFact } from '@shared/facts'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useT } from '../i18n'
-import { PageGroup } from './Page'
+import { ModelSwitcher } from './ModelSwitcher'
+import { PageGroup, PageRow } from './Page'
 import { Switch } from './ui'
 
 const MAX_NOTES = 10
@@ -182,6 +183,11 @@ export function MemoryPanel({
     >
       <div className="page-card">
         <Switch label={t('settings', 'learnFactsLabel')} description={t('settings', 'learnFactsDesc')} checked={learn} onChange={onLearn} />
+        {learn && (
+          <PageRow label={t('settings', 'learnFactsModel')}>
+            <ModelSwitcher look="field" view="side" />
+          </PageRow>
+        )}
       </div>
       <div className="mem">
       <ul className="mem-list">

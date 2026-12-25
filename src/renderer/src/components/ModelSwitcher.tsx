@@ -4,7 +4,7 @@ import { useT } from '../i18n'
 import { deciderName, quickestDecider } from '../lib/deciders'
 import { comboGroups } from '../lib/model-combos'
 import { useComboInput } from '../lib/use-combos'
-import { brainGroups, chosenModel, quickGroups, type ModelRow } from '../lib/model-list'
+import { brainGroups, chosenModel, currentSide, quickGroups, sideGroups, type ModelRow } from '../lib/model-list'
 import { providerLabel, shortProviderLabel } from '../lib/provider-ui'
 import { useAppStore } from '../store/app-store'
 import { useSetupStore } from '../store/setup-store'
@@ -13,10 +13,10 @@ import { ModelRows } from './ModelRows'
 import { ProviderLogo } from './ProviderLogo'
 import { Kbd, Segmented, Spinner, cx } from './ui'
 
-type View = 'combos' | 'brain' | 'quick'
+type View = 'combos' | 'brain' | 'quick' | 'side'
 
-const VIEW_LABEL = { combos: 'modelViewCombos', brain: 'modelViewBrain', quick: 'modelViewQuick' } as const
-const VIEW_ROLE = { combos: 'modelCombosRole', brain: 'modelBrainRole', quick: 'modelQuickRole' } as const
+const VIEW_LABEL = { combos: 'modelViewCombos', brain: 'modelViewBrain', quick: 'modelViewQuick', side: 'modelViewSide' } as const
+const VIEW_ROLE = { combos: 'modelCombosRole', brain: 'modelBrainRole', quick: 'modelQuickRole', side: 'modelSideRole' } as const
 
 /** Saves a picked row and says so when it could not be. */
 export function useSaveModel(): (row: ModelRow) => Promise<void> {
@@ -68,9 +68,23 @@ function useCurrentQuick(): string {
   return model || deciderName(mode, t)
 }
 
+/** The side jobs' choice now: the way it follows the main model, or the model picked for them. */
+function useCurrentSide(): { id?: string; name: string } {
+  const t = useT()
+  const providers = useAppStore((state) => state.providers)
+  const settingsV2 = useSetupStore((state) => state.settingsV2)
+  const statuses = useSetupStore((state) => state.statusesV2)
+  const choice = settingsV2?.sideModel ?? 'auto'
+  if (choice === 'auto') return { name: t('settings', 'deciderAuto') }
+  if (choice === 'brain') return { name: t('session', 'modelSideBrain') }
+  const side = currentSide(choice, providers, statuses, settingsV2 ?? undefined, settingsV2?.providerId ?? 'demo')
+  return { id: side?.providerId, name: side?.name || t('session', 'cliDefaultModel') }
+}
+
 /**
  * Every model of every connected provider in one searchable list. "Brain" plans and carries out the task; "Quick click"
- * is the decision model beside it; "Recommended" sets both, by plan or by model. Picking a row saves at once.
+ * is the decision model beside it; "Background" does the small jobs between tasks; "Recommended" sets the first two, by
+ * plan or by model. Picking a row saves at once.
  */
 export function ModelList({
   start = 'brain',
@@ -133,6 +147,29 @@ export function ModelList({
       }),
     [settingsV2, statuses, t]
   )
+  const sideRows = useMemo(
+    () =>
+      sideGroups({
+        providers,
+        statuses,
+        settings: settingsV2,
+        activeId,
+        names: {
+          howToChoose: t('session', 'modelQuickHow'),
+          auto: t('settings', 'deciderAuto'),
+          now: (model) => t('session', 'modelSideNow', { model }),
+          itself: t('session', 'modelSideSelf'),
+          brain: t('session', 'modelSideBrain'),
+          none: t('session', 'modelSideNone'),
+          result: ({ kept, of, seconds }) => t('session', 'comboResult', { reached: kept, of, seconds: seconds.toFixed(1) }),
+          resultTitle: t('session', 'modelSideTitle'),
+          notConnected: t('session', 'modelNotConnected'),
+          cliDefault: t('session', 'cliDefaultModel'),
+          label: (provider) => providerLabel(provider, t as never)
+        }
+      }),
+    [activeId, providers, settingsV2, statuses, t]
+  )
   const combos = useComboInput()
   const comboRows = useMemo(() => comboGroups(combos), [combos])
   const onlyDemo = brains.every((group) => group.key === 'demo')
@@ -144,7 +181,7 @@ export function ModelList({
   useLayoutEffect(() => {
     const height = root.current?.offsetHeight ?? 0
     if (height > held) setHeld(height)
-  }, [brains, comboRows, quickRows, view, held])
+  }, [brains, comboRows, quickRows, sideRows, view, held])
 
   // A click on a segment goes on to the search field; the arrow keys stay among the segments.
   const byPointer = useRef(true)
@@ -167,20 +204,21 @@ export function ModelList({
           options={[
             { value: 'combos', label: t('session', 'modelViewCombos') },
             { value: 'brain', label: t('session', 'modelViewBrain') },
-            { value: 'quick', label: t('session', 'modelViewQuick') }
+            { value: 'quick', label: t('session', 'modelViewQuick') },
+            { value: 'side', label: t('session', 'modelViewSide') }
           ]}
         />
         <p className="model-list-role">{t('session', VIEW_ROLE[view])}</p>
       </div>
       <ModelRows
         key={view}
-        groups={view === 'combos' ? comboRows : view === 'brain' ? brains : quickRows}
+        groups={view === 'combos' ? comboRows : view === 'brain' ? brains : view === 'quick' ? quickRows : sideRows}
         label={t('session', VIEW_LABEL[view])}
         onPick={pick}
         search
         autoFocus={byPointer.current}
       />
-      {!asking && (view === 'brain' ? onlyDemo : view === 'quick' && !quickest) && (
+      {!asking && (view === 'brain' ? onlyDemo : view === 'quick' ? !quickest : view === 'side' && sideRows.length === 1) && (
         <p className="model-list-empty">{t('session', 'modelNoneConnected')}</p>
       )}
       <div className="model-list-foot">
@@ -221,7 +259,7 @@ export function ModelSwitcher({
 }: {
   disabled?: boolean
   look?: 'quiet' | 'field'
-  /** Which of the two choices the button shows and opens with. */
+  /** Which of the choices the button shows and opens with. */
   view?: View
   /** Where "connect more" leads; the Providers screen by default. */
   onProviders?: () => void
@@ -288,8 +326,11 @@ export function ModelSwitcher({
     }
   }, [open])
 
-  const isQuick = view === 'quick'
-  const name = isQuick ? quick : [current.model, current.provider].filter(Boolean).join(' ')
+  const side = useCurrentSide()
+  // The brain's button shows its mark and its provider; the two beside it name their choice.
+  const beside = view === 'quick' ? { label: 'modelViewQuick', name: quick, id: undefined } as const : view === 'side' ? { label: 'modelViewSide', ...side } as const : undefined
+  const name = beside ? beside.name : [current.model, current.provider].filter(Boolean).join(' ')
+  const logo = beside ? beside.id : current.id
   return (
     <div
       ref={root}
@@ -312,14 +353,14 @@ export function ModelSwitcher({
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={isQuick ? `${t('session', 'modelViewQuick')}: ${name}` : t('session', 'modelAria', { model: name })}
+        aria-label={beside ? `${t('session', beside.label)}: ${name}` : t('session', 'modelAria', { model: name })}
         title={disabled ? t('session', 'modelRunning') : name}
         onClick={() => setOpen((value) => !value)}
-        data-testid={isQuick ? 'quick-picker' : 'model-picker'}
+        data-testid={view === 'quick' ? 'quick-picker' : view === 'side' ? 'side-picker' : 'model-picker'}
       >
-        {!isQuick && <ProviderLogo bare size={16} id={current.id} label={current.provider} />}
-        <span className="model-picker-value">{isQuick ? quick : current.model || current.provider}</span>{' '}
-        {!isQuick && current.model && look === 'quiet' && <span className="model-picker-provider">{current.provider}</span>}
+        {logo && <ProviderLogo bare size={16} id={logo} label={beside ? logo : current.provider} />}
+        <span className="model-picker-value">{beside ? beside.name : current.model || current.provider}</span>{' '}
+        {!beside && current.model && look === 'quiet' && <span className="model-picker-provider">{current.provider}</span>}
         <IconChevronDown className="model-picker-chevron" size={14} aria-hidden="true" />
       </button>
       {open && (

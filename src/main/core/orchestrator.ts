@@ -354,6 +354,15 @@ interface OpenAppCheckFailure {
   candidates: string[]
 }
 
+export interface SideJobs {
+  providerId: string
+  provider: Provider
+  /** For a CLI, which takes the model with the question; another provider was made with it. */
+  model?: string
+  /** It did not answer. */
+  failed?(): void
+}
+
 export interface OrchestratorDeps {
   platform: PlatformAdapter
   frames: FrameSource
@@ -370,6 +379,8 @@ export interface OrchestratorDeps {
   /** Save the pacing a spoken "go faster" / "slow down" asked for. */
   setActionSpeed?(speed: ActionSpeed): void
   getProvider(providerId: string): Provider
+  /** Who does the small jobs beside the work (`shared/side-models.ts`); undefined when nobody may. Without this, the brain does. */
+  sideJobs?(): SideJobs | undefined
   settings(): FreediveSettings
   /**
    * A brain failed: the connected one that takes the same step over, when the person allowed another one to
@@ -2878,10 +2889,9 @@ export class Orchestrator {
    */
   private nameLater(app: string, elements: readonly ScreenElement[]): void {
     this.stopNaming()
-    const { learnNames, providerId } = this.deps.settings()
-    if (learnNames === false || !this.learned.unnamed(app, elements).length) return
+    if (this.deps.settings().learnNames === false || !this.learned.unnamed(app, elements).length) return
     const abort = new AbortController()
-    const timer = setTimeout(() => void this.nameControls(app, elements, providerId, abort.signal).catch(() => undefined), NAMING_WAIT_MS)
+    const timer = setTimeout(() => void this.nameControls(app, elements, abort.signal).catch(() => undefined), NAMING_WAIT_MS)
     timer.unref?.()
     this.naming = { timer, abort }
   }
@@ -2957,26 +2967,41 @@ export class Orchestrator {
     return [...(settings.memory ?? []), ...(this.deps.memory?.facts() ?? []).flatMap((fact) => (fact.does?.what === 'watch' && WATCH_AT.has(fact.does.where) ? [fact.does.where] : []))]
   }
 
-  /** A question nobody waits for, asked of the brain in use by a call of its own: text only, and only while nothing else goes on. */
-  async askQuietly({ system, user }: { system: string; user: string }, signal: AbortSignal): Promise<string | undefined> {
+  private sideJobs(): SideJobs | undefined {
+    if (this.deps.sideJobs) return this.deps.sideJobs()
     const { providerId } = this.deps.settings()
-    if (this.working || (this.budget?.evaluate().level ?? 'ok') !== 'ok') return undefined
     const provider = this.deps.getProvider(providerId)
+    return provider.asides === false ? undefined : { providerId, provider }
+  }
+
+  /** A question nobody waits for, by a call of its own: text only, and only while nothing else goes on. */
+  async askQuietly({ system, user }: { system: string; user: string }, signal: AbortSignal): Promise<string | undefined> {
+    if (this.working || (this.budget?.evaluate().level ?? 'ok') !== 'ok') return undefined
+    const side = this.sideJobs()
+    if (!side) return undefined
+    const { providerId, provider, model } = side
     const jot = provider.jot ?? provider.write
-    if (provider.asides === false || (!jot && provider.descriptor.kind !== 'turn')) return undefined
+    if (!jot && provider.descriptor.kind !== 'turn') return undefined
     this.budget?.recordRequest()
     this.egress?.recordText(providerId, user)
-    if (jot) {
-      const { text, usage } = await jot.call(provider, `${system}\n\n${user}`, signal)
-      this.egress?.recordTokens(usage)
-      this.budget?.recordTokens(usage)
-      return text
-    }
     let reply = ''
-    const response = await provider.plan({ sessionId: this.sessionId ?? 'memory', turnId: this.newId('memory'), prompt: `${system}\n\n${user}`, systemPrompt: system, userPrompt: user, signal, aside: true, onText: (more) => { reply += more } })
-    this.egress?.recordTokens(response.usage)
-    this.budget?.recordTokens(response.usage)
-    return reply || response.rawText
+    try {
+      if (jot) {
+        const { text, usage } = await jot.call(provider, `${system}\n\n${user}`, signal, model)
+        this.egress?.recordTokens(usage)
+        this.budget?.recordTokens(usage)
+        return text
+      }
+      // `strict`: held to JSON where a service can be, which also has Step's models think not at all (39 of 39 as before, a fifth of the words).
+      const response = await provider.plan({ sessionId: this.sessionId ?? 'memory', turnId: this.newId('memory'), prompt: `${system}\n\n${user}`, systemPrompt: system, userPrompt: user, signal, aside: true, strict: true, onText: (more) => { reply += more } })
+      this.egress?.recordTokens(response.usage)
+      this.budget?.recordTokens(response.usage)
+      return reply || response.rawText
+    } catch (error) {
+      // An answer that could not be read is asked for again; one that never came is that model's.
+      if (!signal.aborted && !reply) side.failed?.()
+      throw error
+    }
   }
 
   private stopNaming(): void {
@@ -2986,18 +3011,19 @@ export class Orchestrator {
     this.naming = undefined
   }
 
-  private async nameControls(app: string, elements: readonly ScreenElement[], providerId: string, signal: AbortSignal): Promise<void> {
-    const provider = this.deps.getProvider(providerId)
+  /** Only by a model whose names were tried out (`write`: Claude's): a wrong name is a wrong press. */
+  private async nameControls(app: string, elements: readonly ScreenElement[], signal: AbortSignal): Promise<void> {
     const day = Math.floor(this.now() / 86_400_000)
     if (this.namingDay.day !== day) this.namingDay = { day, calls: 0 }
-    if (!provider.write || this.turnRunning || this.namingDay.calls >= NAMING_A_DAY) return
-    if ((this.budget?.evaluate().level ?? 'ok') !== 'ok') return
+    if (this.turnRunning || this.namingDay.calls >= NAMING_A_DAY || (this.budget?.evaluate().level ?? 'ok') !== 'ok') return
+    const side = this.sideJobs()
+    if (!side?.provider.write) return
     const asked = this.learned.unnamed(app, elements)
     const prompt = namesPrompt(app, asked)
     this.namingDay.calls += 1
     this.budget?.recordRequest()
-    this.egress?.recordText(providerId, prompt)
-    const answer = await provider.write(prompt, signal)
+    this.egress?.recordText(side.providerId, prompt)
+    const answer = await side.provider.write(prompt, signal, side.model)
     this.egress?.recordTokens(answer.usage)
     this.budget?.recordTokens(answer.usage)
     if (!signal.aborted) this.learned.learn(app, asked, parseNames(answer.text, asked.length))

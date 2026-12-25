@@ -129,13 +129,13 @@ export interface Provider {
   submitToolResult?(callId: string, result: ToolResultInput): Promise<void>
   /**
    * Plain text for something nobody is waiting for, beside the requests and never in their way (its own process, no
-   * screenshot). Only brains that can do that have it.
+   * screenshot). Only brains that can do that have it. `model`: another one than the requests use ('' is the CLI's own choice).
    */
-  write?(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }>
+  write?(prompt: string, signal: AbortSignal, model?: string): Promise<{ text: string; usage?: ProviderUsage }>
   /** False where a question beside the requests would slow the next one: a server on this computer has read the rules into its one memory. */
   readonly asides?: boolean
-  /** The same for a short question now and then, beside the threads of a process that runs anyway. */
-  jot?(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }>
+  /** The same for a short question now and then: beside the threads of a process that runs anyway, or (ACP agents) in one of its own. */
+  jot?(prompt: string, signal: AbortSignal, model?: string): Promise<{ text: string; usage?: ProviderUsage }>
   /** Get ready for a request that is coming (start a resident process, open a session). Cheap; never throws. */
   warm?(): void
   dispose?(): Promise<void>

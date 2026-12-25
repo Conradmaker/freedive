@@ -117,7 +117,7 @@ export function ModelRows({
   const facts = (row: ModelRow): React.JSX.Element | null => {
     if (row.result) {
       return (
-        <span className="model-row-speed is-measured" title={t('session', 'modelComboTitle')}>
+        <span className="model-row-speed is-measured" title={row.resultTitle ?? t('session', 'modelComboTitle')}>
           {row.result}
         </span>
       )

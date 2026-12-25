@@ -279,6 +279,31 @@ agy --input-format stream-json --output-format stream-json --print= --json-schem
 - **Windows (alpha):** npm-installed CLIs (`codex`, `claude`) are `.cmd` shims, which Node refuses to spawn directly. `cli-runner` resolves the binary on `PATH` using `PATHEXT`; native `.exe` targets are spawned directly, and npm-style `.cmd`/`.bat` shims are parsed to their underlying Node script or native executable so arguments (including Claude's full JSON schema) bypass cmd.exe's 8191-character limit and quote mangling. Unrecognized shims fall back to `cmd.exe /d /s /c` with cross-spawn-compatible escaping. Timeouts and aborts kill the process tree with `taskkill /T /F`. This path is covered by unit tests (including fake `.cmd` shims on Windows CI) but has not been exercised against the real CLIs on a Windows desktop — Windows support is alpha.
 - **File modes on Windows:** `0700` temp directories and `0600` temp frames are POSIX permissions; on Windows `chmod` is a no-op and isolation relies on the per-user profile/temp ACL instead. POSIX mode assertions are skipped on Windows in tests.
 
+## Background: a low-cost model for the small jobs
+
+Between tasks Freedive asks a model small text-only questions: what of the things said is worth remembering, and with Claude what people call the controls of a screen. They get the person's words and the names of controls, never a picture. *Models › Background* (`sideModel` in the settings, `src/shared/side-models.ts`) chooses who is asked:
+
+- **Automatic**: a low-cost model on the account of the main model (Step Plan and Ollama Cloud: DeepSeek V4.1 Flash; Codex: `gpt-6-luna`; Claude: Haiku; Antigravity: `gemini-4-hydrogen-low`; OpenCode Go: `gpt-6-luna`), so the words go to no other account. Without one, the main model. The other agents over ACP start a process for each question, and some plans count each one: they are asked only when chosen. If the low-cost model does not answer, the main model does it for an hour.
+- **Same as the main model**. Live voice models and a local server that is the main model are never asked on the side; the plain rules still remember "I subscribe to Netflix".
+- **One model** of any connected provider. When that one fails, nobody else is asked in its place.
+
+Subscription CLIs are asked through the same official program as the work itself: Codex in a throwaway thread of the running `codex app-server`, Claude Code, Antigravity and the ACP agents in a process of their own that ends with the answer. Codex is never put on its paid fast tier for this.
+
+Our own run of the memory's questions, 2026-12-25: 15 things in 18 talks, then 24 in 31 talks written by someone who had not seen the rules. One run each, median time of a question:
+
+| Model | Kept | Time |
+| --- | ---: | ---: |
+| `deepseek-v4.1-flash` (Step Plan) | 39/39 | 0.9 s |
+| `deepseek-v4.1-flash:1214` (Ollama Cloud) | 39/39 | 1.0 s |
+| `DeepSeek-Flash` (MiniMax) | 39/39 | 1.5 s |
+| `gpt-6-luna` (Codex) | 39/39 | 3.5 s |
+| `step-5` (Step Plan) | 38/39 | 1.2 s |
+| `gemma4:31b` (Ollama Cloud) | 33/39 | 0.8 s |
+| `step-3.7-flash` (Step Plan) | 15/15 | 12.6 s |
+| `MiniMax-M3.1-Flash` (MiniMax) | 12/15 | 4.6 s |
+
+By list prices a thousand questions come to about $0.18 with DeepSeek on Step Plan and $1.10 with Step 5. Step 3.7 Flash has the lower price per word but thinks at length, about twenty times the words. Claude and Antigravity were not measured this way.
+
 ## Decision models: the fast click
 
 A click on a control the person named ("press Search") does not need a plan. A decision model gets the words and the numbered list of controls, never the screen, and answers with one number or "none" and how sure it is; the brain plans at the same time, and whichever is first wins. When the decision model clicks first and the control's name alone does not settle the request, the brain's reply is not called off: it goes on from that click, with its next steps or the title the new page will have (`LivePlan.lead`). The answer counts only above the mark measured for that model (`sureAt` in `src/shared/decision-models.ts`); otherwise the brain decides.

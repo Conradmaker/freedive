@@ -1,9 +1,11 @@
+import { isLoopbackUrl } from '@shared/base-url'
 import { DECISION_SERVICES, type DeciderMode } from '@shared/decision-models'
 import { classifyModelSpeedTier, type ModelSpeedTier } from '@shared/model-advisor'
 import { planProvider } from '@shared/plan-providers'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderModelInfo, ProviderStatusV2 } from '@shared/provider-status'
 import type { SettingsUpdateInputV2, SettingsViewV2 } from '@shared/settings-v2'
+import { canDoSideJobs, cheapModel, chosenSide, sideModelNow, sideRun, type SideModel, type SideRun } from '@shared/side-models'
 import { deciderConnected, quickestDecider } from './deciders'
 import { screenRecipient } from './provider-ui'
 
@@ -20,8 +22,9 @@ export interface ModelRow {
   blind?: boolean
   /** Middle answer time measured on this computer (ms). */
   ms?: number
-  /** What our own runs with it came to, in a few words. */
+  /** What our own runs with it came to, in a few words, and what they were. */
   result?: string
+  resultTitle?: string
   /** Not connected yet: picking it leads to where this provider is connected. */
   connect?: string
   tier?: Exclude<ModelSpeedTier, 'balanced'>
@@ -243,6 +246,116 @@ export function quickGroups(settings: SettingsViewV2 | undefined, statuses: Stat
           ...(quickest === mode ? { recommended: true } : {})
         }
       ]
+    })
+  }
+  return groups
+}
+
+/** The model that does the side jobs now, with its name for people; undefined when nobody does. */
+export function currentSide(
+  choice: string | undefined,
+  providers: readonly ProviderDescriptor[],
+  statuses: StatusMap,
+  settings: Pick<SettingsViewV2, 'providers'> | undefined,
+  activeId: string
+): (SideModel & { name: string }) | undefined {
+  const entry = settings?.providers?.[activeId]
+  const brain = providers.find((provider) => provider.id === activeId)
+  const saved = entry?.model?.trim()
+  const side = sideModelNow(
+    choice,
+    { providerId: activeId, kind: brain?.kind, ...(saved ? { model: saved } : {}), onThisComputer: isLoopbackUrl(entry?.baseUrl) },
+    statuses[activeId]?.models?.map((model) => model.id)
+  )
+  if (!side) return undefined
+  const provider = providers.find((one) => one.id === side.providerId)
+  const status = statuses[side.providerId]
+  const id = side.model ?? (provider ? chosenModel(provider, status, undefined) : undefined) ?? ''
+  return { ...side, name: status?.models?.find((model) => model.id === id)?.label || id }
+}
+
+/** What the side jobs' view needs to say in the person's language. */
+export interface SideNames {
+  howToChoose: string
+  auto: string
+  now: (model: string) => string
+  itself: string
+  brain: string
+  none: string
+  result: (run: SideRun) => string
+  resultTitle: string
+  notConnected: string
+  cliDefault: string
+  label: (provider: ProviderDescriptor) => string
+}
+
+/** Every model that can do the side jobs: the two ways that follow the main model, then each connected provider's, its cheap one first. */
+export function sideGroups(input: {
+  providers: readonly ProviderDescriptor[]
+  statuses: StatusMap
+  settings: Pick<SettingsViewV2, 'providers' | 'sideModel'> | undefined
+  activeId: string
+  names: SideNames
+}): ModelGroup[] {
+  const { providers, statuses, settings, activeId, names } = input
+  const choice = settings?.sideModel ?? 'auto'
+  const chosen = chosenSide(choice)
+  const auto = currentSide('auto', providers, statuses, settings, activeId)
+  const itself = currentSide('brain', providers, statuses, settings, activeId)
+  const does = auto && (auto.model === itself?.model ? names.itself : names.now(auto.name))
+  const groups: ModelGroup[] = [
+    {
+      key: 'how',
+      label: names.howToChoose,
+      words: 'auto automatic',
+      rows: [
+        { key: 'auto', name: names.auto, note: does ?? names.none, current: choice === 'auto', patch: { sideModel: 'auto' } },
+        { key: 'brain', name: names.brain, ...(itself ? {} : { note: names.none }), current: choice === 'brain', patch: { sideModel: 'brain' } }
+      ]
+    }
+  ]
+  const able = connectedProviders(providers, statuses, activeId).filter(
+    (provider) =>
+      canDoSideJobs(provider.kind) &&
+      statuses[provider.id]?.health === 'ready' &&
+      // A server on this computer that already does the main work would lose the prompt it keeps ready.
+      !(provider.id === activeId && isLoopbackUrl(settings?.providers?.[provider.id]?.baseUrl))
+  )
+  const gone = chosen && !able.some((provider) => provider.id === chosen.providerId) ? providers.find((provider) => provider.id === chosen.providerId) : undefined
+  for (const provider of gone ? [gone, ...able] : able) {
+    const status = statuses[provider.id]
+    const offered = offeredModels(provider, status)
+    const saved = settings?.providers?.[provider.id]?.model?.trim()
+    const cheap = cheapModel(provider.id, status?.models?.map((model) => model.id))
+    const models: ProviderModelInfo[] = [...offered]
+    // Its cheap one, the one typed in by hand for the main work and the one chosen here can be picked whatever its list says.
+    for (const id of [cheap, saved, chosen?.providerId === provider.id ? chosen.model : undefined]) {
+      if (id && !models.some((model) => model.id === id)) models.unshift({ id })
+    }
+    if (provider.kind === 'cli') models.push({ id: CLI_DEFAULT_MODEL, label: names.cliDefault })
+    const rows = models.map((model): ModelRow => {
+      const key = `${provider.id}/${model.id}`
+      const run = sideRun(provider.id, model.id)
+      const tier = classifyModelSpeedTier(model.id)
+      return {
+        key,
+        name: model.label || model.id,
+        ...(model.label && model.id && model.label !== model.id ? { id: model.id } : {}),
+        ...(provider === gone ? { note: names.notConnected } : {}),
+        ...(model.id === cheap ? { recommended: true } : {}),
+        ...(run ? { result: names.result(run), resultTitle: names.resultTitle } : {}),
+        ...(tier !== 'balanced' ? { tier } : {}),
+        current: choice === key,
+        patch: { sideModel: key }
+      }
+    })
+    const rank = (row: ModelRow): number => (row.recommended ? 0 : row.result ? 1 : row.tier === 'ultra-fast' || row.tier === 'fast' ? 2 : row.tier === 'deep' ? 4 : 3)
+    const label = names.label(provider)
+    groups.push({
+      key: provider.id,
+      label,
+      words: `${label} ${provider.label} ${provider.id}`,
+      rows: rows.map((row, at) => ({ row, at })).sort((a, b) => rank(a.row) - rank(b.row) || a.at - b.at).map(({ row }) => row)
     })
   }
   return groups

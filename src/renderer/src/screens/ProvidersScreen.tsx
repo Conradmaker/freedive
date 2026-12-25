@@ -150,7 +150,7 @@ export function ProvidersScreen(): React.JSX.Element {
         }
       >
 
-        {/* affectUI Settings / Models "Defaults": the two choices, each on its own row. */}
+        {/* affectUI Settings / Models "Defaults": the three choices, each on its own row. */}
         <section className="page-card" aria-label={t('providers', 'inUseTitle')} data-testid="provider-in-use">
           <div className="models-choice">
             <span className="models-choice-text">
@@ -174,6 +174,13 @@ export function ProvidersScreen(): React.JSX.Element {
               <small>{t('session', 'modelQuickRole')}</small>
             </span>
             <ModelSwitcher look="field" view="quick" disabled={running} />
+          </div>
+          <div className="models-choice">
+            <span className="models-choice-text">
+              <b>{t('session', 'modelViewSide')}</b>
+              <small>{t('session', 'modelSideRole')}</small>
+            </span>
+            <ModelSwitcher look="field" view="side" disabled={running} onProviders={toAdd} />
           </div>
         </section>
 

@@ -74,7 +74,7 @@ describe.skipIf(!brain)('memory, live', () => {
             const at = Date.now()
             let reply = ''
             const jot = provider.jot ?? provider.write
-            const answer = jot ? await jot.call(provider, `${system}\n\n${user}`, signal) : await provider.plan({ sessionId: 's', turnId: 'memory', prompt: `${system}\n\n${user}`, systemPrompt: system, userPrompt: user, signal, aside: true, onText: (more) => { reply += more } })
+            const answer = jot ? await jot.call(provider, `${system}\n\n${user}`, signal) : await provider.plan({ sessionId: 's', turnId: 'memory', prompt: `${system}\n\n${user}`, systemPrompt: system, userPrompt: user, signal, aside: true, strict: true, onText: (more) => { reply += more } })
             times.push(Date.now() - at)
             tokens.in += answer.usage?.inputTokens ?? 0
             tokens.out += answer.usage?.outputTokens ?? 0

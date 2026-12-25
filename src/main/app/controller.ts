@@ -3,6 +3,8 @@ import { sttModel, sttService, sttWeakAt } from '@shared/stt-services'
 import { ServerSpeech, ServerTts, TTS_SERVER_DEFAULTS } from '../audio/server-speech'
 import { isLoopbackUrl } from '@shared/base-url'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
+import { isCliProviderId } from '@shared/cli-providers'
+import { chosenSide, sideModelNow } from '@shared/side-models'
 import type { Action } from '@shared/actions'
 import { DecisionPickers } from './decision-pickers'
 import { Updates, type UpdateEngine } from './updates'
@@ -57,7 +59,8 @@ import { EventLog, maskSecrets } from '../core/event-log'
 import {
   Orchestrator,
   type FrameSource,
-  type Reached
+  type Reached,
+  type SideJobs
 } from '../core/orchestrator'
 import { buildRealtimeInstructions } from '../core/prompt'
 import { effectiveMode, type FreediveSettings } from '../core/settings'
@@ -592,6 +595,9 @@ function captureConfig(settings: FreediveSettings): { fps: number; maxEdge: numb
   return { fps: settings.captureFps, maxEdge: settings.captureMaxEdge, frontOnly: settings.captureFrontOnly === true }
 }
 
+/** How long a cheap model that did not answer is left alone: it may only have been the network. */
+const SIDE_REST_MS = 3_600_000
+
 export class AppController {
   readonly orchestrator: Orchestrator
   readonly audio: AudioController
@@ -688,6 +694,7 @@ export class AppController {
           },
       getProvider: (providerId) => this.resolveProvider(providerId),
       controlPicker: (providerId) => this.deciders.for(providerId),
+      sideJobs: () => this.sideJobs(),
       settings: () => this.brainSettings(),
       handOver: (failed, code, tried) => this.handOver(failed, code, tried),
       newRequest: () => this.chooseBrain(),
@@ -1464,6 +1471,8 @@ export class AppController {
     this.deciders.close()
     void this.providerCache?.provider.dispose?.().catch(() => undefined)
     this.providerCache = null
+    void this.sideCache?.provider.dispose?.().catch(() => undefined)
+    this.sideCache = undefined
     this.realtimeAdapterCache = null
     this.deps.controlNames?.close()
     ;(this.deps.onDeviceSpeech as { close?: () => void } | undefined)?.close?.()
@@ -1670,6 +1679,43 @@ export class AppController {
     connected: () => this.connectedBrains(),
     fetchImpl: () => this.deps.fetchImpl
   })
+
+  private sideCache: { key: string; provider: Provider } | undefined
+  /** Cheap models that did not answer, and when: for an hour the main model does it itself. */
+  private readonly sideFailed = new Map<string, number>()
+
+  /** Who does the small jobs beside the work now (shared/side-models.ts). Nobody new is asked unless the person chose them. */
+  private sideJobs(): SideJobs | undefined {
+    const { sideModel } = this.store.settings
+    const brain = this.brainSettings()
+    const itself = { providerId: brain.providerId, model: brain.model, kind: getProviderDescriptor(brain.providerId)?.kind, onThisComputer: isLoopbackUrl(brain.baseUrl) }
+    const offered = this.providerStatusesV2.get(brain.providerId)?.models?.map((model) => model.id)
+    let side = sideModelNow(sideModel, itself, offered)
+    if (side && !chosenSide(sideModel) && Date.now() - (this.sideFailed.get(`${side.providerId}/${side.model ?? ''}`) ?? -Infinity) < SIDE_REST_MS) side = sideModelNow('brain', itself, offered)
+    if (!side) return undefined
+    const { providerId, model } = side
+    const failed = (): void => void this.sideFailed.set(`${providerId}/${model ?? ''}`, Date.now())
+    try {
+      const cli = isCliProviderId(providerId)
+      // One Codex process serves both: another one with a model of its own would end the one the requests use.
+      if (providerId === brain.providerId && (cli || model === brain.model)) {
+        const provider = this.resolveProvider(providerId)
+        return provider.asides === false ? undefined : { providerId, provider, model: model ?? '', failed }
+      }
+      const { baseUrl, cliPath } = this.brainSettings(providerId)
+      const apiKey = this.store.resolveApiKey(providerId)
+      const key = JSON.stringify([providerId, model ?? '', baseUrl ?? '', cliPath ?? '', apiKey ?? ''])
+      if (this.sideCache?.key !== key) {
+        void this.sideCache?.provider.dispose?.().catch(() => undefined)
+        const provider = createProvider({ config: { providerId, model, baseUrl, cliPath, apiKey }, apiKey, fetchImpl: this.deps.fetchImpl, env: process.env, catalogDir: this.store.dir })
+        this.sideCache = { key, provider }
+      }
+      return { providerId, provider: this.sideCache.provider, model: model ?? '', failed }
+    } catch {
+      // Its key or its CLI is gone: nobody else is asked instead.
+      return undefined
+    }
+  }
 
   private providerCache: { key: string; provider: Provider } | null = null
   private realtimeAdapterCache: { key: string; adapter: RealtimeResidentProviderAdapter } | null = null

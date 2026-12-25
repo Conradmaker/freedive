@@ -168,11 +168,11 @@ export class CodexCliProvider implements Provider {
     return this.planOneShot(request)
   }
 
-  async jot(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }> {
+  async jot(prompt: string, signal: AbortSignal, model?: string): Promise<{ text: string; usage?: ProviderUsage }> {
     const client = this.appServerClient()
     // Without the resident process every question starts Codex anew: too much for a note.
     if (!client) throw new Error('Codex takes no notes without its app server')
-    const { text, usage } = await client.jot(prompt, signal, this.timeoutMs)
+    const { text, usage } = await client.jot(prompt, signal, this.timeoutMs, normalizeCliModel(model))
     return { text, ...(usage ? { usage } : {}) }
   }
 
