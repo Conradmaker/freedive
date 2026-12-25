@@ -60,6 +60,11 @@ import { hasVisiblePatchChange, isFrameChanged, isStalePatch, type DetailArea, t
 import { isBrowserApp } from './browsers'
 import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, parseLaunchFirst, parseLocalCommand, type LocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { aboutTheWork, asksHowFar, besideTheWork, howFar, saysGoOn } from './mid-task'
+import type { MemoryFact } from '@shared/facts'
+import type { RunRecord } from '@shared/runs'
+import { routeFor, routeNote, type Route } from './routes'
+import type { MemoryKeeper } from './memory-keeper'
+import { alsoKnown, avoided, factLine, onlyTells, placeFact, recall, siteOf } from './facts'
 import { asksMemoryList, parseForget, parseRemember, parseRoutine, parseSaveLast, routineFor, withMemory } from './memory'
 import { browserMeant } from './open-browser'
 import { hitsOwnUi } from './own-ui'
@@ -142,7 +147,8 @@ import { besideNamed, closeUpArea, cutName, openedArea, endedWithReturn, notPres
 import { nextPress, standsFor, unaskedLimit, UNASKED_LIMIT_FEEDBACK } from './next-press'
 import { addsMore, announcesMore, GOES_ON_FEEDBACK, saysItGoesOn, firstOfNewOrder, wordsChanged, listGoesFurther, askedChoice, leftWasMoved, onlySearched, opensFind, pressedTheAsked, ONLY_SEARCHED_FEEDBACK, claimsUndone, NOTHING_DONE_FEEDBACK, nowNames, aboutThisScreen, ALREADY_ASKED_FEEDBACK, ANSWER_FIRST_FEEDBACK, WORDLESS_FEEDBACK, asksLeave, BOX_NOT_SAVED_FEEDBACK, askedOnScreen, asksToKnow, asksToLook, DONE_TOO_SOON_FEEDBACK, doneTooSoon, leftOutPeople, leftUnchosen, leftUnmarked, leftUntyped, hasSaveButton, BOX_SCROLLED_FEEDBACK, isCostlyClick, listGoesOn, looksFurther, LOOK_AROUND_FEEDBACK, inTheWay, LOOK_YOURSELF_FEEDBACK, NOT_THERE_YET_FEEDBACK, PLANNED_UNSEEN_FEEDBACK, provenBy, titleHas, titleNowShows, linkFits, lastClause, newlyWritten, STEP_TAKEN_FEEDBACK, tookTheStep, saysItWill, saysNotSeen, skippedDeeds, WHOLE_LIST_FEEDBACK } from './done-check'
 import { chosenAnswer, spokenQuestion } from './answers'
-import { answeredService, playsNothing, NOT_PLAYING_FEEDBACK, ON_SERVICE_NOTE, titleOnService, titleToWatch, watchNote, watchSites } from './watching'
+import { answeredService, playsNothing, NOT_PLAYING_FEEDBACK, ON_SERVICE_NOTE, titleOnService, titleToWatch, WATCH_AT, watchNote, watchSites } from './watching'
+import { searchUrl } from './known-names'
 import { INSTALL_NOTE, INSTALLED, NO_SUCH_APP, type AppInstaller, type Installable, appToInstall, installsOnTheWay } from './installing'
 import { asksForRows } from './rows'
 import { asksToTell, pageWords } from './telling'
@@ -355,6 +361,10 @@ export interface OrchestratorDeps {
   remember?(note: string): boolean
   /** Forget saved memory notes matching a spoken query; returns number removed. */
   forget?(query: string): number
+  /** What the person tells of themselves, kept beside the work (`memory-keeper.ts`): none of these ever waits for anything. */
+  memory?: Pick<MemoryKeeper, 'heard' | 'hold' | 'rest' | 'facts' | 'keep' | 'forget'>
+  /** Requests of the past with their steps (`run-history.ts`): the way that worked is told for the next one of its kind. */
+  pastRuns?(): readonly RunRecord[]
   /** Permanently remove a saved workflow note from memory (called by `delete workflow`). */
   forgetWorkflow?(name: string): boolean
   /** Save the pacing a spoken "go faster" / "slow down" asked for. */
@@ -555,6 +565,10 @@ const MORE_LOOKS = 12
 const MORE_LOOK_MS = 100
 /** So long a page that says it is loading is waited for before the brain is asked. */
 const PAGE_ARRIVES_MS = 2500
+const PLAY_BUTTON = /^(?:▶\s*)?(?:재생|이어\s*보기|바로\s*보기|play|resume|watch\s+now|再生|続きを見る|播放|继续观看|चलाएँ|प्ले)(?:하기)?$/i
+const PAUSE_BUTTON = /^(?:일시\s*(?:정지|중지)|pause\b.*|一時停止|暂停|रोकें)/i
+/** So long after a request, what is said may still be about it ("I can't eat spicy food" after a list of restaurants). */
+const TALK_MS = 60_000
 const SETTLE_LOOKS = 4
 /** A web page still loading after a click or Return is waited for this long: a brain that sees half a page waits or presses again (2-3 s). */
 const PAGE_LOAD_MS = 1500
@@ -2864,6 +2878,63 @@ export class Orchestrator {
     this.naming = { timer, abort }
   }
 
+  /** When the last work ended: soon after it, what they say is still about it. */
+  private restedAt = -Infinity
+  private recalledFor: { facts: readonly MemoryFact[]; request: string; front: string; found: MemoryFact[] } | undefined
+  /** What is remembered of the person that this request is about. */
+  private recalled(request: string): MemoryFact[] {
+    const facts = this.deps.memory?.facts() ?? []
+    if (facts.length === 0) return []
+    const front = this.deps.platform.activeApp?.()?.name ?? ''
+    const before = this.recalledFor
+    if (before && before.facts === facts && before.request === request && before.front === front) return before.found
+    const found = recall(facts, request, front)
+    this.recalledFor = { facts, request, front, found }
+    return found
+  }
+
+  private factLines(request: string): string[] {
+    const found = this.recalled(request)
+    return [...found.map(factLine), ...alsoKnown(this.deps.memory?.facts() ?? [], found).map((fact) => fact.text)]
+  }
+
+  private routeFound: { request: string; route: Route | undefined } | undefined
+  /** The way that worked for a request like this one. Not where the things themselves are picked by what they are: those were others then. */
+  private routeOf(request: string): Route | undefined {
+    if (this.routeFound?.request === request) return this.routeFound.route
+    const picks = asksForAll(request) || picksByCondition(request) || asksForMost(request) || bestBy(request).length > 0 || comparesNumbers(request) || asksForOverlap(request) || asksForSums(request)
+    const route = picks ? undefined : routeFor(request, this.deps.pastRuns?.() ?? [])
+    this.routeFound = { request, route }
+    return route
+  }
+
+  /** The services they have to watch on, however that is known. */
+  private watchNotes(settings: FreediveSettings): string[] {
+    return [...(settings.memory ?? []), ...(this.deps.memory?.facts() ?? []).flatMap((fact) => (fact.does?.what === 'watch' && WATCH_AT.has(fact.does.where) ? [fact.does.where] : []))]
+  }
+
+  /** A question nobody waits for, asked of the brain in use by a call of its own: text only, and only while nothing else goes on. */
+  async askQuietly({ system, user }: { system: string; user: string }, signal: AbortSignal): Promise<string | undefined> {
+    const { providerId } = this.deps.settings()
+    if (this.working || (this.budget?.evaluate().level ?? 'ok') !== 'ok') return undefined
+    const provider = this.deps.getProvider(providerId)
+    const jot = provider.jot ?? provider.write
+    if (provider.asides === false || (!jot && provider.descriptor.kind !== 'turn')) return undefined
+    this.budget?.recordRequest()
+    this.egress?.recordText(providerId, user)
+    if (jot) {
+      const { text, usage } = await jot.call(provider, `${system}\n\n${user}`, signal)
+      this.egress?.recordTokens(usage)
+      this.budget?.recordTokens(usage)
+      return text
+    }
+    let reply = ''
+    const response = await provider.plan({ sessionId: this.sessionId ?? 'memory', turnId: this.newId('memory'), prompt: `${system}\n\n${user}`, systemPrompt: system, userPrompt: user, signal, aside: true, onText: (more) => { reply += more } })
+    this.egress?.recordTokens(response.usage)
+    this.budget?.recordTokens(response.usage)
+    return reply || response.rawText
+  }
+
   private stopNaming(): void {
     if (!this.naming) return
     clearTimeout(this.naming.timer)
@@ -3122,12 +3193,16 @@ export class Orchestrator {
   /** The button that was pressed goes by these words now, in the same place: "발주" became "발주 취소". */
   private async namedNowAt(pressed: Action, wanted: string, signal: AbortSignal): Promise<boolean> {
     const words = normalizeSaid(wanted)
-    if (pressed.type !== 'click' || !words || !pressed.label || normalizeSaid(pressed.label).includes(words)) return false
-    for (const wait of [0, 80, 160]) {
+    if (pressed.type !== 'click' || !words || !pressed.label) return false
+    const plays = PLAY_BUTTON.test(pressed.label.trim())
+    if (!plays && normalizeSaid(pressed.label).includes(words)) return false
+    for (const wait of plays ? [0, 80, 160, 250, 400] : [0, 80, 160]) {
       if (wait) await this.sleep(wait, signal)
       if (signal.aborted) return false
       const now = await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)
-      if (now?.some((one) => Math.abs(one.x - pressed.x) <= 40 && Math.abs(one.y - pressed.y) <= 12 && normalizeSaid(one.label).includes(words))) return true
+      // "재생" pressed, and there is a pause button now and that play button is gone: it plays, whatever the title says.
+      if (plays && now?.some((one) => PAUSE_BUTTON.test(one.label.trim())) && !now.some((one) => one.label === pressed.label)) return true
+      if (!normalizeSaid(pressed.label).includes(words) && now?.some((one) => Math.abs(one.x - pressed.x) <= 40 && Math.abs(one.y - pressed.y) <= 12 && normalizeSaid(one.label).includes(words))) return true
     }
     return false
   }
@@ -3580,6 +3655,15 @@ export class Orchestrator {
   }
 
   private async dispatchUserText(text: string, overheard = false): Promise<void> {
+    this.deps.memory?.hold()
+    try {
+      await this.takeUserText(text, overheard)
+    } finally {
+      if (!this.working) this.deps.memory?.rest()
+    }
+  }
+
+  private async takeUserText(text: string, overheard: boolean): Promise<void> {
     const trimmed = text.trim()
     if (!trimmed) return
     // "멈춰" typed while it works: the same Stop as said aloud. "계속해" takes it up again.
@@ -3629,6 +3713,15 @@ export class Orchestrator {
       await (this.turnLoop || this.turnRunning || this.activeTurn || this.pendingTurn ? this.enqueueSteer(typed) : this.submitTurn(typed, []))
       return
     }
+    // What they tell of themselves on the way is put aside here and looked at once it is quiet. Not what the room said.
+    const quiet = !this.working && !this.unfinished && this.now() - this.restedAt > TALK_MS
+    if (!overheard && this.unclear === undefined && this.deps.memory?.heard(trimmed, this.unfinished?.question) && quiet && this.deps.settings().localCommands) {
+      const noted = onlyTells(trimmed, requestLanguage(trimmed), this.now())
+      if (noted) {
+        this.emit({ type: 'transcript', sessionId, role: 'assistant', text: noted, final: true, at: this.now() })
+        return
+      }
+    }
     // "Clear that" right after Freedive drew something, or "hide numbers": the new sentence already
     // cleared the screen, so nothing is sent, and "click 3" no longer points at a number that is gone.
     const recentMarks = this.marksOnScreen
@@ -3674,7 +3767,7 @@ export class Orchestrator {
     const local = this.deps.settings().localCommands
     const memoryList = local ? asksMemoryList(trimmed) : null
     if (memoryList) {
-      const saved = withMemory({ memory: this.deps.settings().memory }).split('\n').filter(Boolean)
+      const saved = [...withMemory({ memory: this.deps.settings().memory }).split('\n').filter(Boolean), ...(this.deps.memory?.facts() ?? []).map((fact) => fact.text)]
       const reply =
         saved.length === 0
           ? memoryList.lang === 'ko'
@@ -3686,7 +3779,7 @@ export class Orchestrator {
     }
     const forgetReq = local && this.deps.forget ? parseForget(trimmed) : null
     if (forgetReq && this.deps.forget) {
-      const removed = this.deps.forget(forgetReq.query)
+      const removed = this.deps.forget(forgetReq.query) + (this.deps.memory?.forget(forgetReq.query) ?? 0)
       const reply =
         removed > 0
           ? forgetReq.lang === 'ko'
@@ -4098,6 +4191,9 @@ export class Orchestrator {
         }
       } finally {
         this.turnLoop = undefined
+        this.routeFound = undefined
+        this.restedAt = this.now()
+        this.deps.memory?.rest()
       }
     })()
   }
@@ -4178,6 +4274,7 @@ export class Orchestrator {
   /** The user started talking: open the quick pick's connection now (it would cost ~0.1 s on the pick). */
   speechStarted(): void {
     const settings = this.deps.settings()
+    this.deps.memory?.hold()
     this.stopNaming()
     const picker = this.deps.controlPicker?.(settings.providerId)
     if (picker?.available) picker.warm?.()
@@ -5218,10 +5315,13 @@ export class Orchestrator {
     const listed = settings.mode === 'drive' && request ? namesakes(request, (uiElements ?? []).map((element) => element.label)) : undefined
     // "Open Spotify and play lo-fi" has said where: that app is open by now, and the goal tells of it.
     const copy = this.copying && this.copying.uses < 2 ? [copyNote(this.copying.url, this.copying.uses > 0)] : this.drawing && this.drawing.pasted < 2 ? [this.drawing.pasted > 0 ? DRAWN_NOTE : DRAW_NOTE] : []
+    const route = firstStep && settings.mode === 'drive' && request === stepGoalText && correctionContext.length === 0 ? this.routeOf(request) : undefined
     const title = firstStep && settings.mode === 'drive' && request === stepGoalText ? titleToWatch(request) : undefined
+    // Last time it was played somewhere, and the way there is told: which service it is needs no question and no second address.
+    const playedThere = route !== undefined && [...WATCH_AT].some((site) => route.steps.some((step) => step.includes(new URL(searchUrl(site, 'x') ?? 'https://none.invalid').hostname)))
     const installing = this.deps.installer && installsOnTheWay(request) ? [INSTALL_NOTE] : []
     const ahead = this.ahead && !stepGoalText.includes(`"${this.ahead}"`) ? [`For the part about YouTube, when you come to it, open-app "${this.ahead}" goes straight to that page.`] : []
-    const feedback = [...this.turnFeedback, ...copy, ...installing, ...ahead, ...(title ? [watchNote(sanitizePromptValue(title, 80), settings.memory ?? [], requestLanguage(request) === 'Korean')] : settings.mode === 'drive' && titleOnService(request) ? [ON_SERVICE_NOTE] : []), ...(again ? [SAID_AGAIN_NOTE] : []), ...(listed ? [namesakesNote(listed.map((label) => sanitizePromptValue(label, 60)))] : [])]
+    const feedback = [...this.turnFeedback, ...(route ? [routeNote(route)] : []), ...copy, ...installing, ...ahead, ...(title && !playedThere ? [watchNote(sanitizePromptValue(title, 80), this.watchNotes(settings), requestLanguage(request) === 'Korean')] : settings.mode === 'drive' && titleOnService(request) ? [ON_SERVICE_NOTE] : []), ...(again ? [SAID_AGAIN_NOTE] : []), ...(listed ? [namesakesNote(listed.map((label) => sanitizePromptValue(label, 60)))] : [])]
     const asked = request || stepGoalText
     const picked = settings.mode === 'drive' && this.words?.window === this.windowKey() && asksForAll(asked) ? rowsPicked(asked, this.words.whole) : undefined
     const compared = settings.mode === 'drive' ? this.comparedPages(asked) : []
@@ -5246,6 +5346,7 @@ export class Orchestrator {
       feedback,
       history: this.history,
       customInstructions: withMemory(settings),
+      facts: this.factLines(request || stepGoalText),
       ...(uiElements && uiElements.length > 0 ? { uiElements } : {}),
       ...(appKind(activeApp) === 'calculator' && !this.typedInVain ? { typesSums: true } : {}),
       ...(settings.mode === 'drive' && settings.approvalMode !== 'ask' && this.deps.platform.revealNamed ? { canReveal: true, elsewhere: elsewhereOnPage(this.pageHas(), uiElements ?? [], stepGoalText) } : {}),
@@ -5915,11 +6016,13 @@ export class Orchestrator {
     if (service && goingOn) {
       opensFirst = { type: 'open-app', app: service.url }
       this.sessionDomains.add(new URL(service.url).hostname)
-      if (this.deps.remember?.(service.note)) {
+      if (service.each.map(({ where, note }) => this.deps.memory?.keep(placeFact('watch', where, note, this.now()))).includes(true) || this.deps.remember?.(service.note)) {
         this.emit({ type: 'transcript', sessionId, role: 'assistant', text: service.said, final: true, at: this.now() })
         if (settings.ttsEnabled) void this.say(service.said, signal)
       }
-    } else if (!goingOn && titleToWatch(text) !== undefined) for (const site of watchSites(settings.memory ?? [])) this.sessionDomains.add(site)
+    } else if (!goingOn && titleToWatch(text) !== undefined) for (const site of watchSites(this.watchNotes(settings))) this.sessionDomains.add(site)
+    // Where they said they do this kind of thing is theirs to be sent to.
+    if (!local && !preplanned) for (const fact of this.recalled(turnGoalText)) if (siteOf(fact)) this.sessionDomains.add(new URL(siteOf(fact)!).hostname)
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
     const page = !preplanned && !local && settings.mode === 'drive' && this.deps.copyPage ? pageToCopy(turnGoalText) : undefined
     this.copying = page ? { url: page, uses: 0, svg: this.deps.copyPage!(page, signal).catch(() => null) } : undefined
@@ -8146,8 +8249,10 @@ export class Orchestrator {
         }
 
         if (toldBetter < 2 && !local && !preplanned && executionMode === 'drive' && action.type === 'click' && action.label && isCostlyClick(action) && bestBy(turnGoalText).length > 0) {
+          const never = avoided(this.deps.memory?.facts() ?? [])
+          const fits = (one: { name: string; about?: string }): boolean => !never.some((word) => `${one.name} ${one.about ?? ''}`.includes(word) && !action.label!.includes(word))
           // The page's own list first: it is there already, and whole (step-5 left the cheapest out of its note, TASK-85).
-          const page = toldBetter === 0 && this.words && this.words.window === this.windowKey() && !acts.some((act) => act && isMutatingAction(act.action) && act.action !== action) ? betterOne(turnGoalText, goodsOn(this.words.words.text), action.label) : undefined
+          const page = toldBetter === 0 && this.words && this.words.window === this.windowKey() && !acts.some((act) => act && isMutatingAction(act.action) && act.action !== action) ? betterOne(turnGoalText, goodsOn(this.words.words.text).filter(fits), action.label) : undefined
           const now = page ? undefined : livePlan ? await livePlan.noted() : planNote
           // What it wrote down on the way counts as well: three shops were compared two steps before the button of one is pressed.
           // Pressed again: only when what it wrote with that still says so.
@@ -8157,7 +8262,7 @@ export class Orchestrator {
             break
           }
           const title = this.deps.platform.activeApp?.()?.title ?? ''
-          const other = page ?? (written ? (betterOne(turnGoalText, candidatesIn(written), action.label) ?? betterOne(turnGoalText, candidatesIn(written), `${title} ${action.label}`)) : undefined)
+          const other = page ?? (written ? (betterOne(turnGoalText, candidatesIn(written).filter(fits), action.label) ?? betterOne(turnGoalText, candidatesIn(written).filter(fits), `${title} ${action.label}`)) : undefined)
           if (other) {
             toldBetter += 1
             heldBack = action.label
@@ -9532,6 +9637,11 @@ export class Orchestrator {
       if (this.epoch !== epochAtStart || signal.aborted) return
       const judged = seemsDone && executionMode === 'drive' && this.rowChecks.some((one) => one.items && one.items.length > 0)
       const against = judged && toldOfRows < 2 ? this.rowsAgainst(wantsAll, [...doneInTurn, ...acts.flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].some((did) => did.type === 'type')) : { left: [], wrong: [], fit: 0 }
+      // Asked to be told which ones, nothing is there to pick: those named in the answer are in it (5 s were spent on a right list, 12-25).
+      if (against.left.length > 0 && this.pickedItems.length === 0 && doneSummary && asksToTell(turnGoalText)) {
+        const answer = normalizeSaid(doneSummary).replace(/\s+/g, '')
+        against.left = against.left.filter((item) => !answer.includes(normalizeSaid(item.name).replace(/\s+/g, '')))
+      }
       const rowsWrong = against.left.length + against.wrong.length > 0
       // Every item was judged and each that fits is picked: "on the 8th there is no milk" in its words admits nothing (step-5, 12-25: all days
       // were right, it was told that they were not, and took three more).

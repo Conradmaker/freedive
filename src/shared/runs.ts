@@ -6,6 +6,8 @@ export interface RunStep {
   action: Action
   /** Characters typed; the words themselves are never kept. */
   chars?: number
+  /** What was typed, only where the request itself has these words. */
+  asked?: string
   /** It was refused, blocked or failed. */
   missed?: true
   app?: string

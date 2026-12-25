@@ -164,7 +164,7 @@ export const settingsExt = {
     openAtLoginDesc: 'メニューバーやトレイで待機し、マイクはオフのままです',
     openAtLoginBlocked: '別の起動ファイルがあります。{path} を移動または削除すると使えます。',
     memoryLabel: 'メモリ',
-    memoryDesc: '覚えてほしいと頼んだ内容です。依頼と一緒にモデルが読みます。',
+    memoryDesc: 'Freedive が覚えている内容です。依頼と一緒にモデルが読みます。',
     memoryReset: 'メモリをリセット',
     memoryForget: '「{note}」を削除',
     memoryEdit: '「{note}」を編集',
@@ -176,6 +176,10 @@ export const settingsExt = {
     memoryForgotAll: '{count} 件をすべて削除しました',
     memoryUndo: '元に戻す',
     memoryEmpty: 'まだありません。「覚えて: …」と話すか、ここで追加します。',
+    memoryFacts: '会話から覚えたこと',
+    memoryHabit: '習慣',
+    learnFactsLabel: '会話から覚える',
+    learnFactsDesc: '契約中のサービス、よく使うアプリ、好みなど、次も役立つことを、作業がないときに整理します。パスワードやカード番号は保存しません。',
     customInstructionsPlaceholder: '例：メールは Apple Mail を使う',
 } as const
 

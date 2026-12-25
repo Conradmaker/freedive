@@ -50,6 +50,7 @@ export function buildOpenAIResponsesRequest(input: {
   includeReasoning?: boolean
   includeCacheKey?: boolean
   includeServiceTier?: boolean
+  aside?: boolean
 }): Record<string, unknown> {
   const promptText = input.systemPrompt ? (input.userPrompt ?? input.prompt) : input.prompt
   const content: unknown[] = [{ type: 'input_text', text: promptText }]
@@ -74,12 +75,14 @@ export function buildOpenAIResponsesRequest(input: {
       ? { reasoning: { effort: reasoningEffortFor(input.model) } }
       : {}),
     text: {
-      format: {
-        type: 'json_schema',
-        name: 'freedive_action_plan',
-        strict: true,
-        schema: STRICT_ACTION_PLAN_SCHEMA
-      }
+      format: input.aside
+        ? { type: 'json_object' }
+        : {
+            type: 'json_schema',
+            name: 'freedive_action_plan',
+            strict: true,
+            schema: STRICT_ACTION_PLAN_SCHEMA
+          }
     },
     max_output_tokens: input.maxOutputTokens ?? 2400
   }
@@ -179,7 +182,8 @@ export class OpenAiProvider implements Provider {
         prompt: request.prompt,
         systemPrompt: request.systemPrompt,
         userPrompt: request.userPrompt,
-        sessionId: request.sessionId,
+        // Another prefix than the requests': its own cache key would only push theirs out.
+        ...(request.aside ? { aside: true } : { sessionId: request.sessionId }),
         frame: request.frame,
         serviceTier: this.config.serviceTier,
         maxOutputTokens: this.config.maxOutputTokens,

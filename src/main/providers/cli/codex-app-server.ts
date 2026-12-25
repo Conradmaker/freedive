@@ -320,6 +320,20 @@ export class CodexAppServerClient {
     }
   }
 
+  /**
+   * A short question beside the requests: on a thread of its own, opened for it and never used again, so the threads that work keep
+   * their context and stay free.
+   */
+  async jot(text: string, signal: AbortSignal, timeoutMs: number): Promise<CodexTurnResult> {
+    const thread = await this.openThread(false)
+    if (signal.aborted) throw new Error('Codex request was cancelled')
+    try {
+      return await this.runTurn(thread.id, [{ type: 'text', text }], undefined, { signal, timeoutMs })
+    } finally {
+      this.touch()
+    }
+  }
+
   close(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = undefined

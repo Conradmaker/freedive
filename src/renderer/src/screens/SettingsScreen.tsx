@@ -303,7 +303,6 @@ export function SettingsScreen(): React.JSX.Element {
   const refreshSettingsV2 = useSetupStore((state) => state.refreshSettingsV2)
   const section = useSection((state) => state.section)
   const [instructionsDraft, setInstructionsDraft] = useState('')
-  const memory = settingsV2?.memory ?? []
   const sttDownload = useAppStore((state) => state.sttDownload)
   const [historyCleared, setHistoryCleared] = useState(false)
   const [login, setLogin] = useState<LoginItem>()
@@ -536,8 +535,14 @@ export function SettingsScreen(): React.JSX.Element {
           data-testid="custom-instructions-input"
         />
       </PageGroup>
-      {/* Skydive's Memory, as affectUI Memory Panel: each note edits or is forgotten in place, with Undo. */}
-      <MemoryPanel notes={memory} onChange={(next) => void runV2({ memory: next })} />
+      {/* Skydive's Memory, as affectUI Memory Panel: each line edits or is forgotten in place, with Undo. */}
+      <MemoryPanel
+        notes={settingsV2?.memory ?? []}
+        facts={settingsV2?.facts ?? []}
+        learn={settingsV2?.learnFacts ?? true}
+        onChange={(patch) => void runV2(patch)}
+        onLearn={(learnFacts) => void runV2({ learnFacts })}
+      />
     </>
   )
 

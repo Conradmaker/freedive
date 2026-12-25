@@ -57,6 +57,8 @@ export interface TurnPromptInput {
   pointerElement?: UiElementGrounding
   /** Optional user custom instructions (Skydive-style preferences); safety policy always overrides. */
   customInstructions?: string
+  /** What is remembered of the person that this request is about (`facts.ts`). */
+  facts?: readonly string[]
   /** Target operating system: picks cmd or ctrl in the app keys line. */
   platform?: NodeJS.Platform
   /** A control out of view can be scrolled to by its name (macOS). */
@@ -425,6 +427,11 @@ function buildDynamicTurnBody(
     lines.push(CUSTOM_INSTR_BEGIN)
     lines.push(custom)
     lines.push(CUSTOM_INSTR_END)
+  }
+  if (input.facts && input.facts.length > 0) {
+    lines.push('')
+    lines.push('What this person has told Freedive about themselves. Where it fits the request, go by it and do not ask again; what the request says comes first:')
+    for (const fact of input.facts) lines.push(`- ${sanitizePromptValue(fact, 320)}`)
   }
   if (input.userPointer) {
     const { x, y } = input.userPointer

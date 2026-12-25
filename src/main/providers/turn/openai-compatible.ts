@@ -229,6 +229,11 @@ export class OpenAICompatibleProvider implements Provider {
     this.timeoutMs = /^http:/i.test(this.baseUrl) ? LOCAL_FIRST_ANSWER_MS : undefined
   }
 
+  /** A server on this computer keeps one prompt ready, as a rule: a question in between would have it read all the rules again. */
+  get asides(): boolean {
+    return !isLocalEndpoint(this.baseUrl)
+  }
+
   /** Pre-warm TLS/TCP connection while the user is speaking (debounced to 3s). */
   warm(): void {
     const now = Date.now()

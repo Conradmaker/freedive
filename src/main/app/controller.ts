@@ -92,11 +92,15 @@ import { clearModelCatalogCache } from '../providers/cli/model-catalog'
 import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
 import type { PageText } from '../browser/page-text'
+import type { MemoryFact } from '@shared/facts'
+import { afterEdit } from '../core/facts'
+import { MemoryKeeper } from '../core/memory-keeper'
 import { addNote, forgetNotes, forgetWorkflowNote, withMemory } from '../core/memory'
 import { asksToClearMarks, asksToContinue, asksToHideNumbers, asksToRepeat, dictationSwitch, endsEarly, markColorRequest, parseLocalCommand } from '../core/local-commands'
 import { startControlServer, type ControlServer } from './control-server'
 
 const PROVIDER_STATUS_TTL_MS = 30_000
+const NO_FACTS: MemoryFact[] = []
 const PROVIDER_CHECK_ALL_CONCURRENCY = 4
 /** TTS echo can arrive slightly after playback stops (room/speaker tail). */
 export const TTS_ECHO_TAIL_MS = 1500
@@ -596,6 +600,7 @@ export class AppController {
   private readonly logger: EventLog
   private readonly modelSpeeds: ModelSpeeds
   private readonly runs: RunHistory
+  private readonly memory: MemoryKeeper
   private readonly updates: Updates
   private activity: ActivityEntry[] = []
   private lastEgress: EgressSummary | undefined
@@ -631,6 +636,15 @@ export class AppController {
       changed: (state) => deps.broadcast({ type: 'updates.changed', state })
     })
     this.runs = new RunHistory(deps.store.dir, () => deps.driver.activeApp?.()?.name)
+    this.memory = new MemoryKeeper({
+      enabled: () => this.store.settings.learnFacts !== false,
+      facts: () => this.store.settings.facts ?? NO_FACTS,
+      save: (facts) => void this.updateSettingsV2({ facts }).catch(() => undefined),
+      ask: (prompt, signal) => this.orchestrator.askQuietly(prompt, signal),
+      requests: () => this.runs.list().filter((run) => run.end === 'verified').map((run) => ({ text: run.request, at: run.at })),
+      droppedHabits: () => this.store.settings.droppedHabits ?? [],
+      now: () => this.now()
+    })
     // TTS chain: platform voices from settings by default. The cloud tier is
     // constructed ONLY on explicit opt-in (settings.ttsMode === 'cloud') with
     // a stored/env OpenAI key — never automatically, so users are never
@@ -734,6 +748,8 @@ export class AppController {
         if (removed) void this.updateSettingsV2({ memory: next })
         return removed
       },
+      memory: this.memory,
+      pastRuns: () => this.runs.list(),
       setActionSpeed: (actionSpeed) => void this.updateSettingsV2({ actionSpeed })
     })
     this.inputMonitor = new InputMonitor(
@@ -1424,6 +1440,7 @@ export class AppController {
   }
 
   dispose(): void {
+    this.memory.close()
     this.browserControl?.close()
     clearTimeout(this.idleMicTimer)
     this.closeControl()
@@ -2197,6 +2214,14 @@ export class AppController {
     if (nextActive || patchedProviderId || touchedKey || touchedActiveFields) this.router.forgive()
   }
 
+  /** The list of what is remembered came back from Settings: lines rewritten, or taken out. */
+  private withFactsEdited(input: SettingsUpdateInputV2): SettingsUpdateInputV2 {
+    if (!Array.isArray(input.facts)) return input
+    const { facts, dropped } = afterEdit(this.memory.facts(), input.facts, this.store.settings.droppedHabits ?? [])
+    this.memory.edited()
+    return { ...input, facts, droppedHabits: dropped }
+  }
+
   private async updateSettingsV2(input: SettingsUpdateInputV2) {
     const previousHotkey = this.store.settings.hotkey
     const previousActive = this.store.settings.providerId
@@ -2493,7 +2518,7 @@ export class AppController {
       case 'settings.getV2':
         return this.store.viewV2()
       case 'settings.updateV2':
-        return this.updateSettingsV2((args[0] ?? {}) as SettingsUpdateInputV2)
+        return this.updateSettingsV2(this.withFactsEdited((args[0] ?? {}) as SettingsUpdateInputV2))
       case 'providers.statusV2':
         return this.providerStatusesSnapshotV2()
       case 'providers.checkV2':

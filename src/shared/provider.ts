@@ -79,6 +79,8 @@ export interface ProviderRequest {
   onText?: (delta: string) => void
   /** The last reply to this could not be read: a service that can hold its model to JSON does it now. */
   strict?: boolean
+  /** Its answer is JSON of a shape of its own, not a plan: a service that is held to the plan's shape is not held to it here. */
+  aside?: boolean
 }
 
 export interface ProviderUsage {
@@ -130,6 +132,10 @@ export interface Provider {
    * screenshot). Only brains that can do that have it.
    */
   write?(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }>
+  /** False where a question beside the requests would slow the next one: a server on this computer has read the rules into its one memory. */
+  readonly asides?: boolean
+  /** The same for a short question now and then, beside the threads of a process that runs anyway. */
+  jot?(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }>
   /** Get ready for a request that is coming (start a resident process, open a session). Cheap; never throws. */
   warm?(): void
   dispose?(): Promise<void>

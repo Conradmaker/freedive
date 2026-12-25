@@ -11,6 +11,8 @@ const ASKS: ReadonlyArray<readonly [Measure, RegExp]> = [
 export const bestBy = (said: string): Measure[] => ASKS.flatMap(([measure, asked]) => (asked.test(said) ? [measure] : []))
 
 interface Candidate {
+  /** What is written behind its price: "(새우 포함)". */
+  about?: string
   name: string
   price?: number
   stars?: number
@@ -19,6 +21,8 @@ const PRICE = /(?:[₩$€£¥]\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?
 const STARS = /(?:별점|평점|후기|리뷰|★|⭐|\brat(?:ed|ing)|\bstars?|評価|评分|\()\s*:?\s*([0-5]\.\d)(?!\d)|(?<![\d.])([0-5]\.\d)\s*(?:점|stars?\b|\/\s*5)/i
 const TOTAL = /=|→|\b(?:total|in all)\b|합계|합쳐|총\s?(?:액|합)?|合計|合计|总[计共]/i
 const number = (text: string): number => Number(text.replace(/,/g, ''))
+
+const RULED_OUT = /제외|알레르기|못\s*먹|안\s*먹|\b(?:excluded|ruled\s+out|left\s+out|allerg\w+)\b|除外|食べられない|アレルギー|排除|过敏/i
 
 /** "소리샘 A1 검은색 39,000원(4.1), 바람결 …": each with its price and rating, as the brain wrote them down. */
 export function candidatesIn(note: string): Candidate[] {
@@ -35,13 +39,16 @@ export function candidatesIn(note: string): Candidate[] {
     // "하나상회 14,800+3,000=17,800원": the name ends where the first number that looks like an amount begins.
     const until = Math.min(price?.index ?? Infinity, stars?.index ?? Infinity, price ? (/(?<![\d.])\d{1,3}(?:,\d{3})+/.exec(part)?.index ?? Infinity) : Infinity)
     if (until === Infinity) continue
+    // "새우 볶음밥 7,500원 (알레르기로 제외)": it says itself why that one is out.
+    if (RULED_OUT.test(part.slice(price ? price.index : until))) continue
     const name = part.slice(0, until).replace(/^.*(?:：|:(?!\d\d(?!\d)))\s*(?=\S)/, '').replace(/[-–—=:：("'\s]+$/, '').replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim()
     const last = found.at(-1)
     if (name.length < 2) {
       if (last && !price && rating !== undefined) last.stars ??= rating
       continue
     }
-    found.push({ name, ...(price ? { price: number((total ?? price)[1] ?? (total ?? price)[2]!) } : {}), ...(rating !== undefined ? { stars: rating } : {}) })
+    const about = price ? (/\([^)]*\p{L}{2}[^)]*/u.exec(part.slice(price.index + price[0].length))?.[0] ?? '') : ''
+    found.push({ name, ...(about ? { about } : {}), ...(price ? { price: number((total ?? price)[1] ?? (total ?? price)[2]!) } : {}), ...(rating !== undefined ? { stars: rating } : {}) })
   }
   return found
 }

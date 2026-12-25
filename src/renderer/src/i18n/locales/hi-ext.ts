@@ -164,7 +164,7 @@ export const settingsExt = {
     openAtLoginDesc: 'मेनू बार या ट्रे में रहता है, माइक बंद',
     openAtLoginBlocked: 'एक दूसरी स्टार्टअप फ़ाइल रास्ते में है। इसे इस्तेमाल करने के लिए {path} हटाएँ या खिसकाएँ।',
     memoryLabel: 'मेमोरी',
-    memoryDesc: 'जो आपने याद रखने को कहा। मॉडल इसे हर अनुरोध के साथ पढ़ता है।',
+    memoryDesc: 'जो Freedive को याद है। मॉडल इसे आपके अनुरोधों के साथ पढ़ता है।',
     memoryReset: 'मेमोरी रीसेट करें',
     memoryForget: '“{note}” हटाएँ',
     memoryEdit: '“{note}” बदलें',
@@ -176,6 +176,10 @@ export const settingsExt = {
     memoryForgotAll: 'सभी {count} हटाए',
     memoryUndo: 'पूर्ववत करें',
     memoryEmpty: 'अभी कुछ नहीं। “याद रखो: …” कहें या यहाँ जोड़ें।',
+    memoryFacts: 'आपकी बातों से पता चला',
+    memoryHabit: 'आदत',
+    learnFactsLabel: 'मेरी बातों से याद रखें',
+    learnFactsDesc: 'सब्सक्रिप्शन, रोज़ के ऐप और पसंद जैसी आगे काम आने वाली बातें खाली समय में नोट करता है। पासवर्ड या कार्ड नंबर सेव नहीं करता।',
     customInstructionsPlaceholder: 'जैसे: ईमेल के लिए Apple Mail',
 } as const
 
