@@ -4,9 +4,9 @@ import { normalizeCliModel } from '@shared/cli-providers'
 import { ANTIGRAVITY_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { ANTIGRAVITY_CLI_DESCRIPTOR }
-import type { Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
 import { toProviderResponse } from '../plan'
-import { AcpUnavailableError, antigravityAcp, drainAntigravityAcp, type AntigravityAcpClient } from './antigravity-acp'
+import { AcpUnavailableError, antigravityAcp, antigravityOptions, askAcpOnce, drainAntigravityAcp, type AntigravityAcpClient } from './antigravity-acp'
 import { checkCliBinary, runCli } from './cli-runner'
 import {
   collectResponseTexts,
@@ -182,6 +182,10 @@ export class AntigravityCliProvider implements Provider {
   warm(): void {
     if (this.config.acp === false) return
     prewarmAntigravity({ cliPath: this.cliPath, model: this.config.model })
+  }
+
+  jot(prompt: string, signal: AbortSignal, model = this.config.model): Promise<{ text: string; usage?: ProviderUsage }> {
+    return askAcpOnce('freedive-agy-', (dir) => antigravityOptions({ cliPath: this.cliPath, model: normalizeCliModel(model) }, dir), { prompt, signal, timeoutMs: this.timeoutMs })
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {

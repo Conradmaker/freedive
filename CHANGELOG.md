@@ -5,6 +5,15 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Added
+
+- **A model for the small jobs.** *Models* › *Background* chooses who notes what to remember between tasks: a low-cost model on the account you already use (the default), the main model, or any model you have connected. What you say goes to that service, screenshots do not. How the models did in our tests is shown beside them.
+- With Antigravity, OpenCode or a live voice model as the main one, Freedive can now learn from the whole conversation too, not only from plain statements. Antigravity and OpenCode Go do it by themselves; for live voice, choose a model.
+
+### Changed
+
+- With Step Plan, noting what to remember now takes about a sixth of the cost it did, by the price list, with nothing missed in our tests.
+
 ## 0.8.1 - 2026-12-25
 
 ### Added

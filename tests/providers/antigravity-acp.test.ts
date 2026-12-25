@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   AcpUnavailableError,
   AntigravityAcpClient,
+  askAcpOnce,
   sessionOption,
   type AcpChild
 } from '../../src/main/providers/cli/antigravity-acp'
@@ -166,5 +167,28 @@ describe('Antigravity over ACP (resident process)', () => {
     expect(text).toMatch(/attached image is a screenshot/)
     expect(text).not.toMatch(/view_file/)
     client.close()
+  })
+
+  it('asks something on the side in a process of its own, which ends with the answer or when it is called off (TASK-90)', async () => {
+    const agent = fakeAgent({ reply: '{"items":[]}' })
+    let ended = 0
+    const spawn = (from: ReturnType<typeof fakeAgent>) => (): AcpChild => {
+      const child = from.spawn()
+      return { ...child, kill: () => { ended += 1; child.kill() } }
+    }
+    const ask = (from: ReturnType<typeof fakeAgent>, signal: AbortSignal) =>
+      askAcpOnce('freedive-test-', (cwd) => ({ cwd, spawn: spawn(from), model: 'gemini-4-hydrogen-low' }), { prompt: 'Note what lasts', signal, timeoutMs: 5000 })
+    expect((await ask(agent, new AbortController().signal)).text).toBe('{"items":[]}')
+    // One session, for no next step comes.
+    expect(agent.methods().filter((method) => method === 'session/new')).toHaveLength(1)
+    expect([agent.spawned, ended]).toEqual([1, 1])
+
+    const speaks = new AbortController()
+    const slow = fakeAgent({ hang: true })
+    const waiting = ask(slow, speaks.signal)
+    await vi.waitFor(() => expect(slow.methods()).toContain('session/prompt'))
+    speaks.abort()
+    await expect(waiting).rejects.toThrow()
+    expect(ended).toBeGreaterThan(1)
   })
 })

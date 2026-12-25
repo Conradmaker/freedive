@@ -180,6 +180,7 @@ export const settingsExt = {
     memoryHabit: '习惯',
     learnFactsLabel: '从对话中记住',
     learnFactsDesc: '订阅、常用应用、喜好等以后用得上的内容，会在没有任务时整理。不会保存密码或卡号。',
+    learnFactsModel: '负责整理的模型',
     customInstructionsPlaceholder: '例如：用 Apple Mail 发邮件',
 } as const
 

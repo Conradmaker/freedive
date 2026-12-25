@@ -421,11 +421,12 @@ describe('ProvidersScreen', () => {
     expect(updateSettingsV2).not.toHaveBeenCalled()
   })
 
-  it('names both choices above the list, and says that the demo only rehearses', () => {
+  it('names the three choices above the list, and says that the demo only rehearses', () => {
     render(wrap(<ProvidersScreen />))
     const inUse = screen.getByTestId('provider-in-use')
     expect(within(inUse).getByTestId('model-picker')).toHaveTextContent('Demo')
     expect(within(inUse).getByTestId('quick-picker')).toHaveAccessibleName(/^Quick click: /)
+    expect(within(inUse).getByTestId('side-picker')).toHaveAccessibleName('Background: Automatic')
     expect(inUse).toHaveTextContent('The demo only rehearses')
   })
 

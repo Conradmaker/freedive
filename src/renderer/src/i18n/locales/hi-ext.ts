@@ -180,6 +180,7 @@ export const settingsExt = {
     memoryHabit: 'आदत',
     learnFactsLabel: 'मेरी बातों से याद रखें',
     learnFactsDesc: 'सब्सक्रिप्शन, रोज़ के ऐप और पसंद जैसी आगे काम आने वाली बातें खाली समय में नोट करता है। पासवर्ड या कार्ड नंबर सेव नहीं करता।',
+    learnFactsModel: 'नोट लिखने वाला मॉडल',
     customInstructionsPlaceholder: 'जैसे: ईमेल के लिए Apple Mail',
 } as const
 

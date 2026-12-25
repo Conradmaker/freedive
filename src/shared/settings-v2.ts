@@ -2,6 +2,7 @@ import type { DeciderMode, DecisionServiceSettings } from './decision-models'
 import type { ActionSpeed, ApprovalMode, ExecutionMode } from './events'
 import type { MemoryFact } from './facts'
 import type { LocalePreference } from './locale'
+import type { SideChoice } from './side-models'
 import type { SttServiceId } from './stt-services'
 
 /** Voice barge-in policy while TTS is playing (default: heuristic echo filter). */
@@ -164,6 +165,8 @@ export interface SettingsViewV2 {
   decider?: DeciderMode
   /** Model, account or address for each decision service, by its id. */
   deciderServices?: Record<string, DecisionServiceSettings>
+  /** Who does the small jobs beside the work: see `side-models.ts`. */
+  sideModel?: SideChoice
   brainRouting?: BrainRouting
   /** Persistent consent for downloading local speech models. */
   sttConsent?: boolean
@@ -226,6 +229,8 @@ export interface SettingsUpdateInputV2 {
   decider?: DeciderMode
   /** Model, account or address for each decision service, by its id. */
   deciderServices?: Record<string, DecisionServiceSettings>
+  /** Who does the small jobs beside the work: see `side-models.ts`. */
+  sideModel?: SideChoice
   brainRouting?: BrainRouting
   sttConsent?: boolean
   hotkey?: string

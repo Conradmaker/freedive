@@ -217,12 +217,12 @@ export class ClaudeCliProvider implements Provider {
   }
 
   /** One process of its own: the resident one answers in turn, and the person's next request must not wait. */
-  async write(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }> {
+  async write(prompt: string, signal: AbortSignal, model: string = CLAUDE_FAST_MODEL): Promise<{ text: string; usage?: ProviderUsage }> {
     const result = await runCli({
       binary: this.cliPath,
       args: [
         '-p', '--verbose', '--setting-sources', '', '--no-session-persistence', '--disable-slash-commands',
-        '--output-format', 'stream-json', '--tools', '', '--strict-mcp-config', '--model', CLAUDE_FAST_MODEL
+        '--output-format', 'stream-json', '--tools', '', '--strict-mcp-config', ...(model ? ['--model', model] : [])
       ],
       stdin: prompt,
       timeoutMs: this.timeoutMs,

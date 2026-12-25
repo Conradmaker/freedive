@@ -300,6 +300,22 @@ test('Models shows what fits best and leads to Recommended', async ({ page }) =>
   expect(errors).toEqual([])
 })
 
+test('Models: a low-cost model takes the small jobs, the main one stays, and the memory settings show the same choice', async ({ page }) => {
+  const errors = trackErrors(page)
+  await page.goto('/studio.html?scenario=connected&screen=providers')
+  const inUse = page.getByTestId('provider-in-use')
+  await expect(inUse.getByTestId('side-picker')).toHaveAttribute('aria-label', 'Background: Automatic')
+  await inUse.getByTestId('side-picker').click()
+  await expect(page.getByRole('option', { name: /^Automatic/ })).toContainText('deepseek-v4.1-flash')
+  await expectNoSeriousAxeViolations(page, 'the models for the small jobs')
+  await page.getByRole('option', { name: /^gpt-6-luna/ }).click()
+  await expect(inUse.getByTestId('side-picker')).toHaveAttribute('aria-label', 'Background: gpt-6-luna')
+  await expect(inUse.getByTestId('model-picker')).toContainText('step-5')
+  await page.getByTestId('nav-settings').click()
+  await expect(page.getByTestId('settings-memory').getByTestId('side-picker')).toContainText('gpt-6-luna')
+  expect(errors).toEqual([])
+})
+
 test('Recommended: a plan opens beside the list, a model unfolds to its five errands, and both work without a decision model', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/studio.html?scenario=connected&screen=recommended')

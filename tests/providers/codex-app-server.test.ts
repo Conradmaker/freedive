@@ -154,6 +154,20 @@ describe('resident Codex (codex app-server)', () => {
     client.close()
   })
 
+  it('takes that question to another model when one is named, without the paid tier (TASK-90)', async () => {
+    const fake = fakeCodex({ answer: (text) => (text.startsWith('Reply') ? '{"ok":true}' : text.startsWith('Note') ? '{"items":[]}' : PLAN), catalog: [{ id: 'gpt-6.2-sol', model: 'gpt-6.2-sol', serviceTiers: [{ id: 'priority' }] }] })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/private/empty', mcpServers: async () => [], model: 'gpt-6.2-sol', serviceTier: 'priority' })
+    const signal = new AbortController().signal
+    await client.turn({ text: 'Click Log in', outputSchema: {}, signal, timeoutMs: 1000 })
+    await client.jot('Note what lasts', signal, 1000, 'gpt-6-luna')
+    const note = fake.request('turn/start').find((turn) => (turn.params!['input'] as Array<{ text?: string }>)[0]?.text?.startsWith('Note'))!
+    const plan = fake.request('turn/start').find((turn) => (turn.params!['input'] as Array<{ text?: string }>).some((item) => item.text === 'Click Log in'))!
+    expect(note.params).not.toHaveProperty('serviceTierForTurn')
+    expect(plan.params).toHaveProperty('serviceTierForTurn', 'priority')
+    expect(fake.request('thread/start').map((start) => start.params!['model'])).toContain('gpt-6-luna')
+    client.close()
+  })
+
   it('streams the retry when the first try wrote nothing', async () => {
     const fake = fakeCodex({ answer: () => PLAN, failedTry: '' })
     const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/private/empty', mcpServers: async () => [] })

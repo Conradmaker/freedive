@@ -16,7 +16,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeCliModel } from '@shared/cli-providers'
-import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { Provider, ProviderDescriptor, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
 import {
   COPILOT_CLI_DESCRIPTOR,
   CURSOR_CLI_DESCRIPTOR,
@@ -30,7 +30,7 @@ import {
   QWEN_CLI_DESCRIPTOR
 } from '@shared/provider-descriptors'
 import { toProviderResponse } from '../plan'
-import { AcpUnavailableError, AntigravityAcpClient, childAsAcp } from './antigravity-acp'
+import { AcpUnavailableError, AntigravityAcpClient, type AntigravityAcpOptions, askAcpOnce, childAsAcp } from './antigravity-acp'
 import { buildAntigravityAcpPrompt } from './antigravity'
 import { checkCliBinary, spawnCliChild } from './cli-runner'
 import { dropTempDir } from './common'
@@ -192,6 +192,25 @@ export function isAcpAgentId(id: string): id is AcpAgentId {
 
 const shared = new Map<AcpAgentId, { key: string; client: AntigravityAcpClient; dir: string }>()
 
+const agentOptions = (spec: AcpAgentSpec, config: { cliPath?: string; model?: string; effort?: string }, dir: string): AntigravityAcpOptions => ({
+  cwd: dir,
+  label: spec.label,
+  // Only while none was chosen: a chosen one goes in with the arguments or the environment, and this would replace it.
+  preferredModels: config.model ? undefined : spec.preferredModels,
+  efforts: config.effort ? [config.effort] : spec.efforts,
+  authMethod: spec.authMethod,
+  spawn: () =>
+    childAsAcp(
+      spawnCliChild({
+        binary: config.cliPath ?? spec.binary,
+        args: spec.args(config.model),
+        cwd: dir,
+        ...(spec.env ? { extraEnv: spec.env(config.model) } : {})
+      }),
+      spec.label
+    )
+})
+
 /** The resident client for this agent, CLI path and model; a different pair replaces it. */
 export function acpAgent(id: AcpAgentId, config: { cliPath?: string; model?: string; effort?: string }): AntigravityAcpClient {
   const spec = ACP_AGENT_SPECS[id]
@@ -202,24 +221,7 @@ export function acpAgent(id: AcpAgentId, config: { cliPath?: string; model?: str
   drainAcpAgent(id)
   // A private, empty workspace: the agent has nothing to read or change.
   const dir = mkdtempSync(join(tmpdir(), `freedive-${spec.binary}-`))
-  const client = new AntigravityAcpClient({
-    cwd: dir,
-    label: spec.label,
-    // Only while none was chosen: a chosen one goes in with the arguments or the environment, and this would replace it.
-    preferredModels: config.model ? undefined : spec.preferredModels,
-    efforts: config.effort ? [config.effort] : spec.efforts,
-    authMethod: spec.authMethod,
-    spawn: () =>
-      childAsAcp(
-        spawnCliChild({
-          binary,
-          args: spec.args(config.model),
-          cwd: dir,
-          ...(spec.env ? { extraEnv: spec.env(config.model) } : {})
-        }),
-        spec.label
-      )
-  })
+  const client = new AntigravityAcpClient(agentOptions(spec, config, dir))
   shared.set(id, { key, client, dir })
   return client
 }
@@ -294,6 +296,12 @@ export class AcpCliProvider implements Provider {
 
   warm(): void {
     this.client().warm()
+  }
+
+  async jot(prompt: string, signal: AbortSignal, model = this.config.model): Promise<{ text: string; usage?: ProviderUsage }> {
+    if (refusedAccounts.has(this.spec.id)) throw new Error(`${this.spec.label} does not serve this account`)
+    const config = { cliPath: this.config.cliPath, model: normalizeCliModel(model) }
+    return askAcpOnce(`freedive-${this.spec.binary}-`, (dir) => agentOptions(this.spec, config, dir), { prompt, signal, timeoutMs: this.timeoutMs })
   }
 
   async plan(request: ProviderRequest): Promise<ProviderResponse> {

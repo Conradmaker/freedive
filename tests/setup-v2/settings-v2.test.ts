@@ -465,6 +465,14 @@ describe('SettingsStore v2', () => {
     expect(statSync(join(dir, 'settings.json')).mode & 0o777).toBe(0o600)
   })
 
+  it('keeps who does the small jobs, automatic until chosen, and drops what is not a choice (TASK-90)', async () => {
+    const { store, dir } = await makeStore()
+    expect(toSettingsViewV2(store.settings, () => false).sideModel).toBe('auto')
+    await store.updateV2({ sideModel: 'plan-ollama/deepseek-v4.1-flash:1214' })
+    expect(new SettingsStore(dir).settings.sideModel).toBe('plan-ollama/deepseek-v4.1-flash:1214')
+    expect(normalizeSettings({ ...DEFAULT_SETTINGS, sideModel: '../../etc' }).settings.sideModel).toBeUndefined()
+  })
+
   it('toSettingsViewV2 mirrors the active entry and merged sub-objects', () => {
     const settings = {
       ...DEFAULT_SETTINGS,

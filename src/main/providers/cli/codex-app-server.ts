@@ -324,11 +324,11 @@ export class CodexAppServerClient {
    * A short question beside the requests: on a thread of its own, opened for it and never used again, so the threads that work keep
    * their context and stay free.
    */
-  async jot(text: string, signal: AbortSignal, timeoutMs: number): Promise<CodexTurnResult> {
-    const thread = await this.openThread(false)
+  async jot(text: string, signal: AbortSignal, timeoutMs: number, model?: string): Promise<CodexTurnResult> {
+    const thread = await this.openThread(false, model)
     if (signal.aborted) throw new Error('Codex request was cancelled')
     try {
-      return await this.runTurn(thread.id, [{ type: 'text', text }], undefined, { signal, timeoutMs })
+      return await this.runTurn(thread.id, [{ type: 'text', text }], undefined, { signal, timeoutMs, unhurried: true })
     } finally {
       this.touch()
     }
@@ -388,10 +388,10 @@ export class CodexAppServerClient {
   }
 
   /** A new ephemeral, read-only thread; primed with one tiny turn so its first real step is fast. */
-  private async openThread(prime: boolean): Promise<ThreadSlot> {
+  private async openThread(prime: boolean, wanted?: string): Promise<ThreadSlot> {
     await this.start()
     const config = await this.mcpConfig()
-    const model = await this.chosenModel()
+    const model = wanted || (await this.chosenModel())
     const result = (await this.request('thread/start', {
       ephemeral: true,
       sandbox: 'read-only',
@@ -453,7 +453,8 @@ export class CodexAppServerClient {
     threadId: string,
     items: unknown[],
     outputSchema: unknown,
-    input: { signal: AbortSignal; timeoutMs: number; onText?: (delta: string) => void },
+    /** `unhurried`: nobody waits, so the faster tier is not paid for. */
+    input: { signal: AbortSignal; timeoutMs: number; onText?: (delta: string) => void; unhurried?: boolean },
     sent: { value: boolean } = { value: false }
   ): Promise<CodexTurnResult> {
     let text = ''
@@ -518,7 +519,7 @@ export class CodexAppServerClient {
           reject(new Error('Codex timed out'))
         }, input.timeoutMs)
       })
-      const tier = (await Promise.race([this.tierForTurn(), stopped])) ? { serviceTierForTurn: this.options.serviceTier } : {}
+      const tier = !input.unhurried && (await Promise.race([this.tierForTurn(), stopped])) ? { serviceTierForTurn: this.options.serviceTier } : {}
       if (input.signal.aborted) throw new Error('Codex request was cancelled')
       sent.value = true
       const start = this.request('turn/start', { threadId, input: items, effort: this.options.effort ?? 'low', outputSchema, ...tier }) as Promise<

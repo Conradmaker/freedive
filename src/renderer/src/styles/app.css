@@ -1430,6 +1430,11 @@
   padding: 10px 10px 0;
 }
 
+/* Four of them, in the longest of five languages. */
+.model-list-top .fd-segmented.ui-segc[data-size='sm'] {
+  --ui-segc-px: 5px;
+}
+
 .model-list-role {
   margin: 8px 2px 0;
   color: var(--aui-muted);

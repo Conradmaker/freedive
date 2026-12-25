@@ -69,6 +69,8 @@ export const FreediveSettingsSchema = Type.Object({
       })
     )
   ),
+  /** Who does the small jobs beside the work, the memory's questions first (shared/side-models.ts): what was said goes to that service. */
+  sideModel: Type.Optional(Type.String({ pattern: '^(?:auto|brain|[a-z][a-z0-9-]{1,40}/.{0,160})$' })),
   bargeInMode: Type.Optional(
     Type.Union([Type.Literal('auto'), Type.Literal('always'), Type.Literal('off')])
   ),
@@ -199,6 +201,7 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   brainRouting: FreediveSettingsSchema.properties.brainRouting,
   decider: FreediveSettingsSchema.properties.decider,
   deciderServices: FreediveSettingsSchema.properties.deciderServices,
+  sideModel: FreediveSettingsSchema.properties.sideModel,
   hotkey: FreediveSettingsSchema.properties.hotkey,
   pushToTalk: FreediveSettingsSchema.properties.pushToTalk,
   autoListen: FreediveSettingsSchema.properties.autoListen,
@@ -498,6 +501,7 @@ export function toSettingsViewV2(
     brainRouting: settings.brainRouting ?? 'fixed',
     decider: settings.decider ?? 'auto',
     ...(settings.deciderServices ? { deciderServices: settings.deciderServices } : {}),
+    sideModel: settings.sideModel ?? 'auto',
     ...(settings.sttConsent !== undefined ? { sttConsent: settings.sttConsent } : {}),
     hotkey: settings.hotkey,
     pushToTalk: settings.pushToTalk,
