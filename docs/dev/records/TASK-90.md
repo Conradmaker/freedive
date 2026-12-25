@@ -45,6 +45,10 @@
 - 다섯 언어에서 글자가 잘리지 않는지 화면으로 봤다. 영어·일본어에서 탭이 넘쳐 간격을 줄였다.
 - Step Plan, MiniMax, Ollama의 실제 모델 목록에 추천 모델이 있는 것을 확인했다(목록만 받음).
 
+## 공개
+
+- [0.9.0](https://github.com/Conradmaker/freedive/releases/tag/v0.9.0) 공개(2026-12-26): 세 OS의 테스트가 통과한 커밋에 태그를 올렸다. 설치 파일의 체크섬과 `latest*.yml`의 버전을 확인했다.
+
 ## 남은 일
 
 - Claude Haiku(주간 한도)와 Antigravity는 품질을 재지 않았다. 목록에 점수가 없는 모델은 재지 않은 것이다.
