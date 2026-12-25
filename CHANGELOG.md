@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-26
+
 ### Added
 
 - **A model for the small jobs.** *Models* › *Background* chooses who notes what to remember between tasks: a low-cost model on the account you already use (the default), the main model, or any model you have connected. What you say goes to that service, screenshots do not. How the models did in our tests is shown beside them.
