@@ -29,6 +29,7 @@ export function candidatesIn(note: string): Candidate[] {
   // "하나상회: 14800+3000=17800원": the sum it was worked out from is no name of anything (step-5, 12-25).
   note = note.replace(/(?<![\d.,])\d[\d.,]*(?:\s*[+\-−×*]\s*\d[\d.,]*)+\s*(?:원|円|元)?\s*=\s*/g, '')
   const found: Candidate[] = []
+  const heads: string[] = []
   for (const part of note.split(/,(?!\d{3}(?!\d))|[;\n|]/)) {
     const price = PRICE.exec(part)
     // "14,800원 + 배송비 3,000원 = 17,800원": what it comes to is what counts.
@@ -41,16 +42,19 @@ export function candidatesIn(note: string): Candidate[] {
     if (until === Infinity) continue
     // "새우 볶음밥 7,500원 (알레르기로 제외)": it says itself why that one is out.
     if (RULED_OUT.test(part.slice(price ? price.index : until))) continue
-    const name = part.slice(0, until).replace(/^.*(?:：|:(?!\d\d(?!\d)))\s*(?=\S)/, '').replace(/[-–—=:：("'\s]+$/, '').replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim()
+    const name = part.slice(0, until).replace(/^.*(?:：|:(?!\d\d(?!\d)))\s*(?=\S)/, '').replace(/[-–—=:：("'\s]+$/, '').replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim().replace(/(?<=[가-힣]{2})[은는]$/, '')
     const last = found.at(-1)
     if (name.length < 2) {
       if (last && !price && rating !== undefined) last.stars ??= rating
       continue
     }
     const about = price ? (/\([^)]*\p{L}{2}[^)]*/u.exec(part.slice(price.index + price[0].length))?.[0] ?? '') : ''
+    heads.push(/^(.*?)(?:：|:(?!\d\d(?!\d)))\s*\S/.exec(part.slice(0, until))?.[1]?.replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim() ?? '')
     found.push({ name, ...(about ? { about } : {}), ...(price ? { price: number((total ?? price)[1] ?? (total ?? price)[2]!) } : {}), ...(rating !== undefined ? { stars: rating } : {}) })
   }
-  return found
+  // "하나상회: 선크림 14,800원, 두리마트: 선크림 13,900원": the same thing in several shops is told apart by the shop (step-5, 12-25).
+  const shops = (name: string): Set<string> => new Set(found.flatMap((one, at) => (one.name === name ? [heads[at]!] : [])))
+  return found.map((one, at) => (heads[at] && shops(one.name).size > 1 ? { ...one, name: `${heads[at]} ${one.name}` } : one))
 }
 
 /**

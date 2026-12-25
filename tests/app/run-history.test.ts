@@ -53,6 +53,12 @@ describe('RunHistory', () => {
     expect(start).toBeGreaterThan(0)
   })
 
+  it('keeps typed words only when the request itself has them, for the way to be told again (TASK-89)', () => {
+    const [run] = play(said('네이버에서 북한산 후기 찾아 줘'), state('thinking'), did({ type: 'type', text: '북한산 후기', submit: true }), did({ type: 'type', text: '다른 말' }), over()).list()
+    expect(run!.steps.map((step) => step.asked)).toEqual(['북한산 후기', undefined])
+    expect(readFileSync(join(dir, 'runs.json'), 'utf8')).not.toContain('다른 말')
+  })
+
   it('never keeps what was typed, dictated or secret', () => {
     const key = `sk-${'a1B2'.repeat(12)}`
     play(

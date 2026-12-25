@@ -7505,13 +7505,15 @@ export class Orchestrator {
           if (planned.type === 'click' && !chainBroken && !local && executionMode === 'drive' && bestBy(turnGoalText).length > 0 && this.pagesRead.some((one) => one.address)) {
             const link: string | undefined = planned.label ?? (planned.element !== undefined ? this.elementTable.name(planned.element) : undefined)
             const own: string | undefined = link ? readPageCalled(this.pagesRead, link) : undefined
-            // One picked with the note written already was picked by it.
-            const note: string | undefined = own && livePlan && !livePlan.noteFirst ? await livePlan.noted() : undefined
+            // Even with the note written first: three right totals, and then the dearer shop, 3 times in 5 (step-5, 12-25).
+            const note: string | undefined = own && livePlan ? await livePlan.noted() : undefined
             if (this.epoch !== epochAtStart || signal.aborted) return
             const better: string | undefined = note ? betterPage(turnGoalText, candidatesIn((worked ?? sumsWorkedOut()).text(note)), link!) : undefined
             const there: string | undefined = better ? readPageCalled(this.pagesRead, better) : undefined
             if (there && there !== own) {
               this.sessionDomains.add(new URL(there).hostname)
+              // Not told, it went back to the dearer shop it had named and filled a second basket (step-5, 12-25).
+              this.pushFeedback(`By the numbers in your own note "${sanitizePromptValue(better!, 60)}" fits the request best, not "${sanitizePromptValue(link!, 60)}": its page was opened instead, and what you planned next was done there.`)
               planned = { type: 'open-app', app: there }
               named = undefined
             }
@@ -9545,7 +9547,8 @@ export class Orchestrator {
         if (this.epoch !== epochAtStart || signal.aborted) return
         if (order) this.pushFeedback(`${DRAGGED_FEEDBACK}${order}`)
       }
-      const nothingLeft = shape.parts && planLeft !== undefined && leftToDo(planLeft, turnGoalText) === '' && !asksToKnow(turnGoalText)
+      // A press that was held back is still to do, whatever the reply says is left (step-5 said the basket was filled, 12-25).
+      const nothingLeft = !heldForLook && shape.parts && planLeft !== undefined && leftToDo(planLeft, turnGoalText) === '' && !asksToKnow(turnGoalText)
       // The very name the last part of the request gives was pressed, and nothing was typed that could have gone wrong.
       const namedAsked =
         nothingLeft && provable && isBrowserApp(this.deps.platform.activeApp?.()?.name) && !turnActs.concat(acts.flatMap((act) => (act ? [act.action] : []))).some((action) => action.type === 'type') &&

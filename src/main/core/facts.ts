@@ -101,7 +101,7 @@ export function toldOutright(said: string, now: number): { facts: MemoryFact[]; 
       for (const where of services) facts.push({ id: idOf(now, facts.length), text: sanitizePromptValue(part, FACT_MAX), cues: [...PURPOSE_CUES.watch], does: { what: 'watch', where }, from: 'said', at: now })
     }
   }
-  const age = /(?:^|\s)(?:나|난|나는|저는|전|제\s*나이는|내\s*나이는)\s*(?:올해\s*)?(?:만\s*)?(\d{1,2})\s*(?:살|세)(?:이야|이에요|입니다|야|예요)?[.!~]*$|^(?:i'm|i’m|i\s+am)\s+(\d{1,2})(?:\s+years?\s+old)?[.!]*$|^(?:私は|僕は|俺は)?\s*(\d{1,2})\s*歳(?:です|だ)?[。!]*$|^我(?:今年)?\s*(\d{1,2})\s*岁[了。!]*$/i.exec(said.trim())
+  const age = /(?:^|\s)(?:나|난|나는|저는|전|제\s*나이는|내\s*나이는)\s*(?:올해\s*)?(?:만\s*)?(\d{1,2}|스무|(?:열|스물|서른|마흔|쉰|예순|일흔|여든)\s*(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?)\s*(?:살|세)(?:이야|이에요|입니다|야|예요)?[.!~]*$|^(?:i'm|i’m|i\s+am)\s+(\d{1,2})(?:\s+years?\s+old)?[.!]*$|^(?:私は|僕は|俺は)?\s*(\d{1,2})\s*歳(?:です|だ)?[。!]*$|^我(?:今年)?\s*(\d{1,2})\s*岁[了。!]*$/i.exec(said.trim())
   const years = age?.slice(1).find(Boolean)
   if (years) facts.push({ id: idOf(now, 30), text: sanitizePromptValue(`${said.trim().replace(/[.!~。]+$/, '')} (${stamp(now)})`, FACT_MAX), cues: ['나이', '추천', '선물', '생일', '가입', '연령', 'age', 'birthday', 'recommend', '年齢', '年龄'], from: 'said', at: now })
   return { facts, left }

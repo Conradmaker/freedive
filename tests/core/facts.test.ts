@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_FACTS, type MemoryFact } from '@shared/facts'
-import { alsoKnown, applyChanges, avoided, changesIn, factsPrompt, forgetFacts, habitsIn, mayTell, numbersSaid, placesIn, placeUsed, recall, toldOutright, withFact, withHabits } from '../../src/main/core/facts'
+import { afterEdit, alsoKnown, applyChanges, avoided, changesIn, factsPrompt, forgetFacts, habitsIn, mayTell, numbersSaid, placesIn, placeUsed, recall, toldOutright, withFact, withHabits } from '../../src/main/core/facts'
 
 const NOW = Date.parse('2026-12-25T10:00:00')
 const fact = (text: string, more: Partial<MemoryFact> = {}): MemoryFact => ({ id: text.slice(0, 8), text, cues: [], from: 'said', at: NOW, ...more })
@@ -209,4 +209,21 @@ describe('who is meant', () => {
     ['집에서는 아이패드로 책 봐, 출장 갈 땐 맥북 써', undefined], ["mine's an iPhone 15", undefined], ['응 마흔둘', '나이가 어떻게 되세요?'], ['L', 'What size do you wear?'], ['운전할 땐 티맵 써', undefined]
   ])('%s may tell something', (said, asked) => expect(mayTell(said, asked)).toBe(true))
   it.each(['이어서 받아 적어줘 나는 등대지기고 혼자 산다', '받아써 줘 나는 스무 살이다', '받아 적어 나는 목수입니다 끝', '이 창에서 열어줘'])('%s tells nothing', (said) => expect(mayTell(said)).toBe(false))
+})
+
+describe('an age said in words', () => {
+  it.each(['나 서른두 살이야', '저는 스무 살이에요', '난 마흔 살'])('%s is kept at once', (said) => expect(toldOutright(said, 0).facts.map((fact) => fact.text)).toEqual([expect.stringContaining(said)]))
+  it.each(['우리 딸 서른 살이야', '나 두 살 어려 보여?'])('%s is not', (said) => expect(toldOutright(said, 0).facts).toEqual([]))
+})
+
+describe('changed by hand', () => {
+  const habit: MemoryFact = { id: 'h', text: '지도는 네이버 지도', cues: ['지도'], does: { what: 'maps', where: 'navermap' }, from: 'habit', at: 0 }
+  it('goes by the new place, and is theirs from then on', () => {
+    expect(afterEdit([habit], [{ ...habit, text: '지도는 구글 지도' }], [])).toEqual({ facts: [{ id: 'h', text: '지도는 구글 지도', cues: ['지도'], does: { what: 'maps', where: 'googlemaps' }, from: 'said', at: 0 }], dropped: [] })
+  })
+  it('a habit thrown out is not found again', () => {
+    const { facts, dropped } = afterEdit([habit], [], [])
+    expect([facts, dropped.length]).toEqual([[], 1])
+    expect(afterEdit([], [habit], dropped).dropped).toEqual([])
+  })
 })
