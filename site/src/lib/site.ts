@@ -1,5 +1,5 @@
 export const REPO = 'https://github.com/Conradmaker/freedive'
-export const VERSION = '0.8.0'
+export const VERSION = '0.8.1'
 
 /** Set NEXT_PUBLIC_SITE_URL to the address the page is published at; Vercel's own is used without it. */
 export const SITE_URL = new URL(
