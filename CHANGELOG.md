@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-25
+
 ### Added
 
 - **It remembers what you say about yourself.** "I'm on Netflix", "I can't eat shrimp", "I always use Naver Map": said once, on the way to something else or on its own, and later requests go by it. It is looked at only while nothing is running, so no request waits for it. See, change or delete it in *Settings › General › Memory*, say "forget that I use Netflix", or switch it off there. Passwords, card numbers, health, religion and politics are left out.
