@@ -39,7 +39,7 @@ export function memoryPage(url: URL): string | undefined {
   if (host === 'coupang.com') return store('쿠팡', url)
   if (host === 'gmarket.co.kr' || host === 'browse.gmarket.co.kr') return store('G마켓', url)
   if (host === 'step.practice.kr') return shoe()
-  if (host === 'lunch.practice.kr') return lunch()
+  if (host === 'bapsim.practice.kr') return lunch()
   if (host === 'play.practice.kr') return puzzles()
   return undefined
 }

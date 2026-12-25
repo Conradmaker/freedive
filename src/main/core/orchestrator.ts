@@ -1224,6 +1224,14 @@ function controlsKey(elements: readonly NumberedElement[]): string {
 }
 
 /** Same words, ignoring case, spacing and end punctuation ("Open Mail." = "open mail"). */
+/** One address, written with or without its letters encoded. */
+function sameAddress(one: string, other: string): boolean {
+  const plain = (url: string): string => {
+    try { return decodeURIComponent(url.replace(/\+/g, ' ')).toLowerCase().replace(/\/$/, '') } catch { return url }
+  }
+  return plain(one) === plain(other)
+}
+
 function normalizeSaid(text: string): string {
   return text.toLowerCase().replace(/[\s.,!?。！？、]+/g, ' ').trim()
 }
@@ -2898,6 +2906,42 @@ export class Orchestrator {
     return [...found.map(factLine), ...alsoKnown(this.deps.memory?.facts() ?? [], found).map((fact) => fact.text)]
   }
 
+  private verdictOn(action: Action, settings: FreediveSettings): ReturnType<typeof evaluateAction> {
+    return evaluateAction(action, {
+      approvalMode: settings.approvalMode,
+      executionMode: settings.mode,
+      approved: new Set(this.sessionApproved),
+      sessionApps: new Set(this.sessionApps),
+      sessionDomains: new Set(this.sessionDomains),
+      secureFieldFocused: false,
+      sensitiveTitle: false,
+      systemAuthApp: isSystemAuthApp(this.deps.platform.activeApp?.() ?? null),
+      promptInjectionGuard: settings.promptInjectionGuard,
+      requestText: this.sessionRequestText
+    })
+  }
+
+  /** The page a known way begins on, opened while the brain is being asked. */
+  private async openAlong(action: Extract<Action, { type: 'open-app' }>, { sessionId, turnId }: { sessionId: string; turnId: string }, signal: AbortSignal, epoch: number): Promise<boolean> {
+    const settings = this.deps.settings()
+    if (!(await this.waitForQuietInput(signal)) || this.epoch !== epoch || signal.aborted) return false
+    const actionId = this.newId('action')
+    const { risk } = this.verdictOn(action, settings)
+    this.emitAction(sessionId, turnId, actionId, action, 'executing', settings.mode, risk)
+    try {
+      const result = await this.executeDriverAction(action, { dryRun: false, display: this.lastDisplay ?? DEFAULT_DISPLAY, signal, onAnchor: () => undefined })
+      if (this.epoch !== epoch || signal.aborted) return false
+      this.emitAction(sessionId, turnId, actionId, action, result.ok ? 'done' : 'error', settings.mode, risk, result.detail)
+      return result.ok
+    } catch {
+      return false
+    }
+  }
+
+  private freeToRun(action: Action, settings: FreediveSettings): boolean {
+    return this.verdictOn(action, settings).effect === 'allow'
+  }
+
   private routeFound: { request: string; route: Route | undefined } | undefined
   /** The way that worked for a request like this one. Not where the things themselves are picked by what they are: those were others then. */
   private routeOf(request: string): Route | undefined {
@@ -4073,6 +4117,7 @@ export class Orchestrator {
     if (this.phase === 'paused') return
     if (!this.sessionId) await this.startSession()
     const label = plan.userText?.trim() || '[realtime voice]'
+    if (plan.userText?.trim()) this.deps.memory?.heard(plan.userText.trim())
     if (this.pendingApproval) {
       // Never bypass an open approval card; tell Realtime to wait for the user's answer.
       if (plan.callId && plan.submitToolResult) {
@@ -5937,18 +5982,7 @@ export class Orchestrator {
         if (this.epoch !== epochAtStart || signal.aborted) return
         if (installed.ok) {
           const openAction: Action = { type: 'open-app', app: compound.app }
-          const openDecision = evaluateAction(openAction, {
-            approvalMode: settings.approvalMode,
-            executionMode: settings.mode,
-            approved: new Set(this.sessionApproved),
-            sessionApps: new Set(this.sessionApps),
-            sessionDomains: new Set(this.sessionDomains),
-            secureFieldFocused: false,
-            sensitiveTitle: false,
-            systemAuthApp: isSystemAuthApp(this.deps.platform.activeApp?.() ?? null),
-            promptInjectionGuard: settings.promptInjectionGuard,
-            requestText: this.sessionRequestText
-          })
+          const openDecision = this.verdictOn(openAction, settings)
           if (openDecision.effect === 'allow') {
             this.cancelPrefetch()
             this.setPhase('acting', sessionId)
@@ -6034,6 +6068,15 @@ export class Orchestrator {
       if (here || app === 'Figma') opensFirst = { type: 'open-app', app: here ? app : 'https://figma.new' }
     }
     this.ahead = !preplanned && !local ? placeAhead(turnGoalText) : undefined
+    // The way that worked before begins on a page: that opens while the brain has not been asked yet. A title may be a song this time.
+    const route = !preplanned && !local && !goingOn && alone && !page && !this.drawing && !prelaunchedLedger && settings.mode === 'drive' ? this.routeOf(turnGoalText) : undefined
+    let opensAlong: Extract<Action, { type: 'open-app' }> | undefined
+    if (route?.opens && !opensFirst && (normalizeSaid(route.request) === normalizeSaid(turnGoalText) || titleToWatch(turnGoalText) === undefined)) {
+      const opening = { type: 'open-app' as const, app: route.opens }
+      if (this.freeToRun(opening, settings)) opensAlong = opening
+    }
+    let openingAlong: { url: string; done: Promise<boolean> } | undefined
+    const routeOnward = opensFirst && route && route.steps.length > 1 && route.steps[0]!.startsWith('open-app ') ? route : undefined
     if (!goingOn) {
       this.pagesRead = []
       this.pressedRows = []
@@ -6579,6 +6622,7 @@ export class Orchestrator {
                 : 'A second image magnifies what you opened: read numbers, dates and names off that one, digit by digit. Coordinates stay those of the first image.'
             )
           }
+          if (stepIndex === 1 && routeOnward) this.pushFeedback(routeNote(routeOnward, true))
           underPointer = null
           openedRow = undefined
           if (this.aside !== undefined) this.pushFeedback(asideNote(this.aside))
@@ -6722,6 +6766,11 @@ export class Orchestrator {
               return again
             }
             let planning = ask(live)
+            // The brain writes the way down from its first page on; that page is loading by the time it has written it.
+            if (opensAlong && stepIndex === 0) {
+              openingAlong = { url: opensAlong.app, done: this.openAlong(opensAlong, { sessionId, turnId }, signal, epochAtStart) }
+              opensAlong = undefined
+            }
             let first: ProviderResponse | undefined
             let chosen: NumberedElement | undefined
             const picked: Promise<ProviderResponse> = quick
@@ -7643,6 +7692,16 @@ export class Orchestrator {
           const inOwnRow = action.type === 'click' && action.row === undefined && plannedNumber !== undefined ? this.rowOf.get(plannedNumber) : undefined
           acts[results.length] = { action: inOwnRow ? ({ ...action, row: inOwnRow } as Action) : action, ...(axTarget && action.type === 'click' && OPENS_CONTENT_ROLE.test(axTarget.role) ? { opened: axTarget } : {}), ...(field ? { field } : {}), ...(axTarget && (axTarget.on !== undefined || DEED_ROLE.test(axTarget.role)) ? { option: true } : {}), ...(axTarget && WRITTEN_FIELD_ROLE.test(axTarget.role) ? { intoField: true } : {}), ...(axTarget && /^checkbox$/i.test(axTarget.role) ? { box: true } : {}), ...(axTarget && /popup|combobox|menubutton/i.test(axTarget.role) ? { popup: true } : {}), ...(plannedNumber !== undefined && axTarget && !/menuitem/i.test(axTarget.role) ? { listed: true } : {}), ...(axTarget && /^link$/i.test(axTarget.role) ? { link: this.deps.platform.activeApp?.()?.title ?? '' } : {}) }
           lastClickedLabel = action.type === 'click' ? action.label : undefined
+          if (openingAlong && action.type === 'open-app' && sameAddress(action.app, openingAlong.url)) {
+            const opened = await openingAlong.done
+            openingAlong = undefined
+            if (this.epoch !== epochAtStart || signal.aborted) return
+            if (opened) {
+              results.push(`ok: ${action.type} (early-start)`)
+              turnMoved = true
+              continue
+            }
+          }
           if (stepIndex === 0 && skipEarlySignatures.length > 0) {
             const earlyIdx = skipEarlySignatures.indexOf(guardSignature(action))
             if (earlyIdx !== -1) {
@@ -7896,6 +7955,16 @@ export class Orchestrator {
 
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')
+          break
+        }
+
+        // Something else than the way that was told: it was meant for the screen from before that page opened.
+        if (openingAlong && planned.type !== 'say' && planned.type !== 'ask') {
+          await openingAlong.done
+          openingAlong = undefined
+          skipAll('stale-target')
+          results.push(`skipped: another page had opened (${planned.type})`)
+          this.pushFeedback('While you were asked, the page this kind of request began on before was opened. Nothing of your last reply was done: go on from the screen as it is now.')
           break
         }
 

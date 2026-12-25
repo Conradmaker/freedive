@@ -93,7 +93,7 @@ import type { CliAuthStatus } from '../providers/cli/cli-runner'
 import type { SettingsStore } from '../settings/store'
 import type { PageText } from '../browser/page-text'
 import type { MemoryFact } from '@shared/facts'
-import { afterEdit } from '../core/facts'
+import { afterEdit, alsoKnown, factLine } from '../core/facts'
 import { MemoryKeeper } from '../core/memory-keeper'
 import { addNote, forgetNotes, forgetWorkflowNote, withMemory } from '../core/memory'
 import { asksToClearMarks, asksToContinue, asksToHideNumbers, asksToRepeat, dictationSwitch, endsEarly, markColorRequest, parseLocalCommand } from '../core/local-commands'
@@ -1619,7 +1619,8 @@ export class AppController {
       excludedApps: settings.excludedApps,
       mode: settings.mode,
       approvalMode: settings.approvalMode,
-      customInstructions: withMemory(settings)
+      customInstructions: withMemory(settings),
+      facts: alsoKnown(this.memory.facts(), []).map(factLine)
     })
   }
 

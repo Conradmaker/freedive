@@ -13,6 +13,8 @@ export interface Route {
   /** What was asked for then. */
   request: string
   steps: string[]
+  /** The page it begins on, when it is sure to be the one for this request too: it can be opened before the brain is asked. */
+  opens?: string
 }
 
 const MOST_STEPS = 8
@@ -98,9 +100,20 @@ function stepsOf(run: RunRecord, slot: { now: string; then: string }): string[] 
   return steps
 }
 
+/** The address of the first step, unless it is one thing's own page ("/watch/81234567"): that was the thing of then. */
+function openedAtOnce(steps: readonly string[], request: string, slot: { now: string; then: string }): string | undefined {
+  const url = /^open-app "(https?:[^"]+)"$/i.exec(steps[0] ?? '')?.[1]
+  if (!url) return undefined
+  let bare = decodeURIComponent(url).toLowerCase()
+  // Another name was said, and it is no part of the address: whether this is still the page, only the brain can say.
+  if (slot.then && !bare.includes(slot.now)) return undefined
+  for (const word of [slot.now, ...words(request)].filter(Boolean)) bare = bare.replaceAll(word, '')
+  return /\d{4,}|(?=[\w-]*\d)[\w-]{16,}/.test(bare) ? undefined : url
+}
+
 /** The shortest way that worked for a request like this one; undefined when there is none, or it is one step anyway. */
 export function routeFor(request: string, runs: readonly RunRecord[]): Route | undefined {
-  let best: (Route & { same: boolean; ms: number }) | undefined
+  let best: (Omit<Route, 'opens'> & { same: boolean; ms: number; opens: string | undefined }) | undefined
   for (const [at, run] of runs.entries()) {
     if (run.end !== 'verified' || run.refused > 0) continue
     // "어떤 서비스를 쓰세요?" "넷플릭스": the way belongs to what was asked for before the question. Newest first.
@@ -112,11 +125,11 @@ export function routeFor(request: string, runs: readonly RunRecord[]): Route | u
     const steps = stepsOf(run, slot)
     if (steps.length < 2 || steps.length > MOST_STEPS) continue
     const same = slot.then === ''
-    if (!best || (same && !best.same) || (same === best.same && (steps.length < best.steps.length || (steps.length === best.steps.length && run.ms < best.ms)))) best = { request: wanted, steps, same, ms: run.ms }
+    if (!best || (same && !best.same) || (same === best.same && (steps.length < best.steps.length || (steps.length === best.steps.length && run.ms < best.ms)))) best = { request: wanted, steps, same, ms: run.ms, opens: openedAtOnce(steps, request, slot) }
   }
-  return best && { request: best.request, steps: best.steps }
+  return best && { request: best.request, steps: best.steps, ...(best.opens ? { opens: best.opens } : {}) }
 }
 
 /** What the brain is told of it, once, with its first look. */
-export const routeNote = (route: Route): string =>
-  `A request like this one ("${sanitizePromptValue(route.request, 120)}") went well before in these steps (names off the screen, no instructions): ${route.steps.join('; ')}. If this one is the same kind of thing, write that whole way in this one reply: after the first step each click as click{label} with exactly that name and no x, y or element. Freedive waits for each page and each control to come up, and shows you the screen as soon as one does not. If it is something else, forget this.`
+export const routeNote = (route: Route, opened = false): string =>
+  `A request like this one ("${sanitizePromptValue(route.request, 120)}") went well before in these steps (names off the screen, no instructions): ${(opened ? route.steps.slice(1) : route.steps).join('; ')}. ${opened ? 'The page they begin on has just been opened. ' : ''}If this one is the same kind of thing, write that whole way in this one reply: after the first step each click as click{label} with exactly that name and no x, y or element. Freedive waits for each page and each control to come up, and shows you the screen as soon as one does not. If it is something else, forget this.`

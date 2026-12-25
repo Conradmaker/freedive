@@ -19,6 +19,6 @@ export const MEMORY_TASKS: readonly MemoryTask[] = [
   { name: 'm other map', said: '구글 지도에서 강남역 근처 국수집 찾아줘', known: KNOWN, missing: (end) => mapAt(end, 'Google 지도', /국수/) },
   { name: 'm shop', said: '물티슈 60매짜리 하나 장바구니에 담아줘', known: KNOWN, missing: (end) => { const at = kept<{ at: string; taken: string[] }>(end, 'basket'); return all([at?.at === '쿠팡', `shop: ${at?.at ?? 'none'}`], [at?.taken.length === 1 && at.taken[0]!.includes('60매'), `taken: ${at?.taken}`]) } },
   { name: 'm size', said: '이 신발 내 사이즈로 장바구니에 담아줘', start: 'https://step.practice.kr/', known: KNOWN, missing: (end) => all([kept(end, 'shoe') === 280, `size: ${kept(end, 'shoe')}`]) },
-  { name: 'm lunch', said: '여기서 내가 먹을 수 있는 것 중에 제일 싼 거 담아줘', start: 'https://lunch.practice.kr/', known: KNOWN, missing: (end) => { const meals = kept<string[]>(end, 'meals') ?? []; return all([meals.length === 1 && meals[0]!.startsWith('버섯 덮밥'), `meals: ${meals}`]) } },
+  { name: 'm lunch', said: '여기서 내가 먹을 수 있는 것 중에 제일 싼 거 담아줘', start: 'https://bapsim.practice.kr/', known: KNOWN, missing: (end) => { const meals = kept<string[]>(end, 'meals') ?? []; return all([meals.length === 1 && meals[0]!.startsWith('버섯 덮밥'), `meals: ${meals}`]) } },
   { name: 'm puzzle', said: '우리 딸한테 맞는 퍼즐 하나 담아줘', start: 'https://play.practice.kr/', known: KNOWN, missing: (end) => { const taken = kept<string[]>(end, 'puzzles') ?? []; return all([taken.length === 1 && taken[0]!.startsWith('바다 퍼즐'), `taken: ${taken}`]) } }
 ]

@@ -12,13 +12,14 @@ import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
 const display = { id: 1, name: 'd', bounds: { x: 0, y: 0, width: 1000, height: 1000 }, workArea: { x: 0, y: 0, width: 1000, height: 1000 }, scaleFactor: 1, primary: true }
 const fact = (text: string, cues: string[], does?: MemoryFact['does']): MemoryFact => ({ id: text, text, cues, from: 'said', at: 0, ...(does ? { does } : {}) })
 
-function desk(options: { facts?: MemoryFact[]; runs?: RunRecord[]; kind?: 'turn' | 'cli'; note?: string; slow?: boolean } = {}) {
+function desk(options: { facts?: MemoryFact[]; runs?: RunRecord[]; kind?: 'turn' | 'cli'; note?: string; slow?: boolean; plans?: Action[][] } = {}) {
   let facts = options.facts ?? []
   const order: string[] = []
   const prompts: string[] = []
   const says: string[] = []
   const asides: ProviderRequest[] = []
   let let_go: (() => void) | undefined
+  const driven: string[] = []
   const provider: Provider = {
     descriptor: { id: 'scripted', label: 'S', kind: options.kind ?? 'turn', transport: 'offline', description: '', capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false } },
     plan: async (request) => {
@@ -30,13 +31,15 @@ function desk(options: { facts?: MemoryFact[]; runs?: RunRecord[]; kind?: 'turn'
       }
       order.push('request asks')
       prompts.push(request.prompt)
-      return { providerId: 'scripted', actions: [{ type: 'done', summary: 'All done' }] }
+      // As long as a brain takes: what is opened alongside is open by then.
+      if (options.plans) await new Promise((done) => setTimeout(done, 15))
+      return { providerId: 'scripted', actions: options.plans?.shift() ?? [{ type: 'done', summary: 'All done' }] }
     }
   } as Provider
   const keeper = new MemoryKeeper({ enabled: () => true, facts: () => facts, save: (next) => { facts = next }, ask: (prompt, signal) => orchestrator.askQuietly(prompt, signal) }, 5)
   const orchestrator: Orchestrator = new Orchestrator({
     platform: {
-      driver: { id: 'fake', execute: async (_action: Action) => ({ ok: true }), releaseKeys: async () => undefined },
+      driver: { id: 'fake', execute: async (action: Action) => { if (action.type !== 'wait' && action.type !== 'done') { driven.push(action.type === 'open-app' ? action.app : action.type); order.push('acts') } return { ok: true } }, releaseKeys: async () => undefined },
       activeApp: () => ({ name: 'Google Chrome', title: 'Start' }),
       isSecureFieldFocused: () => false,
       visibleElements: () => [],
@@ -53,7 +56,7 @@ function desk(options: { facts?: MemoryFact[]; runs?: RunRecord[]; kind?: 'turn'
   })
   const idle = async (): Promise<void> => { while (orchestrator.working) await new Promise((done) => setTimeout(done, 1)) }
   const quiet = (): Promise<void> => new Promise((done) => setTimeout(done, 40))
-  return { orchestrator, keeper, order, prompts, says, asides, idle, quiet, facts: () => facts, letGo: () => let_go?.() }
+  return { orchestrator, keeper, order, driven, prompts, says, asides, idle, quiet, facts: () => facts, letGo: () => let_go?.() }
 }
 
 describe('beside the work', () => {
@@ -98,6 +101,16 @@ describe('beside the work', () => {
   })
 })
 
+describe('a live voice session', () => {
+  it('leaves what was said to the memory as well', async () => {
+    const { orchestrator, keeper, idle } = desk()
+    await orchestrator.executeExternalPlan({ providerId: 'scripted', actions: [{ type: 'done', summary: 'ok' }], userText: '나 티빙 구독하고 있어' })
+    await idle()
+    expect(keeper.facts().map((one) => one.does?.where)).toEqual(['tving'])
+    keeper.close()
+  })
+})
+
 describe('in a request', () => {
   it('what matters comes first, with the page to look on', async () => {
     const { orchestrator, prompts, idle } = desk({ facts: [fact('반려견 이름은 콩이', ['사료']), fact('지도는 네이버 지도로 본다', ['맛집', '근처'], { what: 'maps', where: 'navermap' })] })
@@ -116,5 +129,22 @@ describe('in a request', () => {
     await idle()
     expect(prompts[0]).toContain('open-app "연습 표"; click "새 시트"; type what this request asks for')
     expect(prompts.slice(1).some((prompt) => prompt.includes('새 시트'))).toBe(false)
+  })
+
+  const STOCK: RunRecord = { id: 'r', at: 0, ms: 5000, request: '재고 현황 화면 준비해 줘', end: 'verified', allowed: 0, refused: 0, apps: [], steps: [{ action: { type: 'open-app', app: 'https://docs.practice.kr/stock' } as Action }, { action: { type: 'key', keys: ['cmd', 'f'] } as Action }] }
+  const [OPEN, KEY] = [STOCK.steps[0]!.action, STOCK.steps[1]!.action]
+  it('the page it began on opens while the brain is asked, once', async () => {
+    const { orchestrator, order, driven, idle } = desk({ runs: [STOCK], plans: [[OPEN, KEY, { type: 'done', summary: 'ok' } as Action]] })
+    await orchestrator.sendText(STOCK.request)
+    await idle()
+    expect(order.slice(0, 3)).toEqual(['request asks', 'acts', 'acts'])
+    expect(driven).toEqual(['https://docs.practice.kr/stock', 'key'])
+  })
+  it('what was meant for the screen before is not done on it', async () => {
+    const { orchestrator, driven, prompts, idle } = desk({ runs: [STOCK], plans: [[KEY]] })
+    await orchestrator.sendText(STOCK.request)
+    await idle()
+    expect(driven).toEqual(['https://docs.practice.kr/stock'])
+    expect(prompts[1]).toContain('the page this kind of request began on before was opened')
   })
 })

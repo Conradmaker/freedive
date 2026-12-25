@@ -81,6 +81,12 @@ describe('what the model wrote down', () => {
       { op: 'drop', id: 'nope', tells: '새우 알레르기 있어' }
     ]) expect(changesIn(reply([item]), heard, [], NOW), JSON.stringify(item)).toEqual([])
     expect(changesIn('no json here', heard, [], NOW)).toEqual([])
+  })
+  it('reads a number in words the way it was meant, and leaves out what is said of another', () => {
+    const one = (said: string, text: string): string[] => changesIn(reply([{ op: 'add', tells: said, text, for: ['x'] }]), [{ said, at: NOW }], [], NOW).flatMap((change) => (change.fact ? [change.fact.text] : []))
+    expect(one('발은 이백육십이요 볼이 좀 넓어요', '신발 262, 발볼 넓음')).toEqual(['신발 260, 발볼 넓음'])
+    expect(one('발은 262예요', '신발 262')).toEqual(['신발 262'])
+    expect(one('She told me she is vegan', 'She is vegan')).toEqual([])
     expect(changesIn('{"items":"x"}', heard, [], NOW)).toEqual([])
   })
   it('leaves out a place they did not name', () => {
@@ -196,4 +202,11 @@ describe('all of a small memory', () => {
 
 describe('numbers said in words', () => {
   it.each([['발 사이즈 이백팔십이야', '280'], ['나 서른두 살이야', '32'], ["I'm forty two", '42'], ['我三十五岁', '35']])('%s', (said, number) => expect(numbersSaid(said).has(number)).toBe(true))
+})
+
+describe('who is meant', () => {
+  it.each([
+    ['집에서는 아이패드로 책 봐, 출장 갈 땐 맥북 써', undefined], ["mine's an iPhone 15", undefined], ['응 마흔둘', '나이가 어떻게 되세요?'], ['L', 'What size do you wear?'], ['운전할 땐 티맵 써', undefined]
+  ])('%s may tell something', (said, asked) => expect(mayTell(said, asked)).toBe(true))
+  it.each(['이어서 받아 적어줘 나는 등대지기고 혼자 산다', '받아써 줘 나는 스무 살이다', '받아 적어 나는 목수입니다 끝', '이 창에서 열어줘'])('%s tells nothing', (said) => expect(mayTell(said)).toBe(false))
 })

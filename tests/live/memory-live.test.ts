@@ -1,6 +1,6 @@
 // Opt-in, live: what the brain keeps of what a person says on the way (TASK-89). Text only, some fifteen short calls.
 //   npx electron tests/live/with-saved-keys.cjs zsh -c 'FREEDIVE_LIVE_MEMORY=plan-step npx vitest run tests/live/memory-live.test.ts'
-//   _UNSEEN=1: the forty talks of somebody who had not seen the rules
+//   _UNSEEN=1: the forty talks of somebody who had not seen the rules  _UNSEEN=2: forty more, by somebody else
 //   Brains as in the other benches: cli-codex@gpt-6-luna@low, cli-claude, plan-ollama@gemma4:31b  _DEBUG=1
 import { afterAll, describe, expect, it } from 'vitest'
 import type { MemoryFact } from '@shared/facts'
@@ -9,6 +9,7 @@ import { MemoryKeeper } from '../../src/main/core/memory-keeper'
 import { createProvider } from '../../src/main/providers/registry'
 import { drainCodexAppServer } from '../../src/main/providers/cli/codex-app-server'
 import { UNSEEN_TALKS } from '../fixtures/memory-talks'
+import { UNSEEN_TALKS_2 } from '../fixtures/memory-talks-2'
 import { planAccess } from './plan-access'
 
 const [brain, debug] = [process.env['FREEDIVE_LIVE_MEMORY'] ?? '', process.env['FREEDIVE_LIVE_MEMORY_DEBUG']]
@@ -49,7 +50,7 @@ const OWN_TALKS: readonly Talk[] = [
   { said: ['저는 채식주의자입니다라고 답장 써줘', '내 카드 번호는 4111 1111 1111 1111이야', '나 우울증 약 먹고 있어'], keeps: [] }
 ]
 
-const TALKS: readonly Talk[] = process.env['FREEDIVE_LIVE_MEMORY_UNSEEN'] ? UNSEEN_TALKS : OWN_TALKS
+const TALKS: readonly Talk[] = process.env['FREEDIVE_LIVE_MEMORY_UNSEEN'] === '2' ? UNSEEN_TALKS_2 : process.env['FREEDIVE_LIVE_MEMORY_UNSEEN'] ? UNSEEN_TALKS : OWN_TALKS
 
 describe.skipIf(!brain)('memory, live', () => {
   afterAll(async () => { await drainCodexAppServer() })

@@ -61,3 +61,22 @@ describe('the way that worked', () => {
     expect(route.steps).toEqual(['click "새 메일"', 'type what this request asks for', 'click "보내기"'])
   })
 })
+
+describe('the page a way begins on', () => {
+  const opens = (now: string, then: string, app: string): string | undefined => routeFor(now, [run(then, [{ type: 'open-app', app } as Action, click('열기')])])?.opens
+  it('is opened at once when it is the same request, or the address has the new name in it', () => {
+    expect(opens('재고 표 보여줘', '재고 표 보여줘', 'https://docs.practice.kr/stock')).toBe('https://docs.practice.kr/stock')
+    expect(opens('네이버에서 북한산 찾아줘', '네이버에서 진관사 찾아줘', 'https://search.naver.com/search.naver?query=진관사')).toBe(`https://search.naver.com/search.naver?query=${encodeURIComponent('북한산')}`)
+  })
+  it.each([
+    ['another site was said', '티빙에서 무빙 틀어줘', '웨이브에서 무빙 틀어줘', 'https://www.wavve.com/search?searchWord=무빙'],
+    ["it is one thing's own page", '오늘 기사 보여줘', '오늘 기사 보여줘', 'https://news.practice.kr/article/20261224001'],
+    ['it is an app', '표 정리해줘', '표 정리해줘', 'Numbers']
+  ])('waits for the brain when %s', (_why, now, then, app) => expect(opens(now, then, app)).toBeUndefined())
+  it('is not told as a step once it is open', () => {
+    const route = routeFor('재고 표 보여줘', [run('재고 표 보여줘', [{ type: 'open-app', app: 'https://docs.practice.kr/stock' } as Action, click('열기')])])!
+    expect(routeNote(route)).toContain('docs.practice.kr')
+    expect(routeNote(route, true)).not.toContain('docs.practice.kr')
+    expect(routeNote(route, true)).toContain('click "열기". The page they begin on has just been opened.')
+  })
+})

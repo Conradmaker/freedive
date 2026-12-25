@@ -23,18 +23,20 @@ const LASTS =
 const THEN_ASKS = /(?:는데|은데|인데|한데|거든|이라서?|라서|니까|이고|있어서|없어서)[\s,]|\b(?:so|by\s+the\s+way|btw|because|since)\b|(?:ので|だから|けど|んだけど)|(?:所以|因为)|इसलिए|क्योंकि/i
 const USES = /(?:써|쓴다|써요|씁니다|봐|봐요|봅니다|해|해요|들어|들어요|시켜|시켜요|있어|있어요|이야|이에요|예요|입니다|살아|다녀)\s*[.!~]*\s*$|\b(?:use|have|pay|watch|work|live|am|'m|was\s+born)\b|使って|見て|です|働いて|用|是|有|住|在用|हूँ|है/i
 /** Words for somebody else, or for a page: "저는 서른 살입니다라고 써줘". */
-const DICTATED = /(?:라고|다고|이라고|라는\s*(?:글|말|문장|메시지|내용))\s*(?:좀\s*)?(?:써|적어|입력|보내|답|말해|전해|쳐|타이핑|검색|올려|남겨)|\b(?:type|write|reply|send|text|post|search(?:\s+for)?|say)\b[^.]{0,30}["“'‘:]|と(?:書いて|入力|送って|返信)|(?:写|输入|发送|回复|回)[^。]{0,10}["“：:]|^\s*(?:받아\s*(?:적어|써)|take\s+(?:this|a)\s+(?:down|note)|dictat)|\b(?:reply|write|tell|say|text)\b[^.]{0,30}\b(?:say|that)\s+(?:i\b|i'm)/i
+const DICTATED = /(?:라고|다고|이라고|라는\s*(?:글|말|문장|메시지|내용))\s*(?:좀\s*)?(?:써|적어|입력|보내|답|말해|전해|쳐|타이핑|검색|올려|남겨)|\b(?:type|write|reply|send|text|post|search(?:\s+for)?|say)\b[^.]{0,30}["“'‘:]|と(?:書いて|入力|送って|返信)|(?:写|输入|发送|回复|回)[^。]{0,10}["“：:]|받아\s*(?:적어|써)\s*(?:줘|주|봐|$)|^\s*(?:받아\s*(?:적어|써)|take\s+(?:this|a)\s+(?:down|note)|dictat)|\b(?:reply|write|tell|say|text)\b[^.]{0,30}\b(?:say|that)\s+(?:i\b|i'm)/i
 const NEVER_KEPT = /비밀번호|비번|암호|패스워드|주민\s*(?:등록)?\s*번호|여권\s*번호|계좌|카드\s*번호|인증\s*번호|\b(?:password|passcode|passport|pin\s+(?:code|number)|social\s+security|card\s+number|account\s+number|api\s*key|secret|otp)\b|パスワード|暗証番号|口座|カード番号|密码|密碼|身份证|卡号|账号|पासवर्ड|खाता\s+संख्या/i
 
 /** A question that asks what they usually do or have: its answer lasts. */
-const ASKS_OF_THEM = /구독|이용(?:하|중)|쓰시|쓰고|쓰나|사용하|선호|평소|주로|좋아하|가입|\byou\s+(?:use|have|usually|subscribe|prefer|like|pay)|\byour\s+(?:usual|preferred|favou?rite)|お使い|ご利用|普段|好き|你(?:平时|用|使用|订阅|喜欢|常)|आप\s.*(?:इस्तेमाल|पसंद)/i
+const ASKS_OF_THEM = /구독|나이|연세|몇\s*살|사이즈|치수|기종|어떤\s*(?:폰|휴대폰|기기|차|모델)|알레르기|못\s*드시|사세요|사시|\bhow\s+old\b|\bwh(?:at|ich)\s+(?:size|phone|car|laptop|device|model)\b|\bwhere\s+do\s+you\b|おいくつ|何歳|サイズ|机种|机型|尺码|多大|이용(?:하|중)|쓰시|쓰고|쓰나|사용하|선호|평소|주로|좋아하|가입|\byou\s+(?:use|have|usually|subscribe|prefer|like|pay)|\byour\s+(?:usual|preferred|favou?rite)|お使い|ご利用|普段|好き|你(?:平时|用|使用|订阅|喜欢|常)|आप\s.*(?:इस्तेमाल|पसंद)/i
 
+/** "회사에선 윈도우 노트북 써": nobody says 나, and it is theirs all the same. */
+const HABIT = /(?:에서는?|에선|엔|에는|때는|땐|거는|건)\s.*(?:써|써요|쓴다|씁니다|쓰거든|타|타요|입어|신어|마셔|먹어|시켜)\s*[.!~]*\s*$|(?:^|[\s,])mine(?:'s|’s|\s+is)\s/i
 /** Whether a sentence may tell something of the person that lasts. Lets too much through rather than too little: a model looks at it next. */
 export function mayTell(said: string, asked?: string): boolean {
   const text = said.trim()
-  if (text.length < 2 || text.length > 400 || NEVER_KEPT.test(text) || DICTATED.test(text) || maskSecrets(text) !== text) return false
+  if (text.length < (asked ? 1 : 2) || text.length > 400 || NEVER_KEPT.test(text) || DICTATED.test(text) || maskSecrets(text) !== text) return false
   if (asked && ASKS_OF_THEM.test(asked) && text.length <= 80) return true
-  if (/배우는\s*중|배우고\s*있|공부\s*(?:하고|중)|다니고\s*있|다니는\s*중|때려치/.test(text)) return true
+  if (HABIT.test(text) || /배우는\s*중|배우고\s*있|공부\s*(?:하고|중)|다니고\s*있|다니는\s*중|때려치/.test(text)) return true
   if (LASTS.test(text)) return OF_THEMSELVES.test(text) || !/[?？]\s*$/.test(text)
   return OF_THEMSELVES.test(text) && (USES.test(text) || THEN_ASKS.test(text) || !REQUESTS.test(text)) && !/[?？]\s*$/.test(text)
 }
@@ -191,6 +193,11 @@ export function numbersSaid(text: string): Set<string> {
   return out
 }
 
+const ABOUT_ANOTHER = /^\s*(?:他|她|彼女?(?:は|が)|he\b|she\b|they\b|그는|그녀|그\s*사람|그분|상대방?|वह\s)/i
+/** "이백칠십이요" is 270 and the end of a sentence, though 272 can be read out of it. */
+const endsInTens = (text: string, words: string): string =>
+  /[십백천]이(?=야|요|고|며|거든|니까|에요|예요|라|지|네|구|인데|었|다)/.test(words) ? text.replace(/\d*2(?!\d)/g, (number) => (words.includes(number) || !numbersSaid(words).has(String(Number(number) - 2)) ? number : String(Number(number) - 2))) : text
+
 /** The answer, held against what was really said: only that may be kept. */
 export function changesIn(reply: string, heard: readonly Heard[], known: readonly MemoryFact[], now: number): Change[] {
   const from = reply.indexOf('{')
@@ -215,9 +222,10 @@ export function changesIn(reply: string, heard: readonly Heard[], known: readonl
     let text = typeof item['text'] === 'string' ? sanitizePromptValue(item['text'], FACT_MAX + 40) : ''
     // "넷플릭스를 해지하고 티빙만 본다": what is over is taken out, not written down; the rest stays, in their words.
     if (NO_MORE.test(text) && placesIn(words).length > 0) text = partsOf(words).filter((part) => !NO_MORE.test(part) && placesIn(part).length > 0).join(', ')
-    if (text.length < 2 || text.length > FACT_MAX || NEVER_KEPT.test(text) || maskSecrets(text) !== text || /https?:|www\.|@/.test(text)) continue
+    if (text.length < 2 || text.length > FACT_MAX || ABOUT_ANOTHER.test(text) || NEVER_KEPT.test(text) || maskSecrets(text) !== text || /https?:|www\.|@/.test(text)) continue
     // A number nobody said is made up; the month is ours, and "서른둘" may be written 32.
     const month = stamp(now)
+    text = text.split(month).map((piece) => endsInTens(piece, words)).join(month)
     const told = `${words} ${month}`
     const spelled = numbersSaid(words)
     if ((text.replace(month, '').match(/\d+/g) ?? []).some((number) => number.length > 4 || (!told.includes(number) && !spelled.has(number)))) continue
