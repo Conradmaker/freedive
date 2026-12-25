@@ -38,8 +38,9 @@ An open-source alternative to OpenAI Skydive, for any model and any desktop. Pre
 - **It asks first.** Editing text and opening apps just happen. Sending, deleting and paying wait for your OK, and you can answer yes, no or what to do instead.
 - **Your hands always win.** Move the mouse or type to take over. Press `Esc` twice and everything stops.
 - **Your own model.** A ChatGPT, Claude or Google plan, an API key, or a local model.
-- **Nothing is kept.** Screens and audio are never stored. With a local model, nothing leaves your computer.
+- **Screens and audio are never stored.** With a local model, nothing leaves your computer.
 - **It shows its work.** *Activity* lists every request with its steps, where the time went and who allowed it.
+- **It remembers what you tell it.** Say once that you watch on Netflix or can't eat shrimp, and later requests go by it. The list is on this computer, under *Settings › General › Memory*, and the model reads it along with your requests.
 - **It learns your habits.** Keep a correction for next time with one click, or write a rule such as “In Mail: sign as Sam”.
 - **Other agents can hand it work.** Claude Code, Codex or any MCP client can ask for something on screen, with the same approvals: `electron . --cli mcp` from a clone.
 

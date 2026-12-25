@@ -80,11 +80,13 @@ Closing a tab is not instant: it can lose work, so it goes to the model and asks
 | `make it red` · `빨간색으로` · `赤にして` · `改成红色` | Within a minute of Freedive drawing on screen, draws the same marks again in that color (red, blue, green, yellow, orange, purple, white, black). Otherwise it is a normal request. |
 | `go faster` · `slow down` · `천천히 해` · `もっと速くして` · `慢点` | Changes Action pacing one step (Deliberate, Balanced, Fast), even mid-task. |
 | `keep going` · `계속해` | After you took over the mouse, hands control back and carries on, like **Hand back**. |
-| `remember that I sign as Sam` | Keeps a note for every task. Forget it in Settings. |
+| `remember that I sign as Sam` | Keeps a note for every task. Forget it in Settings, or say `forget that I sign as Sam`. |
 | `when I say morning, open Mail and Calendar` | Saves a routine. Saying `morning` alone then does it, instantly when it is an instant command. It is kept with your notes in Settings › Memory. |
 | `save that as a routine called morning` | Saves the request you just made as a routine. |
 
 When Freedive asks back with a list of answers, say which: *the second one*, *두 번째*, *2번* or the words of the answer. A click on it and its number key work too, and anything else you say is taken as your own answer.
+
+What you say about yourself is kept too: *I subscribe to Netflix*, *나 넷플릭스 구독하고 있어*, *나 서른두 살이야*. Later requests go by it. What you mention on the way to something else is looked at once nothing is running. Ask *what do you remember?* or *기억 목록 보여줘* for the list.
 
 ## Other languages
 
