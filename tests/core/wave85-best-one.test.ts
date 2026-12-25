@@ -59,6 +59,14 @@ describe('what is pressed is held against what was written down (TASK-85)', () =
     expect(betterPage('선크림 담아줘', note, '세모스토어 선크림')).toBeUndefined()
   })
 
+  it('tells the same thing in several shops apart by the shop (TASK-89)', () => {
+    const shops = candidatesIn('하나상회: 선크림 맑음 50ml 14,800원 + 배송비 3,000원 = 17,800원, 두리마트: 선크림 맑음 50ml 13,900원 + 배송비 0원 = 13,900원, 세모스토어: 선크림 맑음 50ml 13,200원 + 배송비 2,500원 = 15,700원. 가장 싼 곳은 세모스토어입니다.')
+    expect(shops.map((one) => one.name)).toEqual(['하나상회 선크림 맑음 50ml', '두리마트 선크림 맑음 50ml', '세모스토어 선크림 맑음 50ml'])
+    expect(betterPage('선크림 맑음을 배송비까지 해서 제일 싸게 파는 데서 담아줘', shops, '세모스토어 선크림')).toBe('두리마트 선크림 맑음 50ml')
+    expect(candidatesIn('하나상회는 17,800원, 두리마트는 13,900원').map((one) => one.name)).toEqual(['하나상회', '두리마트'])
+    expect(candidatesIn('검색 결과: 가방 9,000원, 모자 7,000원').map((one) => one.name)).toEqual(['가방', '모자'])
+  })
+
   it('keeps to what the request also asks for', () => {
     expect(betterOne('흰색 이어폰 중에 제일 싼 거 담아줘', note, '무선 이어폰 바람결 흰색 담기')).toBeUndefined()
     expect(betterOne('흰색 이어폰 중에 제일 싼 거 담아줘', note, '무선 이어폰 소리샘 A1 흰색 담기')?.better).toContain('바람결 흰색')

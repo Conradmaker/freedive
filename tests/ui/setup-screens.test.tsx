@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DoctorReportV2, PermissionStatus, SettingsView } from '@shared/bridge'
+import type { MemoryFact } from '@shared/facts'
 import type { ProviderDescriptor } from '@shared/provider'
 import type { ProviderStatusV2 } from '@shared/provider-status'
 import { PLAN_DESCRIPTORS } from '@shared/plan-providers'
@@ -870,6 +871,60 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: [] }))
     expect(panel.getByText('Forgot 3 notes')).toBeInTheDocument()
     expect(panel.getByRole('button', { name: 'Undo' })).toHaveFocus()
+  })
+
+  it('lists, edits, forgets and resets what Freedive picked up by itself, and stops picking up (Memory Panel)', async () => {
+    const updateSettingsV2 = vi.fn(async (patch: object) => {
+      useSetupStore.setState((state) => ({ settingsV2: { ...state.settingsV2!, ...patch } }))
+      return { warnings: [] as string[] }
+    })
+    const netflix: MemoryFact = { id: 'a', text: 'I subscribe to Netflix', cues: ['movie'], does: { what: 'watch', where: 'netflix' }, from: 'said', at: 1 }
+    const maps: MemoryFact = { id: 'b', text: 'Looks up places in Naver Map', cues: ['map'], from: 'habit', at: 2 }
+    useSetupStore.setState({
+      updateSettingsV2: updateSettingsV2 as never,
+      refreshSettingsV2: vi.fn(async () => undefined),
+      settingsV2: { ...DEFAULT_SETTINGS_V2, providers: {}, model: undefined, memory: ['Use Apple Mail'], facts: [netflix, maps] }
+    })
+    render(wrap(<SettingsPage />))
+    fireEvent.click(screen.getByTestId('settings-nav-general'))
+    const panel = within(screen.getByTestId('settings-memory'))
+    const learned = within(panel.getByRole('list', { name: 'Picked up from what you say' }))
+    const rows = learned.getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(within(rows[0]!).queryByText('Habit')).toBeNull()
+    expect(within(rows[1]!).getByText('Habit')).toBeInTheDocument()
+    // The count is of notes alone.
+    expect(panel.getByText('1 of 10')).toBeInTheDocument()
+
+    fireEvent.click(learned.getByRole('button', { name: 'Edit “I subscribe to Netflix”' }))
+    expect(learned.getByRole('textbox')).toHaveAttribute('maxlength', '160')
+    fireEvent.change(learned.getByRole('textbox'), { target: { value: ' I share a Netflix plan ' } })
+    fireEvent.keyDown(learned.getByRole('textbox'), { key: 'Enter' })
+    const shared = { ...netflix, text: 'I share a Netflix plan' }
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ facts: [shared, maps] }))
+    expect(learned.getByRole('button', { name: 'Edit “I share a Netflix plan”' })).toHaveFocus()
+
+    fireEvent.click(learned.getByRole('button', { name: 'Forget “I share a Netflix plan”' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ facts: [maps] }))
+    expect(panel.getByText('I share a Netflix plan', { selector: 'b' })).toBeInTheDocument()
+    expect(panel.getByRole('button', { name: 'Undo' })).toHaveFocus()
+    // Learned in the background meanwhile: Undo keeps it.
+    const age: MemoryFact = { id: 'c', text: "I'm 32", cues: [], from: 'said', at: 3 }
+    act(() => useSetupStore.setState((state) => ({ settingsV2: { ...state.settingsV2!, facts: [maps, age] } })))
+    fireEvent.click(panel.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ facts: [shared, maps, age] }))
+
+    fireEvent.click(panel.getByRole('button', { name: 'Reset memory' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: [], facts: [] }))
+    expect(panel.queryByText('Picked up from what you say')).toBeNull()
+    expect(panel.getByText('Forgot 4 notes')).toBeInTheDocument()
+    fireEvent.click(panel.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ memory: ['Use Apple Mail'], facts: [shared, maps, age] }))
+
+    const learn = panel.getByRole('switch', { name: 'Remember from what I say' })
+    expect(learn).toBeChecked()
+    fireEvent.click(learn)
+    await waitFor(() => expect(updateSettingsV2).toHaveBeenLastCalledWith({ learnFacts: false }))
   })
 
   it('persists barge-in mode and local speech model consent through settings v2', async () => {

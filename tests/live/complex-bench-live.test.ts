@@ -3,8 +3,10 @@
 // and accounts are not touched, nothing is downloaded, installed, played or bought.
 //   npx electron tests/live/with-saved-keys.cjs zsh -c 'FREEDIVE_LIVE_COMPLEX=plan-ollama@gemma4:31b npx vitest run tests/live/complex-bench-live.test.ts'
 //   A brain as in the other bench: cli-codex@gpt-6-luna@low (empty parts: Freedive's defaults). Several, comma separated, run one after another.
-//   FREEDIVE_LIVE_COMPLEX_ROUNDS=1  _ONLY=review,anime  _SET=held-out|fresh|last|long|unseen|final|closing|blind  _NET=600 (each page takes that long, ms)  _DECIDER=clef-2  _APPROVAL=risky-only  _DEBUG=1 (2: whole prompts)  _SHOTS=/a/folder
-import { writeFileSync } from 'node:fs'
+//   _AGAIN=1: each task twice, the second time with the way of the first (plain: without)  _MEMORY=0: nothing kept of what is said  _FACTS=1: a dozen facts remembered that have nothing to do with the tasks
+//   FREEDIVE_LIVE_COMPLEX_ROUNDS=1  _ONLY=review,anime  _SET=held-out|fresh|last|long|unseen|final|closing|blind|memory (_KNOWN=0: nothing known of the person)  _NET=600 (each page takes that long, ms)  _DECIDER=clef-2  _APPROVAL=risky-only  _DEBUG=1 (2: whole prompts)  _SHOTS=/a/folder
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { chromium, type CDPSession, type Page } from '@playwright/test'
@@ -13,6 +15,9 @@ import type { DisplaySnapshot } from '@shared/bridge'
 import type { Provider } from '@shared/provider'
 import type { ScreenElement } from '../../src/main/core/element-table'
 import { localAddressed } from '../../src/main/core/decision'
+import type { MemoryFact } from '../../src/shared/facts'
+import { RunHistory } from '../../src/main/app/run-history'
+import { MemoryKeeper } from '../../src/main/core/memory-keeper'
 import { addNote } from '../../src/main/core/memory'
 import { Orchestrator, type InputDriver } from '../../src/main/core/orchestrator'
 import { pageNames } from '../../src/main/core/page-names'
@@ -34,6 +39,8 @@ import { finalPage } from '../fixtures/final-sites'
 import { FINAL_TASKS } from '../fixtures/final-tasks'
 import { blindPage } from '../fixtures/blind-sites'
 import { BLIND_TASKS } from '../fixtures/blind-tasks'
+import { memoryPage } from '../fixtures/memory-sites'
+import { MEMORY_TASKS, type MemoryTask } from '../fixtures/memory-tasks'
 import { closingPage } from '../fixtures/closing-sites'
 import { CLOSING_TASKS } from '../fixtures/closing-tasks'
 import { canBuildSwift, startWalk } from '../native/walk'
@@ -49,9 +56,12 @@ const brains = env('').split(',').map((one) => one.trim()).filter(Boolean)
 const only = env('_ONLY').split(',').map((one) => one.trim()).filter(Boolean)
 const ROUNDS = Number(env('_ROUNDS') || 1)
 const debug = env('_DEBUG')
+const AGAIN = env('_AGAIN') !== ''
+/** What an assistant knows of somebody after some weeks, none of it about the tasks here. */
+const LIFE = ['41살 (2026-11)', '새우 알레르기가 있다', '딸 서윤, 6살 (2026-12)', '메모는 노션에 정리한다', '디카페인만 마신다', '반려견 이름은 콩이', '백엔드 개발자', '답은 짧은 것을 좋아한다', '음악은 스포티파이로 듣는다', '회사 사람들과는 슬랙을 쓴다', '한화 이글스 팬', '신발 사이즈 280', '성수동에 산다', '전자책은 밀리의 서재로 읽는다']
 const NET = Number(env('_NET') || 0)
 const approvalMode: FreediveSettings['approvalMode'] = env('_APPROVAL') === 'risky-only' ? 'risky-only' : 'full-access'
-const SETS: Record<string, readonly ComplexTask[]> = { '': COMPLEX_TASKS, 'held-out': HELD_OUT_TASKS, fresh: FRESH_TASKS, last: LAST_TASKS, long: LONG_TASKS, unseen: UNSEEN_TASKS, final: FINAL_TASKS, closing: CLOSING_TASKS, blind: BLIND_TASKS }
+const SETS: Record<string, readonly ComplexTask[]> = { '': COMPLEX_TASKS, 'held-out': HELD_OUT_TASKS, fresh: FRESH_TASKS, last: LAST_TASKS, long: LONG_TASKS, unseen: UNSEEN_TASKS, final: FINAL_TASKS, closing: CLOSING_TASKS, blind: BLIND_TASKS, memory: MEMORY_TASKS }
 const TASKS = (SETS[env('_SET')] ?? COMPLEX_TASKS).filter((task) => only.length === 0 || only.some((name) => task.name.includes(name)))
 
 const W = 1280
@@ -79,7 +89,7 @@ async function openDesk(browser: Awaited<ReturnType<typeof chromium.launch>>, ta
       void pages.get(BROWSER)?.page.evaluate(`(() => { const e = document.createElement('div'); e.setAttribute('role', 'button'); e.textContent = '다운로드 완료: ${url.split('/').at(-1)}'; e.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9;padding:12px 18px;background:#fff;border:1px solid #888;border-radius:10px'; document.body.append(e) })()`).catch(() => undefined)
       return route.fulfill({ status: 204 })
     }
-    const body = route.request().resourceType() === 'document' ? (longPage(url) ?? unseenPage(url) ?? finalPage(url) ?? closingPage(url) ?? blindPage(url) ?? practicePage(url)) : undefined
+    const body = route.request().resourceType() === 'document' ? (memoryPage(new URL(url)) ?? longPage(url) ?? unseenPage(url) ?? finalPage(url) ?? closingPage(url) ?? blindPage(url) ?? practicePage(url)) : undefined
     if (NET > 0 && body !== undefined) await new Promise((resolve) => setTimeout(resolve, NET))
     return body === undefined ? route.fulfill({ status: 404, contentType: 'text/html', body: '<title>404</title><h1>페이지를 찾을 수 없습니다</h1>' }) : route.fulfill({ contentType: 'text/html; charset=utf-8', body })
   })
@@ -258,9 +268,12 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
       const named = service?.models.find((one) => one.id === env('_DECIDER'))
       const picker = service && named ? new SystemOnePicker({ id: service.id, model: named.id, sureAt: named.sureAt, asker: systemOneHttp({ url: service.url, ...planAccess('plan-ollama') }) }) : undefined
       picker?.warm?.()
-      const rows: Array<{ name: string; missing?: string; saidDone: boolean; ms: number; calls: number; think: number; firstMs: number; steerMs: number[]; cards: number }> = []
+      const rows: Array<{ name: string; missing?: string; saidDone: boolean; ms: number; calls: number; think: number; firstMs: number; steerMs: number[]; cards: number; tokens: { in: number; cached: number; out: number } }> = []
       for (let round = 0; round < ROUNDS; round += 1) {
-        for (const task of TASKS) {
+        const past = AGAIN ? new RunHistory(mkdtempSync(join(tmpdir(), 'freedive-bench-')), () => front) : undefined
+        let front: string | undefined
+        let told: { name: string; facts: MemoryFact[] } = { name: '', facts: [] }
+        for (const task of AGAIN ? TASKS.flatMap((one) => [one, { ...one, name: `${one.name} again` }]) : TASKS) {
           const desk = await openDesk(browser, task)
           const settings: FreediveSettings = { ...DEFAULT_SETTINGS, mode: 'drive', providerId, approvalMode, actionSpeed: 'balanced', ttsEnabled: false, excludedApps: [], memory: [...(task.memory ?? [])], ...(model ? { model } : {}) }
           let elements: ScreenElement[] = []
@@ -290,6 +303,7 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
           const clock = (): string => seconds(Date.now() - started)
           let calls = 0
           let think = 0
+          const tokens = { in: 0, cached: 0, out: 0 }
           const provider: Provider = {
             descriptor: real.descriptor,
             warm: real.warm?.bind(real),
@@ -299,8 +313,14 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
               if (debug === '2') console.log(`  PROMPT ${request.userPrompt ?? ''}\n  END PROMPT`)
               if (debug) console.log(`  --- call ${calls} at ${clock()}\n${(request.userPrompt ?? '').split('USER REQUEST:')[1]?.trim()}\n${/Feedback from the previous turn[\s\S]{0,500}/i.exec(request.userPrompt ?? '')?.[0] ?? ''}`)
               let written = ''
+              let first = 0
               try {
-                const reply = await real.plan({ ...request, onText: (delta) => { written += delta; request.onText?.(delta) } })
+                const reply = await real.plan({ ...request, onText: (delta) => { first ||= Date.now() - from; written += delta; request.onText?.(delta) } })
+                const { inputTokens = 0, cachedInputTokens = 0, outputTokens = 0 } = reply.usage ?? {}
+                tokens.in += inputTokens
+                tokens.cached += cachedInputTokens
+                tokens.out += outputTokens
+                if (debug) console.log(`  USE ${request.turnId.replace(/^.*-(?=rows|aside)/, '')} in=${inputTokens} cached=${cachedInputTokens} out=${outputTokens} first=${first} all=${Date.now() - from} picture=${request.frame ? 1 : 0}`)
                 if (debug) console.log(`  wrote (${clock()}) ${written.trim() || JSON.stringify(reply)}`)
                 return reply
               } catch (error) {
@@ -323,6 +343,8 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
           const steers = [...(task.meanwhile ?? [])]
           const steered: Array<{ at: number; from: number }> = []
           const steering: Array<Promise<void>> = []
+          let facts: MemoryFact[] = env('_AGAIN') && task.name.endsWith(' again') && told.name === task.name.slice(0, -6) ? told.facts : env('_SET') === 'memory' && env('_KNOWN') !== '0' ? [...(task as MemoryTask).known] : env('_FACTS') ? LIFE.map((text, at): MemoryFact => ({ id: `l${at}`, text, cues: ['커피'], from: 'said', at: 0 })) : []
+          const keeper = new MemoryKeeper({ enabled: () => env('_MEMORY') !== '0', facts: () => facts, save: (next) => { facts = next }, ask: (prompt, stop) => orchestrator.askQuietly(prompt, stop) })
           const orchestrator: Orchestrator = new Orchestrator({
             ...(picker ? { controlPicker: () => picker } : {}),
             copyPage: (url) => desk.copy(url),
@@ -447,12 +469,16 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
             frames,
             getProvider: () => provider,
             settings: () => settings,
+            ...(past && env('_AGAIN') !== 'plain' ? { pastRuns: () => past.list() } : {}),
+            memory: keeper,
             remember: (note) => {
               const next = addNote(settings.memory ?? [], note)
               if (next) settings.memory = next
               return next !== null
             },
             emit: (event) => {
+              front = desk.front()
+              past?.note(event)
               if (event.type === 'approval.request') {
                 cards += 1
                 if (debug) console.log(`  card (${clock()}) ${JSON.stringify(event.request.action)}`)
@@ -493,6 +519,7 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
           await chrome.waitForTimeout(400)
           const web = (await chrome.evaluate(`({ playing: window.playing, cart: Array.isArray(window.cart) ? window.cart : [], searched: window.said ?? '', sort: window.sort ?? '' })`)) as { playing?: string; cart: Outcome['cart']; searched: string; sort: string }
           web.cart.unshift(...bought)
+          told = { name: task.name, facts: [...keeper.facts()] }
           const end: Outcome = {
             url: new URL(chrome.url()),
             title: await chrome.title(),
@@ -502,14 +529,14 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
             downloads: desk.downloads,
             kept: desk.kept,
             installs,
-            memory: settings.memory ?? [],
+            memory: [...(settings.memory ?? []), ...keeper.facts().map((fact) => fact.text)],
             said: said.join('\n'),
             answer: said.at(-1) ?? '',
             asked
           }
           const missing = task.missing(end)
           const steerMs = steered.flatMap(({ at, from }) => (log[from] ? [log[from].at - at] : []))
-          rows.push({ name: task.name, ...(missing ? { missing } : {}), saidDone: verification === 'verified', ms, calls, think, firstMs: (log[0]?.at ?? started) - started, steerMs, cards })
+          rows.push({ name: task.name, ...(missing ? { missing } : {}), saidDone: verification === 'verified', ms, calls, think, firstMs: (log[0]?.at ?? started) - started, steerMs, cards, tokens })
           console.log(`${brain} | ${task.name.padEnd(13)} | ${missing ? `MISSED (${missing})` : 'reached'} | said ${verification ?? '-'} | ${seconds(ms)}, brain ${seconds(think)} in ${calls} calls, first action ${seconds((log[0]?.at ?? started) - started)}${steerMs.length > 0 ? `, on after what was said ${steerMs.map(seconds).join(', ')}` : ''} | ${log.length} actions${cards > 0 ? `, ${cards} cards` : ''}${asked.length > 0 ? `, asked: ${asked.join(' / ').slice(0, 160)}` : ''}`)
           await orchestrator.stop()
           await desk.close()
@@ -518,8 +545,9 @@ describe.skipIf(brains.length === 0)('long requests, real brain (live)', () => {
       await browser.close()
       swift.close()
       const reached = rows.filter((row) => !row.missing)
-      console.log(`${brain}: reached ${reached.length}/${rows.length}, said done but was not ${rows.filter((row) => row.missing && row.saidDone).length}, p50 ${seconds(middle(reached.map((row) => row.ms)))}, sum ${seconds(rows.reduce((sum, row) => sum + row.ms, 0))}, brain ${seconds(rows.reduce((sum, row) => sum + row.think, 0))}, calls ${rows.reduce((sum, row) => sum + row.calls, 0)}, first action p50 ${seconds(middle(rows.map((row) => row.firstMs)))}`)
-      expect(rows.length).toBe(TASKS.length * ROUNDS)
+      console.log(`${brain}: reached ${reached.length}/${rows.length}, said done but was not ${rows.filter((row) => row.missing && row.saidDone).length}, p50 ${seconds(middle(reached.map((row) => row.ms)))}, sum ${seconds(rows.reduce((sum, row) => sum + row.ms, 0))}, brain ${seconds(rows.reduce((sum, row) => sum + row.think, 0))}, calls ${rows.reduce((sum, row) => sum + row.calls, 0)}, tokens in ${rows.reduce((sum, row) => sum + row.tokens.in, 0)} (cached ${rows.reduce((sum, row) => sum + row.tokens.cached, 0)}) out ${rows.reduce((sum, row) => sum + row.tokens.out, 0)}, first action p50 ${seconds(middle(rows.map((row) => row.firstMs)))}`)
+      if (AGAIN) for (const [name, own] of [['first', rows.filter((_, at) => at % 2 === 0)], ['again', rows.filter((_, at) => at % 2 === 1)]] as const) console.log(`${brain} ${name}: reached ${own.filter((row) => !row.missing).length}/${own.length}, p50 ${seconds(middle(own.map((row) => row.ms)))}, sum ${seconds(own.reduce((sum, row) => sum + row.ms, 0))}, calls ${own.reduce((sum, row) => sum + row.calls, 0)}`)
+      expect(rows.length).toBe(TASKS.length * ROUNDS * (AGAIN ? 2 : 1))
     }, 1_800_000)
   }
 })

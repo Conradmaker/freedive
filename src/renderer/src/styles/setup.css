@@ -547,6 +547,12 @@
   white-space: pre-line;
 }
 
+.mem-tag {
+  margin-left: 4px;
+  color: var(--aui-muted);
+  font-size: 11px;
+}
+
 /* Edit and Forget show on hover or keyboard focus. */
 .mem-acts {
   display: inline-flex;
@@ -654,6 +660,33 @@
   gap: 8px;
   padding: 6px 16px 6px 6px;
   border-top: 0.5px solid var(--aui-border);
+}
+
+/* Its switch sits in a card of its own above, as cards of rows do. */
+.page-card + .mem {
+  margin-top: 8px;
+}
+
+/* No notes, but learned facts: the card opens with New memory. */
+.mem-list:empty {
+  display: none;
+}
+
+.mem-list:empty + .mem-foot {
+  border-top: 0;
+}
+
+.mem-facts {
+  border-top: 0.5px solid var(--aui-border);
+}
+
+.mem-facts h3 {
+  margin: 0;
+  padding: 12px 16px 0;
+  color: var(--aui-muted);
+  font-size: 12px;
+  font-weight: var(--fd-weight-regular);
+  line-height: 16px;
 }
 
 .mem-add {

@@ -140,6 +140,20 @@ describe('resident Codex (codex app-server)', () => {
     expect(result.text).toBe(PLAN)
   })
 
+  it('takes a question on the side to a thread of its own (TASK-89)', async () => {
+    const fake = fakeCodex({ answer: (text) => (text.startsWith('Reply') ? '{"ok":true}' : text.startsWith('Note') ? '{"items":[]}' : PLAN) })
+    const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/private/empty', mcpServers: async () => [] })
+    const signal = new AbortController().signal
+    const ask = (text: string): Promise<unknown> => client.turn({ text, outputSchema: {}, signal, timeoutMs: 1000 })
+    const threadOf = (start: string): unknown => fake.request('turn/start').find((turn) => (turn.params!['input'] as Array<{ text?: string }>).some((item) => item.text?.startsWith(start)))!.params!['threadId']
+    await ask('Click Log in')
+    expect((await client.jot('Note what lasts', signal, 1000)).text).toBe('{"items":[]}')
+    await ask('Click Search')
+    expect(threadOf('Click Search')).toBe(threadOf('Click Log in'))
+    expect(threadOf('Note')).not.toBe(threadOf('Click Log in'))
+    client.close()
+  })
+
   it('streams the retry when the first try wrote nothing', async () => {
     const fake = fakeCodex({ answer: () => PLAN, failedTry: '' })
     const client = new CodexAppServerClient({ spawn: () => fake.child, cwd: '/private/empty', mcpServers: async () => [] })

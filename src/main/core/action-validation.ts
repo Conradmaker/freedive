@@ -355,7 +355,7 @@ function parseAction(given: unknown, index: number, errors: string[]): Action | 
         errors.push(`${label}: open-app needs app`)
         return undefined
       }
-      const opened = app.trim().slice(0, 120)
+      const opened = webAddress(app.trim()) ?? app.trim().slice(0, 120)
       const browser = value['browser']
       // Only for a web page: which browser shows it, never a second app to launch.
       return typeof browser === 'string' && browser.trim() && /^https?:\/\//i.test(opened)
@@ -454,6 +454,19 @@ function composed(value: unknown): unknown {
   if (typeof value === 'string') return value.normalize('NFC')
   if (Array.isArray(value)) return value.map(composed)
   return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, composed(item)])) : value
+}
+
+/**
+ * "https://map.naver.com/p/search/강남역 국수집": brains write the words as they are, and with a space in it that was taken for the
+ * name of an app nobody has (step-5, 60 s lost, 12-25). Cut at 120 like a name, a search of ten Korean letters lost its end.
+ */
+function webAddress(text: string): string | undefined {
+  if (!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(text) || text.length > 2000) return undefined
+  try {
+    return /[^\x21-\x7e]/.test(text) ? new URL(text).href : text
+  } catch {
+    return undefined
+  }
 }
 
 /**

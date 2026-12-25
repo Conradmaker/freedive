@@ -22,6 +22,7 @@ const SERVICES: readonly Service[] = [
   { site: 'primevideo', ko: '프라임 비디오', en: 'Prime Video' },
   { site: 'appletv', ko: '애플 TV', en: 'Apple TV' }
 ]
+export const WATCH_AT: ReadonlySet<string> = new Set(SERVICES.map((one) => one.site))
 const OFFERED = 4
 
 const WATCH = [
@@ -124,6 +125,8 @@ export interface WatchAnswer {
   url: string
   note: string
   said: string
+  /** The same, one for each service: what they leave later goes by itself. */
+  each: Array<{ where: string; note: string }>
 }
 /** The answer to "which service?": where to go for the title, and what to keep. Null when it names none. */
 export function answeredService(goal: string, answer: string, language: string | undefined): WatchAnswer | null {
@@ -131,6 +134,7 @@ export function answeredService(goal: string, answer: string, language: string |
   if (title === undefined) return null
   const services = servicesHad(answer)
   if (services.length === 0) return null
-  const saved = (SAVED[language ?? 'English'] ?? SAVED['English']!)(services.map((one) => (language === 'Korean' ? one.ko : one.en)).join(', '))
-  return { url: address(services[0]!, title), ...saved }
+  const words = SAVED[language ?? 'English'] ?? SAVED['English']!
+  const called = (one: Service): string => (language === 'Korean' ? one.ko : one.en)
+  return { url: address(services[0]!, title), ...words(services.map(called).join(', ')), each: services.map((one) => ({ where: one.site, note: words(called(one)).note })) }
 }

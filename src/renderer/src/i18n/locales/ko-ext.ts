@@ -164,7 +164,7 @@ export const settingsExt = {
     openAtLoginDesc: '메뉴 막대나 트레이에서 기다리고, 마이크는 꺼 둡니다',
     openAtLoginBlocked: '다른 시작 파일이 있습니다. {path}를 옮기거나 지우면 쓸 수 있습니다.',
     memoryLabel: '기억',
-    memoryDesc: '기억해 달라고 한 내용입니다. 요청할 때 모델이 함께 읽습니다.',
+    memoryDesc: 'Freedive가 기억하는 내용입니다. 요청할 때 모델이 함께 읽습니다.',
     memoryReset: '기억 초기화',
     memoryForget: '“{note}” 지우기',
     memoryEdit: '“{note}” 고치기',
@@ -176,6 +176,10 @@ export const settingsExt = {
     memoryForgotAll: '{count}개 모두 잊음',
     memoryUndo: '되돌리기',
     memoryEmpty: '아직 없습니다. “기억해: …”라고 말하거나 직접 추가하세요.',
+    memoryFacts: '대화에서 알게 된 것',
+    memoryHabit: '습관',
+    learnFactsLabel: '대화에서 기억하기',
+    learnFactsDesc: '구독, 자주 쓰는 앱, 취향처럼 다음에도 쓸 말을 작업이 없을 때 따로 정리합니다. 비밀번호나 카드 번호는 저장하지 않습니다.',
     customInstructionsPlaceholder: '예: 이메일은 Apple Mail로 보내기',
 } as const
 

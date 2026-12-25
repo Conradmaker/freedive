@@ -194,7 +194,7 @@ export const en = {
     items: [
       { title: 'Risky steps wait for you.', text: 'Sending, deleting and paying need your OK. Answer yes, no, or what to do instead.' },
       { title: 'Passwords stay out of reach.', text: 'Password fields are never touched, and it pauses in front of 1Password, your bank or any app you exclude.' },
-      { title: 'Nothing is kept.', text: 'Screens and audio are never stored. The short history clears in one click.' },
+      { title: 'No recordings.', text: 'Screens and audio are never stored. What it remembers about you is on this computer, and yours to delete.' },
       { title: 'Web pages can’t give it orders.', text: 'Text on the screen is treated as data, never as instructions.' }
     ],
     link: 'Read the security notes'

@@ -164,7 +164,7 @@ export const settingsExt = {
     openAtLoginDesc: '在菜单栏或托盘等待，麦克风保持关闭',
     openAtLoginBlocked: '已有其他启动文件。移动或删除 {path} 后即可使用。',
     memoryLabel: '记忆',
-    memoryDesc: '你让 Freedive 记住的内容，提出请求时模型会一并读取',
+    memoryDesc: 'Freedive 记住的内容，提出请求时模型会一并读取',
     memoryReset: '重置记忆',
     memoryForget: '删除“{note}”',
     memoryEdit: '编辑“{note}”',
@@ -176,6 +176,10 @@ export const settingsExt = {
     memoryForgotAll: '已删除全部 {count} 条',
     memoryUndo: '撤销',
     memoryEmpty: '还没有。说“记住：…”，或在这里添加。',
+    memoryFacts: '从对话中了解到的',
+    memoryHabit: '习惯',
+    learnFactsLabel: '从对话中记住',
+    learnFactsDesc: '订阅、常用应用、喜好等以后用得上的内容，会在没有任务时整理。不会保存密码或卡号。',
     customInstructionsPlaceholder: '例如：用 Apple Mail 发邮件',
 } as const
 

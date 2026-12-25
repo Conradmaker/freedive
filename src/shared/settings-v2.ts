@@ -1,5 +1,6 @@
 import type { DeciderMode, DecisionServiceSettings } from './decision-models'
 import type { ActionSpeed, ApprovalMode, ExecutionMode } from './events'
+import type { MemoryFact } from './facts'
 import type { LocalePreference } from './locale'
 import type { SttServiceId } from './stt-services'
 
@@ -186,6 +187,10 @@ export interface SettingsViewV2 {
   maxStepsPerTurn?: number
   customInstructions?: string
   memory?: string[]
+  /** What was picked up from what the person said, in the background (`core/facts.ts`). */
+  facts?: MemoryFact[]
+  /** Pick such things up; on by default. */
+  learnFacts?: boolean
   keepFocus?: boolean
   /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
   updateCheckDaily?: boolean
@@ -241,6 +246,10 @@ export interface SettingsUpdateInputV2 {
   maxStepsPerTurn?: number
   customInstructions?: string
   memory?: string[]
+  facts?: MemoryFact[]
+  learnFacts?: boolean
+  /** Kept by the main process: habits taken out of the list. */
+  droppedHabits?: string[]
   keepFocus?: boolean
   /** Ask GitHub once a day for a newer release; off until you turn it on (Opensky UPD-1). */
   updateCheckDaily?: boolean
@@ -294,6 +303,8 @@ export const DEFAULT_SETTINGS_V2: SettingsViewV2 = {
   maxStepsPerTurn: DEFAULT_MAX_STEPS,
   customInstructions: '',
   memory: [],
+  facts: [],
+  learnFacts: true,
   keepFocus: true,
   updateCheckDaily: false,
   updateInstall: false,

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { FACT_MAX, type MemoryFact } from '@shared/facts'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { PageGroup } from './Page'
+import { Switch } from './ui'
 
 const MAX_NOTES = 10
+const NOTE_MAX = 200
 
 // affectUI Memory Panel's 16px line glyphs.
 const Glyph = ({ d }: { d: string }): React.JSX.Element => (
@@ -15,31 +18,47 @@ const FORGET = 'M2.5 4.5h11M6.5 4.5V3.2a.7.7 0 0 1 .7-.7h1.6a.7.7 0 0 1 .7.7v1.3
 const UNDO = 'M5.5 3.5 3 6l2.5 2.5M3.2 6h6.3a3.5 3.5 0 0 1 0 7H7'
 const ADD = 'M8 3.5v9M3.5 8h9'
 
-/** A note being written: an existing one (its index) or a new one (-1). */
-type Draft = { index: number; text: string }
+/** What a change saves: only the list it touched. */
+type MemoryPatch = { memory?: string[]; facts?: MemoryFact[] }
+
+/** A line being written: a note (its index, or -1 for a new one) or a learned fact (its id: more may be learned meanwhile). */
+type Draft = { at: number | string; text: string; was?: string }
 
 /**
- * affectUI Memory Panel (Clean): what Freedive was asked to remember. Each note
- * edits in place or is forgotten from its row; the foot adds one and says how full
- * memory is, and the head offers Reset or, after a forget, Undo.
+ * affectUI Memory Panel (Clean): what Freedive was asked to remember, then what it picked up by itself. Each line
+ * edits in place or is forgotten from its row; the foot adds a note and says how full the notes are, and the head
+ * offers Reset or, after a forget, Undo.
  */
-export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (next: string[]) => void }): React.JSX.Element {
+export function MemoryPanel({
+  notes,
+  facts,
+  learn,
+  onChange,
+  onLearn
+}: {
+  notes: string[]
+  facts: MemoryFact[]
+  learn: boolean
+  onChange: (patch: MemoryPatch) => void
+  onLearn: (learn: boolean) => void
+}): React.JSX.Element {
   const t = useT()
+  const factsId = useId()
   const [draft, setDraft] = useState<Draft | null>(null)
-  // What a forget replaced: one note (shown in the caption) or all of them.
-  const [undo, setUndo] = useState<{ notes: string[]; note?: string } | null>(null)
+  // What a forget took away: one line (shown in the caption) or all of them.
+  const [undo, setUndo] = useState<(MemoryPatch & { line?: string }) | null>(null)
   // Each change removes the control in focus; the keyboard goes where the next move is.
   const root = useRef<HTMLElement>(null)
   const focusNext = useRef<string | undefined>(undefined)
-  // The saved notes come back a render later, so the target is kept until it is there.
+  // The saved lines come back a render later, so the target is kept until it is there.
   useEffect(() => {
     const target = focusNext.current && root.current?.querySelector<HTMLElement>(focusNext.current)
     if (!target) return
     target.focus()
     focusNext.current = undefined
   })
-  // Out of the editor: back to that note's Edit, or to New memory for another.
-  const back = (from: Draft | null): string => (from && from.index >= 0 ? `.mem-item:nth-child(${from.index + 1}) .mem-icon` : '.mem-add')
+  // Out of the editor: back to that line's Edit, or to New memory for another.
+  const back = (from: Draft | null): string => (from && from.at !== -1 ? `[data-line="${from.at}"] .mem-icon` : '.mem-add')
   const close = (): void => {
     focusNext.current = back(draft)
     setDraft(null)
@@ -52,18 +71,26 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
     return () => clearTimeout(timer)
   }, [undo])
 
-  const change = (next: string[], forgot?: { note?: string }): void => {
+  const change = (patch: MemoryPatch, forgot?: { line?: string }): void => {
     // A forget offers Undo; an undo puts Reset back.
     focusNext.current = forgot ? '.mem-action-undo' : draft ? back(draft) : '.mem-action'
-    setUndo(forgot ? { notes, ...forgot } : null)
+    setUndo(forgot ? { ...(patch.memory && { memory: notes }), ...(patch.facts && { facts }), ...forgot } : null)
     setDraft(null)
-    onChange([...new Set(next)])
+    onChange(patch)
   }
+
+  const restore = ({ memory, facts: before }: MemoryPatch): void =>
+    change({
+      ...(memory && { memory }),
+      // What was learned since the forget stays.
+      ...(before && { facts: [...before, ...facts.filter((fact) => !before.some((old) => old.id === fact.id))] })
+    })
 
   const save = (): void => {
     const text = draft?.text.trim()
     if (!draft || !text) return
-    change(draft.index < 0 ? [...notes, text] : notes.map((note, index) => (index === draft.index ? text : note)))
+    if (typeof draft.at === 'string') change({ facts: facts.map((fact) => (fact.id === draft.at ? { ...fact, text } : fact)) })
+    else change({ memory: [...new Set(draft.at < 0 ? [...notes, text] : notes.map((note, index) => (index === draft.at ? text : note)))] })
   }
 
   const editor = (
@@ -71,12 +98,12 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
       <textarea
         className="mem-edit"
         rows={1}
-        maxLength={200}
+        maxLength={typeof draft?.at === 'string' ? FACT_MAX : NOTE_MAX}
         autoFocus
         onFocus={(event) => event.currentTarget.setSelectionRange(event.currentTarget.value.length, event.currentTarget.value.length)}
         value={draft?.text ?? ''}
         placeholder={t('settings', 'memoryPlaceholder')}
-        aria-label={t('settings', 'memoryNew')}
+        aria-label={draft?.was ? t('settings', 'memoryEdit', { note: draft.was }) : t('settings', 'memoryNew')}
         onChange={(event) => setDraft((current) => current && { ...current, text: event.target.value })}
         onKeyDown={(event) => {
           if (event.key === 'Escape') close()
@@ -97,6 +124,34 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
     </>
   )
 
+  const row = (at: number | string, text: string, forget: () => void, tag?: string): React.JSX.Element => (
+    <li key={at} className="mem-item" data-line={at} data-editing={draft?.at === at || undefined}>
+      {draft?.at === at ? (
+        editor
+      ) : (
+        <>
+          <p className="mem-text">
+            {text}
+            {tag && (
+              <>
+                {' '}
+                <span className="mem-tag">{tag}</span>
+              </>
+            )}
+          </p>
+          <span className="mem-acts">
+            <button type="button" className="mem-icon" aria-label={t('settings', 'memoryEdit', { note: text })} onClick={() => setDraft({ at, text, was: text })}>
+              <Glyph d={EDIT} />
+            </button>
+            <button type="button" className="mem-icon mem-icon-forget" aria-label={t('settings', 'memoryForget', { note: text })} onClick={forget}>
+              <Glyph d={FORGET} />
+            </button>
+          </span>
+        </>
+      )}
+    </li>
+  )
+
   // "Forgot “{note}”" split around the note, so only the note is cut short.
   const [before, after] = t('settings', 'memoryForgot', { note: '\u0000' }).split('\u0000')
 
@@ -108,73 +163,52 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
       sub={t('settings', 'memoryDesc')}
       aside={
         undo ? (
-          <button type="button" className="mem-action mem-action-undo" onClick={() => change(undo.notes)}>
+          <button type="button" className="mem-action mem-action-undo" onClick={() => restore(undo)}>
             <Glyph d={UNDO} />
             {t('settings', 'memoryUndo')}
           </button>
         ) : (
-          notes.length > 0 && (
-            <button type="button" className="mem-action" onClick={() => change([], {})}>
+          notes.length + facts.length > 0 && (
+            <button
+              type="button"
+              className="mem-action"
+              onClick={() => change({ ...(notes.length > 0 && { memory: [] }), ...(facts.length > 0 && { facts: [] }) }, {})}
+            >
               {t('settings', 'memoryReset')}
             </button>
           )
         )
       }
     >
+      <div className="page-card">
+        <Switch label={t('settings', 'learnFactsLabel')} description={t('settings', 'learnFactsDesc')} checked={learn} onChange={onLearn} />
+      </div>
       <div className="mem">
       <ul className="mem-list">
-        {notes.map((note, index) => (
-          // By place, not text: a saved edit keeps its row, and its Edit button keeps focus.
-          <li key={index} className="mem-item" data-editing={draft?.index === index || undefined}>
-            {draft?.index === index ? (
-              editor
-            ) : (
-              <>
-                <p className="mem-text">{note}</p>
-                <span className="mem-acts">
-                  <button
-                    type="button"
-                    className="mem-icon"
-                    aria-label={t('settings', 'memoryEdit', { note })}
-                    onClick={() => setDraft({ index, text: note })}
-                  >
-                    <Glyph d={EDIT} />
-                  </button>
-                  <button
-                    type="button"
-                    className="mem-icon mem-icon-forget"
-                    aria-label={t('settings', 'memoryForget', { note })}
-                    onClick={() => change(notes.filter((other) => other !== note), { note })}
-                  >
-                    <Glyph d={FORGET} />
-                  </button>
-                </span>
-              </>
-            )}
-          </li>
-        ))}
-        {notes.length === 0 && draft?.index !== -1 && <li className="mem-empty">{t('settings', 'memoryEmpty')}</li>}
+        {/* By place, not text: a saved edit keeps its row, and its Edit button keeps focus. */}
+        {notes.map((note, index) => row(index, note, () => change({ memory: notes.filter((other) => other !== note) }, { line: note })))}
+        {notes.length + facts.length === 0 && draft?.at !== -1 && <li className="mem-empty">{t('settings', 'memoryEmpty')}</li>}
       </ul>
 
       <div className="mem-foot">
-        {draft?.index === -1 ? (
+        {draft?.at === -1 ? (
           <div className="mem-new">{editor}</div>
         ) : (
-          <button type="button" className="mem-add" disabled={notes.length >= MAX_NOTES} onClick={() => setDraft({ index: -1, text: '' })}>
+          <button type="button" className="mem-add" disabled={notes.length >= MAX_NOTES} onClick={() => setDraft({ at: -1, text: '' })}>
             <Glyph d={ADD} />
             {t('settings', 'memoryNew')}
           </button>
         )}
         <span className="mem-caption" aria-live="polite">
-          {undo?.note !== undefined ? (
-            <span key={undo.note} className="mem-swap mem-forgot">
+          {undo?.line !== undefined ? (
+            <span key={undo.line} className="mem-swap mem-forgot">
               <span className="mem-flat">{before}</span>
-              <b className="mem-quote">{undo.note}</b>
+              <b className="mem-quote">{undo.line}</b>
               <span className="mem-flat">{after}</span>
             </span>
           ) : undo ? (
             <span key="all" className="mem-swap">
-              {t('settings', 'memoryForgotAll', { count: undo.notes.length })}
+              {t('settings', 'memoryForgotAll', { count: (undo.memory?.length ?? 0) + (undo.facts?.length ?? 0) })}
             </span>
           ) : (
             <span key="count" className="mem-swap">
@@ -183,6 +217,22 @@ export function MemoryPanel({ notes, onChange }: { notes: string[]; onChange: (n
           )}
         </span>
       </div>
+
+      {facts.length > 0 && (
+        <div className="mem-facts">
+          <h3 id={factsId}>{t('settings', 'memoryFacts')}</h3>
+          <ul className="mem-list" aria-labelledby={factsId}>
+            {facts.map((fact) =>
+              row(
+                fact.id,
+                fact.text,
+                () => change({ facts: facts.filter((other) => other.id !== fact.id) }, { line: fact.text }),
+                fact.from === 'habit' ? t('settings', 'memoryHabit') : undefined
+              )
+            )}
+          </ul>
+        </div>
+      )}
       </div>
     </PageGroup>
   )

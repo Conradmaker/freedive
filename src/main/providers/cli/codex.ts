@@ -8,7 +8,7 @@ import { normalizeCliModel } from '@shared/cli-providers'
 import { CODEX_CLI_DESCRIPTOR } from '@shared/provider-descriptors'
 
 export { CODEX_CLI_DESCRIPTOR }
-import type { FramePayload, Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
+import type { FramePayload, Provider, ProviderRequest, ProviderResponse, ProviderUsage } from '@shared/provider'
 import { buildAntigravityAcpPrompt } from './antigravity'
 import { toProviderResponse } from '../plan'
 import { checkCliBinary, runCli, type CliRunResult } from './cli-runner'
@@ -166,6 +166,14 @@ export class CodexCliProvider implements Provider {
       }
     }
     return this.planOneShot(request)
+  }
+
+  async jot(prompt: string, signal: AbortSignal): Promise<{ text: string; usage?: ProviderUsage }> {
+    const client = this.appServerClient()
+    // Without the resident process every question starts Codex anew: too much for a note.
+    if (!client) throw new Error('Codex takes no notes without its app server')
+    const { text, usage } = await client.jot(prompt, signal, this.timeoutMs)
+    return { text, ...(usage ? { usage } : {}) }
   }
 
   private appServerClient(): CodexAppServerClient | undefined {

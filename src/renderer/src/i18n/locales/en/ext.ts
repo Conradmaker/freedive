@@ -168,7 +168,7 @@ export const settingsExt = {
     openAtLoginDesc: 'Waits in the menu bar or tray, microphone off',
     openAtLoginBlocked: 'Another startup file is in the way. Move or remove {path} to use this.',
     memoryLabel: 'Memory',
-    memoryDesc: 'What you asked Freedive to remember. The model reads it with each request.',
+    memoryDesc: 'What Freedive remembers. The model reads it along with your requests.',
     memoryReset: 'Reset memory',
     memoryForget: 'Forget “{note}”',
     memoryEdit: 'Edit “{note}”',
@@ -180,6 +180,10 @@ export const settingsExt = {
     memoryForgotAll: 'Forgot {count} notes',
     memoryUndo: 'Undo',
     memoryEmpty: 'Nothing yet. Say “remember that …” or add one.',
+    memoryFacts: 'Picked up from what you say',
+    memoryHabit: 'Habit',
+    learnFactsLabel: 'Remember from what I say',
+    learnFactsDesc: 'Notes things worth knowing next time, like your subscriptions, usual apps and tastes, while no task is running. Never saves passwords or card numbers.',
     customInstructionsPlaceholder: 'E.g. Use Apple Mail for email',
 } as const
 

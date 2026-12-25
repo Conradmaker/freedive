@@ -5,6 +5,25 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Added
+
+- **It remembers what you say about yourself.** "I'm on Netflix", "I can't eat shrimp", "I always use Naver Map": said once, on the way to something else or on its own, and later requests go by it. It is looked at only while nothing is running, so no request waits for it. See, change or delete it in *Settings › General › Memory*, say "forget that I use Netflix", or switch it off there. Passwords, card numbers, health, religion and politics are left out.
+- **The way that worked last time.** When a request is like one that went well before, the model is told those steps and writes the whole way in one reply. The page it begins on opens while the model is still being asked.
+- Live voice models know what is remembered too.
+
+### Changed
+
+- Doing the same thing a second time took about a tenth less time in our tests, and up to half where the way is short. A first time is about as quick as before.
+- With a local server, Antigravity or a live voice model, only plain statements ("I subscribe to Netflix", your age) and habits are remembered: a question on the side would hold up your requests there.
+
+### Fixed
+
+- A web address with a space or with Korean letters in it was taken for the name of an app, which cost up to a minute.
+- Long web addresses were cut off after 120 characters.
+- "The cheapest one" could offer something you had said you cannot eat.
+- Comparing several shops, the model could write down the right totals and still order from a dearer one. The cheapest by its own numbers is opened now.
+- Something that was held back could be reported as done.
+
 ## 0.7.0 - 2026-12-25
 
 ### Added

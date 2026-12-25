@@ -1,4 +1,5 @@
 import { AUTO_STT_MODEL, WHISPER_BASE } from '@shared/stt-models'
+import { CUE_MAX, CUES_MAX, FACT_MAX, MAX_FACTS, PURPOSES } from '@shared/facts'
 import { DECIDER_MODES, DECISION_SERVICES } from '@shared/decision-models'
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
@@ -91,6 +92,18 @@ export const FreediveSettingsSchema = Type.Object({
   customInstructions: Type.Optional(Type.String({ maxLength: 1000 })),
   /** Skydive's Memory: lines saved by "remember that …", kept apart from what the user wrote. */
   memory: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 10 })),
+  /** What was picked up from what the person said, in the background (`facts.ts`). */
+  facts: Type.Optional(Type.Array(Type.Object({
+    id: Type.String({ maxLength: 24 }),
+    text: Type.String({ minLength: 1, maxLength: FACT_MAX }),
+    cues: Type.Array(Type.String({ maxLength: CUE_MAX }), { maxItems: CUES_MAX }),
+    does: Type.Optional(Type.Object({ what: Type.Union(PURPOSES.map((one) => Type.Literal(one))), where: Type.String({ maxLength: 40 }) })),
+    from: Type.Union([Type.Literal('said'), Type.Literal('habit')]),
+    at: Type.Number()
+  }), { maxItems: MAX_FACTS })),
+  learnFacts: Type.Optional(Type.Boolean()),
+  /** Habits taken out in Settings ("maps:navermap"): not found again. */
+  droppedHabits: Type.Optional(Type.Array(Type.String({ maxLength: 60 }), { maxItems: 40 })),
   /** Skydive's Keep focus: hand the keyboard back to the panel when a run ends (default on). */
   keepFocus: Type.Optional(Type.Boolean()),
   updateCheckDaily: Type.Optional(Type.Boolean()),
@@ -205,6 +218,9 @@ const PROPERTY_SCHEMAS: Record<keyof FreediveSettings, TSchema> = {
   maxStepsPerTurn: FreediveSettingsSchema.properties.maxStepsPerTurn,
   customInstructions: FreediveSettingsSchema.properties.customInstructions,
   memory: FreediveSettingsSchema.properties.memory,
+  facts: FreediveSettingsSchema.properties.facts,
+  learnFacts: FreediveSettingsSchema.properties.learnFacts,
+  droppedHabits: FreediveSettingsSchema.properties.droppedHabits,
   keepFocus: FreediveSettingsSchema.properties.keepFocus,
   updateCheckDaily: FreediveSettingsSchema.properties.updateCheckDaily,
   updateInstall: FreediveSettingsSchema.properties.updateInstall,
@@ -525,6 +541,8 @@ export function toSettingsViewV2(
     maxStepsPerTurn: settings.maxStepsPerTurn ?? DEFAULT_MAX_STEPS,
     customInstructions: settings.customInstructions ?? '',
     memory: [...(settings.memory ?? [])],
+    facts: [...(settings.facts ?? [])],
+    learnFacts: settings.learnFacts ?? true,
     keepFocus: settings.keepFocus ?? true,
     updateCheckDaily: settings.updateCheckDaily ?? false,
     updateInstall: settings.updateInstall ?? false,

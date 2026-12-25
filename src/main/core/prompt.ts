@@ -57,6 +57,8 @@ export interface TurnPromptInput {
   pointerElement?: UiElementGrounding
   /** Optional user custom instructions (Skydive-style preferences); safety policy always overrides. */
   customInstructions?: string
+  /** What is remembered of the person that this request is about (`facts.ts`). */
+  facts?: readonly string[]
   /** Target operating system: picks cmd or ctrl in the app keys line. */
   platform?: NodeJS.Platform
   /** A control out of view can be scrolled to by its name (macOS). */
@@ -128,6 +130,8 @@ export interface RealtimePromptInput {
   mode: ExecutionMode
   approvalMode: ApprovalMode
   customInstructions?: string
+  /** All that is remembered of the person: a live session is told once, before anything is asked. */
+  facts?: readonly string[]
 }
 
 // History is data, not instructions: markers are removed from the content so
@@ -426,6 +430,7 @@ function buildDynamicTurnBody(
     lines.push(custom)
     lines.push(CUSTOM_INSTR_END)
   }
+  lines.push(...factsBlock(input.facts))
   if (input.userPointer) {
     const { x, y } = input.userPointer
     lines.push('')
@@ -599,6 +604,11 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
  * provenance/safety wording and add concise behavior rules, active app,
  * excluded apps and execution modes. No secrets, history, or user text.
  */
+const factsBlock = (facts: readonly string[] | undefined): string[] =>
+  facts && facts.length > 0
+    ? ['', 'What this person has told Freedive about themselves. Where it fits the request, go by it and do not ask again; what the request says comes first:', ...facts.map((fact) => `- ${sanitizePromptValue(fact, 320)}`)]
+    : []
+
 export function buildRealtimeInstructions(input: RealtimePromptInput): string {
   const lines: string[] = []
   lines.push(
@@ -628,6 +638,7 @@ export function buildRealtimeInstructions(input: RealtimePromptInput): string {
     lines.push(customRt)
     lines.push(CUSTOM_INSTR_END)
   }
+  lines.push(...factsBlock(input.facts))
   lines.push('')
   lines.push(
     'Voice-first style: speak naturally in one short sentence matching the user’s language, never read JSON, coordinates, or element IDs aloud, call the act tool immediately when screen input is needed, and answer pure visual or history questions directly by voice.'

@@ -48,6 +48,7 @@ export function buildGeminiRequest(input: {
   model?: string
   includeThinkingConfig?: boolean
   thinkingConfigOverride?: Record<string, unknown>
+  aside?: boolean
 }): Record<string, unknown> {
   const parts: unknown[] = []
   for (const picture of picturesOf(input.frame)) {
@@ -67,7 +68,7 @@ export function buildGeminiRequest(input: {
     contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
-      responseSchema: GEMINI_PLAN_SCHEMA,
+      ...(input.aside ? {} : { responseSchema: GEMINI_PLAN_SCHEMA }),
       temperature: 0,
       maxOutputTokens: baseCap,
       ...(thinkingConfig ? { thinkingConfig } : {})
@@ -165,6 +166,7 @@ export class GeminiProvider implements Provider {
         frame: request.frame,
         maxOutputTokens: this.config.maxOutputTokens,
         model: this.model,
+        ...(request.aside ? { aside: true } : {}),
         ...(mode === 'budget0' ? { thinkingConfigOverride: { thinkingBudget: 0 } } : {}),
         ...(mode === 'omit' ? { includeThinkingConfig: false } : {})
       })

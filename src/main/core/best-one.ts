@@ -11,6 +11,8 @@ const ASKS: ReadonlyArray<readonly [Measure, RegExp]> = [
 export const bestBy = (said: string): Measure[] => ASKS.flatMap(([measure, asked]) => (asked.test(said) ? [measure] : []))
 
 interface Candidate {
+  /** What is written behind its price: "(새우 포함)". */
+  about?: string
   name: string
   price?: number
   stars?: number
@@ -20,11 +22,14 @@ const STARS = /(?:별점|평점|후기|리뷰|★|⭐|\brat(?:ed|ing)|\bstars?|�
 const TOTAL = /=|→|\b(?:total|in all)\b|합계|합쳐|총\s?(?:액|합)?|合計|合计|总[计共]/i
 const number = (text: string): number => Number(text.replace(/,/g, ''))
 
+const RULED_OUT = /제외|알레르기|못\s*먹|안\s*먹|\b(?:excluded|ruled\s+out|left\s+out|allerg\w+)\b|除外|食べられない|アレルギー|排除|过敏/i
+
 /** "소리샘 A1 검은색 39,000원(4.1), 바람결 …": each with its price and rating, as the brain wrote them down. */
 export function candidatesIn(note: string): Candidate[] {
   // "하나상회: 14800+3000=17800원": the sum it was worked out from is no name of anything (step-5, 12-25).
   note = note.replace(/(?<![\d.,])\d[\d.,]*(?:\s*[+\-−×*]\s*\d[\d.,]*)+\s*(?:원|円|元)?\s*=\s*/g, '')
   const found: Candidate[] = []
+  const heads: string[] = []
   for (const part of note.split(/,(?!\d{3}(?!\d))|[;\n|]/)) {
     const price = PRICE.exec(part)
     // "14,800원 + 배송비 3,000원 = 17,800원": what it comes to is what counts.
@@ -35,15 +40,21 @@ export function candidatesIn(note: string): Candidate[] {
     // "하나상회 14,800+3,000=17,800원": the name ends where the first number that looks like an amount begins.
     const until = Math.min(price?.index ?? Infinity, stars?.index ?? Infinity, price ? (/(?<![\d.])\d{1,3}(?:,\d{3})+/.exec(part)?.index ?? Infinity) : Infinity)
     if (until === Infinity) continue
-    const name = part.slice(0, until).replace(/^.*(?:：|:(?!\d\d(?!\d)))\s*(?=\S)/, '').replace(/[-–—=:：("'\s]+$/, '').replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim()
+    // "새우 볶음밥 7,500원 (알레르기로 제외)": it says itself why that one is out.
+    if (RULED_OUT.test(part.slice(price ? price.index : until))) continue
+    const name = part.slice(0, until).replace(/^.*(?:：|:(?!\d\d(?!\d)))\s*(?=\S)/, '').replace(/[-–—=:：("'\s]+$/, '').replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim().replace(/(?<=[가-힣]{2})[은는]$/, '')
     const last = found.at(-1)
     if (name.length < 2) {
       if (last && !price && rating !== undefined) last.stars ??= rating
       continue
     }
-    found.push({ name, ...(price ? { price: number((total ?? price)[1] ?? (total ?? price)[2]!) } : {}), ...(rating !== undefined ? { stars: rating } : {}) })
+    const about = price ? (/\([^)]*\p{L}{2}[^)]*/u.exec(part.slice(price.index + price[0].length))?.[0] ?? '') : ''
+    heads.push(/^(.*?)(?:：|:(?!\d\d(?!\d)))\s*\S/.exec(part.slice(0, until))?.[1]?.replace(/^(?:[-*•\s"']|\d+[.)](?!\d))+/, '').trim() ?? '')
+    found.push({ name, ...(about ? { about } : {}), ...(price ? { price: number((total ?? price)[1] ?? (total ?? price)[2]!) } : {}), ...(rating !== undefined ? { stars: rating } : {}) })
   }
-  return found
+  // "하나상회: 선크림 14,800원, 두리마트: 선크림 13,900원": the same thing in several shops is told apart by the shop (step-5, 12-25).
+  const shops = (name: string): Set<string> => new Set(found.flatMap((one, at) => (one.name === name ? [heads[at]!] : [])))
+  return found.map((one, at) => (heads[at] && shops(one.name).size > 1 ? { ...one, name: `${heads[at]} ${one.name}` } : one))
 }
 
 /**

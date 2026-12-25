@@ -18,7 +18,7 @@ const words = (text: string, max = WORDS): string => maskSecrets(text).replace(/
 
 /** The step without what was typed; a single letter pressed is typing too. */
 function kept(action: Action): Pick<RunStep, 'action' | 'chars'> {
-  if (action.type === 'type') return { action: { type: 'type', text: '' }, chars: [...action.text].length }
+  if (action.type === 'type') return { action: { type: 'type', text: '', ...(action.submit ? { submit: true } : {}) }, chars: [...action.text].length }
   if (action.type === 'key') {
     const combo = parseKeyCombo(action.keys)
     return !combo.hasModifier && [...combo.key].length <= 1 ? { action: { type: 'type', text: '' }, chars: 1 } : { action }
@@ -75,7 +75,8 @@ export class RunHistory {
         const began = this.doing?.id === event.actionId ? this.doing.at : event.at
         this.doing = undefined
         const [from, to] = [began - run.at, event.at - run.at]
-        run.steps.push({ ...kept(event.action), ...(missed ? { missed } : {}), ...(app ? { app } : {}), ...(from >= 0 && to >= from ? { from, to } : {}) })
+        const typed = event.action.type === 'type' ? event.action.text.trim() : ''
+        run.steps.push({ ...kept(event.action), ...(typed.length > 1 && run.request.toLowerCase().includes(typed.toLowerCase()) ? { asked: typed } : {}), ...(missed ? { missed } : {}), ...(app ? { app } : {}), ...(from >= 0 && to >= from ? { from, to } : {}) })
         if (app && !missed && !run.apps.includes(app)) run.apps.push(app)
         if (!missed) this.failed = undefined
         return

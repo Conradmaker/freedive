@@ -288,8 +288,17 @@ function seedStudioSettingsV2(persisted: PersistedStudioState | undefined): Sett
   if (persisted?.settingsV2) {
     seeded = { ...structuredClone(DEFAULT_SETTINGS_V2), ...structuredClone(persisted.settingsV2) }
   } else {
-    // Two notes so the Memory panel has something to show.
-    seeded = { ...structuredClone(DEFAULT_SETTINGS_V2), onboardingComplete: !fresh, memory: ['I use Apple Mail for email', 'Open links in Safari'] }
+    // Two notes and three learned facts so the Memory panel has something to show.
+    seeded = {
+      ...structuredClone(DEFAULT_SETTINGS_V2),
+      onboardingComplete: !fresh,
+      memory: ['I use Apple Mail for email', 'Open links in Safari'],
+      facts: [
+        { id: 'studio-1', text: 'I subscribe to Netflix', cues: ['movie', 'watch'], does: { what: 'watch', where: 'netflix' }, from: 'said', at: Date.now() - 172_800_000 },
+        { id: 'studio-2', text: "I'm 32", cues: [], from: 'said', at: Date.now() - 86_400_000 },
+        { id: 'studio-3', text: 'Looks up places in Naver Map', cues: ['map', 'route'], does: { what: 'maps', where: 'navermap' }, from: 'habit', at: Date.now() - 3_600_000 }
+      ]
+    }
   }
   if (fresh) {
     seeded.onboardingComplete = false
@@ -1449,6 +1458,8 @@ export class StudioBridge {
       maxStepsPerTurn,
       customInstructions,
       memory,
+      facts,
+      learnFacts,
       keepFocus,
       updateCheckDaily,
       updateInstall,
@@ -1484,6 +1495,8 @@ export class StudioBridge {
     if (maxStepsPerTurn !== undefined) next.maxStepsPerTurn = maxStepsPerTurn
     if (customInstructions !== undefined) next.customInstructions = customInstructions
     if (memory !== undefined) next.memory = [...memory]
+    if (facts !== undefined) next.facts = [...facts]
+    if (learnFacts !== undefined) next.learnFacts = learnFacts
     if (keepFocus !== undefined) next.keepFocus = keepFocus
     if (updateCheckDaily !== undefined) next.updateCheckDaily = updateCheckDaily
     if (updateInstall !== undefined) next.updateInstall = updateInstall

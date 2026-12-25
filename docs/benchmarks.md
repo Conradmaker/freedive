@@ -117,6 +117,26 @@ What still goes wrong is mostly a table read wrongly: who works which shift, or 
 
 A date field in a real Chrome window: given up after 35.6 s before, filled in now, 17.1 s for the whole task (one run each).
 
+## Remembering, and going the same way again
+
+Step Plan `step-5` on 2026-12-25, practice pages, one run each.
+
+| What it kept from short talks | Kept | Kept too much | In the next prompt when it mattered |
+| --- | ---: | ---: | ---: |
+| 24 facts in talks written by someone who had not seen the rules, first run | 21 | 4 | 21/23 |
+| The same talks after the rules were mended | 24 | 1 | 23/23 |
+| `gpt-6-luna` (Codex), 15 facts in our own talks | 15 | 0 | 9/9 by words |
+
+The first row is the one to expect: the others were seen before. Writing a talk down takes 1.3 s with Step Plan and 3.5 s with Codex, while nothing else runs; a request itself spends under half a millisecond on memory.
+
+| The same tasks | First time | Second time |
+| --- | ---: | ---: |
+| 13 everyday tasks | 57.4 s | 57.6 s |
+| 9 others | 49.0 s | 38.5 s |
+| 11 long ones | 73.6 s | 63.0 s |
+
+What gains is a short way to a known page (7.2 → 3.1 s); a task that is mostly reading does not. A first time is no quicker: beside 0.7.0 in the same minutes, 73 tasks took 562 s and 270 calls against 567 s and 274, and each reached 66. Making prompts shorter gave nothing: Step 5 begins to answer as soon with 7,000 tokens as with 3,000.
+
 ## Talking over it
 
 What happens when people talk while Freedive works, and while it talks. The Mac's voices are mixed into one microphone signal, played in real time into the real voice path and Apple's recognizer, while a brain that answers every 0.7 s stars fourteen photos one by one. Freedive's own sentences come back into the microphone 25, 15 or 6 dB below the person's voice. Forty cases in Korean and English, two rounds each on 2026-12-25, against 0.5.0 (`tests/live/voice-overlap-live.test.ts`, no key needed).

@@ -19,6 +19,15 @@ describe('realtime session instructions', () => {
     expect(turn).toContain('If the screen is still loading (spinner, progress bar, "Loading…"), reply with only wait{ms}')
   })
 
+  it('is told what is remembered of the person, once and in the words of the other prompt', () => {
+    const facts = ['티빙으로 드라마를 본다', '왼손잡이다']
+    const [live, turn] = [buildRealtimeInstructions({ ...base, facts }), buildTurnPrompt({ ...base, userText: 'x', facts })]
+    const block = /What this person has told Freedive[^\n]*\n- 티빙으로 드라마를 본다\n- 왼손잡이다/.exec(live)?.[0]
+    expect(block).toBeDefined()
+    expect(turn).toContain(block)
+    expect(buildRealtimeInstructions({ ...base, facts: [] })).toBe(buildRealtimeInstructions(base))
+  })
+
   it('reuses the provenance guard, action guide and behavior rules', () => {
     const instructions = buildRealtimeInstructions({
       ...base,

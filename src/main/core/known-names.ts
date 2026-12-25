@@ -124,6 +124,15 @@ const languageOf = (words: string): string =>
 /** Every site known here by its everyday names: the safety scope has to know them as well. */
 export const SITE_NAMES: ReadonlyArray<{ url: string; names: readonly string[] }> = SITES
 
+/** Another search on the page an address of a known site's search leads to; undefined for any other address. */
+export function searchInstead(url: string, query: string): string | undefined {
+  for (const { names } of SITES) {
+    const [before] = (searchUrl(names[0]!, 'WORDS') ?? '').split('WORDS')
+    if (before && url.startsWith(before)) return searchUrl(names[0]!, query)
+  }
+  return undefined
+}
+
 /** Said of the blogs written there, not of the service: "진관사 블로그 후기", "제주 맛집 블로그". */
 const BLOGS = /\s*블로그(?:에서|에|의)?(?=\s*(?:글|후기|리뷰|포스팅|포스트|검색|추천)|\s*$)/
 
