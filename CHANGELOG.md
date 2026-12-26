@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-26
+
 ### Changed
 
 - **Next to nothing while it waits.** With its windows closed, Freedive went on drawing the little cloud nobody saw, at 41% of a processor core on our Mac. Now it is 0.1%, with 80 MB less memory. While the panel is open the cloud takes about a third of what it did.
