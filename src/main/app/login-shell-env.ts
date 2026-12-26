@@ -1,6 +1,8 @@
-import { spawnSync as defaultSpawnSync, type SpawnSyncReturns } from 'node:child_process'
+import { spawn as defaultSpawn, spawnSync as defaultSpawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { userInfo as defaultUserInfo } from 'node:os'
+import { dirname } from 'node:path'
 
 /**
  * Login-shell environment inheritance for GUI-launched Electron apps (C-01).
@@ -22,6 +24,9 @@ import { userInfo as defaultUserInfo } from 'node:os'
  *  - restore Electron-only variables; never log variable values;
  *  - failure is ignored: the app still boots with its inherited env;
  *  - disabled in tests via FREEDIVE_SKIP_LOGIN_SHELL_ENV=1.
+ *
+ * The app's windows waited for that shell at every start (0.2 s, and 1.9 s with a slow profile; TASK-91): PATH and the
+ * locale of the last time are used at once, and the shell is asked beside the start (`rememberedLoginShellEnv`).
  */
 
 export const DEFAULT_SHELL_ENV_TIMEOUT_MS = 30_000
@@ -49,6 +54,7 @@ export interface LoginShellEnvDependencies {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   spawnSync?: typeof defaultSpawnSync
+  spawn?: typeof defaultSpawn
   userInfo?: typeof defaultUserInfo
   now?: () => number
   shell?: string
@@ -195,6 +201,17 @@ function shellAttempts(shell: string): ShellAttempt[] {
 
 type AttemptOutcome = { ok: true; stdout: string } | { ok: false; errorCode: string }
 
+const AS_NODE = { ELECTRON_RUN_AS_NODE: '1', ELECTRON_NO_ATTACH_CONSOLE: '1' }
+
+/** One question to the shell; whoever drives the steps asks it, waiting or not. */
+interface ShellQuestion {
+  shell: string
+  attempt: ShellAttempt
+  command: string
+  timeoutMs: number
+  shellEnv: NodeJS.ProcessEnv
+}
+
 function runShellAttempt(
   spawnSync: typeof defaultSpawnSync,
   shell: string,
@@ -211,11 +228,7 @@ function runShellAttempt(
       killSignal: 'SIGKILL',
       maxBuffer: MAX_STDOUT_BYTES,
       windowsHide: true,
-      env: {
-        ...shellEnv,
-        ELECTRON_RUN_AS_NODE: '1',
-        ELECTRON_NO_ATTACH_CONSOLE: '1'
-      }
+      env: { ...shellEnv, ...AS_NODE }
     })
   } catch {
     return { ok: false, errorCode: 'spawn-error' }
@@ -230,6 +243,36 @@ function runShellAttempt(
   }
   if (!result.stdout) return { ok: false, errorCode: 'no-stdout' }
   return { ok: true, stdout: result.stdout }
+}
+
+/** The same without holding anything up. */
+function askShell(spawn: typeof defaultSpawn, { shell, attempt, command, timeoutMs, shellEnv }: ShellQuestion): Promise<AttemptOutcome> {
+  return new Promise((resolve) => {
+    let stdout = ''
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const answer = (outcome: AttemptOutcome): void => {
+      clearTimeout(timer)
+      resolve(outcome)
+    }
+    try {
+      const child = spawn(shell, [...attempt.args, command], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: { ...shellEnv, ...AS_NODE } })
+      timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        answer({ ok: false, errorCode: 'timeout' })
+      }, timeoutMs)
+      child.stdout!.setEncoding('utf8').on('data', (more: string) => {
+        stdout += more
+        if (stdout.length > MAX_STDOUT_BYTES) {
+          child.kill('SIGKILL')
+          answer({ ok: false, errorCode: 'too-long' })
+        }
+      })
+      child.on('error', (error: NodeJS.ErrnoException) => answer({ ok: false, errorCode: error.code ?? 'spawn-error' }))
+      child.on('close', (code) => answer(code !== 0 && code !== null ? { ok: false, errorCode: `exit-${code}` } : stdout ? { ok: true, stdout } : { ok: false, errorCode: 'no-stdout' }))
+    } catch {
+      answer({ ok: false, errorCode: 'spawn-error' })
+    }
+  })
 }
 
 function restoreElectronEnv(
@@ -247,9 +290,88 @@ function restoreElectronEnv(
  * Never throws; returns a structured result for diagnostics.
  */
 export function inheritLoginShellEnv(input: LoginShellEnvDependencies = {}): LoginShellEnvResult {
+  const steps = loginShellSteps(input)
+  let step = steps.next()
+  while (!step.done) {
+    const { shell, attempt, command, timeoutMs, shellEnv } = step.value
+    step = steps.next(runShellAttempt(input.spawnSync ?? defaultSpawnSync, shell, attempt, command, timeoutMs, shellEnv))
+  }
+  return step.value
+}
+
+/** What is kept of the last time: PATH and the locale, nothing else of the person's environment. */
+type Remembered = Record<string, string>
+
+function readRemembered(file: string): Remembered | undefined {
+  try {
+    const kept = JSON.parse(readFileSync(file, 'utf8')) as unknown
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return undefined
+    const values = Object.fromEntries(Object.entries(kept).filter((one): one is [string, string] => typeof one[1] === 'string' && (one[0] === 'PATH' || isLocaleEnvKey(one[0]))))
+    return values['PATH'] ? values : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function remember(file: string, before: Remembered | undefined): void {
+  const values = Object.fromEntries(Object.entries(lastShellEnv).filter(([key]) => key === 'PATH' || isLocaleEnvKey(key)).sort(([a], [b]) => (a < b ? -1 : 1)))
+  if (!values['PATH'] || JSON.stringify(values) === JSON.stringify(before)) return
+  try {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(`${file}.tmp`, JSON.stringify(values), { mode: 0o600 })
+    renameSync(`${file}.tmp`, file)
+  } catch {
+    // The next start asks the shell again.
+  }
+}
+
+/**
+ * As `inheritLoginShellEnv`, but a start waits for the shell only the first time. After that the environment kept in `file` is
+ * used at once, and `asked` ends when the shell has answered (true: PATH is another one than last time).
+ */
+export function rememberedLoginShellEnv(file: string, input: LoginShellEnvDependencies = {}): { asked: Promise<boolean> } {
   const env = input.env ?? process.env
   const platform = input.platform ?? process.platform
-  const spawnSync = input.spawnSync ?? defaultSpawnSync
+  const kept = platform === 'win32' || isLoginShellEnvDisabled(env) ? undefined : readRemembered(file)
+  if (!kept) {
+    if (inheritLoginShellEnv(input).applied) remember(file, undefined)
+    return { asked: Promise.resolve(false) }
+  }
+  // The shell gets what the app was started with, or a folder taken out of PATH would stay in it for good.
+  const started = { ...env }
+  const before = env['PATH'] ?? env['Path']
+  const { merged, addedDirs } = mergePathValues(kept['PATH'], before, platform)
+  for (const [key, value] of Object.entries(kept)) if (key !== 'PATH') env[key] = value
+  env['PATH'] = merged
+  lastShellEnv = kept
+  lastResult = {
+    applied: true,
+    skipped: false,
+    pathChanged: merged !== before,
+    addedPathDirs: addedDirs,
+    pathDirsBefore: splitPathValue(before, platform).length,
+    pathDirsAfter: splitPathValue(merged, platform).length,
+    durationMs: 0
+  }
+  const usable = lastResult
+  const ask = async (): Promise<boolean> => {
+    const steps = loginShellSteps({ ...input, startedWith: started })
+    let step = steps.next()
+    while (!step.done) step = steps.next(await askShell(input.spawn ?? defaultSpawn, step.value))
+    if (!step.value.applied) {
+      // What was kept is still the best there is.
+      lastResult = usable
+      return false
+    }
+    remember(file, kept)
+    return env['PATH'] !== merged
+  }
+  return { asked: ask().catch(() => false) }
+}
+
+function* loginShellSteps(input: LoginShellEnvDependencies & { startedWith?: NodeJS.ProcessEnv }): Generator<ShellQuestion, LoginShellEnvResult, AttemptOutcome> {
+  const env = input.env ?? process.env
+  const platform = input.platform ?? process.platform
   const userInfo = input.userInfo ?? defaultUserInfo
   const now = input.now ?? Date.now
   const defaultLogger: LoginShellEnvLogger = {
@@ -258,7 +380,8 @@ export function inheritLoginShellEnv(input: LoginShellEnvDependencies = {}): Log
   }
   const logger: LoginShellEnvLogger = input.logger ?? defaultLogger
   const startedAt = now()
-  const beforePath = env['PATH'] ?? env['Path']
+  const startedWith = input.startedWith ?? env
+  const beforePath = startedWith['PATH'] ?? startedWith['Path']
   const pathDirsBefore = splitPathValue(beforePath, platform).length
 
   const skip = (reason: 'windows' | 'disabled'): LoginShellEnvResult => {
@@ -290,7 +413,7 @@ export function inheritLoginShellEnv(input: LoginShellEnvDependencies = {}): Log
   const markerRegex = new RegExp(`${mark}(\\{[\\s\\S]*\\})${mark}`)
   const commandLine = shellCommandLine(shell, mark, nodePath)
   const attempts = shellAttempts(shell)
-  const shellEnv: NodeJS.ProcessEnv = { ...env }
+  const shellEnv: NodeJS.ProcessEnv = { ...startedWith }
   const attemptsStartedAt = now()
   let lastErrorCode = 'unknown'
 
@@ -307,7 +430,7 @@ export function inheritLoginShellEnv(input: LoginShellEnvDependencies = {}): Log
       attemptTimeout = remaining
     }
 
-    const outcome = runShellAttempt(spawnSync, shell, attempt, commandLine, attemptTimeout, shellEnv)
+    const outcome = yield { shell, attempt, command: commandLine, timeoutMs: attemptTimeout, shellEnv }
     if (!outcome.ok) {
       lastErrorCode = outcome.errorCode
       continue

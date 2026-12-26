@@ -3132,7 +3132,8 @@ export class Orchestrator {
         waiting: resultsBy !== undefined && this.now() < resultsBy && listed.every((element) => knownPlain.has(plain(element.label)))
       }
     }
-    const until = this.now() + PAGE_LOAD_MS
+    let lookedAt = this.now()
+    const until = lookedAt + PAGE_LOAD_MS
     let last = frame
     let still = 0
     let grew = false
@@ -3143,7 +3144,10 @@ export class Orchestrator {
         if (!old) this.restlessPage = page
         break
       }
-      await Promise.all([this.sleep(SETTLE_LOOK_MS, signal), reading])
+      // From look to look: taking the picture and comparing it (0.1 s and more on a real screen) is a part of the wait.
+      const rest = SETTLE_LOOK_MS - (this.now() - lookedAt)
+      await Promise.all([rest > 0 ? this.sleep(rest, signal) : undefined, reading])
+      lookedAt = this.now()
       const look = await this.safeSnapshot({ fresh: true, diffOnly: true })
       if (!look || signal.aborted) break
       if (reading) {
@@ -3678,6 +3682,8 @@ export class Orchestrator {
   private lastMarks: { turnId: string | undefined; marks: Annotation[] } = { turnId: undefined, marks: [] }
 
   /** The last request sent to a turn, for "save that as routine …". */
+  /** When the last action was done. */
+  private lastRanAt = 0
   private lastRequest: string | undefined
   /** How the last turn ended (a saved workflow moves to its next step only after one that did not fail). */
   private lastTurnEnd: { verification: SessionDoneVerification; failed: boolean } | undefined
@@ -6165,6 +6171,8 @@ export class Orchestrator {
     let justRead = false
     let askedOfAll = false
     let toldOfRows = 0
+    /** The words of the last finding, and how much was picked by then. */
+    let toldRows: { words: string; picked: number } | undefined
     let toldAnswer = false
     let lookedBehind = false
     let toldSides = 0
@@ -8723,7 +8731,9 @@ export class Orchestrator {
         }
 
         if (index > 0 && isMutatingAction(action)) {
-          await this.sleep(ACTION_SPEED_DELAYS[currentSettings.actionSpeed], signal)
+          // Counted from the end of the last action: the look at what it did is a part of the breath (TASK-91).
+          const breath = ACTION_SPEED_DELAYS[currentSettings.actionSpeed] - (this.now() - this.lastRanAt)
+          if (breath > 0) await this.sleep(breath, signal)
         }
         if (this.epoch !== epochAtStart || signal.aborted) {
           skipAll('cut-short')
@@ -8910,6 +8920,7 @@ export class Orchestrator {
           }, axTarget)
           if (about && linkHandle && (await linkNoted)) about.noted = linkHandle
           if (isMutatingAction(action)) this.sentSearch = result.ok && executionMode === 'drive' && isBrowserApp(this.deps.platform.activeApp?.()?.name) && lookedUp(acts) ? { at: this.now(), seen: onScreen ?? [] } : undefined
+          this.lastRanAt = this.now()
           dispatchTotal += Math.max(0, this.now() - dispatchStart)
           if (this.epoch !== epochAtStart || signal.aborted) {
             this.emitAction(
@@ -9736,14 +9747,19 @@ export class Orchestrator {
       const judged = seemsDone && executionMode === 'drive' && this.rowChecks.some((one) => one.items && one.items.length > 0)
       const against = judged && toldOfRows < 2 ? this.rowsAgainst(wantsAll, [...doneInTurn, ...acts.flatMap((act, at) => (act && results[at]?.startsWith('ok') ? [act.action] : []))].some((did) => did.type === 'type')) : { left: [], wrong: [], fit: 0 }
       // Asked to be told which ones, nothing is there to pick: those named in the answer are in it (5 s were spent on a right list, 12-25).
+      // The list may be in what was said, with "that was all of them" as the summary (TASK-91: 3.1 s for the same list once more).
       if (against.left.length > 0 && this.pickedItems.length === 0 && doneSummary && asksToTell(turnGoalText)) {
-        const answer = normalizeSaid(doneSummary).replace(/\s+/g, '')
+        const answer = normalizeSaid(`${turnHistorySay ?? ''} ${doneSummary}`).replace(/\s+/g, '')
         against.left = against.left.filter((item) => !answer.includes(normalizeSaid(item.name).replace(/\s+/g, '')))
       }
-      const rowsWrong = against.left.length + against.wrong.length > 0
+      const finding = rowsInWords(against.left, against.wrong)
+      // Told of this, it looked again and stands by its done, with nothing more picked: the same words a second time changed no result
+      // for the better in 40 of 40 (TASK-91).
+      const standsBy = finding !== '' && toldRows?.words === finding && toldRows.picked === this.pickedItems.length
+      const rowsWrong = finding !== '' && !standsBy
       // Every item was judged and each that fits is picked: "on the 8th there is no milk" in its words admits nothing (step-5, 12-25: all days
       // were right, it was told that they were not, and took three more).
-      const rowsRight = judged && !rowsWrong && toldOfRows < 2 && against.fit > 0 && this.pickedItems.length > 0
+      const rowsRight = judged && finding === '' && toldOfRows < 2 && against.fit > 0 && this.pickedItems.length > 0
       const leftRows = judged ? [] : comparedAll.length > 0 ? stillCompared : pressedNow.length < 2 ? [] : this.words && this.words.window === this.windowKey() ? rowsLeftOut(turnGoalText, this.words.whole, pressedNow) : unseenOfKind(pressedNow, this.pageHas() ?? [], new Set([...(firstSeen?.elements ?? []), ...(lastList ?? []), ...(this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? [])].map((one) => one.label)))
       const leftOut = askedOfPeople ? [] : leftOutPeople(turnGoalText, `${stepLedger.join(' ')} ${turnWords}`)
       // Asked once about a press: a second one was the model's considered answer.
@@ -9839,8 +9855,10 @@ export class Orchestrator {
       if (tooSoon) {
         if (leftOut.length > 0) askedOfPeople = true
         if (leftRows.length > 0) askedOfAll = true
-        if (rowsWrong) toldOfRows += 1
-        else if (hours) toldHours = true
+        if (rowsWrong) {
+          toldOfRows += 1
+          toldRows = { words: finding, picked: this.pickedItems.length }
+        } else if (hours) toldHours = true
         else if (beaten) toldBeaten = true
         if (onlyPressed !== undefined) askedWhatElse = true
         if (sumWrong) askedOfSum = true

@@ -1314,6 +1314,35 @@ describe('Orchestrator', () => {
     expect(delays).toEqual([700, 700])
   })
 
+  it('counts the breath between actions from the end of the last one', async () => {
+    const provider = new ScriptedProvider(() => ({
+      providerId: 'scripted',
+      actions: [
+        { type: 'click', x: 100, y: 100 },
+        { type: 'click', x: 200, y: 200 },
+        { type: 'done', summary: 'Clicked' }
+      ]
+    }))
+    let now = 1000
+    let look = 0
+    const delays: number[] = []
+    const driver = new FakeDriver()
+    const orchestrator = new Orchestrator({
+      platform: { driver, activeApp: () => ({ name: 'Mail', title: 'Inbox' }), isSecureFieldFocused: () => false },
+      // Every picture takes 40 ms, and shows something new.
+      frames: { snapshot: async () => { now += 40; return { mimeType: 'image/jpeg', dataBase64: `AAA${++look}`, width: 640, height: 400, display, capturedAt: now } }, diffFrames: async () => ({ score: 60, changedRatio: 0.5 }) },
+      getProvider: () => provider,
+      settings: () => ({ ...DEFAULT_SETTINGS, providerId: 'scripted', localCommands: false, actionSpeed: 'balanced', mode: 'drive', approvalMode: 'full-access' }),
+      emit: () => undefined,
+      sleep: async (ms) => { delays.push(ms); now += ms },
+      now: () => now
+    })
+    await orchestrator.sendText('click two things')
+    expect(driver.executed).toHaveLength(2)
+    expect(delays).toContain(60)
+    expect(delays).not.toContain(100)
+  })
+
   it('cancels a running turn and replans with fenced steering context', async () => {
     const requests: ProviderRequest[] = []
     const provider: Provider = {

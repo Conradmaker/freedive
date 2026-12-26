@@ -7,9 +7,12 @@ export interface MonitorHandlers {
   shouldIgnore?: () => boolean
 }
 
+/** While nothing runs: often enough that a hand on the mouse is still known when a request begins. */
+const RESTING_MS = 250
+
 /**
- * Polls the platform for pointer position and held inputs while a session is
- * active. The orchestrator's TakeoverDetector applies tolerance and hysteresis
+ * Polls the platform for pointer position and held inputs: quickly while a session is
+ * active, four times a second while Freedive rests. The orchestrator's TakeoverDetector applies tolerance and hysteresis
  * so jitter or analog-stick drift never counts as a takeover.
  */
 export class InputMonitor implements InputMonitorLike {
@@ -17,6 +20,7 @@ export class InputMonitor implements InputMonitorLike {
   private lastPointer: { x: number; y: number } | null = null
   private lastKeys: string[] = []
   private lastInputAtValue = 0
+  private resting = false
 
   constructor(
     private readonly driver: PlatformDriver,
@@ -40,8 +44,28 @@ export class InputMonitor implements InputMonitorLike {
 
   start(): void {
     if (this.timer !== undefined) return
-    this.timer = setInterval(() => this.poll(), this.intervalMs)
+    this.timer = setInterval(() => this.poll(), this.resting ? RESTING_MS : this.intervalMs)
     ;(this.timer as { unref?: () => void }).unref?.()
+  }
+
+  /** Nothing runs: look seldom. */
+  rest(): void {
+    this.pace(true)
+  }
+
+  /** Work begins: look now (what moved since the last slow look counts) and quickly from here on. */
+  hurry(): void {
+    this.pace(false)
+  }
+
+  private pace(resting: boolean): void {
+    if (this.resting === resting) return
+    this.resting = resting
+    if (this.timer === undefined) return
+    clearInterval(this.timer)
+    this.timer = undefined
+    if (!resting) this.poll()
+    this.start()
   }
 
   stop(): void {

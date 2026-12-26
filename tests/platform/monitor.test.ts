@@ -189,4 +189,29 @@ describe('InputMonitor', () => {
     expect(monitor.lastInputAt).toBe(0)
     expect(monitor.running).toBe(false)
   })
+
+  it('looks four times a second at rest, and at once when work begins', () => {
+    let pointer = { x: 10, y: 20 }
+    const looks = vi.fn(() => pointer)
+    const monitor = new InputMonitor(makeDriver({ pointerPosition: looks }), handlers as unknown as MonitorHandlers, 50)
+    monitor.start()
+    vi.advanceTimersByTime(1000)
+    expect(looks).toHaveBeenCalledTimes(20)
+    monitor.rest()
+    vi.advanceTimersByTime(1000)
+    expect(looks).toHaveBeenCalledTimes(24)
+    expect(handlers.onPointer).toHaveBeenCalledTimes(1)
+
+    // The hand moved the mouse just before: known before the first action.
+    pointer = { x: 14, y: 20 }
+    monitor.hurry()
+    expect(handlers.onPointer).toHaveBeenCalledTimes(2)
+    monitor.hurry()
+    vi.advanceTimersByTime(1000)
+    expect(looks).toHaveBeenCalledTimes(45)
+    monitor.stop()
+    monitor.rest()
+    vi.advanceTimersByTime(1000)
+    expect(looks).toHaveBeenCalledTimes(45)
+  })
 })

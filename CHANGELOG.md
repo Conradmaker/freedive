@@ -5,6 +5,17 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Changed
+
+- **Next to nothing while it waits.** With its windows closed, Freedive went on drawing the little cloud nobody saw, at 41% of a processor core on our Mac. Now it is 0.1%, with 80 MB less memory. While the panel is open the cloud takes about a third of what it did.
+- **It opens sooner.** The window no longer waits for your shell profile: 0.73 → 0.61 s on our Mac, and 2.4 → 0.6 s with a slow profile. The first start after this update still waits once.
+- **Less waiting between steps.** The time to look at what a click did now counts as part of the pause before the next one. Requests of many steps took up to 9% less time in replayed runs, with the same results.
+
+### Fixed
+
+- Asked which ones are on a list, it no longer goes over the list again when it has just told you.
+- When a check of its picks turns out to be mistaken, it is brought up once, not twice.
+
 ## 0.9.0 - 2026-12-26
 
 ### Added
