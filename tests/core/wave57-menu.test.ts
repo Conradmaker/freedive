@@ -58,6 +58,9 @@ describe('a request that names one menu command (TASK-57 wave 6)', () => {
     const finder = from(['파일 > 이름 변경', '보기 > 정렬 > 이름', '보기 > 정렬 > 크기', '편집 > 복사하기', '파일 > 복제'])
     expect(picked('이름 좀 바꾸게 해 줘', finder)).not.toBe('보기 > 정렬 > 이름')
     expect(picked('이름순으로 정렬해 줘', finder)).toBe('보기 > 정렬 > 이름')
+    // Going to the desktop makes no folder there (TASK-93).
+    expect(picked('바탕화면에 폴더 하나 만들어 줘', from(['이동 > 바탕화면', '파일 > 새로운 폴더']))).not.toBe('이동 > 바탕화면')
+    expect(picked('make a folder on the desktop', from(['Go > Desktop', 'File > New Folder']))).not.toBe('Go > Desktop')
     expect(picked('크기 정렬', finder)).toBe('보기 > 정렬 > 크기')
     const english = from(['File > Rename', 'View > Sort By > Name', 'Edit > Copy', 'File > Duplicate'])
     expect(picked('make a copy of this one', english)).not.toBe('Edit > Copy')
@@ -252,10 +255,11 @@ describe('the engine runs menu commands', () => {
 
   it('a request said in parts: each one from the menus, and one that needs a yes is left to the model', async () => {
     const both = await run('전체 선택하고 PDF로 내보내줘')
-    expect(both.pressed).toEqual(['편집 > 전체 선택', '파일 > 다음으로 내보내기 > PDF…'])
+    // "전체 선택" is ⌘A by now, the same everywhere.
+    expect([both.driven, both.pressed]).toEqual([['key'], ['파일 > 다음으로 내보내기 > PDF…']])
     expect(both.prompts).toEqual([])
     const risky = await run('전체 선택하고 휴지통 비우기')
-    expect(risky.pressed).toEqual(['편집 > 전체 선택'])
+    expect([risky.driven, risky.pressed]).toEqual([['key'], []])
     expect(risky.prompts).toHaveLength(1)
     expect(risky.prompts[0]).toContain('전체 선택')
   })

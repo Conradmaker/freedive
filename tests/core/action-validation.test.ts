@@ -213,11 +213,12 @@ describe('local commands', () => {
     // In Mail or Slack "search for" is the app's own search; with no front app known, nothing is assumed.
     expect(parseLocalCommand('search for weather in seoul', { platform: 'darwin', frontApp: 'Slack' })).toBeNull()
     expect(parseLocalCommand('날씨 검색해줘', { platform: 'darwin' })).toBeNull()
-    // The selection, a site's own search or the page: the model looks at the screen.
+    // Words on the page are the browser's own to find.
+    expect(parseLocalCommand('search for prices on this page', browser)?.actions).toEqual([{ type: 'key', keys: ['cmd', 'f'] }, { type: 'type', text: 'prices' }])
+    // The selection or another site's own search: the model looks at the screen.
     expect(parseLocalCommand('이거 검색해줘', browser)).toBeNull()
     expect(parseLocalCommand('search for this', browser)).toBeNull()
     expect(parseLocalCommand('디즈니플러스에서 무빙 검색해줘', browser)).toBeNull()
-    expect(parseLocalCommand('search for prices on this page', browser)).toBeNull()
   })
 
   it("answers Freefall's everyday requests bench on the first try (freefall tests/bench/everyday_requests)", () => {

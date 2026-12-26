@@ -8,8 +8,9 @@ import type { Action } from '@shared/actions'
 import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
 import { Orchestrator } from '../../src/main/core/orchestrator'
 import type { Provider } from '@shared/provider'
-import { openRealChrome, realPlatform, untilMacIsFree } from './real-chrome'
+import { openRealChrome, realPlatform, untilMacIsFree, type RealWindow } from './real-chrome'
 
+type RealPage = RealWindow['page']
 const OUT = process.env['FREEDIVE_LIVE_OUT']
 const say = (line: string): void => (OUT ? appendFileSync(OUT, `${line}\n`) : console.log(line))
 type Player = { paused: boolean; t: number; rate: number; vol: number; muted: boolean; full: boolean; cc: string | null; theater: boolean; url: string }
@@ -138,3 +139,75 @@ it.skipIf(process.env['FREEDIVE_LIVE_EVERYDAY'] !== 'link')('copies the address 
     await window.close()
   }
 }, 300_000)
+
+// FREEDIVE_LIVE_EVERYDAY=parts: requests in several parts on real pages, one after the other and with no brain (TASK-93).
+type Seen = { url: string; full: boolean; vol: number; rate: number; pages: number; title: string }
+const PARTS: Array<{ said: string; at?: string; took: (before: Seen, after: Seen) => boolean }> = [
+  { said: '고양이 영상 검색해서 첫 번째 거 틀어 줘', at: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', took: (_, after) => /\/watch\?v=(?!aqz-KE-bpKQ)/.test(after.url) },
+  // This one begins without an advertisement, which obeys no speed key.
+  { said: '전체 화면으로 하고 소리 좀 줄여', at: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', took: (before, after) => after.full && after.vol < before.vol },
+  { said: 'exit full screen and play it at 1.5 speed', took: (_, after) => !after.full && after.rate === 1.5 },
+  { said: 'search lofi hip hop and play the first one', took: (before, after) => /\/watch\?v=/.test(after.url) && after.url !== before.url },
+  { said: '유튜브에서 재즈 피아노 틀어 줘', at: 'https://example.com/', took: (_, after) => /\/watch\?v=/.test(after.url) },
+  { said: '세종대왕 검색해서 맨 아래로 내려 줘', at: 'https://ko.wikipedia.org/wiki/서울특별시', took: (_, after) => /세종/.test(decodeURIComponent(after.url)) },
+  { said: '북마크하고 이 탭 닫아 줘', at: 'tab https://example.com/?from=freedive', took: (before, after) => after.pages === before.pages - 1 }
+]
+
+it.skipIf(process.env['FREEDIVE_LIVE_EVERYDAY'] !== 'parts')('does a request in parts on real pages without a brain', async () => {
+  await untilMacIsFree()
+  // Not to be heard, whatever plays.
+  const window = await openRealChrome(1280, 800, ['--mute-audio'])
+  const log: Array<{ action: Action; at: number }> = []
+  let asked = 0
+  const right: string[] = []
+  try {
+    const { read, ...adapter } = realPlatform(window, log)
+    const display = { id: 0, name: 'real', bounds: window.content, workArea: window.content, scaleFactor: 1, primary: true }
+    const provider = {
+      descriptor: { id: 'none', label: 'none', kind: 'local', supportsImages: true, defaultModel: 'none', capabilities: { streaming: false } },
+      plan: async () => {
+        asked += 1
+        return { actions: [{ type: 'done' as const, summary: 'nothing' }] }
+      }
+    } as unknown as Provider
+    const orchestrator = new Orchestrator({
+      platform: adapter,
+      frames: { snapshot: async () => ({ mimeType: 'image/png', dataBase64: 'AAAA', width: 1280, height: 800, display, capturedAt: Date.now() }) },
+      getProvider: () => provider,
+      maxSteps: 12,
+      settings: () => ({ ...DEFAULT_SETTINGS, mode: 'drive', providerId: 'none', approvalMode: 'risky-only', localCommands: true, ttsEnabled: false, excludedApps: [] }) as never,
+      emit: (event) => {
+        if (event.type === 'error' || event.type === 'approval.request' || process.env['FREEDIVE_LIVE_DEBUG'] === '1') say(`   ${JSON.stringify(event).slice(0, 300)}`)
+      }
+    })
+    const pages = (): RealPage[] => window.page.context().pages()
+    const seen = async (): Promise<Seen> => {
+      const page = pages().at(-1)!
+      const of = (await page
+        .evaluate("(() => { const v = document.querySelector('#movie_player video, video'); return { full: !!document.fullscreenElement, vol: v ? (v.muted ? 0 : v.volume) : 1, rate: v ? v.playbackRate : 1, title: document.title } })()")
+        .catch(() => ({ full: false, vol: 1, rate: 1, title: '' }))) as Omit<Seen, 'url' | 'pages'>
+      return { ...of, url: page.url(), pages: pages().length }
+    }
+    for (const { said, at, took } of PARTS.filter((one) => one.said.includes(process.env['FREEDIVE_LIVE_ONLY'] ?? ''))) {
+      if (at) {
+        const page = at.startsWith('tab ') ? await window.page.context().newPage() : window.page
+        await page.goto(at.replace(/^tab /, ''), { waitUntil: 'domcontentloaded' })
+        for (let tries = 0; tries < 40 && (await read(window.content)).length < 6; tries += 1) await page.waitForTimeout(250)
+        await page.waitForTimeout(1500)
+      }
+      const before = await seen()
+      const [steps, brains, from] = [log.length, asked, Date.now()]
+      await orchestrator.sendText(said)
+      const all = Date.now() - from
+      await window.page.waitForTimeout(1500)
+      const after = await seen()
+      const ok = took(before, after) && asked === brains
+      if (ok) right.push(said)
+      const did = log.slice(steps)
+      say(`${ok ? 'ok  ' : 'NOT '} ${said} | all ${all} ms, ${asked - brains} brain calls | ${did.map((one) => `${one.at - from} ${one.action.type === 'key' ? one.action.keys.join('+') : one.action.type === 'click' ? `click “${one.action.label?.slice(0, 50)}”` : one.action.type === 'type' ? `type "${one.action.text}"` : one.action.type === 'open-app' ? `open ${one.action.app.slice(0, 80)}` : one.action.type}`).join(' ; ')} | ${decodeURIComponent(after.url).slice(0, 80)} full ${after.full} vol ${after.vol} rate ${after.rate} pages ${before.pages}→${after.pages}`)
+    }
+  } finally {
+    await window.close()
+  }
+  expect(right).toEqual(PARTS.map((one) => one.said))
+}, 900_000)

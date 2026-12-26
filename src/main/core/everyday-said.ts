@@ -1,10 +1,12 @@
 import type { Action } from '@shared/actions'
 import { systemKey, type SoundNow } from '@shared/system-keys'
 import { everydayAsk, everydayCompound, type Everyday, type Folder, type Pane, type SortBy } from './everyday-asks'
+import { cutsOf, withoutRemarks } from './said-parts'
 import { bothSay } from './short-said'
 import { spokenNames } from './known-names'
 import type { LocalCommand } from './local-commands'
 import type { MenuCommand } from './menu-commands'
+import { pageItems, type Leads } from './page-items'
 import { menuClick } from './menu-commands'
 
 // How an everyday request (everyday-asks.ts) is done here: by the app or site in front, the controls listed and what plays
@@ -17,7 +19,9 @@ export interface EverydayContext {
   title?: string | null
   /** The cursor is in a text field: a letter would be written, not obeyed. */
   typing?: boolean
-  elements?: ReadonlyArray<{ role?: string; label: string; x: number; y: number; on?: boolean }> | null
+  elements?: ReadonlyArray<{ role?: string; label: string; x: number; y: number; on?: boolean; whole?: string; width?: number; height?: number; inPage?: boolean; axHandle?: string }> | null
+  /** Where the listed links lead, read when one of a list is asked for. */
+  leads?: Leads
   menu?: readonly MenuCommand[] | null
   sound?: SoundNow | null
   isBrowser?: boolean
@@ -69,6 +73,17 @@ const MENU = {
 
 /** A video in a list has its length at the end of its name: "고양이 목욕시키는 법 5분 40초". */
 const LENGTH_AT_END = /\d\s*(?:시간|분|초|hours?|minutes?|seconds?|時間|分|秒|小时|分钟|秒钟|分鐘|秒鐘|घंटे|घंटा|मिनट|सेकंड)$/i
+/** Where the addresses of its links are not told: a video in a list is known by the length in its name. */
+function videosByName(elements: EverydayContext['elements']): Listed[] {
+  const seen = new Set<string>()
+  const name = (one: Listed): string => one.whole ?? one.label
+  return (elements ?? [])
+    .filter((one) => /link/i.test(one.role ?? '') && LENGTH_AT_END.test(name(one)))
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .filter((one) => !seen.has(name(one)) && seen.add(name(one)))
+}
+/** "The first song", "the second video": the address of one says so. */
+const OF_SOUND = /video|watch|movie|film|clip|\btv\b|vod|play|episode|song|track|music|album|listen|vimeo|soundcloud|bilibili|nicovideo|twitch/i
 /** What a shop or a list calls its orders. */
 const SORT_NAMES: Record<SortBy, RegExp> = {
   'price-low': /^(?:낮은\s*가격\s*순?|가격\s*낮은\s*순|저가\s*순|최저가\s*순?|price:?\s*(?:from\s+)?low(?:est)?\s*(?:to|-|→)\s*high(?:est)?|lowest\s+price(?:\s+first)?|cheapest(?:\s+first)?|(?:価格[:：]?(?:の|が)?)?安い順(?:番)?|价格(?:从低到高|由低到高|升序)|価格の低い順|कीमत:?\s*कम से ज़्यादा)$/i,
@@ -201,8 +216,9 @@ const IN_ENGLISH = /^[\p{Script=Latin}\p{N}\p{P}\p{Zs}\p{S}]+$/u
 const PRESSES = /^(?:please\s+)?(?:click|tap|push|press|hit|select|choose)\b(?!.*\b(?:play|pause|mute|unmute|skip|undo|full\s?screen|captions|subtitles)\b| (?:on )?the (?:\w+ )?(?:one|video|song|result|item|article|link)$)/i
 /** Said in English a short request is its own short command (short-said.ts): for what no other rule knows. */
 export function everydayPlain(input: string): Everyday[] | undefined {
-  const said = input.trim()
-  return IN_ENGLISH.test(said) && said.split(/\s+/).length <= 12 && !PRESSES.test(said) && !/[/~\\@#"“”]|\.\w/.test(said) ? bothSay(said, said) : undefined
+  // "crank it up I love the next one": the next one is not what is asked for; "pause this open a new tab" is two things.
+  const said = withoutRemarks(input)
+  return IN_ENGLISH.test(said) && (cutsOf(said).length === 0 || / and |,/i.test(said)) && said.split(/\s+/).length <= 12 && !PRESSES.test(said) && !/[/~\\@#"“”]|\.\w/.test(said) ? bothSay(said, said) : undefined
 }
 
 /** "슬랙 최소화", "설정 창 닫아" in front of that app: "this window". */
@@ -445,13 +461,13 @@ export function everydayDone(asked: Everyday, input: string, context?: EverydayC
       return watching || playerApp ? null : key(top ? 'To the top' : 'To the bottom', ...(mac ? [mod, top ? 'up' : 'down'] : [mod, top ? 'home' : 'end']))
     }
     case 'item': {
-      if (!youtube || asked.of === 'file') return null
-      const seen = new Set<string>()
-      const videos = (context.elements ?? [])
-        .filter((one) => /link/i.test(one.role ?? '') && LENGTH_AT_END.test(one.label))
-        .sort((a, b) => a.y - b.y || a.x - b.x)
-        .filter((one) => !seen.has(one.label) && seen.add(one.label))
-      return press(`Item ${asked.at}`, asked.at < 0 ? videos.at(-1) : videos[asked.at - 1])
+      if (!browser || asked.of === 'file') return null
+      const list = context.leads ? pageItems(context.elements, context.leads) : youtube ? videosByName(context.elements) : undefined
+      // The list of an ordinary page goes on below what is in view: which is its last, is not seen here.
+      if (!list || (asked.at < 0 && !youtube)) return null
+      const found = asked.at < 0 ? list.at(-1) : list[asked.at - 1]
+      if (!youtube && asked.of !== 'any' && !OF_SOUND.test(context.leads?.to.get(found?.axHandle ?? '') ?? '')) return null
+      return press(`Item ${asked.at}`, found)
     }
     case 'sort': {
       const inMenu = SORT_COMMANDS[asked.by]

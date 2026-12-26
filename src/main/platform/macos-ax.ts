@@ -3,7 +3,7 @@ import type { SoundNow } from '@shared/system-keys'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanAxLabel, cleanWholeName } from '../core/element-table'
-import type { FocusedFieldInfo, Pressed, UiElementHint, WindowAt } from './types'
+import type { FocusedFieldInfo, PageLinks, Pressed, UiElementHint, WindowAt } from './types'
 
 export type SpawnAxHelper = (binary: string) => ChildProcessWithoutNullStreams
 
@@ -75,6 +75,8 @@ interface RawHelperReply {
   press?: unknown
   /** "links": where each of them leads. */
   to?: unknown
+  /** "links": the address of the page they stand in. */
+  page?: unknown
   rows?: unknown
   /** "followed": the link led to another place on the same page. */
   within?: boolean
@@ -303,6 +305,13 @@ export class MacOsAxClient {
   async linkTargets(handles: readonly string[], labels: readonly string[], target: { pid?: number; excludePid?: number }): Promise<Array<string | string[] | null> | null> {
     const reply = await this.ask({ cmd: 'links', handles, labels, ...target }, REVEAL_TIMEOUT_MS)
     return reply?.ok && Array.isArray(reply.to) ? reply.to.map((one: unknown) => (typeof one === 'string' ? one : wordsOf(one))) : null
+  }
+
+  /** Where each of these links leads, and the page they stand in. */
+  async pageLinks(handles: readonly string[], target: { pid?: number; excludePid?: number }): Promise<PageLinks | null> {
+    const reply = await this.ask({ cmd: 'links', handles, page: true, ...target }, QUERY_TIMEOUT_MS)
+    if (!reply?.ok || !Array.isArray(reply.to) || reply.to.length !== handles.length) return null
+    return { ...(typeof reply.page === 'string' ? { page: reply.page } : {}), to: reply.to.map((one: unknown) => (typeof one === 'string' ? one : null)) }
   }
 
   /** The first words of the row each of these controls stands in, for names that several have. */

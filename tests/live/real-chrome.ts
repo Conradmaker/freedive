@@ -292,7 +292,7 @@ export async function openLabDesk(width: number, height: number, task: string, s
   }
 }
 
-export async function openRealChrome(width: number, height: number): Promise<RealWindow> {
+export async function openRealChrome(width: number, height: number, more: readonly string[] = []): Promise<RealWindow> {
   const profile = mkdtempSync(join(tmpdir(), 'freedive-chrome-'))
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chrome',
@@ -300,7 +300,7 @@ export async function openRealChrome(width: number, height: number): Promise<Rea
     viewport: null,
     locale: 'ko-KR',
     // On another display: its coordinates go on where the first one ends (`FREEDIVE_LIVE_WINDOW_AT=1900,60`).
-    args: [`--window-position=${process.env['FREEDIVE_LIVE_WINDOW_AT'] ?? '100,50'}`, `--window-size=${width},${height + 90}`]
+    args: [`--window-position=${process.env['FREEDIVE_LIVE_WINDOW_AT'] ?? '100,50'}`, `--window-size=${width},${height + 90}`, ...more]
   })
   const page = context.pages()[0] ?? (await context.newPage())
   const cdp = await context.newCDPSession(page)
@@ -442,6 +442,7 @@ export function realPlatform(window: RealWindow, log: Array<{ action: Action; at
     readPageText: () => only(null, () => timed('readPageText', () => driver.readPageText())),
     revealNamed: (label, bounds, near) => only(false, () => timed('revealNamed', () => driver.revealNamed(label, bounds, near))),
     linkTargets: (handles, labels) => only(null, () => timed('linkTargets', () => driver.linkTargets(handles, labels))),
+    pageLinks: (handles) => only(null, () => timed('pageLinks', () => driver.pageLinks(handles))),
     rowTexts: (handles, labels) => only(null, () => timed('rowTexts', () => driver.rowTexts(handles, labels))),
     placeNamed: (label, bounds) => only(null, () => timed('placeNamed', () => driver.placeNamed(label, bounds))),
     placeNow: (handle, bounds) => only(null, () => timed('placeNow', () => driver.placeNow(handle, bounds))),

@@ -214,6 +214,8 @@ function covered(text: string, commands: readonly MenuCommand[]): MenuCommand | 
     const left = content.filter((unit) => !onTitle.includes(unit) && !above.some((other) => sameUnit(unit, other)))
     // "이 파일 이름 바꿔줘": the thing it is done to may go unmentioned in the title, when the title says something else.
     if (left.length > 0 && !(own.length > 0 && left.every((unit) => THING.test(unit.word)))) continue
+    // "바탕화면에 폴더 하나 만들어": Go > Desktop makes no folder.
+    if (left.length > 0 && makes && !/\bmake\s+(?:the|this|that|it|my)\b/i.test(text) && read.does.length === 0 && !own.some(isNew)) continue
     const sameDoing = read.does.some((name) => does.includes(name))
     if (read.does.length > 0 && does.length > 0 && !sameDoing) continue
     // Nothing but "모두 보기" was said or written: the doing has to agree.

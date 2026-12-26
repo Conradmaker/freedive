@@ -9,11 +9,15 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 - **Everyday commands without the wait.** "Pause", "a bit quieter", "back ten seconds", "next one", "full screen", "copy the link", "new note", "archive this": some seventy things people say all day are now done at once in five languages, without asking the model. Over a real YouTube video the first key was pressed 0.03 to 0.13 s after the words were clear, where a model needs 1.3 s and more. Of a hundred such commands it had never seen, it did 60 right by itself instead of 15.
 - On a Mac with Apple Intelligence, the model on the Mac itself helps with wordings no rule knows ("knock it down a notch"). It is used only when your own words name the same thing, so talk in the room is left alone. Nothing leaves the Mac for it.
+- **Requests of several parts run on by themselves.** "Search for lofi hip hop and play the first one", "bookmark this and close the tab", "turn off the captions and go full screen": each part is done on the screen the one before it left, without asking the model in between. On real YouTube the video started 1.5 to 2.9 s after the words, most of it YouTube's own loading.
+- **"The first one", "the third result"** on shops, papers, boards, wikis and code sites as well as YouTube. Advertisements, menus and pinned notices are not counted, and where it is not clear which list you mean the model looks at the screen as before.
+- "Search for a wireless mouse" on a page that has a search box of its own uses that box instead of Google.
 - "Stop" with nothing of Freedive's going on pauses the music or the video that is playing.
 
 ### Changed
 
 - When you say one of these, Freedive no longer waits out the pause at the end of a sentence: 0.26 s instead of 0.9 s.
+- In *Ask if risky*, clicking a control you call by its exact name no longer asks first. Names that delete, send or pay still do.
 - A key pressed many times for one command shows as one step, with the number beside it.
 
 ### Fixed

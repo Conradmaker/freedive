@@ -18,7 +18,7 @@ import {
 import { axHelperBinary, MacOsAxClient, type AxAppInfo } from './macos-ax'
 import { withBorrowedCursor } from './cursor-borrow'
 import { createMacOsClipboardDeps, goesInWhole, isDrawing, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
-import type { FocusedFieldInfo, PlatformDriver, Pressed, Revealed, UiElementHint, WindowAt } from './types'
+import type { FocusedFieldInfo, PageLinks, PlatformDriver, Pressed, Revealed, UiElementHint, WindowAt } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -377,6 +377,10 @@ export class MacOsDriver implements PlatformDriver {
 
   async linkTargets(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null> {
     return this.axClient?.available ? this.axClient.linkTargets(handles, labels, this.menuTarget()) : null
+  }
+
+  async pageLinks(handles: readonly string[]): Promise<PageLinks | null> {
+    return this.axClient?.available ? this.axClient.pageLinks(handles, this.menuTarget()) : null
   }
 
   async rowTexts(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null> {

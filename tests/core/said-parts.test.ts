@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import { cutsOf, firstWillDo, piecesOf, playsThat, putRight, sharesWord, showsThat, withoutRemarks } from '../../src/main/core/said-parts'
+
+// TASK-93: where a request of several parts can be cut. Whether a cut is right shows by its first part being known how to do;
+// here only that the right one is among them, and that nothing that is one thing is cut in the middle of a meaning.
+
+describe('a request said in parts', () => {
+  it.each([
+    ['고양이 영상 검색해서 첫 번째 거 틀어 줘', '고양이 영상 검색해 | 첫 번째 거 틀어 줘'],
+    ['리뷰 많은 순으로 바꾸고 맨 위에 거 열어', '리뷰 많은 순으로 바꿔 | 맨 위에 거 열어'],
+    ['무선 마우스 검색한 다음에 낮은 가격순으로 정렬해 줘', '무선 마우스 검색해 | 낮은 가격순으로 정렬해 줘'],
+    ['소리 줄여줘 그리고 자막 켜 줘', '소리 줄여줘 | 자막 켜 줘'],
+    ['주소 복사해가지고 메모에 붙여 줘', '주소 복사해 | 메모에 붙여 줘'],
+    ['맨 위로 갔다가 링크 복사해 줘', '맨 위로 가 | 링크 복사해 줘'],
+    ['search for lofi and play the first one', 'search for lofi | play the first one'],
+    ['pause this open a new tab', 'pause this | open a new tab'],
+    ['猫の動画を検索して一番上の流して', '猫の動画を検索して | 一番上の流して'],
+    ['搜一下蓝牙耳机，然后按销量排序', '搜一下蓝牙耳机 | 按销量排序'],
+    ['पुराने गाने सर्च करके पहला वाला चला दो', 'पुराने गाने सर्च करो | पहला वाला चला दो']
+  ])('%s', (said, parts) => {
+    expect(piecesOf(said).join(' | ')).toBe(parts)
+  })
+
+  it.each([
+    '보고 싶은 영화 있어',
+    '자막 켜고 싶어',
+    'salt and pepper',
+    'rock and roll radio',
+    '검색하고 있어',
+    '유튜브에서 아이유 틀어 줘',
+    '바로 이거라고 적어 줘'
+  ])('%s is one thing', (said) => expect(cutsOf(said)).toEqual([]))
+
+  it('a part that takes the one before it back is not a part', () => {
+    expect(cutsOf('search for mugs, not the plastic ones')).toEqual([])
+    expect(cutsOf('搜一下杯子，不要塑料的')).toEqual([])
+  })
+
+  it('what is said around it goes, what it is about stays', () => {
+    expect(withoutRemarks('소리 좀 줄여줘 전화 왔어')).toBe('소리 좀 줄여줘')
+    expect(withoutRemarks('밝기 좀 낮춰 눈 아프다')).toBe('밝기 좀 낮춰')
+    expect(withoutRemarks("bookmark this then close it I'll read it on the train")).toBe('bookmark this then close it')
+    expect(withoutRemarks('고양이가 우는 영상 찾아 줘')).toBe('고양이가 우는 영상 찾아 줘')
+    expect(withoutRemarks('아까 보던 거 있잖아 그거 열어 줘')).toBe('아까 보던 거 있잖아 그거 열어 줘')
+  })
+
+  it('knows when somebody put it right', () => {
+    for (const said of ['두 번째 아니 세 번째 거 틀어 줘', '소리 키워 아 됐어', 'open the second no wait the third', '打开第二个不对第三个']) expect(putRight(said), said).toBe(true)
+    for (const said of ['두 번째 거 틀고 소리 키워 줘', 'open notes and make a new one', '北京天气怎么样']) expect(putRight(said), said).toBe(false)
+  })
+})
+
+describe('what follows a search', () => {
+  it('plays or shows what was found', () => {
+    for (const said of ['틀어 줘', '하나 틀어줘', '재생해 줘', 'play it', '流して', '播放', 'चला दो']) expect(playsThat(said), said).toBe(true)
+    for (const said of ['두 번째 거 틀어 줘', 'play the longest one', '다음 곡 틀어 줘']) expect(playsThat(said), said).toBe(false)
+    for (const said of ['보여 줘', '좀 보여줘', 'show me', '見せて']) expect(showsThat(said), said).toBe(true)
+    expect(showsThat('제일 싼 거 보여 줘')).toBe(false)
+  })
+  it('the first one does only when nothing was said about which', () => {
+    for (const words of ['아이유 노래', '고양이 영상', 'lofi hip hop']) expect(firstWillDo(words), words).toBe(true)
+    for (const words of ['20분짜리 요가', '제일 긴 영상', '최신 뉴스', 'latest iu song', '10 minute yoga']) expect(firstWillDo(words), words).toBe(false)
+  })
+  it('and it has to be about it', () => {
+    expect(sharesWord('아이유 노래', '[MV] 아이유(IU) - 좋은 날 5분 12초')).toBe(true)
+    expect(sharesWord('아이유 노래', '무선 청소기 광고 15초')).toBe(false)
+    expect(sharesWord('lofi beats', 'City lights from above 12 minutes')).toBe(false)
+  })
+})

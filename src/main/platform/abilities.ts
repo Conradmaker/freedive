@@ -27,6 +27,7 @@ const ABILITIES = {
   lockTarget: true,
   menuCommands: true,
   noteLink: true,
+  pageLinks: true,
   placeNamed: true,
   placeNow: true,
   playing: true,

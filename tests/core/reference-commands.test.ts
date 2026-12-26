@@ -101,7 +101,6 @@ describe('reference instant commands (Freefall, Opensky)', () => {
       'a little more',
       'type',
       'open',
-      'find Jev on this page',
       'go back to the inbox',
       'go back and close it',
       'undo the last three edits',

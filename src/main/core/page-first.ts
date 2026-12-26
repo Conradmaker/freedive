@@ -1,7 +1,9 @@
 import type { Action } from '@shared/actions'
 import { knownTarget, placeUrl, searchUrl } from './known-names'
 import { titleOnService } from './watching'
-import { asksToBeShown, isChained, parseLocalCommand, plainWords, type LocalCommandContext } from './local-commands'
+import { asksToBeShown, parseLocalCommand, plainWords, type LocalCommandContext } from './local-commands'
+import { isChained } from './own-search'
+import { firstWillDo } from './said-parts'
 
 // "유튜브에서 아이유 검색해서 첫 번째 영상 틀어줘": where the first part leads is known without a model, and so is the page a
 // song is found on. That page opens at once; the model takes over on it, one look and one answer (1-4 s) further on.
@@ -31,7 +33,7 @@ const NO_DEED = /^(?:싶|있(?:어|는|나|니|었|습)|나니|보니|났|난\s)
 const HOW_TO = /방법|하는\s*법|\bhow\s+to\b|やり方|方法/i
 
 /** A page the request begins with and what is still to do on it, or null: then the model starts, as before. */
-export function pageFirst(input: string, context?: LocalCommandContext): { action: Opening; rest: string } | null {
+export function pageFirst(input: string, context?: LocalCommandContext): { action: Opening; rest: string; first?: string } | null {
   const text = plainWords(input)
   if (text.length < 8 || text.length > 400 || asksToBeShown(text) || HOW_TO.test(text)) return null
   const playing = playOn(text, context) ?? watchOn(input) ?? placeIn(text) ?? blogsAbout(text)
@@ -72,7 +74,7 @@ const PLAY = [
 ]
 /** Something on the page or in the player, not what to look for. */
 const ON_THE_PAGE =
-  /첫|두\s*번째|\d\s*번|번째|마지막|구독|재생\s*목록|목록|이어|탭|볼륨|소리|최근|시청|기록|쇼츠|이거|그거|저거|이\s*영상|다음|이전|아무|추천|인기|댓글|자막|설정|\b(?:first|second|last|next|previous|this|that|it|subscriptions?|playlists?|history|shorts|volume|something|anything|trending|comments?)\b|最初|次の|これ|それ|チャンネル登録|履歴/i
+  /첫|두\s*번째|\d\s*번|번째|마지막|구독|재생\s*목록|목록|이어(?!폰|링)|(?:^|\s)탭(?:$|\s)|볼륨|^소리|최근|시청|기록|쇼츠|이거|그거|저거|(?:^|\s)이\s*영상|(?:^|\s)(?:다음|이전)\s?(?:영상|동영상|곡|노래|거|꺼|편|화)?$|아무|추천|인기|댓글|자막|설정|\b(?:first|second|last|next|previous|this|that|it|subscriptions?|playlists?|history|shorts|volume|something|anything|trending|comments?)\b|最初|次の|これ|それ|チャンネル登録|履歴/i
 
 /** "유튜브 들어가서 내 구독 목록 확인해봐", "show my YouTube subscriptions": that page, not the front page to look for it on. */
 function placeIn(text: string): { action: Opening; rest: string } | null {
@@ -117,16 +119,17 @@ export function placeAhead(input: string): string | undefined {
   return named?.later ? named.at : undefined
 }
 
-function playOn(text: string, context?: LocalCommandContext): { action: Opening; rest: string } | null {
+function playOn(text: string, context?: LocalCommandContext): { action: Opening; rest: string; first?: string } | null {
   for (const pattern of PLAY) {
     const [, where = '', what = ''] = pattern.exec(text) ?? []
-    const query = what.trim()
+    const query = what.trim().replace(/(?:を)?(?:探して|検索して|見つけて|さがして)$/, '')
     if (query.length < 2 || query.length > 80 || ON_THE_PAGE.test(query) || isChained(query) || !searchUrl('youtube', query)) continue
     const app = searchUrl('youtube', query)!
     // "크롬에서 유튜브 …": the browser that was named.
     const opened = where ? parseLocalCommand(`${where} 열어줘`, context)?.actions[0] : undefined
     const browser = opened?.type === 'open-app' ? opened.browser : undefined
-    return { action: { type: 'open-app', app, ...(browser ? { browser } : {}) }, rest: text }
+    // "아이유 노래": the first it finds will do; "20분짜리 요가" is chosen by the model.
+    return { action: { type: 'open-app', app, ...(browser ? { browser } : {}) }, rest: text, ...(firstWillDo(query) ? { first: query } : {}) }
   }
   return null
 }

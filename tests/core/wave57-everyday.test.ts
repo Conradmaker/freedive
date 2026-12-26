@@ -101,6 +101,9 @@ describe('ordinary steps run without a card', () => {
     expect(effect(type('first\n'), { ownWords: true })).toBe('allow')
     expect(effect(key('enter'), { ownWords: true })).toBe('allow')
     expect(effect(key('cmd+shift+k'), { ownWords: true })).toBe('allow')
+    // "설정 창 꺼", "把这个窗口关了吧": known to be closing, in whatever words.
+    expect(effect(key('cmd+w'), { ownWords: true })).toBe('allow')
+    expect(effect(key('cmd+w'), {})).toBe('ask')
   })
 
   it('opens a reply draft in a mail app', () => {

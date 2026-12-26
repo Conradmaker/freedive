@@ -71,6 +71,9 @@ import { asksMemoryList, parseForget, parseRemember, parseRoutine, parseSaveLast
 import { browserMeant } from './open-browser'
 import { hitsOwnUi } from './own-ui'
 import { pageFirst, pageSoFar, placeAhead } from './page-first'
+import type { Leads } from './page-items'
+import { SEARCH_NAME, searchedFor, siteInTitle } from './own-search'
+import { cutsOf, firstWillDo, piecesOf, playsThat, putRight, sharesWord, showsThat, withoutRemarks } from './said-parts'
 import { soundsFinished, soundsUnfinished } from '../audio/sentence-end'
 import { isStopPhrase } from '../audio/utterance'
 import { systemKeyOf, type SoundNow } from '@shared/system-keys'
@@ -302,6 +305,8 @@ export interface PlatformAdapter {
   readPageText?(): Promise<string | null>
   /** Where these links of the page in front lead, first those by handle, then those by name; null for what is no link. Never shown or sent. */
   linkTargets?(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null>
+  /** The same for listed links alone, with the address of the page they stand in. */
+  pageLinks?(handles: readonly string[]): Promise<{ page?: string; to: Array<string | null> } | null>
   rowTexts?(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null>
   /** Scrolls the one control of this name in the front window into view; false when there is none, or several. `near`: words of its row. */
   revealNamed?(label: string, displayBounds?: Bounds, near?: string): Promise<boolean | { handle: string; role: string; x: number; y: number }>
@@ -723,6 +728,64 @@ function isMutatingAction(action: Action): boolean {
   )
 }
 
+/** A request said in parts, as far as it has come: what to do now, and what is left of the words then. */
+interface Row {
+  local: LocalCommand
+  rest: string
+  /** Nothing of what was said yet: only the search before it made once more, or the page moved on to where its list begins. */
+  toward?: 'again' | 'further'
+}
+interface RowPage {
+  app: string
+  title: string
+  labels: string[]
+  places: ReadonlySet<string>
+}
+/** What the part before it did: the page it left, the words it looked for, the app it opened. */
+interface RowStart {
+  page?: RowPage
+  found?: string
+  /** The search itself, for a page that did not hear it. */
+  search?: LocalCommand
+  opened?: boolean
+  again?: boolean
+  /** How often the page was moved on to come to its list. */
+  further?: number
+}
+const placeOf = (one: { label: string; x: number; y: number }): string => `${one.label}@${Math.round(one.x / 4)},${Math.round(one.y / 4)}`
+/** As the everyday rules know it. */
+const FIRST_ONE = '첫 번째 거 틀어줘'
+const PLAY_IT = '틀어줘'
+/** The words a search was made with. */
+function lookedFor(actions: readonly Action[]): string | undefined {
+  for (const action of actions) {
+    if (action.type === 'type' && action.submit) return action.text
+    const query = action.type === 'open-app' ? /[?&](?:search_query|query|q)=([^&]+)/.exec(action.app)?.[1] : undefined
+    if (query) return decodeURIComponent(query.replace(/\+/g, ' '))
+  }
+  return undefined
+}
+/** How often the screen is read for the next part, how long it may take a page to come, and after how long an unchanged one is taken as it is. */
+const ROW_LOOK_MS = 50
+const ROW_WAIT_MS = 6000
+const ROW_SAME_MS = 1500
+const ROW_LOOKS = 90
+/** After how long a page that is there and has nothing of a name nobody knew is given to the brain. */
+const ROW_NONE_MS = 350
+/** A page with less than this on it is still being drawn: a key pressed now would be lost. */
+const ROW_BLANK = 5
+/** After this the box that was written in should still be there, unless the page put another in its place. */
+const ROW_AGAIN_MS = 350
+
+const LEAVES = new Set<string>(['next', 'previous', 'next-page', 'previous-page', 'back', 'reload', 'item', 'sort', 'cart', 'folder', 'parent-folder', 'pane', 'reply', 'reply-all', 'forward', 'new', 'new-tab', 'reopen-tab', 'next-tab', 'previous-tab', 'last-tab', 'tab', 'close-tab', 'direct-messages', 'next-message', 'next-unread', 'unreads', 'app'])
+/** After this another page, or another list on it, is on its way. */
+function leavesPage({ actions, everyday }: LocalCommand, browser: boolean): boolean {
+  if (everyday && everyday !== 'press' && everyday !== 'search') return LEAVES.has(everyday) || actions.some((action) => action.type === 'open-app')
+  return actions.some((action) =>
+    action.type === 'open-app' || (browser && ((action.type === 'type' && action.submit === true) || action.type === 'click' || (action.type === 'key' && /^(?:enter|return)$|^(?:cmd|ctrl)\+(?:r|\[|\]|left|right)$/i.test(action.keys.join('+')))))
+  )
+}
+
 /**
  * ⌘C fills the clipboard, ⌘L puts the cursor in the address bar, ⌘A may choose what is chosen already: the screen stays as
  * it is, or nearly so. Told that ⌘L "had no visible change", a brain looked again before it typed (gemma4:31b, 2026-12-23).
@@ -740,7 +803,7 @@ function lookedUp(acts: readonly (StepAct | undefined)[]): boolean {
   const ran = acts.flatMap((act) => (act && isMutatingAction(act.action) ? [act] : []))
   const at = ran.findLastIndex((act) => act.action.type === 'type')
   const typed = ran[at]
-  if (typed?.action.type !== 'type' || !SEARCH_FIELD_LABEL.test(typed.field ?? '') || opensAddressBar(ran[at - 1]?.action)) return false
+  if (typed?.action.type !== 'type' || !(SEARCH_FIELD_LABEL.test(typed.field ?? '') || SEARCH_NAME.test(typed.field ?? '')) || opensAddressBar(ran[at - 1]?.action)) return false
   const after = ran.slice(at + 1).map((act) => act.action)
   return after.length === 0 ? typed.action.submit === true : after.length === 1 && (after[0]!.type === 'click' || (after[0]!.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(after[0]!.keys).key)))
 }
@@ -1897,6 +1960,7 @@ export class Orchestrator {
       }
       // Expressive `type{element, clear, submit}` (Freefall): focus target field, optionally clear, type, optionally submit.
       if (action.type === 'type' && !ctx.dryRun) {
+        this.wroteIn = axTarget?.axHandle
         if (axTarget) {
           const focused =
             axTarget.axHandle && this.deps.platform.focusElement
@@ -4524,7 +4588,7 @@ export class Orchestrator {
 
   /** Controls for "show numbers" and the list "click 3" refers to. */
   /** What instant commands need from the screen: controls, the numbers shown and the app keys go to. */
-  private screenContext(): Pick<LocalCommandContext, 'elements' | 'numbered' | 'frontApp' | 'userPointer' | 'defaultBrowser' | 'hasApp' | 'activeApp' | 'title' | 'typing' | 'menu' | 'sound'> {
+  private screenContext(): Pick<LocalCommandContext, 'elements' | 'numbered' | 'frontApp' | 'userPointer' | 'defaultBrowser' | 'hasApp' | 'activeApp' | 'title' | 'typing' | 'field' | 'menu' | 'sound' | 'leads'> {
     const bounds = this.lastDisplay?.bounds
     const ptr = this.lastDisplay
       ? pointerOn(this.deps.platform.driver.pointerPosition?.(), this.lastDisplay).userPointer ?? null
@@ -4539,8 +4603,10 @@ export class Orchestrator {
       activeApp: active?.name ?? null,
       title: active && (!frontApp || active.name === frontApp) ? (active.title ?? null) : null,
       typing: Boolean(field?.editable && !field.readOnly),
+      field: field?.editable && !field.readOnly && !field.secure ? { role: field.role, label: field.label ?? '' } : null,
       menu: this.menu(),
       sound: this.sound ?? null,
+      leads: this.leads,
       userPointer: ptr,
       defaultBrowser: this.deps.platform.defaultBrowser?.() ?? null,
       hasApp: (name) => this.deps.platform.hasApp?.(name) ?? false
@@ -4556,6 +4622,8 @@ export class Orchestrator {
 
   /** What played and how loud when last asked. */
   private sound: SoundNow | null | undefined
+  /** Where the links in view led when one of a list was last asked for. */
+  private leads: Leads | undefined
 
   /**
    * "좀만 줄여", "pause it": done as the screen last read says, or null. The words are here some 100 ms before the end of speech
@@ -4563,11 +4631,22 @@ export class Orchestrator {
    */
   everydayCommand(text: string): LocalCommand | null {
     const context = everydayHere({ platform: process.platform, ...this.screenContext() })
-    const asked = this.everydayHeard(text)
-    if (asked?.some(needsStateNow) && !this.working && !(this.stateAhead && this.now() - this.stateAhead.at < STATE_AHEAD_MS)) {
-      this.stateAhead = { at: this.now(), ready: this.stateNow(this.deps.settings().excludedApps) }
+    if (this.needsState(text) && !this.working && !(this.stateAhead && this.now() - this.stateAhead.at < STATE_AHEAD_MS)) {
+      this.stateAhead = { at: this.now(), ready: this.stateNow(this.deps.settings().excludedApps, text) }
     }
     return everydaySaid(text, context) ?? this.shortReady(text)
+  }
+
+  /** What it asks for, or what its first part does, turns on how the screen is now. */
+  private needsState(text: string): boolean {
+    const now = (said: string): boolean => searchedFor(said) !== undefined || this.everydayHeard(said)?.some(needsStateNow) === true
+    return now(text) || cutsOf(withoutRemarks(text)).some(({ head }) => now(head))
+  }
+
+  /** One of a list is asked for, first of all or in its first part. */
+  private picksItem(text: string): boolean {
+    const item = (said: string): boolean => playsThat(said) || this.everydayHeard(said)?.some((one) => one.ask === 'item') === true
+    return item(text) || cutsOf(withoutRemarks(text)).some(({ head }) => item(head))
   }
 
   /** The everyday things asked for: by Freedive's own rules, or by what the model on this Mac has said about it already. */
@@ -4615,9 +4694,135 @@ export class Orchestrator {
   /** The same once the model has said it, with what plays and what the buttons say read again when it depends on that. */
   private async shortCommand(text: string, excludedApps: readonly string[]): Promise<LocalCommand | null> {
     if (!(await this.askShort(text))) return null
-    if (this.everydayHeard(text)?.some(needsStateNow)) await this.stateNow(excludedApps)
+    if (this.needsState(text)) await this.stateNow(excludedApps, text)
     return this.shortReady(text)
   }
+
+  private listed(): ScreenElement[] {
+    return this.lastDisplay ? (this.deps.platform.visibleElements?.(this.lastDisplay.bounds) ?? []) : []
+  }
+
+  /** One part of what was said, by any way that needs no brain, on the screen as last read; null when there is none. */
+  private async wayFor(part: string, picks: boolean, here = false): Promise<LocalCommand | null> {
+    const known = parseLocalCommand(part, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, ...this.screenContext(), here })
+    if (known && !known.numbered && (known.everyday || !known.actions.some((action) => action.type === 'type' || action.type === 'say'))) {
+      for (const action of known.actions) if (action.type === 'open-app' && !(await this.checkInstalledApp(action.browser ?? action.app)).ok) return null
+      return known
+    }
+    const short = this.shortReady(part)
+    if (short || !picks) return short
+    const picked = partPick(part, this.listed())
+    if (picked) {
+      const { label, on } = picked.element
+      return picked.already
+        ? { actions: [{ type: 'done', summary: `“${label}” is already ${on ? 'on' : 'off'}.` }], description: `“${label}” is so already (word pick)` }
+        : { actions: [partClick(picked.element)], description: `Click “${label}” (word pick)`, confirm: true, wordPick: true }
+    }
+    // The step before may have changed what is greyed out.
+    if (this.partCommand(part)) await this.readMenu()
+    const command = this.partCommand(part)
+    return command ? { actions: [menuClick(command)], description: `Run “${menuLabel(command)}” (menu)`, confirm: true, wordPick: true } : null
+  }
+
+  /** What to do next of what was said, and what is left to say then; null when it is the brain's. `whole`: it may be all of it at once. */
+  private async nextOf(said: string, picks: boolean, after: RowStart = {}, whole = true): Promise<Row | null> {
+    // "두 번째 아니 세 번째", "아 아니다 됐어": what is meant in the end takes understanding.
+    if (putRight(said)) return null
+    const bare = withoutRemarks(said)
+    const lessSaid = bare.length < said.trim().replace(/[.!。！…\s]+$/u, '').length
+    for (const { head, rest } of [...(whole || lessSaid ? [{ head: bare, rest: '' }] : []), ...cutsOf(bare)]) {
+      // "검색해서 보여줘": found, and on show.
+      if (after.found && showsThat(head)) return rest ? this.nextOf(rest, picks, after) : { local: { actions: [{ type: 'done' }], description: 'Shown (local command)' }, rest: '' }
+      if (asksToBeShown(head) && !searchedFor(head)) continue
+      const first = Boolean(after.found) && playsThat(head)
+      if (first && !(this.onVideos() && firstWillDo(after.found!))) return null
+      const local = await this.wayFor(first ? FIRST_ONE : head, picks, after.opened)
+      if (!local) continue
+      const [act] = local.actions
+      if (first && !(act?.type === 'click' && sharesWord(after.found!, act.label ?? ''))) return null
+      return { local, rest: local.opens ? bare : rest }
+    }
+    return null
+  }
+
+  private onVideos(): boolean {
+    return isBrowserApp(this.deps.platform.activeApp?.()?.name) && siteInTitle(this.screenContext().title) === 'youtube'
+  }
+
+  /** The page in front as far as "is this a new one?" goes: its name, and what stands where. */
+  private pageNow(): RowPage {
+    const listed = this.listed().filter((one) => one.inPage !== false)
+    return { app: this.deps.platform.activeApp?.()?.name ?? '', title: this.screenContext().title ?? '', labels: listed.map((one) => one.label), places: new Set(listed.map(placeOf)) }
+  }
+
+  /**
+   * The next part of what was said, on the screen as the part before it left it. A page that was left is waited for until the new
+   * one holds what is asked for; not until its picture stands still, which takes 1 to 2 s longer. A click follows its control to
+   * where it is by then; a key waits until the page has been the same twice.
+   */
+  private async nextInRow(said: string, from: RowStart, signal: AbortSignal): Promise<Row | null> {
+    const began = this.now()
+    const excluded = this.deps.settings().excludedApps
+    const known = piecesOf(said).some((part) => everydayAsks(part) !== undefined || searchedFor(part) !== undefined || playsThat(part))
+    const { page: left, found } = from
+    /** The page it was looked for from was the list of just that. */
+    const again = found !== undefined && left !== undefined && left.title.toLowerCase().includes(found.toLowerCase())
+    const searched = found !== undefined && !from.further
+    let before = ''
+    let standing = 0
+    /** Since when it has looked as it does. */
+    let since = 0
+    let lost = false
+    for (let look = 0; look < ROW_LOOKS && !signal.aborted; look += 1) {
+      if (look > 0) await this.sleep(ROW_LOOK_MS, signal)
+      await this.stateNow(excluded, said)
+      if (matchExcludedApp(this.deps.platform.activeApp?.() ?? null, excluded) || this.sensitiveTitleActive()) return null
+      if (!left) return this.nextOf(said, true, from)
+      const page = this.pageNow()
+      const waited = Math.max(this.now() - began, look * ROW_LOOK_MS)
+      const same = page.labels.filter((label) => left.labels.includes(label)).length
+      const another = page.app !== left.app || (page.title !== left.title && same < page.labels.length * 0.6)
+      const moved = page.title !== left.title || page.labels.slice(0, 80).join('\n') !== left.labels.slice(0, 80).join('\n')
+      // What a search box says below it while one types is not what was looked for.
+      const changed = another || (searched ? page.title !== left.title || same < left.labels.length * 0.6 : moved)
+      if (searched && !changed && !again) {
+        // ko.wikipedia.org puts another search box in place of its first one as the cursor comes: that heard no word and no Return.
+        lost ||= this.wroteIn !== undefined && (await this.deps.platform.placeNow?.(this.wroteIn, this.lastDisplay?.bounds).catch(() => null)) === 'gone'
+        if (lost && from.search && !from.again && waited > ROW_AGAIN_MS && this.deps.platform.focusedField?.()?.editable) return { local: from.search, rest: said, toward: 'again' }
+        if (waited > ROW_WAIT_MS) return null
+        continue
+      }
+      const next = changed || waited > ROW_SAME_MS ? await this.nextOf(said, true, from) : null
+      const seen = `${page.title}|${next ? JSON.stringify(next.local.actions) : page.labels.length}`
+      standing = seen === before ? standing + 1 : 0
+      if (standing === 0) since = waited
+      before = seen
+      // The name of a page changes before its list does: what already stood there is the old list's, unless it stays when the
+      // rest has changed. While nothing changes the page is slow, or it was these very results before.
+      const [act] = next?.local.actions ?? []
+      const old = !another && act?.type === 'click' && left.places.has(placeOf({ label: act.label ?? '', x: act.x, y: act.y }))
+      const fresh = searched && another && act?.type === 'click'
+      const blank = (found !== undefined || from.opened === true) && left.labels.length > ROW_BLANK && page.labels.length < ROW_BLANK
+      const lostOn = blank && waited < ROW_SAME_MS && act?.type !== 'open-app'
+      if (next && (standing > 0 || fresh) && !lostOn && (!old || ((changed || again) && waited - since > ROW_SAME_MS))) return next
+      // Nothing to press for it on a page that is there, or it takes too long: the brain looks for itself.
+      if (waited > ROW_WAIT_MS) return null
+      if (next || blank) continue
+      if (!this.picksItem(said) || !this.onVideos()) {
+        if (changed && waited - since >= (known ? ROW_SAME_MS : ROW_NONE_MS)) return null
+        continue
+      }
+      // YouTube shows its page 1.5 to 2.6 s before its videos, and an advertisement with a row of Shorts can fill the window.
+      const leads = [...(this.leads?.to.values() ?? [])]
+      const filled = leads.some((to) => /googleadservices|\/shorts\//.test(to))
+      if (changed && filled && standing >= 1 && (from.further ?? 0) < 2) return { local: { actions: [{ type: 'scroll', direction: 'down', amount: 4 }], description: 'Down to the videos (local command)', everyday: 'scroll' }, rest: said, toward: 'further' }
+      if (changed && leads.length > 0 && waited - since > ROW_WAIT_MS / 2) return null
+    }
+    return null
+  }
+
+  /** The field the last words were written in. */
+  private wroteIn: string | undefined
 
   /** "멈춰" with nothing of Freedive's under way while a song or a video plays: it is said to that. */
   stopsWhatPlays(text: string): boolean {
@@ -4629,8 +4834,17 @@ export class Orchestrator {
   private stateAhead: { at: number; ready: Promise<void> } | undefined
 
   /** What an everyday request turns on, read now: whether the player plays, and what the speakers are at. */
-  private async stateNow(excludedApps: readonly string[]): Promise<void> {
-    await Promise.all([this.freshActiveApp().catch(() => null).then(() => this.freshElements(excludedApps)).catch(() => null), this.hearSound()])
+  private async stateNow(excludedApps: readonly string[], text = ''): Promise<void> {
+    const listed = this.freshActiveApp().catch(() => null).then(() => this.freshElements(excludedApps)).catch(() => null)
+    await Promise.all([listed.then(async (all) => void (this.leads = all && text && this.picksItem(text) ? await this.leadsOf(all) : undefined)), this.hearSound()])
+  }
+
+  /** Where the links in view lead: that tells the things of a list from menus, filters and what is paid for. */
+  private async leadsOf(elements: readonly ScreenElement[]): Promise<Leads | undefined> {
+    const links = elements.filter((one) => one.axHandle !== undefined && one.inPage !== false && /link/i.test(one.role ?? ''))
+    if (links.length === 0 || !isBrowserApp(this.deps.platform.activeApp?.()?.name)) return undefined
+    const found = await this.deps.platform.pageLinks?.(links.map((one) => one.axHandle!)).catch(() => null)
+    return found ? { page: found.page, to: new Map(links.flatMap((one, at) => (found.to[at] ? [[one.axHandle!, found.to[at]!] as const] : []))) } : undefined
   }
 
   private async hearSound(): Promise<void> {
@@ -6068,11 +6282,10 @@ export class Orchestrator {
     // "넷플릭스 구독하고 있어" to "which service?": its page for the title opens with no model, and the next time nobody asks.
     const service = answering && !preplanned && settings.mode === 'drive' ? answeredService(answering.goal, chosen ?? text, requestLanguage(answering.goal)) : null
     const instant = settings.localCommands && !chosen && !service
-    const everyday = !preplanned && instant ? this.everydayHeard(text) : undefined
-    if (everyday?.some(needsStateNow)) {
+    if (!preplanned && instant && this.needsState(text)) {
       const ahead = this.stateAhead
       this.stateAhead = undefined
-      await (ahead && this.now() - ahead.at < STATE_AHEAD_MS ? ahead.ready : this.stateNow(settings.excludedApps))
+      await (ahead && this.now() - ahead.at < STATE_AHEAD_MS ? ahead.ready : this.stateNow(settings.excludedApps, text))
       if (this.epoch !== epochAtStart || signal.aborted) return
     }
     let local = !preplanned && instant && (!resumed || answering)
@@ -6171,10 +6384,12 @@ export class Orchestrator {
     let opensFirst: Action | undefined
     /** What is still to do on that page, in the person's words. */
     let onFirstPage: string | undefined
+    /** "유튜브에서 아이유 노래 틀어줘": the first it finds will do. */
+    let playsFirst: string | undefined
     // Taken up again, a request is past its first page.
     if (!preplanned && !local && alone && !resumed && settings.mode === 'drive') {
       const page = pageFirst(text, this.screenContext())
-      ;[opensFirst, onFirstPage] = [page?.action, page?.rest]
+      ;[opensFirst, onFirstPage, playsFirst] = [page?.action, page?.rest, page?.first]
       if (opensFirst && !(await this.checkInstalledApp(opensFirst.browser ?? opensFirst.app)).ok) opensFirst = undefined
       if (this.epoch !== epochAtStart || signal.aborted) return
       const compound = opensFirst ? null : parseLaunchFirst(text, this.screenContext())
@@ -6241,6 +6456,31 @@ export class Orchestrator {
         }
       }
     }
+    // "고양이 영상 검색해서 첫 번째 거 틀어 줘": said in parts that need no brain, done one after the other as the screen comes to hold them.
+    let row: string | undefined
+    /** The page the first part opened. */
+    let beganOn = opensFirst
+    if (!preplanned && instant && alone && !resumed && !answering && settings.mode === 'drive' && this.resolveMaxSteps() > 1 && !pageToCopy(text) && !designToDraw(text)) {
+      if (local?.opens) row = text
+      else if (!local && !prelaunchedLedger) {
+        const known = (said: string): boolean => piecesOf(said).slice(0, 1).some((part) => everydayAsks(part) !== undefined || searchedFor(part) !== undefined)
+        const said = playsFirst ? PLAY_IT : onFirstPage
+        const next: Row | null = opensFirst
+          ? said && plainWords(said) !== plainWords(text) && (playsFirst || known(said)) ? { local: { actions: [opensFirst], description: 'Open the page it begins on (local command)' }, rest: said } : null
+          : await this.nextOf(text, requestParts(text).length === 0, {}, false)
+        if (this.epoch !== epochAtStart || signal.aborted) return
+        if (next) {
+          ;[local, row] = [next.local, next.rest || undefined]
+          opensFirst = undefined
+          this.cancelPrefetch()
+          for (const part of row ? piecesOf(row) : []) void this.askShort(part)?.catch(() => undefined)
+        }
+      }
+    }
+    /** The page a part was said on, to tell when the next one is there. */
+    let rowFrom: RowStart = {}
+    /** The brain has nothing to do with it. */
+    const noBrain = Boolean(preplanned) || (local !== null && row === undefined)
     // An answer that is a command of its own ("open Safari") runs as that; the question stays open.
     const goingOn = local ? undefined : (resumed ?? steered)
     const steers = goingOn ? [...(goingOn.steers ?? []), ...(steered ? [...(steer ?? []), text] : [])] : []
@@ -6259,27 +6499,27 @@ export class Orchestrator {
       }
     } else if (!goingOn && titleToWatch(text) !== undefined) for (const site of watchSites(this.watchNotes(settings))) this.sessionDomains.add(site)
     // Where they said they do this kind of thing is theirs to be sent to.
-    if (!local && !preplanned) for (const fact of this.recalled(turnGoalText)) if (siteOf(fact)) this.sessionDomains.add(new URL(siteOf(fact)!).hostname)
+    if (!noBrain) for (const fact of this.recalled(turnGoalText)) if (siteOf(fact)) this.sessionDomains.add(new URL(siteOf(fact)!).hostname)
     if (local?.numbered) this.numbered = { at: this.now(), targets: local.numbered }
-    const page = !preplanned && !local && settings.mode === 'drive' && this.deps.copyPage ? pageToCopy(turnGoalText) : undefined
+    const page = !noBrain && settings.mode === 'drive' && this.deps.copyPage ? pageToCopy(turnGoalText) : undefined
     this.copying = page ? { url: page, uses: 0, svg: this.deps.copyPage!(page, signal).catch(() => null) } : undefined
-    this.drawing = !page && !preplanned && !local && settings.mode === 'drive' && designToDraw(turnGoalText) ? { pasted: 0 } : undefined
+    this.drawing = !page && !noBrain && settings.mode === 'drive' && designToDraw(turnGoalText) ? { pasted: 0 } : undefined
     if ((page || this.drawing) && !goingOn && designApp(turnGoalText)) {
       const app = designApp(turnGoalText)!
       const here = (await this.checkInstalledApp(app)).ok
       if (this.epoch !== epochAtStart || signal.aborted) return
-      if (here || app === 'Figma') opensFirst = { type: 'open-app', app: here ? app : 'https://figma.new' }
+      if (here || app === 'Figma') beganOn = opensFirst = { type: 'open-app', app: here ? app : 'https://figma.new' }
     }
-    this.ahead = !preplanned && !local ? placeAhead(turnGoalText) : undefined
+    this.ahead = !noBrain ? placeAhead(turnGoalText) : undefined
     // The way that worked before begins on a page: that opens while the brain has not been asked yet. A title may be a song this time.
-    const route = !preplanned && !local && !goingOn && alone && !page && !this.drawing && !prelaunchedLedger && settings.mode === 'drive' ? this.routeOf(turnGoalText) : undefined
+    const route = !noBrain && !goingOn && alone && !page && !this.drawing && !prelaunchedLedger && settings.mode === 'drive' ? this.routeOf(turnGoalText) : undefined
     let opensAlong: Extract<Action, { type: 'open-app' }> | undefined
-    if (route?.opens && !opensFirst && (normalizeSaid(route.request) === normalizeSaid(turnGoalText) || titleToWatch(turnGoalText) === undefined)) {
+    if (route?.opens && !local && !opensFirst && (normalizeSaid(route.request) === normalizeSaid(turnGoalText) || titleToWatch(turnGoalText) === undefined)) {
       const opening = { type: 'open-app' as const, app: route.opens }
       if (this.freeToRun(opening, settings)) opensAlong = opening
     }
     let openingAlong: { url: string; done: Promise<boolean> } | undefined
-    const routeOnward = opensFirst && route && route.steps.length > 1 && route.steps[0]!.startsWith('open-app ') ? route : undefined
+    const routeOnward = beganOn && route && route.steps.length > 1 && route.steps[0]!.startsWith('open-app ') ? route : undefined
     if (!goingOn) {
       this.pagesRead = []
       this.pressedRows = []
@@ -6288,15 +6528,16 @@ export class Orchestrator {
       this.pickedItems = []
       this.openEntry = undefined
     }
-    const wantsAll = !preplanned && !local && settings.mode === 'drive' && asksForAll(turnGoalText)
-    this.wantsWords = !preplanned && !local && !page && (asksToTell(turnGoalText) || asksForRows(turnGoalText) || wantsAll || bestBy(turnGoalText).length > 0 || asksForOverlap(turnGoalText) || comparesNumbers(turnGoalText) || asksForMost(turnGoalText) || picksByCondition(turnGoalText))
-    const worked = !preplanned && !local && (asksForSums(turnGoalText) || bestBy(turnGoalText).length > 0) ? sumsWorkedOut() : undefined
-    const teaching = !preplanned && !local && asksToBeShown(turnGoalText)
+    const wantsAll = !noBrain && settings.mode === 'drive' && asksForAll(turnGoalText)
+    this.wantsWords = !noBrain && !page && (asksToTell(turnGoalText) || asksForRows(turnGoalText) || wantsAll || bestBy(turnGoalText).length > 0 || asksForOverlap(turnGoalText) || comparesNumbers(turnGoalText) || asksForMost(turnGoalText) || picksByCondition(turnGoalText))
+    const worked = !noBrain && (asksForSums(turnGoalText) || bestBy(turnGoalText).length > 0) ? sumsWorkedOut() : undefined
+    // Of "설정 열고 다크 모드 어디서 켜는지 알려 줘" only the second part, once the first is done.
+    let teaching = !noBrain && row === undefined && asksToBeShown(turnGoalText)
     // "소리 설정 열고 음소거 켜줘": parts done from the list of controls, with no brain, until one is not on it.
     const parts = preplanned || local || goingOn || !settings.localCommands || settings.mode !== 'drive' || opensFirst ? [] : requestParts(turnGoalText)
     let nextPart = parts.length > 0 ? 0 : -1
     let partSeen: ReadonlyArray<{ role: string; label: string }> | undefined
-    const maxSteps = local || preplanned ? 1 : this.resolveMaxSteps()
+    const maxSteps = noBrain ? 1 : this.resolveMaxSteps()
     const stepLedger: string[] = goingOn ? [...goingOn.ledger] : prelaunchedLedger ? [prelaunchedLedger] : []
     let noChangeStreak = 0
     /** The local command came while the brain was already being asked. */
@@ -6354,7 +6595,7 @@ export class Orchestrator {
     /** Rows held back once for being of another kind than the request names. */
     const toldAgainst = new Set<string>()
     let stepNotes: string[] = goingOn ? [...goingOn.notes] : []
-    const shape = local || preplanned || answering ? SHORT_REQUEST : this.shapeOf(turnGoalText)
+    const shape = noBrain || answering ? SHORT_REQUEST : this.shapeOf(turnGoalText)
     /** What the brain wrote is still to do, and how often a done was held because of that. */
     let stillLeft: string | undefined
     /** A reply that was cut off has done more since. */
@@ -6458,13 +6699,33 @@ export class Orchestrator {
     let farOnlyStreak = 0
     const interrupted = steered ? [] : interruptedRequests(correctionContext).map((entry) => sanitizePromptValue(entry, 300))
     if (goingOn?.left) [stillLeft, leftIsOld] = [goingOn.left, true]
+      /** What was left of the words when the brain took over from the parts it was not needed for. */
+      let toGo: string | undefined
+      let toward: Row['toward']
       for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
         // It did not work out: from here on this is the brain's.
         if (stepIndex > 0 && foundLate) local = null
         if (this.epoch !== epochAtStart || signal.aborted) return
+        if (row !== undefined && stepIndex > 0) {
+          this.setPhase('thinking', sessionId)
+          const opened = local?.opens ? JSON.stringify(local.actions) : undefined
+          let next: Row | null = lastStepFailed ? null : await this.nextInRow(row, rowFrom, signal)
+          if (this.epoch !== epochAtStart || signal.aborted) return
+          // Pressed, and what it was to bring up did not come.
+          if (next?.local.opens && JSON.stringify(next.local.actions) === opened) next = null
+          // From here on it is the brain's, with what was done before it.
+          if (!next) [toGo, teaching] = [row, asksToBeShown(row)]
+          ;[local, row] = next ? [next.local, next.rest || undefined] : [null, undefined]
+          toward = next?.toward
+        }
+        if (local) {
+          const [leaves, found] = [leavesPage(local, isBrowserApp(this.deps.platform.activeApp?.()?.name)), local.opens ? undefined : lookedFor(local.actions)]
+          if (toward) rowFrom = { ...rowFrom, page: this.pageNow(), ...(toward === 'again' ? { again: true } : { further: (rowFrom.further ?? 0) + 1 }) }
+          else rowFrom = { ...(leaves ? { page: this.pageNow() } : {}), ...(found ? { found, search: local } : {}), opened: (local.opens === true && rowFrom.opened === true) || local.actions.some((action) => action.type === 'open-app' && !/^https?:/i.test(action.app)) }
+        }
         const currentSettings = this.deps.settings()
         executionMode = currentSettings.mode
-        if (!local && !preplanned && executionMode === 'drive') {
+        if ((!local || row !== undefined) && !preplanned && executionMode === 'drive') {
           const goal = firstGoal ?? turnGoalText
           leftOff = { goal: answer ? `${goal} (asked "${answer.question}", the user said "${answer.said}")` : goal, said: text, ledger: stepLedger, notes: stepNotes, ...(steers.length > 0 ? { steers } : {}), ...(stillLeft ? { left: stillLeft } : {}), at: 0 }
           this.progress = { steps: stepLedger.length, ...(assistantSay ? { last: assistantSay } : {}), ...(stillLeft ? { left: stillLeft } : {}) }
@@ -6538,7 +6799,7 @@ export class Orchestrator {
 
         this.setPhase('thinking', sessionId)
 
-        if (local && stepIndex === 0) {
+        if (local) {
           planActions = localActions(local)
           if (local.focus) await this.focusNamed(local.focus)
           clocks.observeMs = 0
@@ -6796,6 +7057,7 @@ export class Orchestrator {
                   ledger: ledgerTail,
                   notes: stepNotes,
                   ...(stillLeft ? { left: sanitizePromptValue(maskSecrets(stillLeft), 300), leftIsOld } : {}),
+                  ...(toGo ? { toGo: sanitizePromptValue(maskSecrets(toGo), 300) } : {}),
                   interrupted,
                   stepsLeft: maxSteps - stepIndex
                 })
@@ -6863,8 +7125,9 @@ export class Orchestrator {
           // Later on, the part of a longer request that comes next: the decision model alone, the brain has its plan to write.
           const press =
             stepIndex > 0 && !goingOn && !answer && !local && !preplanned && executionMode === 'drive' && shape.parts && !hasFeedback && this.deps.controlPicker?.(providerId)?.available
-              ? nextPress(turnGoalText, stepIndex === 1 && opensFirst ? { onPage: onFirstPage } : { left: leftIsOld ? undefined : stillLeft })
+              ? nextPress(turnGoalText, toGo !== undefined ? { onPage: toGo } : stepIndex === 1 && opensFirst ? { onPage: onFirstPage } : { left: leftIsOld ? undefined : stillLeft })
               : undefined
+          toGo = undefined
           const pickFrom =
             press || (stepIndex === 0 &&
             !(prefetched && prefetched.deltas.length > 0) &&
@@ -8278,7 +8541,7 @@ export class Orchestrator {
           lastClickedFieldRole !== undefined && /^search\s*field$/i.test(lastClickedFieldRole)
         const isSafeApp = Boolean(activeAppKey) && !TERMINAL_OR_MESSENGER.test(activeAppKey)
         const isSearch = (role: string | undefined, label?: string): boolean =>
-          role !== undefined && (/^search\s*field$/i.test(role) || (SAFE_TEXT_FIELD_ROLE.test(role) && SEARCH_FIELD_LABEL.test(label ?? '')))
+          role !== undefined && (/^search\s*field$/i.test(role) || (SAFE_TEXT_FIELD_ROLE.test(role) && (SEARCH_FIELD_LABEL.test(label ?? '') || SEARCH_NAME.test(label ?? ''))))
         const writes = (role: string | undefined): boolean => role !== undefined && (WRITTEN_FIELD_ROLE.test(role) || SAFE_TEXT_FIELD_ROLE.test(role))
         // The field this step names, else the one with the cursor, else the one just clicked.
         const writingField =
@@ -8327,7 +8590,7 @@ export class Orchestrator {
           ...(axTarget && /^(?:checkbox|radiobutton)$/i.test(axTarget.role) ? { box: true } : {}),
           ...(axTarget && /^(?:ax)?link$/i.test(axTarget.role) && isBrowserApp(activeAppNow?.name) ? { link: true } : {}),
           saidNow: text,
-          ownWords: local !== null && stepIndex === 0 && !preplanned && (action.type === 'type' || action.type === 'key'),
+          ownWords: local !== null && !preplanned && (action.type === 'type' || action.type === 'key'),
           // The number went into the editor's own "go to line" box.
           ...(local?.everyday === 'line' && action.type === 'key' ? { naming: true, writingField: true } : {}),
           ...(!isBrowserApp(activeAppNow?.name) && (action.type === 'type' ? asksForName(justRan?.action ?? doneInTurn.at(-1)) : action.type === 'key' && wroteName(stepsRun())) ? { naming: true } : {}),
@@ -8336,17 +8599,16 @@ export class Orchestrator {
         // Setting a slider weighs as much as a click on it, by its name.
         const setsNumber = action.type === 'type' && axTarget !== undefined && NUMBER_ROLE.test(axTarget.role) && NUMBER_TEXT.test(action.text)
         const evaluated = evaluateAction(setsNumber ? { type: 'click', x: axTarget.x, y: axTarget.y, label: axTarget.label } : action, policyCtx)
-        const isSafeNamedClick =
-          !local?.numbered &&
-          local?.actions.length === 1 &&
-          action.type === 'click' &&
-          assessAction(action).risk === 'safe'
+        // "뉴스 눌러 줘" with one control of that name: an ordinary click, as when the brain makes it. It asked until 0.9.1, and by
+        // hand at that, so the way without a brain was the slower one (TASK-93).
         const allowWithoutNumberPick =
-          isSafeNamedClick &&
-          (approvalMode === 'full-access' || (Boolean(local?.wordPick) && approvalMode === 'risky-only'))
+          !local?.numbered &&
+          action.type === 'click' &&
+          evaluated.risk === 'safe' &&
+          local?.actions.slice(1).every((after) => after.type === 'type' && !after.submit) === true &&
+          approvalMode !== 'ask'
         const policyDecision: PolicyDecision =
-          // Numbered picks ("click 3") always ask even in full-access; exact CLICK_NAMED asks in risky-only;
-          // unambiguous safe single-click wordPick runs hands-free in risky-only & full-access (still asks in ask mode).
+          // Numbered picks ("click 3") always ask, even in full-access: a number is misheard without anybody noticing.
           local?.confirm && index === 0 && evaluated.effect === 'allow' && !allowWithoutNumberPick
             ? {
                 ...evaluated,
@@ -9756,7 +10018,7 @@ export class Orchestrator {
         !local && !preplanned && executionMode === 'drive' && !hadFailure && shape.parts && planLeft === '' && !!assistantSay && doneInTurn.length > 0 &&
         planActions.every((action) => action.type === 'say') && !/[?？]\s*$/.test(assistantSay) && !saysItWill(assistantSay)
       const wroteDone =
-        !blindLook && !brokenPlan && !heldForLook && (planActions.some((action) => action.type === 'done') || toldDone || (Boolean(local) && !hadFailure))
+        !blindLook && !brokenPlan && !heldForLook && (planActions.some((action) => action.type === 'done') || toldDone || (Boolean(local) && row === undefined && !hadFailure))
       // Honest completion: mutating plans need an explicit done plus visible
       // post-check evidence when frame comparison is available.
       const verifiedEffects = canVerify
@@ -10334,7 +10596,7 @@ export class Orchestrator {
       }
 
       const shouldContinue =
-        !local &&
+        (!local || row !== undefined) &&
         !preplanned &&
         executionMode === 'drive' &&
         currentSettings.providerId !== 'demo' &&

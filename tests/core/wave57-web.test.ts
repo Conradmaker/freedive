@@ -198,15 +198,16 @@ describe('a page that is still loading', () => {
     const box = control('상품 검색', 40, { role: 'SearchField' })
     const shown = [box, ...page, ...goods.map(([name]) => pick(name))]
     const press = (name: string): Action => ({ type: 'click', x: 500, y: 300, label: `${name} 담기` })
-    const search: Action[] = [{ type: 'click', x: 500, y: 40, label: '상품 검색' }, { type: 'type', text: '이어폰', submit: true }]
-    const { prompts, did } = await run([search, [{ type: 'scroll', direction: 'down', amount: 3 }], [press('바람결'), { type: 'done' }], [press('한결 미니'), { type: 'done' }]], {
+    // The search runs without the brain (TASK-93): it is asked about the list that comes.
+    const { prompts, did } = await run([[{ type: 'scroll', direction: 'down', amount: 3 }], [press('바람결'), { type: 'done' }], [press('한결 미니'), { type: 'done' }]], {
       said: '이어폰 검색해서 제일 싼 거 장바구니에 담아줘', inView: [box, ...page],
       loads: { looks: 14, meanwhile: [box, ...page], then: shown, quiet: true },
       text: () => goods.flatMap(([name, price, stars]) => [name, `${price}원`, `별점 ${stars}`, '담기']).join('\n')
     })
-    expect(prompts[1]).toContain('27,900원')
+    expect(did[0]).toContain('상품 검색')
+    expect(prompts[0]).toContain('27,900원')
     expect(did.filter((one) => one.includes('담기'))).toEqual([expect.stringContaining('한결 미니 담기')])
-    expect(prompts[3]).toContain('this page has "한결 미니" at 27,900')
+    expect(prompts[2]).toContain('this page has "한결 미니" at 27,900')
   })
 
   it('in another app the next look is the usual one', async () => {

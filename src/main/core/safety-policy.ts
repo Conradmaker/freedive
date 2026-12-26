@@ -519,7 +519,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   // Closing what the user said to close, or anything with full access: an app with unsaved work asks about it itself.
   const closes =
     assessment.reasonKey === 'hud.reasonQuitClose' &&
-    (ctx.approvalMode === 'full-access' || (ctx.approvalMode === 'risky-only' && asksToClose(ctx.saidNow ?? '')))
+    (ctx.approvalMode === 'full-access' || (ctx.approvalMode === 'risky-only' && (ctx.ownWords === true || asksToClose(ctx.saidNow ?? ''))))
   if ((editsText || closes) && !scopeChange) {
     return {
       effect: 'allow',

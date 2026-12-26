@@ -61,6 +61,12 @@ export interface Revealed {
   y: number
 }
 
+/** Where the links asked about lead, null for what is no link, and the address of the page they stand in. */
+export interface PageLinks {
+  page?: string
+  to: Array<string | null>
+}
+
 export interface PlatformDriver extends InputDriver {
   /** Human-readable driver name shown in doctor/platform info. */
   readonly label: string
@@ -111,6 +117,8 @@ export interface PlatformDriver extends InputDriver {
    * where several have the name. Never shown or sent.
    */
   linkTargets?(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null>
+  /** Where these listed links lead, in their order, and the address of the page they stand in. Never shown, sent or kept. */
+  pageLinks?(handles: readonly string[]): Promise<PageLinks | null>
   /** The first words of the row each of these controls stands in, given with its name: only for names that several have. */
   rowTexts?(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null>
   /** Scrolls the one control of this name in the front window into view; false when there is none, or several. `near`: words of its row. */

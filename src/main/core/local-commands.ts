@@ -10,6 +10,7 @@ import { appOfSite, knownTarget, searchUrl } from './known-names'
 import { normalizeKeyName } from './risk'
 import type { Everyday } from './everyday-asks'
 import { everydayAll, everydayPlain, everydaySaid, type EverydayContext } from './everyday-said'
+import { manyThings, ofTheBrowser, searchField, searchHere, siteInTitle, vague } from './own-search'
 import { pressByName, pressRequest } from './press-by-name'
 
 export interface NumberedTarget {
@@ -30,7 +31,9 @@ export interface LocalCommand {
   /** True when matched via unambiguous full-label wordPick against live AX elements. */
   wordPick?: boolean
   /** Something said all day ("좀만 줄여"), and what it asks for. */
-  everyday?: Everyday['ask'] | 'press'
+  everyday?: Everyday['ask'] | 'press' | 'search'
+  /** It only brings up what is needed for it (a search box, a list of orders): the same words are taken up again on what comes. */
+  opens?: boolean
   /** The listed control that gets the keyboard first: a player that hears its keys only then. */
   focus?: string
 }
@@ -59,8 +62,13 @@ export interface LocalCommandContext {
   /** For what is said all day: the front window's title, whether the cursor is in a field, the menu bar, and the sound. */
   title?: EverydayContext['title']
   typing?: boolean
+  /** The field with the cursor in it. */
+  field?: { role: string; label: string } | null
+  /** The part before it opened this app. */
+  here?: boolean
   menu?: EverydayContext['menu']
   sound?: EverydayContext['sound']
+  leads?: EverydayContext['leads']
 }
 
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
@@ -641,28 +649,13 @@ const WEB_SEARCH = [
   /^(?:请|請)?(?:搜索|搜一下|查一下)\s*(.+)$/
 ]
 
-const DEICTIC_QUERY = /^(?:(?:the\s+)?(?:this|that|it|these|those|selection|selected(?:\s+text)?)|이거|이것|저거|그거|이\s*단어|선택한\s*(?:거|것|글자)?|これ|それ|この単語|这个|那个|選択した.*)$/i
-
-/** Parts of the browser itself: "크롬에서 유튜브 탭 찾아줘" is no search of the web. */
-const OF_THE_BROWSER = /(?:탭|창|버튼|링크|북마크|즐겨찾기|방문\s*기록|다운로드|설정|메뉴|확장\s*프로그램)$|\b(?:tab|window|button|link|bookmarks?|history|downloads?|settings?|menu|extensions?)$/i
-
-/** Something only the screen or what was said before can tell: "구글에서 이 제품 검색해줘", "search google for that company". */
-const ON_SCREEN_QUERY = /^(?:이|그|저)\s+\S|여기|화면(?:에|의)|방금|아까|보이는|선택한|복사한|^(?:this|that|these|those)\s|\bon\s+(?:the\s+|my\s+)?screen\b|\b(?:selected|copied)\b|^(?:この|その|あの)|^(?:这个|那个|這個|那個)/i
-
-/** More was asked than the search: "네이버 열고 날씨 검색해줘" is no search for "네이버 열고 날씨" (2026-12-23). */
-const CHAINED =
-  /(?:열|켜|키|찾|누르|클릭하|선택하|검색하|들어가|접속하|이동하|띄우)고\s|(?:열어|켜|눌러|찾아|들어가|골라|검색해|클릭해|선택해|접속해|이동해|띄워)서\s|\b(?:and|then)\s+(?:then\s+)?(?:open|play|click|press|tap|read|write|add|show|tell|copy|pick|choose|select|download|watch|scroll|sort|filter|put|save|send|summari[sz]e|compare|buy|order|book|reply|note|translate)\b|(?:然后|然後)/i
-export const isChained = (query: string): boolean => CHAINED.test(`${query} `)
-
-const IN_PLACE_QUERY = /에서|で|\b(?:on|in)\s+(?:this|the)\s+(?:page|site|tab)\b|이\s*페이지|このページ|这个页面|本页/i
-
 function parseWebSearch(text: string, context?: LocalCommandContext): LocalCommand | null {
   if (!context?.frontApp || (!BROWSER.test(context.frontApp) && !isBrowserApp(context.frontApp))) return null
   for (const pattern of WEB_SEARCH) {
     const query = pattern.exec(text)?.[1]?.trim()
     // "search for this", "이거 검색해줘": the selection, which only the screen shows.
     // "넷플릭스에서 … 검색", "search for prices on this page": a search inside a site or the page, for the model.
-    if (!query || query.length > 120 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
+    if (!query || query.length > 120 || vague(query) || manyThings(query)) continue
     const url = searchUrl('google', query)
     // In the browser in front, not the default one (they can differ).
     const browser = isBrowserApp(context.frontApp) ? context.frontApp.trim() : undefined
@@ -671,7 +664,7 @@ function parseWebSearch(text: string, context?: LocalCommandContext): LocalComma
   return null
 }
 
-function parseSearch(said: string): LocalCommand | null {
+function parseSearch(said: string, context?: LocalCommandContext): LocalCommand | null {
   // "google the exchange rate"; not a product of theirs ("google maps").
   const text = said.replace(/^google\s+(?!(?:chrome|maps?|docs|drive|sheets|slides|calendar|meet|photos|play|translate|search|for|에서)\b)(?=\S)/i, 'search google for ')
   for (const [index, pattern] of SEARCH.entries()) {
@@ -681,10 +674,13 @@ function parseSearch(said: string): LocalCommand | null {
     const [siteRaw, queryRaw] = index === 1 || index === 3 ? [match[2], match[1]] : [match[1], match[2]]
     const site = siteRaw.trim()
     const query = queryRaw.trim()
-    if (!query || query.length > 160 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
-    if (BROWSER_SEARCH_TARGET.test(site) && OF_THE_BROWSER.test(query)) continue
+    if (!query || query.length > 160 || vague(query) || manyThings(query)) continue
+    if (BROWSER_SEARCH_TARGET.test(site) && ofTheBrowser(query)) continue
     const inBrowser = BROWSER_SEARCH_TARGET.test(site) ? browserApp(site) : undefined
     const url = searchUrl(site, query) ?? (BROWSER_SEARCH_TARGET.test(site) ? searchUrl('google', query) : undefined)
+    // "유튜브에서 고양이 검색해줘" in front of YouTube: its own box, on the page that is open.
+    const here = !inBrowser && url && context && siteInTitle(context.title) === siteInTitle(site) ? searchField(context.elements) : undefined
+    if (here) return { actions: [{ type: 'type', text: query, label: here.label, clear: true, submit: true }], description: `Search here for “${query}” (own search)`, everyday: 'search' }
     if (url) {
       return {
         actions: [{ type: 'open-app', app: url, ...(inBrowser ? { browser: inBrowser } : {}) }],
@@ -1032,7 +1028,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   if (placed) return placed
   const text = fromLocalized(named)
   // "사파리 열고 날씨 검색해줘" opens Safari first, then searches: never a search for "사파리 열고 날씨".
-  const search = parseLaunchFirst(input, context) ? null : (parseSearch(text) ?? parseWebSearch(text, context))
+  const search = parseLaunchFirst(input, context) ? null : (parseSearch(text, context) ?? (context ? searchHere(text, { ...everydayHere(context), field: context.field, here: context.here }) : null) ?? parseWebSearch(text, context))
   if (search) return search
   // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
   const site = /^(?:go\s+to|visit|open)\s+(?:up\s+)?(?:the\s+)?(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]

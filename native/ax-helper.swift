@@ -27,6 +27,8 @@ struct HelperRequest: Decodable {
   /** "links": the listed ones asked about by handle, and those out of view by name. */
   let handles: [String]?
   let labels: [String]?
+  /** "links": the address of the page they stand in as well. */
+  let page: Bool?
   /** "press": only when something else lies over the middle of the control. */
   let onlyCovered: Bool?
   /** "press": not after this (ms since 1970): by then a click was made instead. */
@@ -254,6 +256,8 @@ func toggleState(_ el: AXUIElement, role: String, subrole: String) -> Bool? {
 var manualAxEnabledPids = Set<pid_t>()
 var handleGen: Int = 0
 var elementHandles: [String: AXUIElement] = [:]
+/// The field that was last given the cursor, kept longer than a listing: whether it is still there tells a page that put another in its place.
+var writtenIn: (handle: String, el: AXUIElement)?
 /// The link or button last scrolled to, whatever has been listed since.
 let revealedHandle = "revealed"
 
@@ -1282,7 +1286,7 @@ func placeNamed(req: HelperRequest) -> [String: Any] {
 /// WebKit lists what a list of its own has scrolled away as if it were in view: that is brought into view first.
 /// `gone`: the page has put another in its place, or taken it away.
 func placeNow(req: HelperRequest) -> [String: Any] {
-  guard let handle = req.handle, let el = elementHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  guard let handle = req.handle, let el = elementHandles[handle] ?? (writtenIn?.handle == handle ? writtenIn?.el : nil) else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
   guard var at = frameOf(el) else { return ["id": req.id, "ok": false, "error": "gone"] }
   if copyAttr(el, "AXDOMClassList") != nil, copyAttr(el, "ChromeAXNodeId") == nil, AXUIElementPerformAction(el, "AXScrollToVisible" as CFString) == .success {
     // Nothing moves when it is in view already. When it does, it is waited for until it stands still.
@@ -1447,6 +1451,18 @@ func rowTexts(req: HelperRequest) -> [String: Any] {
   return ["id": req.id, "ok": true, "rows": rows]
 }
 
+/// The page a thing in it stands in, by its own address: not that of a frame inside the page.
+func pageAround(_ el: AXUIElement) -> String? {
+  var page: String?
+  var at = parentOf(el)
+  for _ in 0..<80 {
+    guard let next = at else { break }
+    if stringAttr(next, kAXRoleAttribute as String) == "AXWebArea", let address = addressOf(next) { page = address }
+    at = parentOf(next)
+  }
+  return page
+}
+
 func linkTargets(req: HelperRequest) -> [String: Any] {
   let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
   guard !meta.secure, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
@@ -1481,7 +1497,9 @@ func linkTargets(req: HelperRequest) -> [String: Any] {
   }
   // Several links of one name: all of them, in the order of the page.
   let named = (req.labels ?? []).map { label -> Any in found[plainName(label)].map { $0.count == 1 ? $0[0] as Any : Array($0.prefix(40)) as Any } ?? NSNull() }
-  return ["id": req.id, "ok": true, "to": listed + named]
+  var reply: [String: Any] = ["id": req.id, "ok": true, "to": listed + named]
+  if req.page == true, let page = (req.handles ?? []).lazy.compactMap({ elementHandles[$0].flatMap(pageAround) }).first { reply["page"] = page }
+  return reply
 }
 
 /// Whether a page in front is now at the address of the noted link. `within`: it was only another place on the same page.
@@ -1728,6 +1746,7 @@ struct FreediveAxHelper {
       case "focus":
         if let handle = req.handle, let el = elementHandles[handle], !takesNoText(el, role: stringAttr(el, kAXRoleAttribute as String) ?? "") {
           let err = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+          writtenIn = (handle, el)
           writeJson(["id": req.id, "ok": err == .success, "code": Int(err.rawValue)])
         } else {
           writeJson(["id": req.id, "ok": false, "error": "stale-handle"])

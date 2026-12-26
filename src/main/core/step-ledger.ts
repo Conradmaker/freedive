@@ -209,6 +209,8 @@ export interface StepGoalInput {
   left?: string
   /** Written before the last step ran. */
   leftIsOld?: boolean
+  /** The user's own words for what is still to do, when Freedive did the first parts by itself. */
+  toGo?: string
   /** Requests the user made just before and interrupted with this one (their own words). */
   interrupted: readonly string[]
   stepsLeft: number
@@ -243,6 +245,7 @@ export function stepGoal(input: StepGoalInput): string {
     const when = input.leftIsOld ? 'before the last step ran, so some of it may be done now' : 'after the last step'
     lines.push(`Still to do, as you wrote it ${when}: ${quoted(input.left, 300)}`)
   }
+  if (input.toGo) lines.push(`Still to do, in the user's words: ${quoted(input.toGo, 300)}`)
   if (input.stepsLeft <= FEW_STEPS_LEFT) {
     lines.push(
       `Only ${input.stepsLeft} ${input.stepsLeft === 1 ? 'reply is' : 'replies are'} left for this request, this one included: do the essential part now.`
