@@ -29,6 +29,15 @@ function kept(action: Action): Pick<RunStep, 'action' | 'chars'> {
   return { action: 'label' in action && action.label ? { ...action, label: words(action.label, 80) } : action }
 }
 
+const squeezed = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/** The control's kind and its field's name, for the next time the same is asked. */
+const madeOf = (onto: Extract<EngineEvent, { type: 'action' }>['onto']): Pick<RunStep, 'field' | 'role' | 'on'> => ({
+  ...(onto?.field ? { field: words(onto.field, 80) } : {}),
+  ...(onto?.role ? { role: onto.role.slice(0, 40) } : {}),
+  ...(onto?.on === undefined ? {} : { on: onto.on })
+})
+
 /**
  * What was asked and done, one entry a request, so that work done without asking can be looked up afterwards (affectUI
  * Agent / Activity). No pictures, no typed words, no window titles; it stays in `runs.json` beside the settings.
@@ -62,7 +71,10 @@ export class RunHistory {
         // Dictated sentences are what was typed, not requests.
         if (event.role !== 'user' || !event.final || !event.text.trim() || this.dictating) return
         // Said while it runs, it corrects or answers this request. One that only cleared a mark never ended.
-        if (this.open && this.busy) return
+        if (this.open && this.busy) {
+          if (squeezed(event.text) !== squeezed(this.open.request)) this.open.steered = true
+          return
+        }
         if (this.failed !== undefined) this.end(event.at, 'failed')
         this.open = { id: `run-${event.at.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: event.at, ms: 0, request: words(event.text), end: 'unverified', allowed: 0, refused: 0, apps: [], steps: [] }
         return
@@ -76,7 +88,8 @@ export class RunHistory {
         this.doing = undefined
         const [from, to] = [began - run.at, event.at - run.at]
         const typed = event.action.type === 'type' ? event.action.text.trim() : ''
-        run.steps.push({ ...kept(event.action), ...(typed.length > 1 && run.request.toLowerCase().includes(typed.toLowerCase()) ? { asked: typed } : {}), ...(missed ? { missed } : {}), ...(app ? { app } : {}), ...(from >= 0 && to >= from ? { from, to } : {}) })
+        run.steps.push({ ...kept(event.action), ...(typed.length > 1 && run.request.toLowerCase().includes(typed.toLowerCase()) ? { asked: typed } : {}), ...madeOf(event.onto), ...(missed ? { missed } : {}), ...(app ? { app } : {}), ...(from >= 0 && to >= from ? { from, to } : {}) })
+        if (event.known && !missed) run.way = (run.way ?? 0) + 1
         if (app && !missed && !run.apps.includes(app)) run.apps.push(app)
         if (!missed) this.failed = undefined
         return

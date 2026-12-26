@@ -334,6 +334,9 @@ describe('a click by place, near a control', () => {
 describe('the name a plan expects', () => {
   it('may carry a count, unless one has just the name or several have counts', () => {
     expect(expectedControl('Issues', [control('Issues (5k+)'), control('Issues guide')])?.label).toBe('Issues (5k+)')
+    // With the count in front, and not where a date or a whole sentence stands there.
+    expect(expectedControl('Versions', [control('2,043 Versions'), control('Old versions')])?.label).toBe('2,043 Versions')
+    expect(expectedControl('Versions', [control('2026-12-24 Versions'), control('See all Versions')])).toBeUndefined()
     expect(expectedControl('Issues', [control('Issues 17,339'), control('Issues')])?.label).toBe('Issues')
     expect(expectedControl('Page', [control('Page 1'), control('Page 2')])).toBeUndefined()
     expect(expectedControl('Delete', [control('Delete draft')])).toBeUndefined()

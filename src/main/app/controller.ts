@@ -967,7 +967,7 @@ export class AppController {
     if (this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)) return true
     // "open the safety settings" with one Safety control listed: complete, and clicked with no model.
     // Not for someone who speaks slowly: a pause for thought must not cut the sentence.
-    return !this.store.settings.slowSpeech && (this.orchestrator.wordPickReady(text) || this.orchestrator.partsReady(text))
+    return !this.store.settings.slowSpeech && (this.orchestrator.wordPickReady(text) || this.orchestrator.partsReady(text) || this.orchestrator.knowsWay(text))
   }
 
   /** When the words being heard now began. */

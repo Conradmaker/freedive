@@ -175,6 +175,10 @@ export type EngineEvent =
       detailKey?: string
       /** Post-action observation result (TASK-26 P1-2). */
       postCheck?: 'verified' | 'unverified'
+      /** The control it was done to: the field typed into, or what kind of control was pressed and whether it was on. */
+      onto?: { field?: string; role?: string; on?: boolean }
+      /** Taken without the brain, as a step of the way that worked for this request before. */
+      known?: true
       at: number
     }
   | {

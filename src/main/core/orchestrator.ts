@@ -64,6 +64,7 @@ import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, mar
 import { aboutTheWork, asksHowFar, besideTheWork, howFar, saysGoOn } from './mid-task'
 import type { MemoryFact } from '@shared/facts'
 import type { RunRecord } from '@shared/runs'
+import { knownWay, knownWayNote, ofThisPage, saysName, type KnownWay } from './known-way'
 import { routeFor, routeNote, type Route } from './routes'
 import type { MemoryKeeper } from './memory-keeper'
 import { alsoKnown, avoided, factLine, onlyTells, placeFact, recall, siteOf } from './facts'
@@ -627,6 +628,14 @@ const EXPECTED_LOOKS = 7
 /** So long is a word on the items of a list waited for, from when it was asked: 1.7 s at the median for 8 to 25 of them, 4.1 s at most. */
 const ROW_CHECK_MS = 6000
 const EXPECTED_LOOK_MS = 150
+/** On a way that is known the next control comes up as soon as its page does: looked for often, and given up once nothing changes. */
+const WAY_LOOK_MS = 40
+const WAY_STILL_MS = 300
+const WAY_NONE_MS = 1_200
+const WAY_WAIT_MS = 5_000
+const WAY_PAST_LOOKS = 3
+const WAY_LINK_LOOKS = 7
+const WAY_LINK_LOOK_MS = 120
 /** Just scrolled to: it is on its way into view, and a long wait between looks is time lost (0.3 s a click, real window 2026-12-22). */
 const REVEALED_LOOKS = 12
 const MONTHS_AT_MOST = 15
@@ -1358,6 +1367,10 @@ const freshApp = (app: string): Pick<LocalCommandContext, 'frontApp' | 'elements
 function localActions(local: LocalCommand): Action[] {
   return local.actions.some((action) => action.type === 'click' && action.menu) ? local.actions : validateActionPlan({ actions: local.actions }).actions
 }
+
+/** The things themselves are picked by what they are, not by how it was done last time. */
+const picksThings = (request: string): boolean =>
+  asksForAll(request) || picksByCondition(request) || asksForMost(request) || bestBy(request).length > 0 || comparesNumbers(request) || asksForOverlap(request) || asksForSums(request)
 
 function normalizeSaid(text: string): string {
   return text.toLowerCase().replace(/[\s.,!?。！？、]+/g, ' ').trim()
@@ -2109,6 +2122,7 @@ export class Orchestrator {
       if (this.ran?.seq !== this.userTextSeq) this.ran = { seq: this.userTextSeq, at: this.now(), actions: [], failed: false }
       if (this.ran.actions.length < 40) this.ran.actions.push(action)
     }
+    if (this.onto?.id === actionId && status === 'executing' && action.type === 'type') this.onto.of.field ??= this.deps.platform.focusedField?.()?.label
     this.emit({
       type: 'action',
       sessionId,
@@ -2121,6 +2135,8 @@ export class Orchestrator {
       detail,
       ...(detailKey ? { detailKey } : {}),
       ...(postCheck ? { postCheck } : {}),
+      ...(this.onto?.id === actionId && Object.keys(this.onto.of).length > 0 ? { onto: this.onto.of } : {}),
+      ...(this.walking ? { known: true as const } : {}),
       at: this.now()
     })
   }
@@ -2342,14 +2358,82 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * The next control of a way that is known, waited for as long as the page still changes and looked for out of view too. 'past': it is
+   * a notice that is not there this time, and what came after it is.
+   */
+  private async onTheWay(label: string, find: (list: readonly ScreenElement[]) => ScreenElement | undefined, passes: string | undefined, signal: AbortSignal): Promise<'here' | 'past' | undefined> {
+    const platform = this.deps.platform
+    const from = this.now()
+    let [stood, since, past, revealedAt] = ['', from, 0, from]
+    while (!signal.aborted) {
+      this.followDisplay()
+      const list = (await platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)) ?? []
+      if (signal.aborted) return undefined
+      if (find(list)) return 'here'
+      if (passes !== undefined && expectedControl(passes, list) && (past += 1) > WAY_PAST_LOOKS) return 'past'
+      const now = this.now()
+      const looks = list.map((one) => `${one.label}@${Math.round(one.x)},${Math.round(one.y)}`).join('|')
+      if (looks !== stood) [stood, since] = [looks, now]
+      if (now - since >= WAY_STILL_MS && now - revealedAt >= WAY_STILL_MS && list.some((one) => one.inPage)) {
+        revealedAt = now
+        if ((await platform.revealNamed?.(label, this.lastDisplay?.bounds).catch(() => false)) ?? false) return 'here'
+      }
+      if (now - since >= WAY_NONE_MS || now - from >= WAY_WAIT_MS) return undefined
+      await this.sleep(WAY_LOOK_MS, signal)
+    }
+    return undefined
+  }
+
+  /** A way that is known is being walked, and its first step was taken. (Asked in the step loop itself, `this.walking` sends tsc round in circles.) */
+  private walksOn(index: number): boolean {
+    return this.walking !== undefined && index > 0
+  }
+
+  /**
+   * Waits for the control of this step of the way being walked. 'past': a notice that is not there this time. 'other': there is a link
+   * of this name, but not one of the page that is meant now.
+   */
+  private async nextOnWay(index: number, named: string, signal: AbortSignal): Promise<'here' | 'past' | 'other' | undefined> {
+    const way = this.walking
+    if (!way) return undefined
+    const onward = way.passing[index] ? way.actions[index + 1] : undefined
+    const met = await this.onTheWay(named, (list) => expectedControl(named, list), onward && 'label' in onward ? onward.label : undefined, signal)
+    if (met !== 'here' || !way.ofPage[index] || signal.aborted) return met
+    // While the page is still being put together a link leads nowhere yet, or is the one of the page before.
+    for (let look = 0; look < WAY_LINK_LOOKS && !signal.aborted; look += 1) {
+      if (look > 0) await this.sleep(WAY_LINK_LOOK_MS, signal)
+      const list = look > 0 ? await this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null) : this.deps.platform.visibleElements?.(this.lastDisplay?.bounds)
+      const link = expectedControl(named, list ?? null)
+      const leads = link?.axHandle === undefined ? null : await this.deps.platform.pageLinks?.([link.axHandle]).catch(() => null)
+      if (ofThisPage(leads?.page, leads?.to[0], way.request)) return 'here'
+    }
+    return 'other'
+  }
+
+  /** Keeps what the step is done to, for the record. True when a switch on the way being walked stands as they want it already. */
+  private isSoAlready(index: number, id: string, action: Action, target: ScreenElement | undefined, command: Pick<MenuCommand, 'path' | 'on'> | undefined): boolean {
+    const on = target?.on ?? (command ? (command.on ?? this.menu()?.find((one) => menuLabel(one) === menuLabel(command))?.on) === true : undefined)
+    this.onto = { id, of: { ...(action.type === 'type' && target?.label ? { field: target.label } : {}), ...(target ? { role: target.role } : {}), ...(on === undefined ? {} : { on }) } }
+    const was = this.walking?.was[index]
+    return was !== undefined && on !== undefined && on !== was
+  }
+
   /** The one field or picker of this name: waited for like a control of that name, and scrolled to when it is further down. */
   private async fieldNamed(label: string, moved: boolean, signal: AbortSignal): Promise<NumberedElement | undefined> {
     const platform = this.deps.platform
-    const find = (): NumberedElement | undefined => {
-      const fields = (platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).filter((one) => !one.disabled && /^(?:ax)?(?:text ?field|search ?field|text ?area|combo ?box|popup ?button)/i.test(one.role))
+    const among = (list: readonly ScreenElement[]): ScreenElement | undefined => {
+      const fields = list.filter((one) => !one.disabled && /^(?:ax)?(?:text ?field|search ?field|text ?area|combo ?box|popup ?button)/i.test(one.role))
       const alike = fields.filter((one) => alikeNames(label, one.label))
-      const one = expectedControl(label, fields) ?? namedControl(label, fields) ?? (alike.length === 1 ? alike[0] : undefined)
+      return expectedControl(label, fields) ?? namedControl(label, fields) ?? (alike.length === 1 ? alike[0] : undefined)
+    }
+    const find = (): NumberedElement | undefined => {
+      const one = among(platform.visibleElements?.(this.lastDisplay?.bounds) ?? [])
       return one ? this.elementTable.number([one])[0] : undefined
+    }
+    if (this.walking && moved) {
+      await this.onTheWay(label, among, undefined, signal)
+      return signal.aborted ? undefined : find()
     }
     for (let look = 0; look < (moved ? EXPECTED_LOOKS : 1) && !signal.aborted; look += 1) {
       if (look > 0) await this.sleep(EXPECTED_LOOK_MS, signal)
@@ -3072,13 +3156,39 @@ export class Orchestrator {
   }
 
   private routeFound: { request: string; route: Route | undefined } | undefined
+  /** The control the step being done now is about, for the record of it. */
+  private onto: { id: string; of: { field?: string; role?: string; on?: boolean } } | undefined
+  /** The way being walked in this step, without the brain. */
+  private walking: KnownWay | undefined
   /** The way that worked for a request like this one. Not where the things themselves are picked by what they are: those were others then. */
   private routeOf(request: string): Route | undefined {
     if (this.routeFound?.request === request) return this.routeFound.route
-    const picks = asksForAll(request) || picksByCondition(request) || asksForMost(request) || bestBy(request).length > 0 || comparesNumbers(request) || asksForOverlap(request) || asksForSums(request)
-    const route = picks ? undefined : routeFor(request, this.deps.pastRuns?.() ?? [])
+    const route = picksThings(request) ? undefined : routeFor(request, this.deps.pastRuns?.() ?? [])
     this.routeFound = { request, route }
     return route
+  }
+
+  /**
+   * The same way, when Freedive can walk it by itself from the screen as it is now: up to the first step that would be asked about, and
+   * not where every step is. In a browser nothing says which site is in front, so there it opens its page or was named.
+   */
+  private wayOf(request: string): KnownWay | undefined {
+    const settings = this.deps.settings()
+    if (!settings.localCommands || settings.mode !== 'drive' || settings.approvalMode === 'ask' || !this.deps.platform.refreshElements || picksThings(request)) return undefined
+    const way = knownWay(request, this.deps.pastRuns?.() ?? [], this.now())
+    if (!way) return undefined
+    const front = this.activeAppName()
+    if (way.app !== undefined && (!front || way.app.trim().toLowerCase() !== front.trim().toLowerCase())) return undefined
+    const [first] = way.actions
+    if (way.app !== undefined && isBrowserApp(front) && !(first?.type === 'click' && saysName(request, first.label ?? ''))) return undefined
+    const free = way.actions.findIndex((action) => action.type === 'open-app' && !this.freeToRun(action, settings))
+    if (free >= 0 && free < 2) return undefined
+    return free < 0 ? way : { ...way, actions: way.actions.slice(0, free), whole: false, proven: false, rest: [] }
+  }
+
+  /** It is known how this is done, to its end: nothing more has to be said, and nobody has to be asked. */
+  knowsWay(request: string): boolean {
+    return !this.turnRunning && this.wayOf(request)?.proven === true
   }
 
   /** The services they have to watch on, however that is known. */
@@ -6094,7 +6204,7 @@ export class Orchestrator {
     const settings = this.deps.settings()
     if (settings.mode !== 'drive' || this.dictating) return
     if (settings.localCommands && parseLocalCommand(trimmed, { now: this.now(), platform: process.platform, lastScroll: this.lastScroll, frontApp: this.deps.platform.appBehindFreedive?.() ?? null })) return
-    if (this.answeredBeforeTurn(trimmed) || this.firstPartReady(trimmed)) return
+    if (this.answeredBeforeTurn(trimmed) || this.firstPartReady(trimmed) || this.wayOf(trimmed)) return
     // Its first page opens without a model, and the plan is made on that page: one made here would be thrown away.
     if (settings.localCommands && pageFirst(trimmed, this.screenContext())) return
     // A realtime model hears the speech itself; abort-destructive resident CLIs (Claude) must not
@@ -6779,6 +6889,7 @@ export class Orchestrator {
       if (this.freeToRun(opening, settings)) opensAlong = opening
     }
     let openingAlong: { url: string; done: Promise<boolean> } | undefined
+    const mayWalk = !noBrain && !goingOn && alone && !page && !this.drawing && !prelaunchedLedger && !preplanned && !answering && !overheard && !local && correctionContext.length === 0 && settings.mode === 'drive'
     const routeOnward = beganOn && route && route.steps.length > 1 && route.steps[0]!.startsWith('open-app ') ? route : undefined
     if (!goingOn) {
       this.pagesRead = []
@@ -6809,6 +6920,8 @@ export class Orchestrator {
     /** Everything done on screen for this request, in order. */
     const doneInTurn: Action[] = []
     let askedWhichRow = false
+    /** The way that was walked first, without the brain. */
+    let walked: KnownWay | undefined
     let toldSilent = false
     let askedOfSum = false
     let askedOfSearch = false
@@ -7033,6 +7146,8 @@ export class Orchestrator {
         let planLeft: string | undefined
         // The last part of the request was found on the list as well: every part was one press.
         let partsDone = false
+        this.walking = undefined
+        this.onto = undefined
         let keep = keepNext
         keepNext = undefined
         const wentFrom = goneFrom
@@ -7253,6 +7368,8 @@ export class Orchestrator {
             responseReadyAt = this.now()
             break brain
           }
+          // Done before, step for step: nobody has to be asked how. Its end is looked at by the brain the first time.
+          const way: KnownWay | undefined = stepIndex === 0 && mayWalk && !inspectFrame && !screenFree ? this.wayOf(turnGoalText) : undefined
           const part = nextPart >= 0 && !inspectFrame && frame ? parts[nextPart] : undefined
           // The press before brought up a question: what the next part names may be behind it.
           const asked = part !== undefined && partSeen !== undefined && askedOnScreen(partSeen, stepElements ?? []) !== null
@@ -7267,8 +7384,8 @@ export class Orchestrator {
           partSeen = stepElements
           const lastPart = parts.length > 0 && nextPart === parts.length - 1
           // Already as asked: nothing to press, and the brain says so or does the rest.
-          const partStep = stepIndex === 0 && opensFirst ? opensFirst : command ? menuClick(command) : partPicked && !partPicked.already ? partClick(partPicked.element) : undefined
-          nextPart = partStep && !lastPart && parts.length > 0 ? nextPart + 1 : -1
+          const partStep = way ? way.actions[0] : stepIndex === 0 && opensFirst ? opensFirst : command ? menuClick(command) : partPicked && !partPicked.already ? partClick(partPicked.element) : undefined
+          nextPart = !way && partStep && !lastPart && parts.length > 0 ? nextPart + 1 : -1
           if (partStep && frame) {
             prefetched?.abort.abort()
             this.lastDisplay = frame.display
@@ -7277,8 +7394,9 @@ export class Orchestrator {
             clocks.observeMs = Math.max(0, this.now() - frame.capturedAt)
             clocks.transportMs = 0
             clocks.inferenceMs = 0
-            partsDone = lastPart
-            planActions = [partStep, ...(lastPart ? [{ type: 'done' } as Action] : [])]
+            this.walking = walked = way
+            partsDone = way ? way.proven && !this.wantsWords && !teaching && !asksToKnow(turnGoalText) : lastPart
+            planActions = [...(way?.actions ?? [partStep]), ...(partsDone ? [{ type: 'done', ...(way?.said ? { summary: way.said } : {}) } as Action] : [])]
             responseReadyAt = this.now()
             break brain
           }
@@ -7352,7 +7470,8 @@ export class Orchestrator {
                 : 'A second image magnifies what you opened: read numbers, dates and names off that one, digit by digit. Coordinates stay those of the first image.'
             )
           }
-          if (stepIndex === 1 && routeOnward) this.pushFeedback(routeNote(routeOnward, true))
+          if (stepIndex === 1 && walked) this.pushFeedback(knownWayNote(walked, lastStepFailed))
+          else if (stepIndex === 1 && routeOnward) this.pushFeedback(routeNote(routeOnward, true))
           underPointer = null
           openedRow = undefined
           if (this.aside !== undefined) this.pushFeedback(asideNote(this.aside))
@@ -7910,6 +8029,8 @@ export class Orchestrator {
           // An earlier action in this reply moved things (a menu closed, a row went away): #7 is where it is now,
           // not where the cached list last saw it. ~10-15 ms with the native helper.
           // The same for a control given by name and place only: "New item" had moved down a row (goal bench 12-22).
+          // The step after the first of a way that is known: its page is on its way, whether the look just now saw it move or not.
+          const walksOn: boolean = this.walksOn(index)
           if (batchMoved) this.followDisplay()
           if (batchMoved && (('element' in planned && planned.element !== undefined) || (planned.type === 'click' && Boolean(planned.label)) || (planned.type === 'drag' && (isNamedEnd(planned.from) || isNamedEnd(planned.to)))) && this.deps.platform.refreshElements) {
             await this.deps.platform.refreshElements(this.lastDisplay?.bounds).catch(() => null)
@@ -7917,7 +8038,7 @@ export class Orchestrator {
           // A field by its name: one that the click before brings up, or one further down the form.
           if (planned.type === 'type' && planned.label !== undefined && planned.element === undefined) {
             const { label: fieldName, ...rest } = planned
-            const field: NumberedElement | undefined = chainBroken || executionMode !== 'drive' ? undefined : await this.fieldNamed(fieldName, batchMoved, signal)
+            const field: NumberedElement | undefined = chainBroken || executionMode !== 'drive' ? undefined : await this.fieldNamed(fieldName, batchMoved || walksOn, signal)
             if (this.epoch !== epochAtStart || signal.aborted) return
             const cursor = this.deps.platform.focusedField?.()
             if (!field && !chainBroken && executionMode === 'drive' && cursor?.label && !alikeNames(fieldName, cursor.label)) {
@@ -8012,7 +8133,7 @@ export class Orchestrator {
           }
           // "open Notes" and "File > New Note" in one reply: the menus of Notes, not of the app before it.
           if (named !== undefined && !chainBroken && pendingFront && executionMode !== 'dry-run' && this.deps.platform.pressMenu) await this.waitForFrontApp(pendingFront.app, pendingFront.before, signal)
-          let command: Pick<MenuCommand, 'path' | 'disabled'> | undefined =
+          let command: Pick<MenuCommand, 'path' | 'disabled' | 'on'> | undefined =
             planned.type === 'click' && planned.menu ? { path: planned.menu } : named !== undefined && !chainBroken && isMenuPath(named) ? await this.namedCommand(named) : undefined
           // "안슬기 | 개발팀" for "디자인팀 사람들 전부": the page's own column is asked before the press, and said once.
           if (wantsAll && planned.type === 'click' && !command && !chainBroken && !local && executionMode === 'drive' && this.words?.window === this.windowKey()) {
@@ -8354,7 +8475,13 @@ export class Orchestrator {
             const ofMenu = await this.namedCommand(named)
             if (ofMenu && !ofMenu.disabled) command = ofMenu
           }
-          if (named !== undefined && !command && !chainBroken && !furtherDown && !onThisPage && inRow === undefined && !choicesSeen.includes(named) && executionMode !== 'dry-run') await this.waitForNamed(named, batchMoved, signal, false, cameWithClick ? 3 : EXPECTED_LOOKS)
+          const met = walksOn && named !== undefined && !command && !chainBroken ? await this.nextOnWay(index, named, signal) : undefined
+          if (met === 'past') {
+            results.push(`ok: click "${sanitizePromptValue(named!, 40)}" (it is not there this time)`)
+            continue
+          }
+          if (met === 'other') chainBroken ??= `the "${sanitizePromptValue(named!, 40)}" here is not one of this page`
+          if (named !== undefined && !command && !chainBroken && !furtherDown && !onThisPage && inRow === undefined && !choicesSeen.includes(named) && executionMode !== 'dry-run' && !walksOn) await this.waitForNamed(named, batchMoved, signal, false, cameWithClick ? 3 : EXPECTED_LOOKS)
           // Named after the control under it, so the card and the safety check both see "Send".
           let onScreen = this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null
           const brought = (shown: { handle: string; role: string; x: number; y: number }): ScreenElement[] => [...(onScreen ?? []).filter((one) => one.label !== named), { role: shown.role, label: named!, x: shown.x, y: shown.y, axHandle: shown.handle, pressable: true, inPage: true, revealed: true }]
@@ -8389,7 +8516,7 @@ export class Orchestrator {
           // reply does and for a harmless name: after a click, "Delete" is the one in the dialog that opened, not one further down.
           // Shown by the helper, every control of that name on the page leads to the same place: with two in view, either will do.
           let onePlace = false
-          if (named !== undefined && byName && canReveal && !wordInView && (cameWithClick || onThisPage || !planActions.slice(0, index).some(isMutatingAction)) && !expectedControl(named, onScreen)) {
+          if (named !== undefined && byName && canReveal && !wordInView && (cameWithClick || onThisPage || this.walking !== undefined || !planActions.slice(0, index).some(isMutatingAction)) && !expectedControl(named, onScreen)) {
             const shown = (await this.deps.platform.revealNamed?.(named, this.lastDisplay?.bounds).catch(() => false)) ?? false
             onePlace = shown !== false
             if (typeof shown === 'object' && planned.type === 'click' && !planned.modifiers?.length && this.deps.platform.pressElement) {
@@ -8464,6 +8591,11 @@ export class Orchestrator {
             }
           }
           const actionId = this.newId('action')
+          if (this.isSoAlready(index, actionId, action, axTarget, command) && !chainBroken) {
+            results.push(`ok: ${action.type} (it is so already)`)
+            turnMoved = true
+            continue
+          }
           // "[open-app Missing, type hello]" typed into the app in front; "[click Delete (blocked), click OK]" pressed OK.
           if (chainBroken && isMutatingAction(action)) {
             hadFailure = true
@@ -10657,7 +10789,7 @@ export class Orchestrator {
         )
       }
       if (tooSoon && tooEarly && justRan) askedAbout = { ...justRan, step: stepIndex }
-      notMade = tooSoon && unmade.length > 0 ? [] : [...new Set([...unmade, ...skippedDeeds(turnGoalText, results, acts).filter((label) => !madeNow.has(label) && !madeInRow(label) && !(makesFolder(label) && [...doneInTurn, ...stepsRun()].some(asksForName)))])].slice(0, 3)
+      notMade = this.walksOn(1) || (tooSoon && unmade.length > 0) ? [] : [...new Set([...unmade, ...skippedDeeds(turnGoalText, results, acts).filter((label) => !madeNow.has(label) && !madeInRow(label) && !(makesFolder(label) && [...doneInTurn, ...stepsRun()].some(asksForName)))])].slice(0, 3)
       notTyped = tooSoon && untypedStill.length > 0 ? [] : [...untypedStill, ...skippedTyping(results, acts)].slice(-3)
       const untyped = seemsDone && !question && !local && !preplanned && executionMode === 'drive' ? leftUntyped(acts) : undefined
       if (untyped !== undefined) {

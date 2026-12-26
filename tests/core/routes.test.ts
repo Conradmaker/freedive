@@ -80,3 +80,22 @@ describe('the page a way begins on', () => {
     expect(routeNote(route, true)).toContain('click "열기". The page they begin on has just been opened.')
   })
 })
+
+describe('the same request in other words of politeness (TASK-95)', () => {
+  const same = { now: '', then: '' }
+  it('is the same request', () => {
+    const pairs = [
+      ['다크모드 좀 켜 줘', '다크 모드 켜줘'], ['매출 자료 열어 주세요', '매출 자료를 열어줘'], ['이슈 탭 열어봐', '이슈 탭 열어'], ['please open the design channel', 'open the design channel'],
+      ['can you open the design channel for me', 'open the design channel'], ['設定を開いてください', '設定を開いて'], ['请打开设置', '打开设置'], ['कृपया सेटिंग्स खोलो', 'सेटिंग्स खोलो']
+    ] as const
+    for (const [a, b] of pairs) expect([a, differsBy(a, b)]).toEqual([a, same])
+  })
+  it('and names are told apart without the small words behind them', () => {
+    expect(differsBy('민수에게 메일 써줘', '지영에게 메일 써 주세요')).toEqual({ now: '민수', then: '지영' })
+    expect(differsBy('넷플릭스에서 진격의 거인을 틀어 줘', '넷플릭스에서 귀멸의 칼날 틀어줘')).toEqual({ now: '진격의 거인', then: '귀멸의 칼날' })
+    expect(differsBy('在Netflix上播放鱿鱼游戏', '在Netflix上播放黑暗荣耀')).toEqual({ now: '鱿鱼游戏', then: '黑暗荣耀' })
+    // "마을" and "가을" end in no particle.
+    expect(differsBy('한마을 지도 열어', '한마 지도 열어')).toEqual({ now: '한마을', then: '한마' })
+    expect(differsBy('놔', '봐')).toBeNull()
+  })
+})

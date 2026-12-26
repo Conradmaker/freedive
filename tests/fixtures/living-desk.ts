@@ -31,6 +31,8 @@ export interface LivingDesk {
   /** When each of them was done. */
   at: number[]
   scene: () => Scene
+  /** Puts this on the screen at once. */
+  put: (next: Scene) => void
   now: () => number
   sleep: (ms: number) => Promise<void>
   platform: Record<string, unknown>
@@ -54,6 +56,8 @@ export interface DeskOptions {
   swaps?: boolean
   /** So long nothing is listed of a player that is filling the screen. */
   blinks?: number
+  /** What a press brings up, where the desk's own rules do not say; null: nothing. */
+  onPress?: (one: ScreenElement, scene: Scene) => Scene | null | undefined
   onScroll?: (scene: Scene, by: { direction?: string; amount?: number }) => Scene
   /** Where a listed link leads, the page's own address, and how large a thing on it is. */
   leads?: {
@@ -117,6 +121,8 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
   }
   const field = (role: string, label: string): Scene => ({ ...scene, field: { role, label, editable: true, secure: false } })
   const press = (one: ScreenElement | undefined): void => {
+    const own = one && options.onPress?.(one, scene)
+    if (own !== undefined) return own ? leave(own) : undefined
     if (!one || !browser()) return
     const { label } = one
     if (/check ?box/i.test(one.role)) scene = { ...scene, elements: scene.elements.map((other) => (other === one || other.label === label ? { ...other, on: other.on !== true } : other)) }
@@ -211,6 +217,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
   return {
     did, at,
     scene: look,
+    put: (next) => { [scene, coming, focusing] = [next, undefined, undefined] },
     now: () => clock,
     sleep: async (ms) => { clock += ms },
     platform: {

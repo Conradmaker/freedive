@@ -131,8 +131,9 @@ describe('in a request', () => {
     expect(prompts.slice(1).some((prompt) => prompt.includes('새 시트'))).toBe(false)
   })
 
-  const STOCK: RunRecord = { id: 'r', at: 0, ms: 5000, request: '재고 현황 화면 준비해 줘', end: 'verified', allowed: 0, refused: 0, apps: [], steps: [{ action: { type: 'open-app', app: 'https://docs.practice.kr/stock' } as Action }, { action: { type: 'key', keys: ['cmd', 'f'] } as Action }] }
-  const [OPEN, KEY] = [STOCK.steps[0]!.action, STOCK.steps[1]!.action]
+  const STOCK: RunRecord = { id: 'r', at: 0, ms: 5000, request: '재고 현황 화면 준비해 줘', end: 'verified', allowed: 0, refused: 0, apps: [], steps: [{ action: { type: 'open-app', app: 'https://docs.practice.kr/stock' } as Action }, { action: { type: 'type', text: '' } as Action, chars: 4 }, { action: { type: 'key', keys: ['cmd', 'f'] } as Action }] }
+  // Words nobody kept are its second step: Freedive does not walk such a way by itself (known-way.ts).
+  const [OPEN, KEY] = [STOCK.steps[0]!.action, STOCK.steps[2]!.action]
   it('the page it began on opens while the brain is asked, once', async () => {
     const { orchestrator, order, driven, idle } = desk({ runs: [STOCK], plans: [[OPEN, KEY, { type: 'done', summary: 'ok' } as Action]] })
     await orchestrator.sendText(STOCK.request)

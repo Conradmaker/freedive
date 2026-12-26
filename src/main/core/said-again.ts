@@ -117,6 +117,14 @@ const TAKE_BACK: Record<Lang, RegExp> = {
   zh: /^(?:刚才的?|那个|这个|把它?|都|全部)*(?:撤销|撤回|取消|恢复(?:原样|原来的样子|原状|刚才的样子)?|还原|(?:改|调|变|换|弄|搞|放|切)回(?:去|来|原来(?:的样子|的)?|刚才(?:的样子|那样|的)?)|回到(?:刚才|原来|之前)(?:的样子|的状态|那样|那里|的页面|的)?|复原|跟(?:刚才|之前)一样)(?:一下|吧|了|啊|掉|刚才的(?:操作)?|那个|这个)*$/,
   hi: /^(?:(?:इसे|उसे|इसको|वो|ये|सब|सब कुछ|फिर से|अभी वाला)\s)*(?:वापस|पहले जैसा|पहले जितना|जैसा था(?: वैसा)?|रद्द|कैंसिल|कैंसल|अनडू|अंडू)(?: (?:ही|से))?(?: (?:करो|कर दो|कर दीजिए|करें|लाओ|ले आओ|रखो|रख दो|बना दो))*$/
 }
+/** Once more, or it did not work. */
+const ONCE_MORE = /^(?:다시|또|한 ?번 더|안 ?(?:됐|됬|되|돼|열|나오|켜|바뀌)|못 ?(?:했|찾)|\bagain\b|(?:try|do) (?:it |that )?again|once more|retry|(?:it |that )?(?:did ?n[o']t|does ?n[o']t|is ?n[o']t) (?:work|open|there|right)|もう(?:一度|一回|いっかい)|できてない|なってない|再(?:来|试|做|次)?|又|没(?:有)?(?:成功|打开|反应)|फिर से|दोबारा|नहीं (?:हुआ|खुला|चला))/i
+/** Right after something was done: it was not what was meant, is to be taken back, or is to be done once more. */
+export function saysAgain(text: string): boolean {
+  const lang = langOf(text)
+  const said = text.trim().replace(FILLER[lang], '')
+  return NOT_SO[lang].test(said) || TAKE_BACK[lang].test(close(said, lang)) || NOT_AFTER_ALL[lang].test(close(said, lang)) || ONCE_MORE.test(said)
+}
 /** Not only the last step of it. */
 const AS_IT_WAS = /원래|처음|원상|원위치|\b(?:was|were|normal|original|before)\b|元|もと|原|पहले|था/i
 /** "Never mind", "하지 마": taken back only while it is what was just done. */

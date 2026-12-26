@@ -83,6 +83,19 @@ describe('RunHistory', () => {
     expect(history.list().map((run) => run.request)).toEqual(['저장해 줘', '메일 보내 줘'])
   })
 
+  it('keeps what a step was done to, how many Freedive took by itself, and whether more was said meanwhile', () => {
+    const known = (action: Action, status: ActionStatus = 'done'): EngineEvent => ({ ...(did(action, status) as Extract<EngineEvent, { type: 'action' }>), known: true })
+    const onto = (event: EngineEvent, to: object): EngineEvent => ({ ...event, onto: to }) as EngineEvent
+    const [later, corrected, plain] = play(
+      said('보관함 열어 줘'), state('thinking'), onto(known(click), { role: 'CheckBox', on: false }), known(click, 'blocked'), onto(did({ type: 'type', text: '보관함' }), { field: '검색', role: 'SearchField' }), over(), state('done'),
+      said('메일 보내 줘'), state('thinking'), said('아니, 내일로'), did(click), over(), state('done'),
+      // The same words once more, as the microphone and the panel both send them, are no correction.
+      said('저장해 줘'), state('acting'), said('저장해 줘.'), did(click), over()
+    ).list().reverse()
+    expect(later!.steps.map(({ role, on, field }) => [role, on, field])).toEqual([['CheckBox', false, undefined], [undefined, undefined, undefined], ['SearchField', undefined, '검색']])
+    expect([later!.way, later!.steered, corrected!.steered, plain!.steered, plain!.way]).toEqual([1, undefined, true, undefined, undefined])
+  })
+
   it('says what failed, unless it went on after the error', () => {
     const history = play(said('하나'), state('thinking'), failed, state('error'), said('둘'), state('thinking'), failed, did(click), over())
     expect(history.list().map((run) => [run.request, run.end, run.error])).toEqual([['둘', 'verified', undefined], ['하나', 'failed', 'provider-timeout']])
