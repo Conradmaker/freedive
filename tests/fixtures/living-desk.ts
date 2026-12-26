@@ -45,6 +45,8 @@ export interface DeskOptions {
   /** Pages come in one piece, not half of them first. */
   whole?: boolean
   apps?: readonly string[]
+  /** What some of them are called in the person's language. */
+  called?: Readonly<Record<string, string>>
   onApp?: (name: string) => Scene | undefined
   /** No page ever comes. */
   never?: boolean
@@ -84,6 +86,7 @@ export interface DeskOptions {
   }
 }
 
+const NOTES = /^(?:notes|메모|メモ|备忘录|नोट्स)$/i
 export function livingDesk(front: string, lang: string, options: DeskOptions = {}): LivingDesk {
   const loads = options.loads ?? 900
   const apps = options.apps ?? []
@@ -92,6 +95,8 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
   let scene = sceneFor(front, lang)
   let coming: { at: number; scene: Scene } | undefined
   let acts = 0
+  /** The app whose menu bar was read last. */
+  let menuOf: string | undefined
   let searches = 0
   /** The field with the cursor, and whether the page put another in its place. */
   let into = { handle: '', gone: false }
@@ -174,8 +179,11 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     if (a.type === 'open-app') {
       const words = /[?&](?:search_query|q|query)=([^&]+)/.exec(a.app ?? '')?.[1]
       if (/youtube\.com\/results/.test(a.app ?? '')) return show({ ...found(decodeURIComponent(words ?? '').replace(/\+/g, ' ')), ...{ app: 'Google Chrome', elements: turned(sceneFor('chrome-youtube-results', lang), listed, (label) => `${decodeURIComponent(words ?? '')} ${label}`), title: `${decodeURIComponent(words ?? '')} - YouTube - Chrome` } })
+      if (/^https:\/\/www\.youtube\.com\/?$/.test(a.app ?? '')) return leave({ ...sceneFor('chrome-youtube-results', lang), title: 'YouTube - Chrome' })
       if (/^https?:/.test(a.app ?? '')) return leave({ ...sceneFor('chrome-article', lang), title: `${words ? decodeURIComponent(words) : new URL(a.app!).host} - Chrome` })
       const next = options.onApp?.(a.app ?? '')
+      // In front already: its window stays as it is.
+      if (!next && (scene.app.toLowerCase() === (a.app ?? '').toLowerCase() || (NOTES.test(scene.app) && NOTES.test(a.app ?? '')))) return
       scene = next ?? { app: a.app ?? '', title: '', elements: [], menu: [], sound: scene.sound }
       return
     }
@@ -185,7 +193,10 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
       return own === 'lost' ? undefined : leave(own ?? found(a.text ?? ''))
     }
     if (a.type === 'scroll' && options.onScroll) return show(options.onScroll(scene, a), 150)
-    if (a.type === 'click') return press(scene.elements.find((one) => one.label === a.label && (a.x === undefined || Math.abs(one.x - a.x) < 2)) ?? scene.elements.find((one) => one.label === a.label))
+    // On a page that is there by half as well.
+    const { elements } = look()
+    if (a.type === 'click' && coming && elements !== scene.elements) [scene, coming] = [coming.scene, undefined]
+    if (a.type === 'click') return press(elements.find((one) => one.label === a.label && (a.x === undefined || Math.abs(one.x - a.x) < 2)) ?? elements.find((one) => one.label === a.label))
     if (a.type !== 'key') return
     turn(keys)
     if (keys === 'cmd+t') scene = { ...scene, title: '새 탭 - Chrome', elements: [], field: { role: 'TextField', label: '주소창 및 검색창', editable: true, secure: false } }
@@ -239,7 +250,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     press(one)
     return true
   }
-  const app = (): { name: string; title: string } => ({ name: look().app, title: look().title })
+  const app = (): { name: string; title: string; file?: string } => ({ name: look().app, title: look().title, ...(look().file ? { file: look().file } : {}) })
   return {
     did, at,
     scene: look,
@@ -258,8 +269,9 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
       ...(options.texts ? { readTexts: async () => options.texts!(look()) } : {}),
       focusedField: () => look().field ?? null,
       isSecureFieldFocused: () => false,
-      menuCommands: () => look().menu,
-      refreshMenu: async () => look().menu,
+      // As on a Mac: what was read of the app before says nothing of the one in front now.
+      menuCommands: () => (menuOf === look().app ? look().menu : null),
+      refreshMenu: async () => { menuOf = look().app; return look().menu },
       pressMenu: async (path: string[]) => { acts += 1; note(`menu ${path.join(' > ')}`); halve(path); return { ok: true } },
       pressElement: pressed,
       setElement: async (handle: string, value: boolean) => { acts += 1; note(`set “${look().elements[Number(handle.slice(1))]?.label}” ${value}`); return value },
@@ -276,6 +288,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
       ...(options.leads ? { pageLinks: async (asked: string[]) => ({ page: typeof options.leads!.page === 'string' ? options.leads!.page : options.leads!.page(look()), to: asked.map((handle) => options.leads!.to(look().elements[Number(handle.slice(1))]!)) }) } : {}),
       hasApp: (name: string) => apps.some((one) => one.toLowerCase() === name.toLowerCase()),
       installedApps: () => apps.map((name) => ({ name })),
+      appCalled: (name: string) => options.called?.[name],
       resolveApp: async (query: string) => (apps.some((one) => one.toLowerCase() === query.toLowerCase()) || /^https?:|\.\w+$/.test(query) ? { ok: true, name: query } : { ok: false, reason: 'not-found', candidates: [] }),
       defaultBrowser: () => 'Google Chrome',
       refocusTarget: async () => true,

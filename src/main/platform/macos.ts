@@ -257,6 +257,8 @@ const displayKey = (b: { x: number; y: number; width: number; height: number }):
 const PASTE_FROM = 300
 /** A drawing or a table is read off the clipboard a moment after ⌘V. */
 const WHOLE_SETTLE_MS = 350
+/** Installed apps whose name in the person's language is read in one go (2 ms each). */
+const NAMED_AT_ONCE = 20
 
 export class MacOsDriver implements PlatformDriver {
   readonly id = 'macos-cgevent'
@@ -468,6 +470,28 @@ export class MacOsDriver implements PlatformDriver {
 
   hasApp(name: string): boolean {
     return this.appInventory.has(name)
+  }
+
+  appCalled(name: string): string | undefined {
+    this.nameApps()
+    return this.appInventory.called(name)
+  }
+
+  private naming = false
+  /** What the installed apps are called in this language: once, a few at a time, so that a menu asked for meanwhile does not wait. */
+  private nameApps(): void {
+    if (this.naming || !this.menuClient?.available) return
+    this.naming = true
+    void (async () => {
+      const paths = this.appInventory.unnamed()
+      for (let at = 0; at < paths.length; at += NAMED_AT_ONCE) {
+        const some = paths.slice(at, at + NAMED_AT_ONCE)
+        const names = await this.menuClient?.appNames(some)
+        // Asked again with the next one that is not known.
+        if (!names) return
+        this.appInventory.nameHere(some.map((path, index) => [path, names[index] ?? ''] as const))
+      }
+    })().catch(() => undefined).finally(() => (this.naming = false))
   }
 
   async playing(ignore: readonly number[]): Promise<boolean | null> {
@@ -1030,11 +1054,13 @@ export class MacOsDriver implements PlatformDriver {
       this.frontBounds =
         info?.bounds && info.bounds.width > 0 && info.bounds.height > 0 ? info.bounds : null
     }
-    const value = appName ? (title ? { name: appName, title } : { name: appName }) : null
+    const value = appName ? { name: appName, ...(title ? { title } : {}), ...(info?.file && appName !== 'Freedive' ? { file: info.file } : {}) } : null
     this.activeAppCache = { value, at: Date.now() }
   }
 
   private refreshActiveAppAsync(): void {
+    // From the start on, so that the first "연락처 열어 줘" is known.
+    if (!this.activeAppCache) this.nameApps()
     if (this.activeAppRefreshing) return
     this.activeAppRefreshing = true
     if (this.axClient?.available) {

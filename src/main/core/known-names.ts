@@ -142,6 +142,17 @@ export function placeUrl(siteUrl: string, words: string): string | undefined {
   return SITES.find((site) => site.url === siteUrl)?.places?.find(([about]) => about.test(words))?.[1]
 }
 
+/** What asks for a page and for nothing on it. */
+const TO_SEE =
+  /^(?:[\s,.!?。、，]|에서|에|의|로|으로|을|를|들어가서|들어가|가서|열고|켜서|켜고|내가|내|나의|제|좀|한번|들|목록|리스트|페이지|보여\s?(?:줘요?|주세요|줄래요?)|열어\s?(?:줘요?|주세요|줄래요?)|띄워\s?(?:줘요?|주세요)|가\s?(?:줘요?|주세요|자)|보자|and|then|please|show|open|see|me|go|to|take|pull|up|bring|my|the|on|in|of|page|list|の|を|で|に|へ|開いて|開き|見せて|見たい|表示して|行って|ください|リスト|一覧|ページ|私|自分|マイ|请|打开|打開|看看|看一下|看|给我|显示|去|到|我|的|页面|列表|一下|के|की|का|को|पर|में|मेरे|मेरी|मेरा|मुझे|दिखाओ|दिखा\s?दो|खोलो|खोल\s?दो|जाओ|पेज|लिस्ट)*$/i
+/** "(유튜브) 내 구독 목록 보여 줘", "open my YouTube watch history": once that page is there, nothing is left to do. */
+export function onlyToSee(siteUrl: string, words: string): boolean {
+  const site = SITES.find(({ url }) => url === siteUrl)
+  const about = site?.places?.find(([place]) => place.test(words))?.[0]
+  if (!site || !about || words.length > 80) return false
+  return TO_SEE.test(site.names.reduce((left, name) => left.replace(name, ' '), words.toLowerCase().replace(about, ' ')))
+}
+
 /** The search page for "search <site> for <query>", when the site has one. */
 export function searchUrl(siteName: string, query: string): string | undefined {
   const site = siteFor(siteName)

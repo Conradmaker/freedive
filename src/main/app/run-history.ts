@@ -9,6 +9,9 @@ import { parseKeyCombo } from '../core/risk'
 const KEPT = 100
 const STEPS = 60
 const WORDS = 400
+/** So many sentences begun before their end are remembered. */
+const EARLY = 4
+type ActionEvent = Extract<EngineEvent, { type: 'action' }>
 /** Looking, waiting and talking change nothing on the screen. */
 const NO_STEP = new Set<Action['type']>(['say', 'ask', 'done', 'wait', 'inspect', 'read', 'move'])
 
@@ -32,7 +35,7 @@ function kept(action: Action): Pick<RunStep, 'action' | 'chars'> {
 const squeezed = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
 /** The control's kind and its field's name, for the next time the same is asked. */
-const madeOf = (onto: Extract<EngineEvent, { type: 'action' }>['onto']): Pick<RunStep, 'field' | 'role' | 'on'> => ({
+const madeOf = (onto: ActionEvent['onto']): Pick<RunStep, 'field' | 'role' | 'on'> => ({
   ...(onto?.field ? { field: words(onto.field, 80) } : {}),
   ...(onto?.role ? { role: onto.role.slice(0, 40) } : {}),
   ...(onto?.on === undefined ? {} : { on: onto.on })
@@ -52,6 +55,8 @@ export class RunHistory {
   /** The step being done now, and the question being waited on: since when. */
   private doing: { id: string; at: number } | undefined
   private askedAt: number | undefined
+  /** What was done while the words were still being said, by turn: it belongs to the request they turn out to be. */
+  private readonly early = new Map<string, Array<{ event: ActionEvent; app: string | undefined; began: number }>>()
 
   constructor(
     private readonly dir: string,
@@ -79,21 +84,24 @@ export class RunHistory {
         this.open = { id: `run-${event.at.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: event.at, ms: 0, request: words(event.text), end: 'unverified', allowed: 0, refused: 0, apps: [], steps: [] }
         return
       case 'action': {
-        const run = this.open
         if (event.status === 'executing') this.doing = { id: event.actionId, at: event.at }
-        if (!run || NO_STEP.has(event.action.type) || !['done', 'blocked', 'error'].includes(event.status) || run.steps.length >= STEPS) return
-        const missed = event.status !== 'done'
+        const early = this.early.get(event.turnId ?? '')
+        if ((!early && !this.open) || NO_STEP.has(event.action.type) || !['done', 'blocked', 'error'].includes(event.status)) return
         const app = event.action.type === 'open-app' ? words(event.action.app, 200) : this.frontApp()
         const began = this.doing?.id === event.actionId ? this.doing.at : event.at
         this.doing = undefined
-        const [from, to] = [began - run.at, event.at - run.at]
-        const typed = event.action.type === 'type' ? event.action.text.trim() : ''
-        run.steps.push({ ...kept(event.action), ...(typed.length > 1 && run.request.toLowerCase().includes(typed.toLowerCase()) ? { asked: typed } : {}), ...madeOf(event.onto), ...(missed ? { missed } : {}), ...(app ? { app } : {}), ...(from >= 0 && to >= from ? { from, to } : {}) })
-        if (event.known && !missed) run.way = (run.way ?? 0) + 1
-        if (app && !missed && !run.apps.includes(app)) run.apps.push(app)
-        if (!missed) this.failed = undefined
+        if (early) early.push({ event, app, began })
+        else this.add(event, app, began)
         return
       }
+      case 'session.earlyStart':
+        if (!event.turnId) return
+        if (event.phase === 'started') this.early.set(event.turnId, this.early.get(event.turnId) ?? [])
+        else if (event.phase === 'committed') for (const { event: done, app, began } of this.early.get(event.turnId) ?? []) this.add(done, app, began)
+        if (event.phase === 'committed' || event.phase === 'dropped') this.early.delete(event.turnId)
+        // A page opened on half the words may still turn out to be the one that was meant.
+        for (const old of [...this.early.keys()].slice(0, -EARLY)) this.early.delete(old)
+        return
       case 'dictation':
         this.dictating = event.on
         this.open = undefined
@@ -120,6 +128,20 @@ export class RunHistory {
         return
       default:
     }
+  }
+
+  /** One step more of the run under way; one that was done before the words were over began with it. */
+  private add(event: ActionEvent, app: string | undefined, began: number): void {
+    const run = this.open
+    if (!run || run.steps.length >= STEPS) return
+    const missed = event.status !== 'done'
+    const [from, to] = [Math.max(0, began - run.at), Math.max(0, event.at - run.at)]
+    const typed = event.action.type === 'type' ? event.action.text.trim() : ''
+    // What came before the first step of a way that was walked was its beginning, done by rule.
+    if (event.known && !missed) run.way = (run.way ?? run.steps.filter((step) => !step.missed).length) + 1
+    run.steps.push({ ...kept(event.action), ...(typed.length > 1 && run.request.toLowerCase().includes(typed.toLowerCase()) ? { asked: typed } : {}), ...madeOf(event.onto), ...(missed ? { missed } : {}), ...(app ? { app } : {}), ...(to >= from ? { from, to } : {}) })
+    if (app && !missed && !run.apps.includes(app)) run.apps.push(app)
+    if (!missed) this.failed = undefined
   }
 
   forget(id: string): void {

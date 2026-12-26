@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Action } from '@shared/actions'
 import type { RunRecord, RunStep } from '@shared/runs'
-import { knownWay, knownWayNote, ofThisPage, saysName } from '../../src/main/core/known-way'
+import { knownWay, knownWayNote, ofThisPage, saysName, wayAfter } from '../../src/main/core/known-way'
 
 const HOUR = 3_600_000
 const NOW = 1_000 * HOUR
@@ -56,6 +56,32 @@ describe('which steps are taken again', () => {
     expect(way('청구서 화면 열어 줘', [run('청구서 화면 열어 줘', [press('설정'), scroll, press('프로필'), key('escape'), press('도움말', 'Button', { missed: true }), press('결제 내역')])])).toBe('click 설정, click 결제 내역 +')
     // Shown by scrolling, it was the scrolling that did it.
     expect(way('이용 약관 아래쪽 보여 줘', [run('이용 약관 아래쪽 보여 줘', [press('정보'), press('약관'), scroll])])).toBe('click 정보, click 약관')
+  })
+})
+
+describe('what is left of a way behind the parts done already', () => {
+  const said = '리액트 저장소 열고 이슈 라벨 보여 줘'
+  const whole = knownWay(said, [run(said, [open('https://github.com/facebook/react'), press('Issues (546)', 'Link'), press('Labels', 'Link')])], NOW)!
+  const did = (...actions: Array<Record<string, unknown>>): string[] | undefined => {
+    const rest = wayAfter(whole, actions as unknown as Action[])
+    return rest && [...rest.actions.map((one) => (one.type === 'click' ? one.label! : one.type)), ...(rest.begun ? ['begun'] : []), ...(rest.whole ? ['whole'] : []), `${rest.was.length}${rest.passing.length}${rest.ofPage.length}`]
+  }
+  const [opened, issues, labels] = [{ type: 'open-app', app: 'https://github.com/facebook/react/' }, { type: 'click', x: 9, y: 9, label: 'Issues (547)' }, { type: 'click', x: 9, y: 9, label: 'Labels' }]
+
+  it('is its further steps, when those done are its first ones', () => {
+    expect(did(opened)).toEqual(['Issues', 'Labels', 'begun', 'whole', '222'])
+    expect(did(opened, issues)).toEqual(['Labels', 'begun', 'whole', '111'])
+    // Looking further down is no step of it.
+    expect(did(opened, { type: 'scroll', x: 1, y: 1, direction: 'down', amount: 3 })).toEqual(['Issues', 'Labels', 'begun', 'whole', '222'])
+  })
+
+  it('is nothing when something else was done, all of it, or none', () => {
+    expect(did()).toBeUndefined()
+    expect(did({ type: 'open-app', app: 'https://github.com/facebook/react-native' })).toBeUndefined()
+    expect(did(issues)).toBeUndefined()
+    expect(did(opened, { type: 'key', keys: ['cmd', 'w'] })).toBeUndefined()
+    expect(did(opened, labels)).toBeUndefined()
+    expect(did(opened, issues, labels)).toBeUndefined()
   })
 })
 

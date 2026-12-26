@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   LocalDecider,
   applyDecisionRisk,
+  callsSomeone,
   localAddressed,
   localIntentComplete,
   localRisk,
@@ -22,6 +23,11 @@ describe('local decision heuristics', () => {
     expect(localAddressed({ text: 'I think it is raining' }, WAKE)).toBeNull()
     expect(localAddressed({ text: 'hello there' }, WAKE)).toBeNull()
     expect(localAddressed({ text: 'the weather is nice' }, WAKE)).toBeNull()
+  })
+
+  it('knows words that are said to somebody in the room', () => {
+    for (const said of ['여보 소리 좀 줄여 줘', '지훈아 불 좀 꺼', 'Mom, turn it down', 'お母さん、テレビ消して']) expect(callsSomeone(said), said).toBe(true)
+    for (const said of ['소리 좀 줄여 줘', '여기 좀 봐', '야근 일정 열어 줘', 'turn it down', '音量を下げて']) expect(callsSomeone(said), said).toBe(false)
   })
 
   it('scores intent_complete for partials and finals', () => {

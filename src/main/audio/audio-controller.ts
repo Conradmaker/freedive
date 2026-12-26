@@ -42,6 +42,8 @@ export interface AudioControllerDeps {
   instantSoon?: (text: string) => Promise<boolean>
   /** Speech paused and this is what was said so far (not an instant command): planning may start now. */
   onPausedTranscript?: (text: string) => void
+  /** The same for words that need no plan: more is to come ("볼륨 줄이고 …"), or no model is asked. What is over of them can be done. */
+  onPausedParts?: (text: string) => void
   /** Speech went on after that pause: drop what was started for it. */
   onPauseResumed?: () => void
   /**
@@ -534,6 +536,7 @@ export class AudioController {
         if (soundsUnfinished(heard)) {
           // Half a request: wait for the rest, and plan nothing on it.
           this.unfinished = text
+          if (heard && sure >= MISHEARD_BELOW) this.deps.onPausedParts?.(heard)
           return
         }
         if (heard && sure >= MISHEARD_BELOW) {
@@ -550,8 +553,9 @@ export class AudioController {
       this.instant = true
       // "로그인 눌러줘": the words are here ~50 ms before the end is confirmed; planning can start on them.
       // Not for "stop" or a local instant command, which need no model.
-      if (finished && heard && sure >= MISHEARD_BELOW && !isStopPhrase(heard) && !this.deps.isInstant?.(heard)) {
-        this.deps.onPausedTranscript?.(heard)
+      if (heard && sure >= MISHEARD_BELOW && !isStopPhrase(heard)) {
+        if (this.deps.isInstant?.(heard)) this.deps.onPausedParts?.(heard)
+        else if (finished) this.deps.onPausedTranscript?.(heard)
       }
       if (!this.held && this.vad.trailingSilenceSamples >= INSTANT_END_SAMPLES) this.endUtterance()
     }, () => undefined)

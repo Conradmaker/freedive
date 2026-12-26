@@ -509,6 +509,8 @@ export class AppInventory {
   private readonly listOptions: ListInstalledAppsOptions
   private readonly ttlMs: number
   private readonly now: () => number
+  /** What each app is called in the person's language, by its path; '' where only its file says it. */
+  private readonly here = new Map<string, string>()
 
   constructor(options: AppInventoryOptions = {}) {
     this.listOptions = options.list ?? {}
@@ -526,16 +528,40 @@ export class AppInventory {
     ) {
       return this.apps
     }
-    const apps = listInstalledApps(this.listOptions)
+    const apps = listInstalledApps(this.listOptions).map((app) => this.asHere(app))
     this.apps = apps
     this.loadedAt = at
     return apps
+  }
+
+  private asHere(app: InstalledApp): InstalledApp {
+    const name = this.here.get(app.id)
+    return name && !app.aliases.includes(name) ? { ...app, aliases: [...app.aliases, name] } : app
+  }
+
+  /** Where the apps are whose name in the person's language nobody has looked up yet. */
+  unnamed(): string[] {
+    return this.list().flatMap(({ id }) => (this.here.has(id) ? [] : [id]))
+  }
+
+  /** "Contacts" is "연락처" here. */
+  nameHere(names: Iterable<readonly [path: string, name: string]>): void {
+    for (const [path, name] of names) this.here.set(path, name.normalize('NFC').trim())
+    this.apps = this.apps?.map((app) => this.asHere(app)) ?? null
   }
 
   /** An app of exactly this name is installed. */
   has(name: string): boolean {
     const wanted = normalizeAppQuery(name)
     return this.list().some((app) => normalizeAppQuery(app.name) === wanted)
+  }
+
+  /** The own name of the one app that is called this, there or here. */
+  called(name: string): string | undefined {
+    const wanted = normalizeAppQuery(name).replace(/ /g, '')
+    if (!wanted) return undefined
+    const [app, ...more] = this.list().filter((one) => one.aliases.some((alias) => normalizeAppQuery(alias).replace(/ /g, '') === wanted))
+    return more.length === 0 ? app?.name : undefined
   }
 
   invalidate(): void {

@@ -72,7 +72,7 @@ export const settings = {
     ttsCloudNoKeyNote: 'Add an OpenAI API key in Models to use the cloud voice.',
     ttsRateLabel: 'Speaking speed',
     streamingIntentLabel: 'Start while you talk',
-    streamingIntentDesc: 'Looks at the screen before you finish speaking',
+    streamingIntentDesc: 'Looks at the screen and does the first parts before you finish speaking',
     deciderLabel: 'Quick click model',
     deciderAuto: "Automatic",
     deciderConnected: "Quickest connected",

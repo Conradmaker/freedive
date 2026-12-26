@@ -215,9 +215,9 @@ function canonicalAppNames(raw: string): string[] {
 }
 
 /** Keep instruction lines that apply everywhere or to the app in front (alias-aware). */
-export function forApp(instructions: string, activeApp: { name: string } | null): string {
+export function forApp(instructions: string, activeApp: { name: string; file?: string } | null): string {
   const app = activeApp?.name.trim().toLowerCase() ?? ''
-  const activeVariants = app ? canonicalAppNames(app) : []
+  const activeVariants = [app, activeApp?.file ?? ''].flatMap((name) => (name ? canonicalAppNames(name) : []))
   return instructions
     .split('\n')
     .flatMap((line) => {

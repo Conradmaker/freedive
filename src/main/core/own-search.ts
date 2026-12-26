@@ -1,4 +1,5 @@
 import type { Action } from '@shared/actions'
+import { withoutHungOn, withoutJoint } from './hung-on'
 import { SITE_NAMES, knownTarget, searchUrl, spokenNames } from './known-names'
 import type { LocalCommand } from './local-commands'
 import { cutsOf, joined, putRight } from './said-parts'
@@ -140,6 +141,12 @@ export interface Searched {
 
 /** What is to be looked up when a request is that and nothing else, and names no place to look; undefined otherwise. */
 export function searchedFor(text: string): Searched | undefined {
+  const known = lookedFor(withoutJoint(text))
+  const plain = known ? undefined : withoutHungOn(text)
+  return plain === undefined ? known : lookedFor(plain)
+}
+
+function lookedFor(text: string): Searched | undefined {
   const said = text.trim().normalize('NFC').replace(/[.!?。！？…]+$/g, '')
   if (said.length < 2 || said.length > 140 || /[\r\n]/.test(said)) return undefined
   const rules: ReadonlyArray<readonly [RegExp, boolean]> = /[가-힣]/.test(said)
@@ -153,7 +160,7 @@ export function searchedFor(text: string): Searched | undefined {
           : [[EN_BOX, false], [EN, false], [EN_LOOSE, true]]
   // "겨울 이불 찾아봐 퀸 사이즈로": the rest of the name, after the verb.
   const added = /^(.+?)\s*(찾아|검색\s?해)\s?(?:봐|줘|줄래|보자|주세요)\s+(\S+(?:\s\S+)?)로$/.exec(said)
-  if (added && !/(?:걸|거|것|순|탭|창)(?:으)?$/.test(added[3]!) && !knownTarget(added[3]!.replace(/으$/, ''))) return searchedFor(`${added[1]} ${added[3]!.replace(/으$/, '')} ${added[2]}줘`)
+  if (added && !/(?:걸|거|것|순|탭|창)(?:으)?$/.test(added[3]!) && !knownTarget(added[3]!.replace(/으$/, ''))) return lookedFor(`${added[1]} ${added[3]!.replace(/으$/, '')} ${added[2]}줘`)
   for (const [rule, loosely] of rules) {
     const words = bare(rule.exec(said)?.[1] ?? '')
     if (words.length < 1 || words.length > 100) continue

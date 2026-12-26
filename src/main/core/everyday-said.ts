@@ -1,7 +1,8 @@
 import type { Action } from '@shared/actions'
 import { systemKey, type SoundNow } from '@shared/system-keys'
 import { everydayAsk, everydayCompound, type Everyday, type Folder, type Pane, type SortBy } from './everyday-asks'
-import { cutsOf, withoutRemarks } from './said-parts'
+import { withoutHungOn } from './hung-on'
+import { cutsOf, putRight, withoutRemarks } from './said-parts'
 import { bothSay } from './short-said'
 import { spokenNames } from './known-names'
 import type { LocalCommand } from './local-commands'
@@ -209,8 +210,17 @@ const IN_PLACE = new Set<Everyday['ask']>(['pause', 'play', 'seek', 'speed', 'fa
 
 /** What is asked, once or in a few things at a time. */
 export function everydayAsks(input: string): Everyday[] | undefined {
-  const asked = everydayAsk(input)
-  return asked ? [asked] : everydayCompound(input)
+  const asks = (words: string): Everyday[] | undefined => {
+    const asked = everydayAsk(words)
+    return asked ? [asked] : everydayCompound(words)
+  }
+  const asked = asks(input)
+  if (asked || putRight(input)) return asked
+  // "안 들려서 그러는데 소리 좀 키워 줘": what is told beside it asks for nothing.
+  const bare = withoutRemarks(input)
+  const told = bare.length < input.trim().replace(/[.!。！…\s]+$/u, '').length ? asks(bare) : undefined
+  const plain = told ? undefined : withoutHungOn(bare)
+  return plain === undefined ? told : asks(plain)
 }
 
 const IN_ENGLISH = /^[\p{Script=Latin}\p{N}\p{P}\p{Zs}\p{S}]+$/u
@@ -496,7 +506,7 @@ export function everydayDone(asked: Everyday, input: string, context?: EverydayC
     }
     case 'bigger':
       if (watching) return own.get('f') && LEAVES_FULL.test(own.get('f')!.name) ? already('full') : letter('Full screen', 'f')
-      return browser ? command('Zoom in', times(2, keyAction(mod, '='))) : null
+      return browser || /preview|미리보기|プレビュー|预览|acrobat/i.test(app) || EDITOR.test(app) ? command('Zoom in', times(2, keyAction(mod, '='))) : null
     case 'shuffle': {
       if (!playerApp) return null
       const box = listed(SHUFFLE, /checkbox|button/i)

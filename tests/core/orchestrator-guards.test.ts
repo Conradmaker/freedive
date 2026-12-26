@@ -590,6 +590,21 @@ describe('Orchestrator verification guards', () => {
     expect(await run('Notes', 'SecurityAgent')).toBe('blocked')
   })
 
+  it('leaves a window of an excluded app alone when it stands beside the one in front', async () => {
+    const run = async (under: { name: string; file?: string }) => {
+      const h = makeHarness({ approvalMode: 'full-access', excludedApps: ['Freedive', 'Notes'] })
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      h.activeApp = { name: 'Safari' }
+      h.reaches = (points) => points.map(() => ({ own: false, apps: [under] }))
+      h.queue([() => plan([{ type: 'click', x: 300, y: 300 }, { type: 'done' }]), () => plan([{ type: 'done', summary: 'Left it' }])])
+      await h.orchestrator.sendText('press it')
+      const click = actionEvents(h.events).filter((e) => e.action.type === 'click').at(-1)
+      return [click?.status, click?.detail, h.driver.executed.some((e) => e.type === 'click')]
+    }
+    expect(await run({ name: 'Safari' })).toEqual(['done', expect.anything(), true])
+    expect(await run({ name: '메모', file: 'Notes' })).toEqual(['blocked', 'excluded-app', false])
+  })
+
   it('blocks own-UI targets without an approval prompt and feeds the reason back', async () => {
     const h = makeHarness({ approvalMode: 'ask' })
     h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
@@ -1126,9 +1141,9 @@ describe('Orchestrator verification guards', () => {
 
   it('bypasses app resolution for URLs and fails open when resolution throws', async () => {
     const h = makeHarness({ promptInjectionGuard: false })
-    let calls = 0
-    h.resolveApp = () => {
-      calls += 1
+    const asked = new Set<string>()
+    h.resolveApp = (query) => {
+      asked.add(query)
       throw new Error('inventory scan failed')
     }
     h.queue([
@@ -1140,7 +1155,7 @@ describe('Orchestrator verification guards', () => {
         ])
     ])
     await h.orchestrator.sendText('open the doc and slack')
-    expect(calls).toBe(1)
+    expect([...asked]).toEqual(['Slack'])
     expect(h.driver.executed.filter((action) => action.type === 'open-app')).toHaveLength(2)
   })
 

@@ -132,6 +132,7 @@ export const DETAIL_KEY: Record<string, string> = {
   'Denied by user': 'session.approvalResolvedDenied',
   'Approval expired': 'session.activityApprovalExpired',
   'own-ui': 'session.detailOwnUi',
+  'excluded-app': 'session.detailExcludedApp',
   'teach-only': 'session.detailTeachOnly',
   'app-not-found': 'session.detailAppNotFound',
   'app-ambiguous': 'session.detailAppAmbiguous',

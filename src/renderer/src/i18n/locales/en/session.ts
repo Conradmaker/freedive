@@ -310,6 +310,7 @@ export const session = {
     dictating: 'Dictating',
     detailTeachOnly: 'You asked where or how, so Freedive points instead of doing it.',
     detailOwnUi: 'Freedive won’t click its own window.',
+    detailExcludedApp: 'That app is excluded.',
     detailAppNotFound: 'That app isn’t installed.',
     detailAppAmbiguous: 'More than one app has that name.',
     detailActionFailed: 'This step didn’t work.',

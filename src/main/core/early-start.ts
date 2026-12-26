@@ -123,7 +123,7 @@ export interface DeferredEarlyAction {
   reason: string
 }
 
-/** Split a provisional plan into executable vs deferred actions, preserving order. */
+/** Split a provisional plan into what can be done now and what waits. Behind one that waits everything does: "pause it and scroll down" scrolled first. */
 export function partitionEarlyActions(actions: readonly Action[]): {
   executable: Action[]
   deferred: DeferredEarlyAction[]
@@ -131,12 +131,9 @@ export function partitionEarlyActions(actions: readonly Action[]): {
   const executable: Action[] = []
   const deferred: DeferredEarlyAction[] = []
   for (const action of actions) {
-    const classification = classifyEarlyAction(action)
-    if (classification.reversible) {
-      executable.push(action)
-    } else {
-      deferred.push({ action, reason: classification.reason })
-    }
+    const { reversible, reason } = classifyEarlyAction(action)
+    if (reversible && deferred.length === 0) executable.push(action)
+    else deferred.push({ action, reason: reversible ? 'it comes after one that waits' : reason })
   }
   return { executable, deferred }
 }

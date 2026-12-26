@@ -32,6 +32,12 @@ describe('Loop 16: local excludedApps capture guard and customInstructions', () 
     expect(matchExcludedApp({ name: 'Notes', title: 'Meeting' }, ['Freedive', '1Password'])).toBeNull()
   })
 
+  it('knows an excluded app by either of its names: on a Korean Mac Notes is called 메모 (TASK-97)', () => {
+    const front = { name: '메모', title: '장보기', file: 'Notes' }
+    expect([matchExcludedApp(front, ['Notes']), matchExcludedApp(front, ['메모']), matchExcludedApp(front, ['Mail'])]).toEqual(['Notes', '메모', null])
+    expect(matchExcludedApp({ name: 'Freedive', file: 'Electron' }, ['Electron'])).toBeNull()
+  })
+
   it('refuses to capture or call the provider when an excluded app is frontmost', async () => {
     const events: EngineEvent[] = []
     const snapshot = vi.fn(async () => fakeFrame())

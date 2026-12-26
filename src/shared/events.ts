@@ -32,6 +32,7 @@ export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'sto
  * - `stale-target`: the observed target patch changed before dispatch
  * - `post-check-unverified`: the action ran but no visible change was confirmed
  * - `own-ui`: the point is on Freedive's own interactive controls and is never dispatched
+ * - `excluded-app`: the point is on a window of an app the user excluded
  * - `teach-only`: the user asked where or how, so clicks, typing, keys and opening apps are not run
  * - `cut-short`: not run because the run was cut short (not a failure): you stopped, corrected or
  *   took over, the session limit was reached, or it waits for your whole sentence (early start)
@@ -42,6 +43,7 @@ export type ActionReasonCode =
   | 'stale-target'
   | 'post-check-unverified'
   | 'own-ui'
+  | 'excluded-app'
   | 'teach-only'
   | 'cut-short'
   | 'interrupted'
@@ -344,7 +346,8 @@ export type EngineEvent =
       type: 'session.earlyStart'
       sessionId: string
       turnId?: string
-      phase: 'started' | 'discarded' | 'committed'
+      /** Discarded: the sentence went on differently. Dropped: nothing came of it. */
+      phase: 'started' | 'discarded' | 'committed' | 'dropped'
       reason?: string
       at: number
     }

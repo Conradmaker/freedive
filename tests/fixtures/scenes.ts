@@ -8,6 +8,8 @@ import type { SoundNow } from '@shared/system-keys'
 export type Said = 'ko' | 'en' | 'ja' | 'zh' | 'hi'
 export interface Scene {
   app: string
+  /** What the app is called on disk, where that is another name. */
+  file?: string
   title: string
   elements: ScreenElement[]
   menu: MenuCommand[]
@@ -311,5 +313,6 @@ export function sceneFor(front: string, lang: string): Scene {
   }
   const scene = make[front]?.()
   if (!scene) throw new Error(`no scene for ${front}`)
-  return { ...scene, sound: front === 'music' ? plays : quiet, ...(FIELD[front] ? { field: { role: 'TextArea', label: '', editable: true, secure: false } } : {}) }
+  const file = { notes: 'Notes', music: 'Music', settings: 'System Settings' }[front]
+  return { ...scene, ...(file && file !== scene.app ? { file } : {}), sound: front === 'music' ? plays : quiet, ...(FIELD[front] ? { field: { role: 'TextArea', label: '', editable: true, secure: false } } : {}) }
 }

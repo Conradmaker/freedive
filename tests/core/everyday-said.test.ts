@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { everydayAsk } from '../../src/main/core/everyday-asks'
-import { everydaySaid, needsStateNow, type EverydayContext } from '../../src/main/core/everyday-said'
+import { everydayAsks, everydaySaid, needsStateNow, type EverydayContext } from '../../src/main/core/everyday-said'
 import { endsEarly, parseLocalCommand } from '../../src/main/core/local-commands'
 import { assessAction } from '../../src/main/core/risk'
 import type { Action } from '../../src/shared/actions'
@@ -159,6 +159,28 @@ describe('where it means something else, or nothing sure', () => {
   it('knows which requests turn on what plays now', () => {
     expect(needsStateNow(everydayAsk('멈춰')!)).toBe(true)
     expect(needsStateNow(everydayAsk('새로고침')!)).toBe(false)
+  })
+})
+
+describe('what is wanted bigger', () => {
+  const page: EverydayContext = { platform: 'darwin', frontApp: 'Google Chrome', isBrowser: true, title: '하루신문 - Chrome', typing: false, elements: [], sound: null }
+  const said = { ko: ['화면 좀 키워 줘', '크게 보여 줘', '화면 크게'], en: ['make it bigger', 'make the video bigger', 'bigger screen'], ja: ['画面を大きくして', '大きい画面で見せて'], zh: ['把画面调大', '放大画面'], hi: ['स्क्रीन बड़ी करो', 'वीडियो को बड़ा करो'] }
+  for (const lang of Object.keys(said) as Lang[]) {
+    it(`is the video, over the whole screen, in ${lang}, and elsewhere the page`, () => {
+      for (const words of said[lang]) expect([words, keys(words, youtube(lang)), keys(words, page)]).toEqual([words, 'f', 'cmd+= cmd+='])
+    })
+  }
+  it('is the text only where the text is named', () => {
+    for (const words of ['글씨 키워 줘', 'make the text bigger']) expect([words, keys(words, youtube('ko'))?.includes('cmd+=')]).toEqual([words, true])
+  })
+})
+
+describe('with a reason beside it', () => {
+  it('is what is asked for without it', () => {
+    for (const words of ['시끄러워서 그런데 소리 좀 줄여 줘', '소리 좀 줄여 줘 시끄러워', 'it is too loud, turn it down', '太吵了，小声一点']) expect([words, everydayAsks(words)?.map(({ ask }) => ask)]).toEqual([words, ['volume']])
+  })
+  it('but nothing once it was taken back', () => {
+    for (const words of ['소리 줄여 줘 아니다 됐어', 'turn it down, no wait, forget it']) expect([words, everydayAsks(words)]).toEqual([words, undefined])
   })
 })
 

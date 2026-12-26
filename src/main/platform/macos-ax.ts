@@ -18,6 +18,8 @@ export interface AxAppInfo {
   name: string
   pid: number
   bundleId?: string
+  /** What it is called on disk, where that is another name ("Notes" for 메모). */
+  file?: string
   title?: string
   bounds?: AxBounds
 }
@@ -95,6 +97,7 @@ interface RawHelperReply {
   error?: string
   value?: string
   menu?: unknown[]
+  called?: unknown[]
   names?: unknown[]
   /** All of the window's texts were read. */
   whole?: boolean
@@ -399,6 +402,7 @@ export class MacOsAxClient {
         pid: Number(one['pid']) || 0,
         owner: String(one['owner'] ?? ''),
         bundleId: String(one['bundleId'] ?? ''),
+        ...(one['file'] ? { file: String(one['file']) } : {}),
         layer: Number(one['layer']) || 0
       }))
     )
@@ -434,6 +438,12 @@ export class MacOsAxClient {
   async pressMenu(path: readonly string[], target: { pid?: number; excludePid?: number }): Promise<{ ok: boolean; error?: string }> {
     const reply = await this.ask({ cmd: 'menu-press', path, ...target }, MENU_TIMEOUT_MS)
     return reply?.ok ? { ok: true } : { ok: false, ...(reply?.error ? { error: reply.error } : {}) }
+  }
+
+  /** What the apps at these paths are called in the person's language, "" where only their file says it; null when it could not tell. */
+  async appNames(paths: readonly string[]): Promise<string[] | null> {
+    const reply = await this.ask({ cmd: 'names', path: paths }, MENU_TIMEOUT_MS)
+    return reply?.ok && Array.isArray(reply.called) ? reply.called.map(String) : null
   }
 
   async activate(target: string | number): Promise<boolean> {

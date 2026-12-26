@@ -836,6 +836,7 @@ export class AppController {
         if (!this.saidElsewhere) this.orchestrator.voiceHeard(VOICE_READ_MS)
         void this.orchestrator.prefetchPlan(text).catch(() => undefined)
       },
+      onPausedParts: (text) => this.orchestrator.pausedAt(text),
       onPauseResumed: () => this.orchestrator.cancelPrefetch(),
       isInstant: (text) => this.instantWords(text),
       instantSoon: async (text) => !this.openCard() && !this.store.settings.slowSpeech && (await this.orchestrator.shortSoon(text)) && this.instantWords(text),
@@ -860,7 +861,7 @@ export class AppController {
           this.orchestrator.speechStarted()
         } else if (!this.isTtsWindowActive()) {
           this.orchestrator.speechStarted()
-        } else return
+        } else return this.orchestrator.speechOverOwn()
         this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
       },
       onSpeechEnd: () => {

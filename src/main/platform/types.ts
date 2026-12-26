@@ -47,6 +47,8 @@ export interface WindowAt {
   pid: number
   owner: string
   bundleId: string
+  /** What the app is called on disk. */
+  file?: string
   layer: number
 }
 
@@ -89,10 +91,10 @@ export interface PlatformDriver extends InputDriver {
   isSecureFieldFocused?(): boolean
   /** Metadata about the currently focused UI element (for fast-path typing into SearchField/TextField). */
   focusedField?(): FocusedFieldInfo | null
-  /** Name and title of the frontmost application. */
-  activeApp?(): { name: string; title?: string } | null
+  /** Name and title of the frontmost application. `file`: what it is called on disk, where that is another name ("Notes" for 메모). */
+  activeApp?(): { name: string; title?: string; file?: string } | null
   /** Fresh live active-app check (<5ms via native AX helper) for security-sensitive boundaries. */
-  refreshActiveApp?(): Promise<{ name: string; title?: string } | null>
+  refreshActiveApp?(): Promise<{ name: string; title?: string; file?: string } | null>
   /** Bounds (global DIP) of the last front window that is not Freedive's own. */
   frontWindowBounds?(): { x: number; y: number; width: number; height: number } | null
   /** The last app in front other than Freedive (macOS). */
@@ -158,6 +160,8 @@ export interface PlatformDriver extends InputDriver {
   windowsAt?(points: ReadonlyArray<{ x: number; y: number }>, ignore?: readonly number[]): Promise<WindowAt[][] | null>
   /** An app of exactly this name is installed. */
   hasApp?(name: string): boolean
+  /** The own name of the installed app that is called this in the person's language ("Contacts" for 연락처), or by its own name. */
+  appCalled?(name: string): string | undefined
   /** The apps on this computer, by name: only to see which of them a request names. */
   installedApps?(): ReadonlyArray<{ name: string }>
   /** Another app plays sound now (`ignore`: process ids that do not count); null when unknown. */

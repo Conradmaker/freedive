@@ -219,7 +219,7 @@ export async function launchElectronApp(): Promise<void> {
     const panel = panelRects()
     return stacks.map((stack, i) => ({
       own: hitsOwnUi(points[i]!, panel) || stack.some((one) => one.pid === process.pid),
-      apps: stack.filter((one) => one.pid !== process.pid).map((one) => ({ name: one.owner, ...(one.bundleId ? { bundleId: one.bundleId } : {}) }))
+      apps: stack.filter((one) => one.pid !== process.pid).map((one) => ({ name: one.owner, ...(one.bundleId ? { bundleId: one.bundleId } : {}), ...(one.file ? { file: one.file } : {}) }))
     }))
   }
   /** Freedive's main window goes behind the app that is being worked in, once, instead of blocking each click there. */

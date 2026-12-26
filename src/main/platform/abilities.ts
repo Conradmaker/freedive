@@ -13,6 +13,7 @@ const ABILITIES = {
   activateApp: true,
   activeApp: true,
   appBehindFreedive: true,
+  appCalled: true,
   backgroundTarget: true,
   dispose: true,
   focusedField: true,

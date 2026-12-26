@@ -2,6 +2,8 @@
 // of its own ("고양이 영상 검색해"), the rest in the person's words. Whether a cut is right is for the caller to see: the
 // first part has to be something that is known how to do.
 
+import { withoutHungOn } from './hung-on'
+
 export interface Cut {
   head: string
   rest: string
@@ -39,7 +41,7 @@ const KO_COMMA = /,\s*/g
 const KO_DEED =
   /(?:줘|주세요|주라|줄래|하자|해라?|[해줘봐려]요|봐|보자|놔|둬|[가-힣](?:어|아|여|려|러|워|춰|겨|켜|꺼|쳐|워라|봐라)(?:라|요)?|[가-힣]고|[가-힣]서|[은는한간]\s?(?:다음|뒤|후)에?)(?=[\s,.!]|$)|번째|첫|마지막|맨\s?(?:위|앞|아래|밑)|전체\s?화면|\d\s?페이지|[순탭]으?로|부터/
 /** The verb says how, not what next: "켜고 있어", "보고 싶어", "검색하고 싶은데". */
-const KO_NO_DEED = /^(?:싶|있(?:어|는|나|니|었|습|지|을|던)|나니|나면|보니|보면|봤|났|난\s|계(?:세요|시)|말고|해$)/
+const KO_NO_DEED = /^(?:싶|있(?:어|는|나|니|었|습|지|을|던)|나니|나면|보니|보면|봤|났|난\s|계(?:세요|시)|말고|해$|(?:봐|봐봐|봐요|봐라|봐줘요?|줘\s?봐|줘요?|주라|놔|둬|버려)$)/
 const KO_ONWARD = /^(?:[\s,.]|(?:그리고|그러고\s*(?:나서)?|그런\s*(?:다음|뒤)에?|그\s?(?:다음|담)에?(?:는)?|이어서|바로|이제|그럼)(?=[\s,]))+/
 
 const JA_TE = /(?<=(?:(?<![しれ\u30a1-\u30f6ー])っ|(?:ググ|サボ|バズ)っ|し|い|き|ん|り|え|け|げ|せ|て|め|べ|れ|ね))[てで](?:から)?(?!(?:何|なに|誰|だれ|どう|どこ|いう|言|書|英語|日本語|意味|入力|打っ|伝え|送っ)|[くい]る|ください|下さい|くれ|もら|ほしい|欲しい|いただ|おい|おく|み[てる]|し[まる]|い[てた]|る|た|も|は|ね|よ|[、,\s]*$)[、,\s]*(?:それから|そのあと|その後|あと|次に)?[、,\s]*/g
@@ -69,21 +71,24 @@ const EN_DEED =
  * word of a request in it.
  */
 const REMARK_AFTER: ReadonlyArray<RegExp> = [
-  /[\s,.!]+((?:i(?:'ll|\s+will|'m|\s+am|\s+was|\s+can'?t|\s+cannot|\s+couldn'?t|\s+didn'?t|\s+love|\s+like|\s+hate|\s+got|\s+have\s+to|\s+need\s+to|\s+missed|'ve)|it'?s\s+(?:too|so|really|way|kinda|getting|for)|that'?s\s+(?:too|so|really|way|better|enough)|my\s+(?:eyes?|ears?|phone|battery|head|boss|kid|kids|baby|wife|husband|mom|dad)|the\s+(?:baby|kids?|phone|doorbell)|someone'?s?|somebody'?s?|there'?s\s+someone)\b(?!.*\b(?:open|play|click|press|find|search|scroll|sort|turn|show\s+me|go\s+to)\b).*)$/i,
+  /[\s,.!]+((?:i(?:'ll|\s+will|'m|\s+am|\s+was|\s+can'?t|\s+cannot|\s+couldn'?t|\s+didn'?t|\s+love|\s+like|\s+hate|\s+got|\s+have\s+to|\s+need\s+to|\s+missed|'ve)|it(?:'?s|\s+is)\s+(?:too|so|really|way|kinda|getting|for)|that'?s\s+(?:too|so|really|way|better|enough)|my\s+(?:eyes?|ears?|phone|battery|head|boss|kid|kids|baby|wife|husband|mom|dad)|the\s+(?:baby|kids?|phone|doorbell)|someone'?s?|somebody'?s?|there'?s\s+someone)\b(?!.*\b(?:open|play|click|press|find|search|scroll|sort|turn|show\s+me|go\s+to)\b).*)$/i,
   /[、,\s]+((?:今|もう|ちょっと|目が|耳が|電話|子供が|赤ちゃんが|うるさ|まぶし|眠).*(?:から|ので|んだ|んだよね|てる|した|きた|いた|い|な[ぁあ]?|ね|よ))$/,
+  // Run together: "10秒戻して聞き逃した".
+  /(?<=[てで])[、,\s]*((?:今の?|さっきの?|ちょっと)?(?:聞き逃し|見逃し|聞こえな|見えな|聞き取れな|わからな|分からな).{1,8})$/,
   /[，,。\s]+((?:我|太|有点|看不|听不|孩子|宝宝|电话|有人|眼睛|马上).*(?:了|啊|呢|吵|清|疼|睡觉|来了|困))$/,
   /[,।\s]+((?:मुझे|मेरी|मेरा|बच्चा|बच्चे|फ़ोन|फोन|कोई|आँखें|आंखें|बहुत).*(?:है|हैं|रहा|रही|गया|आया|हूँ|हूं))$/
 ]
 const REMARK_BEFORE: ReadonlyArray<RegExp> = [
   /^((?:forget|never\s?mind|leave|scrap|enough\s+of)\s+(?:this|that|these|those|it|them)(?:\s+one)?)\s*,?\s+(?:and\s+)?(?=\S)/i,
-  /^((?:i(?:'m|\s+am|\s+can'?t|\s+cannot|\s+couldn'?t|\s+didn'?t|\s+missed|\s+have\s+to|\s+got|'ve\s+got)|it'?s\s+(?:too|so|really|way|kinda|getting)|this\s+is\s+(?:too|so|really|way|boring|loud|quiet)|that'?s\s+(?:too|so|really|way)|my\s+(?:eyes?|ears?|phone|battery|head|boss|baby)|the\s+(?:baby|kids?|phone|doorbell)|someone'?s?|somebody'?s?)\b[^,.;]*?)(?:\s*[,.;]\s*(?:so\s+)?|\s+so\s+|\s+(?=(?:can|could)\s+you\b|please\b))(?=\S)/i,
+  /^((?:i(?:'m|\s+am|\s+can'?t|\s+cannot|\s+couldn'?t|\s+didn'?t|\s+missed|\s+have\s+to|\s+got|'ve\s+got)|it(?:'?s|\s+is)\s+(?:too|so|really|way|kinda|getting)|this\s+is\s+(?:too|so|really|way|boring|loud|quiet)|that'?s\s+(?:too|so|really|way)|my\s+(?:eyes?|ears?|phone|battery|head|boss|baby)|the\s+(?:baby|kids?|phone|doorbell)|someone'?s?|somebody'?s?)\b[^,.;]*?)(?:\s*[,.;]\s*(?:so\s+)?|\s+so\s+|\s+(?=(?:can|could)\s+you\b|please\b))(?=\S)/i,
   /^([^、。,]{2,24}?(?:から|ので|んだけど|んで|した|きた|てる))[、。,\s]+(?=\S)/,
-  /^((?:我|太|有点|看不|听不|孩子|宝宝|电话|有人|眼睛)[^，,。]{1,14}?(?:了|啊|吵|清|疼|睡觉|困)?)[，,。\s]+(?=\S)/
+  /^((?:我|太|有点|看不|听不|孩子|宝宝|电话|有人|眼睛)[^，,。]{1,14}?(?:了|啊|吵|清|疼|睡觉|困)?)[，,。\s]+(?=\S)/,
+  /^((?:मुझे|मेरी|मेरा|बच्चा|बच्चे|फ़ोन|फोन|कोई|आँखें|आंखें|बहुत)[^,।]{1,40}?\s(?:है|हैं|रहा|रही|गया|आया|हूँ|हूं))[,।]\s*(?=\S)/
 ]
 /** How a word ends that asks for something, and one that only tells: "낮춰", "보여주세요" and "아프다", "왔어", "자게". */
 const KO_ASKS = new RegExp(`(?:줘|줘요|주세요|주라|주시고요?|줄래|줄래요|봐|봐라|봐요|보자|하자|놔|둬|해라|하고|${[...new Set(Object.values(KO_VERBS))].filter((verb) => verb.length > 1).join('|')})(?:요|라)?$|^(?:켜|꺼|써|쳐|가)(?:줘|봐|라)?$`)
 const KO_TELLS =
-  /(?:[았었했왔갔났됐렸졌겠였](?:어요?|다|네요?|거든요?|는데요?|잖아요?|으니까)|아프(?:다|네)|아파(?:서|요)?|침침(?:해서?|하다|하네|한데)|(?:운|잔|온|간|한|된|보인|들린|힘들|졸리|바쁘|어둡|밝|덥|춥|크|작|없|있|같|좋|싫|재미없|지루하)다|텐데|거야|별론데|[가-힣]네요?|[가-힣]거든요?|[가-힣]잖아요?|니까요?|(?:보여|들려)서|시끄러(?:워서?|운데)|어두(?:워서?|운데)|눈부(?:셔서?|신데)|졸려서?|바빠서?|[가-힣]ㄹ게|(?:읽|볼|할|칠|넣을|읽을|먹을|쓸|갈|들을|고를|정할)게(?:요)?|(?:하|보|자|치우|듣|읽|먹|가)게|별로야|별로다|지겨워|지겹다|심심해|배고파)$/
+  /(?:[았었했왔갔났됐렸졌겠였](?:어요?|다|네요?|거든요?|는데요?|잖아요?|으니까)|아프(?:다|네)|아파(?:서|요)?|침침(?:해서?|하다|하네|한데)|(?:운|잔|온|간|한|된|보인|들린|힘들|졸리|바쁘|어둡|밝|덥|춥|크|작|없|있|같|좋|싫|재미없|지루하)다|텐데|거야|별론데|[가-힣]네요?|[가-힣]거든요?|[가-힣]잖아요?|니까요?|(?:보여|들려)서|시끄러(?:워서?|운데)|어두(?:워서?|운데)|눈부(?:셔서?|신데)|졸려서?|바빠서?|[가-힣]ㄹ게|(?:읽|볼|할|칠|넣을|읽을|먹을|쓸|갈|들을|고를|정할)게(?:요)?|(?:하|보|자|치우|듣|읽|먹|가)게|별로야|별로다|지겨워|지겹다|심심해|배고파|그런데요?|그러는데요?|그래서?요?|그렇거든요?)$/
 /** "그거 열어줘" is about what was just told: then it is no remark. */
 const KO_POINTS = /^(?:그거|그걸|그건|그것|거기|그때|그\s|이거|이걸|이건)/
 function koreanRemarks(said: string): string {
@@ -115,6 +120,12 @@ export function withoutRemarks(text: string): string {
     if (found && said.length - found[0].length > 2) return said.slice(found[0].length).trim()
   }
   return said
+}
+
+/** Only told, with nothing asked for in it: "시끄러워서 (소리 줄여 줘)", "太吵了，(…)". */
+export function isRemark(words: string): boolean {
+  const asked = /[가-힣]/.test(words) ? '해 줘' : 'xyz'
+  return withoutRemarks(`${words.trim()} ${asked}`) === asked
 }
 
 /** Taken back or put right in the same breath: "두 번째 아니 세 번째", "키워, 아 아니다 됐어", "no wait". */
@@ -183,8 +194,9 @@ export function piecesOf(text: string, most = 4): string[] {
 export const joined = (words: string): boolean => /[가-힣]/.test(words) && [...words.matchAll(KO_GO)].some((found) => !KO_NO_DEED.test(words.slice(found.index + found[0].length).trim()) && words.slice(0, found.index).trim() !== '')
 
 /** "… 찾아서 틀어줘", "find … and play it": of what was found, the first. */
-export const playsThat = (text: string): boolean =>
-  /^(?:(?:그거|그것|그걸|이거|하나|한\s?곡|아무\s?거나|좀|바로)\s*)*(?:틀어|재생\s?해|재생|들려)\s?(?:줘요?|주세요|줄래요?|봐요?|놔|라|주라)?$|^(?:just\s+)?(?:play|start|put\s+on|watch)\s+(?:it|that|them|one|any\s+(?:one|of\s+them))$|^(?:流して|再生して|かけて)(?:ください|くれる)?$|^(?:随便)?(?:播放|放)(?:一下|一首|一个|吧)*$|^(?:चला|लगा|प्ले\s+कर)\s?(?:ओ|ो|दो|देना)$/i.test(text.trim())
+const PLAYS =
+  /^(?:(?:그거|그것|그걸|이거|하나|한\s?곡|아무\s?거나|좀|바로)\s*)*(?:틀어|재생\s?해|재생|들려)\s?(?:줘요?|주세요|줄래요?|봐요?|놔|라|주라)?$|^(?:just\s+)?(?:play|start|put\s+on|watch)\s+(?:it|that|them|one|any\s+(?:one|of\s+them))$|^(?:流して|再生して|かけて)(?:ください|くれる)?$|^(?:随便)?(?:播放|放)(?:一下|一首|一个|吧)*$|^(?:चला|लगा|प्ले\s+कर)\s?(?:ओ|ो|दो|देना)$/i
+export const playsThat = (text: string): boolean => [text, withoutHungOn(text) ?? ''].some((one) => PLAYS.test(one.trim()))
 /** "… 검색해서 보여줘": it is on show once it was found. */
 export const showsThat = (text: string): boolean =>
   /^(?:(?:그거|결과|좀|한\s?번)\s*)*(?:보여\s?(?:줘요?|줄래요?|주세요|주라)|띄워\s?(?:줘|주세요)|보자|봐봐)$|^(?:show|give)\s+me(?:\s+(?:it|them|that|what\s+you\s+(?:find|get)|the\s+results?))?$|^見せて(?:ください|くれる)?$|^(?:给我看看?|看看|让我看看)$|^दिखा\s?(?:ओ|दो|देना)$/i.test(text.trim())

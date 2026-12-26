@@ -47,10 +47,10 @@ export const SYSTEM_AUTH_APPS =
   /securityagent|coreservicesuiagent|localauthentication|usernotificationcenter|credentialuibroker|authorizationhost|keychain\s*access|키체인\s*접근|consent\.exe|logonui|lockapp|polkit|gcr-prompter|pinentry/i
 
 export function isSystemAuthApp(
-  activeApp: { name?: string; title?: string; bundleId?: string } | null | undefined
+  activeApp: { name?: string; title?: string; file?: string; bundleId?: string } | null | undefined
 ): boolean {
   if (!activeApp) return false
-  const haystack = `${activeApp.name ?? ''} ${activeApp.title ?? ''} ${activeApp.bundleId ?? ''}`
+  const haystack = `${activeApp.name ?? ''} ${activeApp.title ?? ''} ${activeApp.file ?? ''} ${activeApp.bundleId ?? ''}`
   return SYSTEM_AUTH_APPS.test(haystack)
 }
 

@@ -33,7 +33,7 @@ struct HelperRequest: Decodable {
   let onlyCovered: Bool?
   /** "press": not after this (ms since 1970): by then a click was made instead. */
   let before: Double?
-  /** "menu-press": the command's titles from the menu bar down, as "menu" gave them. */
+  /** "menu-press": the command's titles from the menu bar down, as "menu" gave them. "names": where the apps are. */
   let path: [String]?
   /** "windows-at": the places asked about, [x, y] each, in screen points from the top left of the main display. */
   let points: [[Double]]?
@@ -424,6 +424,7 @@ func windowsAt(req: HelperRequest) -> [String: Any] {
   }
   let ignored = Set(req.ignore ?? [])
   var bundles: [pid_t: String] = [:]
+  var files: [pid_t: String] = [:]
   var out: [[[String: Any]]] = []
   for point in points {
     var stack: [[String: Any]] = []
@@ -441,11 +442,16 @@ func windowsAt(req: HelperRequest) -> [String: Any] {
             let rect = CGRect(dictionaryRepresentation: dict), rect.contains(at) else { continue }
       let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
       let pid = pid_t(pidNum.int32Value)
-      if bundles[pid] == nil { bundles[pid] = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "" }
+      if bundles[pid] == nil {
+        let app = NSRunningApplication(processIdentifier: pid)
+        bundles[pid] = app?.bundleIdentifier ?? ""
+        files[pid] = app?.bundleURL?.deletingPathExtension().lastPathComponent ?? ""
+      }
       stack.append([
         "pid": Int(pid),
         "owner": info[kCGWindowOwnerName as String] as? String ?? "",
         "bundleId": bundles[pid] ?? "",
+        "file": files[pid] ?? "",
         "layer": layer
       ])
       if layer == 0 || stack.count >= 12 { break }
@@ -497,6 +503,8 @@ func appMetadata(targetPid: Int32?, excludePid: Int32?) -> (app: NSRunningApplic
   if let bundleId = app.bundleIdentifier {
     info["bundleId"] = bundleId
   }
+  // On a Korean Mac it is "메모" that is in front; the list of installed apps, and whoever opened it, call it "Notes".
+  if let file = app.bundleURL?.deletingPathExtension().lastPathComponent, file != name { info["file"] = file }
   if let win = frontWindowOf(appEl) {
     if let title = stringAttr(win, kAXTitleAttribute as String) {
       info["title"] = title
@@ -1552,6 +1560,23 @@ func followedLink(req: HelperRequest) -> [String: Any] {
   return ["id": req.id, "ok": here, "within": page(link.to) == page(link.from)]
 }
 
+/** What the apps at these paths are called in the person's language ("연락처" for Contacts.app); "" where only their file says it. */
+func localNames(req: HelperRequest) -> [String: Any] {
+  let own = { (table: Any?) -> String? in
+    let names = table as? [String: Any]
+    return (names?["CFBundleDisplayName"] ?? names?["CFBundleName"]) as? String
+  }
+  let names = (req.path ?? []).map { path -> String in
+    guard let bundle = Bundle(path: path),
+          let language = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: Locale.preferredLanguages).first else { return "" }
+    // Apple's own apps keep all languages in one table, others a file for each.
+    if let all = bundle.path(forResource: "InfoPlist", ofType: "loctable"), let name = own(NSDictionary(contentsOfFile: all)?[language]) { return name }
+    guard let one = bundle.path(forResource: "InfoPlist", ofType: "strings", inDirectory: nil, forLocalization: language) else { return "" }
+    return own(NSDictionary(contentsOfFile: one)) ?? ""
+  }
+  return ["id": req.id, "ok": true, "called": names]
+}
+
 func activateApp(req: HelperRequest) -> [String: Any] {
   var target: NSRunningApplication?
   if let pid = req.pid, pid > 0 {
@@ -1791,6 +1816,8 @@ struct FreediveAxHelper {
         writeJson(setValue(req: req))
       case "activate":
         writeJson(activateApp(req: req))
+      case "names":
+        writeJson(localNames(req: req))
       case "page":
         writeJson(pageControls(req: req))
       case "page-text":

@@ -144,6 +144,8 @@ const DANGLING_CJK = /(?:그리고|그래서|하지만|하면서|それから|�
 const CALLS_SOMEONE =
   /^(?:야|얘들아|여보|엄마|아빠|언니|오빠|누나|형|[가-힣]{2,3}(?:아|야|씨|님))[\s,]|^(?:mom|mum|dad|honey|babe|guys|dude)\b|^(?:ねえ|お母さん|お父さん|ママ|パパ|.{1,5}(?:さん|ちゃん|くん))[\s、]/
 
+export const callsSomeone = (text: string): boolean => CALLS_SOMEONE.test(text.trim().toLowerCase())
+
 const DEFAULT_WAKE_WORDS: readonly string[] = ['freedive', '프리다이브']
 
 function containsWakeWord(lower: string, wakeWords: readonly string[]): boolean {
@@ -173,7 +175,7 @@ export function localAddressed(input: DecisionInput, wakeWords: readonly string[
   const lower = text.toLowerCase()
   if (containsWakeWord(lower, wakeWords)) return 0.95
   // "지훈아 불 좀 꺼" is an order, but not to Freedive.
-  if (CALLS_SOMEONE.test(lower)) return null
+  if (callsSomeone(lower)) return null
   if (/^(hi|hello|hey|안녕하세요|안녕)\b/.test(lower) && text.length < 24) return null
   if (/\b(can you|could you|would you|will you)\b/.test(lower) || /해줄래|해줘|할 수 있/.test(text)) {
     return 0.8

@@ -20,6 +20,9 @@ interface Options {
   heardAhead?: boolean
   brainAfter?: number
   approval?: 'risky-only' | 'full-access'
+  excluded?: string[]
+  /** Nothing that is done shows in the picture. */
+  still?: boolean
   scene?: (scene: Scene) => Scene
 }
 
@@ -30,9 +33,11 @@ function open(front: string, options: Options = {}) {
   const cards: string[] = []
   const events: EngineEvent[] = []
   let looks = 0
+  let seen = 0
   let asked = 0
   let acts = 0
   let sound: SoundNow = scene.sound
+  let excluded = options.excluded ?? []
   const wait = (ms: number, signal?: AbortSignal): Promise<void> =>
     new Promise((resolve) => {
       const timer = setTimeout(resolve, ms)
@@ -68,7 +73,7 @@ function open(front: string, options: Options = {}) {
       activeApp: () => ({ name: scene.app, title: scene.title }),
       refreshActiveApp: async () => ({ name: scene.app, title: scene.title }),
       frontWindowBounds: () => display.bounds,
-      visibleElements: () => elements,
+      visibleElements: () => { seen += 1; return elements },
       refreshElements: async () => { looks += 1; return elements },
       focusedField: () => scene.field ?? null,
       isSecureFieldFocused: () => false,
@@ -81,11 +86,11 @@ function open(front: string, options: Options = {}) {
       pressIfCovered: async () => false
     },
     frames: {
-      snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: `f${acts}`, width: 640, height: 640, display, capturedAt: Date.now() }),
+      snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: `f${options.still ? 0 : acts}`, width: 640, height: 640, display, capturedAt: Date.now() }),
       diffFrames: async (a, b) => (a.dataBase64 === b.dataBase64 ? { score: 0, changedRatio: 0 } : { score: 9, changedRatio: 0.2, frameScore: 9, frameChangedRatio: 0.2 })
     },
     getProvider: () => provider,
-    settings: () => ({ ...DEFAULT_SETTINGS, providerId: 'scripted', mode: 'drive', approvalMode: options.approval ?? 'full-access', ttsEnabled: false, learnNames: false }),
+    settings: () => ({ ...DEFAULT_SETTINGS, providerId: 'scripted', mode: 'drive', approvalMode: options.approval ?? 'full-access', ttsEnabled: false, learnNames: false, excludedApps: excluded }),
     inShort: {
       ask: async (text) => { await wait(options.shortAfter ?? 5); const short = options.short?.[text] ?? ''; if (short) known.set(text, short); return short },
       ready: (text) => known.get(text)
@@ -100,7 +105,10 @@ function open(front: string, options: Options = {}) {
   return {
     orchestrator, did, cards, events,
     asked: () => asked,
+    exclude: (...apps: string[]) => void (excluded = apps),
     looks: () => looks,
+    /** How often the controls of the window were read, however old. */
+    seen: () => looks + seen,
     plays: (now: Partial<SoundNow>) => void (sound = { ...sound, ...now }),
     say: async (text: string): Promise<string[]> => { await orchestrator.sendText(text); return did }
   }
@@ -128,6 +136,16 @@ describe('everyday requests with no brain', () => {
     expect(turn.asked()).toBe(0)
   })
 
+  it('presses the same key as often as it takes, also when the picture stands still', async () => {
+    for (const [said, want] of [['30초 앞으로 가 줘', ['l', 'l', 'l']], ['20초 뒤로 가 줘', ['j', 'j']]] as const) {
+      const turn = open('chrome-youtube-video', { still: true })
+      expect(await turn.say(said)).toEqual(want)
+      expect(turn.asked()).toBe(0)
+    }
+    const page = open('chrome-article', { still: true, lang: 'en' })
+    expect(await page.say('zoom in a lot')).toEqual(['cmd+=', 'cmd+=', 'cmd+=', 'cmd+='])
+  })
+
   it('turns something on or off in System Settings with the brain: its menus only open the pages', async () => {
     const turn = open('settings')
     await turn.say('블루투스 켜')
@@ -152,6 +170,35 @@ describe('everyday requests with no brain', () => {
     const turn = open('settings')
     await turn.say('소리 설정 어디서 해?')
     expect(new Set(turn.did)).toEqual(new Set(['brain']))
+  })
+})
+
+describe('an app that Freedive is told never to look at', () => {
+  const kept = { lang: 'ko', excluded: ['Google Chrome'] }
+  it.each([['첫 번째 거 틀어 줘'], ['김치볶음밥 틀어 줘'], ['구독 눌러 줘'], ['낮은 가격순으로 보여줘']])('is not read to find what was meant: %s', async (said) => {
+    const turn = open('chrome-youtube-results', kept)
+    expect(await turn.say(said)).toEqual([])
+    expect([turn.asked(), turn.seen()]).toEqual([0, 0])
+    expect(turn.events.some((event) => event.type === 'error' && event.code === 'excluded-app')).toBe(true)
+  })
+
+  it('nor what was read of it before', async () => {
+    for (const said of ['첫 번째 거 틀어 줘', '구독 눌러 줘', '낮은 가격순으로 보여줘']) {
+      const turn = open('chrome-youtube-results', { lang: 'ko' })
+      await turn.say('소리 좀 줄여 줘')
+      turn.did.length = 0
+      turn.exclude('Google Chrome')
+      const seen = turn.seen()
+      expect([said, await turn.say(said), turn.asked(), turn.seen() - seen]).toEqual([said, [], 0, 0])
+    }
+  })
+
+  it('still takes the keys that were asked for, and may be left', async () => {
+    for (const [said, want] of [['새 탭 열어 줘', 'cmd+t'], ['소리 좀 줄여 줘', 'volume-down:2'], ['유튜브 열어 줘', 'open https://www.youtube.com']] as const) {
+      const turn = open('chrome-youtube-results', kept)
+      expect(await turn.say(said)).toEqual([want])
+      expect(turn.seen()).toBe(0)
+    }
   })
 })
 

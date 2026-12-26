@@ -133,6 +133,8 @@ export interface SessionViewState {
   dictating?: boolean
   /** What a request in several steps still has to do, in the model's words, while it runs. */
   left?: string
+  /** The turns of what is done while a sentence is still being said, and the first step of those in the list. */
+  early?: { turns: readonly string[]; first?: string }
 }
 
 export const initialSessionState: SessionViewState = {
@@ -157,6 +159,12 @@ function appendMessage(timeline: TimelineEntry[], message: TimelineMessage): Tim
   const next = [...timeline]
   next[index] = message
   return next
+}
+
+/** What was done while the words were still being said stands below them once they are whole. */
+function appendRequest(timeline: TimelineEntry[], message: TimelineMessage, first: string | undefined): TimelineEntry[] {
+  const at = first === undefined ? -1 : timeline.findIndex((entry) => entry.id === first)
+  return at < 0 ? appendMessage(timeline, message) : capTimeline([...timeline.slice(0, at), message, ...timeline.slice(at)])
 }
 
 function upsertAction(timeline: TimelineEntry[], action: TimelineAction): TimelineEntry[] {
@@ -256,17 +264,18 @@ export function applyBridgeEvent(
           : state.timeline
       localMessageCounter += 1
       const id = `msg-${event.at}-${event.role}-${localMessageCounter}`
+      const request = event.final && event.role === 'user'
       return {
         ...state,
         ...(event.final ? { partialTranscript: undefined } : {}),
         // A new request clears the last one's marks.
-        ...(event.final && event.role === 'user' ? { annotations: [], left: undefined } : {}),
-        timeline: appendMessage(withoutInterim, {
+        ...(request ? { annotations: [], left: undefined, early: undefined } : {}),
+        timeline: appendRequest(withoutInterim, {
           kind: event.role === 'user' ? 'user' : 'assistant',
           id,
           text: event.text,
           at: event.at
-        })
+        }, request ? state.early?.first : undefined)
       }
     }
     case 'thinking':
@@ -274,9 +283,12 @@ export function applyBridgeEvent(
         ...state,
         thinking: event.active ? { label: event.phase, active: true } : undefined
       }
+    case 'session.earlyStart':
+      return { ...state, early: event.phase === 'started' && event.turnId ? { ...state.early, turns: [...(state.early?.turns ?? []), event.turnId] } : event.phase === 'dropped' ? undefined : state.early }
     case 'action':
       return {
         ...state,
+        ...(state.early && event.turnId !== undefined && state.early.turns.includes(event.turnId) && state.early.first === undefined ? { early: { ...state.early, first: `action-${event.actionId}` } } : {}),
         timeline: upsertAction(state.timeline, {
           kind: 'action',
           id: `action-${event.actionId}`,

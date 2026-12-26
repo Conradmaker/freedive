@@ -34,6 +34,8 @@ export interface KnownWay {
   said?: string
   /** What came after the last step Freedive takes itself, as the brain is told of it. */
   rest: string[]
+  /** Its first steps are done already: the control of the next one may still be on its way. */
+  begun?: true
 }
 
 const MOST_STEPS = 10
@@ -250,6 +252,25 @@ export function knownWay(request: string, runs: readonly RunRecord[], now: numbe
     }
   }
   return undefined
+}
+
+const address = (app: string): string => {
+  try { return decodeURIComponent(app).replace(/\/+$/, '').toLowerCase() } catch { return app.toLowerCase() }
+}
+
+function sameStep(one: Action | undefined, done: Action): boolean {
+  if (one?.type === 'open-app' && done.type === 'open-app') return address(one.app) === address(done.app)
+  if (one?.type === 'click' && done.type === 'click') return one.label !== undefined && done.label !== undefined && squeezed(one.label) === squeezed(uncounted(done.label))
+  if (one?.type === 'type' && done.type === 'type') return squeezed(one.text) === squeezed(done.text)
+  return one?.type === 'key' && done.type === 'key' && keysOf(one) === keysOf(done)
+}
+
+/** What is left of the way when its first steps were done without it: by rule, or while the words were still being said. */
+export function wayAfter(way: KnownWay, done: readonly Action[]): KnownWay | undefined {
+  const steps = done.filter(({ type }) => type !== 'scroll' && type !== 'annotate')
+  if (steps.length === 0 || steps.length >= way.actions.length || !steps.every((step, at) => sameStep(way.actions[at], step))) return undefined
+  const onward = <One>(list: readonly One[]): One[] => list.slice(steps.length)
+  return { ...way, actions: onward(way.actions), was: onward(way.was), passing: onward(way.passing), ofPage: onward(way.ofPage), begun: true }
 }
 
 /** What the brain is told when it takes over: at the end of the way, where the way stops for Freedive, or where the screen was another one. */

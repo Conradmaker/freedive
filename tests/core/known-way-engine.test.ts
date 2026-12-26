@@ -105,6 +105,23 @@ describe('a way that is known, walked again', () => {
     expect(third.all).toBeLessThan(1_000)
   })
 
+  it('from where the parts that need no brain end', async () => {
+    const { say } = sit()
+    const said = '보고서 눌러서 매출 자료를 PDF로 미리 보여 줘'
+    const first = await say(said, PREVIEW.slice(1))
+    expect([first.did, first.calls]).toEqual([WAY, 3])
+    const second = await say(said, [DONE])
+    expect([second.did, second.calls, second.run.way]).toEqual([WAY, 1, 3])
+    expect(second.last).toContain('Freedive took these steps by itself')
+    expect(second.last).not.toContain('Still to do')
+    const third = await say(said)
+    expect([third.did, third.calls, third.run.way, third.run.end]).toEqual([WAY, 0, 3, 'verified'])
+    expect(third.all).toBeLessThan(1_000)
+    // Lost on the way, the brain is told what was done.
+    const other = await say(said, [DONE], { ...PLANNER['home']!, elements: [...PLANNER['home']!.elements, one('Button', '내보내기', 700)] })
+    expect([other.did[0], other.run.end]).toEqual(['click “보고서”', 'verified'])
+  })
+
   it('with another name in the place of the first', async () => {
     const { say } = sit({ onFound: found })
     const words = (name: string): Reply[] => [{ actions: [{ type: 'type', text: name, label: '검색', submit: true }] }, { actions: [click(`${name} 회의록`)] }, DONE]

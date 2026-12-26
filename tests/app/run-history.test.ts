@@ -53,6 +53,27 @@ describe('RunHistory', () => {
     expect(start).toBeGreaterThan(0)
   })
 
+  it('counts what was done while the words were still being said as the beginning of that request', () => {
+    const begun = (phase: 'started' | 'committed' | 'dropped', turnId: string): EngineEvent => ({ type: 'session.earlyStart', sessionId: 's', turnId, phase, at }) as EngineEvent
+    const inTurn = (turnId: string, action: Action, known = false): EngineEvent => ({ ...did(action), turnId, ...(known ? { known } : {}) }) as EngineEvent
+    const down: Action = { type: 'scroll', x: 1, y: 1, direction: 'down', amount: 3 }
+    const history = play(
+      // Somebody else's words: nobody asked for anything.
+      begun('started', 't1'), inTurn('t1', down), begun('dropped', 't1'),
+      begun('started', 't2'), inTurn('t2', click), said('보관하고 계속해 줘'), begun('committed', 't2'),
+      inTurn('t2', { type: 'click', x: 1, y: 1, label: '다음' }, true), inTurn('t2', { type: 'click', x: 1, y: 1, label: '확인' }, true), over()
+    )
+    const [run, ...others] = history.list()
+    expect(others).toEqual([])
+    expect(run!.steps.map(({ action }) => (action as { label?: string }).label)).toEqual(['보관', '다음', '확인'])
+    // A way of three steps was walked, although the first was done by rule.
+    expect(run!.way).toBe(3)
+    expect(run!.steps.every(({ from, to }) => from! >= 0 && to! >= from!)).toBe(true)
+    // What was begun for the next words is no step of the request that is still under way.
+    const beside = play(said('보관해 줘'), begun('started', 't3'), inTurn('t3', down), did(click), over()).list()[0]!
+    expect(beside.steps.map(({ action }) => action.type)).toEqual(['click'])
+  })
+
   it('keeps typed words only when the request itself has them, for the way to be told again (TASK-89)', () => {
     const [run] = play(said('네이버에서 북한산 후기 찾아 줘'), state('thinking'), did({ type: 'type', text: '북한산 후기', submit: true }), did({ type: 'type', text: '다른 말' }), over()).list()
     expect(run!.steps.map((step) => step.asked)).toEqual(['북한산 후기', undefined])

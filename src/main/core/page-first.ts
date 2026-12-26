@@ -1,14 +1,21 @@
 import type { Action } from '@shared/actions'
-import { knownTarget, placeUrl, searchUrl } from './known-names'
+import { knownTarget, onlyToSee, placeUrl, searchUrl, SITE_NAMES } from './known-names'
+import { withoutHungOn } from './hung-on'
 import { titleOnService } from './watching'
 import { asksToBeShown, parseLocalCommand, plainWords, type LocalCommandContext } from './local-commands'
-import { isChained } from './own-search'
+import { isChained, searchedFor } from './own-search'
 import { firstWillDo } from './said-parts'
 
 // "유튜브에서 아이유 검색해서 첫 번째 영상 틀어줘": where the first part leads is known without a model, and so is the page a
 // song is found on. That page opens at once; the model takes over on it, one look and one answer (1-4 s) further on.
 
 type Opening = Extract<Action, { type: 'open-app' }>
+interface PageFirst {
+  action: Opening
+  rest: string
+  /** Of what it finds, the first will do. */
+  first?: string
+}
 
 /** How a first part ends in the middle of a sentence, and how it would end if it were all. */
 const KO_JOINTS: ReadonlyArray<[RegExp, string]> = [
@@ -33,7 +40,12 @@ const NO_DEED = /^(?:싶|있(?:어|는|나|니|었|습)|나니|보니|났|난\s)
 const HOW_TO = /방법|하는\s*법|\bhow\s+to\b|やり方|方法/i
 
 /** A page the request begins with and what is still to do on it, or null: then the model starts, as before. */
-export function pageFirst(input: string, context?: LocalCommandContext): { action: Opening; rest: string; first?: string } | null {
+export function pageFirst(input: string, context?: LocalCommandContext): PageFirst | null {
+  const plain = withoutHungOn(input)
+  return beginsOn(input, context) ?? (plain === undefined ? null : beginsOn(plain, context))
+}
+
+function beginsOn(input: string, context?: LocalCommandContext): PageFirst | null {
   const text = plainWords(input)
   if (text.length < 8 || text.length > 400 || asksToBeShown(text) || HOW_TO.test(text)) return null
   const playing = playOn(text, context) ?? watchOn(input) ?? placeIn(text) ?? blogsAbout(text)
@@ -63,6 +75,35 @@ export function pageSoFar(input: string, context?: LocalCommandContext): Opening
   const text = plainWords(input)
   // Any word does for what is not said yet.
   return (pageFirst(text, context) ?? (text.endsWith('고') ? null : pageFirst(`${text} 계속`, context)))?.action ?? null
+}
+
+const SAID_THERE: ReadonlyArray<[RegExp, (site: string, words: string) => string]> = [
+  [/[가-힣]/, (site, words) => `${site}에서 ${words}`],
+  [/[ぁ-ヿ]/, (site, words) => `${site}で${words}`],
+  [/[ऀ-ॿ]/, (site, words) => `${site} पर ${words}`],
+  [/[一-鿿]/, (site, words) => `在${site}${words}`],
+  [/^/, (site, words) => `${words} on ${site}`]
+]
+/** "유튜브 들어가고 거기서 뽀로로 틀어줘": the site again. */
+const THERE = /^(?:거기(?:에)?서?|여기서|그\s?안에서|(?:in\s+|on\s+)?there|on\s+it|そこで|そこから|在?那(?:里|裡|儿|兒)面?|वहाँ|वहां)[\s,、，]*(?=\S{2})|\s+(?:(?:in\s+|on\s+)?there|on\s+it)$/i
+/** What is said next of a site that the part before it opened, as if it were named there: "유튜브 열고 (재즈 틀어 줘)", "open Amazon and (search for desk lamps)". */
+export function pageOn(at: string, input: string, context?: LocalCommandContext): PageFirst | null {
+  const plain = withoutHungOn(input)
+  return goesTo(at, input, context) ?? (plain === undefined ? null : goesTo(at, plain, context))
+}
+
+function goesTo(at: string, input: string, context?: LocalCommandContext): PageFirst | null {
+  const site = SITE_NAMES.find(({ url }) => url === at)?.names[0]
+  const text = plainWords(input).replace(THERE, '')
+  if (!site || asksToBeShown(text) || HOW_TO.test(text)) return null
+  const asked = searchedFor(text)
+  const found = asked && searchUrl(site, asked.words)
+  if (found) return { action: { type: 'open-app', app: found }, rest: '' }
+  const place = placeUrl(at, text)
+  if (place) return { action: { type: 'open-app', app: place }, rest: onlyToSee(at, text) ? '' : text }
+  const said = SAID_THERE.find(([script]) => script.test(text))![1](site, text)
+  const page = playOn(said, context) ?? watchOn(said)
+  return page && { ...page, rest: text }
 }
 
 /** "유튜브에서 아이유 노래 틀어줘", "play lofi on YouTube": its search page, and the model chooses there. */
@@ -121,10 +162,10 @@ export function placeAhead(input: string): string | undefined {
   return named?.later ? named.at : undefined
 }
 
-function playOn(text: string, context?: LocalCommandContext): { action: Opening; rest: string; first?: string } | null {
+function playOn(text: string, context?: LocalCommandContext): PageFirst | null {
   for (const pattern of PLAY) {
     const [, where = '', what = ''] = pattern.exec(text) ?? []
-    const query = what.trim().replace(/(?:を)?(?:探して|検索して|見つけて|さがして)$/, '')
+    const query = what.trim().replace(/(?:を)?(?:探して|検索して|見つけて|さがして)$/, '').replace(/^(\S+\s\S.*?)\s+for\s+me$/i, '$1')
     if (query.length < 2 || query.length > 80 || ON_THE_PAGE.test(query) || isChained(query) || !searchUrl('youtube', query)) continue
     const app = searchUrl('youtube', query)!
     // "크롬에서 유튜브 …": the browser that was named.

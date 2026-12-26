@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cutsOf, firstWillDo, calledThere, isAbout, piecesOf, playsThat, putRight, sharesWord, showsThat, withoutRemarks } from '../../src/main/core/said-parts'
+import { cutsOf, firstWillDo, calledThere, isAbout, isRemark, piecesOf, playsThat, putRight, sharesWord, showsThat, withoutRemarks } from '../../src/main/core/said-parts'
 
 // TASK-93: where a request of several parts can be cut. Whether a cut is right shows by its first part being known how to do;
 // here only that the right one is among them, and that nothing that is one thing is cut in the middle of a meaning.
@@ -28,7 +28,9 @@ describe('a request said in parts', () => {
     'rock and roll radio',
     '검색하고 있어',
     '유튜브에서 아이유 틀어 줘',
-    '바로 이거라고 적어 줘'
+    '바로 이거라고 적어 줘',
+    '메모장 좀 켜줘 봐',
+    '소리 좀 줄이고 있어 봐'
   ])('%s is one thing', (said) => expect(cutsOf(said)).toEqual([]))
 
   it('a part that takes the one before it back is not a part', () => {
@@ -42,6 +44,25 @@ describe('a request said in parts', () => {
     expect(withoutRemarks("bookmark this then close it I'll read it on the train")).toBe('bookmark this then close it')
     expect(withoutRemarks('고양이가 우는 영상 찾아 줘')).toBe('고양이가 우는 영상 찾아 줘')
     expect(withoutRemarks('아까 보던 거 있잖아 그거 열어 줘')).toBe('아까 보던 거 있잖아 그거 열어 줘')
+  })
+
+  it('a reason told first or last goes too, however it is told', () => {
+    for (const [said, asked] of [
+      ['시끄러워서 그런데 소리 좀 줄여 줘', '소리 좀 줄여 줘'],
+      ['안 들려서 그러는데 소리 키워 줘', '소리 키워 줘'],
+      ['소리 좀 줄여 줘 시끄러워서 그래', '소리 좀 줄여 줘'],
+      ['it is too loud, turn it down', 'turn it down'],
+      ["it's too loud, turn it down", 'turn it down'],
+      ['turn it down, it is too loud', 'turn it down'],
+      ['10秒戻して聞き逃した', '10秒戻して'],
+      ['太吵了，小声一点', '小声一点'],
+      ['बहुत शोर है, आवाज़ कम करो', 'आवाज़ कम करो']
+    ] as const) expect(withoutRemarks(said), said).toBe(asked)
+  })
+
+  it('and is known to ask for nothing by itself', () => {
+    for (const said of ['시끄러워서 그런데', '안 들려서 그러는데', '전화 왔어', 'it is too loud,', '太吵了，', 'बहुत शोर है,']) expect(isRemark(said), said).toBe(true)
+    for (const said of ['소리 줄이고', '유튜브 열고', 'turn it down', 'open youtube', '音楽を止めて', '打开油管，', 'आवाज़ कम करो']) expect(isRemark(said), said).toBe(false)
   })
 
   it('knows when somebody put it right', () => {

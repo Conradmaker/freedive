@@ -338,7 +338,8 @@ export function QuickPanel(): React.JSX.Element {
   const lastAsk = [...timeline].reverse().find((e) => e.kind === 'user')
   const wellText = paused
     ? t('hud', 'pausedWell')
-    : current
+    // While they still speak, their words: a step done meanwhile takes no longer than a key.
+    : current && !(listening && partialTranscript)
       ? stepText(current.action, t as never)
       : (partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : lastAsk?.kind === 'user' ? lastAsk.text : t('hud', 'thinking')))
   // A failed run may end without a summary: show the error itself.
