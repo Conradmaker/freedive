@@ -1,6 +1,6 @@
 // A real Google Chrome window for the live benches: its own throwaway profile, nothing of the user's.
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -344,7 +344,14 @@ const pointsOf = (action: Action): Array<{ x: number; y: number }> => {
  * The driver as the app hands it to the engine, but only for this test's own Chrome process: while anything else is in
  * front, nothing is read (another app's controls must not reach the model) and nothing is clicked or typed.
  */
-export function realPlatform(window: RealWindow, log: Array<{ action: Action; at: number }>, onOtherApp: () => void = () => undefined): PlatformAdapter & { read(bounds: Bounds): Promise<UiElementHint[]> } {
+/** What was done, and when. `refused`: another window lay over the point, so nothing was pressed. */
+export interface Did {
+  action: Action
+  at: number
+  refused?: boolean
+}
+
+export function realPlatform(window: RealWindow, log: Did[], onOtherApp: () => void = () => undefined): PlatformAdapter & { read(bounds: Bounds): Promise<UiElementHint[]> } {
   const { driver, inFront } = window
   let listed: UiElementHint[] = []
   let app: { name: string; title?: string } | null = null
@@ -389,7 +396,8 @@ export function realPlatform(window: RealWindow, log: Array<{ action: Action; at
               onOtherApp()
               return { ok: false, detail: 'another app is in front' }
             }
-            log.push({ action, at: Date.now() })
+            const entry: Did = { action, at: Date.now() }
+            log.push(entry)
             ownInputAt = Date.now()
             if (window.open && action.type === 'open-app') {
               const opened = await window.open(action.app)
@@ -408,7 +416,11 @@ export function realPlatform(window: RealWindow, log: Array<{ action: Action; at
               const over = (await covering([at]))[0]!
               if (over.length > 0) {
                 // A macOS permission notice lay over the test window once: such a window is nobody's to press but the user's.
-                console.log(`  COVERED: ${over.join(', ')} lies over the test window, nothing was pressed`)
+                const line = `  COVERED: ${over.join(', ')} lies over the test window, nothing was pressed`
+                // vitest keeps what is written to the console to itself.
+                if (process.env['FREEDIVE_LIVE_OUT']) appendFileSync(process.env['FREEDIVE_LIVE_OUT'], `${line}\n`)
+                else console.log(line)
+                entry.refused = true
                 return { ok: false, detail: 'another window is in the way' }
               }
               if (!window.clickReaches) continue
@@ -439,6 +451,7 @@ export function realPlatform(window: RealWindow, log: Array<{ action: Action; at
     followedLink: (handle) => only(null, () => timed('followedLink', () => driver.followedLink(handle))),
     readPageNames: () => only(null, () => timed('readPageNames', () => driver.readPageNames())),
     readTexts: () => only(null, () => timed('readTexts', () => driver.readTexts())),
+    labelsNow: (bounds) => only(null, () => timed('labelsNow', () => driver.labelsNow(bounds))),
     readPageText: () => only(null, () => timed('readPageText', () => driver.readPageText())),
     revealNamed: (label, bounds, near) => only(false, () => timed('revealNamed', () => driver.revealNamed(label, bounds, near))),
     linkTargets: (handles, labels) => only(null, () => timed('linkTargets', () => driver.linkTargets(handles, labels))),

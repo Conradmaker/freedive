@@ -21,6 +21,7 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ### Changed
 
+- **Half the idle time between two steps.** On a Mac, Freedive now follows the screen while it works instead of taking a picture every so often, and asks the model as soon as the page stands there: 0.44 s after it came instead of 1 s. Ten real sites clicked through took 93 s instead of 125, most of what is left being the model. If more of the page comes while the model thinks, it is asked again with the whole of it. The screen is followed only while Freedive listens or works.
 - When you say one of these, Freedive no longer waits out the pause at the end of a sentence: 0.26 s instead of 0.9 s.
 - In *Ask if risky*, clicking a control you call by its exact name no longer asks first. Names that delete, send or pay still do.
 - A key pressed many times for one command shows as one step, with the number beside it.
@@ -29,6 +30,7 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 - "Open Notes and make a new note" pressed the key in the app before when Notes did not come up.
 - On a page still busy loading, the words of a search could go to the page instead of its search box.
+- Pages with a link called "Fetching Data" or the like were taken to be loading, and waited for.
 
 ## 0.9.1 - 2026-12-26
 

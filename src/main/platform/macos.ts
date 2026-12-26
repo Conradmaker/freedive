@@ -354,6 +354,13 @@ export class MacOsDriver implements PlatformDriver {
     return this.menuClient?.available ? this.menuClient.pageText(this.menuTarget()) : null
   }
 
+  /** By the menu's helper process: each has handles of its own, so nothing the brain was told of the list goes stale. */
+  async labelsNow(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<string[] | null> {
+    if (!this.menuClient?.available || !displayBounds || this.isSecureFieldFocused()) return null
+    const now = await this.menuClient.query(displayBounds, this.menuTarget())
+    return now && !now.secure ? now.elements.map((one) => one.label) : null
+  }
+
   /** By the menu's helper process as well. */
   async readTexts(): Promise<string[] | null> {
     return this.menuClient?.available ? this.menuClient.windowTexts(this.menuTarget()) : null

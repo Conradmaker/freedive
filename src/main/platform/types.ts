@@ -105,6 +105,8 @@ export interface PlatformDriver extends InputDriver {
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null
   /** Live async AX refresh (parallelizable with screen capture so AX matches Step N). */
   refreshElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<UiElementHint[] | null>
+  /** The names of the controls in view at this moment, read beside the list: its numbers and what they stand for stay as they are. */
+  labelsNow?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<string[] | null>
   /** Drops cached AX elements immediately after a mutating action. */
   invalidateElements?(): void
   /** Directly invoke native AXPress on a live element handle (no cursor hijack). */

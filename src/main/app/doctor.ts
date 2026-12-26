@@ -65,7 +65,7 @@ function resolveSttStatus(ctx: DoctorContext): SttCacheStatus {
 
 export function nativeHelpersCheck(ctx: DoctorContext): DoctorReportV2['checks'][number] | null {
   if (ctx.platformInfo.os !== 'macos') return null
-  const binNames = ['freedive-ax', 'freedive-speech', 'freedive-names'] as const
+  const binNames = ['freedive-ax', 'freedive-eyes', 'freedive-speech', 'freedive-names'] as const
   const roots = [
     join(process.resourcesPath ?? '', 'bin'),
     join(process.cwd(), 'resources', 'bin')

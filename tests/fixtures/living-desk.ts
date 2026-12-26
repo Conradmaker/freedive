@@ -42,6 +42,8 @@ export interface LivingDesk {
 export interface DeskOptions {
   /** How long a page takes to come. */
   loads?: number
+  /** Pages come in one piece, not half of them first. */
+  whole?: boolean
   apps?: readonly string[]
   onApp?: (name: string) => Scene | undefined
   /** No page ever comes. */
@@ -56,6 +58,18 @@ export interface DeskOptions {
   swaps?: boolean
   /** So long nothing is listed of a player that is filling the screen. */
   blinks?: number
+  /** The time is that of the timers, which the test has faked: only then do things go on beside each other. */
+  timers?: boolean
+  /** With those: a stream of the screen is open (TASK-96), and waiting for something to move takes until it does. A press alone leaves nothing to see. */
+  stream?: boolean
+  /** What is pressed lights up at once, before anything comes of it. */
+  marks?: boolean
+  /** So long it takes to read the controls. */
+  reads?: number
+  /** On this page something large never stands still: a video. */
+  plays?: (scene: Scene) => boolean
+  /** What stands on the page besides its controls. */
+  texts?: (scene: Scene) => string[]
   /** What a press brings up, where the desk's own rules do not say; null: nothing. */
   onPress?: (one: ScreenElement, scene: Scene) => Scene | null | undefined
   onScroll?: (scene: Scene, by: { direction?: string; amount?: number }) => Scene
@@ -74,6 +88,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
   const loads = options.loads ?? 900
   const apps = options.apps ?? []
   let clock = 1_000_000
+  const time = (): number => (options.timers ? Date.now() : clock)
   let scene = sceneFor(front, lang)
   let coming: { at: number; scene: Scene } | undefined
   let acts = 0
@@ -92,19 +107,19 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     const [width, height] = options.leads?.size?.(one) ?? [one.width, one.height]
     return { ...one, width, height, axHandle: `${swapped ? 'n' : 'h'}${index}`, pressable: true } as ScreenElement
   })
-  const show = (next: Scene, after = loads): void => { if (!options.never) coming = { at: clock + after, scene: next } }
+  const show = (next: Scene, after = loads): void => { if (!options.never) coming = { at: time() + after, scene: next } }
   const leave = (next: Scene, after = loads): void => {
     past.push(scene)
     show(options.newTabs ? { ...next, elements: [{ role: 'Button', label: '뒤로', x: 20, y: 60, width: 30, height: 30, inPage: false, disabled: true } as ScreenElement, ...next.elements] } : next, after)
   }
   const look = (): Scene => {
-    if (focusing && clock >= focusing.at) [scene, focusing] = [focusing.field, undefined]
-    if (clock < blind) return { ...scene, elements: [] }
-    if (coming && clock >= coming.at) [scene, coming] = [coming.scene, undefined]
+    if (focusing && time() >= focusing.at) [scene, focusing] = [focusing.field, undefined]
+    if (time() < blind) return { ...scene, elements: [] }
+    if (coming && time() >= coming.at) [scene, coming] = [coming.scene, undefined]
     // YouTube and many a shop change the name of the page at once and leave the old list there for most of a second.
-    else if (coming && [/YouTube/, /모두마켓/].some((site) => site.test(scene.title) && site.test(coming!.scene.title)) && clock >= coming.at - 700 && clock < coming.at - 250) return { ...scene, title: coming.scene.title }
+    else if (coming && [/YouTube/, /모두마켓/].some((site) => site.test(scene.title) && site.test(coming!.scene.title)) && time() >= coming.at - 700 && time() < coming.at - 250) return { ...scene, title: coming.scene.title }
     // The title and the first half are there a little sooner.
-    else if (coming && coming.scene.title !== scene.title && clock >= coming.at - 250) return { ...coming.scene, elements: coming.scene.elements.slice(0, Math.floor(coming.scene.elements.length / 2)) }
+    else if (coming && !options.whole && coming.scene.title !== scene.title && time() >= coming.at - 250) return { ...coming.scene, elements: coming.scene.elements.slice(0, Math.floor(coming.scene.elements.length / 2)) }
     return scene
   }
   const turned = (from: Scene, list: (one: ScreenElement) => boolean, rename?: (label: string) => string): ScreenElement[] => {
@@ -141,7 +156,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     } else if (sound && /^(?:mute|unmute)$/.test(name)) scene = { ...scene, sound: { ...sound, muted: name === 'mute' } }
     else if (sound && /^(?:play|pause)$/.test(name)) scene = { ...scene, sound: { ...sound, playing: name === 'play', paused: name === 'pause' } }
     if (!/YouTube/.test(scene.title) || !/^[kcfm]$/.test(name)) return
-    if (name === 'f') blind = clock + (options.blinks ?? 0)
+    if (name === 'f') blind = time() + (options.blinks ?? 0)
     if (name === 'k' && scene.sound) scene = { ...scene, sound: { ...scene.sound, playing: scene.sound.playing === false, paused: scene.sound.playing !== false } }
     scene = {
       ...scene,
@@ -191,7 +206,18 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     if (pair) scene = { ...scene, menu: scene.menu.map((one) => (one.path.join(' > ') === whole ? { ...one, path: [...one.path.slice(0, -1), pair[0] === path.at(-1) ? pair[1] : pair[0]] } : one)) }
   }
   let text = ''
-  const note = (what: string): void => { did.push(what); at.push(clock) }
+  const note = (what: string): void => { did.push(what); at.push(time()) }
+  const picture = (): string => {
+    const now = look()
+    const [listed, played] = [now.elements.map((one) => one.label).join(''), options.plays?.(now) ? ` ${Math.floor(time() / 30)}` : '']
+    return options.stream ? `${now.app}|${now.title}|${listed}|${JSON.stringify([now.field, now.elements.map((one) => one.on)])}${options.marks ? acts : ''}${played}` : `f${acts}${now.title}${listed.length}${played}`
+  }
+  const sleep = async (ms: number): Promise<void> => { if (options.timers) await new Promise((done) => setTimeout(done, ms)); else clock += ms }
+  /** What the stream showed last and since when, and what was looked at last. */
+  let [shown, since, seen] = ['', 0, '']
+  const watch = (): void => { const now = picture(); if (now !== shown) [shown, since] = [now, time()] }
+  if (options.stream) setInterval(watch, 10)
+  const read = <T>(what: () => T) => async (): Promise<T> => { if (options.reads) await sleep(options.reads); return what() }
   const execute = async (a: Done): Promise<{ ok: boolean }> => {
     acts += 1
     look()
@@ -218,8 +244,8 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     did, at,
     scene: look,
     put: (next) => { [scene, coming, focusing] = [next, undefined, undefined] },
-    now: () => clock,
-    sleep: async (ms) => { clock += ms },
+    now: () => time(),
+    sleep,
     platform: {
       driver: { id: 'fake', execute, releaseKeys: async () => undefined },
       activeApp: app,
@@ -227,7 +253,9 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
       appBehindFreedive: () => look().app,
       frontWindowBounds: () => display.bounds,
       visibleElements: () => handles(look().elements),
-      refreshElements: async () => handles(look().elements),
+      refreshElements: read(() => handles(look().elements)),
+      ...(options.stream ? { labelsNow: async () => look().elements.map((one) => one.label) } : {}),
+      ...(options.texts ? { readTexts: async () => options.texts!(look()) } : {}),
       focusedField: () => look().field ?? null,
       isSecureFieldFocused: () => false,
       menuCommands: () => look().menu,
@@ -239,7 +267,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
         const one = look().elements[Number(handle.slice(1))]
         note(`focus “${one?.label}”`)
         if (options.swaps && !swapped) return (swapped = true)
-        if (one && /field|combo|textarea/i.test(one.role)) [focusing, into] = [{ at: clock + (options.busy ?? 0), field: field(one.role, one.label) }, { handle, gone: false }]
+        if (one && /field|combo|textarea/i.test(one.role)) [focusing, into] = [{ at: time() + (options.busy ?? 0), field: field(one.role, one.label) }, { handle, gone: false }]
         return true
       },
       placeNow: async (handle: string) => ((into.gone && handle === into.handle) || (swapped && handle.startsWith('h')) ? 'gone' : null),
@@ -255,7 +283,15 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
       pressIfCovered: async () => false
     },
     frames: {
-      snapshot: async () => ({ mimeType: 'image/jpeg', dataBase64: `f${acts}${look().title}${look().elements.map((one) => one.label).join('').length}`, width: 640, height: 640, display, capturedAt: clock }),
+      snapshot: async () => { seen = picture(); return { mimeType: 'image/jpeg', dataBase64: seen, width: 640, height: 640, display, capturedAt: time() } },
+      ...(options.stream ? { motion: async (ms: number, still?: number) => {
+        const until = time() + ms
+        const done = (): boolean => { watch(); return still === undefined ? shown !== seen : time() - since >= still }
+        while (!done() && time() < until) await sleep(Math.min(10, until - time()))
+        const is = done()
+        if (is && still === undefined) seen = shown
+        return is
+      } } : {}),
       diffFrames: async (a: { dataBase64: string }, b: { dataBase64: string }) => (a.dataBase64 === b.dataBase64 ? { score: 0, changedRatio: 0 } : { score: 9, changedRatio: 0.2, frameScore: 9, frameChangedRatio: 0.2 })
     }
   }

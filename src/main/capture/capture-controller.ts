@@ -1,6 +1,6 @@
 // Perceptual frame gate and target-patch comparison adapted from Freefall
 // `capture/gate.py`, `server/dispatch.py` and Opensky `controls/guard.js` (MIT)
-// — see THIRD_PARTY_NOTICES.md.
+// — see THIRD_PARTY_NOTICES.md. While Freedive works, its pictures come from a stream (`eyes.ts`) where there is one.
 import { desktopCapturer, nativeImage, screen, type NativeImage } from 'electron'
 import type { Action } from '@shared/actions'
 import type { DisplaySnapshot } from '@shared/bridge'
@@ -16,6 +16,7 @@ import {
   type CaptureDisplay,
   type CaptureSourceLike
 } from '../platform/displays'
+import type { Eyes, EyesTarget } from './eyes'
 import { FrameGate, hashFrame, maskOutside, targetSize, windowRectInFrame, type PixelRect } from './frame-pipeline'
 
 /** Longest a single screen capture may take before the last frame is used instead. */
@@ -135,6 +136,10 @@ export interface CaptureOptions {
   refreshFrontWindow?: () => Promise<unknown>
   /** Background mode: the locked window; when set, only it is captured. */
   targetWindow?: () => { windowId: number; bounds: PixelRect } | null
+  /** A stream of the screen, open from `start` to `stop`: a look at it takes 5 ms where a capture takes 100 (macOS). */
+  eyes?: Pick<Eyes, 'open' | 'ready' | 'close' | 'look' | 'wait' | 'dispose'>
+  /** Freedive's windows that are to be seen like any other app's; its pointer and its panel are not. */
+  shownWindows?: () => number[]
   /** Injectable screen/desktopCapturer seam for tests and headless runners. */
   backend?: CaptureBackend
   now?: () => number
@@ -166,6 +171,12 @@ export class CaptureController implements FrameSource {
   /** "click this": what is meant is where the mouse is, whatever window is in front. */
   private pointerFirst = false
   private readonly backend: CaptureBackend
+  private readonly eyes: CaptureOptions['eyes']
+  private readonly shownWindows: () => number[]
+  /** The picture of the stream that was looked at last, or that was said to have moved: what comes after it is new. */
+  private lookedAt: number | undefined
+  private readonly streamed = new WeakMap<object, CaptureImage>()
+  private readonly thumbs = new WeakMap<CaptureImage, { gate: GrayThumb; frame: GrayThumb }>()
   private readonly now: () => number
   private inFlight: Promise<ObservedFrame | null> | undefined
   private inFlightFromPoll = false
@@ -174,7 +185,7 @@ export class CaptureController implements FrameSource {
   /** In-memory decoded image, native-res original & 64×40 grayscale thumb per frame to avoid JPEG decode in diffFrames and preserve Retina zoom detail. */
   private readonly frameCache = new WeakMap<
     ObservedFrame,
-    { image: CaptureImage; original?: CaptureImage; thumb64: GrayThumb }
+    { image: CaptureImage; original?: CaptureImage; thumb64: GrayThumb; streamed?: boolean }
   >()
   private preferredDisplayId: number | undefined
   private lastCapturedDisplayId: number | undefined
@@ -203,6 +214,8 @@ export class CaptureController implements FrameSource {
     this.followFrontWindow = options.followFrontWindow === true
     this.refreshFrontWindow = options.refreshFrontWindow
     this.backend = options.backend ?? electronBackend()
+    this.eyes = options.eyes
+    this.shownWindows = options.shownWindows ?? (() => [])
     this.now = options.now ?? (() => Date.now())
   }
 
@@ -228,11 +241,52 @@ export class CaptureController implements FrameSource {
       void this.captureNow({ fromPoll: true }).catch(() => undefined)
     }, interval)
     ;(this.timer as { unref?: () => void }).unref?.()
+    // Open by the time the first picture is needed.
+    const target = this.eyes && !this.targetWindow() ? this.currentTargetDisplay() : undefined
+    if (target) this.watch(target)
   }
 
   stop(): void {
     if (this.timer !== undefined) clearInterval(this.timer)
     this.timer = undefined
+    void this.eyes?.close()
+  }
+
+  dispose(): void {
+    this.stop()
+    this.eyes?.dispose()
+  }
+
+  private eyesTarget(display: DisplaySnapshot): EyesTarget {
+    return { display: display.id, ...thumbnailSizeForDisplay(display, { maxWidth: this.maxEdge, maxHeight: this.maxEdge }), without: [process.pid], but: this.shownWindows() }
+  }
+
+  /** True when the stream shows this display. Else it is opened, for the next look: this one is not held up. */
+  private watch(display: DisplaySnapshot): boolean {
+    if (!this.eyes || this.timer === undefined) return false
+    const target = this.eyesTarget(display)
+    if (this.eyes.ready(target)) return true
+    this.lookedAt = undefined
+    void this.eyes.open(target)
+    return false
+  }
+
+  /** Waits for something to move, or to stand still, on the stream; null when there is none (`FrameSource.motion`). */
+  async motion(ms: number, still?: number): Promise<boolean | null> {
+    const display = this.eyes && !this.targetWindow() ? this.currentTargetDisplay() : undefined
+    if (!display || !this.watch(display)) return null
+    // Whether it stands still is asked of the window in front: the video in the other one plays on.
+    const front = still === undefined ? null : this.frontWindow()
+    const area = front && windowRectInFrame(front, display.bounds, this.eyesTarget(display))
+    const waited = await this.eyes!.wait({
+      ...(this.lookedAt === undefined ? {} : { since: this.lookedAt }),
+      ms: Math.round(ms),
+      ...(still === undefined ? {} : { still: Math.round(still), ...(area ? { area: [area.x, area.y, area.width, area.height] } : {}) })
+    })
+    if (!waited) return null
+    if (still !== undefined) return waited.done
+    if (waited.moved) this.lookedAt = waited.seq
+    return waited.moved
   }
 
   /** Force the next snapshot to bypass the change gate (used after actions). */
@@ -370,6 +424,16 @@ export class CaptureController implements FrameSource {
     return { ...resolution.match, thumbnailRequest }
   }
 
+  /** What the stream shows; null while there is none, and the screen is captured. */
+  private async streamSource(display: DisplaySnapshot, fromPoll: boolean): Promise<(PickedSource & { streamed: true }) | null> {
+    const look = this.watch(display) ? await this.eyes!.look() : null
+    if (!look) return null
+    if (!fromPoll) this.lookedAt = look.seq
+    let image = this.streamed.get(look)
+    if (!image) this.streamed.set(look, (image = nativeImage.createFromBitmap(look.bytes, { width: look.width, height: look.height })))
+    return { source: { name: 'stream', thumbnail: image }, display, matchedBy: 'display-id', fallback: false, thumbnailRequest: { width: look.width, height: look.height }, streamed: true }
+  }
+
   /** Background mode: only the locked window, framed by its own bounds so clicks land in it. */
   private async windowSource(snapshots: DisplaySnapshot[]): Promise<PickedSource | null> {
     const locked = this.targetWindow()!
@@ -419,8 +483,9 @@ export class CaptureController implements FrameSource {
     this.stats.lastTargetDisplayId = target.id
     const picked = this.targetWindow()
       ? await this.windowSource(snapshots)
-      : await this.screenSource(snapshots, target, primary.id)
+      : ((await this.streamSource(target, fromPoll)) ?? (await this.screenSource(snapshots, target, primary.id)))
     if (!picked) return null
+    const streamed = 'streamed' in picked ? { streamed: true } : {}
     const { source, display, matchedBy, fallback, thumbnailRequest } = picked
     if (!source.thumbnail || source.thumbnail.isEmpty()) {
       this.recordIssue('empty-thumbnail')
@@ -456,8 +521,9 @@ export class CaptureController implements FrameSource {
     }
     // Compute lightweight 96×60 and 64×40 thumbnails from the downscaled image instead of
     // copying & SHA-1 hashing a 33 MB Retina bitmap (perceptual gate only compares thumbnails).
-    const thumb = grayThumbnail(image, PERCEPTUAL_THUMB_WIDTH, PERCEPTUAL_THUMB_HEIGHT)
-    const thumb64 = grayThumbnail(image, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT)
+    let small = this.thumbs.get(image)
+    if (!small) this.thumbs.set(image, (small = { gate: grayThumbnail(image, PERCEPTUAL_THUMB_WIDTH, PERCEPTUAL_THUMB_HEIGHT), frame: grayThumbnail(image, FRAME_THUMB_WIDTH, FRAME_THUMB_HEIGHT) }))
+    const { gate: thumb, frame: thumb64 } = small
     const hash = hashFrame(thumb.data)
     const now = this.now()
     const shouldEmit = this.gate.consider(hash, now, thumb) || this.lastFrame === null
@@ -503,7 +569,8 @@ export class CaptureController implements FrameSource {
       this.frameCache.set(frame, {
         image,
         ...(!this.frontOnly ? { original } : {}),
-        thumb64
+        thumb64,
+        ...streamed
       })
       this.invalidated = false
       return frame
@@ -524,7 +591,8 @@ export class CaptureController implements FrameSource {
     this.frameCache.set(frame, {
       image,
       ...(!this.frontOnly ? { original } : {}),
-      thumb64
+      thumb64,
+      ...streamed
     })
     this.invalidated = false
     this.pendingFrame = frame
@@ -601,6 +669,10 @@ export class CaptureController implements FrameSource {
   /** Typed letters, a counter, a tick: changes the thumbnail comparison averages away. In memory only. */
   async detailChange(before: ObservedFrame, after: ObservedFrame, includeTop = false, within?: DetailArea): Promise<boolean | null> {
     if (before.display.id !== after.display.id) return null
+    const [one, two] = [this.frameCache.get(before), this.frameCache.get(after)]
+    // The same picture of the stream; and one of the stream is a shade or two off one that was captured, all over.
+    if (one && two && one.image === two.image) return false
+    if (one && two && one.streamed !== two.streamed) return null
     try {
       const a = this.bitmapOf(before)
       const b = this.bitmapOf(after)

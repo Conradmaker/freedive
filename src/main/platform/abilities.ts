@@ -42,6 +42,7 @@ const ABILITIES = {
   readPageNames: true,
   readPageText: true,
   readTexts: true,
+  labelsNow: true,
   refreshActiveApp: true,
   refreshElements: true,
   refreshMenu: true,

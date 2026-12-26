@@ -76,6 +76,12 @@ export interface StepAct {
   nowOn?: boolean
 }
 
+/** What the ledger says of a press nothing came of. */
+const UNSEEN = ' (no visible change seen)'
+
+/** Something came of it after all, once the step was over: a slow server answers a click after a second or two (TASK-96). */
+export const seenLate = (line: string): string => `${line.replaceAll(UNSEEN, '')} (screen changed a moment later)`
+
 /** One step's results with their targets: `ok: click "Alarms"; ok: type "Kim" into "Name"`. */
 export function stepBrief(results: readonly string[], acts: ReadonlyArray<StepAct | undefined>): string {
   const lines: string[] = []
@@ -85,7 +91,7 @@ export function stepBrief(results: readonly string[], acts: ReadonlyArray<StepAc
     const target = act ? aim(act.action, act.field) : ''
     const ok = /^ok: (\S+)/.exec(result)
     if (ok) {
-      const unseen = result.includes('(post-check-unverified)') ? ' (no visible change seen)' : ''
+      const unseen = result.includes('(post-check-unverified)') ? UNSEEN : ''
       const state = act?.nowOn === undefined ? '' : ` (now ${act.nowOn ? 'on' : 'off'})`
       lines.push(`ok: ${ok[1]}${target ? ` ${target}` : ''}${state}${unseen}`)
     } else {

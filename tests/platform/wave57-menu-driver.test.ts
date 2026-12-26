@@ -71,3 +71,27 @@ describe('menu bar commands in the macOS driver (TASK-57 wave 6)', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('the names in view right now (TASK-96)', () => {
+  const VIEW = { x: 0, y: 0, width: 1440, height: 900 }
+  const setupBoth = (answer: unknown, available = true) => {
+    const [menuQuery, listQuery] = [vi.fn(async (_bounds: unknown, _target: unknown) => answer), vi.fn(async () => null)]
+    const driver = new MacOsDriver({ available: true, query: listQuery } as unknown as MacOsAxClient, { menuClient: { available, query: menuQuery } as unknown as MacOsAxClient })
+    return { driver, menuQuery, listQuery }
+  }
+
+  it("are read by the menu's helper: the numbers the brain was told belong to the other one", async () => {
+    const { driver, menuQuery, listQuery } = setupBoth({ secure: false, elements: [{ role: 'Link', label: 'Prices' }, { role: 'Button', label: 'Buy' }] })
+    expect(await driver.labelsNow(VIEW)).toEqual(['Prices', 'Buy'])
+    expect(menuQuery).toHaveBeenCalledWith(VIEW, { excludePid: process.pid })
+    expect(listQuery).not.toHaveBeenCalled()
+  })
+
+  it('are nothing with the cursor in a password, without a screen to look at or without the helper', async () => {
+    const secret = setupBoth({ secure: true, elements: [{ role: 'Link', label: 'Prices' }] })
+    expect(await secret.driver.labelsNow(VIEW)).toBeNull()
+    expect(await secret.driver.labelsNow()).toBeNull()
+    expect(await setupBoth(null).driver.labelsNow(VIEW)).toBeNull()
+    expect(await setupBoth({ secure: false, elements: [] }, false).driver.labelsNow(VIEW)).toBeNull()
+  })
+})

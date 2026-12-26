@@ -178,7 +178,7 @@ import { asksForMost, beyondOrder, comparedAgainst, comparedInWords, comparedLef
 import { answerBeaten, bestBy, betterOne, betterPage, candidatesIn, goodsOn } from './best-one'
 import { hourTooMany, otherHours, canPage, dayIn, dayShown, monthsAway, plainDays, turnsMonth } from './calendar'
 import { namesakes, namesakesNote } from './namesakes'
-import { addStepNote, ANSWER_MS, backAndForth, backAndForthNote, goesRound, CARRY_ON_MS, type Unfinished, interruptedRequests, looksSince, onlyLooks, onlyLooksNote, saidThen, stepBrief, stepGoal, type StepAct } from './step-ledger'
+import { addStepNote, ANSWER_MS, backAndForth, backAndForthNote, goesRound, CARRY_ON_MS, type Unfinished, interruptedRequests, looksSince, onlyLooks, onlyLooksNote, saidThen, seenLate, stepBrief, stepGoal, type StepAct } from './step-ledger'
 import { browserCommand, browserMessage, type BrowserCommand } from '../browser/commands'
 import type { BrowserApproval, BrowserControl } from '../browser/browser'
 
@@ -265,6 +265,12 @@ export interface FrameSource {
   ): Promise<FrameDiff | null>
   /** Optional: a change too small for `diffFrames` (typed letters, a counter); null when it cannot tell. */
   detailChange?(before: ObservedFrame, after: ObservedFrame, includeTop?: boolean, within?: DetailArea): Promise<boolean | null>
+  /**
+   * Optional: a stream of the screen is open (`capture/eyes.ts`), so a look costs next to nothing and nobody has to look at intervals.
+   * Waits until something moves after the last frame taken here, `ms` at most: true when it did. With `still`, until nothing but a
+   * small thing in one place has moved for so long: true when it stands still. Null when there is no stream: nobody waited.
+   */
+  motion?(ms: number, still?: number): Promise<boolean | null>
   /** Optional: did the pane under the wheel scroll that way (`scroll-motion.ts`, Opensky)? */
   scrollMotion?(before: ObservedFrame, after: ObservedFrame, at: ScrollAt): Promise<ScrollMotion>
 }
@@ -291,6 +297,8 @@ export interface PlatformAdapter {
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): ScreenElement[] | null
   /** Live async AX refresh (runs in parallel with screen capture so AX matches Step N). */
   refreshElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<ScreenElement[] | null>
+  /** The names of the controls in view at this moment, read beside the list: its numbers and what they stand for stay as they are. */
+  labelsNow?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<string[] | null>
   /** Drops the list read last: what is in view changed without an action. */
   invalidateElements?(): void
   /** Direct native AXPress on a live element handle (instant background click without cursor hijack). 'sent': no answer yet. */
@@ -595,6 +603,37 @@ const UP_LOOKS = 40
  * 900 ms), instead of always waiting 150 ms. A still screen goes on at once.
  */
 const SETTLE_LOOK_MS = 150
+/**
+ * Where a stream of the screen is open (TASK-96). The numbers come from 45 recorded clicks on 16 sites: with these the question went out
+ * 0.46 s after a click at the median, and in 43 of 45 nine tenths of the page's controls were listed by then.
+ * Nothing big has moved for so long: it stands still.
+ */
+const CALM_MS = 80
+/** Something moves all the time (a video, a banner): the same controls twice are enough after the first, not before, as apple.com brings its menu late. */
+const SAME_LIST_MS = 250
+const GROWS_MS = 400
+/** No controls at all: Chrome has not told them yet. */
+const EMPTY_WAIT_MS = 700
+/** The address is new and the controls are the old ones: so long until they are taken for the new page's too. */
+const ADDRESS_AHEAD_MS = 400
+/** A press that led nowhere yet: its answer may come so long after it. */
+const PRESS_ANSWERS_MS = 400
+/**
+ * Half of the page may have stood still when the brain was asked, or the server had not answered yet. The page is watched on, and the
+ * question put again when a tenth of its controls are new, 2 of 45 recorded clicks. (Asked at the first sight of the page it was 10 of
+ * 45, for 0.1 s less a step.) Later on half of them must be: what the brain is about to say was thought of another page.
+ */
+const GROWN_WATCH_MS = 900
+const GROWN_SHARE = 0.1
+const GROWN_FEW = 4
+const REPLACED_WATCH_MS = 10_000
+const REPLACED_SHARE = 0.5
+const REPLACED_LOOK_MS = 250
+/** The same step is asked for again so many times at most. */
+const PUT_AGAIN = 2
+/** What is said after a press nothing came of, and what is said instead when something did, a moment too late. */
+const SEEMED_NOTHING = /^(?:No visible change after|You pressed "[^"]*" before in this request|Something is drawn over that control)/
+const TOOK_A_MOMENT_FEEDBACK = 'What you did last took a moment to show: the screen has changed since, and this is how it looks now.'
 /** A list is made whole by its "more" button: so often, and for so long. */
 const MORE_PRESSES = 12
 /** A counter is raised so many times at most. */
@@ -1467,6 +1506,8 @@ export class Orchestrator {
   private page: { window: string; names: PageName[] | null } | null = null
   /** The title of a page that did not come to rest while it was waited for. */
   private restlessPage = ''
+  /** The page that went on saying that it is loading (`pageCame`): its word is not taken a second time. */
+  private loadsForever = ''
   /** The window whose "more" button added nothing. */
   private moreInVain = ''
   /** The control last pressed through something that lay over it. */
@@ -2351,8 +2392,7 @@ export class Orchestrator {
   private async waitForNamed(label: string | undefined, moved: boolean, signal: AbortSignal, onePlace = false, looks = onePlace ? REVEALED_LOOKS : EXPECTED_LOOKS): Promise<void> {
     const refresh = this.deps.platform.refreshElements
     if (!refresh) return
-    for (let look = 0; look < (moved ? looks : 1) && !signal.aborted; look += 1) {
-      if (look > 0) await this.sleep(onePlace ? REVEALED_LOOK_MS : EXPECTED_LOOK_MS, signal)
+    for await (const _look of this.lookAgain(moved ? looks : 1, onePlace ? REVEALED_LOOK_MS : EXPECTED_LOOK_MS, signal)) {
       if (moved) this.followDisplay()
       if (expectedControl(label, await refresh.call(this.deps.platform, this.lastDisplay?.bounds).catch(() => null), onePlace)) return
     }
@@ -2435,8 +2475,7 @@ export class Orchestrator {
       await this.onTheWay(label, among, undefined, signal)
       return signal.aborted ? undefined : find()
     }
-    for (let look = 0; look < (moved ? EXPECTED_LOOKS : 1) && !signal.aborted; look += 1) {
-      if (look > 0) await this.sleep(EXPECTED_LOOK_MS, signal)
+    for await (const look of this.lookAgain(moved ? EXPECTED_LOOKS : 1, EXPECTED_LOOK_MS, signal)) {
       if (look > 0 || moved) await platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null)
       const found = find()
       if (found) return found
@@ -2571,8 +2610,7 @@ export class Orchestrator {
     if (!picker || pickers.length > 1 || menuItems(onScreen).length > 0 || !this.lastDisplay || !this.deps.platform.refreshElements) return undefined
     const press = (action: Action) => this.deps.platform.driver.execute(action, { dryRun: false, display: this.lastDisplay!, signal, onAnchor: () => undefined })
     if (!(await press({ type: 'click', x: picker.x, y: picker.y, label: picker.label }).catch(() => ({ ok: false }))).ok) return undefined
-    for (let look = 0; look < EXPECTED_LOOKS && !signal.aborted; look += 1) {
-      if (look > 0) await this.sleep(EXPECTED_LOOK_MS, signal)
+    for await (const _look of this.lookAgain(EXPECTED_LOOKS, EXPECTED_LOOK_MS, signal)) {
       const now = await this.deps.platform.refreshElements(this.lastDisplay.bounds).catch(() => null)
       const items = menuItems(now)
       if (items.length === 0) continue
@@ -2704,8 +2742,7 @@ export class Orchestrator {
 
   /** Whether these words are an item of the list in front with its own "담기" or "+", and no control themselves. The page may still be drawing. */
   private async itemInFront(item: string, signal: AbortSignal): Promise<boolean> {
-    for (let look = 0; look < EXPECTED_LOOKS && !signal.aborted; look += 1) {
-      if (look > 0) await this.sleep(EXPECTED_LOOK_MS, signal)
+    for await (const look of this.lookAgain(EXPECTED_LOOKS, EXPECTED_LOOK_MS, signal)) {
       await Promise.all([this.primePage(), look > 0 ? this.deps.platform.refreshElements?.(this.lastDisplay?.bounds).catch(() => null) : undefined])
       if (signal.aborted || this.pageHas()?.some((one) => one.label === item) || expectedControl(item, this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? null)) return false
       if ((await this.buttonsOfRow('puts', item)) ?? (await this.buttonsOfRow('more', item))) return true
@@ -3299,6 +3336,64 @@ export class Orchestrator {
     )
   }
 
+  private async streams(signal: AbortSignal): Promise<boolean> {
+    return (await this.motion(0, signal)) !== null
+  }
+
+  /** The screen as it is right before an action, where a look costs nothing: what moved while the brain was asked is not its doing. */
+  private async rightBefore(frame: ObservedFrame | null, signal: AbortSignal): Promise<ObservedFrame | null> {
+    if (!frame || !(await this.streams(signal))) return frame
+    // It was only still drawing, and has come to rest since.
+    if (this.restlessPage && this.restlessPage === this.deps.platform.activeApp?.()?.title && (await this.motion(0, signal, GROWS_MS))) this.restlessPage = ''
+    return (await this.safeSnapshot({ fresh: true, diffOnly: true })) ?? frame
+  }
+
+  /** Waits on the stream of the screen, if there is one (`FrameSource.motion`); null when there is none. */
+  private async motion(ms: number, signal: AbortSignal, still?: number): Promise<boolean | null> {
+    const wait = this.deps.frames.motion
+    if (!wait || signal.aborted) return null
+    let stop = (): void => undefined
+    const stopped = new Promise<false>((resolve) => {
+      stop = () => resolve(false)
+      signal.addEventListener('abort', stop, { once: true })
+    })
+    try {
+      return await Promise.race([wait.call(this.deps.frames, Math.max(0, ms), still).catch(() => null), stopped])
+    } finally {
+      signal.removeEventListener('abort', stop)
+    }
+  }
+
+  /** So many looks at something with a pause between them, or, on the stream of the screen, one each time it moves, for just as long. */
+  private async *lookAgain(looks: number, gap: number, signal: AbortSignal): AsyncGenerator<number, void, undefined> {
+    const from = this.now()
+    for (let [look, streamed] = [0, false]; !signal.aborted; look += 1) {
+      yield look
+      if (streamed ? this.now() - from >= looks * gap : look + 1 >= looks) return
+      const moved = await this.motion(gap, signal)
+      streamed = moved !== null
+      if (moved === null) await this.sleep(gap, signal)
+    }
+  }
+
+  /**
+   * One turn for each look after an action: at once, then after each of these waits. On the stream each time something moved, for as long
+   * as the waits are together.
+   */
+  private async *looksAfter(waits: readonly number[], signal: AbortSignal): AsyncGenerator<number, void, undefined> {
+    yield 0
+    for (const wait of waits) {
+      const until = this.now() + wait
+      let moved = await this.motion(wait, signal)
+      if (moved === null) await this.sleep(wait, signal)
+      while (moved && this.now() < until && !signal.aborted) {
+        yield wait
+        moved = await this.motion(until - this.now(), signal)
+      }
+      yield wait
+    }
+  }
+
   /** Waits until a page that was just scrolled has stopped, a second and a half at most. */
   private async stoodStill(signal: AbortSignal): Promise<void> {
     await this.settledSnapshot(await this.safeSnapshot({ fresh: true, diffOnly: true }), signal, GLIDE_LOOKS)
@@ -3310,6 +3405,8 @@ export class Orchestrator {
     signal: AbortSignal,
     maxLooks = SETTLE_LOOKS
   ): Promise<ObservedFrame | null> {
+    // What was typed may bring up its suggestions a little later.
+    if ((await this.motion(maxLooks * SETTLE_LOOK_MS, signal, maxLooks <= 2 ? SETTLE_LOOK_MS : CALM_MS)) !== null) return this.ensureEncodedFrame(await this.safeSnapshot({ fresh: true, diffOnly: true }))
     let frame = await this.safeSnapshot({ fresh: true, diffOnly: true })
     let lastTinyBox: NormalizedRect | null = null
     for (let look = 0; look < maxLooks && previous && frame && !signal.aborted; look += 1) {
@@ -3333,7 +3430,9 @@ export class Orchestrator {
    * A web page that is still loading: something small keeps turning, or most of the controls are gone and their place is
    * empty. Looks again until neither is so. Measured 12-22: GitHub, OpenStreetMap and YouTube need 0.4-1.6 s.
    */
-  private async loadedPage(frame: ObservedFrame | null, seen: readonly { label: string }[], followed: { title: string } | undefined, signal: AbortSignal, awaited?: { link: boolean; up: () => Promise<boolean> }, resultsBy?: number): Promise<ObservedFrame | null> {
+  private async loadedPage(frame: ObservedFrame | null, seen: readonly { label: string }[], followed: { title: string; link?: string } | undefined, signal: AbortSignal, awaited?: { link: boolean; up: () => Promise<boolean> }, resultsBy?: number): Promise<ObservedFrame | null> {
+    const streamed = await this.pageCame(seen, followed, signal, awaited, resultsBy)
+    if (streamed !== undefined) return streamed
     const before = seen.length
     const known = new Set(seen.map((element) => element.label))
     // "Cart 1" for "Cart 0" is nothing new.
@@ -3399,7 +3498,7 @@ export class Orchestrator {
     // "찾는 중…": nothing moved, so the page looked finished, and the brain was asked only to say that it waits (3 of 7 calls, 12-25).
     {
       let waited = false
-      while (!signal.aborted && this.now() < until && ((await this.deps.platform.readTexts?.().catch(() => null)) ?? []).some(saysWait)) {
+      while (!signal.aborted && this.now() < until && this.saidToWait(await this.deps.platform.readTexts?.().catch(() => null))) {
         waited = true
         await this.sleep(SETTLE_LOOK_MS, signal)
       }
@@ -3412,6 +3511,100 @@ export class Orchestrator {
     // Its words were read with the first look, before the results were there: the brain chose by the empty page (step-5, TASK-85).
     await Promise.all([reading, grew && this.wantsWords && !signal.aborted ? this.primeWords() : undefined])
     return this.ensureEncodedFrame(last)
+  }
+
+  /** The page itself says that it is loading. "Fetching Data" as a link is a chapter of it: 1.3 s were waited on each page of those docs (TASK-96). */
+  private saidToWait(texts: readonly string[] | null | undefined): boolean {
+    const said = (texts ?? []).filter(saysWait)
+    if (said.length === 0) return false
+    const links = new Set((this.deps.platform.visibleElements?.(this.lastDisplay?.bounds) ?? []).filter((one) => /^(?:ax)?link$/i.test(one.role)).map((one) => one.label.trim()))
+    return said.some((text) => !links.has(text.trim()))
+  }
+
+  /**
+   * `loadedPage` where a stream of the screen is open: the controls are read at once, and again as long as the page moved meanwhile. Asked
+   * is then 0.3 to 0.5 s after a click where looking every 150 ms took 1.4 (TASK-96). Undefined when there is no stream.
+   */
+  private async pageCame(seen: readonly { label: string }[], followed: { title: string; link?: string } | undefined, signal: AbortSignal, awaited?: { link: boolean; up: () => Promise<boolean> }, resultsBy?: number): Promise<ObservedFrame | null | undefined> {
+    if ((await this.motion(0, signal)) === null) return undefined
+    const from = this.now()
+    const until = Math.max(from + PAGE_LOAD_MS, resultsBy ?? 0)
+    // "Cart 1" for "Cart 0" is nothing new.
+    const plain = (label: string): string => label.replace(/\d+/g, '#')
+    const [known, knownPlain] = [new Set(seen.map((element) => element.label)), new Set(seen.map((element) => plain(element.label)))]
+    let last: ObservedFrame | null = null
+    let before: ReadonlySet<string> | undefined
+    // When its controls were first those of the new page, and when its address was first seen to be the one the link leads to.
+    let [came, there]: [number | undefined, number | undefined] = [undefined, undefined]
+    while (!signal.aborted) {
+      const began = this.now()
+      last = (await this.safeSnapshot({ fresh: true, diffOnly: true })) ?? last
+      if (!last || this.sensitiveTitleActive()) break
+      const [texts, up] = await Promise.all([this.deps.platform.readTexts?.().catch(() => null), awaited?.up(), this.readControls(last)])
+      if (up || signal.aborted) break
+      // The one that is there now: it was the page before when the waiting began.
+      const page = this.deps.platform.activeApp?.()?.title ?? ''
+      // A page that never stands still (a playing video) is waited for once.
+      const restless = page !== '' && page === this.restlessPage
+      const listed = this.deps.platform.visibleElements?.(last.display.bounds) ?? seen
+      const nothingNew = listed.filter((element) => known.has(element.label)).length >= seen.length * 0.9
+      // A link was followed and this is still the page it was on: the new one is on its way.
+      // One that leads to no other place ("더 보기") brings no page: its answer is waited for like that of any button.
+      const old = followed !== undefined && (followed.link !== undefined || !this.deps.platform.noteLink) && (seen.length >= 16 || awaited?.link === true) && page === followed.title && nothingNew
+      if (old && followed?.link !== undefined && there === undefined && (await this.deps.platform.followedLink?.(followed.link).catch(() => null))) there = this.now()
+      // The button looked pressed and nothing else had come: the empty page was read as "no results" (step-5, TASK-85).
+      const waiting = resultsBy !== undefined && this.now() < resultsBy && listed.every((element) => knownPlain.has(plain(element.label)))
+      const loading = page !== this.loadsForever && this.saidToWait(texts)
+      const more =
+        waiting || loading ? until
+        : old ? (there === undefined ? until : there + ADDRESS_AHEAD_MS)
+        : listed.length < 5 && seen.length >= 10 ? from + EMPTY_WAIT_MS
+        : nothingNew && listed.length <= seen.length ? this.lastRanAt + PRESS_ANSWERS_MS
+        : 0
+      const left = Math.min(more, until) - this.now()
+      if (left > 0) {
+        // Whatever moves next may be it. Words may come without a picture that says so: looked at again every 0.3 s.
+        await this.motion(Math.min(left, 300), signal)
+        continue
+      }
+      came ??= this.now()
+      const stood = await this.motion(0, signal, this.now() - began)
+      const labels = new Set(listed.map((element) => element.label))
+      const same = before !== undefined && [...labels].filter((label) => before!.has(label)).length >= Math.max(labels.size, before.size) * 0.95
+      const long = this.now() - came
+      if (restless || (same && (stood || long >= SAME_LIST_MS)) || long >= GROWS_MS || this.now() >= until) {
+        if (stood === false) this.restlessPage = page
+        if (loading) this.loadsForever = page
+        break
+      }
+      before = labels
+      if (stood && (await this.motion(CALM_MS, signal, CALM_MS))) break
+    }
+    if (signal.aborted) return last
+    return this.ensureEncodedFrame((await this.safeSnapshot({ fresh: true, diffOnly: true })) ?? last)
+  }
+
+  /** The last press did something after all: the ledger and what the brain is told next say so. */
+  private tookAMoment(told: readonly string[], ledger: string[]): string[] {
+    const last = ledger.pop()
+    if (last !== undefined) ledger.push(seenLate(last))
+    return [...told.filter((one) => !SEEMED_NOTHING.test(one)), TOOK_A_MOMENT_FEEDBACK]
+  }
+
+  /** More of the page came after the brain was asked about it, or another one: it has seen half of it, or the one before. */
+  private async pageGrew(signal: AbortSignal): Promise<boolean> {
+    const { labelsNow, visibleElements } = this.deps.platform
+    const [bounds, from] = [this.lastDisplay?.bounds, this.now()]
+    const asked = new Set((visibleElements?.call(this.deps.platform, bounds) ?? []).map((one) => one.label))
+    if (!labelsNow || asked.size === 0) return false
+    while (!signal.aborted && this.now() - from < REPLACED_WATCH_MS && (await this.motion(from + REPLACED_WATCH_MS - this.now(), signal))) {
+      const late = this.now() - from >= GROWN_WATCH_MS
+      if (late) await this.sleep(REPLACED_LOOK_MS, signal).catch(() => undefined)
+      const now = new Set(await labelsNow.call(this.deps.platform, bounds).catch(() => null))
+      const fresh = [...now].filter((label) => !asked.has(label)).length
+      if (fresh >= GROWN_FEW && fresh >= now.size * (late ? REPLACED_SHARE : GROWN_SHARE)) return !signal.aborted
+    }
+    return false
   }
 
   /**
@@ -3685,6 +3878,11 @@ export class Orchestrator {
     let moved = false
     let calm = 0
     const start = this.now()
+    const moves = await this.motion(ms, signal)
+    if (moves !== null) {
+      if (moves) await this.motion(ms - (this.now() - start), signal, WAIT_CALM_LOOKS * WAIT_LOOK_MS)
+      return (await this.safeSnapshot({ fresh: true, diffOnly: true })) ?? reference
+    }
     // Each look takes time as well: a wait of 2 s took 3.1 s (TASK-62).
     for (let spent = 0; spent < ms && this.now() - start < ms && !signal.aborted; spent += WAIT_LOOK_MS) {
       await this.sleep(Math.min(WAIT_LOOK_MS, ms - spent), signal)
@@ -6028,7 +6226,7 @@ export class Orchestrator {
     const settings = this.deps.settings()
     const page = this.windowKey()
     if (settings.mode !== 'drive' || !isBrowserApp(this.deps.platform.activeApp?.()?.name) || this.restlessPage === page) return false
-    const loads = async (): Promise<boolean> => ((this.wantsWords ? this.words?.whole.split('\n') : await this.readWindowTexts()) ?? []).some(saysWait)
+    const loads = async (): Promise<boolean> => this.saidToWait(this.wantsWords ? this.words?.whole.split('\n') : await this.readWindowTexts())
     if (!(await loads())) return false
     const [epoch, until] = [this.epoch, this.now() + PAGE_ARRIVES_MS]
     while (this.epoch === epoch && this.now() < until) {
@@ -6948,7 +7146,7 @@ export class Orchestrator {
     let refusedStreak = 0
     let lastStepFastOnly = false
     let lastStepLoads = false
-    let lastLink: { title: string } | undefined
+    let lastLink: { title: string; link?: string } | undefined
     // A click whose proof had not come up in the title yet.
     let awaited: { before: string; from: string; proofs: readonly string[]; link?: NotedLink; summary?: string } | undefined
     let lastStepKeyOrTypeOnly = false
@@ -7069,6 +7267,10 @@ export class Orchestrator {
     let endSaid = false
     /** Brains that failed since the last complete reply: two that hang must not pass one step back and forth. */
     let failedBrains: string[] = []
+    /** The steps whose question was put again, as more of the page had come by then. */
+    const putAgain: number[] = []
+    /** All that went wrong so far is that nothing was seen to come of the last press. */
+    let onlyUnseen = false
     let farOnlyStreak = 0
     const interrupted = steered ? [] : interruptedRequests(correctionContext).map((entry) => sanitizePromptValue(entry, 300))
     if (goingOn?.left) [stillLeft, leftIsOld] = [goingOn.left, true]
@@ -7265,7 +7467,7 @@ export class Orchestrator {
           // The page may still be loading: its controls are read while it is watched, not before.
           // Words said right after a search start a new turn: its results may still be on their way (step-5, TASK-85).
           const sent = (stepIndex > 0 || goingOn) && this.sentSearch && this.now() - this.sentSearch.at < RESULTS_MS ? this.sentSearch : undefined
-          const loads: boolean = (sent !== undefined || (stepIndex > 0 && lastStepLoads && lastStepMoved)) && !inspectFrame && !screenFree && activeApp !== null && isBrowserApp(activeApp.name) && !this.sensitiveTitleActive()
+          const loads: boolean = (sent !== undefined || (stepIndex > 0 && lastStepLoads && lastStepMoved)) && !inspectFrame && !screenFree && activeApp !== null && (isBrowserApp(activeApp.name) || (await this.streams(signal))) && !this.sensitiveTitleActive()
           let frame: ObservedFrame | null = screenFree
             ? null
             : inspectFrame
@@ -7472,6 +7674,8 @@ export class Orchestrator {
           }
           if (stepIndex === 1 && walked) this.pushFeedback(knownWayNote(walked, lastStepFailed))
           else if (stepIndex === 1 && routeOnward) this.pushFeedback(routeNote(routeOnward, true))
+          /** Told once. Should the same step be asked for again, it is told again. */
+          const toldOnce: { toGo: string | undefined; openedRow: StepAct['opened']; underPointer: NormalizedRect | null } = { toGo, openedRow, underPointer }
           underPointer = null
           openedRow = undefined
           if (this.aside !== undefined) this.pushFeedback(asideNote(this.aside))
@@ -7647,8 +7851,10 @@ export class Orchestrator {
                 ? this.shortCommand(text, settings.excludedApps).then((command) => (command ? void (shortly = command) : new Promise<never>(() => undefined)), () => new Promise<never>(() => undefined))
                 : undefined
             const cameUpFirst = before ? this.untilUp(before, AbortSignal.any([signal, watch.signal])).then((up) => void (there = up)) : undefined
+            let half = false
+            const grewFirst: Promise<undefined> | undefined = (loads || (stepIndex > 0 && lastStepLoads && !inspectFrame && !screenFree)) && stepElements && putAgain.filter((step) => step === stepIndex).length < PUT_AGAIN ? this.pageGrew(AbortSignal.any([signal, watch.signal])).then((grew) => ((half = grew) ? undefined : new Promise<never>(() => undefined))) : undefined
             try {
-              first = await Promise.race([planning, live.started.then(() => undefined), picked, tooSlow, silent, ...(shortFirst ? [shortFirst] : []), ...(cameUpFirst ? [cameUpFirst.then(() => (there ? undefined : new Promise<never>(() => undefined)))] : [])])
+              first = await Promise.race([planning, live.started.then(() => undefined), picked, tooSlow, silent, ...(shortFirst ? [shortFirst] : []), ...(grewFirst ? [grewFirst] : []), ...(cameUpFirst ? [cameUpFirst.then(() => (there ? undefined : new Promise<never>(() => undefined)))] : [])])
               watch.abort()
               if (before && there && !first && live.actions.length === 0 && !signal.aborted && this.epoch === epochAtStart) {
                 planAbort.abort()
@@ -7658,6 +7864,22 @@ export class Orchestrator {
                 planActions = [{ type: 'done', ...(before.summary ? { summary: before.summary } : {}) }]
                 responseReadyAt = this.now()
                 break brain
+              }
+              if (half && !first && live.actions.length === 0 && !signal.aborted && this.epoch === epochAtStart) {
+                planAbort.abort()
+                planning.catch(() => undefined)
+                quick?.abort.abort()
+                this.emit({ type: 'tool_call', sessionId, turnId: stepTurnId, callId, name: `provider:${providerId}`, status: 'success', summary: 'More of the page came: asked again', startedAt, durationMs: this.now() - startedAt })
+                this.turnFeedback = [...(lastStepMoved ? shownFeedback : this.tookAMoment(shownFeedback, stepLedger)), ...this.turnFeedback]
+                if (!lastStepMoved) {
+                  if (onlyUnseen) turnFailed = false
+                  ;[stalled, noChangeStreak, lastStepMoved, lastStepFailed] = [[], 0, true, false]
+                }
+                ;({ toGo, openedRow, underPointer } = toldOnce)
+                putAgain.push(stepIndex)
+                lastList = seenBefore
+                stepIndex -= 1
+                continue
               }
               if (shortly && !first && live.actions.length === 0 && !signal.aborted && this.epoch === epochAtStart) {
                 planAbort.abort()
@@ -7780,6 +8002,7 @@ export class Orchestrator {
               this.turnFeedback = [...shownFeedback, ...this.turnFeedback]
               // The feedback speaks of a magnified picture: the next brain gets it as well.
               pendingInspectFrame = inspectFrame
+              ;({ toGo, openedRow, underPointer } = toldOnce)
               stepIndex -= 1
               continue
             }
@@ -9713,6 +9936,7 @@ export class Orchestrator {
           }
         }
 
+        if (canVerify && isMutatingAction(action)) preActionFrame = await this.rightBefore(preActionFrame, signal)
         markFeedback()
         this.setPhase('acting', sessionId)
         this.emitAction(
@@ -9848,10 +10072,9 @@ export class Orchestrator {
                 // wherever it is ("Saved" in a corner), is its doing. A page may only have begun (TASK-62: 1 s and a question less).
                 // So does a command of its menu bar; a browser's may only have begun something on the page.
                 const answered = (result.detail === 'ax-press' && axTarget?.inPage === false) || (result.detail === 'menu' && !isBrowserApp(this.deps.platform.activeApp?.()?.name))
-                for (const wait of [0, ...waits]) {
-                  // Only a rest on the thing itself waits for a tooltip; what follows the move needs no wait.
-                  if (action.type === 'move' && wait > HOVER_WAITS_MS[0] && planActions[index + 1]) break
-                  if (wait) await this.sleep(wait, signal)
+                // Only a rest on the thing itself waits for a tooltip; what follows the move needs no wait.
+                const looks: AsyncGenerator<number, void, undefined> = this.looksAfter(action.type === 'move' && !local && planActions[index + 1] ? HOVER_WAITS_MS.slice(0, 1) : waits, signal)
+                for await (const _look of looks) {
                   if (this.epoch !== epochAtStart || signal.aborted) break
                   after = await this.safeSnapshot({ fresh: true, diffOnly: true })
                   const appAfter = this.activeAppSignature()
@@ -10937,7 +11160,7 @@ export class Orchestrator {
       }
       const mutatingActions = planActions.filter(isMutatingAction)
       const lastRan = [...acts].reverse().find((act) => act !== undefined && isMutatingAction(act.action))
-      lastLink = lastRan?.link !== undefined && !hadFailure ? { title: lastRan.link } : undefined
+      lastLink = lastRan?.link !== undefined && !hadFailure ? { title: lastRan.link, ...(lastRan.noted !== undefined ? { link: lastRan.noted } : {}) } : undefined
       lastStepLoads = mutatingActions.some((action) => action.type === 'click' || (action.type === 'open-app' && /^https?:\/\//i.test(action.app)) || (action.type === 'type' && action.submit === true) || (action.type === 'key' && /^(?:enter|return|numpadenter)$/i.test(parseKeyCombo(action.keys).key)))
       lastStepFastOnly =
         !hadFailure &&
@@ -10950,6 +11173,7 @@ export class Orchestrator {
         mutatingExecuted > 0 &&
         mutatingActions.every((a) => a.type === 'key' || a.type === 'type')
       lastStepMoved = turnMoved
+      onlyUnseen = hadFailure && !turnFailed && results.every((result) => result.startsWith('ok:'))
       if (hadFailure) turnFailed = true
       lastVerification = userDenied || stuckTriggered
         ? 'stopped'

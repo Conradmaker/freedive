@@ -39,6 +39,7 @@ import type {
 } from '@shared/bridge'
 import { LocalStt, type SttConsent, type SttConsentHook } from '../audio/stt'
 import { CaptureController } from '../capture/capture-controller'
+import { Eyes, eyesBinary } from '../capture/eyes'
 import type { Bounds } from '../core/coordinates'
 import type { FrameSource, ObservedFrame, Reached } from '../core/orchestrator'
 import { DryRunDriver } from '../platform/dry-run'
@@ -282,9 +283,12 @@ export async function launchElectronApp(): Promise<void> {
   const driver: PlatformDriver = e2e
     ? new DryRunDriver()
     : createPlatformDriver(undefined, undefined, (point) => screen.dipToScreenPoint(point))
+  const eyesPath = e2e ? undefined : eyesBinary()
   const capture = e2e
     ? undefined
     : new CaptureController({
+        ...(eyesPath ? { eyes: new Eyes(eyesPath) } : {}),
+        shownWindows: () => windowNumber(mainWindow),
         fps: store.settings.captureFps,
         maxEdge: store.settings.captureMaxEdge,
         frontOnly: store.settings.captureFrontOnly === true,
@@ -1090,6 +1094,7 @@ export async function launchElectronApp(): Promise<void> {
   app.on('before-quit', () => {
     isQuitting = true
     controllerRef?.dispose()
+    capture?.dispose()
     globalShortcut.unregisterAll()
     tray?.destroy()
   })
