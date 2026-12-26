@@ -138,6 +138,28 @@ export const putRight = (text: string): boolean => PUT_RIGHT.test(text)
 /** "즐겨찾기 해놔", "지워버려": the second verb adds nothing to do. */
 const KO_AUX = /(?<=[해러려라워춰겨켜꺼쳐아어여써])\s?(?:놔|둬|버려|봐)$/
 
+/**
+ * "첫 번째 영상 전체 화면으로 틀어 줘", "play the first one full screen": how it is to be seen, said inside. That is the second thing to
+ * do: it can only be done to what plays already.
+ */
+const SHOWN_HOW: ReadonlyArray<readonly [RegExp, (found: RegExpExecArray) => Cut]> = [
+  [
+    /^(.+?)\s*(?:을|를)?\s+(전체\s?화면|풀\s?스크린|영화관\s?모드|극장\s?모드|[\d.]+\s?배속)(?:으로|로)\s*((?:틀어|재생해?|플레이해?|열어|켜|보여)\s?(?:줘요?|주세요|줄래요?|봐|놔|라)?)$/,
+    ([, what, how, verb]) => ({ head: `${what} ${verb}`, rest: `${how}${how!.endsWith('드') ? '로' : '으로'} 해 줘` })
+  ],
+  [
+    /^((?:play|open|watch|start|put\s+on)\s+.+?)\s+(?:in\s+|on\s+|at\s+|with\s+)?(full\s?-?screen|theat(?:er|re)\s+mode|[\d.]+\s?x(?:\s+speed)?|(?:double|half)\s+speed)(?:\s+mode)?$/i,
+    ([, what, how]) => ({ head: what!, rest: how! })
+  ],
+  [/^(.+?)を?(全画面(?:表示)?|フルスクリーン|シアターモード|[\d.]+倍速)で((?:再生|表示)(?:して)?|流して|開いて|見せて|つけて)$/, ([, what, how, verb]) => ({ head: `${what}を${verb}`, rest: `${how}にして` })],
+  [/^(全屏|剧院模式|影院模式|[\d.]+倍速)(播放|打开|看|放)(.+)$/, ([, how, verb, what]) => ({ head: `${verb}${what}`, rest: how! })],
+  [/^(?:把)?(.+?)(全屏|[\d.]+倍速)(播放|打开|放)$/, ([, what, how, verb]) => ({ head: `${verb}${what}`, rest: how! })],
+  [/^(.+?)\s+(फुल\s?स्क्रीन|[\d.]+x?\s+स्पीड)\s+(?:में|पर)\s+((?:चला|लगा|खोल|दिखा)\S*(?:\s+दो)?)$/, ([, what, how, verb]) => ({ head: `${what} ${verb}`, rest: /स्पीड/.test(how!) ? how! : `${how} करो` })]
+]
+
+/** "全屏播放第一个视频": said first, and still the second thing to do. */
+const SHOWN_FIRST = /^(?:全屏|剧院模式|影院模式|[\d.]+倍速)(?:播放|打开|看|放)/
+
 /** Every place a request can be cut at, the longest first part first. */
 export function cutsOf(text: string): Cut[] {
   const said = text.trim().normalize('NFC').replace(/[.!。！]+$/u, '')
@@ -173,9 +195,18 @@ export function cutsOf(text: string): Cut[] {
     for (const found of said.matchAll(HI_THEN)) cut(said.slice(0, found.index), said.slice(found.index + found[0].length))
     for (const found of said.matchAll(HI_GO)) cut(`${said.slice(0, found.index)} ${/जा/.test(found[0]) ? 'जाओ' : /खोल/.test(found[0]) ? 'खोलो' : /दबा/.test(found[0]) ? 'दबाओ' : 'करो'}`, said.slice(found.index + found[0].length))
     for (const found of said.matchAll(HI_KAR)) cut(`${said.slice(0, found.index)}${found[1] ? ' करो' : 'ो'}`, said.slice(found.index + found[0].length))
-  } else if (/[一-鿿]/.test(said)) {
+  } else if (/[一-鿿]/.test(said) && !SHOWN_FIRST.test(said)) {
     for (const joint of [ZH_THEN, ZH_NEXT, ZH_BREATH]) for (const found of said.matchAll(joint)) cut(said.slice(0, found.index), said.slice(found.index + found[0].length))
-  } else for (const joint of [EN_THEN, EN_NEXT]) for (const found of said.matchAll(joint)) cut(said.slice(0, found.index), said.slice(found.index + found[0].length), EN_DEED)
+  } else if (!SHOWN_FIRST.test(said)) for (const joint of [EN_THEN, EN_NEXT]) for (const found of said.matchAll(joint)) cut(said.slice(0, found.index), said.slice(found.index + found[0].length), EN_DEED)
+  if (cuts.size === 0) {
+    for (const [rule, inTwo] of SHOWN_HOW) {
+      const found = rule.exec(said)
+      if (!found) continue
+      const { head, rest } = inTwo(found)
+      cut(head, rest)
+      break
+    }
+  }
   return [...cuts.values()].sort((a, b) => b.head.length - a.head.length)
 }
 

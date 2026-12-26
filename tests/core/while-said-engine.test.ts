@@ -158,7 +158,7 @@ describe('a request in parts', () => {
   it('looks for things on the site it opened, not on the web', async () => {
     const [box, address] = [['focus “검색”', 'key cmd+a', 'key backspace', 'type "재즈"', 'key enter'], `open ${YOUTUBE}/results?search_query=${encodeURIComponent('재즈')}`]
     const there = await speak('유튜브 열고 재즈 검색해 줘', NEWS)
-    expect([there.did, there.asked, there.desk.scene().title]).toEqual([[`open ${YOUTUBE}`, ...box], [], 'YouTube - Chrome'])
+    expect([there.did, there.asked, there.desk.scene().title]).toEqual([[`open ${YOUTUBE}`, ...box], [], '재즈 - YouTube - Chrome'])
     // The page is not there yet, or never comes: its results are asked for by their address.
     for (const desk of [{ loads: 3_000 }, { never: true }]) expect((await speak('유튜브 열고 재즈 검색해 줘', { ...NEWS, desk })).did).toEqual([`open ${YOUTUBE}`, address])
     // To play it is to play the first of what is found for it, and what follows is done over that.
@@ -385,5 +385,32 @@ describe('what was done ahead', () => {
       const { did, parts, asked } = await speak('소리 줄이고 자막 켜고 아래로', { instead })
       expect([did, parts, asked]).toEqual([['key volume-down:2'], ['started', 'dropped'], []])
     }
+  })
+})
+
+describe('a request that is whole as it stands (TASK-99)', () => {
+  const EN: Options = { lang: 'en' }
+  const typed = (did: string[]): string[] => did.filter((one) => /^type/.test(one))
+  it('is begun at the pause, though more may come and its end is waited for', async () => {
+    for (const [words, options] of [['search for lofi', EN], ['재즈 검색해 줘', {}], ['재즈 틀어 줘', {}]] as Array<[string, Options]>) {
+      const { did, when, asked, parts } = await speak(words, options)
+      // The end of speech is 0.9 s after the last word here.
+      expect([words, typed(did).length, when[0]! < 300, asked.length, parts]).toEqual([words, 1, true, 0, ['started', 'committed']])
+    }
+    expect((await speak('재즈 틀어 줘')).did.at(-1)).toBe('click “재즈 서울 야경 드론 촬영 12분 3초”')
+  })
+
+  it('is done once more, as it was meant, when more came', async () => {
+    const { did, asked, over } = await speak('search for cat', { ...EN, last: 'search for cat videos' })
+    expect([typed(did), asked.length]).toEqual([['type "cat"', 'type "cat videos"'], 0])
+    expect(over).toBeLessThan(1500)
+    // What came is another part of it: nothing is done twice.
+    const more = await speak('재즈 검색해 줘', { last: '재즈 검색해 줘 그리고 첫 번째 거 틀어 줘' })
+    expect([typed(more.did), more.did.at(-1), more.asked.length]).toEqual([['type "재즈"'], 'click “재즈 서울 야경 드론 촬영 12분 3초”', 0])
+  })
+
+  it('and waits for the end with somebody who speaks slowly', async () => {
+    const { when, asked } = await speak('search for lofi', { ...EN, settings: { slowSpeech: true } })
+    expect([when[0]! >= 900, asked.length]).toEqual([true, 0])
   })
 })

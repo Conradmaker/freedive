@@ -165,6 +165,7 @@ export const ja = {
         stepsDone: '{count}ステップ',
         stepsEarlier: '前の{count}ステップ',
         stepsLeft: '残り：{left}',
+        stepsNext: '次：{said}',
         stepsMissed: '{count}件できず',
         latencyAppResponse: 'アプリの反応',
         latencyVoice: '音声',

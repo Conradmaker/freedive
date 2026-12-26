@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BridgeEvent } from '@shared/bridge'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/events'
+import { __setBridgeForTests } from '../../src/renderer/src/bridge'
 import { ApprovalCard } from '../../src/renderer/src/components/ApprovalCard'
 import { ErrorCard } from '../../src/renderer/src/components/session/ErrorCard'
 import { Timeline } from '../../src/renderer/src/components/Timeline'
@@ -13,7 +15,8 @@ import { useAppStore } from '../../src/renderer/src/store/app-store'
 afterEach(() => {
   vi.restoreAllMocks()
   cleanup()
-  useAppStore.setState({ timeline: [], pendingApproval: undefined, phase: 'idle', screen: 'session', settings: undefined, providerFocusId: undefined })
+  __setBridgeForTests(undefined)
+  useAppStore.setState({ timeline: [], waiting: undefined, pendingApproval: undefined, phase: 'idle', screen: 'session', settings: undefined, providerFocusId: undefined })
 })
 
 function makeRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
@@ -207,6 +210,36 @@ describe('Timeline error entries render ErrorCard actions', () => {
     )
     expect(screen.getByTestId('error-card')).toHaveTextContent('Model timed out')
     expect(screen.getByText(/provider-timeout|timeout/)).toBeInTheDocument()
+  })
+})
+
+describe('requests that wait (TASK-99)', () => {
+  it('stand below the work in the list until their turn comes', () => {
+    useAppStore.setState({ timeline: [], waiting: ['Turn on captions'] })
+    render(wrap(<Timeline entries={[{ kind: 'user', id: 'u1', text: 'Sum this up', at: 1 }]} />))
+    expect(screen.getByTestId('timeline-next')).toHaveTextContent('Turn on captions')
+    cleanup()
+    useAppStore.setState({ waiting: undefined })
+    render(wrap(<Timeline entries={[{ kind: 'user', id: 'u1', text: 'Sum this up', at: 1 }]} />))
+    expect(screen.queryByTestId('timeline-next')).toBeNull()
+  })
+
+  it('and every part of the session reaches the screen through the store', async () => {
+    let send: (event: BridgeEvent) => void = () => undefined
+    __setBridgeForTests({ kind: 'electron', invoke: async () => undefined, onEvent: (listener: typeof send) => ((send = listener), () => undefined) } as never)
+    useAppStore.setState({ initialized: false, timeline: [], waiting: undefined })
+    await act(async () => void (await useAppStore.getState().init().catch(() => undefined)))
+    const shown = (): string[] => useAppStore.getState().timeline.map((entry) => (entry.kind === 'action' ? entry.actionId : entry.kind === 'user' ? entry.text : entry.kind))
+    const step = (turnId: string, actionId: string): BridgeEvent => ({ type: 'action', sessionId: 's1', turnId, actionId, action: { type: 'wait', ms: 1 }, status: 'done', mode: 'drive', at: 5 })
+    act(() => {
+      // Done while it was still being said: below the words, once they are there. This had only worked in the reducer.
+      send({ type: 'session.earlyStart', sessionId: 's1', turnId: 't1', phase: 'started', at: 1 } as BridgeEvent)
+      send(step('t1', 'a1'))
+      send({ type: 'transcript', sessionId: 's1', role: 'user', text: '소리 줄이고 자막 켜 줘', final: true, at: 2 })
+      send({ type: 'transcript', sessionId: 's1', role: 'user', text: '전체 화면으로', final: true, at: 3 })
+      send({ type: 'session.queue', sessionId: 's1', waiting: ['전체 화면으로'], heard: true, at: 3 })
+    })
+    expect([shown(), useAppStore.getState().waiting]).toEqual([['소리 줄이고 자막 켜 줘', 'a1'], ['전체 화면으로']])
   })
 })
 

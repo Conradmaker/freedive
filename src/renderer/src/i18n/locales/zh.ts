@@ -174,6 +174,7 @@ export const zh = {
     stepsDone: '{count} 步',
     stepsEarlier: '之前的 {count} 步',
     stepsLeft: '还要做：{left}',
+    stepsNext: '接下来：{said}',
     stepsMissed: '{count} 步未完成',
     latencyAppResponse: '应用响应',
     latencyVoice: '语音',

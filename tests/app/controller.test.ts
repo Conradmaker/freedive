@@ -788,7 +788,9 @@ describe('AppController bridge', () => {
     vi.spyOn(h.controller.orchestrator, 'marksOnScreen', 'get').mockReturnValue(true)
     expect(isInstant('지워줘')).toBe(true)
     expect(isInstant('make it red')).toBe(true)
-    expect(isInstant('make it bigger')).toBe(false)
+    expect(isInstant('make it nicer')).toBe(false)
+    // One everyday thing, whole as it is.
+    expect(isInstant('make it bigger')).toBe(true)
     expect(isInstant('scroll down')).toBe(true)
     vi.spyOn(h.controller.orchestrator, 'currentPhase', 'get').mockReturnValue('paused')
     expect(isInstant('계속해')).toBe(true)

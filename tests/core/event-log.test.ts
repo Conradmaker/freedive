@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { EventLog } from '../../src/main/core/event-log'
+import { EventLog, sanitizeEventForLog } from '../../src/main/core/event-log'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -50,5 +50,11 @@ describe('EventLog', () => {
     log.clear()
     expect(existsSync(file) || existsSync(`${file}.1`)).toBe(false)
     log.clear()
+  })
+
+  it('keeps how much waits, and none of the words (TASK-99)', () => {
+    const kept = JSON.stringify(sanitizeEventForLog({ type: 'session.queue', sessionId: 's1', waiting: ['비밀 회의 열어 줘'], begins: '은행 열어 줘', heard: true, at: 1 }))
+    expect(kept).not.toMatch(/비밀|은행/)
+    expect(kept).toContain('[10 chars]')
   })
 })

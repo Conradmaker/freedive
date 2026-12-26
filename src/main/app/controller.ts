@@ -973,7 +973,7 @@ export class AppController {
     if (this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)) return true
     // "open the safety settings" with one Safety control listed: complete, and clicked with no model.
     // Not for someone who speaks slowly: a pause for thought must not cut the sentence.
-    return !this.store.settings.slowSpeech && (this.orchestrator.wordPickReady(text) || this.orchestrator.partsReady(text) || this.orchestrator.knowsWay(text))
+    return !this.store.settings.slowSpeech && (this.orchestrator.asksOneThing(text) || this.orchestrator.wordPickReady(text) || this.orchestrator.partsReady(text) || this.orchestrator.knowsWay(text))
   }
 
   /** When the words being heard now began. */
@@ -1154,7 +1154,7 @@ export class AppController {
       saysGoOn(words) ||
       (sure >= MISHEARD_BELOW && this.heardSinceOpen && !this.micHeld && wordCount(words) >= ELSEWHERE_WORDS && localAddressed({ text: words }) === null && !this.orchestrator.isAboutTheWork(words))
     if (this.saidElsewhere) this.orchestrator.voiceIsElsewhere()
-    else this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
+    else this.orchestrator.voiceHeard(VOICE_BEGUN_MS, words)
   }
 
   private ttsVoiceOptions(settings: FreediveSettings): TtsVoiceOptions {

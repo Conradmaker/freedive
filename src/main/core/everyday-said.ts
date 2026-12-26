@@ -38,6 +38,14 @@ const YOUTUBE = /(?:^|[\s–—-])YouTube(?:\s|$)/i
  * keyboard "Mute keyboard shortcut m". So its own buttons are told by the key (names read off the page in five languages, 2026-12-26).
  */
 const KEY_IN_NAME = /\s*(?:[(（]\s*([a-z])\s*[)）]|(?:키보드 단축키|keyboard shortcut|キーボード ショートカット|键盘快捷键|कीबोर्ड शॉर्टकट)\s+([a-z]))\s*$/i
+const keyOf = (label: string): string | undefined => {
+  const found = KEY_IN_NAME.exec(label)
+  return (found?.[1] ?? found?.[2])?.toLowerCase()
+}
+/** What only a player can do, and whether YouTube's is on the page: it comes well after the name of the page. */
+const OF_A_PLAYER = new Set<Everyday['ask']>(['captions', 'fullscreen', 'theater', 'seek', 'to-time', 'speed', 'faster', 'slower', 'restart'])
+export const asksThePlayer = (asked: readonly Everyday[] | undefined): boolean => asked?.[0] !== undefined && OF_A_PLAYER.has(asked[0].ask)
+export const playerListed = (elements: readonly { label: string }[]): boolean => elements.some((one) => /^[kf]$/.test(keyOf(one.label) ?? ''))
 const VIDEO_SITE = /netflix|넷플릭스|tving|티빙|wavve|웨이브|disney\s?\+|디즈니|watcha|왓챠|laftel|라프텔|coupang\s?play|쿠팡플레이|prime video|twitch|vimeo|치지직|chzzk|bilibili|哔哩哔哩|niconico|ニコニコ|abema|hotstar/i
 const PLAYER_APP = /^(?:music|음악|ミュージック|音乐|spotify|스포티파이|podcasts?|팟캐스트|tv|quicktime player|vlc|iina|melon|멜론|genie|벅스|bugs|flo|youtube music|tidal|vibe)$/i
 const EDITOR = /^(?:code|visual studio code|code - insiders|cursor|windsurf|vscodium|antigravity)$/i
@@ -208,11 +216,16 @@ function toTime(target: number, whole: number): Action[] | null {
 /** Done in place: what comes after it finds the same screen, so both can be worked out at once. */
 const IN_PLACE = new Set<Everyday['ask']>(['pause', 'play', 'seek', 'speed', 'faster', 'slower', 'captions', 'mute', 'volume', 'volume-to', 'brightness', 'zoom', 'like', 'shuffle', 'repeat', 'undo', 'theater', 'fullscreen', 'copy-all', 'save', 'mark-unread'])
 
+/** "It's too loud, turn it down" says why, and asks for it once. */
+const WHY = /^(?:(?:it|that|this)(?:'?s| is)\s+)?(?:\w+\s+)?too\s+\w+\s*[,.]/i
+
 /** What is asked, once or in a few things at a time. */
 export function everydayAsks(input: string): Everyday[] | undefined {
   const asks = (words: string): Everyday[] | undefined => {
     const asked = everydayAsk(words)
-    return asked ? [asked] : everydayCompound(words)
+    if (asked) return [asked]
+    const both = everydayCompound(words)
+    return both && WHY.test(words.trim()) && JSON.stringify(both[0]) === JSON.stringify(both[1]) ? both.slice(1) : both
   }
   const asked = asks(input)
   if (asked || putRight(input)) return asked
@@ -303,9 +316,8 @@ export function everydayDone(asked: Everyday, input: string, context?: EverydayC
   // only buttons without a key.
   const own = new Map<string, { one: Listed; name: string }>()
   for (const one of youtube ? (context.elements ?? []) : []) {
-    const found = KEY_IN_NAME.exec(one.label)
-    const letterOf = (found?.[1] ?? found?.[2])?.toLowerCase()
-    if (letterOf && !own.has(letterOf)) own.set(letterOf, { one, name: one.label.slice(0, found!.index).trim() })
+    const letterOf = keyOf(one.label)
+    if (letterOf && !own.has(letterOf)) own.set(letterOf, { one, name: one.label.replace(KEY_IN_NAME, '').trim() })
   }
   const watching = own.has('k') || own.has('f')
   const button = /button/i

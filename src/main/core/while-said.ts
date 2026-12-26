@@ -28,6 +28,8 @@ export function saidAlike(before: string, now: string): number {
 export interface SaidPart {
   head: string
   upTo: string
+  /** A pause came behind it, and it was all that had been said. Words that follow without an "and" belong to it: it was not over. */
+  whole?: true
 }
 
 /** What the person has said for sure, cut where a part of it is over: the shortest first part first. */
@@ -126,7 +128,7 @@ const behind = (words: string, letters: number): string => after(words, letters)
 /** What is left to say or to do after these parts, in the person's words; undefined when the words do not begin with them. */
 export function restAfter(words: string, parts: readonly SaidPart[]): string | undefined {
   let rest = words
-  for (const { head, upTo } of parts) {
+  for (const { head, upTo, whole } of parts) {
     // "10초만 뒤로 가 봐, 방금 뭐라고 했지", "잠깐 꺼 봐, 전화 왔어": what comes behind it asks for nothing more.
     if (plain(rest).startsWith(upTo) && (plain(withoutRemarks(rest)) === upTo || sameAsk(rest, head))) {
       rest = ''
@@ -136,8 +138,10 @@ export function restAfter(words: string, parts: readonly SaidPart[]): string | u
     const cut = cuts.find((one) => plain(one.head) === plain(head))
     if (cut) rest = cut.rest
     // Run together in the end, or it stopped there: "소리 줄이고", with nothing said behind it.
-    else if (plain(rest).startsWith(upTo)) rest = behind(rest, [...upTo].length)
+    else if (!whole && plain(rest).startsWith(upTo)) rest = behind(rest, [...upTo].length)
     else if (plain(rest) === plain(head) || sameDeed(rest, head)) rest = ''
+    // "Search for cat", "search for cat videos".
+    else if (whole) return undefined
     else {
       const alike = cuts.find((one) => sameDeed(one.head, head))
       const letters = alike ? 0 : misread(rest, cuts, { head, upTo })
@@ -228,7 +232,7 @@ const ROUNDS = 9
  * sound, asks first or cannot be taken back waits for the end, and everything behind it does too.
  */
 export class WhileSaid<Row extends Onward, Begun> {
-  private readings: Array<{ text: string; at: number; still: boolean }> = []
+  private readings: Array<{ text: string; at: number; still: boolean; whole: boolean }> = []
   private readonly parts: SaidPart[] = []
   /** Parts nothing is known to do for: a longer one may still be something. */
   private readonly tried = new Set<string>()
@@ -266,11 +270,12 @@ export class WhileSaid<Row extends Onward, Begun> {
     return this.begun === undefined ? undefined : this.left(text)
   }
 
-  /** The words so far, read once more. `still`: nothing has been said since. */
-  hear(text: string, still = false): void {
+  /** The words so far, read once more. `still`: nothing has been said since. `whole`: they are something to do as they stand. */
+  hear(text: string, still = false, whole = false): void {
     if (this.over || !text.trim()) return
-    const whole = still && soundsUnfinished(text) ? text.trim() + ONWARD.find(([script]) => script.test(text))![1] : text
-    this.readings = [...this.readings.slice(-5), { text: whole, at: this.doer.now(), still }]
+    const unfinished = still && soundsUnfinished(text)
+    const said = unfinished ? text.trim() + ONWARD.find(([script]) => script.test(text))![1] : text
+    this.readings = [...this.readings.slice(-5), { text: said, at: this.doer.now(), still, whole: whole && still && !unfinished }]
     this.going ??= this.go()
       .catch(() => undefined)
       .finally(() => (this.going = undefined))
@@ -297,7 +302,9 @@ export class WhileSaid<Row extends Onward, Begun> {
     if (this.over || this.waits || this.open || !now) return undefined
     const before = now.still ? now : this.readings.findLast((one) => now.at - one.at >= APART_MS)
     const [was, is] = [before, now].map((one) => one && restAfter(one.text, this.parts))
-    const part = was && is ? closedParts(was, is).find((one) => !this.tried.has(this.mark(one))) : undefined
+    if (!was || !is) return undefined
+    const all: SaidPart[] = now.whole ? [{ head: is.trim(), upTo: plain(is), whole: true }] : []
+    const part = [...closedParts(was, is), ...all].find((one) => !this.tried.has(this.mark(one)))
     return part && this.doer.may(now.text) ? part : undefined
   }
 

@@ -87,13 +87,18 @@ const seek = (count: string | undefined, unit: string | undefined, way: 1 | -1):
   const by = count ? seconds(count, unit ?? '') : 10
   return by >= 5 && by <= 600 ? { ask: 'seek', seconds: way * by } : undefined
 }
-const louder = (said: string): Everyday => ({ ask: 'volume', by: stepsOf(said, 1, 2, 5) })
+/** "Go back a bit" is no page of the history: a little earlier in what plays. */
+export const aBit = (said: string, way: 1 | -1): Everyday | undefined => (LITTLE.test(said) && !/\b(?:page|site|tab)\b/i.test(said) ? { ask: 'seek', seconds: way * 10 } : undefined)
+const ALL_THE_WAY = /\ball\s+the\s+way\b|끝까지/i
+const louder = (said: string): Everyday => (ALL_THE_WAY.test(said) ? { ask: 'volume-to', percent: 100 } : { ask: 'volume', by: stepsOf(said, 1, 2, 5) })
 const quieter = (said: string): Everyday => ({ ask: 'volume', by: -stepsOf(said, 1, 2, 5) })
 /** "두 칸만 내려", "bump it up three notches": exactly so many. */
 const bySteps = (ask: 'volume' | 'brightness', count: string, up: boolean): Everyday | undefined => {
   const by = numberSaid(count)
   return by >= 1 && by <= 16 ? { ask, by: up ? by : -by } : undefined
 }
+/** As many steps as the brightness has: from any of them to the brightest. */
+const BRIGHTEST = 16
 const percent = (count: string): Everyday | undefined => (numberSaid(count) <= 100 ? { ask: 'volume-to', percent: Math.round(numberSaid(count)) } : undefined)
 const scroll = (direction: 'up' | 'down') => (_: RegExpExecArray, said: string): Everyday => ({ ask: 'scroll', direction, amount: stepsOf(said, 2, 3, 20) })
 /** "Zoom in" is the menu's own word, for one step of it. */
@@ -132,7 +137,9 @@ const KOREAN: readonly Rule[] = [
   [ko(`(?:영상)?(?:을)?(?:한|약)?${KO_NUM}(초|분)(?:만|정도|쯤|만큼)?${KO_SOFT}(?:앞으로|건너뛰어|건너뛰|넘겨|넘기|넘어가|스킵|빨리감기|빨리감아|뒤로(?:넘겨|넘어가|건너뛰어))(?:감아|돌려|가|넘겨)?`), ([, count, unit]) => seek(count, unit, 1)],
   [ko(`(?:영상)?(?:을)?${KO_NUM}분(?:${KO_NUM}초)?(?:대|쯤|정도|지점)?(?:으로|로|에|부터)(?:가|넘어가|이동|점프|건너뛰어|돌려|틀어|재생|보여)?`), ([, minutes, more]) => ({ ask: 'to-time', seconds: numberSaid(minutes!) * 60 + (more ? numberSaid(more) : 0) })],
   [ko(`(?:${KO_IT}${KO_SOFT}(?:뒤로감아|뒤로감기|되감아|되감기)|(?:방금|아까)(?:그|전|한|나온)?(?:거|꺼|것|그거|부분|말한거|말|장면|대사)(?:만)?(?:다시|한번더)(?:보여|들려|틀어)?|(?:방금|지금)(?:뭐라고|뭐라)(?:했어|그랬어|한거야|말했어)?)`), is({ ask: 'seek', seconds: -10 })],
+  [ko(`(?:영상)?(?:을)?(뒤로|앞으로)(?:한|약)?${KO_NUM}(초|분)(?:만|정도|쯤|만큼)?${KO_SOFT}(?:가|감아|돌려|돌아가|넘겨|넘어가|건너뛰어)?`), ([, way, count, unit]) => seek(count, unit, way === '뒤로' ? -1 : 1)],
   [ko('(?:앞으로감아|앞으로감기|빨리감아|빨리감기)'), is({ ask: 'seek', seconds: 10 })],
+  [ko('(?:영상)?(?:을)?(?:아주)?((?:조금|쪼금|쪼끔|쬐끔|살짝|약간|좀)만?(?:더)?)?(뒤로|앞으로)((?:조금|쪼금|쪼끔|쬐끔|살짝|약간|좀)만?(?:더)?)?(?:가|감아|돌려|돌아가|넘겨)?'), ([, before, way, behind]) => (before || behind ? { ask: 'seek', seconds: way === '뒤로' ? -10 : 10 } : undefined)],
   [ko(`${KO_IT}(?:재생)?(?:속도)?(?:를)?(\\d(?:\\.\\d+)?|일쩜[이오]|일점(?:이오|오|칠오)|두|세)배(?:속)?(?:으로|로)?(?:재생|틀어|돌려|바꿔|맞춰|올려|빠르게|봐)*`), ([, times]) => {
     const to = ({ 일쩜오: 1.5, 일점오: 1.5, 일점이오: 1.25, 일점칠오: 1.75, 두: 2, 세: 3 } as Record<string, number>)[times!] ?? Number(times)
     return to >= 0.25 && to <= 2 ? { ask: 'speed', to } : undefined
@@ -143,20 +150,21 @@ const KOREAN: readonly Rule[] = [
   [ko(`(?:재생속도|배속|속도|영상속도)(?:를|을)?${KO_SOFT}(?:느리게|낮춰|줄여|내려|천천히)|${KO_IT}${KO_SOFT}(?:느리게|천천히)(?:재생|틀어|보여)`), is({ ask: 'slower' })],
   [ko(`(?:한글|한국어)?자막(?:을|이|도)?${KO_SOFT}(?:켜|틀어|보여|보이게|나오게|띄워|넣어|달아|깔아|붙여|추가)`), is({ ask: 'captions', on: true })],
   [ko(`자막(?:을|은|이|도)?${KO_SOFT}(?:꺼|끄|없애|지워|빼|안보이게)`), is({ ask: 'captions', on: false })],
-  [ko(`(?:영상|동영상|화면|유튜브)?(?:을|를)?${KO_SOFT}(?:전체화면|전체하면|풀스크린|풀화면|꽉찬화면|화면꽉차게|꽉차게|(?:화면)?(?:에)?(?:꽉|가득)(?:차게|채워))(?:으로|모드로|모드)?${KO_SOFT}(?:키워|켜|바꿔|전환|보여|보|틀어|가)?`), is({ ask: 'fullscreen', on: true })],
+  [ko(`(?:영상|동영상|화면|유튜브)?(?:을|를)?${KO_SOFT}(?:전체화면|전체하면|풀스크린|풀화면|꽉찬화면|화면꽉차게|꽉차게|(?:화면)?(?:에)?(?:꽉|가득)(?:차게|채워))(?:으로|모드로|모드)?${KO_SOFT}(?:키워|켜|바꿔|전환|보여|보|틀어|재생|가)?`), is({ ask: 'fullscreen', on: true })],
   [ko(`(?:전체화면|풀스크린|풀화면)(?:을|모드|에서)?${KO_SOFT}(?:풀어|풀|해제|꺼|끄|종료|나가|나가기|나와|취소|그만|빠져나가|빠져나와|닫아|닫기|없애|줄여)`), is({ ask: 'fullscreen', on: false })],
   [ko('(?:영화관|극장|시어터|넓은화면)(?:모드)?(?:로|으로)?(?:바꿔|켜|틀어|보여)?'), is({ ask: 'theater' })],
   [ko(`광고(?:를|는|좀)?${KO_SOFT}(?:스킵|건너뛰어|건너뛰|넘겨|넘기|넘어가|패스|꺼)`), is({ ask: 'skip-ad' })],
   [ko('(?:이|이거|이영상|이노래|여기)?(?:에)?좋아요(?:를|좀|한번|하나)?(?:눌러|찍어|박아)?'), is({ ask: 'like' })],
   // Sound and light.
   [ko(`${KO_SOUND}?(?:을|를)?음소거(?:를|좀)?(?:해제|풀어|꺼|취소)`), is({ ask: 'mute', on: false })],
-  [ko(`${KO_SOUND}(?:를|을)?(?:다시)?(?:켜|나오게)`), is({ ask: 'mute', on: false })],
+  [ko(`${KO_SOUND}(?:를|을)?(?:다시)?(?:켜|틀어|나오게)`), is({ ask: 'mute', on: false })],
   [ko(`(?:음소거|무음|뮤트)(?:로|으로|모드로)?|${KO_SOUND}(?:를|을|좀)?${KO_SOFT}(?:꺼|끄|없애|죽여)`), is({ ask: 'mute', on: true })],
   [ko(`${KO_SOUND}(?:를|을)?${KO_STEPS}${KO_SOFT}(?:키워|올려|올리|높여)`), ([, count]) => bySteps('volume', count!, true)],
   [ko(`${KO_SOUND}(?:를|을)?${KO_STEPS}${KO_SOFT}(?:줄여|줄이|내려|내리|낮춰)`), ([, count]) => bySteps('volume', count!, false)],
   [ko(`(?:화면)?밝기(?:를|을)?${KO_STEPS}${KO_SOFT}(?:키워|올려|올리|높여)`), ([, count]) => bySteps('brightness', count!, true)],
   [ko(`(?:화면)?밝기(?:를|을)?${KO_STEPS}${KO_SOFT}(?:줄여|줄이|내려|내리|낮춰)`), ([, count]) => bySteps('brightness', count!, false)],
-  [ko(`${KO_SOUND}(?:를|을)?${KO_SOFT}(?:최대|끝까지|최고|맥스)(?:로|까지)?(?:키워|올려|높여)?`), is({ ask: 'volume-to', percent: 100 })],
+  [ko(`${KO_SOUND}(?:를|을)?${KO_SOFT}(?:최대|끝까지|최고|맥스)(?:로|까지)?(?:키워|올려|높여)?|${KO_SOUND}(?:를|을)?(?:제일|가장|최대한)(?:크게|높게)(?:올려|키워)?|최대(?:볼륨|음량|소리)(?:으로|로)?`), is({ ask: 'volume-to', percent: 100 })],
+  [ko(`(?:화면)?밝기(?:를|을)?${KO_SOFT}(?:최대|끝까지|최고|맥스|100(?:%|퍼센트|프로)?)(?:으로|로|까지)?(?:키워|올려|높여|밝게)?|(?:화면|밝기)(?:를|을)?(?:제일|가장|최대한)(?:밝게|환하게)`), is({ ask: 'brightness', by: BRIGHTEST })],
   [ko(`${KO_SOUND}(?:를|을)?${KO_SOFT}(?:반|절반)(?:으로|만큼|만)?(?:줄여|맞춰|낮춰)?`), is({ ask: 'volume-to', percent: 50 })],
   [ko(`${KO_SOUND}(?:를|을|은)?${KO_SOFT}${KO_NUM}(?:%|퍼센트|프로)?(?:정도|쯤)?(?:으로|로|까지|에)(?:맞춰|올려|줄여|낮춰|키워|높여|내려|설정|바꿔)?`), ([, count]) => percent(count!)],
   [ko(`${KO_SOUND}(?:를|을|은)?${KO_NUM}(?:%|퍼센트|프로)?(?:맞춰|설정)?`), ([, count]) => percent(count!)],
@@ -253,7 +261,7 @@ const KOREAN: readonly Rule[] = [
   [ko(`${KO_THIS}(?:인쇄|프린트|출력)`), is({ ask: 'print' })],
   [ko(`${KO_THIS}(?:휴지통(?:에|으로|에다|에다가)(?:버려|넣어|보내|옮겨|던져)|삭제|지워버려|갖다버려)`), is({ ask: 'trash' })],
   [ko(`${KO_THIS}(?:링크|주소|url|유알엘)(?:를|을|만|좀)?(?:복사|카피|따)`), is({ ask: 'copy-link' })],
-  [ko(`(?:다운로드|다운로드받은|내려받기|문서|도큐멘트|바탕화면|데스크탑|데스크톱|홈|응용프로그램|애플리케이션|최근항목)(?:폴더|함)?(?:를|을|로|으로|에)?${KO_SOFT}(?:열어|들어가|가|보여|이동|넘어가)`), (_, said) => ({ ask: 'folder', name: KO_FOLDERS.find(([, name]) => name.test(said))![0] })],
+  [ko(`(?:다운로드|다운로드받은|내려받기|문서|도큐멘트|바탕화면|데스크탑|데스크톱|홈|응용프로그램|애플리케이션|최근항목)(?:폴더|함)?(?:를|을|로|으로|에)?${KO_SOFT}(?:열어|들어가|가|보여|이동|넘어가)`), (_, said) => ({ ask: 'folder', name: KO_FOLDERS.find(([, name]) => name.test(said.replace(/\s+/g, '')))![0] })],
   [ko('(?:여기|이거|이부분|선택한거|글씨|글자)?(?:를|을|는|만)?(?:볼드|굵게|두껍게|진하게)(?:로|체로|처리)?(?:바꿔)?'), is({ ask: 'format', as: 'bold' })],
   [ko('(?:여기|이거|이부분|선택한거|글씨|글자)?(?:를|을|는|만)?(?:이탤릭|기울임|기울여)(?:으로|체로|체|처리)?(?:바꿔)?'), is({ ask: 'format', as: 'italic' })],
   [ko('(?:여기|이거|이부분|선택한거|글씨|글자)?(?:에|를|을|는|만)?밑줄(?:을)?(?:쳐|그어|넣어|처리)?'), is({ ask: 'format', as: 'underline' })],
@@ -304,17 +312,20 @@ const ENGLISH: readonly Rule[] = [
   [en(`(?:go|skip|jump|fast\\s+forward|move)(?:\\s+(?:it|the\\s+video))?(?:\\s+(?:forward|ahead))?(?:\\s+(?:by|about|like|around))?\\s+${EN_NUM}\\s+(seconds?|secs?|minutes?|mins?)(?:\\s+(?:forward|ahead))?`), ([, count, unit]) => seek(count, unit, 1)],
   [en(`(?:go|skip|jump)\\s+to\\s+(?:the\\s+)?(?:(\\d{1,2}):(\\d{2})|${EN_NUM}[\\s-]+(?:minutes?|mins?)(?:\\s+mark)?(?:\\s+(?:and\\s+)?${EN_NUM}(?:\\s+(?:seconds?|secs?))?)?)`), ([, m, s, minutes, more]) => ({ ask: 'to-time', seconds: m ? Number(m) * 60 + Number(s) : numberSaid(minutes!) * 60 + (more ? numberSaid(more) : 0) })],
   [en('rewind(?:\\s+(?:it|that|the\\s+video))?|(?:play|say|show|repeat)\\s+(?:me\\s+)?that\\s+(?:part|bit|scene)?\\s*(?:again|once\\s+more)|repeat\\s+that(?:\\s+(?:part|bit))?|what\\s+did\\s+(?:he|she|they)\\s+(?:just\\s+)?say'), is({ ask: 'seek', seconds: -10 })],
+  [en(`(?:forwards?|ahead)(?:\\s+(?:by|about))?\\s+${EN_NUM}\\s+(seconds?|secs?|minutes?|mins?)`), ([, count, unit]) => seek(count, unit, 1)],
   [en('fast\\s+forward(?:\\s+it)?'), is({ ask: 'seek', seconds: 10 })],
+  [en('(?:(?:go|skip|jump|move)\\s+)?(forwards?|ahead)|(?:(?:go|skip|jump|move)\\s+)?back(?:wards?|\\s+up)?'), ([, forward], said) => aBit(said, forward ? 1 : -1)],
   [en(`(?:(?:play|watch|put|set)\\s+)?(?:it\\s+|this\\s+|the\\s+(?:video|speed)\\s+)?(?:at\\s+|to\\s+|on\\s+)?(\\d(?:\\.\\d+)?|double|normal|regular)(?:\\s*x|\\s+times)?(?:\\s+speed)?`), ([, times], said) => {
     const to = ({ double: 2, normal: 1, regular: 1 } as Record<string, number>)[times!] ?? Number(times)
     return /speed|\dx|\d\s+times/.test(said) && to >= 0.25 && to <= 2 ? { ask: 'speed', to } : undefined
   }],
   [en('(?:(?:go\\s+)?back\\s+to\\s+|play\\s+(?:it\\s+)?(?:at\\s+)?)?(?:the\\s+)?(?:normal|regular|original)\\s+speed'), is({ ask: 'speed', to: 1 })],
+  [en('(?:speed|slow)\\s+(?:(?:it|this|the\\s+video)\\s+)?(?:up|down)\\s+to\\s+(\\d(?:\\.\\d+)?)(?:\\s*x|\\s+times)?(?:\\s+speed)?|make\\s+(?:it|this|the\\s+video)\\s+(\\d(?:\\.\\d+)?)(?:\\s*x|\\s+times)(?:\\s+speed)?'), ([, to, times]) => (Number(to ?? times) >= 0.25 && Number(to ?? times) <= 2 ? { ask: 'speed', to: Number(to ?? times) } : undefined)],
   [en('speed\\s+(?:it|this|the\\s+video)\\s+up|speed\\s+up(?:\\s+the\\s+video)?|(?:play|make)\\s+(?:it|this|the\\s+video)\\s+(?:go\\s+)?faster'), is({ ask: 'faster' })],
   [en('slow\\s+(?:it|this|the\\s+video)\\s+down|slow\\s+down(?:\\s+the\\s+video)?|(?:play|make)\\s+(?:it|this|the\\s+video)\\s+(?:go\\s+)?slower'), is({ ask: 'slower' })],
   [en('(?:turn|switch|put)\\s+(?:on\\s+(?:the\\s+)?(?:captions?|subtitles?|subs|cc)|(?:the\\s+)?(?:captions?|subtitles?|subs|cc)\\s+on)|(?:captions?|subtitles?|subs|cc)\\s+on|show\\s+(?:the\\s+)?(?:captions?|subtitles?)'), is({ ask: 'captions', on: true })],
   [en('(?:turn|switch)\\s+(?:off\\s+(?:the\\s+)?(?:captions?|subtitles?|subs|cc)|(?:the\\s+)?(?:captions?|subtitles?|subs|cc)\\s+off)|(?:captions?|subtitles?|subs|cc)\\s+off|(?:hide|remove)\\s+(?:the\\s+)?(?:captions?|subtitles?)'), is({ ask: 'captions', on: false })],
-  [en('(?:(?:go|make\\s+(?:it|this|the\\s+video)|put\\s+(?:it|this|the\\s+video)\\s+(?:in|on)|play\\s+(?:it|this)\\s+(?:in|on)|watch\\s+(?:it|this)\\s+(?:in|on))\\s+)?full\\s*-?screen(?:\\s+(?:it|this|the\\s+video|mode))?'), is({ ask: 'fullscreen', on: true })],
+  [en('(?:(?:go|make\\s+(?:it|this|the\\s+video)|put\\s+(?:it|this|the\\s+video)\\s+(?:in|on)|(?:play|watch|show)\\s+(?:it|this|the\\s+video)(?:\\s+(?:in|on))?)\\s+)?full\\s*-?screen(?:\\s+(?:it|this|the\\s+video|mode))?'), is({ ask: 'fullscreen', on: true })],
   [en('(?:exit|leave|close|get\\s+out\\s+of|turn\\s+off|stop|undo|no\\s+more)\\s+(?:the\\s+)?full\\s*-?screen(?:\\s+mode)?'), is({ ask: 'fullscreen', on: false })],
   [en('(?:(?:go\\s+to|switch\\s+to|turn\\s+on|use)\\s+)?(?:theater|theatre|cinema)\\s+mode'), is({ ask: 'theater' })],
   [en('skip\\s+(?:the\\s+|this\\s+)?(?:ads?|commercials?|advert(?:isement)?s?)'), is({ ask: 'skip-ad' })],
@@ -322,18 +333,20 @@ const ENGLISH: readonly Rule[] = [
   [en(`unmute(?:\\s+${EN_SOUND})?|(?:turn|switch)\\s+(?:the\\s+)?sound\\s+(?:back\\s+)?on`), is({ ask: 'mute', on: false })],
   [en(`mute(?:\\s+${EN_SOUND})?|(?:turn|switch)\\s+(?:the\\s+)?(?:sound|audio)\\s+off`), is({ ask: 'mute', on: true })],
   [en(`(?:(?:set|put|turn)\\s+)?${EN_SOUND}\\s+(?:up\\s+|down\\s+)?(?:to|at)\\s+${EN_NUM}\\s*(?:%|percent)?|volume\\s+${EN_NUM}\\s*(?:%|percent)?`), ([, one, other]) => percent((one ?? other)!)],
-  [en(`(?:(?:turn|crank)\\s+)?${EN_SOUND}\\s+(?:up\\s+)?(?:to\\s+)?(?:full|max|maximum)(?:\\s+volume)?`), is({ ask: 'volume-to', percent: 100 })],
+  [en(`(?:(?:turn|crank|set|put)\\s+)?${EN_SOUND}\\s+(?:up\\s+)?(?:(?:to|at)\\s+)?(?:the\\s+)?(?:full|max|maximum)(?:\\s+volume)?|(?:full|max|maximum)\\s+volume|(?:turn|crank)\\s+${EN_SOUND}\\s+all\\s+the\\s+way\\s+up`), is({ ask: 'volume-to', percent: 100 })],
+  [en(`(?:at\\s+)?half\\s+volume|(?:(?:turn|set|put)\\s+)?(?:the\\s+)?volume\\s+(?:to|at)\\s+half`), is({ ask: 'volume-to', percent: 50 })],
+  [en('(?:full|max|maximum)\\s+brightness|(?:(?:turn|set|put)\\s+)?(?:the\\s+)?(?:screen\\s+)?brightness\\s+(?:up\\s+)?(?:(?:to|at)\\s+)?(?:the\\s+)?(?:full|max|maximum|100(?:%|\\s+percent)?)|turn\\s+(?:the\\s+)?(?:screen\\s+)?brightness\\s+all\\s+the\\s+way\\s+up'), is({ ask: 'brightness', by: BRIGHTEST })],
   [en(`louder|(?:turn|crank|bring)\\s+(?:${EN_SOUND}\\s+up|up\\s+${EN_SOUND})|volume\\s+up|(?:raise|increase|boost)\\s+(?:the\\s+)?(?:volume|sound)|make\\s+it\\s+louder|(?:i\\s+)?can'?t\\s+hear(?:\\s+(?:it|that))?`), (_, said) => louder(said)],
   [en(`quieter|softer|(?:turn|bring)\\s+(?:${EN_SOUND}\\s+down|down\\s+${EN_SOUND})|volume\\s+down|(?:lower|decrease|reduce)\\s+(?:the\\s+)?(?:volume|sound)|make\\s+it\\s+quieter|(?:it'?s\\s+|that'?s\\s+)?too\\s+loud`), (_, said) => quieter(said)],
-  [en('(?:turn\\s+(?:the\\s+)?brightness\\s+up|turn\\s+up\\s+the\\s+brightness|(?:raise|increase)\\s+the\\s+brightness|brightness\\s+up|(?:make\\s+)?(?:the\\s+)?screen\\s+brighter|brighter)'), (_, said) => ({ ask: 'brightness', by: stepsOf(said, 1, 2, 5) })],
+  [en('(?:turn\\s+(?:the\\s+)?brightness\\s+up|turn\\s+up\\s+the\\s+brightness|(?:raise|increase)\\s+the\\s+brightness|brightness\\s+up|(?:make\\s+)?(?:the\\s+)?screen\\s+brighter|brighter)'), (_, said) => ({ ask: 'brightness', by: ALL_THE_WAY.test(said) ? BRIGHTEST : stepsOf(said, 1, 2, 5) })],
   [en('(?:turn\\s+(?:the\\s+)?brightness\\s+down|turn\\s+down\\s+the\\s+brightness|(?:lower|decrease|reduce)\\s+the\\s+brightness|brightness\\s+down|dim\\s+the\\s+screen|(?:make\\s+)?(?:the\\s+)?screen\\s+(?:darker|dimmer))'), (_, said) => ({ ask: 'brightness', by: -stepsOf(said, 1, 2, 5) })],
-  [en('(?:go\\s+)?back|(?:go\\s+back\\s+to|go\\s+to|back\\s+to)\\s+the\\s+(?:previous|last)\\s+page|previous\\s+page'), is({ ask: 'back' })],
+  [en('(?:go\\s+)?back|(?:go\\s+back\\s+to|go\\s+to|back\\s+to)\\s+the\\s+(?:previous|last)\\s+page|previous\\s+page'), (_, said) => aBit(said, -1) ?? { ask: 'back' }],
   [en('(?:(?:go|jump|skip|move|take\\s+me)\\s+)?(?:to\\s+)?(?:the\\s+)?next\\s+unread(?:\\s+(?:channel|message|one|dm|conversation|thread))?'), is({ ask: 'next-unread' })],
   [en('(?:scroll|go|move|page)\\s+(?:it\\s+)?(?:further\\s+)?down(?:\\s+(?:more|further|some|some\\s+more))?|keep\\s+scrolling\\s+down|down\\s+more|further\\s+down'), scroll('down')],
   [en('(?:scroll|go|move|page)\\s+(?:it\\s+)?(?:back\\s+)?up(?:\\s+(?:more|further|some|some\\s+more))?|further\\s+up'), scroll('up')],
   [en('make\\s+(?:it|this|(?:the|this)\\s+(?:video|picture|screen|player))\\s+(?:bigger|larger)|(?:bigger|larger)\\s+(?:screen|picture|video)'), is({ ask: 'bigger' })],
-  [en('zoom\\s+in|make\\s+the\\s+(?:text|page|font)\\s+(?:bigger|larger)|bigger\\s+(?:text|font)|(?:text|font)\\s+bigger'), zoom(1)],
-  [en('zoom\\s+out|make\\s+(?:the\\s+(?:text|page|font))\\s+smaller|smaller\\s+(?:text|font)|(?:text|font)\\s+smaller'), zoom(-1)],
+  [en('zoom\\s+in(?:\\s+(?:(?:some|even|much)\\s+)?(?:more|further|closer))?|make\\s+the\\s+(?:text|page|font)\\s+(?:bigger|larger)|bigger\\s+(?:text|font)|(?:text|font)\\s+bigger'), zoom(1)],
+  [en('zoom\\s+out(?:\\s+(?:(?:some|even|much)\\s+)?(?:more|further))?|make\\s+(?:the\\s+(?:text|page|font))\\s+smaller|smaller\\s+(?:text|font)|(?:text|font)\\s+smaller'), zoom(-1)],
   [en('(?:reset|undo)\\s+(?:the\\s+)?zoom|(?:back\\s+to\\s+)?(?:normal|actual|original|default)\\s+(?:size|zoom)'), is({ ask: 'zoom-reset' })],
   [en('(?:reload|refresh)(?:\\s+(?:it|this|(?:the|this)\\s+(?:page|site|tab)))?'), is({ ask: 'reload' })],
   [en('(?:open\\s+|make\\s+|give\\s+me\\s+)?(?:up\\s+)?(?:a\\s+|another\\s+)?new\\s+tab|open\\s+another\\s+tab'), is({ ask: 'new-tab' })],
@@ -384,6 +397,7 @@ const JAPANESE: readonly Rule[] = [
   [ja('(?:動画を)?(?:最初|初め|はじめ|頭)(?:から)(?:もう一回|もう一度|また)?(?:再生|見せ|流し|やり直し)?'), is({ ask: 'restart' })],
   [ja('(?:ちょっと|少し)?(?:巻き戻し|まきもどし)|(?:今|さっき)の(?:ところ|とこ|部分|シーン)(?:を)?(?:もう一回|もう一度|また)(?:見せ|再生|流し)?|今(?:なんて|何て)(?:言った|いった)(?:の)?'), is({ ask: 'seek', seconds: -10 })],
   [ja('(?:ちょっと|少し)?早送り'), is({ ask: 'seek', seconds: 10 })],
+  [ja('(?:もう)?(?:ちょっと|ちょい|少し)(?:だけ)?(?:(?:前に|後ろに|手前に)?(?:戻っ|戻し|もどっ|もどし)|((?:先に|前に)?(?:進め|進ん|飛ばし)))'), ([, forward]) => ({ ask: 'seek', seconds: forward ? 10 : -10 })],
   [ja(`${HAN_NUM}(秒|分)(?:くらい|ぐらい|ほど|だけ)?(?:戻っ|戻し|巻き戻し|前に(?:戻っ)?)`), ([, count, unit]) => seek(count, unit, -1)],
   [ja(`${HAN_NUM}(秒|分)(?:くらい|ぐらい|ほど|だけ)?(?:進め|進ん(?:で)?|飛ばし|早送り|スキップ|先に(?:進ん(?:で)?)?)`), ([, count, unit]) => seek(count, unit, 1)],
   [ja(`${HAN_NUM}分(?:${HAN_NUM}秒)?(?:に|へ|から)(?:行っ|飛ん(?:で)?|移動|進ん(?:で)?|再生)?`), ([, minutes, more]) => ({ ask: 'to-time', seconds: numberSaid(minutes!) * 60 + (more ? numberSaid(more) : 0) })],
@@ -401,7 +415,8 @@ const JAPANESE: readonly Rule[] = [
   [ja('(?:ミュート|消音)(?:を)?(?:解除|オフに)'), is({ ask: 'mute', on: false })],
   [ja('(?:ミュート|消音)(?:に)?|(?:音|音量)(?:を)?(?:消し|けし)'), is({ ask: 'mute', on: true })],
   [ja('(?:音|音声)(?:を)?(?:また)?(?:出し|戻し|オンに)'), is({ ask: 'mute', on: false })],
-  [ja('(?:音量|音|ボリューム)(?:を)?(?:最大|マックス|全開)(?:に|で|まで)?(?:上げ)?'), is({ ask: 'volume-to', percent: 100 })],
+  [ja('(?:音量|音|ボリューム)(?:を)?(?:最大|マックス|全開)(?:に|で|まで)?(?:上げ)?|(?:音量|音|ボリューム)(?:を)?(?:一番|いちばん|最大限(?:に)?|最大まで)(?:大きく|上げ)'), is({ ask: 'volume-to', percent: 100 })],
+  [ja('(?:画面の)?明るさ(?:を)?(?:最大|マックス)(?:に|で|まで)?(?:上げ)?|(?:画面(?:を)?)?(?:一番|いちばん|最大限(?:に)?|最大まで)明るく'), is({ ask: 'brightness', by: BRIGHTEST })],
   [ja(`(?:音量|音|ボリューム)(?:を)?${HAN_NUM}(?:%|パーセント)?(?:に|まで)(?:上げ|下げ)?`), ([, count]) => percent(count!)],
   [ja(`(?:音量|音|ボリューム)(?:を)?${HAN_NUM}(?:つ|段階|段|個|目盛り)(?:だけ)?(?:上げ|大きく)`), ([, count]) => bySteps('volume', count!, true)],
   [ja(`(?:音量|音|ボリューム)(?:を)?${HAN_NUM}(?:つ|段階|段|個|目盛り)(?:だけ)?(?:下げ|小さく)`), ([, count]) => bySteps('volume', count!, false)],
@@ -511,6 +526,7 @@ const CHINESE: readonly Rule[] = [
   [zh(`从(?:第)?${HAN_NUM}分(?:钟|鐘)?(?:${HAN_NUM}秒)?(?:开始|開始)?(?:播放|放|播|看)?`), ([, minutes, more]) => ({ ask: 'to-time', seconds: numberSaid(minutes!) * 60 + (more ? numberSaid(more) : 0) })],
   [zh('(?:刚才|刚刚|剛才)(?:那|的)?(?:段|个|個|里|部分|地方)?(?:再|重新)?(?:放|播|看|听|播放|重播)(?:一遍|一次)?|(?:往回)?(?:倒回去|倒带|倒退|回放)|(?:他|她|它|刚才|他刚才|她刚才)?(?:刚才)?说(?:了)?(?:什么|啥)'), is({ ask: 'seek', seconds: -10 })],
   [zh('快进|快進|往前快进'), is({ ask: 'seek', seconds: 10 })],
+  [zh('(?:(?:往|向)?[后後](?:退|倒)?|(?:往回|倒回|退回)(?:去|退|倒)?|((?:往|向)?前(?:进|進|跳)?))(?:一点儿?|一點|一些|一下下)'), ([, forward]) => ({ ask: 'seek', seconds: forward ? 10 : -10 })],
   [zh(`(?:后退|後退|往回|倒退|回退|倒回)(?:去)?${HAN_NUM}(秒|分钟|分鐘)`), ([, count, unit]) => seek(count, unit, -1)],
   [zh(`(?:快进|快進|前进|前進|往前|向前|跳过|跳過)(?:去)?${HAN_NUM}(秒|分钟|分鐘)`), ([, count, unit]) => seek(count, unit, 1)],
   [zh(`(?:跳到|跳转到|去|到)(?:第)?${HAN_NUM}分(?:钟|鐘)?(?:${HAN_NUM}秒)?`), ([, minutes, more]) => ({ ask: 'to-time', seconds: numberSaid(minutes!) * 60 + (more ? numberSaid(more) : 0) })],
@@ -531,6 +547,7 @@ const CHINESE: readonly Rule[] = [
   [zh('(?:取消|关闭|解除)静音|打开声音|開聲音'), is({ ask: 'mute', on: false })],
   [zh('(?:开|调成|設成)?(?:静音|靜音)|(?:关掉|关闭|關掉)(?:声音|聲音)|(?:把)?(?:声音|聲音)(?:关掉|关闭|关|關掉)'), is({ ask: 'mute', on: true })],
   [zh(`${ZH_THE}(?:音量|声音|聲音)(?:调到|調到|调成|开到|開到|放到)(?:最大|最高|最响)|最大(?:音量|声音)`), is({ ask: 'volume-to', percent: 100 })],
+  [zh(`${ZH_THE}(?:亮度|屏幕(?:亮度)?|螢幕(?:亮度)?)(?:调到|調到|调成|开到|開到)(?:最大|最高|最亮)|最大亮度`), is({ ask: 'brightness', by: BRIGHTEST })],
   [zh(`${ZH_THE}(?:音量|声音|聲音)(?:调到|調到|调成|设为|设到|开到)(?:百分之)?${HAN_NUM}%?`), ([, count]) => percent(count!)],
   [zh(`${ZH_THE}(?:音量|声音|聲音)(?:再)?(?:调|調|开|開)?(?:大|高)${HAN_NUM}(?:格|档|级|度)`), ([, count]) => bySteps('volume', count!, true)],
   [zh(`${ZH_THE}(?:音量|声音|聲音)(?:再)?(?:调|調|关)?(?:小|低)${HAN_NUM}(?:格|档|级|度)`), ([, count]) => bySteps('volume', count!, false)],
@@ -538,7 +555,7 @@ const CHINESE: readonly Rule[] = [
   [zh(`${ZH_THE}(?:音量|声音|聲音)(?:再)?(?:调|調|开|開|放)?(?:小|低)|(?:再)?(?:小声|小聲)|(?:调小|調小|调低|減小|降低)(?:一点|一點|点)?(?:音量|声音|聲音)|太吵`), (_, said) => quieter(said)],
   [zh(`${ZH_THE}(?:屏幕|螢幕)?(?:亮度)?(?:调|調)(?:亮|高)(?:一点|点)?(?:亮度|屏幕|螢幕)?`), (_, said) => (/亮/.test(said) ? { ask: 'brightness', by: stepsOf(said, 1, 2, 5) } : undefined)],
   [zh(`${ZH_THE}(?:屏幕|螢幕)?(?:亮度)?(?:调|調)(?:暗|低)(?:一点|点)?(?:亮度|屏幕|螢幕)?`), (_, said) => (/亮度|屏|螢|暗/.test(said) ? { ask: 'brightness', by: -stepsOf(said, 1, 2, 5) } : undefined)],
-  [zh('(?:返回|回到|退回|回)(?:到)?(?:上一?(?:页|頁|个页面|個頁面|级|步))?(?:去)?|后退|後退'), (_, said) => (said === '回' ? undefined : { ask: 'back' })],
+  [zh('(?:返回|回到|退回|回)(?:到)?(?:上一?(?:页|頁|个页面|個頁面|级|步))?(?:去)?|后退|後退'), (_, said) => (said === '回' ? undefined : (aBit(said, -1) ?? { ask: 'back' }))],
   [zh('(?:往|向)下(?:滚动|滾動|滚|翻翻|翻|滑|拉|看看|看)?(?:一页|一頁|点)?|下滑|下拉'), scroll('down')],
   [zh('(?:往|向)上(?:滚动|滾動|滚|翻翻|翻|滑|拉|看看|看)?(?:一页|一頁|点)?|上滑'), scroll('up')],
   [zh(`${ZH_THE}(?:画面|畫面|视频|影片|播放器)(?:再)?(?:调|調|放|弄|变|變)?大|放大(?:一下|一点|一點)?(?:画面|畫面|视频|影片)|(?:用)?大屏幕?(?:看|播放|显示)|放大(?:来|來|了)?(?:看|播放|观看|觀看)(?:一下|看)?`), is({ ask: 'bigger' })],
@@ -657,11 +674,13 @@ const HINDI: readonly Rule[] = [
   [hi('(?:अनम्यूट|म्यूट हटाओ|आवाज़ चालू)'), is({ ask: 'mute', on: false })],
   [hi(`(?:आवाज़|वॉल्यूम|साउंड)(?: को)? ${HI_NUM}(?: ?%| प्रतिशत| परसेंट)?(?: पर| तक)?`), ([, count]) => percent(count!)],
   [hi('(?:आवाज़|वॉल्यूम|साउंड)(?: को)? (?:फुल|फ़ुल|पूरी|पूरा|मैक्स|सबसे ज़्यादा)(?: पर)?'), is({ ask: 'volume-to', percent: 100 })],
+  [hi('(?:स्क्रीन की )?(?:ब्राइटनेस|रोशनी|चमक)(?: को)? (?:फुल|फ़ुल|पूरी|पूरा|मैक्स|सबसे ज़्यादा)(?: पर)?'), is({ ask: 'brightness', by: BRIGHTEST })],
   [hi('(?:स्क्रीन की )?(?:ब्राइटनेस|रोशनी|चमक)(?: को)? (?:थोड़ी |थोड़ा )?(?:बढ़ाओ|बढ़ा|ज़्यादा|तेज़)'), (_, said) => ({ ask: 'brightness', by: stepsOf(said, 1, 2, 5) })],
   [hi('(?:(?:स्क्रीन की )?(?:ब्राइटनेस|रोशनी|चमक)(?: को)? (?:थोड़ी |थोड़ा )?(?:कम|घटाओ)|स्क्रीन(?: को)? (?:थोड़ी |थोड़ा )?डिम)'), (_, said) => ({ ask: 'brightness', by: -stepsOf(said, 1, 2, 5) })],
   [hi(`${HI_SOUND}(?:कम|धीमी|धीमा|घटाओ|नीचे)`), (_, said) => quieter(said)],
   [hi(`${HI_SOUND}(?:ज़्यादा|तेज़|बढ़ाओ|बढ़ा|ऊपर)`), (_, said) => louder(said)],
-  [hi('(?:एक पेज |पेज )?(?:पीछे|वापस)(?: जाओ| चलो)?|पिछले पेज(?: पर)?(?: जाओ| वापस जाओ)?'), is({ ask: 'back' })],
+  [hi('(?:एक पेज |पेज )?(?:पीछे|वापस)(?: जाओ| चलो)?|पिछले पेज(?: पर)?(?: जाओ| वापस जाओ)?'), (_, said) => (/पेज/.test(said) ? undefined : aBit(said, -1)) ?? { ask: 'back' }],
+  [hi('(?:वीडियो )?आगे(?: जाओ| चलो)'), (_, said) => aBit(said, 1)],
   [hi('(?:थोड़ा |और )*नीचे(?: स्क्रॉल| जाओ| करो)?'), scroll('down')],
   [hi('(?:थोड़ा |और )*ऊपर(?: स्क्रॉल| जाओ| करो)?'), scroll('up')],
   [hi('(?:स्क्रीन|वीडियो)(?: को)? (?:थोड़ी |थोड़ा |और )*(?:बड़ी|बड़ा|बड़े)'), is({ ask: 'bigger' })],

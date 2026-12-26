@@ -15,6 +15,7 @@ const faster = { asked: { ask: 'speed', to: 1.5 } as Everyday }
 const captions = { asked: { ask: 'captions', on: true } as Everyday }
 const cheap = { asked: { ask: 'sort', by: 'price-low' } as Everyday, left: true }
 const chrome = { said: '크롬 열어 줘', opened: true, appBefore: 'Notes' }
+const share = { said: '공유 눌러 줘', left: true, names: ['공유', '설정', '자막(c)', '댓글 128', '재생목록에 저장'] }
 
 describe('said right after something was done', () => {
   it.each<[string, Partial<LastDone>, string, unknown]>([
@@ -46,7 +47,13 @@ describe('said right after something was done', () => {
     ['another tab', { asked: { ask: 'tab', at: 2 } }, 'no, the third', { asked: { ask: 'tab', at: 3 } }],
     ['with why, between commas', softer, '아니, 너무 작아서, 더 크게', { asked: { ask: 'volume', by: 2 } }],
     ['the file was named wrong', { asked: { ask: 'rename' }, said: '이 파일 이름 회의록으로 바꿔', query: '회의록' }, '아 그거 회의록 2로', { said: '이 파일 이름 회의록 2으로 바꿔' }],
-    ['more of the same name', jazz, '아니 재즈 피아노 연주곡', { said: '유튜브에서 재즈 피아노 연주곡 틀어 줘' }]
+    ['more of the same name', jazz, '아니 재즈 피아노 연주곡', { said: '유튜브에서 재즈 피아노 연주곡 틀어 줘' }],
+    ['another control, by all of its name', share, '아니 설정', { back: true, said: '설정 눌러 줘' }],
+    ['another control, without its count and its key', share, '아니 댓글', { back: true, said: '댓글 눌러 줘' }],
+    ['another control, to be pressed', share, '아니 자막 눌러 줘', { back: true, said: '자막 눌러 줘' }],
+    ['another control, in English', { ...share, said: 'press share', names: ['Share', 'Settings', 'Comments (12)'] }, 'no, settings', { back: true, said: 'click settings' }],
+    ['politely', captions, 'cancel that would you', { asked: { ask: 'captions', on: false } }],
+    ['politely, with a please', captions, 'put it back could you please', { asked: { ask: 'captions', on: false } }]
   ])('%s', (_, last, said, comesTo) => expect(after(last, said)).toEqual(comesTo))
 
   it.each<[string, Partial<LastDone>, string, unknown]>([
@@ -123,4 +130,60 @@ describe('put right in the same breath', () => {
     ['搜索猫，不对，搜索狗', { said: '搜索狗' }]
   ])('%s', (said, comesTo) => expect(repaired(said, way)).toEqual(comesTo))
   it.each(['play no woman no cry', '이거 왜 아니 근데 왜 안 돼', '사랑이 아니 라고 말하지 마 틀어 줘', '这不是我要的', 'what does no mean', '소리 키워 아 아니다 됐어', '새 탭 열어 아니 닫아'])('is no repair the rules know: %s', (said) => expect(repaired(said, way)).toBeUndefined())
+})
+
+describe('whether it is about the last one at all (TASK-99)', () => {
+  const full = { asked: { ask: 'fullscreen', on: true } as Everyday }
+  const bigger = { asked: { ask: 'zoom', by: 2 } as Everyday }
+  const lower = { asked: { ask: 'scroll', direction: 'down', amount: 3 } as Everyday }
+  const tab = { asked: { ask: 'previous-tab' } as Everyday }
+  const next = { asked: { ask: 'next' } as Everyday }
+
+  it.each<[string, Partial<LastDone>, string]>([
+    ['the sound is not the captions', captions, 'Turn it down a bit'],
+    ['nor the whole screen', full, 'Turn it down a bit'],
+    ['nor turned up with them', captions, 'turn it up'],
+    ['nor turned up with what has no on and off', { asked: { ask: 'theater' } }, 'turn it up'],
+    ['too loud, said after something else', captions, '너무 시끄러워'],
+    ['too loud, after the speed', faster, 'too loud'],
+    ['too loud and what to do about it, after the speed', faster, '너무 시끄러 좀만 줄여'],
+    ['too bright, after the sound', softer, '너무 밝아'],
+    ['too fast, after the sound', { asked: { ask: 'volume', by: 2 } }, 'too fast'],
+    ['the size, after the sound', softer, '다시 원래 크기로'],
+    ['a song before is no tab before', tab, 'play the previous song'],
+    ['the same in Korean', tab, '이전 노래 틀어 줘']
+  ])('%s', (_, last, said) => expect(after(last, said)).toBeUndefined())
+
+  it.each<[string, Partial<LastDone>, string, unknown]>([
+    ['the size, after the whole screen', full, '다시 원래 크기로', { asked: { ask: 'fullscreen', on: false } }],
+    ['the size, after the zoom', bigger, '다시 원래 크기로', { asked: { ask: 'zoom', by: -2 } }],
+    ['asked politely', captions, 'Could you turn it off', { asked: { ask: 'captions', on: false } }],
+    ['asked politely at the end', softer, 'a bit more, would you', { asked: { ask: 'volume', by: -1 } }],
+    ['too big can be the sound', { asked: { ask: 'volume', by: 2 } }, '너무 커', { asked: { ask: 'volume', by: -1 } }],
+    ['too fast', faster, '너무 빨라', { asked: { ask: 'slower' } }],
+    ['the song before', next, 'go back to the previous song', { asked: { ask: 'previous' } }],
+    ['a bit back, after a scroll', lower, 'go back a bit', { asked: { ask: 'scroll', direction: 'up', amount: 1 } }],
+    ['a bit back, after a skip', ten, '조금만 뒤로', { asked: { ask: 'seek', seconds: -5 } }]
+  ])('%s', (_, last, said, comesTo) => expect(after(last, said)).toEqual(comesTo))
+})
+
+describe('another one by its name (TASK-99)', () => {
+  const cook = { said: '김치볶음밥 틀어 줘', query: '김치볶음밥', left: true, names: ['집에서 만드는 김치볶음밥 8분 12초', '고양이 목욕시키는 법 5분 40초'] }
+  const rice = { said: 'play the fried rice one', query: 'fried rice', left: true, names: ['Homemade fried rice', 'How to bathe a cat'] }
+  it('is one of those that stood there, or something to look for in its place', () => {
+    expect([after(cook, '아니 고양이 거'), after(rice, 'no, the cat one')]).toEqual([{ back: true, said: '고양이 거 틀어 줘' }, { back: true, said: 'play the cat one' }])
+    expect([after(cook, '아니 재즈'), after(rice, 'no, jazz')]).toEqual([{ said: '재즈 틀어 줘' }, { said: 'play jazz' }])
+    // A site is where, not what.
+    expect([after(cook, '아니 넷플릭스'), after(jazz, '아니 넷플릭스')]).toEqual([{ said: '넷플릭스' }, { said: '넷플릭스' }])
+    // What stands there may be called like a remark.
+    expect(after({ said: '뉴스 눌러 줘', left: true, names: ['뉴스', '소리', '화면', '쇼핑'] }, '아니 소리만')).toEqual({ said: '소리만' })
+    expect(after({ said: '뉴스 눌러 줘', left: true, names: ['뉴스', '소리', '화면', '쇼핑'] }, '아니 쇼핑')).toEqual({ back: true, said: '쇼핑 눌러 줘' })
+  })
+  it('but how, which or where is no name, nor is a remark', () => {
+    for (const said of ['아니 천천히', '아니 짧은 거', '아니 물 좀', '아니 그냥 놔둬', '아니 새 탭으로', '아니 유튜브 뮤직에서', 'No, in a new tab', '아니 근데', '아니 잠깐만', 'No wait', '아니 그거 말고']) {
+      const about = after(jazz, said)
+      // As it was said, or nothing: never put in the place of what was looked for.
+      expect([said, about && 'said' in about && /틀어|유튜브에서 재즈/.test(about.said ?? '')]).toEqual([said, about && 'said' in about ? false : undefined])
+    }
+  })
 })

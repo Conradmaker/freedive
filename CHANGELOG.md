@@ -15,6 +15,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 - **What went well once goes by itself the next time.** Ask for the same thing again, or for the same with another name ("open the issues of vue" after "open the issues of react"), and Freedive takes the steps that worked before without asking the model: 0.5 to 2 s where it took 5 to 8. The first time again the model looks at the end; after that nobody is asked. Before anything that sends, pays, deletes or asks, it stops for the model and for you, and after "no, not that" it forgets that way.
 - **"The fifth one"** when only two fit in the window: Freedive goes straight to it.
 - **It starts while you are still talking.** "Open YouTube and search for jazz piano": YouTube is open before the sentence is over, and the search goes in right behind it. In eight of nine requests spoken over real pages the first step came 0.25 to 2 s before the last word. Only what can be taken back and makes no sound is begun early, never sending, saving or deleting, and if the sentence ends another way it is undone. Switch it off under *Start while you talk*.
+- **Say one thing after another.** "Play the first one", "full screen", "a bit quieter", said without waiting: each is done when the one before it is, and none is lost. "No, the third one" and "never mind" still change the one before. The volume and the brightness are changed at once, even while the model works on something longer. What waits is shown in both windows.
+- **Call things by a part of their name.** "Play the fried rice one", "고양이 영상 눌러 줘": the one on the page that is called so is opened at once. With YouTube in front, "play some jazz" looks for it there and plays the first one; "no, the cat one" goes back and takes that.
 - **Short commands that were misheard still work.** "창타다" is taken for "창 닫아", "sword by newest" for "sort by newest": Freedive goes through the other ways the recognizer could have read you, then what sounds nearly the same. In our tests with synthetic voices it understood 258 of 287 short commands instead of 206, and Hindi, which Apple writes in Latin letters, works at once now. Talk that is not for it stays talk, and nothing is ever deleted on a guess.
 - **About a hundred more sites open by name**, from Velog and 29CM to Etsy, Mercari and Taobao, and many can be searched by name too.
 - Sorting works in English in any words ("cheapest first", "sort by most reviews"), as do "the 3rd tab" and "유튜브 켜 봐라".
@@ -28,7 +30,7 @@ What changed for people who use Freedive, newest first. The text of a version he
 ### Changed
 
 - **Half the idle time between two steps.** On a Mac, Freedive now follows the screen while it works instead of taking a picture every so often, and asks the model as soon as the page stands there: 0.44 s after it came instead of 1 s. Ten real sites clicked through took 93 s instead of 125, most of what is left being the model. If more of the page comes while the model thinks, it is asked again with the whole of it. The screen is followed only while Freedive listens or works.
-- When you say one of these, Freedive no longer waits out the pause at the end of a sentence: 0.26 s instead of 0.9 s.
+- When you say one of these, Freedive no longer waits out the pause at the end of a sentence: 0.26 s instead of 0.9 s. What could still go on ("search for cat … videos") is begun at the pause and put right if more comes.
 - In *Ask if risky*, clicking a control you call by its exact name no longer asks first. Names that delete, send or pay still do.
 - A key pressed many times for one command shows as one step, with the number beside it.
 
@@ -37,6 +39,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 - On a Mac in another language than English an app you had excluded by its English name ("Notes") was not kept out while it is called "메모" there. Both names count now, and a click never lands on an excluded app's window that stands beside the one in front.
 - There too, Freedive waited 2 s for an app that was in front already, and could take it for not having opened.
 - A sentence in Korean ending in "어" was waited on for 2 s, as if it were going on.
+- The window title of an app you excluded was still used to guess which site is open. It is not used any more.
+- On pages that take longer than a second to come, the second half of a request ("play the first one and turn on the captions") went to the model or was done on the page before. Now it waits for the page.
 - "Open Notes and make a new note" pressed the key in the app before when Notes did not come up.
 - "전화해" went back one song.
 - On a page still busy loading, the words of a search could go to the page instead of its search box.

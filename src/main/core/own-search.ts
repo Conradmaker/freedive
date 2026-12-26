@@ -58,6 +58,8 @@ const EN_TAIL = '(?:\\s+(?:for\\s+me|please|thanks|instead|real\\s+quick|quickly
 const EN = new RegExp(`^${EN_ASKED}(?:search(?:\\s+up)?(?:\\s+(?:here|again))?(?:\\s+for)?|look\\s+up)\\s+(.+?)${EN_TAIL}$`, 'i')
 const EN_BOX = new RegExp(`^${EN_ASKED}(?:type|enter|put|write)\\s+(.+?)\\s+(?:in|into|in\\s+to)\\s+the\\s+search(?:\\s+(?:box|bar|field))?${EN_TAIL}$`, 'i')
 const EN_LOOSE = new RegExp(`^${EN_ASKED}(?:find(?:\\s+me)?|look\\s+for)\\s+(.+?)${EN_TAIL}$`, 'i')
+/** "Show me some cat videos": more than one, so what there is of them. */
+const EN_SHOWN = new RegExp(`^${EN_ASKED}show\\s+me\\s+(?:(?:some|a\\s+few|more|all)\\s+)?((?!the\\s|my\\s|your\\s|these\\s|those\\s).+?\\s(?:videos|clips|vlogs)(?:\\s+\\S.*?)?)${EN_TAIL}$`, 'i')
 const JA_POLITE = '(?:くれ(?:る|ない|ます)?|ください|下さい|もらえる|ほしい|みて|みよう|ちょうだい|お願い(?:します)?|よろしく|ね|よ|か|\\?|？)'
 const JA = new RegExp(`^(.+?)(?:を|って|という言葉を|と|で)?\\s*(?:もう一度|もう一回|ちょっと)?\\s*(?:検索|サーチ)(?:し直し)?(?:して|する|かけて|お願い)?${JA_POLITE}*$`)
 const JA_BOX = new RegExp(`^検索(?:欄|窓|ボックス|バー)に\\s*(.+?)(?:を|って|と)?\\s*(?:入れて|打って|打ち込んで|入力して|書いて)${JA_POLITE}*$`)
@@ -157,7 +159,7 @@ function lookedFor(text: string): Searched | undefined {
         ? [[HI_BOX, false], [HI, false], [HI_LOOSE, true]]
         : /[一-鿿]/.test(said)
           ? [[ZH_BOX, false], [ZH, false], [ZH_LOOSE, true]]
-          : [[EN_BOX, false], [EN, false], [EN_LOOSE, true]]
+          : [[EN_BOX, false], [EN, false], [EN_LOOSE, true], [EN_SHOWN, true]]
   // "겨울 이불 찾아봐 퀸 사이즈로": the rest of the name, after the verb.
   const added = /^(.+?)\s*(찾아|검색\s?해)\s?(?:봐|줘|줄래|보자|주세요)\s+(\S+(?:\s\S+)?)로$/.exec(said)
   if (added && !/(?:걸|거|것|순|탭|창)(?:으)?$/.test(added[3]!) && !knownTarget(added[3]!.replace(/으$/, ''))) return lookedFor(`${added[1]} ${added[3]!.replace(/으$/, '')} ${added[2]}줘`)

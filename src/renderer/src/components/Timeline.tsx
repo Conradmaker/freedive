@@ -134,6 +134,7 @@ export function Timeline({
   const t = useOptionalT()
   const reduced = useReducedMotion()
   const left = useAppStore((state) => state.left)
+  const waiting = useAppStore((state) => state.waiting)
   const repeated = repeatedBySummary(entries)
   const visible = toBlocks(entries.filter((entry) => entry.kind !== 'annotation' && !repeated.has(entry.id)))
   const corrections = correctionsBySummary(entries)
@@ -178,6 +179,13 @@ export function Timeline({
             instruction={instructions.get(entry.id)}
           />}
         </motion.div>
+      ))}
+      {/* Heard while something else was done: each stands here until its turn comes. */}
+      {waiting?.map((said, index) => (
+        <div key={`next-${index}`} className="tl-user" data-waiting data-testid="timeline-next">
+          <span className="sr-only">{t('session', 'stepsNext', { said: '' })}</span>
+          <p>{said}</p>
+        </div>
       ))}
     </div>
   )

@@ -314,8 +314,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
     const previousPhase = get().phase
     // An answer to an approval card is no request to come back to, nor is a dictated sentence.
     if (event.type === 'transcript' && event.role === 'user' && event.final && !get().pendingApproval && !get().dictating) rememberSpoken(event.text)
-    const next = applyBridgeEvent(sessionStateFrom(get()), event)
-    set(sessionPatch(next))
+    const next = applyBridgeEvent(sessionOf(get()), event)
+    set(sessionOf(next))
     if (next.phase !== previousPhase) syncMic()
     if (event.type === 'session.done' || event.type === 'approval.resolved' || event.type === 'error') {
       scheduleActivityRefresh()
@@ -482,8 +482,8 @@ export const useAppStore = create<AppStore>()((set, get) => {
         // ignore
       }
       const current = get()
-      const reset = resetForNewSession(sessionStateFrom(current))
-      set({ ...sessionPatch(reset), phase: 'idle', lastSummary: undefined })
+      const reset = resetForNewSession(sessionOf(current))
+      set({ ...sessionOf(reset), phase: 'idle', lastSummary: undefined })
     },
 
     async setMode(mode) {
@@ -661,52 +661,36 @@ export const useAppStore = create<AppStore>()((set, get) => {
   }
 })
 
-function sessionPatch(state: SessionViewState): SessionViewState {
-  return {
-    phase: state.phase,
-    sessionId: state.sessionId,
-    timeline: state.timeline,
-    pendingApproval: state.pendingApproval,
-    thinking: state.thinking,
-    latencyHistory: state.latencyHistory,
-    budget: state.budget,
-    egress: state.egress,
-    lastSummary: state.lastSummary,
-    lastVerification: state.lastVerification,
-    annotations: state.annotations,
-    pointer: state.pointer,
-    partialTranscript: state.partialTranscript,
-    decision: state.decision,
-    streamingFrame: state.streamingFrame,
-    ttsStatus: state.ttsStatus,
-    resolvedApprovalId: state.resolvedApprovalId,
-    dictating: state.dictating,
-    left: state.left
-  }
-}
+/** Every part of the session's state, by name: one that is missing here would never reach the screen. */
+const SESSION_PARTS = Object.keys({
+  phase: true,
+  sessionId: true,
+  timeline: true,
+  pendingApproval: true,
+  thinking: true,
+  latencyHistory: true,
+  budget: true,
+  egress: true,
+  lastSummary: true,
+  lastVerification: true,
+  annotations: true,
+  pointer: true,
+  partialTranscript: true,
+  decision: true,
+  streamingFrame: true,
+  ttsStatus: true,
+  resolvedApprovalId: true,
+  dictating: true,
+  left: true,
+  early: true,
+  waiting: true,
+  said: true,
+  beside: true
+} satisfies Record<keyof SessionViewState, true>) as Array<keyof SessionViewState>
 
-function sessionStateFrom(store: AppStore): SessionViewState {
-  return {
-    phase: store.phase,
-    sessionId: store.sessionId,
-    timeline: store.timeline,
-    pendingApproval: store.pendingApproval,
-    thinking: store.thinking,
-    latencyHistory: store.latencyHistory,
-    budget: store.budget,
-    egress: store.egress,
-    lastSummary: store.lastSummary,
-    lastVerification: store.lastVerification,
-    annotations: store.annotations,
-    pointer: store.pointer,
-    partialTranscript: store.partialTranscript,
-    decision: store.decision,
-    streamingFrame: store.streamingFrame,
-    ttsStatus: store.ttsStatus,
-    resolvedApprovalId: store.resolvedApprovalId,
-    dictating: store.dictating,
-    left: store.left
-  }
+/** The session's state alone, out of the store or for it. */
+function sessionOf(from: SessionViewState): SessionViewState {
+  return Object.fromEntries(SESSION_PARTS.map((part) => [part, from[part]])) as unknown as SessionViewState
 }
 
 export { isActivePhase }

@@ -37,6 +37,8 @@ export interface LocalCommand {
   everyday?: Everyday['ask'] | 'press' | 'search' | 'write'
   /** The same with how much, which one and which way: what is said next may be about it ("더", "아니 세 번째"). */
   asked?: Everyday
+  /** Pressed by a part of its name ("김치볶음밥 틀어 줘"): that part, as it was said. */
+  called?: string
   /** It only brings up what is needed for it (a search box, a list of orders): the same words are taken up again on what comes. */
   opens?: boolean
   /** The page these very words are about: what is left to do on it is the brain's, as soon as it is there. */
@@ -767,6 +769,26 @@ const KO_PLAY_ON = /^(?:음악|노래|티비|tv|라디오|팟캐스트)$/i
 const KO_TRY = /(줘|열어|눌러|켜|꺼|닫아|들어가|내려|올려|가)\s*봐\s*(?:줘요?|요|주세요)?$/
 // "유튜브로 가줘", "네이버 들어가", "유튜브 가자": only a site known by name; "홈으로 이동" is a tab of the page.
 const KO_GO_TO = /^(.+?)\s*(?:으로|로|에)?\s*(?:들어가|접속하?|이동하?|가|보여)(?:해)?\s*(?:줘요?|주세요|자)?$/
+// "크롬으로 돌아가 줘", "go back to Slack", "回到Chrome": the app one came from. A site would only be opened once more, in a new tab.
+const BACK_TO =
+  /^(.+?)\s*(?:으로|로)\s*(?:다시\s*)?(?:돌아가|되돌아가|돌아와)\s*(?:줘요?|주세요|자)?$|^(?:(?:go|get|jump|switch|take\s+me)\s+)?back\s+(?:over\s+)?to\s+(.+)$|^return\s+to\s+(.+)$|^(.+?)\s*[にへ]\s*戻(?:って|る|ろう)(?:ください)?$|^(?:请|請)?\s*(?:返回|回到|切回到?)\s*(.+)$|^(.+?)\s+(?:पर|में)\s+(?:वापस|वापिस)\s+(?:जाओ|चलो|जाइए|आओ)$/i
+/** "Go to Slack": an app, by a name that is no word of every day ("go to photos" is a part of what is there). */
+const GO_TO_APP = /^(?:go|jump|get)\s+(?:over\s+)?to\s+(\S+(?:\s\S+)?)$/i
+/** "Pull up GitHub", "bring Slack up": to be there, whatever it is. */
+const BRING_UP = /^(?:pull|bring|fire)\s+up\s+(?:my\s+|the\s+)?(\S+(?:\s\S+)?)$|^(?:pull|bring|fire)\s+(?:my\s+|the\s+)?(\S+(?:\s\S+)?)\s+up$/i
+/** "슬랙 보여 줘", "show me Slack": an app, when it is one. */
+const SHOW_APP =
+  /^(.+?)\s*(?:창|화면)?\s*(?:을|를|좀)?\s*보여\s*(?:줘요?|주세요|봐)?$|^show\s+(?:me\s+)?(?:my\s+|the\s+)?(\S+(?:\s\S+)?)$|^(.+?)\s*を?\s*(?:見せて|出して|表示して)(?:ください)?$|^(?:请|請)?(?:显示|顯示|调出|調出)\s*(.+?)$|^(.+?)\s+(?:को\s+)?दिखाओ$/i
+const ORDINARY_EN = /^(?:mail|music|photos?|settings|maps?|messages?|calendar|reminders?|notes?|home|clock|weather|books?|news|stocks?|contacts?|line|word|pages|numbers|keynote|shortcuts|terminal|preview|podcasts?|tv|files?|system\s+\w+)$/i
+
+/** An app that is known by this name or is installed here, and nothing on the screen that is called so. */
+function anApp(said: string, context?: LocalCommandContext): string | undefined {
+  const name = said.replace(/^(?:the|my)\s+/i, '').replace(/\s*(?:app|앱|어플|アプリ|应用|ऐप)$/i, '').trim()
+  if (!name || byName(name, context?.elements)) return undefined
+  const known = knownTarget(name)
+  return known ? (/^https?:/.test(known) ? undefined : known) : (browserApp(name) ?? context?.appCalled?.(name) ?? (context?.hasApp?.(name) ? name : undefined))
+}
+
 // "유튜브 틀어줘", "put on Netflix", "यूट्यूब चलाओ": of a site that is only watched, nothing but the site is asked for. One for music is to play.
 const PUT_ON =
   /^(.+?)\s*(?:을|를)?\s*틀어\s*(?:줘요?|주세요|봐)?$|^(?:put\s+on|play|turn\s+on|watch)\s+(\S+(?:\s\S+)?)$|^(?:put|turn)\s+(\S+(?:\s\S+)?)\s+on$|^(.+?)\s*を?\s*(?:つけて|流して|かけて|見せて)(?:ください)?$|^(?:请|請)?\s*(?:播放|放|看)\s*(\S+)$|^(.+?)\s+(?:चलाओ|चला\s?दो|लगाओ|लगा\s?दो)$/i
@@ -787,7 +809,15 @@ function fromLocalized(text: string, context?: LocalCommandContext): string {
   if (bare && knownTarget(bare)) return `open ${bare}`
   const place = KO_GO_TO.exec(text)?.[1]?.trim()
   // "엑셀 들어가 줘" as well; "사진 들어가 줘" may be a part of what is there.
-  if (place && (knownTarget(place)?.startsWith('https://') || (/들어가|접속/.test(text) && knownTarget(place) && !ORDINARY_NAME.test(place) && !byName(place, context?.elements)))) return `open ${place}`
+  if (place && (knownTarget(place)?.startsWith('https://') || (/들어가|접속|(?:으로|로)\s*가/.test(text) && knownTarget(place) && !ORDINARY_NAME.test(place) && !byName(place, context?.elements)))) return `open ${place}`
+  const back = BACK_TO.exec(text)?.slice(1).find(Boolean) ?? [GO_TO_APP.exec(text)?.[1]].find((name) => name && !ORDINARY_EN.test(name))
+  const up = BRING_UP.exec(text)?.slice(1).find(Boolean)
+  const shown = up ?? SHOW_APP.exec(text)?.slice(1).find(Boolean)?.trim()
+  const named = shown && !ORDINARY_EN.test(shown) && !ORDINARY_NAME.test(shown) ? shown : undefined
+  // "Show me GitHub" as well; "show me the target" is something on the page.
+  const site = up ?? (named && !/\b(?:my|the)\b/i.test(text) ? named : undefined)
+  const app = (back && anApp(back, context)) ?? (named && anApp(named, context)) ?? (site && !byName(site, context?.elements) && knownTarget(site) ? site : undefined)
+  if (app) return `open ${app}`
   const closing = KO_CLOSE.exec(text)
   if (closing) return `${closing[2]!.startsWith('닫') ? 'close' : 'quit'} ${closing[1]!.trim()}`
   const on = KO_SWITCH_ON.exec(text)?.[1]?.trim()

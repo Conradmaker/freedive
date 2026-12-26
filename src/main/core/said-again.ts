@@ -1,5 +1,7 @@
 import type { Everyday } from './everyday-asks'
 import { everydayAsks, everydayPlain } from './everyday-said'
+import { knownTarget } from './known-names'
+import { calledSo, namedThing } from './named-thing'
 import { cutsOf, withoutRemarks } from './said-parts'
 import { isTalk, numberOf } from './short-said'
 
@@ -39,6 +41,8 @@ export interface LastDone {
   speedBefore?: number
   /** The list it was picked from, as far as it was counted. */
   counted?: readonly string[]
+  /** What else could have been picked there, by name. */
+  names?: readonly string[]
   /** How far several in a row went together, where nothing tells how it was before them. */
   inAll?: number
 }
@@ -73,7 +77,7 @@ const FILLER: Record<Lang, RegExp> = {
 /** Said behind it, and no part of what is meant. */
 const BEHIND: Record<Lang, RegExp> = {
   ko: /(?:\s*(?:이?라고(?:요|했잖아|했어)?|이?라니까(?:요)?|말이(?:야|에요)|말한\s?(?:거|건데|거야))|(?:이|가|쪽이|게)\s?(?:더\s?)?(?:나아|낫다|낫네|낫겠다|낫겠어|나을\s?(?:듯|것\s?같아)|좋겠다|좋겠어)(?:요)?)[\s.!?…]*$/,
-  en: /[\s,]+(?:(?:is|would\s+be|sounds)\s+better|instead|please|i\s+(?:mean|meant|said)|rather|then|thanks|for\s+me|not\s+(?:that|this)(?:\s+one)?)[\s.!?…]*$/i,
+  en: /[\s,]+(?:(?:is|would\s+be|sounds)\s+better|instead|please|(?:would|will|could|can)\s+you(?:\s+please)?|i\s+(?:mean|meant|said)|rather|then|thanks|for\s+me|not\s+(?:that|this)(?:\s+one)?)[\s.!?…]*$/i,
   ja: /(?:だよ|だって(?:ば)?|ってば|(?:の)?(?:ほう|方)(?:で|に(?:して)?|が(?:いい|良い|よかった))?|(?:で)?お願い(?:します)?|です)[。！!\s]*$/,
   zh: /(?:啊|吧|呢|啦|才对|呀|更好|好一点|好了)[。！!\s]*$/,
   hi: /[\s,]+(?:ना|प्लीज़|यार|जी|(?:बेहतर|ठीक|अच्छा)\s+(?:है|रहेगा))[।!\s]*$/
@@ -119,12 +123,37 @@ const TAKE_BACK: Record<Lang, RegExp> = {
 }
 /** Once more, or it did not work. */
 const ONCE_MORE = /^(?:다시|또|한 ?번 더|안 ?(?:됐|됬|되|돼|열|나오|켜|바뀌)|못 ?(?:했|찾)|\bagain\b|(?:try|do) (?:it |that )?again|once more|retry|(?:it |that )?(?:did ?n[o']t|does ?n[o']t|is ?n[o']t) (?:work|open|there|right)|もう(?:一度|一回|いっかい)|できてない|なってない|再(?:来|试|做|次)?|又|没(?:有)?(?:成功|打开|反应)|फिर से|दोबारा|नहीं (?:हुआ|खुला|चला))/i
+/** "아니 괜찮아", "no, leave it": behind a "no" only, for alone they are said of anything. */
+const LEAVE_IT: Record<Lang, RegExp> = {
+  ko: /^(?:그냥)?(?:괜찮아|필요없어|안해도(?:돼|되)|놔둬|놔|냅둬|그냥둬|그만둬|그만)(?:요)?$/,
+  en: /^(?:it'?s (?:fine|ok|okay)|that'?s (?:fine|ok|okay)|leave it(?: (?:alone|be))?|skip it|no need|don'?t bother)$/,
+  ja: /^(?:もう)?(?:いい|結構|大丈夫|いらない|そのまま)(?:や|です|わ|よ|で)?$/,
+  zh: /^(?:没事|不用|不必|不需要)(?:了)?$/,
+  hi: /^(?:ठीक है|ज़रूरत नहीं|रहने दो)$/
+}
+/** What is said of the request before it: `not` wanted after all, to be done `again`, or meant differently (`so`). */
+export function aboutIt(text: string): 'not' | 'again' | 'so' | undefined {
+  const lang = langOf(text)
+  const said = text.trim().replace(PLAIN_END, '').replace(FILLER[lang], '')
+  const unwanted = (words: string): boolean => TAKE_BACK[lang].test(close(words, lang)) || NOT_AFTER_ALL[lang].test(close(words, lang))
+  const { marked, rest } = opened(text)
+  // "취소", "아니 됐어", "no, never mind".
+  if (unwanted(said) || (marked && (unwanted(rest) || LEAVE_IT[lang].test(close(rest, lang)))) || ONLY_NO.test(said)) return 'not'
+  if (NOT_SO[lang].test(said)) return 'so'
+  // "다시 재생해 줘", "또 다른 영상 열어 줘" say what they want themselves.
+  return ONCE_MORE.test(said) && NOTHING_MORE.test(close(said.replace(ONCE_MORE, ''), lang)) ? 'again' : undefined
+}
+const NOTHING_MORE = /^(?:(?:해|하|봐|줘요?|주세요|요|라|자|볼래|려|네|는데|어|한번|시도)*|(?: ?(?:it|that|please|for me|now|to|do|properly))*|[一二两]?[次遍下]|(?:お願い|して|やって|ください)*|(?: ?(?:करो|कर दो|कीजिए|कोशिश))*)$/i
+const ONLY_NO = /^(?:아니(?:야|요|다)?|아냐|아뇨|no|nope|nah|いや|違う|不是?|不对|नहीं)$/i
 /** Right after something was done: it was not what was meant, is to be taken back, or is to be done once more. */
 export function saysAgain(text: string): boolean {
   const lang = langOf(text)
   const said = text.trim().replace(FILLER[lang], '')
   return NOT_SO[lang].test(said) || TAKE_BACK[lang].test(close(said, lang)) || NOT_AFTER_ALL[lang].test(close(said, lang)) || ONCE_MORE.test(said)
 }
+/** What is said behind the "no". */
+export const withoutNo = (text: string): string => opened(text).rest
+
 /** Not only the last step of it. */
 const AS_IT_WAS = /원래|처음|원상|원위치|\b(?:was|were|normal|original|before)\b|元|もと|原|पहले|था/i
 /** "Never mind", "하지 마": taken back only while it is what was just done. */
@@ -156,7 +185,8 @@ const LESS: Record<Lang, RegExp> = {
 const TOGGLES = new Set<Everyday['ask']>(['sidebar', 'terminal', 'theater', 'lyrics', 'shuffle', 'captions', 'fullscreen', 'mute'])
 const TOGGLED: Record<Lang, RegExp> = {
   ko: /^(?:다시|도로|그거|그걸)*(?:펴|펼쳐|열어|닫아|접어|숨겨|보여|켜|꺼|띄워|가려|치워|풀어|해제|해제해)(?:줘요|줘|주세요|봐|놔)*$/,
-  en: /^(?:(?:open|close|show|hide|bring|turn|put|switch) (?:it|that)(?: (?:back|again|on|off|up|down|out|in))*|(?:back )?(?:on|off)(?: again)?)$/,
+  // "Turn it down" is the sound, whatever was shown or hidden before it.
+  en: /^(?!turn (?:it|that)(?: back)? (?:up|down)\b)(?:(?:open|close|show|hide|bring|turn|put|switch) (?:it|that)(?: (?:back|again|on|off|up|down|out|in))*|(?:back )?(?:on|off)(?: again)?)$/,
   ja: /^(?:もう(?:一度|一回)|また)?(?:開いて|閉じて|出して|消して|つけて|切って|隠して|見せて|表示して|オンにして|オフにして)(?:ください|くれる?)?$/,
   zh: /^(?:再|重新|还是)?(?:打开|关掉?|关上|展开|收起来?|显示|隐藏|开)(?:它|吧|一下|回来)*$/,
   hi: /^(?:फिर से |वापस |इसे )*(?:खोलो|खोल दो|बंद करो|बंद कर दो|दिखाओ|छुपाओ|छिपाओ|चालू करो|चालू कर दो)$/
@@ -235,6 +265,12 @@ const FAMILY: Partial<Record<Everyday['ask'], Family>> = {
   captions: 'captions', fullscreen: 'screen', theater: 'screen', item: 'item', tab: 'tab', 'next-tab': 'tab', 'previous-tab': 'tab', 'last-tab': 'tab',
   sort: 'sort', folder: 'folder', shuffle: 'shuffle', lyrics: 'lyrics', 'close-tab': 'closed', 'reopen-tab': 'closed'
 }
+/** "너무 밝아" is never about the sound, whatever was done last. "너무 커" may be about either. */
+const TOO_ABOUT: ReadonlyArray<readonly [RegExp, Family]> = [
+  [/밝|어두|어둡|눈부|\b(?:bright|dim|dark)\b|明る|暗|まぶし|眩し|亮|刺眼|रोशन|अंधेर/, 'light'],
+  [/빨|빠르|느리|느려|\b(?:fast|quick|slow)\b|速|早|遅|快|慢/, 'speed'],
+  [/시끄|조용|안들|\b(?:loud|quiet|hear)\b|うるさ|静か|聞こえ|响|吵|听不/, 'sound']
+]
 /** What was talked about, put back around the words that leave it out. */
 const PUT_BACK: Record<Family, Record<Lang, readonly string[]>> = {
   sound: {
@@ -306,6 +342,8 @@ const LOTS = /많이|훨씬|확|더\s?더|\b(?:lot|way|much)\b|全然|ずっと|
 const steps = (said: string, usual: number, lots: number): number => (LITTLE.test(said) ? 1 : LOTS.test(said) ? lots : usual)
 /** Done as often as it is said. */
 const AS_OFTEN = new Set<Everyday['ask']>(['next', 'previous', 'next-page', 'previous-page', 'back', 'next-tab', 'previous-tab', 'next-message', 'next-unread', 'undo', 'redo', 'faster', 'slower', 'duplicate', 'paste', 'new-tab', 'reopen-tab', 'close-tab', 'quick-look', 'parent-folder', 'archive'])
+/** What "as large as it was" can be about. */
+const SIZED = new Set<Everyday['ask'] | undefined>(['zoom', 'bigger', 'fullscreen', 'theater', 'zoom-reset'])
 /** Cmd+Z takes these back in the app they were done in. */
 const UNDONE = new Set<Everyday['ask']>(['paste', 'format', 'heading', 'checklist', 'comment-line', 'format-document', 'new-folder', 'rename', 'duplicate', 'archive', 'trash', 'junk', 'redo'])
 
@@ -443,6 +481,28 @@ const NO_NAME: Record<Lang, RegExp> = {
   zh: /(?:了|吗|呢|吧|啊|的|这个|那个|什么|怎么|为什么|好|行|对|是)$|^(?:我|你|他|她|它|这|那|怎么|为什么|什么)/,
   hi: /(?:है|हैं|हो|था|थी|क्या|क्यों|कैसे|कहाँ|नहीं|ठीक|अच्छा|ये|वो|यह|वह|मुझे|मेरा|रहा|रही|गया|करो|दो)$/
 }
+/**
+ * "아니 천천히", "아니 짧은 거", "no, in a new tab", "no, dinner first": how, where, which one or what else, and no name to put in place of
+ * the one before. What is left out here goes to the brain, which costs a second; what is wrongly taken for a name is searched for.
+ */
+const NOT_A_NAME: Record<Lang, RegExp> = {
+  ko: new RegExp(
+    [
+      // Said of a deed, of the room, or to somebody.
+      '(?:^|\\s)(?:놔|놔둬|냅둬|둬|둘게|가만|그대로|그냥|필요|있어|없어|끄|꺼|켜|닫아|열어|눌러|멈춰|줄여|키워|내려|올려|기다려|배고파|아파|더워|추워|졸려|시끄러워|고마워|(?:\\S*[먹하가놀쉬보듣찾])자|물|밥|문|불|전화|통화|회의|혼잣말|농담|실수|장난)(?:만|은|는|이|가)?$',
+      // How, how much, where and which one.
+      '(?:^|\\s)(?:천천히|조용히|빨리|크게|작게|다시|전부|모두|다|둘|하나|둘\\s?다|한|두|세|네|몇|딴|다른|또|더|덜|좀|먼저|나중|이따|지금|처음|끝|마지막|다음|이전|최신|최근|아까|방금|왼쪽|오른쪽|위|아래|옆|옆에|밑|저쪽|이쪽|그쪽|여기|거기|저기|새|탭|창|화면|소리|볼륨|음량|자막|배속|원곡|버전|이|그|저)(?:에|에서|로|으로|만|을|를|은|는|거|꺼|것|걸|쪽)?(?=\\s|$)',
+      '(?:에서|에|까지|부터|처럼|보다|대로|라고|라니까|냐고|자고)$|\\s(?:중|좀|쯤)$'
+    ].join('|')
+  ),
+  en: /^(?:in|on|at|to|from|with|without|for|by|as|into|onto|under|over|after|before)\s|\b(?:both|all|each|another|others?|else|first|last|next|previous|too|very|more|less|only|just|again|later|tomorrow|tonight|soon|wrong|button|tab|window|page|screen|audio|sound|volume|captions|carry|keep|leave|forget|stay|hold|go|going|come|start|beginning|end|close|open|turn|short(?:er)?|long(?:er)?|newer|newest|older|oldest|slow(?:er|ly)?|fast(?:er)?|quick(?:er|ly)?|quiet(?:er|ly)?|loud(?:er|ly)?|bigger|smaller|left|top|bottom|version|dinner|lunch|breakfast|dad|mum|mom|honey|time|minute|second)\b/i,
+  ja: /^(?:そのまま|ゆっくり|早く|速く|全部|両方|別の?|他の?|先に|後|もう|もっと|新しい|最初|最後|最新|次|前|上|下|左|右|隣|今|全画面|音|音量|字幕|画面)|(?:い|な|る|た)(?:やつ|もの|の)$|が先$|(?:から|まで|に|へ|だけ)$|タブ|ウィンドウ|ご飯|電話|会議|間違/,
+  zh: /^(?:在|用|从|從|到|跟|和|给|給|先|再|快|慢|别|別|不|全|都|两|兩|另|其他|下|上|左|右|旁|最|第|新|短|长|長|大|小|以后|以後|等|声音|聲音|音量|字幕|屏幕|画面|全屏)|(?:一点|一點|一些|一下|吃饭|吃飯|电话|電話|开会|開會|再说|再說)$/,
+  hi: /^(?:धीरे|जल्दी|तेज़|तेज|सब|सारे|दोनों|दूसरा|दूसरी|पहले|बाद|अगला|पिछला|नया|नई|नए|छोटा|छोटी|बड़ा|बड़ी|लंबा|लंबी|ऊपर|नीचे|आवाज़|वॉल्यूम|स्क्रीन|टैब|अभी|फिर)(?:\s|$)|\s(?:में|पर|से|तक)$|खाना|फ़ोन|फोन|मीटिंग/
+}
+/** "아니 짧은 거", "자막 있는 걸로": told by what it is like. */
+const LIKE_THAT = /[은는한던]\s(?:거|꺼|것|걸)(?:로|를|을|만)?$|(?:^|\s)(?:긴|큰|센|싼|먼|쉬운|매운|가벼운|무거운|새로운)\s(?:거|꺼|것|걸)(?:로|를|을|만)?$/
+
 /** "보사노바로", "ボサノバで": how it is said does not belong to the name. */
 const AS_NAME: Record<Lang, RegExp> = { ko: /(?:으로|로|을|를|만|거|것)$/, en: /^(?:the|a|an|to|for|with)\s+/i, ja: /(?:にして|で|に|を)$/, zh: /^(?:找|搜|放|看|听)/, hi: /\s(?:को|पर)$/ }
 /** "보사노바로 틀어 줘", "play bossa nova": the name in it. */
@@ -459,11 +519,39 @@ function nameIn({ rest: whole, lang }: Said): string | undefined {
   const words = name.split(/\s+/).length
   // A particle behind it tells that it is a name: "바다로".
   const told = name !== rest && lang === 'ko'
-  return name.length > 0 && name.length <= 40 && words <= 4 && (told || !NO_NAME[lang].test(name)) && !isTalk(rest) ? name : undefined
+  return name.length > 0 && name.length <= 40 && words <= 4 && (told || !NO_NAME[lang].test(name)) && !NOT_A_NAME[lang].test(name) && !NOT_A_NAME[lang].test(rest) && !(lang === 'ko' && LIKE_THAT.test(rest)) && !isTalk(rest) ? name : undefined
 }
 
 /** How a name is asked for that opens something. */
 const OPEN: Record<Lang, (name: string) => string> = { ko: (name) => `${name} 열어 줘`, en: (name) => `open ${name}`, ja: (name) => `${name}を開いて`, zh: (name) => `打开${name}`, hi: (name) => `${name} खोलो` }
+
+/** The same for what is to be played. */
+const PLAY: Record<Lang, (name: string) => string> = { ko: (name) => `${name} 틀어 줘`, en: (name) => `play ${name}`, ja: (name) => `${name}を再生して`, zh: (name) => `播放${name}`, hi: (name) => `${name} चलाओ` }
+
+/** And for what is only pressed. */
+const PRESS: Record<Lang, (name: string) => string> = { ko: (name) => `${name} 눌러 줘`, en: (name) => `click ${name}`, ja: (name) => `${name}を押して`, zh: (name) => `点击${name}`, hi: (name) => `${name} दबाओ` }
+const PRESS_VERB: Record<Lang, RegExp> = {
+  ko: /(?:을|를)?\s*(?:좀\s*)?(?:눌러|클릭\s?해)\s?(?:줘요?|주세요|줄래요?|봐|달라고|달라니까)?$/,
+  en: /^(?:click|tap|press|hit)(?:\s+on)?\s+(?:the\s+)?/i,
+  ja: /(?:を|で|に)?(?:押して|クリックして)(?:ください|くれる?)?$/,
+  zh: /^(?:点击|点开|点一下|点|按一下|按)/,
+  hi: /\s(?:दबाओ|दबा दो|(?:पर )?क्लिक करो)$/
+}
+/** The name of a control without its key and its count: "자막" of "자막(c)", "댓글" of "댓글 128". */
+const justSo = (label: string): string => label.toLowerCase().replace(/\s*[(（][^()（）]{1,9}[)）]\s*$/, '').replace(/(\p{L})[\s\d,.]+$/u, '$1').replace(/\s+/g, '')
+
+/** Which way and how much. */
+const HOW: Record<Lang, RegExp> = {
+  ko: /(?:더|좀|조금|쪼금|쪼끔|쬐끔|살짝|약간|많이|훨씬|확|쭉|계속|다시|도로|한번|두번|세번|이거|그거|이걸|그걸|내려|내리|올려|올리|낮춰|낮추|높여|높이|줄여|줄이|키워|키우|크게|작게|빠르게|빨리|느리게|천천히|밝게|어둡게|앞으로|뒤로|위로|아래로|밑으로|켜|꺼|해|하게|봐라?|보자|줘|주세요|주시겠어요?|줄래요?|줄게요?|줄까|달라고|만|요|라|자|고|도)/g,
+  en: /\b(?:up|down|higher|lower|more|less|further|a|an|the|bit|little|lot|tad|touch|smidge|much|way|even|slightly|some|back|again|once|twice|it|that|this|them|turn|make|put|bring|set|get|bump|crank|take|on|off|out|in|forwards?|backwards?|go|please|just|now|still|then|ok(?:ay)?|for|me|can|could|you|would|will)\b/g,
+  ja: /もっと|もう(?:少し|ちょっと|一度|一回)?|少し|ちょっと|さらに|また|上げ|下げ|大きく|小さく|速く|早く|遅く|明るく|暗く|戻し|進め|つけ|消し|上|下|前|後ろ|オン|オフ|ください|くれる|お願い|して|に|へ|を|て|の|ね|よ/g,
+  zh: /再|更|还|多|少|一?点儿?|一些|一下|大|小|高|低|快|慢|亮|暗|上|下|前|后|往|向|调|开|关|把|它|这个|那个|吧|啊|的|地|到|回|来|去|次|帮我|请/g,
+  hi: /(?:और|थोड़ा|थोड़ी|ज़रा|जरा|कम|ज़्यादा|ज्यादा|बहुत|बढ़ाओ|बढ़ा|घटाओ|घटा|ऊपर|नीचे|आगे|पीछे|वापस|फिर|से|तेज़|तेज|धीमा|धीरे|बड़ा|छोटा|इसे|इसको|उसे|करो|करें|कर|दो|दीजिए|कीजिए)/g
+}
+/** "더 내려", "a bit more": nothing but how. "Scroll down a bit" and "글씨 좀 크게" say what they are about. */
+const onlyHow = (said: string, lang: Lang): boolean => !/[\p{L}]/u.test(said.toLowerCase().replace(HOW[lang], ''))
+
+const OF_WHAT_PLAYS = /노래|곡|음악|영상|\b(?:song|track|video|music)\b|曲|歌|動画|视频|गाना|गाने|वीडियो/i
 
 /** "Turn it back up", "make them louder": the words that count, without the thing that stands for something. */
 const BARE_EN = /^(?:turn|make|put|bring|set|crank|bump|switch|play|have|keep|move|get)\s+(?:it|that|this|them|those|these)\s+(?:back\s+)?(?=\S)|^back\s+(?=(?:up|down|on|off)\b)/i
@@ -536,26 +624,30 @@ function meant(said: Said, last: LastDone, age: number): FollowUp | undefined {
   const { lang } = said
   const words = close(said.rest, lang)
   const back = (): FollowUp | undefined => takenBack(AS_IT_WAS.test(words) ? asAtFirst(last) : last)
-  if (TAKE_BACK[lang].test(words)) return back()
+  // "다시 원래 크기로" after a song was paused: that is the size of the page.
+  const own = knows(said.rest)
+  if (TAKE_BACK[lang].test(words)) return own?.ask === 'zoom-reset' && !SIZED.has(last.asked?.ask) ? undefined : back()
   // "좋아요 취소해", "고정 풀어, 원래대로": with the name of what was done.
   const bare = said.rest.split(/\s+/).filter((word) => !(word.length > 1 && inWords(last.said, word, lang))).join(' ')
   if (bare !== said.rest && bare && (TAKE_BACK[lang].test(close(bare, lang)) || (last.menu && TOGGLED[lang].test(close(bare, lang))))) return back()
   // "자막 끄고 원래대로": the first says how.
   const [cut] = cutsOf(said.rest).filter(({ rest }) => TAKE_BACK[lang].test(close(rest, lang)))
   if (cut) {
-    const own = knows(cut.head)
-    return own ? { asked: own } : back()
+    const first = knows(cut.head)
+    return first ? { asked: first } : back()
   }
   if (last.asked && UNDONE.has(last.asked.ask) && TO_THE_INBOX.test(said.rest)) return back()
   if (age <= NOT_AFTER_ALL_MS && NOT_AFTER_ALL[lang].test(words) && (said.marked || lang !== 'ko')) return takenBack(last)
   if (age > PUT_RIGHT_MS) return undefined
   const { asked } = last
-  const own = knows(said.rest)
   if (asked) {
     if (MORE[lang].test(words)) return done(further(last, said.rest))
     if (LESS[lang].test(words)) return done(less(last))
     const too = TOO[lang].findIndex((rule) => rule.test(words))
-    if (too >= 0) return done(other(last, too === 0 ? -1 : 1))
+    // "너무 시끄러 좀만 줄여" is the sound, whatever was done before it.
+    const about = own ? FAMILY[own.ask] : TOO_ABOUT.find(([rule]) => rule.test(words))?.[1]
+    if (too >= 0 && (!about || about === FAMILY[asked.ask])) return done(other(last, too === 0 ? -1 : 1))
+    if (too >= 0 && !own) return undefined
     if (asked.ask === 'volume-to') {
       const by = bySoMuch(words, lang, asked.percent)
       if (by) return done(by)
@@ -564,7 +656,7 @@ function meant(said: Said, last: LastDone, age: number): FollowUp | undefined {
       const full = inFull(said, asked)
       return done(full ?? ('on' in asked ? undefined : asked))
     }
-    if (/^(?:next|previous|next-tab|previous-tab)$/.test(asked.ask) && (THE_ONE_BEFORE[lang].test(words) || BESIDE[lang].some(([rule, way]) => rule.test(words) && way === (/^next/.test(asked.ask) ? -1 : 1)))) return takenBack(last)
+    if (/^(?:next|previous|next-tab|previous-tab)$/.test(asked.ask) && !(/tab/.test(asked.ask) && OF_WHAT_PLAYS.test(said.rest)) && (THE_ONE_BEFORE[lang].test(words) || BESIDE[lang].some(([rule, way]) => rule.test(words) && way === (/^next/.test(asked.ask) ? -1 : 1)))) return takenBack(last)
     if (asked.ask === 'seek' && said.marked) {
       const way = OTHER_WAY[lang].findIndex((rule) => rule.test(words))
       if (way >= 0 && (way === 0) !== asked.seconds > 0) return done({ ask: 'seek', seconds: -2 * asked.seconds })
@@ -577,8 +669,11 @@ function meant(said: Said, last: LastDone, age: number): FollowUp | undefined {
       if (at !== undefined && at !== 0 && at !== asked.at) return last.left ? { back: true, said: NTH[lang](at) } : { asked: { ...asked, at } }
       if (at === asked.at) return undefined
     }
-    // "더 크게", "아니 30": what has a meaning of its own keeps it unless it says that it goes on from there.
-    const goesOn = said.marked || !own || /더|좀|조금|다시|\b(?:more|bit|little|back|again|even)\b|もっと|もう|再|更|और|थोड़/i.test(said.rest)
+    // "Go back a bit" after a scroll goes up the page again; after a pause it goes back in what plays.
+    if (own?.ask === 'seek' && own.seconds < 0 && !/\d/.test(said.rest) && onlyHow(said.rest, lang) && (asked.ask === 'scroll' || (asked.ask === 'seek' && asked.seconds > 0))) return done(less(last))
+    // "더 크게", "아니 30": what has a meaning of its own keeps it unless it says that it goes on from there. What is only on or
+    // off takes no "a bit": "Full screen", "Turn it down a bit".
+    const goesOn = !own || (!TOGGLES.has(asked.ask) && onlyHow(said.rest, lang) && (said.marked || /더|좀|조금|다시|\b(?:more|bit|little|back|again|even)\b|もっと|もう|再|更|और|थोड़/i.test(said.rest)))
     const full = goesOn && (!own || FAMILY[own.ask] !== FAMILY[asked.ask]) ? inFull(said, asked) : undefined
     if (full) {
       // Ten seconds were gone forward already: "no, thirty" is twenty more.
@@ -592,8 +687,20 @@ function meant(said: Said, last: LastDone, age: number): FollowUp | undefined {
   if (!said.marked) return undefined
   if (own) return { asked: own }
   const name = nameIn(said)
+  if (last.names) {
+    // "공유 눌러 줘", "아니 설정": another control of that page, by all of its name.
+    const pressed = said.rest.replace(PRESS_VERB[lang], '').trim()
+    if (last.names.some((one) => justSo(one) === justSo(pressed))) return { ...(last.left ? { back: true } : {}), said: PRESS[lang](pressed) }
+    const asks = namedThing(last.said)?.plays ? PLAY[lang] : OPEN[lang]
+    const instead = asks(said.rest.replace(WITH_VERB[lang], ''))
+    const words = namedThing(instead)?.words
+    // "김치볶음밥 틀어 줘", "아니 고양이 영상": another one of those that stood there.
+    if (words && !NOT_A_NAME[lang].test(said.rest) && last.names.some((one) => calledSo(words, one))) return last.left ? { back: true, said: instead } : { said: instead }
+    // None of them: "아니 재즈".
+    if (name && last.query) return knownTarget(name) ? undefined : { said: asks(name) }
+  }
   // "아니 보사노바로": the same request with this in it.
-  if (name && name !== last.query && last.query && last.said.includes(last.query)) {
+  if (name && name !== last.query && last.query && last.said.includes(last.query) && !knownTarget(name)) {
     // "아니 유튜브에서 재즈 틀어 줘" is all of it again.
     const around = last.said.replace(last.query, ' ').split(/\s+/)
     if (!name.split(/\s+/).some((word) => word.length > 1 && around.includes(word))) return { said: last.said.replace(last.query, name) }
@@ -687,8 +794,9 @@ export function repaired(text: string, way: (said: string) => string | boolean):
   }
   if (!strong) return undefined
   const query = way(first)
-  const name = typeof query === 'string' && first.includes(query) && !way(rest) ? nameIn({ lang, marked: true, rest }) : undefined
   const alone = knows(rest)
+  // "… 아니 첫 번째 거 틀어 줘" is no other thing to look for, though there is no list yet.
+  const name = typeof query === 'string' && first.includes(query) && !alone && !way(rest) ? nameIn({ lang, marked: true, rest }) : undefined
   for (const words of [...(name ? [first.replace(query as string, name)] : []), ...cutBacks(first, rest, lang), ...(alone && !asked && ON_WHAT_IS_CHOSEN.has(alone.ask) && alone.ask !== 'like' ? [] : [rest])]) if (way(words)) return { said: words }
   return undefined
 }

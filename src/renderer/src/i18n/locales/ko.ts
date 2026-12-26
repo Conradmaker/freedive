@@ -175,6 +175,7 @@ export const ko = {
     stepsDone: '단계 {count}개',
     stepsEarlier: '이전 단계 {count}개',
     stepsLeft: '남은 일: {left}',
+    stepsNext: '다음: {said}',
     stepsMissed: '{count}개 못 함',
     latencyAppResponse: '앱 반응',
     latencyVoice: '음성',

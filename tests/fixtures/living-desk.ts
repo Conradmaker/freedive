@@ -93,7 +93,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
   let clock = 1_000_000
   const time = (): number => (options.timers ? Date.now() : clock)
   let scene = sceneFor(front, lang)
-  let coming: { at: number; scene: Scene } | undefined
+  let coming: { at: number; scene: Scene; from?: Scene; named: number } | undefined
   let acts = 0
   /** The app whose menu bar was read last. */
   let menuOf: string | undefined
@@ -112,17 +112,23 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     const [width, height] = options.leads?.size?.(one) ?? [one.width, one.height]
     return { ...one, width, height, axHandle: `${swapped ? 'n' : 'h'}${index}`, pressable: true } as ScreenElement
   })
-  const show = (next: Scene, after = loads): void => { if (!options.never) coming = { at: time() + after, scene: next } }
+  const show = (next: Scene, after = loads): void => { if (!options.never) coming = { at: time() + after, scene: next, named: time() + after - 700 } }
+  // YouTube writes the new page down at once, all else when the page is there: until then ⌘[ goes back from the old one.
+  const arrive = (): void => { if (coming?.from) past.push(coming.from); [scene, coming] = [coming!.scene, undefined] }
   const leave = (next: Scene, after = loads): void => {
-    past.push(scene)
+    const atOnce = options.newTabs === true || (/YouTube/.test(scene.title) && /YouTube/.test(next.title))
+    const from = scene
+    if (atOnce) past.push(scene)
     show(options.newTabs ? { ...next, elements: [{ role: 'Button', label: '뒤로', x: 20, y: 60, width: 30, height: 30, inPage: false, disabled: true } as ScreenElement, ...next.elements] } : next, after)
+    if (coming && !atOnce) coming.from = from
+    else if (coming && !options.newTabs) coming.named = time() + 40
   }
   const look = (): Scene => {
     if (focusing && time() >= focusing.at) [scene, focusing] = [focusing.field, undefined]
     if (time() < blind) return { ...scene, elements: [] }
-    if (coming && time() >= coming.at) [scene, coming] = [coming.scene, undefined]
-    // YouTube and many a shop change the name of the page at once and leave the old list there for most of a second.
-    else if (coming && [/YouTube/, /모두마켓/].some((site) => site.test(scene.title) && site.test(coming!.scene.title)) && time() >= coming.at - 700 && time() < coming.at - 250) return { ...scene, title: coming.scene.title }
+    if (coming && time() >= coming.at) arrive()
+    // YouTube changes the name of the page at once and leaves the old list there until the new one comes; many a shop does for most of a second.
+    else if (coming && [/YouTube/, /모두마켓/].some((site) => site.test(scene.title) && site.test(coming!.scene.title)) && time() >= coming.named && time() < coming.at - 250) return { ...scene, title: coming.scene.title }
     // The title and the first half are there a little sooner.
     else if (coming && !options.whole && coming.scene.title !== scene.title && time() >= coming.at - 250) return { ...coming.scene, elements: coming.scene.elements.slice(0, Math.floor(coming.scene.elements.length / 2)) }
     return scene
@@ -178,9 +184,11 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     const keys = (a.keys ?? []).join('+')
     if (a.type === 'open-app') {
       const words = /[?&](?:search_query|q|query)=([^&]+)/.exec(a.app ?? '')?.[1]
+      // The page that was coming before it has its name already, and does not go back to the old one.
+      if (coming && time() >= coming.named) scene = { ...scene, title: coming.scene.title }
       if (/youtube\.com\/results/.test(a.app ?? '')) return show({ ...found(decodeURIComponent(words ?? '').replace(/\+/g, ' ')), ...{ app: 'Google Chrome', elements: turned(sceneFor('chrome-youtube-results', lang), listed, (label) => `${decodeURIComponent(words ?? '')} ${label}`), title: `${decodeURIComponent(words ?? '')} - YouTube - Chrome` } })
       if (/^https:\/\/www\.youtube\.com\/?$/.test(a.app ?? '')) return leave({ ...sceneFor('chrome-youtube-results', lang), title: 'YouTube - Chrome' })
-      if (/^https?:/.test(a.app ?? '')) return leave({ ...sceneFor('chrome-article', lang), title: `${words ? decodeURIComponent(words) : new URL(a.app!).host} - Chrome` })
+      if (/^https?:/.test(a.app ?? '')) return leave({ ...sceneFor('chrome-article', lang), title: `${words ? decodeURIComponent(words) : /\.naver\.com\/?$/.test(a.app!) ? 'NAVER' : new URL(a.app!).host} - Chrome` })
       const next = options.onApp?.(a.app ?? '')
       // In front already: its window stays as it is.
       if (!next && (scene.app.toLowerCase() === (a.app ?? '').toLowerCase() || (NOTES.test(scene.app) && NOTES.test(a.app ?? '')))) return
@@ -195,7 +203,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     if (a.type === 'scroll' && options.onScroll) return show(options.onScroll(scene, a), 150)
     // On a page that is there by half as well.
     const { elements } = look()
-    if (a.type === 'click' && coming && elements !== scene.elements) [scene, coming] = [coming.scene, undefined]
+    if (a.type === 'click' && coming && elements !== scene.elements) arrive()
     if (a.type === 'click') return press(elements.find((one) => one.label === a.label && (a.x === undefined || Math.abs(one.x - a.x) < 2)) ?? elements.find((one) => one.label === a.label))
     if (a.type !== 'key') return
     turn(keys)
@@ -206,6 +214,7 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     else if (keys === 'enter' && scene.app === 'Finder') scene = scene.field ? { ...scene, field: undefined as never } : field('TextField', '이름')
     else if (keys === 'enter' && scene.field?.role === 'SearchField') show({ ...scene, field: undefined as never })
     else if (keys === 'shift+n' && browser()) show({ ...scene, title: `next ${scene.title}` })
+    else if (keys === 'cmd+.') coming = undefined
     else if (/^cmd\+(?:\[|left)$/.test(keys) && browser() && past.length > 0) show(past.pop()!, Math.min(loads, 400))
     else if (keys === 'cmd+w' && options.newTabs && past.length > 0) show(past.pop()!, Math.min(loads, 100))
     else if (/^cmd\+(?:\[|\]|left|right)$/.test(keys) && browser()) show({ ...sceneFor('chrome-article', lang), title: 'before - Chrome' })

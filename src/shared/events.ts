@@ -351,6 +351,20 @@ export type EngineEvent =
       reason?: string
       at: number
     }
+  /**
+   * Requests said while one was being done, each to be done after the one before it. `heard`: what was said last is one of them, or
+   * about them, and no word on the request under way. `begins`: the one that is taken up now. `beside`: the turn of what was said
+   * last, done at once beside the request under way (the volume).
+   */
+  | {
+      type: 'session.queue'
+      sessionId: string
+      waiting: string[]
+      heard?: true
+      begins?: string
+      beside?: string
+      at: number
+    }
   /** TTS playback generation changes (barge-in discards stale generations). */
   | {
       type: 'tts.state'

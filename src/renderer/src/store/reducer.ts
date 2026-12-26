@@ -135,6 +135,12 @@ export interface SessionViewState {
   left?: string
   /** The turns of what is done while a sentence is still being said, and the first step of those in the list. */
   early?: { turns: readonly string[]; first?: string }
+  /** Requests that are heard and wait until the one under way is done. */
+  waiting?: readonly string[]
+  /** What was said last, and what it took off the screen: given back when it is no word on the work under way. */
+  said?: { id: string; left?: string; annotations: Annotation[] }
+  /** The turn of a request done beside the one under way, and its message in the list. */
+  beside?: { turnId: string; id: string }
 }
 
 export const initialSessionState: SessionViewState = {
@@ -167,11 +173,16 @@ function appendRequest(timeline: TimelineEntry[], message: TimelineMessage, firs
   return at < 0 ? appendMessage(timeline, message) : capTimeline([...timeline.slice(0, at), message, ...timeline.slice(at)])
 }
 
-function upsertAction(timeline: TimelineEntry[], action: TimelineAction): TimelineEntry[] {
+/** `under`: the message it belongs to, when that is not the last one. */
+function upsertAction(timeline: TimelineEntry[], action: TimelineAction, under?: string): TimelineEntry[] {
   const index = timeline.findIndex(
     (entry) => entry.kind === 'action' && entry.actionId === action.actionId
   )
-  if (index === -1) return capTimeline([...timeline, action])
+  if (index === -1) {
+    const message = under === undefined ? -1 : timeline.findIndex((entry) => entry.id === under)
+    const next = message < 0 ? -1 : timeline.findIndex((entry, at) => at > message && entry.kind === 'user')
+    return capTimeline(next < 0 ? [...timeline, action] : [...timeline.slice(0, next), action, ...timeline.slice(next)])
+  }
   const next = [...timeline]
   // Later events update the step but keep the approval it was given.
   next[index] = { ...action, approval: (timeline[index] as TimelineAction).approval }
@@ -179,6 +190,35 @@ function upsertAction(timeline: TimelineEntry[], action: TimelineAction): Timeli
 }
 
 let localMessageCounter = 0
+const messageId = (role: 'user' | 'assistant', at: number): string => `msg-${at}-${role}-${(localMessageCounter += 1)}`
+
+/**
+ * Said while something else was done. One that waits stands in the list once its turn comes; one done beside the work stands above the
+ * request under way, whose steps go on.
+ */
+function applyQueue(state: SessionViewState, event: Extract<BridgeEvent, { type: 'session.queue' }>): SessionViewState {
+  const { said } = state
+  const message = said && (event.heard || event.beside !== undefined) ? state.timeline.find((entry) => entry.id === said.id) : undefined
+  const next: SessionViewState = { ...state, waiting: event.waiting.length > 0 ? event.waiting : undefined }
+  if (said && message) {
+    const rest = state.timeline.filter((entry) => entry !== message)
+    const under = event.beside === undefined ? -1 : rest.findLastIndex((entry) => entry.kind === 'user')
+    next.timeline = event.beside === undefined ? rest : [...rest.slice(0, Math.max(0, under)), message, ...rest.slice(Math.max(0, under))]
+    next.left = said.left
+    next.annotations = said.annotations
+    next.said = undefined
+    next.beside = event.beside === undefined ? undefined : { turnId: event.beside, id: message.id }
+  }
+  if (event.begins === undefined) return next
+  const id = messageId('user', event.at)
+  return {
+    ...next,
+    annotations: [],
+    left: undefined,
+    said: undefined,
+    timeline: appendMessage(next.timeline, { kind: 'user', id, text: event.begins, at: event.at })
+  }
+}
 
 /**
  * Pure reducer for bridge events. Kept separate from zustand so UI state
@@ -204,6 +244,7 @@ export function applyBridgeEvent(
       if (event.state === 'idle' && !state.pendingApproval) delete next.pendingApproval
       // Stop (and errors) end the session's marks with it (Opensky MARK-2); a finished answer keeps them.
       if (event.state === 'idle') next.annotations = []
+      if (event.state === 'idle') delete next.waiting
       if (event.state === 'idle' || event.state === 'done' || event.state === 'error') delete next.left
       if (event.state !== 'done' && event.state !== 'idle' && event.state !== 'error') {
         delete next.lastVerification
@@ -262,14 +303,13 @@ export function applyBridgeEvent(
         event.role === 'assistant'
           ? state.timeline.filter((entry) => entry.id !== 'assistant-interim')
           : state.timeline
-      localMessageCounter += 1
-      const id = `msg-${event.at}-${event.role}-${localMessageCounter}`
+      const id = messageId(event.role, event.at)
       const request = event.final && event.role === 'user'
       return {
         ...state,
         ...(event.final ? { partialTranscript: undefined } : {}),
         // A new request clears the last one's marks.
-        ...(request ? { annotations: [], left: undefined, early: undefined } : {}),
+        ...(request ? { annotations: [], left: undefined, early: undefined, said: { id, left: state.left, annotations: state.annotations } } : {}),
         timeline: appendRequest(withoutInterim, {
           kind: event.role === 'user' ? 'user' : 'assistant',
           id,
@@ -278,6 +318,8 @@ export function applyBridgeEvent(
         }, request ? state.early?.first : undefined)
       }
     }
+    case 'session.queue':
+      return applyQueue(state, event)
     case 'thinking':
       return {
         ...state,
@@ -301,7 +343,7 @@ export function applyBridgeEvent(
           detailKey: event.detailKey,
           postCheck: event.postCheck,
           at: event.at
-        })
+        }, state.beside !== undefined && event.turnId === state.beside.turnId ? state.beside.id : undefined)
       }
     case 'progress':
       return { ...state, left: event.left || undefined }

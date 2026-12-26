@@ -32,6 +32,18 @@ function kept(action: Action): Pick<RunStep, 'action' | 'chars'> {
   return { action: 'label' in action && action.label ? { ...action, label: words(action.label, 80) } : action }
 }
 
+const newRun = (request: string, at: number): RunRecord => ({
+  id: `run-${at.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+  at,
+  ms: 0,
+  request: words(request),
+  end: 'unverified',
+  allowed: 0,
+  refused: 0,
+  apps: [],
+  steps: []
+})
+
 const squeezed = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
 /** The control's kind and its field's name, for the next time the same is asked. */
@@ -57,6 +69,10 @@ export class RunHistory {
   private askedAt: number | undefined
   /** What was done while the words were still being said, by turn: it belongs to the request they turn out to be. */
   private readonly early = new Map<string, Array<{ event: ActionEvent; app: string | undefined; began: number }>>()
+  /** What was said last, and whether the request under way had been corrected before that. */
+  private said: { text: string; at: number; steered: true | undefined } | undefined
+  /** A request done beside the one under way, by its turn: an entry of its own. */
+  private beside: { turnId: string; run: RunRecord } | undefined
 
   constructor(
     private readonly dir: string,
@@ -75,22 +91,33 @@ export class RunHistory {
       case 'transcript':
         // Dictated sentences are what was typed, not requests.
         if (event.role !== 'user' || !event.final || !event.text.trim() || this.dictating) return
+        this.said = { text: event.text, at: event.at, steered: this.open?.steered }
         // Said while it runs, it corrects or answers this request. One that only cleared a mark never ended.
         if (this.open && this.busy) {
           if (squeezed(event.text) !== squeezed(this.open.request)) this.open.steered = true
           return
         }
-        if (this.failed !== undefined) this.end(event.at, 'failed')
-        this.open = { id: `run-${event.at.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: event.at, ms: 0, request: words(event.text), end: 'unverified', allowed: 0, refused: 0, apps: [], steps: [] }
+        this.begin(event.text, event.at)
+        return
+      case 'session.queue':
+        // It was no word on the request under way: that one is as it was before.
+        if (this.said && (event.heard || event.beside !== undefined)) {
+          if (this.open && this.said.at > this.open.at) this.open.steered = this.said.steered
+          if (event.beside !== undefined) this.beside = { turnId: event.beside, run: newRun(this.said.text, this.said.at) }
+          this.said = undefined
+        }
+        if (event.begins !== undefined) this.begin(event.begins, event.at)
         return
       case 'action': {
         if (event.status === 'executing') this.doing = { id: event.actionId, at: event.at }
         const early = this.early.get(event.turnId ?? '')
-        if ((!early && !this.open) || NO_STEP.has(event.action.type) || !['done', 'blocked', 'error'].includes(event.status)) return
+        const beside = this.beside && event.turnId === this.beside.turnId ? this.beside.run : undefined
+        if ((!early && !beside && !this.open) || NO_STEP.has(event.action.type) || !['done', 'blocked', 'error'].includes(event.status)) return
         const app = event.action.type === 'open-app' ? words(event.action.app, 200) : this.frontApp()
         const began = this.doing?.id === event.actionId ? this.doing.at : event.at
         this.doing = undefined
         if (early) early.push({ event, app, began })
+        else if (beside) this.aside(beside, event, began)
         else this.add(event, app, began)
         return
       }
@@ -128,6 +155,20 @@ export class RunHistory {
         return
       default:
     }
+  }
+
+  private begin(request: string, at: number): void {
+    if (this.failed !== undefined) this.end(at, 'failed')
+    this.open = newRun(request, at)
+  }
+
+  /** Done and over with its last step; it touches no app. */
+  private aside(run: RunRecord, event: ActionEvent, began: number): void {
+    const missed = event.status !== 'done'
+    run.steps.push({ ...kept(event.action), ...(missed ? { missed } : {}), from: Math.max(0, began - run.at), to: Math.max(0, event.at - run.at) })
+    const done: RunRecord = { ...run, ms: Math.max(0, event.at - run.at), end: missed ? 'unverified' : 'verified' }
+    this.runs = [done, ...this.runs.filter((one) => one.id !== run.id)].slice(0, KEPT)
+    this.write()
   }
 
   /** One step more of the run under way; one that was done before the words were over began with it. */

@@ -112,7 +112,7 @@ const PLAY = [
   /^()play\s+(.+?)\s+(?:on|in|from)\s+youtube$/i,
   /^()(?:open|go\s+to|start)\s+youtube\s+(?:and|then|and\s+then)\s+(?:play|put\s+on|watch)\s+(.+)$/i,
   /^(.*?ユーチューブ|.*?YouTube)で\s*(.+?)\s*を?\s*(?:再生して|流して|かけて|見せて)(?:ください|くれる)?$/i,
-  /^()(?:请|請|帮我|幫我)?\s*(?:打开|打開|在|用|去|到)?\s*(?:YouTube|油管)\s*(?:上面?|里面?|裡)?\s*(?:播放|放|播|看|听|聽)(?:一下|一首|一个|一個)?\s*(.+?)$/i,
+  /^()(?:请|請|帮我|幫我)?\s*(?:打开|打開|在|用|去|到)?\s*(?:YouTube|油管)\s*(?:上面?|里面?|裡)?\s*(?:播放|放|播|看|听|聽)(?:一下|一首|一个|一個|一?[点點些])?\s*(.+?)$/i,
   /^()(?:youtube|यू\s?ट्यूब)\s*(?:पर|में|पे)\s+(.+?)\s*(?:को\s+)?(?:चलाओ|चलाएं|चलाइए|चला\s*(?:दो|दीजिए)|बजाओ|बजा\s*दो|लगाओ|लगा\s*दो|सुनाओ)$/i
 ]
 /** Something on the page or in the player, not what to look for. */
@@ -165,7 +165,7 @@ export function placeAhead(input: string): string | undefined {
 function playOn(text: string, context?: LocalCommandContext): PageFirst | null {
   for (const pattern of PLAY) {
     const [, where = '', what = ''] = pattern.exec(text) ?? []
-    const query = what.trim().replace(/(?:を)?(?:探して|検索して|見つけて|さがして)$/, '').replace(/^(\S+\s\S.*?)\s+for\s+me$/i, '$1')
+    const query = what.trim().replace(/(?:を)?(?:探して|検索して|見つけて|さがして)$/, '').replace(/^(\S+\s\S.*?)\s+for\s+me$/i, '$1').replace(/^(?:me\s+)?(?:some|a\s+(?:bit|little)\s+of|a\s+few|an?)\s+(?=\S)/i, '')
     if (query.length < 2 || query.length > 80 || ON_THE_PAGE.test(query) || isChained(query) || !searchUrl('youtube', query)) continue
     const app = searchUrl('youtube', query)!
     // "크롬에서 유튜브 …": the browser that was named.

@@ -73,6 +73,7 @@ describe('what is to be looked up', () => {
     ['겨울 이불 찾아봐 퀸 사이즈로', '겨울 이불 퀸 사이즈'],
     ['검색창에 전기장판 쳐 줘', '전기장판'],
     ['can you look up how to tie a tie please', 'how to tie a tie'],
+    ['show me some cat videos', 'cat videos'],
     ['加湿器で探し直して', '加湿器'],
     ['帮我搜一下红烧肉怎么做', '红烧肉怎么做'],
     ['पनीर की रेसिपी सर्च करो', 'पनीर की रेसिपी']

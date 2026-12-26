@@ -117,6 +117,20 @@ describe('RunHistory', () => {
     expect([later!.way, later!.steered, corrected!.steered, plain!.steered, plain!.way]).toEqual([1, undefined, true, undefined, undefined])
   })
 
+  it('keeps each request that was said while another was done by itself (TASK-99)', () => {
+    const queue = (rest: Partial<Extract<EngineEvent, { type: 'session.queue' }>>): EngineEvent => ({ type: 'session.queue', sessionId: 's', waiting: [], at, ...rest })
+    const by = (turnId: string, action: Action): EngineEvent => ({ ...did(action), turnId }) as EngineEvent
+    const [louder, full]: Action[] = [{ type: 'key', keys: ['volume-up'] }, { type: 'key', keys: ['f'] }]
+    // One waits, and is taken up; it was no correction of the first.
+    const waited = play(said('첫 번째 거 틀어 줘'), state('thinking'), said('전체 화면으로 해 줘'), queue({ waiting: ['전체 화면으로 해 줘'], heard: true }), did(click), over(), queue({ begins: '전체 화면으로 해 줘' }), state('thinking'), did(full!), over()).list()
+    expect(waited.map(({ request, steered, steps }) => [request, steered, steps.length])).toEqual([['전체 화면으로 해 줘', undefined, 1], ['첫 번째 거 틀어 줘', undefined, 1]])
+    // The sound beside the work of the brain: an entry of its own, and the work is as it was.
+    const beside = play(said('이 글 요약해 줘'), state('thinking'), said('소리 키워 줘'), queue({ beside: 'b1' }), by('b1', louder!), by('t1', click), over()).list().slice(0, 2)
+    expect(beside.map(({ request, steered, end, steps }) => [request, steered, end, steps.map((step) => step.action.type)])).toEqual([['이 글 요약해 줘', undefined, 'verified', ['click']], ['소리 키워 줘', undefined, 'verified', ['key']]])
+    // What was put right before that stays so.
+    expect(play(said('메일 보내 줘'), state('thinking'), said('아니, 내일로'), said('소리 키워 줘'), queue({ beside: 'b2' }), by('b2', louder!), did(click), over()).list().slice(0, 2).map(({ steered }) => steered)).toEqual([true, undefined])
+  })
+
   it('says what failed, unless it went on after the error', () => {
     const history = play(said('하나'), state('thinking'), failed, state('error'), said('둘'), state('thinking'), failed, did(click), over())
     expect(history.list().map((run) => [run.request, run.end, run.error])).toEqual([['둘', 'verified', undefined], ['하나', 'failed', 'provider-timeout']])

@@ -40,8 +40,8 @@ describe('what is only hung onto a request', () => {
     expect(['틀어 줘 빨리', 'play it for me', 'just play it now', '재생해 달라고'].map(playsThat)).toEqual([true, true, true, true])
     const jazz = `${YOUTUBE}/results?search_query=${encodeURIComponent('재즈')}`
     expect([pageFirst('유튜브에서 재즈 틀어 줘 빨리', CONTEXT)?.action.app, pageOn(YOUTUBE, '재즈 틀어 줘 얼른', CONTEXT)?.action.app]).toEqual([jazz, jazz])
-    expect(pageFirst('play some jazz on youtube for me please', CONTEXT)?.first).toBe('some jazz')
-    expect(pageOn(YOUTUBE, 'play some jazz for me', CONTEXT)?.first).toBe('some jazz')
+    expect(pageFirst('play some jazz on youtube for me please', CONTEXT)?.first).toBe('jazz')
+    expect(pageOn(YOUTUBE, 'play some jazz for me', CONTEXT)?.first).toBe('jazz')
   })
 
   it('nor does the word it goes on with, said behind a pause', () => {

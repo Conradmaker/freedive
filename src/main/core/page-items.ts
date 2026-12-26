@@ -292,6 +292,28 @@ export function countedOn<T extends Listed>(elements: readonly T[] | null | unde
   return { keys: all, shown: all.map((key) => items[keys.indexOf(key)]) }
 }
 
+/** "freenet.org" beside a story is where it stands, not what it is called. */
+const WHERE_IT_IS = /^\s*(?:https?:\/\/|www\.)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?\s*$/i
+/**
+ * "The fried rice one": the one thing in view that is called so, wherever on it that is written. Of several the one that is of the
+ * page's list (`items`), for a menu and a tag say the same words; `at` is its number in that list, 0 for none. Undefined when there is
+ * none, or still more than one.
+ */
+export function thingCalled<T extends Listed>(isCalledSo: (name: string, listed: boolean) => boolean, elements: readonly T[] | null | undefined, leads: Leads | undefined, items: ReadonlyArray<Listed | undefined> = []): { one: T; at: number } | undefined {
+  const things = new Map<string, T>()
+  const list = leads ? items.map((one) => one && keyOf(one, leads)) : []
+  for (const one of elements ?? []) {
+    const [to, name] = [leads?.to.get(one.axHandle ?? ''), one.whole ?? one.label]
+    if (!to || !leads || one.inPage === false || WHERE_IT_IS.test(name)) continue
+    const key = keyIn(to, leads)
+    if (!isCalledSo(name, list.includes(key))) continue
+    if (!things.has(key)) things.set(key, one)
+  }
+  const named = [...things.keys()]
+  const [key, ...more] = named.length > 1 ? named.filter((one) => list.includes(one)) : named
+  return key !== undefined && more.length === 0 ? { one: things.get(key)!, at: list.indexOf(key) + 1 } : undefined
+}
+
 /** One thing of the page with all of its links: a mix is "Mix" and "Related playlist - Coldplay". */
 export interface ThingThere { links: PageLink[]; at: number }
 /** The things of one kind on the whole page, in the order the page itself has them; on YouTube its videos, without what is paid for. */

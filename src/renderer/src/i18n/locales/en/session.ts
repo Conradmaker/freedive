@@ -86,6 +86,7 @@ export const session = {
     stepsDone: '{count} steps',
     stepsEarlier: '{count} earlier steps',
     stepsLeft: 'Still to do: {left}',
+    stepsNext: 'Next: {said}',
     stepsMissed: '{count} not done',
     latencyAppResponse: 'App',
     latencyVoice: 'Voice',

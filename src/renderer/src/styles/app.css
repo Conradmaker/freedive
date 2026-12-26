@@ -1697,6 +1697,13 @@
   color: var(--aui-ink);
 }
 
+/* Its turn has not come yet: an outline and quieter words, like a step to come. */
+.tl-user[data-waiting] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--aui-border);
+  color: var(--aui-muted);
+}
+
 .tl-user p {
   margin: 0;
   font-size: var(--fd-fs-body);

@@ -145,6 +145,23 @@ function said(can: Record<string, string | null>, { takes = 0, waits = [] as str
   }
 }
 
+describe('a pause behind words that are a request already', () => {
+  it('has them done as they stand, but not where a word there tells that more comes', async () => {
+    const whole = async (text: string): Promise<string[]> => {
+      const one = said({ 'search for lofi': '', 'search for lofi and': '' })
+      one.sentence.hear(text, true, true)
+      await one.settle()
+      return one.did
+    }
+    expect(await whole('search for lofi')).toEqual(['search for lofi'])
+    // Not even looked for: "lofi and" may be found as well as "lofi".
+    const one = said({ 'search for lofi and': '' })
+    one.sentence.hear('search for lofi and', true, true)
+    await one.settle()
+    expect([one.did, one.looked]).toEqual([[], ['search for lofi']])
+  })
+})
+
 describe('while it is still being said', () => {
   it('a part is done at the second reading that has it, and the next one after it', async () => {
     const one = said({ '소리 줄여': '', '자막 켜': '', '전체 화면 해 줘': '' })

@@ -178,7 +178,7 @@ describe('what is wanted bigger', () => {
 
 describe('with a reason beside it', () => {
   it('is what is asked for without it', () => {
-    for (const words of ['시끄러워서 그런데 소리 좀 줄여 줘', '소리 좀 줄여 줘 시끄러워', 'it is too loud, turn it down', '太吵了，小声一点']) expect([words, everydayAsks(words)?.map(({ ask }) => ask)]).toEqual([words, ['volume']])
+    for (const words of ['시끄러워서 그런데 소리 좀 줄여 줘', '소리 좀 줄여 줘 시끄러워', 'it is too loud, turn it down', "it's too loud, turn it down", 'too loud, turn it down', '太吵了，小声一点']) expect([words, everydayAsks(words)?.map(({ ask }) => ask)]).toEqual([words, ['volume']])
   })
   it('but nothing once it was taken back', () => {
     for (const words of ['소리 줄여 줘 아니다 됐어', 'turn it down, no wait, forget it']) expect([words, everydayAsks(words)]).toEqual([words, undefined])
@@ -260,5 +260,48 @@ describe('as an instant command', () => {
         for (const action of everydaySaid(said, context)?.actions ?? []) expect([said, asks(action)]).toEqual([said, 'safe'])
       }
     }
+  })
+})
+
+describe('said a little differently (TASK-99)', () => {
+  const asks = (said: string): unknown => everydayAsks(said)
+  it.each([
+    ['조금만 뒤로', { ask: 'seek', seconds: -10 }], ['조금만 앞으로', { ask: 'seek', seconds: 10 }], ['go back a bit', { ask: 'seek', seconds: -10 }], ['ちょっと戻って', { ask: 'seek', seconds: -10 }],
+    ['往后退一点', { ask: 'seek', seconds: -10 }], ['थोड़ा पीछे जाओ', { ask: 'seek', seconds: -10 }], ['뒤로 30초', { ask: 'seek', seconds: -30 }], ['forward 30 seconds', { ask: 'seek', seconds: 30 }],
+    ['소리 제일 크게', { ask: 'volume-to', percent: 100 }], ['音を一番大きくして', { ask: 'volume-to', percent: 100 }], ['volume to the max', { ask: 'volume-to', percent: 100 }], ['half volume', { ask: 'volume-to', percent: 50 }], ['최대 볼륨으로', { ask: 'volume-to', percent: 100 }],
+    ['소리 틀어 줘', { ask: 'mute', on: false }], ['make it 2x', { ask: 'speed', to: 2 }], ['slow it down to 0.75', { ask: 'speed', to: 0.75 }],
+    ['play it full screen', { ask: 'fullscreen', on: true }], ['풀스크린으로 재생해 줘', { ask: 'fullscreen', on: true }]
+  ])('%s', (said, want) => expect(asks(said)).toEqual([want]))
+
+  it('the brightest there is, in five languages', () => {
+    for (const said of ['화면 제일 밝게', '화면 밝기 100으로', 'brightness all the way up', 'brightness 100%', '画面を一番明るくして', '屏幕调到最亮', 'ब्राइटनेस फुल कर दो']) expect([said, (asks(said) as Array<{ ask: string; by?: number }> | undefined)?.[0]]).toEqual([said, { ask: 'brightness', by: 16 }])
+  })
+
+  it('back is the page before still, where nothing says how far', () => {
+    for (const said of ['뒤로', '뒤로 가 줘', 'go back', '戻って', '返回', 'वापस जाओ']) expect([said, asks(said)]).toEqual([said, [{ ask: 'back' }]])
+  })
+
+  it('a folder is opened however its name is written', () => {
+    for (const said of ['바탕화면 열어 줘', '바탕 화면 열어 줘', '바탕 화면 보여 줘']) expect([said, asks(said)]).toEqual([said, asks('바탕화면 열어 줘')])
+    expect(asks('바탕 화면 열어 줘')).toEqual([expect.objectContaining({ ask: 'folder' })])
+  })
+})
+
+describe('an app that is called by its name (TASK-99)', () => {
+  const at = { platform: 'darwin' as const, hasApp: (name: string) => /^(?:slack|슬랙|chrome|크롬|google chrome)$/i.test(name) }
+  const opens = (said: string): unknown => parseLocalCommand(said, at)?.actions.map((action) => (action.type === 'open-app' ? action.app : action.type))
+  it('is gone back to, shown and pulled up', () => {
+    for (const said of ['슬랙으로 돌아가 줘', '슬랙 보여 줘', 'go back to Slack', 'show me Slack', 'pull up Slack', 'bring Slack up', 'Slackを見せて']) expect([said, opens(said)]).toEqual([said, ['Slack']])
+    // A site is opened by it as well.
+    expect(opens('pull up github')).toEqual([expect.stringMatching(/^https:\/\/github\.com/)])
+    // "The amazon" may be anything.
+    for (const said of ['show me the amazon', 'show me my github']) expect([said, opens(said)]).toEqual([said, undefined])
+  })
+  it('but not when the page itself has something called so', () => {
+    const page = { elements: [{ role: 'AXLink', label: '슬랙', x: 10, y: 10, width: 80, height: 20 }] }
+    expect(parseLocalCommand('슬랙 보여 줘', { ...at, ...page } as never)?.actions[0]).not.toEqual({ type: 'open-app', app: 'Slack' })
+  })
+  it('but not where no app is called so', () => {
+    for (const said of ['처음으로 돌아가 줘', '댓글 보여 줘', 'show me the comments', 'go back to the beginning', 'bring up the menu']) expect([said, opens(said)]).toEqual([said, undefined])
   })
 })

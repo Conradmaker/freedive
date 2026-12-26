@@ -33,6 +33,16 @@ describe('a request said in parts', () => {
     '소리 좀 줄이고 있어 봐'
   ])('%s is one thing', (said) => expect(cutsOf(said)).toEqual([]))
 
+  it.each([
+    // How it is to be shown stands inside: the thing first, then that (TASK-99).
+    ['첫 번째 영상 전체 화면으로 틀어 줘', '첫 번째 영상 틀어 줘 | 전체 화면으로 해 줘'],
+    ['김치볶음밥 1.5배속으로 틀어 줘', '김치볶음밥 틀어 줘 | 1.5배속으로 해 줘'],
+    ['Play the second one full screen', 'Play the second one | full screen']
+  ])('%s: what, and how', (said, parts) => expect(cutsOf(said).map(({ head, rest }) => `${head} | ${rest}`)).toContain(parts))
+  it('and how alone is one thing', () => {
+    for (const said of ['전체 화면으로 틀어 줘', '전체 화면으로 해 줘', '1.5배속으로 틀어 줘']) expect([said, cutsOf(said)]).toEqual([said, []])
+  })
+
   it('a part that takes the one before it back is not a part', () => {
     expect(cutsOf('search for mugs, not the plastic ones')).toEqual([])
     expect(cutsOf('搜一下杯子，不要塑料的')).toEqual([])

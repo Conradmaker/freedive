@@ -167,6 +167,7 @@ export const hi = {
         stepsDone: '{count} कदम',
         stepsEarlier: 'पिछले {count} कदम',
         stepsLeft: 'बाकी: {left}',
+        stepsNext: 'आगे: {said}',
         stepsMissed: '{count} नहीं हुए',
         latencyAppResponse: 'ऐप',
         latencyVoice: 'आवाज़',
