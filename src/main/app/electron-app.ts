@@ -564,6 +564,7 @@ export async function launchElectronApp(): Promise<void> {
     appIcon,
     ...(e2e ? {} : { defaultBrowser }),
     // Freedive's own voice (the renderer's and the audio process's sound) is no music.
+    ...(process.platform === 'darwin' && !e2e && driver.soundNow ? { soundNow: () => driver.soundNow!(app.getAppMetrics().map((one) => one.pid)) } : {}),
     ...(process.platform === 'darwin' && !e2e && driver.playing ? { soundPlaying: () => driver.playing!(app.getAppMetrics().map((one) => one.pid)) } : {}),
     isOwnWindowFocused: () =>
       [mainWindow, overlayWindow, panelWindow].some(

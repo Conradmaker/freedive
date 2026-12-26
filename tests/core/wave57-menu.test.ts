@@ -54,6 +54,16 @@ describe('a request that names one menu command (TASK-57 wave 6)', () => {
     ['메모 삭제해줘', 'deleting is for the model'],
     ['파일 메뉴 열어줘', 'the menu itself']
   ])('%s: none (%s)', (said) => expect(picked(said, NOTES)).toBeUndefined())
+  it('sorts only when an order is asked for, and a copy of a thing is not Copy (TASK-92)', () => {
+    const finder = from(['파일 > 이름 변경', '보기 > 정렬 > 이름', '보기 > 정렬 > 크기', '편집 > 복사하기', '파일 > 복제'])
+    expect(picked('이름 좀 바꾸게 해 줘', finder)).not.toBe('보기 > 정렬 > 이름')
+    expect(picked('이름순으로 정렬해 줘', finder)).toBe('보기 > 정렬 > 이름')
+    expect(picked('크기 정렬', finder)).toBe('보기 > 정렬 > 크기')
+    const english = from(['File > Rename', 'View > Sort By > Name', 'Edit > Copy', 'File > Duplicate'])
+    expect(picked('make a copy of this one', english)).not.toBe('Edit > Copy')
+    expect(picked('sort by name', english)).toBe('View > Sort By > Name')
+    expect(picked('copy', english)).toBe('Edit > Copy')
+  })
   it('"다음 곡 재생해 줘" is not Play Next, and right is not left', () => {
     expect(picked('다음 곡 재생해 줘', MUSIC)).not.toBe('Song > Play Next')
     expect(picked('rotate it to the right', MUSIC)).toBe('Tools > Rotate Right')

@@ -20,7 +20,7 @@ export interface AudioControllerDeps {
   /** What began as speech was noise, or held no words for Freedive. */
   onNothingSaid?: () => void
   /** Whole-utterance stop word ("stop", "정지", "やめて", ...) arrived. */
-  onStopPhrase?: () => void
+  onStopPhrase?: (text?: string) => void
   onError?: (message: string) => void
   /**
    * The words a person said, without Freedive's own voice coming back through the microphone. `enough` is false while
@@ -38,6 +38,8 @@ export interface AudioControllerDeps {
   onPartialTranscript?: (text: string) => void | Promise<void>
   /** True when the text runs without a model (an instant command), so it need not wait out the pause. */
   isInstant?: (text: string) => boolean
+  /** The same for words that need a moment to be understood without a model: the sentence ends as soon as that is known. */
+  instantSoon?: (text: string) => Promise<boolean>
   /** Speech paused and this is what was said so far (not an instant command): planning may start now. */
   onPausedTranscript?: (text: string) => void
   /** Speech went on after that pause: drop what was started for it. */
@@ -534,7 +536,15 @@ export class AudioController {
           this.unfinished = text
           return
         }
-        if (heard && sure >= MISHEARD_BELOW) this.deps.onPausedTranscript?.(heard)
+        if (heard && sure >= MISHEARD_BELOW) {
+          this.deps.onPausedTranscript?.(heard)
+          void this.deps.instantSoon?.(heard).then((yes) => {
+            // Still the same pause: nothing was said since.
+            if (!yes || this.early !== text) return
+            this.instant = true
+            if (!this.held && this.vad.trailingSilenceSamples >= INSTANT_END_SAMPLES) this.endUtterance()
+          }, () => undefined)
+        }
         return
       }
       this.instant = true
@@ -600,7 +610,7 @@ export class AudioController {
             continue
           }
           if (job.stop && !(text && undoesStop(text, heard.sure ?? 1))) {
-            this.deps.onStopPhrase?.()
+            this.deps.onStopPhrase?.(text)
             continue
           }
           if (!text) {
@@ -608,7 +618,7 @@ export class AudioController {
             continue
           }
           if (isStopPhrase(text)) {
-            this.deps.onStopPhrase?.()
+            this.deps.onStopPhrase?.(text)
             continue
           }
           const now = Date.now()

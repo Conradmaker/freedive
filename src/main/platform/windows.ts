@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
+import { systemKeyOf, type SystemKey } from '@shared/system-keys'
 import { normalizedToDip, normalizedToPhysical, type DisplayGeometry, type PixelPoint } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
@@ -42,6 +43,18 @@ export function encodeWheelDelta(direction: 'up' | 'down' | 'left' | 'right', am
 const KEYEVENTF_KEYUP = 0x0002
 const KEYEVENTF_UNICODE = 0x0004
 const KEYEVENTF_EXTENDEDKEY = 0x0001
+
+/** Windows has one key for play and pause, one for mute and unmute, and none for light. */
+const SYSTEM_VK: Partial<Record<SystemKey, number>> = {
+  'volume-up': 0xaf,
+  'volume-down': 0xae,
+  mute: 0xad,
+  unmute: 0xad,
+  play: 0xb3,
+  pause: 0xb3,
+  'next-track': 0xb0,
+  'previous-track': 0xb1
+}
 
 const VK: Record<string, number> = {
   backspace: 0x08,
@@ -420,6 +433,16 @@ export class WindowsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'key': {
+          const system = systemKeyOf(action.keys)
+          if (system) {
+            const code = SYSTEM_VK[system.key]
+            if (code === undefined) return { ok: false, detail: `Windows has no key for ${system.key}` }
+            for (let press = 0; press < Math.min(16, Math.max(1, system.amount ?? 1)); press += 1) {
+              this.sendKey(code, 0, KEYEVENTF_EXTENDEDKEY)
+              this.sendKey(code, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)
+            }
+            return { ok: true }
+          }
           const combo = parseKeyCombo(action.keys)
           const vk = this.vkFor(combo.key)
           if (vk === undefined) return { ok: false, detail: `Unsupported key: ${combo.key}` }

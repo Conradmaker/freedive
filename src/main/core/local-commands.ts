@@ -8,6 +8,9 @@ import { isBrowserApp } from './browsers'
 import { browserToOpen, nameBrowser } from './open-browser'
 import { appOfSite, knownTarget, searchUrl } from './known-names'
 import { normalizeKeyName } from './risk'
+import type { Everyday } from './everyday-asks'
+import { everydayAll, everydayPlain, everydaySaid, type EverydayContext } from './everyday-said'
+import { pressByName, pressRequest } from './press-by-name'
 
 export interface NumberedTarget {
   label: string
@@ -26,6 +29,10 @@ export interface LocalCommand {
   newWindow?: boolean
   /** True when matched via unambiguous full-label wordPick against live AX elements. */
   wordPick?: boolean
+  /** Something said all day ("좀만 줄여"), and what it asks for. */
+  everyday?: Everyday['ask'] | 'press'
+  /** The listed control that gets the keyboard first: a player that hears its keys only then. */
+  focus?: string
 }
 
 export interface LocalCommandContext {
@@ -47,6 +54,13 @@ export interface LocalCommandContext {
   hasApp?: (name: string) => boolean
   /** User's current pointer in normalized [0, 1000] space for instant "click here" / "여기 눌러". */
   userPointer?: { x: number; y: number } | null
+  /** The app in front where nothing says which one keys go to (Windows, Linux). */
+  activeApp?: string | null
+  /** For what is said all day: the front window's title, whether the cursor is in a field, the menu bar, and the sound. */
+  title?: EverydayContext['title']
+  typing?: boolean
+  menu?: EverydayContext['menu']
+  sound?: EverydayContext['sound']
 }
 
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
@@ -57,6 +71,11 @@ const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context
 // indent text, so there the model decides (Freefall test_instant_browser_only.py sends all but browsers to it).
 const HISTORY_KEYS = new Set(['go back', 'go forward'])
 const NAVIGATES = /^(?:finder|system settings|system preferences|시스템 설정|시스템 환경설정|システム設定|システム環境設定|系统设置|系統設定)$/i
+/** The same place as what is said all day needs it. */
+export const everydayHere = (context: LocalCommandContext): EverydayContext => {
+  const frontApp = context.frontApp ?? context.activeApp ?? null
+  return { ...context, frontApp, isBrowser: frontApp !== null && (BROWSER.test(frontApp) || isBrowserApp(frontApp)) }
+}
 const cannotGoBack = (context?: LocalCommandContext): boolean => notInBrowser(context) && !NAVIGATES.test(context!.frontApp!.trim())
 
 /**
@@ -83,8 +102,12 @@ const TEACH = [
   /कहाँ|कैसे/
 ]
 
+/** "Where's the sound output thing, open it", "알림 설정 어디서 바꿔 그것만 열어줘": asked for in the end. */
+const DO_IT = /[,.;?!–-]\s*(?:(?:and|just|please|can you|could you)\s+)*(?:open|click|press|go to|take me|turn|switch|play|show up)\b.{0,30}$|(?:바꿔|바꾸|있어|있지|있더라|켜|찾아|하지|해)[요]?[\s,.?]+(?:.{0,12}\s)?(?:열어|눌러|들어가|켜|꺼|틀어)\s*(?:줘요?|주세요|봐|줄래요?|주라)[.!?]*$|(?:かな|っけ|だっけ|ある|の)[、,。?？\s]+\S{0,8}(?:開いて|押して|つけて)(?:ください|くれる)?[。？?]*$|(?:哪|哪里|哪儿|哪裡)[，,。?？\s]+\S{0,6}(?:打开|打開|点开|點開)(?:一下|吧)?[。？?]*$/i
+
 export function asksToBeShown(text: string): boolean {
-  return TEACH.some((pattern) => pattern.test(text.trim()))
+  const said = text.trim()
+  return TEACH.some((pattern) => pattern.test(said)) && !DO_IT.test(said)
 }
 
 // After you take over, "keep going" hands the pointer back, as the Hand back button does (Skydive retakes it).
@@ -160,6 +183,8 @@ export function dictationRequest(text: string, first: boolean): string {
  * they wait for the usual end of speech. They still run locally, just not early.
  */
 export function endsEarly(command: LocalCommand): boolean {
+  // Whole on its own as well, except what is often told what comes next: "복사해… 서 메모에 붙여 넣어".
+  if (command.everyday) return !/^(?:copy|copy-all|line|save|new)$/.test(command.everyday)
   return !command.confirm && command.actions.every((action) =>
     action.type === 'scroll' || action.type === 'open-app' || action.type === 'annotate' ||
     (action.type === 'key' && !action.keys.some((key) => /^(?:enter|return)$/i.test(key))))
@@ -296,15 +321,27 @@ const WHERE_PREFIX = /^(?:(?:화면|여기|위|아래|오른쪽|왼쪽|상단|�
  * ("마이크 버튼 눌러줘" → "마이크"). Freedive asks the on-device model what an app would call it.
  */
 export function clickTargetName(text: string, context?: LocalCommandContext): string | undefined {
-  const said = namedControl(cleanInput(text))
+  const request = pressRequest(cleanInput(text))
+  if (request && pressByName(request, context?.elements)) return undefined
+  // "어 마이크 버튼 좀 눌러봐": the name without what is said around it.
+  const said = namedControl(request && PRESSES.test(request.plain) ? request.plain : cleanInput(text))
   if (!said || said.length > 40 || /\d/.test(said)) return undefined
   // Several words of a sentence are a request, not a name ("send the email to Mina").
   if (said.split(/\s+/).length > 3) return undefined
   return byName(said, context?.elements) ? undefined : said
 }
 
+const PRESSES = /눌러줘$/
+
 function namedControl(text: string): string | undefined {
   return nameIn(CLICK_NAMED, text)?.trim().replace(WHERE_PREFIX, '').trim() || undefined
+}
+
+/** The one control "쇼핑으로 가자" or "뉴스 쪽 한번 눌러봐" names. What opens an app or a site by that name goes there. */
+function askedByName(text: string, context?: LocalCommandContext): NumberedTarget | undefined {
+  const request = pressRequest(text)
+  if (!request || (!PRESSES.test(request.plain) && request.names.some((name) => context?.hasApp?.(name) || knownTarget(name)))) return undefined
+  return pressByName(request, context?.elements)
 }
 
 /** The one control whose label is one of `names` (the first name that fits wins), as a click. */
@@ -908,7 +945,9 @@ function parsePointCommand(text: string, context?: LocalCommandContext): LocalCo
  * may be one said with a count: keys and scrolls repeat (never clicks, typing, or anything that asks).
  */
 export function parseLocalCommand(input: string, context?: LocalCommandContext): LocalCommand | null {
-  const command = parseRepeated(input, context)
+  const everyday = everydaySaid(input, context && everydayHere(context))
+  if (everyday) return everyday
+  const command = parseRepeated(input, context) ?? everydayAll(everydayPlain(input) ?? [], input, context && everydayHere(context))
   // "유튜브 열어줘" with Safari in front opens it there, not in a default browser that may be another one.
   const front = isBrowserApp(context?.frontApp) ? context!.frontApp!.trim() : undefined
   if (!command || !front) return command
@@ -1013,7 +1052,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
       description: `Point at “${target.label}” (local command)`
     }
   }
-  const button = byName(namedControl(text), context?.elements)
+  const button = byName(namedControl(text), context?.elements) ?? askedByName(text, context)
   if (button) {
     return {
       actions: [{ type: 'click', x: button.x, y: button.y, label: button.label }],

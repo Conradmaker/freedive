@@ -369,6 +369,8 @@ describe('local commands', () => {
       expect(asksToBeShown(text), text).toBe(true)
     for (const text of ['turn on dark mode', 'show me my calendar', '다크 모드 켜줘', 'open Safari', 'where2go'])
       expect(asksToBeShown(text), text).toBe(false)
+    // Asked where it is, and asked to open it in the end (TASK-92).
+    for (const text of ["where's the sound output thing, open it", '알림 설정 어디서 바꿔 그것만 열어줘', '声音输出在哪，打开一下']) expect(asksToBeShown(text), text).toBe(false)
   })
 
   it('hears "keep going" in each language, and not a new task', () => {

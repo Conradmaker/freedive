@@ -117,8 +117,20 @@ export function appsVisited(items: readonly TimelineAction[]): string | undefine
 }
 
 /** One step on the rail: a dot, what it does, and a quiet line when there is more to say. */
-function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
-  const label = describeAction(item.action, t as never)
+/** One key pressed again and again ("make it 1.5 times as fast") is one step with its count. */
+export function foldRepeats(items: readonly TimelineAction[]): Array<TimelineAction & { times?: number }> {
+  const folded: Array<TimelineAction & { times?: number }> = []
+  for (const item of items) {
+    const last = folded.at(-1)
+    const same = last?.action.type === 'key' && item.action.type === 'key' && last.action.keys.join() === item.action.keys.join()
+    if (same && last.status === 'done' && item.status === 'done' && !item.approval && item.detail === last.detail) folded[folded.length - 1] = { ...last, at: item.at, times: (last.times ?? 1) + 1 }
+    else folded.push(item)
+  }
+  return folded
+}
+
+function Step({ item, t }: { item: TimelineAction & { times?: number }; t: T }): React.JSX.Element {
+  const label = `${describeAction(item.action, t as never)}${item.times ? ` ×${item.times}` : ''}`
   const detail = stepDetail(item, t)
   const check =
     item.postCheck === 'verified' ? t('session', 'postCheckVerified') : item.postCheck === 'unverified' ? t('session', 'postCheckUnverified') : undefined
@@ -170,8 +182,9 @@ function Step({ item, t }: { item: TimelineAction; t: T }): React.JSX.Element {
  * pixel mark and the time, and the steps on a thin rail under it. Open while the
  * steps run or when one went wrong, folded once all is done.
  */
-export function ThinkingSteps({ items, since, left }: { items: TimelineAction[]; since?: number; left?: string }): React.JSX.Element {
+export function ThinkingSteps({ items: every, since, left }: { items: TimelineAction[]; since?: number; left?: string }): React.JSX.Element {
   const t = useOptionalT()
+  const items = foldRepeats(every)
   // With work left, the time between two replies is still work.
   const running = Boolean(left) || items.some((item) => RUNNING.has(item.status))
   // While it waits for you (you have the controls, or a step needs your OK) nothing runs: say so and stop

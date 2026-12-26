@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest'
+import { everydayAsk } from '../../src/main/core/everyday-asks'
+import { everydaySaid, needsStateNow, type EverydayContext } from '../../src/main/core/everyday-said'
+import { endsEarly, parseLocalCommand } from '../../src/main/core/local-commands'
+import { assessAction } from '../../src/main/core/risk'
+import type { Action } from '../../src/shared/actions'
+
+// TASK-92: what is said all day is done where it is said, without a brain. The names are the ones YouTube's player gave its
+// buttons in Chrome in five languages (read 2026-12-26), so a player is told by the key in the name and not by one language.
+const PLAYER = {
+  ko: { play: '재생(k)', pause: '일시중지(k)', mute: '음소거(m)', unmute: '음소거 해제(m)', held: '음소거 키보드 단축키 m', theater: '영화관 모드(t)', full: '전체 화면(f)', leave: '전체화면 종료(f)', none: '자막 사용 불가', captions: '자막(c)', time: '0 분 1 초/10 분 34 초', like: '다른 사용자 111,101명과 함께 이 동영상에 좋아요 표시', dislike: '동영상에 싫어요 표시' },
+  en: { play: 'Play (k)', pause: 'Pause (k)', mute: 'Mute (m)', unmute: 'Unmute (m)', held: 'Mute keyboard shortcut m', theater: 'Theater mode (t)', full: 'Full screen (f)', leave: 'Exit full screen (f)', none: 'Subtitles/closed captions unavailable', captions: 'Subtitles/closed captions (c)', time: '0 Minutes 1 Seconds of 10 Minutes 34 Seconds', like: 'like this video along with 111,101 other people', dislike: 'Dislike this video' },
+  ja: { play: '再生（k）', pause: '一時停止（k）', mute: 'ミュート（消音）（m）', unmute: 'ミュート解除（m）', held: 'ミュート（消音） キーボード ショートカット m', theater: 'シアター モード（t）', full: '全画面（f）', leave: '全画面表示を終了（f）', none: '字幕を利用できません', captions: '字幕（c）', time: '0 分 1 秒 / 10 分 34 秒', like: '他 111,101 人もこの動画を高く評価しました', dislike: 'この動画を低く評価する' },
+  zh: { play: '播放 (k)', pause: '暂停 (k)', mute: '静音 (m)', unmute: '取消静音 (m)', held: '静音 键盘快捷键 m', theater: '影院模式 (t)', full: '全屏 (f)', leave: '退出全屏 (f)', none: '无法显示字幕', captions: '字幕 (c)', time: '0 分钟 1 秒/10 分钟 34 秒', like: '与另外 111,101 人一起顶此视频', dislike: '不喜欢此视频' },
+  hi: { play: 'चलाएं (k)', pause: 'ठहरें (k)', mute: 'म्यूट करें (m)', unmute: 'अनम्यूट करें (m)', held: 'म्यूट करें कीबोर्ड शॉर्टकट m', theater: 'थिएटर मोड (t)', full: 'फ़ुल स्क्रीन (f)', leave: 'फ़ुल स्क्रीन से बाहर निकलें (f)', none: 'सबटाइटल उपलब्ध नहीं हैं', captions: 'सबटाइटल (c)', time: '10 मिनट 34 सेकंड में से 0 मिनट 1 सेकंड', like: 'इस वीडियो को पसंद करें. इसे 1,11,101 और लोगों ने पसंद किया है', dislike: 'यह वीडियो नापसंद करें' }
+} as const
+type Lang = keyof typeof PLAYER
+
+const one = (role: string, label: string, x: number, y: number, on?: boolean) => ({ role, label, x, y, ...(on === undefined ? {} : { on }) })
+interface Shown {
+  plays?: boolean
+  silent?: boolean
+  held?: boolean
+  full?: boolean
+  captions?: boolean
+  liked?: boolean
+}
+const youtube = (lang: Lang, shown: Shown = {}, more: Partial<EverydayContext> = {}): EverydayContext => {
+  const { plays = true, silent = false, held = false, full = false, captions, liked = false } = shown
+  const p = PLAYER[lang]
+  return {
+    platform: 'darwin',
+    frontApp: 'Google Chrome',
+    isBrowser: true,
+    title: 'Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film - YouTube - Chrome',
+    typing: false,
+    sound: null,
+    elements: [
+      one('Button', lang === 'ko' ? '재생' : 'More actions', 351, 338),
+      one('CheckBox', captions === undefined ? p.none : p.captions, 551, 664, captions ?? true),
+      one('Button', p.theater, 626, 664),
+      one('Button', full ? p.leave : p.full, 663, 664),
+      one('Button', plays ? p.pause : p.play, 38, 664),
+      one('Button', held ? p.held : silent ? p.unmute : p.mute, 78, 664),
+      one('CheckBox', p.like, 502, 788, liked),
+      one('CheckBox', p.dislike, 561, 788, false),
+      one('Button', p.time, 142, 664)
+    ],
+    ...more
+  }
+}
+const keys = (said: string, context: EverydayContext): string | null => {
+  const command = everydaySaid(said, context)
+  return command ? command.actions.map((action) => (action.type === 'key' ? action.keys.join('+') : action.type === 'click' ? `click ${action.label}` : action.type === 'done' ? `done ${action.summary}` : action.type === 'scroll' ? `scroll ${action.direction}` : action.type)).join(' ') : null
+}
+
+describe("what is said all day, over YouTube's player", () => {
+  const said: Record<Lang, Record<string, string>> = {
+    ko: { pause: '잠깐만 멈춰봐', play: '다시 재생해줘', seek: '10초 앞으로', back: '30초 뒤로 가줘', full: '전체 화면으로 해줘', leave: '전체화면 풀어', mute: '음소거', louder: '소리 좀 키워', next: '다음 영상', captions: '자막 켜줘' },
+    en: { pause: 'pause it for a sec', play: 'play', seek: 'skip ahead ten seconds', back: 'go back like thirty seconds', full: 'make it full screen', leave: 'exit full screen', mute: 'mute it', louder: 'turn it up a bit', next: 'next video', captions: 'turn on captions' },
+    ja: { pause: 'ちょっと止めて', play: '再生して', seek: '10秒進めて', back: '30秒戻して', full: '全画面にして', leave: '全画面解除して', mute: 'ミュートして', louder: '音量上げて', next: '次の動画', captions: '字幕つけて' },
+    zh: { pause: '暂停一下', play: '继续播放', seek: '快进10秒', back: '后退30秒', full: '全屏', leave: '退出全屏', mute: '静音', louder: '声音大一点', next: '下一个视频', captions: '打开字幕' },
+    hi: { pause: 'वीडियो रोको', play: 'चलाओ', seek: '10 सेकंड आगे करो', back: '30 सेकंड पीछे करो', full: 'फुल स्क्रीन करो', leave: 'फुल स्क्रीन हटाओ', mute: 'म्यूट करो', louder: 'आवाज़ बढ़ाओ', next: 'अगला वीडियो', captions: 'सबटाइटल चालू करो' }
+  }
+  for (const lang of Object.keys(PLAYER) as Lang[]) {
+    it(`presses the player's own keys in ${lang}`, () => {
+      const words = said[lang]
+      expect(keys(words['pause']!, youtube(lang))).toBe('k')
+      expect(keys(words['play']!, youtube(lang, { plays: false }))).toBe('k')
+      expect(keys(words['seek']!, youtube(lang))).toBe('l')
+      expect(keys(words['back']!, youtube(lang))).toBe('j j j')
+      expect(keys(words['full']!, youtube(lang))).toBe('f')
+      expect(keys(words['leave']!, youtube(lang, { full: true }))).toBe('escape')
+      expect(keys(words['mute']!, youtube(lang))).toBe('m')
+      expect(keys(words['next']!, youtube(lang))).toBe('shift+n')
+      expect(keys(words['captions']!, youtube(lang, { captions: false }))).toBe('c')
+    })
+    it(`presses nothing in ${lang} when it is already so`, () => {
+      const words = said[lang]
+      for (const [what, shown] of [['pause', { plays: false }], ['play', { plays: true }], ['full', { full: true }], ['mute', { silent: true }], ['captions', { captions: true }], ['captions', {}]] as const) {
+        const command = everydaySaid(words[what]!, youtube(lang, shown))
+        expect([what, command?.actions.map((action) => action.type)]).toEqual([what, ['done']])
+      }
+    })
+    it(`turns the sound up with the player's own button in ${lang} when the speakers have no volume`, () => {
+      for (const shown of [{}, { silent: true }, { held: true }]) {
+        const command = everydaySaid(said[lang]['louder']!, youtube(lang, shown))
+        expect(command?.focus).toMatch(/m[)）]?$/)
+        expect(new Set(command?.actions.map((action) => (action.type === 'key' ? action.keys.join('+') : '')))).toEqual(new Set(['up']))
+      }
+    })
+    it(`likes, never dislikes, in ${lang}`, () => {
+      const like = { ko: '좋아요 눌러줘', en: 'like this video', ja: '高評価して', zh: '点个赞', hi: 'लाइक करो' }[lang]
+      expect(keys(like, youtube(lang))).toBe(`click ${PLAYER[lang].like}`)
+      expect(everydaySaid(like, youtube(lang, { liked: true }))?.actions[0]?.type).toBe('done')
+    })
+  }
+
+  it('goes to a place in the video by its tenths, then in tens and fives', () => {
+    // 3:20 of 10:34: a tenth is 63.4 s, so "3" is 190.2 s and one step of 10 s is left.
+    expect(keys('3분 20초로 가', youtube('ko'))).toBe('3 l')
+    expect(keys('skip to 3:20', youtube('en'))).toBe('3 l')
+    expect(keys('9분으로 가줘', youtube('hi'))).toBe('9 j j j')
+    expect(keys('20분으로 가줘', youtube('ko'))).toBeNull()
+  })
+
+  it('takes the speed down to the slowest first, for the speed it has is written nowhere', () => {
+    expect(keys('1.5배속으로', youtube('ko'))).toBe([...Array(7).fill('shift+,'), ...Array(5).fill('shift+.')].join(' '))
+    expect(keys('원래 속도로', youtube('ko'))).toBe([...Array(7).fill('shift+,'), ...Array(3).fill('shift+.')].join(' '))
+  })
+
+  it('types no letter into a field that has the cursor', () => {
+    const typing = youtube('ko', {}, { typing: true })
+    expect(keys('전체 화면으로 해줘', typing)).toBe('click 전체 화면(f)')
+    expect(keys('10초 앞으로', typing)).toBeNull()
+    expect(keys('소리 좀 키워', typing)).toBeNull()
+  })
+
+  it('answers in the language of the request', () => {
+    expect(everydaySaid('pause', youtube('ko', { plays: false }))?.actions).toEqual([{ type: 'done', summary: "It's already paused." }])
+    expect(everydaySaid('멈춰', youtube('en', { plays: false }))?.actions).toEqual([{ type: 'done', summary: '이미 멈춰 있어요.' }])
+  })
+})
+
+describe('the sound of the computer', () => {
+  const editor: EverydayContext = { platform: 'darwin', frontApp: 'Code', isBrowser: false, title: 'main.ts', typing: true, elements: [], sound: { playing: true, volume: 40, muted: false } }
+  it('goes by the speakers when they have a volume, whatever is in front', () => {
+    expect(keys('소리 좀 줄여', editor)).toMatch(/^volume-down/)
+    expect(keys('turn it way down', editor)).toMatch(/^volume-down:[3-9]/)
+    expect(keys('볼륨 30으로', editor)).toBe('volume-to:30')
+    expect(keys('음소거', editor)).toBe('mute')
+    expect(keys('음소거 풀어', { ...editor, sound: { volume: 40, muted: true } })).toBe('unmute')
+    expect(everydaySaid('음소거', { ...editor, sound: { volume: 40, muted: true } })?.actions[0]?.type).toBe('done')
+  })
+  it('pauses what plays elsewhere, and starts again only what it paused', () => {
+    expect(keys('노래 꺼', editor)).toBe('pause')
+    expect(keys('멈춰', editor)).toBe('pause')
+    expect(keys('잠깐만', editor)).toBe('pause')
+    expect(keys('재생', { ...editor, sound: { playing: false, paused: true } })).toBe('play')
+    // Nothing plays and nothing was paused here: the key would start the Music app.
+    expect(keys('재생', { ...editor, sound: { playing: false } })).toBeNull()
+    expect(keys('멈춰', { ...editor, sound: { playing: false } })).toBeNull()
+    expect(keys('다음 곡', editor)).toBe('next-track')
+    expect(keys('취소', editor)).toBeNull()
+  })
+})
+
+describe('where it means something else, or nothing sure', () => {
+  const notes: EverydayContext = { platform: 'darwin', frontApp: '메모', isBrowser: false, title: '메모', typing: true, elements: [], sound: { playing: false, volume: 40, muted: false } }
+  it('leaves longer sentences and other wishes to the brain', () => {
+    for (const said of ['소리 좀 키워서 녹음해줘', '다음 주 회의 잡아줘', '재생목록 만들어줘', '정지 화면 캡처해줘', 'pause my subscription', 'next week works for me', 'play some jazz on spotify', 'mute the notifications from slack', 'go back to what we said about the budget', '저장된 비밀번호 보여줘', '画面を共有して', '下一步怎么做', 'आगे क्या करना है']) {
+      expect([said, everydaySaid(said, youtube('ko')), everydaySaid(said, notes)]).toEqual([said, null, null])
+    }
+  })
+  it('does nothing without knowing what is in front', () => {
+    expect(everydaySaid('멈춰')).toBeNull()
+    expect(everydaySaid('멈춰', { frontApp: null })).toBeNull()
+  })
+  it('knows which requests turn on what plays now', () => {
+    expect(needsStateNow(everydayAsk('멈춰')!)).toBe(true)
+    expect(needsStateNow(everydayAsk('새로고침')!)).toBe(false)
+  })
+})
+
+describe('as an instant command', () => {
+  it('ends the sentence early, except where more is often said', () => {
+    const page = { platform: 'darwin', frontApp: 'Google Chrome', title: 'Naver', elements: [], sound: null } as const
+    expect(endsEarly(parseLocalCommand('새로고침', page)!)).toBe(true)
+    expect(endsEarly(parseLocalCommand('복사해', page)!)).toBe(false)
+  })
+  it('asks nothing of the approval rules but what they asked before', () => {
+    const asks = (action: Action): string => assessAction(action).risk
+    for (const context of [youtube('ko'), youtube('en', { plays: false })]) {
+      for (const said of ['멈춰', '재생', '10초 앞으로', '1.5배속으로', '전체 화면으로 해줘', '음소거', '다음 영상', '3분 20초로 가']) {
+        for (const action of everydaySaid(said, context)?.actions ?? []) expect([said, asks(action)]).toEqual([said, 'safe'])
+      }
+    }
+  })
+})

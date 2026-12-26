@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { SoundNow } from '@shared/system-keys'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanAxLabel, cleanWholeName } from '../core/element-table'
@@ -97,6 +98,10 @@ interface RawHelperReply {
   stacks?: unknown[]
   /** "place": x, y, width and height. */
   at?: unknown[]
+  /** "sound": the speakers' volume (none on many monitors) and whether they are muted; it was so already. */
+  volume?: number
+  muted?: boolean
+  already?: boolean
   /** "playing": another app plays sound. */
   playing?: boolean
 }
@@ -381,6 +386,20 @@ export class MacOsAxClient {
   async playing(ignore: readonly number[]): Promise<boolean | null> {
     const reply = await this.ask({ cmd: 'playing', ignore }, ACTION_TIMEOUT_MS)
     return reply?.ok && typeof reply.playing === 'boolean' ? reply.playing : null
+  }
+
+  /** The computer's sound: "state" only reads it, any other key acts as the keyboard's own does. */
+  async sound(key: string, ignore: readonly number[], amount?: number): Promise<{ ok: boolean; error?: string; already?: boolean } & SoundNow> {
+    const reply = await this.ask({ cmd: 'sound', key, ignore, ...(amount === undefined ? {} : { amount }) }, ACTION_TIMEOUT_MS)
+    if (!reply) return { ok: false, error: 'no-answer' }
+    return {
+      ok: reply.ok === true,
+      ...(reply.error ? { error: reply.error } : {}),
+      ...(reply.already ? { already: true } : {}),
+      ...(typeof reply.playing === 'boolean' ? { playing: reply.playing } : {}),
+      ...(typeof reply.volume === 'number' ? { volume: reply.volume } : {}),
+      ...(typeof reply.muted === 'boolean' ? { muted: reply.muted } : {})
+    }
   }
 
   /** Every menu bar command of the app in front (or `pid`), as the helper lists them; null when it could not. */

@@ -5,6 +5,7 @@
 // Security: never reads or descends into AXSecureTextField elements.
 import AppKit
 import ApplicationServices
+import AudioToolbox
 import CoreAudio
 import Foundation
 
@@ -36,9 +37,115 @@ struct HelperRequest: Decodable {
   let points: [[Double]]?
   /**
    * "windows-at": windows that let clicks through (Freedive's own drawing layer), by window number.
-   * "playing": processes whose sound does not count (Freedive's own voice).
+   * "playing", "sound": processes whose sound does not count (Freedive's own voice).
    */
   let ignore: [Int]?
+  /** "sound": what to do, as `systemKeys` names it. */
+  let key: String?
+  /** "sound": how many presses, or the volume to set (0-100). */
+  let amount: Int?
+}
+
+/** The keyboard's own keys for sound, light and what plays, by the number IOKit gives them (ev_keymap.h). */
+let systemKeys: [String: Int] = [
+  "volume-up": 0, "volume-down": 1, "brightness-up": 2, "brightness-down": 3, "play": 16, "pause": 16, "next-track": 17, "previous-track": 18
+]
+
+/** Presses one of them as the keyboard does, so macOS shows it and whatever plays now hears it, whichever app is in front. */
+func pressSystemKey(_ key: Int) -> Bool {
+  for (state, flags) in [(0xa, 0xa00), (0xb, 0xb00)] {
+    let event = NSEvent.otherEvent(
+      with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(flags)), timestamp: 0, windowNumber: 0,
+      context: nil, subtype: 8, data1: (key << 16) | (state << 8), data2: -1)
+    guard let made = event?.cgEvent else { return false }
+    made.post(tap: .cghidEventTap)
+  }
+  return true
+}
+
+/** The speakers sound comes out of now: their volume and whether they are muted, read and set. */
+struct Speakers {
+  let device: AudioObjectID
+  private static func at(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+  }
+  private var volumeAt = Speakers.at(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput)
+  private var muteAt = Speakers.at(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)
+
+  init?() {
+    var which = Speakers.at(kAudioHardwarePropertyDefaultOutputDevice)
+    var found = AudioObjectID(0)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &which, 0, nil, &size, &found) == noErr, found != 0 else { return nil }
+    device = found
+  }
+
+  var volume: Int? {
+    var at = volumeAt
+    var value: Float32 = 0
+    var size = UInt32(MemoryLayout<Float32>.size)
+    return AudioObjectGetPropertyData(device, &at, 0, nil, &size, &value) == noErr ? Int((value * 100).rounded()) : nil
+  }
+
+  func setVolume(_ percent: Int) -> Bool {
+    var at = volumeAt
+    var value = Float32(min(100, max(0, percent))) / 100
+    return AudioObjectSetPropertyData(device, &at, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
+  }
+
+  var muted: Bool? {
+    var at = muteAt
+    var value: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    return AudioObjectGetPropertyData(device, &at, 0, nil, &size, &value) == noErr ? value == 1 : nil
+  }
+
+  func setMuted(_ on: Bool) -> Bool {
+    var at = muteAt
+    var value: UInt32 = on ? 1 : 0
+    return AudioObjectSetPropertyData(device, &at, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
+  }
+}
+
+/**
+ * Louder, quieter, mute, pause, next song: done here, with no app in front of it. What was so already is left alone
+ * ("already"): the key that pauses also starts what is paused.
+ */
+func sound(req: HelperRequest) -> [String: Any] {
+  let speakers = Speakers()
+  let ignore = Set((req.ignore ?? []).map(pid_t.init))
+  func now(_ more: [String: Any]) -> [String: Any] {
+    var out: [String: Any] = ["id": req.id]
+    if let volume = speakers?.volume { out["volume"] = volume }
+    if let muted = speakers?.muted { out["muted"] = muted }
+    return out.merging(more) { $1 }
+  }
+  switch req.key ?? "" {
+  case "state":
+    return now(["ok": true].merging(playing(ignore: ignore).filter { $0.key == "playing" }) { $1 })
+  case "mute", "unmute":
+    let on = req.key == "mute"
+    guard let speakers, let muted = speakers.muted else { return now(["ok": false, "error": "no-mute"]) }
+    if muted == on { return now(["ok": true, "already": true]) }
+    return now(["ok": speakers.setMuted(on)])
+  case "volume-to":
+    guard let speakers, let percent = req.amount, speakers.volume != nil else { return now(["ok": false, "error": "no-volume"]) }
+    if percent > 0, speakers.muted == true { _ = speakers.setMuted(false) }
+    return now(["ok": speakers.setVolume(percent)])
+  case "play", "pause":
+    // Without the list of who plays (macOS before 14.2) the key could do the opposite.
+    guard let plays = playing(ignore: ignore)["playing"] as? Bool else { return now(["ok": false, "error": "unknown"]) }
+    // macOS says "plays" for some ten seconds after a pause: `amount` 1 is a caller who paused it and knows better.
+    if plays == (req.key == "play"), req.amount != 1 { return now(["ok": true, "already": true]) }
+    return now(["ok": pressSystemKey(systemKeys["play"]!)])
+  default:
+    guard let key = systemKeys[req.key ?? ""] else { return now(["ok": false, "error": "unknown-key"]) }
+    for press in 0..<min(16, max(1, req.amount ?? 1)) {
+      if press > 0 { usleep(12_000) }
+      guard pressSystemKey(key) else { return now(["ok": false, "error": "not-sent"]) }
+    }
+    return now(["ok": true])
+  }
 }
 
 /** Whether an app other than these plays sound now: a song goes into the microphone too. Says only yes or no, never which app. */
@@ -1648,7 +1755,10 @@ struct FreediveAxHelper {
       case "windows-at":
         writeJson(windowsAt(req: req))
       case "playing":
-        writeJson(playing(ignore: Set((req.ignore ?? []).map(pid_t.init))))
+        // Its answer had no number, so nobody ever got it: the app took "unknown" after 250 ms, every time (TASK-92).
+        writeJson(playing(ignore: Set((req.ignore ?? []).map(pid_t.init))).merging(["id": req.id]) { $1 })
+      case "sound":
+        writeJson(sound(req: req))
       case "menu":
         writeJson(listMenu(req: req))
       case "menu-press":

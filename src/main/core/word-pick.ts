@@ -1,6 +1,7 @@
 import { lookupTable } from '@shared/lookup-table'
 import type { ScreenElement } from './element-table'
 import { asksToBeShown } from './local-commands'
+import { pressRequest } from './press-by-name'
 import { oneClickRequest } from './quick-pick'
 import { maybeTwoThings } from './request-parts'
 import { accounted, contentWords, goesAgainst, plain } from './said-words'
@@ -323,6 +324,18 @@ export function pickControl<T extends ScreenElement>(
   text: string,
   elements: readonly T[] | null | undefined,
   options: { names?: readonly string[] } = {}
+): WordPick<T> | undefined {
+  const picked = pickSaid(text, elements, options)
+  if (picked) return picked
+  // "디스플레이 쪽으로 들어가 줘": the same without what is said around the name.
+  const plain = pressRequest(text)?.plain
+  return plain && plain !== text ? pickSaid(plain, elements, options) : undefined
+}
+
+function pickSaid<T extends ScreenElement>(
+  text: string,
+  elements: readonly T[] | null | undefined,
+  options: { names?: readonly string[] }
 ): WordPick<T> | undefined {
   // "소리 설정 열고 디스플레이 열어줘" is two presses: the last one alone matched well enough to be taken for all of it.
   if (maybeTwoThings(text)) return options.names || !meaningRequest(text) ? undefined : meaningPick(text, elements)

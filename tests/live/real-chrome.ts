@@ -447,6 +447,7 @@ export function realPlatform(window: RealWindow, log: Array<{ action: Action; at
     placeNow: (handle, bounds) => only(null, () => timed('placeNow', () => driver.placeNow(handle, bounds))),
     reachesElement: (handle) => only(false, () => timed('reachesElement', () => driver.reachesElement(handle))),
     focusElement: (handle) => only(false, () => timed('focusElement', () => driver.focusElement(handle))),
+    soundNow: () => driver.soundNow(),
     setElement: (handle, value) => only(undefined, () => timed('setElement', () => driver.setElement(handle, value))),
     // The menus of our own practice apps only: in the real app every app has them.
     ...(window.apps

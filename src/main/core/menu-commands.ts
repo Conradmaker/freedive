@@ -250,6 +250,9 @@ export function pickMenu(text: string, commands: readonly MenuCommand[] | null |
   const whole = command.path.join(' ')
   const numbers = said.match(NUMBERS) ?? []
   if (numbers.some((number) => !(whole.match(NUMBERS) as string[] | null)?.includes(number)) || ordinalIn(said) !== ordinalIn(whole)) return undefined
+  // "이름 좀 바꾸게 해 줘" went to Sort By > Name, "make a copy" to Copy (TASK-92).
+  if (command.path.length > 2 && BY_ORDER.test(command.path.at(-2)!) && !ORDERED.test(said)) return undefined
+  if (A_COPY.test(said) && COPIES.test(command.path.at(-1)!)) return undefined
   if (maybeTwoThings(said) && !maybeTwoThings(whole)) return undefined
   return goesAgainst(said, whole) ? undefined : command
 }
@@ -262,6 +265,11 @@ const APP_ITSELF = /^(?:quit|hide|about)\b|(?:종료|가리기|에 관하여|정
 const CLUTTER = /substitutions|speech|autofill|writing tools|대체|말하기|자동 ?완성|자동 ?채우기|글쓰기 도구|スピーチ|自動入力|语音|自动填充/i
 
 // "Open With" lists every app that is installed: found by name when asked for, not sent along.
+/** "Sort By > Name", "정렬 > 이름": only when an order is asked for. */
+const BY_ORDER = /\bsort\b|\barrange\b|\bgroup\b|정렬|그룹|並べ|表示順|排序|分组|क्रम/i
+const ORDERED = /\b(?:sort|order|arrange|group|by|first)\b|정렬|순|부터|먼저|그룹|나열|줄\s?세|並|順|ソート|から|グループ|排|按|序|分组|क्रम|हिसाब|पहले|सॉर्ट/i
+const A_COPY = /\b(?:a|another) copy\b|사본|복제|複製|コピーを?作|一[份个個]|副本|कॉपी बना|डुप्लीकेट/i
+const COPIES = /^(?:copy|복사(?:하기)?|コピー|拷贝|拷貝|कॉपी(?: करें)?)$/i
 const INSTALLED = /\bopen with\b|다음으로 열기|응용 프로그램으로 열기|このアプリケーションで開く|打开方式|打開檔案的應用程式/i
 
 export const MENU_LISTED = 60

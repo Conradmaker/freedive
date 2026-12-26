@@ -1,3 +1,4 @@
+import type { SoundNow } from '@shared/system-keys'
 import type { InputDriver } from '../core/orchestrator'
 import type { MenuCommand } from '../core/menu-commands'
 import type { PageName } from '../core/page-names'
@@ -140,6 +141,8 @@ export interface PlatformDriver extends InputDriver {
   installedApps?(): ReadonlyArray<{ name: string }>
   /** Another app plays sound now (`ignore`: process ids that do not count); null when unknown. */
   playing?(ignore: readonly number[]): Promise<boolean | null>
+  /** What plays and how loud (macOS); null when unknown. `ignore` as above. */
+  soundNow?(ignore?: readonly number[]): Promise<SoundNow | null>
   /** Fast native application activation (~10ms via NSRunningApplication). */
   activateApp?(appName: string): Promise<boolean>
   /** Release any resident native helper processes. */

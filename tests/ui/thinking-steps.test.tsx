@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appsVisited, ThinkingSteps } from '../../src/renderer/src/components/session/ThinkingSteps'
+import { appsVisited, foldRepeats, ThinkingSteps } from '../../src/renderer/src/components/session/ThinkingSteps'
 import { I18nProvider } from '../../src/renderer/src/i18n'
 import '../../src/renderer/src/i18n/locales'
 import { useAppStore } from '../../src/renderer/src/store/app-store'
@@ -47,6 +47,23 @@ describe('the folded line of a finished run', () => {
   })
 })
 
+describe('one key pressed again and again (TASK-92)', () => {
+  const pressed = (id: number, keys: string[], more: object = {}) => ({ kind: 'action', id: `k${id}`, actionId: `k${id}`, action: { type: 'key', keys }, status: 'done', at: id, ...more })
+  it('is one step with its count, and names what belongs to the computer', () => {
+    group([...Array.from({ length: 6 }, (_, i) => pressed(i, ['shift', '.'])), pressed(7, ['volume-down:2']), pressed(8, ['mute'])] as never, 'ko')
+    const cards = screen.getAllByTestId('action-card').map((card) => card.textContent)
+    expect(cards).toHaveLength(3)
+    expect(cards[0]).toMatch(/×6$/)
+    expect(cards.slice(1)).toEqual(['소리 줄이기', '음소거'])
+  })
+  it('stays apart where something went wrong, was asked about, or another key came between', () => {
+    expect(foldRepeats([pressed(1, ['j']), pressed(2, ['j'], { status: 'error' }), pressed(3, ['j'])] as never)).toHaveLength(3)
+    expect(foldRepeats([pressed(1, ['j']), pressed(2, ['j'], { approval: { allow: true } })] as never)).toHaveLength(2)
+    expect(foldRepeats([pressed(1, ['j']), pressed(2, ['k']), pressed(3, ['j'])] as never)).toHaveLength(3)
+    expect(foldRepeats([{ ...pressed(1, []), action: { type: 'click', x: 1, y: 1 } }, { ...pressed(2, []), action: { type: 'click', x: 1, y: 1 } }] as never)).toHaveLength(2)
+  })
+})
+
 describe('thinking steps while running', () => {
   it('keeps the latest three steps in view and folds the rest', () => {
     group(steps(7, 'executing'))
@@ -80,7 +97,7 @@ describe('thinking steps while running', () => {
 
 describe('thinking steps once the turn is over (affectUI Thinking State)', () => {
   const at = (times: number[], status: string) =>
-    times.map((time, i) => ({ kind: 'action', id: `t${i}`, actionId: `t${i}`, action: { type: 'key', keys: ['F1'] }, status, at: time })) as never
+    times.map((time, i) => ({ kind: 'action', id: `t${i}`, actionId: `t${i}`, action: { type: 'key', keys: [`F${i + 1}`] }, status, at: time })) as never
 
   it('folds to one line with the count and the time, and opens on click', () => {
     group(at([0, 1500, 65_000], 'done'))

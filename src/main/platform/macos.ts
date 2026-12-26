@@ -2,6 +2,7 @@ import { lookupTable } from '@shared/lookup-table'
 import { execFile, spawn } from 'node:child_process'
 import { glideDuration, pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
+import { systemKeyOf, type SoundNow, type SystemKey } from '@shared/system-keys'
 import { normalizedToDip } from '../core/coordinates'
 import { pageNames, type PageName } from '../core/page-names'
 import { menuCommands, type MenuCommand } from '../core/menu-commands'
@@ -23,6 +24,8 @@ import { planUnicodeTyping } from './unicode-typing'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** The longest a drag glides, and how long it is held still over the target before letting go. */
+/** How long macOS still calls an app playing after its pause (9-10 s for Chrome, measured 2026-12-26), with room. */
+const PAUSE_LINGERS_MS = 15_000
 const DRAG_BUDGET_MS = 260
 const DROP_REST_MS = 40
 const EVENT_TYPES = {
@@ -449,6 +452,42 @@ export class MacOsDriver implements PlatformDriver {
     return this.axClient?.available ? this.axClient.playing(ignore) : null
   }
 
+  /** Freedive paused what plays: macOS goes on saying "plays" for some ten seconds, so the pause is remembered here. */
+  private paused: { at: number; silent: boolean } | undefined
+  /** Freedive's own processes: its voice is not "what plays". */
+  private ownVoice: readonly number[] = [process.pid]
+
+  async soundNow(ignore?: readonly number[]): Promise<SoundNow | null> {
+    if (!this.axClient?.available) return null
+    if (ignore) this.ownVoice = ignore
+    const now = await this.axClient.sound('state', this.ownVoice)
+    if (!now.ok) return null
+    if (this.paused && !now.playing) this.paused.silent = true
+    // Sound after the silence, or long after the pause: somebody pressed play.
+    else if (this.paused && (this.paused.silent || Date.now() - this.paused.at > PAUSE_LINGERS_MS)) this.paused = undefined
+    const { volume, muted, playing } = now
+    return {
+      ...(playing === undefined ? {} : { playing: playing && !this.paused }),
+      ...(volume === undefined ? {} : { volume }),
+      ...(muted === undefined ? {} : { muted }),
+      ...(this.paused ? { paused: true } : {})
+    }
+  }
+
+  /** Louder, mute, next song: the computer's own keys, whichever app is in front. */
+  private async pressSystemKey(key: SystemKey, amount?: number): Promise<DispatchResult> {
+    if (!this.axClient?.available) return { ok: false, detail: 'the keys for sound and light need the accessibility helper' }
+    if (key === 'pause' && this.paused && !this.paused.silent) return { ok: true }
+    const done = await this.axClient.sound(key, this.ownVoice, key === 'play' && this.paused ? 1 : amount)
+    if (done.ok && key === 'pause' && !done.already) this.paused = { at: Date.now(), silent: false }
+    if (done.ok && key === 'play') this.paused = undefined
+    if (done.ok) return { ok: true }
+    return {
+      ok: false,
+      detail: done.error === 'no-volume' || done.error === 'no-mute' ? 'these speakers have no volume the Mac can set (a monitor): use the volume of the app that plays' : `the key did nothing (${done.error ?? 'unknown'})`
+    }
+  }
+
   async windowsAt(points: ReadonlyArray<{ x: number; y: number }>, ignore: readonly number[] = []): Promise<WindowAt[][] | null> {
     return this.axClient?.available ? this.axClient.windowsAt(points, ignore) : null
   }
@@ -775,6 +814,8 @@ export class MacOsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'key': {
+          const system = systemKeyOf(action.keys)
+          if (system) return await this.pressSystemKey(system.key, system.amount)
           await this.pressCombo(action.keys, ctx.signal)
           this.invalidateElements()
           return { ok: true }

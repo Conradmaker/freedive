@@ -46,6 +46,7 @@ const ABILITIES = {
   revealNamed: true,
   rowTexts: true,
   setElement: true,
+  soundNow: true,
   visibleElements: true,
   windowsAt: true
 } satisfies Record<Ability, true>

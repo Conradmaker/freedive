@@ -1108,6 +1108,27 @@ describe('AppController bridge', () => {
     }
   })
 
+  it('"stop" with nothing of Freedive\'s under way is said to the song that plays (TASK-92)', async () => {
+    const h = makeHarness(undefined, { stt: { transcribe: vi.fn(async () => '멈춰') } as unknown as LocalStt })
+    await h.controller.invoke('settings.update', [{ pushToTalk: false, autoListen: true }])
+    await h.controller.invoke('session.start', [{}])
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    const stop = vi.spyOn(h.controller.orchestrator, 'stop').mockResolvedValue(undefined)
+    const plays = vi.spyOn(h.controller.orchestrator, 'stopsWhatPlays').mockReturnValue(true)
+    const say = async (): Promise<void> => {
+      await h.controller.invoke('audio.startListening', [])
+      await h.controller.audio.handleChunk(speechChunk(), 16000)
+      await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    }
+    await say()
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith('멈춰'))
+    expect(stop).not.toHaveBeenCalled()
+    plays.mockReturnValue(false)
+    await say()
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledWith('voice'))
+    expect(steer).toHaveBeenCalledTimes(1)
+  })
+
   it('tracks the TTS speaking tail and lets speech through after it expires', async () => {
     let now = 1000
     const spoken = 'Clicking the main area and checking the result.'

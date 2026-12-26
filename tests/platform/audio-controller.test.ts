@@ -26,6 +26,7 @@ function makeAudio(
     transcript?: string | ((pcm: Int16Array, rate: number) => Promise<string> | string)
     personsWords?: (text: string, sure: number) => { words: string; enough: boolean }
     isInstant?: (text: string) => boolean
+    instantSoon?: (text: string) => Promise<boolean>
     onPausedTranscript?: (text: string) => void
     onPauseResumed?: () => void
   } = {}
@@ -49,6 +50,7 @@ function makeAudio(
     getSettings: () => settings,
     personsWords: options.personsWords,
     isInstant: options.isInstant,
+    instantSoon: options.instantSoon,
     onPausedTranscript: options.onPausedTranscript,
     onPauseResumed: options.onPauseResumed,
     onTranscript: (text) => {
@@ -162,6 +164,56 @@ describe('AudioController', () => {
     await vi.waitFor(() => expect(slow.transcribe).toHaveBeenCalledTimes(1))
     await slow.audio.handleChunk(silenceChunk(300), 16000)
     expect(slow.speechEnds).toBe(0)
+  })
+
+  it('ends early once words no rule knows are understood on this Mac, and only in the same pause (TASK-92)', async () => {
+    let known: (yes: boolean) => void = () => undefined
+    const said = (yes?: boolean) => makeAudio({
+      settings: { pushToTalk: false, autoListen: true },
+      transcript: '소리 쪼매만 높여보소',
+      instantSoon: () => (yes === undefined ? new Promise((resolve) => (known = resolve)) : Promise.resolve(yes))
+    })
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5))
+    // Known within the short pause: it ends there.
+    const quick = said(true)
+    quick.audio.startListening()
+    await quick.audio.handleChunk(speechChunk(300), 16000)
+    await quick.audio.handleChunk(silenceChunk(150), 16000)
+    await settle()
+    expect(quick.speechEnds).toBe(0)
+    await quick.audio.handleChunk(silenceChunk(150), 16000)
+    await vi.waitFor(() => expect(quick.transcripts).toEqual(['소리 쪼매만 높여보소']))
+    // Known a moment later: it ends then, not at the next chunk.
+    const later = said()
+    later.audio.startListening()
+    await later.audio.handleChunk(speechChunk(300), 16000)
+    await later.audio.handleChunk(silenceChunk(400), 16000)
+    await settle()
+    expect(later.speechEnds).toBe(0)
+    known(true)
+    await vi.waitFor(() => expect(later.transcripts).toEqual(['소리 쪼매만 높여보소']))
+    // Not understood: the usual pause.
+    const never = said(false)
+    never.audio.startListening()
+    await never.audio.handleChunk(speechChunk(300), 16000)
+    await never.audio.handleChunk(silenceChunk(700), 16000)
+    await settle()
+    expect(never.speechEnds).toBe(0)
+    await never.audio.handleChunk(silenceChunk(300), 16000)
+    await vi.waitFor(() => expect(never.speechEnds).toBe(1))
+    // Speech went on meanwhile: it was only the first half.
+    const half = said()
+    half.audio.startListening()
+    await half.audio.handleChunk(speechChunk(300), 16000)
+    await half.audio.handleChunk(silenceChunk(300), 16000)
+    await settle()
+    const first = known
+    await half.audio.handleChunk(speechChunk(300), 16000)
+    first(true)
+    await settle()
+    await half.audio.handleChunk(silenceChunk(400), 16000)
+    await settle()
+    expect(half.speechEnds).toBe(0)
   })
 
   it('hands the words at the first pause to planning, and says so when speech goes on', async () => {

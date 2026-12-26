@@ -20,7 +20,7 @@ import { useSetupStore } from '../store/setup-store'
 import type { TimelineAction } from '../store/reducer'
 import { ProviderLogo } from './ProviderLogo'
 import { ActivityLog } from './session/ActivityLog'
-import { cutState, MISSED, QUIET, stepDetail } from './session/ThinkingSteps'
+import { cutState, foldRepeats, MISSED, QUIET, stepDetail } from './session/ThinkingSteps'
 import { Button, CloseButton, EmptyState } from './ui'
 
 const CLOCK_ROWS: Array<{ key: keyof LatencyClocks; labelKey: string }> = [
@@ -88,17 +88,20 @@ function Steps(): React.JSX.Element {
   const [all, setAll] = useState(false)
   const busy = Boolean(pendingApproval) || phase === 'thinking' || phase === 'acting' || phase === 'awaiting_approval'
   // Under each request's own words once there is more than one; Retry sends the request the step belongs to.
-  const groups: Array<{ id: string; ask?: string; items: TimelineAction[] }> = []
+  const groups: Array<{ id: string; ask?: string; items: Array<TimelineAction & { times?: number }> }> = []
   let ask: { id: string; text: string } | undefined
   let count = 0
   for (const entry of timeline) {
     if (entry.kind === 'user') ask = entry
     else if (entry.kind === 'action') {
-      count++
       const last = groups[groups.length - 1]
       if (last && last.id === (ask?.id ?? '')) last.items.push(entry)
       else groups.push({ id: ask?.id ?? '', ask: ask?.text, items: [entry] })
     }
+  }
+  for (const group of groups) {
+    group.items = foldRepeats(group.items)
+    count += group.items.length
   }
   if (count === 0) {
     return <p className="details-none">{t('session', 'stepsEmptyText')}</p>
@@ -139,7 +142,10 @@ function Steps(): React.JSX.Element {
                       {item.status === 'done' ? <IconCheck size={10} stroke={3} /> : missed ? <IconAlertCircle size={16} /> : null}
                     </span>
                     <span className="details-step-text">
-                      <span className="details-step-label">{describeAction(item.action, t as never)}</span>
+                      <span className="details-step-label">
+                        {describeAction(item.action, t as never)}
+                        {item.times ? ` ×${item.times}` : ''}
+                      </span>
                       {note && <small>{note}</small>}
                       {(item.status === 'error' || item.status === 'blocked') && (
                         <Button
