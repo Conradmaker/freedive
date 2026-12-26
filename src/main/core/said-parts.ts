@@ -99,9 +99,12 @@ function koreanRemarks(said: string): string {
   }
   return said
 }
+/** "잠깐, …", "等等，…": no pause is asked for when something else comes after it. */
+const WAIT = /^(?:(?:(?:아|어|oh|ah|no)[\s,.]+)?(?:잠깐(?:만)?(?:요)?|잠시만(?:요)?|wait(?:\s+(?:a\s+)?(?:sec(?:ond)?|minute|moment))?|hold\s+on(?:\s+a\s+sec(?:ond)?)?|hang\s+on|रुको|रुकिए)[\s,.!…]+|(?:ちょっと)?待って[、,。\s]*|(?:等等|等一下|等下)[，,。\s]*)+(?=\S)/i
 /** What is asked, without what was only said beside it; the same words when there is nothing of the kind. */
 export function withoutRemarks(text: string): string {
-  const said = text.trim().normalize('NFC').replace(/[.!。！…\s]+$/u, '')
+  const whole = text.trim().normalize('NFC').replace(/[.!。！…\s]+$/u, '')
+  const said = whole.replace(WAIT, '') || whole
   if (/[가-힣]/.test(said)) return koreanRemarks(said)
   for (const rule of REMARK_AFTER) {
     const found = rule.exec(said)
@@ -189,7 +192,27 @@ export const showsThat = (text: string): boolean =>
 const CHOOSES =
   /최신|최근|제일|가장|젤|[긴짧]|짜리|조회|인기|랜덤|오늘|어제|이번|올해|작년|채널|라이브|생방|말고|없는|아닌|이하|이상|정도|\d+\s*분|\b(?:latest|newest|recent|most|longest|shortest|best|random|minutes?|hours?|today|yesterday|this\s+(?:week|month|year)|channel|live|under|over|without|not)\b|最|一番|長い|短い|分くらい|今日|人気|チャンネル|生放送|以内|以上|今天|昨天|热门|直播|分钟|सबसे|नया|नई|ताज़ा|लंबा|छोटा|मिनट|आज|लाइव/i
 export const firstWillDo = (words: string): boolean => words.length > 1 && words.length <= 40 && !CHOOSES.test(words)
-/** The first of them has to be about it, at least by one word. */
+const LETTERS = [/\p{Script=Hangul}/u, /\p{Script=Latin}/u, /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u, /\p{Script=Devanagari}/u]
+/** "4분 33초" stands behind every name on YouTube. */
+const RUNS = /\d+\s*(?:시간|분|초|時間|分|秒|小时|घंटे|घंटा|मिनट|सेकंड|hours?|minutes?|seconds?)/g
+/** What stands in the title of anything. */
+const ANY_TITLE =
+  /^(?:the|and|with|feat|from|for|you|official|music|musik|video|audio|lyrics?|live|remaster(?:ed)?|version|ver|full|album|songs?|playlist|mix|best|greatest|hits|hours?|top|new|cover|mv|hd|4k|sub|eng|kor|season|episode|part|trailer|movie|shorts?|\d+)$/
+/** What most of the titles found for it have in common, in other letters than were said: "콜드플레이" is "Coldplay" there. */
+export function calledThere(words: string, titles: readonly string[]): string[] {
+  const said = LETTERS.filter((letters) => letters.test(words.normalize('NFKC')))
+  const times = new Map<string, number>()
+  for (const title of titles) {
+    const all = title.replace(RUNS, '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+    for (const word of new Set(all)) if (word.length > 2 && !ANY_TITLE.test(word) && !said.some((letters) => letters.test(word))) times.set(word, (times.get(word) ?? 0) + 1)
+  }
+  return [...times].filter(([, count]) => count >= 3 && count >= titles.length / 3).map(([word]) => word)
+}
+/** What is played has to be about it, at least by one word: of those said, or of what it is called there. */
+export function isAbout(words: string, title: string, called: readonly string[] = []): boolean {
+  const name = title.normalize('NFKC')
+  return sharesWord(words.normalize('NFKC'), name) || called.some((word) => name.toLowerCase().includes(word))
+}
 export function sharesWord(words: string, label: string): boolean {
   const inside = label.toLowerCase().replace(/\s+/g, '')
   return words.toLowerCase().split(/[\s,./()'"-]+/).some((word) => (/^[a-z0-9]+$/.test(word) ? word.length > 2 && inside.includes(word) : [...word].some((_, at) => at + 2 <= word.length && inside.includes(word.slice(at, at + 2)))))

@@ -4,7 +4,7 @@ import type { Provider } from '@shared/provider'
 import { Orchestrator } from '../../src/main/core/orchestrator'
 import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
 import type { ScreenElement } from '../../src/main/core/element-table'
-import { livingDesk, type LivingDesk } from '../fixtures/living-desk'
+import { foundFor, livingDesk, type LivingDesk } from '../fixtures/living-desk'
 import { sceneFor } from '../fixtures/scenes'
 
 // TASK-93: "고양이 영상 검색해서 첫 번째 거 틀어 줘" is two things known how to do. They are done one after the other, each on the screen
@@ -14,12 +14,14 @@ const APPS = ['Google Chrome', 'Notes', '메모', '음악', 'Slack', 'Finder', '
 async function say(said: string, front: string, options: Parameters<typeof livingDesk>[2] & { lang?: string; maxSteps?: number; meanwhile?: (desk: LivingDesk, orchestrator: Orchestrator) => void } = {}) {
   const desk = livingDesk(front, options.lang ?? 'ko', { apps: APPS, ...options })
   const prompts: string[] = []
+  const asked: number[] = []
   const events: EngineEvent[] = []
   const provider = {
     descriptor: { id: 'scripted', label: 'S', kind: 'turn', transport: 'offline', description: '', capabilities: { vision: true, streaming: false, voiceInput: false, voiceOutput: false, structuredOutput: true, tools: false, requiresApiKey: false, requiresCli: false } },
     plan: async (request: { turnId: string; prompt: string }) => {
       if (request.turnId.endsWith('-pick')) return { providerId: 'scripted', actions: [] }
       prompts.push(request.prompt)
+      asked.push(desk.now() - 1_000_000)
       return { providerId: 'scripted', actions: [{ type: 'done' }] }
     }
   } as unknown as Provider
@@ -40,7 +42,7 @@ async function say(said: string, front: string, options: Parameters<typeof livin
   // The clearing of the box is not what this is about.
   const did = desk.did.map((one, at) => ({ one, at: desk.at[at]! - 1_000_000 })).filter(({ one }, at) => !/^(?:focus|key backspace)/.test(one) && !(one === 'key cmd+a' && desk.did[at + 1] === 'key backspace'))
   if (process.env.SHOW) (await import('node:fs')).writeFileSync(process.env.SHOW, events.map((one) => JSON.stringify(one).slice(0, 260)).join('\n'))
-  return { did: did.map(({ one }) => one), at: did.map(({ at }) => at), prompts, events }
+  return { did: did.map(({ one }) => one), at: did.map(({ at }) => at), prompts, asked, events }
 }
 
 describe('a request in parts, without the brain', () => {
@@ -74,6 +76,54 @@ describe('a request in parts, without the brain', () => {
     expect(did).toEqual([expect.stringContaining('youtube.com/results?search_query='), expect.stringMatching(/^click “.*고양이.*”$/)])
     expect(prompts).toEqual([])
   })
+  /** Results on YouTube with these names, whatever was looked for. */
+  const results = (...names: string[]) => (words: string) => ({ ...sceneFor('chrome-youtube-results', 'ko'), title: `${words} - YouTube - Chrome`, elements: ['Shorts', '구독', '내 페이지', '필터', ...names].map((label, at) => ({ role: 'Link', label, x: 600, y: 60 + at * 110, width: 400, height: 40 }) as ScreenElement) })
+  it('"콜드플레이" is "Coldplay" there: the whole page tells it, and one below the window is brought up', async () => {
+    const YT = 'https://www.youtube.com'
+    const names = ['Arctic Monkeys - 505 4분 14초', 'KING - Tu Mil Jaaye 3분 1초', 'Coldplay - Yellow 4분 33초', 'Coldplay - Clocks 5분 7초', '콜드플레이 노래 모음 58분 1초', 'Coldplay - Fix You 4분 55초']
+    const address = (label: string): string => (names.includes(label) ? `${YT}/watch?v=video${names.indexOf(label)}00000${foundFor('x')}` : /믹스|Coldplay\(/.test(label) ? `${YT}/watch?v=mixmixmix00&list=RDEM1` : `${YT}/feed`)
+    const all = (more: readonly string[]) => () => [...more, ...names].map((label, at) => ({ handle: `page:${at}`, to: address(label), label }))
+    const leads = (more: readonly string[]) => ({ page: `${YT}/results?search_query=x`, to: ({ label }: { label: string }) => address(label), size: () => [400, 40] as const, all: all(more), up: (handle: string) => results(...(handle === 'page:0' ? ['믹스', ...names.slice(0, 2)] : names.slice(2, 4)))('콜드플레이') })
+    const below = await say('콜드플레이 검색해서 틀어 줘', 'chrome-youtube-results', { onFound: results(...names.slice(0, 2)), leads: leads([]) })
+    expect(below.did).toEqual(['type "콜드플레이"', 'key enter', 'up page:2', 'click “Coldplay - Yellow 4분 33초”'])
+    // What is called "Mix" in view is that of Coldplay by its other link.
+    const mix = await say('콜드플레이 검색해서 틀어 줘', 'chrome-youtube-results', { onFound: results('믹스', ...names.slice(0, 2)), leads: leads(['믹스', '관련 재생목록 - Coldplay(콜드플레이)']) })
+    expect(mix.did.filter((one) => one !== 'up page:0')).toEqual(['type "콜드플레이"', 'key enter', 'click “믹스”'])
+    // And nothing but it in view: what is below says that it belongs to these results.
+    const alone = await say('콜드플레이 검색해서 첫 번째 거 틀어 줘', 'chrome-youtube-results', { onFound: results('믹스'), leads: { ...leads(['믹스', '관련 재생목록 - Coldplay(콜드플레이)']), up: () => results('믹스')('콜드플레이') } })
+    expect(alone.did.filter((one) => one !== 'up page:0')).toEqual(['type "콜드플레이"', 'key enter', 'click “믹스”'])
+    expect([...below.prompts, ...mix.prompts]).toEqual([])
+    // Where the page does not tell, by the words that were said.
+    const plain = await say('콜드플레이 검색해서 틀어 줘', 'chrome-youtube-results', { onFound: results('무선 청소기 추천 5분 2초', names[2]!, names[4]!) })
+    expect(plain.did.at(-1)).toBe('click “콜드플레이 노래 모음 58분 1초”')
+  })
+  it('the list of the page before stays for most of a second under the new name: none of it is counted', async () => {
+    const YT = 'https://www.youtube.com'
+    const names = ['가', '나', '다', '라', '마', '바'].map((name, at) => `고양이 ${name} ${at + 3}분 1초`)
+    const address = (label: string): string => (names.includes(label) ? `${YT}/watch?v=new${names.indexOf(label)}0000000${foundFor('고양이')}` : /\d초$/.test(label) ? `${YT}/watch?v=old${[...label].reduce((sum, one) => (sum * 31 + one.codePointAt(0)!) % 1e8, 7)}${foundFor('강아지')}` : `${YT}/feed`)
+    const up = (handle: string) => results(...names.slice(Number(handle.slice(5)), Number(handle.slice(5)) + 2))('고양이')
+    const leads = {
+      page: `${YT}/results?search_query=${encodeURIComponent('고양이')}`, to: ({ label }: { label: string }) => address(label), size: () => [400, 40] as const, up,
+      all: (now: { elements: readonly { label: string }[] }) => (now.elements.some(({ label }) => names.includes(label)) ? names : now.elements.map(({ label }) => label)).map((label, at) => ({ handle: `page:${at}`, to: address(label), label }))
+    }
+    const fifth = await say('고양이 검색해서 다섯 번째 거 틀어 줘', 'chrome-youtube-results', { onFound: results(...names.slice(0, 2)), leads })
+    expect(fifth.did).toEqual(['type "고양이"', 'key enter', 'up page:4', `click “${names[4]}”`])
+    const first = await say('고양이 검색해서 첫 번째 거 틀어 줘', 'chrome-youtube-results', { onFound: results(...names.slice(0, 2)), leads })
+    expect(first.did).toEqual(['type "고양이"', 'key enter', `click “${names[0]}”`])
+    // It is known at the first look for what it is: nothing is looked at twice.
+    expect(first.at[2]! - first.at[1]!).toBeLessThan(1100)
+    expect(fifth.at[2]! - fifth.at[1]!).toBeLessThan(940)
+    expect([...fifth.prompts, ...first.prompts]).toEqual([])
+  })
+  it('none of them is about it: the brain is asked soon, and the page is not moved', async () => {
+    const { did, at, prompts, asked } = await say('콜드플레이 검색해서 틀어 줘', 'chrome-youtube-results', { onFound: results('무선 청소기 추천 5분 2초', '집에서 만드는 볶음밥 8분 12초', '서울 야경 12분 3초') })
+    expect(did).toEqual(['type "콜드플레이"', 'key enter'])
+    expect(prompts[0]).toContain('Still to do, in the user\'s words: "틀어 줘"')
+    expect(asked[0]! - at[1]!).toBeLessThan(1800)
+    // And the song that was paused before is not what is meant.
+    const paused = (words: string) => ({ ...results('무선 청소기 추천 5분 2초', '서울 야경 12분 3초')(words), sound: { playing: false, paused: true, volume: 40 } })
+    expect((await say('콜드플레이 검색해서 재생해 줘', 'chrome-youtube-results', { onFound: paused })).did).toEqual(['type "콜드플레이"', 'key enter'])
+  })
   it('which one was said: that is for the brain to choose, on the results', async () => {
     const { did, prompts } = await say('요가 검색해서 20분짜리 아무거나 틀어 줘', 'chrome-youtube-results')
     expect(did).toEqual(['type "요가"', 'key enter'])
@@ -101,9 +151,27 @@ describe('a request in parts, without the brain', () => {
     const { did, prompts } = await say('고양이 영상 검색해서 첫 번째 거 틀어 줘', 'chrome-youtube-results', {
       onFound: (words) => ({ ...sceneFor('chrome-youtube-results', 'ko'), title: `${words} - YouTube - Chrome`, elements: [link('시청', 300), link('광고주 사이트 방문', 300, 750), ...['가', '나', '다', '라', '마'].map((name, at) => link(`${name} 쇼츠`, 500 + at * 60))] }),
       onScroll: (scene) => ({ ...scene, elements: [link('라 쇼츠', 100), link('마 쇼츠', 160), ...['아기 고양이 24시간 생중계', '고양이 목욕 5분 40초', '고양이 산책 3분 2초'].map((name, at) => link(name, 400 + at * 200))] }),
-      leads: { page: 'https://www.youtube.com/results?search_query=x', to: ({ label }) => (/광고주/.test(label) ? 'https://www.googleadservices.com/pagead/aclk?sa=L' : /쇼츠/.test(label) ? `https://www.youtube.com/shorts/${encodeURIComponent(label)}` : `https://www.youtube.com/watch?v=${encodeURIComponent(label).slice(-11)}`) }
+      leads: { page: 'https://www.youtube.com/results?search_query=x', to: ({ label }) => (/광고주/.test(label) ? 'https://www.googleadservices.com/pagead/aclk?sa=L' : /쇼츠/.test(label) ? `https://www.youtube.com/shorts/${encodeURIComponent(label)}` : `https://www.youtube.com/watch?v=${encodeURIComponent(label).slice(-11)}${foundFor('x')}`) }
     })
     expect(did).toEqual(['type "고양이 영상"', 'key enter', 'scroll 0', 'click “아기 고양이 24시간 생중계”'])
+    expect(prompts).toEqual([])
+  })
+  it('a page that is busy takes keys before it takes the cursor: they wait for it', async () => {
+    const { did, prompts } = await say('고양이 영상 검색해서 첫 번째 거 틀어 줘', 'chrome-youtube-results', { busy: 300 })
+    expect(did.slice(0, 2)).toEqual(['type "고양이 영상"', 'key enter'])
+    expect(did[2]).toMatch(/^click “고양이 영상 /)
+    expect(prompts).toEqual([])
+  })
+  it('a page that puts another box in place of its first one as the cursor comes: the words go into that', async () => {
+    const { did, at, prompts } = await say('고양이 영상 검색해서 첫 번째 거 틀어 줘', 'chrome-youtube-results', { swaps: true })
+    expect(did.slice(0, 2)).toEqual(['type "고양이 영상"', 'key enter'])
+    expect(did[2]).toMatch(/^click “고양이 영상 /)
+    expect(at[0]).toBeLessThan(400)
+    expect(prompts).toEqual([])
+  })
+  it('the controls of a video are gone for a moment as it fills the screen', async () => {
+    const { did, prompts } = await say('전체 화면으로 하고 자막 켜 줘', 'chrome-youtube-video', { blinks: 250 })
+    expect(did).toEqual(['key f', 'key c'])
     expect(prompts).toEqual([])
   })
   it('a search box that was put in place of the first one heard nothing: the search is made once more, and no key goes to the old page', async () => {

@@ -6,7 +6,7 @@ import { bothSay } from './short-said'
 import { spokenNames } from './known-names'
 import type { LocalCommand } from './local-commands'
 import type { MenuCommand } from './menu-commands'
-import { pageItems, type Leads } from './page-items'
+import { countedOn, type Leads, type Passed } from './page-items'
 import { menuClick } from './menu-commands'
 
 // How an everyday request (everyday-asks.ts) is done here: by the app or site in front, the controls listed and what plays
@@ -22,6 +22,8 @@ export interface EverydayContext {
   elements?: ReadonlyArray<{ role?: string; label: string; x: number; y: number; on?: boolean; whole?: string; width?: number; height?: number; inPage?: boolean; axHandle?: string }> | null
   /** Where the listed links lead, read when one of a list is asked for. */
   leads?: Leads
+  /** What was counted of the list before the page was moved on. */
+  counted?: Passed
   menu?: readonly MenuCommand[] | null
   sound?: SoundNow | null
   isBrowser?: boolean
@@ -231,6 +233,12 @@ function ofThisApp(input: string, app: string): string | undefined {
   return `이 창 ${rest.replace(/^\s*(?:앱|어플|창|윈도우)?(?:을|를|은|는|좀)?(?=\s|$)/u, '').trim()}`
 }
 
+/** The things of the list in front in their order, as "the third one" counts them. */
+export function itemsHere(context: EverydayContext): ReadonlyArray<Listed | undefined> | undefined {
+  if (context.leads) return countedOn(context.elements, context.leads, context.counted)?.shown
+  return context.isBrowser && YOUTUBE.test(context.title ?? '') ? videosByName(context.elements) : undefined
+}
+
 /** An everyday request carried out where it is said, or null: then it is somebody else's. */
 export function everydaySaid(input: string, context?: EverydayContext): LocalCommand | null {
   if (!context?.frontApp) return null
@@ -250,7 +258,7 @@ export function everydayAll(asked: readonly Everyday[], input: string, context?:
   if (done.some((one) => one === null)) return null
   const todo = (done as LocalCommand[]).filter((one) => one.actions[0]?.type !== 'done')
   if (todo.length < 2) return todo[0] ?? done.at(-1) ?? null
-  return { ...todo[0]!, actions: todo.flatMap((one) => one.actions), description: todo.map((one) => one.description).join(', '), focus: todo.find((one) => one.focus)?.focus, everyday: asked.at(-1)!.ask }
+  return { ...todo[0]!, actions: todo.flatMap((one) => one.actions), description: todo.map((one) => one.description).join(', '), focus: todo.find((one) => one.focus)?.focus, everyday: asked.at(-1)!.ask, asked: asked.at(-1)! }
 }
 
 /** What was asked, done in the app in front; `input` are the person's own words. */
@@ -263,7 +271,7 @@ export function everydayDone(asked: Everyday, input: string, context?: EverydayC
   const youtube = browser && YOUTUBE.test(context.title ?? '')
   const playerApp = !browser && PLAYER_APP.test(app)
   const sound = context.sound
-  const command = (what: string, actions: Action[], more: Partial<LocalCommand> = {}): LocalCommand => ({ actions, description: `${what} (everyday)`, everyday: asked.ask, ...more })
+  const command = (what: string, actions: Action[], more: Partial<LocalCommand> = {}): LocalCommand => ({ actions, description: `${what} (everyday)`, everyday: asked.ask, asked, ...more })
   const key = (what: string, ...keys: string[]): LocalCommand => command(what, [keyAction(...keys)])
   const system = (what: string, name: Parameters<typeof systemKey>[0], amount?: number): LocalCommand => key(what, systemKey(name, amount))
   const already = (state: keyof typeof SO_ALREADY): LocalCommand => command(`Already ${state}`, [{ type: 'done', summary: SO_ALREADY[state][languageOf(input)]! }])
@@ -462,7 +470,7 @@ export function everydayDone(asked: Everyday, input: string, context?: EverydayC
     }
     case 'item': {
       if (!browser || asked.of === 'file') return null
-      const list = context.leads ? pageItems(context.elements, context.leads) : youtube ? videosByName(context.elements) : undefined
+      const list = itemsHere(context)
       // The list of an ordinary page goes on below what is in view: which is its last, is not seen here.
       if (!list || (asked.at < 0 && !youtube)) return null
       const found = asked.at < 0 ? list.at(-1) : list[asked.at - 1]

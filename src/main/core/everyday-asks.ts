@@ -77,7 +77,7 @@ const EN_NUM = `(\\d+(?:\\.\\d+)?|${Object.keys(EN_NUMBERS).sort((a, b) => b.len
 
 /** How much was asked for: a touch, as usual, or a lot. */
 const LITTLE = /좀만|쫌만|조금|쪼금|쪼끔|쪼매|쬐끔|살짝|약간|한\s?칸|\b(?:a\s+(?:little|bit|tad|touch)|a\s+little\s+bit|slightly)\b|ちょっと|ちょい|少し|一点|一點|一些|थोड़/i
-const LOTS = /많이|훨씬|엄청|이빠이|더\s?더|확|쭉|쫙|한참|왕창|\b(?:way|a\s+lot|much|far|all\s+the\s+way)\b|もっと|ずっと|たくさん|很多|多一点|大幅|बहुत|काफ़ी/i
+const LOTS = /많이|훨씬|엄청|이빠이|더\s?더|확|쭉|쫙|한참|왕창|\b(?:way|a\s+lot|much|far|all\s+the\s+way)\b|ずっと|たくさん|很多|多一点|大幅|बहुत|काफ़ी/i
 const stepsOf = (said: string, little: number, usual: number, lots: number): number => (LITTLE.test(said) ? little : LOTS.test(said) ? lots : usual)
 
 type Rule = readonly [RegExp, (found: RegExpExecArray, said: string) => Everyday | undefined]
@@ -137,6 +137,7 @@ const KOREAN: readonly Rule[] = [
     const to = ({ 일쩜오: 1.5, 일점오: 1.5, 일점이오: 1.25, 일점칠오: 1.75, 두: 2, 세: 3 } as Record<string, number>)[times!] ?? Number(times)
     return to >= 0.25 && to <= 2 ? { ask: 'speed', to } : undefined
   }],
+  [ko('(?:재생)?(?:배속|속도)(?:를|을)?(\\d(?:\\.\\d+)?)(?:배)?(?:으로|로)?(?:재생|틀어|돌려|바꿔|맞춰|올려|내려)*'), ([, times]) => (Number(times) >= 0.25 && Number(times) <= 2 ? { ask: 'speed', to: Number(times) } : undefined)],
   [ko('(?:배속(?:을)?(?:꺼|풀어|해제|빼)|(?:재생)?(?:원래|정상|보통|기본)(?:속도|배속)(?:로|으로)?(?:돌려|틀어|바꿔)?)'), is({ ask: 'speed', to: 1 })],
   [ko(`(?:재생속도|배속|속도|영상속도)(?:를|을)?${KO_SOFT}(?:빠르게|올려|높여|빨리)|${KO_IT}${KO_SOFT}(?:빠르게|빨리)(?:재생|틀어)`), is({ ask: 'faster' })],
   [ko(`(?:재생속도|배속|속도|영상속도)(?:를|을)?${KO_SOFT}(?:느리게|낮춰|줄여|내려|천천히)|${KO_IT}${KO_SOFT}(?:느리게|천천히)(?:재생|틀어|보여)`), is({ ask: 'slower' })],
@@ -180,6 +181,7 @@ const KOREAN: readonly Rule[] = [
   [ko(`(?:바로)?(?:이전|왼쪽|앞|전)(?:에|에있는)?탭${KO_TAB_GO}`), is({ ask: 'previous-tab' })],
   [ko(`(?:맨)?(?:마지막|끝|맨뒤)탭${KO_TAB_GO}`), is({ ask: 'last-tab' })],
   [ko(`(첫|두|세|네|다섯|여섯|일곱|여덟|[1-8])번째탭${KO_TAB_GO}`), ([, at]) => ({ ask: 'tab', at: numberSaid(at!) })],
+  [ko(`([1-8]|[일이삼사오육칠팔])번탭${KO_TAB_GO}`), ([, at]) => ({ ask: 'tab', at: numberSaid(at!) })],
   [ko('(?:아까|방금|좀전에|실수로)*(?:닫은|닫았던|닫힌|끈|껐던|꺼진)(?:거|것|탭|페이지)(?:을|를)?(?:다시|도로|좀)*(?:열어|띄워|살려|켜|복구|복원)'), is({ ask: 'reopen-tab' })],
   [ko(`(?:이|현재|지금|이거|요)?(?:파일)?(?:탭|페이지)(?:을|를)?${KO_SOFT}(?:닫아|닫기|꺼|끄|없애)`), is({ ask: 'close-tab' })],
   [ko('(?:이거|여기|이페이지|이사이트|이글)?(?:를|을)?(?:북마크|즐겨찾기|책갈피)(?:에|로)?(?:추가|넣어|저장|등록|해두)?'), is({ ask: 'bookmark' })],
@@ -739,6 +741,8 @@ const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:स्क्रीन )?(?:बहुत )?(?:तेज़ रोशनी|चमकदार|डार्क) है[,।\s]+(?=\S)/, 'स्क्रीन की ब्राइटनेस']
 ]
 
+/** "이 점 오 배속", "배속 일점이오로": the number as it is written. */
+const KO_POINT = /(?<![가-힣])([영공일이삼])\s?[점쩜]\s?([영일이삼사오육칠팔구]{1,2})(?=\s?배|(?:으로|로)?(?:\s|$))/g
 const TAKES_BACK = /취소|cancel|never\s?mind|abort|取消|annul|cancela|abbrechen|отмена|إلغاء|الغاء|ألغ|الغ/i
 
 /** What an everyday request asks for, whatever is in front; undefined for anything longer or other. */
@@ -747,7 +751,7 @@ export function everydayAsk(input: string): Everyday | undefined {
   if (!said || said.length > 48) return undefined
   // "그만", "잠깐만", "hold on": the words that stop Freedive stop what plays when it does nothing. "취소" takes something back.
   if (isStopPhrase(said) && !TAKES_BACK.test(said)) return { ask: 'pause' }
-  const whole = said.replace(/[.!?~。！？…]+$/g, '')
+  const whole = said.replace(/[.!?~。！？…]+$/g, '').replace(KO_POINT, (_, ones: string, after: string) => `${KO_NUMBERS[ones] ?? 0}.${[...after].map((one) => KO_NUMBERS[one] ?? 0).join('')}`)
   const direct = saidOnce(whole)
   if (direct) return direct
   for (const [reason, thing] of REASONS) {

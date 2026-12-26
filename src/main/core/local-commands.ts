@@ -11,6 +11,8 @@ import { normalizeKeyName } from './risk'
 import type { Everyday } from './everyday-asks'
 import { everydayAll, everydayPlain, everydaySaid, type EverydayContext } from './everyday-said'
 import { manyThings, ofTheBrowser, searchField, searchHere, siteInTitle, vague } from './own-search'
+import { placeSaid } from './short-said'
+import { writeDown } from './word-for-word'
 import { pressByName, pressRequest } from './press-by-name'
 
 export interface NumberedTarget {
@@ -31,7 +33,9 @@ export interface LocalCommand {
   /** True when matched via unambiguous full-label wordPick against live AX elements. */
   wordPick?: boolean
   /** Something said all day ("좀만 줄여"), and what it asks for. */
-  everyday?: Everyday['ask'] | 'press' | 'search'
+  everyday?: Everyday['ask'] | 'press' | 'search' | 'write'
+  /** The same with how much, which one and which way: what is said next may be about it ("더", "아니 세 번째"). */
+  asked?: Everyday
   /** It only brings up what is needed for it (a search box, a list of orders): the same words are taken up again on what comes. */
   opens?: boolean
   /** The listed control that gets the keyboard first: a player that hears its keys only then. */
@@ -66,9 +70,12 @@ export interface LocalCommandContext {
   field?: { role: string; label: string } | null
   /** The part before it opened this app. */
   here?: boolean
+  /** The part before it made a new note or document, or has written its title. */
+  made?: 'new' | 'title'
   menu?: EverydayContext['menu']
   sound?: EverydayContext['sound']
   leads?: EverydayContext['leads']
+  counted?: EverydayContext['counted']
 }
 
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
@@ -593,11 +600,12 @@ const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요
 const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행|띄워|띄어)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
 
 // "탭 눌러", "엔터 쳐줘", "Tabキーを押して", "按回车": a key said by name.
-const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$/i
+const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$|^(?:hit|tap|smash)\s+(?:the\s+)?(enter|return|esc(?:ape)?|space(?:\s?bar)?|tab|backspace)(?:\s+key)?$|^(\S+)\s+(?:दबाओ|दबा\s?दो|मारो)$/i
 const KEY_WORDS = lookupTable<string>({
   tab: 'tab', 탭: 'tab', タブ: 'tab',
   enter: 'enter', return: 'enter', 엔터: 'enter', エンター: 'enter', 回车: 'enter', 回車: 'enter',
   space: 'space', 스페이스: 'space', 스페이스바: 'space', スペース: 'space', 空格: 'space',
+  एंटर: 'enter',
   esc: 'escape', escape: 'escape', 이에스시: 'escape', 이스케이프: 'escape', エスケープ: 'escape',
   backspace: 'backspace', 백스페이스: 'backspace', バックスペース: 'backspace', 退格: 'backspace',
   위화살표: 'up', 위쪽화살표: 'up', 上矢印: 'up', 上箭头: 'up', 上箭頭: 'up',
@@ -608,7 +616,7 @@ const KEY_WORDS = lookupTable<string>({
 })
 
 // A key name said on its own ("엔터"): only words that mean nothing else (not "탭", also a browser tab).
-const KEY_ALONE = new Set(['엔터', 'エンター', '回车', '回車', '스페이스바', '백스페이스', '이스케이프'])
+const KEY_ALONE = new Set(['enter', '엔터', 'エンター', '回车', '回車', 'एंटर', '스페이스바', '백스페이스', '이스케이프'])
 
 // "구글에서 날씨 검색해줘", "search google for weather", "find flights to Tokyo on Chrome",
 // "YouTubeで猫を検索して", "在谷歌搜索天气".
@@ -1030,6 +1038,8 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
   // "사파리 열고 날씨 검색해줘" opens Safari first, then searches: never a search for "사파리 열고 날씨".
   const search = parseLaunchFirst(input, context) ? null : (parseSearch(text, context) ?? (context ? searchHere(text, { ...everydayHere(context), field: context.field, here: context.here }) : null) ?? parseWebSearch(text, context))
   if (search) return search
+  const written = context ? writeDown(input, context, MAX_TYPE_CHARS) : null
+  if (written) return written
   // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
   const site = /^(?:go\s+to|visit|open)\s+(?:up\s+)?(?:the\s+)?(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]
   // "클로드 열어줘" with the Claude app here means the app; "클로드 사이트" and "go to Claude" the page.
@@ -1175,6 +1185,8 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     ) {
       return null
     }
+    // "open the third one": of what is on screen, no app of that name.
+    if (parts.length === 1 && /\b(?:one|video|song|result|item|link|article|story|file|folder|email|message|product|track|tab)$/i.test(opening) && placeSaid(opening) !== undefined) return null
     const names = parts.map(appName)
     if (names.some((name) => !name) || (parts.length > 1 && (parts.length > 3 || /\b\d+\b/.test(opening)))) return null
     // "설정 열어줘" with the app in front showing a Settings button means that app's settings, as a person

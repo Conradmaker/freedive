@@ -28,6 +28,8 @@ const ABILITIES = {
   menuCommands: true,
   noteLink: true,
   pageLinks: true,
+  allLinks: true,
+  bringUp: true,
   placeNamed: true,
   placeNow: true,
   playing: true,

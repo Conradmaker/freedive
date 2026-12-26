@@ -141,7 +141,9 @@ it.skipIf(process.env['FREEDIVE_LIVE_EVERYDAY'] !== 'link')('copies the address 
 }, 300_000)
 
 // FREEDIVE_LIVE_EVERYDAY=parts: requests in several parts on real pages, one after the other and with no brain (TASK-93).
-type Seen = { url: string; full: boolean; vol: number; rate: number; pages: number; title: string }
+type Seen = { url: string; full: boolean; vol: number; rate: number; t: number; pages: number; title: string }
+const BUNNY = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ'
+const watches = (before: Seen, after: Seen): boolean => /\/watch\?v=/.test(after.url) && after.url !== before.url
 const PARTS: Array<{ said: string; at?: string; took: (before: Seen, after: Seen) => boolean }> = [
   { said: '고양이 영상 검색해서 첫 번째 거 틀어 줘', at: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', took: (_, after) => /\/watch\?v=(?!aqz-KE-bpKQ)/.test(after.url) },
   // This one begins without an advertisement, which obeys no speed key.
@@ -149,11 +151,35 @@ const PARTS: Array<{ said: string; at?: string; took: (before: Seen, after: Seen
   { said: 'exit full screen and play it at 1.5 speed', took: (_, after) => !after.full && after.rate === 1.5 },
   { said: 'search lofi hip hop and play the first one', took: (before, after) => /\/watch\?v=/.test(after.url) && after.url !== before.url },
   { said: '유튜브에서 재즈 피아노 틀어 줘', at: 'https://example.com/', took: (_, after) => /\/watch\?v=/.test(after.url) },
+  // Its results are called "Coldplay".
+  { said: '유튜브에서 콜드플레이 틀어 줘', at: 'https://example.com/', took: (_, after) => /\/watch\?v=/.test(after.url) },
   { said: '세종대왕 검색해서 맨 아래로 내려 줘', at: 'https://ko.wikipedia.org/wiki/서울특별시', took: (_, after) => /세종/.test(decodeURIComponent(after.url)) },
+  // Two of them fit into this window: the page is moved on to the one asked for.
+  { said: '고양이 영상 검색해서 다섯 번째 거 틀어 줘', at: BUNNY, took: watches },
   { said: '북마크하고 이 탭 닫아 줘', at: 'tab https://example.com/?from=freedive', took: (before, after) => after.pages === before.pages - 1 }
 ]
 
-it.skipIf(process.env['FREEDIVE_LIVE_EVERYDAY'] !== 'parts')('does a request in parts on real pages without a brain', async () => {
+// FREEDIVE_LIVE_EVERYDAY=again: put right, gone on with and taken back, each about the one before it (TASK-94).
+const AGAIN: typeof PARTS = [
+  { said: '두 번째 거 틀어 줘', at: 'list https://www.youtube.com/results?search_query=고양이+영상', took: watches },
+  { said: '아니 세 번째 거', took: watches },
+  { said: '취소', took: (_, after) => /\/results/.test(after.url) },
+  { said: '볼륨 올려 아니 내려', at: BUNNY, took: (before, after) => after.vol < before.vol },
+  { said: '더', took: (before, after) => after.vol < before.vol },
+  { said: '원래대로 해 줘', took: (before, after) => after.vol > before.vol },
+  { said: '1.5배속으로', took: (_, after) => after.rate === 1.5 },
+  { said: '아니 두 배로', took: (_, after) => after.rate === 2 },
+  { said: '취소', took: (_, after) => after.rate === 1.5 },
+  { said: '30초 앞으로', took: (before, after) => after.t - before.t > 29 },
+  { said: 'no, back', took: (before, after) => after.t < before.t },
+  { said: '유튜브에서 재즈 피아노 틀어 줘', at: 'https://example.com/', took: watches },
+  { said: '아니 보사노바로', took: (before, after) => watches(before, after) && /bossa|보사/i.test(after.title) }
+]
+// FREEDIVE_LIVE_SAID='유튜브에서 비욘세 틀어 줘|…': anything to be played, from an empty page; the title in the line tells what came of it.
+const SAID: typeof PARTS = (process.env['FREEDIVE_LIVE_SAID'] ?? '').split('|').filter(Boolean).map((said) => ({ said, at: 'https://example.com/', took: watches }))
+const WHICH = (SAID.length > 0 ? SAID : process.env['FREEDIVE_LIVE_EVERYDAY'] === 'again' ? AGAIN : PARTS).filter((one) => one.said.includes(process.env['FREEDIVE_LIVE_ONLY'] ?? ''))
+
+it.skipIf(!/^(?:parts|again)$/.test(process.env['FREEDIVE_LIVE_EVERYDAY'] ?? ''))('does a request in parts, and what is said about the last one, on real pages without a brain', async () => {
   await untilMacIsFree()
   // Not to be heard, whatever plays.
   const window = await openRealChrome(1280, 800, ['--mute-audio'])
@@ -184,16 +210,18 @@ it.skipIf(process.env['FREEDIVE_LIVE_EVERYDAY'] !== 'parts')('does a request in 
     const seen = async (): Promise<Seen> => {
       const page = pages().at(-1)!
       const of = (await page
-        .evaluate("(() => { const v = document.querySelector('#movie_player video, video'); return { full: !!document.fullscreenElement, vol: v ? (v.muted ? 0 : v.volume) : 1, rate: v ? v.playbackRate : 1, title: document.title } })()")
-        .catch(() => ({ full: false, vol: 1, rate: 1, title: '' }))) as Omit<Seen, 'url' | 'pages'>
+        .evaluate("(() => { const v = document.querySelector('#movie_player video, video'); return { full: !!document.fullscreenElement, vol: v ? (v.muted ? 0 : v.volume) : 1, rate: v ? v.playbackRate : 1, t: v ? v.currentTime : 0, title: document.title } })()")
+        .catch(() => ({ full: false, vol: 1, rate: 1, t: 0, title: '' }))) as Omit<Seen, 'url' | 'pages'>
       return { ...of, url: page.url(), pages: pages().length }
     }
-    for (const { said, at, took } of PARTS.filter((one) => one.said.includes(process.env['FREEDIVE_LIVE_ONLY'] ?? ''))) {
+    for (const { said, at, took } of WHICH) {
       if (at) {
         const page = at.startsWith('tab ') ? await window.page.context().newPage() : window.page
-        await page.goto(at.replace(/^tab /, ''), { waitUntil: 'domcontentloaded' })
+        await page.goto(at.replace(/^(?:tab|list) /, ''), { waitUntil: 'domcontentloaded' })
         for (let tries = 0; tries < 40 && (await read(window.content)).length < 6; tries += 1) await page.waitForTimeout(250)
         await page.waitForTimeout(1500)
+        // A row of Shorts can fill the window: a person who says "the second" has two of them in view.
+        if (at.startsWith('list ')) await page.evaluate("document.querySelector('ytd-video-renderer:has(+ ytd-video-renderer)')?.scrollIntoView({ block: 'center' })").then(() => page.waitForTimeout(1200))
       }
       const before = await seen()
       const [steps, brains, from] = [log.length, asked, Date.now()]
@@ -204,10 +232,10 @@ it.skipIf(process.env['FREEDIVE_LIVE_EVERYDAY'] !== 'parts')('does a request in 
       const ok = took(before, after) && asked === brains
       if (ok) right.push(said)
       const did = log.slice(steps)
-      say(`${ok ? 'ok  ' : 'NOT '} ${said} | all ${all} ms, ${asked - brains} brain calls | ${did.map((one) => `${one.at - from} ${one.action.type === 'key' ? one.action.keys.join('+') : one.action.type === 'click' ? `click “${one.action.label?.slice(0, 50)}”` : one.action.type === 'type' ? `type "${one.action.text}"` : one.action.type === 'open-app' ? `open ${one.action.app.slice(0, 80)}` : one.action.type}`).join(' ; ')} | ${decodeURIComponent(after.url).slice(0, 80)} full ${after.full} vol ${after.vol} rate ${after.rate} pages ${before.pages}→${after.pages}`)
+      say(`${ok ? 'ok  ' : 'NOT '} ${said} | all ${all} ms, ${asked - brains} brain calls | ${did.map((one) => `${one.at - from} ${one.action.type === 'key' ? one.action.keys.join('+') : one.action.type === 'click' ? `click “${one.action.label?.slice(0, 50)}”` : one.action.type === 'type' ? `type "${one.action.text}"` : one.action.type === 'open-app' ? `open ${one.action.app.slice(0, 80)}` : one.action.type}`).join(' ; ')} | ${decodeURIComponent(after.url).slice(0, 80)} full ${after.full} vol ${after.vol} rate ${after.rate} pages ${before.pages}→${after.pages} | ${after.title.slice(0, 90)}`)
     }
   } finally {
     await window.close()
   }
-  expect(right).toEqual(PARTS.map((one) => one.said))
+  expect(right).toEqual(WHICH.map((one) => one.said))
 }, 900_000)

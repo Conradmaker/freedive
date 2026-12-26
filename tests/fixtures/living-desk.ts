@@ -6,7 +6,24 @@ import { sceneFor, type Scene } from './scenes'
 const display = { id: 1, name: 'd', bounds: { x: 0, y: 0, width: 1000, height: 1000 }, workArea: { x: 0, y: 0, width: 1000, height: 1000 }, scaleFactor: 1, primary: true }
 const VIDEO = /\d+\s*(?:초|seconds|秒|秒钟|सेकंड)$/
 const FIND = { role: 'SearchField', label: 'Search', editable: true, secure: false }
-type Done = { type: string; keys?: string[]; text?: string; app?: string; dy?: number; label?: string; submit?: boolean; x?: number; y?: number }
+/** What a player's button says, and what it says once it was pressed: the longer of a pair is looked for first. */
+const PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['일시중지', '재생'], ['Pause', 'Play'], ['一時停止', '再生'], ['暂停', '播放'], ['ठहरें', 'चलाएं'],
+  ['전체 화면', '전체 화면 종료'], ['Full screen', 'Exit full screen'], ['全画面表示', '全画面表示を終了'], ['全屏', '退出全屏'], ['फ़ुल स्क्रीन', 'फ़ुल स्क्रीन से बाहर निकलें'],
+  ['음소거', '음소거 해제'], ['Mute', 'Unmute'], ['ミュート', 'ミュート解除'], ['静音', '取消静音'], ['म्यूट करें', 'अनम्यूट करें']
+]
+/** Commands of a menu bar that name what they do next. */
+const HALVES: ReadonlyArray<readonly [string, string]> = [
+  ['메모 고정', '메모 고정 해제'], ['Pin Note', 'Unpin Note'], ['メモを固定', 'メモの固定を解除'], ['置顶备忘录', '取消置顶备忘录'],
+  ['즐겨찾기', '즐겨찾기 해제'], ['Favorite', 'Undo Favorite'], ['사이드바 가리기', '사이드바 보기'], ['Hide Sidebar', 'Show Sidebar']
+]
+type Done = { type: string; keys?: string[]; text?: string; app?: string; dy?: number; label?: string; submit?: boolean; x?: number; y?: number; direction?: string; amount?: number }
+
+/** What YouTube writes behind the address of all that it found for these words. */
+export const foundFor = (words: string): string => {
+  const [text, size] = [Buffer.from(words), Buffer.byteLength(words)]
+  return `&pp=${encodeURIComponent(Buffer.concat([Buffer.from([0xca, 0x05, ...(size < 128 ? [size] : [(size & 127) | 128, size >> 7])]), text, Buffer.from([0xd2, 0x07])]).toString('base64'))}`
+}
 
 export interface LivingDesk {
   /** What was done, in order: 'key cmd+t', 'click “뉴스”', 'type "고양이"'. */
@@ -27,11 +44,26 @@ export interface DeskOptions {
   onApp?: (name: string) => Scene | undefined
   /** No page ever comes. */
   never?: boolean
+  /** What is pressed opens in a tab of its own, where there is nothing to go back to. */
+  newTabs?: boolean
   /** The results for these words, the how manieth search this is; 'lost' when the page did not hear it. */
   onFound?: (words: string, times: number) => Scene | 'lost' | undefined
-  onScroll?: (scene: Scene) => Scene
+  /** So long after it was told to, the page has the cursor in the field; keys that come sooner go nowhere. */
+  busy?: number
+  /** As the cursor comes the page puts another field in place of the one it was given to. */
+  swaps?: boolean
+  /** So long nothing is listed of a player that is filling the screen. */
+  blinks?: number
+  onScroll?: (scene: Scene, by: { direction?: string; amount?: number }) => Scene
   /** Where a listed link leads, the page's own address, and how large a thing on it is. */
-  leads?: { page: string; to: (one: ScreenElement) => string | null; size?: (one: ScreenElement) => readonly [width: number, height: number] }
+  leads?: {
+    page: string | ((now: Scene) => string)
+    to: (one: ScreenElement) => string | null
+    size?: (one: ScreenElement) => readonly [width: number, height: number]
+    /** Every link of the page as it is now, in view or not, and the page with one of them brought into view. */
+    all?: (now: Scene) => Array<{ handle: string; to: string; label: string }>
+    up?: (handle: string) => Scene
+  }
 }
 
 export function livingDesk(front: string, lang: string, options: DeskOptions = {}): LivingDesk {
@@ -44,18 +76,29 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
   let searches = 0
   /** The field with the cursor, and whether the page put another in its place. */
   let into = { handle: '', gone: false }
+  let focusing: { at: number; field: Scene } | undefined
+  let blind = 0
+  let swapped = false
   const did: string[] = []
   const at: number[] = []
+  /** The pages before this one. */
+  const past: Scene[] = []
   const browser = (): boolean => scene.app === 'Google Chrome'
   const handles = (elements: readonly ScreenElement[]): ScreenElement[] => elements.map((one, index) => {
     const [width, height] = options.leads?.size?.(one) ?? [one.width, one.height]
-    return { ...one, width, height, axHandle: `h${index}`, pressable: true } as ScreenElement
+    return { ...one, width, height, axHandle: `${swapped ? 'n' : 'h'}${index}`, pressable: true } as ScreenElement
   })
   const show = (next: Scene, after = loads): void => { if (!options.never) coming = { at: clock + after, scene: next } }
+  const leave = (next: Scene, after = loads): void => {
+    past.push(scene)
+    show(options.newTabs ? { ...next, elements: [{ role: 'Button', label: '뒤로', x: 20, y: 60, width: 30, height: 30, inPage: false, disabled: true } as ScreenElement, ...next.elements] } : next, after)
+  }
   const look = (): Scene => {
+    if (focusing && clock >= focusing.at) [scene, focusing] = [focusing.field, undefined]
+    if (clock < blind) return { ...scene, elements: [] }
     if (coming && clock >= coming.at) [scene, coming] = [coming.scene, undefined]
-    // YouTube changes the name of the page at once and leaves the old list there for most of a second.
-    else if (coming && /YouTube/.test(scene.title) && /YouTube/.test(coming.scene.title) && clock >= coming.at - 700 && clock < coming.at - 250) return { ...scene, title: coming.scene.title }
+    // YouTube and many a shop change the name of the page at once and leave the old list there for most of a second.
+    else if (coming && [/YouTube/, /모두마켓/].some((site) => site.test(scene.title) && site.test(coming!.scene.title)) && clock >= coming.at - 700 && clock < coming.at - 250) return { ...scene, title: coming.scene.title }
     // The title and the first half are there a little sooner.
     else if (coming && coming.scene.title !== scene.title && clock >= coming.at - 250) return { ...coming.scene, elements: coming.scene.elements.slice(0, Math.floor(coming.scene.elements.length / 2)) }
     return scene
@@ -77,17 +120,40 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     if (!one || !browser()) return
     const { label } = one
     if (/check ?box/i.test(one.role)) scene = { ...scene, elements: scene.elements.map((other) => (other === one || other.label === label ? { ...other, on: other.on !== true } : other)) }
-    if (VIDEO.test(label)) return show({ ...sceneFor('chrome-youtube-video', lang), title: `${label.replace(/\s*\d+\s*(?:분|minutes|分|分钟|मिनट).*$/, '')} - YouTube - 오디오 재생 - Chrome` })
+    if (VIDEO.test(label)) return leave({ ...sceneFor('chrome-youtube-video', lang), title: `${label.replace(/\s*\d+\s*(?:분|minutes|分|分钟|मिनट).*$/, '')} - YouTube - 오디오 재생 - Chrome` })
     if (scene.elements.some(listed) && !VIDEO.test(scene.elements.find(listed)!.label) && one.y === 150) return show({ ...scene, elements: turned(scene, listed) })
     if (/^(?:다음|Next|次へ|下一页|अगला)$/.test(label) && one.y === 960) return show({ ...scene, elements: turned(scene, listed, (name) => `B ${name}`) })
-    if (/link/i.test(one.role)) show({ ...sceneFor('chrome-article', lang), title: `${label} - Chrome` })
+    if (/link/i.test(one.role)) leave({ ...sceneFor('chrome-article', lang), title: `${label} - Chrome` })
+  }
+  /** The player's own keys, and the Mac's sound, leave what the buttons say and how loud it is changed. */
+  const turn = (keys: string): void => {
+    const [name, much] = [keys.split(':')[0]!, Number(keys.split(':')[1] ?? 1)]
+    const sound = scene.sound
+    if (sound && /^volume-(?:up|down|to)$/.test(name) && sound.volume !== undefined) {
+      const next = name === 'volume-to' ? much : sound.volume + (name === 'volume-up' ? 6.25 : -6.25) * much
+      scene = { ...scene, sound: { ...sound, volume: Math.max(0, Math.min(100, next)) } }
+    } else if (sound && /^(?:mute|unmute)$/.test(name)) scene = { ...scene, sound: { ...sound, muted: name === 'mute' } }
+    else if (sound && /^(?:play|pause)$/.test(name)) scene = { ...scene, sound: { ...sound, playing: name === 'play', paused: name === 'pause' } }
+    if (!/YouTube/.test(scene.title) || !/^[kcfm]$/.test(name)) return
+    if (name === 'f') blind = clock + (options.blinks ?? 0)
+    if (name === 'k' && scene.sound) scene = { ...scene, sound: { ...scene.sound, playing: scene.sound.playing === false, paused: scene.sound.playing !== false } }
+    scene = {
+      ...scene,
+      elements: scene.elements.map((one) => {
+        if (!new RegExp(`[(（]\\s*${name}\\s*[)）]`, 'i').test(one.label)) return one
+        if (one.on !== undefined) return { ...one, on: !one.on }
+        const pair = PAIRS.find(([a, z]) => one.label.startsWith(z) || one.label.startsWith(a))
+        const [from, to] = pair ? (one.label.startsWith(pair[1]) ? [pair[1], pair[0]] : pair) : ['', '']
+        return { ...one, label: one.label.replace(from, to) }
+      })
+    }
   }
   const act = (a: Done): void => {
     const keys = (a.keys ?? []).join('+')
     if (a.type === 'open-app') {
       const words = /[?&](?:search_query|q|query)=([^&]+)/.exec(a.app ?? '')?.[1]
       if (/youtube\.com\/results/.test(a.app ?? '')) return show({ ...found(decodeURIComponent(words ?? '').replace(/\+/g, ' ')), ...{ app: 'Google Chrome', elements: turned(sceneFor('chrome-youtube-results', lang), listed, (label) => `${decodeURIComponent(words ?? '')} ${label}`), title: `${decodeURIComponent(words ?? '')} - YouTube - Chrome` } })
-      if (/^https?:/.test(a.app ?? '')) return show({ ...sceneFor('chrome-article', lang), title: `${words ? decodeURIComponent(words) : new URL(a.app!).host} - Chrome` })
+      if (/^https?:/.test(a.app ?? '')) return leave({ ...sceneFor('chrome-article', lang), title: `${words ? decodeURIComponent(words) : new URL(a.app!).host} - Chrome` })
       const next = options.onApp?.(a.app ?? '')
       scene = next ?? { app: a.app ?? '', title: '', elements: [], menu: [], sound: scene.sound }
       return
@@ -95,30 +161,43 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
     if (a.type === 'type' && a.submit) {
       const own = options.onFound?.(a.text ?? '', (searches += 1))
       into.gone = own === 'lost'
-      return own === 'lost' ? undefined : show(own ?? found(a.text ?? ''))
+      return own === 'lost' ? undefined : leave(own ?? found(a.text ?? ''))
     }
-    if (a.type === 'scroll' && options.onScroll) return show(options.onScroll(scene), 150)
+    if (a.type === 'scroll' && options.onScroll) return show(options.onScroll(scene, a), 150)
     if (a.type === 'click') return press(scene.elements.find((one) => one.label === a.label && (a.x === undefined || Math.abs(one.x - a.x) < 2)) ?? scene.elements.find((one) => one.label === a.label))
     if (a.type !== 'key') return
+    turn(keys)
     if (keys === 'cmd+t') scene = { ...scene, title: '새 탭 - Chrome', elements: [], field: { role: 'TextField', label: '주소창 및 검색창', editable: true, secure: false } }
     else if (/^cmd\+(?:f|k|g|alt\+f|shift\+f)$/.test(keys)) scene = { ...scene, field: FIND }
     else if (keys === 'cmd+shift+n' && scene.app === 'Finder') scene = field('TextField', '이름')
+    // The name of what is chosen can be written over, and Return keeps it.
+    else if (keys === 'enter' && scene.app === 'Finder') scene = scene.field ? { ...scene, field: undefined as never } : field('TextField', '이름')
     else if (keys === 'enter' && scene.field?.role === 'SearchField') show({ ...scene, field: undefined as never })
     else if (keys === 'shift+n' && browser()) show({ ...scene, title: `next ${scene.title}` })
+    else if (/^cmd\+(?:\[|left)$/.test(keys) && browser() && past.length > 0) show(past.pop()!, Math.min(loads, 400))
+    else if (keys === 'cmd+w' && options.newTabs && past.length > 0) show(past.pop()!, Math.min(loads, 100))
     else if (/^cmd\+(?:\[|\]|left|right)$/.test(keys) && browser()) show({ ...sceneFor('chrome-article', lang), title: 'before - Chrome' })
+  }
+  /** "메모 고정" says "메모 고정 해제" once it was run. */
+  const halve = (path: readonly string[]): void => {
+    const whole = path.join(' > ')
+    const pair = HALVES.find(([a, z]) => a === path.at(-1) || z === path.at(-1))
+    if (pair) scene = { ...scene, menu: scene.menu.map((one) => (one.path.join(' > ') === whole ? { ...one, path: [...one.path.slice(0, -1), pair[0] === path.at(-1) ? pair[1] : pair[0]] } : one)) }
   }
   let text = ''
   const note = (what: string): void => { did.push(what); at.push(clock) }
   const execute = async (a: Done): Promise<{ ok: boolean }> => {
     acts += 1
+    look()
+    if (focusing && /^(?:key|type)$/.test(a.type)) { note('to the page'); return { ok: true } }
     if (a.type === 'key') note(`key ${(a.keys ?? []).join('+')}`)
     else if (a.type === 'type') note(`type "${a.text}"`)
     else if (a.type === 'open-app') note(`open ${a.app}`)
     else if (a.type === 'scroll') note(`scroll ${a.dy ?? 0}`)
     else if (a.type !== 'done' && a.type !== 'wait') note(`${a.type}${a.label ? ` “${a.label}”` : ''}`)
     if (a.type === 'type') text = a.text ?? ''
-    // Written, then Return: what is looked up.
-    if (a.type === 'key' && /^(?:enter|return)$/i.test((a.keys ?? []).join('+')) && text) { act({ type: 'type', text, submit: true }); text = '' } else if (a.type !== 'type') act(a)
+    // Written, then Return: what is looked up, or in Finder the name of a file.
+    if (a.type === 'key' && /^(?:enter|return)$/i.test((a.keys ?? []).join('+')) && text && scene.app !== 'Finder') { act({ type: 'type', text, submit: true }); text = '' } else if (a.type !== 'type') act(a)
     return { ok: true }
   }
   const pressed = async (handle: string): Promise<boolean> => {
@@ -146,18 +225,20 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
       isSecureFieldFocused: () => false,
       menuCommands: () => look().menu,
       refreshMenu: async () => look().menu,
-      pressMenu: async (path: string[]) => { acts += 1; note(`menu ${path.join(' > ')}`); return { ok: true } },
+      pressMenu: async (path: string[]) => { acts += 1; note(`menu ${path.join(' > ')}`); halve(path); return { ok: true } },
       pressElement: pressed,
       setElement: async (handle: string, value: boolean) => { acts += 1; note(`set “${look().elements[Number(handle.slice(1))]?.label}” ${value}`); return value },
       focusElement: async (handle: string) => {
         const one = look().elements[Number(handle.slice(1))]
         note(`focus “${one?.label}”`)
-        if (one && /field|combo|textarea/i.test(one.role)) [scene, into] = [field(one.role, one.label), { handle, gone: false }]
+        if (options.swaps && !swapped) return (swapped = true)
+        if (one && /field|combo|textarea/i.test(one.role)) [focusing, into] = [{ at: clock + (options.busy ?? 0), field: field(one.role, one.label) }, { handle, gone: false }]
         return true
       },
-      placeNow: async (handle: string) => (into.gone && handle === into.handle ? 'gone' : null),
+      placeNow: async (handle: string) => ((into.gone && handle === into.handle) || (swapped && handle.startsWith('h')) ? 'gone' : null),
       soundNow: async () => look().sound,
-      ...(options.leads ? { pageLinks: async (asked: string[]) => ({ page: options.leads!.page, to: asked.map((handle) => options.leads!.to(look().elements[Number(handle.slice(1))]!)) }) } : {}),
+      ...(options.leads?.all ? { allLinks: async () => options.leads!.all!(look()), bringUp: async (handle: string) => { note(`up ${handle}`); show(options.leads!.up!(handle), 100); return true } } : {}),
+      ...(options.leads ? { pageLinks: async (asked: string[]) => ({ page: typeof options.leads!.page === 'string' ? options.leads!.page : options.leads!.page(look()), to: asked.map((handle) => options.leads!.to(look().elements[Number(handle.slice(1))]!)) }) } : {}),
       hasApp: (name: string) => apps.some((one) => one.toLowerCase() === name.toLowerCase()),
       installedApps: () => apps.map((name) => ({ name })),
       resolveApp: async (query: string) => (apps.some((one) => one.toLowerCase() === query.toLowerCase()) || /^https?:|\.\w+$/.test(query) ? { ok: true, name: query } : { ok: false, reason: 'not-found', candidates: [] }),

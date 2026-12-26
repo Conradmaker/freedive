@@ -3,7 +3,7 @@ import type { SoundNow } from '@shared/system-keys'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanAxLabel, cleanWholeName } from '../core/element-table'
-import type { FocusedFieldInfo, PageLinks, Pressed, UiElementHint, WindowAt } from './types'
+import type { FocusedFieldInfo, PageLink, PageLinks, Pressed, UiElementHint, WindowAt } from './types'
 
 export type SpawnAxHelper = (binary: string) => ChildProcessWithoutNullStreams
 
@@ -77,6 +77,8 @@ interface RawHelperReply {
   to?: unknown
   /** "links": the address of the page they stand in. */
   page?: unknown
+  /** "all-links": handle, address and name of each. */
+  links?: unknown
   rows?: unknown
   /** "followed": the link led to another place on the same page. */
   within?: boolean
@@ -312,6 +314,17 @@ export class MacOsAxClient {
     const reply = await this.ask({ cmd: 'links', handles, page: true, ...target }, QUERY_TIMEOUT_MS)
     if (!reply?.ok || !Array.isArray(reply.to) || reply.to.length !== handles.length) return null
     return { ...(typeof reply.page === 'string' ? { page: reply.page } : {}), to: reply.to.map((one: unknown) => (typeof one === 'string' ? one : null)) }
+  }
+
+  /** Every link of the page this one stands in, in the page's own order; null when there are too many to list. */
+  async allLinks(handle: string, target: { pid?: number; excludePid?: number }): Promise<PageLink[] | null> {
+    const reply = await this.ask({ cmd: 'all-links', handle, ...target }, REVEAL_TIMEOUT_MS)
+    if (!reply?.ok || !Array.isArray(reply.links)) return null
+    return (reply.links as unknown[]).flatMap((one) => (Array.isArray(one) && typeof one[0] === 'string' && typeof one[1] === 'string' ? [{ handle: one[0], to: one[1], label: typeof one[2] === 'string' ? one[2] : '' }] : []))
+  }
+
+  async bringUp(handle: string): Promise<boolean> {
+    return Boolean((await this.ask({ cmd: 'bring-up', handle }, ACTION_TIMEOUT_MS))?.ok)
   }
 
   /** The first words of the row each of these controls stands in, for names that several have. */

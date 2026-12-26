@@ -67,6 +67,13 @@ export interface PageLinks {
   to: Array<string | null>
 }
 
+/** A link of a web page, in view or not: where it leads and what it says. */
+export interface PageLink {
+  handle: string
+  to: string
+  label: string
+}
+
 export interface PlatformDriver extends InputDriver {
   /** Human-readable driver name shown in doctor/platform info. */
   readonly label: string
@@ -119,6 +126,10 @@ export interface PlatformDriver extends InputDriver {
   linkTargets?(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null>
   /** Where these listed links lead, in their order, and the address of the page they stand in. Never shown, sent or kept. */
   pageLinks?(handles: readonly string[]): Promise<PageLinks | null>
+  /** Every link of the page this one stands in, in the page's own order, in view or not. Never shown, sent or kept. */
+  allLinks?(handle: string): Promise<PageLink[] | null>
+  /** Scrolls one of those into view. */
+  bringUp?(handle: string): Promise<boolean>
   /** The first words of the row each of these controls stands in, given with its name: only for names that several have. */
   rowTexts?(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null>
   /** Scrolls the one control of this name in the front window into view; false when there is none, or several. `near`: words of its row. */

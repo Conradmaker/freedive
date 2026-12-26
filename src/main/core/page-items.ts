@@ -6,10 +6,14 @@ import type { ScreenElement } from './element-table'
 
 type Listed = Pick<ScreenElement, 'label' | 'x' | 'y'> & Partial<Pick<ScreenElement, 'role' | 'whole' | 'width' | 'height' | 'inPage' | 'axHandle'>>
 
+/** A link of the page, in view or not. Never shown, sent or kept. */
+export interface PageLink { handle: string; to: string; label: string }
 /** Where the links on the page in front lead, by handle, and the page's own address. Never shown, sent or kept. */
 export interface Leads {
   page?: string
   to: ReadonlyMap<string, string>
+  /** On YouTube's results: whether anything found for these words is there yet, in view or not. */
+  found?: boolean
 }
 
 /** The way to what is paid for goes through somebody who counts it. */
@@ -226,6 +230,115 @@ const LEAST = 500_000
 /** A post that is there for everybody to read first is not "the first one". */
 const NOTICE = /^(?:이벤트\s*)?(?:공지(?:사항)?|필독|고정)$|^(?:notice|pinned|sticky)$|^(?:お知らせ|固定)$|^(?:公告|置顶)$/i
 
+const YOUTUBE = /(?:^|\.)youtube\.com$/
+/** What was looked for stands in the address of all that YouTube found for it (pp=): two bytes, how long it is, and the words. */
+function wordsIn(to: string): string | undefined {
+  const mark = /[?&]pp=([^&#]+)/.exec(to)?.[1]
+  const bytes = mark ? Buffer.from(mark.replace(/%[0-9a-f]{2}/gi, (one) => String.fromCharCode(parseInt(one.slice(1), 16))), 'base64url') : undefined
+  if (!bytes || bytes[0] !== 0xca || bytes[1] !== 0x05) return undefined
+  const from = bytes[2]! < 128 ? 3 : 4
+  return bytes.subarray(from, from + (from === 3 ? bytes[2]! : (bytes[2]! & 127) + bytes[3]! * 128)).toString('utf8')
+}
+const plainly = (words: string): string => words.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim()
+/**
+ * Which videos were found for what is looked for on this page. An advertisement has no such words, and what is left of the page before
+ * has others: it stays for 0.8 s under the new address. Undefined on any other page than YouTube's results.
+ */
+function foundOn(leads: Leads): ((to: string) => boolean) | undefined {
+  const page = leads.page && /youtube\.com\/results\?/.test(leads.page) ? read(leads.page) : undefined
+  const words = page?.query.find(([name]) => name === 'search_query')?.[1]
+  return words ? (to) => plainly(wordsIn(to) ?? '') === plainly(words) : undefined
+}
+/** Whether anything found for it is on the page yet, in view or not; undefined on any other page than YouTube's results. */
+export function foundYet(leads: Leads, all: Iterable<string>): boolean | undefined {
+  const found = foundOn(leads)
+  return found && [...all].some(found)
+}
+/** The videos that are none of what was found; a mix has no words, and is one of them as soon as others are there. */
+function notFound(leads: Leads, all: Iterable<string>): (to: string) => boolean {
+  const found = foundOn(leads)
+  const there = found && (leads.found ?? [...all].some(found))
+  return (to) => found !== undefined && /\/watch\?/.test(to) && !(there && (found(to) || /[?&]list=/.test(to)))
+}
+
+/** Which one of its list a thing is, wherever the page has been moved to. */
+const keyIn = (to: string, leads: Leads): string => {
+  const address = read(to)
+  return (address && kindOf(address, read(leads.page))?.one) || to
+}
+const keyOf = (one: Listed, leads: Leads): string => keyIn(leads.to.get(one.axHandle ?? '') ?? '', leads)
+
+/** A list as far as it was counted: the keys of its things in order, and the thing itself where it is in view. */
+export interface Counted<T> { keys: string[]; shown: Array<T | undefined> }
+/** What was counted before the page was moved on. `joined`: by less than a window, on a page whose things are all told: none was jumped over. */
+export interface Passed { keys: readonly string[]; joined?: boolean }
+
+/**
+ * "세 번째 거" with two in view: the page is moved on, and those that came up are counted after those counted before. Undefined
+ * when nothing is left in view of what was counted, or something stands between them now: how many there are is not sure then.
+ */
+export function countedOn<T extends Listed>(elements: readonly T[] | null | undefined, leads: Leads | undefined, { keys: before, joined }: Passed = { keys: [] }): Counted<T> | undefined {
+  const items = pageItems(elements, leads)
+  if (!leads || !items) return undefined
+  const keys = items.map((one) => keyOf(one, leads))
+  if (before.length === 0) return { keys, shown: items }
+  const last = keys.findLastIndex((key) => before.includes(key))
+  const [first, end] = [before.indexOf(keys[0]!), last < 0 ? -1 : before.indexOf(keys[last]!)]
+  // A shelf of something else filled the window in between.
+  if (last < 0 && joined) return { keys: [...before, ...keys], shown: [...before.map(() => undefined), ...items] }
+  if (last < 0 || keys.slice(0, last + 1).some((key, at) => before[first + at] !== key)) return undefined
+  if (last < keys.length - 1 && end !== before.length - 1) return undefined
+  const all = [...before, ...keys.slice(last + 1)]
+  return { keys: all, shown: all.map((key) => items[keys.indexOf(key)]) }
+}
+
+/** One thing of the page with all of its links: a mix is "Mix" and "Related playlist - Coldplay". */
+export interface ThingThere { links: PageLink[]; at: number }
+/** The things of one kind on the whole page, in the order the page itself has them; on YouTube its videos, without what is paid for. */
+function thingsThere(all: readonly PageLink[], leads: Leads, family: string): ThingThere[] {
+  const page = read(leads.page)
+  const youtube = page !== undefined && YOUTUBE.test(page.host)
+  const [counter, paid] = [(place: number): boolean => COUNTED.test(all[place]?.to ?? ''), notFound({ ...leads, found: undefined }, all.map((link) => link.to))]
+  const things = new Map<string, ThingThere>()
+  all.forEach((link, place) => {
+    const address = read(link.to)
+    const kind = address && kindOf(address, page)
+    // The button of an advertisement stands between what is counted before and after it.
+    if (!kind || kind.family !== family || (youtube && (paid(link.to) || (counter(place - 1) && counter(place + 1))))) return
+    const of = /[?&]list=([^&]+)/.exec(link.to)?.[1] ?? kind.one
+    const same = things.get(of)
+    if (same) same.links.push(link)
+    else things.set(of, { links: [link], at: place })
+  })
+  return [...things.values()]
+}
+export const videosThere = (all: readonly PageLink[], leads: Leads): ThingThere[] => thingsThere(all, leads, 'youtube.com/watch?v')
+export const titleOf = ({ links }: ThingThere): string => links.reduce((most, { label }) => (label.length > most.length ? label : most), '')
+
+/**
+ * "다섯 번째 거" with two in view: which one that is, by the page's own order of its links, counted from those in view. Undefined where
+ * these are of more than one kind, do not stand one after the other there, or something paid for comes before the one asked for.
+ * On YouTube none need be in view: what is no video there is known.
+ */
+export function itemBelow(count: Counted<Listed> | undefined, all: readonly PageLink[], leads: Leads, at: number): { keys: string[]; link: PageLink } | undefined {
+  const page = read(leads.page)
+  const youtube = page ? YOUTUBE.test(page.host) : false
+  if (!page || (!count && !youtube)) return undefined
+  const { keys: known, shown } = count ?? { keys: [], shown: [] }
+  const from = Math.max(0, shown.findIndex((one) => one !== undefined))
+  const seen = shown.flatMap((one, index) => (one ? [{ index, address: read(leads.to.get(one.axHandle ?? '') ?? '') }] : []))
+  const families = new Set(count ? seen.map(({ address }) => (address && kindOf(address, page)?.family) || '') : [`${page.host}/watch?v`])
+  const [family] = families
+  if (families.size !== 1 || !family || family === 'elsewhere' || family.startsWith('/')) return undefined
+  const things = thingsThere(all, leads, family)
+  const keys = things.map(({ links }) => keyIn(links[0]!.to, leads))
+  const first = count ? keys.indexOf(known[from]!) : 0
+  const wanted = first + at - 1 - from
+  if (first < 0 || !things[wanted] || seen.some(({ index }, step) => index !== from + step || keys[first + step] !== known[index])) return undefined
+  if (!youtube && all.slice(things[first + seen.length - 1]!.at, things[wanted]!.at).some((link) => COUNTED.test(link.to) || PAID.test(link.label))) return undefined
+  return { keys: [...known.slice(0, from), ...keys.slice(first)], link: youtube ? things[wanted]!.links[0]! : named({ links: things[wanted]!.links } as unknown as Box<PageLink & Listed>) }
+}
+
 /** The things of the list a page is there for, in reading order, each as the link that carries its name; undefined when it is not clear. */
 export function pageItems<T extends Listed>(elements: readonly T[] | null | undefined, leads: Leads | undefined): T[] | undefined {
   if (!leads || !elements || (leads.page && SEARCH_ENGINE.test(leads.page))) return undefined
@@ -233,16 +346,17 @@ export function pageItems<T extends Listed>(elements: readonly T[] | null | unde
   const notices = elements.filter((one) => /row|cell/i.test(one.role ?? '') && NOTICE.test(one.label.trim())).map((one) => boxOf(one))
   const paid: Array<Box<T>> = []
   const found: Array<{ one: T; kind: Kind }> = []
+  const other = notFound(leads, leads.to.values())
   for (const one of elements) {
     const to = one.axHandle ? leads.to.get(one.axHandle) : undefined
-    if (!to || !LINK.test(one.role ?? '') || one.inPage === false || !((one.width ?? 0) > 0 && (one.height ?? 0) > 0)) continue
+    if (!to || other(to) || !LINK.test(one.role ?? '') || one.inPage === false || !((one.width ?? 0) > 0 && (one.height ?? 0) > 0)) continue
     if (notices.some((row) => one.y > row.top && one.y < row.bottom)) continue
     const address = read(to)
     const kind = address && kindOf(address, page)
     if (COUNTED.test(to) || PAID.test(nameOf(one))) paid.push(boxOf(one))
     else if (kind) found.push({ one, kind })
   }
-  const youtube = page ? /(?:^|\.)youtube\.com$/.test(page.host) : false
+  const youtube = page ? YOUTUBE.test(page.host) : false
   // The button in an advertisement leads to a video as well.
   const kinds = found.filter(({ one }) => !paid.some((ad) => one.y > ad.top - 2 && one.y < ad.bottom + 2 && (youtube || (one.x > ad.left && one.x < ad.right))))
   if (youtube) {

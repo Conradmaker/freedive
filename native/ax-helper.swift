@@ -256,6 +256,8 @@ func toggleState(_ el: AXUIElement, role: String, subrole: String) -> Bool? {
 var manualAxEnabledPids = Set<pid_t>()
 var handleGen: Int = 0
 var elementHandles: [String: AXUIElement] = [:]
+/// The links of the page last listed whole, in view or not.
+var pageLinkHandles: [String: AXUIElement] = [:]
 /// The field that was last given the cursor, kept longer than a listing: whether it is still there tells a page that put another in its place.
 var writtenIn: (handle: String, el: AXUIElement)?
 /// The link or button last scrolled to, whatever has been listed since.
@@ -1463,6 +1465,40 @@ func pageAround(_ el: AXUIElement) -> String? {
   return page
 }
 
+/// Every link of the page this one stands in, in the page's own order, in view or not: `[[handle, address, name]]`.
+func allLinks(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let handle = req.handle, let from = elementHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  var at: AXUIElement? = from
+  for _ in 0..<80 {
+    guard let one = at, stringAttr(one, kAXRoleAttribute as String) != "AXWebArea" else { break }
+    at = parentOf(one)
+  }
+  let query: [String: Any] = ["AXSearchKey": "AXLinkSearchKey", "AXResultsLimit": 1500, "AXDirection": "AXDirectionNext"]
+  var found: CFTypeRef?
+  guard let page = at, AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &found) == .success,
+        let links = found as? [AXUIElement], !links.isEmpty else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let end = Date().addingTimeInterval(0.5)
+  pageLinkHandles = [:]
+  var all: [[String]] = []
+  for (index, link) in links.enumerated() {
+    // Half a list tells nothing of which one is the tenth.
+    if Date() > end { return ["id": req.id, "ok": false, "error": "too-many"] }
+    guard let value = copyAttr(link, "AXURL"), CFGetTypeID(value) == CFURLGetTypeID() else { continue }
+    let key = "page:\(index)"
+    pageLinkHandles[key] = link
+    all.append([key, ((value as! CFURL) as URL).absoluteString, String((stringAttr(link, kAXTitleAttribute as String) ?? stringAttr(link, kAXDescriptionAttribute as String) ?? "").prefix(200))])
+  }
+  return ["id": req.id, "ok": true, "links": all]
+}
+
+/// Scrolls one of those links into view. Presses nothing.
+func bringUp(req: HelperRequest) -> [String: Any] {
+  guard let handle = req.handle, let link = pageLinkHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  let err = AXUIElementPerformAction(link, "AXScrollToVisible" as CFString)
+  return ["id": req.id, "ok": err == .success, "code": Int(err.rawValue)]
+}
+
 func linkTargets(req: HelperRequest) -> [String: Any] {
   let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
   guard !meta.secure, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
@@ -1769,6 +1805,10 @@ struct FreediveAxHelper {
         writeJson(rowTexts(req: req))
       case "links":
         writeJson(linkTargets(req: req))
+      case "all-links":
+        writeJson(allLinks(req: req))
+      case "bring-up":
+        writeJson(bringUp(req: req))
       case "followed":
         writeJson(followedLink(req: req))
       case "windows-at":

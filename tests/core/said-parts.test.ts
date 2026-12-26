@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cutsOf, firstWillDo, piecesOf, playsThat, putRight, sharesWord, showsThat, withoutRemarks } from '../../src/main/core/said-parts'
+import { cutsOf, firstWillDo, calledThere, isAbout, piecesOf, playsThat, putRight, sharesWord, showsThat, withoutRemarks } from '../../src/main/core/said-parts'
 
 // TASK-93: where a request of several parts can be cut. Whether a cut is right shows by its first part being known how to do;
 // here only that the right one is among them, and that nothing that is one thing is cut in the middle of a meaning.
@@ -65,5 +65,21 @@ describe('what follows a search', () => {
     expect(sharesWord('아이유 노래', '[MV] 아이유(IU) - 좋은 날 5분 12초')).toBe(true)
     expect(sharesWord('아이유 노래', '무선 청소기 광고 15초')).toBe(false)
     expect(sharesWord('lofi beats', 'City lights from above 12 minutes')).toBe(false)
+  })
+  it('a name in other letters is what most of the titles found for it have in common', () => {
+    const titles = ['Arctic Monkeys - 505 (lyrics) 4분 14초', 'The Chainsmokers & Coldplay - Something Just Like This 4분 7초', 'Coldplay - Yellow (Official Video) 4분 33초', 'Coldplay - The Scientist (Official 4K Video) 4분 27초', '𝗖𝗼𝗹𝗱𝗽𝗹𝗮𝘆 노래 모음 58분']
+    const called = calledThere('콜드플레이', titles)
+    expect(called).toEqual(['coldplay'])
+    expect(titles.filter((title) => isAbout('콜드플레이', title, called))).toEqual([titles[1], titles[2], titles[3], titles[4]])
+    // Nothing in common, or only what any title has: no name.
+    expect(calledThere('콜드플레이', titles.slice(0, 3))).toEqual([])
+    expect(calledThere('한스 짐머', ['F1 (Official Audio)', 'Time (Official Audio)', 'Dune (Official Video)'])).toEqual([])
+    // Nor is how long it runs, or a word as short as "of".
+    expect(calledThere('콜드플레이', ['Yellow 4 minutes, 33 seconds', 'Paradise 4 minutes, 20 seconds', 'Fix You 4 minutes, 55 seconds'])).toEqual([])
+    expect(calledThere('콜드플레이', ['Head of Fish', 'Out of Time', 'Sky of Stars'])).toEqual([])
+    // In the letters that were said, a word is there or it is not.
+    expect(calledThere('lofi beats', ['City lights', 'City nights', 'City rain'])).toEqual([])
+    expect(isAbout('lofi beats', 'City lights from above 12 minutes')).toBe(false)
+    expect(isAbout('jazz piano', '𝗝𝗮𝘇𝘇 𝗣𝗶𝗮𝗻𝗼 3 hours')).toBe(true)
   })
 })

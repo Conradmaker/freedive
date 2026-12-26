@@ -443,6 +443,8 @@ export function realPlatform(window: RealWindow, log: Array<{ action: Action; at
     revealNamed: (label, bounds, near) => only(false, () => timed('revealNamed', () => driver.revealNamed(label, bounds, near))),
     linkTargets: (handles, labels) => only(null, () => timed('linkTargets', () => driver.linkTargets(handles, labels))),
     pageLinks: (handles) => only(null, () => timed('pageLinks', () => driver.pageLinks(handles))),
+    allLinks: (handle) => only(null, () => timed('allLinks', () => driver.allLinks(handle))),
+    bringUp: (handle) => only(false, () => timed('bringUp', () => driver.bringUp(handle))),
     rowTexts: (handles, labels) => only(null, () => timed('rowTexts', () => driver.rowTexts(handles, labels))),
     placeNamed: (label, bounds) => only(null, () => timed('placeNamed', () => driver.placeNamed(label, bounds))),
     placeNow: (handle, bounds) => only(null, () => timed('placeNow', () => driver.placeNow(handle, bounds))),

@@ -37,6 +37,8 @@ describe('the page a long request begins on', () => {
       expect(first(text)?.action.app, text).toBe(found(YOUTUBE, query))
     }
     for (const text of ['유튜브에서 첫 번째 영상 틀어줘', '유튜브에서 이거 틀어줘', 'play the next video on youtube']) expect(first(text), text).toBeNull()
+    for (const [text, query] of [['在YouTube上播放周杰伦', '周杰伦'], ['打开油管放一首周杰伦的歌', '周杰伦的歌'], ['यूट्यूब पर अरिजीत सिंह चलाओ', 'अरिजीत सिंह'], ['YouTube पर लता मंगेशकर के गाने बजा दो', 'लता मंगेशकर के गाने']] as const) expect(first(text)?.action.app, text).toBe(found(YOUTUBE, query))
+    for (const text of ['在YouTube上播放下一个视频', '在YouTube上看这个', 'यूट्यूब पर अगला वीडियो चलाओ', 'यूट्यूब पर यह चलाओ']) expect(first(text), text).toBeNull()
   })
 
   it('is found in the words as the recogniser writes them', () => {

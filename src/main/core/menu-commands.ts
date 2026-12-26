@@ -88,6 +88,21 @@ export function findMenuCommand(label: string | undefined, commands: readonly Me
   return exact.length === 1 ? exact[0] : undefined
 }
 
+/** What tells the two halves of a command apart: "메모 고정", "메모 고정 해제"; "Hide Sidebar", "Show Sidebar". */
+const HALF_OF =
+  /해제(?:하기)?|취소(?:하기)?|보기|보이기|가리기|숨기기|켜기|끄기|표시(?:하기)?|시작|종료|에 추가|에서 제거|\b(?:undo|show|hide|turn on|turn off|start|stop|enter|exit|add to|remove from|as)\b|\bun(?=[a-z]{3})|解除|表示|非表示|隠す|オン|オフ|にする|する|の|を|取消|显示|隐藏|打开|关闭|दिखाएं|छिपाएं|हटाएं/gi
+const halfOf = (title: string): string => same(title).replace(HALF_OF, '').replace(/\s+/g, '')
+/** The command that takes this one back, now that it was run: it stands where that one stood. */
+export function otherHalf(path: readonly string[], commands: readonly MenuCommand[] | null | undefined): MenuCommand | undefined {
+  const [above, title] = [path.slice(0, -1).map(same).join('>'), path.at(-1) ?? '']
+  const beside = (commands ?? []).filter((one) => !one.disabled && one.path.length === path.length && one.path.slice(0, -1).map(same).join('>') === above)
+  const still = beside.find((one) => same(one.path.at(-1)!) === same(title))
+  // A tick before it: the same once more.
+  if (still) return still.on === undefined ? undefined : still
+  const others = beside.filter((one) => halfOf(one.path.at(-1)!) === halfOf(title))
+  return others.length === 1 ? others[0] : undefined
+}
+
 export const MENU_ROLE = 'MenuItem'
 const asElement = (command: MenuCommand): ScreenElement & { command: MenuCommand } => ({
   role: MENU_ROLE,
@@ -254,6 +269,9 @@ export function pickMenu(text: string, commands: readonly MenuCommand[] | null |
   if (numbers.some((number) => !(whole.match(NUMBERS) as string[] | null)?.includes(number)) || ordinalIn(said) !== ordinalIn(whole)) return undefined
   // "이름 좀 바꾸게 해 줘" went to Sort By > Name, "make a copy" to Copy (TASK-92).
   if (command.path.length > 2 && BY_ORDER.test(command.path.at(-2)!) && !ORDERED.test(said)) return undefined
+  // "A bit more" names nothing, least of all Indentation > Increase; and Go > Downloads takes no file there.
+  if (command.path.length > 2 && SO_MUCH.test(command.path.at(-1)!) && !namesOne(said, command.path.at(-2)!)) return undefined
+  if (GOES_TO.test(command.path[0]!) && TAKES_THERE.test(said)) return undefined
   if (A_COPY.test(said) && COPIES.test(command.path.at(-1)!)) return undefined
   if (maybeTwoThings(said) && !maybeTwoThings(whole)) return undefined
   return goesAgainst(said, whole) ? undefined : command
@@ -270,6 +288,11 @@ const CLUTTER = /substitutions|speech|autofill|writing tools|대체|말하기|�
 /** "Sort By > Name", "정렬 > 이름": only when an order is asked for. */
 const BY_ORDER = /\bsort\b|\barrange\b|\bgroup\b|정렬|그룹|並べ|表示順|排序|分组|क्रम/i
 const ORDERED = /\b(?:sort|order|arrange|group|by|first)\b|정렬|순|부터|먼저|그룹|나열|줄\s?세|並|順|ソート|から|グループ|排|按|序|分组|क्रम|हिसाब|पहले|सॉर्ट/i
+const SO_MUCH = /^(?:increase|decrease|more|less|bigger|smaller|늘리기|늘림|줄이기|줄임|증가|감소|크게|작게|増やす|減らす|大きく|小さく|增加|减少|放大|缩小|बढ़ाएं|घटाएं)$/i
+const namesOne = (said: string, name: string): boolean => wordsIn(name).some((unit) => wordsIn(said).some((other) => sameUnit(unit, other)))
+const GOES_TO = /^(?:go|이동|移動|前往|जाएं)$/i
+/** "이 파일 다운로드 폴더로 옮겨", "put the photos on the desktop": something is taken there. */
+const TAKES_THERE = /(?:옮겨|옮기|넣어|보내|복사|이동\s?(?:시켜|해\s?줘?))|\b(?:move|put|copy|send|drag|bring)\s+(?:this|that|it|these|those|them|the|my|all)\b|(?:を|も).*(?:移動|移して|入れて|コピー)|(?:移|放|搬|复制|拷)(?:动|到|进|去)|ले जा|रख (?:दो|दे|ो)|डाल/i
 const A_COPY = /\b(?:a|another) copy\b|사본|복제|複製|コピーを?作|一[份个個]|副本|कॉपी बना|डुप्लीकेट/i
 const COPIES = /^(?:copy|복사(?:하기)?|コピー|拷贝|拷貝|कॉपी(?: करें)?)$/i
 const INSTALLED = /\bopen with\b|다음으로 열기|응용 프로그램으로 열기|このアプリケーションで開く|打开方式|打開檔案的應用程式/i

@@ -70,11 +70,13 @@ const PLAY = [
   /^(.*?(?:유튜브|유투브|youtube))\s*(?:에서|로|에|을|를)?\s*(?:들어가서|열고|열어서|켜고|켜서|가서)?\s+(.+?)\s*(?:을|를)?\s*(?:좀\s*)?(?:틀어|재생|들려|보여)(?:해)?\s*(?:줘요?|주세요)?$/i,
   /^()play\s+(.+?)\s+(?:on|in|from)\s+youtube$/i,
   /^()(?:open|go\s+to|start)\s+youtube\s+(?:and|then|and\s+then)\s+(?:play|put\s+on|watch)\s+(.+)$/i,
-  /^(.*?ユーチューブ|.*?YouTube)で\s*(.+?)\s*を?\s*(?:再生して|流して|かけて|見せて)(?:ください|くれる)?$/i
+  /^(.*?ユーチューブ|.*?YouTube)で\s*(.+?)\s*を?\s*(?:再生して|流して|かけて|見せて)(?:ください|くれる)?$/i,
+  /^()(?:请|請|帮我|幫我)?\s*(?:打开|打開|在|用|去|到)?\s*(?:YouTube|油管)\s*(?:上面?|里面?|裡)?\s*(?:播放|放|播|看|听|聽)(?:一下|一首|一个|一個)?\s*(.+?)$/i,
+  /^()(?:youtube|यू\s?ट्यूब)\s*(?:पर|में|पे)\s+(.+?)\s*(?:को\s+)?(?:चलाओ|चलाएं|चलाइए|चला\s*(?:दो|दीजिए)|बजाओ|बजा\s*दो|लगाओ|लगा\s*दो|सुनाओ)$/i
 ]
 /** Something on the page or in the player, not what to look for. */
 const ON_THE_PAGE =
-  /첫|두\s*번째|\d\s*번|번째|마지막|구독|재생\s*목록|목록|이어(?!폰|링)|(?:^|\s)탭(?:$|\s)|볼륨|^소리|최근|시청|기록|쇼츠|이거|그거|저거|(?:^|\s)이\s*영상|(?:^|\s)(?:다음|이전)\s?(?:영상|동영상|곡|노래|거|꺼|편|화)?$|아무|추천|인기|댓글|자막|설정|\b(?:first|second|last|next|previous|this|that|it|subscriptions?|playlists?|history|shorts|volume|something|anything|trending|comments?)\b|最初|次の|これ|それ|チャンネル登録|履歴/i
+  /첫|두\s*번째|\d\s*번|번째|마지막|구독|재생\s*목록|목록|이어(?!폰|링)|(?:^|\s)탭(?:$|\s)|볼륨|^소리|최근|시청|기록|쇼츠|이거|그거|저거|(?:^|\s)이\s*영상|(?:^|\s)(?:다음|이전)\s?(?:영상|동영상|곡|노래|거|꺼|편|화)?$|아무|추천|인기|댓글|자막|설정|\b(?:first|second|last|next|previous|this|that|it|subscriptions?|playlists?|history|shorts|volume|something|anything|trending|comments?)\b|最初|次の|これ|それ|チャンネル登録|履歴|第[一二三四五\d]|下一|上一|这个|這個|那个|那個|订阅|訂閱|推荐|推薦|记录|紀錄|पहला|पहली|दूसरा|दूसरी|अगला|अगली|पिछला|पिछली|(?:^|\s)(?:यह|ये|वह|वो)(?:\s|$)|सब्सक्रिप्शन|हिस्ट्री/i
 
 /** "유튜브 들어가서 내 구독 목록 확인해봐", "show my YouTube subscriptions": that page, not the front page to look for it on. */
 function placeIn(text: string): { action: Opening; rest: string } | null {

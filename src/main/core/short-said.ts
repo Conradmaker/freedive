@@ -393,14 +393,17 @@ const VOCABULARY = new Set(
     'selected location option options contents parent cursor aside adjacent star stars ago channel chat replies thread template top-selling best-selling yeah yep oops gimme uh um oh hey ok okay nah would kindly real thanks thank thing things stuff wanna gonna lemme two three four five six seven eight nine ten fifteen twenty thirty forty fifty sixty couple few notch notches step steps level all-in'
   ).split(' ')
 )
-const ofItsOwn = (short: string): boolean => (short.replace(/\bshopping (?=cart|basket|bag)|\bcommand palette\b|'s\b/g, '').match(/[a-z][a-z-]*/g) ?? []).some((word) => !VOCABULARY.has(word))
+const ofItsOwn = (short: string): boolean => (short.replace(/\bshopping (?=cart|basket|bag)|\bcommand palette\b|'s\b|\b\d{1,2}(?:st|nd|rd|th)\b/g, '').match(/[a-z][a-z-]*/g) ?? []).some((word) => !VOCABULARY.has(word))
+
+/** "Read this out loud", "소리 내서 읽어 줘": nothing to do with how loud it is. */
+const READS_OUT = /\b(?:read|say)\b.*\b(?:aloud|out(?:\s+loud)?|to\s+me)\b|읽어|読み上げ|読んで|朗读|朗讀|读出来|念(?:一下|出来|给)|पढ़(?:कर|\s?के|ो)/i
 
 /** What a request asks for when the model's short command and the person's own words name the same; undefined otherwise. */
 export function bothSay(command: string, original: string): Everyday[] | undefined {
   const said = original.trim().normalize('NFC').toLowerCase().replace(/’/g, "'").replace(/[.!~。！…]+$/g, '')
   const short = command.trim().toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').replace(/[.!]+$/, '')
   if (!short || short.length > 90 || /^(?:nothing|none|no command|n\/a|ignore|wait|unknown)\b/.test(short) || /["“”]/.test(short)) return undefined
-  if (ofItsOwn(short) || isTalk(said)) return undefined
+  if (ofItsOwn(short) || isTalk(said) || READS_OUT.test(said)) return undefined
   const parts = short.split(/,? and then |,? then | and |, (?=(?:turn|open|play|show|sort|go|set|close|make)\b)/).map((part) => part.trim()).filter(Boolean)
   if (parts.length > 3) return undefined
   const asked: Everyday[] = []
