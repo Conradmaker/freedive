@@ -49,7 +49,7 @@ export type Folder = 'downloads' | 'documents' | 'desktop' | 'home' | 'applicati
 /** "좀", "조금만", "더", between the thing and the deed, however it is spaced. */
 const KO_SOFT = '(?:좀만|좀|쫌만|쫌|조금만|조금|쪼금만|쪼금|쪼끔만|쪼끔|쪼매만|쪼매|쬐끔만|쬐끔|살짝|약간|많이|훨씬|엄청|이빠이|확|쭉|쫙|더|너무|다시|그냥|한번|빨리|얼른|바로|고마)*'
 const KO_END =
-  '(?:게해|게)?(?:해|하기|시켜|할래|하자|할까|하면|면)?(?:줘요|줘|주세요|주라|줄래요|줄래|주실래요|주시겠어요|주십시오|줄수있어|줄수있나|줄수있니|주실수있나요|봐줘|봐요|봐|보자|볼래|놔줘|놔|놓아줘|버려|뿌라|삐라|둬|자|라|요|죠|좀|안될까|안되나|안되겠니|될까|되나|ㄱㄱ|고고|부탁해|부탁)*'
+  '(?:게해|게)?(?:해|하기|시켜|할래|하자|할까|하죠|하면|면)?(?:줘요|줘|주세요|주라|줄래요|줄래|주실래요|주시겠어요|주십시오|줄수있어|줄수있나|줄수있니|주실수있나요|봐줘|봐요|봐|보자|볼래|놔줘|놔|놓아줘|버려|뿌라|삐라|둬|자|라|요|죠|좀|안될까|안되나|안되겠니|될까|되나|ㄱㄱ|고고|부탁해|부탁)*'
 const KO_IT = '(?:(?:이|그|저|지금|방금)?(?:영상|동영상|비디오|유튜브|노래|음악|곡|방송|드라마|영화|거|것|이거|이것|그거)(?:을|를|은|는|좀)?)?'
 /** The whole sentence: the alternatives inside a rule are held together, or "next" would answer "next tab". */
 const ko = (body: string): RegExp => new RegExp(`^(?:${body})${KO_END}$`)
@@ -108,7 +108,7 @@ const KO_STEPS = '(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|\\d{1,
 const KO_THING = '(?:거|것|꺼|걸|애|영상|동영상|비디오|노래|곡|상품|제품|물건|기사|글|결과|링크|메일|파일|사진|항목|게시물|게시글)'
 const KO_OPEN = '(?:틀어|재생|열어|눌러|클릭|보여|보|들어가|선택|골라|들려|들을|플레이|가)'
 /** "싼 거부터", "낮은 가격순으로 정렬해줘": the word that makes it an order. */
-const KO_ORDER = '(?:가격)?(?:거|것|꺼|걸|상품|제품)?(?:부터|순서|순|먼저|우선)(?:으로|로|대로)?(?:정렬|나열|보여|보|바꿔|놔)*'
+const KO_ORDER = '(?:가격)?(?:거|것|꺼|걸|상품|제품)?(?:부터|순서|순위|순|먼저|우선)(?:으로|로|대로)?(?:정렬|나열|보여|보|바꿔|놔)*'
 export const kindOf = (said: string): 'video' | 'song' | 'file' | 'any' =>
   /영상|비디오|\bvideos?\b|\bclip\b|\bmovie\b|動画|ビデオ|视频|影片|वीडियो/i.test(said) ? 'video' : /노래|곡|\bsongs?\b|\btracks?\b|曲|歌|गाना|गाने/i.test(said) ? 'song' : /파일|\bfiles?\b|ファイル|文件|फ़ाइल|फाइल/i.test(said) ? 'file' : 'any'
 const item = (at: number, said: string): Everyday => ({ ask: 'item', at, of: kindOf(said) })
@@ -125,7 +125,7 @@ const KOREAN: readonly Rule[] = [
   [ko('다음(?:으로)?(?:틀어|넘겨|넘어가|재생)'), is({ ask: 'next' })],
   [ko(`(?:이|그)?(?:노래|곡|영상|거)(?:말고)?${KO_SOFT}(?:말고)(?:딴|다른)(?:거|것|노래|곡|영상)?(?:로)?(?:틀어|재생|듣)?`), is({ ask: 'next' })],
   [ko('(?:이|그)?(?:노래|곡|영상|거)?(?:은|는|를|을)?(?:스킵|건너뛰어|건너뛰|패스|넘겨)'), is({ ask: 'next' })],
-  [ko(`(?:바로)?(?:이전|앞|직전|전)(?:에)?(?:나온|나왔던|들은|듣던|들었던|본|보던|틀었던)?(?:거|것|꺼|노래|곡|영상|트랙|화|편)(?:을|를|으로|로)?${KO_SOFT}(?:틀어|재생|돌아가|가|들려|보여)?`), is({ ask: 'previous' })],
+  [ko(`(?!전화)(?:바로)?(?:이전|앞|직전|전)(?:에)?(?:나온|나왔던|들은|듣던|들었던|본|보던|틀었던)?(?:거|것|꺼|노래|곡|영상|트랙|화|편)(?:을|를|으로|로)?${KO_SOFT}(?:틀어|재생|돌아가|가|들려|보여)?`), is({ ask: 'previous' })],
   [ko('(?:아까|방금)(?:그|전|들은|나온)?(?:노래|곡)(?:을|를)?(?:다시)?(?:틀어|재생|들려)'), is({ ask: 'previous' })],
   [ko(`${KO_IT}처음부터(?:다시)?(?:재생|틀어|보여|들려|보)?`), is({ ask: 'restart' })],
   [ko(`(?:영상)?(?:을)?(?:한|약)?${KO_NUM}(초|분)(?:만|정도|쯤|만큼)?${KO_SOFT}(?:뒤로|전으로|전|이전으로|되감|되돌려|거꾸로)(?:아|감아|돌려|돌아가|가|틀어)?`), ([, count, unit]) => seek(count, unit, -1)],
@@ -212,8 +212,10 @@ const KOREAN: readonly Rule[] = [
   [ko('(?:이거|이|이창|창|화면)?(?:을|를)?(?:잠깐|잠시|좀|잠깐만)*(?:최소화|내려놔|내려둬|미니마이즈)|(?:이)?창(?:을)?(?:잠깐|잠시|좀|잠깐만)*(?:내려|숨겨|치워)'), is({ ask: 'minimize' })],
   // Lists: what is in them, and in which order.
   [ko(`(?:이중에서|이중에|여기서|검색결과에서|목록에서)?(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두|\\d{1,2})번째(?:에)?(?:있는)?(?:${KO_THING}(?:을|를|로|으로|에)?${KO_SOFT}${KO_OPEN}?|(?:을|를|로|으로)?${KO_SOFT}${KO_OPEN})`), ([, at], said) => item(numberSaid(at!), said)],
-  [ko(`(?:이중에서|이중에|여기서)?(?:(?:맨|제일|가장)(?:위|처음|첫)|맨처음)(?:에)?(?:있는)?${KO_THING}(?:을|를|로|으로)?${KO_SOFT}${KO_OPEN}`), (_, said) => item(1, said)],
-  [ko(`(?:이중에서|이중에|여기서)?(?:(?:맨|제일|가장)(?:아래|밑|끝|마지막)|마지막)(?:에)?(?:있는)?${KO_THING}(?:을|를|로|으로)?${KO_SOFT}${KO_OPEN}`), (_, said) => item(-1, said)],
+  [ko(`(?:이중에서|이중에|여기서)?(?:(?:맨|제일|가장)(?:위|앞|처음|첫)|맨처음)(?:에)?(?:있는)?${KO_THING}(?:을|를|로|으로)?${KO_SOFT}${KO_OPEN}`), (_, said) => item(1, said)],
+  // "맨 위에 거 열어" loses its "거" on the way to the words.
+  [ko('(?:맨|제일|가장)(?:위|앞|처음)(?:에|에서|에꺼)(?:틀어|열어|재생|눌러|클릭|골라|선택|플레이)'), (_, said) => item(1, said)],
+  [ko(`(?:이중에서|이중에|여기서)?(?:(?:맨|제일|가장)(?:아래|밑|끝|뒤|마지막)|마지막)(?:에)?(?:있는)?${KO_THING}(?:을|를|로|으로)?${KO_SOFT}${KO_OPEN}`), (_, said) => item(-1, said)],
   [ko(`(?:제일|가장)?(?:가격(?:이)?)?(?:싼|저렴한|낮은|값싼|최저가|저가)${KO_ORDER}`), is({ ask: 'sort', by: 'price-low' })],
   [ko(`(?:제일|가장)?(?:가격(?:이)?)?(?:비싼|높은|고가)${KO_ORDER}`), is({ ask: 'sort', by: 'price-high' })],
   [ko(`(?:제일|가장)?(?:최신|최근|신상|신상품|새로나온|날짜|등록일|수정일)(?:등록|수정)?(?:된|한)?${KO_ORDER}`), is({ ask: 'sort', by: 'newest' })],
@@ -238,7 +240,7 @@ const KOREAN: readonly Rule[] = [
   [ko('(?:모두|전체|전원|다)(?:에게|한테)?(?:답장|회신)(?:을|창)?(?:쓰|써|열어|하|눌러|작성|쓸)?'), is({ ask: 'reply-all' })],
   [ko('(?:이)?(?:메일|거|이거|이메일|편지)?(?:에|에다|에다가)?(?:답장|회신)(?:을|창|쓰기|버튼)?(?:쓰|써|열어|하|눌러|작성|쓸)?'), is({ ask: 'reply' })],
   [ko('(?:이)?(?:메일|거|이거|이메일|편지)(?:을|를)?(?:전달|포워드|포워딩)'), is({ ask: 'forward' })],
-  [ko('(?:이)?(?:메일|거|이거|이메일|편지)?(?:을|를|은)?(?:보관|보관함|아카이브)(?:으로|에|처리)?(?:보내|넣어|옮겨)?'), is({ ask: 'archive' })],
+  [ko('(?:이|그)?(?:메일|거|이거|이메일|편지)?(?:을|를|은)?(?:보관|보관함|아카이브)(?:으로|에|처리)?(?:보내|넣어|옮겨)?'), is({ ask: 'archive' })],
   [ko('(?:이)?(?:메일|거|이거|이메일|편지)?(?:을|를|은)?(?:다시)?(?:안읽음|읽지않음|안읽은|읽지않은|안읽은거|안읽은걸|안읽은메일)(?:상태)?(?:으로|로)?(?:표시|바꿔|돌려|해)*'), (_, said) => (/음|로/.test(said) ? { ask: 'mark-unread' } : undefined)],
   [ko('(?:그)?다음(?:메일|편지|이메일)(?:로|으로|을|를)?(?:내려가|가|넘어가|넘겨|보여|보|열어|읽어)?'), is({ ask: 'next-message' })],
   [ko('다음(?:안읽은|읽지않은)(?:채널|메시지|거|것|대화|방)(?:로|으로|을|를)?(?:가|넘어가|보여|보|이동)?'), is({ ask: 'next-unread' })],
@@ -271,8 +273,22 @@ const KOREAN: readonly Rule[] = [
 const EN_IT = '(?:(?:it|this|that|playing|(?:the|this|that)\\s+(?:video|music|song|track|movie|show|episode|playback|podcast|one))\\s*)?'
 const EN_SOUND = '(?:the\\s+|my\\s+)?(?:volume|sound|audio|music|it|this|that)'
 const en = (body: string): RegExp => new RegExp(`^(?:${body})$`)
+const EN_THINGS = '(?:results?|files?|comments?|products?|items?|list|folder|reviews?|videos?|ones?|stuff)'
+/** "sort them by …", "show me the … ones first"; `first` where it is said otherwise there. */
+const enSort = (by: string, first = by): RegExp =>
+  en(`(?:sort|order|arrange|rank|list)\\s+(?:(?:it|them|these|those|this|everything|(?:the\\s+|my\\s+|these\\s+)?${EN_THINGS})\\s+)?(?:by|from)\\s+(?:the\\s+)?(?:${by})(?:\\s+first)?|(?:(?:show|put|list|give)\\s+(?:me\\s+)?)?(?:the\\s+)?(?:${first})(?:\\s+${EN_THINGS})?\\s+(?:first|on\\s+top|at\\s+the\\s+top)`)
 /** English, in small letters, without "um", "please" and how much. */
 const ENGLISH: readonly Rule[] = [
+  [enSort('(?:highest|high)\\s+(?:price|cost)|most\\s+expensive|priciest|(?:price|cost),?\\s+(?:from\\s+)?(?:high(?:est)?\\s+to\\s+low(?:est)?|descending)', 'most\\s+expensive|priciest|highest\\s+(?:price|priced|cost)'), is({ ask: 'sort', by: 'price-high' })],
+  [enSort('(?:lowest|low)\\s+(?:price|cost)|cheapest(?:\\s+price)?|(?:price|cost)(?:,?\\s+(?:from\\s+)?(?:low(?:est)?\\s+to\\s+high(?:est)?|ascending))?', 'cheap(?:est)?|lowest\\s+(?:price|priced|cost)'), is({ ask: 'sort', by: 'price-low' })],
+  [enSort('newest|latest|(?:most\\s+)?recent|(?:upload\\s+)?date(?:\\s+(?:added|modified|created|posted|uploaded))?', 'newest|latest|most\\s+recent'), is({ ask: 'sort', by: 'newest' })],
+  [enSort('(?:best|top)[\\s-]*sell(?:ing|ers?)|most\\s+sold|sales', '(?:best|top)[\\s-]*sell(?:ing|ers?)'), is({ ask: 'sort', by: 'sales' })],
+  [enSort('popularity|(?:most\\s+)?popular|most\\s+viewed|views?(?:\\s+count)?', 'most\\s+(?:popular|viewed)'), is({ ask: 'sort', by: 'popular' })],
+  [enSort('(?:most\\s+|number\\s+of\\s+)?reviews?(?:\\s+count)?|most\\s+reviewed', 'most\\s+review(?:s|ed)'), is({ ask: 'sort', by: 'reviews' })],
+  [enSort('(?:(?:customer|average|user|star)\\s+)?(?:ratings?|stars)|(?:highest|best|top)\\s+(?:rated|ratings?|reviewed)', '(?:highest|best|top)\\s+(?:rated|ratings?|reviewed)'), is({ ask: 'sort', by: 'rating' })],
+  [enSort('(?:file\\s*)?(?:name|title)|alphabet(?:ical\\s+order)?'), is({ ask: 'sort', by: 'name' })],
+  [en(`(?:sort|order|arrange|list)\\s+(?:(?:it|them|these|everything|(?:the\\s+|my\\s+)?${EN_THINGS})\\s+)?(?:alphabetically|in\\s+alphabetical\\s+order)`), is({ ask: 'sort', by: 'name' })],
+  [enSort('(?:file\\s+)?size|largest|biggest', 'largest|biggest'), is({ ask: 'sort', by: 'size' })],
   [en(`(?:pause|stop|freeze)\\s*${EN_IT}`), is({ ask: 'pause' })],
   [en(`(?:play|resume|unpause|continue|keep)\\s*${EN_IT}`), (_, said) => (/^(?:play\s+(?:this|that)\s+|keep$|continue$|keep\s+(?:it|this|that)$)/.test(said) ? undefined : { ask: 'play' })],
   [en('(?:(?:play|go\\s+to|skip\\s+to|put\\s+on)\\s+)?(?:the\\s+)?next(?:\\s+(?:one|video|song|track|episode))|next|skip(?:\\s+(?:it|this|that|(?:this|the|that)\\s+(?:song|one|track|video)))?'), is({ ask: 'next' })],
@@ -331,7 +347,7 @@ const ENGLISH: readonly Rule[] = [
   [en('(?:bookmark|star)(?:\\s+(?:it|this|that|this\\s+(?:page|site|one|article)))?|add\\s+(?:this|it)\\s+to\\s+(?:my\\s+)?bookmarks'), is({ ask: 'bookmark' })],
   [en('(?:(?:go|turn)\\s+to\\s+(?:the\\s+)?)?next\\s+page'), is({ ask: 'next-page' })],
   [en('(?:(?:make|create|start|open|add)\\s+)?(?:a\\s+)?new\\s+(?:note|document|doc|memo)'), is({ ask: 'new' })],
-  [en('(?:(?:make|create|add)\\s+)?(?:a\\s+)?new\\s+folder'), is({ ask: 'new-folder' })],
+  [en('(?:(?:make|create|add)\\s+)?(?:a\\s+)?new\\s+folder(?:\\s+(?:in\\s+)?here)?'), is({ ask: 'new-folder' })],
   [en('(?:go\\s+)?up\\s+(?:a|one)\\s+(?:folder|level)|(?:go\\s+to\\s+(?:the\\s+)?)?(?:parent|enclosing)\\s+folder'), is({ ask: 'parent-folder' })],
   [en('(?:(?:show|view|switch|change)\\s+(?:it\\s+|this\\s+|these\\s+|them\\s+)?(?:to|as|in)\\s+(?:a\\s+)?)?list(?:\\s+view)?|view\\s+as\\s+(?:a\\s+)?list'), (_, said) => (said === 'list' ? undefined : { ask: 'list-view' })],
   [en('(?:(?:show|view|switch|change)\\s+(?:it\\s+|this\\s+|these\\s+|them\\s+)?(?:to|as|in)\\s+)?icons?\\s*(?:view)?'), (_, said) => (/^icons?$/.test(said) ? undefined : { ask: 'icon-view' })],
@@ -715,7 +731,7 @@ const HINDI: readonly Rule[] = [
 const KO_LEAD = /^(?:(?:음+|어+|아+|오|야|저기요?|자|그럼|근데|아니|이제|그리고|있잖아|일단|우선|먼저|참|오케이|좋아|헤이|잠깐|잠깐만|잠시만)(?:[\s,.…!]+))+/
 const KO_TAIL = /(?:[\s,.]+(?:이제|지금|빨리|얼른|당장|어서|제발|한번|잠깐만|잠깐|일단))+$/
 const JA_LEAD = /^(?:(?:えっと|えーと|えーっと|あの|あのー|じゃあ|ねえ|あ|あっ|あー|うーん|とりあえず|まず|ごめん|すみません)[\s、,。]+)+/
-const ZH_LEAD = /^(?:(?:嗯+|呃+|那个|那|诶|欸|哎|喂|好|好的|行|先|不好意思)[\s，,。]+)+/
+const ZH_LEAD = /^(?:(?:嗯+|呃+|那个|那|诶|欸|哎|喂|好|好的|行|先|不好意思)[\s，,。]+|(?:嗯+|呃+)|(?:那个|那個|那)(?=先))+/
 const EN_LEAD = /^(?:(?:um+|uh+|hmm+|ah|oh|hey|ok(?:ay)?|so|now|well|and|alright|whoops|oops|wait|hang\s+on|hold\s+on|please|just|go\s+ahead\s+and|can\s+(?:you|we)|could\s+(?:you|we)|would\s+you|let'?s|i\s+(?:want|need)\s+(?:you\s+)?to)[\s,.…]+)+/i
 const EN_TAIL = /(?:[\s,]+(?:please|right\s+now|now|for\s+me|for\s+a\s+(?:sec|second|bit|moment|minute)|(?:a|one)\s+(?:sec|second)|real\s+quick|quickly|thanks|thank\s+you|will\s+you|would\s+you|can\s+you|man|dude|again\s+please))+$/i
 const EN_MUCH = /\s*\b(?:way|a\s+(?:little\s+bit|little|bit|tad|touch|lot)|slightly|much|like(?=\s+(?:\d|an?\b|one|two|three|five|ten|fifteen|twenty|thirty|forty|sixty|ninety))|just|really|all\s+the\s+way)\b\s*/gi
@@ -819,17 +835,32 @@ function byLanguage(whole: string): Everyday | undefined {
   const close = (text: string): string => text.replace(/(\d)\.(\d)/g, '$1\u0000$2').replace(/[\s,.、，·'"“”]+/g, '').replaceAll('\u0000', '.')
   if (/[가-힣]/.test(whole)) {
     const bare = whole.replace(KO_LEAD, '')
-    return run(KOREAN, close(bare).toLowerCase()) ?? (KO_TAIL.test(bare) ? run(KOREAN, close(bare.replace(KO_TAIL, '')).toLowerCase()) : undefined)
+    const asked = (text: string): Everyday | undefined => run(KOREAN, close(text).toLowerCase())
+    // "이 영상 전체 화면으로": what is meant is what is there, said or not.
+    const [ended, there] = [bare.replace(KO_TAIL, ''), bare.replace(/^(?:지금\s+)?(?:이거|이)\s+(?=\S)/, '')]
+    return asked(bare) ?? (ended !== bare ? asked(ended) : undefined) ?? (there !== bare ? asked(there) : undefined)
   }
-  if (/[\u3040-\u30ff]/.test(whole)) return run(JAPANESE, close(whole.replace(JA_LEAD, '')))
+  if (/[\u3040-\u30ff]/.test(whole)) return run(JAPANESE, close(whole.replace(JA_LEAD, '').replace(/1番(?=[上下])/g, '一番')))
   if (/[\u0900-\u097f]/.test(whole)) return run(HINDI, whole.replace(/[,।]+/g, ' ').replace(/\s+/g, ' ').trim())
-  if (/[\u4e00-\u9fff]/.test(whole)) return run(CHINESE, close(whole.replace(ZH_LEAD, ''))) ?? run(JAPANESE, close(whole))
+  // "it", "he" and "she" are one sound: "把他压缩一下". And a folder has another name in Taiwan.
+  if (/[\u4e00-\u9fff]/.test(whole)) return run(CHINESE, close(whole.replace(ZH_LEAD, '').replace(/(?<=[把将给幫帮])[他她牠]/g, '它').replaceAll('资料夹', '文件夹'))) ?? run(JAPANESE, close(whole))
   return englishAsk(whole)
 }
 
+/** The words the rules of a language are made of, for a sentence that was heard a little differently (sounds-like.ts). */
+export function koreanWords(): string[] {
+  const own = KOREAN.flatMap(([rule]) => rule.source.split(KO_END)[0]!.replaceAll(KO_SOFT, ' ').match(/[가-힣]+/g) ?? [])
+  return [...new Set([...own, ...(KO_SOFT.match(/[가-힣]+/g) ?? []), ...KO_ENDED])]
+}
+/** How such a sentence ends, as far as it is heard as something else: "전체 화면으로 애주워". */
+const KO_ENDED = ['해', '해줘', '줘', '봐', '해봐', '놔', '해놔', '주세요', '해주세요', '줄래', '봐줘']
+export const hindiWords = (): string[] => [...new Set(HINDI.flatMap(([rule]) => rule.source.match(/[\u0900-\u097f]+/g) ?? []))]
+
+const EN_PLACE = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']
 /** The English rules by themselves. */
 export function englishAsk(sentence: string): Everyday | undefined {
-  const whole = sentence.trim().toLowerCase().replace(/’/g, "'").replace(/[.!?…]+$/g, '')
+  // A recognizer writes "first" as "1st".
+  const whole = sentence.trim().toLowerCase().replace(/’/g, "'").replace(/[.!?…]+$/g, '').replace(/\b(?:1st|2nd|3rd|[4-8]th)\b/g, (one) => EN_PLACE[Number(one[0]) - 1]!)
   const text = whole.replace(EN_LEAD, '').replace(EN_TAIL, '').replace(EN_MUCH, ' ').replace(/\s+/g, ' ').trim()
   for (const [pattern, make] of ENGLISH) {
     const found = pattern.exec(text)

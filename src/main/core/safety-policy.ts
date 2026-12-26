@@ -7,6 +7,7 @@ import type {
   RiskLevel
 } from '@shared/events'
 import { asksToClose, deletesText, isAppName, isEverydayStep, isOrdinaryApp, isPasteCommand, type EverydayContext } from './everyday-steps'
+import { hostsNamed } from './known-names'
 import { carriesData, linksTo } from './links'
 import { DESTRUCTIVE_KEYS, actionSignature, assessAction, isDestructiveTypedText, parseKeyCombo } from './risk'
 
@@ -230,6 +231,7 @@ export function scopeFromRequest(text: string): { domains: string[]; apps: strin
   const domains = new Set(extractDomains(text))
   for (const match of text.matchAll(BARE_DOMAIN)) if (match[1]) domains.add(match[1].toLowerCase())
   for (const [domain, name] of SERVICE_NAMES) if (name.test(text)) domains.add(domain)
+  for (const host of hostsNamed(text)) domains.add(host)
   // "search for weather", "날씨 검색해줘": a web search asks for the search page Freedive opens for it.
   if (WEB_SEARCH_WORDS.test(text)) domains.add('google.com')
   const apps = APP_NAMES.filter(([, name]) => name.test(text)).map(([app]) => app)

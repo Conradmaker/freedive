@@ -855,7 +855,7 @@ export class LocalStt {
       this.lastLatencyMs = Math.max(0, Date.now() - started)
       if (first?.sure === undefined) return { text }
       // Two that heard nearly the same can be trusted; a song written out neatly is still a song.
-      return { text, sure: soundsAlike(text, first.text) >= SAME_SENTENCE ? Math.max(first.sure, UNSURE_BELOW) : first.sure }
+      return { text, sure: soundsAlike(text, first.text) >= SAME_SENTENCE ? Math.max(first.sure, UNSURE_BELOW) : first.sure, others: [first.text, ...(first.others ?? [])] }
     }
     if (this.useServer() && !this.useOnDevice() && this.targetRate === 16000) {
       const heard = await byService()

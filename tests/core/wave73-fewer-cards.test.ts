@@ -48,5 +48,10 @@ describe('fewer cards in ordinary work (2026-12-23)', () => {
     }
     expect(goes('쿠팡에서 러그 검색해줘', 'https://www.musinsa.com/search/goods?keyword=black%20rug')).toBe('ask')
     expect(goes('당근 케이크 만드는 법 정리해줘', 'https://www.daangn.com/kr/search/buy-sell/?q=note')).toBe('ask')
+    // A name that is a word as well is a site only where it is the place for something (TASK-98).
+    for (const request of ['멜론 케이크 만드는 법 정리해줘', 'find a watermelon recipe', '브로컬리 레시피 찾아줘']) {
+      for (const url of ['https://www.melon.com/search/total/index.htm?q=note', 'https://www.kurly.com/search?sword=note']) expect(goes(request, url), request).toBe('ask')
+    }
+    expect(goes('look for a black rug on Etsy', 'https://www.etsy.com/search?q=black%20rug')).toBe('allow')
   })
 })

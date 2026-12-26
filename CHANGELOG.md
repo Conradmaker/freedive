@@ -15,6 +15,9 @@ What changed for people who use Freedive, newest first. The text of a version he
 - **What went well once goes by itself the next time.** Ask for the same thing again, or for the same with another name ("open the issues of vue" after "open the issues of react"), and Freedive takes the steps that worked before without asking the model: 0.5 to 2 s where it took 5 to 8. The first time again the model looks at the end; after that nobody is asked. Before anything that sends, pays, deletes or asks, it stops for the model and for you, and after "no, not that" it forgets that way.
 - **"The fifth one"** when only two fit in the window: Freedive goes straight to it.
 - **It starts while you are still talking.** "Open YouTube and search for jazz piano": YouTube is open before the sentence is over, and the search goes in right behind it. In eight of nine requests spoken over real pages the first step came 0.25 to 2 s before the last word. Only what can be taken back and makes no sound is begun early, never sending, saving or deleting, and if the sentence ends another way it is undone. Switch it off under *Start while you talk*.
+- **Short commands that were misheard still work.** "창타다" is taken for "창 닫아", "sword by newest" for "sort by newest": Freedive goes through the other ways the recognizer could have read you, then what sounds nearly the same. In our tests with synthetic voices it understood 258 of 287 short commands instead of 206, and Hindi, which Apple writes in Latin letters, works at once now. Talk that is not for it stays talk, and nothing is ever deleted on a guess.
+- **About a hundred more sites open by name**, from Velog and 29CM to Etsy, Mercari and Taobao, and many can be searched by name too.
+- Sorting works in English in any words ("cheapest first", "sort by most reviews"), as do "the 3rd tab" and "유튜브 켜 봐라".
 - Requests with words hung onto them are known as well: "open YouTube for me real quick, thanks", "and then turn it down".
 - **Apps by the name they have on your Mac.** "연락처 열어 줘" opens Contacts at once, and so for every installed app in your language.
 - "Play Coldplay on YouTube" said in Korean finds it under its own name, and passes over the advertisement above it. Playing by name works in Chinese and Hindi too.
@@ -35,6 +38,7 @@ What changed for people who use Freedive, newest first. The text of a version he
 - There too, Freedive waited 2 s for an app that was in front already, and could take it for not having opened.
 - A sentence in Korean ending in "어" was waited on for 2 s, as if it were going on.
 - "Open Notes and make a new note" pressed the key in the app before when Notes did not come up.
+- "전화해" went back one song.
 - On a page still busy loading, the words of a search could go to the page instead of its search box.
 - Pages with a link called "Fetching Data" or the like were taken to be loading, and waited for.
 

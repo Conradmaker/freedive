@@ -826,6 +826,11 @@ export class AppController {
         // never send microphone audio off-device.
       },
       personsWords: (text, sure) => this.personsWords(text, sure),
+      // An answer to a card or to a question is taken as it was heard: what sounds like it may be the opposite.
+      heardRight: (words, others) =>
+        this.openCard() || this.lastDone?.verification === 'asked' || this.instantWords(words)
+          ? words
+          : this.orchestrator.heardRight(words, others, resolveSttLanguage(this.store.settings.sttLanguage, this.deps.getOsLocale?.())),
       onWordsSoFar: (text, sure, enough) => this.heardSoFar(text, sure, enough),
       // At the first pause, planning starts; the turn takes that plan if the sentence ends there.
       // Also trigger crisp non-echo barge-in in `auto` mode instead of waiting out the full 900ms silence.

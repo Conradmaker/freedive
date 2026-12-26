@@ -11,6 +11,8 @@ import { join } from 'node:path'
 export interface Heard {
   text: string
   sure?: number
+  /** The same clip as it may be read as well, the likeliest first. */
+  others?: string[]
 }
 
 export type SpawnSpeech = (binary: string) => ChildProcessWithoutNullStreams
@@ -184,7 +186,7 @@ export class AppleSpeech {
           const line = this.buffer.slice(0, newline)
           this.buffer = this.buffer.slice(newline + 1)
           newline = this.buffer.indexOf('\n')
-          let message: { ready?: boolean; id?: number; text?: unknown; sure?: unknown; error?: unknown }
+          let message: { ready?: boolean; id?: number; text?: unknown; sure?: unknown; others?: unknown; error?: unknown }
           try {
             message = JSON.parse(line) as typeof message
           } catch {
@@ -194,7 +196,7 @@ export class AppleSpeech {
           else if (typeof message.id === 'number') {
             const answer: Heard | null =
               typeof message.text === 'string'
-                ? { text: message.text.trim(), ...(typeof message.sure === 'number' ? { sure: message.sure } : {}) }
+                ? { text: message.text.trim(), ...(typeof message.sure === 'number' ? { sure: message.sure } : {}), ...othersIn(message.others) }
                 : message.error === 'unsupported language'
                   ? { text: UNSUPPORTED }
                   : null
@@ -231,3 +233,8 @@ export class AppleSpeech {
 }
 
 const UNSUPPORTED = '\u0000unsupported'
+
+const othersIn = (sent: unknown): Pick<Heard, 'others'> => {
+  const others = Array.isArray(sent) ? [...new Set(sent.filter((one): one is string => typeof one === 'string' && one.trim() !== ''))] : []
+  return others.length > 0 ? { others } : {}
+}

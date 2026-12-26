@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { everydayAsk } from '../../src/main/core/everyday-asks'
 import { everydayAsks, everydaySaid, needsStateNow, type EverydayContext } from '../../src/main/core/everyday-said'
+import { knownTarget, searchUrl } from '../../src/main/core/known-names'
 import { endsEarly, parseLocalCommand } from '../../src/main/core/local-commands'
 import { assessAction } from '../../src/main/core/risk'
 import type { Action } from '../../src/shared/actions'
@@ -181,6 +182,68 @@ describe('with a reason beside it', () => {
   })
   it('but nothing once it was taken back', () => {
     for (const words of ['소리 줄여 줘 아니다 됐어', 'turn it down, no wait, forget it']) expect([words, everydayAsks(words)]).toEqual([words, undefined])
+  })
+})
+
+describe('what the recognizer showed to be missing (TASK-98)', () => {
+  const asked = (words: string): unknown => everydayAsks(words)?.[0]
+  it('is a rule now', () => {
+    for (const [words, ask] of [
+      ['이 영상 전체 화면으로', { ask: 'fullscreen', on: true }],
+      ['맨 앞에 거 열어', { ask: 'item', at: 1 }],
+      ['맨 뒤에 거 열어', { ask: 'item', at: -1 }],
+      ['맨 위에 열어', { ask: 'item', at: 1 }],
+      ['리뷰 많은 순위로 보여줘', { ask: 'sort', by: 'reviews' }],
+      ['그 메일은 보관해 줘', { ask: 'archive' }],
+      ['make a new folder here', { ask: 'new-folder' }],
+      ['go to the 3rd tab', { ask: 'tab', at: 3 }],
+      ['switch to the 1st tab', { ask: 'tab', at: 1 }],
+      ['一番上に戻って', { ask: 'to-top' }],
+      ['1番上に戻って', { ask: 'to-top' }]
+    ] as const) expect([words, asked(words)]).toMatchObject([words, ask])
+    expect(everydayAsks('전체 선택해서 복사하죠')).toEqual([{ ask: 'copy-all' }])
+  })
+  it('sorts in English, whatever it is called', () => {
+    for (const [by, ...said] of [
+      ['newest', 'sort by newest', 'sort them by date', 'show me the latest ones first', 'most recent first'],
+      ['reviews', 'sort by most reviews', 'show me the most reviewed first'],
+      ['rating', 'sort by rating', 'highest rated first'],
+      ['name', 'sort the files by name', 'sort these alphabetically'],
+      ['size', 'sort by size', 'biggest first']
+    ]) for (const words of said) expect([words, asked(words)]).toMatchObject([words, { ask: 'sort', by }])
+    const [low, high] = [asked('cheapest first'), asked('sort by price high to low')]
+    expect([low, high]).toMatchObject([{ ask: 'sort' }, { ask: 'sort' }])
+    expect(low).not.toEqual(high)
+    for (const words of ['sort out my taxes', 'sort by the door', 'the newest one is mine']) expect([words, everydayAsks(words)]).toEqual([words, undefined])
+  })
+  it('knows Chinese as it is written by ear and in Taiwan', () => {
+    for (const [words, same] of [['把他删掉', '把它删掉'], ['新建资料夹', '新建文件夹']] as const) {
+      expect(asked(same), same).toBeDefined()
+      expect([words, asked(words)]).toEqual([words, asked(same)])
+    }
+  })
+  it('does nothing where the words are only spoken of, or are a call', () => {
+    for (const words of ['멈춰 라고 하면 진짜 멈추는 거야', '전화해', '전화 걸어 줘']) expect([words, everydayAsks(words)]).toEqual([words, undefined])
+  })
+})
+
+describe('opening something, in any tone', () => {
+  const opens = (words: string, elements: Array<{ role: string; label: string; x: number; y: number }> = []): string | undefined => {
+    const [action] = parseLocalCommand(words, { platform: 'darwin', frontApp: 'Google Chrome', elements })?.actions ?? []
+    return action?.type === 'open-app' ? action.app : undefined
+  }
+  it('is one order', () => {
+    for (const words of ['유튜브 열어라', '유튜브 켜라', '유튜브 켜 봐라', '유튜브 열어요', '유튜브 켜 주셈', '유튜브 좀 켜 주라']) expect([words, opens(words)]).toEqual([words, 'https://www.youtube.com'])
+    expect(opens('크롬 켜 주셈')).toBe('Google Chrome')
+  })
+  it('goes into an app as well, unless it is called by a word of every day or something of that name is there', () => {
+    expect(opens('엑셀 들어가 줘')).toBe('Microsoft Excel')
+    expect(opens('엑셀 들어가 줘', [{ role: 'Link', label: '엑셀', x: 10, y: 10 }])).toBeUndefined()
+    expect(opens('사진 들어가 줘')).toBeUndefined()
+  })
+  it('knows more sites by name, and where they are searched', () => {
+    for (const [name, host] of [['무신사', 'musinsa.com'], ['벨로그', 'velog.io'], ['직방', 'zigbang.com'], ['etsy', 'etsy.com'], ['メルカリ', 'mercari.com'], ['淘宝', 'taobao.com']] as const) expect(knownTarget(name), name).toContain(host)
+    expect(searchUrl('etsy', 'black rug')).toBe('https://www.etsy.com/search?q=black%20rug')
   })
 })
 

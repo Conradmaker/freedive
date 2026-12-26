@@ -27,6 +27,8 @@ export interface AudioControllerDeps {
    * they are too few or too doubtful to be taken for a person's.
    */
   personsWords?: (text: string, sure: number) => { words: string; enough: boolean }
+  /** The words of a finished sentence as they were most likely said, where they were heard as something that means nothing here. */
+  heardRight?: (words: string, others: readonly string[]) => string
   /** The person's words so far, at every reading while speech goes on, however doubtful (`enough`: as in personsWords). */
   onWordsSoFar?: (text: string, sure: number, enough: boolean) => void
   /**
@@ -157,7 +159,7 @@ export class AudioController {
   /** The transcription at the current pause ended mid-sentence. */
   private unfinished: Promise<Heard> | null = null
   private transcribing = false
-  private readonly transcriptionQueue: Array<{ read: () => Promise<Heard>; stop: boolean }> = []
+  private readonly transcriptionQueue: Array<{ read: () => Promise<Heard>; stop: boolean; held: boolean }> = []
   /** The last words read in this utterance were a stop word: said over Freedive's voice, it drowns in what follows. */
   private stopHeard = false
   /** The transcription started when the current pause began (see maybeEarly). */
@@ -212,6 +214,8 @@ export class AudioController {
 
   stopListening(discard = false): void {
     this.listening = false
+    // What was said while the button was down is read after it was let go.
+    const held = this.held
     this.held = false
     if (discard) {
       // Anything heard but not yet acted on is dropped, including transcriptions in flight.
@@ -228,7 +232,7 @@ export class AudioController {
       this.partial = null
       if (utterance.length > 0 && !discard) {
         this.deps.onSpeechEnd?.()
-        void this.transcribe(utterance)
+        this.transcribe(utterance, held)
       }
     } else {
       this.partial = null
@@ -300,10 +304,19 @@ export class AudioController {
     return (text && this.deps.personsWords?.(text, heard.sure ?? 1)) || { words: text, enough: true }
   }
 
+  /** The same once the sentence is over: "창타다" is "창 닫아". Mumbling, and what may be Freedive's own voice, stays as it is. */
+  private meant(heard: Heard, held = this.held): { words: string; enough: boolean } {
+    const { words, enough } = this.persons(heard)
+    if (!words || !enough || !this.deps.heardRight || (!held && (heard.sure ?? 1) < MISHEARD_BELOW)) return { words, enough }
+    // The other readings are of the whole clip: of no use once a part of it was the app's own voice.
+    const others = words === cleanTranscript(heard.text) ? (heard.others ?? []).map(cleanTranscript).filter(Boolean) : []
+    return { words: this.deps.heardRight(words, others), enough }
+  }
+
   /** `finished`: the sentence is over, so a doubtful one is worth reading once more. */
-  private async read(pcm: Int16Array, finished = false): Promise<Heard> {
+  private async read(pcm: Int16Array, finished = false, held = this.held): Promise<Heard> {
     const stt = this.deps.stt as Partial<Pick<LocalStt, 'hear'>> & Pick<LocalStt, 'transcribe'>
-    return stt.hear ? stt.hear(pcm, 16000, finished, this.held) : { text: await stt.transcribe(pcm, 16000) }
+    return stt.hear ? stt.hear(pcm, 16000, finished, held) : { text: await stt.transcribe(pcm, 16000) }
   }
 
   /** A preview's words taken for the finished sentence; read once more when they are in doubt. */
@@ -335,7 +348,7 @@ export class AudioController {
     const slow = this.deps.getSettings().slowSpeech
     const need = soundsUnfinished(said)
       ? slow ? SLOW_UNFINISHED_END_OF_SPEECH_MS : UNFINISHED_END_OF_SPEECH_MS
-      : slow ? SLOW_END_OF_SPEECH_MS : soundsFinished(said) || this.deps.isInstant?.(said) ? SETTLED_FINISHED_MS : END_OF_SPEECH_MS
+      : slow ? SLOW_END_OF_SPEECH_MS : soundsFinished(said) || this.deps.isInstant?.(this.meant(heard).words) ? SETTLED_FINISHED_MS : END_OF_SPEECH_MS
     if (((length - state.settled.at) / 16000) * 1000 < need) return
     if ((heard.sure ?? 1) >= UNSURE_BELOW) return this.endWith(heard)
     // In doubt it is read once more, and first: with two people talking, the reading stood still while the words went on.
@@ -521,7 +534,7 @@ export class AudioController {
     text.catch(() => undefined).finally(() => (this.reading = false)) // a dropped one must not surface as unhandled
     this.early = text
     void text.then((reading) => {
-      const { words, enough } = this.persons(reading)
+      const { words, enough } = this.meant(reading)
       const heard = enough ? words : ''
       const sure = reading.sure ?? 1
       // Still quiet since the pause began, and nothing a model needs: end the utterance once the pause is long enough.
@@ -570,7 +583,7 @@ export class AudioController {
     this.transcribe(utterance)
   }
 
-  private transcribe(utterance: Int16Array): void {
+  private transcribe(utterance: Int16Array, held = this.held): void {
     // Reuse the transcription started at the pause: it already covers every voiced sample.
     const early = this.early
     this.early = null
@@ -589,10 +602,10 @@ export class AudioController {
           } catch {
             // Fall through to full-utterance recovery below.
           }
-          return this.read(utterance, true)
+          return this.read(utterance, true, held)
         }
-      : () => this.read(utterance, true)
-    this.transcriptionQueue.push({ read: job, stop: this.stopHeard })
+      : () => this.read(utterance, true, held)
+    this.transcriptionQueue.push({ read: job, stop: this.stopHeard, held })
     this.stopHeard = false
     if (this.transcriptionQueue.length > 8) this.transcriptionQueue.shift()
     void this.drainTranscriptions()
@@ -607,7 +620,7 @@ export class AudioController {
         const discards = this.discards
         try {
           const heard = await job.read()
-          const { words, enough } = this.persons(heard)
+          const { words, enough } = this.meant(heard, job.held)
           const text = enough ? words : ''
           if (discards !== this.discards) {
             this.deps.onNothingSaid?.()

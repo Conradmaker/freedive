@@ -117,7 +117,8 @@ describe('this Mac first, the service for what it is unsure of', () => {
 
   it('takes the better words for the same sentence, and trusts them', async () => {
     const h = pair({ text: '아니 별표 말고 파트로 해줘', sure: 0.78 }, '아니 별표 말고 하트로 해 줘.')
-    expect(await h.hear()).toEqual({ text: '아니 별표 말고 하트로 해 줘.', sure: 0.88 })
+    // What this Mac heard stays as another reading of it (TASK-98).
+    expect(await h.hear()).toEqual({ text: '아니 별표 말고 하트로 해 줘.', sure: 0.88, others: ['아니 별표 말고 파트로 해줘'] })
     expect(h.asked).toEqual(['mac', 'service 1500'])
   })
 
@@ -145,7 +146,7 @@ describe('this Mac first, the service for what it is unsure of', () => {
 
   it('asks for every finished sentence when told to, and for all of them where this Mac cannot', async () => {
     const always = pair({ text: '설정 열어줘', sure: 0.97 }, '설정 열어 줘.', 'always')
-    expect(await always.hear()).toEqual({ text: '설정 열어 줘.', sure: 0.97 })
+    expect(await always.hear()).toEqual({ text: '설정 열어 줘.', sure: 0.97, others: ['설정 열어줘'] })
     const without = pair(null, '설정 열어 줘.')
     expect(await without.hear()).toEqual({ text: '설정 열어 줘.' })
     expect(without.asked).toEqual(['mac', 'service -'])

@@ -91,12 +91,14 @@ const KO_TELLS =
   /(?:[았었했왔갔났됐렸졌겠였](?:어요?|다|네요?|거든요?|는데요?|잖아요?|으니까)|아프(?:다|네)|아파(?:서|요)?|침침(?:해서?|하다|하네|한데)|(?:운|잔|온|간|한|된|보인|들린|힘들|졸리|바쁘|어둡|밝|덥|춥|크|작|없|있|같|좋|싫|재미없|지루하)다|텐데|거야|별론데|[가-힣]네요?|[가-힣]거든요?|[가-힣]잖아요?|니까요?|(?:보여|들려)서|시끄러(?:워서?|운데)|어두(?:워서?|운데)|눈부(?:셔서?|신데)|졸려서?|바빠서?|[가-힣]ㄹ게|(?:읽|볼|할|칠|넣을|읽을|먹을|쓸|갈|들을|고를|정할)게(?:요)?|(?:하|보|자|치우|듣|읽|먹|가)게|별로야|별로다|지겨워|지겹다|심심해|배고파|그런데요?|그러는데요?|그래서?요?|그렇거든요?)$/
 /** "그거 열어줘" is about what was just told: then it is no remark. */
 const KO_POINTS = /^(?:그거|그걸|그건|그것|거기|그때|그\s|이거|이걸|이건)/
+/** "멈춰 라고 하면 진짜 멈추는 거야": the words before it are only spoken of. */
+const KO_QUOTED = /^(?:이?라고|이?라는|이?란|이?라면|하면|하고|하는)/
 function koreanRemarks(said: string): string {
   const words = said.split(/\s+/)
   const bare = (word: string): string => word.replace(/[,.!?]+$/, '')
   for (let at = 1; at < words.length; at += 1) {
     const tail = words.slice(at).map(bare)
-    if (tail.length <= 6 && KO_ASKS.test(bare(words[at - 1]!)) && KO_TELLS.test(tail.at(-1)!) && !tail.some((word) => KO_ASKS.test(word))) return words.slice(0, at).join(' ').replace(/[,.!]+$/, '')
+    if (tail.length <= 6 && !KO_QUOTED.test(tail[0]!) && KO_ASKS.test(bare(words[at - 1]!)) && KO_TELLS.test(tail.at(-1)!) && !tail.some((word) => KO_ASKS.test(word))) return words.slice(0, at).join(' ').replace(/[,.!]+$/, '')
   }
   for (let at = Math.min(6, words.length - 1); at > 0; at -= 1) {
     const head = words.slice(0, at).map(bare)

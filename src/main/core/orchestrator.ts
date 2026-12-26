@@ -74,6 +74,7 @@ import { browserMeant } from './open-browser'
 import { hitsOwnUi } from './own-ui'
 import { pageFirst, pageOn, pageSoFar, placeAhead } from './page-first'
 import { countedOn, foundYet, itemBelow, titleOf, videosThere, type Leads, type PageLink, type Passed } from './page-items'
+import { heardRight } from './heard-right'
 import { SEARCH_NAME, searchedFor, searchField, siteInTitle } from './own-search'
 import { followUp, repaired, takenBack, type FollowUp, type LastDone } from './said-again'
 import { calledThere, cutsOf, firstWillDo, isAbout, piecesOf, playsThat, putRight, showsThat, withoutRemarks } from './said-parts'
@@ -163,7 +164,7 @@ import { nextPress, standsFor, unaskedLimit, UNASKED_LIMIT_FEEDBACK } from './ne
 import { addsMore, announcesMore, GOES_ON_FEEDBACK, saysItGoesOn, firstOfNewOrder, wordsChanged, listGoesFurther, askedChoice, leftWasMoved, onlySearched, opensFind, pressedTheAsked, ONLY_SEARCHED_FEEDBACK, claimsUndone, NOTHING_DONE_FEEDBACK, nowNames, aboutThisScreen, ALREADY_ASKED_FEEDBACK, ANSWER_FIRST_FEEDBACK, WORDLESS_FEEDBACK, asksLeave, BOX_NOT_SAVED_FEEDBACK, askedOnScreen, asksToKnow, asksToLook, DONE_TOO_SOON_FEEDBACK, doneTooSoon, leftOutPeople, leftUnchosen, leftUnmarked, leftUntyped, hasSaveButton, BOX_SCROLLED_FEEDBACK, isCostlyClick, listGoesOn, looksFurther, LOOK_AROUND_FEEDBACK, inTheWay, LOOK_YOURSELF_FEEDBACK, NOT_THERE_YET_FEEDBACK, PLANNED_UNSEEN_FEEDBACK, provenBy, titleHas, titleNowShows, linkFits, lastClause, newlyWritten, STEP_TAKEN_FEEDBACK, tookTheStep, saysItWill, saysNotSeen, skippedDeeds, WHOLE_LIST_FEEDBACK } from './done-check'
 import { chosenAnswer, spokenQuestion } from './answers'
 import { answeredService, playsNothing, NOT_PLAYING_FEEDBACK, ON_SERVICE_NOTE, titleOnService, titleToWatch, WATCH_AT, watchNote, watchSites } from './watching'
-import { searchUrl, SITE_NAMES } from './known-names'
+import { searchUrl, SITE_NAMES, spokenNames } from './known-names'
 import { INSTALL_NOTE, INSTALLED, NO_SUCH_APP, type AppInstaller, type Installable, appToInstall, installsOnTheWay } from './installing'
 import { asksForRows } from './rows'
 import { asksToTell, pageWords } from './telling'
@@ -359,7 +360,7 @@ export interface PlatformAdapter {
   /** The own name of the installed app that is called this in the person's language ("Contacts" for 연락처), or by its own name. */
   appCalled?(name: string): string | undefined
   /** The apps on this computer, by name: only to see which of them a request names. */
-  installedApps?(): ReadonlyArray<{ name: string }>
+  installedApps?(): ReadonlyArray<{ name: string; aliases?: readonly string[] }>
   /** Freedive's main window goes behind the app being worked in when it covers it; true when it moved. */
   clearView?(): Promise<boolean>
   /** What plays and how loud; null when unknown. */
@@ -4271,6 +4272,49 @@ export class Orchestrator {
     if (ends && (left !== undefined || pieces.length > 1) && pieces.every((piece) => playsThat(piece) || searchedFor(piece) !== undefined || this.everydayHeard(piece) !== undefined)) return true
     const last = requestParts(text).at(-1)
     return last !== undefined && meaningRequest(last) && units(last).length > 0 && this.firstPartReady(text)
+  }
+
+  /** What was made of the last sentence: it is asked for at the pause, and once more when the sentence is over. */
+  private righted: { heard: string; words: string } | undefined
+
+  /**
+   * The words as they were most likely said, for a sentence that says nothing as it was heard ("창타다" for "창 닫아"). `others`: the
+   * same clip as it may be read as well. While something is under way only a "stop" is looked for: the brain reads the rest.
+   */
+  heardRight(words: string, others: readonly string[], language?: string): string {
+    if (!this.deps.settings().localCommands || this.dictating) return words
+    if (this.working) return isStopPhrase(words) || this.isAboutTheWork(words) ? words : (others.find((other) => isStopPhrase(other)) ?? words)
+    const heard = JSON.stringify([words, others])
+    if (this.righted?.heard !== heard) this.righted = { heard, words: this.rightly(words, others, language) }
+    return this.righted.words
+  }
+
+  private rightly(words: string, others: readonly string[], language: string | undefined): string {
+    // Looked at once: there are up to 160 sentences to try.
+    const here = this.screenContext()
+    return heardRight(words, others, {
+      known: (said) => this.saysSomething(said, here),
+      named: (said) => this.wordPickReady(said) || this.partsReady(said),
+      opens: (said) => this.opensWhat(said, here),
+      apps: (this.deps.platform.installedApps?.() ?? []).flatMap(({ name, aliases = [] }) => [name, ...aliases]),
+      ...(language ? { language } : {})
+    })
+  }
+
+  /** A rule knows what to do for these words, or something listed on screen has that name. */
+  private saysSomething(words: string, here: LocalCommandContext): boolean {
+    if (everydayAsks(words) || playsThat(words) || searchedFor(words) !== undefined || this.wordPickReady(words) || this.partsReady(words) || this.knowsWay(words) || this.everydayCommand(words) !== null) return true
+    // Anything may stand before "열어 줘": an app nobody knows is one that was misheard, or the brain's to find.
+    const actions = parseLocalCommand(words, here)?.actions
+    return actions !== undefined && (actions.some(({ type }) => type !== 'open-app') || this.opensWhat(words, here) !== undefined)
+  }
+
+  /** The site or the app that these words open, where it is one that is known or installed. */
+  private opensWhat(words: string, here: LocalCommandContext): string | undefined {
+    const [one, ...more] = parseLocalCommand(words, here)?.actions ?? []
+    if (more.length > 0 || one?.type !== 'open-app') return undefined
+    const { platform } = this.deps
+    return /^https?:/.test(one.app) || spokenNames(one.app).length > 0 || platform.hasApp?.(one.app) || platform.appCalled?.(one.app) ? `open ${one.app}` : undefined
   }
 
   /** "소리 설정 열고 …" with 사운드 listed: that press comes first, so a plan for the screen before it is of no use. */

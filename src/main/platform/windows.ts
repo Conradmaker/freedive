@@ -525,7 +525,7 @@ export class WindowsDriver implements PlatformDriver {
     for (const vk of [0x10, 0x11, 0x12]) this.sendKey(vk, 0, KEYEVENTF_KEYUP)
   }
 
-  installedApps(): ReadonlyArray<{ name: string }> {
+  installedApps(): ReadonlyArray<{ name: string; aliases?: readonly string[] }> {
     return this.appInventory.list()
   }
 

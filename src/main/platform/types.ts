@@ -163,7 +163,7 @@ export interface PlatformDriver extends InputDriver {
   /** The own name of the installed app that is called this in the person's language ("Contacts" for 연락처), or by its own name. */
   appCalled?(name: string): string | undefined
   /** The apps on this computer, by name: only to see which of them a request names. */
-  installedApps?(): ReadonlyArray<{ name: string }>
+  installedApps?(): ReadonlyArray<{ name: string; aliases?: readonly string[] }>
   /** Another app plays sound now (`ignore`: process ids that do not count); null when unknown. */
   playing?(ignore: readonly number[]): Promise<boolean | null>
   /** What plays and how loud (macOS); null when unknown. `ignore` as above. */

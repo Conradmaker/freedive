@@ -52,6 +52,20 @@ describe('Apple on-device speech recognition', () => {
     expect((await helper.hear(new Int16Array(10), 'ko', 'en', true))?.text).toContain('ko-KR ko-KR+en-US!)')
   })
 
+  it('brings the other readings of a clip along, each once and none that is empty (TASK-98)', async () => {
+    const reads = fakeHelper(`
+process.stdout.write(JSON.stringify({ ready: true }) + '\\n')
+const others = [['창 닫아', '창 닫아', ' ', 7, '창 타다'], undefined, 'no list']
+require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, warm } = JSON.parse(line)
+  process.stdout.write(JSON.stringify(warm ? { id, text: '' } : { id, text: '창타다', sure: 0.7, others: others.shift() }) + '\\n')
+})
+`)
+    const helper = speech(reads)
+    expect(await helper.hear(new Int16Array(10), 'ko')).toEqual({ text: '창타다', sure: 0.7, others: ['창 닫아', '창 타다'] })
+    for (let more = 0; more < 2; more += 1) expect(await helper.hear(new Int16Array(10), 'ko')).toEqual({ text: '창타다', sure: 0.7 })
+  })
+
   it('works after being started again in the middle of an answer (TASK-85)', async () => {
     // The first helper hangs with half a line written; the half line used to spoil the "ready" of the next one, and
     // speech recognition stayed off until Freedive was opened again.

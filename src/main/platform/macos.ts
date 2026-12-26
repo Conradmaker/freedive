@@ -464,7 +464,7 @@ export class MacOsDriver implements PlatformDriver {
     return { ok: false, detail: pressed.error === 'disabled' ? 'greyed out now' : 'not in the menu now' }
   }
 
-  installedApps(): ReadonlyArray<{ name: string }> {
+  installedApps(): ReadonlyArray<{ name: string; aliases?: readonly string[] }> {
     return this.appInventory.list()
   }
 

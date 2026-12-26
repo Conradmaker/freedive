@@ -377,7 +377,7 @@ export class LinuxDriver implements PlatformDriver {
     await this.xdo(['keyup', 'super', 'ctrl', 'alt', 'shift'])
   }
 
-  installedApps(): ReadonlyArray<{ name: string }> {
+  installedApps(): ReadonlyArray<{ name: string; aliases?: readonly string[] }> {
     return this.appInventory.list()
   }
 

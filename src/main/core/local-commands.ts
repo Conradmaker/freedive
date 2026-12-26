@@ -751,11 +751,15 @@ export function parseLaunchFirst(input: string, context?: LocalCommandContext): 
 
 // "크롬 열어줄래?", "새로고침 해 줄 수 있어요?": a request asked as a question, the Korean form of Opensky's
 // "Can you open Chrome?". The plain request ran at once while these went to the model.
-const KO_ASKED = /\s*(?:줄래요?|줄\s*수\s*(?:있어요?|있나요|있니|있을까요?)|주실\s*(?:래요|수\s*(?:있어요|있나요|있을까요))|주시겠어요|주겠어요?|주겠니)\s*[?？]*$/
+const KO_ASKED = /\s*(?:줄래요?|줄\s*수\s*(?:있어요?|있나요|있니|있을까요?)|주실\s*(?:래요|수\s*(?:있어요|있나요|있을까요))|주시겠어요|주겠어요?|주겠니|주라|줘라|주셈|주삼|주십시오|주십쇼|주시죠|주세용|줘용)\s*[?？]*$/
+/** "유튜브 켜라", "크롬 열어요", "지도 켜 봐라": the same order, in the tone of the one who gives it. */
+const KO_TONE = /(열어|켜|띄워|틀어|닫아|꺼|눌러|들어가)(?:\s?봐)?(?:라|요|라고|봐라|봐요)$/
 // "크롬 좀 열어줘": "좀" softens the request; "좀 더" (a little more) is a command of its own.
 const KO_FILLER = /(?:^|\s)좀\s+(?!더)/g
 // "크롬 켜줘": switching an app on opens it, but only one Freedive knows by name. "블루투스 켜줘" or
 // "다크 모드 켜줘" switch a setting, and the model does that.
+/** Apps that are called by a word of every day. */
+const ORDINARY_NAME = /^(?:메모|메일|음악|사진|(?:시스템\s?)?설정|지도|메시지|시계|날씨|달력|캘린더|미리\s?알림|라인|커서|워드|줌|넘버스|페이지스)$/
 const KO_SWITCH_ON = /^(.+?)\s*(?:을|를)?\s*켜\s*(?:줘요?|주세요)?$/
 const KO_PLAY_ON = /^(?:음악|노래|티비|tv|라디오|팟캐스트)$/i
 
@@ -782,7 +786,8 @@ function fromLocalized(text: string, context?: LocalCommandContext): string {
   const bare = JA_OPEN_BARE.exec(text)?.[1]
   if (bare && knownTarget(bare)) return `open ${bare}`
   const place = KO_GO_TO.exec(text)?.[1]?.trim()
-  if (place && knownTarget(place)?.startsWith('https://')) return `open ${place}`
+  // "엑셀 들어가 줘" as well; "사진 들어가 줘" may be a part of what is there.
+  if (place && (knownTarget(place)?.startsWith('https://') || (/들어가|접속/.test(text) && knownTarget(place) && !ORDINARY_NAME.test(place) && !byName(place, context?.elements)))) return `open ${place}`
   const closing = KO_CLOSE.exec(text)
   if (closing) return `${closing[2]!.startsWith('닫') ? 'close' : 'quit'} ${closing[1]!.trim()}`
   const on = KO_SWITCH_ON.exec(text)?.[1]?.trim()
@@ -806,7 +811,7 @@ export function plainWords(input: string): string {
   // "Can you open System Settings?" is a request: its question mark goes with "can you" (Opensky shortcuts.test.js).
   if (/\byou\b/i.test(asked)) text = text.replace(/\s*[?？]+$/, '')
   text = text.replace(/,?\s+please[.!]*$/i, '')
-  return text.replace(/[.!。！]+$/g, '').trim().replace(KO_ASKED, '줘').replace(KO_TRY, '$1').replace(KO_FILLER, ' ').trim()
+  return text.replace(/[.!。！]+$/g, '').trim().replace(KO_ASKED, '줘').replace(KO_TONE, '$1').replace(KO_TRY, '$1').replace(KO_FILLER, ' ').trim()
 }
 
 function cleanInput(input: string): string {
