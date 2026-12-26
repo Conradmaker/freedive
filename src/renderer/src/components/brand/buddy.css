@@ -92,8 +92,9 @@
   transform-origin: center;
 }
 
+/* Its glow is drawn anew for every step: 48 small ones per round look the same as 120 a second, for a third of the work. */
 .buddy-float {
-  animation: buddy-float 4.2s ease-in-out infinite;
+  animation: buddy-float 4.2s steps(6) infinite;
 }
 
 /* The voice makes it bigger; each new word is a small push. */
@@ -111,7 +112,7 @@
 .buddy-eye {
   fill: #ffffff;
   transition: transform 220ms var(--aui-ease), opacity 160ms ease;
-  animation: buddy-blink 4.6s linear infinite;
+  animation: buddy-blink 4.6s steps(3) infinite;
 }
 
 .buddy-line {
@@ -135,11 +136,11 @@
 }
 
 .buddy[data-mood='thinking'] .buddy-eyes {
-  animation: buddy-ponder 2.6s ease-in-out infinite;
+  animation: buddy-ponder 2.6s steps(5) infinite;
 }
 
 .buddy[data-mood='acting'] .buddy-float {
-  animation-duration: 2.2s;
+  animation: buddy-float 2.2s steps(4) infinite;
 }
 
 /* Busy hands, narrowed eyes. */
@@ -161,7 +162,7 @@
 }
 
 .buddy[data-mood='done'] .buddy-float {
-  animation: buddy-cheer 760ms cubic-bezier(0.34, 1.4, 0.5, 1) 1, buddy-float 4.2s ease-in-out 760ms infinite;
+  animation: buddy-cheer 760ms cubic-bezier(0.34, 1.4, 0.5, 1) 1, buddy-float 4.2s steps(6) 760ms infinite;
 }
 
 .buddy[data-mood='error'] .buddy-float {
@@ -178,7 +179,24 @@
   opacity: 1;
 }
 
+/* The steps between them are even: the slow start and end of the movement are in the places themselves. */
 @keyframes buddy-float {
+  0%,
+  100% {
+    transform: none;
+  }
+  12.5%,
+  87.5% {
+    transform: translateY(-0.5px) rotate(-0.3deg);
+  }
+  25%,
+  75% {
+    transform: translateY(-1.75px) rotate(-1deg);
+  }
+  37.5%,
+  62.5% {
+    transform: translateY(-3px) rotate(-1.7deg);
+  }
   50% {
     transform: translateY(-3.5px) rotate(-2deg);
   }
@@ -199,6 +217,18 @@
   0%,
   100% {
     transform: translate(-6px, -5px);
+  }
+  12.5%,
+  87.5% {
+    transform: translate(-4.2px, -5px);
+  }
+  25%,
+  75% {
+    transform: translate(0, -5px);
+  }
+  37.5%,
+  62.5% {
+    transform: translate(4.2px, -5px);
   }
   50% {
     transform: translate(6px, -5px);

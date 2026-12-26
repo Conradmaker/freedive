@@ -1,8 +1,14 @@
 import type { SpawnSyncReturns } from 'node:child_process'
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   inheritLoginShellEnv,
+  getLoginShellAddedPathDirs,
+  getLoginShellEnvState,
   mergePathValues,
+  rememberedLoginShellEnv,
   resetLoginShellEnvStateForTests,
   splitPathValue,
   type LoginShellEnvDependencies,
@@ -248,5 +254,70 @@ describe('login-shell-env', () => {
     expect(result.shell).toBe('/bin/bash')
     expect(calls[0]!.options.timeout).toBe(3000)
     expect(calls[1]!.options.timeout).toBeLessThanOrEqual(6000)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('the environment of the last start', () => {
+  let dir: string
+  let file: string
+  let shell: string
+  /** A shell whose profile sets this PATH, and then runs what it is asked. */
+  const profile = (lines: string): void => writeFileSync(shell, `#!/bin/sh\n${lines}\nfor last; do :; done\neval "$last"\n`, { mode: 0o755 })
+  const start = (env: NodeJS.ProcessEnv, more: LoginShellEnvDependencies = {}) => rememberedLoginShellEnv(file, { platform: 'darwin', env, shell, nodePath: process.execPath, timeoutMs: 10_000, logger: silentLogger, ...more })
+  const kept = (): Record<string, string> => JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>
+
+  beforeEach(() => {
+    resetLoginShellEnvStateForTests()
+    dir = mkdtempSync(join(tmpdir(), 'freedive-shell-'))
+    file = join(dir, 'home', 'shell-env.json')
+    shell = join(dir, 'shell')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('waits for the shell the first time and keeps only PATH and the locale, for this person alone', async () => {
+    profile('export PATH="/tools/bin:$PATH" LANG=ko_KR.UTF-8 SERVICE_TOKEN=not-kept')
+    const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+    const { asked } = start(env)
+    expect(env['PATH']).toBe('/tools/bin:/usr/bin:/bin')
+    expect(kept()).toMatchObject({ LANG: 'ko_KR.UTF-8', PATH: '/tools/bin:/usr/bin:/bin' })
+    expect(readFileSync(file, 'utf8')).not.toMatch(/SERVICE_TOKEN|not-kept/)
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(await asked).toBe(false)
+  })
+
+  it('uses it at once after that, and hears from the shell later', async () => {
+    profile('export PATH="/tools/bin:$PATH"')
+    start({ PATH: '/usr/bin:/bin' })
+    // Since then one folder came and one went.
+    profile('export PATH="/newer/bin:$PATH"')
+    const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+    const { asked } = start(env, { spawnSync: (() => { throw new Error('nothing may wait for the shell') }) as unknown as LoginShellEnvDependencies['spawnSync'] })
+    expect(env['PATH']).toBe('/tools/bin:/usr/bin:/bin')
+    expect(getLoginShellAddedPathDirs()).toEqual(['/tools/bin'])
+    expect(await asked).toBe(true)
+    expect(env['PATH']).toBe('/newer/bin:/usr/bin:/bin')
+    expect(kept()['PATH']).toBe('/newer/bin:/usr/bin:/bin')
+    expect(getLoginShellAddedPathDirs()).toEqual(['/newer/bin'])
+  })
+
+  it('says so when nothing changed, and keeps what it has when the shell fails', async () => {
+    profile('export PATH="/tools/bin:$PATH"')
+    start({ PATH: '/usr/bin:/bin' })
+    expect(await start({ PATH: '/usr/bin:/bin' }).asked).toBe(false)
+    profile('exit 3')
+    const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+    expect(await start(env).asked).toBe(false)
+    expect(env['PATH']).toBe('/tools/bin:/usr/bin:/bin')
+    expect(getLoginShellEnvState()).toMatchObject({ applied: true, addedPathDirs: ['/tools/bin'] })
+  })
+
+  it('asks the shell when the file is no use', () => {
+    profile('export PATH="/tools/bin:$PATH"')
+    start({ PATH: '/usr/bin:/bin' })
+    writeFileSync(file, '{"PATH":7}')
+    const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+    start(env)
+    expect(env['PATH']).toBe('/tools/bin:/usr/bin:/bin')
+    expect(kept()['PATH']).toBe('/tools/bin:/usr/bin:/bin')
   })
 })

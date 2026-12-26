@@ -60,7 +60,8 @@ import { AppController } from './controller'
 import { hitsOwnUi } from '../core/own-ui'
 import { PANEL_WIDTH, asidePosition, draggedOffset, panelHeight, panelPosition, seenOnScreen, type PanelOffset } from './panel-position'
 import { runDoctor, runDoctorV2 } from './doctor'
-import { inheritLoginShellEnv } from './login-shell-env'
+import { rememberedLoginShellEnv } from './login-shell-env'
+import { stillWhenHidden } from './still-when-hidden'
 import { guardPermissions, guardWebContents } from './window-guard'
 import { loginItem } from './login-item'
 import { updateEngine } from './update-engine'
@@ -173,7 +174,7 @@ export async function launchElectronApp(): Promise<void> {
   void app.whenReady().then(() => guardPermissions(session.defaultSession))
   // C-01: GUI launches inherit a minimal PATH; pick up the user's login-shell
   // environment once before any CLI discovery or provider probing runs.
-  if (!e2e) inheritLoginShellEnv()
+  const shellEnv = e2e ? undefined : rememberedLoginShellEnv(join(process.env['FREEDIVE_HOME'] ?? join(homedir(), '.freedive'), 'shell-env.json'))
   const version = appVersion()
   let mainWindow: BrowserWindow | null = null
   let overlayWindow: BrowserWindow | null = null
@@ -798,6 +799,7 @@ export async function launchElectronApp(): Promise<void> {
       if (sessionActive()) return
       if (panelWindow && !panelWindow.isDestroyed() && panelWindow === win) win.hide()
     })
+    stillWhenHidden(win)
     loadPanelRenderer(win)
     return win
   }
@@ -848,6 +850,7 @@ export async function launchElectronApp(): Promise<void> {
     })
     win.on('focus', () => pushPermissionsChanged())
     win.on('show', () => pushPermissionsChanged())
+    stillWhenHidden(win)
     loadRenderer(win)
     return win
   }
@@ -1061,6 +1064,9 @@ export async function launchElectronApp(): Promise<void> {
   overlayWindow = createOverlayWindow()
   panelWindow = createPanelWindow()
   controller.start()
+  void shellEnv?.asked.then((changed) => {
+    if (changed) controller.pathChanged()
+  })
 
   if (!e2e) {
     registerShortcuts()

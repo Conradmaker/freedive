@@ -1382,12 +1382,14 @@ export class AppController {
       }
       this.deps.capture?.stop?.()
       this.captureRunning = false
+      this.inputMonitor.rest()
     }, IDLE_CAPTURE_STOP_MS)
     ;(this.idleCaptureTimer as { unref?: () => void }).unref?.()
   }
 
   /** Ensure capture is running after activity; invalidate when resuming. */
   private wakeCapture(invalidate = false): void {
+    this.inputMonitor.hurry()
     const capture = this.deps.capture
     if (!capture) return
     if (!this.captureRunning) {
@@ -2009,6 +2011,12 @@ export class AppController {
       cliLoginProbe: this.deps.cliLoginProbe,
       catalogDir: this.store.dir
     }
+  }
+
+  /** The login shell has another PATH than last time: a program that was not found may be there now. */
+  pathChanged(): void {
+    this.invalidateProviderStatusV2()
+    void this.refreshProviderStatusesInBackground()
   }
 
   private invalidateProviderStatusV2(providerId?: string): void {

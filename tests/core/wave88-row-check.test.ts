@@ -19,7 +19,7 @@ const CLASS: Person[] = [
 ]
 
 /** `late`, then `undo` once it was pressed. */
-async function run(replies: Action[][], options: { people?: Person[]; said?: string; button?: [string, string]; kind?: 'turn' | 'cli'; form?: boolean; settles?: 'yes' | 'no' } = {}) {
+async function run(replies: Array<Action[] | { say: string; actions: Action[] }>, options: { people?: Person[]; said?: string; button?: [string, string]; kind?: 'turn' | 'cli'; form?: boolean; settles?: 'yes' | 'no' } = {}) {
   const people = options.people ?? CLASS
   const [button, after] = options.button ?? ['지각', '지각 취소']
   const pressed = new Set<string>()
@@ -50,7 +50,8 @@ async function run(replies: Action[][], options: { people?: Person[]; said?: str
       prompts.push(request.prompt)
       // The check has its say first, as it has with a brain that takes a second or two to plan.
       await new Promise((done) => setTimeout(done, 5))
-      return { providerId: 'scripted', actions: rest.shift() ?? [{ type: 'done', summary: '다 했습니다' }] }
+      const reply = rest.shift() ?? [{ type: 'done', summary: '다 했습니다' }]
+      return { providerId: 'scripted', ...(Array.isArray(reply) ? { actions: reply } : reply) }
     }
   } as Provider
   const orchestrator: Orchestrator = new Orchestrator({
@@ -108,6 +109,15 @@ describe('every item of a list judged beside the plan', () => {
     expect(did).toEqual(['국하람', '마예준'])
   })
 
+  it('is not told the same twice when it stands by its done, and is when it picked something else', async () => {
+    const stands = await run([[at('국하람'), done], [done], [at('마예준'), done]])
+    expect(stands.did).toEqual(['국하람'])
+    expect(stands.prompts).toHaveLength(2)
+    expect(stands.prompts[1]).toContain('If the check is wrong, reply with done alone')
+    const other = await run([[at('국하람'), done], [{ type: 'scroll', direction: 'down', amount: 3 }], [at('마예준'), done]])
+    expect(other.did).toEqual(['국하람', '마예준'])
+  })
+
   it('gives way when the brain has looked again, for the others with that reason too', async () => {
     const people: Person[] = [{ name: '鈴木 健太', says: '未回答 1/5 送信', fits: 'no', why: '1/5 送信' }, { name: '小林 恵', says: '未回答 1/5 送信済', fits: 'no', why: '1/5 送信' }, { name: '渡辺 大輔', says: '未回答', fits: 'yes' }]
     const press = (name: string): Action => at(name, '送る', people)
@@ -137,6 +147,17 @@ describe('every item of a list judged beside the plan', () => {
   it('leaves a list alone that was copied, not pressed', async () => {
     const { prompts } = await run([[{ type: 'type', text: '국하람\n마예준' }, done]], { said: '마감 지나서 낸 애들만 표에 정리해줘' })
     expect(prompts.join('\n')).not.toMatch(/hecked item by item/)
+  })
+
+  it('takes an answer whose list was said, and holds one that leaves somebody out', async () => {
+    const said = '마감 지나서 낸 애들 전부 말해줘'
+    const all: Action = { type: 'done', summary: '늦게 낸 사람을 모두 알려드렸습니다' }
+    const whole = await run([{ say: '늦게 낸 사람은 국하람, 마예준입니다', actions: [all] }], { said })
+    expect(whole.checks).toHaveLength(1)
+    expect(whole.prompts).toHaveLength(1)
+    const part = await run([{ say: '늦게 낸 사람은 국하람입니다', actions: [all] }, [{ type: 'done', summary: '국하람, 마예준입니다' }]], { said })
+    expect(part.prompts[1]).toContain('these fit and were not picked: "마예준"')
+    expect(part.did).toEqual([])
   })
 
   it('is not asked about a form, of a CLI, or for a request that names its item', async () => {
