@@ -9,6 +9,7 @@ import { sceneFor, type Scene } from '../fixtures/scenes'
 
 // TASK-92: everyday requests from the words to the last key, in front of screens as the helper reads them.
 
+const MOD = process.platform === 'darwin' ? 'cmd' : 'ctrl'
 const display = { id: 1, name: 'd', bounds: { x: 0, y: 0, width: 1000, height: 1000 }, workArea: { x: 0, y: 0, width: 1000, height: 1000 }, scaleFactor: 1, primary: true }
 
 interface Options {
@@ -143,7 +144,7 @@ describe('everyday requests with no brain', () => {
       expect(turn.asked()).toBe(0)
     }
     const page = open('chrome-article', { still: true, lang: 'en' })
-    expect(await page.say('zoom in a lot')).toEqual(['cmd+=', 'cmd+=', 'cmd+=', 'cmd+='])
+    expect(await page.say('zoom in a lot')).toEqual(Array(4).fill(`${MOD}+=`))
   })
 
   it('turns something on or off in System Settings with the brain: its menus only open the pages', async () => {
@@ -194,7 +195,7 @@ describe('an app that Freedive is told never to look at', () => {
   })
 
   it('still takes the keys that were asked for, and may be left', async () => {
-    for (const [said, want] of [['새 탭 열어 줘', 'cmd+t'], ['소리 좀 줄여 줘', 'volume-down:2'], ['유튜브 열어 줘', 'open https://www.youtube.com']] as const) {
+    for (const [said, want] of [['새 탭 열어 줘', `${MOD}+t`], ['소리 좀 줄여 줘', 'volume-down:2'], ['유튜브 열어 줘', 'open https://www.youtube.com']] as const) {
       const turn = open('chrome-youtube-results', kept)
       expect(await turn.say(said)).toEqual([want])
       expect(turn.seen()).toBe(0)

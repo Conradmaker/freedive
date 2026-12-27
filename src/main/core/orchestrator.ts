@@ -5501,9 +5501,10 @@ export class Orchestrator {
     const last = this.lastOwn
     if ('back' in follow) {
       const back = this.listed().find((one) => BACK_BUTTON.test(one.label.trim()) && /button/i.test(one.role))
+      const mac = process.platform === 'darwin'
       const local: LocalCommand = back?.disabled
-        ? { actions: [{ type: 'key', keys: ['cmd', 'w'] }], description: 'Close the tab it opened (follow-up)', everyday: 'close-tab' }
-        : { actions: [{ type: 'key', keys: ['cmd', '['] }], description: 'Back (follow-up)', everyday: 'back' }
+        ? { actions: [{ type: 'key', keys: [mac ? 'cmd' : 'ctrl', 'w'] }], description: 'Close the tab it opened (follow-up)', everyday: 'close-tab' }
+        : { actions: [{ type: 'key', keys: mac ? ['cmd', '['] : ['alt', 'left'] }], description: 'Back (follow-up)', everyday: 'back' }
       return { local, rest: follow.said ?? '' }
     }
     if ('undoes' in follow) {

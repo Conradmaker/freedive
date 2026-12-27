@@ -110,7 +110,13 @@ const LINUX_KEYSYMS = lookupTable<string>({
   '-': 'minus',
   '/': 'slash',
   '.': 'period',
-  ',': 'comma'
+  ',': 'comma',
+  ';': 'semicolon',
+  '`': 'grave',
+  '[': 'bracketleft',
+  ']': 'bracketright',
+  '\\': 'backslash',
+  "'": 'apostrophe'
 })
 
 export function toXdotoolKeySym(key: string): string {

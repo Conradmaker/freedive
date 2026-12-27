@@ -157,6 +157,26 @@ describe('put right, gone on with and taken back', () => {
     expect(await say('아니 세 번째 거')).toEqual(['key cmd+w', 'click “서울 야경 드론 촬영 12분 3초”'])
     expect(prompts).toEqual([])
   })
+  // ⌘ is the Windows key there: "no, the third one" pressed that and never went back, which only the tests on GitHub showed (TASK-101).
+  it.each(['win32', 'linux', 'darwin'])('with the keys of the system it runs on: %s', async (system) => {
+    const here = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { ...here, value: system })
+    try {
+      for (const [newTabs, back] of [[false, 'key cmd+['], [true, 'key cmd+w']] as const) {
+        const { say, desk, prompts } = sit('chrome-youtube-results', { newTabs })
+        const pressed: string[] = []
+        const driver = (desk.platform as { driver: { execute: (action: { type: string; keys?: string[] }) => Promise<unknown> } }).driver
+        const execute = driver.execute
+        driver.execute = (action) => { if (action.type === 'key') pressed.push(action.keys!.join('+')); return execute(action) }
+        await say('두 번째 영상 틀어줘')
+        expect(await say('아니 세 번째 거')).toEqual([back, 'click “서울 야경 드론 촬영 12분 3초”'])
+        expect(pressed).toEqual([system === 'darwin' ? back.slice(4) : newTabs ? 'ctrl+w' : 'alt+left'])
+        expect(prompts).toEqual([])
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', here)
+    }
+  })
   it('the sound: more, more, and as it was before all that', async () => {
     const { say, prompts } = sit('music')
     expect(await say('볼륨 사십으로 맞춰')).toEqual(['key volume-to:40'])
@@ -177,7 +197,8 @@ describe('put right, gone on with and taken back', () => {
     await say('다음 곡 틀어')
     expect(await say('아니 그 전 곡으로 돌아가')).toEqual(['click “이전”'])
   })
-  it('a name that was given wrong', async () => {
+  // Finder names what is selected with Return; the file managers of other systems do not.
+  it.skipIf(process.platform !== 'darwin')('a name that was given wrong', async () => {
     const { say, prompts } = sit('finder')
     expect(await say('이 파일 이름 회의록으로 바꿔')).toEqual(['key enter', 'type "회의록"', 'key enter'])
     expect(await say('아 그거 회의록 이차로')).toEqual(['key enter', 'type "회의록 이차"', 'key enter'])
@@ -212,7 +233,7 @@ describe('in one breath', () => {
   it.each([
     ['볼륨 올려 아니 내려', 'music', ['key volume-down:2']],
     ['두 번째 영상 열어 아 아니 세 번째 거 열어줘', 'chrome-youtube-results', ['click “서울 야경 드론 촬영 12분 3초”']],
-    ['사진 폴더 열어 아니 다운로드 폴더 열어', 'finder', ['key cmd+alt+l']],
+    ['사진 폴더 열어 아니 다운로드 폴더 열어', 'finder', [process.platform === 'darwin' ? 'key cmd+alt+l' : 'open downloads']],
     ['검색창에 수학 강의 입력하고 엔터', 'chrome-youtube-results', ['type "수학 강의"', 'key enter']],
     ['안녕이라고 쓰고 저장해 줘', 'notes', ['type "안녕"', 'key cmd+s']],
     ['새 메모 열고 제목에 장보기라고 써줘', 'notes', ['key cmd+n', 'type "장보기"']]

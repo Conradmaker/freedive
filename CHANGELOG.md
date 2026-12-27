@@ -44,6 +44,7 @@ What changed for people who use Freedive, newest first. The text of a version he
 - "Open Notes and make a new note" pressed the key in the app before when Notes did not come up.
 - "엄마한테 문자 보내고 제주도 여행 블로그 찾아 줘" searched the blogs for all of these words. What you ask before the search is done first now.
 - Pages with a link called "Fetching Data" or the like were taken to be loading, and waited for.
+- Shortcuts with a sign in them did nothing on Windows (`Ctrl+/`, `Ctrl+,`), nor on Linux those with a bracket or a backtick.
 
 ## 0.9.1 - 2026-12-26
 

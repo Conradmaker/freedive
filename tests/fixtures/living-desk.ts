@@ -17,6 +17,20 @@ const HALVES: ReadonlyArray<readonly [string, string]> = [
   ['메모 고정', '메모 고정 해제'], ['Pin Note', 'Unpin Note'], ['メモを固定', 'メモの固定を解除'], ['置顶备忘录', '取消置顶备忘录'],
   ['즐겨찾기', '즐겨찾기 해제'], ['Favorite', 'Undo Favorite'], ['사이드바 가리기', '사이드바 보기'], ['Hide Sidebar', 'Show Sidebar']
 ]
+/**
+ * The desk is a Mac's. On another system the engine presses the keys of that one: here they do what they do there, and `did` tells
+ * them under the Mac's names, so that one test goes for all three. A Mac's key pressed there is told as what it is: a mistake.
+ */
+const ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
+  'alt+left': ['cmd', '['], 'alt+right': ['cmd', ']'], 'ctrl+home': ['cmd', 'up'], 'ctrl+end': ['cmd', 'down'], 'ctrl+`': ['ctrl', '`']
+}
+const asOnMac = (keys: readonly string[], loading: boolean): string[] => {
+  if (process.platform === 'darwin') return [...keys]
+  if (keys.includes('cmd')) return ['not a key here:', ...keys]
+  // Escape stops a page that loads; on a Mac that is ⌘. as well.
+  if (loading && keys.join('+') === 'escape') return ['cmd', '.']
+  return [...(ELSEWHERE[keys.join('+')] ?? (keys[0] === 'ctrl' ? ['cmd', ...keys.slice(1)] : keys))]
+}
 type Done = { type: string; keys?: string[]; text?: string; app?: string; dy?: number; label?: string; submit?: boolean; x?: number; y?: number; direction?: string; amount?: number }
 
 /** What YouTube writes behind the address of all that it found for these words. */
@@ -238,9 +252,10 @@ export function livingDesk(front: string, lang: string, options: DeskOptions = {
   const watch = (): void => { const now = picture(); if (now !== shown) [shown, since] = [now, time()] }
   if (options.stream) setInterval(watch, 10)
   const read = <T>(what: () => T) => async (): Promise<T> => { if (options.reads) await sleep(options.reads); return what() }
-  const execute = async (a: Done): Promise<{ ok: boolean }> => {
+  const execute = async (told: Done): Promise<{ ok: boolean }> => {
     acts += 1
     look()
+    const a = told.type === 'key' ? { ...told, keys: asOnMac(told.keys ?? [], coming !== undefined) } : told
     if (focusing && /^(?:key|type)$/.test(a.type)) { note('to the page'); return { ok: true } }
     if (a.type === 'key') note(`key ${(a.keys ?? []).join('+')}`)
     else if (a.type === 'type') note(`type "${a.text}"`)
