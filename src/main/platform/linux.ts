@@ -2,6 +2,7 @@ import { lookupTable } from '@shared/lookup-table'
 import { execFileSync, spawn } from 'node:child_process'
 import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
+import { systemKeyOf, type SystemKey } from '@shared/system-keys'
 import { normalizedToPhysical } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
@@ -109,7 +110,13 @@ const LINUX_KEYSYMS = lookupTable<string>({
   '-': 'minus',
   '/': 'slash',
   '.': 'period',
-  ',': 'comma'
+  ',': 'comma',
+  ';': 'semicolon',
+  '`': 'grave',
+  '[': 'bracketleft',
+  ']': 'bracketright',
+  '\\': 'backslash',
+  "'": 'apostrophe'
 })
 
 export function toXdotoolKeySym(key: string): string {
@@ -117,6 +124,19 @@ export function toXdotoolKeySym(key: string): string {
   if (LINUX_KEYSYMS[lower]) return LINUX_KEYSYMS[lower]
   if (/^f([1-9]|1[0-2])$/.test(lower)) return lower.toUpperCase()
   return key
+}
+
+const SYSTEM_KEYSYMS: Partial<Record<SystemKey, string>> = {
+  'volume-up': 'XF86AudioRaiseVolume',
+  'volume-down': 'XF86AudioLowerVolume',
+  mute: 'XF86AudioMute',
+  unmute: 'XF86AudioMute',
+  'brightness-up': 'XF86MonBrightnessUp',
+  'brightness-down': 'XF86MonBrightnessDown',
+  play: 'XF86AudioPlay',
+  pause: 'XF86AudioPause',
+  'next-track': 'XF86AudioNext',
+  'previous-track': 'XF86AudioPrev'
 }
 
 const LINUX_MODIFIERS = lookupTable<string>({
@@ -292,6 +312,13 @@ export class LinuxDriver implements PlatformDriver {
           return { ok: result.ok, detail: result.detail }
         }
         case 'key': {
+          const system = systemKeyOf(action.keys)
+          if (system) {
+            const sym = SYSTEM_KEYSYMS[system.key]
+            if (!sym) return { ok: false, detail: `no key for ${system.key} here` }
+            const pressed = await this.xdo(['key', '--repeat', String(Math.min(16, Math.max(1, system.amount ?? 1))), '--', sym], ctx.signal)
+            return { ok: pressed.ok, detail: pressed.detail }
+          }
           const combo = parseKeyCombo(action.keys)
           const parts = combo.modifiers.map((m) => LINUX_MODIFIERS[m] ?? m)
           if (combo.key) parts.push(toXdotoolKeySym(combo.key))
@@ -356,7 +383,7 @@ export class LinuxDriver implements PlatformDriver {
     await this.xdo(['keyup', 'super', 'ctrl', 'alt', 'shift'])
   }
 
-  installedApps(): ReadonlyArray<{ name: string }> {
+  installedApps(): ReadonlyArray<{ name: string; aliases?: readonly string[] }> {
     return this.appInventory.list()
   }
 

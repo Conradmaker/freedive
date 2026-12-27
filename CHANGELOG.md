@@ -5,6 +5,47 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+### Added
+
+- **Everyday commands without the wait.** "Pause", "a bit quieter", "back ten seconds", "next one", "full screen", "copy the link", "new note", "archive this": some seventy things people say all day are now done at once in five languages, without asking the model. Over a real YouTube video the first key was pressed 0.03 to 0.13 s after the words were clear, where a model needs 1.3 s and more. Of a hundred such commands it had never seen, it did 44 right by itself instead of 15, and 60 on a Mac with Apple Intelligence.
+- On a Mac with Apple Intelligence, the model on the Mac itself helps with wordings no rule knows ("knock it down a notch"). It is used only when your own words name the same thing, so talk in the room is left alone. Nothing leaves the Mac for it.
+- **Requests of several parts run on by themselves.** "Search for lofi hip hop and play the first one", "bookmark this and close the tab", "turn off the captions and go full screen": each part is done on the screen the one before it left, without asking the model in between. On real YouTube the video started 1.5 to 3 s after the words, most of it YouTube's own loading.
+- **"The first one", "the third result"** on shops, papers, boards, wikis and code sites as well as YouTube. Advertisements, menus and pinned notices are not counted, and where it is not clear which list you mean the model looks at the screen as before.
+- **Put it right as you go.** "No, the third one", "not that, bossa nova", "volume up, no, down", "a bit more", "back to how it was", "cancel": what was done last is changed or taken back at once, in 0.2 to 2 s. Cancelling undoes the thing itself: the volume, the speed or the page is as it was.
+- **What went well once goes by itself the next time.** Ask for the same thing again, or for the same with another name ("open the issues of vue" after "open the issues of react"), and Freedive takes the steps that worked before without asking the model: 0.5 to 2 s where it took 5 to 8. The first time again the model looks at the end; after that nobody is asked. Before anything that sends, pays, deletes or asks, it stops for the model and for you, and after "no, not that" it forgets that way.
+- **"The fifth one"** when only two fit in the window: Freedive goes straight to it.
+- **It starts while you are still talking.** "Open YouTube and search for jazz piano": YouTube is open before the sentence is over, and the search goes in right behind it. In eight of nine requests spoken over real pages the first step came 0.25 to 2 s before the last word. Only what can be taken back and makes no sound is begun early, never sending, saving or deleting, and if the sentence ends another way it is undone. Switch it off under *Start while you talk*.
+- **Say one thing after another.** "Play the first one", "full screen", "a bit quieter", said without waiting: each is done when the one before it is, and none is lost. "No, the third one" and "never mind" still change the one before. The volume and the brightness are changed at once, even while the model works on something longer. What waits is shown in both windows.
+- **Call things by a part of their name.** "Play the fried rice one", "고양이 영상 눌러 줘": the one on the page that is called so is opened at once. With YouTube in front, "play some jazz" looks for it there and plays the first one; "no, the cat one" goes back and takes that.
+- **Short commands that were misheard still work.** "창타다" is taken for "창 닫아", "sword by newest" for "sort by newest": Freedive goes through the other ways the recognizer could have read you, then what sounds nearly the same. In our tests with synthetic voices it understood 258 of 287 short commands instead of 206, and Hindi, which Apple writes in Latin letters, works at once now. Talk that is not for it stays talk, and nothing is ever deleted on a guess.
+- **About a hundred more sites open by name**, from Velog and 29CM to Etsy, Mercari and Taobao, and many can be searched by name too.
+- Sorting works in English in any words ("cheapest first", "sort by most reviews"), as do "the 3rd tab" and "유튜브 켜 봐라".
+- **Talk the way you talk.** "Uh, okay so, turn it down a bit, it's way too loud", "아 맞다 10초만 앞으로 가 줘, 이거 너무 느리다": small words, thanks and reasons beside a request do not send it to the model. Of 14,000 ways we tried to put such a word beside an everyday request fewer than one in fifty still goes there. What does change the request ("in ten minutes", "just a little", "no, the other one") is heard as that.
+- "Okay stop", "alright, just stop", "아 됐어 그만": a stop with a word beside it stops as well. More than half of the ways we tried did not.
+- "Thanks" and "좋아" after something was done no longer cost a call to the model.
+- **Apps by the name they have on your Mac.** "연락처 열어 줘" opens Contacts at once, and so for every installed app in your language.
+- "Play Coldplay on YouTube" said in Korean finds it under its own name, and passes over the advertisement above it. Playing by name works in Chinese and Hindi too.
+- "Write down: see you at seven" is typed as you said it, without the model. Anything to be worded, translated or tidied still goes to it.
+- "Search for a wireless mouse" on a page that has a search box of its own uses that box instead of Google.
+- "Stop" with nothing of Freedive's going on pauses the music or the video that is playing.
+
+### Changed
+
+- **Half the idle time between two steps.** On a Mac, Freedive now follows the screen while it works instead of taking a picture every so often, and asks the model as soon as the page stands there: 0.44 s after it came instead of 1 s. Ten real sites clicked through took 93 s instead of 125, most of what is left being the model. If more of the page comes while the model thinks, it is asked again with the whole of it. The screen is followed only while Freedive listens or works.
+- When you say one of these, Freedive no longer waits out the pause at the end of a sentence: 0.26 s instead of 0.9 s. What could still go on ("search for cat … videos") is begun at the pause and put right if more comes.
+- In *Ask if risky*, clicking a control you call by its exact name no longer asks first. Names that delete, send or pay still do.
+- A key pressed many times for one command shows as one step, with the number beside it.
+
+### Fixed
+
+- On a Mac in another language than English an app you had excluded by its English name ("Notes") was not kept out while it is called "메모" there. Both names count now, and a click never lands on an excluded app's window that stands beside the one in front.
+- There too, Freedive waited 2 s for an app that was in front already, and could take it for not having opened.
+- A sentence in Korean ending in "어" was waited on for 2 s, as if it were going on.
+- "Open Notes and make a new note" pressed the key in the app before when Notes did not come up.
+- "엄마한테 문자 보내고 제주도 여행 블로그 찾아 줘" searched the blogs for all of these words. What you ask before the search is done first now.
+- Pages with a link called "Fetching Data" or the like were taken to be loading, and waited for.
+- Shortcuts with a sign in them did nothing on Windows (`Ctrl+/`, `Ctrl+,`), nor on Linux those with a bracket or a backtick.
+
 ## 0.9.1 - 2026-12-26
 
 ### Changed

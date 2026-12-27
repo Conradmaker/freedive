@@ -1,4 +1,5 @@
 import type { Action } from '@shared/actions'
+import { systemKeyOf, type SystemKey } from '@shared/system-keys'
 import { localizeSessionText } from './session-text'
 import type {
   ActionStatus,
@@ -77,6 +78,21 @@ const DIRECTION_KEY: Record<string, string> = {
   right: 'directionRight'
 }
 
+/** Louder, pause, brighter: the computer's own keys by what they do. */
+const SYSTEM_TEXT: Record<SystemKey, string> = {
+  'volume-up': 'stepVolumeUp',
+  'volume-down': 'stepVolumeDown',
+  'volume-to': 'stepVolumeTo',
+  mute: 'stepMute',
+  unmute: 'stepUnmute',
+  'brightness-up': 'stepBrightnessUp',
+  'brightness-down': 'stepBrightnessDown',
+  play: 'stepPlay',
+  pause: 'stepPause',
+  'next-track': 'stepNextTrack',
+  'previous-track': 'stepPreviousTrack'
+}
+
 function localizedDirection(
   direction: string,
   t?: TranslateFn
@@ -139,8 +155,10 @@ export function describeAction(action: Action, t?: TranslateFn): string {
     case 'type':
       if (/^\s*<svg[\s>]/i.test(action.text)) return fmt('actionDraws', {})
       return fmt('actionType', { text: truncate(showHidden(action.text)) })
-    case 'key':
-      return fmt('actionKey', { keys: keyLabel(action.keys) })
+    case 'key': {
+      const system = systemKeyOf(action.keys)
+      return system && t ? t('session', SYSTEM_TEXT[system.key], { percent: system.amount ?? 0 }) : fmt('actionKey', { keys: keyLabel(action.keys) })
+    }
     case 'open-app':
       return fmt('actionOpenApp', { app: action.app })
     case 'install-app':

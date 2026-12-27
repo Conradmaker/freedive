@@ -16,6 +16,13 @@ function sine(amplitude: number, samples: number, sampleRate = 16000): Int16Arra
 
 describe('stop, said in more than one word (TASK-85)', () => {
   it.each(['잠깐 멈춰', '잠깐만 멈춰 줘', '이제 그만', '거기서 멈춰', '아니 잠깐 멈춰', 'wait, stop', 'just stop', 'ちょっと待って、止めて', '等一下，停'])('"%s" stops', (said) => expect(isStopPhrase(said)).toBe(true))
+  it.each([
+    '아 멈춰', '어 그만', '야 멈춰 봐', '아니 그만해', '스톱 스톱', '멈춰 멈춰', '멈춰 제발', '그만 좀', '아 됐어 그만', '어 잠깐만 스톱.', 'oh stop', 'ok stop please', 'hey stop it', 'stop stop stop', 'no no stop', 'please just stop now',
+    'あ、止めて', 'もう止めて', 'ちょっと止めて', 'えっと ちょっと止めてもらえる', '啊停', '快停下', '停停停', 'अरे रुको', 'बस रुको', 'रुको रुको'
+  ])('"%s" stops, with a small word beside it (TASK-100)', (said) => expect(isStopPhrase(said)).toBe(true))
+  it.each(['아 멈춰 있는 화면 다시 켜 줘', '그만 보고 싶어', '스톱워치 켜 줘', 'stop sign', "don't stop", 'non-stop music', 'please stop the music', 'oh', '야', '止まらない', '停车场在哪', 'रुको मत'])('"%s" is no such stop', (said) =>
+    expect(isStopPhrase(said)).toBe(false)
+  )
   it.each(['잠깐 기다렸다가 눌러줘', '타이머 멈춰', '음악 정지', '지금', '이제 메일 열어줘', 'stop the timer', 'wait for the page', 'now'])('"%s" does not', (said) => expect(isStopPhrase(said)).toBe(false))
 })
 

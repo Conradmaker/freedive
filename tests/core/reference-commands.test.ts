@@ -101,7 +101,6 @@ describe('reference instant commands (Freefall, Opensky)', () => {
       'a little more',
       'type',
       'open',
-      'find Jev on this page',
       'go back to the inbox',
       'go back and close it',
       'undo the last three edits',
@@ -129,7 +128,6 @@ describe('reference instant commands (Freefall, Opensky)', () => {
       'press enter then click',
       "Please don't press primary+.",
       'Please can you not open Chrome',
-      'scroll more',
       'scroll up if needed',
       'open downloads and erase them',
       'double click the second one',
@@ -143,7 +141,7 @@ describe('reference instant commands (Freefall, Opensky)', () => {
       expect(parseLocalCommand(text, MAC), text).toBeNull()
     }
     // Decided differently on purpose: "scroll down 500" scrolls the most one command scrolls (Freefall asks
-    // its model what 500 means); "open https://example.com" and "open google chrome and safari" open at once.
+    // its model what 500 means); "scroll more" goes on down; "open https://example.com" and "open google chrome and safari" open at once.
   })
 
   it('opens what a polite spoken request names, the question form included (Opensky)', () => {

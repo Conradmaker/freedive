@@ -237,6 +237,24 @@ Hidden=false`)
     }
   })
 
+  it('knows an app by what it is called in the language of this computer as well (TASK-97)', () => {
+    const root = makeTempDir('freedive-named-apps-')
+    for (const name of ['Contacts', 'Notes', 'VoiceMemos', 'Arc']) mkdirSync(join(root, `${name}.app`))
+    let now = 1000
+    const inventory = new AppInventory({ list: { platform: 'darwin', roots: [root] }, ttlMs: 1000, now: () => now })
+    const at = (name: string): string => join(root, `${name}.app`)
+    expect([inventory.called('연락처'), inventory.called('contacts'), inventory.unnamed().length]).toEqual([undefined, 'Contacts', 4])
+    inventory.nameHere([[at('Contacts'), '연락처'], [at('Notes'), '메모'], [at('VoiceMemos'), '음성 메모'], [at('Arc'), '']])
+    expect(['연락처', '메모', '음성메모', '음성 메모', '연락', '', 'Arc'].map((name) => inventory.called(name))).toEqual(['Contacts', 'Notes', 'VoiceMemos', 'VoiceMemos', undefined, undefined, 'Arc'])
+    expect(inventory.resolve('연락처')).toMatchObject({ ok: true, app: { name: 'Contacts', path: at('Contacts') } })
+    // What is on a page may be called that too, and is asked for by its label first: an app is "here" by its own name.
+    expect([inventory.has('Contacts'), inventory.has('연락처')]).toEqual([true, false])
+    // An app that is put there later has no name yet, and the others keep theirs.
+    mkdirSync(join(root, 'Books.app'))
+    now += 1001
+    expect([inventory.unnamed(), inventory.called('연락처')]).toEqual([[at('Books')], 'Contacts'])
+  })
+
   it('caches inventory for the TTL, supports invalidation and fails open when empty', () => {
     const root = makeTempDir('freedive-cache-apps-')
     writeFileSync(

@@ -59,7 +59,7 @@ jobs:
         run: |
           node scripts/build-native.mjs
           # The script goes on without a helper it can't build; a release may not.
-          ls resources/bin/freedive-ax resources/bin/freedive-names resources/bin/freedive-speech
+          ls resources/bin/freedive-ax resources/bin/freedive-eyes resources/bin/freedive-names resources/bin/freedive-speech
       - name: Package
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}

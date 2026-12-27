@@ -235,6 +235,8 @@ export function expectedControl(label: string | undefined, elements: readonly Sc
     usable.filter(
       (element) =>
         (plain(element.label).startsWith(`${said} `) && /^\d\S*(?: \d\S*)*$/.test(plain(element.label).slice(said.length + 1))) ||
+        // "2,043 Versions", with the count in front.
+        (said.length > 2 && plain(element.label).endsWith(` ${said}`) && /^\d+(?: \d{3})*(?: \d)?[km천만]?\+?$/.test(plain(element.label).slice(0, -said.length - 1))) ||
         (element.label.includes('. ') && plain(element.label.slice(0, element.label.indexOf('. '))) === said)
     )
   )

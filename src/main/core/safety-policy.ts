@@ -7,6 +7,7 @@ import type {
   RiskLevel
 } from '@shared/events'
 import { asksToClose, deletesText, isAppName, isEverydayStep, isOrdinaryApp, isPasteCommand, type EverydayContext } from './everyday-steps'
+import { hostsNamed } from './known-names'
 import { carriesData, linksTo } from './links'
 import { DESTRUCTIVE_KEYS, actionSignature, assessAction, isDestructiveTypedText, parseKeyCombo } from './risk'
 
@@ -47,10 +48,10 @@ export const SYSTEM_AUTH_APPS =
   /securityagent|coreservicesuiagent|localauthentication|usernotificationcenter|credentialuibroker|authorizationhost|keychain\s*access|키체인\s*접근|consent\.exe|logonui|lockapp|polkit|gcr-prompter|pinentry/i
 
 export function isSystemAuthApp(
-  activeApp: { name?: string; title?: string; bundleId?: string } | null | undefined
+  activeApp: { name?: string; title?: string; file?: string; bundleId?: string } | null | undefined
 ): boolean {
   if (!activeApp) return false
-  const haystack = `${activeApp.name ?? ''} ${activeApp.title ?? ''} ${activeApp.bundleId ?? ''}`
+  const haystack = `${activeApp.name ?? ''} ${activeApp.title ?? ''} ${activeApp.file ?? ''} ${activeApp.bundleId ?? ''}`
   return SYSTEM_AUTH_APPS.test(haystack)
 }
 
@@ -230,6 +231,7 @@ export function scopeFromRequest(text: string): { domains: string[]; apps: strin
   const domains = new Set(extractDomains(text))
   for (const match of text.matchAll(BARE_DOMAIN)) if (match[1]) domains.add(match[1].toLowerCase())
   for (const [domain, name] of SERVICE_NAMES) if (name.test(text)) domains.add(domain)
+  for (const host of hostsNamed(text)) domains.add(host)
   // "search for weather", "날씨 검색해줘": a web search asks for the search page Freedive opens for it.
   if (WEB_SEARCH_WORDS.test(text)) domains.add('google.com')
   const apps = APP_NAMES.filter(([, name]) => name.test(text)).map(([app]) => app)
@@ -519,7 +521,7 @@ export function evaluateAction(action: Action, ctx: PolicyContext): PolicyDecisi
   // Closing what the user said to close, or anything with full access: an app with unsaved work asks about it itself.
   const closes =
     assessment.reasonKey === 'hud.reasonQuitClose' &&
-    (ctx.approvalMode === 'full-access' || (ctx.approvalMode === 'risky-only' && asksToClose(ctx.saidNow ?? '')))
+    (ctx.approvalMode === 'full-access' || (ctx.approvalMode === 'risky-only' && (ctx.ownWords === true || asksToClose(ctx.saidNow ?? ''))))
   if ((editsText || closes) && !scopeChange) {
     return {
       effect: 'allow',

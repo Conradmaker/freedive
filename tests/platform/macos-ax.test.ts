@@ -61,6 +61,18 @@ describe('MacOsAxClient', () => {
     ])
   })
 
+  it('hands on what an app is called on disk, with the names of installed apps and the windows at a point (TASK-97)', async () => {
+    const client = new MacOsAxClient('/fake/ax', () =>
+      fakeAxChild((req, write) => {
+        if (req.cmd === 'names') write({ id: req.id, ok: true, called: ['연락처', ''] })
+        else write({ id: req.id, ok: true, stacks: [[{ pid: 7, owner: '메모', bundleId: 'com.apple.Notes', file: 'Notes', layer: 0 }, { pid: 8, owner: 'Dock', bundleId: '', file: '', layer: 20 }]] })
+      })
+    )
+    expect(await client.appNames(['/a/Contacts.app', '/a/Arc.app'])).toEqual(['연락처', ''])
+    expect(await client.windowsAt([{ x: 1, y: 1 }])).toEqual([[{ pid: 7, owner: '메모', bundleId: 'com.apple.Notes', file: 'Notes', layer: 0 }, { pid: 8, owner: 'Dock', bundleId: '', layer: 20 }]])
+    client.close()
+  })
+
   it('handles active, query, press, focus, and activate over JSONL IPC', async () => {
     const seenCmds: string[] = []
     const spawn: SpawnAxHelper = () =>

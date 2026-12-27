@@ -65,6 +65,7 @@ beforeEach(() => {
     micBlocked: false,
     micIdle: false,
     timeline: [],
+    waiting: undefined,
     sendText,
     steer,
     respondApproval,
@@ -356,6 +357,20 @@ describe('Skydive panel', () => {
     expect(sendText).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /Stop/ }))
     expect(stopSession).toHaveBeenCalled()
+  })
+
+  it('says what was heard meanwhile and comes next, folded and open (TASK-99)', () => {
+    useAppStore.setState({ phase: 'acting', settings: { mode: 'drive' } as never, timeline: [step('a', 'executing', 'hello')] as never, waiting: ['Turn on captions', 'Go full screen'] })
+    renderPanel()
+    expect(screen.getByTestId('panel-waiting')).toHaveTextContent('+2')
+    openIsland()
+    expect(screen.getByTestId('panel-next')).toHaveTextContent('Next: Turn on captions · Go full screen')
+    act(() => useAppStore.setState({ waiting: undefined }))
+    expect(screen.queryByTestId('panel-next')).toBeNull()
+    expect(screen.queryByTestId('panel-waiting')).toBeNull()
+    // Before the work under way has a step to show.
+    act(() => useAppStore.setState({ timeline: [], waiting: ['Turn on captions'] }))
+    expect(screen.getByTestId('panel-next')).toHaveTextContent('Next: Turn on captions')
   })
 
   it('times each turn from its own request, like the main window', () => {

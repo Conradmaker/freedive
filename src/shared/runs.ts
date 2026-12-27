@@ -8,6 +8,11 @@ export interface RunStep {
   chars?: number
   /** What was typed, only where the request itself has these words. */
   asked?: string
+  /** The field that was typed into, by its name. */
+  field?: string
+  /** What kind of control was pressed ("Button", "Row"), and whether it was on before. */
+  role?: string
+  on?: boolean
   /** It was refused, blocked or failed. */
   missed?: true
   app?: string
@@ -33,4 +38,8 @@ export interface RunRecord {
   waited?: number
   apps: string[]
   steps: RunStep[]
+  /** How many of its steps Freedive took by itself, because they had worked for this request before. */
+  way?: number
+  /** More was said while it ran: what it did in the end is not what its first words asked for. */
+  steered?: true
 }

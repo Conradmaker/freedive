@@ -1,6 +1,7 @@
 // Builds the macOS helpers: control names with Apple's on-device model (native/control-names.swift →
-// resources/bin/freedive-names) and on-device speech recognition (native/speech.swift → freedive-speech). Needs macOS 26 and swiftc;
-// anywhere else it does nothing and Freedive matches control names by exact label only.
+// resources/bin/freedive-names) and on-device speech recognition (native/speech.swift → freedive-speech), both for macOS 26, and the
+// controls (native/ax-helper.swift → freedive-ax) and the picture (native/eyes.swift → freedive-eyes) of what is on the screen. Needs
+// swiftc; anywhere else it does nothing and Freedive matches control names by exact label only.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -12,6 +13,8 @@ const out = join(root, 'resources', 'bin', 'freedive-names')
 const speechOut = join(root, 'resources', 'bin', 'freedive-speech')
 // Native macOS Accessibility grounding & fast AXPress/app-activation helper (native/ax-helper.swift, with its walk in native/ax-walk.swift).
 const axOut = join(root, 'resources', 'bin', 'freedive-ax')
+// The screen as a stream of pictures while Freedive works (native/eyes.swift; ScreenCaptureKit).
+const eyesOut = join(root, 'resources', 'bin', 'freedive-eyes')
 
 // Without a target a helper only starts on the macOS it was built on, or a later one. 13 is Electron's own minimum; the
 // other two use what came with macOS 26.
@@ -34,6 +37,12 @@ try {
   console.log(`build-native: ${axOut}`)
 } catch {
   console.log('build-native: ax helper skipped (could not compile ax-helper.swift)')
+}
+try {
+  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', ...target('13.0'), join(root, 'native', 'eyes.swift'), '-o', eyesOut], { stdio: 'inherit' })
+  console.log(`build-native: ${eyesOut}`)
+} catch {
+  console.log('build-native: screen helper skipped (could not compile eyes.swift): each look is a capture of its own')
 }
 try {
   execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', ...target('26.0'), join(root, 'native', 'control-names.swift'), '-o', out], { stdio: 'inherit' })

@@ -13,6 +13,7 @@ const ABILITIES = {
   activateApp: true,
   activeApp: true,
   appBehindFreedive: true,
+  appCalled: true,
   backgroundTarget: true,
   dispose: true,
   focusedField: true,
@@ -27,6 +28,9 @@ const ABILITIES = {
   lockTarget: true,
   menuCommands: true,
   noteLink: true,
+  pageLinks: true,
+  allLinks: true,
+  bringUp: true,
   placeNamed: true,
   placeNow: true,
   playing: true,
@@ -39,6 +43,7 @@ const ABILITIES = {
   readPageNames: true,
   readPageText: true,
   readTexts: true,
+  labelsNow: true,
   refreshActiveApp: true,
   refreshElements: true,
   refreshMenu: true,
@@ -46,6 +51,7 @@ const ABILITIES = {
   revealNamed: true,
   rowTexts: true,
   setElement: true,
+  soundNow: true,
   visibleElements: true,
   windowsAt: true
 } satisfies Record<Ability, true>

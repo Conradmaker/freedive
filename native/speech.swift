@@ -10,7 +10,10 @@
 // "again":true (a finished sentence, not the words on their way): heard with some doubt, the clip is read twice more, cut
 // close around the words and a little slower, and the surest reading wins. Measured 12-23 on 200 Korean requests in one Mac
 // voice at five speeds: names right 154 -> 163 in quiet and 127 -> 136 in noise, about 0.14 s more for one in five to three.
-// Not used: contextualStrings with the names on screen. They fixed none of the 20 and broke one.
+// "others" in an answer: the same clip as it may be read as well, the likeliest first. They take no longer (53-58 ms against 50-56),
+// and of 79 short requests the best reading got wrong they had 16 (TASK-98).
+// Not used: contextualStrings with the names on screen. They fixed none of the 20 and broke one. Nor DictationTranscriber (Korean
+// and English only, and right where these are not once in fifty), nor a language model of our own (macOS 27.3 refuses to build one).
 @preconcurrency import AVFoundation
 import Foundation
 import Speech
@@ -46,7 +49,7 @@ actor Recognizer {
   }
 
   func transcriber(for locale: Locale) async throws -> SpeechTranscriber {
-    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
+    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.alternativeTranscriptions], attributeOptions: [.transcriptionConfidence])
     if !installed.contains(locale.identifier) {
       // Asking for an install request costs about 2.6 s even when the model is there: ask only when it is not.
       let present = await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == locale.identifier(.bcp47) }
@@ -127,12 +130,39 @@ func slower(_ samples: [Int16]) -> [Int16] {
 
 func bytes(_ samples: [Int16]) -> Data { samples.withUnsafeBytes { Data($0) } }
 
-func transcribe(_ pcm: Data, locale: Locale, recognizer: Recognizer) async throws -> (text: String, sure: Double) {
+struct Reading {
+  var text = ""
+  var sure = 0.0
+  /// The same clip read otherwise, the likeliest first.
+  var others: [String] = []
+}
+
+/// No more other readings than this are worth a look.
+let mostOthers = 5
+
+func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+/// Whole sentences with one part of them read otherwise.
+func otherReadings(_ results: [SpeechTranscriber.Result]) -> [String] {
+  let best = results.map { String($0.text.characters) }
+  var ranked: [(rank: Int, at: Int, text: String)] = []
+  for (at, result) in results.enumerated() {
+    for (rank, other) in result.alternatives.enumerated() {
+      var whole = best
+      whole[at] = String(other.characters)
+      ranked.append((rank, at, trimmed(whole.joined())))
+    }
+  }
+  var seen: Set<String> = [trimmed(best.joined()), ""]
+  return Array(ranked.sorted { ($0.rank, $0.at) < ($1.rank, $1.at) }.map(\.text).filter { seen.insert($0).inserted }.prefix(mostOthers))
+}
+
+func transcribe(_ pcm: Data, locale: Locale, recognizer: Recognizer) async throws -> Reading {
   let transcriber = try await recognizer.transcriber(for: locale)
   // Keep the model loaded for the life of this helper and run as work a person waits for: with the default
   // options the next request after a few idle seconds (the brain's turn) took 0.6-0.72 s instead of 0.12-0.16 s.
   let analyzer = SpeechAnalyzer(modules: [transcriber], options: analyzerOptions)
-  guard let audio = buffer(from: pcm) else { return ("", 0) }
+  guard let audio = buffer(from: pcm) else { return Reading() }
   // Cache preferred format per locale to skip repeated format negotiation on every utterance.
   let preferred = await recognizer.preferredFormat(for: locale, transcriber: transcriber)
   var input = audio
@@ -154,12 +184,13 @@ func transcribe(_ pcm: Data, locale: Locale, recognizer: Recognizer) async throw
     }
   }
   let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
-  async let heard: AttributedString = transcriber.results.reduce(AttributedString()) { $0 + $1.text }
+  async let heard: [SpeechTranscriber.Result] = transcriber.results.reduce(into: []) { $0.append($1) }
   try await analyzer.start(inputSequence: stream)
   feed.yield(AnalyzerInput(buffer: input))
   feed.finish()
   try await analyzer.finalizeAndFinishThroughEndOfInput()
-  let text = try await heard
+  let results = try await heard
+  let text = results.reduce(AttributedString()) { $0 + $1.text }
   var sum = 0.0
   var letters = 0.0
   for run in text.runs {
@@ -168,7 +199,7 @@ func transcribe(_ pcm: Data, locale: Locale, recognizer: Recognizer) async throw
     sum += sure * count
     letters += count
   }
-  return (String(text.characters).trimmingCharacters(in: .whitespacesAndNewlines), letters > 0 ? sum / letters : 0)
+  return Reading(text: trimmed(String(text.characters)), sure: letters > 0 ? sum / letters : 0, others: otherReadings(results))
 }
 
 @main
@@ -202,17 +233,20 @@ struct FreediveSpeech {
           var samples = [Int16](repeating: 0, count: pcm.count / 2)
           _ = samples.withUnsafeMutableBytes { pcm.copyBytes(to: $0) }
           for reading in [closeCut(samples), slower(samples)] where reading.count != samples.count {
-            if let next = try? await transcribe(bytes(reading), locale: locale, recognizer: recognizer), !next.text.isEmpty, next.sure > first.sure { first = next }
+            guard let next = try? await transcribe(bytes(reading), locale: locale, recognizer: recognizer), !next.text.isEmpty else { continue }
+            let (best, less) = next.sure > first.sure ? (next, first) : (first, next)
+            // What the other reading heard comes first among the others: it was some reading's best.
+            first = Reading(text: best.text, sure: best.sure, others: ([less.text] + best.others + less.others).filter { $0 != best.text })
           }
         }
         if first.sure < doubtful, let also = req.also, let other = try await recognizer.locale(for: also), await recognizer.isInstalled(other),
           let second = try? await transcribe(pcm, locale: other, recognizer: recognizer),
           !second.text.isEmpty, second.sure >= sureEnough, second.sure + 0.02 >= first.sure
         {
-          reply(["id": req.id, "text": second.text, "sure": second.sure])
+          reply(["id": req.id, "text": second.text, "sure": second.sure, "others": second.others])
           continue
         }
-        reply(["id": req.id, "text": first.text, "sure": first.sure])
+        reply(["id": req.id, "text": first.text, "sure": first.sure, "others": Array(first.others.prefix(mostOthers))])
       } catch {
         reply(["id": req.id, "error": String(String(describing: error).prefix(120))])
       }

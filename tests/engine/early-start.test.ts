@@ -170,6 +170,13 @@ describe('early-start gate', () => {
     expect(deferred.map((d) => d.action.type)).toEqual(['type', 'click'])
   })
 
+  it('does nothing before what comes ahead of it: only the beginning is taken', () => {
+    const [down, press, up]: Action[] = [{ type: 'scroll', x: 500, y: 500, direction: 'down', amount: 3 }, { type: 'click', x: 1, y: 1 }, { type: 'scroll', x: 500, y: 500, direction: 'up', amount: 3 }]
+    const { executable, deferred } = partitionEarlyActions([down!, press!, up!])
+    expect(executable).toEqual([down])
+    expect(deferred.map(({ action, reason }) => [action, reason])).toEqual([[press, expect.any(String)], [up, 'it comes after one that waits']])
+  })
+
   it('matches finals that continue the partial and rejects divergences', () => {
     expect(transcriptMatchesPartial('scroll down', 'scroll down please')).toBe(true)
     expect(transcriptMatchesPartial('open the mail', 'open the mail app')).toBe(true)

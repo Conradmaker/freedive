@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
+import { systemKeyOf, type SystemKey } from '@shared/system-keys'
 import { normalizedToDip, normalizedToPhysical, type DisplayGeometry, type PixelPoint } from '../core/coordinates'
 import type { DispatchContext, DispatchResult } from '../core/orchestrator'
 import { parseKeyCombo } from '../core/risk'
@@ -43,6 +44,18 @@ const KEYEVENTF_KEYUP = 0x0002
 const KEYEVENTF_UNICODE = 0x0004
 const KEYEVENTF_EXTENDEDKEY = 0x0001
 
+/** Windows has one key for play and pause, one for mute and unmute, and none for light. */
+const SYSTEM_VK: Partial<Record<SystemKey, number>> = {
+  'volume-up': 0xaf,
+  'volume-down': 0xae,
+  mute: 0xad,
+  unmute: 0xad,
+  play: 0xb3,
+  pause: 0xb3,
+  'next-track': 0xb0,
+  'previous-track': 0xb1
+}
+
 const VK: Record<string, number> = {
   backspace: 0x08,
   tab: 0x09,
@@ -83,7 +96,22 @@ const VK: Record<string, number> = {
   f11: 0x7a,
   f12: 0x7b,
   '=': 0xbb,
-  '-': 0xbd
+  '-': 0xbd,
+  ';': 0xba,
+  ',': 0xbc,
+  '.': 0xbe,
+  '/': 0xbf,
+  '`': 0xc0,
+  '[': 0xdb,
+  '\\': 0xdc,
+  ']': 0xdd,
+  "'": 0xde
+}
+
+/** The code of a key by its name; undefined for one that Windows has no code for. */
+export function windowsKeyCode(key: string): number | undefined {
+  if (VK[key] !== undefined) return VK[key]
+  return /^[0-9a-z]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : undefined
 }
 
 const EXTENDED_KEYS = new Set([
@@ -247,7 +275,7 @@ export class WindowsDriver implements PlatformDriver {
     return modifiers
       .map((name) => {
         const lower = name.toLowerCase()
-        const code = this.vkFor(lower)
+        const code = windowsKeyCode(lower)
         return code === undefined ? undefined : { code, ext: EXTENDED_KEYS.has(lower) ? KEYEVENTF_EXTENDEDKEY : 0 }
       })
       .filter((entry): entry is { code: number; ext: number } => entry !== undefined)
@@ -295,16 +323,6 @@ export class WindowsDriver implements PlatformDriver {
   private moveTo(point: { x: number; y: number }): void {
     const abs = this.absolutePoint(point)
     this.sendMouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, abs.dx, abs.dy)
-  }
-
-  private vkFor(key: string): number | undefined {
-    if (VK[key] !== undefined) return VK[key]
-    if (key.length === 1) {
-      const upper = key.toUpperCase()
-      const code = upper.charCodeAt(0)
-      if (code >= 48 && code <= 90) return code
-    }
-    return undefined
   }
 
   async execute(action: Action, ctx: DispatchContext): Promise<DispatchResult> {
@@ -420,12 +438,22 @@ export class WindowsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'key': {
+          const system = systemKeyOf(action.keys)
+          if (system) {
+            const code = SYSTEM_VK[system.key]
+            if (code === undefined) return { ok: false, detail: `Windows has no key for ${system.key}` }
+            for (let press = 0; press < Math.min(16, Math.max(1, system.amount ?? 1)); press += 1) {
+              this.sendKey(code, 0, KEYEVENTF_EXTENDEDKEY)
+              this.sendKey(code, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)
+            }
+            return { ok: true }
+          }
           const combo = parseKeyCombo(action.keys)
-          const vk = this.vkFor(combo.key)
+          const vk = windowsKeyCode(combo.key)
           if (vk === undefined) return { ok: false, detail: `Unsupported key: ${combo.key}` }
           const modifiers = combo.modifiers
             .map((name) => {
-              const code = this.vkFor(name)
+              const code = windowsKeyCode(name)
               return code === undefined ? undefined : { code, ext: EXTENDED_KEYS.has(name) ? KEYEVENTF_EXTENDEDKEY : 0 }
             })
             .filter((value): value is { code: number; ext: number } => value !== undefined)
@@ -502,7 +530,7 @@ export class WindowsDriver implements PlatformDriver {
     for (const vk of [0x10, 0x11, 0x12]) this.sendKey(vk, 0, KEYEVENTF_KEYUP)
   }
 
-  installedApps(): ReadonlyArray<{ name: string }> {
+  installedApps(): ReadonlyArray<{ name: string; aliases?: readonly string[] }> {
     return this.appInventory.list()
   }
 

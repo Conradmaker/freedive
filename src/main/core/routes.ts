@@ -22,25 +22,68 @@ const BUTTON_LETTERS = 16
 const ANSWERED_MS = 5 * 60_000
 const words = (text: string): string[] => text.toLowerCase().replace(/[.,!?~。，！？"“”'’]+/g, ' ').split(/\s+/).filter(Boolean)
 
+/** Asked nicely or in a hurry it is the same request: "틀어줘", "좀 틀어 주세요"; "please play", "can you play". */
+const NICELY_BEFORE = /^(?:(?:hey|please|kindly|just|(?:can|could|would|will) you(?: please)?|i(?:'d| would) like you to|i want you to|请|請|帮我|幫我|麻烦你?|给我|कृपया|प्लीज़|प्लीज|ज़रा|जरा|저기|야|혹시|제발)\s*)+/
+const NICELY_BEHIND = /\s*(?:please|for me|thanks|thank you|(?:ください|下さい|くれますか|くれる|くれ|ちょうだい|もらえる|ほしい)|お願い(?:します)?|吧|一下|好吗|谢谢|प्लीज़|प्लीज)$/
+const KO_NICELY = /(?:줘요?|주세요|줄래요?|주라|주시겠어요|줄\s?수\s?있(?:어|니|나요|어요|을까)|봐줘|봐요?|놔줘?|둬)$/
+const FILLS = new Set(['좀', '빨리', '얼른', '어서', '그냥', '이제', '당장', '바로', 'quickly', 'right now'])
+
+/** "민수에게" and "지영에게" are Minsu and Jiyoung: the small word behind both is no part of the name. */
+const PARTICLES = [/(?:에게|한테|께)$/, /(?:에서|에)$/, /[을를]$/, /[이가]$/, /[은는]$/, /(?:으로|로)$/, /(?:이랑|랑|하고|[와과])$/, /의$/, /도$/]
+const bareNames = (now: string, then: string): { now: string; then: string } => {
+  const particle = /[가-힣]$/.test(now) && /[가-힣]$/.test(then) ? PARTICLES.find((one) => one.test(now) && one.test(then) && now.replace(one, '').length > 1 && then.replace(one, '').length > 1) : undefined
+  return particle ? { now: now.replace(particle, ''), then: then.replace(particle, '') } : { now, then }
+}
+
+/** "자료를" is "자료", but "마을" is no "마": 을 and 은 come after a closed syllable, 를 and 는 after an open one. */
+const closed = (letter: string | undefined): boolean => letter !== undefined && /[가-힣]/.test(letter) && (letter.charCodeAt(0) - 0xac00) % 28 > 0
+const objectless = (word: string): string => (word.length > 1 && /[가-힣]$/.test(word.slice(0, -1)) && (closed(word.at(-2)) ? /[을은]$/ : /[를는]$/).test(word) && (word.length > 2 || /[을를]$/.test(word)) ? word.slice(0, -1) : word)
+
+interface Word { word: string; from: number; to: number }
+/** The words of a request, each with where it stands in `plain`. */
+function wordsOf(text: string): { plain: string; words: Word[] } {
+  let plain = text.toLowerCase().replace(/[.,!?~。，！？、“”"'’]+/g, ' ').replace(/\s+/g, ' ').trim().replace(NICELY_BEFORE, '')
+  for (let before = ''; before !== plain; ) [before, plain] = [plain, plain.replace(NICELY_BEHIND, '')]
+  // Japanese and Chinese are written without spaces.
+  const parts = /[\u3040-\u30ff\u4e00-\u9fff]/.test(plain)
+    ? [...new Intl.Segmenter(/[\u3040-\u30ff]/.test(plain) ? 'ja' : 'zh', { granularity: 'word' }).segment(plain)].map(({ segment, index }) => ({ word: segment, from: index, to: index + segment.length }))
+    : [...plain.matchAll(/\S+/g)].map((found) => ({ word: found[0], from: found.index, to: found.index + found[0].length }))
+  const words: Word[] = []
+  for (const part of parts) {
+    if (!part.word.trim() || FILLS.has(part.word)) continue
+    if (!/[가-힣]/.test(part.word)) {
+      words.push(part)
+      continue
+    }
+    const bare = objectless(part.word)
+    const kept = bare === part.word ? part.word.replace(KO_NICELY, '') : bare
+    if (kept) words.push({ word: kept, from: part.from, to: bare === part.word ? part.to : part.to - 1 })
+  }
+  return { plain, words }
+}
+
 /** Two requests that say the same but for one thing: that thing in each ("귀멸의 칼날" / "진격의 거인" 틀어줘). Null when they are different. */
 export function differsBy(now: string, then: string): { now: string; then: string } | null {
-  const [a, b] = [words(now), words(then)]
+  const [mine, theirs] = [wordsOf(now), wordsOf(then)]
+  const [a, b] = [mine.words, theirs.words]
   if (a.length === 0 || b.length === 0) return null
+  if (a.map(({ word }) => word).join('') === b.map(({ word }) => word).join('')) return { now: '', then: '' }
   let head = 0
-  while (head < a.length && head < b.length && a[head] === b[head]) head += 1
+  while (head < a.length && head < b.length && a[head]!.word === b[head]!.word) head += 1
   let tail = 0
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1
-  const [mine, theirs] = [a.slice(head, a.length - tail), b.slice(head, b.length - tail)]
-  if (mine.length === 0 && theirs.length === 0) return { now: '', then: '' }
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail]!.word === b[b.length - 1 - tail]!.word) tail += 1
+  const [own, other] = [a.slice(head, a.length - tail), b.slice(head, b.length - tail)]
   // Something has to stay the same, something has to stand in both places, and it may be no longer than a name.
-  if (head + tail === 0 || mine.length === 0 || theirs.length === 0 || mine.length > 6 || theirs.length > 6) return null
-  return { now: mine.join(' '), then: theirs.join(' ') }
+  const said = ({ plain }: { plain: string }, words: readonly Word[]): string => plain.slice(words[0]!.from, words.at(-1)!.to)
+  const long = ({ plain }: { plain: string }, words: readonly Word[]): boolean => said({ plain }, words).split(' ').length > 6 || (words.length > 6 && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(plain)) || words.length > 12
+  if (head + tail === 0 || own.length === 0 || other.length === 0 || long(mine, own) || long(theirs, other)) return null
+  return bareNames(said(mine, own), said(theirs, other))
 }
 
 const squeezed = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
 /** `text` with what was asked for then put as it is now; null when only a part of it stands there, so that nobody can tell. */
-function moved(text: string, slot: { now: string; then: string }): string | null {
+export function moved(text: string, slot: { now: string; then: string }): string | null {
   if (!slot.then) return text
   const at = text.toLowerCase().indexOf(slot.then)
   if (at >= 0) return `${text.slice(0, at)}${slot.now}${text.slice(at + slot.then.length)}`
@@ -51,7 +94,8 @@ function moved(text: string, slot: { now: string; then: string }): string | null
   return squeezed(text).length > BUTTON_LETTERS && !/^https?:/i.test(text) ? null : text
 }
 
-function said({ action, asked }: RunStep, slot: { now: string; then: string }): string | null | undefined {
+/** A step as the brain is told of it; null when it can not be told for this request, undefined when it is no part of the way. */
+export function said({ action, asked }: RunStep, slot: { now: string; then: string }): string | null | undefined {
   switch (action.type) {
     case 'open-app': {
       let target = action.app

@@ -166,7 +166,9 @@ const VIEW_ONLY_SHORTCUTS = new Set([
   'cmd+shift:[', 'cmd+shift:]', 'ctrl:pageup', 'ctrl:pagedown',
   'cmd:1', 'cmd:2', 'cmd:3', 'cmd:4', 'cmd:5', 'cmd:6', 'cmd:7', 'cmd:8', 'cmd:9',
   'ctrl:1', 'ctrl:2', 'ctrl:3', 'ctrl:4', 'ctrl:5', 'ctrl:6', 'ctrl:7', 'ctrl:8', 'ctrl:9',
-  'ctrl:=', 'ctrl:-', 'ctrl:0', 'ctrl:t', 'ctrl:tab', 'ctrl+shift:tab', 'ctrl:home', 'ctrl:end', 'ctrl:f'
+  'ctrl:=', 'ctrl:-', 'ctrl:0', 'ctrl:t', 'ctrl:tab', 'ctrl+shift:tab', 'ctrl:home', 'ctrl:end', 'ctrl:f',
+  // YouTube's speed and next video: in a field no more than the character itself, which was never asked about.
+  'shift:.', 'shift:,', 'shift:n', 'shift:p'
 ])
 
 function isViewOnlyShortcut(combo: { modifiers: string[]; key: string }): boolean {

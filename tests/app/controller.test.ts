@@ -788,7 +788,9 @@ describe('AppController bridge', () => {
     vi.spyOn(h.controller.orchestrator, 'marksOnScreen', 'get').mockReturnValue(true)
     expect(isInstant('지워줘')).toBe(true)
     expect(isInstant('make it red')).toBe(true)
-    expect(isInstant('make it bigger')).toBe(false)
+    expect(isInstant('make it nicer')).toBe(false)
+    // One everyday thing, whole as it is.
+    expect(isInstant('make it bigger')).toBe(true)
     expect(isInstant('scroll down')).toBe(true)
     vi.spyOn(h.controller.orchestrator, 'currentPhase', 'get').mockReturnValue('paused')
     expect(isInstant('계속해')).toBe(true)
@@ -1106,6 +1108,27 @@ describe('AppController bridge', () => {
       await h.controller.invoke('session.stop', [{ reason: 'test' }])
       await turn
     }
+  })
+
+  it('"stop" with nothing of Freedive\'s under way is said to the song that plays (TASK-92)', async () => {
+    const h = makeHarness(undefined, { stt: { transcribe: vi.fn(async () => '멈춰') } as unknown as LocalStt })
+    await h.controller.invoke('settings.update', [{ pushToTalk: false, autoListen: true }])
+    await h.controller.invoke('session.start', [{}])
+    const steer = vi.spyOn(h.controller.orchestrator, 'steer').mockResolvedValue(undefined)
+    const stop = vi.spyOn(h.controller.orchestrator, 'stop').mockResolvedValue(undefined)
+    const plays = vi.spyOn(h.controller.orchestrator, 'stopsWhatPlays').mockReturnValue(true)
+    const say = async (): Promise<void> => {
+      await h.controller.invoke('audio.startListening', [])
+      await h.controller.audio.handleChunk(speechChunk(), 16000)
+      await h.controller.audio.handleChunk(silenceChunk(), 16000)
+    }
+    await say()
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith('멈춰'))
+    expect(stop).not.toHaveBeenCalled()
+    plays.mockReturnValue(false)
+    await say()
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledWith('voice'))
+    expect(steer).toHaveBeenCalledTimes(1)
   })
 
   it('tracks the TTS speaking tail and lets speech through after it expires', async () => {

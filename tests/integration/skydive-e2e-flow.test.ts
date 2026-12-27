@@ -167,7 +167,7 @@ describe('Wave 10 E2E: Full Skydive-grade multi-turn desktop flow', () => {
     expect(executed).toContain('click')
 
     // Turn 2: Typing into focused SearchField runs with ZERO approval prompts in risky-only mode!
-    await orchestrator.sendText('search freedive skydive parity')
+    await orchestrator.sendText('put freedive skydive parity in there')
     expect(events.some((e) => e.type === 'approval.request')).toBe(false)
     expect(executed).toContain('type')
 

@@ -1,3 +1,4 @@
+import type { SoundNow } from '@shared/system-keys'
 import type { InputDriver } from '../core/orchestrator'
 import type { MenuCommand } from '../core/menu-commands'
 import type { PageName } from '../core/page-names'
@@ -46,6 +47,8 @@ export interface WindowAt {
   pid: number
   owner: string
   bundleId: string
+  /** What the app is called on disk. */
+  file?: string
   layer: number
 }
 
@@ -58,6 +61,19 @@ export interface Revealed {
   role: string
   x: number
   y: number
+}
+
+/** Where the links asked about lead, null for what is no link, and the address of the page they stand in. */
+export interface PageLinks {
+  page?: string
+  to: Array<string | null>
+}
+
+/** A link of a web page, in view or not: where it leads and what it says. */
+export interface PageLink {
+  handle: string
+  to: string
+  label: string
 }
 
 export interface PlatformDriver extends InputDriver {
@@ -75,10 +91,10 @@ export interface PlatformDriver extends InputDriver {
   isSecureFieldFocused?(): boolean
   /** Metadata about the currently focused UI element (for fast-path typing into SearchField/TextField). */
   focusedField?(): FocusedFieldInfo | null
-  /** Name and title of the frontmost application. */
-  activeApp?(): { name: string; title?: string } | null
+  /** Name and title of the frontmost application. `file`: what it is called on disk, where that is another name ("Notes" for 메모). */
+  activeApp?(): { name: string; title?: string; file?: string } | null
   /** Fresh live active-app check (<5ms via native AX helper) for security-sensitive boundaries. */
-  refreshActiveApp?(): Promise<{ name: string; title?: string } | null>
+  refreshActiveApp?(): Promise<{ name: string; title?: string; file?: string } | null>
   /** Bounds (global DIP) of the last front window that is not Freedive's own. */
   frontWindowBounds?(): { x: number; y: number; width: number; height: number } | null
   /** The last app in front other than Freedive (macOS). */
@@ -91,6 +107,8 @@ export interface PlatformDriver extends InputDriver {
   visibleElements?(displayBounds?: { x: number; y: number; width: number; height: number }): UiElementHint[] | null
   /** Live async AX refresh (parallelizable with screen capture so AX matches Step N). */
   refreshElements?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<UiElementHint[] | null>
+  /** The names of the controls in view at this moment, read beside the list: its numbers and what they stand for stay as they are. */
+  labelsNow?(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<string[] | null>
   /** Drops cached AX elements immediately after a mutating action. */
   invalidateElements?(): void
   /** Directly invoke native AXPress on a live element handle (no cursor hijack). */
@@ -110,6 +128,12 @@ export interface PlatformDriver extends InputDriver {
    * where several have the name. Never shown or sent.
    */
   linkTargets?(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null>
+  /** Where these listed links lead, in their order, and the address of the page they stand in. Never shown, sent or kept. */
+  pageLinks?(handles: readonly string[]): Promise<PageLinks | null>
+  /** Every link of the page this one stands in, in the page's own order, in view or not. Never shown, sent or kept. */
+  allLinks?(handle: string): Promise<PageLink[] | null>
+  /** Scrolls one of those into view. */
+  bringUp?(handle: string): Promise<boolean>
   /** The first words of the row each of these controls stands in, given with its name: only for names that several have. */
   rowTexts?(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null>
   /** Scrolls the one control of this name in the front window into view; false when there is none, or several. `near`: words of its row. */
@@ -136,10 +160,14 @@ export interface PlatformDriver extends InputDriver {
   windowsAt?(points: ReadonlyArray<{ x: number; y: number }>, ignore?: readonly number[]): Promise<WindowAt[][] | null>
   /** An app of exactly this name is installed. */
   hasApp?(name: string): boolean
+  /** The own name of the installed app that is called this in the person's language ("Contacts" for 연락처), or by its own name. */
+  appCalled?(name: string): string | undefined
   /** The apps on this computer, by name: only to see which of them a request names. */
-  installedApps?(): ReadonlyArray<{ name: string }>
+  installedApps?(): ReadonlyArray<{ name: string; aliases?: readonly string[] }>
   /** Another app plays sound now (`ignore`: process ids that do not count); null when unknown. */
   playing?(ignore: readonly number[]): Promise<boolean | null>
+  /** What plays and how loud (macOS); null when unknown. `ignore` as above. */
+  soundNow?(ignore?: readonly number[]): Promise<SoundNow | null>
   /** Fast native application activation (~10ms via NSRunningApplication). */
   activateApp?(appName: string): Promise<boolean>
   /** Release any resident native helper processes. */

@@ -68,12 +68,17 @@ const REQUESTS = /(?:줘|주세요|주라|줄래|할래|하자|볼까|볼래|해
 const plain = (text: string): string => text.toLowerCase().replace(/[\s"“”'‘’「」.,!?。，！？、~]+/g, '')
 const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
+/** Every name with how it is looked for, the longest first. */
+const NAMED = SITE_NAMES.map(({ names }) => ({
+  first: names[0]!,
+  names: [...names].sort((a, b) => b.length - a.length).map((name) => ({ name: plain(name), word: /^[a-z0-9+]+$/.test(name) ? new RegExp(`(?:^|[^a-z])${name.replace(/\+/g, '\\+')}(?![a-z])`, 'i') : undefined }))
+}))
 /** The known sites and services a sentence names, by their first names. */
 export function placesIn(text: string): string[] {
   const said = plain(text)
-  const found = SITE_NAMES.flatMap(({ names }) => {
-    const name = names.filter((one) => (/^[a-z0-9+]+$/.test(one) ? new RegExp(`(?:^|[^a-z])${one.replace(/\+/g, '\\+')}(?![a-z])`, 'i').test(text) || said.includes(one) && one.length > 5 : said.includes(plain(one)))).sort((a, b) => b.length - a.length)[0]
-    return name ? [{ first: names[0]!, name: plain(name) }] : []
+  const found = NAMED.flatMap(({ first, names }) => {
+    const one = names.find(({ name, word }) => (word ? word.test(text) || (name.length > 5 && said.includes(name)) : said.includes(name)))
+    return one ? [{ first, name: one.name }] : []
   })
   // "네이버 지도" is the map, not Naver as well.
   return found.filter((one) => !found.some((other) => other !== one && other.name !== one.name && other.name.includes(one.name) && said.split(other.name).join('').indexOf(one.name) < 0)).map((one) => one.first)

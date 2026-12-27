@@ -4,7 +4,8 @@ import type { DisplaySnapshot } from '@shared/bridge'
 import type { Provider, ProviderRequest } from '@shared/provider'
 import { parseLocalCommand, type LocalCommandContext } from '../../src/main/core/local-commands'
 import { Orchestrator } from '../../src/main/core/orchestrator'
-import { pageFirst, pageSoFar } from '../../src/main/core/page-first'
+import { onlyToSee } from '../../src/main/core/known-names'
+import { pageFirst, pageOn, pageSoFar } from '../../src/main/core/page-first'
 import { DEFAULT_SETTINGS, type FreediveSettings } from '../../src/main/core/settings'
 
 const mac: LocalCommandContext = { platform: 'darwin', frontApp: 'Finder', defaultBrowser: 'Google Chrome', hasApp: () => true }
@@ -37,6 +38,8 @@ describe('the page a long request begins on', () => {
       expect(first(text)?.action.app, text).toBe(found(YOUTUBE, query))
     }
     for (const text of ['유튜브에서 첫 번째 영상 틀어줘', '유튜브에서 이거 틀어줘', 'play the next video on youtube']) expect(first(text), text).toBeNull()
+    for (const [text, query] of [['在YouTube上播放周杰伦', '周杰伦'], ['打开油管放一首周杰伦的歌', '周杰伦的歌'], ['यूट्यूब पर अरिजीत सिंह चलाओ', 'अरिजीत सिंह'], ['YouTube पर लता मंगेशकर के गाने बजा दो', 'लता मंगेशकर के गाने']] as const) expect(first(text)?.action.app, text).toBe(found(YOUTUBE, query))
+    for (const text of ['在YouTube上播放下一个视频', '在YouTube上看这个', 'यूट्यूब पर अगला वीडियो चलाओ', 'यूट्यूब पर यह चलाओ']) expect(first(text), text).toBeNull()
   })
 
   it('is found in the words as the recogniser writes them', () => {
@@ -56,6 +59,24 @@ describe('the page a long request begins on', () => {
   })
 })
 
+// TASK-100: the video played, and the message to mom was never sent.
+describe('what is asked before the site is named', () => {
+  it('is not passed over', () => {
+    for (const text of [
+      '엄마한테 문자 보내고 유튜브 켜서 빗소리 틀어 줘', '이 탭 닫고 유튜브에서 빗소리 틀어 줘', '이 영상 좋아요 누르고 유튜브에서 아이유 노래 틀어 줘', '메일 읽음 처리하고 유튜브에서 재즈 틀어 줘', 'この記事閉じてYouTubeで雨の音流して', '母にメッセージ送ってYouTubeで雨の音流して',
+      '엄마한테 문자 보내고 제주도 여행 블로그 찾아 줘'
+    ]) expect(first(text), text).toBeNull()
+  })
+
+  it('but a browser that is opened for it, and why it is asked, are no such thing', () => {
+    for (const text of ['크롬 열고 유튜브 켜서 빗소리 틀어 줘', '인터넷 들어가서 유튜브에서 빗소리 틀어 줘', '심심해서 유튜브에서 빗소리 틀어 줘', '일 다 끝났고 유튜브에서 빗소리 틀어 줘', '지금 비 오니까 유튜브에서 빗소리 틀어 줘']) {
+      expect(first(text)?.action.app, text).toBe(found(YOUTUBE, '빗소리'))
+    }
+    expect(first('ブラウザ開いてYouTubeで雨の音流して')?.action.app).toBe(found(YOUTUBE, '雨の音'))
+    expect(first('제주도 가고 싶은 곳 블로그 찾아 줘')?.action.app).toContain('naver')
+  })
+})
+
 describe('a search', () => {
   it('is only for what was named, not for the words around it', () => {
     const opens = (text: string) => parseLocalCommand(text, mac)?.actions
@@ -64,6 +85,58 @@ describe('a search', () => {
     expect(opens('google the exchange rate')).toEqual([{ type: 'open-app', app: found('https://www.google.com/search?q=', 'the exchange rate') }])
     expect(opens('구글에서 가고 싶은 곳 검색해줘')).toEqual([{ type: 'open-app', app: found('https://www.google.com/search?q=', '가고 싶은 곳') }])
     for (const text of ['search youtube for lofi and play the first one', '구글에서 이 제품 검색해줘', 'search google for this product']) expect(opens(text), text).toBeUndefined()
+  })
+})
+
+// TASK-97: the first part opened the site while the rest was still being said. That rest is about it, whether it names it again or not.
+describe('what is said next of a site that is open', () => {
+  const [TUBE, SHOP] = ['https://www.youtube.com', 'https://www.amazon.com']
+  it('is looked for there, in any language', () => {
+    for (const [words, query] of [['재즈 검색해 줘', '재즈'], ['거기서 재즈 검색해 줘', '재즈'], ['search for lofi', 'lofi'], ['search for lofi there', 'lofi'], ['ジャズを検索して', 'ジャズ'], ['搜索爵士乐', '爵士乐']] as const) {
+      expect(pageOn(TUBE, words, mac), words).toEqual({ action: { type: 'open-app', app: found(YOUTUBE, query) }, rest: '' })
+    }
+    expect(pageOn(SHOP, 'search for desk lamps', mac)?.action.app).toContain('amazon.com')
+  })
+
+  it('or found there to be played', () => {
+    for (const [words, query] of [['아이유 노래 틀어 줘', '아이유 노래'], ['거기서 뽀로로 틀어줘', '뽀로로'], ['play lofi', 'lofi'], ['そこで ジャズを 流して', 'ジャズ'], ['在那里 播放 爵士乐', '爵士乐']] as const) {
+      expect(pageOn(TUBE, words, mac)?.action.app, words).toBe(found(YOUTUBE, query))
+    }
+  })
+
+  it('or is one of its pages, and then nothing is left where that was all', () => {
+    expect(pageOn(TUBE, '내 구독 목록 보여 줘', mac)).toEqual({ action: { type: 'open-app', app: 'https://www.youtube.com/feed/channels' }, rest: '' })
+    expect(pageOn(TUBE, '시청 기록에서 어제 본 거 찾아 줘', mac)).toMatchObject({ action: { app: expect.stringContaining('/feed/history') }, rest: '시청 기록에서 어제 본 거 찾아 줘' })
+  })
+
+  it('and never a page that is made up', () => {
+    for (const words of ['이 화면에서 뭐가 제일 볼만한지 골라 줘', '검색하는 방법 알려 줘', '첫 번째 거 틀어 줘']) expect(pageOn(TUBE, words, mac), words).toBeNull()
+    expect(pageOn('https://example.org', '재즈 검색해 줘', mac)).toBeNull()
+  })
+
+  it('is no search of the web meanwhile', () => {
+    const page: LocalCommandContext = { ...mac, frontApp: 'Google Chrome' }
+    expect(parseLocalCommand('재즈 검색해 줘', page)?.actions[0]?.type).toBeDefined()
+    expect(parseLocalCommand('여행 검색해 줘', { ...page, site: 'https://www.instagram.com' })).toBeNull()
+  })
+})
+
+describe('a page that is only to be seen', () => {
+  const opens = (text: string) => parseLocalCommand(text, mac)?.actions
+  it('is opened, and that was it', () => {
+    for (const [words, page] of [
+      ['유튜브 구독 목록 보여 줘', 'channels'], ['유튜브 시청 기록 열어 줘', 'history'], ['show my YouTube watch history', 'history'], ['YouTubeの登録チャンネルを見せて', 'channels'], ['打开YouTube历史记录', 'history']
+    ] as const) expect([words, opens(words)]).toEqual([words, [{ type: 'open-app', app: `https://www.youtube.com/feed/${page}` }]])
+  })
+  it('unless something is to be done there', () => {
+    for (const words of ['구독 목록에서 침착맨 찾아 줘', '유튜브 시청 기록 지워 줘', '유튜브 시청 기록 다 삭제해 줘', 'clear my YouTube watch history', 'YouTubeの履歴を削除して', '删除YouTube历史记录']) expect([words, opens(words)]).toEqual([words, undefined])
+    expect(onlyToSee('https://www.youtube.com', '시청 기록 지워 줘')).toBe(false)
+  })
+  it('as is a site that is only watched, when it is to be put on', () => {
+    for (const words of ['유튜브 틀어줘', '유튜브 좀 틀어 봐', 'put on YouTube', 'put YouTube on', 'YouTubeをつけて', '播放YouTube', 'यूट्यूब चलाओ']) expect([words, opens(words)]).toEqual([words, [{ type: 'open-app', app: 'https://www.youtube.com' }]])
+    expect(opens('넷플릭스 틀어줘')).toEqual([{ type: 'open-app', app: 'https://www.netflix.com' }])
+    // A song, or the music there, is to be played.
+    for (const words of ['음악 틀어줘', '재즈 틀어줘', '스포티파이 틀어줘', 'put on some jazz', 'play Spotify']) expect([words, opens(words)]).toEqual([words, undefined])
   })
 })
 

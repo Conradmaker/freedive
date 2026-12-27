@@ -165,6 +165,11 @@ export function sanitizeEventForLog(event: EngineEvent): EngineEvent {
     // The model's words about the user's own task: shown while it runs, never stored.
     return { ...event, left: event.left ? `[left ${event.left.length} chars]` : '' }
   }
+  if (event.type === 'session.queue') {
+    // The words stand in their transcript already.
+    const length = (text: string): string => `[${text.length} chars]`
+    return { ...event, waiting: event.waiting.map(length), ...(event.begins === undefined ? {} : { begins: length(event.begins) }) }
+  }
   if (event.type === 'session.steer') {
     return { ...event, text: `[steer ${event.text.length} chars]` }
   }

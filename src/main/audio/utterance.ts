@@ -83,7 +83,8 @@ export function isRepeatedSyllableHallucination(text: string): boolean {
   const tokens = cleaned.split(/\s+/).filter(Boolean)
   if (tokens.length >= 4) {
     const first = tokens[0]!
-    if (first.length <= 4 && tokens.every((t) => t === first)) return true
+    // "그만 그만 그만 그만!" is somebody who means it.
+    if (first.length <= 4 && tokens.every((t) => t === first)) return !STOP_WORDS.has(normalizeForStop(first))
   }
   return false
 }
@@ -135,6 +136,11 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'never mind',
     'nevermind',
     'freeze',
+    'quit it',
+    'stop doing that',
+    "stop what you're doing",
+    "don't do that",
+    "don't do it",
     // Said while something is going wrong (Freefall #2791): nothing more is done, and "go on" takes it up again.
     'wait',
     'wait a second',
@@ -157,6 +163,32 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '정지',
     '중지',
     '취소',
+    '그만하자',
+    '그만하세요',
+    '그만 해',
+    '그만해 줘',
+    '그만해줘',
+    '그만 좀 해',
+    '중단',
+    '중단해',
+    '중단해 줘',
+    '중지해',
+    '중지해 줘',
+    '정지해',
+    '정지해 줘',
+    '멈춰라',
+    '멈춰요',
+    '멈추자',
+    '멈추세요',
+    '스톱해',
+    '취소해',
+    '취소해 줘',
+    '취소해줘',
+    '취소할게',
+    '하지 마',
+    '하지마',
+    '그거 하지 마',
+    '하지 말라고',
     '멈춰 봐',
     '멈춰봐',
     '그만 멈춰',
@@ -177,6 +209,16 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'やめて',
     'やめてください',
     'ストップ',
+    'ストップして',
+    'やめろ',
+    '止めろ',
+    'やめといて',
+    '中止',
+    '中止して',
+    '中断',
+    '中断して',
+    'キャンセル',
+    'キャンセルして',
     '止まれ',
     '止まって',
     '待って',
@@ -187,6 +229,18 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     '停',
     '停下',
     '停下吧',
+    '停下来',
+    '停住',
+    '停一停',
+    '住手',
+    '中止',
+    '终止',
+    '終止',
+    '别做了',
+    '别弄了',
+    '不要做了',
+    '算了',
+    '算了吧',
     '停一下',
     '别动',
     '等一下',
@@ -200,6 +254,15 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'बंद करो',
     'रुक जाओ',
     'रुकिए',
+    'रुक जा',
+    'रोक दो',
+    'बस करो',
+    'मत करो',
+    'कैंसल',
+    'कैंसिल',
+    'कैंसल करो',
+    'कैंसिल करो',
+    'रद्द करो',
     'एक मिनट',
     // Apple's recognizer writes Hindi in Latin letters.
     'ruko',
@@ -208,6 +271,9 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
     'ruk jaao',
     'rukiye',
     'band karo',
+    'bas karo',
+    'rok do',
+    'cancel karo',
     'ek minat',
     'توقف',
     'وقف',
@@ -249,51 +315,38 @@ const STOP_WORDS: ReadonlySet<string> = new Set(
   ].map(normalizeForStop)
 )
 
-const POLITE_WORDS = [
-  'hey',
-  'ok',
-  'okay',
-  'please',
-  'freedive',
-  "s'il te plait",
-  "s'il vous plait",
-  'por favor',
-  'bitte',
-  'من فضلك',
-  'कृपया',
-  '제발',
-  '부탁해',
-  '부탁해요',
-  '프리다이브',
-  // "이제 그만", "거기서 멈춰", "just stop": the same words, said with a little more.
-  '이제',
-  '일단',
-  '지금',
-  '거기서',
-  '좀',
-  'just',
-  'now',
-  'もう'
-].map(normalizeForStop)
+/**
+ * Said before a stop or behind it, and no part of it: "오케이 그만", "아 됐어 멈춰", "alright, just stop", "stop right there". Of 406
+ * such ways to say it 228 were no stop: it went on working, or the video was paused in its place (TASK-100).
+ */
+const BESIDE_STOP = [
+  'hey', 'yo', 'ok', 'okay', 'alright', 'all right', 'right', 'oh', 'ah', 'um', 'uh', 'hm', 'hmm', 'so', 'well', 'then', 'good', 'great', 'fine', 'please', 'just', 'now', 'freedive',
+  'right now', 'right there', 'right here', 'right away', 'there', 'here', 'for a second', 'for a sec', 'for a moment', 'for a minute', 'for now', 'quickly', 'immediately', 'already', 'at once',
+  'thanks', 'thank you', 'man', 'dude', 'can you', 'could you', 'would you', 'will you', 'you can', 'everything',
+  "s'il te plait", "s'il vous plait", 'por favor', 'bitte', 'من فضلك',
+  '제발', '부탁해', '부탁해요', '프리다이브', '헤이', '야', '아', '어', '음', '응', '네', '자', '저기', '저기요', '오케이', '오키', '그래', '그럼', '좋아', '됐어', '됐고', '됐다', '그냥', '이제', '일단', '지금',
+  '거기서', '여기서', '거기까지', '여기까지', '좀', '다', '전부', '빨리', '얼른', '어서', '당장', '바로',
+  'もう', 'あ', 'あっ', 'ああ', 'えっと', 'えーと', 'うん', 'はい', 'よし', 'ねえ', 'おい', 'じゃあ', 'ちょっと', 'オッケー', 'オーケー', '一旦', 'いったん', 'とりあえず', 'お願い', 'お願いします', '早く', 'はやく', 'すぐ',
+  'すぐに', '今', '今すぐ', 'そこで', 'ここで', 'ください', '下さい', 'くれる', 'もらえる', 'ね', 'よ', 'フリーダイブ',
+  '好', '好了', '好的', '行', '行了', '可以', '可以了', '嗯', '啊', '哦', '那', '那就', '就', '先', '快', '快点', '赶紧', '马上', '立刻', '现在', '请', '你', '给我', '到这里', '在这里', '吧', '了', '一下', '谢谢',
+  'कृपया', 'प्लीज़', 'अरे', 'बस', 'ठीक है', 'अब', 'अच्छा', 'यार', 'भाई', 'ज़रा', 'अभी', 'तुरंत', 'जल्दी', 'यहीं', 'वहीं', 'ओके', 'सुनो', 'चलो'
+]
+/** Japanese and Chinese are written without spaces between the words. */
+const [RUN_ON, SPACED] = [true, false].map((runOn) =>
+  BESIDE_STOP.filter((word) => /^[぀-ヿー一-鿿]+$/.test(word) === runOn)
+    .map(normalizeForStop)
+    .sort((a, b) => b.length - a.length)
+    .join('|')
+)
+const BEFORE_STOP = new RegExp(`^(?:(?:${SPACED}) |(?:${RUN_ON}) ?)+`)
+const BEHIND_STOP = new RegExp(`(?: (?:${SPACED})| ?(?:${RUN_ON}))+$`)
 
-const POLITE_SET = new Set(POLITE_WORDS)
+const NO_WORDS = new Set(['no', 'nope', '아니', '아니야', '아니요', 'いや', 'いやいや', 'いいえ', '不', '不不', '不是', 'नहीं', 'nahin', 'nahi'].map(normalizeForStop))
 
-const NO_WORDS = new Set(['no', 'nope', 'oh', '아니', '아니야', '아니요', '야', 'いや', 'いいえ', '不', '不是', 'नहीं', 'nahin', 'nahi'].map(normalizeForStop))
-
-function stripPolite(words: string[]): string[] {
-  let start = 0
-  let end = words.length
-  while (start < end && POLITE_SET.has(words[start] ?? '')) start += 1
-  while (end > start && POLITE_SET.has(words[end - 1] ?? '')) end -= 1
-  // Two-word polite phrases ("s'il te plait") are checked as raw prefixes too.
-  const joined = words.join(' ')
-  for (const polite of POLITE_WORDS) {
-    if (!polite.includes(' ')) continue
-    if (joined.startsWith(`${polite} `)) return words.slice(polite.split(' ').length)
-    if (joined.endsWith(` ${polite}`)) return words.slice(0, -polite.split(' ').length)
-  }
-  return words.slice(start, end)
-}
+const barely = (phrase: string): string => phrase.replace(BEFORE_STOP, '').replace(BEHIND_STOP, '')
+/** Known with what stands before it as well: "ちょっと待って", "停一下". */
+const saysStop = (phrase: string): boolean =>
+  [phrase, phrase.replace(BEFORE_STOP, ''), phrase.replace(BEHIND_STOP, ''), barely(phrase)].some((one) => STOP_WORDS.has(one) || STOP_WORDS.has(one.replace(/^(\S+?)(?: ?\1)+$/, '$1')))
 
 /**
  * True only when the whole utterance is a stop word (optionally with polite
@@ -304,13 +357,11 @@ export function isStopPhrase(text: string): boolean {
   if (!cleaned) return false
   const normalized = normalizeForStop(cleaned)
   if (!normalized) return false
-  const words = stripPolite(normalized.split(' ').filter(Boolean))
-  if (words.length === 0) return false
-  const phrase = words.join(' ')
-  if (STOP_WORDS.has(phrase)) return true
+  const phrase = barely(normalized)
+  if (saysStop(normalized)) return true
+  const words = phrase.split(' ')
   // "No, stop." "아니 멈춰." Never a "no" alone: that answers a question.
   if (words.length > 1 && NO_WORDS.has(words[0] ?? '') && isStopPhrase(words.slice(1).join(' '))) return true
   // "잠깐 멈춰", "wait, stop": two of them, one after the other. It went on working through that (TASK-85).
-  if (words.length <= 6 && words.some((_, at) => at > 0 && STOP_WORDS.has(words.slice(0, at).join(' ')) && STOP_WORDS.has(words.slice(at).join(' ')))) return true
-  return words.length <= 3 && words.length >= 2 && new Set(words).size === 1 && STOP_WORDS.has(words[0] ?? '')
+  return words.length <= 6 && words.some((_, at) => at > 0 && saysStop(words.slice(0, at).join(' ')) && saysStop(words.slice(at).join(' ')))
 }

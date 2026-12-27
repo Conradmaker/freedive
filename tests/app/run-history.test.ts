@@ -53,6 +53,27 @@ describe('RunHistory', () => {
     expect(start).toBeGreaterThan(0)
   })
 
+  it('counts what was done while the words were still being said as the beginning of that request', () => {
+    const begun = (phase: 'started' | 'committed' | 'dropped', turnId: string): EngineEvent => ({ type: 'session.earlyStart', sessionId: 's', turnId, phase, at }) as EngineEvent
+    const inTurn = (turnId: string, action: Action, known = false): EngineEvent => ({ ...did(action), turnId, ...(known ? { known } : {}) }) as EngineEvent
+    const down: Action = { type: 'scroll', x: 1, y: 1, direction: 'down', amount: 3 }
+    const history = play(
+      // Somebody else's words: nobody asked for anything.
+      begun('started', 't1'), inTurn('t1', down), begun('dropped', 't1'),
+      begun('started', 't2'), inTurn('t2', click), said('보관하고 계속해 줘'), begun('committed', 't2'),
+      inTurn('t2', { type: 'click', x: 1, y: 1, label: '다음' }, true), inTurn('t2', { type: 'click', x: 1, y: 1, label: '확인' }, true), over()
+    )
+    const [run, ...others] = history.list()
+    expect(others).toEqual([])
+    expect(run!.steps.map(({ action }) => (action as { label?: string }).label)).toEqual(['보관', '다음', '확인'])
+    // A way of three steps was walked, although the first was done by rule.
+    expect(run!.way).toBe(3)
+    expect(run!.steps.every(({ from, to }) => from! >= 0 && to! >= from!)).toBe(true)
+    // What was begun for the next words is no step of the request that is still under way.
+    const beside = play(said('보관해 줘'), begun('started', 't3'), inTurn('t3', down), did(click), over()).list()[0]!
+    expect(beside.steps.map(({ action }) => action.type)).toEqual(['click'])
+  })
+
   it('keeps typed words only when the request itself has them, for the way to be told again (TASK-89)', () => {
     const [run] = play(said('네이버에서 북한산 후기 찾아 줘'), state('thinking'), did({ type: 'type', text: '북한산 후기', submit: true }), did({ type: 'type', text: '다른 말' }), over()).list()
     expect(run!.steps.map((step) => step.asked)).toEqual(['북한산 후기', undefined])
@@ -81,6 +102,33 @@ describe('RunHistory', () => {
       said('지워 줘'), state('idle'), said('저장해 줘'), state('acting'), did(click), over()
     )
     expect(history.list().map((run) => run.request)).toEqual(['저장해 줘', '메일 보내 줘'])
+  })
+
+  it('keeps what a step was done to, how many Freedive took by itself, and whether more was said meanwhile', () => {
+    const known = (action: Action, status: ActionStatus = 'done'): EngineEvent => ({ ...(did(action, status) as Extract<EngineEvent, { type: 'action' }>), known: true })
+    const onto = (event: EngineEvent, to: object): EngineEvent => ({ ...event, onto: to }) as EngineEvent
+    const [later, corrected, plain] = play(
+      said('보관함 열어 줘'), state('thinking'), onto(known(click), { role: 'CheckBox', on: false }), known(click, 'blocked'), onto(did({ type: 'type', text: '보관함' }), { field: '검색', role: 'SearchField' }), over(), state('done'),
+      said('메일 보내 줘'), state('thinking'), said('아니, 내일로'), did(click), over(), state('done'),
+      // The same words once more, as the microphone and the panel both send them, are no correction.
+      said('저장해 줘'), state('acting'), said('저장해 줘.'), did(click), over()
+    ).list().reverse()
+    expect(later!.steps.map(({ role, on, field }) => [role, on, field])).toEqual([['CheckBox', false, undefined], [undefined, undefined, undefined], ['SearchField', undefined, '검색']])
+    expect([later!.way, later!.steered, corrected!.steered, plain!.steered, plain!.way]).toEqual([1, undefined, true, undefined, undefined])
+  })
+
+  it('keeps each request that was said while another was done by itself (TASK-99)', () => {
+    const queue = (rest: Partial<Extract<EngineEvent, { type: 'session.queue' }>>): EngineEvent => ({ type: 'session.queue', sessionId: 's', waiting: [], at, ...rest })
+    const by = (turnId: string, action: Action): EngineEvent => ({ ...did(action), turnId }) as EngineEvent
+    const [louder, full]: Action[] = [{ type: 'key', keys: ['volume-up'] }, { type: 'key', keys: ['f'] }]
+    // One waits, and is taken up; it was no correction of the first.
+    const waited = play(said('첫 번째 거 틀어 줘'), state('thinking'), said('전체 화면으로 해 줘'), queue({ waiting: ['전체 화면으로 해 줘'], heard: true }), did(click), over(), queue({ begins: '전체 화면으로 해 줘' }), state('thinking'), did(full!), over()).list()
+    expect(waited.map(({ request, steered, steps }) => [request, steered, steps.length])).toEqual([['전체 화면으로 해 줘', undefined, 1], ['첫 번째 거 틀어 줘', undefined, 1]])
+    // The sound beside the work of the brain: an entry of its own, and the work is as it was.
+    const beside = play(said('이 글 요약해 줘'), state('thinking'), said('소리 키워 줘'), queue({ beside: 'b1' }), by('b1', louder!), by('t1', click), over()).list().slice(0, 2)
+    expect(beside.map(({ request, steered, end, steps }) => [request, steered, end, steps.map((step) => step.action.type)])).toEqual([['이 글 요약해 줘', undefined, 'verified', ['click']], ['소리 키워 줘', undefined, 'verified', ['key']]])
+    // What was put right before that stays so.
+    expect(play(said('메일 보내 줘'), state('thinking'), said('아니, 내일로'), said('소리 키워 줘'), queue({ beside: 'b2' }), by('b2', louder!), did(click), over()).list().slice(0, 2).map(({ steered }) => steered)).toEqual([true, undefined])
   })
 
   it('says what failed, unless it went on after the error', () => {

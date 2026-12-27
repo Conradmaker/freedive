@@ -32,6 +32,7 @@ export type SessionDoneVerification = 'verified' | 'unverified' | 'asked' | 'sto
  * - `stale-target`: the observed target patch changed before dispatch
  * - `post-check-unverified`: the action ran but no visible change was confirmed
  * - `own-ui`: the point is on Freedive's own interactive controls and is never dispatched
+ * - `excluded-app`: the point is on a window of an app the user excluded
  * - `teach-only`: the user asked where or how, so clicks, typing, keys and opening apps are not run
  * - `cut-short`: not run because the run was cut short (not a failure): you stopped, corrected or
  *   took over, the session limit was reached, or it waits for your whole sentence (early start)
@@ -42,6 +43,7 @@ export type ActionReasonCode =
   | 'stale-target'
   | 'post-check-unverified'
   | 'own-ui'
+  | 'excluded-app'
   | 'teach-only'
   | 'cut-short'
   | 'interrupted'
@@ -175,6 +177,10 @@ export type EngineEvent =
       detailKey?: string
       /** Post-action observation result (TASK-26 P1-2). */
       postCheck?: 'verified' | 'unverified'
+      /** The control it was done to: the field typed into, or what kind of control was pressed and whether it was on. */
+      onto?: { field?: string; role?: string; on?: boolean }
+      /** Taken without the brain, as a step of the way that worked for this request before. */
+      known?: true
       at: number
     }
   | {
@@ -340,8 +346,23 @@ export type EngineEvent =
       type: 'session.earlyStart'
       sessionId: string
       turnId?: string
-      phase: 'started' | 'discarded' | 'committed'
+      /** Discarded: the sentence went on differently. Dropped: nothing came of it. */
+      phase: 'started' | 'discarded' | 'committed' | 'dropped'
       reason?: string
+      at: number
+    }
+  /**
+   * Requests said while one was being done, each to be done after the one before it. `heard`: what was said last is one of them, or
+   * about them, and no word on the request under way. `begins`: the one that is taken up now. `beside`: the turn of what was said
+   * last, done at once beside the request under way (the volume).
+   */
+  | {
+      type: 'session.queue'
+      sessionId: string
+      waiting: string[]
+      heard?: true
+      begins?: string
+      beside?: string
       at: number
     }
   /** TTS playback generation changes (barge-in discards stale generations). */

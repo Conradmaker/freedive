@@ -108,18 +108,18 @@ describe('a command of the menu bar, by its name alone', () => {
   const save = { actions: [{ type: 'type', text: '대구 4732' } as Action, named('저장'), { type: 'done', summary: '저장했습니다.' } as Action], left: '' }
 
   it('is run at once after typing, with no such button in the window', async () => {
-    const { did } = await run('대구 4732 라고 적고 저장해 줘', [save], { menu: ['파일 > 저장'], says: '저장됨' })
+    const { did } = await run('대구 4732 적고 저장해 줘', [save], { menu: ['파일 > 저장'], says: '저장됨' })
     expect(did.map((one) => one.what)).toEqual(['type', '파일 > 저장'])
     expect(did[1]!.at - did[0]!.at).toBeLessThan(500)
   })
 
   it('gives way to the button of the window', async () => {
-    const { did } = await run('대구 4732 라고 적고 저장해 줘', [save], { menu: ['파일 > 저장'], controls: [control('저장')] })
+    const { did } = await run('대구 4732 적고 저장해 줘', [save], { menu: ['파일 > 저장'], controls: [control('저장')] })
     expect(did.map((one) => one.what)).not.toContain('파일 > 저장')
   })
 
   it('ends the request once the window says so, however small the change', async () => {
-    const said = await run('대구 4732 라고 적고 저장해 줘', [save], { menu: ['파일 > 저장'], says: '저장됨', faint: true })
+    const said = await run('대구 4732 적고 저장해 줘', [save], { menu: ['파일 > 저장'], says: '저장됨', faint: true })
     expect(said.asked).toBe(1)
     expect(said.took - said.did[1]!.at).toBeLessThan(400)
   })
@@ -196,7 +196,7 @@ describe('the find bar of a browser', () => {
     expect(cards).toBe(0)
     expect(asked).toBe(2)
     // The same words with Return anywhere else may send them.
-    expect((await run('업적이라고 적어 줘', [{ actions: [word, { type: 'done' }] }], { app: 'Google Chrome', asks: true })).cards).toBe(1)
+    expect((await run('업적 적어 줘', [{ actions: [word, { type: 'done' }] }], { app: 'Google Chrome', asks: true })).cards).toBe(1)
   })
 })
 

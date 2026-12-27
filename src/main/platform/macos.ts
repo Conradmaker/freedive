@@ -2,6 +2,7 @@ import { lookupTable } from '@shared/lookup-table'
 import { execFile, spawn } from 'node:child_process'
 import { glideDuration, pointerPath } from '../core/pointer-path'
 import type { Action } from '@shared/actions'
+import { systemKeyOf, type SoundNow, type SystemKey } from '@shared/system-keys'
 import { normalizedToDip } from '../core/coordinates'
 import { pageNames, type PageName } from '../core/page-names'
 import { menuCommands, type MenuCommand } from '../core/menu-commands'
@@ -17,12 +18,14 @@ import {
 import { axHelperBinary, MacOsAxClient, type AxAppInfo } from './macos-ax'
 import { withBorrowedCursor } from './cursor-borrow'
 import { createMacOsClipboardDeps, goesInWhole, isDrawing, pastePreservingClipboard, shouldUseClipboardPaste } from './paste'
-import type { FocusedFieldInfo, PlatformDriver, Pressed, Revealed, UiElementHint, WindowAt } from './types'
+import type { FocusedFieldInfo, PageLink, PageLinks, PlatformDriver, Pressed, Revealed, UiElementHint, WindowAt } from './types'
 import { planUnicodeTyping } from './unicode-typing'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** The longest a drag glides, and how long it is held still over the target before letting go. */
+/** How long macOS still calls an app playing after its pause (9-10 s for Chrome, measured 2026-12-26), with room. */
+const PAUSE_LINGERS_MS = 15_000
 const DRAG_BUDGET_MS = 260
 const DROP_REST_MS = 40
 const EVENT_TYPES = {
@@ -254,6 +257,8 @@ const displayKey = (b: { x: number; y: number; width: number; height: number }):
 const PASTE_FROM = 300
 /** A drawing or a table is read off the clipboard a moment after ⌘V. */
 const WHOLE_SETTLE_MS = 350
+/** Installed apps whose name in the person's language is read in one go (2 ms each). */
+const NAMED_AT_ONCE = 20
 
 export class MacOsDriver implements PlatformDriver {
   readonly id = 'macos-cgevent'
@@ -351,6 +356,13 @@ export class MacOsDriver implements PlatformDriver {
     return this.menuClient?.available ? this.menuClient.pageText(this.menuTarget()) : null
   }
 
+  /** By the menu's helper process: each has handles of its own, so nothing the brain was told of the list goes stale. */
+  async labelsNow(displayBounds?: { x: number; y: number; width: number; height: number }): Promise<string[] | null> {
+    if (!this.menuClient?.available || !displayBounds || this.isSecureFieldFocused()) return null
+    const now = await this.menuClient.query(displayBounds, this.menuTarget())
+    return now && !now.secure ? now.elements.map((one) => one.label) : null
+  }
+
   /** By the menu's helper process as well. */
   async readTexts(): Promise<string[] | null> {
     return this.menuClient?.available ? this.menuClient.windowTexts(this.menuTarget()) : null
@@ -374,6 +386,21 @@ export class MacOsDriver implements PlatformDriver {
 
   async linkTargets(handles: readonly string[], labels: readonly string[]): Promise<Array<string | string[] | null> | null> {
     return this.axClient?.available ? this.axClient.linkTargets(handles, labels, this.menuTarget()) : null
+  }
+
+  async pageLinks(handles: readonly string[]): Promise<PageLinks | null> {
+    return this.axClient?.available ? this.axClient.pageLinks(handles, this.menuTarget()) : null
+  }
+
+  async allLinks(handle: string): Promise<PageLink[] | null> {
+    return this.axClient?.available ? this.axClient.allLinks(handle, this.menuTarget()) : null
+  }
+
+  async bringUp(handle: string): Promise<boolean> {
+    if (!this.axClient?.available) return false
+    const shown = await this.axClient.bringUp(handle)
+    if (shown) this.invalidateElements()
+    return shown
   }
 
   async rowTexts(handles: readonly string[], labels: readonly string[]): Promise<Array<string[] | null> | null> {
@@ -437,7 +464,7 @@ export class MacOsDriver implements PlatformDriver {
     return { ok: false, detail: pressed.error === 'disabled' ? 'greyed out now' : 'not in the menu now' }
   }
 
-  installedApps(): ReadonlyArray<{ name: string }> {
+  installedApps(): ReadonlyArray<{ name: string; aliases?: readonly string[] }> {
     return this.appInventory.list()
   }
 
@@ -445,8 +472,66 @@ export class MacOsDriver implements PlatformDriver {
     return this.appInventory.has(name)
   }
 
+  appCalled(name: string): string | undefined {
+    this.nameApps()
+    return this.appInventory.called(name)
+  }
+
+  private naming = false
+  /** What the installed apps are called in this language: once, a few at a time, so that a menu asked for meanwhile does not wait. */
+  private nameApps(): void {
+    if (this.naming || !this.menuClient?.available) return
+    this.naming = true
+    void (async () => {
+      const paths = this.appInventory.unnamed()
+      for (let at = 0; at < paths.length; at += NAMED_AT_ONCE) {
+        const some = paths.slice(at, at + NAMED_AT_ONCE)
+        const names = await this.menuClient?.appNames(some)
+        // Asked again with the next one that is not known.
+        if (!names) return
+        this.appInventory.nameHere(some.map((path, index) => [path, names[index] ?? ''] as const))
+      }
+    })().catch(() => undefined).finally(() => (this.naming = false))
+  }
+
   async playing(ignore: readonly number[]): Promise<boolean | null> {
     return this.axClient?.available ? this.axClient.playing(ignore) : null
+  }
+
+  /** Freedive paused what plays: macOS goes on saying "plays" for some ten seconds, so the pause is remembered here. */
+  private paused: { at: number; silent: boolean } | undefined
+  /** Freedive's own processes: its voice is not "what plays". */
+  private ownVoice: readonly number[] = [process.pid]
+
+  async soundNow(ignore?: readonly number[]): Promise<SoundNow | null> {
+    if (!this.axClient?.available) return null
+    if (ignore) this.ownVoice = ignore
+    const now = await this.axClient.sound('state', this.ownVoice)
+    if (!now.ok) return null
+    if (this.paused && !now.playing) this.paused.silent = true
+    // Sound after the silence, or long after the pause: somebody pressed play.
+    else if (this.paused && (this.paused.silent || Date.now() - this.paused.at > PAUSE_LINGERS_MS)) this.paused = undefined
+    const { volume, muted, playing } = now
+    return {
+      ...(playing === undefined ? {} : { playing: playing && !this.paused }),
+      ...(volume === undefined ? {} : { volume }),
+      ...(muted === undefined ? {} : { muted }),
+      ...(this.paused ? { paused: true } : {})
+    }
+  }
+
+  /** Louder, mute, next song: the computer's own keys, whichever app is in front. */
+  private async pressSystemKey(key: SystemKey, amount?: number): Promise<DispatchResult> {
+    if (!this.axClient?.available) return { ok: false, detail: 'the keys for sound and light need the accessibility helper' }
+    if (key === 'pause' && this.paused && !this.paused.silent) return { ok: true }
+    const done = await this.axClient.sound(key, this.ownVoice, key === 'play' && this.paused ? 1 : amount)
+    if (done.ok && key === 'pause' && !done.already) this.paused = { at: Date.now(), silent: false }
+    if (done.ok && key === 'play') this.paused = undefined
+    if (done.ok) return { ok: true }
+    return {
+      ok: false,
+      detail: done.error === 'no-volume' || done.error === 'no-mute' ? 'these speakers have no volume the Mac can set (a monitor): use the volume of the app that plays' : `the key did nothing (${done.error ?? 'unknown'})`
+    }
   }
 
   async windowsAt(points: ReadonlyArray<{ x: number; y: number }>, ignore: readonly number[] = []): Promise<WindowAt[][] | null> {
@@ -775,6 +860,8 @@ export class MacOsDriver implements PlatformDriver {
           return { ok: true }
         }
         case 'key': {
+          const system = systemKeyOf(action.keys)
+          if (system) return await this.pressSystemKey(system.key, system.amount)
           await this.pressCombo(action.keys, ctx.signal)
           this.invalidateElements()
           return { ok: true }
@@ -967,11 +1054,13 @@ export class MacOsDriver implements PlatformDriver {
       this.frontBounds =
         info?.bounds && info.bounds.width > 0 && info.bounds.height > 0 ? info.bounds : null
     }
-    const value = appName ? (title ? { name: appName, title } : { name: appName }) : null
+    const value = appName ? { name: appName, ...(title ? { title } : {}), ...(info?.file && appName !== 'Freedive' ? { file: info.file } : {}) } : null
     this.activeAppCache = { value, at: Date.now() }
   }
 
   private refreshActiveAppAsync(): void {
+    // From the start on, so that the first "연락처 열어 줘" is known.
+    if (!this.activeAppCache) this.nameApps()
     if (this.activeAppRefreshing) return
     this.activeAppRefreshing = true
     if (this.axClient?.available) {

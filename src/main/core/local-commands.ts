@@ -6,8 +6,15 @@ import type { ActionSpeed } from '@shared/events'
 import { findBySpatialHint } from './element-table'
 import { isBrowserApp } from './browsers'
 import { browserToOpen, nameBrowser } from './open-browser'
-import { appOfSite, knownTarget, searchUrl } from './known-names'
+import { appOfSite, knownTarget, onlyToSee, placeUrl, searchUrl, SITE_NAMES } from './known-names'
 import { normalizeKeyName } from './risk'
+import type { Everyday } from './everyday-asks'
+import { everydayAll, everydayPlain, everydaySaid, type EverydayContext } from './everyday-said'
+import { withoutHungOn, withoutJoint } from './hung-on'
+import { manyThings, ofTheBrowser, searchField, searchHere, siteInTitle, vague } from './own-search'
+import { placeSaid } from './short-said'
+import { writeDown } from './word-for-word'
+import { pressByName, pressRequest } from './press-by-name'
 
 export interface NumberedTarget {
   label: string
@@ -26,6 +33,18 @@ export interface LocalCommand {
   newWindow?: boolean
   /** True when matched via unambiguous full-label wordPick against live AX elements. */
   wordPick?: boolean
+  /** Something said all day ("좀만 줄여"), and what it asks for. */
+  everyday?: Everyday['ask'] | 'press' | 'search' | 'write'
+  /** The same with how much, which one and which way: what is said next may be about it ("더", "아니 세 번째"). */
+  asked?: Everyday
+  /** Pressed by a part of its name ("김치볶음밥 틀어 줘"): that part, as it was said. */
+  called?: string
+  /** It only brings up what is needed for it (a search box, a list of orders): the same words are taken up again on what comes. */
+  opens?: boolean
+  /** The page these very words are about: what is left to do on it is the brain's, as soon as it is there. */
+  leads?: boolean
+  /** The listed control that gets the keyboard first: a player that hears its keys only then. */
+  focus?: string
 }
 
 export interface LocalCommandContext {
@@ -45,8 +64,27 @@ export interface LocalCommandContext {
   defaultBrowser?: string | null
   /** An app of this name is installed: "클로드 열어줘" is the app then, not claude.ai. */
   hasApp?: (name: string) => boolean
+  /** The own name of the installed app that is called this in the person's language: "Contacts" for 연락처. */
+  appCalled?: (name: string) => string | undefined
   /** User's current pointer in normalized [0, 1000] space for instant "click here" / "여기 눌러". */
   userPointer?: { x: number; y: number } | null
+  /** The app in front where nothing says which one keys go to (Windows, Linux). */
+  activeApp?: string | null
+  /** For what is said all day: the front window's title, whether the cursor is in a field, the menu bar, and the sound. */
+  title?: EverydayContext['title']
+  typing?: boolean
+  /** The field with the cursor in it. */
+  field?: { role: string; label: string } | null
+  /** The part before it opened this app. */
+  here?: boolean
+  /** The part before it opened this site: what is looked for then is not meant for the web. */
+  site?: string
+  /** The part before it made a new note or document, or has written its title. */
+  made?: 'new' | 'title'
+  menu?: EverydayContext['menu']
+  sound?: EverydayContext['sound']
+  leads?: EverydayContext['leads']
+  counted?: EverydayContext['counted']
 }
 
 // Freefall everyday bench: "reload" with a text editor in front is not ⌘R (in Word it aligns right).
@@ -57,6 +95,11 @@ const notInBrowser = (context?: LocalCommandContext): boolean => Boolean(context
 // indent text, so there the model decides (Freefall test_instant_browser_only.py sends all but browsers to it).
 const HISTORY_KEYS = new Set(['go back', 'go forward'])
 const NAVIGATES = /^(?:finder|system settings|system preferences|시스템 설정|시스템 환경설정|システム設定|システム環境設定|系统设置|系統設定)$/i
+/** The same place as what is said all day needs it. */
+export const everydayHere = (context: LocalCommandContext): EverydayContext => {
+  const frontApp = context.frontApp ?? context.activeApp ?? null
+  return { ...context, frontApp, isBrowser: frontApp !== null && (BROWSER.test(frontApp) || isBrowserApp(frontApp)) }
+}
 const cannotGoBack = (context?: LocalCommandContext): boolean => notInBrowser(context) && !NAVIGATES.test(context!.frontApp!.trim())
 
 /**
@@ -83,8 +126,12 @@ const TEACH = [
   /कहाँ|कैसे/
 ]
 
+/** "Where's the sound output thing, open it", "알림 설정 어디서 바꿔 그것만 열어줘": asked for in the end. */
+const DO_IT = /[,.;?!–-]\s*(?:(?:and|just|please|can you|could you)\s+)*(?:open|click|press|go to|take me|turn|switch|play|show up)\b.{0,30}$|(?:바꿔|바꾸|있어|있지|있더라|켜|찾아|하지|해)[요]?[\s,.?]+(?:.{0,12}\s)?(?:열어|눌러|들어가|켜|꺼|틀어)\s*(?:줘요?|주세요|봐|줄래요?|주라)[.!?]*$|(?:かな|っけ|だっけ|ある|の)[、,。?？\s]+\S{0,8}(?:開いて|押して|つけて)(?:ください|くれる)?[。？?]*$|(?:哪|哪里|哪儿|哪裡)[，,。?？\s]+\S{0,6}(?:打开|打開|点开|點開)(?:一下|吧)?[。？?]*$/i
+
 export function asksToBeShown(text: string): boolean {
-  return TEACH.some((pattern) => pattern.test(text.trim()))
+  const said = text.trim()
+  return TEACH.some((pattern) => pattern.test(said)) && !DO_IT.test(said)
 }
 
 // After you take over, "keep going" hands the pointer back, as the Hand back button does (Skydive retakes it).
@@ -160,6 +207,8 @@ export function dictationRequest(text: string, first: boolean): string {
  * they wait for the usual end of speech. They still run locally, just not early.
  */
 export function endsEarly(command: LocalCommand): boolean {
+  // Whole on its own as well, except what is often told what comes next: "복사해… 서 메모에 붙여 넣어".
+  if (command.everyday) return !/^(?:copy|copy-all|line|save|new)$/.test(command.everyday)
   return !command.confirm && command.actions.every((action) =>
     action.type === 'scroll' || action.type === 'open-app' || action.type === 'annotate' ||
     (action.type === 'key' && !action.keys.some((key) => /^(?:enter|return)$/i.test(key))))
@@ -296,15 +345,27 @@ const WHERE_PREFIX = /^(?:(?:화면|여기|위|아래|오른쪽|왼쪽|상단|�
  * ("마이크 버튼 눌러줘" → "마이크"). Freedive asks the on-device model what an app would call it.
  */
 export function clickTargetName(text: string, context?: LocalCommandContext): string | undefined {
-  const said = namedControl(cleanInput(text))
+  const request = pressRequest(cleanInput(text))
+  if (request && pressByName(request, context?.elements)) return undefined
+  // "어 마이크 버튼 좀 눌러봐": the name without what is said around it.
+  const said = namedControl(request && PRESSES.test(request.plain) ? request.plain : cleanInput(text))
   if (!said || said.length > 40 || /\d/.test(said)) return undefined
   // Several words of a sentence are a request, not a name ("send the email to Mina").
   if (said.split(/\s+/).length > 3) return undefined
   return byName(said, context?.elements) ? undefined : said
 }
 
+const PRESSES = /눌러줘$/
+
 function namedControl(text: string): string | undefined {
   return nameIn(CLICK_NAMED, text)?.trim().replace(WHERE_PREFIX, '').trim() || undefined
+}
+
+/** The one control "쇼핑으로 가자" or "뉴스 쪽 한번 눌러봐" names. What opens an app or a site by that name goes there. */
+function askedByName(text: string, context?: LocalCommandContext): NumberedTarget | undefined {
+  const request = pressRequest(text)
+  if (!request || (!PRESSES.test(request.plain) && request.names.some((name) => context?.hasApp?.(name) || knownTarget(name)))) return undefined
+  return pressByName(request, context?.elements)
 }
 
 /** The one control whose label is one of `names` (the first name that fits wins), as a click. */
@@ -545,14 +606,17 @@ const LOCALIZED = lookupTable<readonly string[]>({
 })
 const LOCALIZED_PHRASE = new Map(Object.entries(LOCALIZED).flatMap(([english, phrases]) => phrases.map((p) => [p, english] as const)))
 const LOCALIZED_POLITE = /^(?:请|請|帮我|幫我)|(?:(?:해|하기)?(?:줘요?|주세요|줄래)|해|(?:して)?(?:ください|下さい)|して|する|一下|करो|करें|कीजिए|करिए)$/g
-const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행|띄워|띄어)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए)$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
+const LOCALIZED_OPEN = /^(.+?)\s*(?:을|를)?\s*(?:열어|실행|띄워|띄어)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*を\s*(?:開いて|起動して)(?:ください)?$|^(?:请|請)?\s*(?:打开|打開|开启|開啟)\s*(.+)$|^(.+?)\s+(?:खोलो|खोलें|खोलिए|खोल\s?(?:दो|दीजिए|देना))$|^(.+?)\s*(?:으로|로)\s*(?:전환|넘어가)(?:해)?\s*(?:줘요?|주세요)?$|^(.+?)\s*に\s*切り替えて(?:ください)?$|^(?:请|請)?\s*(?:切换到|切換到)\s*(.+)$/
+
+const JA_OPEN_BARE = /^(.+?)\s*(?:開いて|起動して)(?:ください)?$/
 
 // "탭 눌러", "엔터 쳐줘", "Tabキーを押して", "按回车": a key said by name.
-const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$/i
+const LOCALIZED_PRESS = /^(.+?)\s*(?:키|キー)?\s*(?:를|을|を)?\s*(?:눌러|쳐|押して)(?:\s*(?:줘요?|주세요|ください))?$|^(?:请|請)?\s*(?:按一下|按下|按)\s*(\S+?)\s*(?:键|鍵)?$|^(?:hit|tap|smash)\s+(?:the\s+)?(enter|return|esc(?:ape)?|space(?:\s?bar)?|tab|backspace)(?:\s+key)?$|^(\S+)\s+(?:दबाओ|दबा\s?दो|मारो)$/i
 const KEY_WORDS = lookupTable<string>({
   tab: 'tab', 탭: 'tab', タブ: 'tab',
   enter: 'enter', return: 'enter', 엔터: 'enter', エンター: 'enter', 回车: 'enter', 回車: 'enter',
   space: 'space', 스페이스: 'space', 스페이스바: 'space', スペース: 'space', 空格: 'space',
+  एंटर: 'enter',
   esc: 'escape', escape: 'escape', 이에스시: 'escape', 이스케이프: 'escape', エスケープ: 'escape',
   backspace: 'backspace', 백스페이스: 'backspace', バックスペース: 'backspace', 退格: 'backspace',
   위화살표: 'up', 위쪽화살표: 'up', 上矢印: 'up', 上箭头: 'up', 上箭頭: 'up',
@@ -563,7 +627,7 @@ const KEY_WORDS = lookupTable<string>({
 })
 
 // A key name said on its own ("엔터"): only words that mean nothing else (not "탭", also a browser tab).
-const KEY_ALONE = new Set(['엔터', 'エンター', '回车', '回車', '스페이스바', '백스페이스', '이스케이프'])
+const KEY_ALONE = new Set(['enter', '엔터', 'エンター', '回车', '回車', 'एंटर', '스페이스바', '백스페이스', '이스케이프'])
 
 // "구글에서 날씨 검색해줘", "search google for weather", "find flights to Tokyo on Chrome",
 // "YouTubeで猫を検索して", "在谷歌搜索天气".
@@ -604,28 +668,13 @@ const WEB_SEARCH = [
   /^(?:请|請)?(?:搜索|搜一下|查一下)\s*(.+)$/
 ]
 
-const DEICTIC_QUERY = /^(?:(?:the\s+)?(?:this|that|it|these|those|selection|selected(?:\s+text)?)|이거|이것|저거|그거|이\s*단어|선택한\s*(?:거|것|글자)?|これ|それ|この単語|这个|那个|選択した.*)$/i
-
-/** Parts of the browser itself: "크롬에서 유튜브 탭 찾아줘" is no search of the web. */
-const OF_THE_BROWSER = /(?:탭|창|버튼|링크|북마크|즐겨찾기|방문\s*기록|다운로드|설정|메뉴|확장\s*프로그램)$|\b(?:tab|window|button|link|bookmarks?|history|downloads?|settings?|menu|extensions?)$/i
-
-/** Something only the screen or what was said before can tell: "구글에서 이 제품 검색해줘", "search google for that company". */
-const ON_SCREEN_QUERY = /^(?:이|그|저)\s+\S|여기|화면(?:에|의)|방금|아까|보이는|선택한|복사한|^(?:this|that|these|those)\s|\bon\s+(?:the\s+|my\s+)?screen\b|\b(?:selected|copied)\b|^(?:この|その|あの)|^(?:这个|那个|這個|那個)/i
-
-/** More was asked than the search: "네이버 열고 날씨 검색해줘" is no search for "네이버 열고 날씨" (2026-12-23). */
-const CHAINED =
-  /(?:열|켜|키|찾|누르|클릭하|선택하|검색하|들어가|접속하|이동하|띄우)고\s|(?:열어|켜|눌러|찾아|들어가|골라|검색해|클릭해|선택해|접속해|이동해|띄워)서\s|\b(?:and|then)\s+(?:then\s+)?(?:open|play|click|press|tap|read|write|add|show|tell|copy|pick|choose|select|download|watch|scroll|sort|filter|put|save|send|summari[sz]e|compare|buy|order|book|reply|note|translate)\b|(?:然后|然後)/i
-export const isChained = (query: string): boolean => CHAINED.test(`${query} `)
-
-const IN_PLACE_QUERY = /에서|で|\b(?:on|in)\s+(?:this|the)\s+(?:page|site|tab)\b|이\s*페이지|このページ|这个页面|本页/i
-
 function parseWebSearch(text: string, context?: LocalCommandContext): LocalCommand | null {
-  if (!context?.frontApp || (!BROWSER.test(context.frontApp) && !isBrowserApp(context.frontApp))) return null
+  if (!context?.frontApp || context.site || (!BROWSER.test(context.frontApp) && !isBrowserApp(context.frontApp))) return null
   for (const pattern of WEB_SEARCH) {
     const query = pattern.exec(text)?.[1]?.trim()
     // "search for this", "이거 검색해줘": the selection, which only the screen shows.
     // "넷플릭스에서 … 검색", "search for prices on this page": a search inside a site or the page, for the model.
-    if (!query || query.length > 120 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
+    if (!query || query.length > 120 || vague(query) || manyThings(query)) continue
     const url = searchUrl('google', query)
     // In the browser in front, not the default one (they can differ).
     const browser = isBrowserApp(context.frontApp) ? context.frontApp.trim() : undefined
@@ -634,7 +683,7 @@ function parseWebSearch(text: string, context?: LocalCommandContext): LocalComma
   return null
 }
 
-function parseSearch(said: string): LocalCommand | null {
+function parseSearch(said: string, context?: LocalCommandContext): LocalCommand | null {
   // "google the exchange rate"; not a product of theirs ("google maps").
   const text = said.replace(/^google\s+(?!(?:chrome|maps?|docs|drive|sheets|slides|calendar|meet|photos|play|translate|search|for|에서)\b)(?=\S)/i, 'search google for ')
   for (const [index, pattern] of SEARCH.entries()) {
@@ -644,10 +693,13 @@ function parseSearch(said: string): LocalCommand | null {
     const [siteRaw, queryRaw] = index === 1 || index === 3 ? [match[2], match[1]] : [match[1], match[2]]
     const site = siteRaw.trim()
     const query = queryRaw.trim()
-    if (!query || query.length > 160 || DEICTIC_QUERY.test(query) || IN_PLACE_QUERY.test(query) || ON_SCREEN_QUERY.test(query) || isChained(query)) continue
-    if (BROWSER_SEARCH_TARGET.test(site) && OF_THE_BROWSER.test(query)) continue
+    if (!query || query.length > 160 || vague(query) || manyThings(query)) continue
+    if (BROWSER_SEARCH_TARGET.test(site) && ofTheBrowser(query)) continue
     const inBrowser = BROWSER_SEARCH_TARGET.test(site) ? browserApp(site) : undefined
     const url = searchUrl(site, query) ?? (BROWSER_SEARCH_TARGET.test(site) ? searchUrl('google', query) : undefined)
+    // "유튜브에서 고양이 검색해줘" in front of YouTube: its own box, on the page that is open.
+    const here = !inBrowser && url && context && siteInTitle(context.title) === siteInTitle(site) ? searchField(context.elements) : undefined
+    if (here) return { actions: [{ type: 'type', text: query, label: here.label, clear: true, submit: true }], description: `Search here for “${query}” (own search)`, everyday: 'search' }
     if (url) {
       return {
         actions: [{ type: 'open-app', app: url, ...(inBrowser ? { browser: inBrowser } : {}) }],
@@ -692,7 +744,7 @@ export function parseLaunchFirst(input: string, context?: LocalCommandContext): 
   if (ko?.[1] && ko[2]) {
     const rawApp = ko[1].trim()
     const rest = ko[2].trim()
-    const resolved = knownTarget(rawApp) ?? (isBrowserApp(rawApp) ? rawApp : undefined)
+    const resolved = knownTarget(rawApp) ?? (isBrowserApp(rawApp) ? rawApp : appHere(rawApp, rawApp, context))
     if (!resolved || /^https?:\/\//i.test(resolved)) return null
     return { app: resolved, rest }
   }
@@ -701,11 +753,15 @@ export function parseLaunchFirst(input: string, context?: LocalCommandContext): 
 
 // "크롬 열어줄래?", "새로고침 해 줄 수 있어요?": a request asked as a question, the Korean form of Opensky's
 // "Can you open Chrome?". The plain request ran at once while these went to the model.
-const KO_ASKED = /\s*(?:줄래요?|줄\s*수\s*(?:있어요?|있나요|있니|있을까요?)|주실\s*(?:래요|수\s*(?:있어요|있나요|있을까요))|주시겠어요|주겠어요?|주겠니)\s*[?？]*$/
+const KO_ASKED = /\s*(?:줄래요?|줄\s*수\s*(?:있어요?|있나요|있니|있을까요?)|주실\s*(?:래요|수\s*(?:있어요|있나요|있을까요))|주시겠어요|주겠어요?|주겠니|주라|줘라|주셈|주삼|주십시오|주십쇼|주시죠|주세용|줘용)\s*[?？]*$/
+/** "유튜브 켜라", "크롬 열어요", "지도 켜 봐라": the same order, in the tone of the one who gives it. */
+const KO_TONE = /(열어|켜|띄워|틀어|닫아|꺼|눌러|들어가)(?:\s?봐)?(?:라|요|라고|봐라|봐요)$/
 // "크롬 좀 열어줘": "좀" softens the request; "좀 더" (a little more) is a command of its own.
 const KO_FILLER = /(?:^|\s)좀\s+(?!더)/g
 // "크롬 켜줘": switching an app on opens it, but only one Freedive knows by name. "블루투스 켜줘" or
 // "다크 모드 켜줘" switch a setting, and the model does that.
+/** Apps that are called by a word of every day. */
+const ORDINARY_NAME = /^(?:메모|메일|음악|사진|(?:시스템\s?)?설정|지도|메시지|시계|날씨|달력|캘린더|미리\s?알림|라인|커서|워드|줌|넘버스|페이지스)$/
 const KO_SWITCH_ON = /^(.+?)\s*(?:을|를)?\s*켜\s*(?:줘요?|주세요)?$/
 const KO_PLAY_ON = /^(?:음악|노래|티비|tv|라디오|팟캐스트)$/i
 
@@ -713,9 +769,33 @@ const KO_PLAY_ON = /^(?:음악|노래|티비|tv|라디오|팟캐스트)$/i
 const KO_TRY = /(줘|열어|눌러|켜|꺼|닫아|들어가|내려|올려|가)\s*봐\s*(?:줘요?|요|주세요)?$/
 // "유튜브로 가줘", "네이버 들어가", "유튜브 가자": only a site known by name; "홈으로 이동" is a tab of the page.
 const KO_GO_TO = /^(.+?)\s*(?:으로|로|에)?\s*(?:들어가|접속하?|이동하?|가|보여)(?:해)?\s*(?:줘요?|주세요|자)?$/
+// "크롬으로 돌아가 줘", "go back to Slack", "回到Chrome": the app one came from. A site would only be opened once more, in a new tab.
+const BACK_TO =
+  /^(.+?)\s*(?:으로|로)\s*(?:다시\s*)?(?:돌아가|되돌아가|돌아와)\s*(?:줘요?|주세요|자)?$|^(?:(?:go|get|jump|switch|take\s+me)\s+)?back\s+(?:over\s+)?to\s+(.+)$|^return\s+to\s+(.+)$|^(.+?)\s*[にへ]\s*戻(?:って|る|ろう)(?:ください)?$|^(?:请|請)?\s*(?:返回|回到|切回到?)\s*(.+)$|^(.+?)\s+(?:पर|में)\s+(?:वापस|वापिस)\s+(?:जाओ|चलो|जाइए|आओ)$/i
+/** "Go to Slack": an app, by a name that is no word of every day ("go to photos" is a part of what is there). */
+const GO_TO_APP = /^(?:go|jump|get)\s+(?:over\s+)?to\s+(\S+(?:\s\S+)?)$/i
+/** "Pull up GitHub", "bring Slack up": to be there, whatever it is. */
+const BRING_UP = /^(?:pull|bring|fire)\s+up\s+(?:my\s+|the\s+)?(\S+(?:\s\S+)?)$|^(?:pull|bring|fire)\s+(?:my\s+|the\s+)?(\S+(?:\s\S+)?)\s+up$/i
+/** "슬랙 보여 줘", "show me Slack": an app, when it is one. */
+const SHOW_APP =
+  /^(.+?)\s*(?:창|화면)?\s*(?:을|를|좀)?\s*보여\s*(?:줘요?|주세요|봐)?$|^show\s+(?:me\s+)?(?:my\s+|the\s+)?(\S+(?:\s\S+)?)$|^(.+?)\s*を?\s*(?:見せて|出して|表示して)(?:ください)?$|^(?:请|請)?(?:显示|顯示|调出|調出)\s*(.+?)$|^(.+?)\s+(?:को\s+)?दिखाओ$/i
+const ORDINARY_EN = /^(?:mail|music|photos?|settings|maps?|messages?|calendar|reminders?|notes?|home|clock|weather|books?|news|stocks?|contacts?|line|word|pages|numbers|keynote|shortcuts|terminal|preview|podcasts?|tv|files?|system\s+\w+)$/i
+
+/** An app that is known by this name or is installed here, and nothing on the screen that is called so. */
+function anApp(said: string, context?: LocalCommandContext): string | undefined {
+  const name = said.replace(/^(?:the|my)\s+/i, '').replace(/\s*(?:app|앱|어플|アプリ|应用|ऐप)$/i, '').trim()
+  if (!name || byName(name, context?.elements)) return undefined
+  const known = knownTarget(name)
+  return known ? (/^https?:/.test(known) ? undefined : known) : (browserApp(name) ?? context?.appCalled?.(name) ?? (context?.hasApp?.(name) ? name : undefined))
+}
+
+// "유튜브 틀어줘", "put on Netflix", "यूट्यूब चलाओ": of a site that is only watched, nothing but the site is asked for. One for music is to play.
+const PUT_ON =
+  /^(.+?)\s*(?:을|를)?\s*틀어\s*(?:줘요?|주세요|봐)?$|^(?:put\s+on|play|turn\s+on|watch)\s+(\S+(?:\s\S+)?)$|^(?:put|turn)\s+(\S+(?:\s\S+)?)\s+on$|^(.+?)\s*を?\s*(?:つけて|流して|かけて|見せて)(?:ください)?$|^(?:请|請)?\s*(?:播放|放|看)\s*(\S+)$|^(.+?)\s+(?:चलाओ|चला\s?दो|लगाओ|लगा\s?दो)$/i
+const WATCHED = /^https:\/\/(?:(?:www\.)?(?:youtube|netflix|tving|wavve|watcha|laftel|disneyplus|coupangplay|primevideo)\.(?:com|net)|tv\.apple\.com)$/
 const KO_CLOSE = /^(.+?)\s*(?:앱|어플|창|윈도우)?\s*(?:을|를)?\s*(닫아|닫기|종료|꺼)(?:해)?\s*(?:줘요?|주세요)?$/
 
-function fromLocalized(text: string): string {
+function fromLocalized(text: string, context?: LocalCommandContext): string {
   const english = LOCALIZED_PHRASE.get(text.toLowerCase().replace(/\s+/g, '').replace(LOCALIZED_POLITE, ''))
   if (english) return english
   const alone = text.replace(/\s+/g, '').replace(LOCALIZED_POLITE, '')
@@ -724,13 +804,28 @@ function fromLocalized(text: string): string {
   if (key) return `press ${key}`
   const open = LOCALIZED_OPEN.exec(text)?.slice(1).find(Boolean)
   if (open) return `open ${open.trim()}`
+  // "YouTube開いて", as it is said; "サウンドのとこ開いて" is something on the screen.
+  const bare = JA_OPEN_BARE.exec(text)?.[1]
+  if (bare && knownTarget(bare)) return `open ${bare}`
   const place = KO_GO_TO.exec(text)?.[1]?.trim()
-  if (place && knownTarget(place)?.startsWith('https://')) return `open ${place}`
+  // "엑셀 들어가 줘" as well; "사진 들어가 줘" may be a part of what is there.
+  if (place && (knownTarget(place)?.startsWith('https://') || (/들어가|접속|(?:으로|로)\s*가/.test(text) && knownTarget(place) && !ORDINARY_NAME.test(place) && !byName(place, context?.elements)))) return `open ${place}`
+  const back = BACK_TO.exec(text)?.slice(1).find(Boolean) ?? [GO_TO_APP.exec(text)?.[1]].find((name) => name && !ORDINARY_EN.test(name))
+  const up = BRING_UP.exec(text)?.slice(1).find(Boolean)
+  const shown = up ?? SHOW_APP.exec(text)?.slice(1).find(Boolean)?.trim()
+  const named = shown && !ORDINARY_EN.test(shown) && !ORDINARY_NAME.test(shown) ? shown : undefined
+  // "Show me GitHub" as well; "show me the target" is something on the page.
+  const site = up ?? (named && !/\b(?:my|the)\b/i.test(text) ? named : undefined)
+  const app = (back && anApp(back, context)) ?? (named && anApp(named, context)) ?? (site && !byName(site, context?.elements) && knownTarget(site) ? site : undefined)
+  if (app) return `open ${app}`
   const closing = KO_CLOSE.exec(text)
   if (closing) return `${closing[2]!.startsWith('닫') ? 'close' : 'quit'} ${closing[1]!.trim()}`
   const on = KO_SWITCH_ON.exec(text)?.[1]?.trim()
+  const switched = on?.replace(/\s*(?:앱|어플)$/, '')
   // "음악 켜줘" means play some music: opening the Music app would stop short of that.
-  if (on && !KO_PLAY_ON.test(on) && knownTarget(on.replace(/\s*(?:앱|어플)$/, ''))) return `open ${on}`
+  if (on && !KO_PLAY_ON.test(on) && (knownTarget(switched!) ?? context?.appCalled?.(switched!))) return `open ${on}`
+  const watched = PUT_ON.exec(text)?.slice(1).find(Boolean)?.trim()
+  if (watched && WATCHED.test(knownTarget(watched) ?? '')) return `open ${watched}`
   return text
 }
 
@@ -740,13 +835,13 @@ const LEAD_IN =
 
 /** The request itself, still in its own language: without how one leads into it, asks for it or softens it. */
 export function plainWords(input: string): string {
-  let text = input.trim().replace(/’/g, "'").replace(LEAD_IN, '')
+  let text = withoutJoint(input).replace(/’/g, "'").replace(LEAD_IN, '')
   const asked = POLITE.exec(text)?.[0] ?? ''
   text = text.slice(asked.length)
   // "Can you open System Settings?" is a request: its question mark goes with "can you" (Opensky shortcuts.test.js).
   if (/\byou\b/i.test(asked)) text = text.replace(/\s*[?？]+$/, '')
   text = text.replace(/,?\s+please[.!]*$/i, '')
-  return text.replace(/[.!。！]+$/g, '').trim().replace(KO_ASKED, '줘').replace(KO_TRY, '$1').replace(KO_FILLER, ' ').trim()
+  return text.replace(/[.!。！]+$/g, '').trim().replace(KO_ASKED, '줘').replace(KO_TONE, '$1').replace(KO_TRY, '$1').replace(KO_FILLER, ' ').trim()
 }
 
 function cleanInput(input: string): string {
@@ -787,7 +882,12 @@ function pickedNumber(raw: string): number {
   return said.includes('十') ? (tens ? digit(tens) : 1) * 10 + digit(ones) : digit(said)
 }
 
-function appName(raw: string): string | null {
+/** An installed app by its name in the person's language. "연락처" on a page is what they mean when it is there to be opened, unless they say "앱". */
+function appHere(said: string, name: string, context?: LocalCommandContext): string | undefined {
+  return /(?:앱|어플|アプリ|应用|應用|ऐप)$/.test(said.trim()) || !byName(name, context?.elements) ? context?.appCalled?.(name) : undefined
+}
+
+function appName(raw: string, context?: LocalCommandContext): string | null {
   // "open up the calculator app" (Opensky commands.md) is Calculator.
   const name = raw
     .replace(/^up\s+/i, '')
@@ -799,7 +899,7 @@ function appName(raw: string): string | null {
     .replace(/\s*(?:앱|어플)$/, '')
     .trim()
   // A site or app by its everyday name opens at once: "유튜브" is youtube.com, "계산기" is Calculator.
-  const known = knownTarget(name)
+  const known = knownTarget(name) ?? (OPEN_NAME.test(name) ? undefined : appHere(raw, name, context))
   if (known) return known
   // "open ~/Projects", "open ../Documents": a path is no app name, and no driver opens one by name.
   if (name.includes('/')) return null
@@ -858,8 +958,11 @@ function lastScrollWithin(
  * and free, and bypass inference, transport and provider cost entirely.
  */
 // "press tab twice", "go back 3 times", "탭 두 번 눌러", "3回", "两次": a count anywhere in the sentence.
-const COUNT = /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|\s*(\d+|한|두|세|네|다섯)\s*번|\s*を?\s*(\d+|二|三|四|五)\s*回|\s*(\d+|两|二|三|四|五)\s*次/i
-const COUNT_WORDS = lookupTable<number>({ two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 })
+const COUNT =
+  /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|(?<=\b(?:back|forwards?|undo)\s)(?:the\s+last\s+)?(\d+|two|three|four|five)\s+(?:pages?|steps?|things?|changes?)\b|\s*(\d+|한|두|세|네|다섯)\s*번(?!째)|\s*を?\s*(\d+|二|三|四|五)\s*回(?!目)|\s*(?<!第)(\d+|两|二|三|四|五)\s*次|\s*(\d+|दो|तीन|चार|पाँच|पांच)\s+बार(?=\s|$)/i
+/** What can be done a few times in a row without waiting for a page in between, and taken back. */
+const IN_A_ROW = new Set<Everyday['ask'] | 'press' | 'search' | 'write'>(['back', 'undo', 'redo', 'next-tab', 'previous-tab', 'new-tab', 'zoom', 'scroll', 'volume', 'brightness', 'seek'])
+const COUNT_WORDS = lookupTable<number>({ दो: 2, तीन: 3, चार: 4, पाँच: 5, पांच: 5, two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 })
 const MAX_REPEAT = 10
 
 // "click", "double click", "right-click here" (Freefall test_instant.py): at the user's pointer, no model.
@@ -908,7 +1011,17 @@ function parsePointCommand(text: string, context?: LocalCommandContext): LocalCo
  * may be one said with a count: keys and scrolls repeat (never clicks, typing, or anything that asks).
  */
 export function parseLocalCommand(input: string, context?: LocalCommandContext): LocalCommand | null {
-  const command = parseRepeated(input, context)
+  const known = parseSaid(input, context)
+  // "open Notes now", "open Notes please and thank you": an app of any name can be opened, so that goes for one called "Notes now".
+  const named = known?.actions.every((one) => one.type === 'open-app' && !/^https?:/i.test(one.app)) === true
+  const bare = known && !named ? undefined : withoutHungOn(input)
+  return (bare === undefined ? null : parseSaid(bare, context)) ?? known
+}
+
+function parseSaid(input: string, context?: LocalCommandContext): LocalCommand | null {
+  const everyday = everydaySaid(input, context && everydayHere(context))
+  if (everyday) return everyday
+  const command = parseRepeated(input, context) ?? everydayAll(everydayPlain(input) ?? [], input, context && everydayHere(context))
   // "유튜브 열어줘" with Safari in front opens it there, not in a default browser that may be another one.
   const front = isBrowserApp(context?.frontApp) ? context!.frontApp!.trim() : undefined
   if (!command || !front) return command
@@ -926,8 +1039,9 @@ function parseRepeated(input: string, context?: LocalCommandContext): LocalComma
   if (!count) return once
   const said = count.slice(1).find(Boolean)!.toLowerCase()
   const times = COUNT_WORDS[said] ?? Number(said)
-  const base = parseOnce(input.replace(count[0], ' ').replace(/\s+/g, ' '), context)
-  const repeatable = base && !base.confirm && !base.numbered && base.actions.every((a) => a.type === 'key' || a.type === 'scroll')
+  const one = input.replace(count[0], ' ').replace(/\s+/g, ' ').trim()
+  const base = parseOnce(one, context) ?? everydaySaid(one, context && everydayHere(context))
+  const repeatable = base && !base.confirm && !base.numbered && (base.everyday === undefined || IN_A_ROW.has(base.everyday)) && base.actions.every((a) => a.type === 'key' || a.type === 'scroll')
   if (!repeatable || times < 2 || times > MAX_REPEAT) return null
   return { actions: Array.from({ length: times }, () => base.actions).flat(), description: `${base.description} ×${times}` }
 }
@@ -975,6 +1089,13 @@ function parseClose(text: string, context?: LocalCommandContext): LocalCommand |
   return { actions: [{ type: 'key', keys }], description: `${quits ? 'Quit' : 'Close'} ${front} (local command)` }
 }
 
+/** "유튜브 구독 목록 보여줘", "show my YouTube watch history": that page of the site, and no more. */
+function placeToSee(words: string): LocalCommand | null {
+  const site = SITE_NAMES.find(({ names }) => names.some((name) => words.toLowerCase().includes(name)))
+  const page = site && onlyToSee(site.url, words) ? placeUrl(site.url, words) : undefined
+  return page ? { actions: [{ type: 'open-app', app: page }], description: `Open that page of ${site!.names[0]} (local command)` } : null
+}
+
 function parseOnce(input: string, context?: LocalCommandContext): LocalCommand | null {
   if (!input || input.length > MAX_TYPE_CHARS + 64) return null
   // "dictate:  text" (two spaces) keeps one: how dictation mode puts a space between sentences.
@@ -989,12 +1110,14 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     return { actions: [{ type: 'open-app', app: browser.app }], description: `Open ${browser.app} (local command)`, ...(browser.newWindow ? { newWindow: true } : {}) }
   }
   const named = nameBrowser(words, context)
-  const placed = openInBrowser(named, context)
+  const placed = openInBrowser(named, context) ?? placeToSee(named)
   if (placed) return placed
-  const text = fromLocalized(named)
+  const text = fromLocalized(named, context)
   // "사파리 열고 날씨 검색해줘" opens Safari first, then searches: never a search for "사파리 열고 날씨".
-  const search = parseLaunchFirst(input, context) ? null : (parseSearch(text) ?? parseWebSearch(text, context))
+  const search = parseLaunchFirst(input, context) ? null : (parseSearch(text, context) ?? (context ? searchHere(text, { ...everydayHere(context), field: context.field, here: context.here }) : null) ?? parseWebSearch(text, context))
   if (search) return search
+  const written = context ? writeDown(input, context, MAX_TYPE_CHARS) : null
+  if (written) return written
   // "go to youtube.com", "visit YouTube": a known site or an address opens at once.
   const site = /^(?:go\s+to|visit|open)\s+(?:up\s+)?(?:the\s+)?(\S+(?:\s+\S+)?)$/i.exec(text)?.[1]
   // "클로드 열어줘" with the Claude app here means the app; "클로드 사이트" and "go to Claude" the page.
@@ -1013,7 +1136,7 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
       description: `Point at “${target.label}” (local command)`
     }
   }
-  const button = byName(namedControl(text), context?.elements)
+  const button = byName(namedControl(text), context?.elements) ?? askedByName(text, context)
   if (button) {
     return {
       actions: [{ type: 'click', x: button.x, y: button.y, label: button.label }],
@@ -1140,7 +1263,9 @@ function parseOnce(input: string, context?: LocalCommandContext): LocalCommand |
     ) {
       return null
     }
-    const names = parts.map(appName)
+    // "open the third one": of what is on screen, no app of that name.
+    if (parts.length === 1 && /\b(?:one|video|song|result|item|link|article|story|file|folder|email|message|product|track|tab)$/i.test(opening) && placeSaid(opening) !== undefined) return null
+    const names = parts.map((part) => appName(part, context))
     if (names.some((name) => !name) || (parts.length > 1 && (parts.length > 3 || /\b\d+\b/.test(opening)))) return null
     // "설정 열어줘" with the app in front showing a Settings button means that app's settings, as a person
     // would read it (measured 12-20 on a real desktop: it opened System Settings instead). Only "system

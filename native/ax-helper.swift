@@ -5,6 +5,7 @@
 // Security: never reads or descends into AXSecureTextField elements.
 import AppKit
 import ApplicationServices
+import AudioToolbox
 import CoreAudio
 import Foundation
 
@@ -26,19 +27,127 @@ struct HelperRequest: Decodable {
   /** "links": the listed ones asked about by handle, and those out of view by name. */
   let handles: [String]?
   let labels: [String]?
+  /** "links": the address of the page they stand in as well. */
+  let page: Bool?
   /** "press": only when something else lies over the middle of the control. */
   let onlyCovered: Bool?
   /** "press": not after this (ms since 1970): by then a click was made instead. */
   let before: Double?
-  /** "menu-press": the command's titles from the menu bar down, as "menu" gave them. */
+  /** "menu-press": the command's titles from the menu bar down, as "menu" gave them. "names": where the apps are. */
   let path: [String]?
   /** "windows-at": the places asked about, [x, y] each, in screen points from the top left of the main display. */
   let points: [[Double]]?
   /**
    * "windows-at": windows that let clicks through (Freedive's own drawing layer), by window number.
-   * "playing": processes whose sound does not count (Freedive's own voice).
+   * "playing", "sound": processes whose sound does not count (Freedive's own voice).
    */
   let ignore: [Int]?
+  /** "sound": what to do, as `systemKeys` names it. */
+  let key: String?
+  /** "sound": how many presses, or the volume to set (0-100). */
+  let amount: Int?
+}
+
+/** The keyboard's own keys for sound, light and what plays, by the number IOKit gives them (ev_keymap.h). */
+let systemKeys: [String: Int] = [
+  "volume-up": 0, "volume-down": 1, "brightness-up": 2, "brightness-down": 3, "play": 16, "pause": 16, "next-track": 17, "previous-track": 18
+]
+
+/** Presses one of them as the keyboard does, so macOS shows it and whatever plays now hears it, whichever app is in front. */
+func pressSystemKey(_ key: Int) -> Bool {
+  for (state, flags) in [(0xa, 0xa00), (0xb, 0xb00)] {
+    let event = NSEvent.otherEvent(
+      with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(flags)), timestamp: 0, windowNumber: 0,
+      context: nil, subtype: 8, data1: (key << 16) | (state << 8), data2: -1)
+    guard let made = event?.cgEvent else { return false }
+    made.post(tap: .cghidEventTap)
+  }
+  return true
+}
+
+/** The speakers sound comes out of now: their volume and whether they are muted, read and set. */
+struct Speakers {
+  let device: AudioObjectID
+  private static func at(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+  }
+  private var volumeAt = Speakers.at(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput)
+  private var muteAt = Speakers.at(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)
+
+  init?() {
+    var which = Speakers.at(kAudioHardwarePropertyDefaultOutputDevice)
+    var found = AudioObjectID(0)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &which, 0, nil, &size, &found) == noErr, found != 0 else { return nil }
+    device = found
+  }
+
+  var volume: Int? {
+    var at = volumeAt
+    var value: Float32 = 0
+    var size = UInt32(MemoryLayout<Float32>.size)
+    return AudioObjectGetPropertyData(device, &at, 0, nil, &size, &value) == noErr ? Int((value * 100).rounded()) : nil
+  }
+
+  func setVolume(_ percent: Int) -> Bool {
+    var at = volumeAt
+    var value = Float32(min(100, max(0, percent))) / 100
+    return AudioObjectSetPropertyData(device, &at, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
+  }
+
+  var muted: Bool? {
+    var at = muteAt
+    var value: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    return AudioObjectGetPropertyData(device, &at, 0, nil, &size, &value) == noErr ? value == 1 : nil
+  }
+
+  func setMuted(_ on: Bool) -> Bool {
+    var at = muteAt
+    var value: UInt32 = on ? 1 : 0
+    return AudioObjectSetPropertyData(device, &at, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
+  }
+}
+
+/**
+ * Louder, quieter, mute, pause, next song: done here, with no app in front of it. What was so already is left alone
+ * ("already"): the key that pauses also starts what is paused.
+ */
+func sound(req: HelperRequest) -> [String: Any] {
+  let speakers = Speakers()
+  let ignore = Set((req.ignore ?? []).map(pid_t.init))
+  func now(_ more: [String: Any]) -> [String: Any] {
+    var out: [String: Any] = ["id": req.id]
+    if let volume = speakers?.volume { out["volume"] = volume }
+    if let muted = speakers?.muted { out["muted"] = muted }
+    return out.merging(more) { $1 }
+  }
+  switch req.key ?? "" {
+  case "state":
+    return now(["ok": true].merging(playing(ignore: ignore).filter { $0.key == "playing" }) { $1 })
+  case "mute", "unmute":
+    let on = req.key == "mute"
+    guard let speakers, let muted = speakers.muted else { return now(["ok": false, "error": "no-mute"]) }
+    if muted == on { return now(["ok": true, "already": true]) }
+    return now(["ok": speakers.setMuted(on)])
+  case "volume-to":
+    guard let speakers, let percent = req.amount, speakers.volume != nil else { return now(["ok": false, "error": "no-volume"]) }
+    if percent > 0, speakers.muted == true { _ = speakers.setMuted(false) }
+    return now(["ok": speakers.setVolume(percent)])
+  case "play", "pause":
+    // Without the list of who plays (macOS before 14.2) the key could do the opposite.
+    guard let plays = playing(ignore: ignore)["playing"] as? Bool else { return now(["ok": false, "error": "unknown"]) }
+    // macOS says "plays" for some ten seconds after a pause: `amount` 1 is a caller who paused it and knows better.
+    if plays == (req.key == "play"), req.amount != 1 { return now(["ok": true, "already": true]) }
+    return now(["ok": pressSystemKey(systemKeys["play"]!)])
+  default:
+    guard let key = systemKeys[req.key ?? ""] else { return now(["ok": false, "error": "unknown-key"]) }
+    for press in 0..<min(16, max(1, req.amount ?? 1)) {
+      if press > 0 { usleep(12_000) }
+      guard pressSystemKey(key) else { return now(["ok": false, "error": "not-sent"]) }
+    }
+    return now(["ok": true])
+  }
 }
 
 /** Whether an app other than these plays sound now: a song goes into the microphone too. Says only yes or no, never which app. */
@@ -147,6 +256,10 @@ func toggleState(_ el: AXUIElement, role: String, subrole: String) -> Bool? {
 var manualAxEnabledPids = Set<pid_t>()
 var handleGen: Int = 0
 var elementHandles: [String: AXUIElement] = [:]
+/// The links of the page last listed whole, in view or not.
+var pageLinkHandles: [String: AXUIElement] = [:]
+/// The field that was last given the cursor, kept longer than a listing: whether it is still there tells a page that put another in its place.
+var writtenIn: (handle: String, el: AXUIElement)?
 /// The link or button last scrolled to, whatever has been listed since.
 let revealedHandle = "revealed"
 
@@ -311,6 +424,7 @@ func windowsAt(req: HelperRequest) -> [String: Any] {
   }
   let ignored = Set(req.ignore ?? [])
   var bundles: [pid_t: String] = [:]
+  var files: [pid_t: String] = [:]
   var out: [[[String: Any]]] = []
   for point in points {
     var stack: [[String: Any]] = []
@@ -328,11 +442,16 @@ func windowsAt(req: HelperRequest) -> [String: Any] {
             let rect = CGRect(dictionaryRepresentation: dict), rect.contains(at) else { continue }
       let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
       let pid = pid_t(pidNum.int32Value)
-      if bundles[pid] == nil { bundles[pid] = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "" }
+      if bundles[pid] == nil {
+        let app = NSRunningApplication(processIdentifier: pid)
+        bundles[pid] = app?.bundleIdentifier ?? ""
+        files[pid] = app?.bundleURL?.deletingPathExtension().lastPathComponent ?? ""
+      }
       stack.append([
         "pid": Int(pid),
         "owner": info[kCGWindowOwnerName as String] as? String ?? "",
         "bundleId": bundles[pid] ?? "",
+        "file": files[pid] ?? "",
         "layer": layer
       ])
       if layer == 0 || stack.count >= 12 { break }
@@ -384,6 +503,8 @@ func appMetadata(targetPid: Int32?, excludePid: Int32?) -> (app: NSRunningApplic
   if let bundleId = app.bundleIdentifier {
     info["bundleId"] = bundleId
   }
+  // On a Korean Mac it is "메모" that is in front; the list of installed apps, and whoever opened it, call it "Notes".
+  if let file = app.bundleURL?.deletingPathExtension().lastPathComponent, file != name { info["file"] = file }
   if let win = frontWindowOf(appEl) {
     if let title = stringAttr(win, kAXTitleAttribute as String) {
       info["title"] = title
@@ -1175,7 +1296,7 @@ func placeNamed(req: HelperRequest) -> [String: Any] {
 /// WebKit lists what a list of its own has scrolled away as if it were in view: that is brought into view first.
 /// `gone`: the page has put another in its place, or taken it away.
 func placeNow(req: HelperRequest) -> [String: Any] {
-  guard let handle = req.handle, let el = elementHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  guard let handle = req.handle, let el = elementHandles[handle] ?? (writtenIn?.handle == handle ? writtenIn?.el : nil) else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
   guard var at = frameOf(el) else { return ["id": req.id, "ok": false, "error": "gone"] }
   if copyAttr(el, "AXDOMClassList") != nil, copyAttr(el, "ChromeAXNodeId") == nil, AXUIElementPerformAction(el, "AXScrollToVisible" as CFString) == .success {
     // Nothing moves when it is in view already. When it does, it is waited for until it stands still.
@@ -1340,6 +1461,52 @@ func rowTexts(req: HelperRequest) -> [String: Any] {
   return ["id": req.id, "ok": true, "rows": rows]
 }
 
+/// The page a thing in it stands in, by its own address: not that of a frame inside the page.
+func pageAround(_ el: AXUIElement) -> String? {
+  var page: String?
+  var at = parentOf(el)
+  for _ in 0..<80 {
+    guard let next = at else { break }
+    if stringAttr(next, kAXRoleAttribute as String) == "AXWebArea", let address = addressOf(next) { page = address }
+    at = parentOf(next)
+  }
+  return page
+}
+
+/// Every link of the page this one stands in, in the page's own order, in view or not: `[[handle, address, name]]`.
+func allLinks(req: HelperRequest) -> [String: Any] {
+  let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
+  guard !meta.secure, let handle = req.handle, let from = elementHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  var at: AXUIElement? = from
+  for _ in 0..<80 {
+    guard let one = at, stringAttr(one, kAXRoleAttribute as String) != "AXWebArea" else { break }
+    at = parentOf(one)
+  }
+  let query: [String: Any] = ["AXSearchKey": "AXLinkSearchKey", "AXResultsLimit": 1500, "AXDirection": "AXDirectionNext"]
+  var found: CFTypeRef?
+  guard let page = at, AXUIElementCopyParameterizedAttributeValue(page, "AXUIElementsForSearchPredicate" as CFString, query as CFDictionary, &found) == .success,
+        let links = found as? [AXUIElement], !links.isEmpty else { return ["id": req.id, "ok": false, "error": "not-found"] }
+  let end = Date().addingTimeInterval(0.5)
+  pageLinkHandles = [:]
+  var all: [[String]] = []
+  for (index, link) in links.enumerated() {
+    // Half a list tells nothing of which one is the tenth.
+    if Date() > end { return ["id": req.id, "ok": false, "error": "too-many"] }
+    guard let value = copyAttr(link, "AXURL"), CFGetTypeID(value) == CFURLGetTypeID() else { continue }
+    let key = "page:\(index)"
+    pageLinkHandles[key] = link
+    all.append([key, ((value as! CFURL) as URL).absoluteString, String((stringAttr(link, kAXTitleAttribute as String) ?? stringAttr(link, kAXDescriptionAttribute as String) ?? "").prefix(200))])
+  }
+  return ["id": req.id, "ok": true, "links": all]
+}
+
+/// Scrolls one of those links into view. Presses nothing.
+func bringUp(req: HelperRequest) -> [String: Any] {
+  guard let handle = req.handle, let link = pageLinkHandles[handle] else { return ["id": req.id, "ok": false, "error": "stale-handle"] }
+  let err = AXUIElementPerformAction(link, "AXScrollToVisible" as CFString)
+  return ["id": req.id, "ok": err == .success, "code": Int(err.rawValue)]
+}
+
 func linkTargets(req: HelperRequest) -> [String: Any] {
   let meta = appMetadata(targetPid: req.pid, excludePid: req.excludePid)
   guard !meta.secure, let appEl = meta.appEl, let window = frontWindowOf(appEl) else { return ["id": req.id, "ok": false, "error": "not-found"] }
@@ -1374,7 +1541,9 @@ func linkTargets(req: HelperRequest) -> [String: Any] {
   }
   // Several links of one name: all of them, in the order of the page.
   let named = (req.labels ?? []).map { label -> Any in found[plainName(label)].map { $0.count == 1 ? $0[0] as Any : Array($0.prefix(40)) as Any } ?? NSNull() }
-  return ["id": req.id, "ok": true, "to": listed + named]
+  var reply: [String: Any] = ["id": req.id, "ok": true, "to": listed + named]
+  if req.page == true, let page = (req.handles ?? []).lazy.compactMap({ elementHandles[$0].flatMap(pageAround) }).first { reply["page"] = page }
+  return reply
 }
 
 /// Whether a page in front is now at the address of the noted link. `within`: it was only another place on the same page.
@@ -1389,6 +1558,23 @@ func followedLink(req: HelperRequest) -> [String: Any] {
   )
   let page = { (address: String) in String(address.prefix { $0 != "#" }) }
   return ["id": req.id, "ok": here, "within": page(link.to) == page(link.from)]
+}
+
+/** What the apps at these paths are called in the person's language ("연락처" for Contacts.app); "" where only their file says it. */
+func localNames(req: HelperRequest) -> [String: Any] {
+  let own = { (table: Any?) -> String? in
+    let names = table as? [String: Any]
+    return (names?["CFBundleDisplayName"] ?? names?["CFBundleName"]) as? String
+  }
+  let names = (req.path ?? []).map { path -> String in
+    guard let bundle = Bundle(path: path),
+          let language = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: Locale.preferredLanguages).first else { return "" }
+    // Apple's own apps keep all languages in one table, others a file for each.
+    if let all = bundle.path(forResource: "InfoPlist", ofType: "loctable"), let name = own(NSDictionary(contentsOfFile: all)?[language]) { return name }
+    guard let one = bundle.path(forResource: "InfoPlist", ofType: "strings", inDirectory: nil, forLocalization: language) else { return "" }
+    return own(NSDictionary(contentsOfFile: one)) ?? ""
+  }
+  return ["id": req.id, "ok": true, "called": names]
 }
 
 func activateApp(req: HelperRequest) -> [String: Any] {
@@ -1621,6 +1807,7 @@ struct FreediveAxHelper {
       case "focus":
         if let handle = req.handle, let el = elementHandles[handle], !takesNoText(el, role: stringAttr(el, kAXRoleAttribute as String) ?? "") {
           let err = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+          writtenIn = (handle, el)
           writeJson(["id": req.id, "ok": err == .success, "code": Int(err.rawValue)])
         } else {
           writeJson(["id": req.id, "ok": false, "error": "stale-handle"])
@@ -1629,6 +1816,8 @@ struct FreediveAxHelper {
         writeJson(setValue(req: req))
       case "activate":
         writeJson(activateApp(req: req))
+      case "names":
+        writeJson(localNames(req: req))
       case "page":
         writeJson(pageControls(req: req))
       case "page-text":
@@ -1643,12 +1832,19 @@ struct FreediveAxHelper {
         writeJson(rowTexts(req: req))
       case "links":
         writeJson(linkTargets(req: req))
+      case "all-links":
+        writeJson(allLinks(req: req))
+      case "bring-up":
+        writeJson(bringUp(req: req))
       case "followed":
         writeJson(followedLink(req: req))
       case "windows-at":
         writeJson(windowsAt(req: req))
       case "playing":
-        writeJson(playing(ignore: Set((req.ignore ?? []).map(pid_t.init))))
+        // Its answer had no number, so nobody ever got it: the app took "unknown" after 250 ms, every time (TASK-92).
+        writeJson(playing(ignore: Set((req.ignore ?? []).map(pid_t.init))).merging(["id": req.id]) { $1 })
+      case "sound":
+        writeJson(sound(req: req))
       case "menu":
         writeJson(listMenu(req: req))
       case "menu-press":

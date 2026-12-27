@@ -213,11 +213,12 @@ describe('local commands', () => {
     // In Mail or Slack "search for" is the app's own search; with no front app known, nothing is assumed.
     expect(parseLocalCommand('search for weather in seoul', { platform: 'darwin', frontApp: 'Slack' })).toBeNull()
     expect(parseLocalCommand('날씨 검색해줘', { platform: 'darwin' })).toBeNull()
-    // The selection, a site's own search or the page: the model looks at the screen.
+    // Words on the page are the browser's own to find.
+    expect(parseLocalCommand('search for prices on this page', browser)?.actions).toEqual([{ type: 'key', keys: ['cmd', 'f'] }, { type: 'type', text: 'prices' }])
+    // The selection or another site's own search: the model looks at the screen.
     expect(parseLocalCommand('이거 검색해줘', browser)).toBeNull()
     expect(parseLocalCommand('search for this', browser)).toBeNull()
     expect(parseLocalCommand('디즈니플러스에서 무빙 검색해줘', browser)).toBeNull()
-    expect(parseLocalCommand('search for prices on this page', browser)).toBeNull()
   })
 
   it("answers Freefall's everyday requests bench on the first try (freefall tests/bench/everyday_requests)", () => {
@@ -369,6 +370,8 @@ describe('local commands', () => {
       expect(asksToBeShown(text), text).toBe(true)
     for (const text of ['turn on dark mode', 'show me my calendar', '다크 모드 켜줘', 'open Safari', 'where2go'])
       expect(asksToBeShown(text), text).toBe(false)
+    // Asked where it is, and asked to open it in the end (TASK-92).
+    for (const text of ["where's the sound output thing, open it", '알림 설정 어디서 바꿔 그것만 열어줘', '声音输出在哪，打开一下']) expect(asksToBeShown(text), text).toBe(false)
   })
 
   it('hears "keep going" in each language, and not a new task', () => {

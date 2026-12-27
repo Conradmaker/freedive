@@ -39,6 +39,7 @@ import type {
 } from '@shared/bridge'
 import { LocalStt, type SttConsent, type SttConsentHook } from '../audio/stt'
 import { CaptureController } from '../capture/capture-controller'
+import { Eyes, eyesBinary } from '../capture/eyes'
 import type { Bounds } from '../core/coordinates'
 import type { FrameSource, ObservedFrame, Reached } from '../core/orchestrator'
 import { DryRunDriver } from '../platform/dry-run'
@@ -218,7 +219,7 @@ export async function launchElectronApp(): Promise<void> {
     const panel = panelRects()
     return stacks.map((stack, i) => ({
       own: hitsOwnUi(points[i]!, panel) || stack.some((one) => one.pid === process.pid),
-      apps: stack.filter((one) => one.pid !== process.pid).map((one) => ({ name: one.owner, ...(one.bundleId ? { bundleId: one.bundleId } : {}) }))
+      apps: stack.filter((one) => one.pid !== process.pid).map((one) => ({ name: one.owner, ...(one.bundleId ? { bundleId: one.bundleId } : {}), ...(one.file ? { file: one.file } : {}) }))
     }))
   }
   /** Freedive's main window goes behind the app that is being worked in, once, instead of blocking each click there. */
@@ -282,9 +283,12 @@ export async function launchElectronApp(): Promise<void> {
   const driver: PlatformDriver = e2e
     ? new DryRunDriver()
     : createPlatformDriver(undefined, undefined, (point) => screen.dipToScreenPoint(point))
+  const eyesPath = e2e ? undefined : eyesBinary()
   const capture = e2e
     ? undefined
     : new CaptureController({
+        ...(eyesPath ? { eyes: new Eyes(eyesPath) } : {}),
+        shownWindows: () => windowNumber(mainWindow),
         fps: store.settings.captureFps,
         maxEdge: store.settings.captureMaxEdge,
         frontOnly: store.settings.captureFrontOnly === true,
@@ -564,6 +568,7 @@ export async function launchElectronApp(): Promise<void> {
     appIcon,
     ...(e2e ? {} : { defaultBrowser }),
     // Freedive's own voice (the renderer's and the audio process's sound) is no music.
+    ...(process.platform === 'darwin' && !e2e && driver.soundNow ? { soundNow: () => driver.soundNow!(app.getAppMetrics().map((one) => one.pid)) } : {}),
     ...(process.platform === 'darwin' && !e2e && driver.playing ? { soundPlaying: () => driver.playing!(app.getAppMetrics().map((one) => one.pid)) } : {}),
     isOwnWindowFocused: () =>
       [mainWindow, overlayWindow, panelWindow].some(
@@ -1089,6 +1094,7 @@ export async function launchElectronApp(): Promise<void> {
   app.on('before-quit', () => {
     isQuitting = true
     controllerRef?.dispose()
+    capture?.dispose()
     globalShortcut.unregisterAll()
     tray?.destroy()
   })

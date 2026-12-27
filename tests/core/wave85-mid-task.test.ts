@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Action } from '@shared/actions'
 import type { EngineEvent } from '@shared/events'
 import type { Provider, ProviderRequest, ProviderResponse } from '@shared/provider'
-import { aboutTheWork, asksHowFar, besideTheWork, howFar, saysGoOn } from '../../src/main/core/mid-task'
+import { aboutTheWork, asksHowFar, besideTheWork, howFar, onlyPleased, saysGoOn } from '../../src/main/core/mid-task'
 import { DemoProvider } from '../../src/main/core/demo-provider'
 import { Orchestrator } from '../../src/main/core/orchestrator'
 import { DEFAULT_SETTINGS } from '../../src/main/core/settings'
@@ -12,6 +12,11 @@ describe('words said while Freedive works', () => {
   it.each(['응 근데 흰색으로', '좋아 이제 메일 열어줘', '계속 아래로 내려줘', '네이버 열어줘', '그래프 그려줘', 'okay open Safari', 'good morning message to Kim', 'right one please, the red', '好友列表打开', '아니'])('"%s" is something else', (said) => expect(saysGoOn(said)).toBe(false))
   it.each(['얼마나 남았어?', '몇 개 남았어', '아직 얼마나 더 걸려?', 'how many are left?', 'how much longer', 'あとどれくらい？', '还剩几个？', '지금 어디까지 했어?', '다 됐어?', '뭐 하고 있어', '아직 멀었어?', '진행 상황 알려줘', 'how far are you?', "how's it going", 'are you done yet?', '今どこまでできた？', '做到哪里了', 'कहाँ तक हुआ?'])('"%s" asks how far it is', (said) => expect(asksHowFar(said)).toBe(true))
   it.each(['배터리 얼마나 남았어?', '얼마나 남았는지 표에 적어줘', '많이 남은 것부터 지워줘', 'how many people live in Seoul', 'how much is left in my account', '어디까지 왔는지 지도에서 보여줘', '다 됐으면 메일 보내줘', '뭐 하고 있는지 민수한테 물어봐', 'how far is Busan from Seoul', 'what are you doing tonight, send that to Kim'])('"%s" does not', (said) => expect(asksHowFar(said)).toBe(false))
+  it('knows thanks for what was done, but not where an answer was asked for (TASK-100)', () => {
+    for (const said of ['고마워', '오 좋아', '잘했어', 'thanks', 'great, thank you', 'perfect', 'ありがとう', 'いいね', '谢谢', '太好了', 'शुक्रिया', 'बहुत अच्छा']) expect([said, onlyPleased(said, '소리를 줄였어요.')]).toEqual([said, true])
+    for (const said of ['고마워 이제 메일 열어 줘', '좋아 보이는 거 골라 줘', 'thank you note to Kim', 'great barrier reef', '谢谢你的爱', '이거 좋아?', '고맙다고 답장해 줘']) expect([said, onlyPleased(said, '소리를 줄였어요.')]).toEqual([said, false])
+    for (const asked of ['이 파일로 보낼까요?', 'Shall I send it?', '送ってもいいですか？']) expect(onlyPleased('좋아', asked)).toBe(false)
+  })
   it('says how far in the words of the person', () => {
     expect(howFar('Korean', { steps: 2, last: '무선 이어폰을 검색하겠습니다.', left: '정렬' })).toBe('2단계까지 했어요. 방금: “무선 이어폰을 검색하겠습니다”. 남은 일: “정렬”.')
     expect(howFar(undefined, { steps: 0 })).toBe('I have just started.')

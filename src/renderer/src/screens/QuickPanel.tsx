@@ -130,6 +130,7 @@ export function QuickPanel(): React.JSX.Element {
   const lastVerification = useAppStore((s) => s.lastVerification)
   const dictating = useAppStore((s) => s.dictating)
   const left = useAppStore((s) => s.left)
+  const waiting = useAppStore((s) => s.waiting)
   const micOn = useAppStore((s) => s.micOn)
   const sttDownload = useAppStore((s) => s.sttDownload)
   const micBlocked = useAppStore((s) => s.micBlocked)
@@ -338,7 +339,8 @@ export function QuickPanel(): React.JSX.Element {
   const lastAsk = [...timeline].reverse().find((e) => e.kind === 'user')
   const wellText = paused
     ? t('hud', 'pausedWell')
-    : current
+    // While they still speak, their words: a step done meanwhile takes no longer than a key.
+    : current && !(listening && partialTranscript)
       ? stepText(current.action, t as never)
       : (partialTranscript?.text ?? (listening ? t('hud', 'quickHintListening') : lastAsk?.kind === 'user' ? lastAsk.text : t('hud', 'thinking')))
   // A failed run may end without a summary: show the error itself.
@@ -485,6 +487,12 @@ export function QuickPanel(): React.JSX.Element {
         <LineRoll line={line} level={micLevel} />
       </button>
       <span className="fl-end" data-size="end">
+        {working && waiting && (
+          <span className="isl-time" title={waiting.join(' · ')} data-testid="panel-waiting">
+            <span aria-hidden="true">+{waiting.length}</span>
+            <span className="sr-only">{t('session', 'stepsNext', { said: waiting.join(' · ') })}</span>
+          </span>
+        )}
         {elapsed && !listening && <span className="isl-time">{elapsed}</span>}
         {paused && (
           <button type="button" className="fl-act is-primary" aria-label={t('hud', 'handBack')} title={t('hud', 'handBack')} onClick={() => invoke('session.resume')}>
@@ -640,7 +648,7 @@ export function QuickPanel(): React.JSX.Element {
                 </span>
                 {elapsed && <span className="isl-time">{elapsed}</span>}
               </div>
-              {steps.length > 0 && (
+              {(steps.length > 0 || (working && waiting)) && (
                 <ol className="isl-steps">
                   {done.slice(-3).map((s) => (
                     <li key={s.id} className={cx('isl-step', `is-${s.status}`)}>
@@ -661,6 +669,15 @@ export function QuickPanel(): React.JSX.Element {
                       <IconCircle size={16} aria-hidden="true" />
                       <span className="isl-label" title={left}>
                         {t('session', 'stepsLeft', { left })}
+                      </span>
+                    </li>
+                  )}
+                  {/* Said meanwhile: heard, and done as soon as this is. */}
+                  {working && waiting && (
+                    <li className="isl-step is-left" data-testid="panel-next">
+                      <IconCircle size={16} aria-hidden="true" />
+                      <span className="isl-label" title={waiting.join(' · ')}>
+                        {t('session', 'stepsNext', { said: waiting.join(' · ') })}
                       </span>
                     </li>
                   )}

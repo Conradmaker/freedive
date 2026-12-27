@@ -47,7 +47,7 @@ async function open(speaking: boolean) {
   await controller.invoke('session.start', [{}])
   const heard = (controller.audio as unknown as { deps: AudioControllerDeps }).deps
   const { orchestrator } = controller
-  vi.spyOn(orchestrator, 'working', 'get').mockReturnValue(true)
+  const working = vi.spyOn(orchestrator, 'working', 'get').mockReturnValue(true)
   const steer = vi.spyOn(orchestrator, 'steer').mockResolvedValue(undefined)
   const holds = vi.spyOn(orchestrator, 'voiceHeard')
   const letsGo = vi.spyOn(orchestrator, 'voiceIsElsewhere')
@@ -57,6 +57,8 @@ async function open(speaking: boolean) {
   }
   events.length = 0
   return {
+    controller,
+    working,
     heard,
     steer,
     holds,
@@ -110,6 +112,22 @@ describe('a voice over the voice of Freedive', () => {
     expect(h.heard.personsWords!('이번 사진에 그만해', 0.9)).toEqual({ words: '그만해', enough: true })
     // "별표" misread as a stop at the end of its own words stops nothing.
     expect(h.heard.personsWords!('이번 사진에 그만해', 0.55).enough).toBe(false)
+  })
+})
+
+describe('a command that was heard as something else (TASK-98)', () => {
+  it('is put right, but no answer to a card or to a question ever is', async () => {
+    const h = await open(false)
+    h.working.mockReturnValue(false)
+    expect(h.heard.heardRight!('창타다', ['창 닫아'])).toBe('창 닫아')
+    // What says something already stays, whatever else it may be.
+    expect(h.heard.heardRight!('소리 줄여', ['소리 꺼'])).toBe('소리 줄여')
+    const { controller } = h as unknown as { controller: { lastDone?: { verification: string; at: number }; openCard: () => unknown } }
+    controller.lastDone = { verification: 'asked', at: 1 }
+    expect(h.heard.heardRight!('창타다', ['창 닫아'])).toBe('창타다')
+    controller.lastDone = undefined
+    vi.spyOn(controller, 'openCard').mockReturnValue({ id: 'card' })
+    expect(h.heard.heardRight!('창타다', ['창 닫아'])).toBe('창타다')
   })
 })
 

@@ -5,6 +5,7 @@ import { isLoopbackUrl } from '@shared/base-url'
 import { isRealtimeProvider } from '@shared/provider-descriptors'
 import { isCliProviderId } from '@shared/cli-providers'
 import { chosenSide, sideModelNow } from '@shared/side-models'
+import type { SoundNow } from '@shared/system-keys'
 import type { Action } from '@shared/actions'
 import { DecisionPickers } from './decision-pickers'
 import { Updates, type UpdateEngine } from './updates'
@@ -214,6 +215,8 @@ export interface AppControllerDeps {
   defaultBrowser?: () => string | undefined
   /** Another app plays sound now: it goes into the microphone too. */
   soundPlaying?: () => Promise<boolean | null>
+  /** What plays and how loud, without Freedive's own voice. */
+  soundNow?: () => Promise<SoundNow | null>
   /** What a click at each DIP point would reach: a window of Freedive's own, or whose. */
   reaches?: (points: ReadonlyArray<{ x: number; y: number }>) => Promise<Reached[] | null>
   /** True while one of Freedive's own windows owns focus (ignore as takeover). */
@@ -677,6 +680,7 @@ export class AppController {
         ...(deps.movePanelAside ? { movePanelAside: (point) => deps.movePanelAside!(point) } : {}),
         ...(deps.defaultBrowser ? { defaultBrowser: () => deps.defaultBrowser!() } : {}),
         ...(deps.clearView ? { clearView: () => deps.clearView!() } : {}),
+        ...(deps.soundNow ? { soundNow: () => deps.soundNow!() } : {}),
         ...(deps.reaches ? { reaches: (points) => deps.reaches!(points) } : {}),
         ...(deps.refocusTarget ? { refocusTarget: () => deps.refocusTarget!() } : {})
       },
@@ -730,7 +734,12 @@ export class AppController {
       decider: new LocalDecider({ now: () => this.now() }),
       // Streaming early-start follows the v2 streamingIntent toggle lazily.
       earlyStart: () => this.store.settings.streamingIntentEnabled === true,
-      ...(deps.controlNames ? { controlNames: (name: string) => deps.controlNames!.english(name) } : {}),
+      ...(deps.controlNames
+        ? {
+            controlNames: (name: string) => deps.controlNames!.english(name),
+            inShort: { ask: (text: string, scene: string) => deps.controlNames!.short(text, scene), ready: (text: string, scene: string) => deps.controlNames!.shortReady(text, scene) }
+          }
+        : {}),
       ...(deps.browser ? { browser: () => this.browserWindow() } : {}),
       ...(deps.copyPage ? { copyPage: deps.copyPage } : {}),
       ...(deps.readPages ? { readPages: deps.readPages } : {}),
@@ -817,6 +826,11 @@ export class AppController {
         // never send microphone audio off-device.
       },
       personsWords: (text, sure) => this.personsWords(text, sure),
+      // An answer to a card or to a question is taken as it was heard: what sounds like it may be the opposite.
+      heardRight: (words, others) =>
+        this.openCard() || this.lastDone?.verification === 'asked' || this.instantWords(words)
+          ? words
+          : this.orchestrator.heardRight(words, others, resolveSttLanguage(this.store.settings.sttLanguage, this.deps.getOsLocale?.())),
       onWordsSoFar: (text, sure, enough) => this.heardSoFar(text, sure, enough),
       // At the first pause, planning starts; the turn takes that plan if the sentence ends there.
       // Also trigger crisp non-echo barge-in in `auto` mode instead of waiting out the full 900ms silence.
@@ -827,8 +841,10 @@ export class AppController {
         if (!this.saidElsewhere) this.orchestrator.voiceHeard(VOICE_READ_MS)
         void this.orchestrator.prefetchPlan(text).catch(() => undefined)
       },
+      onPausedParts: (text) => this.orchestrator.pausedAt(text),
       onPauseResumed: () => this.orchestrator.cancelPrefetch(),
       isInstant: (text) => this.instantWords(text),
+      instantSoon: async (text) => !this.openCard() && !this.store.settings.slowSpeech && (await this.orchestrator.shortSoon(text)) && this.instantWords(text),
       // Partial transcripts feed the orchestrator's streaming-intent path
       // (provisional planning only; fail-closed when streamingIntent is off).
       onPartialTranscript: (text) => {
@@ -850,7 +866,7 @@ export class AppController {
           this.orchestrator.speechStarted()
         } else if (!this.isTtsWindowActive()) {
           this.orchestrator.speechStarted()
-        } else return
+        } else return this.orchestrator.speechOverOwn()
         this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
       },
       onSpeechEnd: () => {
@@ -918,7 +934,14 @@ export class AppController {
       },
       // Whole-utterance stop word ("stop", "정지", "やめて", ...) only stops
       // the running task; it never reaches a provider as a new request.
-      onStopPhrase: () => {
+      onStopPhrase: (text) => {
+        // Nothing of Freedive's to stop, and a song or a video plays: it is said to that, and the mic stays as it was.
+        if (text && !this.isTtsWindowActive() && this.orchestrator.stopsWhatPlays(text)) {
+          if (!this.store.settings.autoListen) this.setMic(false)
+          this.heardSinceOpen = true
+          this.spoken = true
+          return void this.orchestrator.steer(text)
+        }
         this.setMic(false, false, true)
         void this.stopSpeaking()
         void this.orchestrator.stop('voice')
@@ -941,7 +964,7 @@ export class AppController {
     const card = this.openCard()
     if (card) return parseVoiceApproval(text, card) !== null
     if (!this.store.settings.localCommands) return false
-    const command = parseLocalCommand(text)
+    const command = parseLocalCommand(text) ?? this.orchestrator.everydayCommand(text)
     if (command) return endsEarly(command)
     // Whole-sentence phrases handled here; "다시"/"keep going" only while paused, where it means resume.
     if (asksToHideNumbers(text) || asksToRepeat(text) || dictationSwitch(text)) return true
@@ -950,7 +973,7 @@ export class AppController {
     if (this.orchestrator.marksOnScreen && (asksToClearMarks(text) || markColorRequest(text) !== undefined)) return true
     // "open the safety settings" with one Safety control listed: complete, and clicked with no model.
     // Not for someone who speaks slowly: a pause for thought must not cut the sentence.
-    return !this.store.settings.slowSpeech && (this.orchestrator.wordPickReady(text) || this.orchestrator.partsReady(text))
+    return !this.store.settings.slowSpeech && (this.orchestrator.asksOneThing(text) || this.orchestrator.wordPickReady(text) || this.orchestrator.partsReady(text) || this.orchestrator.knowsWay(text))
   }
 
   /** When the words being heard now began. */
@@ -1131,7 +1154,7 @@ export class AppController {
       saysGoOn(words) ||
       (sure >= MISHEARD_BELOW && this.heardSinceOpen && !this.micHeld && wordCount(words) >= ELSEWHERE_WORDS && localAddressed({ text: words }) === null && !this.orchestrator.isAboutTheWork(words))
     if (this.saidElsewhere) this.orchestrator.voiceIsElsewhere()
-    else this.orchestrator.voiceHeard(VOICE_BEGUN_MS)
+    else this.orchestrator.voiceHeard(VOICE_BEGUN_MS, words)
   }
 
   private ttsVoiceOptions(settings: FreediveSettings): TtsVoiceOptions {

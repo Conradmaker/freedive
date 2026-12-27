@@ -45,6 +45,45 @@ describe('applyBridgeEvent', () => {
     expect(state.thinking).toBeUndefined()
   })
 
+  it('puts the words above what was done while they were being said', () => {
+    const step = (turnId: string, actionId: string): BridgeEvent => ({ type: 'action', sessionId: 's1', turnId, actionId, action: clickAction, status: 'done', mode: 'drive', at: 5 })
+    const words = (text: string, at: number): BridgeEvent => ({ type: 'transcript', sessionId: 's1', role: 'user', text, final: true, at })
+    const phase = (what: 'started' | 'committed' | 'dropped', turnId: string): BridgeEvent => ({ type: 'session.earlyStart', sessionId: 's1', turnId, phase: what, at: 4 }) as BridgeEvent
+    const shown = (state: SessionViewState): string[] => state.timeline.map((entry) => (entry.kind === 'action' ? entry.actionId : entry.kind === 'user' ? entry.text : entry.kind))
+    const before = reduce(initialSessionState, [words('메모 열어 줘', 1), step('t1', 'a1')])
+    const taken = reduce(before, [phase('started', 't2'), step('t2', 'a2'), step('t2', 'a3'), words('소리 줄이고 자막 켜 줘', 9), phase('committed', 't2'), step('t2', 'a4')])
+    expect(shown(taken)).toEqual(['메모 열어 줘', 'a1', '소리 줄이고 자막 켜 줘', 'a2', 'a3', 'a4'])
+    // The next request stands at the end again.
+    expect(shown(reduce(taken, [words('위로', 12)])).at(-1)).toBe('위로')
+    // Not theirs: a request after it has nothing to do with it.
+    expect(shown(reduce(before, [phase('started', 't2'), step('t2', 'a2'), phase('dropped', 't2'), words('위로', 9)]))).toEqual(['메모 열어 줘', 'a1', 'a2', '위로'])
+  })
+
+  it('shows what was said meanwhile where it belongs: waiting, taken up, or done beside the work (TASK-99)', () => {
+    const step = (turnId: string, actionId: string): BridgeEvent => ({ type: 'action', sessionId: 's1', turnId, actionId, action: clickAction, status: 'done', mode: 'drive', at: 5 })
+    const words = (text: string, at: number): BridgeEvent => ({ type: 'transcript', sessionId: 's1', role: 'user', text, final: true, at })
+    const queue = (rest: object, at = 6): BridgeEvent => ({ type: 'session.queue', sessionId: 's1', waiting: [], at, ...rest })
+    const phase = (state: 'thinking' | 'idle' | 'done'): BridgeEvent => ({ type: 'session.state', sessionId: 's1', state, at: 7 })
+    const shown = (state: SessionViewState): string[] => state.timeline.map((entry) => (entry.kind === 'action' ? entry.actionId : entry.kind === 'user' ? entry.text : entry.kind))
+
+    const running = reduce(initialSessionState, [words('이 글 요약해 줘', 1), phase('thinking'), step('t1', 'a1'), { type: 'progress', sessionId: 's1', left: '요약 쓰기', at: 2 } as BridgeEvent])
+    // It waits: not in the list yet, and what the work has left still shows.
+    const waits = reduce(running, [words('자막 켜 줘', 5), queue({ waiting: ['자막 켜 줘'], heard: true })])
+    expect([shown(waits), waits.waiting, waits.left]).toEqual([['이 글 요약해 줘', 'a1'], ['자막 켜 줘'], '요약 쓰기'])
+    // The mark that was drawn for the work is still about it, too.
+    const drawn = reduce(running, [{ type: 'annotation', sessionId: 's1', annotation: { kind: 'point', x: 10, y: 20 }, at: 4 } as BridgeEvent])
+    expect(reduce(drawn, [words('자막 켜 줘', 5), queue({ waiting: ['자막 켜 줘'], heard: true })]).annotations).toEqual(drawn.annotations)
+    // Its turn comes.
+    const taken = reduce(waits, [step('t1', 'a2'), phase('done'), queue({ begins: '자막 켜 줘' }, 9), step('t2', 'a3')])
+    expect([shown(taken), taken.waiting]).toEqual([['이 글 요약해 줘', 'a1', 'a2', '자막 켜 줘', 'a3'], undefined])
+    // Done beside it: above the work, whose steps go on below its own request.
+    const beside = reduce(running, [words('소리 줄여 줘', 5), queue({ beside: 'b1' }), step('b1', 'b'), step('t1', 'a2')])
+    expect([shown(beside), beside.left]).toEqual([['소리 줄여 줘', 'b', '이 글 요약해 줘', 'a1', 'a2'], '요약 쓰기'])
+    // A word on the work under way is one still, and a stop ends all that waits.
+    expect(shown(reduce(running, [words('아니 짧게', 5)]))).toEqual(['이 글 요약해 줘', 'a1', '아니 짧게'])
+    expect(reduce(waits, [phase('idle')]).waiting).toBeUndefined()
+  })
+
   it('replaces interim assistant text with the final transcript and keeps user messages', () => {
     let state = reduce(initialSessionState, [
       { type: 'transcript', sessionId: 's1', role: 'user', text: 'open the email', final: true, at: 10 },

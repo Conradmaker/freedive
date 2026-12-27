@@ -590,6 +590,21 @@ describe('Orchestrator verification guards', () => {
     expect(await run('Notes', 'SecurityAgent')).toBe('blocked')
   })
 
+  it('leaves a window of an excluded app alone when it stands beside the one in front', async () => {
+    const run = async (under: { name: string; file?: string }) => {
+      const h = makeHarness({ approvalMode: 'full-access', excludedApps: ['Freedive', 'Notes'] })
+      h.diff = () => ({ score: 5, changedRatio: 0.1 })
+      h.activeApp = { name: 'Safari' }
+      h.reaches = (points) => points.map(() => ({ own: false, apps: [under] }))
+      h.queue([() => plan([{ type: 'click', x: 300, y: 300 }, { type: 'done' }]), () => plan([{ type: 'done', summary: 'Left it' }])])
+      await h.orchestrator.sendText('press it')
+      const click = actionEvents(h.events).filter((e) => e.action.type === 'click').at(-1)
+      return [click?.status, click?.detail, h.driver.executed.some((e) => e.type === 'click')]
+    }
+    expect(await run({ name: 'Safari' })).toEqual(['done', expect.anything(), true])
+    expect(await run({ name: '메모', file: 'Notes' })).toEqual(['blocked', 'excluded-app', false])
+  })
+
   it('blocks own-UI targets without an approval prompt and feeds the reason back', async () => {
     const h = makeHarness({ approvalMode: 'ask' })
     h.ownUiRects = [{ x: 400, y: 900, width: 200, height: 80 }]
@@ -866,44 +881,49 @@ describe('Orchestrator verification guards', () => {
     expect(h.driver.executed.some((a) => a.type === 'click')).toBe(false)
   })
 
-  it('"click Archive" clicks the one control with that name, with no model call: at once with full access, after asking otherwise', async () => {
-    const quick = makeHarness({ localCommands: true, approvalMode: 'full-access' })
-    quick.diff = () => ({ score: 10, changedRatio: 0.2 })
-    quick.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
-    quick.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
-    await quick.orchestrator.sendText('hello')
-    await quick.orchestrator.sendText('Archive 눌러줘')
-    expect(quick.events.some((event) => event.type === 'approval.request')).toBe(false)
-    expect(quick.requests).toHaveLength(1)
-    expect(quick.driver.executed.filter((a) => a.type === 'click')).toEqual([{ type: 'click', x: 300, y: 200, label: 'Archive' }])
-
-    const h = makeHarness({ localCommands: true, approvalMode: 'risky-only' })
+  // Until 0.9.1 the name of a control asked first in "Ask if risky", and by hand: slower than leaving it to the brain (TASK-93).
+  it.each(['full-access', 'risky-only', 'ask'] as const)('"Archive 눌러줘" clicks the one control with that name, with no model call (%s)', async (approvalMode) => {
+    const h = makeHarness({ localCommands: true, approvalMode })
     h.diff = () => ({ score: 10, changedRatio: 0.2 })
     h.elements = [{ role: 'button', label: 'Archive', x: 300, y: 200 }]
     h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
     await h.orchestrator.sendText('hello')
     const turn = h.orchestrator.sendText('Archive 눌러줘')
-    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
-    const request = h.events.find((event) => event.type === 'approval.request')
-    h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'once' })
+    if (approvalMode === 'ask') {
+      await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
+      const request = h.events.find((event) => event.type === 'approval.request')
+      h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'once' })
+    }
     await turn
+    expect(h.events.filter((event) => event.type === 'approval.request')).toHaveLength(approvalMode === 'ask' ? 1 : 0)
     expect(h.requests).toHaveLength(1)
     expect(h.driver.executed.filter((a) => a.type === 'click')).toEqual([{ type: 'click', x: 300, y: 200, label: 'Archive' }])
   })
 
-  it('"Search에 cats 입력해줘" clicks the one field called Search and types, asking once (Opensky)', async () => {
-    const h = makeHarness({ localCommands: true, approvalMode: 'full-access' })
+  it.each([['Delete', '삭제'], ['Send', '보내기'], ['Pay now', '결제하기']])('a name that deletes, sends or pays asks all the same: %s', async (...labels) => {
+    for (const label of labels) {
+      const h = makeHarness({ localCommands: true, approvalMode: 'risky-only' })
+      h.elements = [{ role: 'button', label, x: 300, y: 200 }]
+      h.queue([() => plan([{ type: 'done', summary: 'Hi' }]), () => plan([{ type: 'click', x: 300, y: 200, label }, { type: 'done' }])])
+      await h.orchestrator.sendText('hello')
+      const turn = h.orchestrator.sendText(`${label} 눌러줘`)
+      await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request'), label).toBe(true))
+      const request = h.events.find((event) => event.type === 'approval.request')
+      h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: false })
+      await turn
+      expect(h.driver.executed.filter((a) => a.type === 'click'), label).toEqual([])
+    }
+  })
+
+  it('"Search에 cats 입력해줘" clicks the one field called Search and types, without asking (Opensky)', async () => {
+    const h = makeHarness({ localCommands: true, approvalMode: 'risky-only' })
     h.diff = () => ({ score: 10, changedRatio: 0.2 })
     h.elements = [{ role: 'textfield', label: 'Search', x: 400, y: 60 }]
     h.queue([() => plan([{ type: 'done', summary: 'Hi' }])])
     await h.orchestrator.sendText('hello')
-    const turn = h.orchestrator.sendText('Search에 cats 입력해줘')
-    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'approval.request')).toBe(true))
-    const request = h.events.find((event) => event.type === 'approval.request')
-    h.orchestrator.respondToApproval({ requestId: request && request.type === 'approval.request' ? request.request.id : '', allow: true, scope: 'once' })
-    await turn
+    await h.orchestrator.sendText('Search에 cats 입력해줘')
     expect(h.requests).toHaveLength(1)
-    expect(h.events.filter((event) => event.type === 'approval.request')).toHaveLength(1)
+    expect(h.events.filter((event) => event.type === 'approval.request')).toHaveLength(0)
     expect(h.driver.executed.filter((a) => a.type !== 'done')).toEqual([
       { type: 'click', x: 400, y: 60, label: 'Search' },
       { type: 'type', text: 'cats' }
@@ -1121,9 +1141,9 @@ describe('Orchestrator verification guards', () => {
 
   it('bypasses app resolution for URLs and fails open when resolution throws', async () => {
     const h = makeHarness({ promptInjectionGuard: false })
-    let calls = 0
-    h.resolveApp = () => {
-      calls += 1
+    const asked = new Set<string>()
+    h.resolveApp = (query) => {
+      asked.add(query)
       throw new Error('inventory scan failed')
     }
     h.queue([
@@ -1135,7 +1155,7 @@ describe('Orchestrator verification guards', () => {
         ])
     ])
     await h.orchestrator.sendText('open the doc and slack')
-    expect(calls).toBe(1)
+    expect([...asked]).toEqual(['Slack'])
     expect(h.driver.executed.filter((action) => action.type === 'open-app')).toHaveLength(2)
   })
 

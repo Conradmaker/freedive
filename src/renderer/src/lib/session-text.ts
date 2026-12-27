@@ -132,6 +132,7 @@ export const DETAIL_KEY: Record<string, string> = {
   'Denied by user': 'session.approvalResolvedDenied',
   'Approval expired': 'session.activityApprovalExpired',
   'own-ui': 'session.detailOwnUi',
+  'excluded-app': 'session.detailExcludedApp',
   'teach-only': 'session.detailTeachOnly',
   'app-not-found': 'session.detailAppNotFound',
   'app-ambiguous': 'session.detailAppAmbiguous',
@@ -219,7 +220,8 @@ const ERROR_KEYS: Record<string, string> = {
   'provider-timeout': 'providerTimeout',
   'provider-offline': 'providerOffline',
   'provider-busy': 'providerBusy',
-  'invalid-plan': 'invalidPlan'
+  'invalid-plan': 'invalidPlan',
+  broke: 'generic'
 }
 
 /** The `errors` key for an engine error code, or nothing when its text is shown as it is. */
