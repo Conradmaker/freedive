@@ -5,6 +5,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-27
+
 ### Added
 
 - **Everyday commands without the wait.** "Pause", "a bit quieter", "back ten seconds", "next one", "full screen", "copy the link", "new note", "archive this": some seventy things people say all day are now done at once in five languages, without asking the model. Over a real YouTube video the first key was pressed 0.03 to 0.13 s after the words were clear, where a model needs 1.3 s and more. Of a hundred such commands it had never seen, it did 44 right by itself instead of 15, and 60 on a Mac with Apple Intelligence.
