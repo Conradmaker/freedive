@@ -40,11 +40,16 @@ test('only the three systems have a download', async () => {
 })
 
 test('the Worker and the files say the same about safety', async () => {
-  const [all] = readFileSync(join(import.meta.dirname, '../public/_headers'), 'utf8').split('\n\n')
+  const [all] = readFileSync(join(import.meta.dirname, '../public/_headers'), 'utf8').trim().split('\n\n')
   const said = Object.fromEntries(all!.split('\n').slice(1).map((line) => line.trim().split(/: (.*)/s).slice(0, 2)))
   assert.deepEqual(said, { ...HEADERS })
   const response = await visit('/')
   for (const [name, value] of Object.entries(HEADERS)) assert.equal(response.headers.get(name), value)
+})
+
+// _headers reaches a 404 too: a file asked for while a deployment is still spreading would stay missing in that browser.
+test('no file is kept without asking again', () => {
+  assert.doesNotMatch(readFileSync(join(import.meta.dirname, '../public/_headers'), 'utf8'), /cache-control/i)
 })
 
 test('Cloudflare sends the Worker the addresses it answers', () => {
