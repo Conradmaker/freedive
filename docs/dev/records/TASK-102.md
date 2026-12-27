@@ -24,11 +24,11 @@
 
 - 단위 18개, 타입, 린트, 빌드(파일 181개, 8.6MB) 통과.
 - Cloudflare 문서의 규칙(주소와 파일, `_headers`, 404)을 흉내 낸 서버에 실제 Worker를 물려 `pnpm check` 53개 통과. 다섯 언어의 링크 중 깨진 것 0, 다운로드 셋이 0.10.0 설치 파일로 간다.
-- **아직:** 실제 Cloudflare 실행 환경(`wrangler dev`)에서는 돌려 보지 않았다. 도구를 받는 데 허락이 필요하다.
+- Cloudflare의 실제 실행 엔진(`wrangler dev`, workerd)에서도 53개 통과, 경고 없음. `/`의 언어 이동, 304, 404, 헤더, 다운로드 셋을 따로 확인.
 
 ## 남은 일
 
-- `wrangler`를 개발 의존성으로 넣고 `pnpm start`로 다시 검사, CI에 `wrangler deploy --dry-run`.
+- 배포(`pnpm ship`). `wrangler`는 의존성에 넣지 않고 시험한 버전을 `pnpm dlx`로 부른다(200MB쯤이라 앱과 CI 설치를 늘리지 않으려고).
 - **`src/lib/site.ts`의 `SITE_URL`을 실제 주소로**(지금은 localhost. 대표 주소, 사이트맵, 공유 이미지에 쓰인다).
-- 사람이 할 일: Cloudflare 로그인, 주소 정하기. 그다음 저장소 홈페이지와 README에 링크.
+- 처음에는 계정의 무료 주소(`workers.dev`)로. 도메인을 정하면 바꾼다. 그다음 저장소 홈페이지와 README에 링크.
 - main에 푸시하면 저절로 올라가게 하려면 Cloudflare 화면에서 저장소를 연결한다(Root directory `site`).

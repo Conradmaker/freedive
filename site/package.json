@@ -8,8 +8,8 @@
   "scripts": {
     "dev": "next dev --port 4180",
     "build": "next build && node scripts/pictures.mjs",
-    "start": "wrangler dev --port 4180",
-    "ship": "pnpm build && wrangler deploy",
+    "start": "pnpm dlx wrangler@4.162.0 dev --port 4180",
+    "ship": "pnpm build && pnpm dlx wrangler@4.162.0 deploy",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "oxlint src tests scripts worker",
     "test": "node --test tests/*.test.ts",

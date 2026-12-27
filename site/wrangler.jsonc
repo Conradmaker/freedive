@@ -1,8 +1,7 @@
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "freedive",
   "main": "worker/index.ts",
-  "compatibility_date": "2026-12-15",
+  "compatibility_date": "2026-11-13",
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",
