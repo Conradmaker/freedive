@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "freedive",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-15",
+  "assets": {
+    "directory": "./out",
+    "binding": "ASSETS",
+    // All other addresses are files, which Cloudflare sends by itself and does not count.
+    "run_worker_first": ["/", "/en", "/download/*"],
+    "not_found_handling": "404-page"
+  }
+}

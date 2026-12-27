@@ -1,5 +1,8 @@
 import type { MetadataRoute } from 'next'
 
+// Without a server it is written once, when the page is built.
+export const dynamic = 'force-static'
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Freedive',

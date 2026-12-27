@@ -215,19 +215,19 @@ export const zh: Dict = {
     ]
   },
   start: {
-    title: '四行命令，马上运行。',
-    sub: '需要 Node.js 24 或更高版本，以及 pnpm。内置演示会立刻演练一次滚动：不需要密钥，不发送任何内容，也不碰任何东西。',
+    title: '下载，然后开口说。',
+    sub: '选择适合你电脑的文件。内置演示会立刻演练一次滚动：不需要密钥，不发送任何内容，也不碰任何东西。',
     download: '下载 {os} 版',
+    source: '从源码运行（Node.js 24 或更高版本，以及 pnpm）',
     copy: '复制',
     copied: '已复制',
     steps: ['允许访问屏幕', '选择模型', '设定快捷键'],
     stepsTitle: '首次运行只问三件事',
     platforms: [
-      { name: 'macOS 13+', state: '主要平台' },
-      { name: 'Linux（X11，64 位）', state: 'Beta' },
-      { name: 'Windows 10 / 11', state: 'Alpha' }
+      { name: 'macOS 13+，Apple 芯片', state: '主要平台', open: '目前还没有 Apple 签名。先打开一次，再到系统设置 › 隐私与安全性，点击“仍要打开”。' },
+      { name: 'Linux（X11，64 位）', state: 'Beta', open: '给文件加上可执行权限。在 Wayland 上只能演练。' },
+      { name: 'Windows 10 / 11', state: 'Alpha', open: '在 SmartScreen 窗口中选择“更多信息 › 仍要运行”。' }
     ],
-    note: '目前还没有安装包。在 GitHub 上 Watch 仓库的版本发布，出来时会收到通知。',
     guide: '阅读指南'
   },
   faq: {

@@ -215,19 +215,19 @@ export const ko: Dict = {
     ]
   },
   start: {
-    title: '네 줄이면 켜집니다.',
-    sub: 'Node.js 24 이상과 pnpm이 필요합니다. 들어 있는 데모가 바로 스크롤을 리허설해 보여 줍니다. 키도 필요 없고, 아무것도 보내거나 건드리지 않습니다.',
+    title: '받아서 바로 말해 보세요.',
+    sub: '내 컴퓨터에 맞는 파일을 받으세요. 들어 있는 데모가 바로 스크롤을 리허설해 보여 줍니다. 키도 필요 없고, 아무것도 보내거나 건드리지 않습니다.',
     download: '{os}용 다운로드',
+    source: '소스에서 실행하기 (Node.js 24 이상, pnpm)',
     copy: '복사',
     copied: '복사됨',
     steps: ['화면 접근 허용하기', '모델 고르기', '단축키 정하기'],
     stepsTitle: '처음 켜면 세 가지만 묻습니다',
     platforms: [
-      { name: 'macOS 13 이상', state: '주력' },
-      { name: 'Linux (X11, 64비트)', state: '베타' },
-      { name: 'Windows 10 / 11', state: '알파' }
+      { name: 'macOS 13 이상, Apple 실리콘', state: '주력', open: '아직 Apple 서명이 없습니다. 한 번 연 다음 시스템 설정 › 개인정보 보호 및 보안 › 그래도 열기를 누르세요.' },
+      { name: 'Linux (X11, 64비트)', state: '베타', open: '파일에 실행 권한을 주세요. Wayland에서는 리허설만 됩니다.' },
+      { name: 'Windows 10 / 11', state: '알파', open: 'SmartScreen 창에서 추가 정보 › 실행을 누르세요.' }
     ],
-    note: '설치 파일은 아직 없습니다. GitHub에서 릴리스 알림(Watch)을 켜 두면 나올 때 알 수 있습니다.',
     guide: '안내 읽기'
   },
   faq: {

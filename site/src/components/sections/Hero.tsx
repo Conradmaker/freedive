@@ -4,11 +4,10 @@ import { Demo } from '@/components/demo/Demo'
 import { LinkButton } from '@/components/ui/Button'
 import { GetButton } from '@/components/ui/GetButton'
 import type { Dict } from '@/i18n'
-import type { Release } from '@/lib/release'
-import { REPO } from '@/lib/site'
+import { REPO, VERSION } from '@/lib/site'
 import { Bubbles, Swell } from './Water'
 
-export function Hero({ t, release }: { t: Dict; release: Release }): React.JSX.Element {
+export function Hero({ t }: { t: Dict }): React.JSX.Element {
   let word = 0
   return (
     <section id="top" className="hero">
@@ -20,7 +19,7 @@ export function Hero({ t, release }: { t: Dict; release: Release }): React.JSX.E
         <a href={`${REPO}/releases`} className="enter hero-badge">
           <i />
           {t.hero.badge}
-          <span>v{release.version}</span>
+          <span>v{VERSION}</span>
         </a>
         <h1 className="display-1 mt-6">
           {t.hero.title.map((line) => (
@@ -40,7 +39,7 @@ export function Hero({ t, release }: { t: Dict; release: Release }): React.JSX.E
           {t.hero.sub}
         </p>
         <div className="enter mt-9 flex flex-wrap justify-center gap-3" style={{ '--d': '460ms' } as CSSProperties}>
-          <GetButton files={release.files} get={t.hero.primary} download={t.start.download} />
+          <GetButton get={t.hero.primary} download={t.start.download} />
           <LinkButton href={REPO} look="quiet">
             <IconBrandGithubFilled size={18} aria-hidden="true" />
             {t.hero.secondary}

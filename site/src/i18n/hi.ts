@@ -215,19 +215,19 @@ export const hi: Dict = {
     ]
   },
   start: {
-    title: 'चार लाइनों में चालू।',
-    sub: 'Node.js 24 या नया और pnpm चाहिए। अंदर मौजूद डेमो तुरंत एक स्क्रॉल का अभ्यास दिखाता है: न कोई की, न कुछ भेजा जाता है, न कुछ छुआ जाता है।',
+    title: 'डाउनलोड कीजिए और बोलिए।',
+    sub: 'अपने कंप्यूटर के लिए फ़ाइल चुनिए। अंदर मौजूद डेमो तुरंत एक स्क्रॉल का अभ्यास दिखाता है: न कोई की, न कुछ भेजा जाता है, न कुछ छुआ जाता है।',
     download: '{os} के लिए डाउनलोड',
+    source: 'सोर्स से चलाइए (Node.js 24 या नया, pnpm)',
     copy: 'कॉपी करें',
     copied: 'कॉपी हो गया',
     steps: ['स्क्रीन की अनुमति दें', 'मॉडल चुनें', 'अपना शॉर्टकट तय करें'],
     stepsTitle: 'पहली बार बस तीन बातें पूछता है',
     platforms: [
-      { name: 'macOS 13+', state: 'मुख्य' },
-      { name: 'Linux (X11, 64-बिट)', state: 'बीटा' },
-      { name: 'Windows 10 / 11', state: 'अल्फ़ा' }
+      { name: 'macOS 13+, Apple silicon', state: 'मुख्य', open: 'अभी Apple का हस्ताक्षर नहीं है। एक बार खोलिए, फिर System Settings › Privacy & Security › Open Anyway चुनिए।' },
+      { name: 'Linux (X11, 64-बिट)', state: 'बीटा', open: 'फ़ाइल को चलाने की अनुमति (executable) दीजिए। Wayland पर सिर्फ़ अभ्यास होता है।' },
+      { name: 'Windows 10 / 11', state: 'अल्फ़ा', open: 'SmartScreen में More info › Run anyway चुनिए।' }
     ],
-    note: 'इंस्टॉलर अभी नहीं है। GitHub पर रिलीज़ को Watch कर लीजिए, आते ही सूचना मिल जाएगी।',
     guide: 'गाइड पढ़ें'
   },
   faq: {

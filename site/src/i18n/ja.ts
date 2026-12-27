@@ -215,19 +215,19 @@ export const ja: Dict = {
     ]
   },
   start: {
-    title: '4行で動きます。',
-    sub: 'Node.js 24 以降と pnpm が必要です。内蔵のデモがすぐにスクロールをリハーサルします。キーは不要で、何も送らず、何も触りません。',
+    title: 'ダウンロードして、話すだけ。',
+    sub: 'お使いのコンピューターに合うファイルを選んでください。内蔵のデモがすぐにスクロールをリハーサルします。キーは不要で、何も送らず、何も触りません。',
     download: '{os} 版をダウンロード',
+    source: 'ソースから動かす（Node.js 24 以降、pnpm）',
     copy: 'コピー',
     copied: 'コピーしました',
     steps: ['画面へのアクセスを許可', 'モデルを選ぶ', 'ショートカットを決める'],
     stepsTitle: '初回に聞かれるのは3つだけ',
     platforms: [
-      { name: 'macOS 13 以降', state: 'メイン' },
-      { name: 'Linux (X11、64ビット)', state: 'ベータ' },
-      { name: 'Windows 10 / 11', state: 'アルファ' }
+      { name: 'macOS 13 以降、Apple シリコン', state: 'メイン', open: 'Apple の署名はまだありません。一度開いてから、システム設定 › プライバシーとセキュリティ › このまま開く を選びます。' },
+      { name: 'Linux (X11、64ビット)', state: 'ベータ', open: 'ファイルに実行権限を付けます。Wayland ではリハーサルのみです。' },
+      { name: 'Windows 10 / 11', state: 'アルファ', open: 'SmartScreen の画面で 詳細情報 › 実行 を選びます。' }
     ],
-    note: 'インストーラーはまだありません。GitHub でリリースを Watch しておくと、公開時に通知が届きます。',
     guide: 'ガイドを読む'
   },
   faq: {

@@ -214,19 +214,19 @@ export const en = {
     ]
   },
   start: {
-    title: 'Up and running in four lines.',
-    sub: 'You need Node.js 24 or later, and pnpm. The built-in demo rehearses a scroll right away: no keys, nothing sent, nothing touched.',
+    title: 'Download it and start talking.',
+    sub: 'Pick the file for your computer. The built-in demo rehearses a scroll right away: no keys, nothing sent, nothing touched.',
     download: 'Download for {os}',
+    source: 'Or run it from source, with Node.js 24 or later and pnpm',
     copy: 'Copy',
     copied: 'Copied',
     steps: ['Allow screen access', 'Pick a model', 'Choose your shortcut'],
     stepsTitle: 'The first run asks for three things',
     platforms: [
-      { name: 'macOS 13+', state: 'Primary' },
-      { name: 'Linux (X11, 64-bit)', state: 'Beta' },
-      { name: 'Windows 10 / 11', state: 'Alpha' }
+      { name: 'macOS 13+, Apple silicon', state: 'Primary', open: 'Not signed by Apple yet. Open it once, then choose System Settings › Privacy & Security › Open Anyway.' },
+      { name: 'Linux (X11, 64-bit)', state: 'Beta', open: 'Make the file executable. On Wayland it only rehearses.' },
+      { name: 'Windows 10 / 11', state: 'Alpha', open: 'In SmartScreen, choose More info › Run anyway.' }
     ],
-    note: 'There is no installer yet. Watch the repository’s releases on GitHub to hear when there is.',
     guide: 'Read the guide'
   },
   faq: {

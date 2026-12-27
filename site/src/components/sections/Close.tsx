@@ -6,13 +6,12 @@ import { GetButton } from '@/components/ui/GetButton'
 import { Reveal } from '@/components/ui/Reveal'
 import type { Dict } from '@/i18n'
 import type { Locale } from '@/i18n/config'
-import type { Release } from '@/lib/release'
 import { doc, REPO } from '@/lib/site'
 import { LanguageLinks } from './Nav'
 import { Bubbles, Surface, Swell } from './Water'
 
 /** Back at the surface: the last invitation and the footer share one stretch of water, with the name half under it. */
-export function Close({ t, locale, release }: { t: Dict; locale: Locale; release: Release }): React.JSX.Element {
+export function Close({ t, locale }: { t: Dict; locale: Locale }): React.JSX.Element {
   const f = t.footer
   const columns: Array<[string, Array<[string, string]>]> = [
     [
@@ -57,7 +56,7 @@ export function Close({ t, locale, release }: { t: Dict; locale: Locale; release
           <h2 className="display-1">{t.close.title}</h2>
           <p className="lead mt-5 max-w-[520px]">{t.close.sub}</p>
           <div className="mt-9 flex flex-wrap justify-center gap-3">
-            <GetButton files={release.files} get={t.hero.primary} download={t.start.download} />
+            <GetButton get={t.hero.primary} download={t.start.download} />
             <LinkButton href={REPO} look="quiet">
               <IconBrandGithubFilled size={18} aria-hidden="true" />
               {t.hero.secondary}
