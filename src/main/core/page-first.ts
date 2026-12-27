@@ -1,5 +1,6 @@
 import type { Action } from '@shared/actions'
 import { knownTarget, onlyToSee, placeUrl, searchUrl, SITE_NAMES } from './known-names'
+import { bareName } from './bare-name'
 import { withoutHungOn } from './hung-on'
 import { titleOnService } from './watching'
 import { asksToBeShown, parseLocalCommand, plainWords, type LocalCommandContext } from './local-commands'
@@ -131,7 +132,7 @@ const NOT_A_TOPIC = /에서|들어가|열고|켜고|네이버|티스토리|구�
 const WHO_WROTE = /\s*(?:다녀온|갔다\s*온|가\s*본|먹어\s*본|써\s*본|사용해\s*본|해\s*본|간|산|쓴)\s*(?:사람|분)(?:들)?(?:이|의|이\s*쓴)?$/
 function blogsAbout(text: string): { action: Opening; rest: string } | null {
   const topic = BLOGS_ABOUT.exec(text)?.[1]?.trim()
-  if (!topic || NOT_A_TOPIC.test(topic)) return null
+  if (!topic || NOT_A_TOPIC.test(topic) || /[가-힣]고\s(?!싶)/.test(topic)) return null
   const about = WHO_WROTE.test(topic) ? `${topic.replace(WHO_WROTE, '')} 후기` : topic
   const app = about.length > 3 || !/후기$/.test(about) ? searchUrl('naver', `${about.replace(/\s*후기$/, '')} 블로그 후기`) : undefined
   return app ? { action: { type: 'open-app', app }, rest: text } : null
@@ -145,7 +146,8 @@ function watchOn(said: string): { action: Opening; rest: string } | null {
 
 const YOUTUBE = /유튜브|유투브|\byoutube\b|ユーチューブ|油管|यूट्यूब/i
 /** Something is done before the site is named: "선크림 장바구니에 담고 유튜브 …", "add it to the cart and open my YouTube …". */
-const DEED_BEFORE = /(?:고|서|다음에?|뒤에?|후에?|,)\s|\b(?:and|then)\b|(?:して|って|んで|たら)[、,\s]?|然后|然後|，|और|फिर/i
+const NOTHING_BEFORE = /^(?:(?:인터넷|웹|브라우저|컴퓨터)\S*\s\S+|(?:ブラウザ|ネット)\S*|\S*(?:심심|피곤|우울|졸려|힘들어|추워|더워|비\s?와|눈\s?와)해?서|.*[^\s]*(?:았|었|였|했|났|갔|왔|됐|랐|렸|졌|쳤|겼|켰|꼈|섰|잤|샀|탔|봤|줬|췄|웠|뒀)고)\s*$/
+const DEED_BEFORE = /(?:고|서|다음에?|뒤에?|후에?|,)\s|\b(?:and|then)\b|(?:して|って|んで|たら)[、,\s]?|て[、,\s]*$|然后|然後|，|और|फिर/i
 
 function placeNamed(text: string): { at: string; later: boolean } | undefined {
   const named = YOUTUBE.exec(text)
@@ -165,12 +167,15 @@ export function placeAhead(input: string): string | undefined {
 function playOn(text: string, context?: LocalCommandContext): PageFirst | null {
   for (const pattern of PLAY) {
     const [, where = '', what = ''] = pattern.exec(text) ?? []
-    const query = what.trim().replace(/(?:を)?(?:探して|検索して|見つけて|さがして)$/, '').replace(/^(\S+\s\S.*?)\s+for\s+me$/i, '$1').replace(/^(?:me\s+)?(?:some|a\s+(?:bit|little)\s+of|a\s+few|an?)\s+(?=\S)/i, '')
+    const query = bareName(what).replace(/(?:を)?(?:探して|検索して|見つけて|さがして)$/, '').replace(/^(\S+\s\S.*?)\s+for\s+me$/i, '$1').replace(/^(?:me\s+)?(?:some|a\s+(?:bit|little)\s+of|a\s+few|an?)\s+(?=\S)/i, '')
     if (query.length < 2 || query.length > 80 || ON_THE_PAGE.test(query) || isChained(query) || !searchUrl('youtube', query)) continue
     const app = searchUrl('youtube', query)!
     // "크롬에서 유튜브 …": the browser that was named.
     const opened = where ? parseLocalCommand(`${where} 열어줘`, context)?.actions[0] : undefined
     const browser = opened?.type === 'open-app' ? opened.browser : undefined
+    // "엄마한테 문자 보내고 유튜브에서 빗소리 틀어 줘": that comes first, and must not be passed over.
+    const before = where.slice(0, Math.max(where.search(YOUTUBE), 0))
+    if (!browser && DEED_BEFORE.test(before) && !NOTHING_BEFORE.test(before)) return null
     // "아이유 노래": the first it finds will do; "20분짜리 요가" is chosen by the model.
     return { action: { type: 'open-app', app, ...(browser ? { browser } : {}) }, rest: text, ...(firstWillDo(query) ? { first: query } : {}) }
   }

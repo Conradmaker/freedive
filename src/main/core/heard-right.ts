@@ -7,9 +7,11 @@ import { soundsUnfinished } from '../audio/sentence-end'
 import { everydayAsk, hindiWords, koreanWords } from './everyday-asks'
 import { everydayAsks } from './everyday-said'
 import { deedsInHindi, hindiReader } from './hindi-in-latin'
+import { withoutHungOn } from './hung-on'
 import { koreanNames, lettersSaid } from './known-names'
 import { piecesOf } from './said-parts'
 import { lexiconOf, nearestMeant, nearly, nearReadings, type Lexicon, type Near } from './sounds-like'
+import { withoutTold } from './told-behind'
 
 export interface HeardWith {
   /** The words say something as they are: a rule knows them, or a name on screen. */
@@ -24,6 +26,9 @@ export interface HeardWith {
   language?: string
 }
 
+/** Longer than this it is an account of something, and no request with a reason. */
+const LONG_HINDI = 16
+
 /** In the other languages only what is written as another word again and again, and makes no sense as that one. */
 const WRITTEN_AS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:sword|sought|stored|sorted|short)(?=\s+(?:(?:it|them|these|this)\s+)?by\b)/i, 'sort'],
@@ -36,6 +41,12 @@ const WRITTEN_AS: ReadonlyArray<readonly [RegExp, string]> = [
   [/((?:もう)?ちょい|(?:もう)?ちょっと|もう少し)した[。.！!]*$/, '$1下'],
   [/([上下]一)夜/, '$1页'],
   [/资料[加家]/, '资料夹'],
+  // The same sound, and only one of the two is ever asked for.
+  [/自(?=(?:体)?(?:放大|变大|调大|调小|缩小|太小))/, '字'],
+  [/(?<=(?:一下|一点|一[首个]|全屏|字幕|出去|回去))巴/, '吧'],
+  [/^A(?=[一-鿿])/, '诶'],
+  [/^別途(?=(?:ごめん|すみません|ちょっと|動画|音|画面|字幕|次|これ|この))/, 'えっと、'],
+  [/\bone\.\s?(\d)(?=\s*(?:x|times|speed)\b)/i, '1.$1'],
   [/翻回(?=上一)/, '返回']
 ]
 
@@ -51,12 +62,14 @@ const OPENERS = ['켜', '켜줘', '켜봐', '열어', '열어줘', '열어봐', 
 /** Names that begin alike are told apart by what follows: "네이버 페이" is no "네이버 메일". */
 const FAMILY = /^(?:네이버|구글|카카오(?!톡)|다음|애플)./
 
+const asWritten = (said: string): string => WRITTEN_AS.reduce((one, [heard, meant]) => one.replace(heard, meant), said)
+
 let korean: Lexicon | undefined
 let hindi: ((said: string) => Near[]) | undefined
 const soundsNear = (language?: string) => (said: string): Near[] => {
   // Anything can be opened by its name: "문자 열어 줘" is no "문서 열어 줘".
   if (/[가-힣]/.test(said)) return nearly(said, (korean ??= lexiconOf(koreanWords()))).filter(({ off }) => off <= OPENED_FARTHEST || !OPENS_ONE.test(said))
-  const text = WRITTEN_AS.reduce((one, [heard, meant]) => one.replace(heard, meant), language === 'hi' ? deedsInHindi(said) : said)
+  const text = asWritten(language === 'hi' ? deedsInHindi(said) : said)
   return [...(text === said ? [] : [{ text, off: 0 }]), ...(language === 'hi' ? (hindi ??= hindiReader(hindiWords()))(said) : [])]
 }
 
@@ -67,6 +80,19 @@ function openings(readings: readonly string[], apps: readonly string[] = []): Ne
   const names = [...koreanNames(), ...apps.map((name) => name.replace(/\s/g, '')).filter((name) => /^[가-힣]+$/.test(name))]
   const lexicon = lexiconOf(OPENERS, names.filter((name) => name.length > 1 && !FAMILY.test(name)))
   return [{ text: said[0]!, off: 0 }, ...nearReadings(said, (one) => (/[가-힣]/.test(one) ? nearly(lettersSaid(one), lexicon) : []), true)]
+}
+
+/** "nava note banao abhi kuch yaad rakhna hai": read up to a verb, for what is told behind it is in no rule's words. */
+const HI_TOLD = /\s(?:hai|hain|ho+n?|hun|raha|rahi|rahe|gaya|gayi|gaye|tha|thi|nahin?|laga|lagi|lagta)[.!?।]*$/i
+const HI_VERB = /(?:ो|ओ|िए|िये|ें)$/
+function rightHindi(words: string, heard: HeardWith): string | undefined {
+  const said = words.trim().split(/\s+/)
+  if (!HI_TOLD.test(words) || said.length > LONG_HINDI) return undefined
+  for (let upTo = said.length - 2; upTo > 1; upTo -= 1) {
+    const right = rightWhole([said.slice(0, upTo).join(' ')], heard)
+    if (right && HI_VERB.test(right)) return `${right} ${said.slice(upTo).join(' ')}`
+  }
+  return undefined
 }
 
 const plain = (words: string): string => words.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '')
@@ -98,11 +124,23 @@ function putIn(said: string, part: string, right: string): string | undefined {
 /** The words as they were most likely said; the same words when they say something, or when nothing near them does. */
 export function heardRight(words: string, others: readonly string[], heard: HeardWith): string {
   if (heard.known(words) || soundsUnfinished(words)) return words
+  const written = asWritten(words)
+  if (written !== words && heard.known(written)) return written
   // "Arijit Singh ke gaane search karo" is what was said, in other letters than the rules have.
   const own = heard.language === 'hi' ? deedsInHindi(words) : words
   if (own !== words && heard.known(own)) return own
   const whole = rightWhole([words, ...others], heard)
   if (whole) return whole
+  // "음 그냥 1.5배속으로 들어줄래", "소리 좀 줄여조 너무 커": beside small words, and with a reason behind it, no sentence is like it.
+  const less = withoutTold(words)
+  const bare = withoutHungOn(less ?? words) ?? less
+  const lean = bare === undefined || soundsUnfinished(bare) ? undefined : heard.known(bare) ? bare : rightWhole([bare], heard)
+  const hindi = heard.language === 'hi' && !lean ? rightHindi(words, heard) : undefined
+  if (hindi) return hindi
+  if (lean) {
+    const full = less === undefined ? lean : `${lean} ${words.trim().slice(less.length).replace(/^[\s,.!?。、，！？…]+/u, '')}`
+    return heard.known(full) ? full : lean
+  }
   // "다운로드 들어가서 날짜 손으로 정렬해 줘": one part of it is known, and the other sounds like something that is.
   const said = own.trim().normalize('NFC').replace(/[.!。！]+$/u, '')
   const parts = piecesOf(said)

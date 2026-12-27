@@ -3,6 +3,7 @@
 // first part has to be something that is known how to do.
 
 import { withoutHungOn } from './hung-on'
+import { withoutTold } from './told-behind'
 
 export interface Cut {
   head: string
@@ -81,7 +82,10 @@ const REMARK_AFTER: ReadonlyArray<RegExp> = [
 const REMARK_BEFORE: ReadonlyArray<RegExp> = [
   /^((?:forget|never\s?mind|leave|scrap|enough\s+of)\s+(?:this|that|these|those|it|them)(?:\s+one)?)\s*,?\s+(?:and\s+)?(?=\S)/i,
   /^((?:i(?:'m|\s+am|\s+can'?t|\s+cannot|\s+couldn'?t|\s+didn'?t|\s+missed|\s+have\s+to|\s+got|'ve\s+got)|it(?:'?s|\s+is)\s+(?:too|so|really|way|kinda|getting)|this\s+is\s+(?:too|so|really|way|boring|loud|quiet)|that'?s\s+(?:too|so|really|way)|my\s+(?:eyes?|ears?|phone|battery|head|boss|baby)|the\s+(?:baby|kids?|phone|doorbell)|someone'?s?|somebody'?s?)\b[^,.;]*?)(?:\s*[,.;]\s*(?:so\s+)?|\s+so\s+|\s+(?=(?:can|could)\s+you\b|please\b))(?=\S)/i,
+  /^((?:ugh|of|oh|god|man|wow|jeez)?[\s,]*(?:this|that|the|my)\s+(?:\w+\s+)?(?:is|'s)\s+(?:so|too|really|way|kinda|getting|just)\s+[\w']+)[\s,]+(?:so\s+|just\s+|please\s+)+(?=\S)/i,
   /^([^、。,]{2,24}?(?:から|ので|んだけど|んで|した|きた|てる))[、。,\s]+(?=\S)/,
+  // "这个不太行直接下一个吧": what is wrong with this one, and then what is wanted.
+  /^((?:这|那|這)(?:个|個|首|段|部|集|视频|歌)?(?:视频|歌|曲子|片子)?(?:不太行|不行|不好[听看]|不喜欢|不喜歡|没意思|太?无聊|太?难听|听腻|看过|听过|不想[听看]|太[^，,。\s]{1,3}了)了?)[，,。\s]*(?=\S{2})/,
   /^((?:我|太|有点|看不|听不|孩子|宝宝|电话|有人|眼睛)[^，,。]{1,14}?(?:了|啊|吵|清|疼|睡觉|困)?)[，,。\s]+(?=\S)/,
   /^((?:मुझे|मेरी|मेरा|बच्चा|बच्चे|फ़ोन|फोन|कोई|आँखें|आंखें|बहुत)[^,।]{1,40}?\s(?:है|हैं|रहा|रही|गया|आया|हूँ|हूं))[,।]\s*(?=\S)/
 ]
@@ -91,15 +95,9 @@ const KO_TELLS =
   /(?:[았었했왔갔났됐렸졌겠였](?:어요?|다|네요?|거든요?|는데요?|잖아요?|으니까)|아프(?:다|네)|아파(?:서|요)?|침침(?:해서?|하다|하네|한데)|(?:운|잔|온|간|한|된|보인|들린|힘들|졸리|바쁘|어둡|밝|덥|춥|크|작|없|있|같|좋|싫|재미없|지루하)다|텐데|거야|별론데|[가-힣]네요?|[가-힣]거든요?|[가-힣]잖아요?|니까요?|(?:보여|들려)서|시끄러(?:워서?|운데)|어두(?:워서?|운데)|눈부(?:셔서?|신데)|졸려서?|바빠서?|[가-힣]ㄹ게|(?:읽|볼|할|칠|넣을|읽을|먹을|쓸|갈|들을|고를|정할)게(?:요)?|(?:하|보|자|치우|듣|읽|먹|가)게|별로야|별로다|지겨워|지겹다|심심해|배고파|그런데요?|그러는데요?|그래서?요?|그렇거든요?)$/
 /** "그거 열어줘" is about what was just told: then it is no remark. */
 const KO_POINTS = /^(?:그거|그걸|그건|그것|거기|그때|그\s|이거|이걸|이건)/
-/** "멈춰 라고 하면 진짜 멈추는 거야": the words before it are only spoken of. */
-const KO_QUOTED = /^(?:이?라고|이?라는|이?란|이?라면|하면|하고|하는)/
 function koreanRemarks(said: string): string {
   const words = said.split(/\s+/)
   const bare = (word: string): string => word.replace(/[,.!?]+$/, '')
-  for (let at = 1; at < words.length; at += 1) {
-    const tail = words.slice(at).map(bare)
-    if (tail.length <= 6 && !KO_QUOTED.test(tail[0]!) && KO_ASKS.test(bare(words[at - 1]!)) && KO_TELLS.test(tail.at(-1)!) && !tail.some((word) => KO_ASKS.test(word))) return words.slice(0, at).join(' ').replace(/[,.!]+$/, '')
-  }
   for (let at = Math.min(6, words.length - 1); at > 0; at -= 1) {
     const head = words.slice(0, at).map(bare)
     if (KO_TELLS.test(head.at(-1)!) && !head.some((word) => KO_ASKS.test(word)) && KO_ASKS.test(bare(words.at(-1)!)) && !KO_POINTS.test(words.slice(at).join(' '))) return words.slice(at).join(' ')
@@ -111,7 +109,8 @@ const WAIT = /^(?:(?:(?:아|어|oh|ah|no)[\s,.]+)?(?:잠깐(?:만)?(?:요)?|잠�
 /** What is asked, without what was only said beside it; the same words when there is nothing of the kind. */
 export function withoutRemarks(text: string): string {
   const whole = text.trim().normalize('NFC').replace(/[.!。！…\s]+$/u, '')
-  const said = whole.replace(WAIT, '') || whole
+  const waited = whole.replace(WAIT, '') || whole
+  const said = withoutTold(waited) ?? waited
   if (/[가-힣]/.test(said)) return koreanRemarks(said)
   for (const rule of REMARK_AFTER) {
     const found = rule.exec(said)
@@ -124,6 +123,13 @@ export function withoutRemarks(text: string): string {
   return said
 }
 
+/** What was said behind what is asked: whoever does the rest is told that too. "…열고 리뷰 요약해 줘 시간이 없어서 그래". */
+export function toldBehind(said: string, asked: string): string {
+  const whole = said.trim().normalize('NFC')
+  const at = whole.lastIndexOf(asked)
+  return at < 0 ? '' : whole.slice(at + asked.length)
+}
+
 /** Only told, with nothing asked for in it: "시끄러워서 (소리 줄여 줘)", "太吵了，(…)". */
 export function isRemark(words: string): boolean {
   const asked = /[가-힣]/.test(words) ? '해 줘' : 'xyz'
@@ -132,8 +138,27 @@ export function isRemark(words: string): boolean {
 
 /** Taken back or put right in the same breath: "두 번째 아니 세 번째", "키워, 아 아니다 됐어", "no wait". */
 const PUT_RIGHT =
-  /(?:^|[\s,.])(?:아니|아니다|아니야|아냐|아니지|취소|됐어|됐다|됐고|아\s?맞다|말고|잘못)(?=[\s,.]|$)|\b(?:no\s+wait|wait\s+no|no|nope|actually|never\s?mind|nevermind|scratch\s+that|i\s+mean|forget\s+it|not\s+(?:that|the|this))\b|いや|違う|ちがう|じゃなくて|キャンセル|やっぱりいい|やめ|不对|不對|不是|算了|不用|错了|我是说|(?:^|\s)(?:नहीं|नही|रहने|मतलब)(?=\s|$)/i
-export const putRight = (text: string): boolean => PUT_RIGHT.test(text)
+  /(?:^|[\s,.])(?:아니|아니다|아니야|아냐|아니지|취소|됐어|됐다|됐고|아\s?맞다|말고|잘못(?!\s?(?:눌렀|누른|클릭|열었|들어[갔왔]|지웠|건드)))(?=[\s,.]|$)|\b(?:no\s+wait|wait\s+no|no(?!\s+(?:sound|audio|one|time|way|idea|rush|hurry)\b)|nope|actually|never\s?mind|nevermind|scratch\s+that|i\s+mean|forget\s+it|not\s+(?:that|the|this))\b|(?<![ない])いや|もういい|違う|ちがう|じゃなくて|キャンセル|やっぱりいい|やめ|不对|不對|不是|算了|不用|错了|我是说|(?:^|\s)(?:(?:नहीं|नही)(?!(?:\s\S+){0,4}\s(?:है|हैं|था|थी|थे|रहा|रही|रहे|पाया|पाई|गया|गई|सकता|सकती|दिया|आता|आती|लगता)(?=\s|$))|रहने|मतलब)(?=\s|$)/i
+/** "아 맞다 소리 줄여 줘", "actually, turn it down": said first, there is nothing in that breath that it puts right. */
+export const withoutSecondThought = (text: string): string => text.trim().replace(/^(?:(?:아\s?)?맞다|actually)[\s,.!…]+(?=\S)|(?<=\S)[\s,]+actually[.!]*$/i, '')
+export const putRight = (text: string): boolean => PUT_RIGHT.test(withoutSecondThought(text))
+
+/** Asks for something, or asks something: no reason, though a sentence that tells one may end just so. */
+const WISHES =
+  /싶|(?:게|거야|거예요|[나까]요?|[대래]|란다|[겠할]다|거|걸로|까지|만)$|たい(?:です|な|なあ|よ)?$|くんない|もらって|もらえ|て(?:くれ|くだ)|怎么|什么|几|多少|谁|哪|吗|किस|कौन|क्या|कितन|कब|कहाँ|\b(?:can|could|would|will)\s+(?:you|we|i)\b|\bwan(?:t|na)\b/i
+/**
+ * "10秒進めて" … "ちょっと長いから": the words of the last request, and what came right behind them after a breath. Nothing more is asked
+ * where the two in one sentence are a request and its reason.
+ */
+export function onlyWhy(before: string, text: string): boolean {
+  const over = (words: string): string => words.trim().normalize('NFC').replace(/[\s,.!。、，！…]+$/u, '')
+  // Without what was told behind that one: else a request that follows it goes with it.
+  const asked = over(withoutTold(before) ?? before)
+  const said = text.trim().normalize('NFC')
+  if (WISHES.test(over(said)) || putRight(over(said))) return false
+  const both = withoutTold(`${asked}${/[ぁ-ヿ]/.test(asked) ? '、' : /[가-힣ऀ-ॿ]/.test(asked) || !/[一-鿿]/.test(asked) ? ' ' : '，'}${said}`)
+  return both !== undefined && said.length > 1 && over(both) === asked.replace(/’/g, "'")
+}
 
 /** "즐겨찾기 해놔", "지워버려": the second verb adds nothing to do. */
 const KO_AUX = /(?<=[해러려라워춰겨켜꺼쳐아어여써])\s?(?:놔|둬|버려|봐)$/

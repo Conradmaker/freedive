@@ -13,7 +13,14 @@ const BORROWED: Record<string, string> = {
   bookmark: 'बुकमार्क', note: 'नोट', document: 'डॉक्यूमेंट', documents: 'डॉक्यूमेंट्स', folder: 'फ़ोल्डर', file: 'फ़ाइल', list: 'लिस्ट', icon: 'आइकन', view: 'व्यू', preview: 'प्रीव्यू', copy: 'कॉपी', paste: 'पेस्ट', undo: 'अनडू',
   window: 'विंडो', minimize: 'मिनिमाइज़', minimise: 'मिनिमाइज़', save: 'सेव', select: 'सेलेक्ट', result: 'रिज़ल्ट', product: 'प्रोडक्ट', link: 'लिंक', cart: 'कार्ट', basket: 'बास्केट', comment: 'कमेंट', comments: 'कमेंट्स',
   lyrics: 'लिरिक्स', shuffle: 'शफ़ल', repeat: 'रिपीट', loop: 'लूप', reply: 'रिप्लाई', forward: 'फ़ॉरवर्ड', archive: 'आर्काइव', unread: 'अनरीड', mark: 'मार्क', rename: 'रीनेम', duplicate: 'डुप्लीकेट', compress: 'कंप्रेस',
-  zip: 'ज़िप', print: 'प्रिंट', trash: 'ट्रैश', delete: 'डिलीट', url: 'यूआरएल', download: 'डाउनलोड', downloads: 'डाउनलोड्स', desktop: 'डेस्कटॉप', bold: 'बोल्ड', please: 'प्लीज़', ok: 'ओके', first: 'फ़र्स्ट'
+  zip: 'ज़िप', print: 'प्रिंट', trash: 'ट्रैश', delete: 'डिलीट', url: 'यूआरएल', download: 'डाउनलोड', downloads: 'डाउनलोड्स', desktop: 'डेस्कटॉप', bold: 'बोल्ड', please: 'प्लीज़', ok: 'ओके', first: 'फ़र्स्ट', theek: 'ठीक'
+}
+
+/** Small words, and how a sentence ends that only tells something: "arey yaar … bahut lamba hai". */
+const SMALL: Record<string, string> = {
+  arey: 'अरे', arre: 'अरे', are: 'अरे', yaar: 'यार', yar: 'यार', bhai: 'भाई', bhaiya: 'भाई', haan: 'हाँ', han: 'हाँ', ji: 'जी', na: 'ना', bas: 'बस', accha: 'अच्छा', acha: 'अच्छा', achha: 'अच्छा', zara: 'ज़रा', jara: 'ज़रा',
+  hai: 'है', hain: 'हैं', hoon: 'हूँ', hun: 'हूँ', raha: 'रहा', rahi: 'रही', rahe: 'रहे', gaya: 'गया', gayi: 'गई', gaye: 'गए', tha: 'था', thi: 'थी', nahi: 'नहीं', nahin: 'नहीं', nahee: 'नहीं', bahut: 'बहुत', bohot: 'बहुत',
+  mujhe: 'मुझे', main: 'मैं', abhi: 'अभी', kuch: 'कुछ', koi: 'कोई', haa: 'हाँ', nava: 'नया', naya: 'नया', shukriya: 'शुक्रिया', dhanyavad: 'धन्यवाद', dhanyavaad: 'धन्यवाद', jaldi: 'जल्दी', please: 'प्लीज़'
 }
 
 const CONSONANTS: Record<string, string> = {
@@ -80,8 +87,8 @@ export const deedsInHindi = (words: string): string => DEEDS.reduce((text, [from
 
 /** So much of a word may be another sound. */
 const WORD_SHARE = 0.3
-/** Longer than this it is no short command. */
-const LONGEST = 12
+/** Longer than this it is no short command, not even with a reason behind it. */
+const LONGEST = 14
 /** So many ways to read one word, and one sentence. */
 const PER_WORD = 3
 const PER_SENTENCE = 40
@@ -98,7 +105,7 @@ export function hindiReader(words: readonly string[]): (said: string) => Near[] 
   const near = (token: string): Near[] => {
     const before = known.get(token)
     if (before) return before
-    const [borrowed, sound] = [BORROWED[token], soundOfLatin(token)]
+    const [borrowed, sound] = [BORROWED[token] ?? SMALL[token], soundOfLatin(token)]
     const found = sound.length < 2 ? [] : sounds.flatMap(([text, own]) => {
       const off = apart(sound, own)
       return off <= own.length * WORD_SHARE ? [{ text, off }] : []

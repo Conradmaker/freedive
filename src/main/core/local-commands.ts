@@ -958,8 +958,11 @@ function lastScrollWithin(
  * and free, and bypass inference, transport and provider cost entirely.
  */
 // "press tab twice", "go back 3 times", "탭 두 번 눌러", "3回", "两次": a count anywhere in the sentence.
-const COUNT = /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|\s*(\d+|한|두|세|네|다섯)\s*번|\s*を?\s*(\d+|二|三|四|五)\s*回|\s*(\d+|两|二|三|四|五)\s*次/i
-const COUNT_WORDS = lookupTable<number>({ two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 })
+const COUNT =
+  /\s*\b(?:(\d+|two|three|four|five)\s+times|(twice))\b|(?<=\b(?:back|forwards?|undo)\s)(?:the\s+last\s+)?(\d+|two|three|four|five)\s+(?:pages?|steps?|things?|changes?)\b|\s*(\d+|한|두|세|네|다섯)\s*번(?!째)|\s*を?\s*(\d+|二|三|四|五)\s*回(?!目)|\s*(?<!第)(\d+|两|二|三|四|五)\s*次|\s*(\d+|दो|तीन|चार|पाँच|पांच)\s+बार(?=\s|$)/i
+/** What can be done a few times in a row without waiting for a page in between, and taken back. */
+const IN_A_ROW = new Set<Everyday['ask'] | 'press' | 'search' | 'write'>(['back', 'undo', 'redo', 'next-tab', 'previous-tab', 'new-tab', 'zoom', 'scroll', 'volume', 'brightness', 'seek'])
+const COUNT_WORDS = lookupTable<number>({ दो: 2, तीन: 3, चार: 4, पाँच: 5, पांच: 5, two: 2, twice: 2, three: 3, four: 4, five: 5, 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 })
 const MAX_REPEAT = 10
 
 // "click", "double click", "right-click here" (Freefall test_instant.py): at the user's pointer, no model.
@@ -1009,8 +1012,8 @@ function parsePointCommand(text: string, context?: LocalCommandContext): LocalCo
  */
 export function parseLocalCommand(input: string, context?: LocalCommandContext): LocalCommand | null {
   const known = parseSaid(input, context)
-  // "open Notes now": an app of any name can be opened, so that one goes for one called "Notes now".
-  const named = known?.actions.length === 1 && known.actions[0]!.type === 'open-app' && !/^https?:/i.test(known.actions[0]!.app)
+  // "open Notes now", "open Notes please and thank you": an app of any name can be opened, so that goes for one called "Notes now".
+  const named = known?.actions.every((one) => one.type === 'open-app' && !/^https?:/i.test(one.app)) === true
   const bare = known && !named ? undefined : withoutHungOn(input)
   return (bare === undefined ? null : parseSaid(bare, context)) ?? known
 }
@@ -1036,8 +1039,9 @@ function parseRepeated(input: string, context?: LocalCommandContext): LocalComma
   if (!count) return once
   const said = count.slice(1).find(Boolean)!.toLowerCase()
   const times = COUNT_WORDS[said] ?? Number(said)
-  const base = parseOnce(input.replace(count[0], ' ').replace(/\s+/g, ' '), context)
-  const repeatable = base && !base.confirm && !base.numbered && base.actions.every((a) => a.type === 'key' || a.type === 'scroll')
+  const one = input.replace(count[0], ' ').replace(/\s+/g, ' ').trim()
+  const base = parseOnce(one, context) ?? everydaySaid(one, context && everydayHere(context))
+  const repeatable = base && !base.confirm && !base.numbered && (base.everyday === undefined || IN_A_ROW.has(base.everyday)) && base.actions.every((a) => a.type === 'key' || a.type === 'scroll')
   if (!repeatable || times < 2 || times > MAX_REPEAT) return null
   return { actions: Array.from({ length: times }, () => base.actions).flat(), description: `${base.description} ×${times}` }
 }

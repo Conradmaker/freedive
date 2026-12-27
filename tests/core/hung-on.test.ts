@@ -66,6 +66,28 @@ describe('what is only hung onto a request', () => {
     expect(opens('サウンドのとこ開いて')).toBeUndefined()
   })
 
+  // TASK-100: what one says to get going, to think, or about what was just done.
+  it.each([
+    ['Korean', ['음 소리 줄여 줘', '어 저기 소리 좀 줄여 줘', '오케이 그럼 소리 줄여 줘', '좋아 이제 소리 줄여 줘', '아 근데 소리 좀 줄여 줘', '그냥 소리 줄여 줘', '소리 음 줄여 줘', '소리 좀 어 줄여 줘', '줄여 줘 소리', '소리 줄여 줘 응', '그 소리 줄여 줘', '일단 소리 줄여 줘 고마워']],
+    ['English', ['um turn it down', 'okay so turn it down', 'alright, turn it down', 'ugh turn it down', 'dude turn it down', 'great, turn it down', 'hey can you turn it down', 'turn it uh down', 'turn it down bro', 'turn it down, cheers', 'go ahead and turn it down now']],
+    ['Japanese', ['えっと音量下げて', 'あの、音量下げて', 'じゃあ音量下げて', 'ねえ音量下げて', '音量下げてね', '音量下げてよー', '音量下げてくんない', 'とりあえず音量下げて']],
+    ['Chinese', ['嗯把声音调小', '那把声音调小', '好的把声音调小', '诶把声音调小', '把声音调小吧', '把声音调小谢啦', '把声音调小哎', '麻烦把声音调小']],
+    ['Hindi', ['अरे आवाज़ कम करो', 'अच्छा आवाज़ कम करो', 'यार आवाज़ कम करो', 'आवाज़ कम करो भई', 'आवाज़ कम करो बस', 'ठीक है आवाज़ कम करो']]
+  ])('nor do the words one begins or ends with in %s', (_, said) => {
+    expect(said.map((one) => [one, everydayAsks(one)?.map(({ ask }) => ask)])).toEqual(said.map((one) => [one, ['volume']]))
+  })
+
+  it('and they are kept where they are a part of what is asked', () => {
+    expect(everydayAsks('네 번째 거 눌러 줘')).toEqual([{ ask: 'item', at: 4, of: 'any' }])
+    expect(withoutHungOn('오 분 뒤로 가 줘')).toBeUndefined()
+    expect(everydayAsks('next video')).toEqual([{ ask: 'next' }])
+    // Pressed once more, and not once.
+    expect(['click again', 'press it again'].map((one) => withoutHungOn(one))).toEqual([undefined, undefined])
+    expect(['快进10秒', '先生'].map((one) => withoutHungOn(one))).toEqual([undefined, undefined])
+    // Only what stands before it, or only what stands behind.
+    expect([withoutHungOn('um turn it down please', 'before'), withoutHungOn('um turn it down please', 'behind')]).toEqual(['turn it down please', 'um turn it down'])
+  })
+
   it('and nothing comes of words that are nothing else, or of a request no rule knows', () => {
     for (const said of ['빨리', '고마워', 'please', 'thank you', 'would you mind', 'お願い', '快点', 'जल्दी', '지금 뭐 하고 있어', '이거 지금 결제해 줘', "I'd like to order a pizza", 'let me think', '现在付款', 'खाना'])
       expect([said, parseLocalCommand(said, CONTEXT), everydayAsks(said)]).toEqual([said, null, undefined])

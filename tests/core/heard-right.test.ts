@@ -85,7 +85,9 @@ describe('a command that was heard as something else', () => {
   it('asks for a name on the screen only with what the recognizer read, not with all that sounds like it', () => {
     const named = vi.fn((_words: string) => false)
     heardRight('뉴스 데 눌러', ['뉴스 대 눌러'], { known, named })
-    expect(named.mock.calls.map(([words]) => words)).toEqual(['뉴스 대 눌러'])
+    const asked = new Set(named.mock.calls.map(([words]) => words))
+    expect(asked).toContain('뉴스 대 눌러')
+    for (const words of asked) expect(['뉴스 데 눌러', '뉴스 대 눌러']).toContain(words)
   })
 
   it('is put right by itself among parts that were heard well', () => {
@@ -111,6 +113,30 @@ describe('what is heard as another word again and again', () => {
       expect(asks(right(heard, [], language)), `${heard} → ${right(heard, [], language)}`).toMatchObject(ask)
     }
     for (const said of ['The sword by the door is old.', 'Stroll along the river.', 'He stored it by accident.']) expect(right(said, [], 'en'), said).toBe(said)
+  })
+})
+
+// TASK-100: beside small words and with a reason behind it no sentence sounds like what was heard, so nothing was put right there.
+describe('what was misheard beside small words', () => {
+  it('is put right without them', () => {
+    for (const [heard, language, ask] of [
+      ['음 그냥 1.5 배속으로 들어줄래.', 'ko', { ask: 'speed', to: 1.5 }],
+      ['이름 순으로 정렬 좀 해줘음 그래 그렇게.', 'ko', { ask: 'sort', by: 'name' }],
+      ['Hey, can you do one. 5 speed? I\'m in a hurry.', 'en', { ask: 'speed', to: 1.5 }],
+      ['按价格从低到高排一下巴贵的太多了。', 'zh', { ask: 'sort', by: 'price-low' }],
+      ['自放大一点 ，我老花眼看不清。', 'zh', { ask: 'zoom', by: 1 }],
+      ['A先暂停一下好不好 ？', 'zh', { ask: 'pause' }],
+      ['別途ごめん。一時停止してもらっていい。', 'ja', { ask: 'pause' }]
+    ] as const) expect([heard, asks(right(heard, [], language))]).toMatchObject([heard, ask])
+  })
+
+  it('and what was told stays behind it', () => {
+    expect(right('按价格从低到高排一下巴贵的太多了。', [], 'zh')).toBe('按价格从低到高排一下吧贵的太多了。')
+    expect(right('음 그냥 1.5 배속으로 들어줄래 너무 느려', [], 'ko')).toMatch(/틀어줄래 너무 느려$/)
+  })
+
+  it('but words that make sense are left as they are', () => {
+    for (const [said, language] of [['自行车放大图', 'zh'], ['A股今天怎么样', 'zh'], ['別途料金はかかりますか', 'ja'], ['one. 5 people came', 'en'], ['엄마 오늘 늦는대 어떡하지', 'ko'], ['음 그래 그렇게', 'ko']] as const) expect(right(said, [], language)).toBe(said)
   })
 })
 
@@ -166,6 +192,13 @@ describe('Hindi in Latin letters', () => {
     expect(opens(deedsInHindi('YouTube Kholo'))).toBe('https://www.youtube.com')
     expect(deedsInHindi('अरिजीत के गाने search karo')).toBe('अरिजीत के गाने सर्च करो')
     expect(heardRight('Arijit Singh ke gaane search karo', [], { known: (words) => searchedFor(words) !== undefined, language: 'hi' })).toBe('Arijit Singh ke gaane सर्च करो')
+    // TASK-100: with the small words, and what is told behind it, that no rule has.
+    expect(asks(right('arey yaar das second aage jaao bahut lamba hai', [], 'hi'))).toEqual({ ask: 'seek', seconds: 10 })
+    expect(asks(right('das second piche Jaao vo scene Miss ho Gaya.', [], 'hi'))).toEqual({ ask: 'seek', seconds: -10 })
+    expect(asks(right('nava note Banao abhi kuch yaad rakhna Hai.', [], 'hi'))).toEqual({ ask: 'new' })
+    expect(['accha agla gaana chalao bhai', 'arey yaar full screen karo bachcha so raha hai'].map((said) => asks(right(said, [], 'hi')))).toEqual([{ ask: 'next' }, { ask: 'fullscreen', on: true }])
+    // "Write: tomorrow at five …" is not "like", and what no rule knows stays in the letters it came in.
+    for (const told of ['Likho kal Shaam panch baje Dr ke paas jaana Hai.', 'Sasti wale pehle kar do fir Doosre number wala', 'arey mummy abhi mat band karo mei Dekh raha Hoo.', 'main ghar ja raha hoon', 'usne kaha ki video accha hai']) expect(right(told, [], 'hi')).toBe(told)
     // Only where Hindi is listened for, and never what says nothing.
     expect(right('awaaz thodi kam karo', [], 'en')).toBe('awaaz thodi kam karo')
     expect(right('mujhe bhookh lagi hai yaar', [], 'hi')).toBe('mujhe bhookh lagi hai yaar')

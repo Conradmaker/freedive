@@ -63,7 +63,7 @@ import type { Everyday } from './everyday-asks'
 import { asksThePlayer, everydayAll, everydayAsks, everydayDone, everydayPlain, everydaySaid, itemsHere, needsStateNow, playerListed } from './everyday-said'
 import { dictationRequest, dictationSwitch, asksToBeShown, asksToClearMarks, markColorRequest, paceRequest, asksToHideNumbers, asksToContinue, asksToRepeat, clickByLabels, clickTargetName, endsEarly, everydayHere, parseLaunchFirst, parseLocalCommand, type LocalCommand, type LocalCommandContext, type NumberedTarget } from './local-commands'
 import { placeInRow, type Undone } from './in-a-row'
-import { aboutTheWork, asksHowFar, besideTheWork, howFar, saysGoOn } from './mid-task'
+import { aboutTheWork, asksHowFar, besideTheWork, howFar, onlyPleased, saysGoOn } from './mid-task'
 import type { MemoryFact } from '@shared/facts'
 import type { RunRecord } from '@shared/runs'
 import { knownWay, knownWayNote, ofThisPage, saysName, wayAfter, type KnownWay } from './known-way'
@@ -78,8 +78,8 @@ import { countedOn, foundYet, itemBelow, titleOf, videosThere, type Leads, type 
 import { heardRight } from './heard-right'
 import { SEARCH_NAME, searchedFor, searchField, siteInTitle } from './own-search'
 import { aboutIt, followUp, repaired, saysAgain, takenBack, type FollowUp, type LastDone, withoutNo } from './said-again'
-import { calledThere, cutsOf, firstWillDo, isAbout, piecesOf, playsThat, putRight, showsThat, withoutRemarks } from './said-parts'
-import { calledSo, canBeLookedFor, canBeShown, namedThing, sharedBy } from './named-thing'
+import { calledThere, cutsOf, firstWillDo, isAbout, onlyWhy, piecesOf, playsThat, putRight, showsThat, toldBehind, withoutRemarks } from './said-parts'
+import { calledSo, canBeLookedFor, canBeShown, namedThing, namedThings, sharedBy, type NamedThing } from './named-thing'
 import { mayBeginEarly, PLAY_IT, playItAnd, WhileSaid, wouldBeHeard, type HeardOut } from './while-said'
 import { soundsFinished, soundsUnfinished } from '../audio/sentence-end'
 import { isStopPhrase } from '../audio/utterance'
@@ -925,6 +925,8 @@ const ROW_AGAIN_MS = 350
 const HANDED_MS = 5000
 /** Begun so soon after the request before it was taken, a request was said in one breath with it. */
 const BREATH_MS = 1500
+/** Words that begin sooner than this after a deed were thought of before anybody could see what came of it. */
+const UNSEEN_MS = 500
 /** The volume keys it presses itself beside a turn are not the person's hands. */
 const BESIDE_KEYS_MS = 1000
 
@@ -4660,6 +4662,7 @@ export class Orchestrator {
         return
       }
     }
+    if (this.nothingAsked(trimmed)) return
     // "Clear that" right after Freedive drew something, or "hide numbers": the new sentence already
     // cleared the screen, so nothing is sent, and "click 3" no longer points at a number that is gone.
     const recentMarks = this.marksOnScreen
@@ -4965,13 +4968,30 @@ export class Orchestrator {
     const settings = this.deps.settings()
     if (!settings.localCommands) return false
     return Boolean(
-      parseWorkflowCommand(text) ||
+      this.nothingAsked(text) ||
+        parseWorkflowCommand(text) ||
         asksMemoryList(text) ||
         parseForget(text) ||
         parseRoutine(text) ||
         parseRemember(text) ||
         routineFor(settings.memory ?? [], text)
     )
+  }
+
+  /** "고마워", "great" once all is done, or why the last thing was asked: no picture of the screen goes to a brain for that. */
+  private nothingAsked(text: string): boolean {
+    if (!this.deps.settings().localCommands || this.pendingApproval || this.dictating || this.unfinished !== undefined || this.unclear !== undefined) return false
+    return this.onlyTold(text) || (!this.working && onlyPleased(text, this.lastSaid))
+  }
+
+  /**
+   * "10秒進めて" … "ちょっと長いから": begun before anything of it could be seen, it tells why that was asked. The same words a moment later may
+   * say that it was not enough.
+   */
+  private onlyTold(text: string): boolean {
+    if ((this.working && !this.inHand) || this.spokeAt <= this.breath.from) return false
+    const seen = this.inHand ? this.now() : Math.max(this.lastOwn?.at ?? -Infinity, this.breath.at)
+    return this.spokeAt < seen + UNSEEN_MS && onlyWhy(this.goalBefore, text)
   }
 
   /** Whether Freedive does this request on its own, with no model: the same checks the turn makes first. */
@@ -5570,14 +5590,23 @@ export class Orchestrator {
   private partsNamed(words: string): Array<{ head: string; rest: string }> {
     const bare = withoutRemarks(words)
     const cuts = putRight(words) ? [] : cutsOf(bare)
-    return cuts.length > 0 ? cuts : [{ head: bare, rest: '' }]
+    const told = toldBehind(words, bare)
+    return cuts.length > 0 ? cuts.map(({ head, rest }) => ({ head, rest: rest + told })) : [{ head: bare, rest: '' }]
   }
 
   /** "김치볶음밥 영상 눌러 줘", "the fried rice one": the one in view that is called so; null when there is none, or it may be one or the other. */
   private pressNamed(part: string): LocalCommand | null {
-    const asked = isBrowserApp(this.deps.platform.activeApp?.()?.name) ? namedThing(part) : undefined
+    if (!isBrowserApp(this.deps.platform.activeApp?.()?.name)) return null
+    for (const asked of namedThings(part)) {
+      const local = this.pressCalled(asked)
+      if (local) return local
+    }
+    return null
+  }
+
+  private pressCalled(asked: NamedThing): LocalCommand | null {
     // "GitHub 보여 줘", "show me Netflix" are the site, no story and no video with that word in it.
-    if (!asked || (asked.lone && !asked.pressed && knownTarget(asked.words[0]!) !== undefined)) return null
+    if ((asked.lone && !asked.pressed && knownTarget(asked.words[0]!) !== undefined)) return null
     const context = this.screenContext()
     const items = itemsHere(everydayHere({ platform: process.platform, ...context })) ?? []
     const is = (name: string, listed: boolean): boolean => calledSo(asked.words, name) && (!asked.lone || listed || sharedBy(asked.words, name) >= MOST_OF_IT)
@@ -5611,12 +5640,12 @@ export class Orchestrator {
 
   /** "재즈 틀어 줘" there: something to look for, as far as the words tell. */
   private looksFor(words: string): boolean {
-    return this.playsHere() !== undefined && this.partsNamed(words).some(({ head }) => canBeLookedFor(namedThing(head)) || this.showsWhatThereIs(head))
+    return this.playsHere() !== undefined && this.partsNamed(words).some(({ head }) => namedThings(head).some(canBeLookedFor) || this.showsWhatThereIs(head))
   }
 
   /** "고양이 영상 보여 줘" on YouTube: what it has of that. */
   private showsWhatThereIs(head: string): boolean {
-    return this.onVideos() && canBeShown(namedThing(head))
+    return this.onVideos() && namedThings(head).some(canBeShown)
   }
 
   /** The same, done: one in view that is called so, else what the site finds for it, and the first of that. */
@@ -5631,7 +5660,7 @@ export class Orchestrator {
       const found = this.showsWhatThereIs(head) ? await this.onSite(searchFor(namedThing(head)!.name), { at }) : null
       if (found) return { local: found.local, rest }
     }
-    return this.onSite(words, { at }, undefined, this.partsNamed(words).filter(({ head }) => canBeLookedFor(namedThing(head))))
+    return this.onSite(words, { at }, undefined, this.partsNamed(words).filter(({ head }) => namedThings(head).some(canBeLookedFor)))
   }
 
   /** One of a list is asked for, first of all or in its first part. */
@@ -5776,7 +5805,9 @@ export class Orchestrator {
     }
     const bare = withoutRemarks(said)
     const lessSaid = bare.length < said.trim().replace(/[.!。！…\s]+$/u, '').length
-    for (const { head, rest } of [...(whole || lessSaid ? [{ head: bare, rest: '' }] : []), ...cutsOf(bare)]) {
+    const told = toldBehind(said, bare)
+    for (const { head, rest: next } of [...(whole || lessSaid ? [{ head: bare, rest: '' }] : []), ...cutsOf(bare)]) {
+      const rest = next && next + told
       // "검색해서 보여줘": found, and on show.
       if (after.found && showsThat(head)) return rest ? this.nextOf(rest, picks, after) : { local: { actions: [{ type: 'done' }], description: 'Shown (local command)' }, rest: '' }
       if (asksToBeShown(head) && !searchedFor(head)) continue
@@ -5790,7 +5821,7 @@ export class Orchestrator {
       const [act] = local.actions
       // "검색창에 고양이 입력하고 엔터": sent already.
       if (after.found && local.actions.length === 1 && act?.type === 'key' && /^(?:enter|return)$/i.test(act.keys.join('+'))) return rest ? this.nextOf(rest, picks, after) : { local: { actions: [{ type: 'done' }], description: 'Sent already (local command)' }, rest: '' }
-      return { local, rest: local.opens ? bare : rest }
+      return { local, rest: local.opens ? bare + told : rest }
     }
     return null
   }
@@ -5802,9 +5833,11 @@ export class Orchestrator {
   private async onSite(said: string, { at, browser }: NonNullable<RowStart['site']>, left?: RowPage, parts?: ReadonlyArray<{ head: string; rest: string }>): Promise<Row | null> {
     if (putRight(said)) return null
     const [bare, context] = [withoutRemarks(said), this.screenContext()]
-    for (const { head, rest } of parts ?? [{ head: bare, rest: '' }, ...cutsOf(bare)]) {
+    const told = toldBehind(said, bare)
+    for (const { head, rest: next } of parts ?? [{ head: bare, rest: '' }, ...cutsOf(bare)]) {
       const page = pageOn(at, head, context)
       if (!page) continue
+      const rest = next && next + told
       const action: Action = browser ? { ...page.action, browser } : page.action
       if (!(await this.checkInstalledApp(browser ?? page.action.app)).ok) return null
       const words = lookedFor([action])
@@ -5817,16 +5850,17 @@ export class Orchestrator {
         // Which of them is meant ("20분짜리"), or what stands there, takes understanding.
         ...(page.rest && page.first === undefined ? { leads: true } : {})
       }
-      return { local, rest: page.first !== undefined ? playItAnd(rest) : page.rest ? bare : rest }
+      return { local, rest: page.first !== undefined ? playItAnd(rest) : page.rest ? bare + told : rest }
     }
     return null
   }
 
   /** "유튜브에서 재즈 틀고 소리 줄여 줘": its first part opens a page, and the first thing found there will do. */
   private async playsThere(words: string): Promise<Row | null> {
-    for (const { head, rest } of putRight(words) ? [] : cutsOf(withoutRemarks(words))) {
+    const bare = withoutRemarks(words)
+    for (const { head, rest } of putRight(words) ? [] : cutsOf(bare)) {
       const page = pageFirst(head, this.screenContext())
-      if (page?.first !== undefined) return this.opensToPlay(page.action, playItAnd(rest))
+      if (page?.first !== undefined) return this.opensToPlay(page.action, playItAnd(rest + toldBehind(words, bare)))
     }
     return null
   }

@@ -1,4 +1,5 @@
 import type { Action } from '@shared/actions'
+import { bareName } from './bare-name'
 import { withoutHungOn, withoutJoint } from './hung-on'
 import { SITE_NAMES, knownTarget, searchUrl, spokenNames } from './known-names'
 import type { LocalCommand } from './local-commands'
@@ -45,7 +46,7 @@ function searchButton<T extends Listed>(elements: readonly T[] | null | undefine
 // --- what is to be looked up ---
 
 const KO_POLITE = '(?:좀|한\\s?번|봐봐|봐|보자|보고|줘봐|줘요?|주라|줄래요?|주세요|주시겠어요|주실래요|주십시오|드려요|부탁해요?|부탁드려요|부탁|볼래|봅시다|바람|요)'
-const KO_AGAIN = '(?:\\s*(?:다시|새로|한\\s?번|좀|빨리|바로|그냥|얼른))*'
+const KO_AGAIN = '(?:\\s*(?:다시|새로|한\\s?번|좀|빨리|바로|그냥|얼른)|\\s+(?:(?<!(?:내가|네가|나|너|우리|누가|바로|여기|그때)\\s)(?:이제|지금|먼저)|일단|우선|당장|어서|그|음+|어+))*'
 const KO = new RegExp(`^(.+?)${KO_AGAIN}\\s*(?:검색|서치|써치)(?:을|를|만)?\\s*(?:좀|한\\s?번)?\\s*(?:해|하자|할래|할게|하기|돌려|때려|ㄱㄱ?)?(?:\\s*${KO_POLITE})*$`)
 /** "무선 마우스로 다시 검색해줘", "무선 청소기로 다시 쳐": the new words. */
 const KO_ANEW = new RegExp(`^(.+?)(?:으로|로)\\s*(?:다시|새로)\\s*(?:검색|서치|찾아|쳐)\\s*(?:해)?(?:\\s*${KO_POLITE})*$`)
@@ -54,12 +55,11 @@ const KO_TYPED = new RegExp(`^(?!.*(?:기타|피아노|드럼|공|박수|장난|
 const KO_BOX = new RegExp(`^(?:검색|서치)(?:창|란|칸|바|어)?에(?:다가?)?\\s+(.+?)\\s*(?:쳐|입력해?|써|적어|타이핑해?|넣어)(?:\\s*${KO_POLITE})*$`)
 const KO_LOOSE = new RegExp(`^(.+?)${KO_AGAIN}\\s*찾아(?:\\s*${KO_POLITE})*$`)
 const EN_ASKED = "(?:(?:can|could|would)\\s+you\\s+|please\\s+|just\\s+|now\\s+|then\\s+|ok(?:ay)?,?\\s+|hey,?\\s+|let'?s\\s+|go\\s+ahead\\s+and\\s+|i\\s+(?:want|need)\\s+(?:you\\s+)?to\\s+|(?:do|run)\\s+a\\s+)*"
-const EN_TAIL = '(?:\\s+(?:for\\s+me|please|thanks|instead|real\\s+quick|quickly|in\\s+here|on\\s+here|here|again|now))*'
-const EN = new RegExp(`^${EN_ASKED}(?:search(?:\\s+up)?(?:\\s+(?:here|again))?(?:\\s+for)?|look\\s+up)\\s+(.+?)${EN_TAIL}$`, 'i')
-const EN_BOX = new RegExp(`^${EN_ASKED}(?:type|enter|put|write)\\s+(.+?)\\s+(?:in|into|in\\s+to)\\s+the\\s+search(?:\\s+(?:box|bar|field))?${EN_TAIL}$`, 'i')
-const EN_LOOSE = new RegExp(`^${EN_ASKED}(?:find(?:\\s+me)?|look\\s+for)\\s+(.+?)${EN_TAIL}$`, 'i')
+const EN = new RegExp(`^${EN_ASKED}(?:search(?:\\s+up)?(?:\\s+(?:here|again))?(?:\\s+for)?|look\\s+up)\\s+(.+?)$`, 'i')
+const EN_BOX = new RegExp(`^${EN_ASKED}(?:type|enter|put|write)\\s+(.+?)\\s+(?:in|into|in\\s+to)\\s+the\\s+search(?:\\s+(?:box|bar|field))?$`, 'i')
+const EN_LOOSE = new RegExp(`^${EN_ASKED}(?:find(?:\\s+me)?|look\\s+for)\\s+(.+?)$`, 'i')
 /** "Show me some cat videos": more than one, so what there is of them. */
-const EN_SHOWN = new RegExp(`^${EN_ASKED}show\\s+me\\s+(?:(?:some|a\\s+few|more|all)\\s+)?((?!the\\s|my\\s|your\\s|these\\s|those\\s).+?\\s(?:videos|clips|vlogs)(?:\\s+\\S.*?)?)${EN_TAIL}$`, 'i')
+const EN_SHOWN = new RegExp(`^${EN_ASKED}show\\s+me\\s+(?:(?:some|a\\s+few|more|all)\\s+)?((?!the\\s|my\\s|your\\s|these\\s|those\\s).+?\\s(?:videos|clips|vlogs)(?:\\s+\\S.*?)?)$`, 'i')
 const JA_POLITE = '(?:くれ(?:る|ない|ます)?|ください|下さい|もらえる|ほしい|みて|みよう|ちょうだい|お願い(?:します)?|よろしく|ね|よ|か|\\?|？)'
 const JA = new RegExp(`^(.+?)(?:を|って|という言葉を|と|で)?\\s*(?:もう一度|もう一回|ちょっと)?\\s*(?:検索|サーチ)(?:し直し)?(?:して|する|かけて|お願い)?${JA_POLITE}*$`)
 const JA_BOX = new RegExp(`^検索(?:欄|窓|ボックス|バー)に\\s*(.+?)(?:を|って|と)?\\s*(?:入れて|打って|打ち込んで|入力して|書いて)${JA_POLITE}*$`)
@@ -70,7 +70,7 @@ const ZH = new RegExp(`^${ZH_ASKED}(?:搜索|搜尋|搜一下|搜一搜|搜搜�
 const ZH_BOX = new RegExp(`^${ZH_ASKED}在?(?:搜索|搜尋)(?:框|栏|欄)(?:里|裡|中|上)?(?:输入|輸入|打上|打|写上|写)\\s*(.+?)${ZH_END}$`)
 const ZH_LOOSE = new RegExp(`^${ZH_ASKED}(?:找一下|找一找|找找|找个|找|查一下|查查|查)\\s*(.+?)${ZH_END}$`)
 const HI_END = '(?:\\s*(?:करो|करें|कर|दो|दीजिए|कीजिए|करना|करिए|ना|ज़रा|प्लीज़|के))*'
-const HI = new RegExp(`^(?:ज़रा\\s+)?(.+?)(?:\\s+(?:को|के\\s+लिए|के\\s+बारे\\s+में))?\\s+(?:सर्च|खोज|खोजो|खोजें)${HI_END}$`)
+const HI = new RegExp(`^(?:ज़रा\\s+(?!(?:हटके|सा|ज़रा)\\s))?(.+?)(?:\\s+(?:को|के\\s+लिए|के\\s+बारे\\s+में))?\\s+(?:सर्च|खोज|खोजो|खोजें)${HI_END}$`)
 const HI_BOX = /^(?:सर्च|खोज)\s*(?:बॉक्स|बार)?\s*में\s+(.+?)\s*(?:लिखो|लिख\s+दो|टाइप\s+करो|डालो|डाल\s+दो)$/
 const HI_LOOSE = /^(?:ज़रा\s+)?(.+?)\s+(?:ढूंढो|ढूँढो|ढूंढ|ढूँढ|ढूंढें|ढूँढें)(?:\s*(?:दो|के|कर))*$/
 
@@ -116,15 +116,11 @@ const goesOn = (words: string): boolean =>
 /** Told by what it is like, not by its name: "이거랑 비슷한 건데 더 싼 거", "내일 도착하는 거". */
 const DESCRIBED = /^(?:이거|이것|저거|그거)(?:랑|하고|보다|처럼)|비슷한\s?(?:거|건|걸)|[는은한른싼큰]\s(?:거|것|걸|건데)$/
 
-const FILLED = /^(?:(?:어+|음+|아+|에|저기|그럼|자|이제|일단|근데)\s+(?:그\s+)?)+/
 /** What was named, without how it was led up to: "어 그 고양이 목욕시키는 영상" → "고양이 목욕시키는 영상". */
 function bare(said: string): string {
-  return said
-    .replace(FILLED, '')
+  return bareName(said.replace(/(?:にするわ|にする|にして|でいいや|でいいわ)$/, ''))
     .replace(/^['"“”‘’「」『』《》]+|['"“”‘’「」『』《》]+$/g, '')
     .replace(/\s*(?:이?라고|이?라는\s*(?:거|것|말|단어))$/, '')
-    .replace(/^(?:やっぱり?|じゃあ|次は|今度は)\s*/, '')
-    .replace(/(?:にするわ|にする|にして|でいいや|でいいわ)$/, '')
     .replace(/(?<=[가-힣a-z0-9])(?:을|를)$/i, '')
     .replace(/(?<=로)\s*(?:다시|새로)$/, '')
     .replace(/(?<=[가-힣a-z0-9])(?:으로|(?<![가-힣])로)$/i, '')
@@ -144,8 +140,9 @@ export interface Searched {
 /** What is to be looked up when a request is that and nothing else, and names no place to look; undefined otherwise. */
 export function searchedFor(text: string): Searched | undefined {
   const known = lookedFor(withoutJoint(text))
-  const plain = known ? undefined : withoutHungOn(text)
-  return plain === undefined ? known : lookedFor(plain)
+  // What stands beside the words is theirs to settle, in `bare`: "search for This Time".
+  const plain = known ? undefined : withoutHungOn(text, /[가-힣ぁ-ヿऀ-ॿ]/.test(text) ? 'behind' : 'before')
+  return plain === undefined ? known : lookedFor(withoutJoint(plain))
 }
 
 function lookedFor(text: string): Searched | undefined {
@@ -162,7 +159,7 @@ function lookedFor(text: string): Searched | undefined {
           : [[EN_BOX, false], [EN, false], [EN_LOOSE, true], [EN_SHOWN, true]]
   // "겨울 이불 찾아봐 퀸 사이즈로": the rest of the name, after the verb.
   const added = /^(.+?)\s*(찾아|검색\s?해)\s?(?:봐|줘|줄래|보자|주세요)\s+(\S+(?:\s\S+)?)로$/.exec(said)
-  if (added && !/(?:걸|거|것|순|탭|창)(?:으)?$/.test(added[3]!) && !knownTarget(added[3]!.replace(/으$/, ''))) return lookedFor(`${added[1]} ${added[3]!.replace(/으$/, '')} ${added[2]}줘`)
+  if (added && !/(?:걸|거|것|순|탭|창)(?:으)?$|^(?:바|따|새|그대|제대|서|별|홀)$/.test(added[3]!) && !knownTarget(added[3]!.replace(/으$/, ''))) return lookedFor(`${added[1]} ${added[3]!.replace(/으$/, '')} ${added[2]}줘`)
   for (const [rule, loosely] of rules) {
     const words = bare(rule.exec(said)?.[1] ?? '')
     if (words.length < 1 || words.length > 100) continue

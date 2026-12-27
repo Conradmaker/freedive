@@ -6,6 +6,7 @@ import { SITE_NAMES } from './known-names'
 import { parseLocalCommand, type LocalCommand } from './local-commands'
 import { searchedFor } from './own-search'
 import { cutsOf, isRemark, putRight, withoutRemarks, type Cut } from './said-parts'
+import { withoutTold } from './told-behind'
 
 // "두 번째 영상 틀고 자막 켠 다음에 …": the first part of a request is known a second before the last word of it is said. What
 // two readings in a row begin with alike is taken as said (LocalAgreement-2 of whisper_streaming); a part is closed when the
@@ -32,12 +33,18 @@ export interface SaidPart {
   whole?: true
 }
 
+/** Behind a breath anything can come: "소리 좀 키워 아 … 아니다 됐어". */
+const BREATH = /^(?:[\s,.!…、。，]|아+|어+|음+|응+|야|저|그|근데|그런데|uh+|um+|oh|ah|hm+|wait|sorry|oops|well|あ[ーあっ]*|え[ーえ]*(?:っと)?|ん[ーん]*|うーん|呃|嗯|啊|哦|诶|अरे|ओह|हम्म)+$/iu
+
 /** What the person has said for sure, cut where a part of it is over: the shortest first part first. */
 export function closedParts(before: string, now: string): SaidPart[] {
   // "두 번째 아니 세 번째": what is meant in the end takes the whole sentence.
   if (putRight(now)) return []
   const [sure, all, said] = [saidAlike(before, now), lettersOf(now), now.trim().normalize('NFC').replace(/[.!。！]+$/u, '')]
-  return cutsOf(now)
+  // "소리 좀 줄여 줘 너무 시끄러워 …": it is over there, and only told about from then on.
+  const asked = withoutTold(said)
+  const told = asked === undefined ? '' : said.slice(asked.length)
+  return [...cutsOf(now), ...(asked === undefined || BREATH.test(told) ? [] : [{ head: asked, rest: told }])]
     // "시끄러워서 …": why it is asked. What is asked for comes behind it, and the volume went down twice.
     .filter(({ rest }) => !isRemark(said.slice(0, said.length - rest.length)))
     .map(({ head, rest }) => ({ head, upTo: all.slice(0, all.length - lettersOf(rest).length).join('') }))

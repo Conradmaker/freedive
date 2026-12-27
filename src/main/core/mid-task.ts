@@ -16,6 +16,18 @@ const GO_ON = [
 ]
 export const saysGoOn = (said: string): boolean => said.length <= 40 && GO_ON.some((pattern) => pattern.test(said.trim()))
 
+/** "고마워", "great, thanks", once it is done: nothing is asked for. Not "응" or "yes", which answer something, nor "좋아요", a button. */
+const PLEASED = [
+  whole('(?:오+|와+|우와)', '(?:아주|정말|진짜|너무|완전)', '좋아', '좋네(?:요)?', '좋다', '오케이', '오키', '굿', '나이스', '완벽(?:해|하네|하다)?(?:요)?', '최고(?:야|다|네|예요)?', '대박', '알겠어(?:요)?', '알았어(?:요)?', '잘\\s*(?:했어|하네|했네|됐다|됐네|됐어)(?:요)?', '수고(?:했어|하셨어)(?:요)?', '(?:고마워|감사해)(?:요)?', '(?:감사합|고맙습)니다', '땡큐', '됐네(?:요)?', '(?:헤이\\s*)?프리다이브(?:야)?'),
+  whole('oh', 'ok(?:ay)?', 'good', 'great', 'nice', 'perfect', 'cool', 'awesome', 'excellent', 'amazing', 'wonderful', 'lovely', 'sweet', 'alright', 'all right', 'got it', "that's (?:good|great|perfect|nice)", 'looks good', 'sounds good', '(?:good|great|nice) (?:job|work|one)', 'well done', '(?:thanks|thank you|thx)(?: (?:so|very) much| a lot| a bunch)?', '(?:hey )?freedive'),
+  whole('(?:どうも)?ありがとう(?:ございます|ね)?', 'どうも', 'いいね', 'いい感じ', 'オーケー', 'オッケー', 'よし', '了解(?:です)?', 'わかった', '完璧', '最高', 'すごい', '助か(?:った|る)', 'お疲れ(?:様|さま)(?:です|でした)?', 'ナイス', 'フリーダイブ'),
+  whole('好(?:的|了|啊|吧|嘞)', '很好', '不错', '太(?:好|棒)了', '真棒', '完美', '(?:谢谢|謝謝)[你您啦了]?', '多谢', '知道了', '辛苦了'),
+  whole('ठीक है', 'अच्छा', 'बढ़िया', 'बहुत', 'शाबाश', 'ओके', 'धन्यवाद', 'शुक्रिया', 'थैंक ?यू')
+]
+const ASKED_BACK = /[?？]|(?:까요|나요|래요|세요)[.\s]*$|(?:ですか|ますか|でしょうか)|[吗嗎]|क्या/
+/** `last`: what Freedive said last. When that was a question, "좋아" is the answer to it. */
+export const onlyPleased = (said: string, last: string): boolean => said.length <= 40 && !ASKED_BACK.test(last) && PLEASED.some((pattern) => pattern.test(said.trim().normalize('NFC')))
+
 /** "How far are you?": answered from what is known, while the work goes on. */
 const HOW_FAR = [
   /^(?:(?:지금|이제|아직|혹시)\s*)*(?:(?:어디\s*까지|얼마나|어느\s*정도)\s*(?:했|됐|됬|왔|갔|진행|하고|끝)\S*(?:\s*(?:됐|했|있)\S*)?|(?:뭐|무엇을?|뭘)\s*(?:하고\s*있|하는\s*중|해)\S*|(?:다|아직)\s*(?:됐|했|끝났|멀었|안\s*[됐끝]|이야|하는\s*중)\S*|(?:얼마나|뭐가?|몇\s*개나?|많이|아직)\s*(?:더\s*)?(?:남았|남은\s*거|걸려|걸릴)\S*|진행\s*상황\S*(?:\s*(?:알려|어때|말해)\s*\S*)?)[\s?？!.~]*$/,

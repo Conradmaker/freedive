@@ -21,7 +21,7 @@ export interface WordForWord {
 
 const QUOTED = /^\s*["“”'‘’「『《]\s*(.+?)\s*["“”'‘’」』》]\s*$/s
 /** "… 쓰고 엔터", "… and hit enter": a key comes after it, so it is not all to be typed. */
-const KEY_AFTER = /(?:쓰고|적고|입력하고|치고|넣고|써서|적어서)\s|(?:엔터|리턴|스페이스|백스페이스|탭\s?키|단축키)(?:를|만)?$|\s(?:and|then)\s+(?:then\s+)?(?:hit|press|tap|send|click|save|submit|open|close|go)\b|(?:然后|再)(?:按|点|发|回车|保存)|(?:エンター|改行)$|\sऔर\s|\sफिर\s/i
+const KEY_AFTER = /(?:쓰고|적고|입력하고|치고|넣고|써서|적어서|(?:으로|로|라고)\s?(?:바꾸고|하고|짓고|고치고|변경\s?하고|바꿔서|해서|바꾼\s다음))\s|(?:엔터|리턴|스페이스|백스페이스|탭\s?키|단축키)(?:를|만)?$|\s(?:and|then)\s+(?:then\s+)?(?:hit|press|tap|send|click|save|submit|open|close|go)\b|\s(?:and|then)\s+(?:then\s+)?(?:sort|move|copy|put|delete|duplicate|compress|share|print|select|switch|turn|make|show|drag)\s+(?:it|this|that|them|these|those|the|by|everything|all)\b|(?:然后|再)(?:按|点|发|回车|保存)|(?:エンター|改行)$|\sऔर\s|\sफिर\s/i
 /** "새 메모 열고 제목에 …", "新しいメモ作って …": something to be done first, so not all of it is to be typed. */
 const SOMETHING_FIRST =
   /(?:^|\s)\S*(?:열고|열어서|켜고|켜서|만들고|만들어서|들어가서|들어가|찾아서|찾고|누르고|눌러서|클릭하고|클릭해서|선택하고|선택해서|골라서|지우고|닫고|복사해서|이동해서|추가하고|추가해서)\s|(?:メモ|ノート|ファイル|フォルダー?|アプリ|ページ|タブ|チャンネル|書類|チャット)[をに]?(?:開いて|開けて|作って|行って|選んで|消して|閉じて|入って)|(?:खोलकर|खोलके|बनाकर|बनाके|जाकर|जाके)\s/

@@ -23,6 +23,8 @@ describe('the words to be typed, as they were said', () => {
     ['put running ten minutes late in the message box', { text: 'running ten minutes late', into: 'message' }],
     ["type running five minutes late but don't send it yet", { text: 'running five minutes late' }],
     ['name this folder invoices', { text: 'invoices', name: true }],
+    ['name this folder Show and Tell', { text: 'Show and Tell', name: true }],
+    ['rename this folder to Terms and Conditions', { text: 'Terms and Conditions', name: true }],
     ['type a question mark', { text: '?' }],
     ['「了解です」と入力して', { text: '了解です' }],
     ['メッセージ欄に、ごめん、遅れます、と入れて', { text: 'ごめん、遅れます', into: 'メッセージ' }],
@@ -43,6 +45,8 @@ describe('the words to be typed, as they were said', () => {
     'type the words stop press all in capitals', '영어로 안녕이라고 써 줘', '러그를 세 번 입력해줘', 'type hello three times', 'type hello twice',
     // Something else first, or after it.
     '새 메모 열고 제목에 장보기라고 써줘', '新しいメモ作って 買い物リストって書いて', 'type hello and hit enter',
+    // The folder was called "Taxes and sort by name" (TASK-100).
+    'rename this folder to Taxes and sort by name', '이 폴더 이름을 세금으로 바꾸고 정렬을 이름순으로 바꿔 줘',
     // Other verbs that only end like it.
     '설정 파일 열어서 포트 번호 3000으로 고쳐', '여기 답글 여러 개 달린 거 그거 펼쳐봐', '엔터 두 번 쳐줘', '박수 쳐 줘', '뭐라고 써야 돼'
   ])('not word for word: %s', (said) => expect(wordForWord(said)).toBeUndefined())

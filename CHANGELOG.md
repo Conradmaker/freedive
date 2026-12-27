@@ -20,7 +20,9 @@ What changed for people who use Freedive, newest first. The text of a version he
 - **Short commands that were misheard still work.** "창타다" is taken for "창 닫아", "sword by newest" for "sort by newest": Freedive goes through the other ways the recognizer could have read you, then what sounds nearly the same. In our tests with synthetic voices it understood 258 of 287 short commands instead of 206, and Hindi, which Apple writes in Latin letters, works at once now. Talk that is not for it stays talk, and nothing is ever deleted on a guess.
 - **About a hundred more sites open by name**, from Velog and 29CM to Etsy, Mercari and Taobao, and many can be searched by name too.
 - Sorting works in English in any words ("cheapest first", "sort by most reviews"), as do "the 3rd tab" and "유튜브 켜 봐라".
-- Requests with words hung onto them are known as well: "open YouTube for me real quick, thanks", "and then turn it down".
+- **Talk the way you talk.** "Uh, okay so, turn it down a bit, it's way too loud", "아 맞다 10초만 앞으로 가 줘, 이거 너무 느리다": small words, thanks and reasons beside a request do not send it to the model. Of 14,000 ways we tried to put such a word beside an everyday request fewer than one in fifty still goes there. What does change the request ("in ten minutes", "just a little", "no, the other one") is heard as that.
+- "Okay stop", "alright, just stop", "아 됐어 그만": a stop with a word beside it stops as well. More than half of the ways we tried did not.
+- "Thanks" and "좋아" after something was done no longer cost a call to the model.
 - **Apps by the name they have on your Mac.** "연락처 열어 줘" opens Contacts at once, and so for every installed app in your language.
 - "Play Coldplay on YouTube" said in Korean finds it under its own name, and passes over the advertisement above it. Playing by name works in Chinese and Hindi too.
 - "Write down: see you at seven" is typed as you said it, without the model. Anything to be worded, translated or tidied still goes to it.
@@ -39,11 +41,8 @@ What changed for people who use Freedive, newest first. The text of a version he
 - On a Mac in another language than English an app you had excluded by its English name ("Notes") was not kept out while it is called "메모" there. Both names count now, and a click never lands on an excluded app's window that stands beside the one in front.
 - There too, Freedive waited 2 s for an app that was in front already, and could take it for not having opened.
 - A sentence in Korean ending in "어" was waited on for 2 s, as if it were going on.
-- The window title of an app you excluded was still used to guess which site is open. It is not used any more.
-- On pages that take longer than a second to come, the second half of a request ("play the first one and turn on the captions") went to the model or was done on the page before. Now it waits for the page.
 - "Open Notes and make a new note" pressed the key in the app before when Notes did not come up.
-- "전화해" went back one song.
-- On a page still busy loading, the words of a search could go to the page instead of its search box.
+- "엄마한테 문자 보내고 제주도 여행 블로그 찾아 줘" searched the blogs for all of these words. What you ask before the search is done first now.
 - Pages with a link called "Fetching Data" or the like were taken to be loading, and waited for.
 
 ## 0.9.1 - 2026-12-26

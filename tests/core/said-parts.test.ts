@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cutsOf, firstWillDo, calledThere, isAbout, isRemark, piecesOf, playsThat, putRight, sharesWord, showsThat, withoutRemarks } from '../../src/main/core/said-parts'
+import { calledThere, cutsOf, firstWillDo, isAbout, isRemark, onlyWhy, piecesOf, playsThat, putRight, sharesWord, showsThat, toldBehind, withoutRemarks } from '../../src/main/core/said-parts'
 
 // TASK-93: where a request of several parts can be cut. Whether a cut is right shows by its first part being known how to do;
 // here only that the right one is among them, and that nothing that is one thing is cut in the middle of a meaning.
@@ -78,6 +78,41 @@ describe('a request said in parts', () => {
   it('knows when somebody put it right', () => {
     for (const said of ['두 번째 아니 세 번째 거 틀어 줘', '소리 키워 아 됐어', 'open the second no wait the third', '打开第二个不对第三个']) expect(putRight(said), said).toBe(true)
     for (const said of ['두 번째 거 틀고 소리 키워 줘', 'open notes and make a new one', '北京天气怎么样']) expect(putRight(said), said).toBe(false)
+  })
+})
+
+// TASK-100
+describe('what is told beside a request', () => {
+  it('is no correction', () => {
+    for (const said of ['방금 한 거 되돌려 줘 잘못 눌렀다', '아 맞다 소리 줄여 줘', 'actually, turn it down', "turn it up there's no sound", 'pause it no rush', 'この曲飛ばして今日の気分じゃないや', 'आवाज़ बढ़ाओ सुनाई नहीं दे रहा']) expect([said, putRight(said)]).toEqual([said, false])
+    for (const said of ['두 번째 거 잘못 세 번째 거', '소리 줄여 줘 맞다 말고 키워 줘', 'turn it down no actually turn it up', '一番目いや二番目']) expect([said, putRight(said)]).toEqual([said, true])
+  })
+
+  it('is taken off before it as well', () => {
+    for (const [said, asked] of [
+      ['ugh this guy is so annoying just mute him', 'mute him'], ['这个不太行，下一个吧', '下一个吧'], ['这首不喜欢切下一首', '切下一首'], ['这段太长了快进十秒', '快进十秒']
+    ] as const) expect([said, withoutRemarks(said)]).toEqual([said, asked])
+  })
+
+  it('goes with what is left for the brain', () => {
+    expect(toldBehind('노트북 열고 리뷰 요약해 줘 시간이 없어서 그래', '노트북 열고 리뷰 요약해 줘')).toBe(' 시간이 없어서 그래')
+    expect(toldBehind('소리 줄여 줘', '소리 줄여 줘')).toBe('')
+    expect(toldBehind('소리 줄여 줘', '자막 켜 줘')).toBe('')
+  })
+
+  it('may come a breath later, and is no request then either', () => {
+    for (const [asked, why] of [
+      ['소리 좀 줄여 줘', '너무 시끄러워'], ['10초 뒤로 가 줘.', '방금 못 들었어.'], ['글씨 좀 키워 줘', '눈이 침침해서'], ['turn it down please', 'the baby is sleeping'], ['Skip ahead ten seconds.', 'This part’s so slow.'],
+      ['10秒進めて', 'ちょっと長いから'], ['快进十秒吧', '这段太长了'], ['आवाज़ कम करो', 'बहुत शोर है'], ['make it a bit smaller so I can see more', 'my eyes are tired']
+    ]) expect([asked, why, onlyWhy(asked!, why!)]).toEqual([asked, why, true])
+  })
+
+  it('but a request, a wish, a question and a change of mind are never passed over', () => {
+    for (const [asked, more] of [
+      ['소리 좀 줄여 줘', '진짜?'], ['音を小さくして', 'ほんとに？'], ['소리 좀 줄여 줘', '더 줄여 줘'], ['소리 좀 줄여 줘', '아니 키워 줘'], ['소리 좀 줄여 줘', '아니다 됐어'], ['다음 곡 틀어 줘', '이전 노래 다시 듣고 싶어'], ['자막 켜 줘', '말이 너무 빠른데 좀 느리게 안 되나'], ['새 탭 열어 줘', '웹툰이나 볼란다'],
+      ['영상 멈춰 줘', '오늘 비 온대 안 온대'], ['글씨 키워 줘', '이거 이름 바꿀 거야'], ['make it a bit smaller so I can see more', 'can you zoom out a little'], ['skip ahead a bit, please', 'theater mode please'], ['theater mode please', 'run it at double speed'],
+      ['turn it down', "the print's tiny can you blow it up a bit"], ['音を小さくして', 'さっきのとこ十秒戻してもっかい見たい'], ['字幕をつけて', 'ダークモードにしてくんない'], ['把声音调小一点', '今天天气怎么样啊'], ['आवाज़ कम करो', 'पहला नहीं'], ['Pause it.', 'Is it raining?']
+    ]) expect([asked, more, onlyWhy(asked!, more!)]).toEqual([asked, more, false])
   })
 })
 

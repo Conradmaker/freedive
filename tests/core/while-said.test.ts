@@ -27,6 +27,18 @@ describe('a part of a sentence that is over', () => {
     expect(heads('시끄러워서 그런데 소리 줄이고 자막', '시끄러워서 그런데 소리 줄이고 자막 켜')).not.toContain('시끄러워')
   })
 
+  // TASK-100
+  it('is all of it once only the reason is being told, but not on a breath', () => {
+    const begun = (before: string, now: string): string[] => [...new Set(heads(before, now))]
+    expect(begun('소리 좀 줄여 줘 너무 시끄', '소리 좀 줄여 줘 너무 시끄러워')).toEqual(['소리 좀 줄여 줘'])
+    expect(begun("turn it down it's too", "turn it down it's too loud")).toEqual(['turn it down'])
+    expect(begun('10秒戻して聞き逃し', '10秒戻して聞き逃しちゃった')).toEqual(['10秒戻して'])
+    expect(begun('아 맞다 10초만 앞으로 가 줘 이거 너무', '아 맞다 10초만 앞으로 가 줘 이거 너무 느리다')).toEqual(['아 맞다 10초만 앞으로 가 줘'])
+    // "아 … 아니다 됐어": it had been done and was taken back again.
+    for (const now of ['소리 좀 키워 줘 아', '소리 좀 키워 줘 음', '소리 좀 키워 줘 근데']) expect([now, heads('소리 좀 키워 줘', now)]).toEqual([now, []])
+    expect(heads('소리 줄여 줘 조금', '소리 줄여 줘 조금만')).toEqual([])
+  })
+
   it('the shortest first, for a longer one may be one thing', () => {
     const parts = heads('유튜브 열고 재즈 검색하고 첫', '유튜브 열고 재즈 검색하고 첫 번째 거 틀어 줘')
     expect(parts[0]).toBe('유튜브 열어')

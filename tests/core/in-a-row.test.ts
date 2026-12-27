@@ -285,6 +285,38 @@ describe('what waits', () => {
     expect((await inARow([...said, [100, '멈춰']], slow)).did).toEqual([COOK])
   })
 
+  // TASK-100
+  it('and what only tells why the last one was asked asks nothing of the brain, nor does it twice', async () => {
+    const rows = [['ko', '소리 줄여 줘', '너무 시끄러워', 'key volume-down:2'], ['ko', '10초 뒤로 가 줘', '방금 못 들었어', 'key j'], ['en', 'Skip ahead ten seconds', 'this part is so slow', 'key l'], ['ja', '10秒進めて', 'ちょっと長いから', 'key l'], ['zh', '快进十秒吧', '这段太长了', 'key l']] as const
+    // Sooner than 260 ms behind it, it would be the same sentence.
+    for (const [lang, said, why, deed] of rows) for (const gap of [300, 600]) {
+      const { did, asked } = await inARow([said, [gap, why]], { ...VIDEO, lang })
+      expect([said, why, gap, did, asked.length]).toEqual([said, why, gap, [deed], 0])
+    }
+    // Once it was seen what came of it, the same words may say that it was not enough, or something else.
+    expect((await inARow(['소리 줄여 줘', [3000, '너무 시끄러워']], VIDEO)).did).toEqual(['key volume-down:2', 'key volume-down:2'])
+    expect((await inARow(['10초 뒤로 가 줘', [3000, '방금 못 들었어']], VIDEO)).asked).toHaveLength(1)
+    // And a request is one, however soon it comes.
+    for (const gap of [300, 600]) {
+      expect((await inARow(['소리 줄여 줘', [gap, '더 줄여 줘']], VIDEO)).did).toEqual(['key volume-down:2', 'key volume-down:2'])
+      expect((await inARow(['skip ahead a bit, please', [gap, 'theater mode please']], { ...VIDEO, lang: 'en' })).did).toEqual(['key l', 'key t'])
+    }
+  })
+
+  it('and thanks ask nothing of it either, but an answer does', async () => {
+    for (const thanks of ['고마워', '오 좋아 고마워', '잘했어']) {
+      const { did, asked } = await inARow(['소리 줄여 줘', [2000, thanks]], VIDEO)
+      expect([thanks, did, asked.length]).toEqual([thanks, ['key volume-down:2'], 0])
+    }
+    expect((await inARow([[0, '고마워 이제 이 영상 내용 요약해 줘']], VIDEO)).asked).toHaveLength(1)
+  })
+
+  it('and what is asked before the site is named is not passed over', async () => {
+    const { did, asked } = await inARow(['엄마한테 문자 보내고 유튜브에서 빗소리 틀어 줘'], { front: 'chrome-article' })
+    expect([did, asked.length]).toEqual([[], 1])
+    expect(asked[0]!.prompt).toContain('엄마한테 문자 보내고 유튜브에서 빗소리 틀어 줘')
+  })
+
   it('and nothing is pressed for a request that was stopped as it was said', async () => {
     const desk = livingDesk('chrome-youtube-video', 'ko', { timers: true, reads: 60 })
     const engine = new Orchestrator({ platform: desk.platform as never, frames: desk.frames as never, getProvider: () => ({ descriptor: { id: 's', label: 'S', kind: 'turn', transport: 'offline', capabilities: { vision: true } }, plan: () => new Promise(() => undefined) }) as never, settings: () => ({ ...DEFAULT_SETTINGS, providerId: 's', mode: 'drive', approvalMode: 'risky-only', localCommands: true, excludedApps: [] }), emit: () => undefined, now: desk.now, sleep: desk.sleep } as never)

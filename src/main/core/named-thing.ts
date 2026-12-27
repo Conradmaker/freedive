@@ -1,4 +1,5 @@
-import { withoutHungOn } from './hung-on'
+import { bareName } from './bare-name'
+import { withoutHungOn, withoutJoint } from './hung-on'
 
 // "김치볶음밥 영상 틀어 줘", "open the fried rice one", "播放那个蛋炒饭的视频": one of the things on the page, by a part of its name. The
 // page tells what they are called, and still the brain read the picture for it, 1.3 s and more. Every word that was said has to
@@ -78,8 +79,8 @@ const THERE = /(?:거|꺼|것|걸)(?:를|을|로|으로)?$|\bones?$|(?:やつ|�
 
 /** What a site of videos has, by the word for it. */
 const VIDEO = /영상|동영상|비디오|뮤비|뮤직|브이로그|먹방|직캠|\b(?:videos?|clips?|vlogs?|music\s+videos?)\b|動画|ビデオ|视频|視頻|影片|वीडियो/i
-/** What stands around a name and is no part of it: "some jazz", "재즈 좀", "그 재즈를". */
-const AROUND_A_NAME = /^(?:(?:the|that|this|a\s+bit\s+of|a\s+few|an?|some|any|me|of)\s+|(?:그|저|이|좀|(?:여|거|저)기(?:에)?서)\s+)+|(?:\s*(?:을|를|좀|하나만?|한\s?번|한번|に|を)|\s)+$/gi
+/** What stands around a name and is no part of it: "some jazz", "재즈 좀", "그 재즈를"; but "The Man", "This Time". */
+const AROUND_A_NAME = /^(?:(?:the|that|this|a\s+bit\s+of|a\s+few|an?|some|any|me|of)\s+|(?:그|저|이|좀|(?:여|거|저)기(?:에)?서)\s+)+|(?:\s*(?:을|를|좀|하나만?|한\s?번|한번|に|を)|\s)+$/g
 
 /** What says nothing of what kind of thing it is. */
 const ONLY_AROUND = /^(?:(?:the|a|an|my)\s+|(?:그|저|이|좀)\s+)|(?:을|를|으로|로|에|좀|\s)+$/gi
@@ -102,25 +103,33 @@ function wordsOf(name: string, lang: keyof typeof ASKS): string[] {
 }
 
 /** The thing that is asked for by a part of its name; undefined when it is told in another way, or something else is asked. */
-export function namedThing(text: string): NamedThing | undefined {
-  const whole = text.trim().normalize('NFC').replace(/[.!?。！？…\s]+$/u, '')
-  if (whole.length < 3 || whole.length > 90) return undefined
+export const namedThing = (text: string): NamedThing | undefined => namedThings(text)[0]
+
+/** The same, as it was said and then without the small words around it: "play Apocalypse Now", "play the cat video now". */
+export function namedThings(text: string): NamedThing[] {
+  const whole = withoutJoint(text).normalize('NFC').replace(/[.!?。！？…\s]+$/u, '')
+  if (whole.length < 3 || whole.length > 90) return []
   const lang = scriptOf(whole)
-  for (const said of [whole, withoutHungOn(whole)]) {
-    if (said === undefined) continue
-    for (const [asks, read] of ASKS[lang]) {
-      const found = asks.exec(said)
-      if (!found) continue
-      const { name = '', plays } = read(found)
-      if (WHICH.test(name)) return undefined
-      const words = wordsOf(name, lang)
-      // "그 영상", "a video": nothing of its name. One letter, or "ab", tells nothing either.
-      // 猫, 犬: a word with one sign, where the rest tells that it is one.
-      const short = /^[一-鿿]$/.test(words[0] ?? '') && (VIDEO.test(name) || THERE.test(name.trim()))
-      if (words.length === 0 || words.length > 8 || (!short && !words.some((word) => [...word.replace(/[^\p{L}\p{N}]/gu, '')].length >= (/^[\p{Script=Latin}\d]+$/u.test(word) ? 3 : 2)))) return undefined
-      const lone = words.length === 1 && name.replace(ONLY_AROUND, '').trim() === words[0]
-      return { words, name: name.replace(AROUND_A_NAME, '').trim(), ...(VIDEO.test(name) ? { video: true as const } : {}), ...(plays ? { plays: true as const } : {}), ...(THERE.test(name.trim()) ? { there: true as const } : {}), ...(lone ? { lone: true as const } : {}), ...(PRESSED.test(said) ? { pressed: true as const } : {}) }
-    }
+  // Beside the verb they are no part of a name; what stands beside the name may be: "play Wait for Me", "이제 나만 믿어요 틀어 줘".
+  const plain = withoutHungOn(whole, lang === 'en' || lang === 'zh' ? 'before' : 'behind')
+  const all = [whole, plain].flatMap((said) => (said === undefined ? [] : [asNamed(said, lang), asNamed(said, lang, true)])).filter((one) => one !== undefined)
+  return all.filter((one, at) => all.findIndex(({ words }) => words.join(' ') === one.words.join(' ')) === at)
+}
+
+function asNamed(said: string, lang: keyof typeof ASKS, loosely = false): NamedThing | undefined {
+  for (const [asks, read] of ASKS[lang]) {
+    const found = asks.exec(said)
+    if (!found) continue
+    const { name: told = '', plays } = read(found)
+    const name = loosely ? bareName(told, true) : told
+    if (WHICH.test(name)) return undefined
+    const words = wordsOf(name, lang)
+    // "그 영상", "a video": nothing of its name. One letter, or "ab", tells nothing either.
+    // 猫, 犬: a word with one sign, where the rest tells that it is one.
+    const short = /^[一-鿿]$/.test(words[0] ?? '') && (VIDEO.test(name) || THERE.test(name.trim()))
+    if (words.length === 0 || words.length > 8 || (!short && !words.some((word) => [...word.replace(/[^\p{L}\p{N}]/gu, '')].length >= (/^[\p{Script=Latin}\d]+$/u.test(word) ? 3 : 2)))) return undefined
+    const lone = words.length === 1 && name.replace(ONLY_AROUND, '').trim() === words[0]
+    return { words, name: bareName(name.replace(AROUND_A_NAME, '')), ...(VIDEO.test(name) ? { video: true as const } : {}), ...(plays ? { plays: true as const } : {}), ...(THERE.test(name.trim()) ? { there: true as const } : {}), ...(lone ? { lone: true as const } : {}), ...(PRESSED.test(said) ? { pressed: true as const } : {}) }
   }
   return undefined
 }

@@ -59,6 +59,24 @@ describe('the page a long request begins on', () => {
   })
 })
 
+// TASK-100: the video played, and the message to mom was never sent.
+describe('what is asked before the site is named', () => {
+  it('is not passed over', () => {
+    for (const text of [
+      '엄마한테 문자 보내고 유튜브 켜서 빗소리 틀어 줘', '이 탭 닫고 유튜브에서 빗소리 틀어 줘', '이 영상 좋아요 누르고 유튜브에서 아이유 노래 틀어 줘', '메일 읽음 처리하고 유튜브에서 재즈 틀어 줘', 'この記事閉じてYouTubeで雨の音流して', '母にメッセージ送ってYouTubeで雨の音流して',
+      '엄마한테 문자 보내고 제주도 여행 블로그 찾아 줘'
+    ]) expect(first(text), text).toBeNull()
+  })
+
+  it('but a browser that is opened for it, and why it is asked, are no such thing', () => {
+    for (const text of ['크롬 열고 유튜브 켜서 빗소리 틀어 줘', '인터넷 들어가서 유튜브에서 빗소리 틀어 줘', '심심해서 유튜브에서 빗소리 틀어 줘', '일 다 끝났고 유튜브에서 빗소리 틀어 줘', '지금 비 오니까 유튜브에서 빗소리 틀어 줘']) {
+      expect(first(text)?.action.app, text).toBe(found(YOUTUBE, '빗소리'))
+    }
+    expect(first('ブラウザ開いてYouTubeで雨の音流して')?.action.app).toBe(found(YOUTUBE, '雨の音'))
+    expect(first('제주도 가고 싶은 곳 블로그 찾아 줘')?.action.app).toContain('naver')
+  })
+})
+
 describe('a search', () => {
   it('is only for what was named, not for the words around it', () => {
     const opens = (text: string) => parseLocalCommand(text, mac)?.actions

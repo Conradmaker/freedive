@@ -2,7 +2,8 @@ import type { Action } from '@shared/actions'
 import { systemKey, type SoundNow } from '@shared/system-keys'
 import { everydayAsk, everydayCompound, type Everyday, type Folder, type Pane, type SortBy } from './everyday-asks'
 import { withoutHungOn } from './hung-on'
-import { cutsOf, putRight, withoutRemarks } from './said-parts'
+import { cutsOf, putRight, withoutRemarks, withoutSecondThought } from './said-parts'
+import { withoutTold } from './told-behind'
 import { bothSay } from './short-said'
 import { spokenNames } from './known-names'
 import type { LocalCommand } from './local-commands'
@@ -227,10 +228,15 @@ export function everydayAsks(input: string): Everyday[] | undefined {
     const both = everydayCompound(words)
     return both && WHY.test(words.trim()) && JSON.stringify(both[0]) === JSON.stringify(both[1]) ? both.slice(1) : both
   }
-  const asked = asks(input)
-  if (asked || putRight(input)) return asked
+  // "音を小さくして早く": in a hurry, and no faster video.
+  const whole = input.replace(/(?<=[てで])[、,\s]*(?:早く|はやく|急いで|すぐに?)[。.!！]*$/, '')
+  // "소리 좀 줄여 줘, 너무 시끄럽다": asked for once, and why. As two requests it went down twice.
+  const less = everydayAsk(whole) || putRight(whole) ? undefined : withoutTold(whole)
+  const asked = (less === undefined ? undefined : asks(less)) ?? asks(whole)
+  const said = withoutSecondThought(input)
+  if (asked || putRight(said)) return asked
   // "안 들려서 그러는데 소리 좀 키워 줘": what is told beside it asks for nothing.
-  const bare = withoutRemarks(input)
+  const bare = withoutRemarks(said)
   const told = bare.length < input.trim().replace(/[.!。！…\s]+$/u, '').length ? asks(bare) : undefined
   const plain = told ? undefined : withoutHungOn(bare)
   return plain === undefined ? told : asks(plain)
@@ -243,8 +249,14 @@ const PRESSES = /^(?:please\s+)?(?:click|tap|push|press|hit|select|choose)\b(?!.
 export function everydayPlain(input: string): Everyday[] | undefined {
   // "crank it up I love the next one": the next one is not what is asked for; "pause this open a new tab" is two things.
   const said = withoutRemarks(input)
-  return IN_ENGLISH.test(said) && (cutsOf(said).length === 0 || / and |,/i.test(said)) && said.split(/\s+/).length <= 12 && !PRESSES.test(said) && !/[/~\\@#"“”]|\.\w/.test(said) ? bothSay(said, said) : undefined
+  const bare = withoutHungOn(said)
+  // "Next, play the first one": "next" is when, and no song.
+  return (bare !== undefined && /^next\b/i.test(said) ? undefined : plainly(said)) ?? (bare === undefined ? undefined : plainly(bare))
 }
+/** "Pause this in ten minutes", "close the tab on the left", "skip two songs": not now, not this one, or not once. */
+const NOT_HERE = /\btwice\b|\b(?:two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:more\s+|new\s+|last\s+|other\s+)?(?:times|pages?|songs?|tracks?|videos?|episodes?|tabs?|folders?|windows?|things?|steps?)\b|\b(?:last|next|previous|first)\s+(?:two|three|four|five|\d+)\b|\bin\s+(?:\d+|an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an)\s+(?:sec(?:ond)?s?|min(?:ute)?s?|hours?)\b|\b(?:after|when|once|until|till|unless|later|tomorrow|tonight)\b|\bon\s+the\s+(?:left|right|other)\b/i
+const plainly = (said: string): Everyday[] | undefined =>
+  IN_ENGLISH.test(said) && !NOT_HERE.test(said) && (cutsOf(said).length === 0 || / and |,/i.test(said)) && said.split(/\s+/).length <= 12 && !PRESSES.test(said) && !/[/~\\@#"“”]|\.\w/.test(said) ? bothSay(said, said) : undefined
 
 /** "슬랙 최소화", "설정 창 닫아" in front of that app: "this window". */
 function ofThisApp(input: string, app: string): string | undefined {

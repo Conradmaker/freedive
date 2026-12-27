@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { everydayAsk } from '../../src/main/core/everyday-asks'
-import { everydayAsks, everydaySaid, needsStateNow, type EverydayContext } from '../../src/main/core/everyday-said'
+import { everydayAsks, everydayPlain, everydaySaid, needsStateNow, type EverydayContext } from '../../src/main/core/everyday-said'
 import { knownTarget, searchUrl } from '../../src/main/core/known-names'
 import { endsEarly, parseLocalCommand } from '../../src/main/core/local-commands'
 import { assessAction } from '../../src/main/core/risk'
@@ -284,6 +284,45 @@ describe('said a little differently (TASK-99)', () => {
   it('a folder is opened however its name is written', () => {
     for (const said of ['바탕화면 열어 줘', '바탕 화면 열어 줘', '바탕 화면 보여 줘']) expect([said, asks(said)]).toEqual([said, asks('바탕화면 열어 줘')])
     expect(asks('바탕 화면 열어 줘')).toEqual([expect.objectContaining({ ask: 'folder' })])
+  })
+})
+
+// TASK-100
+describe('said as people say it', () => {
+  const first = (said: string): unknown => everydayAsks(said)?.[0]
+  it('has more words for the same', () => {
+    for (const [said, ask] of [
+      ['기사 좀 아래로 내려 줘', { ask: 'scroll', direction: 'down' }], ['목록 위로 올려 줘', { ask: 'scroll', direction: 'up' }], ['안 읽은 메시지 있는 곳으로 가 줘', { ask: 'unreads' }], ['jump to the unread stuff', { ask: 'unreads' }],
+      ['hey can you do 1.5 speed', { ask: 'speed', to: 1.5 }], ['just mute him', { ask: 'mute', on: true }], ['mute this guy', { ask: 'mute', on: true }], ['切下一首', { ask: 'next' }], ['往下翻一翻', { ask: 'scroll', direction: 'down' }],
+      ['把音乐关了', { ask: 'pause' }], ['ज़रा रोको ना वीडियो', { ask: 'pause' }], ['ये गाना छोड़ो', { ask: 'next' }], ['दाम कम से ज़्यादा वाले क्रम में लगाओ', { ask: 'sort', by: 'price-low' }]
+    ] as const) expect([said, first(said)]).toMatchObject([said, ask])
+  })
+
+  it('and is one step where it is only said more softly', () => {
+    expect(['zoom in', 'um zoom in', 'can you zoom in please'].map(everydayAsks)).toEqual([1, 1, 1].map((by) => [{ ask: 'zoom', by }]))
+  })
+
+  it('what is said first or last on second thought changes nothing', () => {
+    expect(['아 맞다 소리 줄여 줘', '맞다 소리 줄여 줘', 'actually, turn it down', 'turn it down actually'].map((said) => everydayAsks(said)?.[0]?.ask)).toEqual(['volume', 'volume', 'volume', 'volume'])
+    expect(['소리 줄여 줘 아 맞다 말고 키워 줘', 'turn it down, no actually up'].map(everydayAsks)).toEqual([undefined, undefined])
+  })
+
+  it('and in a hurry is no faster video', () => {
+    expect(['音を小さくして早く', '次の動画にして、早く'].map(everydayAsks)).toEqual([[{ ask: 'volume', by: -2 }], [{ ask: 'next' }]])
+  })
+
+  it('but how often, when and which side is no small word', () => {
+    // Each of these was done once, or at once.
+    for (const said of ['skip two songs', 'close two tabs', 'undo the last three', 'pause it in ten minutes', 'pause it after this song', 'the video on the left', '10분 뒤에 멈춰 줘']) expect([said, everydayAsks(said), everydayPlain(said)]).toEqual([said, undefined, undefined])
+  })
+
+  it('and how often is counted', () => {
+    const times = (said: string): number | undefined => parseLocalCommand(said, { now: 0, platform: 'darwin', frontApp: 'Google Chrome', title: 'x - Chrome', isBrowser: true } as never)?.actions.length
+    expect(['go back two pages', 'go back two steps', '다음 탭으로 두 번 가 줘', '往下滑两次', 'दो बार पीछे जाओ', 'undo three times'].map((said) => [said, times(said)])).toEqual([
+      ['go back two pages', 2], ['go back two steps', 2], ['다음 탭으로 두 번 가 줘', 2], ['往下滑两次', 2], ['दो बार पीछे जाओ', 2], ['undo three times', 3]
+    ])
+    // The second of something is no "twice".
+    expect(everydayAsks('두 번째 탭')).toEqual([{ ask: 'tab', at: 2 }])
   })
 })
 

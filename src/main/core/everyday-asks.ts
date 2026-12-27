@@ -102,7 +102,7 @@ const BRIGHTEST = 16
 const percent = (count: string): Everyday | undefined => (numberSaid(count) <= 100 ? { ask: 'volume-to', percent: Math.round(numberSaid(count)) } : undefined)
 const scroll = (direction: 'up' | 'down') => (_: RegExpExecArray, said: string): Everyday => ({ ask: 'scroll', direction, amount: stepsOf(said, 2, 3, 20) })
 /** "Zoom in" is the menu's own word, for one step of it. */
-const zoom = (way: 1 | -1) => (_: RegExpExecArray, said: string): Everyday => ({ ask: 'zoom', by: way * (/^zoom (?:in|out)$/i.test(said) ? 1 : stepsOf(said, 1, 2, 4)) })
+const zoom = (way: 1 | -1) => (_: RegExpExecArray, said: string): Everyday => ({ ask: 'zoom', by: way * (/\bzoom (?:in|out)\b/i.test(said) ? stepsOf(said, 1, 1, 4) : stepsOf(said, 1, 2, 4)) })
 
 const KO_SOUND = '(?:소리|볼륨|음량|사운드)'
 /** "이 파일 좀", "지금 보는 페이지": what is in front or chosen. */
@@ -180,6 +180,8 @@ const KOREAN: readonly Rule[] = [
   [ko('(?:이전|아까|방금|전|아까그|바로전|아까본|아까보던|보던|방금전|좀전)(?:페이지|화면|사이트|목록|리스트|검색결과)(?:로|으로)?(?:다시)?(?:가|돌아가|돌아와|돌려|넘어가)?'), is({ ask: 'back' })],
   [ko(`(?:화면|페이지|스크롤|스크롤바|밑|아래)?(?:을|를|으로|로)?${KO_SOFT}(?:밑으로|아래로)?${KO_SOFT}(?:내려|내려가|내리|스크롤)|(?:밑으로|아래로|아래쪽으로)${KO_SOFT}가`), scroll('down')],
   [ko(`(?:화면|페이지|스크롤|스크롤바|위)?(?:을|를|로)?${KO_SOFT}(?:위로)?${KO_SOFT}(?:올려|올라가|올리)|(?:위로|위쪽으로)${KO_SOFT}가`), scroll('up')],
+  [ko(`(?:기사|글|본문|문서|뉴스|목록|리스트)(?:을|를)?${KO_SOFT}(?:밑으로|아래로)${KO_SOFT}(?:내려|내려가|내리|스크롤)`), scroll('down')],
+  [ko(`(?:기사|글|본문|문서|뉴스|목록|리스트)(?:을|를)?${KO_SOFT}위로${KO_SOFT}(?:올려|올라가|올리|스크롤)`), scroll('up')],
   [ko(`화면(?:을|를|이)?${KO_SOFT}(?:크게|키워|키우|늘려)(?:키워|만들어|틀어|보여|보|띄워)?|(?:동?영상(?:을|를)?${KO_SOFT})?(?:크게|큰화면으로|큰화면에서)${KO_SOFT}(?:보여|띄워|보)`), is({ ask: 'bigger' })],
   [ko(`(?:글씨|글자|폰트|글씨크기|글자크기|페이지)(?:를|을|가|크기)?${KO_SOFT}(?:크게|키워|확대|키우|늘려)|(?:화면)?(?:을|를)?${KO_SOFT}확대`), zoom(1)],
   [ko(`(?:글씨|글자|폰트|글씨크기|글자크기|페이지)(?:를|을|가|크기)?${KO_SOFT}(?:작게|줄여|축소|줄이)|(?:화면)?(?:을|를)?${KO_SOFT}축소`), zoom(-1)],
@@ -252,7 +254,7 @@ const KOREAN: readonly Rule[] = [
   [ko('(?:이)?(?:메일|거|이거|이메일|편지)?(?:을|를|은)?(?:다시)?(?:안읽음|읽지않음|안읽은|읽지않은|안읽은거|안읽은걸|안읽은메일)(?:상태)?(?:으로|로)?(?:표시|바꿔|돌려|해)*'), (_, said) => (/음|로/.test(said) ? { ask: 'mark-unread' } : undefined)],
   [ko('(?:그)?다음(?:메일|편지|이메일)(?:로|으로|을|를)?(?:내려가|가|넘어가|넘겨|보여|보|열어|읽어)?'), is({ ask: 'next-message' })],
   [ko('다음(?:안읽은|읽지않은)(?:채널|메시지|거|것|대화|방)(?:로|으로|을|를)?(?:가|넘어가|보여|보|이동)?'), is({ ask: 'next-unread' })],
-  [ko('(?:안읽은|읽지않은)(?:거|것|메시지|채널|대화)(?:만|들만|들|를|을)?(?:따로|다|쫙)?(?:모아서|모아)?(?:보여|보|열어|띄워)'), is({ ask: 'unreads' })],
+  [ko('(?:안읽은|읽지않은)(?:거|것|메시지|채널|대화)(?:만|들만|들|를|을)?(?:따로|다|쫙)?(?:모아서|모아)?(?:보여|보|열어|띄워)|(?:안읽은|읽지않은)(?:거|것|메시지|채널|대화|데|곳)?(?:있는)?(?:곳|데|쪽)?(?:으로|로)(?:가|이동|넘어가|데려가)'), is({ ask: 'unreads' })],
   [ko('새(?:로운)?(?:메일|이메일|편지|메시지)(?:을|를)?(?:하나만|하나|좀)?(?:쓰기|쓰|써|쓸|작성|열어|만들어)?|(?:메일|이메일)(?:을)?(?:하나|좀)?(?:쓰기|쓰|써|쓸|작성)'), is({ ask: 'new-message' })],
   // Files and text.
   [ko('(?:이|이거|파일|이파일|폴더|이폴더|선택한거)?(?:의)?이름(?:을|좀)?(?:바꿔|바꿀래|바꾸|바꿀|변경|수정|고쳐)'), is({ ask: 'rename' })],
@@ -315,7 +317,7 @@ const ENGLISH: readonly Rule[] = [
   [en(`(?:forwards?|ahead)(?:\\s+(?:by|about))?\\s+${EN_NUM}\\s+(seconds?|secs?|minutes?|mins?)`), ([, count, unit]) => seek(count, unit, 1)],
   [en('fast\\s+forward(?:\\s+it)?'), is({ ask: 'seek', seconds: 10 })],
   [en('(?:(?:go|skip|jump|move)\\s+)?(forwards?|ahead)|(?:(?:go|skip|jump|move)\\s+)?back(?:wards?|\\s+up)?'), ([, forward], said) => aBit(said, forward ? 1 : -1)],
-  [en(`(?:(?:play|watch|put|set)\\s+)?(?:it\\s+|this\\s+|the\\s+(?:video|speed)\\s+)?(?:at\\s+|to\\s+|on\\s+)?(\\d(?:\\.\\d+)?|double|normal|regular)(?:\\s*x|\\s+times)?(?:\\s+speed)?`), ([, times], said) => {
+  [en(`(?:(?:play|watch|put|set|do|use|try|run)\\s+)?(?:it\\s+|this\\s+|the\\s+(?:video|speed)\\s+)?(?:at\\s+|to\\s+|on\\s+)?(\\d(?:\\.\\d+)?|double|normal|regular)(?:\\s*x|\\s+times)?(?:\\s+speed)?`), ([, times], said) => {
     const to = ({ double: 2, normal: 1, regular: 1 } as Record<string, number>)[times!] ?? Number(times)
     return /speed|\dx|\d\s+times/.test(said) && to >= 0.25 && to <= 2 ? { ask: 'speed', to } : undefined
   }],
@@ -331,7 +333,7 @@ const ENGLISH: readonly Rule[] = [
   [en('skip\\s+(?:the\\s+|this\\s+)?(?:ads?|commercials?|advert(?:isement)?s?)'), is({ ask: 'skip-ad' })],
   [en('(?:(?:hit|press|smash|click)\\s+(?:the\\s+)?|(?:give|drop)\\s+(?:it|this|this\\s+video|the\\s+video)\\s+a\\s+)like(?:\\s+(?:button|on\\s+(?:it|this)))?|like(?:\\s+(?:it|this|(?:the|this)\\s+(?:video|song|one)))?'), is({ ask: 'like' })],
   [en(`unmute(?:\\s+${EN_SOUND})?|(?:turn|switch)\\s+(?:the\\s+)?sound\\s+(?:back\\s+)?on`), is({ ask: 'mute', on: false })],
-  [en(`mute(?:\\s+${EN_SOUND})?|(?:turn|switch)\\s+(?:the\\s+)?(?:sound|audio)\\s+off`), is({ ask: 'mute', on: true })],
+  [en(`mute(?:\\s+(?:${EN_SOUND}|him|her|them|(?:this|that|the)\\s+(?:guy|man|woman|person|video|song)))?|(?:turn|switch)\\s+(?:the\\s+)?(?:sound|audio)\\s+off`), is({ ask: 'mute', on: true })],
   [en(`(?:(?:set|put|turn)\\s+)?${EN_SOUND}\\s+(?:up\\s+|down\\s+)?(?:to|at)\\s+${EN_NUM}\\s*(?:%|percent)?|volume\\s+${EN_NUM}\\s*(?:%|percent)?`), ([, one, other]) => percent((one ?? other)!)],
   [en(`(?:(?:turn|crank|set|put)\\s+)?${EN_SOUND}\\s+(?:up\\s+)?(?:(?:to|at)\\s+)?(?:the\\s+)?(?:full|max|maximum)(?:\\s+volume)?|(?:full|max|maximum)\\s+volume|(?:turn|crank)\\s+${EN_SOUND}\\s+all\\s+the\\s+way\\s+up`), is({ ask: 'volume-to', percent: 100 })],
   [en(`(?:at\\s+)?half\\s+volume|(?:(?:turn|set|put)\\s+)?(?:the\\s+)?volume\\s+(?:to|at)\\s+half`), is({ ask: 'volume-to', percent: 50 })],
@@ -341,6 +343,7 @@ const ENGLISH: readonly Rule[] = [
   [en('(?:turn\\s+(?:the\\s+)?brightness\\s+up|turn\\s+up\\s+the\\s+brightness|(?:raise|increase)\\s+the\\s+brightness|brightness\\s+up|(?:make\\s+)?(?:the\\s+)?screen\\s+brighter|brighter)'), (_, said) => ({ ask: 'brightness', by: ALL_THE_WAY.test(said) ? BRIGHTEST : stepsOf(said, 1, 2, 5) })],
   [en('(?:turn\\s+(?:the\\s+)?brightness\\s+down|turn\\s+down\\s+the\\s+brightness|(?:lower|decrease|reduce)\\s+the\\s+brightness|brightness\\s+down|dim\\s+the\\s+screen|(?:make\\s+)?(?:the\\s+)?screen\\s+(?:darker|dimmer))'), (_, said) => ({ ask: 'brightness', by: -stepsOf(said, 1, 2, 5) })],
   [en('(?:go\\s+)?back|(?:go\\s+back\\s+to|go\\s+to|back\\s+to)\\s+the\\s+(?:previous|last)\\s+page|previous\\s+page'), (_, said) => aBit(said, -1) ?? { ask: 'back' }],
+  [en('(?:go|jump|skip|move|take\\s+me|get\\s+me)\\s+to\\s+(?:the\\s+|my\\s+|all\\s+(?:the\\s+|my\\s+)?)?unread(?:s|\\s+(?:stuff|ones|messages|channels))?'), is({ ask: 'unreads' })],
   [en('(?:(?:go|jump|skip|move|take\\s+me)\\s+)?(?:to\\s+)?(?:the\\s+)?next\\s+unread(?:\\s+(?:channel|message|one|dm|conversation|thread))?'), is({ ask: 'next-unread' })],
   [en('(?:scroll|go|move|page)\\s+(?:it\\s+)?(?:further\\s+)?down(?:\\s+(?:more|further|some|some\\s+more))?|keep\\s+scrolling\\s+down|down\\s+more|further\\s+down'), scroll('down')],
   [en('(?:scroll|go|move|page)\\s+(?:it\\s+)?(?:back\\s+)?up(?:\\s+(?:more|further|some|some\\s+more))?|further\\s+up'), scroll('up')],
@@ -510,7 +513,7 @@ const JAPANESE: readonly Rule[] = [
 
 const ZH_END = '(?:一下|一点|一點|点|點|吧|啊|呀|呗|嘛|啦|哦|了|下|好吗|行吗|可以吗|行不行|好不好|谢谢|謝謝|儿)*'
 const ZH_THING = '(?:视频|影片|歌曲|歌|商品|产品|东西|结果|链接|文章|新闻|邮件|文件|图片|选项)'
-const ZH_OPEN = '(?:点开|點開|打开|打開|点击|點擊|播放|播|放|看|点|點|选|選|进|進|听|聽|开|開)(?:一下)?'
+const ZH_OPEN = '(?:点进去|點進去|点开|點開|打开|打開|点击|點擊|播放|播|放|看|点|點|选|選|进|進|听|聽|开|開)(?:一下)?'
 const ZH_SORT = '(?:来|來)?(?:排序|排列|排一下|排|优先|優先|显示|看)?'
 const ZH_THIS = '(?:(?:把|将|將)?(?:这个|這個|这篇|这份|这封|这条|这张|这|這|它|那个|那個|当前|當前)?(?:文件夹|文件|資料夾|网页|網頁|页面|頁面|文章|文档|文檔|邮件|郵件|视频|影片|图片|网站|網站)?(?:的)?)?'
 const zh = (body: string): RegExp => new RegExp(`^(?:请|請|帮我|幫我|给我|給我|替我|麻烦|麻煩|你|再|先|快|就)*(?:${body})${ZH_END}$`)
@@ -519,8 +522,9 @@ const ZH_IT = '(?:这个|這個|这首|這首)?(?:视频|影片|音乐|音樂|�
 /** Chinese, with the spaces taken out. */
 const CHINESE: readonly Rule[] = [
   [zh(`${ZH_THE}${ZH_IT}(?:先)?(?:暂停|暫停|停)(?:一下)?${ZH_IT}`), is({ ask: 'pause' })],
+  [zh('(?:关掉|关上|关闭|关|停掉|停|關掉|關)(?:这个|这首)?(?:音乐|音樂|歌)|(?:把)?(?:这个|这首)?(?:音乐|音樂|歌)(?:给)?(?:关|關|停)(?:掉|了|上)?'), is({ ask: 'pause' })],
   [zh(`(?:继续|繼續|接着|重新开始)(?:播放|放|播)${ZH_IT}|(?:播放|播)`), is({ ask: 'play' })],
-  [zh('(?:切歌|切割)?(?:换|換|跳到|切到|播放|放|听|看)?下一?(?:首|个|個|曲|集|个视频|個影片|首歌|个歌)|跳过(?:这首|这个|這首)?|切歌|(?:换|換)(?:一)?(?:首|个|個|曲)(?:歌|视频)?'), is({ ask: 'next' })],
+  [zh('(?:切歌|切割)?(?:换|換|跳到|切到|切|播放|放|听|看)?下一?(?:首|个|個|曲|集|个视频|個影片|首歌|个歌)|跳过(?:这首|这个|這首)?|切歌|(?:换|換)(?:一)?(?:首|个|個|曲)(?:歌|视频)?'), is({ ask: 'next' })],
   [zh('(?:换|換|回到|切到|播放|放)?上一?(?:首|曲|集|个视频|首歌)'), is({ ask: 'previous' })],
   [zh(`${ZH_IT}(?:从头|從頭|从开头|重新)(?:开始|開始|再)*(?:播放|放|播|来)?(?:一遍)?`), is({ ask: 'restart' })],
   [zh(`从(?:第)?${HAN_NUM}分(?:钟|鐘)?(?:${HAN_NUM}秒)?(?:开始|開始)?(?:播放|放|播|看)?`), ([, minutes, more]) => ({ ask: 'to-time', seconds: numberSaid(minutes!) * 60 + (more ? numberSaid(more) : 0) })],
@@ -556,8 +560,8 @@ const CHINESE: readonly Rule[] = [
   [zh(`${ZH_THE}(?:屏幕|螢幕)?(?:亮度)?(?:调|調)(?:亮|高)(?:一点|点)?(?:亮度|屏幕|螢幕)?`), (_, said) => (/亮/.test(said) ? { ask: 'brightness', by: stepsOf(said, 1, 2, 5) } : undefined)],
   [zh(`${ZH_THE}(?:屏幕|螢幕)?(?:亮度)?(?:调|調)(?:暗|低)(?:一点|点)?(?:亮度|屏幕|螢幕)?`), (_, said) => (/亮度|屏|螢|暗/.test(said) ? { ask: 'brightness', by: -stepsOf(said, 1, 2, 5) } : undefined)],
   [zh('(?:返回|回到|退回|回)(?:到)?(?:上一?(?:页|頁|个页面|個頁面|级|步))?(?:去)?|后退|後退'), (_, said) => (said === '回' ? undefined : (aBit(said, -1) ?? { ask: 'back' }))],
-  [zh('(?:往|向)下(?:滚动|滾動|滚|翻翻|翻|滑|拉|看看|看)?(?:一页|一頁|点)?|下滑|下拉'), scroll('down')],
-  [zh('(?:往|向)上(?:滚动|滾動|滚|翻翻|翻|滑|拉|看看|看)?(?:一页|一頁|点)?|上滑'), scroll('up')],
+  [zh('(?:往|向)下(?:滚动|滾動|滚一滚|滚|翻一翻|翻翻|翻|滑|拉一拉|拉|看看|看)?(?:一页|一頁|点)?|下滑|下拉'), scroll('down')],
+  [zh('(?:往|向)上(?:滚动|滾動|滚一滚|滚|翻一翻|翻翻|翻|滑|拉一拉|拉|看看|看)?(?:一页|一頁|点)?|上滑'), scroll('up')],
   [zh(`${ZH_THE}(?:画面|畫面|视频|影片|播放器)(?:再)?(?:调|調|放|弄|变|變)?大|放大(?:一下|一点|一點)?(?:画面|畫面|视频|影片)|(?:用)?大屏幕?(?:看|播放|显示)|放大(?:来|來|了)?(?:看|播放|观看|觀看)(?:一下|看)?`), is({ ask: 'bigger' })],
   [zh(`${ZH_THE}(?:字|字体|字體|页面|頁面)(?:再)?(?:调|調|放|弄)?大|(?:把)?(?:页面|頁面|屏幕)?放大`), zoom(1)],
   [zh(`${ZH_THE}(?:字|字体|字體|页面|頁面)(?:再)?(?:调|調|缩|弄)?小|(?:把)?(?:页面|頁面|屏幕)?(?:缩小|縮小)`), zoom(-1)],
@@ -629,7 +633,7 @@ const CHINESE: readonly Rule[] = [
   [zh(`${ZH_THIS}(?:打印|列印)(?:出来|出來|一下)?|(?:打印|列印)(?:一下)?${ZH_THIS}`), is({ ask: 'print' })],
   [zh(`${ZH_THIS}(?:(?:丢|扔|移|放)(?:到|进|進)(?:废纸篓|垃圾桶|回收站)(?:里|裡)?|删掉|刪掉|删除|刪除|删了|刪了)|(?:删除|刪除|删掉)${ZH_THIS}`), is({ ask: 'trash' })],
   [zh(`${ZH_THIS}(?:链接|連結|网址|網址|地址)(?:复制|複製|拷贝)(?:一下|下来)?|(?:复制|複製|拷贝)(?:一下)?${ZH_THIS}(?:链接|連結|网址|網址|地址)`), is({ ask: 'copy-link' })],
-  [zh('(?:打开|打開|去|进|到)(?:一下)?(下载|下載|文稿|文档|桌面|应用程序|最近使用|个人)(?:的)?(?:文件夹|目录|資料夾)?'), ([, name], said) => (/文件夹|目录|資料夾|桌面/.test(said) ? { ask: 'folder', name: ({ 下载: 'downloads', 下載: 'downloads', 文稿: 'documents', 文档: 'documents', 桌面: 'desktop', 应用程序: 'applications', 最近使用: 'recents', 个人: 'home' } as const)[name as '桌面'] } : undefined)],
+  [zh('(?:打开|打開|去|进|到)(?:一下)?(下载|下載|文稿|文档|桌面|应用程序|最近使用|个人)(?:的|那个|这个|那個|這個)?(?:文件夹|目录|資料夾)?'), ([, name], said) => (/文件夹|目录|資料夾|桌面/.test(said) ? { ask: 'folder', name: ({ 下载: 'downloads', 下載: 'downloads', 文稿: 'documents', 文档: 'documents', 桌面: 'desktop', 应用程序: 'applications', 最近使用: 'recents', 个人: 'home' } as const)[name as '桌面'] } : undefined)],
   [zh('(?:把)?(?:这里|这段|这个|选中的)?(?:文字)?(?:加粗|粗体|变粗)'), is({ ask: 'format', as: 'bold' })],
   [zh('(?:把)?(?:这里|这段|这个|选中的)?(?:文字)?(?:改成|变成)?斜体'), is({ ask: 'format', as: 'italic' })],
   [zh('(?:给|把)?(?:这里|这段|这个|选中的)?(?:文字)?(?:加|画)?(?:个|上)?下划线'), is({ ask: 'format', as: 'underline' })],
@@ -649,9 +653,9 @@ const HI_PLACES: ReadonlyArray<readonly [RegExp, number]> = [[/^(?:पहल|फ
 const HI_NTH = 'पहला|पहली|पहले|दूसरा|दूसरी|दूसरे|तीसरा|तीसरी|तीसरे|चौथा|चौथी|चौथे|पाँचवाँ|पांचवां|पाँचवां|पाँचवीं|पाँचवें'
 const hindiPlace = (said: string): number => HI_PLACES.find(([name]) => name.test(said))![1]
 const HINDI: readonly Rule[] = [
-  [hi(`${HI_IT}(?:रोको|रोक|पॉज़|पॉज|स्टॉप|बंद करो गाना)|(?:ये |यह )?(?:गाना|गाने|म्यूज़िक|संगीत)(?: को)? बंद`), is({ ask: 'pause' })],
+  [hi(`${HI_IT}(?:रोको|रोक|पॉज़|पॉज|स्टॉप|बंद करो गाना)|(?:रोको|रोक दो) (?:ना )?(?:वीडियो|गाना|म्यूज़िक)|(?:ये |यह )?(?:गाना|गाने|म्यूज़िक|संगीत)(?: को)? बंद`), is({ ask: 'pause' })],
   [hi(`${HI_IT}(?:फिर से |वापस |दोबारा )?(?:चलाओ|चला|प्ले|शुरू)`), (_, said) => (/^(?:चलाओ|चला|शुरू|प्ले)|फिर|वापस|दोबारा|वीडियो/.test(said) ? { ask: 'play' } : undefined)],
-  [hi('अगला (?:गाना|वीडियो|वाला|ट्रैक)?\\s*(?:चलाओ|चला|लगाओ|लगा)?|स्किप'), is({ ask: 'next' })],
+  [hi('अगला (?:गाना|वीडियो|वाला|ट्रैक)?\\s*(?:चलाओ|चला|लगाओ|लगा)?|स्किप|(?:ये|यह|इस) (?:गाना|गाने को|वीडियो|वीडियो को) (?:छोड़ो|छोड़ दो|छोड़|स्किप)'), is({ ask: 'next' })],
   [hi('पिछला (?:गाना|वीडियो|ट्रैक)\\s*(?:चलाओ|चला|लगाओ|लगा)?'), is({ ask: 'previous' })],
   [hi(`${HI_IT}शुरू से(?: फिर)?(?: चलाओ| चला| दिखाओ)?`), is({ ask: 'restart' })],
   [hi(`${HI_NUM} मिनट(?: ${HI_NUM} (?:सेकंड|सेकेंड))? (?:पर|से)(?: जाओ| ले जाओ| चलाओ)?`), ([, minutes, more]) => ({ ask: 'to-time', seconds: numberSaid(minutes!) * 60 + (more ? numberSaid(more) : 0) })],
@@ -714,7 +718,7 @@ const HINDI: readonly Rule[] = [
   [hi(`(?:इनमें से |इसमें से )?(${HI_NTH})(?: नंबर)?(?: वाला| वाली| वाले)?(?: (?:वीडियो|गाना|गाने|रिज़ल्ट|प्रोडक्ट|लिंक|सामान|चीज़|फ़ाइल|मेल))?(?: को| पर)?(?: चलाओ| चला| खोलो| खोल| दिखाओ| प्ले| लगाओ| क्लिक| चुनो| दबाओ)`), ([, at], said) => (/टैब/.test(said) ? undefined : item(hindiPlace(at!), said))],
   [hi('सबसे ऊपर (?:वाला|वाली|वाले)(?: (?:वीडियो|गाना|रिज़ल्ट|प्रोडक्ट|लिंक))?(?: को| पर)?(?: चलाओ| चला| खोलो| खोल| दिखाओ| प्ले| क्लिक)'), (_, said) => item(1, said)],
   [hi('(?:सबसे नीचे (?:वाला|वाली|वाले)|आखिरी|आख़िरी)(?: वाला| वाली)?(?: (?:वीडियो|गाना|रिज़ल्ट|प्रोडक्ट|लिंक))?(?: को| पर)?(?: चलाओ| चला| खोलो| खोल| दिखाओ| प्ले| क्लिक)'), (_, said) => (/टैब/.test(said) ? undefined : item(-1, said))],
-  [hi('(?:सबसे )?(?:सस्ता|सस्ते|सस्ती|कम कीमत|कम दाम)(?: वाला| वाले| वाली)?(?: सबसे)?(?: पहले| से शुरू)(?: दिखाओ| लगाओ)?|कीमत कम से ज़्यादा(?: में| पर)?'), is({ ask: 'sort', by: 'price-low' })],
+  [hi('(?:सबसे )?(?:सस्ता|सस्ते|सस्ती|कम कीमत|कम दाम)(?: वाला| वाले| वाली)?(?: सबसे)?(?: पहले| से शुरू)(?: दिखाओ| लगाओ)?|(?:कीमत|दाम|प्राइस) कम से ज़्यादा(?: वाले)?(?: क्रम)?(?: में| पर)?(?: लगाओ| दिखाओ)?'), is({ ask: 'sort', by: 'price-low' })],
   [hi('(?:सबसे )?(?:महंगा|महंगे|महंगी|ज़्यादा कीमत)(?: वाला| वाले| वाली)?(?: पहले| से शुरू)(?: दिखाओ| लगाओ)?|कीमत ज़्यादा से कम(?: में| पर)?'), is({ ask: 'sort', by: 'price-high' })],
   [hi('(?:सबसे )?(?:नया|नए|नई|नये)(?: वाला| वाले| वाली)?(?: पहले)(?: दिखाओ| लगाओ)?'), is({ ask: 'sort', by: 'newest' })],
   [hi('(?:सबसे ज़्यादा )?(?:बिकने वाले|बिकने वाला|बिक्री)(?: पहले| के हिसाब से)(?: दिखाओ| लगाओ)?'), is({ ask: 'sort', by: 'sales' })],
@@ -783,7 +787,7 @@ const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
 
 /** "이 점 오 배속", "배속 일점이오로": the number as it is written. */
 const KO_POINT = /(?<![가-힣])([영공일이삼])\s?[점쩜]\s?([영일이삼사오육칠팔구]{1,2})(?=\s?배|(?:으로|로)?(?:\s|$))/g
-const TAKES_BACK = /취소|cancel|never\s?mind|abort|取消|annul|cancela|abbrechen|отмена|إلغاء|الغاء|ألغ|الغ/i
+const TAKES_BACK = /취소|하지\s?(?:마|말)|cancel|never\s?mind|abort|\bdo(?:n'?t|ing)\b|取消|キャンセル|中止|算了|别(?:做|弄)|不要做|住手|कैंस|रद्द|मत\s|annul|cancela|abbrechen|отмена|إلغاء|الغاء|ألغ|الغ/i
 
 /** What an everyday request asks for, whatever is in front; undefined for anything longer or other. */
 export function everydayAsk(input: string): Everyday | undefined {
