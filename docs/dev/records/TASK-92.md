@@ -6,6 +6,7 @@
 
 - "진짜 미쳤다.. 라는 반응이 나올 정도로 음성으로 명령하면 바로바로 딱딱 부드럽게 이어지면서 목표를 완수할 때까지 자연스러우면서 빠르게. 레퍼런스 조사도 엄청나게 하고 (…) 조사·고민 - 검증 - 실행 - 테스트를 10회 반복해." 도중에 "좀 더 노력해."
 - 1회의 가설: 하루에 가장 많이 하는 말("멈춰", "소리 줄여", "다음 거")은 한 동작인데 두뇌를 기다린다(Step 5 첫 토큰 0.92초, 첫 행동 약 1.3초). 규칙과 맥에 있는 모델만으로 끝내면 그 시간이 통째로 사라진다.
+- 조사: 사람끼리는 말이 끝나고 약 0.2초 만에 답하고([Picovoice](https://picovoice.ai/guide/voice-agents/voice-ux-latency-turn-taking/)), 0.8초쯤부터 늦다고 느낀다([Deepgram](https://deepgram.com/learn/voice-ai-latency-why-pauses-read-as-hesitation)). 명령의 종류는 [Voice access](https://support.microsoft.com/en-us/topic/voice-access-command-list-dac0f091-87ce-454d-8d57-bef38d3d8563)와 [Voice Control](https://support.apple.com/guide/mac-help/mh40719)의 목록에서도 모았다.
 
 ## 재는 방법
 
