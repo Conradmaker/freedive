@@ -235,6 +235,6 @@ pnpm race Skydive  # 같은 과제로 다른 앱과 시간 비교 (macOS)
 
 ## 라이선스
 
-[MIT](LICENSE). 아이디어와 코드를 가져온 곳: [Paseo](https://github.com/getpaseo/paseo), [Opensky](https://github.com/saadkamal/opensky), [Freefall](https://github.com/walidboulanouar/freefall); 아이디어를 얻은 곳: [Localdive](https://github.com/EschatiaLabs/localdive), [Opendive](https://github.com/BOT-HARI-01/opendive), [NOCA](https://github.com/NVIDIA/NOCA); UI 컴포넌트: [affectUI](https://www.affectui.com). 전체 출처: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE) © 2026 Conradmaker
 
 <sub>Freedive는 독립 프로젝트이며 OpenAI와 관계가 없습니다.</sub>

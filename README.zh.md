@@ -235,6 +235,6 @@ pnpm race Skydive  # 用同样的任务和其他应用比较用时（macOS）
 
 ## 许可证
 
-[MIT](LICENSE). 思路和代码来自 [Paseo](https://github.com/getpaseo/paseo), [Opensky](https://github.com/saadkamal/opensky), [Freefall](https://github.com/walidboulanouar/freefall); 思路参考 [Localdive](https://github.com/EschatiaLabs/localdive), [Opendive](https://github.com/BOT-HARI-01/opendive), [NOCA](https://github.com/NVIDIA/NOCA); UI 组件来自 [affectUI](https://www.affectui.com). 完整致谢: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE) © 2026 Conradmaker
 
 <sub>Freedive 是独立项目，与 OpenAI 没有关联。</sub>

@@ -233,6 +233,6 @@ pnpm race Skydive  # time Freedive and another app on the same tasks, on your Ma
 
 ## License
 
-[MIT](LICENSE). Built on ideas and code from [Paseo](https://github.com/getpaseo/paseo), [Opensky](https://github.com/saadkamal/opensky), [Freefall](https://github.com/walidboulanouar/freefall); with ideas from [Localdive](https://github.com/EschatiaLabs/localdive), [Opendive](https://github.com/BOT-HARI-01/opendive), [NOCA](https://github.com/NVIDIA/NOCA); UI components from [affectUI](https://www.affectui.com). Full credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE) © 2026 Conradmaker
 
 <sub>Freedive is an independent project and is not affiliated with OpenAI.</sub>

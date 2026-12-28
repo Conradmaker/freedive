@@ -369,4 +369,4 @@ GUI PATH reproduction (`env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /
 
 ## License notices
 
-Portions of the provider/CLI connection layer were adapted from Opensky and Freefall (MIT; see `THIRD_PARTY_NOTICES.md`) and Paseo reference material. `electron-builder.yml` ships `THIRD_PARTY_NOTICES.md` and `LICENSE` in `extraResources`. Freedive never uses the upstream project names or logos as product branding.
+Freedive is MIT-licensed (`LICENSE`). The notices that adapted code requires are in `THIRD_PARTY_NOTICES.md`. `electron-builder.yml` ships `THIRD_PARTY_NOTICES.md` and `LICENSE` in `extraResources`. Freedive never uses the upstream project names or logos as product branding.

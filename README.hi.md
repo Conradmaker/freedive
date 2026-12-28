@@ -235,6 +235,6 @@ pnpm race Skydive  # एक जैसे कामों पर दूसरे 
 
 ## लाइसेंस
 
-[MIT](LICENSE). विचार और कोड यहाँ से: [Paseo](https://github.com/getpaseo/paseo), [Opensky](https://github.com/saadkamal/opensky), [Freefall](https://github.com/walidboulanouar/freefall); विचार यहाँ से: [Localdive](https://github.com/EschatiaLabs/localdive), [Opendive](https://github.com/BOT-HARI-01/opendive), [NOCA](https://github.com/NVIDIA/NOCA); UI कंपोनेंट: [affectUI](https://www.affectui.com). पूरी सूची: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE) © 2026 Conradmaker
 
 <sub>Freedive एक स्वतंत्र प्रोजेक्ट है और OpenAI से इसका कोई संबंध नहीं है।</sub>
